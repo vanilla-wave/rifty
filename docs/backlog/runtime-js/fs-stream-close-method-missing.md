@@ -91,7 +91,8 @@ ReadStream (`close(cb)`; cb argument, `this`, `closed`/`destroyed` printed in it
 10a. `highWaterMark: 0`, `close(cb)`/`destroy()` inside `'open'` or `'ready'`: no `'end'`,
     `close` (+ `cb(ERR_STREAM_PREMATURE_CLOSE)`) → scenario
 
-Rows 8–10a sit on rifty's one-microtask read-step boundary (Out of scope: read steps).
+Rows 8, 9 and 10a sit on rifty's one-microtask read-step boundary (Out of scope: read steps);
+row 10 prints no `closed` (Out of scope: the `emitClose:false` rule).
 
 WriteStream (`close(cb)` = `on('close', cb)` + `end()`; file content printed) → scenario:
 
@@ -137,15 +138,25 @@ zero, `this` the stream via `on('close')`, not the stream when already closed (n
 - A pre-aborted `signal` followed by a synchronous `destroy()`/`close()` drops the abort error:
   `runtime-js/fs-readstream-preaborted-signal-sync-destroy`.
 - Read steps are microtasks where Node's are I/O turns: a request two or more microtasks after
-  `'ready'`/`'data'` sees `'data'`/`'end'`/a successful callback, a directory's EISDIR is lost
-  or early, `highWaterMark: 0` ends later than Node's tick, a late consumer gets nothing
-  (table: `runtime-js/fs-streams-not-node-streams`; compat fs.md). Manager 2026-11-24: declared,
+  `'ready'`/`'data'` sees `'data'`/`'end'`/a successful callback, a directory's EISDIR comes
+  early, `highWaterMark: 0` ends later than Node's tick; and, a separate missing mechanism
+  (no paused-mode buffer), a stream with no consumer reads anyway and a late consumer gets
+  nothing (tables: `runtime-js/fs-streams-not-node-streams`; compat fs.md). Manager 2026-11-24: declared,
   not chased per window — the class fix is fs streams on a real `Readable` (user's decision).
 - `close(cb)` in the `'data'` of a decoder's flushed tail calls back after `'close'` (Node: on
   `'end'`, end-of-stream's `onend` rule for a destroyed stream) — a rule, not read-step timing;
   manager 2026-11-24: not coded here, arrives with a real `Readable`:
   `runtime-js/fs-streams-not-node-streams`.
-- `destroy(err)` ignores `err` (both streams, every state before `'close'`); ReadStream opening a microtask after
+- Separate rules, declared after review round 3 (manager 2026-11-24: the unit stops here, the
+  user decides): the `emitClose:false` second callback (one `onclosed` rule vs Node's choice by
+  `closed`, which flips after its async `fs.close` — after the real close Node gives
+  `ERR_STREAM_PREMATURE_CLOSE`, rifty no arguments; a missing file pre-open differs in order and
+  arguments); a read error in flight at `close()`/`destroy()` is dropped (Node closes with it);
+  a throw from an `'open'`/`'ready'` listener becomes the stream's `'error'` on a file and hangs
+  the stream on a directory / `highWaterMark: 0` (Node: uncaught, the stream goes on):
+  `runtime-js/fs-streams-not-node-streams` §Separate rules.
+- `destroy(err)` ignores `err` (both streams, until `'end'`/`'finish'`; after autoDestroy Node
+  ignores it too); ReadStream opening a microtask after
   create (Node: after I/O) reorders a pre-open `emitClose:false` second callback vs `'ready'`:
   `runtime-js/fs-streams-not-node-streams`.
 
@@ -172,11 +183,14 @@ zero, `this` the stream via `on('close')`, not the stream when already closed (n
 - A request wins over a pending read step (review 2026-11-24, B1, S2): one loop
   (`FileReadStream.pump`) carries every read path — sync slices, async `openReadable`,
   `highWaterMark: 0`, a directory's EISDIR — and its one `destroyed` guard runs on every
-  step's continuation; same race for `destroy()`, fixed for both. A throwing listener stays
-  an uncaught exception (the async loop had turned it into a read `'error'`).
+  step's continuation; same race for `destroy()`, fixed for both. A throwing `'data'`/`'end'`
+  listener stays an uncaught exception (the async loop had turned it into a read `'error'`);
+  `'open'`/`'ready'` listener throws are not (Out of scope). A read failing after the request
+  is dropped — Node closes with that error (declared, Out of scope).
 - `emitClose:false`: one callback rule, Node's `onclosed` — the error if the stream errored,
   else no arguments, whatever `closed`/`ended` (review S1, S3); a running stream settles only
-  by its error.
+  by its error. Review round 3: Node picks `onclose` once its `closed` flips (after async
+  `fs.close`), so after the real close this rule differs (declared, Out of scope).
 - `destroy(err)` ignoring `err` is the whole `destroy()` surface on both streams, not this
   branch: declared (compat fs.md, `runtime-js/fs-streams-not-node-streams`), not fixed here.
 - `fs-streams.ts` sat at its ratchet (1016): option/flag helpers move to
