@@ -34,14 +34,17 @@ that unit equals the sync column):
 | `writeFileSync(f, 'ab')` in 1st `'data'` | `abcd` end | `abcd efgh ij` | `abcd efgh ij` |
 | `unlinkSync(f)` in `'open'` | `abcd efgh ij` | `error:ENOENT:read` close | `abcd efgh ij` |
 | `writeFileSync(f, 'OPEN-REWRITE')` in `'open'` | `OPEN -REW RITE` | `OPEN -REW RITE` | `abcd efgh ij` |
+| `unlinkSync(f)` in `'ready'`; `renameSync(f, f + '.moved')` in `'open'` (isolate @ 59349db9e) | `abcd efgh ij` | `error:ENOENT:read` close | — |
 
 Same on both paths and as Node: `unlinkSync` in the 1st `'data'` (rest delivered), a write or
 unlink synchronously after `createReadStream` (taken at open). Isolate corpus `ceiling:` row
-`fs-read-stream-changed` pins today's output.
+`fs-read-stream-changed` runs these rows (a `ceiling:` row passes on any difference from Node, so
+it flags a fix, not a changed wrong output).
 
 Root: no open-file handle in rifty's FS surface (`FsSync`/`Vfs` are path-based); shared with
 `runtime-js/fs-read-stream-flows-without-consumer` and open PR #434's
-`fs-streams-not-node-streams` (Node's stream is a `Readable` holding its fd from `_construct`
+`fs-streams-not-node-streams` — fold rule: whichever PR lands second folds
+`fs-read-stream-flows-without-consumer` into it (Node's stream is a `Readable` holding its fd from `_construct`
 to `_destroy`). Dedup: grep `createReadStream`/`ReadStream`/`unlink`/`snapshot` over
 `docs/backlog`, `docs/process/traps.md`, ADR §Declined — `fs-read-stream-flows-without-consumer`
 (flowing without a consumer, not the read source), `vfs/memory-vfs-openreadable-true-backpressure`

@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * `fs.createReadStream` reading a file (backlog distribution/isolate-guest-fs-createreadstream-readablestream):
+ * `fs.createReadStream` reading a file (backlog distribution/isolate-host-fs-read-stream-needs-web-readablestream):
  * event order, `highWaterMark` slicing, `start`/`end`, `encoding`, empty/missing/directory
  * targets, a delete during the read. Rows run one after another, listeners attached
  * synchronously. Self-seeding: the isolate-host corpus runs the same code under `node -e`.

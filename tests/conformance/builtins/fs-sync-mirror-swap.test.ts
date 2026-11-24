@@ -39,7 +39,7 @@ async function run(written: string): Promise<string[]> {
   ];
 }
 
-it('a mirror swapped between runs is the one every fs surface of the next run sees', async () => {
+it('a mirror swapped between runs is the one a read stream, readFileSync, fs.promises.readFile and a write stream of the next run see', async () => {
   const first = mirrorWith('first');
   setSyncMirror(first);
   expect(await run('w1')).toEqual(['first', 'first', 'first', 'w1']);

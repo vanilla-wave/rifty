@@ -48,7 +48,9 @@ paths and in the isolate; the differences (Out of scope), the isolate equal to t
 | listeners after 1 / 2 / 3 / 4 microtask steps | all | `efgh ij end close` / `ij end close` / `end close` / nothing | 25 bytes hwm 10: 1 step all, 3 steps first chunk lost |
 | one chunk (default hwm), listeners after 1 / 2 steps | all | `end close` / nothing | — |
 | listeners after `setTimeout(0)` / `setImmediate` | all | nothing | — |
-| `nextTick` + microtask queued at create | `micro tick open data end` | `open data tick micro end` | microtasks before `'open'` (in-process; its `nextTick` is the host's) |
+| `nextTick` + microtask queued at create | `micro tick open data end` | `open <1st chunk> tick micro <rest> end` | microtasks before `'open'` (in-process; its `nextTick` is the host's) |
+| sync `on('readable')` + `read()` loop; `stream/promises.pipeline` with an async generator; `pipe` after `await` | all data | 0 bytes, success (`'end'`, resolved promise, `'finish'`) | not measured |
+| `encoding: 'utf16le'`, a surrogate pair split by `highWaterMark` | joined | two lone surrogates | same code |
 
 ## Challenge
 
@@ -117,10 +119,18 @@ length and latin1 text), equal to the scratch probe output → scenario:
 
 - A file changed while it is read (Context rows 1–5): rifty's read stream reads bytes taken at
   one moment (sync path: after `'open'`; async path: before it), Node reads the open file
-  description live — `runtime-js/fs-read-stream-reads-snapshot-not-open-file`.
-- A consumer attached after an asynchronous step, and the timing at create (rows 6–9): rifty's
-  stream flows without one and opens and reads in the microtasks of its creation; Node waits for
-  its consumer and opens after an I/O turn — `runtime-js/fs-read-stream-flows-without-consumer`.
+  description live (also `unlinkSync` in `'ready'`, `renameSync` in `'open'` → `ENOENT`) —
+  `runtime-js/fs-read-stream-reads-snapshot-not-open-file`.
+- A consumer attached after an asynchronous step, the paused-mode `on('readable')` + `read()` loop,
+  `stream/promises.pipeline` with an async generator (0 bytes, success reported), the timing at
+  create and macrotask starvation while a file streams (rows 6–10): rifty's stream flows without a
+  consumer and emits in the microtasks of its creation; Node waits for its consumer and reads per
+  I/O turn — `runtime-js/fs-read-stream-flows-without-consumer` (fold rule there: whichever of
+  this PR and #434 lands second folds it into `fs-streams-not-node-streams`). Loud there:
+  `for await`, `pause`/`resume`/`setEncoding`/`toArray`, `Readable.from(s)` (`TypeError`).
+- `encoding: 'utf16le'` surrogate pair split (row 11): `runtime-js/fs-read-stream-utf16le-surrogate-split`.
+- Callback `stream.pipeline` with an async generator stage throws `argument must be a stream`
+  (any source): `runtime-js/stream-pipeline-callback-generator-stage`.
 - `fs.ReadStream#close` (exceljs `xlsx.readFile` stops there after reading:
   `TypeError: stream.close is not a function`): `runtime-js/fs-stream-close-method-missing`
   (open PR #434).
@@ -142,3 +152,7 @@ length and latin1 text), equal to the scratch probe output → scenario:
 - Manager 2026-11-24: the unit moved from the `close()` branch (PR #434) onto `main`; the
   library acceptance is `xlsx.read(stream)`, `xlsx.readFile` waits for `close()`. Earlier unit
   record `isolate-guest-fs-createreadstream-readablestream` (that branch) folded in here.
+- External review 2026-11-24 (59349db9e): blocker — silent empty reads beyond the late
+  consumer (rows 10); facts recorded, no code change; whether to merge is the user's decision
+  (manager). The `ceiling:` rows accept any difference from Node: they flag a fix, they do not
+  pin a wrong output.
