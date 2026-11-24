@@ -43,7 +43,6 @@ rows sit on that boundary); later ones do not:
 | directory, `'data'` listener, `close(cb)` a microtask after `'ready'` | `REQ\|error:EISDIR\|cb(EISDIR)\|close` | `REQ\|close\|cb(PREMATURE)`; `destroy()`: the error is lost silently |
 | directory, the same ≥2 hops | as above | `error:EISDIR\|close\|REQ\|cb(EISDIR)` |
 | `highWaterMark: 0`, `close(cb)` a microtask after `'ready'` | `ready\|end\|REQ\|close\|cb()` (end on a tick) | `ready\|REQ\|close\|cb(PREMATURE)` |
-| `close(cb)` in the `'data'` of a decoder's flushed tail | `end\|cb()\|close` | `end\|close\|cb()` |
 | `close()` a microtask after `'end'` | `end\|REQ\|close\|cb()` | `end\|close\|REQ\|cb()` (`'close'` timing, below) |
 
 Late consumers — `'data'`+`'end'` listeners, or `pipe(createWriteStream(…))`, attached after
@@ -84,6 +83,10 @@ Absent or different public members (`typeof` / value right after create, Node | 
   `'close'`; `errored` = it): pre-open existing file → rifty `open|ready|close`, missing file →
   rifty `error:ENOENT|close` (Node `error:mine|close`), after `'ready'` → `close`; `errored`
   undefined (Node `null`, then the error). Scratch case, Node v24.16.0.
+- `ReadStream#close(cb)` inside the `'data'` of a decoder's flushed tail (`encoding` set, a
+  split char at EOF): Node `end|cb()|close`, rifty `end|close|cb()`. Not timing: Node's
+  end-of-stream `onend` rule calls back on `'end'` when the stream is already destroyed;
+  rifty's close callback waits for `'close'` only (measured on PR #434's head, Node v24.16.0).
 - The open is a microtask after create (class above): a callback Node delivers a tick after a
   pre-open `close()` lands after rifty's `'ready'` (`emitClose:false` + `close(cb)` twice
   pre-open: Node `cb2|ready`, rifty `ready|cb2`).

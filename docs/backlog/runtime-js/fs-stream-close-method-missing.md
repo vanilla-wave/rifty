@@ -141,6 +141,10 @@ zero, `this` the stream via `on('close')`, not the stream when already closed (n
   or early, `highWaterMark: 0` ends later than Node's tick, a late consumer gets nothing
   (table: `runtime-js/fs-streams-not-node-streams`; compat fs.md). Manager 2026-11-24: declared,
   not chased per window — the class fix is fs streams on a real `Readable` (user's decision).
+- `close(cb)` in the `'data'` of a decoder's flushed tail calls back after `'close'` (Node: on
+  `'end'`, end-of-stream's `onend` rule for a destroyed stream) — a rule, not read-step timing;
+  manager 2026-11-24: not coded here, arrives with a real `Readable`:
+  `runtime-js/fs-streams-not-node-streams`.
 - `destroy(err)` ignores `err` (both streams, every state before `'close'`); ReadStream opening a microtask after
   create (Node: after I/O) reorders a pre-open `emitClose:false` second callback vs `'ready'`:
   `runtime-js/fs-streams-not-node-streams`.
