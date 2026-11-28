@@ -78,6 +78,8 @@ against Node:
   `m10` (`results/abort-variants/`). On browser hosts 8c stands on AL (edge 8c ← AL). The whole
   variants table is the user's question for browser hosts (§Open questions). → I1, I3.
 
+- **E** `runtime-js/events-static-surface` — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings (dependency table in that item, PR #471). Draft; not started.
+
 Core, three adjacent PRs (ADR-0575 §7):
 
 - **8a** `runtime-js/stream-core-node-sources-unwired`:
@@ -100,7 +102,7 @@ Core, three adjacent PRs (ADR-0575 §7):
     so 8c either keeps identifiers in the module there or declares the row; a guard row runs
     `from-web-options` on that bundle. AL's variant can change this.
 
-  Stands on 8a, 8b, 1, 2, AL and, in the isolate, 7. Absorbs 21 drafts. → I1–I3, I6, I7.
+  Stands on 8a, 8b, 1, 2, E, AL and, in the isolate, 7. Absorbs 21 drafts. → I1–I3, I6, I7.
 
   Merge order: 8a and 8b merge only once 8c's PR is open and its CI differential is green, so the
   arrow 8a → 8b → 8c is the build order and the three merges are adjacent.

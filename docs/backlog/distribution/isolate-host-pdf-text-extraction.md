@@ -15,6 +15,8 @@ owner: user. Is «text from a PDF with a text layer in the isolate host» a goal
 so: which libraries/entries count (the pdf.js line, an Emscripten/WASM engine, the CJS three
 already working), which documents (beyond the four probe PDFs) and which tier? No direction chosen.
 
+Answered 2026-11-29 — the user (manager thread cf2ae711), on the manager's list of what waits on them («Текст из PDF как отдельная цель … Сегодня работает pdf2json» and «Защита пола Chromium 108 в CI … стоит минут CI»): «забираем в следующий этап». Taken into the next stage as a goal; libraries, documents and tier are settled when the goal is written up with the user.
+
 ## Context
 
 Facts: probe `reference/isolate-pdf-text-probe` (2026-11-26, `origin/main` `ebaf4945c`,
