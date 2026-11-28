@@ -35,6 +35,8 @@ Facts (PR #470):
 
 Which executable floor guard, if any, should CI run — owner: user (CI cost)?
 
+Answered 2026-11-29 — the user (manager thread cf2ae711), on the manager's «Защита пола Chromium 108 в CI … стоит минут CI» (listed with the PDF-text goal): «забираем в следующий этап». A guard is wanted and taken into the next stage; which candidate below is not chosen.
+
 Candidates, not chosen:
 1. Smoke lane on real Chromium 108: Workbench owner boot + one `node` program (the port-ref fault
    spec is 3 cases). Timed once locally (macOS arm64, 2026-11-26; evidence §Executable floor guard):
