@@ -190,3 +190,16 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   diagnostics (runtime-js, its own goal). Also: an `AbortSignal` option of `runCode` (done for a
   sandbox's `exec` and host ops, PR #431), a concurrency limit (semaphore) and per-tenant worker affinity in `runCode` — the consumer caps concurrency and
   separates tenants by process itself today.
+- Direction and order (user 2026-11-29): the isolate is a prepared box — «изолейт это скорее про
+  то, что мы дали коробочку с содержимом и разрешили в ней что-то делать, а не про то, что нужно
+  чего-то накачать, установить» — packages arrive only as a template, the guest has no network ever
+  (`docs/adr/README.md` §Declined concepts). Next, «ок» on the manager's proposal: (1) one bundle —
+  the cost table on linux-x64, pool counters (reruns, `exec` phases), the pool defects at template
+  scale (`distribution/isolate-host-pool-rerun-at-template-scale`,
+  `distribution/isolate-host-pool-stdin-write-error-swallowed`) and the two false successes
+  (`distribution/isolate-host-rejection-in-exit-listener-exits-0`,
+  `distribution/isolate-host-async-wasm-compile-run-ends-early`); (2) the template layer
+  (`distribution/isolate-host-sandbox-template-layer`, its fork still `owner: user`). Host function
+  calls from the guest are to be fitted as a goal
+  (`distribution/isolate-host-guest-calls-host-functions`). «Turn or `node` run» for an isolate's
+  life stays open until real load (`distribution/isolate-host-sandbox-live-isolate-per-turn`).
