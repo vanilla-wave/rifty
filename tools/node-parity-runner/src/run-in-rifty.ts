@@ -42,10 +42,20 @@ import type { NodeEntryBootstrapPayload } from '../../../packages/runtime-js/src
 import { setVmEngineOverride } from '../../../packages/runtime-js/src/builtins/vm/engine-config.ts';
 import { ensureVmEngineReady } from '../../../packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
 import {
+  activeRefs,
   awaitDrain,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { formatArgs } from '../../../packages/runtime-js/src/repl/inspect.ts';
+import {
+  PhysicalWorkerClock,
+  type PhysicalWorkerProgress,
+  defaultCaseTimeoutMs,
+  describeProgress,
+  drainCapMs,
+  isPhysicalWorkerCase,
+  isPhysicalWorkerProgress,
+} from './case-bounds.ts';
 import {
   NODE_CLI_EVAL_CHILD_LOCAL_VFS_AUDIT,
   NODE_CLI_EVAL_TRANSIENT_SOURCE_PATH,
@@ -62,12 +72,6 @@ import {
   nodeCliEvalPreviewScope,
   runNodeCliEvalMatrix,
 } from './node-cli-eval.ts';
-import {
-  PhysicalWorkerClock,
-  type PhysicalWorkerProgress,
-  describeProgress,
-  isPhysicalWorkerProgress,
-} from './physical-worker-progress.ts';
 import type {
   NodeCliEvalBootstrapFault,
   NodeCliEvalPreEntryFault,
@@ -177,6 +181,9 @@ function disposePreservingFailure(
 
 /** Mirror worker bootstrap timers for one case, then restore the harness realm exactly. */
 function installCaseTimerGlobals(): () => void {
+  // The keepalive state captures the drain tick's timer on first use: take it while the
+  // global is still the host's (ADR-0152 §5), never the case's ref-counted `Timeout`.
+  activeRefs();
   const previous = TIMER_GLOBAL_KEYS.map((key) => ({
     key,
     descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
@@ -364,7 +371,6 @@ function childLocalVfsAudit(value: unknown): NodeCliEvalVfsAudit {
 }
 
 const DEFAULT_STDIN_TIMEOUT_MS = 2_000;
-const DEFAULT_CASE_TIMEOUT_MS = 30_000;
 const NODE_CLI_EVAL_PREVIEW_TIMEOUT_MS = 5_000;
 const HOST_SET_TIMEOUT = globalThis.setTimeout.bind(globalThis);
 const HOST_CLEAR_TIMEOUT = globalThis.clearTimeout.bind(globalThis);
@@ -391,14 +397,6 @@ function timeoutMs(value: number, label: string): number {
     throw new RangeError(`${label} must be a positive safe integer; received ${value}`);
   }
   return value;
-}
-
-function isPhysicalWorkerCase(testCase: ParityCase): boolean {
-  return (
-    testCase.kind === 'worker-env' ||
-    testCase.kind === 'child-worker' ||
-    testCase.kind === 'node-cli-eval'
-  );
 }
 
 function expectedPhysicalWorkerCount(testCase: ParityCase): number {
@@ -1587,6 +1585,7 @@ export async function runInRiftyInCurrentRealm(
       'RunInRiftyOptions.physicalStdioDeliveryFault requires exactly one physical Worker',
     );
   }
+  const capMs = drainCapMs(testCase);
   const previewExpectations = nodeCliEvalPreviewExpectations(
     testCase,
     options.nodeCliEvalPreviewProbe,
@@ -1908,10 +1907,7 @@ export async function runInRiftyInCurrentRealm(
     // Mirror the real Worker lifecycle: global timers installed by bootstrap
     // hold the keepalive refcount until every scheduled callback has fired.
     // A physical child's run is the case's work: the cap reads parent-only time.
-    await awaitDrain({
-      capMs: isPhysicalWorkerCase(testCase) ? 10_000 : 1_000,
-      now: physicalWorkerMode?.parentClock,
-    });
+    await awaitDrain({ capMs, now: physicalWorkerMode?.parentClock });
     await seededProcess?.drainStdio();
     if (testCase.kind === 'http') {
       // The http case drives its own server inside `listen`'s callback (a
@@ -2049,7 +2045,7 @@ export async function runInRifty(
     'RunInRiftyOptions.stdinTimeoutMs',
   );
   const caseTimeoutMs = timeoutMs(
-    options.caseTimeoutMs ?? DEFAULT_CASE_TIMEOUT_MS,
+    options.caseTimeoutMs ?? defaultCaseTimeoutMs(testCase),
     'RunInRiftyOptions.caseTimeoutMs',
   );
   if (isSeededProcessCase(testCase) && options.createMessageChannel === undefined) {

@@ -49,7 +49,7 @@ try {
       nodeCliEvalPreEntryFault: request.nodeCliEvalPreEntryFault,
       physicalStdioDeliveryFault: request.physicalStdioDeliveryFault,
     },
-    // Heartbeat: re-arms the parent's case deadline (physical-worker-progress.ts).
+    // Heartbeat: re-arms the parent's case deadline (case-bounds.ts).
     (progress) => port.postMessage(progress),
   );
   parentPort.postMessage({ ok: true, stdout });

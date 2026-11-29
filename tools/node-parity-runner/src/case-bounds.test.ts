@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { PhysicalWorkerClock, type PhysicalWorkerProgress } from './physical-worker-progress.ts';
+import { readFileSync } from 'node:fs';
+import { clearInterval as riftyClearInterval } from '@riftydev/runtime-js/builtins/timers';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  LONG_RUNNING_HANG_BOUND_MS,
+  PhysicalWorkerClock,
+  type PhysicalWorkerProgress,
+  drainCapMs,
+} from './case-bounds.ts';
 import { runInRifty } from './run-in-rifty.ts';
 import type { ParityCase } from './types.ts';
 
@@ -203,6 +210,107 @@ describe('physical-worker case: children are the work, the drain is the parent',
       ).rejects.toThrow(
         /^rifty parity case timed out after 3000ms without physical Worker progress \(constructed (?:[2-9]|[1-9]\d+), exited [1-9]\d*, expected 1\)$/,
       );
+    },
+    HANG_GUARD_MS,
+  );
+});
+
+// PR #496's programs (fixtures/long-running/README.md): seconds of their own timed rows.
+const LONG_RUNNING = new URL('../fixtures/long-running/', import.meta.url);
+const PROGRAMS = [
+  ['g-child-stdio', 'cjs'],
+  ['g-http', 'http'],
+  ['g-net-server', 'http'],
+] as const;
+function program(id: string, kind: 'cjs' | 'http', longRunning?: true): ParityCase {
+  const code = readFileSync(new URL(`${id}.cjs`, LONG_RUNNING), 'utf8');
+  return { kind, cwd: '/app', stdin: [], code, ...(longRunning ? { longRunning } : {}) };
+}
+
+describe('in-realm case: a program that runs its own timed work declares longRunning', () => {
+  it('refuses the mark on a physical-worker kind before running it', async () => {
+    const physical: ParityCase = {
+      kind: 'child-worker',
+      expectedPhysicalWorkers: 1,
+      longRunning: true,
+      code: "throw new Error('ran');",
+    };
+    expect(() => drainCapMs(physical)).toThrow(
+      'ParityCase.longRunning is for in-realm kinds; a physical-worker case is judged by its children',
+    );
+    await expect(runInRifty(physical)).rejects.toThrow('ParityCase.longRunning is for in-realm');
+  });
+
+  for (const [id, kind] of PROGRAMS) {
+    it(
+      `${id}: unmarked, its own timed rows red at the 1 s cap`,
+      async () => {
+        await expect(runInRifty(program(id, kind))).rejects.toThrow(
+          /^child realm exceeded keepalive drain cap \(1000ms\)/,
+        );
+      },
+      HANG_GUARD_MS,
+    );
+    it(
+      `${id}: longRunning, runs to its own tail`,
+      async () => {
+        const stdout = await runInRifty(program(id, kind, true));
+        expect(stdout.trimEnd().split('\n').at(-1)).toBe('tail => done');
+      },
+      HANG_GUARD_MS,
+    );
+  }
+
+  // Stall-injected REDs: a leaked do-nothing interval never ends; each bound still catches it.
+  const LEAK =
+    "globalThis.__riftyCaseBoundsLeak = setInterval(() => {}, 1000); console.log('leaked');";
+  async function leakRejection(c: ParityCase): Promise<unknown> {
+    const g = globalThis as { __riftyCaseBoundsLeak?: unknown };
+    try {
+      return await runInRifty(c).then(
+        () => null,
+        (error: unknown) => error,
+      );
+    } finally {
+      riftyClearInterval(g.__riftyCaseBoundsLeak);
+      Reflect.deleteProperty(g, '__riftyCaseBoundsLeak');
+    }
+  }
+
+  it('a default case reds at the 1 s cap on a leaked interval', async () => {
+    expect(String(await leakRejection({ code: LEAK }))).toBe(
+      'Error: child realm exceeded keepalive drain cap (1000ms) — suspected hang or leaked handle (1 active ref(s))',
+    );
+  });
+
+  it('a longRunning case reds at the fixed bound on a leaked interval (injected clock)', async () => {
+    // `performance.now` is `awaitDrain`'s clock; each read here advances it 1 s.
+    let t = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => {
+      t += 1_000;
+      return t;
+    });
+    try {
+      expect(String(await leakRejection({ code: LEAK, longRunning: true }))).toBe(
+        `Error: child realm exceeded keepalive drain cap (${LONG_RUNNING_HANG_BOUND_MS}ms) — suspected hang or leaked handle (1 active ref(s))`,
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it(
+    'polls the drain on the host timer: a guest clearing timers by number cannot cancel it',
+    async () => {
+      await expect(
+        runInRifty(
+          {
+            stdin: [],
+            code: "setTimeout(() => { console.log('swept'); for (let i = 0; i < 10_000; i++) clearTimeout(i); }, 20);",
+          },
+          { caseTimeoutMs: 10_000 },
+        ),
+      ).resolves.toBe('swept\n');
     },
     HANG_GUARD_MS,
   );

@@ -1,7 +1,7 @@
 ---
 area: toolchain-build
 status: draft
-title: Each physical parity child pays ~0.9–1.5 s of harness Worker startup against ~45 ms of product work
+title: A physical parity child pays 0.7–1.7 s of harness Worker startup, most of its run in the two cases measured
 created: 2026-11-29
 why: Physical-worker cases spend most of their run loading the harness kernel worker through `--import tsx` — the parity lane's wall time and every `pnpm pr:check` that runs it.
 sources: [docs/backlog/toolchain-build/parity-runner-drain-cap-reds-under-load.md]
@@ -18,15 +18,19 @@ terminate):
 
 | case | load | online → module evaluated (per child) | init → terminate (product child work) | Node per child |
 |---|---|---|---|---|
-| `process/exit-lifecycle-child` (12 forks) | 8–12 | 730–930 ms | 35–55 ms | ~25 ms (12 in 330 ms) |
-| `worker_threads/exec-argv-startup` (9 Workers) | ~9 | 1 017–1 658 ms | 313–1 339 ms | ~40 ms (9 in 370 ms) |
+| `process/exit-lifecycle-child` (12 forks) | 8–12 | 730–930 ms | 35–55 ms | ~25 ms (12 in 330 ms)¹ |
+| `worker_threads/exec-argv-startup` (9 Workers) | ~9 | 1 017–1 658 ms | 313–1 339 ms | ~40 ms (9 in 370 ms)¹ |
+
+¹ `runInNode` on the case with each guest `console.log` prefixed by `Date.now()` minus a start
+stamp (throwaway probe, removed). `node-cli-eval` not measured.
 
 Bare startup of the same module, 5 sequential Workers, load ~14.6: `--import tsx` 955–1 378 ms;
 one esbuild bundle (`--bundle --platform=node --format=esm`, 7.7 MB) 240–790 ms (unverified
 whether the bundle keeps `import.meta.url`-relative assets, e.g. QuickJS wasm, working).
 
-Owner: toolchain-build (parity runner). Trigger: lane-speed work on `test:parity`. Not a
-verdict issue since the drain-cap PR (the verdict no longer depends on this time).
+Owner: toolchain-build (parity runner). Trigger: lane-speed work on `test:parity`. Since the
+drain-cap fix (`case-bounds.ts`) this time no longer reaches the drain cap; the case
+deadline (30 s) still bounds each child step (construct → exit) in wall-clock.
 
 ## Challenge
 

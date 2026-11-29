@@ -10,7 +10,7 @@ code: [tools/node-parity-runner/src/run-in-rifty.ts, packages/runtime-js/src/int
 
 ## Context
 
-Mechanism: the rifty side of the runner ends a case with
+Mechanism (as on main `e4e5feaa9`): the rifty side of the runner ends a case with
 `awaitDrain({ capMs: isPhysicalWorkerCase(testCase) ? 10_000 : 1_000 })`
 (`run-in-rifty.ts`); past the cap `event-loop-keepalive.ts` rejects with `child realm
 exceeded keepalive drain cap (10000ms) — suspected hang or leaked handle (N active
@@ -40,7 +40,7 @@ stand of `distribution/isolate-host-time-phase-rows-under-load`). Nearest
 earlier statement of the mechanism: `docs/public/compat/process.md` — the cap is
 wall-clock, so a CPU-busy worker can trip it.
 
-Open, not established: whether the drain is only late (a starved worker that would settle)
+Open, not established (answered: §Diagnosis — neither; the cap timed the children): whether the drain is only late (a starved worker that would settle)
 or a ref a slow schedule really leaves behind — no observer recorded the message's
 `N active ref(s)` holders (counts only: 3 for `exit-lifecycle-child`, 2 for
 `exec-argv-startup`). The ~13 load of the 2026-11-24 #441 row and the 4–7 of the
@@ -63,8 +63,8 @@ Low load, 2026-11-26 (PR #468 author, macOS arm64; interleaved pairs, main `c225
 - `worker_threads/exec-argv-startup`: red 2/6 main, 4/6 PR at load 10–17, same wall; later the same
   day 3/3 on main `c2250727d` and 3/3 on the PR at load 21–27, and `exit-lifecycle-child` 1/1 each.
 
-So the case's drain ends just under the 10 s cap even when green. Not established which it
-is: ~10 s of real work (12 sequential forks), or a drain that waits on something until near the
+So the case's drain ends just under the 10 s cap even when green. Not established (answered:
+§Diagnosis — real work, ≈90% harness Worker startup) which it is: ~10 s of real work (12 sequential forks), or a drain that waits on something until near the
 cap.
 
 ## Diagnosis (2026-11-29)
@@ -73,8 +73,8 @@ Main `e4e5feaa9`, WSL2 20 CPUs, Node v24.16.0; tagged probes (keepalive `ref`/`u
 sites in the parent realm, timestamps at child construct / online / module evaluated / init /
 terminate), removed after.
 
-- Holders: at 1, 5, 9, 10 s and at the cap the parent holds only the in-flight child's refs, all
-  taken when that child started (≤ ~900 ms old): `exit-lifecycle-child` 3 = `ChildProcess`
+- Holders: at 1, 5, 9, 10 s and at drain end the parent holds only the in-flight child's refs, all
+  taken when that child was constructed (none from an earlier child): `exit-lifecycle-child` 3 = `ChildProcess`
   handle (`child_process.ts:172`) + stdout/stderr pipe refs (`child-pipe-reference.ts:7`);
   `exec-argv-startup` 2 = `Worker` handle (`worker-reference.ts:68`) + its `'message'` listener
   ref (`:76`). After the last close: 0 refs. Nothing left behind, nothing waits for a timeout.
@@ -85,10 +85,14 @@ terminate), removed after.
   product child work (init → terminate) 35–55 ms / 313–1 339 ms. Node: 25 ms / 40 ms per child.
   Totals with the cap raised: 11.1–12.4 s / 17.5 s.
 - Verdict: work, not a wait or a leak — the cap measured the machine (harness defect). Fixed in
-  the runner (`physical-worker-progress.ts`): the drain cap reads a clock that stands still while
+  the runner (`case-bounds.ts`): the drain cap reads a clock that stands still while
   any constructed physical child is alive; the case deadline is re-armed by the first
   `expectedPhysicalWorkers` constructions and exits only (whole case ≤ 2·N + 1 deadlines).
-  REDs: `physical-worker-progress.test.ts`.
+  REDs: `case-bounds.test.ts`. Same defect in the in-realm 1 s cap (PR #496's `g-child-stdio`,
+  `g-http`, `g-net-server`: red at ~1.9 s while their own row timers run): such a case declares
+  `longRunning` and gets one fixed 120 s hang bound. Drain tick moved to the host timer in the
+  harness (keepalive state captured before the case's timer globals).
+- Status: fixed by this item's PR (branch `t3/parity-drain-cap-reds`); delete on the manager's word after review.
 - Not this item: drain tick on a guest-visible timer (`runtime-js/drain-tick-on-guest-visible-timer`),
   product cap timing progressing work (`runtime-js/drain-cap-times-progressing-work`), per-child
   harness startup (`toolchain-build/parity-physical-worker-startup-cost`).
