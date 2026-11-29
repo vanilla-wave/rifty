@@ -58,6 +58,13 @@ then gives a green row on a consumer that keeps a holder per frame. Margin today
 flood ends by ~0.2 s idle, ≤ 0.85 s under CPU saturation (reviewer's stand). Inherited,
 not red yet; fix shape: take the count on an event (the last frame read), not a time.
 
+2026-11-29 — PR #488 (linux-x64 WSL2, 20 CPUs): `protocol` hostile stub-child rows — `consumer
+treats the child channel as hostile > output truncation reverted` red once in a sequential pass
+(load ~10–30 from other sessions), green 20/20 alone; the PR #488 reviewer saw stub-child rows red
+3/16 under 16 burners, `expected 1108…1777 to be less than 1000` (the `ms < 1000` bound above),
+the same with the pre-PR pool. Not a product change of #488 (its worker changes do not run in a
+stub child).
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)
