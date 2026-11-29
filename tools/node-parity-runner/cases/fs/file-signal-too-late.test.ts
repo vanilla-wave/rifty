@@ -7,7 +7,7 @@ import { tooLate } from './file-signal-too-late-program.ts';
 describe('declared: an fs abort after the operation turn is too late in rifty', () => {
   for (const row of tooLate) {
     it(row.name, async () => {
-      expect(await runInNode(row.case)).toBe(row.node);
+      expect(row.node).toContain(await runInNode(row.case));
       expect(await runInRifty(row.case)).toBe(row.rifty);
     }, 30_000);
   }

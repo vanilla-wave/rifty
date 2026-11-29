@@ -41,6 +41,9 @@ shows these differences:
    null` (its user-fd close drops the `fstat` error, then `Buffer.concat(null)`); rifty `EBADF`.
 9. The same with `{ signal: AbortSignal.abort() }`: Node the same `ERR_INVALID_ARG_TYPE`; rifty `ok`
    with no bytes (checked before the read, which never runs: `fs-signal.ts`).
+10. `fs.readFile(fs.openSync('d', 'r'), cb)` on a directory's fd (PR #472 review round 2, in-process vs
+    Node v24.16.0; also on main): Node `ok` with 0 bytes (its user-fd close drops the read's
+    `EISDIR`), rifty `EISDIR`.
 
 Not decided: whether these are fixed as one validation pass (`fs-read-arguments.ts`, Node's
 `validateOffsetLengthRead`/`validateInteger`) or row by row.

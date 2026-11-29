@@ -52,7 +52,7 @@ measured A 299/300 at 16 parallel):
 | program | Node | rifty |
 |---|---|---|
 | A: `Promise.allSettled([promises.readFile('missing', {signal}).catch(abort), promises.writeFile('h.txt', 'new', {signal})])` (main module) | `ENOENT ABORT_ERR ""` (300/300) | `ENOENT ok "new"` |
-| B: `readFile` r1, `writeFile` w, `readFile` r2 share a signal; r1's callback aborts | `w=ok r1=ok r2=ok "new"` (300/300; callback order varies) | `w=ok r1=ok r2=ABORT_ERR "new"` |
+| B: `readFile` r1, `writeFile` w, `readFile` r2 share a signal; r1's callback aborts | `w=ok r1=ok r2=ok "new"` (300/300 at 16 parallel and sequential; a race under load: `w=ABORT_ERR r1=ok r2=ok ""` 3/300 at load 8→40, review round 2 — pinned as Node's set) | `w=ok r1=ok r2=ABORT_ERR "new"` |
 | S2: `readFile(fd, {signal})`, abort in an immediate, then `readSync(fd)` (after an fs turn) | `ok "" next=6` (300/300) | `ok "abcdef" next=0` |
 | `writeFile` (`w`) / `appendFile` (`a`), callback and promise, abort in an immediate (after an fs turn) | `ABORT_ERR`; `w` "", `a` "old" (300/300) | `ok`; `new`, `old+` |
 

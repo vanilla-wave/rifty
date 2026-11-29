@@ -74,12 +74,16 @@ Node. Node's globals are data properties before and after the first read (measur
 5a. On top of #468, every host: `validateAbortSignal` + Node's `checkAborted` in `fs.readFile`/
    `writeFile`/`appendFile` and `fs.promises.readFile`/`writeFile`/`appendFile`, never reporting a
    result that contradicts what rifty did to the file or the fd: at the call; a write's before the
-   write (its open done); a caller's-fd read's before the read; a path read's also at completion,
-   before the result is delivered (a read's error after its open waits for it). Equal to Node: a bad
+   write (its open done); a caller's-fd read's before the read; a path read in two phases — its open
+   (its error wins), then all after it, whose error waits for the check at completion. One function
+   runs a submitted call's checks, then its operation — its turn's, or the process end's (`exit()`).
+   A call without a signal is main's, frame for frame (`fs-no-signal-stacks`). Equal to Node: a bad
    `signal` (`ERR_INVALID_ARG_TYPE`), aborted before the call (`AbortError`, nothing written), `abort()`
    in the same tick or a microtask (a write: only what its open made, `w` empty, `a` as it was), a
    path read aborted in an immediate, after completion (no effect), a directory, a missing
-   directory, Node's read counts of `options.signal`/`aborted` (Node 300/300 per row). Declared, one
+   directory, a read failing after its open (`EIO`, fault row), `encoding: 'buffer'` per form,
+   `process.exit()` after aborting submitted writes, Node's read counts of `options.signal`/`aborted`
+   (Node 300/300 per row). Declared, one
    class (owner `runtime-js/fs-async-op-io-rounds`): an abort after the operation's first host turn —
    an immediate, a timer, a sibling fs completion — is too late in rifty: the write completes `ok`
    with its data, a caller's-fd read delivers its bytes; Node, whose open is its own round trip, stops
@@ -150,6 +154,9 @@ Node. Node's globals are data properties before and after the first read (measur
   what it did to the file or the fd — no check after a write or an fd read has run; the difference
   from Node is one declared class owned by `runtime-js/fs-async-op-io-rounds` (rounds per operation
   go to the user as a question).
+- 2026-11-29 — manager (review round 2): one function runs a submitted fs call (checks, then
+  operation) for its turn and the process end; a path read's phases are by position (open, then all
+  after it), not by an error's label.
 
 ## Challenge
 

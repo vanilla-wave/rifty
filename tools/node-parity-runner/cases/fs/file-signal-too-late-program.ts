@@ -4,15 +4,17 @@
  * a write completes `ok` with its data, a caller's-fd read delivers its bytes, a path read is
  * `ABORT_ERR` (its completion check). Node, whose open is its own round trip, stops there
  * (`ABORT_ERR`, the open alone) or has already finished. Each program prints Node's outcome in
- * `node` and rifty's in `rifty`; the rows go red when rounds are modelled. Node v24.16.0: each `node`
- * output 300/300 (sequential runs; the review measured A 299/300 at 16 parallel).
+ * `node` (every output Node gives) and rifty's in `rifty`; the rows go red when rounds are modelled.
+ * Node v24.16.0, 2026-11-29: each 300/300 at 16 parallel (load ~5) and sequentially; under heavier
+ * load the review saw A 299/300 and B's second outcome.
  */
 import type { ParityCase } from '../../src/types.ts';
 
 export type TooLate = {
   readonly name: string;
   readonly case: ParityCase;
-  readonly node: string;
+  /** Every output Node gives (a race: more than one; the counts in the row's comment). */
+  readonly node: readonly string[];
   readonly rifty: string;
 };
 
@@ -103,25 +105,27 @@ export const tooLate: readonly TooLate[] = [
   {
     name: 'sibling-rejection',
     case: { code: siblingRejection },
-    node: 'A ENOENT ABORT_ERR ""\n',
+    node: ['A ENOENT ABORT_ERR ""\n'],
     rifty: 'A ENOENT ok "new"\n',
   },
   {
     name: 'sibling-callback',
     case: { code: siblingCallback },
-    node: 'B w=ok r1=ok r2=ok "new"\n',
+    // Node races r1's callback against w's open: the second 3/300 at load 8→40 (review round 2),
+    // 0/300 at 16 parallel (load ~5) and sequentially (PR #472, 2026-11-29).
+    node: ['B w=ok r1=ok r2=ok "new"\n', 'B w=ABORT_ERR r1=ok r2=ok ""\n'],
     rifty: 'B w=ok r1=ok r2=ABORT_ERR "new"\n',
   },
   {
     name: 'fd-read-immediate',
     case: { code: fdReadImmediate },
-    node: 'S2 ok "" next=6\n',
+    node: ['S2 ok "" next=6\n'],
     rifty: 'S2 ok "abcdef" next=0\n',
   },
   {
     name: 'write-immediate',
     case: { code: writeImmediate },
-    node: writes('ABORT_ERR', '', 'old'),
+    node: [writes('ABORT_ERR', '', 'old')],
     rifty: writes('ok', 'new', 'old+'),
   },
 ];

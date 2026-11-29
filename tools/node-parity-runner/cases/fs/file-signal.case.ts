@@ -126,6 +126,14 @@ const c: ParityCase = {
           const ac = new AbortController();
           log(name + ' directory, abort ' + when + ': ' + (await call(run, 'd', { signal: ac.signal }, () => schedule(ac))));
         }
+        // \`encoding: 'buffer'\` (getOptions lets it through): lib/fs decodes after its read (an abort
+        // first), fs/promises makes its StringDecoder right after its open, a write encodes at the call.
+        for (const abort of [false, true]) {
+          reset('f.txt');
+          const ac = new AbortController();
+          const row = await call(run, 'f.txt', { encoding: 'buffer', signal: ac.signal }, abort ? () => ac.abort() : undefined);
+          log(name + ' encoding buffer' + (abort ? ', abort same tick' : '') + ': ' + row + ' file=' + file('f.txt'));
+        }
         // Node's isFd is an int32: any other number is a path.
         for (const n of [1.5, 2 ** 31]) {
           log(name + ' path ' + n + ': ' + (await call(run, n, {})));
