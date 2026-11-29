@@ -41,16 +41,20 @@ owner is the binding unit, since the differential bypasses the wiring 8c/9r/9w):
 
 Added here (not in the table; programs in `tests/integration/node-streams-differential/programs/`,
 review of PR #471 round 1):
-- `p1-intrinsics-replaced` (31 rows, a process each) — a guest replaces an intrinsic after load. The
-  core and the bindings read none but through io's builtin registry (`startsWith`); 16 rows differ,
-  all in rifty modules the core binds to (the registry included): io `EventEmitter` (`slice`, `Map` get/set/delete), the vfs/fs path layer
-  (`String` slice/includes/startsWith/endsWith/split, `Number.isInteger`), `fs.open`'s callback
-  (`then`), fs's I/O turn since unit 4 (`map`, `Object.defineProperty`, `bind` through
-  `setImmediate`'s keepalive, then a `ReferenceError` at the process end) (owner
-  `runtime-js/post-guest-paths-use-replaceable-intrinsics`); the uncaught report of `shift`/`splice`
-  (owner `runtime-js/browser-host-realm-uncaught-fatal-report`). `globalThis.Promise` replaced is
-  equal since unit 4; `bind`'s text equals Node's since unit 4 (rifty throws first in fs), so
-  `runtime-js/events-once-wrapper-bind` has no row here now.
+- `p1-intrinsics-replaced` (55 rows, a process each) — a guest replaces an intrinsic after load.
+  Throwing replacements where live Node completes; where Node's own code reads it live too (`push`,
+  `shift`, `unshift`, `splice`, `filter`, `forEach`, `@@iterator`, `call`, `bind`), a marking one that
+  delegates and names each caller in the core or in a rifty module (review round 2). The bindings
+  capture; the rifty modules behind them do not: 27 rows differ, owner
+  `runtime-js/post-guest-paths-use-replaceable-intrinsics` (each read site listed there; one a silently
+  lost run: `queueMicrotask` no-op → exit 0, no output); the uncaught report of `shift`/`splice`
+  (throwing rows kept for it; owner `runtime-js/browser-host-realm-uncaught-fatal-report`); `bind`
+  throwing → `ReferenceError` at the process end (owner `runtime-js/fs-io-turn-failed-submit-end-step`).
+  `runtime-js/events-once-wrapper-bind` has no row (rifty throws first in fs).
+- `t1-tick-order` (5 rows, a process each) — `process.nextTick` against promise jobs: stream work
+  beside 12 promise jobs (`Readable.map().toArray()`, `stream/promises.pipeline`), ticks queued in a
+  `for await` body and from a microtask, the main module's tick/finish/promise order (live Node 300
+  of 300 each). 4 differ, owner `runtime-js/next-tick-order-as-node`; the main-module row is equal.
 - `p2-emitter-store`, `e1`–`e4` — the core's dependency on Node's `EventEmitter` (store, `eventNames`,
   unhandled `'error'`, `errorMonitor`, `captureRejections`, listener limit, statics), and `m10`'s
   listener counts: 16 rows, owner `runtime-js/events-static-surface` (its table).
@@ -97,25 +101,33 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
 4. Differential (`tests/integration/node-streams-differential.test.ts`, CI `test:run`): every
    fixture program of the goal (`packages/isolate-host/tests/fixtures/streams-scenario/`), the hook
    matrix, the programs above and the parity cases, three ways — live Node, the core on Node's
-   bindings, the core on rifty's — compared whole: exit (live Node's must be the item's declared
-   code, `EXIT`, else 0), every stdout line, stderr without frames, the loader's source excerpt and
-   the pid, and every file under the cwd at exit (the run's own included: an overwrite or delete
-   shows). The rifty column has one `process`, rifty's, for the program and the core, its lifecycle
-   (uncaught dispatch, fatal report, `beforeExit`, exit code) run by rifty's lifecycle code over
-   Node's event loop; Node's stay the event loop, timers and microtasks. Declared, each from Node's
-   own variance: `MASKED_OUTPUT` `w1` `win-4.out` must be 0 B or the first 1024 B (review: about
-   half the runs each), `b1` `w.txt` 0 B or `data`; `RACES` `b1` «fs.read callback vs a timer due now» (review under load:
-   2.5–19 % `immediate` first), `b1` «fs.write then fs.close in the same tick» (2026-11-29, 300 runs
-   under load: close first 168, write first 131, EBADF 1) and hook matrix «Writable async _destroy callback» (6 of 1200),
-   where every column gives one of Node's outcomes.
-   The core on Node's bindings equals
-   live Node on every row; on rifty's it equals that on every row but `PINNED`, each pinned on
-   today's rifty value with its owner: 5 (`runtime-js/fs-writev-fsync`), AL, `runtime-js/post-guest-paths-use-replaceable-intrinsics`,
+   bindings, the core on rifty's. One comparison (`node-streams-differential/compare.ts`, its own
+   negative tests in `compare.test.ts`): each column's exit (live Node's must be the item's declared
+   code, `EXIT`, else 0), stderr without frames, the loader's source excerpt and the pid, every
+   stdout line at its position, and every file under the cwd at exit (the run's own included),
+   compared whole and in order. Tolerated only as named substitutions on both sides: a race
+   (`RACES`, Node's own variance: correlated outcomes of lines and file digests, each column holds
+   exactly one) and a pin (`PINNED`: Node's value, rifty's, the owner). Races: `b1` «fs.read callback
+   vs a timer due now» (review under load: 2.5–19 % `immediate` first), `b1` «fs.write then fs.close
+   in the same tick» with `w.txt` (2026-11-29, 300 runs under load: close first 168, write first 131,
+   EBADF + 0 B 1), hook matrix «Writable async _destroy callback» (6 of 1200), `w1` `win-4.out` 0 B or
+   the first 1024 B (0 B: review 1/300 sequential, 6/300 at 20 parallel; 12/300 sequential at load
+   >100). The rifty column runs the hosts' own process setup (`installProcessGlobals`: rifty's
+   `process` global, `Promise.prototype.then` patched), one `process` for the program and the core,
+   its lifecycle (uncaught dispatch, fatal report, `beforeExit`, exit code) run by rifty's lifecycle
+   code over Node's event loop. What stays Node's (8c re-proves each per host): the event loop,
+   timers, microtasks, and the host globals the bindings capture — `AbortController`/`AbortSignal`
+   (their `EventTarget`), `ReadableStream`, `WritableStream`, the queuing strategies, `TextEncoder`,
+   `Blob`, `SharedArrayBuffer`, `queueMicrotask`.
+   Proven: the core on Node's bindings equals live Node on every row; on rifty's it equals that on
+   every row but the pinned ones, each with its owner: 5 (`runtime-js/fs-writev-fsync`), AL,
+   `runtime-js/next-tick-order-as-node` (the tick-vs-promise-job order: `t1`),
+   `runtime-js/post-guest-paths-use-replaceable-intrinsics`, `runtime-js/fs-io-turn-failed-submit-end-step`,
    `runtime-js/events-static-surface`, `runtime-js/browser-host-realm-uncaught-fatal-report`,
    `runtime-js/process-versions-node-honesty`, `runtime-js/inspect-default-format-gaps`,
-   `runtime-js/file-url-host-error-platform`. Rows of landed owners 1, 2, 3, 4 are equal, not pinned (4b's
-   rows are all Workbench, not run). A pinned row that turns equal is red until
-   its pin goes; every program and case is run or in `NOT_RUN` with its reason. → I1–I7, I9, I10
+   `runtime-js/file-url-host-error-platform`. Rows of landed owners 1, 2, 3, 4 are equal, not pinned
+   (4b's rows are all Workbench, not run). A pinned row that turns equal is red until its pin goes;
+   every program and case is run or in `NOT_RUN` with its reason. → I1–I7, I9, I10
 5. Not wired: `check:arch` `node-stream-core-has-no-production-importer` (a product importer is
    red). 0 B on every artifact, measured on HEAD against its merge-base with main (worktrees at
    equal-length paths): every file of `packages/*/dist`, `tools/shadow-registry/dist`,
@@ -137,8 +149,9 @@ red here: the PR merging second drops it (unit 4, PR #468: its 3 pins dropped at
 
 The oracle is live Node v24.16.0 and Node's own bindings, per row (Acceptance 4). RED targets,
 pinned with owner: `b1` writev types and `m5` member types (5); `m9` three
-stopping-listener rows (AL); `p1` 16 rows (post-guest intrinsics, fatal report); `p2`, `e1`–`e4`,
-`m10` 16 rows (`runtime-js/events-static-surface`); `p3` 2 (inspect); `p4` 1 (identity); `f1` 1.
+stopping-listener rows (AL); `t1` 4 (tick order); `p1` 30 rows (post-guest intrinsics 27, fatal
+report 2, the fs end step 1); `p2`, `e1`–`e4`, `m10` 16 rows (`runtime-js/events-static-surface`); `p3` 2
+(inspect); `p4` 1 (identity); `f1` 1.
 
 ## Out of scope
 
