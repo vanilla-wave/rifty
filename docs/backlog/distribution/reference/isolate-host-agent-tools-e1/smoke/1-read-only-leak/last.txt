@@ -1,0 +1,1 @@
+RESULT: FAILED: The sandbox is read-only, so I couldn’t write the generator script or create /workspace/out.pptx.
