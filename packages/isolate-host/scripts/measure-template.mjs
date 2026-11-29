@@ -7,7 +7,8 @@
  *
  * `<artifact>`: a `produceDependencySnapshot` artifact; the generators dir holds `<kind>.cjs`
  * files run as `node <file> out.<kind>` (default: `tests/fixtures/template`, the four
- * libraries' generators). Medians; the smallest `memoryLimitMb` by 4 MiB bisection.
+ * libraries' generators). Each timed row: median, then [min–p95–max] over `--n` samples (default
+ * 5); the smallest `memoryLimitMb` by 4 MiB bisection (`--no-least` skips it).
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,6 +26,17 @@ const repeat = Number(flag('--repeat') ?? 0);
 // (`poolReruns`) and the workers' RSS.
 const concurrent = Number(flag('--concurrent') ?? 0);
 const rounds = Number(flag('--rounds') ?? 10);
+// `--file F`: the file the concurrent runs exec (default pdf.cjs; `empty.cjs` is an empty file).
+const concurrentFile = flag('--file') ?? 'pdf.cjs';
+const n = Number(flag('--n') ?? 5);
+/** `--x` given: removed from `argv`. */
+const bool = (name) => argv.includes(name) && argv.splice(argv.indexOf(name), 1).length === 1;
+const noLeast = bool('--no-least');
+// `--phases`: under the `scripts/exec-phases/consumer.mjs` preload, where each concurrent `exec`'s
+// time goes (its events in the preload's dir; the breakdown printed).
+const phases = bool('--phases');
+const probe = globalThis.__riftyPhases;
+if (phases && probe === undefined) throw new Error('--phases needs the exec-phases preload');
 // `default` (0): no `memoryLimitMb`, the sandbox's own default.
 const limits = (flag('--limits') ?? '')
   .split(',')
@@ -37,7 +49,12 @@ if (artifactPath === undefined)
 if (typeof gc !== 'function') throw new Error('run with node --expose-gc');
 const { createSandbox, poolReruns, registerTemplate } = await import('../dist/index.js');
 const MiB = 2 ** 20;
-const median = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+const sorted = (xs) => [...xs].sort((a, b) => a - b);
+const median = (xs) => sorted(xs)[xs.length >> 1];
+/** Nearest-rank p95. */
+const p95 = (xs) => sorted(xs)[Math.ceil(0.95 * xs.length) - 1];
+const spread = (xs) =>
+  `${ms(median(xs))} [${ms(Math.min(...xs))}–${ms(p95(xs))}–${ms(Math.max(...xs))}, n ${xs.length}]`;
 const time = async (fn) => {
   const t = performance.now();
   await fn();
@@ -65,7 +82,7 @@ row('`registerTemplate` again (same bytes)', ms(await time(() => registerTemplat
 // Every option at its default: `maxFsBytes` 64 MiB of the agent's own files, the template on top.
 const open = () => createSandbox({ template });
 const creates = [];
-for (let i = 0; i < 5; i++) {
+for (let i = 0; i < n; i++) {
   let sb;
   creates.push(
     await time(async () => {
@@ -74,7 +91,7 @@ for (let i = 0; i < 5; i++) {
   );
   await sb.destroy();
 }
-row('`createSandbox({ template })`', ms(median(creates)));
+row('`createSandbox({ template })`', spread(creates));
 
 // Idle memory per sandbox: heap + ArrayBuffers over a settled idle level, 4 sandboxes.
 const settle = async () => {
@@ -112,11 +129,17 @@ if (concurrent > 0) {
       ),
     );
   const boxes = await Promise.all(Array.from({ length: concurrent }, () => open()));
-  const pdf = readFileSync(join(gens, 'pdf.cjs'));
-  for (const b of boxes) await b.writeFile('/workspace/pdf.cjs', pdf);
+  const file = concurrentFile;
+  const bytes = file === 'empty.cjs' ? '' : readFileSync(join(gens, file));
+  const args = [`out.${file.slice(0, -4)}`];
+  for (const b of boxes) await b.writeFile(`/workspace/${file}`, bytes);
+  // One round first, not counted: the workers' spawn and their first compile of the bundle.
+  await Promise.all(boxes.map((b) => b.exec(file, { args })));
   let peakRss = 0;
+  let peakOwn = 0;
   let sampling = false;
   const sampler = setInterval(() => {
+    peakOwn = Math.max(peakOwn, process.memoryUsage.rss());
     if (sampling) return;
     sampling = true;
     void workersRss().then((mb) => {
@@ -127,21 +150,32 @@ if (concurrent > 0) {
   const lat = [];
   let lost = 0;
   const rerunsBefore = poolReruns();
+  const elu = performance.eventLoopUtilization();
+  const from = probe?.events.length ?? 0;
+  let k = 0;
   for (let round = 0; round < rounds; round++)
     await Promise.all(
       boxes.map(async (b) => {
+        const id = k++;
+        probe?.emit(undefined, 'exec', { k: id });
         const t = performance.now();
-        const r = await b.exec('pdf.cjs', { args: ['out.pdf'] });
+        const r = await b.exec(file, { args });
         lat.push(performance.now() - t);
+        probe?.emit(undefined, 'done', { k: id });
         if (r.exitCode !== 0 || r.stateRefused !== undefined || r.termination !== undefined) lost++;
       }),
     );
   clearInterval(sampler);
+  const busy = performance.eventLoopUtilization(elu).utilization;
   const reruns = poolReruns() - rerunsBefore;
   console.log(
-    `${concurrent} at once, ${rounds} rounds: exec median ${ms(median(lat))}, max ${ms(Math.max(...lat))}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, workers' RSS peak ${peakRss.toFixed(0)} MiB`,
+    `${concurrent} at once, ${file}, ${rounds} rounds: exec ${spread(lat)}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, workers' RSS peak ${peakRss.toFixed(0)} MiB, your RSS peak ${(peakOwn / MiB).toFixed(0)} MiB, your event loop busy ${(busy * 100).toFixed(0)} %`,
   );
   await Promise.all(boxes.map((b) => b.destroy()));
+  if (phases) {
+    const { breakdown } = await import('./exec-phases/breakdown.mjs');
+    console.log(breakdown(probe.events.slice(from), probe.rx, probe.dir));
+  }
   process.exit(0);
 }
 
@@ -172,23 +206,23 @@ if (repeat > 0) {
   process.exit(0);
 }
 const writes = [];
-for (let i = 0; i < 7; i++)
+for (let i = 0; i < n; i++)
   writes.push(await time(() => sb.writeFile(`/workspace/w${i}.bin`, new Uint8Array(10 * 1024))));
-row('host `writeFile` 10 KiB', ms(median(writes)));
+row('host `writeFile` 10 KiB', spread(writes));
 const reads = [];
-for (let i = 0; i < 7; i++) reads.push(await time(() => sb.list('/node_modules')));
-row('host `list(/node_modules)`', ms(median(reads)));
+for (let i = 0; i < n; i++) reads.push(await time(() => sb.list('/node_modules')));
+row('host `list(/node_modules)`', spread(reads));
 
-const execs = async (file, args, n, memoryLimitMb) => {
+const execs = async (file, args, count, memoryLimitMb) => {
   const out = [];
   let last;
-  for (let i = 0; i < n; i++)
+  for (let i = 0; i < count; i++)
     out.push(
       await time(async () => {
         last = await sb.exec(file, { args, memoryLimitMb });
       }),
     );
-  return { ms: median(out), last };
+  return { ms: out, last };
 };
 const ok = (r) => r.exitCode === 0 && r.stateRefused === undefined && r.termination === undefined;
 /** The smallest `memoryLimitMb` (4 MiB steps) the run passes with. */
@@ -206,18 +240,19 @@ const least = async (file, args) => {
 
 await sb.writeFile('/workspace/empty.js', '');
 await execs('empty.js', [], 1);
-const empty = await execs('empty.js', [], 5);
-row('warm `exec` of an empty file', ms(empty.ms));
-row('least `memoryLimitMb`, empty file', `${await least('empty.js', [])}`);
+const empty = await execs('empty.js', [], n);
+row('warm `exec` of an empty file', spread(empty.ms));
+if (!noLeast) row('least `memoryLimitMb`, empty file', `${await least('empty.js', [])}`);
 for (const name of readdirSync(gens)
   .filter((n) => n.endsWith('.cjs') && n !== 'resolve.cjs')
   .sort()) {
   const kind = name.slice(0, -4);
   await sb.writeFile(`/workspace/${name}`, readFileSync(join(gens, name)));
-  const r = await execs(name, [`out.${kind}`], 3);
+  await execs(name, [`out.${kind}`], 1);
+  const r = await execs(name, [`out.${kind}`], n);
   if (!ok(r.last)) throw new Error(`${name}: ${JSON.stringify(r.last)}`);
-  row(`warm \`exec\` of ${name}`, ms(r.ms));
-  row(`least \`memoryLimitMb\`, ${name}`, `${await least(name, [`out.${kind}`])}`);
+  row(`warm \`exec\` of ${name}`, spread(r.ms));
+  if (!noLeast) row(`least \`memoryLimitMb\`, ${name}`, `${await least(name, [`out.${kind}`])}`);
 }
 // Your process during one `exec` of pdf.cjs: its peak (heap + ArrayBuffers over the idle level)
 // and the longest gap of a 1 ms timer (the event loop blocked by encoding / decoding the state).
