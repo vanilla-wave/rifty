@@ -93,6 +93,8 @@
     "packages/isolate-guest/src/guest/node-blob/generated/sources.json",
     "packages/isolate-guest/src/guest/node-event-target/generated/node-event-target.d.ts",
     "packages/isolate-guest/src/guest/node-event-target/generated/sources.json",
+    "packages/io/src/events/generated/node-events.d.ts",
+    "packages/io/src/events/generated/sources.json",
     "packages/runtime-js/src/builtins/fetch/generated/classes.d.ts",
     "packages/runtime-js/src/builtins/fetch/generated/sources.json",
     "packages/runtime-js/src/builtins/url-legacy/generated/legacy.d.ts",

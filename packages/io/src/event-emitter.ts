@@ -44,7 +44,8 @@ interface EventEmitterConstructor {
     options?: { signal?: AbortSignal },
   ): Promise<unknown[]>;
   on(emitter: unknown, name: string | symbol, options?: object): AsyncIterableIterator<unknown[]>;
-  addAbortListener(signal: AbortSignal, listener: (event: Event) => void): Disposable;
+  /** Node's `Disposable` (`[Symbol.dispose]()`); typed without the `esnext.disposable` lib a consumer may lack. */
+  addAbortListener(signal: AbortSignal, listener: (event: Event) => void): object;
   getEventListeners(emitter: unknown, name: string | symbol): Listener[];
   getMaxListeners(emitter: unknown): number;
   setMaxListeners(n?: number, ...targets: unknown[]): void;
