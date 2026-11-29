@@ -43,9 +43,9 @@ ready set adds beyond those lines.
   rows «Killed run …» (writes rolled back, Node keeps them), «End state over `maxFsBytes` …»
   (result + `stateRefused`, files as before), «State too large …», «`import()` in source compiled
   by `vm`» (`stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_CAPTURE'`); the user had to ask «Я понимаю,
-  что сейчас файлы исчезнут?» (goal Decisions 2026-11-25); E2B's LLM example tool returns
-  `execution.text or "".join(execution.logs.stdout)` — no status at all
-  (https://docs.e2b.dev/quickstart/connect-llms); Anthropic: «Write instructive error messages. Instead of
+  что сейчас файлы исчезнут?» (goal Decisions 2026-11-25); E2B's OpenAI example tool returns
+  `execution.text or "".join(execution.logs.stdout)` — no error, no stderr (its JS example also
+  destructures `error`; https://docs.e2b.dev/quickstart/connect-llms); Anthropic: «Write instructive error messages. Instead of
   generic errors such as "failed", include what went wrong and what Claude should try next.»
   (https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls).
 - Against: a function of five typed fields, ~30 lines; deliverable as one helper exported by
