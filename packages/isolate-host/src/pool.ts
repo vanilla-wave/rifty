@@ -27,6 +27,8 @@ const WORKER_ENTRY = fileURLToPath(new URL('../dist/child.js', import.meta.url))
 /** How long a closed result channel waits for the worker's own exit to explain it. */
 export const CHANNEL_END_GRACE_MS = 50;
 const MAX_CALL_ID = 2 ** 32 - 1;
+/** Write failures of a stdin whose worker is gone (`Worker.#stdinFailed`). */
+const WORKER_GONE = new Set(['EPIPE', 'ECONNRESET', 'ECANCELED']);
 
 export type Termination = 'timeout' | 'memory';
 export interface Result {
@@ -214,8 +216,7 @@ class Worker {
     child.unref();
     const stdin = child.stdin as (Socket & NodeJS.WritableStream) | null;
     stdin?.unref();
-    // A worker that died meanwhile surfaces through 'exit', not an EPIPE.
-    stdin?.on('error', () => {});
+    stdin?.on('error', () => this.#stdinFailed());
     const frames = child.stdio[FRAME_CHANNEL_FD] as (Socket & NodeJS.ReadableStream) | null;
     frames?.unref();
     frames?.on('error', () => {});
@@ -283,6 +284,27 @@ class Worker {
     this.pool.settleWorker(this);
   }
 
+  /**
+   * The worker's stdin failed: destroyed, the worker reads its end and dies. A worker
+   * that died meanwhile surfaces through its exit: its end of the pipe closed (EPIPE,
+   * ECONNRESET), or ours closed at its exit (no error, or a pending write ECANCELED).
+   * Any other failure is the consumer's write: this worker ends as lost with it named,
+   * and `cut` — a call whose request did not reach it whole — rejects with it.
+   */
+  #stdinFailed(cut?: Call): void {
+    const error = this.child.stdin?.errored as NodeJS.ErrnoException | null | undefined;
+    if (error == null || WORKER_GONE.has(String(error.code))) return;
+    if (this.ended === undefined) {
+      this.ended = { lost: `after its stdin failed (${error.message})` };
+      this.kill();
+    }
+    cut?.rejectWith(
+      cut.lost === undefined
+        ? error
+        : lostError(`${cut.lost}; its rerun could not be sent (${error.message})`),
+    );
+  }
+
   send(request: WorkerRequest): void {
     this.child.stdin?.write(`${JSON.stringify(request)}\n`);
   }
@@ -291,7 +313,8 @@ class Worker {
    * Send `call` here. Everything that can throw — the request, a sandbox run's state —
    * is built before the call is registered, so a throw leaves no phantom call (no slot,
    * no waiter). A write that throws after registration (half a line on the wire) ends
-   * this worker as lost and rethrows: the caller rejects the call with that error.
+   * this worker as lost and rethrows: the caller rejects the call with that error. A
+   * write that fails later rejects it in `#stdinFailed`.
    */
   place(call: Call): void {
     const { code, memoryLimitMb, maxOutputBytes, sandbox } = call.spec;
@@ -321,25 +344,32 @@ class Worker {
     this.calls.set(call.id, call);
     this.running.set(call.id, call);
     const stdin = this.child.stdin;
+    // Called back once the request's last byte is handed to the OS, or with a failure.
+    const sent = (error?: Error | null) => error && this.#stdinFailed(call);
     try {
       if (state === undefined) {
-        stdin?.write(`${line}\n`);
+        stdin?.write(`${line}\n`, sent);
         return;
       }
       // The same JSON line, written in pieces: the state's base64 never becomes one string
-      // (the consumer's memory per run, ADR-0568 §6).
+      // (the consumer's memory per run, ADR-0568 §6). Pieces as bytes: Node's `writev` of
+      // queued strings refuses (`ENOBUFS`) past INT_MAX / 3 chars (~683 MiB, four ~136 MiB
+      // states placed at once); queued buffers have no such bound.
       const at = line.lastIndexOf('""}}');
       stdin?.write(line.slice(0, at + 1));
       const step = 3 << 20; // a multiple of 3: the pieces join into one base64 text
       for (let from = 0; from < state.byteLength; from += step)
         stdin?.write(
           Buffer.from(
-            state.buffer,
-            state.byteOffset + from,
-            Math.min(step, state.byteLength - from),
-          ).toString('base64'),
+            Buffer.from(
+              state.buffer,
+              state.byteOffset + from,
+              Math.min(step, state.byteLength - from),
+            ).toString('base64'),
+            'latin1',
+          ),
         );
-      stdin?.write('"}}\n');
+      stdin?.write('"}}\n', sent);
     } catch (error) {
       // Half a line on the wire: this worker can read no further request. It ends as lost
       // (its other calls rerun); this call rejects with the error, no rerun (the caller's).
