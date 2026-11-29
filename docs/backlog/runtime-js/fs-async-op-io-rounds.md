@@ -57,15 +57,17 @@ The manager's reading, not the user's words:
   the operation's first host turn is too late in rifty (unit 7's Acceptance 5a; that work has not
   landed on main — its section comes to this item with its PR). The premise does **not** hold for
   this item's own rows, which the manager's message did not put before the user: the first table
-  row above (a buffer mutated in a `setImmediate` after the call: Node writes the mutated bytes,
-  rifty the bytes as they were at the call — `docs/public/compat/fs.md` «Buffer mutated while an
-  async write is pending» ⚠️, declared, no test pins it) and `writeFile` followed by
+  row above, and callback `appendFile` with it (a buffer mutated in a `setImmediate` after the
+  call: Node writes the mutated bytes, rifty the bytes it read when its operation turn ran, before
+  the immediate — `docs/public/compat/fs.md` «Buffer mutated while an async write is pending» ⚠️,
+  declared, no test pins it) and `writeFile` followed by
   `process.exit()` in one tick (Node leaves the file empty, rifty writes the data —
   `docs/public/compat/fs.md` «Async completion turn» ⚠️). Those are differences in file content,
   declared since PR #468; whether the «ок» covers them is the user's to say — asked 2026-11-29.
-- The other table rows are not rows of this ceiling: row 2 is stale (callback `appendFile` exists
-  since PR #468), row 3 is a race in Node itself, row 4 (an open `WriteStream`) belongs to
-  `runtime-js/fs-write-stream-node-source`.
+- The other table rows: row 2 is stale — callback `appendFile` exists since PR #468 and runs
+  through the same single turn as callback `writeFile`, so it is in row 1's class (rifty's side not
+  re-measured); its `FileHandle.*` entries are still missing. Row 3 is a race in Node itself. Row 4
+  (an open `WriteStream`) belongs to `runtime-js/fs-write-stream-node-source`.
 - The rule for what may be declared under the ceiling is the manager's (unit 7's contract,
   Decisions): rifty never reports a result that contradicts what it did to the file or the fd.
 - Return condition, replacing «Trigger: unit 4 landing» above (unit 4 is done; the probe was not
@@ -76,4 +78,4 @@ The manager's reading, not the user's words:
 
 ## Challenge
 
-challenge: 2026-11-29 — the user's partial answer recorded; the premise shown to the user covered the `signal` case only (fresh reviewer, PR #493); premise critic when the question is taken up (README §Challenge)
+challenge: 2026-11-29 — the user's partial answer recorded; a fresh reviewer (PR #493) found that the premise quoted to the user fails for this item's own rows; premise critic when the question is taken up (README §Challenge)
