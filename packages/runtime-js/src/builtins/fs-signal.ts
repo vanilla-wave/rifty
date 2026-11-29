@@ -8,16 +8,15 @@
  * its bytes are delivered. A path read (no effect on the file): also at completion, before the
  * result is delivered; an error of the read after its open (`syscall: 'read'`) waits for that check,
  * as Node's comes after it; an open's error does not. Each check reads `aborted` as often as Node's.
- * Declared: an abort after the operation's turn is too late for a write or an fd read (Node's open
- * is its own round trip; backlog runtime-js/fs-async-op-io-rounds).
+ * Only checks: the operation is the caller's (`ioTurn`'s `Checks`), so a call without a signal runs
+ * as without this file. Declared: an abort after the operation's turn is too late for a write or an
+ * fd read (Node's open is its own round trip; backlog runtime-js/fs-async-op-io-rounds).
  */
 import { AbortError } from '../internal/abort-error.ts';
 import { Buffer, type Encoding } from './buffer.ts';
+import type { Checks } from './fs-io-turn.ts';
 
 type Signal = { aborted?: unknown; reason?: unknown } | null | undefined;
-type Outcome<T> = { readonly value: T } | { readonly error: unknown };
-/** An operation and its completion (`ioTurn`'s arguments). */
-export type Checked<T> = readonly [() => Outcome<T>, (outcome: Outcome<T>) => T];
 
 /** Node's `checkAborted`: an aborted signal's `AbortError`, its `reason` the cause; else null. */
 export function abortErrorOf(signal: unknown): AbortError | null {
@@ -27,25 +26,20 @@ export function abortErrorOf(signal: unknown): AbortError | null {
 
 type Read = { fd: boolean; promise: boolean; signal(): unknown; encoding(): unknown };
 
-/** A read over `r.signal()` (read when it runs). */
-export function checkedRead<T>(r: Read, read: () => T): Checked<T | string | Buffer> {
+/** A read's checks over `r.signal()` (read when its turn runs). */
+export function readChecks<T>(r: Read): Checks<T, T | string | Buffer> {
   let s: unknown;
-  return [
-    () => {
+  return {
+    before: () => {
       s = r.signal();
-      if (r.fd) {
-        if (!abortErrorOf(s)) return { value: read() };
-        const encoding = r.encoding() as Encoding | undefined;
-        return { value: encoding ? Buffer.alloc(0).toString(encoding) : Buffer.alloc(0) };
-      }
-      try {
-        return { value: read() };
-      } catch (error) {
-        if ((error as { syscall?: unknown } | null)?.syscall !== 'read') throw error;
-        return { error };
-      }
+      if (!r.fd || !abortErrorOf(s)) return undefined;
+      const encoding = r.encoding() as Encoding | undefined;
+      return { value: encoding ? Buffer.alloc(0).toString(encoding) : Buffer.alloc(0) };
     },
-    (outcome) => {
+    completion: (outcome) => {
+      const late =
+        'error' in outcome && (outcome.error as { syscall?: unknown })?.syscall === 'read';
+      if ('error' in outcome && (r.fd || !late)) throw outcome.error;
       // fs/promises checks after its open, after its fstat and before its read; lib/fs before its read.
       for (let i = r.fd ? 0 : r.promise ? 3 : 1; i > 0; i--) {
         const error = abortErrorOf(s);
@@ -54,31 +48,31 @@ export function checkedRead<T>(r: Read, read: () => T): Checked<T | string | Buf
       if ('error' in outcome) throw outcome.error;
       return outcome.value;
     },
-  ];
+  };
 }
 
 /**
- * A write over `r.signal()` (read when it runs): aborted, `open()` alone. fs/promises checks again
- * before its first write, its handle's view of the bytes read in between.
+ * A write's checks over `r.signal()` (read when its turn runs): aborted, `open()` alone, then
+ * `AbortError`. `again` is fs/promises' second check, before its first write, its handle's view of
+ * the bytes read in between.
  */
-export function checkedWrite<B extends { byteLength: number }>(
-  r: { promise: boolean; signal(): unknown },
-  prepare: () => B,
-  write: (bytes: B) => void,
-  open: () => void,
-): () => void {
-  return () => {
-    const s = r.signal();
-    const stop = (): void => {
-      const error = abortErrorOf(s);
-      if (!error) return;
-      open();
-      throw error;
-    };
-    stop();
-    const bytes = prepare();
-    if (r.promise && bytes.byteLength > 0) stop();
-    write(bytes);
+export function writeChecks(r: { promise: boolean; signal(): unknown }, open: () => void) {
+  let s: unknown;
+  const stop = (): undefined => {
+    const error = abortErrorOf(s);
+    if (!error) return undefined;
+    open();
+    throw error;
+  };
+  return {
+    before: () => {
+      s = r.signal();
+      return stop();
+    },
+    again: <B extends { byteLength: number }>(bytes: B): B => {
+      if (r.promise && bytes.byteLength > 0) stop();
+      return bytes;
+    },
   };
 }
 

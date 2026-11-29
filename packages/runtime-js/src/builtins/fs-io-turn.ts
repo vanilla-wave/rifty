@@ -21,8 +21,20 @@ import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
 
 const PromisePrimordial = Promise;
 
-/** `atCompletion` maps the value in the settling turn (a throw rejects): Node's last check (`fs-signal.ts`). */
-export function ioTurn<T, R = T>(operation: () => T, atCompletion?: (value: T) => R): Promise<R> {
+export type Outcome<T> = { readonly value: T } | { readonly error: unknown };
+/**
+ * Checks around an operation (`fs-signal.ts`), so the operation itself is the caller's function:
+ * `before` runs first in its turn (a result skips the operation; a throw is its error), `completion`
+ * maps its outcome in the settling turn (a throw rejects).
+ */
+export type Checks<T, R = T> = {
+  before?(): { readonly value: R } | undefined;
+  completion?(outcome: Outcome<T>): R;
+};
+/** An operation, or one with its checks (`ioTurn`'s arguments). */
+export type Turn<R> = (() => R) | readonly [() => unknown, Checks<unknown, R>?];
+
+export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Promise<R> {
   return new PromisePrimordial<R>((resolve, reject) => {
     const inFlight = inFlightIo();
     let submitted = true;
@@ -42,22 +54,27 @@ export function ioTurn<T, R = T>(operation: () => T, atCompletion?: (value: T) =
     };
     const turn = setImmediate(() => {
       submitted = false;
-      let settle: () => void;
+      let early: { readonly value: R } | undefined;
+      let outcome: Outcome<T>;
       try {
-        const value = operation();
-        settle = () => {
-          try {
-            resolve(atCompletion ? atCompletion(value) : (value as unknown as R));
-          } catch (error) {
-            reject(error);
-          }
-        };
+        early = checks?.before?.();
+        outcome = early ? { value: undefined as T } : { value: operation() };
       } catch (error) {
-        settle = () => reject(error);
+        outcome = { error };
       }
+      const settle = (): R => {
+        if (early) return early.value;
+        if (checks?.completion) return checks.completion(outcome);
+        if ('error' in outcome) throw outcome.error;
+        return outcome.value as unknown as R;
+      };
       cancelCompletion = queueIoCompletion(() => {
         inFlight.delete(end);
-        settle();
+        try {
+          resolve(settle());
+        } catch (error) {
+          reject(error);
+        }
       });
     });
     // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.

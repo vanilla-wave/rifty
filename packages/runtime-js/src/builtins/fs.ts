@@ -17,7 +17,7 @@ import { at, getOptions, readTwice, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver, optional } from './fs-callback.ts';
 import { Dir } from './fs-dir.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
-import { inTurn, ioTurn } from './fs-io-turn.ts';
+import { type Turn, inTurn, ioTurn } from './fs-io-turn.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
 import {
   type FdReadOptions,
@@ -26,7 +26,7 @@ import {
   checkedSliceBounds,
   readPositionOf,
 } from './fs-read-arguments.ts';
-import { type Checked, calledBack, checkedRead, checkedWrite, unaborted } from './fs-signal.ts';
+import { calledBack, readChecks, unaborted, writeChecks } from './fs-signal.ts';
 import { Dirent, type StatOptions, Stats } from './fs-stats.ts';
 import { closeStdin, readStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -1078,9 +1078,9 @@ export async function openAsBlob(p: PathLike, options?: { type?: string }): Prom
 }
 
 /** A promise form: Node's synchronous part (a throw rejects) at the call, its operation in its turn. */
-function promised<A extends unknown[], R>(parse: (...args: A) => (() => R) | Checked<R>) {
+function promised<A extends unknown[], R>(parse: (...args: A) => Turn<R>) {
   return (...args: A): Promise<R> => {
-    let turn: (() => R) | Checked<R>;
+    let turn: Turn<R>;
     try {
       turn = parse(...args);
     } catch (error) {
@@ -1093,16 +1093,18 @@ function promised<A extends unknown[], R>(parse: (...args: A) => (() => R) | Che
 /** Each async API's operation over its call-time record (`fs-arguments.ts`). */
 const op = {
   readFile: (r: ReturnType<typeof at.readFile>) =>
-    checkedRead(r, () =>
-      readFileSync(r.path as string, { flag: r.flag, encoding: r.encoding() as Encoding }),
-    ),
-  writeFile: (r: ReturnType<typeof at.writeFile>) =>
-    checkedWrite(
-      r,
-      () => (r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes),
-      (bytes) => writeFileSync(r.path as string, bytes, { flag: r.flag, mode: r.mode }),
-      () => closeSync(openSync(r.path as string, r.flag, r.mode)),
-    ),
+    [
+      () => readFileSync(r.path as string, { flag: r.flag, encoding: r.encoding() as Encoding }),
+      readChecks<string | Uint8Array>(r),
+    ] as const,
+  writeFile: (r: ReturnType<typeof at.writeFile>) => {
+    const checks = writeChecks(r, () => closeSync(openSync(r.path as string, r.flag, r.mode)));
+    const write = () => {
+      const bytes = r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes;
+      writeFileSync(r.path as string, checks.again(bytes), { flag: r.flag, mode: r.mode });
+    };
+    return [write, checks] as const;
+  },
   readdir: (r: ReturnType<typeof at.readdir>) => () => readdirSync(r.path, r),
   mkdir: (r: ReturnType<typeof at.mkdir>) => () => {
     mkdirSync(r.path, r);
@@ -1353,14 +1355,14 @@ export function writeFile(p: unknown, data: unknown, options: unknown, cb?: unkn
   const done = cbOf(cb || options);
   const r = at.writeFile(p, data, options, false);
   if (calledBack(r, done)) return;
-  deliver(done, ioTurn(op.writeFile(r)), true);
+  deliver(done, ioTurn(...op.writeFile(r)), true);
 }
 
 export function appendFile(p: unknown, data: unknown, options: unknown, cb?: unknown) {
   const done = cbOf(cb || options);
   const r = at.appendFile(p, data, options, false);
   if (calledBack(r, done)) return;
-  deliver(done, ioTurn(op.writeFile(r)), true);
+  deliver(done, ioTurn(...op.writeFile(r)), true);
 }
 
 export function rm(p: unknown, options: unknown, cb?: unknown): void {
