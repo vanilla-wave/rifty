@@ -366,9 +366,7 @@ readable.reduce(fn, init, {signal}) after a stopping listener => ABORT_ERR
     stdout: `a guest abort listener added after pipeline sees the source destroyed => threw TypeError
 listeners left on the signal after 10000 completed reduce({signal}) => listeners=n/a
 `,
-    // The location is the realm's: since PR #486 the throw runs in a nextTick callback (Readable
-    // defers on it as Node's), which the tick drain rethrows from the runtime's lifecycle module.
-    stderr: `Uncaught TypeError: cb is not a function (<dev-server>/packages/runtime-js/src/builtins/process-lifecycle-events.ts:<line>)
+    stderr: `Uncaught TypeError: cb is not a function (<dev-server>/packages/io/src/streams/pipeline.ts:<line>)
 `,
     output: null,
   },

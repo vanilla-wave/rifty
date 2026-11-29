@@ -41,6 +41,10 @@ const invocations: readonly NodeCliEvalInvocation[] = [
     "process.on('exit',()=>process.nextTick(()=>process.stdout.write('tick\\n')));process.exit(3)",
   ),
   evalRow(
+    'exiting-flag',
+    "process.stdout.write(String(process._exiting)+'\\n');process.on('exit',()=>{process.stdout.write(String(process._exiting)+'\\n');process._exiting=0;process.nextTick(()=>process.stdout.write('tick '+process._exiting+'\\n'))})",
+  ),
+  evalRow(
     'nexttick-non-function',
     "try{process.nextTick(5)}catch(e){process.stdout.write(e.code+' '+e.message+'\\n')}",
   ),

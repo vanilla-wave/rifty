@@ -97,6 +97,11 @@ export class NodeProcessExit {
     return this.#exiting;
   }
 
+  /** Node's `_exiting` setter: a guest may clear it (then `nextTick` queues again). */
+  set exiting(value: unknown) {
+    this.#exiting = Boolean(value);
+  }
+
   /** The first requested terminal; null while the process lives. */
   get terminal(): RiftyProcessExitSignal | null {
     return this.#terminal;
@@ -205,6 +210,15 @@ export function attachNodeProcessExit(process: object, exit: NodeProcessExit): v
     enumerable: false,
     configurable: false,
     writable: false,
+  });
+  // Node's own enumerable accessor; streams read it to run no step once exiting.
+  Object.defineProperty(process, '_exiting', {
+    get: () => exit.exiting,
+    set: (value: unknown) => {
+      exit.exiting = value;
+    },
+    enumerable: true,
+    configurable: true,
   });
 }
 

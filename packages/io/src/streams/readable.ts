@@ -35,7 +35,7 @@ import {
   initializeReadable,
   makeCallableStreamConstructor,
 } from './callable-constructor.ts';
-import { deferTick } from './defer-tick.ts';
+import { deferStep } from './defer-tick.ts';
 import { acquireReadableFromWeb } from './from-web-validation.ts';
 import { methodNotImplementedError } from './method-not-implemented.ts';
 
@@ -594,7 +594,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     const state = this._readableState;
     if (this.readMoreScheduled || state.reading || !autoRefillEligible(state)) return;
     this.readMoreScheduled = true;
-    deferTick(() => {
+    deferStep(() => {
       try {
         while (!state.reading && autoRefillEligible(state)) {
           const before = state.length;
@@ -610,7 +610,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   private scheduleReadable(): void {
     if (this.readableScheduled) return;
     this.readableScheduled = true;
-    deferTick(() => {
+    deferStep(() => {
       this.readableScheduled = false;
       const state = this._readableState;
       if (state.destroyed || state.errored || state.endEmitted) return;
@@ -621,7 +621,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   private requestEnd(): void {
     if (this.endScheduled) return;
     this.endScheduled = true;
-    deferTick(() => {
+    deferStep(() => {
       this.endScheduled = false;
       const state = this._readableState;
       if (
@@ -646,7 +646,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     const state = this._readableState;
     if (state.flowScheduled) return;
     state.flowScheduled = true;
-    deferTick(() => {
+    deferStep(() => {
       state.flowScheduled = false;
       this.flow();
     });
@@ -811,7 +811,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (err) state.errored = err;
     // Emit on next tick so synchronous chained `destroy(err)` calls can attach
     // listeners before the event fires (Node's `process.nextTick`).
-    deferTick(() => {
+    deferStep(() => {
       if (err) this.emit('error', err);
       this.emit('close');
     });
