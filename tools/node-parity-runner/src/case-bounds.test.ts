@@ -298,20 +298,4 @@ describe('in-realm case: a program that runs its own timed work declares longRun
       clock.mockRestore();
     }
   });
-
-  it(
-    'polls the drain on the host timer: a guest clearing timers by number cannot cancel it',
-    async () => {
-      await expect(
-        runInRifty(
-          {
-            stdin: [],
-            code: "setTimeout(() => { console.log('swept'); for (let i = 0; i < 10_000; i++) clearTimeout(i); }, 20);",
-          },
-          { caseTimeoutMs: 10_000 },
-        ),
-      ).resolves.toBe('swept\n');
-    },
-    HANG_GUARD_MS,
-  );
 });

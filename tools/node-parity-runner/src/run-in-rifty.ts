@@ -42,7 +42,6 @@ import type { NodeEntryBootstrapPayload } from '../../../packages/runtime-js/src
 import { setVmEngineOverride } from '../../../packages/runtime-js/src/builtins/vm/engine-config.ts';
 import { ensureVmEngineReady } from '../../../packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
 import {
-  activeRefs,
   awaitDrain,
   resetKeepalive,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
@@ -181,9 +180,6 @@ function disposePreservingFailure(
 
 /** Mirror worker bootstrap timers for one case, then restore the harness realm exactly. */
 function installCaseTimerGlobals(): () => void {
-  // The keepalive state captures the drain tick's timer on first use: take it while the
-  // global is still the host's (ADR-0152 §5), never the case's ref-counted `Timeout`.
-  activeRefs();
   const previous = TIMER_GLOBAL_KEYS.map((key) => ({
     key,
     descriptor: Object.getOwnPropertyDescriptor(globalThis, key),

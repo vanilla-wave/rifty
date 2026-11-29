@@ -92,8 +92,9 @@ terminate), removed after.
   `expectedPhysicalWorkers` constructions and exits only (whole case ≤ 2·N + 1 deadlines).
   REDs: `case-bounds.test.ts`. Same defect in the in-realm 1 s cap (PR #496's `g-child-stdio`,
   `g-http`, `g-net-server`: red at ~1.9 s while their own row timers run): such a case declares
-  `longRunning` and gets one fixed 120 s hang bound. Drain tick moved to the host timer in the
-  harness (keepalive state captured before the case's timer globals).
+  `longRunning` and gets one fixed 120 s hang bound. The drain tick stays as the product makes
+  it (`runtime-js/drain-tick-on-guest-visible-timer`): capturing the keepalive state early in the
+  harness hid the declared row `cases/fs/io-turn-replaced-bind.test.ts`.
 - Status: fixed by this item's PR (branch `t3/parity-drain-cap-reds`); delete on the manager's word after review.
 - Not this item: drain tick on a guest-visible timer (`runtime-js/drain-tick-on-guest-visible-timer`),
   product cap timing progressing work (`runtime-js/drain-cap-times-progressing-work`), per-child

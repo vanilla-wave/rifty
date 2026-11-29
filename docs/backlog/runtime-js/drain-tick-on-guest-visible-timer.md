@@ -15,7 +15,11 @@ ADR-0152 §5: "rifty's own internal drain-poll timer uses a host-side `setTimeou
 call. When that call comes after `installTimerGlobals()`, the captured function is rifty's
 `Timeout` wrapper:
 - parity harness realm: observed (tagged ref-site log, 2026-11-29: the drain tick's `ref` via
-  `timers.ts:78` ← `event-loop-keepalive.ts:381`);
+  `timers.ts:78` ← `event-loop-keepalive.ts:381`). The harness keeps the product's lazy order on
+  purpose: capturing the state before the case hides the declared row
+  `tools/node-parity-runner/cases/fs/io-turn-replaced-bind.test.ts` (a guest-replaced `bind` read
+  by the lazily made state). An in-realm case without stdin has no case deadline, so a guest id
+  sweep would hang its drain there too;
 - `kernel-worker-entry.ts:43-44` (`installTimerGlobals()` then `installEventLoopKeepalive()`,
   which does not touch the state): same order by code reading, not observed in Chromium.
 
