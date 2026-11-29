@@ -123,7 +123,7 @@ From alone to 8 at once (pdf): wall +5.1 s. Phases 1, 5 and 14 give +5.1 s of it
   its 4 calls' lines one after another through one stdin (stdin buffered at the last tail: 350 MB),
   each taking ~370 ms of that thread (phases 6, 9, 13 and the copies in 10, 12). The consumer's
   main thread's CPU per `exec` (`process.threadCpuUsage` over the rounds, D on): 945 ms alone (F,
-  empty), 1 041 at 4 (F, pdf), 908–975 at 8 (E2, F) — the timed spans are ~540 ms of it, the rest the
+  empty), 949–1 041 at 4 (H, F; pdf), 908–975 at 8 (E2, F) — the timed spans are ~540 ms of it, the rest the
   pipe I/O (117 MB out, 88 MB in, in 64 KiB pipe writes and reads) and GC. 8 × ~0.95 s ≈ 7.6 s of one
   thread per round: the 8-at-once median (7.4–8.6 s) is this thread's queue.
 - #488's 8-at-once median 7.6–7.8 s here (load 3–6, `--rounds 20`, PR #488) is this; macOS 2.9 s
@@ -200,11 +200,11 @@ Each row's runs (median ms; load1 before; the rest of the machine's CPU, cores):
 |---|---|---|
 | empty alone, probe | A 1 807 (3.76 ✗), F 1 817 (2.89; 2.45) | agree; F kept |
 | pdf alone | A probe 2 244 (2.87; 1.96), C no probe 2 164 (2.80; 1.22), table D / E 2 086 / 2 045 (n 15, serial `exec`s of one sandbox) | agree within the probe's ~4 % |
-| pdf 4 at once | A probe 5 143 (8.85 ✗), F probe 5 359 (2.89; 3.61), C no probe 5 070 (2.25; 0.90) | agree within spread (each run's min–max ~3.3–9.0 s) |
+| pdf 4 at once | A probe 5 143 (8.85 ✗), F probe 5 359 (2.89; 3.61), C no probe 5 070 (2.25; 0.90), H no probe 4 681 (2.71; 2.41) | agree within spread (each run's min–max ~3.3–9.0 s) |
 | pdf 8 at once | B probe 7 353 (2.84; 1.12), C 7 970 (2.93; 3.98), E2 8 602 (2.95; 3.43) | medians up to 1.25 s apart, inside each run's spread (4.7–11.9 s), in the order of the other work's CPU: the consumer's single thread is this row's bottleneck, so a core taken from it shows directly. Published as the range with that column, not one number |
 | xlsx 8 at once | B probe 7 883 (2.99; 1.34), C 8 697 (2.64; 2.55), F 8 638 (2.86; 1.96) | C and F agree; B quieter |
 | empty 8 at once | B probe 6 925 (2.74; 0.57), E2 8 115 (2.95; 4.37) | as pdf 8 |
-| table | D (2.97; 1.40), E (2.76; 3.74, after 11.8) | every row within the other's spread but xlsx: E 2 692 with a 9.3 s outlier, E ran it last as the machine's load climbed to 11.8 — E's xlsx discarded |
+| table | D (2.97; 1.40), E (2.76; 3.74, after 11.8), H (5.59 ✗; 2.85) | D and E: every row within the other's spread but xlsx — E 2 692 with a 9.3 s outlier, run last as the machine's load climbed to 11.8: discarded. H started above the rule (its 10-min wait ran out), discarded; it reads 0–6 % under D (pptx 7 %: 1 669 / 1 981 / 1 980 / 1 902 / 2 348). The xlsx row stands on D alone |
 
 The probe's own cost: pdf alone +4 % (2 244 vs 2 164); at 4 / 8 not separable from the other work's
 CPU (the probe runs were the quieter ones). Before #472 (`fcb7bbb31`, raw `runs/pre472-*`; not used):

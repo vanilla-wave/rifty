@@ -369,19 +369,19 @@ re-measured since:
 | | macOS | Linux (arm64 VM) | Linux x64 (WSL2) |
 |---|---|---|---|
 | artifact | 18.9 MiB | | 18.9 MiB |
-| `registerTemplate`, first / the same bytes again | 377 / 7 ms | 970 / 9 ms | 734–791 / 12–13 ms (3 processes) |
+| `registerTemplate`, first / the same bytes again | 377 / 7 ms | 970 / 9 ms | 734–791 / 12–13 ms (3 processes, one at load 5.6) |
 | the template's budget (on top of `maxFsBytes`) | 97 433 506 (92.9 MiB) | | |
 | `createSandbox({ template })` | 91 ms | 147 ms | 154 [144–179–179] ms, n 15; 2nd process 151 |
 | an idle sandbox in your process (heap + ArrayBuffers) | 86 MiB | 86 MiB | 86.3 MiB |
 | host `writeFile` 10 KiB / `list('/node_modules')` | 113 / 0.03 ms | 148 / 0.04 ms | 170 [165–188] / 0.03 ms, n 15; 2nd 165 / 0.03 |
-| warm `exec`: empty file / pdf / docx / pptx / xlsx generator | 596 / 763 / 757 / 880 / 1 007 ms | 1 405 / 1 201 / 2 041 / 1 224 / 1 403 ms | 1 729 / 2 086 / 2 069 / 2 044 / 2 500 ms, n 15 each, p95 2 085 / 2 786 / 2 300 / 2 429 / 2 655; 2nd process 1 710 / 2 045 / 2 030 / 2 030 / (xlsx under load: discarded) |
+| warm `exec`: empty file / pdf / docx / pptx / xlsx generator | 596 / 763 / 757 / 880 / 1 007 ms | 1 405 / 1 201 / 2 041 / 1 224 / 1 403 ms | 1 729 / 2 086 / 2 069 / 2 044 / 2 500 ms, n 15 each, p95 2 085 / 2 786 / 2 300 / 2 429 / 2 655; 2nd process 1 710 / 2 045 / 2 030 / 2 030 / (xlsx: the machine's load rose to 11.8, discarded); a 3rd at load 5.6 (discarded) 1 669 / 1 981 / 1 980 / 1 902 / 2 348 |
 | your process during one `exec` (pdf): peak over idle / longest event-loop stall | 406 MiB / 80 ms | 157 MiB / 122 ms | 129 MiB / 214 ms |
-| 4 sandboxes running pdf at once, 10 rounds: `exec` median / max, workers' RSS peak | 1 657 / 1 999 ms, 2.4 GiB | 2 638 / 3 235 ms, 2.3 GiB | 5 070 [3 340–6 126–6 767] ms, n 40, workers 1.8 GiB, your process 1.5 GiB, 0 reruns, 0 lost (rest of the machine 0.9 cores) |
+| 4 sandboxes running pdf at once, 10 rounds: `exec` median / max, workers' RSS peak | 1 657 / 1 999 ms, 2.4 GiB | 2 638 / 3 235 ms, 2.3 GiB | 5 070 [3 340–6 126–6 767] and 4 681 [3 465–6 101–6 651] ms, n 40 each (rest of the machine 0.9 / 2.4 cores), workers 1.8–2.1 GiB, your process 1.5 GiB, 0 reruns, 0 lost |
 | 8 at once: the same | 2 931 / 3 551 ms, 4.3 GiB | 6 000 / 8 039 ms, 2.9 GiB | 7 970 [5 267–9 989–10 391] and 8 602 [5 696–11 126–11 882] ms, n 80 each (rest of the machine 4.0 / 3.4 cores; 7 353 under the phase probe at 1.1), workers 3.5–4.1 GiB, your process 2.5 GiB, 0 reruns, 0 lost |
 | 4 / 8 at once running xlsx | | | 5 588 [4 136–6 592–6 889] ms, n 40 / 8 697 [5 979–11 380–12 665] and 8 638 [6 134–10 392–11 093] ms, n 80; workers 2.1 / 4.2 GiB, your process 1.4 / 2.2–2.3 GiB, 0 reruns, 0 lost |
-| your process's main thread: CPU per `exec` / event loop busy, alone; 8 at once | | | 0.95 s (empty) / 57–66 %; 0.91–0.98 s / 89–95 % |
+| your process's main thread: CPU per `exec` / event loop busy, alone; 4 at once; 8 at once | | | 0.95 s (empty) / 57–66 %; 0.95–1.04 s / 84–90 %; 0.91–0.98 s / 89–95 % |
 | smallest `memoryLimitMb` one run passes with (4 MiB steps): empty / pdf / docx / pptx / xlsx | 212 / 216 / 224 / 220 / 220 | 188 / 196 / 196 / 200 / 200 | 188 / 196 / 196 / 196 / 200 (one bisection) |
-| runs that lost their files, 100 each: at the default `memoryLimitMb`, empty / pdf / docx / pptx / xlsx | 0 / 0 / 0 / 0 / 0 | not run | not run (0 of the 1 040 concurrent runs above) |
+| runs that lost their files, 100 each: at the default `memoryLimitMb`, empty / pdf / docx / pptx / xlsx | 0 / 0 / 0 / 0 / 0 | not run | not run (0 of the 995 concurrent runs of this column's series) |
 | the same, empty / pdf / xlsx, at 224 / 256 (two series) / 320 / 384 | 0 / pdf 5, then 0 / 0 / 0 | not run | not run |
 
 On Linux x64 the consumer's one thread sets these numbers: each `exec` costs it ~0.95 s of CPU
@@ -400,7 +400,7 @@ re-measured on macOS — and an `ENOBUFS` writing states to a worker, then swall
 stdin write is bytes, and a refused one ends the worker with its failure named, compat row «A
 request the worker's stdin refuses»). linux-x64 (WSL2, 20 CPUs, load 3–6,
 `--rounds 20`, PR #488, 2026-11-29): 0 reruns of 160 at 8 at once and of 80 at 4, before the change
-and after it; `exec` median 7.6 / 5.2 s; this table's x64 column: 0 of 1 040. Your process during 8 runs at once: 3.8–4.7 GiB on macOS (same review).
+and after it; `exec` median 7.6 / 5.2 s; this table's x64 column: 0 of 995. Your process during 8 runs at once: 3.8–4.7 GiB on macOS (same review).
 
 Deferred, so these numbers fall later without a change to this API: a template layer kept out of
 the sandbox's state (backlog `distribution/isolate-host-sandbox-template-layer`), a live isolate
