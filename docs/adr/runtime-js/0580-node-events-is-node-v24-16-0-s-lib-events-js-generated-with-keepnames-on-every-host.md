@@ -68,9 +68,11 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    The table (`BINDING_TABLE`) names each entry's kind — `captured` host value, `registry`
    module, hand-written `rifty` — and a committed mutation runner
    (`packages/runtime-js/tests/node-events-binding-mutants.test.ts`, over rifty's real modules)
-   derives each binding's mutants from its kind and the `process` forwards and fails on a
-   survivor (30 killed, 0 survive); io's `node-events-bindings.test.ts` holds identity, the
-   loader and the host-side fallback.
+   mutates every binding — a `registry` entry by its kind (derived from the table), the `process`
+   forwards and every `captured`/hand-written entry by its own list (a new one without a list makes
+   the runner throw) — over rows held to expected values, and fails on a survivor (30 killed,
+   0 survive); io's `node-events-bindings.test.ts` holds identity, the loader and the host-side
+   fallback's rows and mutants.
 4. **Internal consumers.** `NodeProcess#removeAllListeners` and `Worker#removeAllListeners` overrides
    (and `worker-reference.ts` `removeAll`) are deleted: they re-applied by hand the `'removeListener'`
    effect Node's file has (ADR-0446 §1, `events-remove-all-listeners-remove-listener-event` kill
