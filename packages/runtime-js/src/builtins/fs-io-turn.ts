@@ -40,7 +40,6 @@ export function ioTurn<T, R = T>(operation: () => T, atCompletion?: (value: T) =
         // Its callback would have had it; there is none now.
       }
     };
-    inFlight.add(end);
     const turn = setImmediate(() => {
       submitted = false;
       let settle: () => void;
@@ -61,6 +60,8 @@ export function ioTurn<T, R = T>(operation: () => T, atCompletion?: (value: T) =
         settle();
       });
     });
+    // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.
+    inFlight.add(end);
   });
 }
 
