@@ -193,3 +193,46 @@ describe('WebAssembly streaming entry points: Node shape, named gap', () => {
     }).toEqual(expected());
   });
 });
+
+/**
+ * The guest wires ADR-0529's hold to its own `WebAssembly` (rifty accounting, not a Node
+ * oracle): the runtime's ref count, read by guest code right before and after each call, grows
+ * by one per call that starts a compile job and not at all for one V8 settles inside the call.
+ * Release and drain order: `runtime-js` `host-async-keepalive.test.ts`.
+ */
+const ACCOUNTING = `const STATE = Symbol.for('rifty.runtime-js.event-loop-keepalive.v1');
+const refs = () => globalThis[STATE]?.refCount ?? 0;
+const tiny = moduleBytes({ functions: 1, adds: 1 });
+const delta = (call) => { const before = refs(); call().catch(() => {}); return refs() - before; };
+console.log('held', [
+  () => WebAssembly.compile(tiny),
+  () => WebAssembly.instantiate(tiny, {}),
+  () => WebAssembly.instantiate(new WebAssembly.Module(tiny)),
+  () => WebAssembly.compile(5),
+].map(delta).join(' '));`;
+
+describe('the guest holds its own WebAssembly calls (ADR-0529 accounting)', () => {
+  it('sandbox exec', async () => {
+    const sb = await createSandbox();
+    try {
+      await sb.writeFile(FILE, source(ACCOUNTING));
+      const r = await sb.exec(FILE);
+      expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({
+        stdout: 'held 1 1 0 0\n',
+        stderr: '',
+        exitCode: 0,
+      });
+    } finally {
+      await sb.destroy();
+    }
+  });
+
+  it('runCode', async () => {
+    const r = await runCode(source(ACCOUNTING));
+    expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({
+      stdout: 'held 1 1 0 0\n',
+      stderr: '',
+      exitCode: 0,
+    });
+  });
+});
