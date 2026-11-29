@@ -12,7 +12,7 @@ for (const executablePath of [process.argv[2], undefined]) {
     return await new Promise((resolve) => {
       const w = new Worker(url);
       w.onmessage = (m) => resolve(m.data);
-      w.onerror = (e) => resolve('worker error ' + e.message);
+      w.onerror = (e) => resolve(`worker error ${e.message}`);
     });
   }, code);
   console.log(JSON.stringify({ version: browser.version(), page: pageRow, worker: workerRow }));

@@ -1,4 +1,4 @@
-import { readRuntimeGlobal } from '../internal/worker-globals.ts';
+import { readRuntimeGlobal } from './worker-globals.ts';
 
 const reflectDefinePropertyPrimordial = Reflect.defineProperty;
 const reflectDeletePropertyPrimordial = Reflect.deleteProperty;

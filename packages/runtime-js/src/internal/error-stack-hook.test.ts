@@ -57,7 +57,8 @@ describe("the realm default's header equals live Node's ErrorPrepareStackTrace",
 // A production realm can hold two bundles' copies of these modules (kernel worker + node-entry).
 describe('a second module copy in the same realm', () => {
   it('reads the same kIsNodeError', async () => {
-    const copy = (await import('../../../io/src/errors.ts?second-copy')) as {
+    const specifier = '../../../io/src/errors.ts?second-copy';
+    const copy = (await import(/* @vite-ignore */ specifier)) as {
       kIsNodeError: symbol;
     };
     expect(copy.kIsNodeError).toBe(kIsNodeError);
@@ -65,7 +66,8 @@ describe('a second module copy in the same realm', () => {
 
   it("delegates to the first copy's owner (ADR-0450 accessor installed by either)", async () => {
     const before = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
-    const copy = (await import('./error-stack-hook.ts?second-copy')) as {
+    const specifier = './error-stack-hook.ts?second-copy';
+    const copy = (await import(/* @vite-ignore */ specifier)) as {
       readPrepareStackTrace: () => unknown;
     };
     try {

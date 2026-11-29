@@ -9,6 +9,7 @@ import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.t
 import { setSameRealmWorkerModuleImporter } from '../builtins/worker_threads.ts';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
@@ -21,7 +22,6 @@ import {
 import { ModuleLoadError } from './errors.ts';
 import { type TransformResult, transformEsm } from './esm-ast.ts';
 import { type TransformSourceHook, executeEsm, requireEsm } from './esm-job.ts';
-import { NODE_EVAL_CJS_BINDINGS } from './node-process-globals.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import { refuseRequireEsm } from './require-esm-refusal.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';

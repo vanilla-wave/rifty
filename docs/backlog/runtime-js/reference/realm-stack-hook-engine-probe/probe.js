@@ -11,8 +11,8 @@
   const P = function ErrorPrepareStackTrace(e, t) {
     return (
       (e.name === undefined ? 'Error' : String(e.name)) +
-      (e.message ? ': ' + e.message : '') +
-      (t.length ? '\n    at ' + t.join('\n    at ') : '')
+      (e.message ? `: ${e.message}` : '') +
+      (t.length ? `\n    at ${t.join('\n    at ')}` : '')
     );
   };
   out.slotAbsent = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace') === undefined;
@@ -58,7 +58,7 @@
   Error.prepareStackTrace = 1;
   out.nonFunctionLate = head(new Late().stack);
   Error.prepareStackTrace = P;
-  delete Error.prepareStackTrace;
+  Error.prepareStackTrace = undefined;
   out.deletedLate = head(new Late().stack);
   Object.defineProperty(Error, 'prepareStackTrace', {
     value: P,
@@ -66,7 +66,7 @@
     enumerable: false,
     configurable: true,
   });
-  Error.prepareStackTrace = (er, t) => t;
+  Error.prepareStackTrace = (_er, t) => t;
   const sites = new Error('s').stack;
   out.callSites = Array.isArray(sites) && typeof sites[0].getLineNumber;
   Error.prepareStackTrace = P;
@@ -78,7 +78,7 @@
     )(P);
     out.functionCtor = [String(fn).length, Reflect.ownKeys(fn).map(String)];
   } catch (err) {
-    out.functionCtor = 'THROW ' + err.message;
+    out.functionCtor = `THROW ${err.message}`;
   }
   return out;
 })();
