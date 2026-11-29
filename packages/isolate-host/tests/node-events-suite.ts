@@ -1,0 +1,137 @@
+/**
+ * Node v24.16.0's own `node:events` tests (`fixtures/node-events/parallel/`, with a `test/common`
+ * subset) as the carrier of unit E (backlog runtime-js/events-static-surface, ADR-0580): each file
+ * run as `node parallel/<file>` by live Node and by a rifty host over the same files; the outcome
+ * (exit code, stdout, stderr masked) must be Node's but the declared rows. Shared by the isolate
+ * test and the browser-host specs.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const SUITE_DIR = fileURLToPath(new URL('./fixtures/node-events/', import.meta.url));
+
+export interface SuiteOutcome {
+  readonly exitCode: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Files of `parallel/` not run, each with its reason (Node needs a flag rifty has no counterpart for). */
+export const NOT_RUN: Readonly<Record<string, string>> = {
+  'test-events-on-async-iterator.js':
+    "`// Flags: --expose-internals`: `require('internal/event_target')` (Node's internals; no guest module)",
+  'test-events-static-geteventlisteners.js':
+    "`// Flags: --expose-internals`: `require('internal/event_target')` (Node's internals; no guest module)",
+};
+
+/**
+ * `// Flags: --no-warnings` files: Node runs them without its warning printer; rifty's `node` takes
+ * no `--no-warnings` (`runtime-js/spawn-node-eval-arg`), so a host runs them without it and their
+ * stderr holds the warnings Node would print. Exit code and stdout are compared; stderr is not.
+ */
+export const STDERR_DECLARED: Readonly<Record<string, string>> = {
+  'test-event-emitter-max-listeners-warning-for-null.js': '--no-warnings',
+  'test-event-emitter-max-listeners-warning-for-symbol.js': '--no-warnings',
+  'test-event-emitter-max-listeners-warning.js': '--no-warnings',
+  'test-events-once.js': '--no-warnings',
+};
+
+export type SuiteHost = 'isolate' | 'workbench' | 'sdk';
+/**
+ * A file whose outcome on a host is not Node's for a reason outside `node:events`, each with its
+ * owner; pinned by a marker of rifty's stderr (and exit 1) while the reason holds.
+ */
+export interface Declared {
+  readonly owner: string;
+  readonly stderr: string;
+}
+const OUTSIDE: Readonly<Record<string, Declared>> = {
+  'test-event-emitter-errors.js': {
+    owner: 'runtime-js/util-surface-completions (`util.inspect.custom`)',
+    stderr: 'Unhandled error. ([object Object])',
+  },
+  'test-event-emitter-no-error-provided-to-error-event.js': {
+    owner: 'runtime-js/node-domain-module (`node:domain` ❌)',
+    stderr: "Cannot find module 'domain'",
+  },
+  'test-event-emitter-prepend.js': {
+    owner: 'runtime-js/stream-core-node-sources (8c: legacy `Stream.prototype.pipe`, goal I3)',
+    stderr: 'r.pipe is not a function',
+  },
+  'test-eventemitter-asyncresource.js': {
+    owner: 'runtime-js/async-hooks-silent-stubs (`AsyncResource#asyncId`)',
+    stderr: 'NotImplementedError: Not implemented: async_hooks.AsyncResource.asyncId',
+  },
+};
+export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declared>>>> = {
+  isolate: {
+    ...OUTSIDE,
+    'test-event-capture-rejections.js': {
+      owner: 'runtime-js/isolate-unhandled-rejection-listener-args (the reason is a copy)',
+      stderr: 'AssertionError: {} === {}',
+    },
+    'test-events-add-abort-listener.mjs': {
+      owner: 'ADR-0568 (`isolate-host.esm`: no ES modules in the isolate)',
+      stderr: 'Not implemented: isolate-host.esm',
+    },
+  },
+  workbench: OUTSIDE,
+  sdk: OUTSIDE,
+};
+
+/** Every vendored test file, sorted. */
+export const TEST_FILES: readonly string[] = readdirSync(join(SUITE_DIR, 'parallel')).sort();
+export const RUN: readonly string[] = TEST_FILES.filter((f) => !(f in NOT_RUN));
+
+/** Node's `// Flags:` of a test file (Node's `common` re-spawns itself with them). */
+export function flagsOf(file: string): string[] {
+  const head = readFileSync(join(SUITE_DIR, 'parallel', file), 'utf8')
+    .split('\n')
+    .slice(0, 3);
+  const line = head.find((l) => l.startsWith('// Flags:'));
+  return line === undefined ? [] : line.slice('// Flags:'.length).trim().split(/\s+/);
+}
+
+/** The suite's files, relative path → bytes (the host's snapshot). */
+export function suiteFiles(): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>();
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) walk(path);
+      else files.set(relative(SUITE_DIR, path), new Uint8Array(readFileSync(path)));
+    }
+  };
+  walk(SUITE_DIR);
+  return files;
+}
+
+/** Live Node over the suite dir, with the file's flags. */
+export function inNodeSuite(file: string): SuiteOutcome {
+  const r = spawnSync(process.execPath, [...flagsOf(file), `parallel/${file}`], {
+    cwd: SUITE_DIR,
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+/** pid, the suite's absolute dir and the warning hint's argv0 masked. */
+export function masked(o: SuiteOutcome, file: string, root: string): SuiteOutcome {
+  const mask = (s: string): string =>
+    s
+      .split(root)
+      .join('<suite>/')
+      .replace(/\((?:node|rifty):\d+\)/g, '(node:<pid>)')
+      .replace(/Use `(?:node|rifty) --trace-warnings/g, 'Use `node --trace-warnings')
+      // node:test reporter durations.
+      .replace(/\(\d+(?:\.\d+)?ms\)/g, '(<ms>)')
+      .replace(/duration_ms \d+(?:\.\d+)?/g, 'duration_ms <ms>');
+  return {
+    exitCode: o.exitCode,
+    stdout: mask(o.stdout),
+    stderr: file in STDERR_DECLARED ? '<declared>' : mask(o.stderr),
+  };
+}
