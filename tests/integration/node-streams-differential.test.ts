@@ -47,15 +47,13 @@ const NOT_RUN: Readonly<Record<string, string>> = {
   'stream/pipe-process-stdio.case.ts': 'stdin case and patches the shared realm',
 };
 /**
- * Rows where rifty's bindings differ from Node's today (measured on main aa7b332cc): item → row →
- * the owning unit (its backlog item; the marker reds `backlog:check` when the item goes while the
- * pin stays) and today's rifty value. Units 1, 2, 3 and 4b landed: their rows are equal. Measured
- * with the program on rifty's `process` (the core's), main be99bee9e.
+ * Rows where rifty's bindings differ from Node's today: item → row → the owning unit (its backlog
+ * item; the marker reds `backlog:check` when the item goes while the pin stays) and today's rifty
+ * value. Units 1, 2, 3, 4 and 4b landed: their rows are equal. Measured with the program on rifty's
+ * `process` (the core's), main 7dca73539.
  */
 // TODO(backlog: runtime-js/fs-writev-fsync)
 const WRITEV = 'runtime-js/fs-writev-fsync';
-// TODO(backlog: runtime-js/fs-callbacks-io-turn)
-const IO_TURN = 'runtime-js/fs-callbacks-io-turn';
 // TODO(backlog: runtime-js/stream-core-abort-listeners-host-event-target)
 const AL = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
@@ -85,24 +83,11 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pin>>>> = {
       'writev:undefined fsync:undefined writevSync:undefined fsyncSync:undefined fdatasync:undefined',
     ),
   },
-  'm4-readstream': {
-    'timers run while 16 MiB streams (for await)': pin(IO_TURN, 'bytes=16777216,ticks>0=false'),
-    'timers run during an fs.read(fd) loop over 16 MiB (the fd source alone)': pin(
-      IO_TURN,
-      'bytes=16777216,ticks>0=false',
-    ),
-  },
   'm5-writestream': {
     // Node's WriteStream sets `_writev = null` without `fs.writev` (streams.js:373).
     'member types': pin(
       WRITEV,
       'write:function end:function cork:function uncork:function setDefaultEncoding:function destroy:function close:function destroySoon:function _write:function _writev:object _final:undefined _destroy:function _construct:function open:function',
-    ),
-    // The row prints `no settle in 3s` when the write outlasts the program's bound (CI load).
-    'timers run while a WriteStream writes 16 MiB in 64 KiB chunks': pin(
-      IO_TURN,
-      'bytes=16777216,ticks>0=false',
-      'bytes=16777216,ticks>0=false,no settle in 3s',
     ),
   },
   // Fresh `kResistStopPropagation`/`kWeakHandler` (a host EventTarget ignores them), variant A.
@@ -135,12 +120,20 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pin>>>> = {
   'p1-intrinsics-replaced: Promise.prototype.then throws': {
     'Promise.prototype.then throws': pin(LIVE, 'threw replaced then called'),
   },
-  'p1-intrinsics-replaced: globalThis.Promise is another class': {
-    'globalThis.Promise is another class': pin(LIVE, 'threw Promise.resolve is not a function'),
-  },
-  // Node's events `_onceWrap` reads `bind` live and throws; rifty's `once` does not.
+  // fs's I/O turn: `setImmediate` → `keepaliveState` reads `bind` live and throws (the row's text
+  // is Node's, whose `_onceWrap` throws: rifty's `once` difference, `events-once-wrapper-bind`, is
+  // not reached); the request's process-end step stays registered, its immediate unassigned: exit 1.
   'p1-intrinsics-replaced: Function.prototype.bind throws': {
-    'Function.prototype.bind throws': pin(EVENTS, 'A.B.C. 12 hello intrinsics finished:ok'),
+    exit: pin(LIVE, '1'),
+    stderr: pin(LIVE, "ReferenceError: Cannot access 'turn' before initialization\n"),
+  },
+  // fs's I/O turn: `inTurn` copies the arguments with a live `map`.
+  'p1-intrinsics-replaced: Array.prototype.map throws': {
+    'Array.prototype.map throws': pin(LIVE, 'threw replaced map called'),
+  },
+  // fs's in-flight set: its realm slot is made on the first async fs call, a live `defineProperty`.
+  'p1-intrinsics-replaced: Object statics throw': {
+    'Object statics throw': pin(LIVE, 'threw replaced defineProperty called'),
   },
   'm10-abort-order-leak': {
     'listeners left on the signal after 10000 completed reduce({signal})': pin(
@@ -237,13 +230,21 @@ const EXIT: Readonly<Record<string, number>> = {
   'p1-intrinsics-replaced: Array.prototype.splice throws': 1,
 };
 /**
- * Rows whose value a race inside Node sets (timer vs libuv pool, two timers under load): each
+ * Rows whose value a race inside Node sets (timer vs libuv pool, two pool requests, two timers under load): each
  * column's value must be one of Node's declared outcomes, each seen from live Node.
  */
 const RACES: Readonly<
   Record<string, Readonly<Record<string, { why: string; node: readonly string[] }>>>
 > = {
   'b1-bindings': {
+    'fs.write then fs.close in the same tick: bytes land': {
+      why: 'write and close are two pool requests: either completes first, rarely the close runs before the write (live Node v24.16.0, 2026-11-29, 300 runs 20 at a time: close first 168, write first 131, EBADF 1; 100 one at a time: 52/48/0)',
+      node: [
+        'write cb ok,close cb ok,"data"',
+        'close cb ok,write cb ok,"data"',
+        'write cb EBADF:EBADF: bad file descriptor, write,close cb ok,""',
+      ],
+    },
     'fs.read callback vs a timer due now': {
       why: 'the pool read completes before or after the check phase (live Node under load: 1 of 36 runs `immediate` first, CI run 2026-11-26)',
       node: ['timer,read cb,immediate', 'timer,immediate,read cb'],
@@ -263,6 +264,15 @@ const RACES: Readonly<
 const MASKED_OUTPUT: Readonly<
   Record<string, Readonly<Record<string, { why: string; sha256: readonly string[] }>>>
 > = {
+  'b1-bindings': {
+    'w.txt': {
+      why: 'the write/close race of `RACES` b1: the close first leaves the file empty (live Node, 1 of 300 under load)',
+      sha256: [
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', // 0 B
+        '3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7', // `data`
+      ],
+    },
+  },
   'w1-fs-windows': {
     'win-4.out': {
       why: 'ws.destroy(err) on the first data of a pipe: whether the chunk lands before the close is the open/write race in the libuv pool (live Node, review: about half of the runs each)',

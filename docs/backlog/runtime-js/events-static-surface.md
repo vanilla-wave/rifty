@@ -49,7 +49,7 @@ each differing row is pinned there with this item as owner. Neighbours, same roo
 | `captureRejections: true` + `EE.captureRejectionSymbol` (the core defines `[captureRejectionSymbol]` on both prototypes) | `e4` | an async listener's rejection reaches `unhandledRejection`, not `'error'` |
 | `MaxListenersExceededWarning` (11 pipes into one source) | `e3` | `console.warn` text without `[PassThrough]`/`MaxListeners is 10`, no `'warning'` event; `setMaxListeners(-1)` does not throw (Node `ERR_OUT_OF_RANGE`) |
 | statics `EE.on`, `getEventListeners` | `e4`, `m10` ×2 | `undefined`; `m10`'s listener counts read `n/a` |
-| `once` wraps through the live `Function.prototype.bind` | `p1` bind | rifty completes where Node throws (`events-once-wrapper-bind`) |
+| `once` wraps through the live `Function.prototype.bind` | none since PR #468 (`p1` bind throws first in rifty's fs) | rifty's `once` builds no bound wrapper (`events-once-wrapper-bind`) |
 | `emit`'s live `slice`, `Map.prototype.get/set/delete` | `p1` | `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
 
 Size of the alternative: `lib/events.js` 36 113 B raw / 9 111 B gzip; with its two internal files

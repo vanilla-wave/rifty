@@ -18,8 +18,8 @@ manifest entry before anything is published. `internal/events/abort_listener` is
 Not wired: nothing imports it (as the zlib engine, PR #452). User scenario: the goal's (8a changes no
 program's outcome: the carrier, `packages/isolate-host/tests/streams-scenario.test.ts`, stays as is).
 
-Baseline on main `be99bee9e` (after #455, #456, #457, #459, #462, #467, #469), in-process, Node
-v24.16.0, the program on rifty's `process` (the one the core binds): the generated core on Node's own
+Baseline on main `be99bee9e` (after #455, #456, #457, #459, #462, #467, #469), re-run merged with
+main `7dca73539` (after #468, unit 4), in-process, Node v24.16.0, the program on rifty's `process` (the one the core binds): the generated core on Node's own
 bindings equals live Node on every row of every item run (136); on rifty's bindings it equals that
 on all but the rows pinned below. The probe's `results/` numbers
 predate #455–#469 and are not this unit's base.
@@ -30,8 +30,8 @@ owner is the binding unit, since the differential bypasses the wiring 8c/9r/9w):
 | ownership rows | here |
 |---|---|
 | in-process `m1`, hook matrix, `m2`, `m3`, `m6`, `m7`, `m8`, `m10` (8c, 9r, 9w, guard) | equal |
-| in-process `m4`, `m5`, `w1`, `c-*` (10 programs) | equal but: `m4` «timers … for await», «timers … fs.read(fd) loop», `m5` «timers … WriteStream», pinned, owner 4; `m5` «member types» (`_writev`), owner 5; `w1` `win-4.out` masked (a race inside Node) |
-| `b1` rows of 1, 2, 3 (landed) and its guards | equal (the fs.read-vs-timer guard by its declared Node outcomes, `RACES`) |
+| in-process `m4`, `m5`, `w1`, `c-*` (10 programs) | equal (the `m4`/`m5` timer rows since unit 4, PR #468) but: `m5` «member types» (`_writev`), owner 5; `w1` `win-4.out` masked (a race inside Node) |
+| `b1` rows of 1, 2, 3 (landed) and its guards | equal (the fs.read-vs-timer and fs.write-then-close guards by their declared Node outcomes, `RACES`; `w.txt` masked) |
 | `b1` «fs.writev / fs.fsync …» (5) | pinned, owner 5 |
 | in-process `m9` (AL, 8c, guard) | «promises.pipeline … stopping listener», «finished(r, {signal}) …», «addAbortSignal …» pinned, owner AL; `map`, `reduce` equal |
 | parity `cases/stream` (70) and `cases/fs` stream cases (7) | 74 run, equal; 3 not run (stdin/node-cli-eval kinds) |
@@ -42,15 +42,18 @@ owner is the binding unit, since the differential bypasses the wiring 8c/9r/9w):
 Added here (not in the table; programs in `tests/integration/node-streams-differential/programs/`,
 review of PR #471 round 1):
 - `p1-intrinsics-replaced` (31 rows, a process each) — a guest replaces an intrinsic after load. The
-  core and the bindings read none but through io's builtin registry (`startsWith`); 14 rows differ,
+  core and the bindings read none but through io's builtin registry (`startsWith`); 16 rows differ,
   all in rifty modules the core binds to (the registry included): io `EventEmitter` (`slice`, `Map` get/set/delete), the vfs/fs path layer
-  (`String` slice/includes/startsWith/endsWith/split, `Number.isInteger`), `fs.open`'s `Promise`
-  (owner `runtime-js/post-guest-paths-use-replaceable-intrinsics`); `bind` (rifty `once` completes
-  where Node's `_onceWrap` throws) and the uncaught report of `shift`/`splice` (owner
-  `runtime-js/browser-host-realm-uncaught-fatal-report`).
+  (`String` slice/includes/startsWith/endsWith/split, `Number.isInteger`), `fs.open`'s callback
+  (`then`), fs's I/O turn since unit 4 (`map`, `Object.defineProperty`, `bind` through
+  `setImmediate`'s keepalive, then a `ReferenceError` at the process end) (owner
+  `runtime-js/post-guest-paths-use-replaceable-intrinsics`); the uncaught report of `shift`/`splice`
+  (owner `runtime-js/browser-host-realm-uncaught-fatal-report`). `globalThis.Promise` replaced is
+  equal since unit 4; `bind`'s text equals Node's since unit 4 (rifty throws first in fs), so
+  `runtime-js/events-once-wrapper-bind` has no row here now.
 - `p2-emitter-store`, `e1`–`e4` — the core's dependency on Node's `EventEmitter` (store, `eventNames`,
   unhandled `'error'`, `errorMonitor`, `captureRejections`, listener limit, statics), and `m10`'s
-  listener counts: 17 rows, owner `runtime-js/events-static-surface` (its table).
+  listener counts: 16 rows, owner `runtime-js/events-static-surface` (its table).
 - `p3-function-names` — names, lengths, `util.inspect` of the core's functions: equal but 2
   (rifty's inspect omits a function's own properties, `runtime-js/inspect-default-format-gaps`).
 - `p4-binding-paths` — ordinary paths through each binding (Blob, Buffer/Uint8Array fs paths, web
@@ -101,16 +104,16 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    (uncaught dispatch, fatal report, `beforeExit`, exit code) run by rifty's lifecycle code over
    Node's event loop; Node's stay the event loop, timers and microtasks. Declared, each from Node's
    own variance: `MASKED_OUTPUT` `w1` `win-4.out` must be 0 B or the first 1024 B (review: about
-   half the runs each); `RACES` `b1` «fs.read callback vs a timer due now» (review under load:
-   2.5–19 % `immediate` first) and hook matrix «Writable async _destroy callback» (6 of 1200),
+   half the runs each), `b1` `w.txt` 0 B or `data`; `RACES` `b1` «fs.read callback vs a timer due now» (review under load:
+   2.5–19 % `immediate` first), `b1` «fs.write then fs.close in the same tick» (2026-11-29, 300 runs
+   under load: close first 168, write first 131, EBADF 1) and hook matrix «Writable async _destroy callback» (6 of 1200),
    where every column gives one of Node's outcomes.
    The core on Node's bindings equals
    live Node on every row; on rifty's it equals that on every row but `PINNED`, each pinned on
-   today's rifty value with its owner: 4 (`runtime-js/fs-callbacks-io-turn`), 5
-   (`runtime-js/fs-writev-fsync`), AL, `runtime-js/post-guest-paths-use-replaceable-intrinsics`,
+   today's rifty value with its owner: 5 (`runtime-js/fs-writev-fsync`), AL, `runtime-js/post-guest-paths-use-replaceable-intrinsics`,
    `runtime-js/events-static-surface`, `runtime-js/browser-host-realm-uncaught-fatal-report`,
    `runtime-js/process-versions-node-honesty`, `runtime-js/inspect-default-format-gaps`,
-   `runtime-js/file-url-host-error-platform`. Rows of landed owners 1, 2, 3 are equal, not pinned (4b's
+   `runtime-js/file-url-host-error-platform`. Rows of landed owners 1, 2, 3, 4 are equal, not pinned (4b's
    rows are all Workbench, not run). A pinned row that turns equal is red until
    its pin goes; every program and case is run or in `NOT_RUN` with its reason. → I1–I7, I9, I10
 5. Not wired: `check:arch` `node-stream-core-has-no-production-importer` (a product importer is
@@ -126,15 +129,16 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    drops the mark; `pnpm check:third-party-notices` green. → ADR-0575 §1
 
 Merge: 8a and 8b merge only once 8c's PR is open and its CI differential is green (ADR-0575 §7);
-the PR stays open, titled `[hold: merges with stream-core 8c]`. A pin whose owner lands first (4,
-PR #468) turns red here: the PR merging second drops it.
+the PR stays open, titled `[hold: merges with stream-core 8c]`. A pin whose owner lands first turns
+red here: the PR merging second drops it (unit 4, PR #468: its 3 pins dropped at the merge of main
+`7dca73539`).
 
 ## Parity cases
 
 The oracle is live Node v24.16.0 and Node's own bindings, per row (Acceptance 4). RED targets,
-pinned with owner: `b1` writev types and `m5` member types (5); `m4`/`m5` timer rows (4); `m9` three
-stopping-listener rows (AL); `p1` 14 rows (post-guest intrinsics, events, fatal report); `p2`, `e1`–`e4`,
-`m10` 17 rows (`runtime-js/events-static-surface`); `p3` 2 (inspect); `p4` 1 (identity); `f1` 1.
+pinned with owner: `b1` writev types and `m5` member types (5); `m9` three
+stopping-listener rows (AL); `p1` 16 rows (post-guest intrinsics, fatal report); `p2`, `e1`–`e4`,
+`m10` 16 rows (`runtime-js/events-static-surface`); `p3` 2 (inspect); `p4` 1 (identity); `f1` 1.
 
 ## Out of scope
 

@@ -86,10 +86,17 @@ in-process vs the same core on Node's bindings, Node v24.16.0):
 - `Array.prototype.slice` throwing: `@riftydev/io` `EventEmitter.emit` snapshots listeners with a
   live `slice()` (`event-emitter.ts:150`): the run dies at the first multi-listener emit, exit 1;
   Node completes.
-- `Promise.prototype.then` throwing, or `globalThis.Promise` replaced: `fs.open` chains through the
-  live `Promise.resolve().then` (`builtins/fs.ts:1241`), so `fs.ReadStream` cannot open
-  (`threw replaced then called` / `Promise.resolve is not a function`); Node reads the file.
-  Unit 4 (`runtime-js/fs-callbacks-io-turn`, PR #468) rewrites this path.
+- `Promise.prototype.then` throwing: `fs.open`'s callback is delivered through a live `then`
+  (`builtins/fs-callback.ts` `deliver`), so `fs.ReadStream` cannot open (`threw replaced then
+  called`); Node reads the file. `globalThis.Promise` replaced is equal since PR #468 (the I/O turn
+  captures `Promise`).
+- fs's I/O turn (PR #468, re-measured 2026-11-29 on main `7dca73539`): `inTurn` copies the arguments
+  with a live `Array.prototype.map` (`fs-io-turn.ts`), the in-flight set's realm slot is made on the
+  first async call with a live `Object.defineProperty` (`fs-io-submitted.ts`): `fs.open` throws the
+  guest's error, Node reads the file. `Function.prototype.bind` throwing: `setImmediate` →
+  `keepaliveState` (`event-loop-keepalive.ts`) throws inside `ioTurn` after its process-end step is
+  registered and before its immediate is assigned, so the process end (`completeSubmittedIo`) throws
+  `ReferenceError: Cannot access 'turn' before initialization`: exit 1, Node 0.
 - `String.prototype.slice/includes/startsWith/endsWith/split` throwing: the vfs path layer
   (`vfs/src/path.ts` `normalizePath`/`isAbsolute`, `builtins/fs-path.ts` `pathToString`/`resolvePath`)
   reads them live, so `fs.createReadStream` throws where Node reads; `Number.isInteger` likewise in

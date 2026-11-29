@@ -16,8 +16,12 @@ throwing function after load, then a pipeline): live Node and the core on Node's
 `threw replaced bind called` — Node's `lib/events.js` `_onceWrap` calls `onceWrapper.bind(state)`
 (stack `_onceWrap (node:events:637)`, `Transform.once`, `Readable.pipe`); the core on rifty's
 bindings completes (`A.B.C. 12 hello intrinsics finished:ok`): io's `once` builds no bound wrapper.
-The row is pinned in `tests/integration/node-streams-differential.test.ts` under
+The row was pinned in `tests/integration/node-streams-differential.test.ts` under
 `runtime-js/events-static-surface` (the stream core's `EventEmitter` dependency table).
+Since PR #468 (main `7dca73539`, 2026-11-29) that row no longer reaches `once`: rifty's fs I/O turn
+throws the replaced `bind` first (`setImmediate`'s keepalive; `post-guest-paths-use-replaceable-intrinsics`),
+so its text equals Node's and the pin went; this finding has no differential row until that path
+captures `bind`.
 Not the class of `runtime-js/post-guest-paths-use-replaceable-intrinsics` (capturing intrinsics
 cannot make it equal: Node reads this one live).
 
