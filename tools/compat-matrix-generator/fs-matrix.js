@@ -72,8 +72,8 @@ export const fsMatrix = {
     ],
     [
       '`signal` of `readFile` / `writeFile` / `appendFile` and their `fs.promises` forms',
-      '⚠️',
-      "Node v24.16.0's checks (`validateAbortSignal`, `checkAborted`) on every host: a bad `signal` is `ERR_INVALID_ARG_TYPE` (an object with `aborted` passes, as in Node); aborted before the call, `AbortError` (`cause` = `reason`), the callback called inside the call, nothing written; `abort()` in the same tick, a microtask or an immediate: a read is `AbortError`; a write aborted in the same tick or a microtask is `AbortError` and leaves only what its open made (`w` empty, `a` as it was); a read of a caller's fd aborted yields no bytes and no error, as Node's; aborted after completion, no effect; an open's error comes before the abort. Parity `fs/file-signal` (in-process, isolate `exec`/`runCode`, Workbench and SDK `node-file-parity` row `fs-file-signal`; Node 300/300 per row under load). Not Node: a write aborted in an immediate after a call made from an fs completion is `AbortError` with the data written (Node: nothing past its open; from the main module Node races) — `backlog/runtime-js/signal-apis-as-node`; on browser hosts the `cause` of a signal aborted without a reason carries the browser's message (`signal is aborted without reason`, Node `This operation was aborted`) — `backlog/runtime-js/host-abort-signal-default-reason-message`",
+      '❌',
+      "Not honoured yet on any host: an aborted signal and the operation completes (Node: `AbortError`, nothing written). A non-object `signal` (`1`, `'x'`, `null`, `false`) is refused at the call (`ERR_INVALID_ARG_TYPE`, as Node); an object without `aborted` (`{}`) is accepted and the operation runs, where Node refuses it. Owner: unit 7's second PR (`backlog/distribution/isolate-stream-core-abort-controller` Acceptance 5a, PR #492). Guard rows: `fs-signal-ignored-program.ts` (in-process, isolate, Workbench and SDK `node-file-parity` row `fs-signal-ignored`).",
     ],
     [
       '`fs.promises` file ops',

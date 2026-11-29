@@ -16,7 +16,16 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
-    "fs-file-signal": "node",
+    "fs-signal-ignored": {
+      "stdout": "readFile aborted signal: ok \"old\" file=\"old\"\nwriteFile aborted signal: ok file=\"new\"\nappendFile aborted signal: ok file=\"old+\"\npromises.readFile aborted signal: ok \"old\" file=\"old\"\npromises.writeFile aborted signal: ok file=\"new\"\npromises.appendFile aborted signal: ok file=\"old+\"\nreadFile signal {}: ok \"old\" file=\"old\"\nwriteFile signal {}: ok file=\"new\"\nappendFile signal {}: ok file=\"old+\"\npromises.readFile signal {}: ok \"old\" file=\"old\"\npromises.writeFile signal {}: ok file=\"new\"\npromises.appendFile signal {}: ok file=\"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-default-reason": {
+      "stdout": "signal is aborted without reason | signal is aborted without reason\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "events-once-signal-stop-propagation": {
       "stdout": "resolved [\"late\"]\n",
       "stderr": "",
@@ -94,7 +103,7 @@
     },
     "rejection-fs-enoent": {
       "stdout": "",
-      "stderr": "Error: ENOENT: no such file or directory, open 'missing.txt'\n    at fsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at toNodeFsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at withSyscall (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at readFileSync (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at <runtime>/packages/runtime-js/src/builtins/fs.ts\n    at <runtime>/packages/runtime-js/src/builtins/fs-signal.ts\n    at Immediate.<anonymous> (<runtime>/packages/runtime-js/src/builtins/fs-io-turn.ts)\n    at runImmediate (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at runImmediateTurn (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at channel.port1.onmessage (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n",
+      "stderr": "Error: ENOENT: no such file or directory, open 'missing.txt'\n    at fsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at toNodeFsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at withSyscall (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at readFileSync (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at <runtime>/packages/runtime-js/src/builtins/fs.ts\n    at Immediate.<anonymous> (<runtime>/packages/runtime-js/src/builtins/fs-io-turn.ts)\n    at runImmediate (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at runImmediateTurn (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at channel.port1.onmessage (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n",
       "exitCode": 1
     },
     "rejection-after-stack-read": {
@@ -363,7 +372,16 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
-    "fs-file-signal": "node",
+    "fs-signal-ignored": {
+      "stdout": "readFile aborted signal: ok \"old\" file=\"old\"\nwriteFile aborted signal: ok file=\"new\"\nappendFile aborted signal: ok file=\"old+\"\npromises.readFile aborted signal: ok \"old\" file=\"old\"\npromises.writeFile aborted signal: ok file=\"new\"\npromises.appendFile aborted signal: ok file=\"old+\"\nreadFile signal {}: ok \"old\" file=\"old\"\nwriteFile signal {}: ok file=\"new\"\nappendFile signal {}: ok file=\"old+\"\npromises.readFile signal {}: ok \"old\" file=\"old\"\npromises.writeFile signal {}: ok file=\"new\"\npromises.appendFile signal {}: ok file=\"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-default-reason": {
+      "stdout": "signal is aborted without reason | signal is aborted without reason\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "events-once-signal-stop-propagation": {
       "stdout": "resolved [\"late\"]\n",
       "stderr": "",
@@ -441,7 +459,7 @@
     },
     "rejection-fs-enoent": {
       "stdout": "",
-      "stderr": "Error: ENOENT: no such file or directory, open 'missing.txt'\n    at fsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at toNodeFsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at withSyscall (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at readFileSync (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at <runtime>/packages/runtime-js/src/builtins/fs.ts\n    at <runtime>/packages/runtime-js/src/builtins/fs-signal.ts\n    at Immediate.<anonymous> (<runtime>/packages/runtime-js/src/builtins/fs-io-turn.ts)\n    at runImmediate (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at runImmediateTurn (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at channel.port1.onmessage (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n",
+      "stderr": "Error: ENOENT: no such file or directory, open 'missing.txt'\n    at fsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at toNodeFsError (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at withSyscall (<runtime>/packages/runtime-js/src/builtins/fs-errors.ts)\n    at readFileSync (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at <runtime>/packages/runtime-js/src/builtins/fs.ts\n    at Immediate.<anonymous> (<runtime>/packages/runtime-js/src/builtins/fs-io-turn.ts)\n    at runImmediate (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at runImmediateTurn (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n    at channel.port1.onmessage (<runtime>/packages/runtime-js/src/builtins/timers.ts)\n",
       "exitCode": 1
     },
     "rejection-after-stack-read": {

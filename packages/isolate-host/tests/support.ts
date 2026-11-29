@@ -82,7 +82,7 @@ const DIST_INDEX = new URL('../dist/index.js', import.meta.url).href;
 /**
  * Run `body` (an async function body) in a fresh consumer process importing the
  * built package at `entry`; return what it `out()`s (one JSON value). In scope:
- * `runCode`, `children()` (this consumer's child pids), `kill(pid)`,
+ * `runCode`, `createSandbox`, `poolReruns`, `children()` (this consumer's child pids), `kill(pid)`,
  * `sleep(ms)`, `now()`, `waitFor(probe, ms)`, `settle(promise)` (a rejection →
  * `{rejected: message, code}`), `sampleChildren()` (`.stop()` → peak child count).
  * The consumer ends by `process.exit` after the body unless `naturalExit`.
@@ -98,7 +98,7 @@ export async function consumer(
 ): Promise<{ value: unknown; exitCode: number | null; signal: string | null; ms: number }> {
   const script = `import { execFileSync } from 'node:child_process';
     import { readFileSync } from 'node:fs';
-    const { runCode, createSandbox } = await import(${JSON.stringify(entry)});
+    const { runCode, createSandbox, poolReruns } = await import(${JSON.stringify(entry)});
     const children = () => execFileSync('ps', ['-A', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' })
       .split('\\n').map((l) => /^\\s*(\\d+)\\s+(\\d+)\\s+(.*)$/.exec(l))
       // Workers only: a just-forked \`ps\` still shows its parent's command line until it execs.

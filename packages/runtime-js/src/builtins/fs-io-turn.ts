@@ -21,8 +21,7 @@ import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
 
 const PromisePrimordial = Promise;
 
-/** `atCompletion` maps a value in the settling turn (a throw rejects): Node's last check (`fs-signal.ts`). */
-export function ioTurn<T>(operation: () => T, atCompletion?: (value: T) => T): Promise<T> {
+export function ioTurn<T>(operation: () => T): Promise<T> {
   return new PromisePrimordial<T>((resolve, reject) => {
     const inFlight = inFlightIo();
     let submitted = true;
@@ -40,19 +39,12 @@ export function ioTurn<T>(operation: () => T, atCompletion?: (value: T) => T): P
         // Its callback would have had it; there is none now.
       }
     };
-    inFlight.add(end);
     const turn = setImmediate(() => {
       submitted = false;
       let settle: () => void;
       try {
         const value = operation();
-        settle = () => {
-          try {
-            resolve(atCompletion ? atCompletion(value) : value);
-          } catch (error) {
-            reject(error);
-          }
-        };
+        settle = () => resolve(value);
       } catch (error) {
         settle = () => reject(error);
       }
@@ -61,6 +53,8 @@ export function ioTurn<T>(operation: () => T, atCompletion?: (value: T) => T): P
         settle();
       });
     });
+    // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.
+    inFlight.add(end);
   });
 }
 

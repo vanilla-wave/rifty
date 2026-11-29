@@ -1,3 +1,4 @@
+export { poolReruns } from './pool.ts';
 export { runCode } from './run-code.ts';
 export type { RunCodeOptions, RunCodeResult, RunCodeTermination } from './run-code.ts';
 export { createSandbox } from './sandbox.ts';
