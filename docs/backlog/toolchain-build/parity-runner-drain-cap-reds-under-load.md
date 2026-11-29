@@ -50,7 +50,9 @@ Rule, by analogy (the bound here is the harness's cap, not a test's assertion):
 `docs/process/traps.md` wall-clock-assertion-under-load — assert the event, not the time;
 a time bound stays only with a stall injected at the judged point as its RED.
 
-Owner: toolchain-build (parity runner). Trigger: the same message in CI, or the next
+Owner: toolchain-build (parity runner); the track: the other manager's (office libraries) — user
+2026-11-29 (manager session), «ок» to the manager's «Падающий тест сравнения
+process/exit-lifecycle-child. Рекомендую отдать второму менеджеру: это не isolate.» Trigger: the same message in CI, or the next
 local red — capture the ref count and its holders before rerunning. **Trigger fired
 2026-11-26** (CI row above); pickup per the user's decision.
 
