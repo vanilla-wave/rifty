@@ -10,6 +10,11 @@ import {
   nodeFileVerdict,
   runNodeFileOracle,
 } from '../browser-unit/fixtures/node-file-programs.ts';
+import {
+  stackHookFatalPrograms,
+  stackHookPrograms,
+  stackHookRealmPrograms,
+} from '../browser-unit/fixtures/stack-hook-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
 // ADR-0571 acceptance carrier, no-COI SDK host: one
@@ -19,7 +24,14 @@ import { expect, test } from './fixtures/test.ts';
 // tests/browser-unit/node-file-parity.spec.ts.
 
 const root = process.cwd().replaceAll('\\', '/');
-const programs = [...entryPrograms, ...builtinPrograms, ...fatalPrograms];
+const programs = [
+  ...entryPrograms,
+  ...builtinPrograms,
+  ...stackHookPrograms,
+  ...fatalPrograms,
+  ...stackHookFatalPrograms,
+  ...stackHookRealmPrograms,
+];
 
 test('node <file> matches Node (no-COI SDK)', async ({ page }) => {
   test.setTimeout(900_000);
@@ -53,9 +65,18 @@ test('node <file> matches Node (no-COI SDK)', async ({ page }) => {
           }
           const done = await project.run(`node ${program.line ?? program.argv.join(' ')}`)
             .completion;
+          // `NodeFileProgram.witness`: read back after the run, appended as `withWitness` does.
+          let stdout = done.stdout;
+          if (program.witness !== undefined) {
+            let witness = 'absent';
+            try {
+              witness = await sandbox.fs.readFile(`${projectRoot}/${program.witness}`, 'utf8');
+            } catch {}
+            stdout += `witness=${witness}\n`;
+          }
           results.push({
             root: projectRoot,
-            outcome: { stdout: done.stdout, stderr: done.stderr, exitCode: done.exitCode },
+            outcome: { stdout, stderr: done.stderr, exitCode: done.exitCode },
           });
         }
         return { version, results };

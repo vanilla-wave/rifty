@@ -161,6 +161,11 @@ export interface ToolchainCommandResult {
   readonly error?: SerializedRuntimeError;
   /** Host must terminate this realm before exposing completion or permitting reuse. */
   readonly requiresTermination?: boolean;
+  /**
+   * With `requiresTermination`: the command completed and its effects were flushed — they
+   * and the activation state stand; only the realm is not reused (ADR-0581).
+   */
+  readonly retire?: true;
 }
 
 export type ToolchainRequest =

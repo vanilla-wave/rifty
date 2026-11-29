@@ -8,7 +8,7 @@ import { setImmediate } from '@riftydev/runtime-js/builtins/timers';
 import { inspect } from '@riftydev/runtime-js/internal';
 import { notImplemented } from '../loud.ts';
 import { TextDecoder, TextEncoder } from '../node-encoding.ts';
-import { codes, nodeStack } from '../node-errors.ts';
+import { codes } from '../node-errors.ts';
 import {
   customInspectSymbol,
   jsTransferable,
@@ -140,6 +140,7 @@ const types = {
 };
 
 const captureStackTrace = Error.captureStackTrace;
+const ErrorLimit = Error as { stackTraceLimit?: unknown };
 const readableStreamGap = (): never => {
   throw notImplemented(
     'isolate-host.ReadableStream',
@@ -153,8 +154,8 @@ function validateDictionary(value: unknown, name: string): void {
       ...args: unknown[]
     ) => Error;
     const error = new Err(name, 'a dictionary', value);
-    captureStackTrace(error, validateDictionary);
-    nodeStack(error, 'ERR_INVALID_ARG_TYPE');
+    // Node's `hideStackFrames` wrapper: frames from the caller, only while there is a limit.
+    if (ErrorLimit.stackTraceLimit) captureStackTrace(error, validateDictionary);
     throw error;
   }
 }

@@ -123,6 +123,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0573 | Compute node:zlib with a wasm build of Node's own deps/zlib on every host |
 | 0574 | Generate legacy node:url and node:querystring from pinned Node sources |
 | 0575 | Stream core and fs streams are Node v24.16.0's own sources |
+| 0581 | One realm owner of Error.prepareStackTrace: Node's default hook and one kIsNodeError per realm |
 
 ### runtime-wasi
 
@@ -506,6 +507,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0450 §3 owner of `Error.prepareStackTrace` and its default; Consequences «Chromium's `undefined` default» | 0581 / note 2026-11-29 | one realm owner (`internal/error-stack-hook.ts`) holds Node's default from realm boot and ADR-0450's accessor; projection unchanged |
 | 0574 §4 DEP0169 caller detection (`isInsideNodeModules` walk) | note 2026-11-24 | removed, the user's choice: `url.parse` never emits DEP0169 (declared); DEP0170 unchanged |
 | 0391 TypeScript worker exact-bytes pin, "pin update stays explicit" | note 2026-11-24 | worker pin excludes its leading built sibling-chunk imports (esbuild form, ≤2048 bytes), sibling hashes zeroed; linkage no longer pinned; runtime edits no longer re-pin, no per-re-pin ADR line; `chunk-EMDIREKY.js` whole-file |
 | 0323 §3 heavy lanes on every code-affecting PR push | note 2026-11-24 | draft PR → only change-scope/lint/gate; code-affecting draft gate red by design; `ready_for_review` runs the full gate |

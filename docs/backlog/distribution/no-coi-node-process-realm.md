@@ -67,6 +67,29 @@ Not routes (measured or by construction): restoring `globalThis` own properties
 cannot undo builtin-module, prototype, `Symbol.for` or non-configurable
 mutations; the toolchain Worker has no DOM for an iframe realm.
 
+2026-11-29 (PR #487, ADR-0581): `Error.prepareStackTrace` / `Error.stackTraceLimit`
+are put back after each in-place process (every attribute); one that cannot go
+back (a frozen, sealed or non-extensible `Error`) keeps the program's status
+and effects and retires the realm (the next command starts fresh). Two shapes
+remain: within one shell line (`node a.js && node b.js`) the realm cannot be
+replaced between the processes: after a lost slot value (frozen after a change;
+deleted, then non-extensible; a non-configurable accessor) the second in-place
+`node` is refused, naming the slot and the case (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`,
+Node: a fresh process; `no-coi-shared-realm.spec.ts` «refused loudly»); after
+only attributes or extensibility lost (`Object.freeze(Error)`; a sealed or
+non-configurable but writable slot, whose value goes back alone, review round 4) it runs, as main
+did, and sees the frozen `Error` (Node `false Error: next`, rifty
+`true Error: next`; «runs, seeing it frozen»); not restored at all and seen by
+the next command (review round 3, N4; «Error shapes the restore does not
+cover»): `Error.captureStackTrace` replaced (rifty `guestCapture`, Node
+`captureStackTrace`), `Error[Symbol.hasInstance]` (`{} instanceof Error` true,
+Node false), a new static (`number`, Node `undefined`), a frozen
+`Error.prototype` (true, Node false); and the other restored
+bindings still fail the command when they cannot go back (probe on main
+`41e7d5af3`'s `captureNodeProcessGlobals`: define the five `-e` bindings,
+`Object.freeze(globalThis)`, `restore()` → `"require"` → `failed`, exit code
+`null`; Node exits 0) — the shape the compat row declares.
+
 ## Question
 
 owner: user — may every no-COI `node` command require the rifty Service Worker

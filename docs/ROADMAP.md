@@ -190,7 +190,7 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   diagnostics (runtime-js, its own goal). Also: an `AbortSignal` option of `runCode` (done for a
   sandbox's `exec` and host ops, PR #431), a concurrency limit (semaphore) and per-tenant worker affinity in `runCode` — the consumer caps concurrency and
   separates tenants by process itself today.
-- Direction and order (user 2026-11-29; his words with the manager's lines they answer:
+- Direction and order (user 2026-11-29; the words with the manager's lines they answer:
   `epics/isolate-host-guest-calls-host-functions`, `docs/adr/README.md` §Declined concepts):
   the isolate is a prepared box — «изолейт это скорее про то, что мы дали коробочку с содержимом и
   разрешили в ней что-то делать, а не про то, что нужно чего-то накачать, установить, и вот это вот
@@ -203,8 +203,27 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   `distribution/isolate-host-pool-stdin-write-error-swallowed`, done in PR #489), two false successes
   (`distribution/isolate-host-rejection-in-exit-listener-exits-0`,
   `distribution/isolate-host-async-wasm-compile-run-ends-early`); then the template layer
-  (`distribution/isolate-host-sandbox-template-layer`, its fork still `owner: user`). Host function
+  (`distribution/isolate-host-sandbox-template-layer`, its fork answered 2026-11-29 below). Host function
   calls from the guest — to be fitted as a goal, «ок»
   (`epics/isolate-host-guest-calls-host-functions`). Whether an isolate lives a turn or one
   `node` run stays open (deferred 2026-11-25, the manager's «until real load»:
   `distribution/isolate-host-sandbox-live-isolate-per-turn`).
+- Second batch (user 2026-11-29, manager session; each answer verbatim after the manager's line, at
+  its record): the template layer's bound — «ок» to accepting it
+  (`distribution/isolate-host-sandbox-template-layer` §Question; the manager's reading: option (1);
+  layer first or not, after the Linux x64 cost table, branch `t3/isolate-linux-x64-cost-table`); D —
+  not a priority, behind host functions (`epics/isolate-host-agent-tools` goal Decisions; hypotheses:
+  `distribution/reference/isolate-host-agent-tools-hypotheses.md`); the red `process/exit-lifecycle-child` — «ок», to the other manager's track
+  (`toolchain-build/parity-runner-drain-cap-reds-under-load`). Not in an item:
+  - on «Файл требований от 28.11 про границу воркеров. На эту машину он не попал — приложи в чат.
+    Разберу в записи backlog, порядок работ не меняю.» — «кажется он не слабо относится к нашим
+    будущим целям. Обсудим заново, если будут вопросы». The file has still not reached this
+    machine; nothing of it is recorded.
+  - unprompted: «Запусти отдельный тред про подключение хоста где пройдет ресерч, что
+    интересного/полезного можем дать и что оно будет стоить, через скилл grill-me обсудим.» — the
+    manager's reading: «подключение хоста» = host function calls from the guest; started: branch
+    `t3/isolate-host-functions-fit`, PR #483 (draft).
+  - Landed since (`gh pr view`, 2026-11-29): PR #489 and #488 merged — the bundle's two pool defects
+    (stdin write error; admission at template scale, macOS re-measure left:
+    `distribution/isolate-host-pool-rerun-at-template-scale`); #485 (async WebAssembly held to
+    settlement) and #486 (a natural exit's `'exit'` listener rejections) open, ready for review.
