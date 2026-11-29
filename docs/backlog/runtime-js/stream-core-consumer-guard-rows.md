@@ -126,10 +126,11 @@ Mechanism — the carrier's (PR #467), not a new harness:
    stderr, written files (`browserMasks` on WB/SDK). One oracle, the carrier's `inNode`, with each
    host's stdin (§Context, host launchers).
    Node's pins are per stdin configuration (`CONSUMER_NODE`, `CONSUMER_NODE_STDIN_IGNORE`). → I1, I7
-3. Hosts: IP `tools/node-parity-runner/cases/stream/consumer-guards.test.ts` (`g-child-stdio`, `g-http`,
-   `g-net-server` written and skipped there until the runner's long-running mark lands — branch
-   `t3/parity-drain-cap-reds`, manager 2026-11-29: their run outlives today's 1 s post-entry drain cap;
-   then marked long-running, unskipped, green unchanged); ISO
+3. Hosts: IP `tools/node-parity-runner/cases/stream/consumer-guards.test.ts` (every program written,
+   pinned and skipped there until the runner's long-running mark lands — branch
+   `t3/parity-drain-cap-reds`, manager 2026-11-29: today's 1 s post-entry drain cap times a program's
+   own timed work, 50/50 for three programs, under load for the rest; then marked long-running,
+   unskipped, green unchanged); ISO
    `packages/isolate-host/tests/streams-scenario.test.ts`; WB/SDK the carrier specs
    `tests/{browser-unit,no-coi}/streams-scenario.spec.ts`; C6 rows in
    `tests/browser-unit/file-stdout.spec.ts` (its witness file, its oracle with a real redirected fd).
@@ -195,7 +196,8 @@ Proof that rows guard:
 14. Every row has a mutant of today's code that turns it red, run on every host where the mutated
     code serves that row (a C2 mutant on WB, C3 on SDK, an io-core mutant on all four); the PR body
     has the patch and the command per mutant and the rows it reddened per host. An unkillable row is
-    rewritten until a mutant kills it, never removed. → ADR-0575
+    rewritten until a mutant kills it, never removed. IP's rows run (and their mutants run) once the
+    long-running mark unskips them; until then IP is not counted as a guarding host. → ADR-0575
 15. Route B and the unmeasured objects → the row that goes red, by mutant (item 14): `finished(req.socket)`
     throwing → `g-http` `req.socket` `finished` row (callback → `threw ERR_INVALID_ARG_TYPE`); 2001 reads →
     `g-http` unread-response row (`1<=reads<=700 true` → `false`); the `pipeline(src, res)` callback after the

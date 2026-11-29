@@ -23,20 +23,14 @@ const PROGRAMS = new URL(
 );
 
 /**
- * Written, not run here yet: they wait for the parity runner's long-running mark (branch
+ * Written, not run here yet (`it.skip` below): every program waits for the parity runner's long-running mark (branch
  * `t3/parity-drain-cap-reds`, manager 2026-11-29); then marked, unskipped, green unchanged. Their
- * rows run on the other three hosts.
- * - `g-child-stdio`, `g-http`, `g-net-server`: their own timed work (rows of about 2 s in Node, plus
- *   rifty's pinned TIMEOUT rows) outlives today's 1 s post-entry drain cap: 50/50 runs end on it.
- * - `g-worker-stdio` (`worker-env`, 4 physical Workers): 5/50 runs end on the 10 s cap, the startup of
- *   sequential Workers counted as drain.
+ * rows run on the other three hosts meanwhile. Today's 1 s post-entry drain cap times the program's
+ * own timed work: `g-child-stdio`, `g-http`, `g-net-server` end on it in 50/50 runs (rows of about
+ * 2 s in Node, plus rifty's pinned TIMEOUT rows); `g-worker-stdio` (`worker-env`, 4 physical Workers)
+ * in 5/50 on the 10 s cap; the others end near 1 s (rows, their 500 ms tail) and on it under load
+ * (load average 5–6, this branch's mutant runs).
  */
-const WAIT_FOR_LONG_RUNNING_MARK = new Set([
-  'g-child-stdio',
-  'g-http',
-  'g-net-server',
-  'g-worker-stdio',
-]);
 
 /**
  * A failed run (its drain cap, or a host-level throw the seeded process does not route to the
@@ -68,8 +62,8 @@ describe('unit 8b consumer rows vs Node (in-process)', () => {
   for (const p of CONSUMERS) {
     const kind = p.kind;
     if (kind === null) continue;
-    const run = WAIT_FOR_LONG_RUNNING_MARK.has(p.id) ? it.skip : it;
-    run(`${p.id} ${p.title}`, { timeout: 300_000 }, async () => {
+    // Skipped until the long-running mark (above).
+    it.skip(`${p.id} ${p.title}`, { timeout: 300_000 }, async () => {
       const c: ParityCase = {
         kind,
         cwd: '/app',

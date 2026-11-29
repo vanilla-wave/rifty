@@ -38,6 +38,10 @@ Unit 8b discovery (2026-11-29, programs `g-process-stdio.cjs`, `g-process-stderr
 are not `Stream`s (`isWritable` null, `Readable.from`/`compose` refuse them, `writableEnded`
 undefined); `pipeline(src, process.stderr, cb)` throws `TypeError: dst.end is not a function` from
 inside the pipeline (an uncaught error; in-process it ends the run). Owner of those 8b pins: this item.
+On Workbench with a file stdout (`node prog > out`, `tests/browser-unit/file-stdout.spec.ts` «unit 8b:
+pipeline into file stdout, then a write»): `pipeline(src, process.stdout, cb)` ends it
+(`writableEnded=true`; Node `false`), and a later `process.stdout.write('after\n', cb)` calls back with
+no error while the bytes never reach the file — a silent loss (Node writes `after`).
 
 ## Next
 

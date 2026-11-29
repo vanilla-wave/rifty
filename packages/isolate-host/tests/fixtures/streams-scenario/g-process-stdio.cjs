@@ -147,13 +147,19 @@ row('process.stdin shape', ['shape'], (out, end) => {
   out('shape', shape(process.stdin));
   end();
 });
-row('finished(process.stdin)', ['cb'], (out, end) => {
-  finished(process.stdin, (...a) => {
-    out('cb', args(a));
-    end();
-  });
-  process.stdin.resume();
-  // A stdin that never ends must not keep the program alive past its row.
-  return () => process.stdin.pause();
-});
+// 10 s: Node's /dev/null stdin (`ignore`) misses a 3 s bound under load (5/300 sequential).
+row(
+  'finished(process.stdin)',
+  ['cb'],
+  (out, end) => {
+    finished(process.stdin, (...a) => {
+      out('cb', args(a));
+      end();
+    });
+    process.stdin.resume();
+    // A stdin that never ends must not keep the program alive past its row.
+    return () => process.stdin.pause();
+  },
+  10000,
+);
 runRows();

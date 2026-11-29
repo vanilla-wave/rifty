@@ -285,7 +285,8 @@ row(
       });
     }).stdin.end('in\n');
   },
-  10000,
+  // Two children in turn: one SDK run under load missed 10 s (1 of 23).
+  30000,
 );
 row(
   "spawn with stdio 'inherit'",

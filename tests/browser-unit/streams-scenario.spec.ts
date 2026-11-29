@@ -536,9 +536,6 @@ test.describe('unit 8b consumer rows vs Node (COI Workbench)', () => {
       // The runner spawns the program with stdin `ignore`: so does the oracle.
       const node = pinOf(await inNode(p, [], 'ignore'));
       const rifty = pinOf(await inWorkbench(page, p, []), browserMasks(root));
-      (await import('node:fs')).appendFileSync(
-        '/tmp/claude-1000/-home-user--t3-worktrees-rifty-t3-stream-core-consumer-cb0232a9463689f4/d790126d-2a1e-49bd-afd5-2c6663a05869/scratchpad/workbench.jsonl',
-        `${JSON.stringify({ id: p.id, node: node, rifty: rifty })}\n`,
       expect(node, "Node's side").toEqual(nodePin(p.id, 'ignore'));
       const pin = CONSUMER_PINS.workbench[p.id];
       expect(rifty).toEqual(pin?.outcome ?? node);
