@@ -62,6 +62,12 @@ import {
   nodeCliEvalPreviewScope,
   runNodeCliEvalMatrix,
 } from './node-cli-eval.ts';
+import {
+  PhysicalWorkerClock,
+  type PhysicalWorkerProgress,
+  describeProgress,
+  isPhysicalWorkerProgress,
+} from './physical-worker-progress.ts';
 import type {
   NodeCliEvalBootstrapFault,
   NodeCliEvalPreEntryFault,
@@ -710,6 +716,7 @@ async function installSqliteMode(): Promise<void> {
  * discarded after the case.
  */
 interface PhysicalWorkerMode {
+  readonly parentClock: () => number;
   assertExpected(): void;
   teardown(): void;
 }
@@ -738,6 +745,7 @@ function nodeCliEvalPreviewExpectations(
 
 async function installPhysicalWorkerMode(
   testCase: ParityCase,
+  onProgress: (progress: PhysicalWorkerProgress) => void,
   nodeCliEvalVfsFault?: NodeCliEvalVfsFault,
   nodeCliEvalBootstrapFault?: NodeCliEvalBootstrapFault,
   nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault,
@@ -773,6 +781,7 @@ async function installPhysicalWorkerMode(
         ? 'eval'
         : 'worker-thread';
   const expectedWorkers = expectedPhysicalWorkerCount(testCase);
+  const clock = new PhysicalWorkerClock(expectedWorkers, onProgress);
   const workerVfsFault =
     nodeCliEvalVfsFault === 'workbench-owner-transient-source-file'
       ? undefined
@@ -855,6 +864,7 @@ async function installPhysicalWorkerMode(
 
     constructor() {
       nativeWorkerConstructions++;
+      clock.constructed();
       this.#worker = new Worker(new URL('./worker-env-kernel-worker.ts', import.meta.url), {
         execArgv: ['--import', 'tsx'],
         workerData: {
@@ -869,6 +879,7 @@ async function installPhysicalWorkerMode(
           ...(physicalStdioDeliveryFault === undefined ? {} : { physicalStdioDeliveryFault }),
         },
       });
+      this.#worker.once('exit', () => clock.exited());
     }
 
     postMessage(message: unknown, transfer: ReadonlyArray<Transferable> = []): void {
@@ -999,6 +1010,7 @@ async function installPhysicalWorkerMode(
   }
 
   return {
+    parentClock: clock.parentClock,
     assertExpected() {
       const expectedDeliveryAcks = physicalStdioDeliveryFault === undefined ? 0 : expectedWorkers;
       const expectedOrderFrames =
@@ -1548,6 +1560,7 @@ function buildTsTransform(): TransformSourceHook {
 export async function runInRiftyInCurrentRealm(
   testCase: ParityCase,
   options: RunInRiftyOptions = {},
+  onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
 ): Promise<string> {
   if (options.nodeCliEvalVfsProbe !== undefined && testCase.kind !== 'node-cli-eval') {
     throw new TypeError('RunInRiftyOptions.nodeCliEvalVfsProbe requires kind node-cli-eval');
@@ -1764,6 +1777,7 @@ export async function runInRiftyInCurrentRealm(
     if (isPhysicalWorkerCase(testCase)) {
       physicalWorkerMode = await installPhysicalWorkerMode(
         testCase,
+        onPhysicalWorkerProgress,
         options.nodeCliEvalVfsProbe?.fault,
         options.nodeCliEvalBootstrapFault,
         options.nodeCliEvalPreEntryFault,
@@ -1893,7 +1907,11 @@ export async function runInRiftyInCurrentRealm(
 
     // Mirror the real Worker lifecycle: global timers installed by bootstrap
     // hold the keepalive refcount until every scheduled callback has fired.
-    await awaitDrain({ capMs: isPhysicalWorkerCase(testCase) ? 10_000 : 1_000 });
+    // A physical child's run is the case's work: the cap reads parent-only time.
+    await awaitDrain({
+      capMs: isPhysicalWorkerCase(testCase) ? 10_000 : 1_000,
+      now: physicalWorkerMode?.parentClock,
+    });
     await seededProcess?.drainStdio();
     if (testCase.kind === 'http') {
       // The http case drives its own server inside `listen`'s callback (a
@@ -1975,8 +1993,15 @@ function runInDisposableWorker(
       );
     };
 
-    worker.once('message', (message: unknown) => {
+    let progress: PhysicalWorkerProgress | null = null;
+    worker.on('message', (message: unknown) => {
       const response = message as Partial<RiftyWorkerResponse> | null;
+      if (!settling && isPhysicalWorkerProgress(response)) {
+        progress = response;
+        HOST_CLEAR_TIMEOUT(caseTimer);
+        caseTimer = armCaseTimer();
+        return;
+      }
       if (response?.ok === true && typeof response.stdout === 'string') {
         terminateThen({ ok: true, stdout: response.stdout });
         return;
@@ -2003,14 +2028,15 @@ function runInDisposableWorker(
       HOST_CLEAR_TIMEOUT(caseTimer);
       reject(new Error(`rifty parity Worker exited ${code} before returning a result`));
     });
-    const caseTimer = HOST_SET_TIMEOUT(
-      () =>
+    const armCaseTimer = () =>
+      HOST_SET_TIMEOUT(() => {
+        const without = progress === null ? '' : ` ${describeProgress(progress)}`;
         terminateThen({
           ok: false,
-          error: new Error(`rifty parity case timed out after ${caseTimeoutMs}ms`),
-        }),
-      caseTimeoutMs,
-    );
+          error: new Error(`rifty parity case timed out after ${caseTimeoutMs}ms${without}`),
+        });
+      }, caseTimeoutMs);
+    let caseTimer = armCaseTimer();
   });
 }
 

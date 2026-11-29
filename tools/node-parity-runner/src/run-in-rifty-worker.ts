@@ -36,16 +36,22 @@ function serializeError(error: unknown): {
 
 if (parentPort === null) throw new Error('rifty parity Worker has no parent port');
 const request = workerData as WorkerRequest;
+const port = parentPort;
 
 try {
-  const stdout = await runInRiftyInCurrentRealm(request.testCase, {
-    stdinTimeoutMs: request.stdinTimeoutMs,
-    nodeCliEvalVfsProbe: request.nodeCliEvalVfsProbe,
-    nodeCliEvalPreviewProbe: request.nodeCliEvalPreviewProbe,
-    nodeCliEvalBootstrapFault: request.nodeCliEvalBootstrapFault,
-    nodeCliEvalPreEntryFault: request.nodeCliEvalPreEntryFault,
-    physicalStdioDeliveryFault: request.physicalStdioDeliveryFault,
-  });
+  const stdout = await runInRiftyInCurrentRealm(
+    request.testCase,
+    {
+      stdinTimeoutMs: request.stdinTimeoutMs,
+      nodeCliEvalVfsProbe: request.nodeCliEvalVfsProbe,
+      nodeCliEvalPreviewProbe: request.nodeCliEvalPreviewProbe,
+      nodeCliEvalBootstrapFault: request.nodeCliEvalBootstrapFault,
+      nodeCliEvalPreEntryFault: request.nodeCliEvalPreEntryFault,
+      physicalStdioDeliveryFault: request.physicalStdioDeliveryFault,
+    },
+    // Heartbeat: re-arms the parent's case deadline (physical-worker-progress.ts).
+    (progress) => port.postMessage(progress),
+  );
   parentPort.postMessage({ ok: true, stdout });
 } catch (error) {
   parentPort.postMessage({ ok: false, error: serializeError(error) });

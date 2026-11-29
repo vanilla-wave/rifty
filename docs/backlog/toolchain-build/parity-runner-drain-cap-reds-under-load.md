@@ -28,6 +28,7 @@ controlled), and once on a GitHub `ubuntu-24.04` runner:
 | 2026-11-25 | `process/exit-lifecycle-child` | 25–49 | red again alone (`pnpm test:parity process/exit-lifecycle-child`, twice) under that load; GitHub checks green on the same head | PR #460 author's run (`pnpm pr:check` at `70d9be2fa`): `keepalive drain cap (10000ms) … (3 active ref(s))`, holders not captured |
 | 2026-11-26 | `process/exit-lifecycle-child` (3 refs), `worker_threads/exec-argv-startup` (2 refs) | 4–7 at the reruns | both red again alone; `exit-lifecycle-child` red alone on the base tree `ebaf4945c` too | PR #474 author's run (`pnpm pr:check` at `b483b7ff5`, diff: an isolate-host test + docs); holders not captured |
 | 2026-11-26 | `process/exit-lifecycle-child` (3 refs) | CI runner | **first CI red**: `unit-and-conformance (parity)`, PR #474 head `9dde248ef` (no parity input in its diff; main `ebaf4945c` green) | run 45839749821, job 139983536138; holders not captured |
+| 2026-11-29 | `process/exit-lifecycle-child` (3 refs) | 8 | first run red; `runInRifty` with the cap raised: 11.1–12.4 s | this item's diagnosis (WSL2, 20 CPUs, main `e4e5feaa9`); holders captured — §Diagnosis |
 
 The 2026-11-25 and 2026-11-26 rows quote `keepalive drain cap (10000ms)`; the first two
 say only "drain-cap timeout", so that they hit this 10 s cap and not the product's 30 s one
@@ -65,6 +66,32 @@ Low load, 2026-11-26 (PR #468 author, macOS arm64; interleaved pairs, main `c225
 So the case's drain ends just under the 10 s cap even when green. Not established which it
 is: ~10 s of real work (12 sequential forks), or a drain that waits on something until near the
 cap.
+
+## Diagnosis (2026-11-29)
+
+Main `e4e5feaa9`, WSL2 20 CPUs, Node v24.16.0; tagged probes (keepalive `ref`/`unref` call
+sites in the parent realm, timestamps at child construct / online / module evaluated / init /
+terminate), removed after.
+
+- Holders: at 1, 5, 9, 10 s and at the cap the parent holds only the in-flight child's refs, all
+  taken when that child started (≤ ~900 ms old): `exit-lifecycle-child` 3 = `ChildProcess`
+  handle (`child_process.ts:172`) + stdout/stderr pipe refs (`child-pipe-reference.ts:7`);
+  `exec-argv-startup` 2 = `Worker` handle (`worker-reference.ts:68`) + its `'message'` listener
+  ref (`:76`). After the last close: 0 refs. Nothing left behind, nothing waits for a timeout.
+- Where the time goes: `awaitDrain` starts when the entry returns; both guests run their
+  children from a detached async loop, so the cap timed the whole case. Per child:
+  harness Worker startup (`--import tsx` kernel worker, online → module evaluated) 730–930 ms
+  (`exit-lifecycle-child`, load 8–12) / 1 017–1 658 ms (`exec-argv-startup`, load ~9);
+  product child work (init → terminate) 35–55 ms / 313–1 339 ms. Node: 25 ms / 40 ms per child.
+  Totals with the cap raised: 11.1–12.4 s / 17.5 s.
+- Verdict: work, not a wait or a leak — the cap measured the machine (harness defect). Fixed in
+  the runner (`physical-worker-progress.ts`): the drain cap reads a clock that stands still while
+  any constructed physical child is alive; the case deadline is re-armed by the first
+  `expectedPhysicalWorkers` constructions and exits only (whole case ≤ 2·N + 1 deadlines).
+  REDs: `physical-worker-progress.test.ts`.
+- Not this item: drain tick on a guest-visible timer (`runtime-js/drain-tick-on-guest-visible-timer`),
+  product cap timing progressing work (`runtime-js/drain-cap-times-progressing-work`), per-child
+  harness startup (`toolchain-build/parity-physical-worker-startup-cost`).
 
 ## Challenge
 

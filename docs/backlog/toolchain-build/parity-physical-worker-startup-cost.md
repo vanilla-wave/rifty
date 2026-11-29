@@ -1,0 +1,33 @@
+---
+area: toolchain-build
+status: draft
+title: Each physical parity child pays ~0.9–1.5 s of harness Worker startup against ~45 ms of product work
+created: 2026-11-29
+why: Physical-worker cases spend most of their run loading the harness kernel worker through `--import tsx` — the parity lane's wall time and every `pnpm pr:check` that runs it.
+sources: [docs/backlog/toolchain-build/parity-runner-drain-cap-reds-under-load.md]
+code: [tools/node-parity-runner/src/run-in-rifty.ts, tools/node-parity-runner/src/worker-env-kernel-worker.ts]
+---
+
+## Context
+
+`NativeKernelWorkerAdapter` starts every physical child as
+`new Worker(worker-env-kernel-worker.ts, { execArgv: ['--import', 'tsx'] })`, which resolves and
+loads the kernel + runtime-js TS graph per child. Measured 2026-11-29 (WSL2, 20 CPUs, Node
+v24.16.0, main `e4e5feaa9`, tagged timestamps at construct / online / module evaluated / init /
+terminate):
+
+| case | load | online → module evaluated (per child) | init → terminate (product child work) | Node per child |
+|---|---|---|---|---|
+| `process/exit-lifecycle-child` (12 forks) | 8–12 | 730–930 ms | 35–55 ms | ~25 ms (12 in 330 ms) |
+| `worker_threads/exec-argv-startup` (9 Workers) | ~9 | 1 017–1 658 ms | 313–1 339 ms | ~40 ms (9 in 370 ms) |
+
+Bare startup of the same module, 5 sequential Workers, load ~14.6: `--import tsx` 955–1 378 ms;
+one esbuild bundle (`--bundle --platform=node --format=esm`, 7.7 MB) 240–790 ms (unverified
+whether the bundle keeps `import.meta.url`-relative assets, e.g. QuickJS wasm, working).
+
+Owner: toolchain-build (parity runner). Trigger: lane-speed work on `test:parity`. Not a
+verdict issue since the drain-cap PR (the verdict no longer depends on this time).
+
+## Challenge
+
+challenge: 2026-11-29 — finding capture; no premise critic (README §Challenge)
