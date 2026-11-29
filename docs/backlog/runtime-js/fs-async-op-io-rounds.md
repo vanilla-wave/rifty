@@ -95,7 +95,7 @@ The manager's reading, not the user's words:
 - The block named `writeFile` only. Callback `appendFile` and `fs.promises.writeFile`/`appendFile`
   are the same class by code (one operation turn); they were not named to the user.
 - The same message carried a second recommendation («Как код Node попадает в браузерную сборку»),
-  so «рекомендациями» is plural; that answer is recorded with unit E (PR #482, ADR-0580).
+  so «рекомендациями» is plural; that answer is recorded with unit E (PR #482).
 - Return: as the block above says, with `runtime-js/fs-js-layer-from-node-sources`; the earlier
   reopen condition (a program that refills a pooled buffer before its write settles) stands.
 
