@@ -1,8 +1,9 @@
 // Intrinsics a guest replaces after the stream core loaded do not reach the core: Node's
-// modules read `primordials` captured at bootstrap. Each row replaces a set of intrinsics with
-// throwing (or foreign) ones, runs core work, restores them, and prints the result; a row whose
-// replacement reaches Node's own live reads (`push`, `call`, …; `pop`/`shift` in its task queue)
-// throws or ends the process in Node too. `--list`: the row names; `--only=<name>`: that row alone
+// modules read `primordials` captured at bootstrap. Each row replaces a set of intrinsics, runs
+// core work, restores them, and prints the result. A throwing replacement where live Node
+// completes; where Node's own live reads (`push`, `call`, …) would end Node's run too, a marking
+// one: it delegates, and records each caller in the stream core (`core=`) or in a rifty module
+// (`rifty=`) by function name. `--list`: the row names; `--only=<name>`: that row alone
 // (the differential runs each row in its own process, so one row's crash hides no other).
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,6 +19,57 @@ const boom = (name) => () => {
 };
 const { defineProperty, getOwnPropertyDescriptor } = Object;
 const P = Promise;
+const { apply } = Reflect;
+const [split, includes, indexOf, slice, sort, join] = [
+  String.prototype.split,
+  String.prototype.includes,
+  String.prototype.indexOf,
+  String.prototype.slice,
+  Array.prototype.sort,
+  Array.prototype.join,
+];
+const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
+/** Callers seen by `mark` (no replaced intrinsic used on the way). */
+let seen = [];
+const CORE = [
+  'streams/node/generated/node-streams.js',
+  'node:internal/streams/',
+  'node:internal/fs/streams',
+  '(node:stream',
+];
+/** The caller of the replaced function, as `core:<fn>` / `rifty:<file>:<fn>`, or none. */
+function mark() {
+  const frame = apply(split, new Error().stack, ['\n'])[3] ?? '';
+  const at = apply(indexOf, frame, [' at ']);
+  const paren = apply(indexOf, frame, [' (']);
+  const fn = paren === -1 ? '<top>' : apply(slice, frame, [at + 4, paren]);
+  for (let i = 0; i < CORE.length; i++)
+    if (apply(includes, frame, [CORE[i]])) {
+      seen[seen.length] = `core:${fn}`;
+      return;
+    }
+  if (apply(includes, frame, ['/packages/'])) {
+    const file = apply(split, apply(split, frame, ['/']).at(-1), [':'])[0];
+    seen[seen.length] = `rifty:${file}:${fn}`;
+  }
+}
+const marking = (target) => (name) => {
+  const original = target[name];
+  return function (...args) {
+    mark();
+    return apply(original, this, args);
+  };
+};
+/** `work` with `names` of `target` delegating and marking; its result and the distinct callers. */
+async function marked(target, names) {
+  seen = [];
+  const v = await replaced(target, names, marking(target), work);
+  const callers = [...new Set(seen)];
+  apply(sort, callers, []);
+  const core = callers.filter((c) => c.startsWith('core:'));
+  const rifty = callers.filter((c) => c.startsWith('rifty:'));
+  return `${v} core=[${apply(join, core, [' '])}] rifty=[${apply(join, rifty, [' '])}]`;
+}
 /** Replaces `names` of `target` for `fn`'s run, then restores them (no replaced intrinsic used). */
 async function replaced(target, names, make, fn) {
   const saved = [];
@@ -66,30 +118,25 @@ async function work() {
 }
 // Not `pop`: Node's own async-hooks context stack reads it live and the process dies outside the
 // core (`popAsyncContext`), before any stream code.
-const ARRAY = [
-  'push',
-  'shift',
-  'unshift',
-  'splice',
-  'slice',
-  'indexOf',
-  'includes',
-  'map',
-  'filter',
-  'join',
-  'forEach',
-  'concat',
-];
+const ARRAY_THROWS = ['slice', 'indexOf', 'includes', 'map', 'join', 'concat'];
+// Node's own code reads these live: marking, not throwing.
+const ARRAY_MARKED = ['push', 'shift', 'unshift', 'splice', 'filter', 'forEach', Symbol.iterator];
+const label = (m) => (typeof m === 'symbol' ? '[Symbol.iterator]' : `.${m}`);
 const rows = [
   ['nothing replaced', () => work()],
-  ...ARRAY.map((m) => [
+  ...ARRAY_THROWS.map((m) => [
     `Array.prototype.${m} throws`,
     () => replaced(Array.prototype, [m], boom, work),
   ]),
-  [
-    'Array.prototype[Symbol.iterator] throws',
-    () => replaced(Array.prototype, [Symbol.iterator], () => boom('@@iterator'), work),
-  ],
+  ...ARRAY_MARKED.map((m) => [
+    `Array.prototype${label(m)} marked`,
+    () => marked(Array.prototype, [m]),
+  ]),
+  // Not capture rows: Node's run dies too; they compare rifty's fatal report with Node's.
+  ...['shift', 'splice'].map((m) => [
+    `Array.prototype.${m} throws`,
+    () => replaced(Array.prototype, [m], boom, work),
+  ]),
   ...['slice', 'includes', 'startsWith', 'endsWith', 'split'].map((m) => [
     `String.prototype.${m} throws`,
     () => replaced(String.prototype, [m], boom, work),
@@ -103,9 +150,45 @@ const rows = [
   ['Promise.prototype.finally throws', () => replaced(Promise.prototype, ['finally'], boom, work)],
   // Not `apply`: Node's own uncaught-error path reads it live, so no exit handler runs after it.
   ...['call', 'bind'].map((m) => [
-    `Function.prototype.${m} throws`,
-    () => replaced(Function.prototype, [m], boom, work),
+    `Function.prototype.${m} marked`,
+    () => marked(Function.prototype, [m]),
   ]),
+  // Not a capture row (Node's `once` throws too): rifty's fs I/O turn leaves a process-end step on
+  // a failed `setImmediate` (`fs-io-turn.ts`).
+  ['Function.prototype.bind throws', () => replaced(Function.prototype, ['bind'], boom, work)],
+  // Modules behind the bindings (review of PR #471 round 2, S3): live Node completes each.
+  ['globalThis.queueMicrotask throws', () => replaced(globalThis, ['queueMicrotask'], boom, work)],
+  [
+    'globalThis.queueMicrotask is a no-op',
+    () => replaced(globalThis, ['queueMicrotask'], () => () => {}, work),
+  ],
+  [
+    'TextEncoder.prototype.encode throws',
+    () => replaced(TextEncoder.prototype, ['encode'], boom, work),
+  ],
+  ...['set', 'subarray', 'slice', 'fill'].map((m) => [
+    `%TypedArray%.prototype.${m} throws`,
+    () => replaced(TypedArrayPrototype, [m], boom, work),
+  ]),
+  ...['add', 'has', 'delete'].map((m) => [
+    `Set.prototype.${m} throws`,
+    () => replaced(Set.prototype, [m], boom, work),
+  ]),
+  // Not `floor`: the rifty column's TypeScript loader (tsx) reads it live in its own cache timer.
+  ...['min', 'max'].map((m) => [`Math.${m} throws`, () => replaced(Math, [m], boom, work)]),
+  ['JSON.stringify throws', () => replaced(JSON, ['stringify'], boom, work)],
+  ['Array.isArray throws', () => replaced(Array, ['isArray'], boom, work)],
+  ['ArrayBuffer.isView throws', () => replaced(ArrayBuffer, ['isView'], boom, work)],
+  ['Symbol.for throws', () => replaced(Symbol, ['for'], boom, work)],
+  ...['toLowerCase', 'indexOf', 'charCodeAt'].map((m) => [
+    `String.prototype.${m} throws`,
+    () => replaced(String.prototype, [m], boom, work),
+  ]),
+  ['RegExp.prototype.exec throws', () => replaced(RegExp.prototype, ['exec'], boom, work)],
+  [
+    'Object.assign and Object.entries throw',
+    () => replaced(Object, ['assign', 'entries'], boom, work),
+  ],
   [
     'globalThis.Symbol is another function',
     () =>

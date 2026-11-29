@@ -2,7 +2,7 @@
 // (io streams/node/bindings.ts, the product bindings) with rifty's modules in this Node process —
 // memory VFS with its async surface as the hosts install it, rifty's module loader, rifty's bare
 // `Buffer`. A program's `stream`, `stream/promises` and `fs` (its stream classes) get that core.
-// `process`, timers and console stay Node's (trap parity-runner-in-process).
+// `process` and `console` are rifty's (below); what stays this Node process's: see «stays Node's».
 // usage: node --import tsx rifty-core.mts SPEC.json   (SPEC: RiftySpec below)
 import { readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -29,10 +29,14 @@ interface RiftySpec {
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../../..');
 const spec = JSON.parse(readFileSync(process.argv[2] ?? '', 'utf8')) as RiftySpec;
+/** This Node process (the global `process` is rifty's once installed below). */
+const nodeProcess = process;
 const load = (p: string) => import(pathToFileURL(join(repo, p)).href);
 const { syncMirror } = await load('packages/vfs/src/index.ts');
 const { installMemoryFs } = await load('packages/vfs/src/internal/index.ts');
-const { setProcessCwd } = await load('packages/runtime-js/src/builtins/process.ts');
+const { installProcessGlobals, setProcessCwd } = await load(
+  'packages/runtime-js/src/builtins/process.ts',
+);
 const { refreshRuntimeJsProcessBuiltin } = await load('packages/runtime-js/src/builtins/index.ts');
 const { createModuleLoader, createModuleLoaderWithBuiltinOverrides } = await load(
   'packages/runtime-js/src/module-loader/loader.ts',
@@ -41,6 +45,9 @@ const { nodeStreamModule } = await load('packages/io/src/streams/node/bindings.t
 const { fsWithCoreStreams } = createRequire(import.meta.url)('./fs-facade.cjs');
 
 installMemoryFs();
+// The hosts' own process setup (REPL Worker `worker-entry.ts`, isolate guest `entry.ts`): rifty's
+// `process` as the realm global and `Promise.prototype.then` patched for nextTick order.
+installProcessGlobals();
 const vfs = syncMirror();
 vfs.mkdirSync(spec.cwd, { recursive: true });
 for (const [abs, b64] of Object.entries(spec.files)) {
@@ -68,12 +75,21 @@ globalThis.Buffer = loader.require('buffer', main).Buffer;
 
 // The guest may leave intrinsics replaced (p1); the dump at exit runs on the pristine ones.
 const INTRINSICS = [
+  Array,
   Array.prototype,
   Function.prototype,
   Promise.prototype,
   String.prototype,
   Map.prototype,
+  Set.prototype,
+  Object.getPrototypeOf(Uint8Array.prototype),
+  TextEncoder.prototype,
+  RegExp.prototype,
+  ArrayBuffer,
+  Symbol,
   Number,
+  Math,
+  JSON,
   Object,
   Reflect,
   globalThis,
@@ -91,7 +107,7 @@ const restoreIntrinsics = (): void => {
 };
 if (spec.dump !== undefined) {
   const dump = spec.dump;
-  process.on('exit', () => {
+  nodeProcess.on('exit', () => {
     restoreIntrinsics();
     const out: Record<string, string> = {};
     const walk = (abs: string, rel: string): void => {
@@ -107,12 +123,14 @@ if (spec.dump !== undefined) {
     writeFileSync(dump, JSON.stringify(out));
   });
 }
-// One `process` for the program and the core: rifty's, installed as the realm global (as a
-// kernel Worker's pre-entry hook does), its `console` writing through it. Node's event loop drives
+// One `process` for the program and the core: rifty's, the realm global (`installProcessGlobals`
+// above), its `console` writing through it. Node's event loop drives
 // the lifecycle, so the harness hands Node's uncaught errors, rejections, `beforeExit` and exit to
 // rifty's lifecycle (`process-lifecycle-events.ts`) — rifty's listeners, its fatal report, its
-// exit code. What stays Node's: the event loop, timers, microtasks.
-const nodeProcess = process;
+// exit code. What stays Node's (8c re-proves each per host): the event loop, timers, microtasks, and
+// the host globals the bindings capture from this realm — `AbortController`, `AbortSignal`,
+// `EventTarget` (theirs), `ReadableStream`, `WritableStream`, `ByteLengthQueuingStrategy`,
+// `CountQueuingStrategy`, `TextEncoder`, `Blob`, `SharedArrayBuffer`, `queueMicrotask`.
 const riftyProcess = loader.require('process', main) as NodeJS.Process & Record<string, unknown>;
 riftyProcess.argv.splice(1, riftyProcess.argv.length - 1, spec.entry, ...spec.args);
 const life = await load('packages/runtime-js/src/builtins/process-lifecycle-events.ts');
@@ -153,6 +171,7 @@ nodeProcess.on('exit', () => {
     nodeProcess.exitCode = signal.exitCode;
   }
 });
-(globalThis as Record<string, unknown>).process = riftyProcess;
+if (globalThis.process !== riftyProcess)
+  throw new Error('rifty-core: process is not the installed one');
 (globalThis as Record<string, unknown>).console = loader.require('console', main);
 loader.require(spec.entry, main);

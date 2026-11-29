@@ -10,6 +10,33 @@ code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, pa
 
 ## Context
 
+**A silently lost run** (PR #471 review round 2, S3; 2026-11-29, Node v24.16.0, in-process, the
+stream-core differential's `p1`): `globalThis.queueMicrotask = () => {}` after load → rifty's
+`process.nextTick` schedules its drain with the live global (`builtins/process.ts`
+`ensureDrainScheduled`), so no tick ever runs: the program ends with exit 0 and no output; Node
+completes (its tick queue reads no global). A throwing replacement makes every `nextTick` throw
+(`pipeline` throws synchronously).
+
+Read sites behind the stream core's bindings (same run; each row a guest replacement after load,
+then a pipeline, `Readable.map/reduce`, an `fs.ReadStream` and `finished`; live Node and the core on
+Node's bindings complete every one; pinned in `tests/integration/node-streams-differential.test.ts`):
+- `Array.prototype.push`: `process.nextTick` (`process.ts`), io `EventEmitter.addListener`
+  (`event-emitter.ts`); `unshift`: `prependListener`; `splice`: `removeListener`;
+  `Array.prototype[Symbol.iterator]`: `EventEmitter.emit`, `fs.ts` `open`/`read`, `fs-io-turn.ts`,
+  `vfs` `normalizePath`/`MemoryBackend.resolveStrict`, `process-lifecycle-events.ts`
+  `runNodeCallback` (marking replacements: Node's own code reads these live too);
+- `Function.prototype.call`: the hosts' `Promise.prototype.then` patch (`process.ts`
+  `patchPromiseForNextTick`, `origThen.call`); `bind`: `event-loop-keepalive.ts` `keepaliveState`;
+- `TextEncoder.prototype.encode`: io `Buffer.from(string)` (`buffer-codec.ts` `encode`), from the
+  core's `Writable.write` string path; `%TypedArray%.prototype.set`: `Buffer.from` (`buffer.ts`);
+  `%TypedArray%.prototype.subarray`: `Buffer#toString` (`buffer-prototype.ts`);
+- `Set.prototype.add`/`delete`: fs's in-flight set (`fs-io-turn.ts`); `delete` also runs in the
+  process end: the run is lost (exit 7, no exit handler);
+- `Math.min`: the vfs range read (`vfs/src/fs-sync.ts` `sliceReadRange`).
+Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill`,
+`JSON.stringify`, `Array.isArray`, `ArrayBuffer.isView`, `Symbol.for`,
+`String.prototype.toLowerCase/indexOf/charCodeAt`, `RegExp.prototype.exec`, `Object.assign/entries`.
+
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
 
 Sandbox capture path (PR #424 cross-review round 2): the end state is captured in the guest's
@@ -94,9 +121,8 @@ in-process vs the same core on Node's bindings, Node v24.16.0):
   with a live `Array.prototype.map` (`fs-io-turn.ts`), the in-flight set's realm slot is made on the
   first async call with a live `Object.defineProperty` (`fs-io-submitted.ts`): `fs.open` throws the
   guest's error, Node reads the file. `Function.prototype.bind` throwing: `setImmediate` →
-  `keepaliveState` (`event-loop-keepalive.ts`) throws inside `ioTurn` after its process-end step is
-  registered and before its immediate is assigned, so the process end (`completeSubmittedIo`) throws
-  `ReferenceError: Cannot access 'turn' before initialization`: exit 1, Node 0.
+  `keepaliveState` (`event-loop-keepalive.ts`, first creation: `setTimeout.bind` live) throws; the
+  process end's `ReferenceError` that follows is its own bug, `runtime-js/fs-io-turn-failed-submit-end-step`.
 - `String.prototype.slice/includes/startsWith/endsWith/split` throwing: the vfs path layer
   (`vfs/src/path.ts` `normalizePath`/`isAbsolute`, `builtins/fs-path.ts` `pathToString`/`resolvePath`)
   reads them live, so `fs.createReadStream` throws where Node reads; `Number.isInteger` likewise in

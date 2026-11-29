@@ -1,9 +1,9 @@
 ---
 area: toolchain-build
 status: draft
-title: The parity runner's rifty side runs a process.nextTick after a promise job queued later; Node and the product hosts run it first
+title: The parity runner's rifty side runs a process.nextTick after a promise job queued later; Node runs it first
 created: 2026-11-25
-why: a parity case on nextTick-vs-promise order is red in the runner while every product host equals Node, so the runner can neither prove nor guard that order
+why: a parity case on nextTick-vs-promise order is red in the runner, so the runner can neither prove nor guard that order (the product hosts' own order differs from Node's elsewhere — runtime-js/next-tick-order-as-node)
 sources: [tools/node-parity-runner/cases/fs/callback-turn-order.case.ts, docs/backlog/epics/node-streams-as-in-node/reference/README.md, docs/backlog/runtime-js/stream-core-node-sources.md]
 code: [tools/node-parity-runner/src/run-in-rifty.ts, packages/runtime-js/src/builtins/process.ts]
 ---
@@ -20,7 +20,17 @@ Program `process.nextTick(() => log('tick')); Promise.resolve().then(() => log('
 | Workbench (COI) and SDK (no-COI) | `tick, p` | throwaway row in `tests/browser-unit/fixtures/node-file-programs.ts`, both node-file specs |
 | streams probe harness (`reference/inproc.mts`, `require('process')`) | `tick, p` | `node --import tsx inproc.mts` |
 
-The PR #455 review reported `p, tick` on every host; only the runner reproduced it here. Not the
+The PR #455 review reported `p, tick` on every host; only the runner reproduced it here, for
+this one program. It is not «the product hosts equal Node» (PR #471 review round 2, 2026-11-29,
+Node v24.16.0): in-process, with the hosts' own setup (`installProcessGlobals`: rifty's `process`,
+`Promise.prototype.then` patched), the stream-core differential's `t1-tick-order` differs from Node
+on 4 of 5 rows — stream work beside 12 promise jobs (`Readable.map().toArray()`: Node
+`…c10,c11,m2,done1,2`, rifty `…c10,m2,c11,done1,2`; `stream/promises.pipeline`: Node
+`got x,c0,…,c11,done`, rifty `c0,got x,c1,c2,c3,done,c4,…`), ticks queued in a `for await` body
+(Node `ita,pAa,itb,pAb,tickAa,tickAb`, rifty `ita,tickAa,pAa,itb,tickAb,pAb`), a tick queued from a
+microtask (Node `m,p,tick,end`, rifty `m,tick,end,p`); the main module's tick/finish/promise row is
+equal. Browser hosts and the isolate: not measured here. Owner of that order:
+`runtime-js/next-tick-order-as-node`. Not the
 same item as the fs callback timing on product hosts (closed by PR #468, `fs/callback-turn-order`):
 this one is a runner-only nextTick order. Same
 runner, aborted signal: `addAbortListener(aborted, …)`, then `nextTick`, then `then` → Node
