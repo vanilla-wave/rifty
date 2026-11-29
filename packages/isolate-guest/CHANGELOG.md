@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A natural exit emits `'exit'` whatever `process._exiting` holds and takes its status without `exit()`; a fatal's status is `exitCode ?? 1` without `exit()` either (Node's fatal handler): a guest that clears `_exiting` in an `'exit'` listener no longer gets a second `'exit'` and a status Node never reports. Carrier: the exit differential (`isolate-host/tests/exit-differential.test.ts`).
 - Tests only: `tests/late-rejection.test.ts` holds isolated-vm's rejection reports until `run` settled (`snapshot-driver.mjs` `holdRejections`): a report after the drain's end fails the run as in Node (was exit 0, empty stderr).
 - Breaking (unstable contract): `run`/`runFile` resolve `NATURAL_EXIT` (new root export) at a natural exit; call the new `GuestEntry.status()` with `Reference.apply` until it returns a status (README §Guest entry, step 7). At a natural exit the status is read after the `'exit'` listeners' microtasks and rejections, as in Node: a rejection there exits `exitCode ?? 1` with the `[eval]` diagnostic (was exit 0, empty stderr), an `unhandledRejection` listener runs, later `.then`/`await` hops print and an `exitCode`/`exit()` there sets the status (was: the first hop only). `rejection` deliveries run during the natural exit; `fire` still not.
 - The bridge's `timerStart(id, 0, …)` arms the next host turn (host `setImmediate`; was a 1 ms timer) and the guest's `setImmediate` (the runtime's queue driver) uses it: an immediate, and each of an fs call's two turns, no longer costs a 1 ms timer.
