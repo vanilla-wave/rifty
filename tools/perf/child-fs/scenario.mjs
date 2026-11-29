@@ -26,10 +26,12 @@ const PACKAGE_JSON = `${JSON.stringify(
   2,
 )}\n`;
 
-// Real npm lock for PACKAGE_JSON: transitives fixed, so the build's module count is
-// canonical, not a live-registry snapshot. Regenerate (npm 11.13): write these files
-// without /package-lock.json, `npm install --package-lock-only`, copy the lock here
-// byte-exact, then re-record the native golden (`npm ci` + its command) — never rifty output.
+// Real npm lock for PACKAGE_JSON: transitives fixed, so the module count moves only with
+// the workload itself (app files, vite config, overrides, lock), never with the registry.
+// Regenerate (npm 11.13): write these files without /package-lock.json,
+// `npm install --package-lock-only`, copy the lock here byte-exact, update IDENTITY, then
+// re-record the native golden (`npm ci` + its command; lockSha256, scenarioDigest) — never
+// rifty output. Any workload change re-records the golden too.
 const PACKAGE_LOCK_JSON = `${JSON.stringify(LOCKFILE, null, 2)}\n`;
 
 const FILES = Object.freeze({
