@@ -24,6 +24,7 @@ import {
   takeUndispatchedRethrow,
   terminateFatal,
 } from '../builtins/process-lifecycle-events.ts';
+import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
@@ -523,7 +524,15 @@ export function handleRealmUnhandledRejection(reason: unknown, promise: unknown)
   const fatalReason =
     outcome?.kind === 'unhandled' && nodeFatalReportInstalled() ? outcome.error : reason;
   if (beginNodeEvalUnhandled(fatalReason, 'rejection')) return true;
-  const fatal = outcome?.kind === 'unhandled' ? terminateFatal(outcome.error) : null;
+  // No claim: past an eval's drain (a natural exit's 'exit' listeners) it still decorates.
+  const fatal =
+    outcome?.kind === 'unhandled'
+      ? terminateFatal(
+          readNodeProcessTerminal() === null
+            ? projectFatalEvalRejection(outcome.error)
+            : outcome.error,
+        )
+      : null;
   recordRejection(fatal ?? reason);
   // A current exit signal still settles the drain, but is never a guest error.
   return isRiftyProcessExit(reason) || fatal !== null;

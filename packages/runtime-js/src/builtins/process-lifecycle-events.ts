@@ -109,13 +109,21 @@ export class NodeProcessExit {
   /** Node `per_thread.js` `exit()`: the status is read after the listeners. */
   exit(hasCode: boolean, code: unknown): never {
     if (hasCode) this.#host.writeExitCode(code);
-    if (!this.#exiting) {
-      this.#exiting = true;
-      // Node's pool has finished what was submitted before its 'exit' listeners run.
-      completeSubmittedIo();
-      this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
-    }
+    this.beginExit();
     return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0));
+  }
+
+  /**
+   * `'exit'` behind `_exiting`, once; no terminal. A natural exit (Node
+   * `EmitProcessExitInternal`) reads its status later, by `exit()`, after
+   * what its listeners queued — rejections included — ran.
+   */
+  beginExit(): void {
+    if (this.#exiting) return;
+    this.#exiting = true;
+    // Node's pool has finished what was submitted before its 'exit' listeners run.
+    completeSubmittedIo();
+    this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
   }
 
   /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
@@ -181,7 +189,14 @@ export class NodeProcessExit {
 
 type NodeProcessExitLike = Pick<
   NodeProcessExit,
-  'exiting' | 'terminal' | 'hasExitControl' | 'beginFatal' | 'fatal' | 'listenerThrew' | 'reset'
+  | 'exiting'
+  | 'terminal'
+  | 'hasExitControl'
+  | 'beginExit'
+  | 'beginFatal'
+  | 'fatal'
+  | 'listenerThrew'
+  | 'reset'
 >;
 
 export function attachNodeProcessExit(process: object, exit: NodeProcessExit): void {
@@ -225,6 +240,17 @@ export function readNodeProcessTerminal(target?: unknown): RiftyProcessExitSigna
  */
 export function isDrainOnlyNodeProcess(): boolean {
   return lifecycleTarget(undefined)?.exit.hasExitControl === false;
+}
+
+/**
+ * A drain-only host's natural exit (isolate guest): `'exit'` behind `_exiting`; its
+ * listeners' queued work and rejections then run, and `process.exit()` takes the status.
+ */
+export function beginNodeProcessNaturalExit(process: unknown): void {
+  const exit = exitStateOf(process);
+  if (exit === null)
+    throw new TypeError('process exit state target is not a runtime-owned NodeProcess');
+  exit.beginExit();
 }
 
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */

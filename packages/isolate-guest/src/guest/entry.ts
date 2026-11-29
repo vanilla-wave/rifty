@@ -1,8 +1,8 @@
 /**
  * Guest bundle entry (ADR-0557 §4): one rifty runtime in one isolate, one
  * `node -e` run. Lifecycle = the kernel's run-to-completion child:
- * `runNodeEntry({kind:'eval'})` → `awaitDrain` → natural `exit()`; a
- * `RIFTY_PROCESS_EXIT` carries its code, any other throw is stderr + 1.
+ * `runNodeEntry({kind:'eval'})` → `awaitDrain` → natural exit (`'exit'`, then
+ * `status`); a `RIFTY_PROCESS_EXIT` carries its code, any other throw is stderr + 1.
  */
 import { NotImplementedError } from '@riftydev/io';
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
@@ -16,6 +16,7 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import {
+  beginNodeProcessNaturalExit,
   declareNoEsmLoader,
   fatalReportText,
   handleRealmUncaughtError,
@@ -29,7 +30,7 @@ import {
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { syncMirror } from '@riftydev/vfs';
 import { type MemoryFsSync, installMemoryFs } from '@riftydev/vfs/internal';
-import { GUEST_DIRS, UNCOPYABLE_REJECTION } from '../contract.ts';
+import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
 import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
 import { createZlib } from './ceiling-zlib.ts';
@@ -263,13 +264,15 @@ function writeDiagnostic(error: unknown): void {
 
 /**
  * The run's phase, one state for every consumer: `natural` once the drain settled
- * with no terminal (Node still runs what its 'exit' listeners queue: their output
- * is kept, their throw reported); `ended` once the run's status is out without a
- * natural exit. Past `running` the process is gone for Node: nothing the host still
- * delivers (`deliveries`: a timer's expiry, an unhandled rejection) runs — `runCode` disposes the
- * isolate at the result, a sandbox captures its state after it (ADR-0568 §3).
+ * with no terminal and `'exit'` was emitted (Node still runs what its listeners
+ * queued, rejections included, and reads the status after: `status`); `ended` once
+ * the run's status is out. Past `running` no timer fires; past `natural` nothing the
+ * host still delivers (`deliveries`) runs — `runCode` disposes the isolate at the
+ * result, a sandbox captures its state after it (ADR-0568 §3).
  */
 let phase: 'running' | 'natural' | 'ended' = 'running';
+/** No rejection was delivered since the last `status` call at a natural exit. */
+let quiet = false;
 
 /** The runtime's own `process.exit`, captured before guest code can replace it. */
 let nativeExit: () => void = () => {
@@ -291,13 +294,13 @@ function fatal(error: unknown): void {
  * One run of the runtime: `launch` starts the entry, then the drain and the
  * natural `exit()`, as `node` does. Resolves with the status, a primitive only.
  */
-function runToExit(launch: () => Promise<void>): Promise<number> {
+function runToExit(launch: () => Promise<void>): Promise<number | typeof NATURAL_EXIT> {
   refuseIfBroken();
   started = true;
   // Resolved with a primitive only, so resolving it does no lookup the guest
   // can poison (the thenable check runs only for objects). The child judges
   // the number in its own realm (ADR-0557 §6).
-  return new Promise<number>((resolve) => {
+  return new Promise<number | typeof NATURAL_EXIT>((resolve) => {
     const finish = (caught: unknown): void => {
       if (phase === 'running') phase = 'ended';
       resolve(settle(caught));
@@ -314,14 +317,14 @@ function runToExit(launch: () => Promise<void>): Promise<number> {
             awaitDrain({ capMs: Number.POSITIVE_INFINITY }),
             () => {
               try {
-                // The runtime's own exit: a guest-replaced `process.exit` must
-                // not change this run's status (Node's natural exit does not
-                // call it either).
+                // Node's natural exit: `'exit'` behind `_exiting`; the status is read
+                // later (`status`), by the runtime's own exit, not a guest-replaced one.
                 phase = 'natural';
-                nativeExit();
-                throw new Error('isolate-host guest: process.exit() returned');
+                beginNodeProcessNaturalExit(riftyProcess);
+                resolve(NATURAL_EXIT);
               } catch (caught) {
-                finish(caught);
+                phase = 'ended';
+                resolve(settle(caught));
               }
             },
             finish,
@@ -334,7 +337,30 @@ function runToExit(launch: () => Promise<void>): Promise<number> {
   });
 }
 
-function run(source: string): Promise<number> {
+/**
+ * A natural exit's status, asked by the host as its own task until it is one: isolated-vm
+ * reports a task's unhandled rejections after it ends, so the first call and every call
+ * a rejection delivery preceded answer `NATURAL_EXIT` — the reports before this call
+ * then reach `rejection` before the next. Then Node's status: `exitCode ?? 0`, or the
+ * terminal an `exit()` or a fatal there already took. Outside a natural exit: 1.
+ */
+function status(): number | typeof NATURAL_EXIT {
+  if (phase !== 'natural') return 1;
+  if (!quiet) {
+    quiet = true;
+    return NATURAL_EXIT;
+  }
+  phase = 'ended';
+  let caught: unknown;
+  try {
+    if (readNodeProcessTerminal(riftyProcess) === null) nativeExit();
+  } catch (thrown) {
+    caught = thrown;
+  }
+  return settle(caught);
+}
+
+function run(source: string): Promise<number | typeof NATURAL_EXIT> {
   return runToExit(() => {
     // `node -e` only: a file's realm has no builtin-module globals.
     installEvalBuiltinGlobals();
@@ -353,7 +379,7 @@ function run(source: string): Promise<number> {
  * `node <path> [args]` (ADR-0568): rifty's program entry over this realm's
  * FS. An ES module entry throws the declared gap (`declareNoEsmLoader`).
  */
-function runFile(path: string, args: readonly string[]): Promise<number> {
+function runFile(path: string, args: readonly string[]): Promise<number | typeof NATURAL_EXIT> {
   return runToExit(() => {
     const entryPath = resolvePosix(CWD, path);
     riftyProcess.argv = [riftyProcess.execPath, entryPath, ...args];
@@ -381,16 +407,14 @@ function setUp(): void {
   (globalThis as { Buffer?: unknown }).Buffer = Buffer;
   // Node writes nothing after exit(); work this realm already queued still runs
   // (backlog runtime-js/node-eval-work-queued-at-exit-runs), its output is dropped.
-  // A natural exit is not one: Node still runs what its 'exit' listeners queue.
   setDefaultProcessOutputSink((fd, bytes) => {
-    if (phase === 'natural' || readNodeProcessTerminal(riftyProcess) === null)
-      bridge.write(fd, bytes);
+    if (readNodeProcessTerminal(riftyProcess) === null) bridge.write(fd, bytes);
   });
   // Node's global console is `require('console')`: util.format over process.stdout/stderr.
   (globalThis as { console?: unknown }).console = nodeConsole;
   setUncaughtHandler((error) => {
-    // Work a natural exit's 'exit' listeners queued: Node still reports its
-    // throw (the run's status is already reported, backlog
+    // Work a natural exit's 'exit' listeners queued: its throw is reported, the status
+    // stays (Node: `[eval]:1` header, exit 1; backlog
     // distribution/isolate-host-natural-exit-listener-queued-work).
     if (phase === 'natural') writeDiagnostic(error);
     else if (!handleRealmUncaughtError(error)) fatal(error);
@@ -448,19 +472,29 @@ function unhandledRejection(copied: unknown): void {
 }
 
 /**
- * Every way the host calls into the guest: launch (`run`, `runFile`), state
+ * Every way the host calls into the guest: launch (`run`, `runFile`, `status`), state
  * (`snapshot`, `restore`) and deliveries to a live process (`fire` a timer,
- * `rejection`). A delivery goes through this one gate: once the run's status is
- * out (`phase`) the process is gone for Node, so it runs nothing — `runCode`
- * disposes the isolate there, a sandbox captures its state after it (ADR-0568 §3).
- * One argument each: no spread through the guest's iterators.
+ * `rejection`). A delivery goes through this one gate (`phase`): Node fires no timer
+ * after `'exit'`, but still processes a natural exit's rejections; once the run's status
+ * is out the process is gone, so nothing runs — `runCode` disposes the isolate there, a
+ * sandbox captures its state after it (ADR-0568 §3). One argument each: no spread
+ * through the guest's iterators.
  */
-const delivered =
-  <T>(deliver: (value: T) => void) =>
-  (value: T): void => {
-    if (phase === 'running') deliver(value);
-  };
-const deliveries = { fire: delivered(fireTimer), rejection: delivered(unhandledRejection) };
+const deliveries = {
+  fire: (id: number): void => {
+    if (phase === 'running') fireTimer(id);
+  },
+  rejection: (reason: unknown): void => {
+    // A natural exit's terminal (an `exit()` or a fatal there) ends the process too.
+    if (
+      phase === 'ended' ||
+      (phase === 'natural' && readNodeProcessTerminal(riftyProcess) !== null)
+    )
+      return;
+    quiet = false;
+    unhandledRejection(reason);
+  },
+};
 
 /** The realm's whole FS; whenever no guest code runs. After guest code ran, the result is guest-authored. */
 function snapshot(options: SnapshotOptions): Uint8Array {
@@ -488,6 +522,7 @@ Object.defineProperty(globalThis, '__riftyGuest', {
   value: Object.freeze({
     run,
     runFile,
+    status,
     snapshot,
     restore,
     fire: deliveries.fire,

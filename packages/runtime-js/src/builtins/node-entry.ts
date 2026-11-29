@@ -30,7 +30,7 @@ import {
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import { formatNodeEvalPrintValue } from '../repl/inspect.ts';
-import { setFatalEvalSource } from './fatal-report.ts';
+import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import {
@@ -229,6 +229,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     setFatalEvalSource(opts.source);
     const preparation = prepareNodeEvalCompiler(opts.source);
     const compiler = preparation === undefined ? undefined : await preparation;
+    setFatalEvalRejection((reason) =>
+      projectNodeEvalError(reason, opts.source, 'unhandled', compiler),
+    );
     let completion: unknown;
     let printCompletion = opts.print;
     try {

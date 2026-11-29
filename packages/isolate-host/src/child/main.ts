@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { Socket } from 'node:net';
 import {
   IMPORT_GAP,
+  NATURAL_EXIT,
   UNCOPYABLE_REJECTION,
   createHostBridge,
   exitStatus,
@@ -307,6 +308,7 @@ async function run(request: RunRequest): Promise<void> {
     rejection = await guest.get('rejection', { reference: true });
     const sandbox = request.sandbox;
     const start = await guest.get(sandbox ? 'runFile' : 'run', { reference: true });
+    const status = await guest.get('status', { reference: true });
     const snapshotOptions = { template: null, maxBytes: sandbox?.maxFsBytes ?? 0 };
     const snapshot = sandbox ? await guest.get('snapshot', { reference: true }) : undefined;
     if (sandbox) {
@@ -332,7 +334,7 @@ async function run(request: RunRequest): Promise<void> {
     // The status crosses as ONE PRIMITIVE and is judged HERE, in the worker's
     // realm (ADR-0557 §6): a number resolves a promise with no lookup in the
     // guest realm, so a poisoned prototype there cannot rewrite it.
-    const code: unknown = await start.apply(
+    let code: unknown = await start.apply(
       undefined,
       sandbox ? [sandbox.path, [...sandbox.args]] : [request.code],
       {
@@ -340,6 +342,9 @@ async function run(request: RunRequest): Promise<void> {
         result: { promise: true, copy: true },
       },
     );
+    // A natural exit: Node reads the status after its 'exit' listeners' rejections ran.
+    while (code === NATURAL_EXIT)
+      code = await status.apply(undefined, [], { result: { copy: true } });
     state.status = exitStatus(code);
     if (sandbox && snapshot && !state.reported) {
       // The end state, taken in the guest's realm: its bytes and its errors are the

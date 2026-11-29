@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { createHostBridge, exitStatus } from '../dist/index.js';
+import { NATURAL_EXIT, createHostBridge, exitStatus } from '../dist/index.js';
 
 const ivm = createRequire(import.meta.url)(join(process.argv[2], 'isolated-vm.js'));
 const bundle = readFileSync(new URL('../dist/guest.js', import.meta.url), 'utf8');
@@ -42,7 +42,7 @@ async function fresh(memoryLimit = 128) {
   await (await isolate.compileScript(bundle, { filename: 'rifty-isolate-guest.js' })).run(context);
   const entry = await context.global.get('__riftyGuest', { reference: true });
   guest = {};
-  for (const name of ['run', 'fire', 'snapshot', 'restore'])
+  for (const name of ['run', 'status', 'fire', 'snapshot', 'restore'])
     guest[name] = await entry.get(name, { reference: true });
   await context.global.delete('__riftyGuest');
   current = { isolate, out, guest, close };
@@ -67,7 +67,9 @@ for (const step of steps) {
       }
       if (step.op === 'run' && step.wait === false) result = { ok: true };
       else {
-        const status = await current.pending;
+        let status = await current.pending;
+        while (status === NATURAL_EXIT)
+          status = await current.guest.status.apply(undefined, [], { result: { copy: true } });
         const text = (fd) => Buffer.concat(current.out[fd]).toString('utf8');
         result = { stdout: text(1), stderr: text(2), exitCode: exitStatus(status) };
       }
