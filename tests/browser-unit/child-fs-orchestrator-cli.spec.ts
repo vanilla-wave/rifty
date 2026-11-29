@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
+import { childFsNativeTransformedModules } from '../../tools/perf/child-fs/scenario.mjs';
 import { validateChildFsArtifact } from '../../tools/perf/src/child-fs-artifact.mjs';
 import { assertChildFsPortFree } from '../../tools/perf/src/child-fs-runner.mjs';
 
@@ -109,7 +110,10 @@ test('bench:child-fs CLI runs both real lanes and publishes canonical evidence',
       'product-coi:1',
       'in-realm:1',
     ]);
-    expect(artifact.samples.map(({ vite }) => vite.transformedModules)).toEqual([2180, 2180]);
+    expect(artifact.samples.map(({ vite }) => vite.transformedModules)).toEqual([
+      childFsNativeTransformedModules(),
+      childFsNativeTransformedModules(),
+    ]);
     await expect(assertChildFsPortFree(port)).resolves.toBeUndefined();
   } finally {
     rmSync(directory, { recursive: true, force: true });
