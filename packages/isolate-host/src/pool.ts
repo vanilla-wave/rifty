@@ -489,9 +489,16 @@ export function sharedPool(): Pool {
   return shared;
 }
 
+/** Calls of this process's pool rerun after a lost worker (ADR-0563 §6); 0 before the first call. */
+export function poolReruns(): number {
+  return shared?.reruns ?? 0;
+}
+
 export class Pool {
   readonly #workers: Worker[] = [];
   #nextId = 1;
+  /** Calls placed on a solo worker for their rerun: a call that ran twice is otherwise invisible. */
+  reruns = 0;
 
   /**
    * `handle.abort(error)` (a destroyed sandbox): reject with `error` now and
@@ -565,6 +572,7 @@ export class Pool {
       try {
         solo = this.#spawn(true);
         solo.place(call);
+        this.reruns++;
       } catch {
         // A solo that got no call has nothing to do: it ends at once.
         solo?.end();
