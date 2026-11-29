@@ -227,6 +227,33 @@ describe("a write the worker's stdin refuses", () => {
     });
   });
 
+  it('a refused cancel loses that worker: the timed-out call settles once, its neighbour reruns', async () => {
+    const pool = new Pool();
+    // Both requests go whole; from then on the worker's stdin refuses (EIO): the timed-out
+    // call's `cancel` is the first write it refuses.
+    const hook = hookSpawns(() => Number.POSITIVE_INFINITY, 'EIO');
+    try {
+      const neighbour = pool.run({ ...spec, code: "setTimeout(() => console.log('n'), 1500)" });
+      const timedOut = pool.run({ ...spec, timeoutMs: 300, code: 'for (;;) {}' });
+      const [worker] = hook.spawned;
+      worker?.refuse();
+      const outcomes: unknown[] = [];
+      timedOut.then(
+        (r) => outcomes.push(r),
+        (e) => outcomes.push(e),
+      );
+      await expect(timedOut).resolves.toMatchObject({ exitCode: null, termination: 'timeout' });
+      await expect(neighbour).resolves.toEqual({ stdout: 'n\n', stderr: '', exitCode: 0 });
+      expect(outcomes).toHaveLength(1);
+      // That worker, then the neighbour's solo rerun; on that worker: two requests, the cancel.
+      expect(hook.spawned).toHaveLength(2);
+      expect(worker?.chunks).toEqual(['bytes', 'bytes', 'bytes']);
+      expect(worker?.child.exitCode !== null || worker?.child.signalCode !== null).toBe(true);
+    } finally {
+      hook.restore();
+    }
+  });
+
   it("a rerun's request refused on its solo worker rejects LOST, naming the failure", async () => {
     const { run } = await bigState();
     const pool = new Pool();

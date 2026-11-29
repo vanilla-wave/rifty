@@ -289,8 +289,8 @@ class Worker {
    * that died meanwhile surfaces through its exit: its end of the pipe closed (EPIPE,
    * ECONNRESET), or ours closed at its exit (no error, or a pending write ECANCELED).
    * Any other failure is the consumer's write: this worker ends as lost with it named
-   * (its calls rerun once), and `cut` — a call whose request reached it only in part —
-   * rejects with it.
+   * (its calls rerun once), and `cut` — a call whose request its write callbacks show
+   * cut (`place`) — rejects with it.
    */
   #stdinFailed(cut?: Call): void {
     const error = this.child.stdin?.errored as NodeJS.ErrnoException | null | undefined;
@@ -353,9 +353,10 @@ class Worker {
     call.worker = this;
     this.calls.set(call.id, call);
     this.running.set(call.id, call);
-    // Write callbacks come in order: the first says whether any byte reached the OS, the
-    // last whether all did. A failed request is cut (half a line on the worker) only if
-    // its first write went; one none of whose bytes went is lost with the worker (rerun).
+    // Write callbacks come in order: a failed request is cut (half a line on the worker)
+    // when its first write called back done; otherwise it is lost with the worker (rerun).
+    // One callback answers a whole `writev` batch: a head inside a batch written in part
+    // and then failed counts as not sent — its line never completes, so the rerun is safe.
     let reached = false;
     const first = (error?: Error | null) => {
       reached = error == null;
