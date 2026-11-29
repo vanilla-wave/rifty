@@ -5,7 +5,7 @@
  * `RIFTY_PROCESS_EXIT` carries its code, any other throw is stderr + 1.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
+import { awaitDrain, installHostAsyncKeepalive, registerBuiltin } from '@riftydev/runtime-js';
 import nodeBuffer, { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import nodeConsole from '@riftydev/runtime-js/builtins/console';
 import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
@@ -402,6 +402,8 @@ function setUp(): void {
       return hostGap[name];
     });
   installCeilingGlobals();
+  // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
+  installHostAsyncKeepalive({ Function, WebAssembly });
   installBlobGlobals();
   const g = globalThis as unknown as PortGlobals;
   portGlobals = {

@@ -409,6 +409,15 @@ export const CEILING_GLOBALS = [
   'PerformanceResourceTiming',
 ] as const;
 
+/** A promise-returning ceiling: rejects with the gap, as Node's async APIs reject. */
+function rejectLoud(feature: string): Promise<never> {
+  try {
+    return loud(feature)();
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
+
 export function installCeilingGlobals(): void {
   for (const name of CEILING_GLOBALS) {
     const thrower = loud(name);
@@ -423,12 +432,23 @@ export function installCeilingGlobals(): void {
     get: loud('performance.nodeTiming'),
     configurable: true,
   });
-  const fetchFeature = loud('fetch');
+  // Node's own methods (enumerable, no `prototype`), rejecting as Node's do on a bad source.
+  const streaming = {
+    compileStreaming(_source: unknown): Promise<never> {
+      return rejectLoud('WebAssembly.compileStreaming');
+    },
+    instantiateStreaming(_source: unknown): Promise<never> {
+      return rejectLoud('WebAssembly.instantiateStreaming');
+    },
+  };
+  for (const [name, value] of Object.entries(streaming))
+    Object.defineProperty(WebAssembly, name, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   define('fetch', function fetch(): Promise<never> {
-    try {
-      return fetchFeature();
-    } catch (error) {
-      return Promise.reject(error);
-    }
+    return rejectLoud('fetch');
   });
 }
