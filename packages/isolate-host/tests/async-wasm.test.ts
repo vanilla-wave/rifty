@@ -13,7 +13,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { wasmSettleOrderSource } from '../../../tests/browser-unit/fixtures/host-async-keepalive-cases.ts';
+import {
+  wasmPoisonContractSource,
+  wasmSettleOrderSource,
+} from '../../../tests/browser-unit/fixtures/host-async-keepalive-cases.ts';
 import { nodeFileExpected } from '../../../tests/browser-unit/fixtures/node-file-programs.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { nodeEval } from './support.ts';
@@ -282,4 +285,139 @@ describe('the guest holds its own WebAssembly calls (ADR-0529 accounting)', () =
       exitCode: 0,
     });
   });
+});
+
+/**
+ * The hold is a post-guest path: with every prototype method, well-known symbol, inherited index
+ * and `Reflect`/`Object` static it could reach replaced by a counting wrapper around the call
+ * (`wasmPoisonContractSource`), the guest touches what Node touches (V8's own `then` lookup on
+ * an `instantiate(Module)` result) and settles as Node; the ref delta is 1 per held shape, 0 else.
+ * A future prototype walk in the decision or `hold` goes red here.
+ */
+const HELD = new Set([
+  'compile(bytes)',
+  'compile(ArrayBuffer)',
+  'compile(bytes, options)',
+  'instantiate(bytes)',
+  'instantiate(bytes, {})',
+  'instantiate(resizable)',
+]);
+function poisonView(stdout: string): { node: string[]; refs: string[] } {
+  const lines = stdout.trimEnd().split('\n');
+  return {
+    node: lines.filter((l) => l.startsWith('HA|')),
+    refs: lines.filter((l) => l.startsWith('REFS|')),
+  };
+}
+const expectedRefs = (oracle: string[]): string[] =>
+  oracle
+    .filter((l) => l.startsWith('HA|poison:'))
+    .map((l) => l.slice('HA|poison:'.length, l.indexOf('=')))
+    .map((name) => `REFS|${name}=${HELD.has(name) ? 1 : 0}`);
+
+describe('the hold runs no guest code: poisoned prototypes around each call (ADR-0529)', () => {
+  it('sandbox exec', async () => {
+    const oracle = nodeFile(wasmPoisonContractSource);
+    const sb = await createSandbox();
+    try {
+      await sb.writeFile(FILE, source(wasmPoisonContractSource));
+      const r = await sb.exec(FILE);
+      const want = poisonView(oracle.stdout).node;
+      expect({ exitCode: r.exitCode, stderr: r.stderr, ...poisonView(r.stdout) }).toEqual({
+        exitCode: oracle.exitCode,
+        stderr: oracle.stderr,
+        node: want,
+        refs: expectedRefs(want),
+      });
+    } finally {
+      await sb.destroy();
+    }
+  });
+
+  it('runCode', async () => {
+    const raw = nodeEval(source(wasmPoisonContractSource));
+    const r = await runCode(source(wasmPoisonContractSource));
+    const want = poisonView(raw.stdout).node;
+    expect({ exitCode: r.exitCode, stderr: r.stderr, ...poisonView(r.stdout) }).toEqual({
+      exitCode: raw.code,
+      stderr: raw.stderr,
+      node: want,
+      refs: expectedRefs(want),
+    });
+  });
+});
+
+/**
+ * Declared (compat ⚠️, `backlog/runtime-js/host-async-hold-thenable-result`): the hold releases its
+ * ref when V8's promise settles, and V8 resolves it with the result object, looking up its
+ * `then`. A guest `then` on `WebAssembly.Module.prototype` or `Object.prototype` that never calls
+ * back keeps the promise pending: Node exits with it pending, the guest is held to its deadline.
+ * And the held copy resolves with the result again: a guest `then` is looked up twice (Node once).
+ */
+const THENABLE: readonly {
+  readonly id: string;
+  readonly code: string;
+  readonly node: { readonly stdout: string; readonly exitCode: number };
+  readonly guest: {
+    readonly stdout: string;
+    readonly termination?: string;
+    readonly exitCode: number | null;
+  };
+}[] = [
+  {
+    id: 'a Module.prototype.then that never calls back',
+    code: `WebAssembly.Module.prototype.then = function () { console.log('then called'); };
+    WebAssembly.compile(moduleBytes({ functions: 1, adds: 1 })).then(() => console.log('settled'));
+    console.log('end of script');`,
+    node: { stdout: 'end of script\nthen called\n', exitCode: 0 },
+    guest: { stdout: 'end of script\nthen called\n', termination: 'timeout', exitCode: null },
+  },
+  {
+    id: 'an Object.prototype.then that never calls back, instantiate(bytes)',
+    code: `Object.defineProperty(Object.prototype, 'then', { configurable: true, value: function () { console.log('then called'); delete Object.prototype.then; } });
+    WebAssembly.instantiate(moduleBytes({ functions: 1, adds: 1 })).then(() => console.log('settled'));
+    console.log('end of script');`,
+    node: { stdout: 'end of script\nthen called\n', exitCode: 0 },
+    guest: { stdout: 'end of script\nthen called\n', termination: 'timeout', exitCode: null },
+  },
+  {
+    id: "the result's then looked up twice",
+    code: `let gets = 0;
+    Object.defineProperty(WebAssembly.Module.prototype, 'then', { configurable: true, get() { console.log('get', ++gets); return undefined; } });
+    WebAssembly.compile(moduleBytes({ functions: 1, adds: 1 })).then(() => console.log('settled'));`,
+    node: { stdout: 'get 1\nsettled\n', exitCode: 0 },
+    guest: { stdout: 'get 1\nget 2\nsettled\n', exitCode: 0 },
+  },
+];
+
+describe('declared: a guest then on the result object (ADR-0529 hold)', () => {
+  for (const row of THENABLE) {
+    it(`${row.id} — sandbox exec`, { timeout: 60_000 }, async () => {
+      expect(nodeFile(row.code)).toMatchObject({ ...row.node, stderr: '' });
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile(FILE, source(row.code));
+        const r = await sb.exec(FILE, { timeoutMs: 3000 });
+        expect({ stdout: r.stdout, termination: r.termination, exitCode: r.exitCode }).toEqual({
+          termination: undefined,
+          ...row.guest,
+        });
+      } finally {
+        await sb.destroy();
+      }
+    });
+
+    it(`${row.id} — runCode`, { timeout: 60_000 }, async () => {
+      const raw = nodeEval(source(row.code));
+      expect({ stdout: raw.stdout, exitCode: raw.code, stderr: raw.stderr }).toEqual({
+        ...row.node,
+        stderr: '',
+      });
+      const r = await runCode(source(row.code), { timeoutMs: 3000 });
+      expect({ stdout: r.stdout, termination: r.termination, exitCode: r.exitCode }).toEqual({
+        termination: undefined,
+        ...row.guest,
+      });
+    });
+  }
 });

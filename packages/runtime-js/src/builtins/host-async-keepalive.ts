@@ -48,13 +48,15 @@ const isObject = (value: unknown): value is object =>
 
 /**
  * One ref until the native promise settles; returns the tracked copy (rejection stays unhandled
- * if unobserved). No guest code runs here: the native promise is never handed out, so an own
- * `constructor: undefined` makes `then`'s SpeciesConstructor take `%Promise%` without a lookup.
+ * if unobserved). `plain`: the Node counterpart returns a plain `%Promise%`, so the
+ * copy must not consult the guest's species: an own `constructor: undefined` on the native
+ * promise (never handed out) makes `then`'s SpeciesConstructor take `%Promise%` without a lookup.
+ * Captured primordials only, no syntax through a prototype (`async-wasm.test.ts` poison rows).
  */
-function hold<T>(value: T): T {
+function hold<T>(value: T, plain: boolean): T {
   let tracked: T;
   try {
-    defineProperty(value, 'constructor', OWN_UNDEFINED);
+    if (plain) defineProperty(value, 'constructor', OWN_UNDEFINED);
     tracked = reflectApply(promiseThen, value, [
       (result: unknown) => {
         keepaliveUnref();
@@ -95,13 +97,14 @@ function holdMethod(
   owner: object,
   name: PropertyKey,
   counts: (self: unknown, args: unknown[]) => boolean,
+  plain = false,
 ): void {
   wrapMethod(owner, name, (original, self, args) => {
     // Before the call: inside it guest code can run (a compile's `options.builtins` getter)
     // and detach or shrink the bytes V8 already copied into its job.
     const held = counts(self, args);
     const result = reflectApply(original, self, args);
-    return held ? hold(result) : result;
+    return held ? hold(result, plain) : result;
   });
 }
 
@@ -119,11 +122,12 @@ const arrayBufferByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.protot
  * settles inside the call, so holding it would only move its settle a microtask past Node's.
  */
 function compilesOnHost(source: unknown): boolean {
-  for (const byteLength of [typedArrayByteLength, arrayBufferByteLength]) {
-    try {
-      return (reflectApply(byteLength, source, []) as number) > 0;
-    } catch {}
-  }
+  try {
+    return (reflectApply(typedArrayByteLength, source, []) as number) > 0;
+  } catch {}
+  try {
+    return (reflectApply(arrayBufferByteLength, source, []) as number) > 0;
+  } catch {}
   return false;
 }
 /** Argument `i` as V8 sees it: a missing one is `undefined`, never an `Array.prototype` index. */
@@ -182,19 +186,23 @@ function holdReads(
   let reader: object | null = null;
   const pull = (controller: ReadableByteStreamController): Promise<void> => {
     reader ??= reflectApply(nativeGetReader as AnyFunction, source, []) as object;
-    return reflectApply(promiseThen, hold(reflectApply(nativeRead as AnyFunction, reader, [])), [
-      ({ done, value }: ReadableStreamReadResult<Uint8Array<ArrayBuffer>>) => {
-        if (done) {
-          controller.close();
-          controller.byobRequest?.respond(0);
+    return reflectApply(
+      promiseThen,
+      hold(reflectApply(nativeRead as AnyFunction, reader, []), false),
+      [
+        ({ done, value }: ReadableStreamReadResult<Uint8Array<ArrayBuffer>>) => {
+          if (done) {
+            controller.close();
+            controller.byobRequest?.respond(0);
+            return undefined;
+          }
+          if (value.byteLength === 0) return pull(controller);
+          controller.enqueue(value);
           return undefined;
-        }
-        if (value.byteLength === 0) return pull(controller);
-        controller.enqueue(value);
-        return undefined;
-      },
-      (error: unknown) => controller.error(error),
-    ]) as Promise<void>;
+        },
+        (error: unknown) => controller.error(error),
+      ],
+    ) as Promise<void>;
   };
   const stream = new ReadableStreamCtor({
     type: 'bytes',
@@ -211,7 +219,9 @@ function installBlobKeepalive(target: HostAsyncTarget): void {
   const blob = target.Blob?.prototype;
   const ReadableStreamCtor = target.ReadableStream;
   if (blob === undefined) return;
-  for (const read of BLOB_READS) holdMethod(blob, read, () => true);
+  // Node's `arrayBuffer` returns a plain %Promise%; its `text`/`bytes` chain through `then`
+  // (the guest's species), as the held copy does.
+  for (const read of BLOB_READS) holdMethod(blob, read, () => true, read === 'arrayBuffer');
   if (ReadableStreamCtor === undefined) return;
   wrapMethod(blob, 'stream', (original, self, args) => {
     const native = reflectApply(original, self, args) as ReadableStream<Uint8Array<ArrayBuffer>>;
@@ -309,13 +319,14 @@ export function installHostAsyncKeepalive(
   const always = (): boolean => true;
   const wasm = target.WebAssembly;
   if (wasm !== undefined) {
-    holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(arg(args, 0)));
-    holdMethod(wasm, 'instantiate', instantiatesOnHost);
+    holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(arg(args, 0)), true);
+    holdMethod(wasm, 'instantiate', instantiatesOnHost, true);
   }
   const subtle = target.SubtleCrypto?.prototype;
   if (subtle !== undefined) {
     for (const name of Object.getOwnPropertyNames(subtle)) {
-      if (name !== 'constructor') holdMethod(subtle, name, always);
+      // Node's SubtleCrypto methods are async functions: a plain %Promise%.
+      if (name !== 'constructor') holdMethod(subtle, name, always, true);
     }
   }
   installWebSocketKeepalive(target);

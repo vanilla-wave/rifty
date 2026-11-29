@@ -106,16 +106,22 @@ Precedents add one class each on the same seam: ADR-0158 (fetch), ADR-0446
 ## Corrections
 
 - 2026-11-29 — The isolate guest (ADR-0557) installs it too, over `{ Function, WebAssembly }` only:
-  its other §2 classes are guest JS or ceilings there, so a hold would only shift their settle by a
-  microtask. Its streaming pair, absent in bare V8, is a rejecting `isolate-host.*` ceiling.
-  Every host: a `WebAssembly.compile`/`instantiate` call V8 settles inside itself (no non-empty
-  TypedArray/ArrayBuffer source, a `Module`, non-object imports) is not held — no host task to
-  count, and the copy put its settle one microtask past Node's (§1 (−) now only for held calls).
-  The decision is taken from the arguments before the call: V8 copies the bytes before guest
-  code runs inside it (an `options.builtins` getter), so a hold can only be extra (a getter that
-  throws: one microtask of order), never missing; a missing argument reads as `undefined`, not an
-  `Array.prototype` index. `hold` runs no guest code: an own
-  `constructor: undefined` on the internal native promise keeps `then` off `Promise[Symbol.species]`.
+  its other §2 classes are guest JS or ceilings there. Its streaming pair, absent in bare V8, is a
+  rejecting `isolate-host.*` ceiling. Every host:
+  - A `WebAssembly.compile`/`instantiate` call V8 settles inside itself (no non-empty
+    TypedArray/ArrayBuffer source, a `Module`, non-object imports) is not held: no host task, and
+    the copy put its settle a microtask past Node's.
+  - The decision and the ref are a post-guest path: taken from the call's own arguments before it
+    runs (V8 copies the bytes before guest code runs in it), on captured primordials, with no
+    syntax through a prototype; the keepalive slot exists from load. A hold can only be extra
+    (an `options.builtins` getter that throws: a microtask of order), never missing. Pinned by
+    the poison contract rows (isolate and Chromium).
+  - `hold` reads the guest's species only where the Node counterpart does (`Blob#text`/`bytes`);
+    for a plain-`%Promise%` counterpart (WebAssembly, `Blob#arrayBuffer`, SubtleCrypto) an own
+    `constructor: undefined` on the internal native promise keeps `then` off it.
+  - Ceiling: the release waits for the settle, which V8 reaches through the result's `then`; a
+    guest `then` that never calls back holds the run (Node exits), and the copy looks `then` up
+    a second time (`backlog/runtime-js/host-async-hold-thenable-result`, compat ⚠️).
 
 - 2026-11-26 — `fs.promises` and the fs callbacks leave §3: they settle in their own host
   turns now, as Node's threadpool round trip (`runtime-js/fs-callbacks-io-turn`, PR #468), each

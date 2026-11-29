@@ -92,6 +92,9 @@ function keepaliveState(): KeepaliveState {
   }
   return realm[KEEPALIVE_STATE] as KeepaliveState;
 }
+// At load, before guest code: created at a later first `ref()`, the slot could be a guest's
+// accessor, and its creation ran `Object.defineProperty`/`bind` inside post-guest paths (a hold).
+keepaliveState();
 
 /** Increment the active-handle count (timer/immediate/import scheduled). */
 export function ref(): void {
