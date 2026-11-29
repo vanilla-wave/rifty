@@ -77,6 +77,23 @@ same PR (round 2: an own `constructor: undefined` on the internal native promise
 class: a throwing or non-Promise species exits 1 where Node exits 0 even with no WebAssembly
 (`console.log('x')`, a timer) — the runtime's other `then` paths.
 
+Keepalive slot (PR #485 review round 4, K1(b); measured by the review on `a8199d0fc`, Linux x64,
+Node v24.16.0): the slot `Symbol.for('rifty.runtime-js.event-loop-keepalive.v1')` is
+non-configurable and exists from load (PR #485), but the object in it is ordinary.
+`Object.defineProperty(globalThis[Symbol.for('rifty.runtime-js.event-loop-keepalive.v1')], 'refCount', { get() { return 0; }, set() {} })`
+then `WebAssembly.compile(moduleBytes({ functions: 4000, adds: 1000 })).then(log)` or
+`setTimeout(log, 50)` → exit 0, nothing printed (Node prints); a coercible object in `refCount`
+runs its `Symbol.toPrimitive`. Same for timers on `main`; reachable in sandbox `exec` before PR #485,
+in `runCode` since its slot-at-load. Design option, not decided: the slot holds a frozen API whose
+closures share a private counter, so the shared state is unreachable from guest code. Also PR #485:
+a guest rebinding `globalThis` around a call redirected `ref()` (fixed there: realm captured at load).
+
+Species on the browser hosts' held copies (PR #485 review round 4, K4/K5; Chromium measured by the
+review, Node here): a `Promise[Symbol.species]` getter that throws is swallowed by
+`Blob#text`/`bytes` (`hold`'s `catch`: the call returns normally, no ref) where Node throws it
+synchronously (`blob.text threw species getter`); `subtle.digest` reads `Promise.prototype.constructor`
+twice in Node, 0 times with PR #485, once on `main`.
+
 Store transport on the browser hosts (PR #469, measured 2026-11-26 with
 `tools/node-parity-runner/cases/fs/write-view-bytes-patched-intrinsics.case.ts` as a `node <file>`
 program; in-process and isolate equal Node): COI Workbench — a guest that patched

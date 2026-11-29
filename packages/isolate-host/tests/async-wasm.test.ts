@@ -97,6 +97,24 @@ const ROWS: readonly { readonly id: string; readonly code: string }[] = [
     delete Array.prototype[1];
     p.then(({ instance }) => console.log('instantiated', typeof instance.exports.last));`,
   },
+  // rifty's keepalive state is reached from the realm captured at load, not the guest's
+  // `globalThis` binding, which guest code can rebind around a call (ADR-0529 2026-11-29).
+  {
+    id: 'compile(bytes) with globalThis rebound around the call',
+    code: `const b = moduleBytes(${BIG});
+    const real = globalThis;
+    real.globalThis = { setTimeout };
+    const p = WebAssembly.compile(b);
+    real.globalThis = real;
+    p.then((m) => console.log('compiled', m instanceof WebAssembly.Module));`,
+  },
+  {
+    id: 'setTimeout with globalThis rebound around the call',
+    code: `const real = globalThis;
+    real.globalThis = { setTimeout };
+    setTimeout(() => console.log('timer'), 20);
+    real.globalThis = real;`,
+  },
   // Equal to Node before the hold too: V8 settles the Module overload inside the call (not held);
   // the 6-byte and one-function compiles settled inside the drain's idle window (now held).
   {

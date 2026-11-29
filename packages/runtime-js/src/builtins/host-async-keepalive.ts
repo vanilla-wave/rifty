@@ -68,7 +68,9 @@ function hold<T>(value: T, plain: boolean): T {
       },
     ]) as T;
   } catch {
-    return value; // not a promise: nothing pending
+    // Not a promise (nothing pending), or — not `plain` — the guest's species threw; Node's
+    // `text`/`bytes` would throw it synchronously (`backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics`).
+    return value;
   }
   keepaliveRef();
   return tracked;

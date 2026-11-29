@@ -80,9 +80,14 @@ const shapes = {
 /**
  * The WebAssembly hold is a post-guest path (ADR-0529 2026-11-29): its decision and its ref run
  * on captured primordials only. Around each call every prototype method, well-known symbol and
- * inherited index its syntax could reach is a counting wrapper of the original (restored right
- * after): `HA|poison:` touch count and `HA|settle:` outcome equal Node's; `REFS|` (rifty's ref
- * delta, 0 in Node) is 1 for a held shape, 0 for one V8 settles inside the call.
+ * inherited index its syntax could reach counts each read (data members become counting
+ * accessors; accessors count their getter), restored right after: `HA|poison:` touch count and
+ * `HA|settle:` outcome equal Node's; `REFS|` (rifty's ref delta, 0 in Node) is 1 for a held
+ * shape, 0 for one V8 settles inside the call. Which rows guard what: an intrinsic reached in
+ * the decision, `hold` or `ref()` (a prototype walk, the lazy slot, a species read) — these;
+ * deciding after the call — the `… builtins getter …` rows; `globalThis` read per `ref()` — the
+ * `… globalThis rebound …` rows; the species per Node method — `held-promise-species`; rifty's
+ * own keepalive slot tampered — not guarded (compat «Guest code replacing JS intrinsics»).
  */
 export const wasmPoisonContractSource = `const bytes = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
 const mod = new WebAssembly.Module(bytes);
@@ -113,6 +118,10 @@ const saved = [];
 function counting(original) {
   return function (...args) { touched += 1; return RA(original, this, args); };
 }
+// Data members become counting accessors: a read counts (a call needs one), not only a call.
+function reading(owner, key, desc) {
+  return { configurable: true, enumerable: desc.enumerable, get() { touched += 1; return desc.value; }, set(v) { DP(this, key, { value: v, writable: true, enumerable: true, configurable: true }); } };
+}
 function poison() {
   for (let i = 0; i < TARGETS.length; i++) {
     const owner = TARGETS[i][0];
@@ -122,7 +131,7 @@ function poison() {
     if (desc === undefined) {
       DP(owner, key, { configurable: true, get() { touched += 1; return undefined; }, set(v) { DP(this, key, { value: v, writable: true, enumerable: true, configurable: true }); } });
     } else if ('value' in desc) {
-      DP(owner, key, { configurable: true, writable: true, enumerable: desc.enumerable, value: typeof desc.value === 'function' ? counting(desc.value) : desc.value });
+      DP(owner, key, reading(owner, key, desc));
     } else {
       DP(owner, key, { configurable: true, enumerable: desc.enumerable, get: desc.get === undefined ? undefined : counting(desc.get), set: desc.set });
     }

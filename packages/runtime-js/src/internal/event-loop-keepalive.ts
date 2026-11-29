@@ -70,8 +70,11 @@ type NodeEvalPendingTerminal =
 
 const KEEPALIVE_STATE = Symbol.for('rifty.runtime-js.event-loop-keepalive.v1');
 
-function keepaliveState(): KeepaliveState {
-  const realm = globalThis as typeof globalThis & { [KEEPALIVE_STATE]?: KeepaliveState };
+/** The realm at load: `globalThis` is a binding guest code can rebind around a call. */
+const realm = globalThis as typeof globalThis & { [KEEPALIVE_STATE]?: KeepaliveState };
+
+/** The realm's one state; created at load, before guest code, and read only from here after. */
+function createKeepaliveState(): KeepaliveState {
   if (realm[KEEPALIVE_STATE] === undefined) {
     Object.defineProperty(realm, KEEPALIVE_STATE, {
       value: {
@@ -83,7 +86,7 @@ function keepaliveState(): KeepaliveState {
         // awaitDrain MUST use the host timer, not installTimerGlobals' ref-counted
         // wrapper. Store the first bundle's capture on the realm so later
         // node-entry chunks share both the counter and the original timer.
-        hostSetTimeout: globalThis.setTimeout.bind(globalThis),
+        hostSetTimeout: realm.setTimeout.bind(realm),
       } satisfies KeepaliveState,
       configurable: false,
       enumerable: false,
@@ -92,9 +95,10 @@ function keepaliveState(): KeepaliveState {
   }
   return realm[KEEPALIVE_STATE] as KeepaliveState;
 }
-// At load, before guest code: created at a later first `ref()`, the slot could be a guest's
-// accessor, and its creation ran `Object.defineProperty`/`bind` inside post-guest paths (a hold).
-keepaliveState();
+// Created later, at a first `ref()`, the slot could be a guest's accessor and its creation ran
+// `Object.defineProperty`/`bind` inside post-guest paths (a hold).
+const STATE = createKeepaliveState();
+const keepaliveState = (): KeepaliveState => STATE;
 
 /** Increment the active-handle count (timer/immediate/import scheduled). */
 export function ref(): void {

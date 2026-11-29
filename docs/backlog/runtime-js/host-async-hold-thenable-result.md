@@ -23,9 +23,13 @@ promise with the `Module` (or `{module, instance}`) and looks up `then` on it.
 - The held copy resolves with the result again: a counting `then` getter on
   `WebAssembly.Module.prototype` prints `get 1` in Node, `get 1`, `get 2` here; a `then` that
   answers its first call and never its second loses a continuation Node runs.
+- The hold also lets work run that Node never runs: a `Module.prototype.then` that resolves from
+  an `unref()`'d timer (`setTimeout(() => resolve(42), 10).unref()`) — Node prints `end` and exits;
+  guest `end`, `settled 42`, exit 0 (3/3).
 
 Pinned against live Node: `packages/isolate-host/tests/async-wasm.test.ts` «declared: a guest then
-on the result object». Compat ⚠️ row «Async WebAssembly …» in `docs/public/compat/isolate-host.md`.
+on the result object». Compat ⚠️ row «A guest `then` on the result of a held `compile`/`instantiate`» in
+`docs/public/compat/isolate-host.md`.
 
 Bounded attempt (PR #485 round 3), none exact: no JS-visible point says «V8's job is done» other
 than the promise settling (resolved-to-a-thenable is not observable as distinct from pending);
