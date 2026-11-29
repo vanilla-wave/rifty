@@ -201,14 +201,14 @@ waits for the checkpoint (R2), then drains from:
   isolate, Node 11) gains about the bare re-entry total: `applySync` 16–32 ms (≈ 1.6–3.2 µs per
   re-entry), `apply` 0.56–1.42 s (≈ 56–142 µs), load 3.5–14 (review: 16.4 / 559 ms quieter, 18.3 /
   940 ms at load 10). `applySync` holds the pool worker's event loop while the guest's ticks run:
-  a deadline's cancel (`pool.ts:628-634` → the worker's stdin `'data'` → `cancel()` →
-  `isolate.dispose()`, `child/main.ts:392-419`) and every other isolate's deliveries in that worker
+  a deadline's cancel (`pool.ts` `#cancel` → the worker's stdin `'data'` → `cancel()` →
+  `isolate.dispose()`, `child/main.ts`) and every other isolate's deliveries in that worker
   wait behind it; a spinning tick (`await null; process.nextTick(() => { for (;;); })`) then ends
   only by `applySync`'s own timeout or the pool killing the worker: 1 s after the stuck call's
-  deadline (`STUCK_GRACE_MS`, `protocol.ts:73`) `retireStuck` marks it retiring (`pool.ts:125-131`,
-  `281-285`), and `settleWorker` kills it once every call on it has settled — each other isolate's
+  deadline (`STUCK_GRACE_MS`, `protocol.ts:73`) `retireStuck` marks it retiring (`pool.ts` `checkLeft`,
+  `retireStuck`), and `settleWorker` kills it once every call on it has settled — each other isolate's
   call in that worker, blocked behind the hold, ends at its own deadline, then all of them die.
-  Today guest timers enter by async `apply` (`main.ts:277`) and that loop stays free.
+  Today guest timers enter by async `apply` (`child/main.ts` bridge `fire`) and that loop stays free.
 - Workbench / SDK: `scheduler.postTask({ priority: 'user-blocking' })` — Chromium ran it before a
   due timer, a port message posted before and a message from the page queued before (6/6, 108 and
   148; a 100 000-hop chain let none of them in: `postTask-starve-probe.mjs`), 4–11 µs per hop. Emulated in guest code
