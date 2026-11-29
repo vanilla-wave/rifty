@@ -151,20 +151,22 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
 
 ## Cost
 
-2026-11-29, Node v24.16.0, esbuild 0.28.0, Linux, under the shared heavy-run lock; base = PR #472's
-head `6fc9ea3be`, change = this ADR's code (with `main` merged); raw files in
-`backlog/runtime-js/reference/events-node-source/`. No budget (goal Decisions).
+2026-11-29, Node v24.16.0, esbuild 0.28.0, Linux, each step under the shared heavy-run lock (load
+26–30 from other sessions); base = `main` `cd1bda7bc`, change = this ADR's code at `f0d97ba8b`; raw
+files in `backlog/runtime-js/reference/events-node-source/`. No budget (goal Decisions).
 
 | | base | change | Δ |
 |---|---|---|---|
-| `guest.js` raw / `gzip -9` | 7 461 801 / 1 587 140 | 7 537 353 / 1 601 226 | +75 552 / +14 086 |
-| `main` min / gzip | 92 462 / 28 955 | 92 490 / 28 966 | +28 / +11 |
-| `sw` min / gzip | 16 765 / 5 879 | 16 916 / 5 990 | +151 / +111 |
-| generic min / gzip | 975 990 / 295 062 | 1 005 094 / 304 378 | +29 104 / +9 316 (cap 332 000) |
-| toolchain min / gzip | 1 105 895 / 339 280 | 1 134 724 / 348 858 | +28 829 / +9 578 (cap 386 000) |
-| warm `runCode('1')` median (p10–p90), n = 300 | 29.41 (28.13–31.01) ms | 32.20 (31.20–33.37) ms | +2.79 ms (95 % 2.63–2.95) |
-| `emit`, 1 / 3 listeners, ns/op | 12.0 / 35.6 | 13.0 / 20.0 | Node native 12.9 / 20.3 |
-| `once` + `emit`, ns/op | 475 | 407 | Node native 104 |
+| `guest.js` raw / `gzip -9` | 7 459 651 / 1 586 731 | 7 551 391 / 1 602 990 | +91 740 / +16 259 |
+| `main` min / gzip | 92 462 / 28 955 | 92 490 / 28 964 | +28 / +9 |
+| `sw` min / gzip | 16 765 / 5 879 | 16 916 / 5 988 | +151 / +109 |
+| generic min / gzip | 975 140 / 294 735 | 1 009 161 / 305 670 | +34 021 / +10 935 (cap 332 000) |
+| toolchain min / gzip | 1 105 045 / 338 966 | 1 138 723 / 349 969 | +33 678 / +11 003 (cap 386 000) |
+| warm `runCode('1')` median (p10–p90), n = 300 | 29.46 (28.26–31.19) ms | 34.55 (32.88–36.44) ms | +5.09 ms (95 % 4.83–5.37) |
+| isolate run floor (`runCode('1')`) | 16 MiB | 17 MiB | +1 MiB |
+| `emit`, 1 / 3 listeners, ns/op (median of 3 rounds) | 12.2 / 37.3 | 13.1 / 20.1 | Node native 12.5 / 19.3 |
+| `once` + `emit`, ns/op | 515 | 408 | Node native 103 |
 
-The warm Δ is the set's evaluation and its primordials in each fresh isolate (eager: io creates the
-emitter at load). `check:es-floor` (Chromium 108): 355 shipped bundles, green.
+The warm Δ is the set's evaluation and Node's whole `primordials.js` (≈ 814 keys, against the 52
+hand-built before review round 1: +2.79 ms then, at load ≈ 5) in each fresh isolate; this run's
+load is 5–6 × that one's. `check:es-floor` (Chromium 108): 355 shipped bundles, green.

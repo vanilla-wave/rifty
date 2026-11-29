@@ -1,10 +1,10 @@
- 06:04:07 up  6:43,  1 user,  load average: 3.54, 6.31, 6.66
-{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12,"emit, 3 listeners":35.3,"once + emit":476.4}}
-{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":14.2,"emit, 3 listeners":21.1,"once + emit":407.2}}
-{"target":"node","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.9,"emit, 3 listeners":20.3,"once + emit":104}}
-{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":11.8,"emit, 3 listeners":35.6,"once + emit":474.9}}
-{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.3,"emit, 3 listeners":19.6,"once + emit":436.7}}
-{"target":"node","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.9,"emit, 3 listeners":22.1,"once + emit":115.3}}
-{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.5,"emit, 3 listeners":36.6,"once + emit":537.6}}
-{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":13,"emit, 3 listeners":20,"once + emit":394.7}}
-{"target":"node","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.2,"emit, 3 listeners":18.8,"once + emit":101.6}}
+ 18:30:32 up 18:50,  1 user,  load average: 30.25, 24.72, 18.07
+{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":11.9,"emit, 3 listeners":35.7,"once + emit":515.2}}
+{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":13.1,"emit, 3 listeners":20.1,"once + emit":408.2}}
+{"target":"node","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.5,"emit, 3 listeners":19.9,"once + emit":103.1}}
+{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.7,"emit, 3 listeners":40.8,"once + emit":523.1}}
+{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":13.1,"emit, 3 listeners":23.7,"once + emit":413.4}}
+{"target":"node","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.5,"emit, 3 listeners":19.3,"once + emit":101}}
+{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.2,"emit, 3 listeners":37.3,"once + emit":482}}
+{"target":"rifty","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.7,"emit, 3 listeners":19.5,"once + emit":393.5}}
+{"target":"node","node":"v24.16.0","nsPerOp":{"emit, 1 listener":12.5,"emit, 3 listeners":18.7,"once + emit":116.4}}
