@@ -40,8 +40,13 @@ queue from a microtask; Node's natural exit runs no tick queue after `'exit'`. C
 `exit-listener-microtask-chain-natural`, `exit-listener-microtask-exit-code-natural`,
 `exit-listener-next-tick-natural` (`packages/isolate-host/tests/corpus.ts`, both lanes). The status of the first hop is
 lost too: `settle()` reads it synchronously, before that hop. Fix direction: stop rifty's dispatchers after the
-terminal, or let the host take the result only after the isolate's microtask checkpoint ends. Kernel children
-(output of a listener microtask after `exit()`): not checked.
+terminal, or let the host take the result only after the isolate's microtask checkpoint ends. Browser hosts (measured 2026-11-29, PR #486 round 3, Chromium, `main` `b8008af5d` vs this branch; programs of the
+PR #491 review, `runtime-js/reference/next-tick-order/` once landed): a promise step an `'exit'` listener queues
+after the natural exit still loses its output and its write in the no-COI SDK (`exit` without `mt`, no file, 3/3)
+and a file write it makes is lost for a Workbench child started by `child_process.spawn('node', …)` (`before`
+without `mt`, 5/5) — on both, unchanged by PR #486; a `nextTick` it queues no longer runs (Node's `_exiting`
+check), so one touching `fs` no longer ends the SDK command `failed` with a crashed worker (main 3/3, now exit 0
+as Node; rows `exit-listener-tick-fs-*` in `tests/no-coi/no-coi-process-exit-status.spec.ts`).
 
 ## Challenge
 

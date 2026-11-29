@@ -127,7 +127,20 @@ const fatalThrowingStderr = program(
   'FATAL-THROWING',
 );
 
+// Node queues no nextTick once exiting: a tick an 'exit' listener queues never runs, so its
+// fs call after the command's teardown cannot crash the worker (PR #486; was `failed`, ENOENT).
+const exitListenerTickStat = program(
+  'exit-listener-tick-fs-stat',
+  `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => require('fs').statSync('.')));`,
+);
+const exitListenerTickAppend = program(
+  'exit-listener-tick-fs-append',
+  `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => require('fs').appendFileSync('t', '1')));`,
+);
+
 const commandCases: readonly ProcessLifecycleCase[] = [
+  exitListenerTickStat,
+  exitListenerTickAppend,
   listenerThrowRejection,
   listenerThrowTimer,
   listenerThrowLive,
