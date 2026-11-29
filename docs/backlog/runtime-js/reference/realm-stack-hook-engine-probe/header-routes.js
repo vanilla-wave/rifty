@@ -78,10 +78,13 @@
           if (cached !== undefined) return cached;
           const slot = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
           const raw = d.get.call(this);
-          if (slot !== undefined && (typeof slot.value === 'function' || slot.get))
-            return (cached = raw);
+          if (slot !== undefined && (typeof slot.value === 'function' || slot.get)) {
+            cached = raw;
+            return cached;
+          }
           const at = typeof raw === 'string' ? raw.indexOf('\n    at ') : -1;
-          return (cached = `${this.name} [${this.code}]: ${this.message}${at < 0 ? '' : raw.slice(at)}`);
+          cached = `${this.name} [${this.code}]: ${this.message}${at < 0 ? '' : raw.slice(at)}`;
+          return cached;
         },
         set(v) {
           d.set.call(this, v);
