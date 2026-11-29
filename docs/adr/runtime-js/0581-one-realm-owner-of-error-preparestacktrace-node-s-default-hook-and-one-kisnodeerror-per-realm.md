@@ -95,9 +95,12 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
 - Declared gaps (compat ❌ modules.md): before an offset script, after `delete`
   or a non-function in the slot V8's own format returns (header at
   construction, no `[CODE]`), and a bound function or Proxy hook is not
-  called; no-COI `vm` contexts (rewrite engine) share the host's hook; the
-  ADR-0136 window's dispatcher is visible while a source-mapped module
-  evaluates; source-map branch absent.
+  called; no-COI `vm` contexts (rewrite engine) share the host's hook;
+  source-map branch absent. Not measured: what a module rifty transforms
+  (ADR-0136 window, TypeScript through a transform provider) reads in the slot
+  while it evaluates — a `node main.mts` with types does not load on the
+  browser hosts, and a guest's own inline map takes no window (row
+  `stack-esm-source-map-window`: Node's).
 - Hand-written `Object.assign(new TypeError(m), { code })` errors keep a bare
   header (`runtime-js/node-error-code-label`).
 - A unit adding a copy of Node's errors uses `@riftydev/io/errors`; its rows

@@ -188,16 +188,18 @@ row('one-symbol', () => { const url = kIsNodeError(errors.url); return Object.en
   program(
     'stack-realms',
     `const { Worker } = require('worker_threads');
-const worker = new Worker(\`
-  const { parentPort } = require('worker_threads');
-  class Late extends Error { constructor() { super(); this.message = 'late'; } }
-  const d = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
-  parentPort.postMessage({ desc: d && [typeof d.value, d.value && d.value.name, d.writable, d.enumerable, d.configurable], late: new Late().stack.split('\\\\n')[0], posted: new Late() });
-  setTimeout(() => { throw new Late(); });
-\`, { eval: true });
+const worker = new Worker(require('path').join(__dirname, 'worker.js'));
 worker.on('message', (m) => { console.log('worker-desc\\t' + JSON.stringify(m.desc)); console.log('worker-late\\t' + JSON.stringify(m.late)); console.log('worker-posted\\t' + JSON.stringify(head(m.posted.stack))); });
 worker.on('error', (e) => console.log('worker-uncaught\\t' + JSON.stringify(head(e.stack))));
 `,
+    {
+      'worker.js': `const { parentPort } = require('worker_threads');
+class Late extends Error { constructor() { super(); this.message = 'late'; } }
+const d = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+parentPort.postMessage({ desc: d && [typeof d.value, d.value && d.value.name, d.writable, d.enumerable, d.configurable], late: new Late().stack.split('\\n')[0], posted: new Late() });
+setTimeout(() => { throw new Late(); });
+`,
+    },
   ),
   program(
     'stack-vm-contexts',

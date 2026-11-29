@@ -269,7 +269,6 @@ Every realm rifty creates (isolate guest, kernel Node workers incl. worker_threa
 | `delete Error.prepareStackTrace`, or a non-function in it | ❌ | Before any offset script: V8's own format until a function is assigned again, header fixed at construction, no `[CODE]` (Node: its default keeps formatting). After one: Node's default formats; the read-back is the ADR-0450 row above |
 | A bound function or a Proxy as `Error.prepareStackTrace` | ❌ | Not called before any offset script (V8 without Node's callback calls plain functions only): V8's own format |
 | `vm` contexts of the no-COI rewrite engine (ADR-0383) | ❌ | Share the host's `Error`: `typeof Error.prepareStackTrace` is `'function'` in a new context and a context's assignment is the host's (Node: `'undefined'`, local) |
-| An ES module with an inline source map, while it evaluates | ❌ | `Error.prepareStackTrace` reads rifty's remap dispatcher (ADR-0136; Node: its default) |
 | Source-map branch of the default (`--enable-source-maps`, `process.setSourceMapsEnabled`, `module.setSourceMapsSupport`) | ❌ | The default never maps frames; the two functions are absent (`TypeError: … is not a function`), tracked in `backlog/runtime-js/process-module-loader-surface` |
 
 - The in-Worker VFS is in-memory only (M4 adds OPFS).

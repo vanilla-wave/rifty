@@ -196,8 +196,9 @@ guest, ADR-0450 first offset script, ADR-0136 window.
 - The isolate's worker_threads ceiling (ADR-0557): pinned.
 - The fatal report's source header (`<file>:<line>`, source, caret): deferred,
   `runtime-js/sync-uncaught-header-throw-site-source` (ADR-0571).
-- The ADR-0136 window shows rifty's remap dispatcher as `Error.prepareStackTrace`
-  while a source-mapped module evaluates (pre-existing, compat ❌ modules.md).
+- What a module rifty transforms (ADR-0136 window: TypeScript through a
+  transform provider) reads in the slot while it evaluates: not measured; a
+  guest's own inline source map takes no window (`stack-esm-source-map-window`, Node's).
 
 ## Decisions
 
