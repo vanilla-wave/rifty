@@ -1,10 +1,12 @@
-// Each stream-core binding against Node's own (a Node child with --expose-internals), by the
-// generated tables: every primordial (`PRIMORDIALS` and the bindings' extra), every member of every
-// `require` (`BINDINGS`) and `internalBinding` (`INTERNAL_BINDINGS`) id the bindings supply, every
-// `process` member. A binding without a probe, or a probe of no binding, is a difference. Where
-// Node's binding is safe, the call runs after a guest replaced the intrinsics, host globals and
-// public members it could read by delegating markers (live Node completes); the marks compare too.
-// Prints the differences as JSON.
+// Each stream-core binding rifty writes against Node's own (a Node child with --expose-internals),
+// by the generated tables: every member of every `require` (`BINDINGS`) and `internalBinding`
+// (`INTERNAL_BINDINGS`) id the bindings supply and every `process` member (the primordials are
+// Node's own file: packages/io/tests/node-stream-bindings.test.ts). A binding without a probe, or a
+// probe of no binding, is a difference. A captured host object, primordial or rifty module member
+// is held to that source by identity; the rest is called on inputs derived from its type after a
+// guest replaced every global Node's primordials and the bindings capture (each read through a
+// getter that marks it, the value a delegating marker), its statics, prototype and iterator
+// prototypes; the marks compare too. Prints the differences as JSON.
 // usage: node --expose-internals --import tsx bindings-vs-node.mts [--list | --mutant ID]
 //   (mutate-bindings.mts: --list prints the mutants this table yields, --mutant runs on one)
 import { createRequire } from 'node:module';
@@ -22,6 +24,8 @@ const setPrototypeOf = Object.setPrototypeOf;
 const { isAnyArrayBuffer, isPromise } = types;
 const SymbolIterator: typeof Symbol.iterator = Symbol.iterator;
 const keyFor = Symbol.keyFor;
+const PromiseThen = Promise.prototype.then;
+const PromiseResolve = Promise.resolve.bind(Promise);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../../..');
@@ -36,9 +40,9 @@ const { NotImplementedError } = (await load('packages/io/src/errors.ts')) as {
   NotImplementedError: new (feature: string) => Error & { readonly feature: string };
 };
 const real = await load('packages/io/src/streams/node/bindings.ts');
-const { PRIMORDIALS, BINDINGS, INTERNAL_BINDINGS } = (await load(
+const { BINDINGS, INTERNAL_BINDINGS } = (await load(
   'packages/io/src/streams/node/generated/node-streams.js',
-)) as Record<'PRIMORDIALS' | 'BINDINGS' | 'INTERNAL_BINDINGS', readonly string[]>;
+)) as Record<'BINDINGS' | 'INTERNAL_BINDINGS', readonly string[]>;
 const require = createRequire(import.meta.url);
 const emitWarning = process.emitWarning;
 process.emitWarning = () => {};
@@ -54,18 +58,22 @@ type Side = 'rifty' | 'node';
 type Restore = () => void;
 type Path = readonly [string, ...PropertyKey[]];
 export interface Probe {
-  /** Node's very object. */
-  readonly same?: true;
+  /** The host global itself, captured at load (Node's internal is Node's global). */
+  readonly host?: string;
+  /** The primordial itself. */
+  readonly primordial?: string;
   /** The rifty module itself (the registry's). */
   readonly rifty?: true;
-  /** Calls, each on fresh inputs under the guest patch (`guest: false`: a rifty module behind). */
-  readonly calls?: readonly (() => unknown[])[];
-  readonly guest?: false;
-  /** A run over the binding under the guest patch; `view` maps its result after the patch. */
-  readonly scenario?: (value: unknown, side: Side) => unknown;
-  readonly view?: (raw: unknown, side: Side) => unknown;
-  /** Node's internal is this public member as it was before a guest replaced it. */
+  /** A rifty member as it was when the core was created; Node's internal is Node's public one. */
   readonly relation?: Path;
+  /** A hand-written brand check: every sample under the guest patch. */
+  readonly brand?: true;
+  /** A rifty module's behaviour against Node's on these inputs (no guest patch). */
+  readonly calls?: readonly (() => unknown[])[];
+  /** A run over the binding under the guest patch, on `input()` made before it. */
+  readonly scenario?: (value: unknown, input: unknown) => unknown;
+  readonly input?: () => unknown;
+  readonly view?: (raw: unknown, side: Side, input: unknown) => unknown;
   /** rifty's named gap: calling (or constructing) throws `NotImplementedError(feature)`. */
   readonly gap?: readonly ['call' | 'new', string];
   readonly symbol?: true;
@@ -111,85 +119,92 @@ function patch(obj: object, key: PropertyKey, label: string): Restore | undefine
   defineProperty(obj, key, next);
   return () => defineProperty(obj, key, d);
 }
-/** A guest's `obj[key] = …` of a delegating marker (own, whether or not it was). */
-function assign(obj: object, key: PropertyKey, label: string, inner = false): Restore {
-  const d = getOwnPropertyDescriptor(obj, key);
-  const orig = (obj as Mod)[key];
-  if (typeof orig !== 'function') throw new Error(`${label}: not a function`);
-  if (!defineProperty(obj, key, { value: marker(label, orig as F, inner), configurable: true }))
-    throw new Error(`${label}: not replaceable`);
-  return () => (d === undefined ? deleteProperty(obj, key) : defineProperty(obj, key, d));
+/** A guest's global: read through a getter that marks it, a constructor replaced by a marker. */
+function patchGlobal(name: string): Restore | undefined {
+  const d = getOwnPropertyDescriptor(globalThis, name);
+  const v = d?.value as unknown;
+  if (d === undefined || !d.configurable || v === null) return undefined;
+  if (typeof v !== 'function' && typeof v !== 'object') return undefined;
+  const replacement = typeof v === 'function' ? marker(`globalThis.${name}`, v as F) : v;
+  defineProperty(globalThis, name, {
+    get: () => {
+      mark(`globalThis.${name} get`);
+      return replacement;
+    },
+    configurable: true,
+    enumerable: d.enumerable,
+  });
+  return () => defineProperty(globalThis, name, d);
 }
-const TypedArray = getPrototypeOf(Uint8Array) as F;
-const INTRINSICS: readonly [string, object][] = [
-  ['Array.prototype', Array.prototype],
-  ['%ArrayIteratorPrototype%', getPrototypeOf([][SymbolIterator]()) as object],
-  ['Function.prototype', Function.prototype],
-  ['Map.prototype', Map.prototype],
-  ['%MapIteratorPrototype%', getPrototypeOf(new Map().entries()) as object],
-  ['Set.prototype', Set.prototype],
-  ['%SetIteratorPrototype%', getPrototypeOf(new Set().values()) as object],
-  ['Object.prototype', Object.prototype],
-  ['Object', Object],
-  ['Promise.prototype', Promise.prototype],
-  ['Promise', Promise],
-  ['RegExp.prototype', RegExp.prototype],
-  ['String.prototype', String.prototype],
-  ['%TypedArray%.prototype', TypedArray.prototype as object],
-  ['%TypedArray%', TypedArray],
-  ['ArrayBuffer.prototype', ArrayBuffer.prototype],
-  ['ArrayBuffer', ArrayBuffer],
-  ['SharedArrayBuffer.prototype', SharedArrayBuffer.prototype],
-  ['Reflect', Reflect],
-  ['Symbol', Symbol],
-  ['Error', Error],
-  ['Number', Number],
-  ['JSON', JSON],
-  ['Math', Math],
-  ['Blob.prototype', Blob.prototype],
-  ['ReadableStream.prototype', ReadableStream.prototype],
-  ['WritableStream.prototype', WritableStream.prototype],
+
+const P = real.primordials as Mod;
+const upperFirst = (s: string) => (s[0] ?? '').toUpperCase() + s.slice(1);
+const valueOf = (o: object, k: PropertyKey) => getOwnPropertyDescriptor(o, k)?.value as unknown;
+/** A global Node's primordials capture: the global itself, or a static of it. */
+const capturedByNode = (k: string) => {
+  const v = valueOf(globalThis, k);
+  if (v === globalThis || v === null || (typeof v !== 'function' && typeof v !== 'object'))
+    return false;
+  if (P[k] === v) return true;
+  return ownKeys(v as object).some(
+    (m) => typeof m === 'string' && P[`${k}${upperFirst(m)}`] === valueOf(v as object, m),
+  );
+};
+const GLOBALS = [
+  ...new Set([
+    ...ownKeys(globalThis).filter((k): k is string => typeof k === 'string' && capturedByNode(k)),
+    ...(real.HOST_GLOBALS as readonly string[]),
+  ]),
 ];
-const HOST_GLOBALS = [
-  'AbortController',
-  'AbortSignal',
-  'TextEncoder',
-  'ReadableStream',
-  'WritableStream',
-  'ByteLengthQueuingStrategy',
-  'CountQueuingStrategy',
-  'queueMicrotask',
-  'Promise',
-  'Int32Array',
-  'Uint8Array',
-  'Blob',
-  'ArrayBuffer',
-  'SharedArrayBuffer',
-  'DataView',
-  'Map',
-  'Set',
-  'Array',
-  'Object',
-  'String',
-  'Symbol',
-  'Error',
-  'TypeError',
-  'RangeError',
-  'AggregateError',
-  'Number',
-  'Boolean',
-];
+/** Each global's statics and prototype, its constructor chain (`%TypedArray%`), its iterators'. */
+const PATCHED: readonly [string, object][] = (() => {
+  const seen = new Set<object>();
+  const out: [string, object][] = [];
+  const add = (label: string, o: unknown) => {
+    if ((typeof o === 'object' || typeof o === 'function') && o !== null && !seen.has(o)) {
+      seen.add(o);
+      out.push([label, o]);
+    }
+  };
+  for (const n of GLOBALS) {
+    const v = valueOf(globalThis, n);
+    add(n, v);
+    if (typeof v !== 'function') continue;
+    const proto = (v as { prototype?: object }).prototype;
+    add(`${n}.prototype`, proto);
+    for (let c = getPrototypeOf(v); c && c !== Function.prototype; c = getPrototypeOf(c))
+      if (typeof c === 'function') {
+        add(`%${c.name}%`, c);
+        add(`%${c.name}%.prototype`, (c as { prototype?: object }).prototype);
+      }
+    if (proto && typeof valueOf(proto, SymbolIterator) === 'function') {
+      try {
+        const inst = n === 'String' ? '' : new (v as unknown as new () => Iterable<unknown>)();
+        let label = `%${n}IteratorPrototype%`;
+        for (
+          let p = getPrototypeOf(inst[SymbolIterator]());
+          p && p !== Object.prototype;
+          p = getPrototypeOf(p)
+        ) {
+          add(label, p);
+          label = `${label}.[[Prototype]]`;
+        }
+      } catch {}
+    }
+  }
+  return out;
+})();
 function intrinsics(): Restore[] {
   const out: Restore[] = [];
-  for (const [label, o] of INTRINSICS)
+  for (const [label, o] of PATCHED)
     for (const k of ownKeys(o)) {
       // `constructor` kept: `await` reads it; `prepareStackTrace` is the loader's hook.
       if (k === 'constructor' || k === 'prepareStackTrace') continue;
       const r = patch(o, k, `${label}${typeof k === 'symbol' ? `[${k.description}]` : `.${k}`}`);
       if (r) out.push(r);
     }
-  for (const n of HOST_GLOBALS) {
-    const r = patch(globalThis, n, `globalThis.${n}`);
+  for (const n of GLOBALS) {
+    const r = patchGlobal(n);
     if (r) out.push(r);
   }
   return out;
@@ -204,11 +219,9 @@ async function windowed(install: () => Restore[], make: () => () => unknown) {
   armed = true;
   let how = 'returned';
   let value: unknown;
-  let raw: unknown;
   try {
     try {
       value = body();
-      raw = value;
       if (isPromise(value)) {
         try {
           value = await value;
@@ -226,9 +239,8 @@ async function windowed(install: () => Restore[], make: () => () => unknown) {
     armed = false;
     for (let i = restores.length - 1; i >= 0; i--) (restores[i] as Restore)();
   }
-  return { how, value, raw, marks: JSON.stringify(marks) };
+  return { how, value, marks: JSON.stringify(marks) };
 }
-const none = () => [];
 
 /** A value as text: errors by class and message, views by bytes. */
 function show(v: unknown): string {
@@ -251,257 +263,85 @@ function show(v: unknown): string {
 }
 const shape = (v: unknown) => (typeof v === 'function' ? `${v.name}/${v.length}` : typeof v);
 
-// --- inputs ------------------------------------------------------------------------------------
-const u8 = () => new Uint8Array([1, 2, 3, 4]).subarray(1, 3);
-const fn = function sample(this: unknown, a: unknown) {
-  return [this, a];
+// --- samples, by type ------------------------------------------------------------------------
+const g = globalThis as unknown as Record<string, new (...a: unknown[]) => object>;
+const TypedArray = getPrototypeOf(Uint8Array);
+/** Every TypedArray kind of this realm, `DataView`, the buffers, `Blob`/`File`, the web streams. */
+const KINDS = [
+  ...ownKeys(globalThis).filter(
+    (k): k is string =>
+      typeof k === 'string' &&
+      typeof valueOf(globalThis, k) === 'function' &&
+      getPrototypeOf(valueOf(globalThis, k) as F) === TypedArray,
+  ),
+  'DataView',
+  'ArrayBuffer',
+  'SharedArrayBuffer',
+  'Blob',
+  'File',
+  'ReadableStream',
+  'WritableStream',
+  'TransformStream',
+].filter((k) => typeof valueOf(globalThis, k) === 'function');
+const ARGS: Record<string, string> = {
+  DataView: 'new ArrayBuffer(2)',
+  Blob: "['x']",
+  File: "['x'], 'f'",
+  ReadableStream: '',
+  WritableStream: '',
+  TransformStream: '',
 };
-const samples = (): unknown[] => [
-  new Uint8Array(2),
-  Buffer.alloc(1),
-  new Uint16Array(1),
-  new DataView(new ArrayBuffer(1)),
-  new ArrayBuffer(1),
-  new SharedArrayBuffer(1),
-  runInNewContext('new Uint8Array(2)'),
-  runInNewContext('new ArrayBuffer(1)'),
-  { [Symbol.toStringTag]: 'Uint8Array' },
-  Object.create(Uint8Array.prototype),
-  Object.create(ArrayBuffer.prototype),
-  new Blob(['x']),
-  Object.create(Blob.prototype),
-  new ReadableStream(),
-  Object.create(ReadableStream.prototype),
-  new WritableStream(),
-  Object.create(WritableStream.prototype),
-  {},
-  null,
-  'str',
+const argsOf = (k: string) => ARGS[k] ?? '2';
+const make = (C: new (...a: unknown[]) => object, k: string): object =>
+  k === 'DataView'
+    ? new C(new ArrayBuffer(2))
+    : k === 'Blob'
+      ? new C(['x'])
+      : k === 'File'
+        ? new C(['x'], 'f')
+        : ARGS[k] === ''
+          ? new C()
+          : new C(2);
+const SAMPLES: readonly [string, () => unknown][] = [
+  ...KINDS.flatMap((k): [string, () => unknown][] => {
+    const C = g[k] as new (...a: unknown[]) => object;
+    const other = runInNewContext(`typeof ${k}`) === 'function';
+    return [
+      [k, () => make(C, k)],
+      [`${k} subclass`, () => make(class extends C {}, k)],
+      ...(other
+        ? [
+            [`${k} of another realm`, () => runInNewContext(`new ${k}(${argsOf(k)})`)] as [
+              string,
+              () => unknown,
+            ],
+          ]
+        : []),
+      [`Object.create(${k}.prototype)`, () => Object.create(C.prototype)],
+      [`a ${k} tag`, () => ({ [Symbol.toStringTag]: k })],
+      [`Proxy of ${k}`, () => new Proxy(make(C, k), {})],
+    ];
+  }),
+  ['Buffer', () => Buffer.alloc(1)],
+  // ES2024 options (the lib this repo types against is older).
+  ['resizable ArrayBuffer', () => Reflect.construct(ArrayBuffer, [1, { maxByteLength: 2 }])],
+  [
+    'growable SharedArrayBuffer',
+    () => Reflect.construct(SharedArrayBuffer, [1, { maxByteLength: 2 }]),
+  ],
+  ['undefined', () => undefined],
+  ['null', () => null],
+  ['string', () => 'str'],
+  ['number', () => 1],
+  ['object', () => ({})],
+  ['array', () => []],
+  ['function', () => () => {}],
 ];
-const each = samples().map((_, i) => () => [samples()[i]]);
 const cases = (...t: (() => unknown[])[]) => t;
 
 // --- the table ---------------------------------------------------------------------------------
-/** Every primordial not Node's very object, every bound member, every `process` member. */
+/** Every bound member and every `process` member. */
 export const PROBES: Readonly<Record<string, Probe>> = {
-  'primordials.ArrayPrototypeFilter': {
-    calls: cases(
-      () => [[1, 2, 3], (x: number) => x > 1],
-      () => [{ length: 2, 0: 'a', 1: 'b' }, () => true],
-    ),
-  },
-  'primordials.ArrayPrototypeIncludes': {
-    calls: cases(
-      () => [[1, Number.NaN], Number.NaN],
-      () => [[1, 2], 2, 2],
-      () => [[1, 2], 1, 1],
-    ),
-  },
-  'primordials.ArrayPrototypeIndexOf': {
-    calls: cases(
-      () => [[1, 2, 1], 1, 1],
-      () => [[Number.NaN], Number.NaN],
-    ),
-  },
-  'primordials.ArrayPrototypeJoin': {
-    calls: cases(
-      () => [[1, null, 'a']],
-      () => [[1, 2], '-'],
-    ),
-  },
-  'primordials.ArrayPrototypeMap': {
-    calls: cases(() => [[1, 2], (x: number, i: number) => x + i]),
-  },
-  'primordials.ArrayPrototypePop': {
-    calls: cases(
-      () => [[1, 2]],
-      () => [[]],
-    ),
-  },
-  'primordials.ArrayPrototypePush': { calls: cases(() => [[1], 2, 3]) },
-  'primordials.ArrayPrototypeSlice': {
-    calls: cases(
-      () => [[1, 2, 3], 1],
-      () => [[1, 2, 3], -2, -1],
-    ),
-  },
-  'primordials.ArrayPrototypeSplice': { calls: cases(() => [[1, 2, 3], 1, 1, 'x']) },
-  'primordials.ArrayPrototypeUnshift': { calls: cases(() => [[2], 0, 1]) },
-  'primordials.FunctionPrototypeBind': { calls: cases(() => [fn, 'self', 'arg']) },
-  'primordials.FunctionPrototypeCall': {
-    calls: cases(
-      () => [fn, 'self', 'arg'],
-      () => [Math.max, null, 1, 3],
-    ),
-  },
-  'primordials.FunctionPrototypeSymbolHasInstance': {
-    calls: cases(
-      () => [Array, []],
-      () => [Array, {}],
-      // A class whose `instanceof` lies: Node's reads the ordinary prototype chain.
-      () => [Object.defineProperty(class Any {}, Symbol.hasInstance, { value: () => true }), {}],
-    ),
-  },
-  'primordials.MapPrototypeGet': {
-    calls: cases(
-      () => [new Map([[1, 'a']]), 1],
-      () => [new Map(), 2],
-    ),
-  },
-  'primordials.ObjectPrototypeHasOwnProperty': {
-    calls: cases(
-      () => [{ a: 1 }, 'a'],
-      () => [Object.create({ a: 1 }), 'a'],
-    ),
-  },
-  'primordials.PromisePrototypeThen': {
-    calls: cases(
-      () => [Promise.resolve(1), (x: number) => x + 1],
-      () => [Promise.reject(new Error('r')), null, (e: Error) => `c ${e.message}`],
-      () => [{ then: () => 'thenable' }, () => 1],
-    ),
-  },
-  'primordials.PromiseReject': { calls: cases(() => [new Error('x')]) },
-  'primordials.PromiseResolve': {
-    calls: cases(
-      () => [1],
-      () => [Promise.resolve(2)],
-      () => [{ then: (r: F) => r(3) }],
-    ),
-  },
-  'primordials.PromiseWithResolvers': { calls: cases(() => []) },
-  'primordials.RegExpPrototypeExec': {
-    calls: cases(
-      () => [/b(c)/, 'abc'],
-      () => [/x/, 'abc'],
-    ),
-  },
-  'primordials.StringPrototypeEndsWith': {
-    calls: cases(
-      () => ['abc', 'c'],
-      () => ['abc', 'b', 2],
-    ),
-  },
-  'primordials.StringPrototypeIncludes': {
-    calls: cases(
-      () => ['abc', 'b'],
-      () => ['abc', 'a', 1],
-    ),
-  },
-  'primordials.StringPrototypeIndexOf': { calls: cases(() => ['abca', 'a', 1]) },
-  'primordials.StringPrototypeSlice': { calls: cases(() => ['abcdef', 1, -1]) },
-  'primordials.StringPrototypeStartsWith': { calls: cases(() => ['abc', 'b', 1]) },
-  'primordials.StringPrototypeToLowerCase': { calls: cases(() => ['AbÇ']) },
-  'primordials.TypedArrayPrototypeGetBuffer': {
-    calls: cases(
-      () => [u8()],
-      () => [{}],
-    ),
-  },
-  'primordials.TypedArrayPrototypeGetByteLength': {
-    calls: cases(
-      () => [u8()],
-      () => [new DataView(new ArrayBuffer(2))],
-    ),
-  },
-  'primordials.TypedArrayPrototypeGetByteOffset': {
-    calls: cases(
-      () => [u8()],
-      () => [new Uint8Array(4)],
-    ),
-  },
-  'primordials.TypedArrayPrototypeGetSymbolToStringTag': { calls: each },
-  'primordials.TypedArrayPrototypeIncludes': {
-    calls: cases(
-      () => [u8(), 2],
-      () => [u8(), 1],
-    ),
-  },
-  'primordials.TypedArrayPrototypeSet': { calls: cases(() => [new Uint8Array(4), [9, 9], 1]) },
-  'primordials.SafeArrayIterator': {
-    scenario: (C) => {
-      const S = C as new (a: unknown[]) => Iterator<unknown> & Iterable<unknown>;
-      const r: unknown[] = [];
-      const it = new S([1, 2]);
-      r[0] = it.next();
-      r[1] = it.next();
-      r[2] = it.next();
-      r[3] = it[SymbolIterator]() === it;
-      for (const x of new S([3])) r[4] = x;
-      return r;
-    },
-  },
-  'primordials.SafeMap': {
-    scenario: (C) => {
-      const m = new (C as MapConstructor)([[1, 'a']]);
-      const r: unknown[] = [];
-      m.set(2, 'b');
-      r[0] = m.get(1);
-      r[1] = m.has(2);
-      r[2] = m.size;
-      r[3] = m.delete(2);
-      const e = m.entries();
-      r[4] = e.next();
-      r[5] = e.next();
-      r[6] = m.keys().next();
-      r[7] = m.values().next();
-      r[8] = m[SymbolIterator]().next();
-      m.forEach((v, k) => {
-        r[9] = [k, v];
-      });
-      m.clear();
-      r[10] = m.size;
-      return r;
-    },
-  },
-  'primordials.SafeSet': {
-    scenario: (C) => {
-      const s = new (C as SetConstructor)([1]);
-      const r: unknown[] = [];
-      s.add(2);
-      r[0] = s.has(2);
-      r[1] = s.size;
-      r[2] = s.delete(2);
-      const e = s.entries();
-      r[3] = e.next();
-      r[4] = e.next();
-      r[5] = s.keys().next();
-      r[6] = s.values().next();
-      r[7] = s[SymbolIterator]().next();
-      // biome-ignore lint/complexity/noForEach: the probed method.
-      s.forEach((v) => {
-        r[8] = v;
-      });
-      s.clear();
-      r[9] = s.size;
-      return r;
-    },
-  },
-  'primordials.SafePromiseAllReturnVoid': {
-    calls: cases(
-      () => [[]],
-      () => [[Promise.resolve(1), 2]],
-      () => [[Promise.reject(new Error('r'))]],
-      () => [[1, 2], (x: number) => Promise.resolve(x)],
-    ),
-  },
-  // `finally` also by its callback: called once on fulfilment and on rejection, the value kept.
-  'primordials.SafePromisePrototypeFinally': {
-    calls: cases(
-      () => [Promise.resolve(1), function onFinally() {}],
-      () => [Promise.reject(new Error('r')), () => 'ignored'],
-      () => {
-        const log: string[] = [];
-        return [
-          Promise.resolve(2),
-          () => {
-            log[log.length] = 'called';
-          },
-          log,
-        ];
-      },
-    ),
-  },
   // rifty modules: the registry's module object (their behaviour is the differential's).
   'bind(async_hooks)': { rifty: true },
   'bind(buffer)': { rifty: true },
@@ -510,42 +350,43 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'bind(string_decoder)': { rifty: true },
   'bind(url)': { rifty: true },
   'bind(util)': { rifty: true },
-  'bind(internal/abort_controller).AbortController': { same: true },
-  'bind(internal/abort_controller).AbortSignal': { same: true },
-  'bind(internal/blob).isBlob': { calls: each },
+  'bind(internal/abort_controller).AbortController': { host: 'AbortController' },
+  'bind(internal/abort_controller).AbortSignal': { host: 'AbortSignal' },
+  'bind(internal/blob).isBlob': { brand: true },
   'bind(internal/buffer).FastBuffer': {
     relation: ['buffer', 'Buffer', Symbol.species],
-    scenario: (C) => new (C as new (...a: unknown[]) => Uint8Array)(new ArrayBuffer(4), 1, 2),
-    view: (v, side) => {
+    input: () => new ArrayBuffer(4),
+    scenario: (C, ab) => new (C as new (...a: unknown[]) => Uint8Array)(ab, 1, 2),
+    view: (v, side, ab) => {
       const B = (side === 'rifty' ? loadBuiltin('buffer') : require('node:buffer')).Buffer;
       const b = v as Uint8Array;
-      return `${b.length} ${b.byteOffset} ${getPrototypeOf(b) === B.prototype}`;
+      return `${b.length} ${b.byteOffset} ${getPrototypeOf(b) === B.prototype} shares=${b.buffer === ab}`;
     },
   },
-  'bind(internal/encoding).TextEncoder': { same: true },
+  'bind(internal/encoding).TextEncoder': { host: 'TextEncoder' },
   'bind(internal/event_target).kResistStopPropagation': { symbol: true },
   // A host `EventTarget` ignores it (named gap, header): its identity is all a probe has.
   'bind(internal/event_target).kWeakHandler': { symbol: true },
   // No rifty FileHandle: nothing is an instance (named gap).
   'bind(internal/fs/promises).FileHandle': {
     gap: ['new', 'fs.promises.FileHandle'],
-    scenario: (C) => {
-      const s = samples();
+    input: () => SAMPLES.map(([, f]) => f()),
+    scenario: (C, s) => {
+      const list = s as unknown[];
       const r: boolean[] = [];
-      for (let i = 0; i < s.length; i++) r[i] = s[i] instanceof (C as F);
+      for (let i = 0; i < list.length; i++) r[i] = list[i] instanceof (C as F);
       return r;
     },
   },
   'bind(internal/fs/promises).kRef': { symbol: true },
   'bind(internal/fs/promises).kUnref': { symbol: true },
-  'bind(internal/process/task_queues).queueMicrotask': { same: true },
+  'bind(internal/process/task_queues).queueMicrotask': { host: 'queueMicrotask' },
   'bind(internal/process/warning).emitWarningSync': {
     gap: ['call', 'process.emitWarningSync'],
   },
   'bind(internal/util/debuglog).debuglog': { relation: ['util', 'debuglog'] },
   'bind(internal/util/inspect).inspect': {
     relation: ['util', 'inspect'],
-    guest: false,
     calls: cases(
       () => ['x'],
       () => [[1, { a: 2 }]],
@@ -555,21 +396,24 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   },
   'bind(internal/util/inspect).format': {
     relation: ['util', 'format'],
-    guest: false,
     calls: cases(() => ['%s %d %j', 'a', 2, { b: 1 }]),
   },
-  'bind(internal/util/types).isAnyArrayBuffer': { calls: each },
-  'bind(internal/util/types).isArrayBufferView': { calls: each },
-  'bind(internal/util/types).isUint8Array': { calls: each },
+  'bind(internal/util/types).isAnyArrayBuffer': { brand: true },
+  'bind(internal/util/types).isArrayBufferView': { primordial: 'ArrayBufferIsView' },
+  'bind(internal/util/types).isUint8Array': { brand: true },
   'bind(internal/v8/startup_snapshot).namespace': {
     scenario: (ns) => (ns as { isBuildingSnapshot: F }).isBuildingSnapshot(),
   },
-  'bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy': { same: true },
-  'bind(internal/webstreams/queuingstrategies).CountQueuingStrategy': { same: true },
-  'bind(internal/webstreams/readablestream).ReadableStream': { same: true },
-  'bind(internal/webstreams/readablestream).isReadableStream': { calls: each },
-  'bind(internal/webstreams/writablestream).WritableStream': { same: true },
-  'bind(internal/webstreams/writablestream).isWritableStream': { calls: each },
+  'bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy': {
+    host: 'ByteLengthQueuingStrategy',
+  },
+  'bind(internal/webstreams/queuingstrategies).CountQueuingStrategy': {
+    host: 'CountQueuingStrategy',
+  },
+  'bind(internal/webstreams/readablestream).ReadableStream': { host: 'ReadableStream' },
+  'bind(internal/webstreams/readablestream).isReadableStream': { brand: true },
+  'bind(internal/webstreams/writablestream).WritableStream': { host: 'WritableStream' },
+  'bind(internal/webstreams/writablestream).isWritableStream': { brand: true },
   'internalBinding(constants).zlib': { data: 'table' },
   'internalBinding(stream_wrap).WriteWrap': { gap: ['new', 'stream_wrap.WriteWrap'] },
   'internalBinding(stream_wrap).ShutdownWrap': { gap: ['new', 'stream_wrap.ShutdownWrap'] },
@@ -581,7 +425,6 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   // C++ IsPromise/IsNativeError: rifty's `util/types` (declared below).
   'internalBinding(types).isPromise': {
     relation: ['util/types', 'isPromise'],
-    guest: false,
     calls: cases(
       () => [Promise.resolve()],
       () => [{ then() {} }],
@@ -590,7 +433,6 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   },
   'internalBinding(types).isNativeError': {
     relation: ['util/types', 'isNativeError'],
-    guest: false,
     calls: cases(
       () => [new TypeError('x')],
       () => [Object.create(Error.prototype)],
@@ -610,9 +452,10 @@ export const PROBES: Readonly<Record<string, Probe>> = {
 /**
  * Declared: Node's C++ `IsPromise`/`IsNativeError` read internal slots no JS check can; the binding
  * is rifty's `util/types` brand test, which a forged `Symbol.toStringTag` (`isPromise`) or an
- * `Object.create(Error.prototype)` (`isNativeError`) passes. The core reads `isPromise` only in `promisify`'s DEP0174
- * test and `isNativeError` nowhere (its selection of `internal/util`). Every `process` call reads
- * the active process through io's registry, whose `startsWith` is live (header of bindings.ts; `p1`).
+ * `Object.create(Error.prototype)` (`isNativeError`) passes. The core reads `isPromise` only in
+ * `promisify`'s DEP0174 test and `isNativeError` nowhere (its selection of `internal/util`). Every
+ * `process` call reads the active process through io's registry, whose `startsWith` is live
+ * (header of bindings.ts; `p1`).
  */
 const DECLARED = new Set([
   'internalBinding(types).isPromise call 2: rifty returned boolean true / Node returned boolean false',
@@ -623,38 +466,19 @@ const DECLARED = new Set([
 
 // --- the bindings under probe (one mutant applied, for mutate-bindings.mts) --------------------
 interface Bindings {
+  readonly primordials: Mod;
   readonly internalBinding: (id: string) => unknown;
   readonly bind: (id: string) => unknown;
   readonly process: Mod;
 }
-interface Api {
-  readonly primordials: Mod;
-  readonly bindings: Bindings;
-}
-const primordialKeys = [
-  ...new Set([...PRIMORDIALS, ...Object.keys(real.primordials as Mod)]),
-].sort();
-/** Every binding the table must cover, with its probe (identical primordials: `same`). */
-const entries = () =>
-  [
-    ...primordialKeys.map((n) => ({
-      key: `primordials.${n}`,
-      probe:
-        (real.primordials as Mod)[n] === node.primordials[n]
-          ? ({ same: true } as Probe)
-          : PROBES[`primordials.${n}`],
-    })),
-    ...Object.entries(PROBES)
-      .filter(([k]) => !k.startsWith('primordials.'))
-      .map(([key, probe]) => ({ key, probe })),
-  ].filter((e): e is { key: string; probe: Probe } => e.probe !== undefined);
+const entries = () => Object.entries(PROBES).map(([key, probe]) => ({ key, probe }));
 const mode = process.argv[2];
 if (mode === '--list') {
   const { mutantsOf } = await import('./mutate-bindings.mts');
   process.stdout.write(JSON.stringify(mutantsOf(entries())));
   process.exit(0);
 }
-let api: Api = { primordials: real.primordials, bindings: real.coreBindings() };
+let api: Bindings = real.coreBindings();
 if (mode === '--mutant') {
   const { applyMutant } = await import('./mutate-bindings.mts');
   api = applyMutant(api, entries(), process.argv[3] ?? '', { loadBuiltin, readBuiltinUncached });
@@ -665,6 +489,8 @@ const out: string[] = [];
 const differ = (key: string, field: string, x: string, y: string) => {
   if (x !== y) out.push(`${key} ${field}: rifty ${x} / Node ${y}`);
 };
+// The core is created over the object Node's file built (its keys: the io test).
+if (api.primordials !== P) out.push('primordials: not the object Node’s file built');
 const parse = (key: string) => /^(\w+)(?:\(([^)]*)\))?\.?(.*)$/.exec(key) as RegExpExecArray;
 const isRiftyModule = (id: string) => PROBES[`bind(${id})`]?.rifty === true;
 const resolve = (side: Side, path: Path) => {
@@ -677,6 +503,7 @@ const relations = Object.values(PROBES).flatMap((p) => (p.relation ? [p.relation
 const publicsBefore = new Map(
   relations.map((p) => [p, { rifty: resolve('rifty', p).value, node: resolve('node', p).value }]),
 );
+const hostBefore = new Map(GLOBALS.map((n) => [n, valueOf(globalThis, n)]));
 /** A guest replaced each public member a relation names, on both sides. */
 const publics = (): Restore[] =>
   relations.flatMap((p) =>
@@ -700,9 +527,7 @@ const first = await windowed(
     for (let i = 0; i < tableIds.length; i++) {
       // No destructuring here: it reads the (patched) array iterator.
       const t = tableIds[i] as (typeof tableIds)[number];
-      bound[i] = (
-        t[0] === 'bind' ? api.bindings.bind(t[1]) : api.bindings.internalBinding(t[1])
-      ) as Mod;
+      bound[i] = (t[0] === 'bind' ? api.bind(t[1]) : api.internalBinding(t[1])) as Mod;
     }
     // Members (a getter included) read inside the patch too.
     const vals: unknown[][] = [];
@@ -727,61 +552,89 @@ tableIds.forEach(([kind, id], i) => {
 for (const id of BINDINGS.filter(isRiftyModule)) {
   let v: unknown;
   try {
-    v = api.bindings.bind(id);
+    v = api.bind(id);
   } catch (e) {
     v = e;
   }
   ours.set(`bind(${id})`, v);
 }
-for (const n of primordialKeys) ours.set(`primordials.${n}`, api.primordials[n]);
-for (const k of Object.keys(api.bindings.process))
-  ours.set(`process.${k}`, api.bindings.process[k]);
+for (const k of Object.keys(api.process)) ours.set(`process.${k}`, api.process[k]);
 
 const nodeValue = (key: string): unknown => {
   const [, kind, id, member] = parse(key);
-  if (kind === 'primordials') return node.primordials[member as string];
   if (kind === 'bind') return require(id as string)[member as string];
   if (kind === 'internalBinding') return node.internalBinding(id as string)[member as string];
   return (process as unknown as Mod)[member as string];
 };
 
 // Coverage: each binding has a probe, each probe a binding.
-for (const key of ours.keys())
-  if (!(key in PROBES) && !(key.startsWith('primordials.') && ours.get(key) === nodeValue(key)))
-    out.push(`${key}: no probe`);
+for (const key of ours.keys()) if (!(key in PROBES)) out.push(`${key}: no probe`);
 for (const key of Object.keys(PROBES)) if (!ours.has(key)) out.push(`${key}: probe of no binding`);
 
 const tick = () => new Promise((r) => setImmediate(r));
-async function callsOf(v: unknown, p: Probe, ins: readonly (() => unknown[])[]) {
+/** Every sample through the predicate in one guest-patched run. */
+async function brandOf(v: unknown) {
+  const o: Record<string, string> = { shape: shape(v) };
+  const w = await windowed(intrinsics, () => {
+    const s = SAMPLES.map(([, f]) => f());
+    return () => {
+      const r: unknown[] = [];
+      for (let i = 0; i < s.length; i++) {
+        try {
+          r[i] = (v as F)(s[i]);
+        } catch (e) {
+          r[i] = e;
+        }
+      }
+      return r;
+    };
+  });
+  const r = w.value as unknown[];
+  SAMPLES.forEach(([label], i) => {
+    o[`call ${label}`] = show(r?.[i]);
+  });
+  o.marks = w.marks;
+  return o;
+}
+async function callsOf(v: unknown, ins: readonly (() => unknown[])[]) {
   const o: Record<string, string> = {};
   for (let i = 0; i < ins.length; i++) {
     let args: unknown[] = [];
-    const w = await windowed(p.guest === false ? none : intrinsics, () => {
-      args = (ins[i] as () => unknown[])();
-      return () => ReflectApply(v as F, undefined, args);
-    });
-    // A binding that drops a rejected input must not end the probe (unhandled): its result shows.
-    for (const a of args.flat()) if (isPromise(a)) (a as Promise<unknown>).catch(() => {});
-    const same = args.findIndex((a) => a === w.raw && typeof a === 'object');
-    o[`call ${i}`] = `${w.how} ${show(w.value)}${same < 0 ? '' : ` =arg${same}`}`;
-    o[`args ${i}`] = show(args);
-    if (p.guest !== false) o[`marks ${i}`] = w.marks;
+    const w = await windowed(
+      () => [],
+      () => {
+        args = (ins[i] as () => unknown[])();
+        return () => ReflectApply(v as F, undefined, args);
+      },
+    );
+    o[`call ${i}`] = `${w.how} ${show(w.value)}`;
   }
   return o;
 }
-/** One side's observation of a call/scenario/symbol/data probe. */
+/** One side's observation. */
 async function observe(key: string, p: Probe, v: unknown, side: Side, all: Map<string, unknown>) {
   const o: Record<string, string> = {};
-  if ((p.calls || p.scenario) && !p.relation && !p.gap) o.shape = shape(v);
-  if (p.calls) Object.assign(o, await callsOf(v, p, p.calls));
-  if (p.scenario) {
-    const w = await windowed(intrinsics, () => () => p.scenario?.(v, side));
-    o.scenario = `${w.how} ${show(p.view && w.how === 'returned' ? p.view(w.value, side) : w.value)}`;
-    o['scenario marks'] = w.marks;
-  }
+  if (p.host !== undefined)
+    o.source = String(
+      v === (side === 'rifty' ? hostBefore.get(p.host) : valueOf(globalThis, p.host)),
+    );
+  if (p.primordial !== undefined)
+    o.source = String(v === (side === 'rifty' ? P : node.primordials)[p.primordial]);
   if (p.relation) {
     const before = publicsBefore.get(p.relation) as Record<Side, unknown>;
     o.relation = String(v === before[side]);
+  }
+  if (p.brand) Object.assign(o, await brandOf(v));
+  if (p.calls) Object.assign(o, await callsOf(v, p.calls));
+  if (p.scenario) {
+    if (!p.relation && !p.gap) o.shape = shape(v);
+    let input: unknown;
+    const w = await windowed(intrinsics, () => {
+      input = p.input?.();
+      return () => p.scenario?.(v, input);
+    });
+    o.scenario = `${w.how} ${show(p.view && w.how === 'returned' ? p.view(w.value, side, input) : w.value)}`;
+    o['scenario marks'] = w.marks;
   }
   if (p.symbol) {
     const sym = typeof v === 'symbol' ? v : undefined;
@@ -796,8 +649,14 @@ async function observe(key: string, p: Probe, v: unknown, side: Side, all: Map<s
     o.data = `${Object.prototype.toString.call(v)} ${(v as Int32Array).length}`;
   return o;
 }
+/**
+ * The core's `process.X(…)`: a guest replaced X on the process the program sees; the call reaches
+ * it, with that process as receiver, before any promise job runs (a job counter ticks meanwhile).
+ */
 async function processCall(member: string, side: Side) {
   const log: unknown[] = [];
+  const calledAs: string[] = [];
+  let jobs = 0;
   const args =
     member === 'nextTick'
       ? [(a: unknown, b: unknown) => log.push(a, b), 1, 2]
@@ -808,9 +667,38 @@ async function processCall(member: string, side: Side) {
     return () =>
       d === undefined ? deleteProperty(p, 'noDeprecation') : defineProperty(p, 'noDeprecation', d);
   };
+  const guest = (target: object) => () => {
+    const d = getOwnPropertyDescriptor(target, member);
+    const orig = (target as Mod)[member] as F;
+    defineProperty(target, member, {
+      configurable: true,
+      value: function (this: unknown, ...a: unknown[]) {
+        calledAs[calledAs.length] =
+          `this=${this === target ? 'the process' : typeof this} after ${jobs} jobs`;
+        mark(`process.${member}`);
+        const was = armed;
+        armed = false;
+        try {
+          return ReflectApply(orig, this, a);
+        } finally {
+          armed = was;
+        }
+      },
+    });
+    return [
+      ...intrinsics(),
+      () => (d === undefined ? deleteProperty(target, member) : defineProperty(target, member, d)),
+    ];
+  };
+  const jobCounter = () => {
+    const step = () => {
+      if (++jobs < 8) ReflectApply(PromiseThen, PromiseResolve(), [step]);
+    };
+    ReflectApply(PromiseThen, PromiseResolve(), [step]);
+  };
   let w: Awaited<ReturnType<typeof windowed>>;
   if (side === 'rifty') {
-    const b = api.bindings.process;
+    const b = api.process;
     // A first call on this realm's process (a binding caching it keeps that one) …
     const loud = quiet(readBuiltinUncached('process'));
     ReflectApply(b[member] as F, b, member === 'nextTick' ? [() => {}] : args);
@@ -819,29 +707,34 @@ async function processCall(member: string, side: Side) {
     const next = new NodeProcess();
     quiet(next);
     registerBuiltin('process', () => next);
-    w = await windowed(
-      () => [...intrinsics(), assign(next, member, `process.${member}`, true)],
-      () => () => ReflectApply(b[member] as F, b, args),
-    );
+    w = await windowed(guest(next), () => {
+      jobCounter();
+      return () => ReflectApply(b[member] as F, b, args);
+    });
     await tick();
     rt.refreshRuntimeJsProcessBuiltin();
   } else {
     const loud = quiet(process);
-    w = await windowed(
-      () => [...intrinsics(), assign(process, member, `process.${member}`, true)],
-      () => () => ReflectApply((process as unknown as Mod)[member] as F, process, args),
-    );
+    w = await windowed(guest(process), () => {
+      jobCounter();
+      return () => ReflectApply((process as unknown as Mod)[member] as F, process, args);
+    });
     await tick();
     loud();
   }
   await tick();
-  return { result: `${w.how} ${show(w.value)}`, marks: w.marks, callback: show(log) };
+  return {
+    result: `${w.how} ${show(w.value)}`,
+    marks: w.marks,
+    'called as': calledAs.join('; '),
+    callback: show(log),
+  };
 }
 async function processRead(member: string, side: Side) {
   const sentinel = { guest: member };
   let r: unknown;
   if (side === 'rifty') {
-    const b = api.bindings.process;
+    const b = api.process;
     void b[member];
     const next = new NodeProcess();
     defineProperty(next, member, { value: sentinel, configurable: true });
@@ -863,10 +756,6 @@ for (const [key, v] of ours) {
   const p = PROBES[key];
   if (p === undefined) continue;
   try {
-    if (p.same) {
-      if (v !== nodeValue(key)) out.push(`${key}: not Node's object`);
-      continue;
-    }
     if (p.rifty) {
       if (v !== loadBuiltin(parse(key)[2])) out.push(`${key}: not the registry's module`);
       continue;

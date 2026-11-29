@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module';
 import { primordials } from '../../src/streams/node/bindings.ts';
 import { PRIMORDIALS } from '../../src/streams/node/generated/node-streams.js';
+import nodePrimordials from '../../src/streams/node/generated/primordials.js';
 
 const require = createRequire(import.meta.url);
 const emitWarning = process.emitWarning;
@@ -26,12 +27,26 @@ const rows = (PRIMORDIALS as readonly string[]).map((n) => {
     node: shape(b),
   };
 });
+// Node's file run again now: the bindings' object must be what it builds (keys in order, shapes).
+const fresh: Record<string, unknown> = {};
+nodePrimordials(undefined, fresh);
+const keys = (o: object) => Reflect.ownKeys(o).map(String);
+const nodeKeys = keys(node.primordials);
 const zlib = node.internalBinding('constants').zlib as Record<string, number>;
 const streamWrap = node.internalBinding('stream_wrap');
 process.stdout.write(
   JSON.stringify({
     rows,
-    extra: Object.keys(primordials).filter((n) => !(PRIMORDIALS as readonly string[]).includes(n)),
+    built: {
+      frozen: Object.isFrozen(primordials),
+      proto: Object.getPrototypeOf(primordials),
+      keys: JSON.stringify(keys(primordials)) === JSON.stringify(keys(fresh)),
+      shapes: keys(fresh).filter(
+        (k) => JSON.stringify(shape(primordials[k])) !== JSON.stringify(shape(fresh[k])),
+      ),
+    },
+    onlyRifty: keys(primordials).filter((k) => !nodeKeys.includes(k)),
+    onlyNode: nodeKeys.filter((k) => !keys(primordials).includes(k)),
     zlib: Object.entries(zlib).map(([k, v]) => [k, String(v)]),
     streamWrap: Object.fromEntries(
       ['kReadBytesOrError', 'kArrayBufferOffset', 'kBytesWritten', 'kLastWriteWasAsync'].map(

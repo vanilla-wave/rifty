@@ -1,302 +1,6 @@
 # mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind
-# node v24.16.0, 2026-11-29, head 9f4b2383c + working tree
-# generated 502, killed 501, declared 1, survived or stale 0
-killed    primordials.AggregateError~not-node-object  by  primordials.AggregateError: no probe
-killed    primordials.Array~not-node-object  by  primordials.Array: no probe
-killed    primordials.ArrayIsArray~not-node-object  by  primordials.ArrayIsArray: no probe
-killed    primordials.ArrayPrototypeFilter~live-proto  by  primordials.ArrayPrototypeFilter marks 0: rifty ["Array.prototype.filter"] / Node []
-killed    primordials.ArrayPrototypeFilter~live-member  by  primordials.ArrayPrototypeFilter marks 0: rifty ["Array.prototype.filter"] / Node []
-killed    primordials.ArrayPrototypeFilter~live-apply  by  primordials.ArrayPrototypeFilter marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypeFilter~name  by  primordials.ArrayPrototypeFilter shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypeFilter~length  by  primordials.ArrayPrototypeFilter shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypeFilter~noop  by  primordials.ArrayPrototypeFilter call 0: rifty returned undefined undefined / Node returned [number 2, number 3]
-killed    primordials.ArrayPrototypeFilter~undefined  by  primordials.ArrayPrototypeFilter shape: rifty undefined / Node bound call/1
-killed    primordials.ArrayPrototypeIncludes~live-proto  by  primordials.ArrayPrototypeIncludes marks 0: rifty ["Array.prototype.includes"] / Node []
-killed    primordials.ArrayPrototypeIncludes~live-member  by  primordials.ArrayPrototypeIncludes marks 0: rifty ["Array.prototype.includes"] / Node []
-killed    primordials.ArrayPrototypeIncludes~live-apply  by  primordials.ArrayPrototypeIncludes marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypeIncludes~name  by  primordials.ArrayPrototypeIncludes shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypeIncludes~length  by  primordials.ArrayPrototypeIncludes shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypeIncludes~noop  by  primordials.ArrayPrototypeIncludes call 0: rifty returned undefined undefined / Node returned boolean true
-killed    primordials.ArrayPrototypeIncludes~undefined  by  primordials.ArrayPrototypeIncludes shape: rifty undefined / Node bound call/1
-killed    primordials.ArrayPrototypeIndexOf~live-proto  by  primordials.ArrayPrototypeIndexOf marks 0: rifty ["Array.prototype.indexOf"] / Node []
-killed    primordials.ArrayPrototypeIndexOf~live-member  by  primordials.ArrayPrototypeIndexOf marks 0: rifty ["Array.prototype.indexOf"] / Node []
-killed    primordials.ArrayPrototypeIndexOf~live-apply  by  primordials.ArrayPrototypeIndexOf marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypeIndexOf~name  by  primordials.ArrayPrototypeIndexOf shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypeIndexOf~length  by  primordials.ArrayPrototypeIndexOf shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypeIndexOf~noop  by  primordials.ArrayPrototypeIndexOf call 0: rifty returned undefined undefined / Node returned number 2
-killed    primordials.ArrayPrototypeIndexOf~undefined  by  primordials.ArrayPrototypeIndexOf shape: rifty undefined / Node bound call/1
-killed    primordials.ArrayPrototypeJoin~live-proto  by  primordials.ArrayPrototypeJoin marks 0: rifty ["Array.prototype.join"] / Node []
-killed    primordials.ArrayPrototypeJoin~live-member  by  primordials.ArrayPrototypeJoin marks 0: rifty ["Array.prototype.join"] / Node []
-killed    primordials.ArrayPrototypeJoin~live-apply  by  primordials.ArrayPrototypeJoin marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypeJoin~name  by  primordials.ArrayPrototypeJoin shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypeJoin~length  by  primordials.ArrayPrototypeJoin shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypeJoin~noop  by  primordials.ArrayPrototypeJoin call 0: rifty returned undefined undefined / Node returned string 1,,a
-killed    primordials.ArrayPrototypeJoin~undefined  by  primordials.ArrayPrototypeJoin shape: rifty undefined / Node bound call/1
-killed    primordials.ArrayPrototypeMap~live-proto  by  primordials.ArrayPrototypeMap marks 0: rifty ["Array.prototype.map"] / Node []
-killed    primordials.ArrayPrototypeMap~live-member  by  primordials.ArrayPrototypeMap marks 0: rifty ["Array.prototype.map"] / Node []
-killed    primordials.ArrayPrototypeMap~live-apply  by  primordials.ArrayPrototypeMap marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypeMap~name  by  primordials.ArrayPrototypeMap shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypeMap~length  by  primordials.ArrayPrototypeMap shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypeMap~noop  by  primordials.ArrayPrototypeMap call 0: rifty returned undefined undefined / Node returned [number 1, number 3]
-killed    primordials.ArrayPrototypeMap~undefined  by  primordials.ArrayPrototypeMap shape: rifty undefined / Node bound call/1
-killed    primordials.ArrayPrototypePop~live-proto  by  primordials.ArrayPrototypePop marks 0: rifty ["Array.prototype.pop"] / Node []
-killed    primordials.ArrayPrototypePop~live-member  by  primordials.ArrayPrototypePop marks 0: rifty ["Array.prototype.pop"] / Node []
-killed    primordials.ArrayPrototypePop~live-apply  by  primordials.ArrayPrototypePop marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypePop~name  by  primordials.ArrayPrototypePop shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypePop~length  by  primordials.ArrayPrototypePop shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypePop~noop  by  primordials.ArrayPrototypePop call 0: rifty returned undefined undefined / Node returned number 2
-killed    primordials.ArrayPrototypePop~undefined  by  primordials.ArrayPrototypePop shape: rifty undefined / Node bound call/1
-killed    primordials.ArrayPrototypePush~live-proto  by  primordials.ArrayPrototypePush marks 0: rifty ["Array.prototype.push"] / Node []
-killed    primordials.ArrayPrototypePush~live-member  by  primordials.ArrayPrototypePush marks 0: rifty ["Array.prototype.push"] / Node []
-killed    primordials.ArrayPrototypePush~live-apply  by  primordials.ArrayPrototypePush marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypePush~name  by  primordials.ArrayPrototypePush shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypePush~length  by  primordials.ArrayPrototypePush shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypePush~noop  by  primordials.ArrayPrototypePush call 0: rifty returned undefined undefined / Node returned number 3
-killed    primordials.ArrayPrototypePush~undefined  by  primordials.ArrayPrototypePush shape: rifty undefined / Node bound call/1
-killed    primordials.ArrayPrototypeSlice~live-proto  by  primordials.ArrayPrototypeSlice marks 0: rifty ["Array.prototype.slice"] / Node []
-killed    primordials.ArrayPrototypeSlice~live-member  by  primordials.ArrayPrototypeSlice marks 0: rifty ["Array.prototype.slice"] / Node []
-killed    primordials.ArrayPrototypeSlice~live-apply  by  primordials.ArrayPrototypeSlice marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypeSlice~name  by  primordials.ArrayPrototypeSlice shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypeSlice~length  by  primordials.ArrayPrototypeSlice shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypeSlice~noop  by  primordials.ArrayPrototypeSlice call 0: rifty returned undefined undefined / Node returned [number 2, number 3]
-killed    primordials.ArrayPrototypeSlice~undefined  by  primordials.ArrayPrototypeSlice shape: rifty undefined / Node bound call/1
-killed    primordials.ArrayPrototypeSplice~live-proto  by  primordials.ArrayPrototypeSplice marks 0: rifty ["Array.prototype.splice"] / Node []
-killed    primordials.ArrayPrototypeSplice~live-member  by  primordials.ArrayPrototypeSplice marks 0: rifty ["Array.prototype.splice"] / Node []
-killed    primordials.ArrayPrototypeSplice~live-apply  by  primordials.ArrayPrototypeSplice marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypeSplice~name  by  primordials.ArrayPrototypeSplice shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypeSplice~length  by  primordials.ArrayPrototypeSplice shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypeSplice~noop  by  primordials.ArrayPrototypeSplice call 0: rifty returned undefined undefined / Node returned [number 2]
-killed    primordials.ArrayPrototypeSplice~undefined  by  primordials.ArrayPrototypeSplice shape: rifty undefined / Node bound call/1
-killed    primordials.ArrayPrototypeUnshift~live-proto  by  primordials.ArrayPrototypeUnshift marks 0: rifty ["Array.prototype.unshift"] / Node []
-killed    primordials.ArrayPrototypeUnshift~live-member  by  primordials.ArrayPrototypeUnshift marks 0: rifty ["Array.prototype.unshift"] / Node []
-killed    primordials.ArrayPrototypeUnshift~live-apply  by  primordials.ArrayPrototypeUnshift marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ArrayPrototypeUnshift~name  by  primordials.ArrayPrototypeUnshift shape: rifty x/1 / Node bound call/1
-killed    primordials.ArrayPrototypeUnshift~length  by  primordials.ArrayPrototypeUnshift shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ArrayPrototypeUnshift~noop  by  primordials.ArrayPrototypeUnshift call 0: rifty returned undefined undefined / Node returned number 3
-killed    primordials.ArrayPrototypeUnshift~undefined  by  primordials.ArrayPrototypeUnshift shape: rifty undefined / Node bound call/1
-killed    primordials.Boolean~not-node-object  by  primordials.Boolean: no probe
-killed    primordials.Error~not-node-object  by  primordials.Error: no probe
-killed    primordials.ErrorCaptureStackTrace~not-node-object  by  primordials.ErrorCaptureStackTrace: no probe
-killed    primordials.FunctionPrototypeBind~live-proto  by  primordials.FunctionPrototypeBind marks 0: rifty ["Function.prototype.bind"] / Node []
-killed    primordials.FunctionPrototypeBind~live-member  by  primordials.FunctionPrototypeBind marks 0: rifty ["Function.prototype.bind"] / Node []
-killed    primordials.FunctionPrototypeBind~live-apply  by  primordials.FunctionPrototypeBind marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.FunctionPrototypeBind~name  by  primordials.FunctionPrototypeBind shape: rifty x/1 / Node bound call/1
-killed    primordials.FunctionPrototypeBind~length  by  primordials.FunctionPrototypeBind shape: rifty bound call/2 / Node bound call/1
-killed    primordials.FunctionPrototypeBind~noop  by  primordials.FunctionPrototypeBind call 0: rifty returned undefined undefined / Node returned function bound sample/0
-killed    primordials.FunctionPrototypeBind~undefined  by  primordials.FunctionPrototypeBind shape: rifty undefined / Node bound call/1
-killed    primordials.FunctionPrototypeCall~live-proto  by  primordials.FunctionPrototypeCall marks 0: rifty ["Function.prototype.call"] / Node []
-killed    primordials.FunctionPrototypeCall~live-member  by  primordials.FunctionPrototypeCall marks 0: rifty ["Function.prototype.call"] / Node []
-killed    primordials.FunctionPrototypeCall~live-apply  by  primordials.FunctionPrototypeCall marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.FunctionPrototypeCall~name  by  primordials.FunctionPrototypeCall shape: rifty x/1 / Node bound call/1
-killed    primordials.FunctionPrototypeCall~length  by  primordials.FunctionPrototypeCall shape: rifty bound call/2 / Node bound call/1
-killed    primordials.FunctionPrototypeCall~noop  by  primordials.FunctionPrototypeCall call 0: rifty returned undefined undefined / Node returned [string self, string arg]
-killed    primordials.FunctionPrototypeCall~undefined  by  primordials.FunctionPrototypeCall shape: rifty undefined / Node bound call/1
-declared  primordials.FunctionPrototypeSymbolHasInstance~live-proto  Function.prototype[@@hasInstance] is non-writable, non-configurable: a live read is the original
-killed    primordials.FunctionPrototypeSymbolHasInstance~live-member  by  primordials.FunctionPrototypeSymbolHasInstance call 2: rifty returned boolean true / Node returned boolean false
-killed    primordials.FunctionPrototypeSymbolHasInstance~live-apply  by  primordials.FunctionPrototypeSymbolHasInstance marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.FunctionPrototypeSymbolHasInstance~name  by  primordials.FunctionPrototypeSymbolHasInstance shape: rifty x/1 / Node bound call/1
-killed    primordials.FunctionPrototypeSymbolHasInstance~length  by  primordials.FunctionPrototypeSymbolHasInstance shape: rifty bound call/2 / Node bound call/1
-killed    primordials.FunctionPrototypeSymbolHasInstance~noop  by  primordials.FunctionPrototypeSymbolHasInstance call 0: rifty returned undefined undefined / Node returned boolean true
-killed    primordials.FunctionPrototypeSymbolHasInstance~undefined  by  primordials.FunctionPrototypeSymbolHasInstance shape: rifty undefined / Node bound call/1
-killed    primordials.JSONStringify~not-node-object  by  primordials.JSONStringify: no probe
-killed    primordials.MapPrototypeGet~live-proto  by  primordials.MapPrototypeGet marks 0: rifty ["Map.prototype.get"] / Node []
-killed    primordials.MapPrototypeGet~live-member  by  primordials.MapPrototypeGet marks 0: rifty ["Map.prototype.get"] / Node []
-killed    primordials.MapPrototypeGet~live-apply  by  primordials.MapPrototypeGet marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.MapPrototypeGet~name  by  primordials.MapPrototypeGet shape: rifty x/1 / Node bound call/1
-killed    primordials.MapPrototypeGet~length  by  primordials.MapPrototypeGet shape: rifty bound call/2 / Node bound call/1
-killed    primordials.MapPrototypeGet~noop  by  primordials.MapPrototypeGet call 0: rifty returned undefined undefined / Node returned string a
-killed    primordials.MapPrototypeGet~undefined  by  primordials.MapPrototypeGet shape: rifty undefined / Node bound call/1
-killed    primordials.MathAbs~not-node-object  by  primordials.MathAbs: no probe
-killed    primordials.MathFloor~not-node-object  by  primordials.MathFloor: no probe
-killed    primordials.MathMin~not-node-object  by  primordials.MathMin: no probe
-killed    primordials.Number~not-node-object  by  primordials.Number: no probe
-killed    primordials.NumberIsInteger~not-node-object  by  primordials.NumberIsInteger: no probe
-killed    primordials.NumberIsNaN~not-node-object  by  primordials.NumberIsNaN: no probe
-killed    primordials.NumberMAX_SAFE_INTEGER~not-node-object  by  primordials.NumberMAX_SAFE_INTEGER: no probe
-killed    primordials.NumberMIN_SAFE_INTEGER~not-node-object  by  primordials.NumberMIN_SAFE_INTEGER: no probe
-killed    primordials.NumberParseInt~not-node-object  by  primordials.NumberParseInt: no probe
-killed    primordials.ObjectDefineProperties~not-node-object  by  primordials.ObjectDefineProperties: no probe
-killed    primordials.ObjectDefineProperty~not-node-object  by  primordials.ObjectDefineProperty: no probe
-killed    primordials.ObjectFreeze~not-node-object  by  primordials.ObjectFreeze: no probe
-killed    primordials.ObjectGetOwnPropertyDescriptor~not-node-object  by  primordials.ObjectGetOwnPropertyDescriptor: no probe
-killed    primordials.ObjectGetOwnPropertyDescriptors~not-node-object  by  primordials.ObjectGetOwnPropertyDescriptors: no probe
-killed    primordials.ObjectGetPrototypeOf~not-node-object  by  primordials.ObjectGetPrototypeOf: no probe
-killed    primordials.ObjectIs~not-node-object  by  primordials.ObjectIs: no probe
-killed    primordials.ObjectIsExtensible~not-node-object  by  primordials.ObjectIsExtensible: no probe
-killed    primordials.ObjectKeys~not-node-object  by  primordials.ObjectKeys: no probe
-killed    primordials.ObjectPrototypeHasOwnProperty~live-proto  by  primordials.ObjectPrototypeHasOwnProperty marks 0: rifty ["Object.prototype.hasOwnProperty"] / Node []
-killed    primordials.ObjectPrototypeHasOwnProperty~live-member  by  primordials.ObjectPrototypeHasOwnProperty marks 0: rifty ["Object.prototype.hasOwnProperty"] / Node []
-killed    primordials.ObjectPrototypeHasOwnProperty~live-apply  by  primordials.ObjectPrototypeHasOwnProperty marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.ObjectPrototypeHasOwnProperty~name  by  primordials.ObjectPrototypeHasOwnProperty shape: rifty x/1 / Node bound call/1
-killed    primordials.ObjectPrototypeHasOwnProperty~length  by  primordials.ObjectPrototypeHasOwnProperty shape: rifty bound call/2 / Node bound call/1
-killed    primordials.ObjectPrototypeHasOwnProperty~noop  by  primordials.ObjectPrototypeHasOwnProperty call 0: rifty returned undefined undefined / Node returned boolean true
-killed    primordials.ObjectPrototypeHasOwnProperty~undefined  by  primordials.ObjectPrototypeHasOwnProperty shape: rifty undefined / Node bound call/1
-killed    primordials.ObjectSetPrototypeOf~not-node-object  by  primordials.ObjectSetPrototypeOf: no probe
-killed    primordials.ObjectValues~not-node-object  by  primordials.ObjectValues: no probe
-killed    primordials.Promise~not-node-object  by  primordials.Promise: no probe
-killed    primordials.PromisePrototypeThen~live-proto  by  primordials.PromisePrototypeThen marks 0: rifty ["Promise.prototype.then","Promise[Symbol.species] get"] / Node ["Promise[Symbol.species] get"]
-killed    primordials.PromisePrototypeThen~live-member  by  primordials.PromisePrototypeThen marks 0: rifty ["Promise.prototype.then","Promise[Symbol.species] get"] / Node ["Promise[Symbol.species] get"]
-killed    primordials.PromisePrototypeThen~live-apply  by  primordials.PromisePrototypeThen marks 0: rifty ["Function.prototype.apply","Promise[Symbol.species] get"] / Node ["Promise[Symbol.species] get"]
-killed    primordials.PromisePrototypeThen~name  by  primordials.PromisePrototypeThen shape: rifty x/1 / Node bound call/1
-killed    primordials.PromisePrototypeThen~length  by  primordials.PromisePrototypeThen shape: rifty bound call/2 / Node bound call/1
-killed    primordials.PromisePrototypeThen~noop  by  primordials.PromisePrototypeThen call 0: rifty returned undefined undefined / Node resolved number 2
-killed    primordials.PromisePrototypeThen~undefined  by  primordials.PromisePrototypeThen shape: rifty undefined / Node bound call/1
-killed    primordials.PromiseReject~live-static  by  primordials.PromiseReject marks 0: rifty ["Promise.reject","globalThis.Promise"] / Node []
-killed    primordials.PromiseReject~static-read-live  by  primordials.PromiseReject marks 0: rifty ["Promise.reject"] / Node []
-killed    primordials.PromiseReject~name  by  primordials.PromiseReject shape: rifty x/1 / Node bound reject/1
-killed    primordials.PromiseReject~length  by  primordials.PromiseReject shape: rifty bound reject/2 / Node bound reject/1
-killed    primordials.PromiseReject~noop  by  primordials.PromiseReject call 0: rifty returned undefined undefined / Node rejected Error: x
-killed    primordials.PromiseReject~undefined  by  primordials.PromiseReject shape: rifty undefined / Node bound reject/1
-killed    primordials.PromiseResolve~live-static  by  primordials.PromiseResolve marks 0: rifty ["Promise.resolve","globalThis.Promise"] / Node []
-killed    primordials.PromiseResolve~static-read-live  by  primordials.PromiseResolve marks 0: rifty ["Promise.resolve"] / Node []
-killed    primordials.PromiseResolve~new-promise  by  primordials.PromiseResolve call 1: rifty resolved number 2 / Node resolved number 2 =arg0
-killed    primordials.PromiseResolve~name  by  primordials.PromiseResolve shape: rifty x/1 / Node bound resolve/1
-killed    primordials.PromiseResolve~length  by  primordials.PromiseResolve shape: rifty bound resolve/2 / Node bound resolve/1
-killed    primordials.PromiseResolve~noop  by  primordials.PromiseResolve call 0: rifty returned undefined undefined / Node resolved number 1
-killed    primordials.PromiseResolve~undefined  by  primordials.PromiseResolve shape: rifty undefined / Node bound resolve/1
-killed    primordials.PromiseWithResolvers~live-static  by  primordials.PromiseWithResolvers marks 0: rifty ["Promise.withResolvers","globalThis.Promise"] / Node []
-killed    primordials.PromiseWithResolvers~static-read-live  by  primordials.PromiseWithResolvers marks 0: rifty ["Promise.withResolvers"] / Node []
-killed    primordials.PromiseWithResolvers~name  by  primordials.PromiseWithResolvers shape: rifty x/0 / Node bound withResolvers/0
-killed    primordials.PromiseWithResolvers~length  by  primordials.PromiseWithResolvers shape: rifty bound withResolvers/1 / Node bound withResolvers/0
-killed    primordials.PromiseWithResolvers~noop  by  primordials.PromiseWithResolvers call 0: rifty returned undefined undefined / Node returned Object {"promise":{}}
-killed    primordials.PromiseWithResolvers~undefined  by  primordials.PromiseWithResolvers shape: rifty undefined / Node bound withResolvers/0
-killed    primordials.RangeError~not-node-object  by  primordials.RangeError: no probe
-killed    primordials.ReflectApply~not-node-object  by  primordials.ReflectApply: no probe
-killed    primordials.ReflectConstruct~not-node-object  by  primordials.ReflectConstruct: no probe
-killed    primordials.ReflectOwnKeys~not-node-object  by  primordials.ReflectOwnKeys: no probe
-killed    primordials.RegExpPrototypeExec~live-proto  by  primordials.RegExpPrototypeExec marks 0: rifty ["RegExp.prototype.exec"] / Node []
-killed    primordials.RegExpPrototypeExec~live-member  by  primordials.RegExpPrototypeExec marks 0: rifty ["RegExp.prototype.exec"] / Node []
-killed    primordials.RegExpPrototypeExec~live-apply  by  primordials.RegExpPrototypeExec marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.RegExpPrototypeExec~name  by  primordials.RegExpPrototypeExec shape: rifty x/1 / Node bound call/1
-killed    primordials.RegExpPrototypeExec~length  by  primordials.RegExpPrototypeExec shape: rifty bound call/2 / Node bound call/1
-killed    primordials.RegExpPrototypeExec~noop  by  primordials.RegExpPrototypeExec call 0: rifty returned undefined undefined / Node returned [string bc, string c]
-killed    primordials.RegExpPrototypeExec~undefined  by  primordials.RegExpPrototypeExec shape: rifty undefined / Node bound call/1
-killed    primordials.SafeArrayIterator~native-iterator  by  primordials.SafeArrayIterator scenario marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next","%ArrayI
-killed    primordials.SafeArrayIterator~live-next  by  primordials.SafeArrayIterator scenario marks: rifty ["%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next","%ArrayIter
-killed    primordials.SafeArrayIterator~name  by  primordials.SafeArrayIterator shape: rifty x/1 / Node SafeIterator/1
-killed    primordials.SafeArrayIterator~length  by  primordials.SafeArrayIterator shape: rifty SafeIterator/2 / Node SafeIterator/1
-killed    primordials.SafeArrayIterator~noop  by  primordials.SafeArrayIterator scenario: rifty threw TypeError: S is not a constructor / Node returned [Object {"value":1,"done":false}, Object {"value":2,"done"
-killed    primordials.SafeArrayIterator~undefined  by  primordials.SafeArrayIterator shape: rifty undefined / Node SafeIterator/1
-killed    primordials.SafeMap~plain-subclass  by  primordials.SafeMap scenario marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","Map.prototype.set","%ArrayIteratorPrototype%.next
-killed    primordials.SafeMap~unsafe-iterators  by  primordials.SafeMap scenario marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next","%MapIteratorProto
-killed    primordials.SafeMap~name  by  primordials.SafeMap shape: rifty x/0 / Node SafeMap/0
-killed    primordials.SafeMap~length  by  primordials.SafeMap shape: rifty SafeMap/1 / Node SafeMap/0
-killed    primordials.SafeMap~noop  by  primordials.SafeMap scenario: rifty threw TypeError: C is not a constructor / Node returned [string a, boolean true, number 2, boolean true, Object {"value":[1,
-killed    primordials.SafeMap~undefined  by  primordials.SafeMap shape: rifty undefined / Node SafeMap/0
-killed    primordials.SafePromiseAllReturnVoid~live-all  by  primordials.SafePromiseAllReturnVoid marks 0: rifty ["Promise.all","globalThis.Promise","Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","Prom
-killed    primordials.SafePromiseAllReturnVoid~live-then  by  primordials.SafePromiseAllReturnVoid marks 1: rifty ["Promise.prototype.then","Promise[Symbol.species] get","Promise.prototype.then","Promise[Symbol.species] ge
-killed    primordials.SafePromiseAllReturnVoid~live-resolve  by  primordials.SafePromiseAllReturnVoid marks 1: rifty ["Promise.resolve","globalThis.Promise","Promise[Symbol.species] get","Promise.resolve","globalThis.Promise"
-killed    primordials.SafePromiseAllReturnVoid~name  by  primordials.SafePromiseAllReturnVoid shape: rifty x/2 / Node /2
-killed    primordials.SafePromiseAllReturnVoid~length  by  primordials.SafePromiseAllReturnVoid shape: rifty /3 / Node /2
-killed    primordials.SafePromiseAllReturnVoid~noop  by  primordials.SafePromiseAllReturnVoid call 0: rifty returned undefined undefined / Node resolved undefined undefined
-killed    primordials.SafePromiseAllReturnVoid~undefined  by  primordials.SafePromiseAllReturnVoid shape: rifty undefined / Node /2
-killed    primordials.SafePromisePrototypeFinally~live-finally  by  primordials.SafePromisePrototypeFinally marks 0: rifty ["Promise.prototype.finally","Promise[Symbol.species] get","Promise.prototype.then","Promise[Symbol.speci
-killed    primordials.SafePromisePrototypeFinally~unsafe-promise  by  primordials.SafePromisePrototypeFinally marks 0: rifty ["Promise[Symbol.species] get","Promise.prototype.finally","Promise[Symbol.species] get","Promise.prototy
-killed    primordials.SafePromisePrototypeFinally~name  by  primordials.SafePromisePrototypeFinally shape: rifty x/2 / Node /2
-killed    primordials.SafePromisePrototypeFinally~length  by  primordials.SafePromisePrototypeFinally shape: rifty /3 / Node /2
-killed    primordials.SafePromisePrototypeFinally~noop  by  primordials.SafePromisePrototypeFinally call 0: rifty returned undefined undefined / Node resolved number 1
-killed    primordials.SafePromisePrototypeFinally~undefined  by  primordials.SafePromisePrototypeFinally shape: rifty undefined / Node /2
-killed    primordials.SafeSet~plain-subclass  by  primordials.SafeSet scenario marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","Set.prototype.add","%ArrayIteratorPrototype%.next
-killed    primordials.SafeSet~unsafe-iterators  by  primordials.SafeSet scenario marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next","%SetIteratorProto
-killed    primordials.SafeSet~name  by  primordials.SafeSet shape: rifty x/0 / Node SafeSet/0
-killed    primordials.SafeSet~length  by  primordials.SafeSet shape: rifty SafeSet/1 / Node SafeSet/0
-killed    primordials.SafeSet~noop  by  primordials.SafeSet scenario: rifty threw TypeError: C is not a constructor / Node returned [boolean true, number 2, boolean true, Object {"value":[1,1],"done":
-killed    primordials.SafeSet~undefined  by  primordials.SafeSet shape: rifty undefined / Node SafeSet/0
-killed    primordials.String~not-node-object  by  primordials.String: no probe
-killed    primordials.StringPrototypeEndsWith~live-proto  by  primordials.StringPrototypeEndsWith marks 0: rifty ["String.prototype.endsWith"] / Node []
-killed    primordials.StringPrototypeEndsWith~live-member  by  primordials.StringPrototypeEndsWith marks 0: rifty ["String.prototype.endsWith"] / Node []
-killed    primordials.StringPrototypeEndsWith~live-apply  by  primordials.StringPrototypeEndsWith marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.StringPrototypeEndsWith~name  by  primordials.StringPrototypeEndsWith shape: rifty x/1 / Node bound call/1
-killed    primordials.StringPrototypeEndsWith~length  by  primordials.StringPrototypeEndsWith shape: rifty bound call/2 / Node bound call/1
-killed    primordials.StringPrototypeEndsWith~noop  by  primordials.StringPrototypeEndsWith call 0: rifty returned undefined undefined / Node returned boolean true
-killed    primordials.StringPrototypeEndsWith~undefined  by  primordials.StringPrototypeEndsWith shape: rifty undefined / Node bound call/1
-killed    primordials.StringPrototypeIncludes~live-proto  by  primordials.StringPrototypeIncludes marks 0: rifty ["String.prototype.includes"] / Node []
-killed    primordials.StringPrototypeIncludes~live-member  by  primordials.StringPrototypeIncludes marks 0: rifty ["String.prototype.includes"] / Node []
-killed    primordials.StringPrototypeIncludes~live-apply  by  primordials.StringPrototypeIncludes marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.StringPrototypeIncludes~name  by  primordials.StringPrototypeIncludes shape: rifty x/1 / Node bound call/1
-killed    primordials.StringPrototypeIncludes~length  by  primordials.StringPrototypeIncludes shape: rifty bound call/2 / Node bound call/1
-killed    primordials.StringPrototypeIncludes~noop  by  primordials.StringPrototypeIncludes call 0: rifty returned undefined undefined / Node returned boolean true
-killed    primordials.StringPrototypeIncludes~undefined  by  primordials.StringPrototypeIncludes shape: rifty undefined / Node bound call/1
-killed    primordials.StringPrototypeIndexOf~live-proto  by  primordials.StringPrototypeIndexOf marks 0: rifty ["String.prototype.indexOf"] / Node []
-killed    primordials.StringPrototypeIndexOf~live-member  by  primordials.StringPrototypeIndexOf marks 0: rifty ["String.prototype.indexOf"] / Node []
-killed    primordials.StringPrototypeIndexOf~live-apply  by  primordials.StringPrototypeIndexOf marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.StringPrototypeIndexOf~name  by  primordials.StringPrototypeIndexOf shape: rifty x/1 / Node bound call/1
-killed    primordials.StringPrototypeIndexOf~length  by  primordials.StringPrototypeIndexOf shape: rifty bound call/2 / Node bound call/1
-killed    primordials.StringPrototypeIndexOf~noop  by  primordials.StringPrototypeIndexOf call 0: rifty returned undefined undefined / Node returned number 3
-killed    primordials.StringPrototypeIndexOf~undefined  by  primordials.StringPrototypeIndexOf shape: rifty undefined / Node bound call/1
-killed    primordials.StringPrototypeSlice~live-proto  by  primordials.StringPrototypeSlice marks 0: rifty ["String.prototype.slice"] / Node []
-killed    primordials.StringPrototypeSlice~live-member  by  primordials.StringPrototypeSlice marks 0: rifty ["String.prototype.slice"] / Node []
-killed    primordials.StringPrototypeSlice~live-apply  by  primordials.StringPrototypeSlice marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.StringPrototypeSlice~name  by  primordials.StringPrototypeSlice shape: rifty x/1 / Node bound call/1
-killed    primordials.StringPrototypeSlice~length  by  primordials.StringPrototypeSlice shape: rifty bound call/2 / Node bound call/1
-killed    primordials.StringPrototypeSlice~noop  by  primordials.StringPrototypeSlice call 0: rifty returned undefined undefined / Node returned string bcde
-killed    primordials.StringPrototypeSlice~undefined  by  primordials.StringPrototypeSlice shape: rifty undefined / Node bound call/1
-killed    primordials.StringPrototypeStartsWith~live-proto  by  primordials.StringPrototypeStartsWith marks 0: rifty ["String.prototype.startsWith"] / Node []
-killed    primordials.StringPrototypeStartsWith~live-member  by  primordials.StringPrototypeStartsWith marks 0: rifty ["String.prototype.startsWith"] / Node []
-killed    primordials.StringPrototypeStartsWith~live-apply  by  primordials.StringPrototypeStartsWith marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.StringPrototypeStartsWith~name  by  primordials.StringPrototypeStartsWith shape: rifty x/1 / Node bound call/1
-killed    primordials.StringPrototypeStartsWith~length  by  primordials.StringPrototypeStartsWith shape: rifty bound call/2 / Node bound call/1
-killed    primordials.StringPrototypeStartsWith~noop  by  primordials.StringPrototypeStartsWith call 0: rifty returned undefined undefined / Node returned boolean true
-killed    primordials.StringPrototypeStartsWith~undefined  by  primordials.StringPrototypeStartsWith shape: rifty undefined / Node bound call/1
-killed    primordials.StringPrototypeToLowerCase~live-proto  by  primordials.StringPrototypeToLowerCase marks 0: rifty ["String.prototype.toLowerCase"] / Node []
-killed    primordials.StringPrototypeToLowerCase~live-member  by  primordials.StringPrototypeToLowerCase marks 0: rifty ["String.prototype.toLowerCase"] / Node []
-killed    primordials.StringPrototypeToLowerCase~live-apply  by  primordials.StringPrototypeToLowerCase marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.StringPrototypeToLowerCase~name  by  primordials.StringPrototypeToLowerCase shape: rifty x/1 / Node bound call/1
-killed    primordials.StringPrototypeToLowerCase~length  by  primordials.StringPrototypeToLowerCase shape: rifty bound call/2 / Node bound call/1
-killed    primordials.StringPrototypeToLowerCase~noop  by  primordials.StringPrototypeToLowerCase call 0: rifty returned undefined undefined / Node returned string abç
-killed    primordials.StringPrototypeToLowerCase~undefined  by  primordials.StringPrototypeToLowerCase shape: rifty undefined / Node bound call/1
-killed    primordials.Symbol~not-node-object  by  primordials.Symbol: no probe
-killed    primordials.SymbolAsyncDispose~not-node-object  by  primordials.SymbolAsyncDispose: no probe
-killed    primordials.SymbolAsyncIterator~not-node-object  by  primordials.SymbolAsyncIterator: no probe
-killed    primordials.SymbolDispose~not-node-object  by  primordials.SymbolDispose: no probe
-killed    primordials.SymbolFor~not-node-object  by  primordials.SymbolFor: no probe
-killed    primordials.SymbolHasInstance~not-node-object  by  primordials.SymbolHasInstance: no probe
-killed    primordials.SymbolIterator~not-node-object  by  primordials.SymbolIterator: no probe
-killed    primordials.SymbolSpecies~not-node-object  by  primordials.SymbolSpecies: no probe
-killed    primordials.TypeError~not-node-object  by  primordials.TypeError: no probe
-killed    primordials.TypedArrayPrototypeGetBuffer~live-proto  by  primordials.TypedArrayPrototypeGetBuffer marks 0: rifty ["%TypedArray%.prototype.buffer get"] / Node []
-killed    primordials.TypedArrayPrototypeGetBuffer~live-member  by  primordials.TypedArrayPrototypeGetBuffer marks 0: rifty ["%TypedArray%.prototype.buffer get"] / Node []
-killed    primordials.TypedArrayPrototypeGetBuffer~live-call  by  primordials.TypedArrayPrototypeGetBuffer marks 0: rifty ["Function.prototype.call"] / Node []
-killed    primordials.TypedArrayPrototypeGetBuffer~name  by  primordials.TypedArrayPrototypeGetBuffer shape: rifty x/1 / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetBuffer~length  by  primordials.TypedArrayPrototypeGetBuffer shape: rifty bound call/2 / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetBuffer~noop  by  primordials.TypedArrayPrototypeGetBuffer call 0: rifty returned undefined undefined / Node returned [object ArrayBuffer] 4
-killed    primordials.TypedArrayPrototypeGetBuffer~undefined  by  primordials.TypedArrayPrototypeGetBuffer shape: rifty undefined / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetByteLength~live-proto  by  primordials.TypedArrayPrototypeGetByteLength marks 0: rifty ["%TypedArray%.prototype.byteLength get"] / Node []
-killed    primordials.TypedArrayPrototypeGetByteLength~live-member  by  primordials.TypedArrayPrototypeGetByteLength marks 0: rifty ["%TypedArray%.prototype.byteLength get"] / Node []
-killed    primordials.TypedArrayPrototypeGetByteLength~live-call  by  primordials.TypedArrayPrototypeGetByteLength marks 0: rifty ["Function.prototype.call"] / Node []
-killed    primordials.TypedArrayPrototypeGetByteLength~name  by  primordials.TypedArrayPrototypeGetByteLength shape: rifty x/1 / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetByteLength~length  by  primordials.TypedArrayPrototypeGetByteLength shape: rifty bound call/2 / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetByteLength~noop  by  primordials.TypedArrayPrototypeGetByteLength call 0: rifty returned undefined undefined / Node returned number 2
-killed    primordials.TypedArrayPrototypeGetByteLength~undefined  by  primordials.TypedArrayPrototypeGetByteLength shape: rifty undefined / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetByteOffset~live-proto  by  primordials.TypedArrayPrototypeGetByteOffset marks 0: rifty ["%TypedArray%.prototype.byteOffset get"] / Node []
-killed    primordials.TypedArrayPrototypeGetByteOffset~live-member  by  primordials.TypedArrayPrototypeGetByteOffset marks 0: rifty ["%TypedArray%.prototype.byteOffset get"] / Node []
-killed    primordials.TypedArrayPrototypeGetByteOffset~live-call  by  primordials.TypedArrayPrototypeGetByteOffset marks 0: rifty ["Function.prototype.call"] / Node []
-killed    primordials.TypedArrayPrototypeGetByteOffset~name  by  primordials.TypedArrayPrototypeGetByteOffset shape: rifty x/1 / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetByteOffset~length  by  primordials.TypedArrayPrototypeGetByteOffset shape: rifty bound call/2 / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetByteOffset~noop  by  primordials.TypedArrayPrototypeGetByteOffset call 0: rifty returned undefined undefined / Node returned number 1
-killed    primordials.TypedArrayPrototypeGetByteOffset~undefined  by  primordials.TypedArrayPrototypeGetByteOffset shape: rifty undefined / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetSymbolToStringTag~live-proto  by  primordials.TypedArrayPrototypeGetSymbolToStringTag marks 0: rifty ["%TypedArray%.prototype[Symbol.toStringTag] get"] / Node []
-killed    primordials.TypedArrayPrototypeGetSymbolToStringTag~live-member  by  primordials.TypedArrayPrototypeGetSymbolToStringTag marks 0: rifty ["%TypedArray%.prototype[Symbol.toStringTag] get"] / Node []
-killed    primordials.TypedArrayPrototypeGetSymbolToStringTag~live-call  by  primordials.TypedArrayPrototypeGetSymbolToStringTag marks 0: rifty ["Function.prototype.call"] / Node []
-killed    primordials.TypedArrayPrototypeGetSymbolToStringTag~name  by  primordials.TypedArrayPrototypeGetSymbolToStringTag shape: rifty x/1 / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetSymbolToStringTag~length  by  primordials.TypedArrayPrototypeGetSymbolToStringTag shape: rifty bound call/2 / Node bound call/1
-killed    primordials.TypedArrayPrototypeGetSymbolToStringTag~noop  by  primordials.TypedArrayPrototypeGetSymbolToStringTag call 0: rifty returned undefined undefined / Node returned string Uint8Array
-killed    primordials.TypedArrayPrototypeGetSymbolToStringTag~undefined  by  primordials.TypedArrayPrototypeGetSymbolToStringTag shape: rifty undefined / Node bound call/1
-killed    primordials.TypedArrayPrototypeIncludes~live-proto  by  primordials.TypedArrayPrototypeIncludes marks 0: rifty ["%TypedArray%.prototype.includes"] / Node []
-killed    primordials.TypedArrayPrototypeIncludes~live-member  by  primordials.TypedArrayPrototypeIncludes marks 0: rifty ["%TypedArray%.prototype.includes"] / Node []
-killed    primordials.TypedArrayPrototypeIncludes~live-apply  by  primordials.TypedArrayPrototypeIncludes marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.TypedArrayPrototypeIncludes~name  by  primordials.TypedArrayPrototypeIncludes shape: rifty x/1 / Node bound call/1
-killed    primordials.TypedArrayPrototypeIncludes~length  by  primordials.TypedArrayPrototypeIncludes shape: rifty bound call/2 / Node bound call/1
-killed    primordials.TypedArrayPrototypeIncludes~noop  by  primordials.TypedArrayPrototypeIncludes call 0: rifty returned undefined undefined / Node returned boolean true
-killed    primordials.TypedArrayPrototypeIncludes~undefined  by  primordials.TypedArrayPrototypeIncludes shape: rifty undefined / Node bound call/1
-killed    primordials.TypedArrayPrototypeSet~live-proto  by  primordials.TypedArrayPrototypeSet marks 0: rifty ["%TypedArray%.prototype.set"] / Node []
-killed    primordials.TypedArrayPrototypeSet~live-member  by  primordials.TypedArrayPrototypeSet marks 0: rifty ["%TypedArray%.prototype.set"] / Node []
-killed    primordials.TypedArrayPrototypeSet~live-apply  by  primordials.TypedArrayPrototypeSet marks 0: rifty ["Function.prototype.apply"] / Node []
-killed    primordials.TypedArrayPrototypeSet~name  by  primordials.TypedArrayPrototypeSet shape: rifty x/1 / Node bound call/1
-killed    primordials.TypedArrayPrototypeSet~length  by  primordials.TypedArrayPrototypeSet shape: rifty bound call/2 / Node bound call/1
-killed    primordials.TypedArrayPrototypeSet~noop  by  primordials.TypedArrayPrototypeSet args 0: rifty [[object Uint8Array] 0,0,0,0, [number 9, number 9], number 1] / Node [[object Uint8Array] 0,9,9,0, [number 9, n
-killed    primordials.TypedArrayPrototypeSet~undefined  by  primordials.TypedArrayPrototypeSet shape: rifty undefined / Node bound call/1
-killed    primordials.Uint8Array~not-node-object  by  primordials.Uint8Array: no probe
+# node v24.16.0, 2026-11-29, HEAD 7693b5192 + working tree, 3 part(s)
+# generated 230, killed 230, declared 0, survived or stale 0
 killed    bind(async_hooks)~other-module  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~fresh-copy  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~undefined  by  bind(async_hooks): not the registry's module
@@ -318,54 +22,62 @@ killed    bind(url)~undefined  by  bind(url): not the registry's module
 killed    bind(util)~other-module  by  bind(util): not the registry's module
 killed    bind(util)~fresh-copy  by  bind(util): not the registry's module
 killed    bind(util)~undefined  by  bind(util): not the registry's module
-killed    bind(internal/abort_controller).AbortController~live-global  by  bind(internal/abort_controller).AbortController: not Node's object
-killed    bind(internal/abort_controller).AbortController~bind-time-global  by  bind(internal/abort_controller).AbortController: not Node's object
-killed    bind(internal/abort_controller).AbortController~undefined  by  bind(internal/abort_controller).AbortController: not Node's object
-killed    bind(internal/abort_controller).AbortSignal~live-global  by  bind(internal/abort_controller).AbortSignal: not Node's object
-killed    bind(internal/abort_controller).AbortSignal~bind-time-global  by  bind(internal/abort_controller).AbortSignal: not Node's object
-killed    bind(internal/abort_controller).AbortSignal~undefined  by  bind(internal/abort_controller).AbortSignal: not Node's object
-killed    bind(internal/blob).isBlob~instanceof  by  bind(internal/blob).isBlob call 12: rifty returned boolean true / Node returned boolean false
-killed    bind(internal/blob).isBlob~tag  by  bind(internal/blob).isBlob marks 0: rifty ["%TypedArray%.prototype[Symbol.toStringTag] get"] / Node []
-killed    bind(internal/blob).isBlob~live-brand  by  bind(internal/blob).isBlob marks 0: rifty ["Function.prototype.call","Blob.prototype.size get"] / Node []
-killed    bind(internal/blob).isBlob~constant-false  by  bind(internal/blob).isBlob call 11: rifty returned boolean false / Node returned boolean true
-killed    bind(internal/blob).isBlob~constant-true  by  bind(internal/blob).isBlob call 0: rifty returned boolean true / Node returned boolean false
+killed    bind(internal/abort_controller).AbortController~live-global  by  first read marks: rifty ["globalThis.AbortController get"] / Node []
+killed    bind(internal/abort_controller).AbortController~bind-time-global  by  first read marks: rifty ["globalThis.AbortController get"] / Node []
+killed    bind(internal/abort_controller).AbortController~wrapped  by  bind(internal/abort_controller).AbortController source: rifty false / Node true
+killed    bind(internal/abort_controller).AbortController~undefined  by  bind(internal/abort_controller).AbortController source: rifty false / Node true
+killed    bind(internal/abort_controller).AbortSignal~live-global  by  first read marks: rifty ["globalThis.AbortSignal get"] / Node []
+killed    bind(internal/abort_controller).AbortSignal~bind-time-global  by  first read marks: rifty ["globalThis.AbortSignal get"] / Node []
+killed    bind(internal/abort_controller).AbortSignal~wrapped  by  bind(internal/abort_controller).AbortSignal source: rifty false / Node true
+killed    bind(internal/abort_controller).AbortSignal~undefined  by  bind(internal/abort_controller).AbortSignal source: rifty false / Node true
+killed    bind(internal/blob).isBlob~instanceof  by  bind(internal/blob).isBlob call Object.create(Blob.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/blob).isBlob~live-instanceof  by  bind(internal/blob).isBlob call Object.create(Blob.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/blob).isBlob~tag  by  bind(internal/blob).isBlob call Object.create(Blob.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/blob).isBlob~accepts-sibling  by  bind(internal/blob).isBlob call ReadableStream: rifty boolean true / Node boolean false
+killed    bind(internal/blob).isBlob~live-brand  by  bind(internal/blob).isBlob marks: rifty ["globalThis.Blob get","Function.prototype.call","Blob.prototype.size get","globalThis.Blob get","Function.prototype.cal
+killed    bind(internal/blob).isBlob~catch-reads-live  by  bind(internal/blob).isBlob marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap g
+killed    bind(internal/blob).isBlob~constant-false  by  bind(internal/blob).isBlob call Blob: rifty boolean false / Node boolean true
+killed    bind(internal/blob).isBlob~constant-true  by  bind(internal/blob).isBlob call Uint8Array: rifty boolean true / Node boolean false
 killed    bind(internal/blob).isBlob~name  by  bind(internal/blob).isBlob shape: rifty x/1 / Node isBlob/1
 killed    bind(internal/blob).isBlob~length  by  bind(internal/blob).isBlob shape: rifty isBlob/2 / Node isBlob/1
-killed    bind(internal/blob).isBlob~noop  by  bind(internal/blob).isBlob call 0: rifty returned undefined undefined / Node returned boolean false
+killed    bind(internal/blob).isBlob~noop  by  bind(internal/blob).isBlob call Uint8Array: rifty undefined undefined / Node boolean false
 killed    bind(internal/blob).isBlob~undefined  by  bind(internal/blob).isBlob shape: rifty undefined / Node isBlob/1
 killed    bind(internal/buffer).FastBuffer~bind-time-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get","rifty buffer.Buffer.Symbol(Symbol.species) get"] / Node []
 killed    bind(internal/buffer).FastBuffer~live-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get","rifty buffer.Buffer.Symbol(Symbol.species) get"] / Node []
 killed    bind(internal/buffer).FastBuffer~name  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
 killed    bind(internal/buffer).FastBuffer~length  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
-killed    bind(internal/buffer).FastBuffer~noop  by  bind(internal/buffer).FastBuffer scenario: rifty threw TypeError: C is not a constructor / Node returned string 2 1 true
-killed    bind(internal/buffer).FastBuffer~undefined  by  bind(internal/buffer).FastBuffer scenario: rifty threw TypeError: C is not a constructor / Node returned string 2 1 true
-killed    bind(internal/buffer).FastBuffer~Uint8Array  by  bind(internal/buffer).FastBuffer scenario: rifty returned string 2 1 false / Node returned string 2 1 true
-killed    bind(internal/encoding).TextEncoder~live-global  by  bind(internal/encoding).TextEncoder: not Node's object
-killed    bind(internal/encoding).TextEncoder~bind-time-global  by  bind(internal/encoding).TextEncoder: not Node's object
-killed    bind(internal/encoding).TextEncoder~undefined  by  bind(internal/encoding).TextEncoder: not Node's object
-killed    bind(internal/event_target).kResistStopPropagation~registered  by  first read marks: rifty ["Symbol.for"] / Node []
-killed    bind(internal/event_target).kResistStopPropagation~renamed  by  first read marks: rifty ["globalThis.Symbol"] / Node []
+killed    bind(internal/buffer).FastBuffer~noop  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
+killed    bind(internal/buffer).FastBuffer~undefined  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
+killed    bind(internal/buffer).FastBuffer~Uint8Array  by  first read marks: rifty ["globalThis.Uint8Array get"] / Node []
+killed    bind(internal/buffer).FastBuffer~independent-copy  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
+killed    bind(internal/encoding).TextEncoder~live-global  by  first read marks: rifty ["globalThis.TextEncoder get"] / Node []
+killed    bind(internal/encoding).TextEncoder~bind-time-global  by  first read marks: rifty ["globalThis.TextEncoder get"] / Node []
+killed    bind(internal/encoding).TextEncoder~wrapped  by  bind(internal/encoding).TextEncoder source: rifty false / Node true
+killed    bind(internal/encoding).TextEncoder~undefined  by  bind(internal/encoding).TextEncoder source: rifty false / Node true
+killed    bind(internal/event_target).kResistStopPropagation~registered  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","Symbol.for"] / Node []
+killed    bind(internal/event_target).kResistStopPropagation~renamed  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","globalThis.Symbol"] / Node []
 killed    bind(internal/event_target).kResistStopPropagation~shared  by  first read marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next"] / Node []
 killed    bind(internal/event_target).kResistStopPropagation~undefined  by  bind(internal/event_target).kResistStopPropagation symbol: rifty undefined undefined registered=false shared=0 / Node symbol Symbol(kResistStopPropagation) regi
-killed    bind(internal/event_target).kWeakHandler~registered  by  first read marks: rifty ["Symbol.for"] / Node []
-killed    bind(internal/event_target).kWeakHandler~renamed  by  first read marks: rifty ["globalThis.Symbol"] / Node []
+killed    bind(internal/event_target).kWeakHandler~registered  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","Symbol.for"] / Node []
+killed    bind(internal/event_target).kWeakHandler~renamed  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","globalThis.Symbol"] / Node []
 killed    bind(internal/event_target).kWeakHandler~shared  by  first read marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next"] / Node []
 killed    bind(internal/event_target).kWeakHandler~undefined  by  bind(internal/event_target).kWeakHandler symbol: rifty undefined undefined registered=false shared=0 / Node symbol Symbol(kWeak) registered=false shared=0
 killed    bind(internal/fs/promises).FileHandle~noop  by  bind(internal/fs/promises).FileHandle: not the named gap fs.promises.FileHandle (no throw)
 killed    bind(internal/fs/promises).FileHandle~plain-error  by  bind(internal/fs/promises).FileHandle: not the named gap fs.promises.FileHandle (Error: fs.promises.FileHandle)
 killed    bind(internal/fs/promises).FileHandle~undefined  by  bind(internal/fs/promises).FileHandle: not the named gap fs.promises.FileHandle (TypeError: v is not a constructor)
-killed    bind(internal/fs/promises).FileHandle~matches-all  by  bind(internal/fs/promises).FileHandle scenario: rifty returned [boolean true, boolean true, boolean true, boolean true, boolean true, boolean true, boolean true
-killed    bind(internal/fs/promises).kRef~registered  by  first read marks: rifty ["Symbol.for"] / Node []
-killed    bind(internal/fs/promises).kRef~renamed  by  first read marks: rifty ["globalThis.Symbol"] / Node []
+killed    bind(internal/fs/promises).FileHandle~matches-all  by  first read marks: rifty ["globalThis.Symbol get"] / Node []
+killed    bind(internal/fs/promises).kRef~registered  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","Symbol.for"] / Node []
+killed    bind(internal/fs/promises).kRef~renamed  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","globalThis.Symbol"] / Node []
 killed    bind(internal/fs/promises).kRef~shared  by  first read marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next"] / N
 killed    bind(internal/fs/promises).kRef~undefined  by  bind(internal/fs/promises).kRef symbol: rifty undefined undefined registered=false shared=0 / Node symbol Symbol(kRef) registered=false shared=0
-killed    bind(internal/fs/promises).kUnref~registered  by  first read marks: rifty ["Symbol.for"] / Node []
-killed    bind(internal/fs/promises).kUnref~renamed  by  first read marks: rifty ["globalThis.Symbol"] / Node []
+killed    bind(internal/fs/promises).kUnref~registered  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","Symbol.for"] / Node []
+killed    bind(internal/fs/promises).kUnref~renamed  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","globalThis.Symbol"] / Node []
 killed    bind(internal/fs/promises).kUnref~shared  by  first read marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next"] / Node []
 killed    bind(internal/fs/promises).kUnref~undefined  by  bind(internal/fs/promises).kUnref symbol: rifty undefined undefined registered=false shared=0 / Node symbol Symbol(kUnref) registered=false shared=0
-killed    bind(internal/process/task_queues).queueMicrotask~live-global  by  bind(internal/process/task_queues).queueMicrotask: not Node's object
-killed    bind(internal/process/task_queues).queueMicrotask~bind-time-global  by  bind(internal/process/task_queues).queueMicrotask: not Node's object
-killed    bind(internal/process/task_queues).queueMicrotask~undefined  by  bind(internal/process/task_queues).queueMicrotask: not Node's object
+killed    bind(internal/process/task_queues).queueMicrotask~live-global  by  first read marks: rifty ["globalThis.queueMicrotask get"] / Node []
+killed    bind(internal/process/task_queues).queueMicrotask~bind-time-global  by  first read marks: rifty ["globalThis.queueMicrotask get"] / Node []
+killed    bind(internal/process/task_queues).queueMicrotask~wrapped  by  bind(internal/process/task_queues).queueMicrotask source: rifty false / Node true
+killed    bind(internal/process/task_queues).queueMicrotask~undefined  by  bind(internal/process/task_queues).queueMicrotask source: rifty false / Node true
 killed    bind(internal/process/warning).emitWarningSync~noop  by  bind(internal/process/warning).emitWarningSync: not the named gap process.emitWarningSync (no throw)
 killed    bind(internal/process/warning).emitWarningSync~plain-error  by  bind(internal/process/warning).emitWarningSync: not the named gap process.emitWarningSync (Error: process.emitWarningSync)
 killed    bind(internal/process/warning).emitWarningSync~undefined  by  bind(internal/process/warning).emitWarningSync: not the named gap process.emitWarningSync (TypeError: v is not a function)
@@ -379,75 +91,85 @@ killed    bind(internal/util/inspect).inspect~bind-time-read  by  first read mar
 killed    bind(internal/util/inspect).inspect~live-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get"] / Node []
 killed    bind(internal/util/inspect).inspect~name  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
 killed    bind(internal/util/inspect).inspect~length  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
-killed    bind(internal/util/inspect).inspect~noop  by  bind(internal/util/inspect).inspect call 0: rifty returned undefined undefined / Node returned string 'x'
-killed    bind(internal/util/inspect).inspect~undefined  by  bind(internal/util/inspect).inspect call 0: rifty threw TypeError: Function.prototype.apply was called on undefined, which is a undefined and not a function / N
+killed    bind(internal/util/inspect).inspect~noop  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
+killed    bind(internal/util/inspect).inspect~undefined  by  bind(internal/util/inspect).inspect relation: rifty false / Node true
 killed    bind(internal/util/inspect).format~bind-time-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get"] / Node []
 killed    bind(internal/util/inspect).format~live-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get"] / Node []
 killed    bind(internal/util/inspect).format~name  by  bind(internal/util/inspect).format relation: rifty false / Node true
 killed    bind(internal/util/inspect).format~length  by  bind(internal/util/inspect).format relation: rifty false / Node true
-killed    bind(internal/util/inspect).format~noop  by  bind(internal/util/inspect).format call 0: rifty returned undefined undefined / Node returned string a 2 {"b":1}
-killed    bind(internal/util/inspect).format~undefined  by  bind(internal/util/inspect).format call 0: rifty threw TypeError: Function.prototype.apply was called on undefined, which is a undefined and not a function / No
-killed    bind(internal/util/types).isAnyArrayBuffer~instanceof  by  bind(internal/util/types).isAnyArrayBuffer call 7: rifty returned boolean false / Node returned boolean true
-killed    bind(internal/util/types).isAnyArrayBuffer~tag  by  bind(internal/util/types).isAnyArrayBuffer marks 0: rifty ["%TypedArray%.prototype[Symbol.toStringTag] get"] / Node []
-killed    bind(internal/util/types).isAnyArrayBuffer~live-brand  by  bind(internal/util/types).isAnyArrayBuffer marks 0: rifty ["Function.prototype.call","ArrayBuffer.prototype.byteLength get","Function.prototype.call","SharedArr
-killed    bind(internal/util/types).isAnyArrayBuffer~constant-false  by  bind(internal/util/types).isAnyArrayBuffer call 4: rifty returned boolean false / Node returned boolean true
-killed    bind(internal/util/types).isAnyArrayBuffer~constant-true  by  bind(internal/util/types).isAnyArrayBuffer call 0: rifty returned boolean true / Node returned boolean false
+killed    bind(internal/util/inspect).format~noop  by  bind(internal/util/inspect).format relation: rifty false / Node true
+killed    bind(internal/util/inspect).format~undefined  by  bind(internal/util/inspect).format relation: rifty false / Node true
+killed    bind(internal/util/types).isAnyArrayBuffer~instanceof  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer of another realm: rifty boolean false / Node boolean true
+killed    bind(internal/util/types).isAnyArrayBuffer~live-instanceof  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer of another realm: rifty boolean false / Node boolean true
+killed    bind(internal/util/types).isAnyArrayBuffer~tag  by  bind(internal/util/types).isAnyArrayBuffer call Object.create(ArrayBuffer.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/util/types).isAnyArrayBuffer~accepts-sibling  by  bind(internal/util/types).isAnyArrayBuffer call DataView: rifty boolean true / Node boolean false
+killed    bind(internal/util/types).isAnyArrayBuffer~live-brand  by  bind(internal/util/types).isAnyArrayBuffer marks: rifty ["globalThis.ArrayBuffer get","Function.prototype.call","ArrayBuffer.prototype.byteLength get","globalTh
+killed    bind(internal/util/types).isAnyArrayBuffer~catch-reads-live  by  bind(internal/util/types).isAnyArrayBuffer marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.prototype.get","glob
+killed    bind(internal/util/types).isAnyArrayBuffer~constant-false  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer: rifty boolean false / Node boolean true
+killed    bind(internal/util/types).isAnyArrayBuffer~constant-true  by  bind(internal/util/types).isAnyArrayBuffer call Uint8Array: rifty boolean true / Node boolean false
 killed    bind(internal/util/types).isAnyArrayBuffer~name  by  bind(internal/util/types).isAnyArrayBuffer shape: rifty x/0 / Node /0
 killed    bind(internal/util/types).isAnyArrayBuffer~length  by  bind(internal/util/types).isAnyArrayBuffer shape: rifty /1 / Node /0
-killed    bind(internal/util/types).isAnyArrayBuffer~noop  by  bind(internal/util/types).isAnyArrayBuffer call 0: rifty returned undefined undefined / Node returned boolean false
+killed    bind(internal/util/types).isAnyArrayBuffer~noop  by  bind(internal/util/types).isAnyArrayBuffer call Uint8Array: rifty undefined undefined / Node boolean false
 killed    bind(internal/util/types).isAnyArrayBuffer~undefined  by  bind(internal/util/types).isAnyArrayBuffer shape: rifty undefined / Node /0
-killed    bind(internal/util/types).isArrayBufferView~instanceof  by  bind(internal/util/types).isArrayBufferView call 6: rifty returned boolean false / Node returned boolean true
-killed    bind(internal/util/types).isArrayBufferView~tag  by  bind(internal/util/types).isArrayBufferView marks 0: rifty ["%TypedArray%.prototype[Symbol.toStringTag] get"] / Node []
-killed    bind(internal/util/types).isArrayBufferView~live-brand  by  bind(internal/util/types).isArrayBufferView marks 0: rifty ["ArrayBuffer.isView"] / Node []
-killed    bind(internal/util/types).isArrayBufferView~constant-false  by  bind(internal/util/types).isArrayBufferView call 0: rifty returned boolean false / Node returned boolean true
-killed    bind(internal/util/types).isArrayBufferView~constant-true  by  bind(internal/util/types).isArrayBufferView call 4: rifty returned boolean true / Node returned boolean false
-killed    bind(internal/util/types).isArrayBufferView~name  by  bind(internal/util/types).isArrayBufferView shape: rifty x/1 / Node isView/1
-killed    bind(internal/util/types).isArrayBufferView~length  by  bind(internal/util/types).isArrayBufferView shape: rifty isView/2 / Node isView/1
-killed    bind(internal/util/types).isArrayBufferView~noop  by  bind(internal/util/types).isArrayBufferView call 0: rifty returned undefined undefined / Node returned boolean true
-killed    bind(internal/util/types).isArrayBufferView~undefined  by  bind(internal/util/types).isArrayBufferView shape: rifty undefined / Node isView/1
-killed    bind(internal/util/types).isUint8Array~instanceof  by  bind(internal/util/types).isUint8Array call 6: rifty returned boolean false / Node returned boolean true
-killed    bind(internal/util/types).isUint8Array~tag  by  bind(internal/util/types).isUint8Array marks 0: rifty ["%TypedArray%.prototype[Symbol.toStringTag] get"] / Node []
-killed    bind(internal/util/types).isUint8Array~live-brand  by  bind(internal/util/types).isUint8Array marks 0: rifty ["%TypedArray%.prototype[Symbol.toStringTag] get"] / Node []
-killed    bind(internal/util/types).isUint8Array~constant-false  by  bind(internal/util/types).isUint8Array call 0: rifty returned boolean false / Node returned boolean true
-killed    bind(internal/util/types).isUint8Array~constant-true  by  bind(internal/util/types).isUint8Array call 2: rifty returned boolean true / Node returned boolean false
+killed    bind(internal/util/types).isArrayBufferView~live-static  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
+killed    bind(internal/util/types).isArrayBufferView~wrapped  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
+killed    bind(internal/util/types).isArrayBufferView~undefined  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
+killed    bind(internal/util/types).isUint8Array~instanceof  by  bind(internal/util/types).isUint8Array call Uint8Array of another realm: rifty boolean false / Node boolean true
+killed    bind(internal/util/types).isUint8Array~live-instanceof  by  bind(internal/util/types).isUint8Array call Uint8Array of another realm: rifty boolean false / Node boolean true
+killed    bind(internal/util/types).isUint8Array~tag  by  bind(internal/util/types).isUint8Array call a Uint8Array tag: rifty boolean true / Node boolean false
+killed    bind(internal/util/types).isUint8Array~accepts-sibling  by  bind(internal/util/types).isUint8Array call Uint8ClampedArray: rifty boolean true / Node boolean false
+killed    bind(internal/util/types).isUint8Array~live-brand  by  bind(internal/util/types).isUint8Array marks: rifty ["globalThis.Uint8Array get","globalThis.Symbol get","%TypedArray%.prototype[Symbol.toStringTag] get","globa
+killed    bind(internal/util/types).isUint8Array~catch-reads-live  by  bind(internal/util/types).isUint8Array marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.prototype.get","globalTh
+killed    bind(internal/util/types).isUint8Array~constant-false  by  bind(internal/util/types).isUint8Array call Uint8Array: rifty boolean false / Node boolean true
+killed    bind(internal/util/types).isUint8Array~constant-true  by  bind(internal/util/types).isUint8Array call Object.create(Uint8Array.prototype): rifty boolean true / Node boolean false
 killed    bind(internal/util/types).isUint8Array~name  by  bind(internal/util/types).isUint8Array shape: rifty x/1 / Node isUint8Array/1
 killed    bind(internal/util/types).isUint8Array~length  by  bind(internal/util/types).isUint8Array shape: rifty isUint8Array/2 / Node isUint8Array/1
-killed    bind(internal/util/types).isUint8Array~noop  by  bind(internal/util/types).isUint8Array call 0: rifty returned undefined undefined / Node returned boolean true
+killed    bind(internal/util/types).isUint8Array~noop  by  bind(internal/util/types).isUint8Array call Uint8Array: rifty undefined undefined / Node boolean true
 killed    bind(internal/util/types).isUint8Array~undefined  by  bind(internal/util/types).isUint8Array shape: rifty undefined / Node isUint8Array/1
 killed    bind(internal/v8/startup_snapshot).namespace~false  by  bind(internal/v8/startup_snapshot).namespace scenario: rifty returned boolean false / Node returned number 0
 killed    bind(internal/v8/startup_snapshot).namespace~undefined  by  bind(internal/v8/startup_snapshot).namespace shape: rifty undefined / Node object
-killed    bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy~live-global  by  bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy: not Node's object
-killed    bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy~bind-time-global  by  bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy: not Node's object
-killed    bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy~undefined  by  bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy: not Node's object
-killed    bind(internal/webstreams/queuingstrategies).CountQueuingStrategy~live-global  by  bind(internal/webstreams/queuingstrategies).CountQueuingStrategy: not Node's object
-killed    bind(internal/webstreams/queuingstrategies).CountQueuingStrategy~bind-time-global  by  bind(internal/webstreams/queuingstrategies).CountQueuingStrategy: not Node's object
-killed    bind(internal/webstreams/queuingstrategies).CountQueuingStrategy~undefined  by  bind(internal/webstreams/queuingstrategies).CountQueuingStrategy: not Node's object
-killed    bind(internal/webstreams/readablestream).ReadableStream~live-global  by  bind(internal/webstreams/readablestream).ReadableStream: not Node's object
-killed    bind(internal/webstreams/readablestream).ReadableStream~bind-time-global  by  bind(internal/webstreams/readablestream).ReadableStream: not Node's object
-killed    bind(internal/webstreams/readablestream).ReadableStream~undefined  by  bind(internal/webstreams/readablestream).ReadableStream: not Node's object
-killed    bind(internal/webstreams/readablestream).isReadableStream~instanceof  by  bind(internal/webstreams/readablestream).isReadableStream call 14: rifty returned boolean true / Node returned boolean false
-killed    bind(internal/webstreams/readablestream).isReadableStream~tag  by  bind(internal/webstreams/readablestream).isReadableStream marks 0: rifty ["%TypedArray%.prototype[Symbol.toStringTag] get"] / Node []
-killed    bind(internal/webstreams/readablestream).isReadableStream~live-brand  by  bind(internal/webstreams/readablestream).isReadableStream marks 0: rifty ["Function.prototype.call","ReadableStream.prototype.locked get"] / Node []
-killed    bind(internal/webstreams/readablestream).isReadableStream~constant-false  by  bind(internal/webstreams/readablestream).isReadableStream call 13: rifty returned boolean false / Node returned boolean true
-killed    bind(internal/webstreams/readablestream).isReadableStream~constant-true  by  bind(internal/webstreams/readablestream).isReadableStream call 0: rifty returned boolean true / Node returned boolean false
+killed    bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy~live-global  by  first read marks: rifty ["globalThis.ByteLengthQueuingStrategy get"] / Node []
+killed    bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy~bind-time-global  by  first read marks: rifty ["globalThis.ByteLengthQueuingStrategy get"] / Node []
+killed    bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy~wrapped  by  bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy source: rifty false / Node true
+killed    bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy~undefined  by  bind(internal/webstreams/queuingstrategies).ByteLengthQueuingStrategy source: rifty false / Node true
+killed    bind(internal/webstreams/queuingstrategies).CountQueuingStrategy~live-global  by  first read marks: rifty ["globalThis.CountQueuingStrategy get"] / Node []
+killed    bind(internal/webstreams/queuingstrategies).CountQueuingStrategy~bind-time-global  by  first read marks: rifty ["globalThis.CountQueuingStrategy get"] / Node []
+killed    bind(internal/webstreams/queuingstrategies).CountQueuingStrategy~wrapped  by  bind(internal/webstreams/queuingstrategies).CountQueuingStrategy source: rifty false / Node true
+killed    bind(internal/webstreams/queuingstrategies).CountQueuingStrategy~undefined  by  bind(internal/webstreams/queuingstrategies).CountQueuingStrategy source: rifty false / Node true
+killed    bind(internal/webstreams/readablestream).ReadableStream~live-global  by  first read marks: rifty ["globalThis.ReadableStream get"] / Node []
+killed    bind(internal/webstreams/readablestream).ReadableStream~bind-time-global  by  first read marks: rifty ["globalThis.ReadableStream get"] / Node []
+killed    bind(internal/webstreams/readablestream).ReadableStream~wrapped  by  bind(internal/webstreams/readablestream).ReadableStream source: rifty false / Node true
+killed    bind(internal/webstreams/readablestream).ReadableStream~undefined  by  bind(internal/webstreams/readablestream).ReadableStream source: rifty false / Node true
+killed    bind(internal/webstreams/readablestream).isReadableStream~instanceof  by  bind(internal/webstreams/readablestream).isReadableStream call Object.create(ReadableStream.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/readablestream).isReadableStream~live-instanceof  by  bind(internal/webstreams/readablestream).isReadableStream call Object.create(ReadableStream.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/readablestream).isReadableStream~tag  by  bind(internal/webstreams/readablestream).isReadableStream call Object.create(ReadableStream.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/readablestream).isReadableStream~accepts-sibling  by  bind(internal/webstreams/readablestream).isReadableStream call TransformStream: rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/readablestream).isReadableStream~live-brand  by  bind(internal/webstreams/readablestream).isReadableStream marks: rifty ["globalThis.ReadableStream get","Function.prototype.call","ReadableStream.prototype.lock
+killed    bind(internal/webstreams/readablestream).isReadableStream~catch-reads-live  by  bind(internal/webstreams/readablestream).isReadableStream marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.proto
+killed    bind(internal/webstreams/readablestream).isReadableStream~constant-false  by  bind(internal/webstreams/readablestream).isReadableStream call ReadableStream: rifty boolean false / Node boolean true
+killed    bind(internal/webstreams/readablestream).isReadableStream~constant-true  by  bind(internal/webstreams/readablestream).isReadableStream call Uint8Array: rifty boolean true / Node boolean false
 killed    bind(internal/webstreams/readablestream).isReadableStream~name  by  bind(internal/webstreams/readablestream).isReadableStream shape: rifty x/1 / Node /1
 killed    bind(internal/webstreams/readablestream).isReadableStream~length  by  bind(internal/webstreams/readablestream).isReadableStream shape: rifty /2 / Node /1
-killed    bind(internal/webstreams/readablestream).isReadableStream~noop  by  bind(internal/webstreams/readablestream).isReadableStream call 0: rifty returned undefined undefined / Node returned boolean false
+killed    bind(internal/webstreams/readablestream).isReadableStream~noop  by  bind(internal/webstreams/readablestream).isReadableStream call Uint8Array: rifty undefined undefined / Node boolean false
 killed    bind(internal/webstreams/readablestream).isReadableStream~undefined  by  bind(internal/webstreams/readablestream).isReadableStream shape: rifty undefined / Node /1
-killed    bind(internal/webstreams/writablestream).WritableStream~live-global  by  bind(internal/webstreams/writablestream).WritableStream: not Node's object
-killed    bind(internal/webstreams/writablestream).WritableStream~bind-time-global  by  bind(internal/webstreams/writablestream).WritableStream: not Node's object
-killed    bind(internal/webstreams/writablestream).WritableStream~undefined  by  bind(internal/webstreams/writablestream).WritableStream: not Node's object
-killed    bind(internal/webstreams/writablestream).isWritableStream~instanceof  by  bind(internal/webstreams/writablestream).isWritableStream call 16: rifty returned boolean true / Node returned boolean false
-killed    bind(internal/webstreams/writablestream).isWritableStream~tag  by  bind(internal/webstreams/writablestream).isWritableStream marks 0: rifty ["%TypedArray%.prototype[Symbol.toStringTag] get"] / Node []
-killed    bind(internal/webstreams/writablestream).isWritableStream~live-brand  by  bind(internal/webstreams/writablestream).isWritableStream marks 0: rifty ["Function.prototype.call","WritableStream.prototype.locked get"] / Node []
-killed    bind(internal/webstreams/writablestream).isWritableStream~constant-false  by  bind(internal/webstreams/writablestream).isWritableStream call 15: rifty returned boolean false / Node returned boolean true
-killed    bind(internal/webstreams/writablestream).isWritableStream~constant-true  by  bind(internal/webstreams/writablestream).isWritableStream call 0: rifty returned boolean true / Node returned boolean false
+killed    bind(internal/webstreams/writablestream).WritableStream~live-global  by  first read marks: rifty ["globalThis.WritableStream get"] / Node []
+killed    bind(internal/webstreams/writablestream).WritableStream~bind-time-global  by  first read marks: rifty ["globalThis.WritableStream get"] / Node []
+killed    bind(internal/webstreams/writablestream).WritableStream~wrapped  by  bind(internal/webstreams/writablestream).WritableStream source: rifty false / Node true
+killed    bind(internal/webstreams/writablestream).WritableStream~undefined  by  bind(internal/webstreams/writablestream).WritableStream source: rifty false / Node true
+killed    bind(internal/webstreams/writablestream).isWritableStream~instanceof  by  bind(internal/webstreams/writablestream).isWritableStream call Object.create(WritableStream.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/writablestream).isWritableStream~live-instanceof  by  bind(internal/webstreams/writablestream).isWritableStream call Object.create(WritableStream.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/writablestream).isWritableStream~tag  by  bind(internal/webstreams/writablestream).isWritableStream call Object.create(WritableStream.prototype): rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/writablestream).isWritableStream~accepts-sibling  by  bind(internal/webstreams/writablestream).isWritableStream call TransformStream: rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/writablestream).isWritableStream~live-brand  by  bind(internal/webstreams/writablestream).isWritableStream marks: rifty ["globalThis.WritableStream get","Function.prototype.call","WritableStream.prototype.lock
+killed    bind(internal/webstreams/writablestream).isWritableStream~catch-reads-live  by  bind(internal/webstreams/writablestream).isWritableStream marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.proto
+killed    bind(internal/webstreams/writablestream).isWritableStream~constant-false  by  bind(internal/webstreams/writablestream).isWritableStream call WritableStream: rifty boolean false / Node boolean true
+killed    bind(internal/webstreams/writablestream).isWritableStream~constant-true  by  bind(internal/webstreams/writablestream).isWritableStream call Uint8Array: rifty boolean true / Node boolean false
 killed    bind(internal/webstreams/writablestream).isWritableStream~name  by  bind(internal/webstreams/writablestream).isWritableStream shape: rifty x/1 / Node /1
 killed    bind(internal/webstreams/writablestream).isWritableStream~length  by  bind(internal/webstreams/writablestream).isWritableStream shape: rifty /2 / Node /1
-killed    bind(internal/webstreams/writablestream).isWritableStream~noop  by  bind(internal/webstreams/writablestream).isWritableStream call 0: rifty returned undefined undefined / Node returned boolean false
+killed    bind(internal/webstreams/writablestream).isWritableStream~noop  by  bind(internal/webstreams/writablestream).isWritableStream call Uint8Array: rifty undefined undefined / Node boolean false
 killed    bind(internal/webstreams/writablestream).isWritableStream~undefined  by  bind(internal/webstreams/writablestream).isWritableStream shape: rifty undefined / Node /1
-killed    internalBinding(constants).zlib~missing-key  by  first read marks: rifty ["Object.keys","Array.prototype.at"] / Node []
-killed    internalBinding(constants).zlib~reordered  by  first read marks: rifty ["Object.entries","Array.prototype.reverse","Object.fromEntries","Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%Ar
+killed    internalBinding(constants).zlib~missing-key  by  first read marks: rifty ["globalThis.Object get","Object.keys","Array.prototype.at"] / Node []
+killed    internalBinding(constants).zlib~reordered  by  first read marks: rifty ["globalThis.Object get","globalThis.Object get","Object.entries","Array.prototype.reverse","Object.fromEntries","Array.prototype[Symbol
 killed    internalBinding(stream_wrap).WriteWrap~noop  by  internalBinding(stream_wrap).WriteWrap: not the named gap stream_wrap.WriteWrap (no throw)
 killed    internalBinding(stream_wrap).WriteWrap~plain-error  by  internalBinding(stream_wrap).WriteWrap: not the named gap stream_wrap.WriteWrap (Error: stream_wrap.WriteWrap)
 killed    internalBinding(stream_wrap).WriteWrap~undefined  by  internalBinding(stream_wrap).WriteWrap: not the named gap stream_wrap.WriteWrap (TypeError: v is not a constructor)
@@ -458,20 +180,20 @@ killed    internalBinding(stream_wrap).kReadBytesOrError~off-by-one  by  interna
 killed    internalBinding(stream_wrap).kArrayBufferOffset~off-by-one  by  internalBinding(stream_wrap).kArrayBufferOffset data: rifty number 2 / Node number 1
 killed    internalBinding(stream_wrap).kBytesWritten~off-by-one  by  internalBinding(stream_wrap).kBytesWritten data: rifty number 3 / Node number 2
 killed    internalBinding(stream_wrap).kLastWriteWasAsync~off-by-one  by  internalBinding(stream_wrap).kLastWriteWasAsync data: rifty number 4 / Node number 3
-killed    internalBinding(stream_wrap).streamBaseState~Uint32Array  by  first read marks: rifty ["%TypedArray%.prototype.length get"] / Node []
-killed    internalBinding(stream_wrap).streamBaseState~longer  by  first read marks: rifty ["%TypedArray%.prototype.length get","globalThis.Int32Array"] / Node []
+killed    internalBinding(stream_wrap).streamBaseState~Uint32Array  by  first read marks: rifty ["globalThis.Uint32Array get","%TypedArray%.prototype.length get","globalThis.Uint32Array"] / Node []
+killed    internalBinding(stream_wrap).streamBaseState~longer  by  first read marks: rifty ["globalThis.Int32Array get","%TypedArray%.prototype.length get","globalThis.Int32Array"] / Node []
 killed    internalBinding(types).isPromise~bind-time-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get"] / Node []
 killed    internalBinding(types).isPromise~live-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get"] / Node []
 killed    internalBinding(types).isPromise~name  by  internalBinding(types).isPromise relation: rifty false / Node true
 killed    internalBinding(types).isPromise~length  by  internalBinding(types).isPromise relation: rifty false / Node true
-killed    internalBinding(types).isPromise~noop  by  internalBinding(types).isPromise call 0: rifty returned undefined undefined / Node returned boolean true
-killed    internalBinding(types).isPromise~undefined  by  internalBinding(types).isPromise call 0: rifty threw TypeError: Function.prototype.apply was called on undefined, which is a undefined and not a function / Node
+killed    internalBinding(types).isPromise~noop  by  internalBinding(types).isPromise relation: rifty false / Node true
+killed    internalBinding(types).isPromise~undefined  by  internalBinding(types).isPromise relation: rifty false / Node true
 killed    internalBinding(types).isNativeError~bind-time-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get"] / Node []
 killed    internalBinding(types).isNativeError~live-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get"] / Node []
 killed    internalBinding(types).isNativeError~name  by  internalBinding(types).isNativeError relation: rifty false / Node true
 killed    internalBinding(types).isNativeError~length  by  internalBinding(types).isNativeError relation: rifty false / Node true
-killed    internalBinding(types).isNativeError~noop  by  internalBinding(types).isNativeError call 0: rifty returned undefined undefined / Node returned boolean true
-killed    internalBinding(types).isNativeError~undefined  by  internalBinding(types).isNativeError call 0: rifty threw TypeError: Function.prototype.apply was called on undefined, which is a undefined and not a function / 
+killed    internalBinding(types).isNativeError~noop  by  internalBinding(types).isNativeError relation: rifty false / Node true
+killed    internalBinding(types).isNativeError~undefined  by  internalBinding(types).isNativeError relation: rifty false / Node true
 killed    internalBinding(uv).UV_EOF~off-by-one  by  internalBinding(uv).UV_EOF data: rifty number -4094 / Node number -4095
 killed    internalBinding(uv).errname~noop  by  internalBinding(uv).errname: not the named gap uv.errname (no throw)
 killed    internalBinding(uv).errname~plain-error  by  internalBinding(uv).errname: not the named gap uv.errname (Error: uv.errname)
@@ -479,15 +201,21 @@ killed    internalBinding(uv).errname~undefined  by  internalBinding(uv).errname
 killed    internalBinding(uv).getErrorMap~noop  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (no throw)
 killed    internalBinding(uv).getErrorMap~plain-error  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (Error: uv.getErrorMap)
 killed    internalBinding(uv).getErrorMap~undefined  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (TypeError: v is not a function)
-killed    process.nextTick~captured-member  by  process.nextTick marks: rifty ["Array.prototype.push","globalThis.queueMicrotask"] / Node ["process.nextTick"]
-killed    process.nextTick~cached-process  by  process.nextTick marks: rifty ["Array.prototype.push","globalThis.queueMicrotask"] / Node ["process.nextTick"]
+killed    process.nextTick~captured-member  by  process.nextTick marks: rifty ["Array.prototype.push","globalThis.queueMicrotask get","globalThis.queueMicrotask"] / Node ["process.nextTick"]
+killed    process.nextTick~cached-process  by  process.nextTick marks: rifty ["Array.prototype.push","globalThis.queueMicrotask get","globalThis.queueMicrotask"] / Node ["process.nextTick"]
 killed    process.nextTick~live-apply  by  process.nextTick marks: rifty ["String.prototype.startsWith","Function.prototype.apply","process.nextTick"] / Node ["process.nextTick"]
+killed    process.nextTick~receiver-undefined  by  process.nextTick called as: rifty this=undefined after 0 jobs / Node this=the process after 0 jobs
+killed    process.nextTick~receiver-binding  by  process.nextTick called as: rifty this=object after 0 jobs / Node this=the process after 0 jobs
+killed    process.nextTick~deferred  by  process.nextTick marks: rifty ["String.prototype.startsWith"] / Node ["process.nextTick"]
 killed    process.nextTick~length-0  by  process.nextTick shape: rifty nextTick/0 / Node nextTick/1
 killed    process.nextTick~noop  by  process.nextTick marks: rifty [] / Node ["process.nextTick"]
 killed    process.nextTick~name  by  process.nextTick shape: rifty x/1 / Node nextTick/1
-killed    process.emitWarning~captured-member  by  process.emitWarning marks: rifty ["Array.prototype.push","globalThis.queueMicrotask"] / Node ["process.emitWarning"]
-killed    process.emitWarning~cached-process  by  process.emitWarning marks: rifty ["Array.prototype.push","globalThis.queueMicrotask"] / Node ["process.emitWarning"]
+killed    process.emitWarning~captured-member  by  process.emitWarning marks: rifty ["Array.prototype.push","globalThis.queueMicrotask get","globalThis.queueMicrotask"] / Node ["process.emitWarning"]
+killed    process.emitWarning~cached-process  by  process.emitWarning marks: rifty ["Array.prototype.push","globalThis.queueMicrotask get","globalThis.queueMicrotask"] / Node ["process.emitWarning"]
 killed    process.emitWarning~live-apply  by  process.emitWarning marks: rifty ["String.prototype.startsWith","Function.prototype.apply","process.emitWarning"] / Node ["process.emitWarning"]
+killed    process.emitWarning~receiver-undefined  by  process.emitWarning called as: rifty this=undefined after 0 jobs / Node this=the process after 0 jobs
+killed    process.emitWarning~receiver-binding  by  process.emitWarning called as: rifty this=object after 0 jobs / Node this=the process after 0 jobs
+killed    process.emitWarning~deferred  by  process.emitWarning marks: rifty ["String.prototype.startsWith"] / Node ["process.emitWarning"]
 killed    process.emitWarning~length-0  by  process.emitWarning shape: rifty emitWarning/0 / Node emitWarning/4
 killed    process.emitWarning~noop  by  process.emitWarning marks: rifty [] / Node ["process.emitWarning"]
 killed    process.emitWarning~name  by  process.emitWarning shape: rifty x/4 / Node emitWarning/4
