@@ -522,6 +522,136 @@
       "stdout": "exit\n",
       "stderr": "",
       "exitCode": null
+    },
+    "stack-default-hook": "node",
+    "stack-header-lazy": "node",
+    "stack-capture-limit": "node",
+    "stack-guest-hooks": "node",
+    "stack-hook-stackback": "node",
+    "stack-hook-fallbacks": {
+      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors": {
+      "stdout": "url-format\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"ERR_INVALID_ARG_TYPE\"]\nmessage-before-access\t\"TypeError [ERR_INVALID_ARG_TYPE]: changed\"\ncode-before-access\t\"TypeError [ERR_CHANGED]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nfixed-at-first-access\t\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\ndefault-call\t\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nhandwritten\t[\"TypeError: The \\\"signal\\\" argument must be an instance of AbortSignal. Received type number (1)\",\"ERR_INVALID_ARG_TYPE\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-web": {
+      "stdout": "decoder\t[\"RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",null]\ndecoder-fatal\t[\"TypeError: Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.\",null]\nblob\t[\"TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",null]\nblob-message-before-access\t\"TypeError: changed\"\none-symbol\t[\"url:same\",\"decoder:none\",\"blob:none\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-realms": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: worker_threads.Worker (no-COI toolchain Workers require a separate event loop; use cross-origin isolation and the kernel-backed runtime)\n    at new Worker (<runtime>/packages/runtime-js/src/builtins/worker_threads.ts)\n    at Object.<anonymous> (<root>/main.js:18:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": null
+    },
+    "stack-vm-contexts": {
+      "stdout": "typeof\t\"function\"\nlate\t\"Error: late\"\nhook\t\"ctx\"\nread-in-main\t\"ctx\"\nmain-hook\t\"main\"\n",
+      "stderr": "[rifty] node:vm is using the hardened-rewrite engine (opt-in). Known divergences vs the default QuickJS real realm: cross-realm identity (instanceof across contexts), direct eval leaks to host, no real global-object semantics. See docs.\n",
+      "exitCode": 0
+    },
+    "throw-late-message": {
+      "stdout": "",
+      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "throw-message-reassigned": {
+      "stdout": "",
+      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:134)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "throw-message-reassigned-after-stack": {
+      "stdout": "",
+      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:134)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "throw-node-error": {
+      "stdout": "",
+      "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:135)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "stack-esm-source-map-window": "node",
+    "stack-callsite-shape": {
+      "stdout": "frame-0\t[\"f\",null,true,true,null,\"<root>/main.js\",\"f (<root>/main.js:18:17)\"]\nframe-1\t[\"Object.<anonymous>\",\"Object\",true,false,null,\"<root>/main.js\",\"Object.<anonymous> (<root>/main.js:19:15)\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-after-offset-script": {
+      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-bound-proxy": {
+      "stdout": "bound\t\"Error: x\"\nproxy\t\"Error: x\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-fallback-node-errors": {
+      "stdout": "deleted\t[\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nnon-function\t[\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nundefined\t[\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nrestored\t[true,[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\"]]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-getter": {
+      "stdout": "reads\t1\nthrows-on-second-read\t\"Error: x\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "throw-message-getter-throws": {
+      "stdout": "",
+      "stderr": "node: getter\n",
+      "exitCode": 1
+    },
+    "reject-late-message": {
+      "stdout": "",
+      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "stack-hook-then-frozen-error": "node",
+    "stack-after-retired-realm": "node",
+    "stack-error-prevent-extensions": "node",
+    "stack-frozen-error": "node",
+    "stack-node-errors-slot-states": {
+      "stdout": "function\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\"]\ndeleted\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\nnon-function\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\naccessor-undefined\t[[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"],true]\nemptied-after-construction\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\nhook-after-construction\t[\"url:HOOK\",\"blob:HOOK\",\"decoderOptions:HOOK\",\"decoderLabel:HOOK\",\"signalTimeout:HOOK\",\"invalidThis:HOOK\",\"illegalConstructor:HOOK\"]\nguest-capture-after-delete\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\nthrowing-name-getter\t[[\"url:ERR_INVALID_ARG_TYPE\",\"blob:undefined\",\"decoderOptions:undefined\",\"decoderLabel:undefined\",\"signalTimeout:undefined\",\"invalidThis:undefined\",\"illegalConstructor:undefined\"],[\"url:<error>\",\"blob:<error>\",\"decoderOptions:<error>\",\"decoderLabel:<error>\",\"signalTimeout:<error>\",\"invalidThis:<error>\",\"illegalConstructor:<error>\"]]\nrestored\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-locked-slot": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-non-extensible": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-sealed": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-frozen": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-domexception-message": {
+      "stdout": "set-then-read\t[false,\"undefined\",\"dm\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hide-frames-limit-deleted": {
+      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\t\"eval\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-url-capture-order": {
+      "stdout": "limit-set-while-formatting\t[\"ERR_INVALID_ARG_TYPE\",false]\n",
+      "stderr": "",
+      "exitCode": 0
     }
   },
   "COI": {
@@ -1042,6 +1172,136 @@
       "stdout": "exit\ntick-in-exit\n",
       "stderr": "",
       "exitCode": 0
+    },
+    "stack-default-hook": "node",
+    "stack-header-lazy": "node",
+    "stack-capture-limit": "node",
+    "stack-guest-hooks": "node",
+    "stack-hook-stackback": "node",
+    "stack-hook-fallbacks": {
+      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors": {
+      "stdout": "url-format\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"ERR_INVALID_ARG_TYPE\"]\nmessage-before-access\t\"TypeError [ERR_INVALID_ARG_TYPE]: changed\"\ncode-before-access\t\"TypeError [ERR_CHANGED]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nfixed-at-first-access\t\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\ndefault-call\t\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nhandwritten\t[\"TypeError: The \\\"signal\\\" argument must be an instance of AbortSignal. Received type number (1)\",\"ERR_INVALID_ARG_TYPE\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-web": {
+      "stdout": "decoder\t[\"RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",null]\ndecoder-fatal\t[\"TypeError: Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.\",null]\nblob\t[\"TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",null]\nblob-message-before-access\t\"TypeError: changed\"\none-symbol\t[\"url:same\",\"decoder:none\",\"blob:none\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-realms": {
+      "stdout": "worker-desc\t[\"function\",\"ErrorPrepareStackTrace\",true,false,true]\nworker-late\t\"Error: late\"\nworker-posted\t\"Error: late\"\n",
+      "stderr": "Uncaught Error: late (<root>/worker.js:5)\n",
+      "exitCode": 0
+    },
+    "stack-vm-contexts": {
+      "stdout": "typeof\t\"undefined\"\nlate\t\"    at E (eval.js:1:46)\"\nhook\t\"    at <eval> (eval.js:1:49)\\n\"\nread-in-main\t\"    at E (eval.js:1:46)\"\nmain-hook\t\"    at <eval> (eval.js:1:10)\\n\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "throw-late-message": {
+      "stdout": "",
+      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:7)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "throw-message-reassigned": {
+      "stdout": "",
+      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:134)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "throw-message-reassigned-after-stack": {
+      "stdout": "",
+      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:134)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "throw-node-error": {
+      "stdout": "",
+      "stderr": "TypeError [ERR_INVALID_ARG_TYPE]: The \"urlObject\" argument must be one of type object or string. Received type number (1)\n    at Object.urlFormat [as format] (<runtime>/packages/runtime-js/src/builtins/url-legacy/generated/legacy.js)\n    at Object.<anonymous> (<root>/main.js:1:135)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n",
+      "exitCode": 1
+    },
+    "stack-esm-source-map-window": "node",
+    "stack-callsite-shape": {
+      "stdout": "frame-0\t[\"f\",null,true,true,null,\"<root>/main.js\",\"f (<root>/main.js:18:17)\"]\nframe-1\t[\"Object.<anonymous>\",\"Object\",true,false,null,\"<root>/main.js\",\"Object.<anonymous> (<root>/main.js:19:15)\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-after-offset-script": {
+      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-bound-proxy": {
+      "stdout": "bound\t\"Error: x\"\nproxy\t\"Error: x\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-fallback-node-errors": {
+      "stdout": "deleted\t[\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nnon-function\t[\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nundefined\t[\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nrestored\t[true,[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\"]]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-getter": {
+      "stdout": "reads\t1\nthrows-on-second-read\t\"Error: x\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "throw-message-getter-throws": {
+      "stdout": "",
+      "stderr": "Error: getter\n    at Error.get (<root>/main.js:2:57)\n    at Error.toString (<anonymous>)\n    at defaultPrepareStackTrace (<runtime>/packages/runtime-js/src/internal/error-stack-hook.ts)\n    at Error.ErrorPrepareStackTrace (eval at createOwner (<runtime>/packages/runtime-js/src/internal/error-stack-hook.ts), <anonymous>:4:10)\n    at runEntryLifecycleInternal (<runtime>/packages/kernel/src/worker-entry.ts)\n    at async onMessage (<runtime>/packages/kernel/src/worker-entry.ts)\n",
+      "exitCode": 1
+    },
+    "reject-late-message": {
+      "stdout": "",
+      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "stack-hook-then-frozen-error": "node",
+    "stack-after-retired-realm": "node",
+    "stack-error-prevent-extensions": "node",
+    "stack-frozen-error": "node",
+    "stack-node-errors-slot-states": {
+      "stdout": "function\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\"]\ndeleted\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\nnon-function\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\naccessor-undefined\t[[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"],true]\nemptied-after-construction\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\nhook-after-construction\t[\"url:HOOK\",\"blob:HOOK\",\"decoderOptions:HOOK\",\"decoderLabel:HOOK\",\"signalTimeout:HOOK\",\"invalidThis:HOOK\",\"illegalConstructor:HOOK\"]\nguest-capture-after-delete\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\nthrowing-name-getter\t[[\"url:ERR_INVALID_ARG_TYPE\",\"blob:undefined\",\"decoderOptions:undefined\",\"decoderLabel:undefined\",\"signalTimeout:undefined\",\"invalidThis:undefined\",\"illegalConstructor:undefined\"],[\"url:<error>\",\"blob:<error>\",\"decoderOptions:<error>\",\"decoderLabel:<error>\",\"signalTimeout:<error>\",\"invalidThis:<error>\",\"illegalConstructor:<error>\"]]\nrestored\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Failed to execute 'timeout' on 'AbortSignal': Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Failed to construct 'AbortSignal': Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-locked-slot": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-non-extensible": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-sealed": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-frozen": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"decoderOptions:TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"decoderLabel:RangeError: The encoding label provided ('nope') is invalid.\",\"signalTimeout:TypeError: Value is not of type 'unsigned long long'.\",\"invalidThis:TypeError: Illegal invocation\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-domexception-message": {
+      "stdout": "set-then-read\t[false,\"undefined\",\"dm\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hide-frames-limit-deleted": {
+      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\t\"eval\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-url-capture-order": {
+      "stdout": "limit-set-while-formatting\t[\"ERR_INVALID_ARG_TYPE\",false]\n",
+      "stderr": "",
+      "exitCode": 0
     }
   },
   "isolate": {
@@ -1309,6 +1569,119 @@
       "stdout": "",
       "stderr": "Error: Cannot find module 'left-pad'\nRequire stack:\n- <root>/main.js\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js' ]\n}\n\nNode.js v24.0.0\n",
       "exitCode": 1
+    },
+    "stack-default-hook": "node",
+    "stack-header-lazy": "node",
+    "stack-capture-limit": "node",
+    "stack-guest-hooks": "node",
+    "stack-hook-stackback": "node",
+    "stack-hook-fallbacks": {
+      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors": {
+      "stdout": "url-format\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"ERR_INVALID_ARG_TYPE\"]\nmessage-before-access\t\"TypeError [ERR_INVALID_ARG_TYPE]: changed\"\ncode-before-access\t\"TypeError [ERR_CHANGED]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nfixed-at-first-access\t\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\ndefault-call\t\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nhandwritten\t[\"TypeError: The \\\"signal\\\" argument must be an instance of AbortSignal. Received type number (1)\",\"ERR_INVALID_ARG_TYPE\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-web": "node",
+    "stack-realms": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:18:16)\n    at [eval]:1:1845 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "stack-vm-contexts": {
+      "stdout": "typeof\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nlate\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nhook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nread-in-main\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nmain-hook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "throw-late-message": {
+      "stdout": "",
+      "stderr": "E [Error]: late\n    at Object.<anonymous> (<root>/main.js:7:7)\n    at [eval]:1:281\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "throw-message-reassigned": {
+      "stdout": "",
+      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at [eval]:1:242\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "throw-message-reassigned-after-stack": {
+      "stdout": "",
+      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at [eval]:1:256\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "throw-node-error": "node",
+    "stack-callsite-shape": {
+      "stdout": "frame-0\t[\"f\",null,true,true,null,\"<root>/main.js\",\"f (<root>/main.js:18:17)\"]\nframe-1\t[\"Object.<anonymous>\",\"Object\",true,false,null,\"<root>/main.js\",\"Object.<anonymous> (<root>/main.js:19:15)\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-after-offset-script": {
+      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-bound-proxy": {
+      "stdout": "bound\t\"Error: x\"\nproxy\t\"Error: x\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-fallback-node-errors": {
+      "stdout": "deleted\t[\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"RangeError: The \\\"nope\\\" encoding is not supported\"]\nnon-function\t[\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"RangeError: The \\\"nope\\\" encoding is not supported\"]\nundefined\t[\"TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"RangeError: The \\\"nope\\\" encoding is not supported\"]\nrestored\t[true,[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError [ERR_INVALID_ARG_VALUE]: The property 'options.endings' is invalid. Received 'bad'\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"RangeError [ERR_ENCODING_NOT_SUPPORTED]: The \\\"nope\\\" encoding is not supported\"]]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-getter": {
+      "stdout": "reads\t1\nthrows-on-second-read\t\"Error: x\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "throw-message-getter-throws": "node",
+    "reject-late-message": {
+      "stdout": "",
+      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:16)\n    at [eval]:1:291\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "stack-hook-then-frozen-error": "node",
+    "stack-after-retired-realm": "node",
+    "stack-error-prevent-extensions": "node",
+    "stack-frozen-error": "node",
+    "stack-node-errors-slot-states": {
+      "stdout": "function\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError [ERR_INVALID_ARG_VALUE]: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError [ERR_ENCODING_NOT_SUPPORTED]: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError [ERR_INVALID_THIS]: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError [ERR_ILLEGAL_CONSTRUCTOR]: Illegal constructor\"]\ndeleted\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError: Illegal constructor\"]\nnon-function\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError: Illegal constructor\"]\naccessor-undefined\t[[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError: Illegal constructor\"],true]\nemptied-after-construction\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError: Illegal constructor\"]\nhook-after-construction\t[\"url:HOOK\",\"blob:HOOK\",\"decoderOptions:HOOK\",\"decoderLabel:HOOK\",\"signalTimeout:HOOK\",\"invalidThis:HOOK\",\"illegalConstructor:HOOK\"]\nguest-capture-after-delete\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError: Illegal constructor\"]\nthrowing-name-getter\t[[\"url:ERR_INVALID_ARG_TYPE\",\"blob:ERR_INVALID_ARG_VALUE\",\"decoderOptions:ERR_INVALID_ARG_TYPE\",\"decoderLabel:ERR_ENCODING_NOT_SUPPORTED\",\"signalTimeout:ERR_INVALID_ARG_TYPE\",\"invalidThis:ERR_INVALID_THIS\",\"illegalConstructor:ERR_ILLEGAL_CONSTRUCTOR\"],[\"url:<error>\",\"blob:<error>\",\"decoderOptions:<error>\",\"decoderLabel:<error>\",\"signalTimeout:<error>\",\"invalidThis:<error>\",\"illegalConstructor:<error>\"]]\nrestored\t[\"url:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError [ERR_INVALID_ARG_VALUE]: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError [ERR_ENCODING_NOT_SUPPORTED]: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError [ERR_INVALID_THIS]: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError [ERR_ILLEGAL_CONSTRUCTOR]: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-locked-slot": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-non-extensible": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-sealed": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors-frozen": {
+      "stdout": "headers\t[\"url:TypeError: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"blob:TypeError: The property 'options.endings' is invalid. Received 'bad'\",\"decoderOptions:TypeError: The \\\"options\\\" argument must be of type object. Received type number (1)\",\"decoderLabel:RangeError: The \\\"nope\\\" encoding is not supported\",\"signalTimeout:TypeError: The \\\"delay\\\" argument must be of type number. Received type string ('x')\",\"invalidThis:TypeError: Value of \\\"this\\\" must be of type EventTarget\",\"illegalConstructor:TypeError: Illegal constructor\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-domexception-message": {
+      "stdout": "set-then-read\t[true,\"AbortError: x\",\"x\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hide-frames-limit-deleted": "node",
+    "stack-url-capture-order": {
+      "stdout": "limit-set-while-formatting\t[\"ERR_INVALID_ARG_TYPE\",false]\n",
+      "stderr": "",
+      "exitCode": 0
     }
   }
 }

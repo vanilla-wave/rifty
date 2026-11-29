@@ -45,6 +45,7 @@ import { resolveVmEngineName } from '../builtins/vm/engine-config.ts';
 import { QUICKJS_WASM_URL_ENV, ensureVmEngineReady } from '../builtins/vm/quickjs-loader.ts';
 import { installWebGlobals } from '../builtins/web-globals.ts';
 import { installCloneAdmission } from '../internal/clone-admission.ts';
+import { installRealmStackHook } from '../internal/error-stack-hook.ts';
 import { installMessagePortReference } from '../internal/message-port-ref.ts';
 import { installNodeStartupOptions } from '../internal/node-startup-options.ts';
 import { installGlobalAlias, installWorkerRealmCompat } from './worker-realm-compat.ts';
@@ -122,6 +123,7 @@ export function installNodeRuntime(
   // (ADR-0334).
   if (!isNodeEntry) bindNodeProcessDescendantAuthority(process, globalProcessManager);
   if (isNode) {
+    installRealmStackHook();
     patchPromiseForNextTick();
     (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
     installWebGlobals();

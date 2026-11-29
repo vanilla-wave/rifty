@@ -1077,9 +1077,22 @@ export function nodeFileVerdict(
   assert(row.actual, `${label}: pinned row equals Node — pin it "node"`).not.toEqual(row.expected);
 }
 
-/** Dev aid: `NODE_FILE_DUMP=<dir>` writes each host's rows for diffing. */
-export function nodeFileDump(host: NodeFileHost, rows: unknown): void {
+/**
+ * Dev aid: `NODE_FILE_DUMP=<dir>` writes each host's rows for diffing, merged by program name
+ * with what an earlier test of the same host wrote (a failed test restarts the worker).
+ */
+export function nodeFileDump(host: NodeFileHost, rows: readonly unknown[]): void {
   const dir = process.env.NODE_FILE_DUMP;
-  if (dir !== undefined)
-    writeFileSync(join(dir, `node-file-${host}.json`), JSON.stringify(rows, null, 2));
+  if (dir === undefined) return;
+  const path = join(dir, `node-file-${host}.json`);
+  const nameOf = (row: unknown) => (row as { program: NodeFileProgram }).program.name;
+  const fresh = new Set(rows.map(nameOf));
+  let earlier: unknown[] = [];
+  try {
+    earlier = JSON.parse(readFileSync(path, 'utf8')) as unknown[];
+  } catch {
+    earlier = [];
+  }
+  const merged = [...earlier.filter((row) => !fresh.has(nameOf(row))), ...rows];
+  writeFileSync(path, JSON.stringify(merged, null, 2));
 }

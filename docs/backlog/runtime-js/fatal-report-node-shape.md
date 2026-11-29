@@ -41,6 +41,15 @@ Node's `IsExceptionDecorated` skips the header for it); the open PR #405 drafts
 formatters) and `provenance-lie` (stack printed as the whole report). Compat ⚠️
 `process.md` "Fatal error stderr bytes".
 
+Also (PR #487, 2026-11-29, isolate guest, carrier row `reject-late-message`):
+an unhandled rejection of an `Error` subclass prints `Error: late` where Node
+prints inspect's class prefix `E [Error]: late` (a `throw` gets it).
+A `message` getter that throws: since the realm default reads `message` on
+the first `.stack` read (ADR-0581) it is a `stack` that throws — Node prints
+the hint only, so does the isolate now; the browser hosts' main fatal text
+lets the throw escape (COI prints the getter's error, no-COI `node: getter`),
+as the `stack` getter row above (carrier row `throw-message-getter-throws`).
+
 ## Question
 
 Where does a file entry's header come from in the browser (assumption to
