@@ -2,7 +2,7 @@
 
 Input for `epics/isolate-host-guest-calls-host-functions` (FIT 2026-11-29). Disposable probes;
 no product code. Linux x64 (WSL2, 20 CPUs, load ~3), Node v24.16.0, isolated-vm 7.0.2, main @
-`7dca73539`.
+`7dca73539`; `main-today` and `webfetch` rerun 2026-11-30 on the merge of main `56370d4d1`, same output.
 
 ```sh
 pnpm install && pnpm --filter @riftydev/isolate-host build

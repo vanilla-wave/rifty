@@ -1,6 +1,6 @@
 ---
 kind: epic
-status: draft
+status: ready
 title: Isolate host — guest code calls functions the host provides, the guest's only way out of the box
 created: 2026-11-29
 value: A Node service gives a run named functions of its own (data, a checked download, storage); the model's code in the sandbox calls them and gets their results, and the service decides and does the outside work — no direct network for the guest, ever.
@@ -14,8 +14,8 @@ A consumer of `@riftydev/isolate-host` passes named functions of its own to a ru
 sandbox, `runCode`); guest code in that run calls them by name and gets each result back. The
 function runs in the consumer's process, on its event loop, with the consumer's own access; the
 host decides what to do with each request. Only plain values cross, both ways, checked as hostile
-input on the trusted side; a host error reaches the guest as an error with the host's message and
-code and nothing of the host's stack or paths. The guest's behaviour around a call — errors, order
+input on the trusted side; a host error reaches the guest as an error with the message and code the
+function gave it; rifty adds nothing of the host (stack, paths, other fields). The guest's behaviour around a call — errors, order
 against timers and I/O, the run ending with a call pending — is pinned by parity against Node.
 Every ending of a run (natural, `process.exit()`, timeout, memory, abort, destroy, lost worker)
 settles the calls in flight: the consumer's function is told to stop, its later result reaches no
@@ -30,14 +30,15 @@ README documents how to provide functions, what crosses, the limits and the not-
 2. It runs `exec('main.js', { args: ['out.pptx'], hostFunctions: { … } })` with two functions of its own
    (an option of the run; its spelling is the ADR's):
    `quarterSales({ quarter })` (reads its database) and `downloadImage(url)` (checks the URL
-   against its allow-list, downloads, returns the bytes). `main.js` calls both — concurrently —
+   against its allow-list, downloads, returns the bytes). `main.js` asks for two quarters
+   concurrently, then for the image whose URL one answer named,
    puts the numbers in a chart and the image as `data:` bytes on a slide, writes `out.pptx` and
    exits 0. The service reads `out.pptx`: the deck live Node writes from the same `main.js` when
    the same two functions answer the same values.
 3. The model's next version asks `downloadImage` for a URL outside the allow-list: the function
    throws `Object.assign(new Error('host not allowed'), { code: 'E_DENIED' })`; the guest's
-   promise rejects with an `Error` carrying that message and code and no host frame or path. Uncaught, the run ends exit 1
-   with the error on stderr as Node prints an uncaught error.
+   promise rejects with an `Error` carrying that message and code and no host frame. Uncaught, the run ends exit 1
+   with the error on stderr as Node prints an uncaught error (declared compat ⚠️ of that report aside).
 4. The guest passes a value that cannot cross (a function) or calls a name the run was not given:
    a loud error at the call, the consumer's function is not called.
 5. A run with a call pending times out, is aborted by the service's `signal`, or its sandbox is
@@ -47,8 +48,8 @@ README documents how to provide functions, what crosses, the limits and the not-
 6. Ending with a call pending behaves as Node with an I/O request pending: a guest that just
    returns waits for the call (the pending call keeps the run alive); `process.exit(2)` ends the
    run at once with status 2 and the pending call is aborted.
-7. The run's worker is lost after `main.js` called a function: the run is not repeated. It rejects
-   with an error that says the host was already called (not today's
+7. The run's worker is lost (say, an external kill) after `main.js` called a function: the run is
+   not repeated. It rejects with an error that says the host was already called (not today's
    `ERR_ISOLATE_HOST_WORKER_LOST` alone, which says a rerun failed), the sandbox keeps the files of
    before the run, and the pending function sees its abort signal. A run that had called nothing
    reruns once, as today.
@@ -70,49 +71,68 @@ every lost call (`pool.ts`; probe `rerun`: the guest ran again from its first li
 Preserved, true today and not an invariant: no guest network (`fetch`, `http`/`https` stay loud). -->
 
 - I1. Calls: in an `exec` or `runCode` given functions, guest code calls each by its name; the
-  function runs once per call in the consumer's process with the values the guest passed, and the
+  function runs once for each call of a run that ends on its own, in the consumer's process with
+  the values the guest passed, and the
   guest's promise settles with that call's own result or error — concurrent calls in any settlement
   order. A run sees exactly the functions given to it: another name, an inherited one
   (`constructor`, `__proto__`) included, is a loud guest error and calls nothing. An option that is
   not an object of functions rejects before any guest code runs, from both entries.
-- I2. Values: string, number, boolean, `null`, `undefined` as a whole result, plain objects and
-  arrays of them, and `Uint8Array` cross both ways exactly (a view's own bytes only). Any other
-  value is a `TypeError` at the side that produced it — from the guest the function is not called,
-  from the consumer the guest's promise rejects — never a silent conversion; no guest getter, Proxy
-  trap or replaced intrinsic runs consumer code or changes what the consumer gets unseen.
+- I2. Values: string, number (`NaN`, `±Infinity`, `-0` too), boolean, `null`, `undefined` as a whole
+  result, plain objects (`__proto__` an ordinary own key) and arrays of them, and bytes cross both
+  ways exactly; a `Uint8Array` of any class (`Buffer`) crosses as its own range and arrives as a
+  plain `Uint8Array`. The consumer gets fresh values of its own realm. Any other value — an
+  accessor, a Proxy, a class instance, a function, an `AbortSignal` — is a `TypeError` at the side
+  that produced it: from the guest the function is not called, from the consumer the guest's
+  promise rejects. Never a silent conversion.
 - I3. Host errors: a throw or rejection of the function, of any value, rejects the guest's promise
-  with an `Error` carrying the message and `code` and nothing of the host's stack, paths or other
-  fields; uncaught it ends the run as Node ends on that error (exit 1, stderr).
-- I4. Order: around a call the guest's stdout, stderr, exit code and files are those of the same
-  `main.js` in Node v24.16.0 with the host module an in-process stand-in answering the same values
-  through an outstanding I/O request: settlement against timers, `setImmediate`, `fs` callbacks and
-  microtasks; a pending call keeps the run alive, `process.exit()` does not wait for it.
-- I5. Every ending settles the calls in flight — natural end, `process.exit()`, uncaught error,
-  `timeout`, `memory`, abort, `destroy()`, a lost worker, a protocol violation: each pending
-  function's signal is aborted, a result or error that comes later reaches no guest and no later
-  run and is no unhandled rejection in the consumer, and the run ends as it ends today (files
-  included: live-sandbox I1). A function that never settles holds no slot, worker or sandbox past
-  its run's end.
+  with an `Error` whose message and `code` are the function's own; rifty adds no stack, path or
+  other field of the host (what the message says is the consumer's). Uncaught, it ends the run as
+  that error thrown by a Node I/O callback's promise does, within the declared ⚠️ of the report.
+- I4. Order, against Node v24.16.0 (`node main.js`; `node -e` for `runCode`) with the host module an
+  in-process stand-in answering the same values over an outstanding I/O request: what Node
+  guarantees — never synchronous, after the microtasks and ticks of the calling turn, in a turn of
+  its own, the run kept alive by a pending call, `process.exit()` not waiting for it — holds; where
+  Node itself varies, any of its outcomes. stdout, exit code and files equal Node's; no divergence
+  beyond the compat rows declared before this goal.
+- I5. Every ending settles the calls in flight — `process.exit()`, an uncaught error, a natural end
+  (a call made in an `'exit'` listener), `timeout`, `memory`, abort, `destroy()`, a lost worker, a
+  protocol violation: each pending function's signal is aborted, and what it answers later reaches
+  no guest and no later run and is no unhandled rejection in the consumer. After the run's end — a
+  call made after `process.exit()` or a fatal error, or during the capture, included, whatever
+  guest code the declared lifecycle ⚠️ still run — no function starts; a cancelled run's late call
+  frame is judged for format and dropped, no violation. Except I6, the run ends as it does today
+  (files: live-sandbox I1). A function that never settles holds no slot, worker or sandbox past
+  its run.
 - I6. At most once: one guest call starts its function at most once. A run that started a function
-  and whose worker is then lost — for any cause ADR-0563 §6 would rerun — is not rerun: it rejects
-  naming that the host was called, at once, telling that apart from a failed rerun. A run that
-  started none reruns as today.
-- I7. Trust boundary, decided on the host side: every frame of a call is hostile input (the worker
-  may be escaped). A frame naming no live call, breaking the format or a bound is a protocol
-  violation, buffered at most to its bound; it reaches no function. A guest cannot call another
-  run's functions, read another run's results or forge a settlement. Value size each way, nesting and calls in
-  flight per run are bounded, passing a bound is a loud guest error, and the consumer process
-  survives every case. The guest gets no isolated-vm handle.
-- I8. Reentrancy: an operation on a sandbox issued from inside a function its own run called rejects
-  loudly instead of waiting on that run; the same operation from elsewhere queues (live-sandbox I4).
-- I9. Documented: the package README names how functions are given, the values, errors, limits, the
-  signal, the not-repeated rule and that its error means «outcome unknown», that the function is
-  the consumer's own code on hostile input, and that there is no network; compat rows name every
-  gap.
+  is not rerun when its worker is lost, and any rejection of a run by its worker — lost, its rerun
+  lost or out of time, a protocol violation, a failed write — after a function started in any
+  attempt says so, distinguishable from one where none did. A run that started none reruns as
+  today.
+- I7. Trust boundary, decided on the host side: every frame of a call is hostile input. One that
+  names no call the worker holds or breaks the format or a bound is a protocol violation, buffered
+  at most to its bound, and reaches no function. A guest that does not escape cannot call another
+  run's functions, read their results or forge a settlement; an escaped worker's frames start only
+  functions of runs that worker holds, within their bounds (what else an escape reaches is the
+  trust model's). Value size each way, nesting and calls in flight per run are bounded, passing one
+  is a loud guest error; the consumer process survives every case.
+- I8. Giving functions weakens no existing guarantee: a run's own exhaustion of its worker is still
+  its `memory` (live-sandbox I7: no guest makes its run read as an infrastructure failure), and a
+  neighbour that does not escape still changes a run's result only by delay (ADR-0563 §7) — with
+  I6, whether either had called a function or not.
+- I9. Documented: the package README and the trust model name how functions are given, the values,
+  errors, limits, the signal, the not-repeated rule and that its error means «outcome unknown»,
+  that a function's effects are not rolled back with a killed run's files, that the function is the
+  consumer's own code on hostile input, that waiting in it for an operation on the same sandbox
+  waits until the run's deadline, and that there is no network; compat rows name every gap.
 
 ## Challenge
 
-challenge: pending
+challenge: 2026-11-30 — 15 problems (two blockers: the not-repeated rule on a shared worker broke
+live-sandbox I7 and the neighbour guarantee; an unkeepable promise about an escaped worker), all
+resolved in the text: I8 and the placement Decision, I7's split, I5/I6 wording, the reentrancy
+refusal dropped, direct routes rejected with evidence, live-sandbox I8 amended. Its one unasked
+fork is settled by I8 (no guarantee weakened), so nothing is left for the user. Its verdict:
+«Ценность из Outcome следует. На main инварианты ложны».
 
 ## Decisions
 
@@ -160,11 +180,12 @@ challenge: pending
   sandbox I6 («its `timeoutMs` runs from the moment it leaves the queue and covers restore, the
   run and the capture»), a wall-clock timer (probe A7). The consumer's function runs on the
   consumer's event loop — its own code, documented.
-- 2026-11-29 — agent: an op on a sandbox issued from inside a consumer function called by that
-  sandbox's run (its own async context) would wait behind the run (live-sandbox I4) for ever: it
-  rejects loudly instead. Ops from anyone else keep I4's queue.
-  The run's files are in the worker meanwhile (ADR-0568 state model): a function that needs them
-  gets bytes as an argument.
+- 2026-11-30 — agent, replaces the draft's «such an op rejects loudly» (FIT critic): an op on a
+  sandbox awaited inside a function its own run called queues behind that run (live-sandbox I4)
+  until the run's deadline — bounded, not for ever. No mechanism (§Simplicity): the caller's async
+  context is neither reliable nor needed, and `destroy()` from a function must work (live-sandbox
+  I5). README names it. The run's files are in the worker meanwhile (ADR-0568 state model): a
+  function that needs them gets bytes as an argument.
 - rejected route: the host function runs inside the worker (the consumer ships its source) —
   violates Outcome «with the consumer's own access» and the trust model's «No secrets may be
   reachable by that user» (`docs/public/trust-model.md` §Isolate host).
@@ -181,16 +202,24 @@ challenge: pending
 - 2026-11-30 — agent's readings of those answers, not the user's words: В1 amends live-sandbox I8
   for a function-valued run option (values stay plain) and settles functions per run now; its
   caveat is a direction, no obligation of this goal — different abilities per «образ» (read: per
-  template/image) when the host orchestrates. Nothing here may bind functions to the process or
-  the pool; a default per image can be laid over the per-run option. Orchestration is outside rifty
+  template/image) when the host orchestrates. The option is per run («передаются запуску»), so a
+  default per image can be laid over it later. Orchestration is outside rifty
   in `AGENTS.md` §Mission today; that line is the user's to change, not changed here. В3 sets
   `tier: robust`. The summary also asked whether guest `fetch` may ever be run by the host; not
-  answered, and not a question of this goal: it stays loud here (В4).
-- 2026-11-30 — consequence of В2, agent, from `pool.ts`: a worker lost to a neighbour's memory, or
-  an RSS crossing of a shared worker by the run itself, is the same lost-worker path (ADR-0563 §5–6),
-  so a run that called the host rejects there where today its solo rerun completes or names
-  `memory`. Follows the user's rule; the carrier pins it, the README says it.
+  answered, and not a question of this goal: it stays loud here (В4); kept on the Declined row.
+- 2026-11-30 — agent (FIT critic): on a shared worker В2 alone would turn a run's own exhaustion and
+  a neighbour's into «host already called» rejections (ADR-0563 §5 blames nobody there; only the
+  rerun named `memory`). В2 does not ask for that, I8 forbids it. One honest placement exists
+  already: a run given functions alone on its worker from the start (`solo`), cost a process per
+  concurrent such run (a spawn and the bundle's cold compile, ~110 ms in PR #500, where every
+  template `exec` pays it today) — the ADR's choice, not the goal's.
 - 2026-11-30 — agent: no `abort` frame for the function's signal — every run ending is known in the
   consumer (its own cancel, a terminal frame, the worker's exit); the signal is aborted there.
 - rejected route: rerun with an idempotency key (`runId`, call number) — violates I6 (and the number
   is not stable across attempts of a guest that reads time, random or settlement order).
+- rejected route: inputs written as files before `exec` (works today for values known before the
+  run) — violates Outcome «calls them by name and gets each result back»: scenario 2's image URL is
+  computed by the run. Rounds (`requests.json` → the service answers with files → another `exec`)
+  violate it too: the guest's state is lost between rounds, each costs an `exec` (~2 s over the
+  template, PR #500, not merged) and a killed round's request is rolled back. A protocol over
+  stdout has no way back: a run has no stdin.

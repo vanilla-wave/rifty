@@ -11,8 +11,9 @@
    order of a call's settlement against `setTimeout`/`setImmediate`/`fs` callbacks, a run ending
    with a call pending, an uncaught host error. Fault cases: timeout, abort, destroy with a call
    pending (the function's signal aborted, its late result dropped), a hostile worker frame
-   addressing a call (protocol violation), a worker lost after a call (not repeated, for each cause:
-   external kill, a neighbour's memory, its own in a shared worker) and before one (reruns).
+   addressing a call (protocol violation), a worker lost after a call (not repeated, said so; also
+   in a rerun) and before one (reruns), a run's own exhaustion after a call (`memory`), a neighbour's
+   (delay only), a call after `process.exit()` (nothing starts), a late frame of a cancelled run.
 
 Later units, hypotheses until the carrier's run hits them: an ADR (option name, guest module,
 wire frames `call`/`result`, the not-repeated rule and its error code, limits); worker + protocol; guest module;
@@ -24,8 +25,8 @@ consumer dispatch with the function's signal; README + compat rows.
   agent — the ADR.
 - The consumer function's signature (one argument vs positional; the `{ signal }` it gets) —
   owner: agent — the ADR.
-- The codec keeps every value of the set exact (`NaN`, ±`Infinity`, `-0`, an `undefined`
-  property, a sparse array) or refuses it loudly — owner: agent — the carrier's value cases.
+- The codec's edges I2 does not name (an `undefined` property, a sparse array, a symbol key): exact or
+  refused loudly — owner: agent — the carrier's value cases.
 - Limits: a call's encoded size each way, nesting depth, calls in flight per run, and their
   refusals — owner: agent — numbers measured at the carrier against the frame cap
   (`MAX_ERROR_TEXT`, the state frame's `maxFsBytes` precedent).
@@ -41,6 +42,8 @@ consumer dispatch with the function's signal; README + compat rows.
 - The result's bytes to the worker: base64 in a JSON line or raw bytes after the line. PR #504 (draft)
   builds the latter for a sandbox run's state (`bytes: N`, `RequestReader`); a result reuses that
   frame if it lands, else this goal's ADR decides — owner: agent — the ADR.
+- Where a run with functions is placed so I8 holds (alone on its worker, or another way) and what it
+  costs `runCode` and the pool's process count — owner: agent — the ADR, measured.
 - A call's latency beside neighbours: calls of one worker share its stdin and main thread with the
   states of other runs (PR #500's table, not merged: up to ~370 ms of that thread per template
   `exec`); the idle-worker probe does not show it — owner: agent — the carrier's measured row.
