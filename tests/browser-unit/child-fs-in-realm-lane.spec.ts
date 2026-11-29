@@ -219,5 +219,5 @@ test('canonical anchors run through one recorded real in-realm Worker', async ({
       marker,
     },
   });
-  expect(validateChildFsRawSample(observed.result.sample).vite.transformedModules).toBe(2180);
+  expect(validateChildFsRawSample(observed.result.sample).vite.transformedModules).toBe(2192);
 });

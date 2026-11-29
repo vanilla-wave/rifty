@@ -187,7 +187,7 @@ test('protocol corruption and real Worker failures reject and terminate once', a
                       rawOutput:
                         mode === 'invalid-sample'
                           ? '✓ 1 modules transformed.\n✓ built in 1s\n'
-                          : '✓ 2180 modules transformed.\n✓ built in 1s\n',
+                          : '✓ 2192 modules transformed.\n✓ built in 1s\n',
                     };
                     if (mode === 'duplicate-vite') {
                       message(viteReply);
@@ -382,7 +382,7 @@ test('protocol corruption and real Worker failures reject and terminate once', a
     vite: { marker: 'in-realm-3' },
     express: { marker: 'in-realm-3' },
   });
-  expect(validateChildFsRawSample(controlledSuccess).vite.transformedModules).toBe(2180);
+  expect(validateChildFsRawSample(controlledSuccess).vite.transformedModules).toBe(2192);
   expect(observed.missingWorker).toMatchObject({ rejected: true, terminateCalls: 1 });
   expect(observed.missingWorker.failure).not.toBe('');
   expect(observed.registryFailure).toMatchObject({ rejected: true, terminateCalls: 1 });
@@ -404,7 +404,8 @@ test('protocol corruption and real Worker failures reject and terminate once', a
     'stack',
   ]);
   expect(registryEnvelope?.error.name).toBe('Error');
-  expect(registryEnvelope?.error.message).toMatch(/^Failed to fetch packument .+: 405$/u);
+  // Lock replay leaves one packument request: the esbuild-wasm shadow acquisition.
+  expect(registryEnvelope?.error.message).toBe('Failed to fetch packument esbuild-wasm: 404');
   expect(registryEnvelope?.error.stack).toContain(registryEnvelope?.error.message);
   expect(registryEnvelope?.error.stack).toContain('registry.ts');
   expect(observed.registryFailure.failure).toContain(registryEnvelope?.error.name);

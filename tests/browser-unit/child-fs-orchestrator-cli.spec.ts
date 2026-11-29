@@ -109,7 +109,7 @@ test('bench:child-fs CLI runs both real lanes and publishes canonical evidence',
       'product-coi:1',
       'in-realm:1',
     ]);
-    expect(artifact.samples.map(({ vite }) => vite.transformedModules)).toEqual([2180, 2180]);
+    expect(artifact.samples.map(({ vite }) => vite.transformedModules)).toEqual([2192, 2192]);
     await expect(assertChildFsPortFree(port)).resolves.toBeUndefined();
   } finally {
     rmSync(directory, { recursive: true, force: true });

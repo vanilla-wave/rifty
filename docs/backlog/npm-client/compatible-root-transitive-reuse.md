@@ -20,6 +20,19 @@ An ordinary visible npm override forces rootversion throughout this test's
 workload; bothRifty return2180 and retain all original byte-parity assertions.
 This fixes the test input; general resolver placement is not repaired.
 
+Second case, opposite direction (2026-11-29, CI-main red fix). Same scenario,
+lock-less, live registry: `@uiw/*` (via uikit) request `@babel/runtime >=7.19.0`;
+`@hello-pangea/dnd`, `rc-slider`, `rc-util`, `react-transition-group`,
+`react-window`, `dom-helpers` request `^7.x`. npm 11.13/Node 24.16: root
+`@babel/runtime@8.1.4` + five nested `7.29.16`. rifty npm-client (`install`,
+Memory VFS, `runtimeTier: 'coi'`): one root `7.29.16`, no nested copy. Real Vite
+7.3.6 under Node: npm tree 2195/2192 modules (`@babel/runtime` 7.29.15/7.29.16),
+same tree flattened to rifty's shape 2180/2178 = rifty's own builds. rifty Vite is
+exact on its tree; only placement differs. Legit dedupe or divergence: undecided.
+Scenario now replays a committed npm lock (rifty reproduces npm's tree there), so
+no test observes this; repro = lock-less `npm install` of
+`tools/perf/child-fs/scenario.mjs` files minus `/package-lock.json`.
+
 Dedup:existing npm-11-peer-placement-authority owns four peer graphs; this
 observed ordinary compatible-root case has no peer premise. No same draft or
 declined concept found in npm-client backlog/ADR index. Not an obligation of

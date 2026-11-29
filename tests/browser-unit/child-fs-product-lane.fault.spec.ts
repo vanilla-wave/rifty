@@ -95,7 +95,7 @@ test('non-COI rejects before open; every post-open failure closes once', async (
             execute: async (line: string) => {
               failAtBoundary();
               if (line === 'vite build') {
-                return successfulOutcome('✓ 2180 modules transformed.\n✓ built in 1s\n');
+                return successfulOutcome('✓ 2192 modules transformed.\n✓ built in 1s\n');
               }
               if (line.startsWith('node express-anchor.cjs ')) {
                 return successfulOutcome(

@@ -34,26 +34,6 @@ const legacyRecipeDigest = catalog.recipes.find(
   (recipe) => recipe.id === 'rifty.shadow-substitution.esbuild.v2',
 )?.digest;
 
-// ADR-0375 compares exact build bytes across execution tiers, not fresh range resolution.
-function buildParityScenario() {
-  const scenario = childFsScenario();
-  const text = scenario.files['/package.json'];
-  if (text === undefined) throw new Error('Canonical build fixture manifest missing');
-  const manifest = JSON.parse(text) as Record<string, unknown> & {
-    overrides?: Record<string, string>;
-  };
-  return {
-    ...scenario,
-    files: {
-      ...scenario.files,
-      '/package.json': JSON.stringify({
-        ...manifest,
-        overrides: { ...manifest.overrides, esbuild: '0.28.0' },
-      }),
-    },
-  };
-}
-
 function moduleTransformLines(output: string): readonly string[] {
   const escape = String.fromCharCode(27);
   const ansi = new RegExp(`${escape}\\[[0-?]*[ -/]*[@-~]`, 'gu');
@@ -667,7 +647,8 @@ async function runCoiProduct(
   readonly dist: readonly DistFile[];
   readonly output: string;
 }> {
-  const scenario = buildParityScenario();
+  // ADR-0375: exact bytes across tiers from one locked input (no fresh range resolution).
+  const scenario = childFsScenario();
   await page.goto(`${coiBaseUrl}/unit-harness.html`);
   await expect(page.locator('#browser-unit-harness')).toHaveAttribute('data-status', 'ready');
   await bootOwner(page, {
@@ -697,7 +678,7 @@ async function runCoiProduct(
   await writeOwnerFile(page, '/scratch/src/Panel.jsx', panelWithMarker(panel));
   const build = await execLineOutcome(page, 'vite build');
   assertCommandSuccess(build, 'COI vite build');
-  expect(moduleTransformLines(build.out)).toEqual(['✓ 2180 modules transformed.']);
+  expect(moduleTransformLines(build.out)).toEqual(['✓ 2192 modules transformed.']);
   return { dist: await collectProjectDist(page), output: build.out };
 }
 
@@ -707,7 +688,8 @@ async function runNoCoiProduct(page: Page): Promise<{
   readonly exitCode: number;
   readonly esbuildAdmission: unknown;
 }> {
-  const scenario = buildParityScenario();
+  // ADR-0375: exact bytes across tiers from one locked input (no fresh range resolution).
+  const scenario = childFsScenario();
   await page.evaluate(
     async ({ files, root }) => {
       const sandbox = (
@@ -2392,7 +2374,7 @@ test('build parity: headerless SDK dist equals live COI product bytes — design
       });
       const noCoi = await runNoCoiProduct(host);
       expect(noCoi.exitCode).toBe(0);
-      expect(moduleTransformLines(noCoi.output)).toEqual(['✓ 2180 modules transformed.']);
+      expect(moduleTransformLines(noCoi.output)).toEqual(['✓ 2192 modules transformed.']);
       expect(noCoi.dist).toEqual(coi.dist);
       expect(noCoi.esbuildAdmission).toMatchObject({
         protocol: 'rifty.shadow-substitutions/v2',
@@ -2440,7 +2422,7 @@ test('build parity: headerless SDK dist equals live COI product bytes — design
       assertHostSnapshot(await hostSnapshot(host), baseline);
       expect(await openerRoundTrip(host)).toBe(true);
       await renewCrossOriginImage(host);
-      expect(moduleTransformLines(coi.output)).toEqual(['✓ 2180 modules transformed.']);
+      expect(moduleTransformLines(coi.output)).toEqual(['✓ 2192 modules transformed.']);
     } finally {
       await disposeSandbox(host);
       await host.close();

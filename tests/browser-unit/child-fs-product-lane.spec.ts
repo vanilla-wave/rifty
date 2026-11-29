@@ -206,5 +206,5 @@ test('canonical anchors follow the recorded real sealed-Workbench product path',
     },
   });
   const sample = validateChildFsRawSample(observed.result.sample);
-  expect(sample.vite.transformedModules).toBe(2180);
+  expect(sample.vite.transformedModules).toBe(2192);
 });

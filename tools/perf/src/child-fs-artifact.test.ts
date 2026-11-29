@@ -31,14 +31,21 @@ const PACKAGE_JSON = `${JSON.stringify(
     version: '0.0.0',
     type: 'module',
     dependencies: DEPENDENCIES,
-    overrides: { '@gravity-ui/icons': DEPENDENCIES['@gravity-ui/icons'] },
+    overrides: { '@gravity-ui/icons': DEPENDENCIES['@gravity-ui/icons'], esbuild: '0.28.0' },
   },
   null,
   2,
 )}\n`;
 
+// Byte-exact npm output: the seeded lock must be the file npm wrote, not a reformat.
+const PACKAGE_LOCK_JSON = readFileSync(
+  new URL('../child-fs/scenario-lock.json', import.meta.url),
+  'utf8',
+);
+
 const FILES = Object.freeze({
   '/package.json': PACKAGE_JSON,
+  '/package-lock.json': PACKAGE_LOCK_JSON,
   '/index.html':
     '<!doctype html><div id="root"></div><script type="module" src="/src/main.jsx"></script>\n',
   '/vite.config.js':
@@ -54,7 +61,7 @@ const FILES = Object.freeze({
 });
 
 const CANONICAL_SCENARIO = Object.freeze({
-  id: 'child-fs-hot-path-v2',
+  id: 'child-fs-hot-path-v3',
   root: '/bench',
   dependencies: DEPENDENCIES,
   files: FILES,

@@ -342,9 +342,9 @@ export async function runChildFsInRealmLane(ordinal: number, host: ChildFsInReal
       },
     };
     const parsed = validateChildFsRawSample(sample);
-    if (parsed.vite.transformedModules !== 2180) {
+    if (parsed.vite.transformedModules !== 2192) {
       throw new Error(
-        `in-realm child fs scenario transformed ${parsed.vite.transformedModules} modules, expected 2180`,
+        `in-realm child fs scenario transformed ${parsed.vite.transformedModules} modules, expected 2192`,
       );
     }
     return { identity: childFsScenarioIdentity(), sample };
