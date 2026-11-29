@@ -25,7 +25,10 @@ isolate:  ["warning"]                                [] []                      
 
 Node's `startListeningIfSignal`/`stopListeningIfSignal` (`lib/internal/process/signal.js`, wired at
 bootstrap) start a native signal watcher when a signal name gets its first listener; the anonymous
-one per event is a second bootstrap listener (not identified). Other hosts (Workbench, SDK, `node`
+one per event is the `multipleResolves` tracker (`lib/internal/process/promises.js`,
+`hasMultipleResolvesListener` in its source), not about signals: `process.on('multipleResolves')`
+still fires in v24.16.0 (DEP0160 warning), and rifty has no such event. Related, not a duplicate:
+`runtime-js/process-self-signal-listener`. Other hosts (Workbench, SDK, `node`
 in-process kernel Worker) share `process.ts`: not measured.
 
 ## Question
@@ -33,4 +36,5 @@ in-process kernel Worker) share `process.ts`: not measured.
 Which of Node's bootstrap listeners can rifty install honestly: signal listeners have no native
 watcher behind them in a browser (a listener that does nothing would be a stub; ADR/compat decides
 whether an observable listener with Node's name is the faithful choice, or the list stays rifty's
-with a compat ❌ row). Identify the anonymous listeners first (Node source, v24.16.0).
+with a compat ❌ row); and whether the deprecated `multipleResolves` event (and its tracker
+listeners) is rifty's to have.
