@@ -497,8 +497,13 @@ process.on('exit', () => { queueMicrotask(() => { fs.writeFileSync('late', '1');
       // exit() in the listener ends the process: the second rejection runs nothing.
       'once.js':
         "const fs = require('fs'); process.on('unhandledRejection', (r) => { fs.appendFileSync('u', r.message); process.exit(5) }); process.on('exit', () => { Promise.reject(new Error('one')); Promise.reject(new Error('two')) })",
+      // Node queues no nextTick once exiting: neither writes, neither changes the status.
+      'tick.js':
+        "process.on('exit', () => process.nextTick(() => { require('fs').writeFileSync('t', '1'); process.exit(3) }))",
+      'urtick.js':
+        "const fs = require('fs'); process.on('unhandledRejection', () => { fs.appendFileSync('r', '1'); process.nextTick(() => Promise.reject(new Error('again'))) }); process.on('exit', () => { Promise.reject(new Error('rej')) })",
     },
-    runs: [['rej.js'], ['ur.js'], ['code.js'], ['once.js']],
+    runs: [['rej.js'], ['ur.js'], ['code.js'], ['once.js'], ['tick.js'], ['urtick.js']],
   },
   {
     label: 'missing module',

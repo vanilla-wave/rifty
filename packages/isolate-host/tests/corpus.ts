@@ -26,9 +26,6 @@ export interface Row {
  */
 export const GC_CHURN = 'for (let i = 0; i < 2e6; i++) globalThis.gcChurn = { i };';
 
-const NATURAL_EXIT_TICK =
-  "a nextTick an 'exit' listener queues at a natural exit runs; Node runs none (distribution/isolate-host-natural-exit-listener-queued-work)";
-
 export const CORPUS: readonly Row[] = [
   {
     label: 'console-log-values',
@@ -345,10 +342,46 @@ export const CORPUS: readonly Row[] = [
     label: 'exit-listener-async-awaits-natural',
     code: "process.on('exit', async () => { console.log('a'); await null; console.log('b'); await null; console.log('c'); await null; console.log('d') })",
   },
+  // Node queues no nextTick once exiting (its stream callbacks included): none decides the status.
   {
     label: 'exit-listener-next-tick-natural',
     code: "process.on('exit', () => process.nextTick(() => console.log('nt')))",
-    ceiling: NATURAL_EXIT_TICK,
+  },
+  {
+    label: 'exit-listener-next-tick-exit-natural',
+    code: "process.on('exit', () => { process.nextTick(() => process.exit(4)) })",
+  },
+  {
+    label: 'exit-listener-next-tick-exit-code-natural',
+    code: "process.on('exit', () => { process.nextTick(() => { process.exitCode = 5 }) })",
+  },
+  {
+    label: 'exit-listener-next-tick-reject-natural',
+    code: "process.on('exit', () => { process.nextTick(() => Promise.reject(new Error('t'))) })",
+  },
+  {
+    label: 'exit-listener-stdout-write-callback-natural',
+    code: "process.on('exit', () => { process.stdout.write('x\\n', () => { process.exitCode = 2 }) })",
+  },
+  {
+    label: 'exit-listener-stream-finish-natural',
+    code: "process.on('exit', () => { const s = new stream.PassThrough(); s.on('finish', () => { process.exitCode = 3 }); s.end('x') })",
+  },
+  {
+    label: 'exit-listener-stream-data-natural',
+    code: "process.on('exit', () => { stream.Readable.from(['a']).on('data', (d) => { console.log('data', String(d)); process.exit(4) }) })",
+  },
+  {
+    label: 'exit-listener-rejection-listener-next-tick-rejects-natural',
+    code: "process.on('unhandledRejection', () => { process.nextTick(() => Promise.reject(new Error('again'))) }); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+  },
+  {
+    label: 'exit-listener-queue-microtask-exit-natural',
+    code: "process.on('exit', () => { queueMicrotask(() => process.exit(4)) })",
+  },
+  {
+    label: 'next-tick-non-function',
+    code: "try { process.nextTick(5) } catch (e) { console.log(e.name, e.code, e.message) } process.on('exit', () => { try { process.nextTick() } catch (e) { console.log(e.code, e.message) } })",
   },
   {
     label: 'exit-listener-microtask-exit-code-natural',
