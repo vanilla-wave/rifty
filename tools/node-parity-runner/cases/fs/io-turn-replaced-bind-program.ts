@@ -2,8 +2,8 @@
  * A throw while an fs call schedules its turn: a guest's throwing `Function.prototype.bind`, read by
  * `setImmediate`'s keepalive (its lazily made state). `ioTurn` must leave no process-end step behind
  * (was: one reading its turn before initialisation — `ReferenceError: Cannot access 'turn' before
- * initialization` at exit, exit 1). Declared: the callback gets the guest's error where Node reads
- * the file (backlog runtime-js/post-guest-paths-use-replaceable-intrinsics).
+ * initialization` at exit, exit 1). The callback reads the file as Node's: the keepalive state is
+ * made at load since PR #485 (was the guest's error, `cb bind replaced`).
  */
 import type { ParityCase } from '../../src/types.ts';
 
@@ -23,5 +23,3 @@ process.on('exit', (code) => console.log('exit ' + code));
 };
 
 export const replacedBindNode = 'cb abc\nexit 0\n';
-/** rifty with the fix (the callback's row declared); the in-process runner emits no 'exit'. */
-export const replacedBindRifty = 'cb bind replaced\nexit 0\n';

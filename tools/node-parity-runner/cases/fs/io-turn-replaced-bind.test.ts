@@ -5,7 +5,8 @@ import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import { replacedBind, replacedBindNode } from './io-turn-replaced-bind-program.ts';
 
-it('declared: a throwing guest bind while an fs call schedules its turn', async () => {
+it('a throwing guest bind while an fs call schedules its turn: the callback reads the file', async () => {
   expect(await runInNode(replacedBind)).toBe(replacedBindNode);
-  expect(await runInRifty(replacedBind)).toBe('cb bind replaced\n');
+  // The in-process runner emits no 'exit'.
+  expect(await runInRifty(replacedBind)).toBe('cb abc\n');
 }, 30_000);

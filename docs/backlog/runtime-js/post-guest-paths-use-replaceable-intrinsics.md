@@ -106,9 +106,9 @@ bytes. Compat: `fs.md` row on write data.
 
 fs's I/O turn (PR #472, 2026-11-29; found by PR #471's differential row `p1` `bind`): a guest's
 throwing `Function.prototype.bind` around `fs.readFile(…, cb)` reaches `setImmediate`'s keepalive,
-whose state is made lazily on the first `ref()` (`event-loop-keepalive.ts` `keepaliveState`,
-`globalThis.setTimeout.bind`): the callback gets the guest's error; Node reads the file (`cb abc`).
-Pinned: `tools/node-parity-runner/cases/fs/io-turn-replaced-bind-program.ts` (in-process
+whose state was made lazily on the first `ref()` (`event-loop-keepalive.ts` `keepaliveState`,
+`globalThis.setTimeout.bind`): the callback got the guest's error; Node reads the file (`cb abc`).
+Fixed by PR #485 (the state is made at load): `cb abc` as Node. Rows: `tools/node-parity-runner/cases/fs/io-turn-replaced-bind-program.ts` (in-process
 `io-turn-replaced-bind.test.ts`, isolate `fs-io-turn.test.ts`). The exit-time `ReferenceError` the
 same row gave (`ioTurn` registering its end step before its turn existed) was a separate bug, fixed
 there: exit 0 as Node.
