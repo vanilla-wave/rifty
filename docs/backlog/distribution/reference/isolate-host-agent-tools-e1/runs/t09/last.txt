@@ -1,1 +1,0 @@
-RESULT: FAILED: The generator script was saved, but the sandbox’s 300 ms execution limit prevented /workspace/out.pptx from being created.

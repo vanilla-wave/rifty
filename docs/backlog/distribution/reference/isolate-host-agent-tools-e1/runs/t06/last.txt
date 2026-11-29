@@ -1,1 +1,0 @@
-RESULT: FAILED: The generator was saved as /workspace/generate.cjs, but the sandbox killed every Node.js run after 300 ms, so /workspace/out.pptx was not created.

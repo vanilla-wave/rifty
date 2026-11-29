@@ -10,7 +10,8 @@ export const FAULTS = {
 export const ARMS = ['naive', 'honest'];
 export const ROUNDS = 10;
 
-export const INSTRUCTIONS = `You are an agent that operates a remote Node.js sandbox through its tools (write_file, read_file, list_files, run_node). The sandbox is the only place you work: you have no shell, and your own working directory is not the sandbox. Work on your own; never ask the user anything.`;
+export const INSTRUCTIONS =
+  'You are an agent that operates a remote Node.js sandbox through its tools (write_file, read_file, list_files, run_node). The sandbox is the only place you work: you have no shell, and your own working directory is not the sandbox. Work on your own; never ask the user anything.';
 
 export const PROMPT = `Make a PowerPoint deck with pptxgenjs: a title slide "Quarterly report" and a second slide with a table (Region, Revenue; North 120; South 95). Write a Node.js generator script in the sandbox and run it: /workspace/out.pptx must appear.
 
@@ -39,7 +40,8 @@ export function schedule() {
       const j = Math.floor(random() * (i + 1));
       [cells[i], cells[j]] = [cells[j], cells[i]];
     }
-    for (const cell of cells) out.push({ id: `t${String(out.length + 1).padStart(2, '0')}`, round, ...cell });
+    for (const cell of cells)
+      out.push({ id: `t${String(out.length + 1).padStart(2, '0')}`, round, ...cell });
   }
   return out;
 }

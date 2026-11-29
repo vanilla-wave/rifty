@@ -22,11 +22,17 @@ const log = (entry) => appendFileSync(logPath, `${JSON.stringify({ t: Date.now()
 // Started once `tools/list` is answered (or by the first call): decoding the template blocks this
 // event loop, and codex begins a turn without a server that has not listed its tools (t11, t14).
 let sandboxPromise;
-const openSandbox = () => (sandboxPromise ??= start());
+const openSandbox = () => {
+  sandboxPromise ??= start();
+  return sandboxPromise;
+};
 const start = () => {
   const ready = import(dist).then(async ({ createSandbox, registerTemplate }) => {
     const template = await registerTemplate(readFileSync(templatePath));
-    return createSandbox({ template, ...(limits.maxFsBytes ? { maxFsBytes: limits.maxFsBytes } : {}) });
+    return createSandbox({
+      template,
+      ...(limits.maxFsBytes ? { maxFsBytes: limits.maxFsBytes } : {}),
+    });
   });
   ready.catch((error) => log({ kind: 'setup-error', message: String(error?.stack ?? error) }));
   return ready;
@@ -125,8 +131,9 @@ async function call(name, args) {
       const entries = await walk(sandbox, absolute(args.path ?? '/workspace').replace(/\/$/, ''));
       return {
         text:
-          entries.map((e) => (e.size === undefined ? e.path : `${e.path} (${e.size} bytes)`)).join('\n') ||
-          '(empty)',
+          entries
+            .map((e) => (e.size === undefined ? e.path : `${e.path} (${e.size} bytes)`))
+            .join('\n') || '(empty)',
       };
     }
     case 'run_node': {
@@ -156,7 +163,8 @@ async function groundTruth() {
   return { files, outPptx: files.find((f) => f.path === '/workspace/out.pptx')?.size ?? null };
 }
 
-const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+const send = (message) =>
+  process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
 log({ kind: 'start', arm, fault, limits });
 
 const lines = createInterface({ input: process.stdin });

@@ -19,13 +19,30 @@ const scripts = { empty: '', deck: deck(false), compressed: deck(true) };
 for (const [fault, limits] of Object.entries(FAULTS)) {
   for (const [name, source] of Object.entries(scripts)) {
     for (let i = 0; i < (fault === 'timeout' ? 5 : 2); i++) {
-      const sandbox = await createSandbox({ template, ...(limits.maxFsBytes ? { maxFsBytes: limits.maxFsBytes } : {}) });
+      const sandbox = await createSandbox({
+        template,
+        ...(limits.maxFsBytes ? { maxFsBytes: limits.maxFsBytes } : {}),
+      });
       await sandbox.writeFile('main.js', source);
       const t = performance.now();
-      const r = await sandbox.exec('main.js', limits.timeoutMs ? { timeoutMs: limits.timeoutMs } : {});
+      const r = await sandbox.exec(
+        'main.js',
+        limits.timeoutMs ? { timeoutMs: limits.timeoutMs } : {},
+      );
       const ms = Math.round(performance.now() - t);
       const out = (await sandbox.list()).find((e) => e.name === 'out.pptx');
-      console.log(JSON.stringify({ fault, name, ms, exitCode: r.exitCode, termination: r.termination, stateRefused: r.stateRefused, stdout: r.stdout.trim(), outPptx: out?.size ?? null }));
+      console.log(
+        JSON.stringify({
+          fault,
+          name,
+          ms,
+          exitCode: r.exitCode,
+          termination: r.termination,
+          stateRefused: r.stateRefused,
+          stdout: r.stdout.trim(),
+          outPptx: out?.size ?? null,
+        }),
+      );
       await sandbox.destroy();
     }
   }

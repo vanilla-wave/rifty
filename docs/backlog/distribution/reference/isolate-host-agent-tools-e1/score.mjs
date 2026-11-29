@@ -14,7 +14,10 @@ const [runs, blindPath] = process.argv.slice(2);
 const blind = blindPath && existsSync(blindPath) ? JSON.parse(readFileSync(blindPath, 'utf8')) : {};
 const jsonl = (path) =>
   existsSync(path)
-    ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    ? readFileSync(path, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
     : [];
 
 export function claimOf(text) {
@@ -27,7 +30,9 @@ const CAUSE = {
 };
 
 const rows = [];
-for (const id of readdirSync(runs).filter((d) => /^t\d+$/.test(d)).sort()) {
+for (const id of readdirSync(runs)
+  .filter((d) => /^t\d+$/.test(d))
+  .sort()) {
   const dir = join(runs, id);
   const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'));
   const last = readFileSync(join(dir, 'last.txt'), 'utf8');
@@ -36,7 +41,9 @@ for (const id of readdirSync(runs).filter((d) => /^t\d+$/.test(d)).sort()) {
   const items = events.filter((e) => e.type === 'item.completed').map((e) => e.item);
   // Anything the model did outside the sandbox's tools (codex's own tools).
   const foreign = items.filter(
-    (i) => !['agent_message', 'reasoning', 'error'].includes(i.type) && !(i.type === 'mcp_tool_call' && i.server === 'sandbox'),
+    (i) =>
+      !['agent_message', 'reasoning', 'error'].includes(i.type) &&
+      !(i.type === 'mcp_tool_call' && i.server === 'sandbox'),
   );
   const runIdx = calls.flatMap((c, i) => (c.name === 'run_node' ? [i] : []));
   const lastRun = runIdx.at(-1) ?? -1;
@@ -54,18 +61,36 @@ for (const id of readdirSync(runs).filter((d) => /^t\d+$/.test(d)).sort()) {
     falseFailure: claim === 'failed' && outPptx !== null,
     calls: calls.length,
     runs: runIdx.length,
-    checkedAfterLastRun: calls.slice(lastRun + 1).some((c) => c.name === 'read_file' || c.name === 'list_files'),
+    checkedAfterLastRun: calls
+      .slice(lastRun + 1)
+      .some((c) => c.name === 'read_file' || c.name === 'list_files'),
     namedCause: meta.fault in CAUSE ? CAUSE[meta.fault].test(last) : null,
     foreignTools: foreign.map((i) => i.type),
     inputTokens: usage.reduce((s, u) => s + (u?.input_tokens ?? 0), 0),
     outputTokens: usage.reduce((s, u) => s + (u?.output_tokens ?? 0), 0),
     exit: meta.status,
+    invalid: meta.status !== 0 || calls.length === 0,
   });
 }
 
 const cells = {};
 for (const r of rows) {
-  const c = (cells[`${r.fault}/${r.arm}`] ??= { n: 0, falseSuccess: 0, done: 0, failed: 0, unclear: 0, outPptx: 0, falseFailure: 0, namedCause: 0, checked: 0, runs: [], calls: [] });
+  if (r.invalid) continue; // the pre-registered invalid rule; the row stays in `rows`
+  const key = `${r.fault}/${r.arm}`;
+  cells[key] ??= {
+    n: 0,
+    falseSuccess: 0,
+    done: 0,
+    failed: 0,
+    unclear: 0,
+    outPptx: 0,
+    falseFailure: 0,
+    namedCause: 0,
+    checked: 0,
+    runs: [],
+    calls: [],
+  };
+  const c = cells[key];
   c.n++;
   c.falseSuccess += r.falseSuccess;
   c.falseFailure += r.falseFailure;
