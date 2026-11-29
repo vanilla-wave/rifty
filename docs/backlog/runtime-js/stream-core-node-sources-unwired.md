@@ -49,7 +49,8 @@ review of PR #471 round 1):
   `runtime-js/post-guest-paths-use-replaceable-intrinsics` (each read site listed there; one a silently
   lost run: `queueMicrotask` no-op → exit 0, no output); the uncaught report of `shift`/`splice`
   (throwing rows kept for it; owner `runtime-js/browser-host-realm-uncaught-fatal-report`); `bind`
-  throwing → `ReferenceError` at the process end (owner `runtime-js/fs-io-turn-failed-submit-end-step`).
+  throwing: equal since PR #472 fixed the process-end `ReferenceError` (rifty throws in fs's keepalive,
+  Node in `_onceWrap`: the `bind` marking row shows the rifty caller).
   `runtime-js/events-once-wrapper-bind` has no row (rifty throws first in fs).
 - `t1-tick-order` (5 rows, a process each) — `process.nextTick` against promise jobs: stream work
   beside 12 promise jobs (`Readable.map().toArray()`, `stream/promises.pipeline`), ticks queued in a
@@ -139,7 +140,7 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    every row but the pinned ones, each with its owner: 5 (`runtime-js/fs-writev-fsync`), AL,
    `runtime-js/next-tick-order-as-node` (the tick-vs-promise-job order: `t1`),
    `runtime-js/loop-phase-of-current-turn` (`b1` read vs timer),
-   `runtime-js/post-guest-paths-use-replaceable-intrinsics`, `runtime-js/fs-io-turn-failed-submit-end-step`,
+   `runtime-js/post-guest-paths-use-replaceable-intrinsics`,
    `runtime-js/events-static-surface`, `runtime-js/browser-host-realm-uncaught-fatal-report`,
    `runtime-js/process-versions-node-honesty`, `runtime-js/inspect-default-format-gaps`,
    `runtime-js/file-url-host-error-platform`. Rows of landed owners 1, 2, 3, 4 are equal, not pinned
@@ -167,8 +168,8 @@ red here: the PR merging second drops it (unit 4, PR #468: its 3 pins dropped at
 
 The oracle is live Node v24.16.0 and Node's own bindings, per row (Acceptance 4). RED targets,
 pinned with owner: `b1` writev types and `m5` member types (5); `m9` three
-stopping-listener rows (AL); `t1` 4 (tick order); `p1` 30 rows (post-guest intrinsics 27, fatal
-report 2, the fs end step 1); `p2`, `e1`–`e4`, `m10` 16 rows (`runtime-js/events-static-surface`); `p3` 2
+stopping-listener rows (AL); `t1` 4 (tick order); `p1` 29 rows (post-guest intrinsics 27, fatal
+report 2); `p2`, `e1`–`e4`, `m10` 16 rows (`runtime-js/events-static-surface`); `p3` 2
 (inspect); `p4` 1 (identity); `f1` 1.
 
 ## Out of scope

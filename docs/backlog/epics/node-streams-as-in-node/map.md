@@ -89,7 +89,7 @@ Core, three adjacent PRs (ADR-0575 §7):
   - `internal/events/abort_listener` whole (variant A); AL decides the variant;
   - not wired: `check:arch` «no product importer» and 0 B on every bundle artifact;
   - a CI differential «Node's bindings = rifty's» over the rows `results/ownership.txt` gives to the
-    core. Rows of landed owners equal (4's since PR #468); rows of 5, AL, the tick-vs-promise-job order (`runtime-js/next-tick-order-as-node`, rifty's `process.nextTick` on every host) and the binding findings (`post-guest-paths-use-replaceable-intrinsics`, `events-static-surface`, `fs-io-turn-failed-submit-end-step`, …) pinned with Node's value and rifty's and the owner, compared whole and in order (S7 closed in the unit). `zlib-diff`
+    core. Rows of landed owners equal (4's since PR #468); rows of 5, AL, the tick-vs-promise-job order (`runtime-js/next-tick-order-as-node`, rifty's `process.nextTick` on every host) and the binding findings (`post-guest-paths-use-replaceable-intrinsics`, `events-static-surface`, …) pinned with Node's value and rifty's and the owner, compared whole and in order (S7 closed in the unit). `zlib-diff`
     is not part of 8a: it is zlib unit 3's entry criterion, measured there after 8c.
 - **8b** `runtime-js/stream-core-consumer-guard-rows`: regression rows for internal consumers
   and non-stream objects, green on today's core (§Regression risk).

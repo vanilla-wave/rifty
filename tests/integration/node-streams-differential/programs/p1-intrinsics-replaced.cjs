@@ -153,8 +153,8 @@ const rows = [
     `Function.prototype.${m} marked`,
     () => marked(Function.prototype, [m]),
   ]),
-  // Not a capture row (Node's `once` throws too): rifty's fs I/O turn leaves a process-end step on
-  // a failed `setImmediate` (`fs-io-turn.ts`).
+  // Not a capture row (Node's `once` throws too): the guard of fs's process-end step after a
+  // failed `setImmediate` (`fs-io-turn.ts`, fixed by PR #472: exit 0 as Node).
   ['Function.prototype.bind throws', () => replaced(Function.prototype, ['bind'], boom, work)],
   // Modules behind the bindings (review of PR #471 round 2, S3): live Node completes each.
   ['globalThis.queueMicrotask throws', () => replaced(globalThis, ['queueMicrotask'], boom, work)],

@@ -67,8 +67,6 @@ const TICK = 'runtime-js/next-tick-order-as-node';
 // rifty's fs completion turn after a submitting immediate: Node's later order, always.
 // TODO(backlog: runtime-js/loop-phase-of-current-turn)
 const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
-// TODO(backlog: runtime-js/fs-io-turn-failed-submit-end-step)
-const TDZ = 'runtime-js/fs-io-turn-failed-submit-end-step';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
 const LIVE = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 // Every row where the core shows rifty's EventEmitter, not Node's (its table of dependency points).
@@ -152,13 +150,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced then called',
     ),
-  },
-  // fs's I/O turn: a throwing `setImmediate` (its keepalive reads `bind` live) leaves the request's
-  // process-end step registered, its immediate unassigned: the process end throws (exit 1). The
-  // row's text is Node's (Node's `_onceWrap` throws too).
-  'p1-intrinsics-replaced: Function.prototype.bind throws': {
-    exit: pin(TDZ, '0', '1'),
-    stderr: pin(TDZ, '', "ReferenceError: Cannot access 'turn' before initialization\n"),
   },
   // fs's I/O turn: `inTurn` copies the arguments with a live `map`.
   'p1-intrinsics-replaced: Array.prototype.map throws': {
