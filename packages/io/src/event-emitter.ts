@@ -9,7 +9,7 @@ import { nodeEventsModule } from './events/bindings.ts';
 
 type Listener = (...args: unknown[]) => void;
 
-export interface EventEmitter {
+interface EventEmitterInstance {
   addListener(event: string | symbol, listener: Listener): this;
   on(event: string | symbol, listener: Listener): this;
   prependListener(event: string | symbol, listener: Listener): this;
@@ -28,9 +28,9 @@ export interface EventEmitter {
 }
 
 interface EventEmitterConstructor {
-  new (options?: { captureRejections?: boolean }): EventEmitter;
-  (this: EventEmitter, options?: { captureRejections?: boolean }): void;
-  readonly prototype: EventEmitter;
+  new (options?: { captureRejections?: boolean }): EventEmitterInstance;
+  (this: EventEmitterInstance, options?: { captureRejections?: boolean }): void;
+  readonly prototype: EventEmitterInstance;
   defaultMaxListeners: number;
   captureRejections: boolean;
   readonly captureRejectionSymbol: symbol;
@@ -57,6 +57,8 @@ interface EventEmitterConstructor {
  * `function EventEmitter` (`String(EventEmitter)` would read `function EventEmitter2`).
  */
 const NodeEventEmitter = /* @__PURE__ */ nodeEventsModule('events') as EventEmitterConstructor;
+/** An emitter instance (the type of `EventEmitter`, merged with the value under one local name). */
+type NodeEventEmitter = EventEmitterInstance;
 export { NodeEventEmitter as EventEmitter };
 
 /** Node's `kEnhanceStackBeforeInspector` (generated `internal/errors`), read by the fatal report. */
@@ -83,7 +85,7 @@ function listenerArray(from: Listener[], listeners: Listener[]): Listener[] {
  * listeners survive only while still registered; fired once handlers and explicit removals are
  * never resurrected. Listener storage stays with its owner.
  */
-export function captureEventEmitterListenerScope(emitter: EventEmitter): () => void {
+export function captureEventEmitterListenerScope(emitter: EventEmitterInstance): () => void {
   const state = emitter as unknown as Stored;
   const original = new Map<string | symbol, Listener[]>();
   const events = state._events;
@@ -121,7 +123,7 @@ export function captureEventEmitterListenerScope(emitter: EventEmitter): () => v
  * Drop every listener as Node's `removeAllListeners()` does when nothing listens for
  * `'removeListener'` — always silent: rifty's teardown of a retired handle is not a guest removal.
  */
-export function retireEventEmitterListeners(emitter: EventEmitter): void {
+export function retireEventEmitterListeners(emitter: EventEmitterInstance): void {
   const state = emitter as unknown as Stored;
   if (state._events === undefined) return;
   state._events = { __proto__: null } as unknown as Store;
