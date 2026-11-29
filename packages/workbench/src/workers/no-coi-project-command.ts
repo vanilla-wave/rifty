@@ -3,6 +3,7 @@ import { listPorts } from '@riftydev/net';
 import { type SerializedRuntimeError, awaitDrain } from '@riftydev/runtime-js';
 import { type RunNodeEntryOptions, runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
 import {
+  nodeProcessEnv,
   resetNodeProcessExit,
   riftyProcess,
   setProcessCwd,
@@ -115,7 +116,7 @@ export async function runNoCoiProjectCommand(
       return true;
     };
     riftyProcess.stderr.write = writeStderr;
-    riftyProcess.env = { ...ctx.env };
+    riftyProcess.env = nodeProcessEnv(ctx.env);
     riftyProcess.argv = [...argv];
     riftyProcess.execArgv = [...execArgv];
     // ADR-0445: each invocation starts with an unset exitCode, not exiting.

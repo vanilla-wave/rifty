@@ -48,6 +48,7 @@ import {
   readNodeProcessBootstrapIdentity,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
+import { nodeProcessEnv } from './process-env.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
 import {
@@ -274,6 +275,7 @@ function processTerminalBootstrap(launch: NodeEntryLaunch | undefined): ProcessT
 }
 
 export { resetNodeProcessExit, toUint8ExitCode } from './process-lifecycle-events.ts';
+export { nodeProcessEnv } from './process-env.ts';
 
 export function coerceExitCode(v: unknown): number {
   if (v === undefined || v === null) return 0;
@@ -457,7 +459,7 @@ export class NodeProcess extends EventEmitter {
       this.execArgv = [...(launch?.execArgv ?? [])];
       // Copy so per-process env mutation does not leak into the published
       // Readonly spec (the kernel threads spec.env by reference).
-      this.env = { ...spec.env };
+      this.env = nodeProcessEnv(spec.env);
       currentCwd = spec.cwd;
       const terminal = processTerminalBootstrap(launch);
       this.#stdoutIsFile = terminal.stdoutIsFile === true;
@@ -491,7 +493,7 @@ export class NodeProcess extends EventEmitter {
       this.pid = 1;
       this.ppid = 0;
       this.argv = ['rifty', 'repl'];
-      this.env = Object.create(null);
+      this.env = nodeProcessEnv();
       this.stdout = makeDefaultStdioWriter(1, nextTick);
       this.stderr = makeDefaultStdioWriter(2, nextTick);
       const reader = makeStdinReader();

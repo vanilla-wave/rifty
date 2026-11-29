@@ -20,8 +20,8 @@ const desc = (o, k) => {
 };
 (async () => {
   for (const [key, value] of KEYS) {
-    // Synchronous inside the polluted window (an `await` there ends an isolate guest on its own:
-    // backlog runtime-js/isolate-await-under-polluted-object-prototype); promises settle after it.
+    // Synchronous inside the polluted window (rifty's keepalive state, made lazily under it, ends an
+    // isolate guest: backlog runtime-js/post-guest-paths-use-replaceable-intrinsics); promises settle after it.
     const out = [];
     const row = (name, f) => {
       try {

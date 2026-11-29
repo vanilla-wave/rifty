@@ -41,3 +41,13 @@ and the nested form now equal Node (`egress-modules.test.ts` moved them to the s
 does `ERR_INVALID_ARG_TYPE` of a null-prototype listener (parity `events/process-util-replaced`).
 The boxed primitives, an `Error`'s own props and the long strings stay.
 
+Sweep 2026-11-29 (PR #482 review round 2, S1; `-e` in-process vs live Node v24.16.0, prototype of
+each guest-visible value): equal — `require.cache`, `require.extensions`, `querystring.parse`,
+`url.parse(…, true).query`, `vm.constants`, `zlib.constants`, `new EventEmitter()._events`,
+`res.getHeaders()` (null in both), `module.paths`, `process.versions`/`release`/`features`,
+`util.types`, `path.parse`, `http.STATUS_CODES`, `fs.statSync` (`Stats`), `process.env` (Node's
+anonymous-constructor prototype since this PR: `runtime-js/process-env` row, parity
+`process/env-prototype`). Differs, rifty `Object.prototype` where Node's is `null` — so rifty's
+inspect prints `{ … }` where Node prints `[Object: null prototype] { … }`: `os.userInfo()`,
+`os.constants` (its `signals`/`errno`/`priority`/`dlopen` too), `fs.constants`, `crypto.constants`.
+

@@ -347,10 +347,12 @@ function rootName(node) {
  * `internal/bootstrap/realm`): a module `loading` or `loaded` returns its exports (a cycle sees
  * partial exports); an evaluation that throws leaves it neither, so the next `require` evaluates it
  * again into the same `exports`; plain call (`this` undefined); no intrinsic read at call time.
- * Declarations only, so a bundle that never calls the factory drops it. The factory's own parameters
+ * Declarations only, so a bundle that never calls the factory drops it. An `epilogues[id]` line runs
+ * after a module's own text, in its scope (a module-local value onto its \`module\` record, never
+ * onto its exports: \`require(id)\` keeps Node's shape). The factory's own parameters
  * are named apart from the wrapper's, so a bundler never renames an identifier in Node's text.
  */
-export function loaderSource(label, factory, { modules, found, primordials }) {
+export function loaderSource(label, factory, { modules, found, primordials }, epilogues = {}) {
   return `export const PRIMORDIALS = ${JSON.stringify(primordials)};
 export const BINDINGS = ${JSON.stringify(Object.keys(found.bindings))};
 export const INTERNAL_BINDINGS = ${JSON.stringify(found.internalBindings)};
@@ -359,7 +361,7 @@ export default function ${factory}(setPrimordials, setInternalBinding, bind, set
     if (setPrimordials[PRIMORDIALS[i]] === undefined) throw new TypeError('${label}: no primordial ' + PRIMORDIALS[i]);
   const defs = {
     __proto__: null,
-${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, require, module, process, internalBinding, primordials) {\n${text}\n}`).join(',\n')}
+${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, require, module, process, internalBinding, primordials) {\n${text}${epilogues[id] === undefined ? '' : `\n${epilogues[id]}`}\n}`).join(',\n')}
   };
   const cache = { __proto__: null };
   function load(id) {
@@ -376,6 +378,11 @@ ${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, requi
     }
     return module.exports;
   }
+  /** A loaded module's record (\`module\`): where a declared epilogue leaves a module-local value. */
+  load.moduleOf = function moduleOf(id) {
+    load(id);
+    return cache[id];
+  };
   return load;
 }
 `;

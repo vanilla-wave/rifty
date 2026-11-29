@@ -954,6 +954,7 @@ Emitted 'error' event${ctorInfo} at:
         };
       }
       __name(listenersController, "listenersController");
+      module.internals = { __proto__: null, kShapeMode };
     }, "events"),
     "internal/assert": /* @__PURE__ */ __name(function(exports, require2, module, process, internalBinding, primordials) {
       "use strict";
@@ -1848,6 +1849,10 @@ ${suffix}`;
     return module.exports;
   }
   __name(load, "load");
+  load.moduleOf = /* @__PURE__ */ __name(function moduleOf(id) {
+    load(id);
+    return cache[id];
+  }, "moduleOf");
   return load;
 }
 export {

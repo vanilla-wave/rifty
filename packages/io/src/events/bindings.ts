@@ -26,24 +26,26 @@
  *   of runtime-js/stream-core-abort-listeners-host-event-target, the user's open question.
  */
 import { loadBuiltin, readBuiltinUncached } from '../builtin-registry.ts';
-import { primordials } from '../primordials/node-primordials.ts';
+import { type Primordials, primordials } from '../primordials/node-primordials.ts';
 import createNodeEvents from './generated/node-events.js';
 
 type Fn = (...args: unknown[]) => unknown;
 type Mod = Record<string, unknown>;
 
-/** Read when called, not at module top: a bundle that never creates the set keeps no primordials (trap io-treeshake-side-effect). */
-const P = () =>
-  primordials as {
-    ReflectApply: typeof Reflect.apply;
-    ObjectPrototypeIsPrototypeOf: (proto: object, value: unknown) => boolean;
-    Symbol: SymbolConstructor;
-  };
+/**
+ * The shared primordials, read when called, not at module top: a bundle that never creates the set
+ * keeps none (trap io-treeshake-side-effect). Everything below reads intrinsics only through it
+ * (`tools/checks/primordials-only.mjs`), but `captureHost`.
+ */
+const P = (): Primordials => primordials;
 const ReflectApply = (
   fn: (...a: never[]) => unknown,
   self: unknown,
   args: ArrayLike<unknown>,
 ): unknown => P().ReflectApply(fn, self, args);
+const fail = (message: string): never => {
+  throw new (P().Error)(message);
+};
 
 /** Host values outside the primordials, captured when a set is created (io load: before guest code). */
 export interface Host {
@@ -62,8 +64,7 @@ const captureHost = (): Host => ({
 /** A rifty module by bare id through io's builtin registry; one not registered throws by name. */
 function rifty(id: string): Mod {
   const m = loadBuiltin(id);
-  if (m === null) throw new Error(`node-events: node:${id} is not registered in this realm`);
-  return m;
+  return m ?? fail(`node-events: node:${id} is not registered in this realm`);
 }
 
 /** The `process` members Node's events calls. */
@@ -72,13 +73,15 @@ type ProcessMethod = (typeof PROCESS_METHODS)[number];
 
 /** With no active process (a host-side realm, no guest): Node's effect on the host. */
 const FALLBACK: Readonly<Record<ProcessMethod, (host: Host, args: unknown[]) => unknown>> = {
-  nextTick: (host, [callback, ...args]) =>
+  nextTick: (host, args) =>
     ReflectApply(host.queueMicrotask, undefined, [
-      () => ReflectApply(callback as Fn, undefined, args),
+      () => ReflectApply(args[0] as Fn, undefined, P().ArrayPrototypeSlice(args, 1)),
     ]),
-  emitWarning: (host, [warning]) => {
-    const w = warning as { name?: unknown; message?: unknown };
-    return ReflectApply(host.warn, host.console, [`${String(w.name)}: ${String(w.message)}`]);
+  emitWarning: (host, args) => {
+    const w = args[0] as { name?: unknown; message?: unknown };
+    return ReflectApply(host.warn, host.console, [
+      `${P().String(w.name)}: ${P().String(w.message)}`,
+    ]);
   },
 };
 
@@ -113,11 +116,15 @@ export function bindNodeEventsUtil(u: {
 export const hostSideUtil: UtilFns = {
   inspect: (value) => {
     if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
-      return String(value);
+      return P().String(value);
     const name = (value as { constructor?: { name?: unknown } }).constructor?.name;
     return `[${typeof name === 'string' && name !== '' ? name : 'Object'}]`;
   },
-  format: (...args) => args.map(String).join(' '),
+  format: (...args) => {
+    let out = '';
+    for (let i = 0; i < args.length; i++) out += (i > 0 ? ' ' : '') + P().String(args[i]);
+    return out;
+  },
 };
 const utilBinding: UtilFns = {
   inspect: (...args) => ReflectApply((util ?? hostSideUtil).inspect, undefined, args),
@@ -137,8 +144,7 @@ let eventTargetRead = false;
  * would leave them stale, so it throws.
  */
 export function bindNodeEventTarget(module: NodeEventTarget): void {
-  if (eventTargetRead)
-    throw new Error('node-events: internal/event_target bound after its first read');
+  if (eventTargetRead) fail('node-events: internal/event_target bound after its first read');
   eventTarget = module;
 }
 /** A host `EventTarget`: its brand; none of Node's internals (`kEvents`, `kResistStopPropagation`). */
@@ -181,11 +187,11 @@ export const BINDING_TABLE: Readonly<Record<string, Entry>> = {
 } as unknown as Readonly<Record<string, Entry>>;
 
 /** The ids the table binds (held to the generated `BINDINGS` by the bindings test). */
-export const boundIds = (): string[] => Object.keys(BINDING_TABLE).sort();
+export const boundIds = (): string[] => P().ArrayPrototypeSort(P().ObjectKeys(BINDING_TABLE));
 
 type Table = Readonly<Record<string, (host: Host) => unknown>>;
 function internalBinding(id: string): never {
-  throw new Error(`node-events: no internalBinding ${id}`);
+  return fail(`node-events: no internalBinding ${id}`);
 }
 
 /** What a set was created with (the bindings test holds `primordials` to the realm's one). */
@@ -203,13 +209,16 @@ export function createNodeEventsSet(
 ): { readonly load: (id: string) => unknown; readonly inputs: SetInputs } {
   const host = captureHost();
   const table: Table = { __proto__: null } as unknown as Table;
-  for (const id of boundIds())
+  const ids = boundIds();
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i] as string;
     (table as Record<string, unknown>)[id] =
       overrides.modules?.[id] ?? (BINDING_TABLE[id] as Entry).make;
+  }
+  // `table` has a null prototype: a read finds only its own entries.
   const bind = (id: string): unknown => {
-    const make = Object.hasOwn(table, id) ? table[id] : undefined;
-    if (make === undefined) throw new Error(`node-events: no binding ${id}`);
-    return make(host);
+    const make = table[id];
+    return make === undefined ? fail(`node-events: no binding ${id}`) : make(host);
   };
   const inputs: SetInputs = {
     primordials,
@@ -223,11 +232,21 @@ export function createNodeEventsSet(
 }
 
 let realm: ReturnType<typeof createNodeEventsSet> | undefined;
+let shapeMode: symbol | undefined;
 /** The realm's one generated set (created on first read: io load). */
 export function nodeEventsSet(): ReturnType<typeof createNodeEventsSet> {
-  realm ??= createNodeEventsSet();
+  if (realm === undefined) {
+    realm = createNodeEventsSet();
+    shapeMode = realm.load.moduleOf('events').internals?.kShapeMode as symbol | undefined;
+  }
   return realm;
 }
+/**
+ * Node's module-local `kShapeMode` of the realm's set, by identity (the generator's `events`
+ * epilogue); `undefined` while no set exists — then no emitter of Node's does either. Reading it
+ * keeps no set in a bundle (`retireEventEmitterListeners` is in the SDK document entry).
+ */
+export const realmShapeMode = (): symbol | undefined => shapeMode;
 /** A module of the realm's generated set by Node's id (`events`, `internal/errors`, …). */
 export function nodeEventsModule(id: string): unknown {
   return nodeEventsSet().load(id);

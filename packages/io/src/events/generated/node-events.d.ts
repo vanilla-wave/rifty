@@ -8,4 +8,7 @@ export default function createNodeEvents(
   internalBinding: (id: string) => unknown,
   bind: (id: string) => unknown,
   process: object,
-): (id: string) => unknown;
+): ((id: string) => unknown) & {
+  /** A loaded module's record; `internals` holds what its declared epilogue left (`EPILOGUES`). */
+  readonly moduleOf: (id: string) => { readonly internals?: Readonly<Record<string, unknown>> };
+};

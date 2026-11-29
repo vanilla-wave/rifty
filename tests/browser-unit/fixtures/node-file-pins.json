@@ -16,6 +16,7 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
+    "process-env-prototype": "node",
     "fs-signal-ignored": {
       "stdout": "readFile aborted signal: ok \"old\" file=\"old\"\nwriteFile aborted signal: ok file=\"new\"\nappendFile aborted signal: ok file=\"old+\"\npromises.readFile aborted signal: ok \"old\" file=\"old\"\npromises.writeFile aborted signal: ok file=\"new\"\npromises.appendFile aborted signal: ok file=\"old+\"\nreadFile signal {}: ok \"old\" file=\"old\"\nwriteFile signal {}: ok file=\"new\"\nappendFile signal {}: ok file=\"old+\"\npromises.readFile signal {}: ok \"old\" file=\"old\"\npromises.writeFile signal {}: ok file=\"new\"\npromises.appendFile signal {}: ok file=\"old+\"\n",
       "stderr": "",
@@ -474,6 +475,7 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
+    "process-env-prototype": "node",
     "fs-signal-ignored": {
       "stdout": "readFile aborted signal: ok \"old\" file=\"old\"\nwriteFile aborted signal: ok file=\"new\"\nappendFile aborted signal: ok file=\"old+\"\npromises.readFile aborted signal: ok \"old\" file=\"old\"\npromises.writeFile aborted signal: ok file=\"new\"\npromises.appendFile aborted signal: ok file=\"old+\"\nreadFile signal {}: ok \"old\" file=\"old\"\nwriteFile signal {}: ok file=\"new\"\nappendFile signal {}: ok file=\"old+\"\npromises.readFile signal {}: ok \"old\" file=\"old\"\npromises.writeFile signal {}: ok file=\"new\"\npromises.appendFile signal {}: ok file=\"old+\"\n",
       "stderr": "",
@@ -1183,6 +1185,7 @@
       "stdout": "",
       "stderr": "Error: Cannot find module 'left-pad'\nRequire stack:\n- <root>/main.js\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js' ]\n}\n\nNode.js v24.0.0\n",
       "exitCode": 1
-    }
+    },
+    "process-env-prototype": "node"
   }
 }

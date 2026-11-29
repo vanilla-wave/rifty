@@ -192,6 +192,7 @@ export const TASKS = [
   'check:node-blob-drift',
   'check:node-events-drift',
   'check:node-primordials-drift',
+  'check:primordials-only',
   'check:node-event-target-drift',
   'check:shadow-catalog-drift',
   'check:install-artifact-drift',

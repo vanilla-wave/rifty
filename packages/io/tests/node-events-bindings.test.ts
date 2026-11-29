@@ -158,4 +158,123 @@ describe('node:events bindings', () => {
       expect(seen).toEqual(['r']);
     });
   });
+
+  describe('host-side fallback: pinned rows and the mutants they kill', () => {
+    type Ctor = new (o?: object) => {
+      setMaxListeners(n: number): { on(n: string, f: Fn): unknown };
+      on(n: string, f: Fn): unknown;
+      emit(n: string): unknown;
+    };
+    const g = globalThis as unknown as Record<string, unknown>;
+    /** The rows, each over a set made by `make` (created inside the row, after its host stand-ins). */
+    const rows = async (make: () => ReturnType<typeof createNodeEventsSet>): Promise<string[]> => {
+      const out: string[] = [];
+      const warn = console.warn;
+      // The console captured at set creation, not the one a later caller installs.
+      console.warn = (...a: unknown[]) => out.push(`captured warn ${String(a[0]).slice(0, 27)}`);
+      let EE = make().load('events') as Ctor;
+      console.warn = () => out.push('live warn');
+      const twice = () => {
+        const e = new EE().setMaxListeners(1);
+        e.on('x', () => {});
+        e.on('x', () => {});
+      };
+      twice();
+      // A throwing host console: no guest realm, so it propagates from addListener (Node defers its
+      // own output to a tick: a guest realm's process does).
+      console.warn = () => {
+        throw new Error('host console throws');
+      };
+      EE = make().load('events') as Ctor;
+      try {
+        twice();
+        out.push('no throw');
+      } catch (error) {
+        out.push((error as Error).message);
+      }
+      console.warn = warn;
+      // `nextTick`: one host microtask, through the queueMicrotask captured at creation.
+      EE = make().load('events') as Ctor;
+      const savedQ = g.queueMicrotask;
+      const then = Promise.prototype.then;
+      let thens = 0;
+      Promise.prototype.then = function (this: Promise<unknown>, ...a: unknown[]) {
+        thens++;
+        return Reflect.apply(then, this, a);
+      } as typeof then;
+      g.queueMicrotask = () => out.push('live queueMicrotask');
+      const e = new EE({ captureRejections: true });
+      e.on('error', (err) => out.push(`error ${(err as Error).message}`));
+      e.on('c', async () => {
+        throw new Error('r');
+      });
+      e.emit('c');
+      out.push('sync end');
+      g.queueMicrotask = savedQ;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      Promise.prototype.then = then;
+      out.push(`then calls ${thens}`);
+      return out;
+    };
+    const real = () => createNodeEventsSet();
+    it('the real fallback', async () => {
+      expect(await rows(real)).toEqual([
+        'captured warn MaxListenersExceededWarning',
+        'host console throws',
+        'sync end',
+        'error r',
+        'then calls 1',
+      ]);
+    });
+    const fallback = (over: Partial<Record<'nextTick' | 'emitWarning', (host: Host, a: unknown[]) => unknown>>) =>
+      () =>
+        createNodeEventsSet({
+          process: (host) => ({
+            nextTick: (...a: unknown[]) =>
+              over.nextTick
+                ? over.nextTick(host, a)
+                : Reflect.apply(host.queueMicrotask, undefined, [
+                    () => Reflect.apply(a[0] as Fn, undefined, a.slice(1)),
+                  ]),
+            emitWarning: (...a: unknown[]) =>
+              over.emitWarning
+                ? over.emitWarning(host, a)
+                : Reflect.apply(host.warn, host.console, [
+                    `${String((a[0] as Error).name)}: ${String((a[0] as Error).message)}`,
+                  ]),
+          }),
+        });
+    const MUTANTS: Record<string, () => ReturnType<typeof createNodeEventsSet>> = {
+      'console.warn read live': fallback({
+        emitWarning: (_h, a) => console.warn(`${(a[0] as Error).name}: ${(a[0] as Error).message}`),
+      }),
+      'a throwing console.warn swallowed': fallback({
+        emitWarning: (h, a) => {
+          try {
+            return Reflect.apply(h.warn, h.console, [`${(a[0] as Error).name}`]);
+          } catch {
+            return undefined;
+          }
+        },
+      }),
+      'nextTick synchronous': fallback({
+        nextTick: (_h, a) => Reflect.apply(a[0] as Fn, undefined, a.slice(1)),
+      }),
+      'nextTick through Promise.then': fallback({
+        nextTick: (_h, a) =>
+          Promise.resolve().then(() => Reflect.apply(a[0] as Fn, undefined, a.slice(1))),
+      }),
+      'nextTick through the live queueMicrotask': fallback({
+        nextTick: (_h, a) =>
+          (g.queueMicrotask as (f: () => void) => void)(() =>
+            Reflect.apply(a[0] as Fn, undefined, a.slice(1)),
+          ),
+      }),
+    };
+    for (const [name, make] of Object.entries(MUTANTS))
+      it(`mutant «${name}» changes a row`, async () => {
+        expect(await rows(make)).not.toEqual(await rows(real));
+      });
+  });
 });
+

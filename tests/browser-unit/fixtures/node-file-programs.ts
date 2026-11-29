@@ -12,6 +12,7 @@ import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cas
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
+import { envPrototype } from '../../../tools/node-parity-runner/cases/process/env-prototype-program.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -273,6 +274,13 @@ console.log('done');
     name: 'events-once-signal',
     files: { 'main.js': onceSignalCase.code },
     argv: ['main.js'],
+  },
+  {
+    // `process.env`'s prototype chain as Node's (PR #482 review round 2, S1): `console.log(process.env)`.
+    name: 'process-env-prototype',
+    files: { 'main.js': envPrototype.code },
+    argv: ['main.js'],
+    nodeStdout: envPrototype.node,
   },
   {
     // Guard, declared: fs ignores `signal` until Acceptance 5a lands (PR #492). Pinned to rifty's line;

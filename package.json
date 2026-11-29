@@ -74,6 +74,7 @@
     "check:node-events-drift": "node tools/publishing/generate-node-events.mjs --check",
     "node-primordials:generate": "node tools/publishing/generate-node-primordials.mjs --write",
     "check:node-primordials-drift": "node tools/publishing/generate-node-primordials.mjs --check",
+    "check:primordials-only": "node tools/checks/primordials-only.mjs",
     "node-event-target:generate": "node tools/publishing/generate-node-event-target.mjs --write",
     "check:node-event-target-drift": "node tools/publishing/generate-node-event-target.mjs --check",
     "check:eval-compiler-drift": "node tools/publishing/generate-eval-compiler.mjs --check",

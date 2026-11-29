@@ -1,11 +1,15 @@
 /**
  * Binding mutation runner of Node's generated `events` (ADR-0580; review round 1 of PR #482, B1):
- * every hand-written binding in io's `events/bindings.ts` — the `process` forwards
- * (`PROCESS_METHODS`) and each `BINDING_TABLE` entry by its kind — gets the mutants its kind admits
- * (live read, dropped receiver/arguments, a microtask of delay, a swallowed throw, a target cached
- * at first call, a brand by `instanceof` or a live global, a copy for the module); each mutant set
- * runs the kill rows below over rifty's real modules (this realm's `process`, `util`,
- * `async_hooks`, `buffer`), and the runner fails on a mutant whose rows all equal the real set's.
+ * every binding in io's `events/bindings.ts` gets mutants: the `process` forwards
+ * (`PROCESS_METHODS`) one list per member (live read, dropped receiver/arguments, a microtask of
+ * delay, a swallowed throw, a target or member cached at first call, the cached registry entry,
+ * a live `Reflect.apply`); a `registry` entry of `BINDING_TABLE` gets its kind's mutant (a copy of
+ * the module), derived from the table; a `captured` or hand-written entry its own per-id list (a
+ * brand by `instanceof`/a live global/never, …) — an entry with no list makes the runner throw
+ * «no mutants for binding» (fail-closed). Each mutant set runs the kill rows below over rifty's real
+ * modules (this realm's `process`, `util`, `async_hooks`, `buffer`); the real set's rows equal
+ * `EXPECTED` (so the unmutated bindings are tested too), and the runner fails on a mutant whose
+ * rows all equal the real set's.
  * `primordials` is Node's own object (identity held by io's `node-events-bindings.test.ts`), so it
  * has no mutants here; neither has a host-side realm's fallback (no process registered: io's test).
  */
@@ -237,6 +241,83 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     ].join('; ');
   },
 
+  async 'process: read per call, not the registry cache a guest require fills'(set) {
+    const EE = events(set);
+    const a = new NodeProcess();
+    const b = new NodeProcess();
+    const seen: string[] = [];
+    const recorder = (label: string) =>
+      function (this: unknown) {
+        seen.push(`${label} this=${this === a ? 'A' : this === b ? 'B' : String(this)}`);
+      };
+    (a as unknown as Mod).emitWarning = recorder('A');
+    (b as unknown as Mod).emitWarning = recorder('B');
+    const twice = () => {
+      const e = new EE().setMaxListeners(1);
+      e.on('x', () => {});
+      e.on('x', () => {});
+    };
+    await asActive(a, () => {
+      loadBuiltin('process'); // a guest `require('process')` caches A in the registry
+      twice();
+    });
+    await asActive(b, () => twice());
+    return seen.join('; ');
+  },
+
+  async 'process: the forwards run with Reflect.apply and Function.prototype.call/apply replaced'(
+    set,
+  ) {
+    const EE = events(set);
+    const a = new NodeProcess();
+    const seen: string[] = [];
+    (a as unknown as Mod).emitWarning = function (this: unknown) {
+      seen.push(`warning this=${this === a}`);
+    };
+    (a as unknown as Mod).nextTick = function (this: unknown) {
+      seen.push(`nextTick this=${this === a}`);
+    };
+    const R = Reflect as unknown as Mod;
+    const F = Function.prototype as unknown as Mod;
+    const saved = { apply: R.apply, call: F.call, fapply: F.apply };
+    await asActive(a, async () => {
+      const boom = () => {
+        throw new Error('replaced');
+      };
+      // The emitters exist first: Node's constructor itself calls `init.call` live.
+      const e = new EE().setMaxListeners(1);
+      e.on('x', () => {});
+      const c = new EE({ captureRejections: true });
+      c.on('x', () => ({ then: (_ok: unknown, no: (e: Error) => void) => no(new Error('t')) }));
+      R.apply = boom;
+      F.call = boom;
+      F.apply = boom;
+      try {
+        e.on('x', () => {});
+        c.emit('x');
+      } catch (error) {
+        seen.push(`throws ${(error as Error).message}`);
+      } finally {
+        R.apply = saved.apply;
+        F.call = saved.call;
+        F.apply = saved.fapply;
+      }
+    });
+    return seen.join('; ');
+  },
+
+  async 'util: a primitive in ERR_INVALID_ARG_TYPE with globalThis.String replaced'(set) {
+    const EE = events(set);
+    const g = globalThis as unknown as Mod;
+    const saved = g.String;
+    g.String = () => 'GUEST';
+    try {
+      return message(() => new EE().on('x', 1));
+    } finally {
+      g.String = saved;
+    }
+  },
+
   async 'internal/v8/startup_snapshot: a validator error writes Error.stackTraceLimit as Node'(
     set,
   ) {
@@ -260,6 +341,12 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
   },
 };
 
+/**
+ * The real bindings' rows (rifty's observations; their Node-visible parts are Node's: parity
+ * `events/process-util-replaced`, `inspect-intrinsics-replaced`, `poison-all`).
+ */
+const EXPECTED: Readonly<Record<string, string>> = {};
+
 /** The process forwards' mutants: each changes one thing the real forward does per call. */
 function processMutants(): Record<string, Overrides> {
   const forward =
@@ -278,6 +365,15 @@ function processMutants(): Record<string, Overrides> {
         cached ??= activeProcess() as Mod;
         return real(method)(cached, args);
       };
+    },
+    'target from the cached registry entry': (method) =>
+      forward(method, (_p, args) => {
+        const cached = loadBuiltin('process') as Mod;
+        return ReflectApply(cached[method] as Fn, cached, args);
+      }),
+    'a live Reflect.apply': (method) => () => (...args) => {
+      const p = activeProcess() as Mod;
+      return Reflect.apply(p[method] as Fn, p, args);
     },
     'receiver dropped': (method) =>
       forward(method, (p, args) => ReflectApply(p[method] as Fn, undefined, args)),
@@ -395,6 +491,7 @@ describe('node:events bindings: every mutant changes a row the real bindings fix
       return out;
     };
     const real = await run(createNodeEventsSet());
+    expect(real).toEqual(EXPECTED);
     const killed: string[] = [];
     const survivors: string[] = [];
     for (const [name, overrides] of Object.entries(mutants)) {

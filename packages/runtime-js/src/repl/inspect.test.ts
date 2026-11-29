@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatArgs, formatNodeEvalPrintValue, inspect } from './inspect.ts';
+import { formatArgs, inspect } from './inspect.ts';
+import { formatNodeEvalPrintValue } from './node-eval-print.ts';
 
 describe('inspect', () => {
   it('formats primitives', () => {

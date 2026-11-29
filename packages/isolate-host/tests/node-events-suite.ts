@@ -276,12 +276,13 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     node: 'Unhandled error. ({ Symbol(a): 1 })\n',
   },
   // Node's events names a value by `inspect(value, { depth: -1 })` (MaxListeners warning,
-  // ERR_INVALID_ARG_TYPE): rifty's inspect counts no symbol keys (it prints none), and cannot see
-  // through a Proxy (Node inspects its target, no trap runs).
+  // ERR_INVALID_ARG_TYPE): rifty's inspect counts enumerable symbol keys as Node (first line equal)
+  // but cannot see through a Proxy (Node inspects its target, no trap runs), unless the realm's
+  // Proxy identity is installed.
   'inspect-past-depth-symbol-keys-proxy': {
-    owner: 'runtime-js/util-surface-completions (inspect of symbol keys; Proxy details)',
+    owner: 'runtime-js/format-inspect-proxy-traps (a Proxy past depth runs its ownKeys trap)',
     code: "const u = require('util');\nconsole.log(u.inspect({ [Symbol('a')]: 1 }, { depth: -1 }));\nlet ran = 0;\nconst p = new Proxy({}, { ownKeys() { ran++; throw new Error('trap'); } });\nconsole.log(u.inspect(p, { depth: -1 }), ran);\n",
-    rifty: '{}\n[Object] 1\n',
+    rifty: '[Object]\n[Object] 1\n',
     node: '[Object]\n{} 0\n',
   },
   // A host `EventTarget`'s brand is its prototype chain (variant A); Node reads

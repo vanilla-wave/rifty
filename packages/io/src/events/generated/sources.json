@@ -54,6 +54,9 @@
     "arguments",
     "undefined"
   ],
+  "epilogues": {
+    "events": "module.internals = { __proto__: null, kShapeMode };"
+  },
   "primordials": [
     "Array",
     "ArrayIsArray",

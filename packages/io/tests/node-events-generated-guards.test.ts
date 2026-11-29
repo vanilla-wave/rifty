@@ -81,4 +81,29 @@ describe('retireEventEmitterListeners', () => {
       own.map((s) => (s === guest ? 'guest' : (e as unknown as Record<symbol, unknown>)[s])),
     ).toEqual([false, 'guest']);
   });
+
+  it("an old-style constructor's own Symbol('shapeMode') defined before init is not Node's", () => {
+    const guest = Symbol('shapeMode');
+    const writes: unknown[] = [];
+    function Old(this: Record<symbol, unknown>) {
+      Object.defineProperty(this, guest, {
+        get: () => 'guest',
+        set: (v) => writes.push(v),
+        configurable: true,
+      });
+      (EventEmitter as unknown as (this: unknown) => void).call(this);
+    }
+    Old.prototype = Object.create(EventEmitter.prototype);
+    const o = new (Old as unknown as new () => InstanceType<typeof EventEmitter>)();
+    o.on('x', () => {});
+    retireEventEmitterListeners(o);
+    expect(writes).toEqual([]);
+    const own = Object.getOwnPropertySymbols(o).filter((s) => s.description === 'shapeMode');
+    expect(own.map((s) => (s === guest ? 'guest' : (o as unknown as Record<symbol, unknown>)[s]))).toEqual(['guest', false]);
+    // Never initialised (`Object.create(prototype)`): nothing to retire, as Node's removeAllListeners.
+    const bare = Object.create(EventEmitter.prototype) as InstanceType<typeof EventEmitter>;
+    expect(() => retireEventEmitterListeners(bare)).not.toThrow();
+    expect(Object.getOwnPropertySymbols(bare)).toEqual([]);
+  });
 });
+

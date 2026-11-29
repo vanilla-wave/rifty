@@ -51,6 +51,15 @@ export const PRELUDE = {
   // inspect.js defines Node's `inspect`/`format`; here rifty's (`util`), only `identicalSequenceRange` is Node's text.
   'internal/util/inspect': "const { inspect, format } = require('util');\n",
 };
+/**
+ * rifty lines run after a module's own text, in its scope (`loaderSource` epilogues): a module-local
+ * value io needs by identity, onto the module record only (`require(id)` keeps Node's exports).
+ * `kShapeMode`: `retireEventEmitterListeners` resets Node's own symbol, never a guest's
+ * `Symbol('shapeMode')` (PR #482 review round 2, nit 1).
+ */
+export const EPILOGUES = {
+  events: 'module.internals = { __proto__: null, kShapeMode };',
+};
 /** Upstream inputs outside the generated set (the bindings' contract). Anything else is drift. */
 const EXPECTED = {
   bindings: {
@@ -76,7 +85,7 @@ export async function buildNodeEvents(vendor = VENDOR, pins = PINS) {
     expected: EXPECTED,
   });
   const license = await vendored('LICENSE');
-  const printed = await transform(loaderSource('node-events', 'createNodeEvents', set), {
+  const printed = await transform(loaderSource('node-events', 'createNodeEvents', set, EPILOGUES), {
     format: 'esm',
     target: 'es2022',
     keepNames: true,
@@ -121,7 +130,10 @@ export default function createNodeEvents(
   internalBinding: (id: string) => unknown,
   bind: (id: string) => unknown,
   process: object,
-): (id: string) => unknown;
+): ((id: string) => unknown) & {
+  /** A loaded module's record; \`internals\` holds what its declared epilogue left (\`EPILOGUES\`). */
+  readonly moduleOf: (id: string) => { readonly internals?: Readonly<Record<string, unknown>> };
+};
 `;
 
 export async function generate(mode, { vendor = VENDOR, out = OUT, pins = PINS } = {}) {
@@ -138,6 +150,7 @@ export async function generate(mode, { vendor = VENDOR, out = OUT, pins = PINS }
         sources: built.sources,
         modules: Object.fromEntries(built.modules.map((m) => [m.id, m.kind])),
         ...built.found,
+        epilogues: EPILOGUES,
         primordials: built.primordials,
       },
       null,

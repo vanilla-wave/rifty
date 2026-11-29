@@ -17,6 +17,7 @@ import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
 import { installConsole, installRemoteSyncFs } from '@riftydev/runtime-js';
 import {
   applyNodeProcessTerminalBootstrap,
+  nodeProcessEnv,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import { setSyncMirror } from '@riftydev/vfs/internal';
@@ -46,7 +47,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   installBundleLocalBuffer();
 
   const c = readDevServerChildConfig();
-  const env = { ...(readKernelProcessSpec()?.env ?? globalThis.process.env) };
+  const env = nodeProcessEnv(readKernelProcessSpec()?.env ?? globalThis.process.env);
   const kernelIpc: KernelIpc = installRuntimeGlobals();
   applyNodeProcessTerminalBootstrap(globalThis.process, c.terminal);
   globalThis.process.env = env;

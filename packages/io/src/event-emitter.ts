@@ -5,7 +5,7 @@
  * `_eventsCount`): no-COI invocation retirement and silent teardown — both rifty actions with no
  * Node counterpart, so they emit no `'removeListener'`.
  */
-import { nodeEventsModule } from './events/bindings.ts';
+import { nodeEventsModule, realmShapeMode } from './events/bindings.ts';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -131,11 +131,8 @@ export function retireEventEmitterListeners(emitter: EventEmitterInstance): void
   if (state._events === undefined) return;
   state._events = { __proto__: null } as unknown as Store;
   state._eventsCount = 0;
-  // Node's `this[kShapeMode] = false` (events.js `removeAllListeners`). `init` sets `kShapeMode`
-  // during construction, before any other code can add an own property: the first own symbol
-  // described `shapeMode` is Node's, a guest's own `Symbol('shapeMode')` comes after it. (Not read
-  // from a fresh emitter: that would keep all of node:events in every bundle that retires one.)
-  const key = Object.getOwnPropertySymbols(emitter).find((k) => k.description === 'shapeMode');
+  // Node's `this[kShapeMode] = false` (events.js `removeAllListeners`), the symbol by identity.
+  const key = realmShapeMode();
   if (key !== undefined) (emitter as unknown as Record<symbol, boolean>)[key] = false;
 }
 
