@@ -337,7 +337,21 @@
     "fs-read-stream-chunk-ownership": "node",
     "fs-write-array-buffer-view-kinds": "node",
     "fs-async-write-buffer-moment": "node",
-    "fs-write-view-bytes-intrinsics": "node"
+    "fs-write-view-bytes-intrinsics": "node",
+    "stack-default-hook": "node",
+    "stack-header-lazy": "node",
+    "stack-capture-limit": "node",
+    "stack-guest-hooks": "node",
+    "stack-hook-stackback": "node",
+    "stack-hook-fallbacks": "node",
+    "stack-node-errors": "node",
+    "stack-node-errors-web": "node",
+    "stack-realms": "node",
+    "stack-vm-contexts": "node",
+    "throw-late-message": "node",
+    "throw-message-reassigned": "node",
+    "throw-message-reassigned-after-stack": "node",
+    "throw-node-error": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -670,7 +684,21 @@
     "fs-write-array-buffer-view-kinds": "node",
     "fs-async-write-buffer-moment": "node",
     "fs-write-view-bytes-intrinsics": "node",
-    "fs-write-shared-array-buffer-ownership": "node"
+    "fs-write-shared-array-buffer-ownership": "node",
+    "stack-default-hook": "node",
+    "stack-header-lazy": "node",
+    "stack-capture-limit": "node",
+    "stack-guest-hooks": "node",
+    "stack-hook-stackback": "node",
+    "stack-hook-fallbacks": "node",
+    "stack-node-errors": "node",
+    "stack-node-errors-web": "node",
+    "stack-realms": "node",
+    "stack-vm-contexts": "node",
+    "throw-late-message": "node",
+    "throw-message-reassigned": "node",
+    "throw-message-reassigned-after-stack": "node",
+    "throw-node-error": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -937,6 +965,20 @@
       "stdout": "",
       "stderr": "Error: Cannot find module 'left-pad'\nRequire stack:\n- <root>/main.js\n    at Object.<anonymous> (<root>/main.js:1:1) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '<root>/main.js' ]\n}\n\nNode.js v24.0.0\n",
       "exitCode": 1
-    }
+    },
+    "stack-default-hook": "node",
+    "stack-header-lazy": "node",
+    "stack-capture-limit": "node",
+    "stack-guest-hooks": "node",
+    "stack-hook-stackback": "node",
+    "stack-hook-fallbacks": "node",
+    "stack-node-errors": "node",
+    "stack-node-errors-web": "node",
+    "stack-realms": "node",
+    "stack-vm-contexts": "node",
+    "throw-late-message": "node",
+    "throw-message-reassigned": "node",
+    "throw-message-reassigned-after-stack": "node",
+    "throw-node-error": "node"
   }
 }

@@ -10,6 +10,10 @@ import {
   nodeFileVerdict,
   runNodeFileOracle,
 } from '../browser-unit/fixtures/node-file-programs.ts';
+import {
+  stackHookFatalPrograms,
+  stackHookPrograms,
+} from '../browser-unit/fixtures/stack-hook-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
 // ADR-0571 acceptance carrier, no-COI SDK host: one
@@ -19,7 +23,13 @@ import { expect, test } from './fixtures/test.ts';
 // tests/browser-unit/node-file-parity.spec.ts.
 
 const root = process.cwd().replaceAll('\\', '/');
-const programs = [...entryPrograms, ...builtinPrograms, ...fatalPrograms];
+const programs = [
+  ...entryPrograms,
+  ...builtinPrograms,
+  ...stackHookPrograms,
+  ...fatalPrograms,
+  ...stackHookFatalPrograms,
+];
 
 test('node <file> matches Node (no-COI SDK)', async ({ page }) => {
   test.setTimeout(900_000);

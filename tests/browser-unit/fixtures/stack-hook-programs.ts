@@ -1,0 +1,212 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import type { NodeFileProgram } from './node-file-programs.ts';
+
+// Contract backlog/runtime-js/realm-default-prepare-stack-trace (ADR-0581): what a
+// program observes about `Error.prepareStackTrace` and `stack` text, each row
+// `id<TAB>JSON` on stdout, against live Node through the ADR-0571 `node <file>`
+// carrier (COI Workbench, no-COI SDK, isolate guest).
+
+const PRELUDE = `'use strict';
+const P0 = Error.prepareStackTrace;
+const head = (s) => (typeof s === 'string' ? s.split('\\n')[0] : typeof s);
+const frames = (s) => (typeof s === 'string' ? s.split('\\n').length - 1 : -1);
+const desc = () => {
+  const d = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+  if (!d) return 'absent';
+  return { kind: 'value' in d ? 'data' : 'accessor', type: typeof d.value, name: d.value && d.value.name,
+    length: d.value && d.value.length, w: d.writable, e: d.enumerable, c: d.configurable };
+};
+class Late extends Error { constructor() { super(); this.message = 'late'; } }
+function row(id, fn) {
+  let v;
+  try { v = fn(); } catch (e) { v = 'THROW ' + (e && e.name) + ': ' + (e && e.message); }
+  console.log(id + '\\t' + JSON.stringify(v));
+}
+`;
+
+const program = (
+  name: string,
+  body: string,
+  extra: Record<string, string> = {},
+): NodeFileProgram => ({
+  name,
+  files: { 'main.js': `${PRELUDE}${body}`, ...extra },
+  argv: ['main.js'],
+});
+
+const stackbackDir = dirname(createRequire(import.meta.url).resolve('stackback/package.json'));
+/** stackback@0.0.2 (vitest → why-is-node-running): chains `Error.prepareStackTrace || its own`. */
+const stackback = Object.fromEntries(
+  ['package.json', 'index.js', 'formatstack.js'].map((file) => [
+    `node_modules/stackback/${file}`,
+    readFileSync(join(stackbackDir, file), 'utf8'),
+  ]),
+);
+
+export const stackHookPrograms: readonly NodeFileProgram[] = [
+  program(
+    'stack-default-hook',
+    `row('desc', desc);
+row('typeof', () => typeof Error.prepareStackTrace);
+row('proto', () => Object.getPrototypeOf(Error.prepareStackTrace) === Function.prototype);
+row('own-keys', () => Reflect.ownKeys(Error.prepareStackTrace).map(String));
+row('toString', () => String(Error.prepareStackTrace));
+row('call-empty', () => Error.prepareStackTrace(new Error('x'), []));
+row('call-object', () => Error.prepareStackTrace({ name: 'N', message: 'm', code: 'C' }, []));
+row('call-sites', () => {
+  let sites;
+  Error.prepareStackTrace = (_, s) => { sites = s; return ''; };
+  new Error('y').stack;
+  Error.prepareStackTrace = P0;
+  const out = P0(new Late(), sites).split('\\n');
+  return [out[0], out.length === sites.length + 1, out[1] === '    at ' + sites[0]];
+});
+row('stackTraceLimit', () => [Error.stackTraceLimit, Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit').enumerable]);
+`,
+  ),
+  program(
+    'stack-header-lazy',
+    `row('late-message', () => head(new Late().stack));
+row('vm-this-context', () => head(require('vm').runInThisContext('(L) => new L().stack')(Late)));
+row('late-message-defined', () => { class E extends Error { constructor() { super(); Object.defineProperty(this, 'message', { value: 'late', writable: true, configurable: true }); } } return head(new E().stack); });
+row('late-name', () => { const e = new Error('a'); e.name = 'Late'; return head(e.stack); });
+row('changed-before-access', () => { const e = new Error('a'); e.message = 'b'; return head(e.stack); });
+row('fixed-at-first-access', () => { const e = new Error('a'); e.stack; e.message = 'b'; return head(e.stack); });
+row('proto-toString-ignored', () => { const t = Error.prototype.toString; Error.prototype.toString = () => 'X'; try { return head(new Error('a').stack); } finally { Error.prototype.toString = t; } });
+row('own-toString-ignored', () => { const e = new Error('a'); e.toString = () => 'X'; return head(e.stack); });
+row('name-getter', () => { class M extends Error { get name() { return 'MyErr'; } } return head(new M('m').stack); });
+row('empty', () => new Error().stack.split('\\n')[0]);
+row('multiline', () => new Error('a\\nb').stack.split('\\n').slice(0, 2));
+row('aggregate-late', () => { const e = new AggregateError([], 'agg'); e.message = 'late'; return head(e.stack); });
+row('cause', () => head(new Error('a', { cause: new Error('c') }).stack));
+row('stack-set-first', () => { const e = new Error('a'); e.stack = 'mine'; return e.stack; });
+row('stack-desc', () => { const d = Object.getOwnPropertyDescriptor(new Error('x'), 'stack'); return ['value' in d ? 'data' : 'accessor', d.enumerable, d.configurable]; });
+row('hook-once', () => { let n = 0; Error.prepareStackTrace = (e, s) => { n++; return P0(e, s); }; try { const e = new Error('x'); e.stack; e.stack; return n; } finally { Error.prepareStackTrace = P0; } });
+row('hook-at-construct', () => { let n = 0; Error.prepareStackTrace = () => { n++; return 'h'; }; try { new Error('x'); return n; } finally { Error.prepareStackTrace = P0; } });
+`,
+  ),
+  program(
+    'stack-capture-limit',
+    `row('capture-object', () => { const o = {}; Error.captureStackTrace(o); return head(o.stack); });
+row('capture-named', () => { const o = { name: 'N', message: 'm' }; Error.captureStackTrace(o); return head(o.stack); });
+row('capture-late', () => { const o = {}; Error.captureStackTrace(o); o.message = 'late'; return head(o.stack); });
+row('capture-desc', () => { const o = {}; Error.captureStackTrace(o); const d = Object.getOwnPropertyDescriptor(o, 'stack'); return ['value' in d ? 'data' : 'accessor', d.enumerable, d.configurable]; });
+row('capture-fn', () => { function a() { const o = {}; Error.captureStackTrace(o, a); return o.stack; } return [head(a()), a().split('\\n')[1].includes(' a ')]; });
+row('capture-hook', () => { let n = 0; Error.prepareStackTrace = () => { n++; return 'h'; }; try { const o = {}; Error.captureStackTrace(o); const before = n; return [before, o.stack, n]; } finally { Error.prepareStackTrace = P0; } });
+row('limit-0', () => { const l = Error.stackTraceLimit; Error.stackTraceLimit = 0; let n; Error.prepareStackTrace = (e, s) => { n = s.length; return P0(e, s); }; try { return [new Late().stack, n]; } finally { Error.stackTraceLimit = l; Error.prepareStackTrace = P0; } });
+row('limit-2', () => { const l = Error.stackTraceLimit; Error.stackTraceLimit = 2; try { return frames(new Error('x').stack); } finally { Error.stackTraceLimit = l; } });
+row('limit-undefined', () => { const l = Error.stackTraceLimit; Error.stackTraceLimit = undefined; try { const e = new Error('x'); return [typeof e.stack, Object.hasOwn(e, 'stack')]; } finally { Error.stackTraceLimit = l; } });
+row('limit-deleted', () => { const l = Error.stackTraceLimit; delete Error.stackTraceLimit; try { const e = new Error('x'); return [typeof e.stack, Object.hasOwn(e, 'stack')]; } finally { Error.stackTraceLimit = l; } });
+`,
+  ),
+  program(
+    'stack-guest-hooks',
+    `row('assign', () => { const f = (e, s) => 'custom:' + s.length; Error.prepareStackTrace = f; try { return [new Error('x').stack.slice(0, 7), Error.prepareStackTrace === f, desc()]; } finally { Error.prepareStackTrace = P0; } });
+row('receiver', () => { let t; Error.prepareStackTrace = function () { t = this; return ''; }; try { new Error('x').stack; return t === Error; } finally { Error.prepareStackTrace = P0; } });
+row('callsites', () => { Error.prepareStackTrace = (_, s) => s; try { const s = new Error('x').stack; return [Array.isArray(s), typeof s[0].getFileName, typeof s[0].getLineNumber()]; } finally { Error.prepareStackTrace = P0; } });
+row('installed-after-construct', () => { const e = new Error('x'); Error.prepareStackTrace = () => 'after'; try { return e.stack; } finally { Error.prepareStackTrace = P0; } });
+row('hook-throws', () => { Error.prepareStackTrace = () => { throw new RangeError('h'); }; try { return new Error('x').stack; } finally { Error.prepareStackTrace = P0; } });
+row('nested', () => { Error.prepareStackTrace = () => 'outer(' + head(new Error('in').stack) + ')'; try { return new Error('x').stack; } finally { Error.prepareStackTrace = P0; } });
+row('chain', () => { const prev = Error.prepareStackTrace; Error.prepareStackTrace = (e, s) => 'W:' + prev(e, s); try { return head(new Late().stack); } finally { Error.prepareStackTrace = prev; } });
+row('chain-node-error', () => { const prev = Error.prepareStackTrace; Error.prepareStackTrace = (e, s) => 'W:' + prev(e, s); try { try { require('url').format(1); } catch (e) { return head(e.stack); } } finally { Error.prepareStackTrace = prev; } });
+row('restore', () => { const prev = Error.prepareStackTrace; Error.prepareStackTrace = () => 'x'; Error.prepareStackTrace = prev; return [Error.prepareStackTrace === P0, typeof prev, desc()]; });
+`,
+  ),
+  program(
+    'stack-hook-stackback',
+    `const stackback = require('stackback');
+row('callsites', () => { const sites = stackback(new Late()); return [sites.length > 0, typeof sites[0].getLineNumber]; });
+row('stack-after', () => { const e = new Late(); stackback(e); return head(e.stack); });
+row('own-toString', () => { const e = new Error('a'); e.toString = () => 'custom toString'; stackback(e); return head(e.stack); });
+row('node-error', () => { try { require('url').format(1); } catch (e) { stackback(e); return head(e.stack); } });
+row('restored', () => { stackback(new Error('x')); return [Error.prepareStackTrace === P0, desc()]; });
+`,
+    stackback,
+  ),
+  program(
+    'stack-hook-fallbacks',
+    `row('non-function', () => { Error.prepareStackTrace = 1; try { return [head(new Late().stack), Error.prepareStackTrace]; } finally { Error.prepareStackTrace = P0; } });
+row('undefined', () => { Error.prepareStackTrace = undefined; try { let n; try { require('url').format(1); } catch (e) { n = head(e.stack); } return [head(new Late().stack), n, desc()]; } finally { Error.prepareStackTrace = P0; } });
+row('deleted', () => { delete Error.prepareStackTrace; try { let n; try { require('url').format(1); } catch (e) { n = head(e.stack); } return [head(new Late().stack), n, desc()]; } finally { Object.defineProperty(Error, 'prepareStackTrace', { value: P0, writable: true, configurable: true, enumerable: false }); } });
+row('restored', () => [Error.prepareStackTrace === P0, head(new Late().stack)]);
+`,
+  ),
+  program(
+    'stack-node-errors',
+    `row('url-format', () => { try { require('url').format(1); } catch (e) { return [head(e.stack), e.code]; } });
+row('message-before-access', () => { try { require('url').format(1); } catch (e) { e.message = 'changed'; return head(e.stack); } });
+row('code-before-access', () => { try { require('url').format(1); } catch (e) { e.code = 'ERR_CHANGED'; return head(e.stack); } });
+row('fixed-at-first-access', () => { try { require('url').format(1); } catch (e) { e.stack; e.message = 'changed'; return head(e.stack); } });
+row('default-call', () => { try { require('url').format(1); } catch (e) { return P0(e, []); } });
+row('handwritten', () => { try { require('events').addAbortListener(1, () => {}); } catch (e) { return [head(e.stack), e.code]; } });
+`,
+  ),
+  program(
+    'stack-node-errors-web',
+    `const kIsNodeError = (e) => { for (let p = e; p; p = Object.getPrototypeOf(p)) for (const s of Object.getOwnPropertySymbols(p)) if (String(s) === 'Symbol(kIsNodeError)') return s; return null; };
+const caught = (fn) => { try { fn(); } catch (e) { return e; } };
+const errors = { url: caught(() => require('url').format(1)), decoder: caught(() => new TextDecoder('nope')), blob: caught(() => new Blob([], { endings: 'bad' })) };
+row('decoder', () => [head(errors.decoder.stack), errors.decoder.code]);
+row('decoder-fatal', () => { try { new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array([0xff])); } catch (e) { return [head(e.stack), e.code]; } });
+row('blob', () => [head(errors.blob.stack), errors.blob.code]);
+row('blob-message-before-access', () => { const e = caught(() => new Blob([], { endings: 'bad' })); e.message = 'changed'; return head(e.stack); });
+row('one-symbol', () => { const url = kIsNodeError(errors.url); return Object.entries(errors).map(([k, e]) => k + ':' + (kIsNodeError(e) === null ? 'none' : kIsNodeError(e) === url ? 'same' : 'other')); });
+`,
+  ),
+  program(
+    'stack-realms',
+    `const { Worker } = require('worker_threads');
+const worker = new Worker(\`
+  const { parentPort } = require('worker_threads');
+  class Late extends Error { constructor() { super(); this.message = 'late'; } }
+  const d = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+  parentPort.postMessage({ desc: d && [typeof d.value, d.value && d.value.name, d.writable, d.enumerable, d.configurable], late: new Late().stack.split('\\\\n')[0], posted: new Late() });
+  setTimeout(() => { throw new Late(); });
+\`, { eval: true });
+worker.on('message', (m) => { console.log('worker-desc\\t' + JSON.stringify(m.desc)); console.log('worker-late\\t' + JSON.stringify(m.late)); console.log('worker-posted\\t' + JSON.stringify(head(m.posted.stack))); });
+worker.on('error', (e) => console.log('worker-uncaught\\t' + JSON.stringify(head(e.stack))));
+`,
+  ),
+  program(
+    'stack-vm-contexts',
+    `const vm = require('vm');
+row('typeof', () => vm.runInNewContext('typeof Error.prepareStackTrace'));
+row('late', () => vm.runInNewContext('class E extends Error { constructor() { super(); this.message = "late"; } }; new E().stack.split("\\\\n")[0]'));
+row('hook', () => vm.runInNewContext('Error.prepareStackTrace = () => "ctx"; new Error("x").stack'));
+row('read-in-main', () => head(vm.runInNewContext('class E extends Error { constructor() { super(); this.message = "late"; } }; new E()').stack));
+row('main-hook', () => { const e = vm.runInNewContext('new Error("x")'); Error.prepareStackTrace = () => 'main'; try { return e.stack; } finally { Error.prepareStackTrace = P0; } });
+`,
+  ),
+];
+
+/** Uncaught errors whose header Node formats on first access: the fatal report (ADR-0571). */
+export const stackHookFatalPrograms: readonly NodeFileProgram[] = [
+  {
+    name: 'throw-late-message',
+    files: {
+      'main.js':
+        "class E extends Error {\n  constructor() {\n    super();\n    this.message = 'late';\n  }\n}\nthrow new E();\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'throw-message-reassigned',
+    files: { 'main.js': "const error = new Error('old');\nerror.message = 'new';\nthrow error;\n" },
+    argv: ['main.js'],
+  },
+  {
+    name: 'throw-message-reassigned-after-stack',
+    files: {
+      'main.js':
+        "const error = new Error('old');\nerror.stack;\nerror.message = 'new';\nthrow error;\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'throw-node-error',
+    files: { 'main.js': "require('url').format(1);\n" },
+    argv: ['main.js'],
+  },
+];
