@@ -51,7 +51,7 @@ const EXEC: Readonly<Record<string, Pin>> = {
   // `runtime-js/node-eval-work-queued-at-exit-runs`.
   'exit-in-tick': 't1,exit witness=before,p',
   // A tick queued in an `'exit'` listener runs: `distribution/isolate-host-natural-exit-listener-queued-work`.
-  'tick-in-exit-listener': 'exit,tick-in-exit',
+  'tick-in-exit-listener': 'exit,tick-in-exit,stat-ok',
   'review-map': 'c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2',
   'review-pipeline': 'c0,c1,got,c2,c3,c4,done,c5,c6,c7,c8,c9,c10,c11',
   'review-for-await': 'ita,tickaA,paA,itb,tickbA,pbA,end',

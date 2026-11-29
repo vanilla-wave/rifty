@@ -44,6 +44,7 @@ fixture's own form). Every file here backs a table cell, a cost or a ceiling lin
 | `proto/proto.cjs`, `proto/run.cjs` | candidate B emulated in guest code over the browser hosts (`NT_PROTO=1` in both specs) |
 | `proto/isolate-reentry.cjs` | candidate B's isolate half on bare isolated-vm 7.0.2: callback scope + host re-entry, `applySync` vs `apply` |
 | `postTask-starve-probe.mjs [chrome]` | (from the fresh review) a 100 000-hop user-blocking `postTask` chain against a due timer, a port message and a page message |
+| `spawn-runner.cjs` | `node <file>` as a `child_process.spawn` child (the node-file carrier's path); witness at close and 200 ms later (`NT_VIA=spawn` in the Workbench probe) |
 | `proto/gate-lose.cjs`, `proto/gate-prog.cjs` | the emulation's gate when it fires (`postTask` made to lose), under Node |
 | `rejection-fence-probe.mjs [chrome] [N] [fences]` | (from the fresh review) whether rifty-like turns (`MessageChannel` messages) behind a fence run after Chromium's `unhandledrejection` task; fresh Worker per trial |
 
@@ -125,7 +126,8 @@ hops let no due timer, port message or page message in, 108 and 148.
   `uncaught-handler-ticks` (a declared race). Node 300/300 each (load 10), `uncaught-handler-ticks`
   288/12; the fixture rows' lines re-checked against live Node 20/20.
 - `exit-in-tick` with a 0 ms timer beside it (dropped): `node -e` ran the timer after `exit()` in 4
-  of 8 runs (load 20–29, writes `before | before,p | before,p,timer`), the isolate `exec` 5/5.
+  of 8 runs (load 20–29; writes `before | before,p` 4, `before | before,p | before,p,timer` 4, so the
+  promise 8/8), the isolate `exec` 5/5.
 - `tick-in-exit-listener` first appended to `witness.txt` from the tick: under `node -e` the tick
   printed every time but the write landed 3 of 8 (load 9–16): the write dropped; Node 300/300 `exit`.
   On the SDK that first version ended without a status (`null`, 4 of 4 carrier runs); without the
@@ -155,3 +157,29 @@ hops let no due timer, port message or page message in, 108 and 148.
 - Every rerun recipe above was run once on main `b8008af5d` + this branch (oracle N=3, in-process
   N=1 over all 48 cases, isolate N=1, the browser probe specs N=1, the three Chromium probes on 148
   and 108, re-entry, gate); not the load run (lock).
+
+## Round 3 (outside review round 2, 2026-11-29)
+
+Load 0.7–7. Programs: `tick-in-exit-listener-fs.cjs` (now row 19), `tick-in-exit-listener-write.cjs` (round 1's row 19),
+`exit-listener-microtask-write.cjs`. Node (`node-oracle.sh 300`): `exit`; `exit | w=before`; `exit mt | w=before,mt`;
+`exit-in-tick` `t1 exit | w=before` — 300/300 each. The probe specs now read the witness back (SDK:
+`sandbox.fs.readFile`; Workbench shell: a later `node -e`; Workbench `NT_VIA=spawn`: `spawn-runner.cjs`) and the SDK
+key carries the completion's `status`.
+
+| program | SDK (5) | Workbench shell (3) | Workbench spawn (5) | isolate `runCode` / `exec` (5) |
+|---|---|---|---|---|
+| `exit-in-tick` | `t1,exit,p` exited 0, w=`before,p` | `t1,exit,p`, w=`before,p` 3/3 | `t1,exit,p`, w=`before` at close and 200 ms | (round 2) |
+| `tick-in-exit-listener` (no fs) | `exit` exited 0 | `exit,tick-in-exit` | `exit,tick-in-exit` | — |
+| `tick-in-exit-listener-fs` | `exit`, `status failed`, `exitCode null`, stderr empty | `exit,tick-in-exit` (no `stat-ok`) | the same | `exit,tick-in-exit,stat-ok` |
+| `tick-in-exit-listener-write` | `exit`, failed, null, w=`before` | `exit,tick-in-exit`, w=`before,tick` 2/3, `before` 1/3 | `exit,tick-in-exit`, w=`before` | `exit,tick-in-exit`; `exec` w=`before,tick` |
+| `exit-listener-microtask-write` | `exit` exited 0, w=`before` | `exit,mt`, w=`before,mt` 2/3, `before` 1/3 | `exit,mt`, w=`before` | `exit,mt`; `exec` w=`before,mt` |
+
+Workbench spawn path with a later independent `node -e` read from the shell (3 runs each):
+`exit-in-tick`, `exit-listener-microtask-write`, `tick-in-exit-listener-write` all `before` — the write
+is gone, not a stale view in the parent.
+
+In-process `node -e` (`RAW=1 inproc-probe.ts` on the generated `eval-tick-in-exit-listener`): stdout
+`exit\ntick-in-exit\n`, stderr empty, code 0. The node-file carrier with the stat row: no-COI `exit` /
+`exitCode: null` (3 runs), COI `exit,tick-in-exit` / 0 (2 runs). Findings filed:
+`distribution/no-coi-exit-listener-tick-crash`, `runtime-js/kernel-child-exit-writes-data-loss`,
+`distribution/no-coi-exit-microtask-dropped`.

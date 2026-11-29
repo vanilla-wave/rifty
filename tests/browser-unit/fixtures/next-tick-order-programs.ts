@@ -135,7 +135,8 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
   {
     name: 'tick-in-exit-listener',
     direct: true,
-    body: "process.on('exit', () => {\n  log('exit');\n  process.nextTick(() => log('tick-in-exit'));\n});\n",
+    // The tick touches fs: the no-COI SDK runs it after the command's teardown and crashes there.
+    body: "process.on('exit', () => {\n  log('exit');\n  process.nextTick(() => {\n    log('tick-in-exit');\n    require('node:fs').statSync('.');\n    log('stat-ok');\n  });\n});\n",
     node: 'exit',
   },
   {

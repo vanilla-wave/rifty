@@ -435,7 +435,11 @@
       "stderr": "",
       "exitCode": 0
     },
-    "next-tick-tick-in-exit-listener": "node"
+    "next-tick-tick-in-exit-listener": {
+      "stdout": "exit\n",
+      "stderr": "",
+      "exitCode": null
+    }
   },
   "COI": {
     "entry-facts": "node",

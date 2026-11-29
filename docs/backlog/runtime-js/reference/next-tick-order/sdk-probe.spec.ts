@@ -1,6 +1,7 @@
 // Throwaway (copied to tests/no-coi/zz-ntprobe.spec.ts to run, never committed): every program N times
 // on the no-COI SDK (`createSandbox`, `project.run('node <file>')`). Writes NT_OUT.
-// NT_PROTO=1: each under proto/run.cjs (candidate B emulation).
+// NT_PROTO=1: each under proto/run.cjs (candidate B emulation). A program that writes witness.txt:
+// removed before each run, read back after it; every key carries the completion's `status`.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './fixtures/test.ts';
@@ -41,15 +42,20 @@ test('nextTick order probe (no-COI SDK)', async ({ page }) => {
         await sandbox.fs.writeFile('/nt/package.json', '{}\n');
         for (const [f, src] of protoFiles) await sandbox.fs.writeFile(`/nt/proto/${f}`, src);
         const project = sandbox.project({ root: '/nt' });
-        for (const [f] of files) {
+        for (const [f, src] of files) {
           out[f] = {};
+          const witness = src.includes('witness.txt');
           for (let i = 0; i < N; i++) {
+            if (witness) await sandbox.fs.rm('/nt/witness.txt').catch(() => {});
             const done = await project.run(`node ${proto}${f}`).completion;
+            const w = witness
+              ? ` w=${await sandbox.fs.readFile('/nt/witness.txt', 'utf8').catch(() => 'absent')}`
+              : '';
             const err =
               done.exitCode === 0
                 ? ''
                 : ` stderr: ${done.stderr.trim().split('\n').slice(0, 3).join(' | ')}`;
-            const key = `${done.stdout.trim().split('\n').join(',')} [exit ${done.exitCode}]${err}`;
+            const key = `${done.stdout.trim().split('\n').join(',')} [exit ${done.exitCode} status ${done.status}]${w}${err}`;
             out[f][key] = (out[f][key] ?? 0) + 1;
           }
         }
