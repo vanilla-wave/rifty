@@ -26,16 +26,16 @@ it at every one of those samples:
 - the PR #500 external review (round 1, 2026-11-29): RSS 768–853 MiB at the `report()` check,
   586–670 MiB after the dispose; a worker built from before PR #488 (`fcb7bbb31^1`) the same
   (930 / 747 MiB);
-- the probe's `rss=1` mode (the `retire` frame held back so the worker can be sampled), pdf alone:
-  981 MiB at the `retire`, 712 MiB 200 ms after the exit frame (isolate disposed), 708 MiB after a
-  full `gc()` of the worker's heap; kept alive, it grows by ~90–100 MiB per further `exec` (994 MiB
-  after the 4th) — smoke run at load 3.45; the re-measure: the reference README, W7.
+- the probe's `rss=1` mode (the `retire` frame held back so the worker can be sampled; reference
+  README §The worker retires, W7, kept runs): pdf 979 MiB at the `retire`, 710 MiB 200 ms after the
+  exit frame (isolate disposed), 705 MiB after a full `gc()` of the worker's heap; xlsx 879 / 690 /
+  685; kept alive, the worker grows by 95–130 MiB per further `exec` (pdf 705 → 1 274 MiB after six).
 
 So any sample retires it; the check has existed since the pool was introduced (`641a3b4ed`,
 2026-11-19) — not a regression of #488.
 
-Cost per serial `exec` (medians, the probe, kept runs): the consumer's `spawn()` 18–19 ms alone
-(53–62 ms at 8), on its thread; the bundle's compile 108–114 ms CPU (a new process has no code
+Cost per serial `exec` (medians, the probe, kept runs): the consumer's `spawn()` 18–22 ms alone
+(24–36 ms at 4, 47–49 at 8; round 2), on its thread; the bundle's compile 108–114 ms CPU (a new process has no code
 cache) against 2.7–3.7 ms for the other calls of a worker in a round. Not measured: macOS or
 Linux arm64; where the retained ~700 MiB lives (allocator retention vs live memory) and whether it
 returns (`malloc_trim`).

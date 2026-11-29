@@ -371,13 +371,13 @@ bounds:
 | | macOS | Linux (arm64 VM) | Linux x64 (WSL2) |
 |---|---|---|---|
 | artifact | 18.9 MiB | | 18.9 MiB |
-| `registerTemplate`, first / the same bytes again | 377 / 7 ms | 970 / 9 ms | 734–791 / 12–13 ms (3 processes, one at load 5.6) |
+| `registerTemplate`, first / the same bytes again | 377 / 7 ms | 970 / 9 ms | 734–791 / 12–13 ms (3 processes) |
 | the template's budget (on top of `maxFsBytes`) | 97 433 506 (92.9 MiB) | | |
-| `createSandbox({ template })` | 91 ms | 147 ms | 154 [144–179–179] ms, n 15; 2nd process 151 |
+| `createSandbox({ template })` | 91 ms | 147 ms | 154 [146–178–178] / 154 [144–179–179] ms, n 15 each, two processes |
 | an idle sandbox in your process (heap + ArrayBuffers) | 86 MiB | 86 MiB | 86.3 MiB |
-| host `writeFile` 10 KiB / `list('/node_modules')` | 113 / 0.03 ms | 148 / 0.04 ms | 170 [165–188] / 0.03 ms, n 15; 2nd 165 / 0.03 |
-| warm `exec`: empty file / pdf / docx / pptx / xlsx generator | 596 / 763 / 757 / 880 / 1 007 ms | 1 405 / 1 201 / 2 041 / 1 224 / 1 403 ms | 1 729 / 2 086 / 2 069 / 2 044 / 2 500 ms, n 15 each, p95 2 085 / 2 786 / 2 300 / 2 429 / 2 655; 2nd process 1 710 / 2 045 / 2 030 / 2 030 / (xlsx: the machine's load rose to 11.8, discarded); a 3rd at load 5.6 (discarded) 1 669 / 1 981 / 1 980 / 1 902 / 2 348 |
-| your process during one `exec` (pdf): peak over idle / longest event-loop stall | 406 MiB / 80 ms | 157 MiB / 122 ms | 129 MiB / 214 ms |
+| host `writeFile` 10 KiB / `list('/node_modules')` | 113 / 0.03 ms | 148 / 0.04 ms | 168 [162–181] and 170 [165–188] / 0.03 ms, n 15 each |
+| warm `exec`: empty file / pdf / docx / pptx / xlsx generator | 596 / 763 / 757 / 880 / 1 007 ms | 1 405 / 1 201 / 2 041 / 1 224 / 1 403 ms | 1 646 / 1 967 / 1 927 / 1 923 / 2 345 and 1 729 / 2 086 / 2 069 / 2 044 / 2 500 ms, n 15 each, two processes (rest of the machine 0.6 / 1.4 cores), p95 1 740 / 2 008 / 1 962 / 2 071 / 2 474 in the first; other passes discarded by the rule (rest 2.1–3.7, load rose to 11.8) |
+| your process during one `exec` (pdf): peak over idle / longest event-loop stall | 406 MiB / 80 ms | 157 MiB / 122 ms | 129–196 MiB / 214–271 ms (two processes) |
 | 4 sandboxes running pdf at once, 10 rounds: `exec` median / max, workers' RSS peak | 1 657 / 1 999 ms, 2.4 GiB | 2 638 / 3 235 ms, 2.3 GiB | 3 789 [3 072–4 559–5 056] ms, n 40; workers 2.4 GiB, your process 1.4 GiB |
 | 8 at once: the same | 2 931 / 3 551 ms, 4.3 GiB | 6 000 / 8 039 ms, 2.9 GiB | 5 972 [4 520–7 065–7 436] ms, n 80; workers 4.5 GiB, your process 2.2 GiB. Without RSS sampling (paired, 5 rounds): 5 635 and 5 528 ms, n 40 each |
 | pdf alone, the same script (15 rounds) | | | 2 148 [1 959–2 324–2 324] ms; paired without / with RSS sampling: 1 989, 1 948 / 1 962, 1 958 |
