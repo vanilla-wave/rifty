@@ -34,4 +34,25 @@ Error.prepareStackTrace = (_e, sites) => sites[0].getFunctionName() + ':' + site
 process.stdout.write(String(make().stack));`);
     expect(out).toBe('f:6');
   });
+
+  // Review round 3, N1: the rest of the projection's path.
+  const OFFSET_FN = `const make = runInThisContext('(function f() {\\n  return new Error("in");\\n})', { filename: '/virtual/c d.js', lineOffset: 4 });`;
+  it('a replaced Array.from: every projected CallSite is handed to the hook', () => {
+    const out = run(`${OFFSET_FN}
+const count = () => { Error.prepareStackTrace = (_e, s) => s.length; const n = make().stack; Error.prepareStackTrace = undefined; return n; };
+const before = count();
+Array.from = () => [];
+process.stdout.write(String(count() === before && before > 0));`);
+    expect(out).toBe('true');
+  });
+
+  it('a replaced String.prototype.startsWith / RegExp.prototype.exec / Number: positions stay', () => {
+    const out = run(`${OFFSET_FN}
+String.prototype.startsWith = () => false;
+RegExp.prototype.exec = () => null;
+globalThis.Number = () => { throw new Error('poisoned Number'); };
+Error.prepareStackTrace = (_e, sites) => sites[0].getFunctionName() + ':' + sites[0].getLineNumber() + ':' + sites[0].getScriptNameOrSourceURL();
+process.stdout.write(String(make().stack));`);
+    expect(out).toBe('f:6:/virtual/c d.js');
+  });
 });

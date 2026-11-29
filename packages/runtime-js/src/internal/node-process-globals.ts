@@ -31,6 +31,12 @@ const ErrorPrimordial = Error;
 export interface NodeProcessGlobalsRestore {
   readonly unrestored: string | null;
   readonly retire: boolean;
+  /**
+   * The value (or accessors) of an Error slot that could not be put back, e.g.
+   * `Error.prepareStackTrace = f; Object.freeze(Error)`: a later in-place process would
+   * observe this process's value. Only attributes or extensibility lost: null.
+   */
+  readonly lostValue: string | null;
 }
 
 export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcessGlobalsRestore {
@@ -52,6 +58,7 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
   return () => {
     let unrestored: string | null = null;
     let retire = false;
+    let lostValue: string | null = null;
     for (const [key, descriptor] of errorSlots) {
       const now = reflectGetOwnPropertyDescriptorPrimordial(ErrorPrimordial, key);
       if (sameDescriptor(now, descriptor)) continue;
@@ -59,7 +66,9 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
         descriptor === undefined
           ? reflectDeletePropertyPrimordial(ErrorPrimordial, key)
           : reflectDefinePropertyPrimordial(ErrorPrimordial, key, descriptor);
-      if (!restored) retire = true;
+      if (restored) continue;
+      retire = true;
+      if (!sameValue(now, descriptor)) lostValue ??= `Error.${key}`;
     }
     if (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial)) retire = true;
     for (const [key, descriptor] of prior) {
@@ -76,8 +85,14 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
       !reflectDefinePropertyPrimordial(globalThis, 'require', mirror)
     )
       unrestored ??= 'require';
-    return { unrestored, retire };
+    return { unrestored, retire, lostValue };
   };
+}
+
+/** Same presence and value (or accessors), attributes aside. */
+function sameValue(a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) {
+  if (a === undefined || b === undefined) return a === b;
+  return a.value === b.value && a.get === b.get && a.set === b.set;
 }
 
 /** The whole descriptor: value or accessors and every attribute. */

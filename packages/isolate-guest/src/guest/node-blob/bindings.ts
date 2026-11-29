@@ -140,6 +140,7 @@ const types = {
 };
 
 const captureStackTrace = Error.captureStackTrace;
+const ErrorLimit = Error as { stackTraceLimit?: unknown };
 const readableStreamGap = (): never => {
   throw notImplemented(
     'isolate-host.ReadableStream',
@@ -153,7 +154,8 @@ function validateDictionary(value: unknown, name: string): void {
       ...args: unknown[]
     ) => Error;
     const error = new Err(name, 'a dictionary', value);
-    captureStackTrace(error, validateDictionary);
+    // Node's `hideStackFrames` wrapper: frames from the caller, only while there is a limit.
+    if (ErrorLimit.stackTraceLimit) captureStackTrace(error, validateDictionary);
     throw error;
   }
 }

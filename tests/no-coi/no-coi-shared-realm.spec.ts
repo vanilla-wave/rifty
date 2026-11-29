@@ -89,6 +89,23 @@ console.log('L|frozen ' + Object.isFrozen(Error) + ' ' + new Error('x').stack);
 console.log('L|slot ' + typeof d.value + ' ' + d.value.name + ' ' + d.writable);
 console.log('L|frozen ' + Object.isFrozen(Error) + ' ' + new Error('next').stack.split('\\n')[0]);
 `,
+  'freeze-only.mjs': "Object.freeze(Error);\nconsole.log('L|froze');\n",
+  'both-freeze-only.mjs': `import { execFileSync } from 'node:child_process';
+for (const name of ['freeze-only.mjs', 'later-stack.mjs']) process.stdout.write(execFileSync(process.execPath, [name]));
+`,
+  // What the slot restore does not cover (review round 3, N4): the next process reads them.
+  'error-shapes.mjs': `const capture = Error.captureStackTrace;
+Error.captureStackTrace = function guestCapture(o) { return capture(o); };
+Object.defineProperty(Error, Symbol.hasInstance, { value: () => true, configurable: true });
+Error.guestStatic = 1;
+Object.freeze(Error.prototype);
+console.log('L|set');
+`,
+  'read-shapes.mjs': `console.log('L|captureStackTrace ' + Error.captureStackTrace.name);
+console.log('L|hasInstance ' + ({} instanceof Error));
+console.log('L|guestStatic ' + typeof Error.guestStatic);
+console.log('L|prototypeFrozen ' + Object.isFrozen(Error.prototype));
+`,
   // Node's side of the compound line: the same two processes, one after the other.
   'both.mjs': `import { execFileSync } from 'node:child_process';
 for (const name of ['hook-freeze.mjs', 'later-stack.mjs']) process.stdout.write(execFileSync(process.execPath, [name]));
@@ -568,4 +585,58 @@ test('a later node in the same command after the realm retired is refused loudly
   expect(compound.worker, label).toBe('replaced');
   expect(rifty[1]!.worker, label).toBe('retained');
   expect(rows(rifty[1]!.stdout), label).toEqual(rows(native[1]!.stdout));
+});
+
+// Declared (review round 3, S1; owner backlog distribution/no-coi-node-process-realm): a node
+// that froze Error without changing a slot's value is followed in the same line by the next
+// in-place node as on main; that node sees the frozen Error (Node: a fresh one). The realm
+// retires after the command, so the next command is fresh.
+test('a later node in the same command after only a frozen Error runs, seeing it frozen', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const steps: Step[] = [
+    { argv: ['both-freeze-only.mjs'], line: 'node freeze-only.mjs && node later-stack.mjs' },
+    file('later-stack.mjs'),
+  ];
+  const native = await nativeOracle(steps);
+  const rifty = await runRifty(page, steps);
+  const label = `vs Node ${process.version}\n${JSON.stringify({ native, rifty }, null, 2)}`;
+  expectSameStatus(rifty[0]!, native[0]!, steps[0]!, label);
+  expect(rows(native[0]!.stdout), label).toEqual([
+    'L|froze',
+    'L|slot function ErrorPrepareStackTrace true',
+    'L|frozen false Error: next',
+  ]);
+  // Declared: the second process runs in the frozen realm.
+  expect(rows(rifty[0]!.stdout), label).toEqual([
+    'L|froze',
+    'L|slot function ErrorPrepareStackTrace false',
+    'L|frozen true Error: next',
+  ]);
+  expect(rifty[0]!.worker, label).toBe('replaced');
+  expect(rows(rifty[1]!.stdout), label).toEqual(rows(native[1]!.stdout));
+});
+
+// Declared (review round 3, N4; owner backlog distribution/no-coi-node-process-realm): what
+// the restore does not cover reaches the next command's node; Node starts fresh.
+test('Error shapes the restore does not cover reach the next node', async ({ page }) => {
+  test.setTimeout(120_000);
+  const steps = [file('error-shapes.mjs'), file('read-shapes.mjs')];
+  const native = await nativeOracle(steps);
+  const rifty = await runRifty(page, steps);
+  const label = `vs Node ${process.version}\n${JSON.stringify({ native, rifty }, null, 2)}`;
+  expectSameRealm(rifty, label);
+  expect(rows(native[1]!.stdout), label).toEqual([
+    'L|captureStackTrace captureStackTrace',
+    'L|hasInstance false',
+    'L|guestStatic undefined',
+    'L|prototypeFrozen false',
+  ]);
+  expect(rows(rifty[1]!.stdout), label).toEqual([
+    'L|captureStackTrace guestCapture',
+    'L|hasInstance true',
+    'L|guestStatic number',
+    'L|prototypeFrozen true',
+  ]);
 });

@@ -575,7 +575,9 @@
       "stdout": "set-then-read\t[false,\"undefined\",\"dm\"]\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "stack-hide-frames-limit-deleted": "node",
+    "stack-url-capture-order": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -1156,7 +1158,9 @@
       "stdout": "set-then-read\t[false,\"undefined\",\"dm\"]\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "stack-hide-frames-limit-deleted": "node",
+    "stack-url-capture-order": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -1528,6 +1532,12 @@
     },
     "stack-domexception-message": {
       "stdout": "set-then-read\t[true,\"AbortError: x\",\"x\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hide-frames-limit-deleted": "node",
+    "stack-url-capture-order": {
+      "stdout": "limit-set-while-formatting\t[\"ERR_INVALID_ARG_TYPE\",false]\n",
       "stderr": "",
       "exitCode": 0
     }

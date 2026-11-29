@@ -37,16 +37,27 @@ const apply = Reflect.apply;
 const WeakSetPrototypeHas = WeakSet.prototype.has;
 const WeakSetPrototypeAdd = WeakSet.prototype.add;
 const FunctionPrototypeBind = Function.prototype.bind;
+const ArrayIsArray = Array.isArray;
+const ArrayFrom = Array.from;
+const StringCtor = String;
+const NumberCtor = Number;
+const NumberParseInt = Number.parseInt;
+const StringFromCharCode = String.fromCharCode;
+const StringPrototypeLastIndexOf = String.prototype.lastIndexOf;
+const StringPrototypeSlice = String.prototype.slice;
+const StringPrototypeStartsWith = String.prototype.startsWith;
+const RegExpPrototypeExec = RegExp.prototype.exec;
+const HEX_RE = /^[0-9A-F]+$/;
 
 /** A trace with every offset-identity CallSite handed out as its projection. */
 export function projectTrace(trace: unknown): unknown {
-  if (!Array.isArray(trace)) return trace;
+  if (!ArrayIsArray(trace)) return trace;
   let projected: unknown[] | undefined;
   for (let index = 0; index < trace.length; index++) {
     const site: unknown = trace[index];
     const next = projectCallSite(site);
     if (next === site) continue;
-    projected ??= Array.from(trace);
+    projected ??= ArrayFrom(trace) as unknown[];
     projected[index] = next;
   }
   return projected ?? trace;
@@ -122,11 +133,11 @@ function shiftColumn(
 
 /** Native serialization with the identity location rewritten; zero omitted, negatives printed. */
 function projectedToString(identity: ScriptIdentity, target: CallSiteLike): string {
-  const text = String(target.toString());
+  const text = StringCtor(target.toString());
   const line = target.getLineNumber();
   const column = target.getColumnNumber();
   const raw = `${identity.url}:${line}:${column}`;
-  const at = text.lastIndexOf(raw);
+  const at = apply(StringPrototypeLastIndexOf, text, [raw]) as number;
   // Unknown shape: keep the visible identity rather than guess a position.
   if (typeof line !== 'number' || typeof column !== 'number' || at < 0) return text;
   const shiftedLine = line + identity.lineOffset;
@@ -136,15 +147,15 @@ function projectedToString(identity: ScriptIdentity, target: CallSiteLike): stri
     location += `:${shiftedLine}`;
     if (shiftedColumn !== 0) location += `:${shiftedColumn}`;
   }
-  return text.slice(0, at) + location + text.slice(at + raw.length);
+  return `${apply(StringPrototypeSlice, text, [0, at])}${location}${apply(StringPrototypeSlice, text, [at + raw.length])}`;
 }
 
 function parseIdentity(url: unknown): ScriptIdentity | undefined {
-  if (typeof url !== 'string' || !url.startsWith(SCHEME)) return undefined;
-  const match = IDENTITY_RE.exec(url);
+  if (typeof url !== 'string' || !apply(StringPrototypeStartsWith, url, [SCHEME])) return undefined;
+  const match = apply(RegExpPrototypeExec, IDENTITY_RE, [url]) as RegExpExecArray | null;
   if (!match) return undefined;
-  const lineOffset = Number(match[1]);
-  const columnOffset = Number(match[2]);
+  const lineOffset = NumberCtor(match[1]);
+  const columnOffset = NumberCtor(match[2]);
   const filename = decodeFilename(match[3] ?? '');
   const own = match[4] === undefined ? undefined : decodeFilename(match[4]);
   return {
@@ -171,7 +182,24 @@ export function encodeFilename(filename: string): string {
 }
 
 function decodeFilename(encoded: string): string {
-  return encoded.replace(/%u([0-9A-F]{4})|%([0-9A-F]{2})/g, (_, wide?: string, narrow?: string) =>
-    String.fromCharCode(Number.parseInt(wide ?? narrow ?? '', 16)),
-  );
+  // A loop, not a regex `replace`: `RegExp.prototype[Symbol.replace]` reads a guest's `exec`.
+  let out = '';
+  for (let i = 0; i < encoded.length; i++) {
+    const char = encoded[i] as string;
+    const wide = char === '%' && encoded[i + 1] === 'u';
+    const digits = wide ? 4 : 2;
+    const hex = apply(StringPrototypeSlice, encoded, [
+      i + (wide ? 2 : 1),
+      i + (wide ? 2 : 1) + digits,
+    ]) as string;
+    if (
+      char === '%' &&
+      hex.length === digits &&
+      apply(RegExpPrototypeExec, HEX_RE, [hex]) !== null
+    ) {
+      out += StringFromCharCode(NumberParseInt(hex, 16));
+      i += (wide ? 1 : 0) + digits;
+    } else out += char;
+  }
+  return out;
 }

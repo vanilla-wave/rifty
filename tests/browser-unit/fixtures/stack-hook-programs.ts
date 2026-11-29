@@ -262,6 +262,20 @@ row('restored', () => readHeaders(buildNodeErrors()));
 `,
   ),
   program(
+    // Review round 3, N6: Node's HideStackFramesError builds with the limit at 0 and the
+    // hideStackFrames wrapper re-captures only while there is a limit.
+    'stack-hide-frames-limit-deleted',
+    `row('blob-dictionary', () => { const l = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit'); delete Error.stackTraceLimit; try { new Blob([], 1); } catch (e) { return [typeof e.stack, String(e.stack).split('\\n').length, head(e.stack), Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit')]; } finally { Object.defineProperty(Error, 'stackTraceLimit', l); } });
+`,
+  ),
+  program(
+    // Review round 3, N3: the url copy builds its message before \`super()\` (fork A), so
+    // frames are captured after a guest getter the message reads (Node: before).
+    'stack-url-capture-order',
+    `row('limit-set-while-formatting', () => { const l = Error.stackTraceLimit; const fn = function f() {}; Object.defineProperty(fn, 'name', { get() { Error.stackTraceLimit = 0; return 'f'; } }); try { require('url').format(fn); return 'no throw'; } catch (e) { return [e.code, e.stack.split('\\n').length > 1]; } finally { Error.stackTraceLimit = l; } });
+`,
+  ),
+  program(
     // A getter in the slot: Node's callback reads it twice per format, V8 once.
     'stack-hook-getter',
     `row('reads', () => { let n = 0; Object.defineProperty(Error, 'prepareStackTrace', { get() { n++; return P0; }, configurable: true }); try { new Error('x').stack; return n; } finally { Object.defineProperty(Error, 'prepareStackTrace', { value: P0, writable: true, configurable: true, enumerable: false }); } });

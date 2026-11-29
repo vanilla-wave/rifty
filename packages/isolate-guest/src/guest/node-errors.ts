@@ -28,6 +28,10 @@ const isArray = Array.isArray;
 const NumberIsInteger = Number.isInteger;
 const MathAbs = Math.abs;
 const StringCtor = String;
+const ErrorLimitTarget = Error;
+const getOwnPropertyDescriptorOf = Reflect.getOwnPropertyDescriptor;
+const isExtensible = Reflect.isExtensible;
+const hasOwn = Object.hasOwn;
 const defineProperty = Object.defineProperty;
 const deleteProperty = Reflect.deleteProperty;
 type Message = (...args: never[]) => string;
@@ -74,8 +78,23 @@ function nodeError(Base: ErrorBase, key: string, message: Message, formatted: bo
   return NodeError;
 }
 /** Node's `makeNodeErrorForHideStackFrame`: what a `hideStackFrames` validator throws. */
+/** Node's `isErrorStackTraceLimitWritable` (not building a snapshot). */
+function isErrorStackTraceLimitWritable(): boolean {
+  const desc = getOwnPropertyDescriptorOf(ErrorLimitTarget, 'stackTraceLimit');
+  if (desc === undefined) return isExtensible(ErrorLimitTarget);
+  return hasOwn(desc, 'writable') ? desc.writable === true : desc.set !== undefined;
+}
 function hideStackFramesError(Err: new (...args: never[]) => Error, Base: ErrorBase) {
   return class HideStackFramesError extends Err {
+    // Node: frames come from the `hideStackFrames` wrapper; built with the limit at 0.
+    constructor(...args: never[]) {
+      if (isErrorStackTraceLimitWritable()) {
+        const limit = (ErrorLimitTarget as { stackTraceLimit?: unknown }).stackTraceLimit;
+        (ErrorLimitTarget as { stackTraceLimit?: unknown }).stackTraceLimit = 0;
+        super(...args);
+        (ErrorLimitTarget as { stackTraceLimit?: unknown }).stackTraceLimit = limit;
+      } else super(...args);
+    }
     // biome-ignore lint/complexity/useLiteralKeys: as `nodeError`
     override get ['constructor']() {
       return Base;

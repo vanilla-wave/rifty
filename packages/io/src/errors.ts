@@ -3,13 +3,21 @@
  * (so the gap is loud, not silent). The `feature` argument should follow
  * `module.method` form (e.g. `'fs.watch'`).
  */
+const defineOwnProperty = Object.defineProperty;
+
 export class NotImplementedError extends Error {
   readonly feature: string;
 
   constructor(feature: string, hint?: string) {
     const detail = hint ? ` (${hint})` : '';
     super(`Not implemented: ${feature}${detail}`);
-    this.name = 'NotImplementedError';
+    // Defined, not assigned: a guest's frozen `Error.prototype` makes `name` read-only there.
+    defineOwnProperty(this, 'name', {
+      value: 'NotImplementedError',
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
     this.feature = feature;
   }
 }

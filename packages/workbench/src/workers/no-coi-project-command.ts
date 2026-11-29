@@ -78,6 +78,7 @@ export async function runNoCoiProjectCommand(
 ): Promise<ToolchainCommandResult> {
   let requiresTermination = false;
   let retireRealm = false;
+  let lostErrorSlot: string | null = null;
   let failed = false;
   let failure: unknown;
   let registryFailure: unknown;
@@ -206,12 +207,13 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    // A process of this command already left an Error slot the realm cannot put back:
-    // a later in-place process would start with it (Node: fresh). Loud, not dirty.
-    if (retireRealm)
+    // An earlier process of this command left an Error slot's value the realm cannot put
+    // back: this process would observe it (Node: fresh). Loud rather than wrong. Lost
+    // attributes or extensibility only (a frozen `Error`) run on, as main did (declared).
+    if (lostErrorSlot !== null)
       throw new NotImplementedError(
         'no-coi.nodeAfterRetiredRealm',
-        'an earlier node process in this command changed Error.prepareStackTrace or Error.stackTraceLimit and froze Error; run the next node as its own command',
+        `an earlier node process in this command changed ${lostErrorSlot} and made it impossible to put back (a frozen or sealed Error); run this node as its own command`,
       );
     const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval');
     const settled = await runInPlace(entry, argv, execArgv, ctx).then(
@@ -222,6 +224,7 @@ export async function runNoCoiProjectCommand(
     // A changed Error slot that cannot go back (a frozen `Error`): the program's status
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;
+    lostErrorSlot ??= restored?.lostValue ?? null;
     const unrestored = restored?.unrestored ?? null;
     if (unrestored !== null) {
       // A non-configurable binding or non-extensible globalThis: only a new realm returns it.
