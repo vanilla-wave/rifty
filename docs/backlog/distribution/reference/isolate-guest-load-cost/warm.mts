@@ -3,8 +3,8 @@
 //   node warm.mts <abs dist dir A> <abs dist dir B> [n]   (a dist dir = packages/isolate-host/dist,
 //   another build's copied beside it with its own guest.js)
 const [baseDir, newDir, nArg] = process.argv.slice(2);
-const base = await import(baseDir + '/index.js');
-const neu = await import(newDir + '/index.js');
+const base = await import(`${baseDir}/index.js`);
+const neu = await import(`${newDir}/index.js`);
 const n = Number(nArg ?? 240);
 const time = async (m) => {
   const t = performance.now();
@@ -16,8 +16,8 @@ for (let i = 0; i < 20; i++) {
   await time(base);
   await time(neu);
 }
-const a = [],
-  b = [];
+const a = [];
+const b = [];
 for (let i = 0; i < n / 2; i++) {
   // triples, alternating: A B A / B A B
   if (i % 2 === 0) {
