@@ -21,8 +21,10 @@ const flag = (name) => {
 // `--repeat N --limits a,b,…`: instead of the table, N runs of each file at each `memoryLimitMb`,
 // counting the runs that did not keep their files (the reliable limit, not one bisection).
 const repeat = Number(flag('--repeat') ?? 0);
-// `--concurrent N`: N sandboxes run pdf.cjs at once, 10 rounds: latency and the workers' RSS.
+// `--concurrent N [--rounds R]`: N sandboxes run pdf.cjs at once, R rounds (10): latency, reruns
+// (`poolReruns`) and the workers' RSS.
 const concurrent = Number(flag('--concurrent') ?? 0);
+const rounds = Number(flag('--rounds') ?? 10);
 // `default` (0): no `memoryLimitMb`, the sandbox's own default.
 const limits = (flag('--limits') ?? '')
   .split(',')
@@ -33,7 +35,7 @@ const [artifactPath, gens = fileURLToPath(new URL('../tests/fixtures/template', 
 if (artifactPath === undefined)
   throw new Error('usage: measure-template.mjs <artifact> [generators dir]');
 if (typeof gc !== 'function') throw new Error('run with node --expose-gc');
-const { createSandbox, registerTemplate } = await import('../dist/index.js');
+const { createSandbox, poolReruns, registerTemplate } = await import('../dist/index.js');
 const MiB = 2 ** 20;
 const median = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
 const time = async (fn) => {
@@ -94,23 +96,38 @@ row('idle sandbox, your process', `${((mem() - base) / 4 / MiB).toFixed(1)} MiB`
 await Promise.all(idle.map((s) => s.destroy()));
 
 if (concurrent > 0) {
-  const { execFileSync } = await import('node:child_process');
+  const { execFile } = await import('node:child_process');
+  // Async: a blocking `ps` (~0.1–0.5 s on a loaded Linux host) starved the runs it measures.
   const workersRss = () =>
-    execFileSync('ps', ['-A', '-o', 'ppid=,rss='], { encoding: 'utf8' })
-      .split('\n')
-      .map((l) => l.trim().split(/\s+/).map(Number))
-      .filter(([parent]) => parent === process.pid)
-      .reduce((n, [, rss]) => n + rss, 0) / 1024;
+    new Promise((resolve) =>
+      execFile('ps', ['-A', '-o', 'ppid=,rss=,args='], { encoding: 'utf8' }, (_, out = '') =>
+        resolve(
+          out
+            .split('\n')
+            .map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
+            // Workers only: not this `ps` itself, a child of this process too.
+            .filter((m) => m && Number(m[1]) === process.pid && m[3].includes('child.js'))
+            .reduce((n, m) => n + Number(m[2]), 0) / 1024,
+        ),
+      ),
+    );
   const boxes = await Promise.all(Array.from({ length: concurrent }, () => open()));
   const pdf = readFileSync(join(gens, 'pdf.cjs'));
   for (const b of boxes) await b.writeFile('/workspace/pdf.cjs', pdf);
   let peakRss = 0;
+  let sampling = false;
   const sampler = setInterval(() => {
-    peakRss = Math.max(peakRss, workersRss());
+    if (sampling) return;
+    sampling = true;
+    void workersRss().then((mb) => {
+      peakRss = Math.max(peakRss, mb);
+      sampling = false;
+    });
   }, 50);
   const lat = [];
   let lost = 0;
-  for (let round = 0; round < 10; round++)
+  const rerunsBefore = poolReruns();
+  for (let round = 0; round < rounds; round++)
     await Promise.all(
       boxes.map(async (b) => {
         const t = performance.now();
@@ -120,8 +137,9 @@ if (concurrent > 0) {
       }),
     );
   clearInterval(sampler);
+  const reruns = poolReruns() - rerunsBefore;
   console.log(
-    `${concurrent} at once, 10 rounds: exec median ${ms(median(lat))}, max ${ms(Math.max(...lat))}, lost ${lost}/${lat.length}, workers' RSS peak ${peakRss.toFixed(0)} MiB`,
+    `${concurrent} at once, ${rounds} rounds: exec median ${ms(median(lat))}, max ${ms(Math.max(...lat))}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, workers' RSS peak ${peakRss.toFixed(0)} MiB`,
   );
   await Promise.all(boxes.map((b) => b.destroy()));
   process.exit(0);
