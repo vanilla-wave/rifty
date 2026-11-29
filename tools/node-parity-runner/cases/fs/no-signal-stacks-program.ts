@@ -5,7 +5,7 @@
  * row is origin/main's (measured `d57f31f18`, PR #494, 2026-11-29) but four, where the body is now
  * Node's (one read body, with or without a signal — review round 3, R3-1): `readFile` and
  * `promises.readFile` of a missing path fail in their open (`openPreflight` from `before`, main:
- * inside `readFileSync`), and `promises.readFile`/`promises.writeFile` of a number are refused at the
+ * inside `readFileSync`; so the `rejection-fs-enoent` fatal row's runtime frames too), and `promises.readFile`/`promises.writeFile` of a number are refused at the
  * call (`ERR_INVALID_ARG_TYPE`, as Node; main: `EBADF` / a code-less `TypeError`). A name's bundler
  * suffix prints as `#` (stable across builds); a frame that is neither main's nor Node's order, or a
  * new bundler-chosen name, turns it red.
