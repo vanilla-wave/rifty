@@ -271,7 +271,8 @@ export async function inNode(
     }
     const r = spawnSync(process.execPath, [programFile(p), ...args], {
       cwd: dir,
-      env: {},
+      // A program's `spawn('node')` runs this Node; else libuv's default `/usr/bin:/bin` (also `kill`).
+      env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin` },
       stdio: [stdin, 'pipe', 'pipe'],
       encoding: 'utf8',
       timeout: ORACLE_TIMEOUT_MS,
