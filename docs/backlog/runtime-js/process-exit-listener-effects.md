@@ -30,7 +30,10 @@ child                                              node v24.16.0                
 Isolate host (ADR-0557) @ 1d3fc3c43, `node -e` v24.16.0:
 `process.on('exit', () => { process.exitCode = 0 }); throw new Error('x')` →
 host exit 1, Node 0 (both print the error). Compat ⚠️
-`docs/public/compat/isolate-host.md`.
+`docs/public/compat/isolate-host.md`. Since PR #486 round 3 the isolate host takes Node's status there
+(`exitCode ?? 1` as the fatal's `'exit'` listeners left it; a listener's throw after `exit(n)`: n) — corpus
+`exit-listener-exit-code-after-fatal`, `exit-listener-throw-after-exit`; left there: the throw's missing `[eval]:1`
+header and `'uncaughtException'` routing. The browser hosts are unchanged (the probe above).
 
 Compat ⚠️ `docs/public/compat/process.md` "Throw from an `'exit'` listener"
 and "Fatal throw with an `'exit'` listener that sets `exitCode`" (a

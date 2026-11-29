@@ -207,6 +207,31 @@ export function setKernelDrainHook(hook: KernelDrainHook | null): void {
   drainHook = hook;
 }
 
+/**
+ * The status of a child whose entry threw a non-exit error: Node's fatal status,
+ * `exitCode ?? 1` as the fatal's `'exit'` listeners left it. Registered by the
+ * runtime; without one (or a value outside 0..255) it is 1.
+ */
+export type KernelFatalStatusHook = () => number;
+
+let fatalStatusHook: KernelFatalStatusHook | null = null;
+
+/** Register the fatal-status hook (idempotent replace; `null` unregisters). */
+export function setKernelFatalStatusHook(hook: KernelFatalStatusHook | null): void {
+  fatalStatusHook = hook;
+}
+
+function fatalStatus(hook: KernelFatalStatusHook | null | undefined): number {
+  try {
+    const code = hook?.();
+    return typeof code === 'number' && Number.isInteger(code) && code >= 0 && code <= 255
+      ? code
+      : 1;
+  } catch {
+    return 1;
+  }
+}
+
 /** Test-only accessor — current drain hook value. */
 export function getKernelDrainHook(): KernelDrainHook | null {
   return drainHook;
@@ -330,6 +355,8 @@ export interface EntryLifecycleDeps {
   runEntry(entry: WorkerEntryDescriptor): Promise<void>;
   /** Sink for the failure stack/message — the worker's stderr port. */
   writeStderr(bytes: Uint8Array): void;
+  /** A non-exit throw's status (absent: 1). */
+  readonly fatalStatus?: KernelFatalStatusHook | null;
 }
 
 interface InternalEntryLifecycleDeps extends EntryLifecycleDeps {
@@ -370,7 +397,7 @@ async function runEntryLifecycleInternal(
     if (isRiftyProcessExit(err)) {
       code = err.exitCode;
     } else {
-      code = 1;
+      code = fatalStatus(deps.fatalStatus);
       const message = err instanceof Error ? `${err.stack ?? err.message}\n` : `${String(err)}\n`;
       try {
         deps.writeStderr(STDIO_ENCODER.encode(message));
@@ -526,6 +553,7 @@ export function installWorkerEntry(
       },
       preEntryHook,
       drainHook,
+      fatalStatus: fatalStatusHook,
       runEntry,
       writeStderr: (bytes) => {
         stderr.write(bytes);

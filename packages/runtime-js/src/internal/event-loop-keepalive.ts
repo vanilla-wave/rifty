@@ -13,7 +13,7 @@
  * matrix).
  */
 
-import { setKernelDrainHook } from '@riftydev/kernel';
+import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
 import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
   dispatchUncaughtException,
@@ -21,6 +21,7 @@ import {
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
   nodeFatalReportInstalled,
+  readActiveProcessFatalStatus,
   readNodeProcessTerminal,
   takeUndispatchedRethrow,
   terminateFatal,
@@ -581,4 +582,6 @@ export function installEventLoopKeepalive(): void {
   installUnhandledRejectionTrap();
   installUnhandledErrorTrap();
   setKernelDrainHook(() => awaitDrain());
+  // A kernel child's entry throw ends with Node's fatal status, not always 1.
+  setKernelFatalStatusHook(readActiveProcessFatalStatus);
 }

@@ -33,6 +33,11 @@ Its declared stream cells are this item's: a stream written in an `'exit'` liste
 its output (the microtask runs after the terminal; Node emits synchronously), and a stream first piped there flows
 (Node's fresh stream has `kSync` set and only buffers).
 
+A refused step latches nothing (PR #486 review round 3, not worse than `main`): Node's `resume()` sets
+`resumeScheduled` before its refused tick, so a later `push` after `_exiting` is cleared emits no `'data'`;
+`process._exiting = true; const r = new (require('stream').Readable)({ read() {} }); r.on('data', (d) => console.log('d', String(d)));
+process._exiting = false; r.push('a')` → Node prints nothing, `main` and this branch `d a`.
+
 Open: the order of a `Readable` step against promise jobs is not measured against Node; the iterator would have
 to pull as Node's before the steps can move. Tick-vs-microtask order belongs to PR #491 (branch `t3/next-tick-order-as-node`, not merged:
 today's streams schedule through `queueMicrotask` in ~10 places, `nextTick` only in `writable.ts`); the Node stream-source

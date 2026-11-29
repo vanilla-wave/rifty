@@ -502,8 +502,11 @@ process.on('exit', () => { queueMicrotask(() => { fs.writeFileSync('late', '1');
         "process.on('exit', () => process.nextTick(() => { require('fs').writeFileSync('t', '1'); process.exit(3) }))",
       'urtick.js':
         "const fs = require('fs'); process.on('unhandledRejection', () => { fs.appendFileSync('r', '1'); process.nextTick(() => Promise.reject(new Error('again'))) }); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+      // A fatal's status is the 'exit' listeners' exitCode, as Node (PR #486 round 3; was 1).
+      'fatal.js':
+        "require('fs').writeFileSync('w', '1'); process.on('exit', () => { process.exitCode = 5 }); throw new Error('x')",
     },
-    runs: [['rej.js'], ['ur.js'], ['code.js'], ['once.js'], ['tick.js'], ['urtick.js']],
+    runs: [['rej.js'], ['ur.js'], ['code.js'], ['once.js'], ['tick.js'], ['urtick.js'], ['fatal.js']],
   },
   {
     label: 'missing module',
@@ -640,27 +643,6 @@ describe('declared: the run ends where runCode does, with its file outcome (comp
       }
     },
   );
-  const STATUS: Record<string, { code: string; node: number; here: number }> = {
-    'process.exitCode set by an exit listener after an uncaught throw: 1 where Node exits 5': {
-      code: "require('fs').writeFileSync('w', '1'); process.on('exit', () => { process.exitCode = 5 }); throw new Error('x')",
-      node: 5,
-      here: 1,
-    },
-  };
-  for (const [label, { code, node, here }] of Object.entries(STATUS)) {
-    carrier(`${label}; the files are Node's`, async () => {
-      const o = nodeSequence([{ files: { 's.js': code }, run: ['s.js'] }])[0];
-      expect(o?.exitCode).toBe(node);
-      const sb = await createSandbox();
-      try {
-        await sb.writeFile('s.js', code);
-        expect((await sb.exec('s.js')).exitCode).toBe(here);
-        expect(await tree(sb)).toEqual(o?.files);
-      } finally {
-        await sb.destroy();
-      }
-    });
-  }
 });
 
 describe('nothing of the guest runs after its run has ended (ADR-0568 §3)', () => {

@@ -343,6 +343,18 @@ function naturalExitState(process: unknown): NodeProcessExitLike {
   return exit;
 }
 
+/**
+ * The active process's fatal status, Node's `exitCode ?? 1`: as the fatal's `'exit'`
+ * listeners left it, else as it stands (a throw no fatal handled); 1 without a process.
+ */
+export function readActiveProcessFatalStatus(): number {
+  const active = lifecycleTarget(undefined);
+  if (active === null) return 1;
+  const fatal = active.exit.fatalExitCode;
+  const code = fatal === null ? Reflect.get(active.process as object, 'exitCode') : fatal;
+  return typeof code === 'number' ? toUint8ExitCode(code) : 1;
+}
+
 /** A fatal's status as Node reads it (`exitCode` after its `'exit'`); null when none began. */
 export function readNodeProcessFatalExitCode(process: unknown): number | undefined | null {
   return exitStateOf(process)?.fatalExitCode ?? null;

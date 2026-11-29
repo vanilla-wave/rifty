@@ -385,6 +385,23 @@ export const CORPUS: readonly Row[] = [
     label: 'exit-listener-clears-exiting-flag-natural',
     code: "process.on('exit', (c) => console.log('exit', c)); console.log(process._exiting); process.on('exit', () => { console.log(process._exiting); process._exiting = 0; process.nextTick(() => console.log('tick', process._exiting)) })",
   },
+  // A throw no fatal terminal took ends with Node's fatal status, `exitCode ?? 1` (PR #486
+  // review round 3; was always 1).
+  {
+    label: 'exit-listener-throw-after-exit',
+    code: "process.on('exit', () => { throw new Error('t') }); process.exit(3)",
+    evalError: true,
+  },
+  {
+    label: 'exit-listener-exit-code-after-fatal',
+    code: "process.on('exit', () => { process.exitCode = 5 }); throw new Error('x')",
+    evalError: true,
+  },
+  {
+    label: 'exiting-set-exit-code-then-throw',
+    code: "process._exiting = true; process.exitCode = 5; throw new Error('t')",
+    evalError: true,
+  },
   {
     label: 'next-tick-non-function',
     code: "try { process.nextTick(5) } catch (e) { console.log(e.name, e.code, e.message) } process.on('exit', () => { try { process.nextTick() } catch (e) { console.log(e.code, e.message) } })",
