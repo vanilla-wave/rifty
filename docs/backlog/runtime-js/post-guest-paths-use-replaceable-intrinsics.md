@@ -5,7 +5,7 @@ title: Runtime lifecycle work after guest code uses guest-replaceable intrinsics
 created: 2026-11-18
 why: The drain, keepalive and exit paths call `Map.prototype.get`, `Function.prototype.bind`, `Promise.prototype.constructor` and `process.emit` through the live globals, so guest code can change or hang its own run's outcome.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/runtime-js/src/builtins/host-async-keepalive.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts]
+code: [packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts]
 ---
 
 ## Context
@@ -69,18 +69,13 @@ there (in-process, SDK, isolate = Node). `ERR_INVALID_ARG_TYPE` (`internal/node-
 with `Object.assign`, `Object.is`, `JSON.stringify`.
 
 Host-async hold (PR #485 review round 1, finding 5; measured 2026-11-29, Linux x64, `runCode` of
-`fb9823ebd`, Node v24.16.0, `moduleBytes` = `packages/isolate-host/tests/fixtures/wasm/module-bytes.cjs`):
-`hold()` in `builtins/host-async-keepalive.ts` calls the captured `Promise.prototype.then` on the
-native promise, which still runs SpeciesConstructor through the guest's `Promise[Symbol.species]`;
-a throw there lands in `catch { return value }`, so no ref is taken.
-`let reads = 0; Object.defineProperty(Promise, Symbol.species, { configurable: true, get() { if (reads++ === 0) throw new Error('species'); return Promise; } }); (async () => { await WebAssembly.compile(moduleBytes({ functions: 4000, adds: 1000 })); console.log('settled'); })();`
-→ stdout empty, exit 0 (3/3); Node `settled`, exit 0 — the silent early end, from `hold` alone (the
-getter throws only at its first read, `hold`'s). A species value that is not a Promise constructor
-(`function C(executor) { executor(() => {}, () => {}); }`) makes `WebAssembly.compile(bytes)` return
-a `C` (`instanceof Promise` false; Node true). A throwing or `C` species with no WebAssembly at all
-(`console.log('x')`, a timer) already exits 1 where Node exits 0: the runtime's other `then` paths
-above. The same `hold` runs on the browser hosts (Blob reads, WebAssembly, SubtleCrypto); not
-measured in a browser. Not pinned in `guest-seam.test.ts` `BROKEN_RUNTIME`.
+`fb9823ebd`, Node v24.16.0): `hold()` ran SpeciesConstructor through the guest's
+`Promise[Symbol.species]` — a getter throwing at its first read gave stdout empty, exit 0 (Node
+`settled`), a non-Promise species made `WebAssembly.compile` return a non-Promise. Fixed in the
+same PR (round 2: an own `constructor: undefined` on the internal native promise; accounting row
+`species 0 1 true true`, browser case `webassembly-species-untouched`). What remains is this item's
+class: a throwing or non-Promise species exits 1 where Node exits 0 even with no WebAssembly
+(`console.log('x')`, a timer) — the runtime's other `then` paths.
 
 Store transport on the browser hosts (PR #469, measured 2026-11-26 with
 `tools/node-parity-runner/cases/fs/write-view-bytes-patched-intrinsics.case.ts` as a `node <file>`

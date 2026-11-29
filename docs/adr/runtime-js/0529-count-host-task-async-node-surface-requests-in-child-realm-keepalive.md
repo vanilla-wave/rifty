@@ -111,6 +111,11 @@ Precedents add one class each on the same seam: ADR-0158 (fetch), ADR-0446
   Every host: a `WebAssembly.compile`/`instantiate` call V8 settles inside itself (no non-empty
   TypedArray/ArrayBuffer source, a `Module`, non-object imports) is not held — no host task to
   count, and the copy put its settle one microtask past Node's (§1 (−) now only for held calls).
+  The decision is taken from the arguments before the call: V8 copies the bytes before guest
+  code runs inside it (an `options.builtins` getter), so a hold can only be extra (a getter that
+  throws: one microtask of order), never missing; a missing argument reads as `undefined`, not an
+  `Array.prototype` index. `hold` runs no guest code: an own
+  `constructor: undefined` on the internal native promise keeps `then` off `Promise[Symbol.species]`.
 
 - 2026-11-26 — `fs.promises` and the fs callbacks leave §3: they settle in their own host
   turns now, as Node's threadpool round trip (`runtime-js/fs-callbacks-io-turn`, PR #468), each

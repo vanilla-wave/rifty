@@ -12,6 +12,9 @@ type Construct = new (...args: unknown[]) => object;
 const promiseThen = Promise.prototype.then;
 const reflectApply = Reflect.apply;
 const reflectConstruct = Reflect.construct;
+const defineProperty = Object.defineProperty;
+// Null prototype: defining it reads nothing the guest can poison.
+const OWN_UNDEFINED = { __proto__: null, value: undefined } as PropertyDescriptor;
 // Realm primordials for host Blob reads (guest patches cannot reach them).
 const streamPrototype = typeof ReadableStream === 'function' ? ReadableStream.prototype : undefined;
 const readerPrototype =
@@ -43,10 +46,15 @@ const originals = new WeakMap<object, object>();
 const isObject = (value: unknown): value is object =>
   (typeof value === 'object' || typeof value === 'function') && value !== null;
 
-/** One ref until the native promise settles; returns the tracked copy (rejection stays unhandled if unobserved). */
+/**
+ * One ref until the native promise settles; returns the tracked copy (rejection stays unhandled
+ * if unobserved). No guest code runs here: the native promise is never handed out, so an own
+ * `constructor: undefined` makes `then`'s SpeciesConstructor take `%Promise%` without a lookup.
+ */
 function hold<T>(value: T): T {
   let tracked: T;
   try {
+    defineProperty(value, 'constructor', OWN_UNDEFINED);
     tracked = reflectApply(promiseThen, value, [
       (result: unknown) => {
         keepaliveUnref();
@@ -89,8 +97,11 @@ function holdMethod(
   counts: (self: unknown, args: unknown[]) => boolean,
 ): void {
   wrapMethod(owner, name, (original, self, args) => {
+    // Before the call: inside it guest code can run (a compile's `options.builtins` getter)
+    // and detach or shrink the bytes V8 already copied into its job.
+    const held = counts(self, args);
     const result = reflectApply(original, self, args);
-    return counts(self, args) ? hold(result) : result;
+    return held ? hold(result) : result;
   });
 }
 
@@ -115,9 +126,13 @@ function compilesOnHost(source: unknown): boolean {
   }
   return false;
 }
+/** Argument `i` as V8 sees it: a missing one is `undefined`, never an `Array.prototype` index. */
+const arg = (args: unknown[], i: number): unknown => (i < args.length ? args[i] : undefined);
 /** `instantiate(bytes, imports)`: V8 rejects a non-object `imports` inside the call. */
-const instantiatesOnHost = (_self: unknown, args: unknown[]): boolean =>
-  (args[1] === undefined || isObject(args[1])) && compilesOnHost(args[0]);
+const instantiatesOnHost = (_self: unknown, args: unknown[]): boolean => {
+  const imports = arg(args, 1);
+  return (imports === undefined || isObject(imports)) && compilesOnHost(arg(args, 0));
+};
 
 /** Proxy a global constructor; `X.prototype.constructor === X` stays true, as in Node. */
 function wrapConstructor(
@@ -294,7 +309,7 @@ export function installHostAsyncKeepalive(
   const always = (): boolean => true;
   const wasm = target.WebAssembly;
   if (wasm !== undefined) {
-    holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(args[0]));
+    holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(arg(args, 0)));
     holdMethod(wasm, 'instantiate', instantiatesOnHost);
   }
   const subtle = target.SubtleCrypto?.prototype;

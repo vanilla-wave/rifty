@@ -58,6 +58,42 @@ const ROWS: readonly { readonly id: string; readonly code: string }[] = [
     const step = () => WebAssembly.compile(tiny).then(() => (++n < 1000 ? step() : console.log('chain', n)));
     step();`,
   },
+  // Guest code inside the call (ADR-0529 2026-11-29): V8 copies the bytes, then reads
+  // `options.builtins`, a guest getter that can detach or shrink them while the job is running.
+  {
+    id: 'compile(bytes, options) whose builtins getter detaches the bytes',
+    code: `const b = moduleBytes(${BIG});
+    WebAssembly.compile(b, { get builtins() { b.buffer.transfer(); return []; } })
+      .then((m) => console.log('compiled', m instanceof WebAssembly.Module));`,
+  },
+  {
+    id: 'instantiate(bytes, imports, options) whose builtins getter detaches the bytes',
+    code: `const b = moduleBytes(${BIG});
+    WebAssembly.instantiate(b, {}, { get builtins() { b.buffer.transfer(); return []; } })
+      .then(({ instance }) => console.log('instantiated', typeof instance.exports.last));`,
+  },
+  {
+    id: 'compile(resizable ArrayBuffer) whose builtins getter resizes it to 0',
+    code: `const src = moduleBytes(${BIG});
+    const rb = new ArrayBuffer(src.length, { maxByteLength: src.length });
+    new Uint8Array(rb).set(src);
+    WebAssembly.compile(rb, { get builtins() { rb.resize(0); return []; } })
+      .then((m) => console.log('compiled', m instanceof WebAssembly.Module));`,
+  },
+  {
+    id: 'a failing compile nobody subscribed to, its builtins getter detaching the bytes',
+    code: `const b = moduleBytes({ ...${BIG}, invalidLast: true });
+    WebAssembly.compile(b, { get builtins() { b.buffer.transfer(); return []; } });`,
+  },
+  {
+    // The hold's decision reads the call's arguments: a missing one is `undefined` to V8, never
+    // an `Array.prototype` index a guest defined.
+    id: 'instantiate(bytes) with a guest Array.prototype[1] getter',
+    code: `Object.defineProperty(Array.prototype, 1, { configurable: true, get() { return 5; }, set(v) { Object.defineProperty(this, 1, { value: v, writable: true, enumerable: true, configurable: true }); } });
+    const p = WebAssembly.instantiate(moduleBytes(${BIG}));
+    delete Array.prototype[1];
+    p.then(({ instance }) => console.log('instantiated', typeof instance.exports.last));`,
+  },
   // Equal to Node before the hold too: V8 settles the Module overload inside the call (not held);
   // the 6-byte and one-function compiles settled inside the drain's idle window (now held).
   {
@@ -209,7 +245,18 @@ console.log('held', [
   () => WebAssembly.instantiate(tiny, {}),
   () => WebAssembly.instantiate(new WebAssembly.Module(tiny)),
   () => WebAssembly.compile(5),
-].map(delta).join(' '));`;
+].map(delta).join(' '));
+// No guest code in the hold (ADR-0529 2026-11-29): a held call reads no \`Promise[Symbol.species]\`
+// and returns a real Promise whatever the species.
+const species = Object.getOwnPropertyDescriptor(Promise, Symbol.species);
+let reads = 0;
+function NotAPromise(executor) { executor(() => {}, () => {}); }
+Object.defineProperty(Promise, Symbol.species, { configurable: true, get() { reads += 1; return NotAPromise; } });
+const before = refs();
+const held = WebAssembly.compile(tiny);
+const seen = [reads, refs() - before, held instanceof Promise, Object.getPrototypeOf(held) === Promise.prototype];
+Object.defineProperty(Promise, Symbol.species, species);
+console.log('species', seen.join(' '));`;
 
 describe('the guest holds its own WebAssembly calls (ADR-0529 accounting)', () => {
   it('sandbox exec', async () => {
@@ -218,7 +265,7 @@ describe('the guest holds its own WebAssembly calls (ADR-0529 accounting)', () =
       await sb.writeFile(FILE, source(ACCOUNTING));
       const r = await sb.exec(FILE);
       expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({
-        stdout: 'held 1 1 0 0\n',
+        stdout: 'held 1 1 0 0\nspecies 0 1 true true\n',
         stderr: '',
         exitCode: 0,
       });
@@ -230,7 +277,7 @@ describe('the guest holds its own WebAssembly calls (ADR-0529 accounting)', () =
   it('runCode', async () => {
     const r = await runCode(source(ACCOUNTING));
     expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({
-      stdout: 'held 1 1 0 0\n',
+      stdout: 'held 1 1 0 0\nspecies 0 1 true true\n',
       stderr: '',
       exitCode: 0,
     });

@@ -177,6 +177,34 @@ step().catch((e) => fail('digest-chain', e));
   },
   { name: 'webassembly-settle-order', source: wasmSettleOrderSource },
   {
+    // Guest code inside the call: V8 copied the bytes, then the getter detaches them (ADR-0529 2026-11-29).
+    name: 'webassembly-compile-options-detach',
+    source: `${report}${wasmBytes}WebAssembly.compile(bytes, { get builtins() { bytes.buffer.transfer(); return []; } })
+  .then((m) => done('compile-options-detach', m instanceof WebAssembly.Module), (e) => fail('compile-options-detach', e));
+`,
+  },
+  {
+    name: 'webassembly-instantiate-options-resize',
+    source: `${report}${wasmBytes}const rb = new ArrayBuffer(bytes.length, { maxByteLength: bytes.length });
+new Uint8Array(rb).set(bytes);
+WebAssembly.instantiate(rb, {}, { get builtins() { rb.resize(0); return []; } })
+  .then(({ instance }) => done('instantiate-options-resize', typeof instance.exports.f), (e) => fail('instantiate-options-resize', e));
+`,
+  },
+  {
+    // The hold reads no `Promise[Symbol.species]` and returns a real Promise.
+    name: 'webassembly-species-untouched',
+    source: `${report}${wasmBytes}const species = Object.getOwnPropertyDescriptor(Promise, Symbol.species);
+let reads = 0;
+function NotAPromise(executor) { executor(() => {}, () => {}); }
+Object.defineProperty(Promise, Symbol.species, { configurable: true, get() { reads += 1; return NotAPromise; } });
+const held = WebAssembly.compile(bytes);
+const seen = [reads, held instanceof Promise];
+Object.defineProperty(Promise, Symbol.species, species);
+held.then(() => done('species', seen.join(',')), (e) => fail('species', e));
+`,
+  },
+  {
     name: 'webassembly-compile-rejects',
     source: `${report}WebAssembly.compile(new Uint8Array([0, 0x61, 0x73, 0x6d, 2, 0, 0, 0]))
   .then(() => done('compile-rejects', 'resolved'), (e) => done('compile-rejects', e.name));
