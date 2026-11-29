@@ -31,7 +31,7 @@ const whens = [
       const ac = new AbortController();
       const r = await new Promise((res) => {
         run(p, { encoding: 'utf8', signal: ac.signal }, (e, v) =>
-          res(e ? e.code : 'ok' + (v === undefined ? '' : ':' + v)),
+          res(e ? e.code : `ok${v === undefined ? '' : `:${v}`}`),
         );
         sch(ac);
       });
