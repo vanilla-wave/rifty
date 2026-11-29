@@ -223,7 +223,7 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
     интересного/полезного можем дать и что оно будет стоить, через скилл grill-me обсудим.» — the
     manager's reading: «подключение хоста» = host function calls from the guest; started: branch
     `t3/isolate-host-functions-fit`, PR #483; discussed and answered
-     2026-11-29, goal `epics/isolate-host-guest-calls-host-functions`.
+    2026-11-29, goal `epics/isolate-host-guest-calls-host-functions`.
   - Landed since (`gh pr view`, 2026-11-29): PR #489 and #488 merged — the bundle's two pool defects
     (stdin write error; admission at template scale, macOS re-measure left:
     `distribution/isolate-host-pool-rerun-at-template-scale`); #485 (async WebAssembly held to
