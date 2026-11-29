@@ -189,6 +189,20 @@ bundle binds its own). A guest replacing `globalThis.Promise` breaks the run aft
 (`node-program-lifecycle.ts:109`, exit 1, no stdout) and W, and every later command of an SDK
 sandbox — `runtime-js/post-guest-paths-use-replaceable-intrinsics`.
 
+### Node's stream core over rifty's bindings (PR #471, in-process, 2026-11-29)
+
+Rows 21–23 above ran on the hand-written streams. The core (8a, unwired) on the hosts' process setup
+(`installProcessGlobals`), program `tests/integration/node-streams-differential/programs/t1-tick-order.cjs`
+(live Node 300/300 each), pinned to this item in `tests/integration/node-streams-differential.test.ts`:
+
+| row | Node (and the core on Node's bindings) | the core on rifty's bindings |
+|---|---|---|
+| 12 awaits beside `Readable.map().toArray()` | `c0,c1,m1,c2,…,c10,c11,m2,done1,2` | `c0,c1,m1,c2,…,c10,m2,c11,done1,2` |
+| 12 awaits beside `stream/promises.pipeline` | `got x,c0,…,c11,done` | `c0,got x,c1,c2,c3,done,c4,…,c11` |
+| ticks and promise jobs in a `for await` body | `ita,pAa,itb,pAb,tickAa,tickAb,loop end` | `ita,tickAa,pAa,itb,tickAb,pAb,loop end` |
+| a tick from a microtask, beside a promise job and a stream end | `m,p,tick,end` | `m,tick,end,p` |
+| main module: tick, `finish`, promise | `got y,tick,finish,promise` | = |
+
 ## Candidates
 
 **A — keep today's.** Kind-1 rows stay different on every host; the stream core (8c) and every
