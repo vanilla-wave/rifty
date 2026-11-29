@@ -6,7 +6,27 @@ Chromium 148.0.7778.96 (Playwright 1.60) and 108.0.5359.29 (Playwright 1.28.1 bu
 The committed carriers take their programs from `tests/browser-unit/fixtures/next-tick-order-programs.ts`;
 `programs/` here is the probe set (plus rows not committed: `before-exit`, `throwing-tick`,
 `unhandled-rejection`, `replaced-promise`, `bench`; `in-worker` / `in-child` are committed in the
-fixture's own form).
+fixture's own form). Every file here backs a table cell, a cost or a ceiling line below.
+
+## Rerun (repo root, `export PATH=<node v24.16.0>/bin:$PATH`, `R=docs/backlog/runtime-js/reference/next-tick-order`)
+
+- Node column: `$R/node-oracle.sh 300 [program…]`; under load:
+  `flock /tmp/rifty-heavy.lock $R/node-oracle-load.sh`.
+- In-process D / E: `node $R/gen-parity-probes.mjs $PWD && $R/inproc-loop.sh $PWD 5 [cjs-<p> | eval-<p> …]`,
+  then delete `tools/node-parity-runner/cases/zz-ntprobe/`.
+- Isolate: `pnpm --dir packages/isolate-host build && pnpm exec tsx $R/isolate-probe.mts $PWD 30 [program…]`.
+- Workbench: `cp $R/workbench-probe.spec.ts tests/browser-unit/zz-ntprobe.spec.ts`, then
+  `NT_N=10 NT_OUT=<file> [NT_ONLY=a.cjs,b.cjs] [NT_PROTO=1] RIFTY_PLAYGROUND_PORT=<free> npx playwright test --config playwright.browser-unit.config.ts zz-ntprobe`; delete the copy.
+- SDK: `cp $R/sdk-probe.spec.ts tests/no-coi/zz-ntprobe.spec.ts`, then the same env with
+  `RIFTY_NO_COI_PORT` / `_ORACLE_PORT` / `_RESOURCE_PORT` free and
+  `npx playwright test --config playwright.no-coi.config.ts --project=chromium zz-ntprobe`; delete the copy.
+- Chromium (no rifty): `node $R/chromium-hook-probe.mjs [chrome]`, `node $R/rejection-fence-probe.mjs [chrome] 5 mc`,
+  `node $R/postTask-starve-probe.mjs [chrome]`; Chromium 108 = Playwright 1.28.1's build 1033
+  (`https://playwright.azureedge.net/builds/chromium/1033/chromium-linux.zip`, unzip by hand:
+  that Playwright's own extraction leaves it incomplete under Node 24).
+- isolated-vm: `node $R/proto/isolate-reentry.cjs "$(realpath packages/isolate-host/node_modules/isolated-vm)"`.
+- Candidate B gate: `node $R/proto/gate-lose.cjs $R/proto/gate-prog.cjs`.
+- Costs: the `bench.cjs` row of any of the above.
 
 | file | what, how |
 |---|---|

@@ -92,6 +92,24 @@ a fatal tick after a queued `then` — Node exit 1 without it, rifty prints `the
 (`runtime-js/sync-fatal-queued-microtasks`); an unhandled rejection beside an immediate and a
 timer — Node exit 1 before either, rifty runs both (`runtime-js/node-eval-unhandled-rejection-timing`).
 
+### Who observes it today
+
+- code that awaits (or chains promises) beside a stream: the three review rows ran on today's
+  hand-written streams (`packages/io/src/streams`, the core is unwired) and differ (`m1`, `got`,
+  `done` land links earlier or later than in Node). Those streams schedule with `queueMicrotask`
+  (10 sites) and `process.nextTick` (Writable callbacks, `writable.ts:130`): the same microtask
+  FIFO, so a `nextTick` fix alone moves only the latter; Node's core (8c) schedules through
+  `nextTick`, so after 8c every stream step follows this item;
+- `async` code, `for await` loops and `.then` chains that call `process.nextTick` (directly or
+  through a library: event emitters deferring an `'error'`, `queue-microtask`/`setImmediate`
+  shims, test runners) and log or branch on what ran first;
+- code mixing `queueMicrotask` or an `await` continuation with a `nextTick` in one callback;
+- ES module entries (`process.nextTick` at top level runs before the module's promise jobs);
+- code that inspects `Promise.prototype.then` (its name, `toString`, stack frames) or replaces
+  `globalThis.queueMicrotask`.
+Unaffected: a tick against the promises of the same timer, immediate, fs callback or CJS main, ticks
+queued from ticks, and anything that only awaits the tick's effect without comparing order.
+
 ### Why, per host
 
 - rifty's tick is a microtask: there is nothing after "the queue is empty" in the realm. The `then`
@@ -161,11 +179,21 @@ host. Rows left on the browser hosts:
 `queueMicrotask` ran).** Rejected: native `await` and async iterator steps are invisible to it, so
 the place is approximate by construction (AGENTS §Fidelity).
 
+## Decisions
+
+- 2026-11-29 — manager (not the user): until the user answers the owner questions below, A stands
+  as the declared state — the rows stay pinned (carriers below), compat ⚠️ (`process.md` row
+  «`process.nextTick` order against promise jobs»); streams unit 8c is not blocked on this item:
+  its stream rows are pinned to this owner (PR #471's differential does the same in-process).
+- 2026-11-29 — manager's caution: switching only the parity runner / in-process side to the host's
+  `nextTick` would make the runner agree with Node while the product hosts do not — not ahead of
+  the hosts.
+
 ## Question
 
 B is the only candidate that reaches the kind-1 and kind-2 rows (in-process and isolate as measured;
 the browser half needs a gate that hops, not designed); its per-host halves differ in mechanism and cost.
-Owner-level choices before a `ready` contract:
+Owner-level choices before a `ready` contract (owner: user, each):
 1. isolate: synchronous re-entry (≈ 1.6 µs per tick batch queued in a microtask; holds the pool
    worker's loop — the other isolates' turns — while the guest's ticks run) or asynchronous (no
    hold; ≈ 57 µs per batch: the 1e4 await-on-tick loop ≈ 50× Node's time; a stream not measured)?
