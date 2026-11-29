@@ -80,9 +80,40 @@ export const fatalStatusCases: readonly ProcessLifecycleCase[] = [
   ),
 ];
 
+/**
+ * PR #486 round 4: `nextTick` reads `_exiting` with no intrinsic a guest can replace (a lying
+ * `Reflect.get` / `Boolean` replaced around the call dropped the tick); a fatal's `'exit'`
+ * listener leaving `exitCode` unset is status 1 whatever a microtask sets; a natural exit
+ * never calls a reassigned `process.exit` (the no-COI command did: 1 / `null`).
+ */
+export const roundFourCases: readonly ProcessLifecycleCase[] = [
+  program(
+    'tick-reflect-get-replaced',
+    `${EXIT_ROW}\nconst g = Reflect.get;\nReflect.get = function (t, k, r) { return k === '_exiting' ? true : g.apply(this, arguments); };\nprocess.nextTick(() => console.log('L|tick'));\nReflect.get = g;`,
+  ),
+  program(
+    'tick-boolean-replaced',
+    `${EXIT_ROW}\nconst B = globalThis.Boolean;\nglobalThis.Boolean = () => true;\nprocess.nextTick(() => console.log('L|tick'));\nglobalThis.Boolean = B;`,
+  ),
+  program(
+    'fatal-exit-listener-clears-exit-code',
+    `${EXIT_ROW}\nprocess.on('exit', () => { process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 0; }); });\nthrow new Error('FATAL-CLEARED');`,
+    { fatal: 'FATAL-CLEARED' },
+  ),
+  program(
+    'natural-exit-reassigned-exit',
+    `${EXIT_ROW}\nprocess.exit = () => { throw new Error('PATCHED'); };`,
+  ),
+  program(
+    'natural-exit-reassigned-exit-code',
+    `${EXIT_ROW}\nprocess.exit = () => { throw new Error('PATCHED'); };\nprocess.exitCode = 3;`,
+  ),
+];
+
 export const processLifecycleCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases,
   ...fatalStatusCases,
+  ...roundFourCases,
   // Handlers receive the error; the process continues (I3).
   program(
     'timer-handler',

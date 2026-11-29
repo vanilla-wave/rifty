@@ -80,7 +80,10 @@ export const ACTIONS: Readonly<Record<string, readonly [setup: string, act: stri
   clearFlag: ['', 'process._exiting = false; process.exitCode = (process.exitCode ?? 0) + 1'],
   // Round 4: `exitCode` changed in the listener, then by a microtask it queued — after a fatal
   // Node's status is the listener's (`undefined` → 1), the microtask's never.
-  codeClearThenSet: ['', 'process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 0 })'],
+  codeClearThenSet: [
+    '',
+    'process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 0 })',
+  ],
   codeSetThenSet: ['', 'process.exitCode = 4; queueMicrotask(() => { process.exitCode = 8 })'],
 };
 

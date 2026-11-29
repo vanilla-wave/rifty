@@ -4,6 +4,7 @@ import {
   exitingFlagCases,
   lifecycleRows,
   processLifecycleCases,
+  roundFourCases,
   runLifecycleOracle,
 } from '../browser-unit/fixtures/process-lifecycle-cases.ts';
 
@@ -146,6 +147,7 @@ const DELETED_TICK = 'exiting-deleted-tick';
 
 const commandCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases.filter((testCase) => testCase.name !== DELETED_TICK),
+  ...roundFourCases,
   exitListenerTickStat,
   exitListenerTickAppend,
   listenerThrowRejection,
@@ -180,6 +182,7 @@ const commandCases: readonly ProcessLifecycleCase[] = [
 ];
 
 const binCases: readonly ProcessLifecycleCase[] = [
+  ...roundFourCases.filter((testCase) => testCase.name.startsWith('tick-')),
   listenerThrowRejection,
   listenerThrowTimer,
   shared('exit-listener-reassign'),

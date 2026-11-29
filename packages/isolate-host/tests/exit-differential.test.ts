@@ -1,5 +1,5 @@
 /**
- * The exit differential (PR #486 review rounds 2–3): every cell of `exit-differential-cells.ts`
+ * The exit differential (PR #486 review rounds 2–4): every cell of `exit-differential-cells.ts`
  * in both lanes — `runCode` against `node -e`, a sandbox's `exec` (and the files it leaves)
  * against `node <file>` — equals live Node, or equals its pin exactly
  * (`exit-differential-pins.json`: `main`'s output, or — `main: 'differs'` — this host's,
@@ -24,10 +24,14 @@ const FS_IN_LISTENER =
 const CLASS_NAME =
   "the TypeError of a read-only process._exiting names '#<NodeProcess>', Node '#<process>' (rifty's process class name); status and output are Node's";
 
+const INTRINSICS =
+  "an intrinsic a guest replaced around exit(): rifty's exit path reaches it, Node's reads primordials (compat isolate-host.md \"Guest code replacing JS intrinsics rifty's runtime uses\"; backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics)";
+
 /** Why a pinned cell is not Node's. */
 function owner(key: string): string | undefined {
   const [cell = '', lane = ''] = key.split(' ');
   const [place = '', action = ''] = cell.split('/');
+  if (place.startsWith('swap') && action === 'exit') return INTRINSICS;
   if (place === 'beforeExit') return BEFORE_EXIT;
   if (place === 'readOnlyExit' || action === 'exit') return CLASS_NAME;
   if (action === 'fsDirect' && lane === '[file]') return FS_IN_LISTENER;

@@ -402,6 +402,40 @@ export const CORPUS: readonly Row[] = [
     code: "process._exiting = true; process.exitCode = 5; throw new Error('t')",
     evalError: true,
   },
+  // `nextTick` reads `_exiting` with no intrinsic a guest can replace, as Node (PR #486
+  // review round 4: a lying `Reflect.get` or `Boolean` dropped the tick, a throwing one threw).
+  {
+    label: 'next-tick-reflect-get-replaced',
+    code: "const g = Reflect.get; Reflect.get = function (t, k, r) { if (k === '_exiting') return true; return g.apply(this, arguments) }; process.nextTick(() => console.log('tick'))",
+  },
+  {
+    label: 'next-tick-reflect-get-replaced-restored',
+    code: "const g = Reflect.get; Reflect.get = function (t, k, r) { if (k === '_exiting') return true; return g.apply(this, arguments) }; process.nextTick(() => console.log('L|tick')); Reflect.get = g",
+  },
+  {
+    label: 'next-tick-boolean-replaced',
+    code: "const B = globalThis.Boolean; globalThis.Boolean = () => true; process.nextTick(() => console.log('tick')); globalThis.Boolean = B",
+  },
+  {
+    label: 'next-tick-reflect-get-throws',
+    code: "const g = Reflect.get; Reflect.get = () => { throw new Error('RG') }; process.nextTick(() => console.log('tick')); Reflect.get = g",
+  },
+  {
+    label: 'exit-listener-next-tick-reflect-get-false',
+    code: "process.on('exit', () => { const g = Reflect.get; Reflect.get = (t, k, r) => (k === '_exiting' ? false : g(t, k, r)); process.nextTick(() => { process.exitCode = 9 }) })",
+  },
+  // A fatal's status is its 'exit' listeners' `exitCode ?? 1`; a microtask they queue does not
+  // change it (round 4: `undefined` there read as "no fatal" — exit 0 after a crash).
+  {
+    label: 'fatal-exit-listener-clears-exit-code-microtask-sets',
+    code: "process.on('exit', () => { process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 0 }) }); throw new Error('boom')",
+    evalError: true,
+  },
+  {
+    label: 'fatal-exit-listener-clears-exit-code-microtask-sets-8',
+    code: "process.on('exit', () => { process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 8 }) }); throw new Error('boom')",
+    evalError: true,
+  },
   {
     label: 'next-tick-non-function',
     code: "try { process.nextTick(5) } catch (e) { console.log(e.name, e.code, e.message) } process.on('exit', () => { try { process.nextTick() } catch (e) { console.log(e.code, e.message) } })",
