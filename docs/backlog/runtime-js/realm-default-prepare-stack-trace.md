@@ -42,6 +42,20 @@ eagerly (`nodeStack`), which breaks laziness.
 | stackback@0.0.2 on an error with own `toString` | `Error: a` | `custom toString` |
 | uncaught `err.message='new'` (stack unread) | `Error: new` | `Error: old` |
 
+Engine probe 2026-11-29 (no rifty; `page.evaluate` + a Blob-URL worker, Playwright 1.60 driving each binary;
+script `reference/realm-stack-hook-engine-probe/`, rows: a data-property hook's call count at construction / after two reads, header
+of `super(); message='late'`, `captureStackTrace` then `message`, receiver, CallSites, bound hook, V8's own format
+after a non-function / `delete`, `new Function` strict text):
+
+| fact | 108.0.5359.29 (page = worker) | 148.0.7778.96 (page = worker) |
+|---|---|---|
+| hook calls at construct / after 2 reads | 0 / 1 | 0 / 1 |
+| hook header `Late`, `captureStackTrace` late | `Error: late` ×2 | `Error: late` ×2 |
+| receiver `Error`, CallSites, frames = native count | yes | yes |
+| bound hook | not called (`Error: b`) | not called |
+| V8's own format, no hook / non-function / deleted | `Error: late` (lazy) | `Error` (fixed at construction) |
+| `new Function` strict text, own keys | 75 chars, `length,name,prototype` | same |
+
 ## Challenge
 
 challenge: 2026-11-29 — 8 problems (fresh reviewer; verified, resolved below)
@@ -121,9 +135,13 @@ late` / `Error: late`.
    deferred source header (ADR-0571) → ADR-0581
 8. The in-process host keeps Node's own slot (`error-stack-hook.test.ts`;
    install is a no-op where the slot exists) → ADR-0581
-9. Chromium 108 (ADR-0469 floor): the COI and no-COI carriers run once on
-   Playwright 1.28.1's `chromium-1033` (108.0.5359.29); each stack row's
-   outcome there is reported against 148's, a difference declared → ADR-0581
+9. Chromium 108 (ADR-0469 floor): the engine facts the mechanism relies on,
+   probed without rifty in a page and a dedicated worker on Playwright 1.28.1's
+   `chromium-1033` (108.0.5359.29) and on 148.0.7778.96, are equal (table
+   below); a difference is declared. The carriers do not reach the stack rows
+   on 108: the no-COI harness stops at boot (`WebAssembly.Compile is disallowed
+   on the main thread`), the COI page closes after 12 rows — the floor's known
+   reds (`distribution/chromium108-coi-browser-unit-reds`) → ADR-0581
 10. Cost reported per host: `new Error()` + first `.stack` old vs new, warm
    isolate `runCode('1')`, bundle bytes → ADR-0581
 
@@ -166,8 +184,9 @@ guest, ADR-0450 first offset script, ADR-0136 window.
 ## Out of scope
 
 - After `Error.prepareStackTrace = <non-function>` or `delete Error.prepareStackTrace`
-  Node keeps its default; rifty falls back to V8's own format (header at
-  construction, no `[CODE]`): compat ❌ modules.md, pinned `stack-hook-fallbacks`.
+  Node keeps its default; rifty falls back to V8's own format (no `[CODE]`;
+  header at construction on Chromium 148 and isolated-vm, read late on
+  Chromium 108): compat ❌ modules.md, pinned `stack-hook-fallbacks`.
 - Source-map branch (`--enable-source-maps`, `process.setSourceMapsEnabled`,
   `module.setSourceMapsSupport` → `prepareStackTraceWithSourceMaps`): the realm
   default never maps; the two functions are absent today, owner
