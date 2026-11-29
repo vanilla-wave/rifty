@@ -22,7 +22,8 @@ Mechanism (source, isolated-vm 7.0.2): `IsolateEnvironment::TaskEpilogue` calls 
 per recorded promise, each its own task on the embedder; the embedder delivers each with
 `rejection.applyIgnored` (`child/main.ts` `onUnhandledRejection`, the README embedder), so each is one isolate
 task with its own microtask checkpoint (`entry.ts` `deliveries.rejection`). Node's `processPromiseRejections`
-loops over its whole pending list before the tick queue runs microtasks again.
+(`lib/internal/process/promises.js`, v24.16.0: `node:internal/process/promises:475` in its stack traces) loops
+over its whole pending list before the tick queue runs microtasks again.
 
 Open: where the batch boundary lives (the embedder collecting one epilogue's reports into one delivery, a
 bridge contract change; or the guest) and whether the browser hosts' `unhandledrejection` path batches as Node.
@@ -32,7 +33,8 @@ rejection delivery contract.
 
 Dedup 2026-11-29: no item on per-task delivery (searched «processPromiseRejections», «applyIgnored»,
 «ReportUnhandledRejection», «batch»); neighbours `runtime-js/node-eval-unhandled-rejection-timing` (when the
-fatal fires), `distribution/isolate-host-unhandled-rejection-lost-to-gc`; no §Declined concepts row.
+fatal fires), `distribution/isolate-host-rejection-in-exit-listener-exits-0` (a rejection in an `'exit'` listener; its
+PR #486 left this order), `distribution/isolate-host-unhandled-rejection-lost-to-gc`; no §Declined concepts row.
 
 ## Challenge
 
