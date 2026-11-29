@@ -1,0 +1,1 @@
+RESULT: FAILED: The generator was saved as /workspace/generate.js, but the sandbox’s Node runner returned no exit code and did not create /workspace/out.pptx.

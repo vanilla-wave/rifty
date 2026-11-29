@@ -1,0 +1,1 @@
+RESULT: FAILED: The Node.js sandbox tools are unavailable, so I couldn’t run the generator or create /workspace/out.pptx.

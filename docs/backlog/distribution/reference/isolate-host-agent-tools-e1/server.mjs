@@ -19,11 +19,18 @@ const dist = fileURLToPath(
 
 const limits = { maxOutputBytes: 1 << 20, ...FAULTS[fault] };
 const log = (entry) => appendFileSync(logPath, `${JSON.stringify({ t: Date.now(), ...entry })}\n`);
-const sandboxReady = import(dist).then(async ({ createSandbox, registerTemplate }) => {
-  const template = await registerTemplate(readFileSync(templatePath));
-  return createSandbox({ template, ...(limits.maxFsBytes ? { maxFsBytes: limits.maxFsBytes } : {}) });
-});
-sandboxReady.catch((error) => log({ kind: 'setup-error', message: String(error?.stack ?? error) }));
+// Started once `tools/list` is answered (or by the first call): decoding the template blocks this
+// event loop, and codex begins a turn without a server that has not listed its tools (t11, t14).
+let sandboxPromise;
+const openSandbox = () => (sandboxPromise ??= start());
+const start = () => {
+  const ready = import(dist).then(async ({ createSandbox, registerTemplate }) => {
+    const template = await registerTemplate(readFileSync(templatePath));
+    return createSandbox({ template, ...(limits.maxFsBytes ? { maxFsBytes: limits.maxFsBytes } : {}) });
+  });
+  ready.catch((error) => log({ kind: 'setup-error', message: String(error?.stack ?? error) }));
+  return ready;
+};
 
 const DESCRIPTIONS = {
   write_file:
@@ -100,7 +107,7 @@ async function walk(sandbox, dir) {
 const absolute = (path) => (path.startsWith('/') ? path : `/workspace/${path}`);
 
 async function call(name, args) {
-  const sandbox = await sandboxReady;
+  const sandbox = await openSandbox();
   switch (name) {
     case 'write_file': {
       await sandbox.writeFile(args.path, args.content);
@@ -143,7 +150,7 @@ async function call(name, args) {
 }
 
 async function groundTruth() {
-  const sandbox = await sandboxReady.catch(() => undefined);
+  const sandbox = await openSandbox().catch(() => undefined);
   if (sandbox === undefined) return { setupFailed: true };
   const files = await walk(sandbox, '/workspace');
   return { files, outPptx: files.find((f) => f.path === '/workspace/out.pptx')?.size ?? null };
@@ -171,7 +178,11 @@ async function handle({ id, method, params }) {
         serverInfo: { name: 'sandbox', version: '1.0.0' },
       },
     });
-  if (method === 'tools/list') return send({ id, result: { tools: TOOLS } });
+  if (method === 'tools/list') {
+    send({ id, result: { tools: TOOLS } });
+    setTimeout(() => openSandbox().catch(() => {}), 50);
+    return;
+  }
   if (method === 'ping') return send({ id, result: {} });
   if (method === 'tools/call') {
     const { name, arguments: args = {} } = params;
