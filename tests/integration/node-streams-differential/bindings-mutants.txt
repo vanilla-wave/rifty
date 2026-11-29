@@ -1,6 +1,5 @@
 # mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind
-# node v24.16.0, 2026-11-29, HEAD f39458e5c + working tree, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
-# part 1 unlocked, load 7.38 7.05 6.44 6/1141 2101995
+# node v24.16.0, 2026-11-29, HEAD 05ba3cd30, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
 # generated 209, killed 209, declared 0, survived or stale 0; controls 3/3 unchanged
 killed    bind(async_hooks)~other-module  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~fresh-copy  by  bind(async_hooks): not the registry's module

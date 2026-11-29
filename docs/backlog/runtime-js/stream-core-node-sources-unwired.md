@@ -45,7 +45,8 @@ review of PR #471 round 1):
   Throwing replacements where live Node completes; where Node's own code reads it live too (`push`,
   `shift`, `unshift`, `splice`, `filter`, `forEach`, `@@iterator`, `call`, `bind`), a marking one that
   delegates and names each caller in the core or in a rifty module (review round 2). The bindings
-  capture; the rifty modules behind them do not: 27 rows differ, owner
+  capture; the rifty modules behind them do not: 26 rows differ (`Set.prototype.delete` is run by no
+  oracle's rules: declared in `NOT_RUN`, the harness's own failure path, not pinned), owner
   `runtime-js/post-guest-paths-use-replaceable-intrinsics` (each read site listed there; one a silently
   lost run: `queueMicrotask` no-op → exit 0, no output); the uncaught report of `shift`/`splice`
   (throwing rows kept for it; owner `runtime-js/browser-host-realm-uncaught-fatal-report`); `bind`
@@ -101,24 +102,34 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    `SymbolDispose` are absent: creating the core throws by name; 8c's floor row, the two symbols by
    PR #482's rule (Node v20's `Symbol.for('nodejs.dispose')`), not a second one here. The shared
    primordials (`toolchain-build/node-source-generators-one-pipeline`) replace this copy when on main. The rest, by kind: 22 structural identities (7 rifty modules: the registry's; 8 captured
-   host objects: the global as captured; `isArrayBufferView` = `primordials.ArrayBufferIsView`; 6 rifty
+   host objects: the global as captured at the first core creation; `isArrayBufferView` = `primordials.ArrayBufferIsView`; 6 rifty
    members captured when the core is created: `util.inspect`/`format`/`debuglog`, `util/types`
    `isPromise`/`isNativeError`, `FastBuffer`); 7 data compared with Node's binding (the zlib table, key
-   order included, no zlib module; the 4 `stream_wrap` indices, `streamBaseState`, `UV_EOF`); 22
-   hand-written with probes (5 brand checks, 4 symbols, `startup_snapshot.namespace`, 6 named gaps, 6
-   `process` members). The tables bind exactly the ids the generated core reads
+   order included, no zlib module; the 4 `stream_wrap` indices, `streamBaseState`, `UV_EOF`); 16
+   hand-written with probes (5 brand checks, 4 symbols, `startup_snapshot.namespace`, 6 named gaps).
+   `process` is not a binding: the core's `process` is the active rifty `NodeProcess` itself, one core
+   per active process (ADR-0575 note 2026-11-29; `PROCESS_MEMBERS`, generated, holds the members the
+   core reads: a new one is drift). Two capture moments: JS intrinsics and Node's primordials at
+   module evaluation; host-provided globals (`HOST_GLOBALS`) and the rifty members re-bound as Node
+   internals at the first core creation, after the host's install and before guest code (a test
+   deletes 14 host-installed globals before `bindings.ts` evaluates and restores them before the core
+   is created). The tables bind exactly the ids the generated core reads
    (`packages/io/tests/node-stream-bindings.test.ts`, a Node child with `--expose-internals`).
    Behaviour (`bindings-vs-node.mts`): a binding without a probe fails; every global Node's
    primordials capture and `HOST_GLOBALS` are replaced through getters by delegating markers
    (constructors included: `Function`, `WeakMap`, `Blob`, …); brand inputs derived from the type
    (every TypedArray kind, `DataView`, both buffers, `Blob`/`File`, the web streams; each real, a
    subclass, another realm's, `Object.create(prototype)`, a forged tag, a Proxy: 121 samples);
-   `process` calls record the receiver and the promise-job count. Declared:
+   Two real `NodeProcess` objects in one realm: each core's calls reach its own process with the
+   receiver its call site gives. Declared:
    `internalBinding('types')`'s brand tests, and io's builtin registry's live `startsWith` on every
    `process.*` call (`p1` row pinned, the registry's fix). Capture at load of the 6 rifty members:
-   8c's row in `runtime-js/stream-core-node-sources`. Mutants: `mutate-bindings.mts` (on demand, in
-   parts under the shared lock) derives every wrong form of each binding from that table; its
-   committed result `bindings-mutants.txt` (header: the head it ran at): 230 generated, 230 killed, 0 declared, 0 survivors (round 2: 502; the 296 primordial mutants went with the hand-built primordials). → ADR-0575, I1
+   8c's row in `runtime-js/stream-core-node-sources`. Mutants: `mutate-bindings.mts` (on demand, parts
+   ≤ 12 min under the bounded shared lock) derives every wrong form of each binding from that table,
+   plus source regressions (primordials rebuilt, host globals at load, one core per realm, a
+   forwarding `process`, cores keyed otherwise) and unchanged-tree controls; its committed result
+   `bindings-mutants.txt` (header: the head it ran at): 209 generated, 209 killed, 0 declared,
+   controls 3/3 (round 2: 502; 296 primordial mutants went with the hand-built primordials). → ADR-0575, I1
 4. Differential (`tests/integration/node-streams-differential.test.ts`, CI `test:run`): every
    fixture program of the goal (`packages/isolate-host/tests/fixtures/streams-scenario/`), the hook
    matrix, the programs above and the parity cases, three ways — live Node, the core on Node's
@@ -173,8 +184,8 @@ red here: the PR merging second drops it (unit 4, PR #468: its 3 pins dropped at
 
 The oracle is live Node v24.16.0 and Node's own bindings, per row (Acceptance 4). RED targets,
 pinned with owner: `b1` writev types and `m5` member types (5); `m9` three
-stopping-listener rows (AL); `t1` 4 (tick order); `p1` 29 rows (post-guest intrinsics 27, fatal
-report 2); `p2`, `e1`–`e4`, `m10` 16 rows (`runtime-js/events-static-surface`); `p3` 2
+stopping-listener rows (AL); `t1` 4 (tick order); `p1` 28 rows (post-guest intrinsics 26, fatal
+report 2); `p5` 1 (an empty fs path, `runtime-js/fs-empty-path-opens-cwd`); `p2`, `e1`–`e4`, `m10` 16 rows (`runtime-js/events-static-surface`); `p3` 2
 (inspect); `p4` 1 (identity); `f1` 1.
 
 ## Out of scope
