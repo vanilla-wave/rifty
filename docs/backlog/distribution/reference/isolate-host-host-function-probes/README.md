@@ -10,6 +10,8 @@ node --no-node-snapshot ivm-shapes.mjs "$PWD/packages/isolate-host"     # raw is
 node rerun.mjs      "$PWD/packages/isolate-host/dist/index.js"          # public API, SIGKILLs its own workers
 node webfetch.mjs   "$PWD/packages/isolate-host/dist/index.js"
 node main-today.mjs "$PWD/packages/isolate-host/dist/index.js"
+node --no-node-snapshot call-cost.mjs     "$PWD/packages/isolate-host"  # research.md, main @ e4e5feaa9
+node --no-node-snapshot sync-in-async.mjs "$PWD/packages/isolate-host"  # research.md
 ```
 
 Raw output: `*.out.txt` beside each script.
@@ -25,6 +27,9 @@ Raw output: `*.out.txt` beside each script.
 - **Rerun (`rerun`, public API).** SIGKILL of the worker 0.7 s into a 1.5 s run: `runCode` resolves exit 0 with ONE «attempt started» line, stamped after the kill — the call ran again from its first line, the first attempt's output gone. `exec` the same: `log.txt` holds only the rerun's line. A host function called by the first attempt would be called again, and nothing in the result says so (ADR-0563 §6: «Its input is bytes, so §6's rerun stays idempotent»).
 - **fetch's surface (`webfetch`).** `fetch` and `new Response`/`Request`/`Headers`/`ReadableStream` are each `NotImplementedError('isolate-host.<name>')` today. pptxgenjs 4.0.1 loads a URL image with `https.get` (`dist/pptxgen.cjs.js` :4845, :4894), not `fetch`.
 - **Main today (`main-today`).** `exec('main.js', { hostFunctions })` rejects `ERR_INVALID_ARG_VALUE` («The option 'hostFunctions' is not an option of exec»); `runCode` ignores the option; no module a guest could `require` (`rifty:host`, `node:rifty`, `@riftydev/host`: `MODULE_NOT_FOUND`); the consumer function is called 0 times. The guest bridge is rifty's fixed set (`HostFunctions`, `packages/isolate-guest/src/contract.ts`); the worker → consumer frames carry no call (`KIND` 1–8, `packages/isolate-host/src/protocol.ts`).
+
+- **Call cost (`call-cost`, research.md; raw isolated-vm + a probe wire shaped like `protocol.ts`, worker process ↔ consumer).** 3 runs, load ~10/20 CPUs. Small call round trip p50 0.37–0.62 ms (one process, isolated-vm only: 0.20–0.34 ms), p99 0.91–1.87 ms; 1000 concurrent 5.4–8.6 k/s. Bytes guest → host 16 MiB 94–356 ms, 64 MiB 394–1150 ms; host → guest binary 16 MiB 67–99 ms, 64 MiB 508–1885 ms; host → guest base64 inside a JSON line (today's request format) 64 MiB 1514–8743 ms, 1 MiB 17–24 ms vs 4–7 ms. Blocking (`applySyncPromise`) costs as the promise call; a neighbour isolate in the same worker keeps running (max eval 3.5–20 ms while A is blocked 500 ms). The probe's first frame reader concatenated per chunk (quadratic: 64 MiB 29 s); fixed to doubling as `FrameReader`.
+- **Blocking from anywhere (`sync-in-async`).** `applySyncPromise` works at top level, after an `await`, in a `then` callback and in a host-driven callback (rifty's timer shape); a host error arrives as A3 (message, no `code`, host path in `stack`).
 
 Architecture fact the shapes sit under: the guest runs in a worker process, the consumer's
 function in the consumer process (ADR-0557 §6, ADR-0563). Any call is a frame worker → consumer

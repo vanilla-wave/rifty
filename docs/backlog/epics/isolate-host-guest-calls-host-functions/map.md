@@ -19,6 +19,8 @@ consumer dispatch with the function's signal; README + compat rows.
 
 ## Open questions
 
+- Research 2026-11-29 (`reference/research.md`): the menu with costs, the first step, questions В1–В5 for
+  the user (В1–В3 are the three `owner: user` lines below, В4–В5 new) — discussion pending.
 - Extending live-sandbox I8 «every argument and result of the sandbox API is a string, number,
   boolean, plain object/array or `Uint8Array`» to a function-valued run option, values staying
   plain (`signal` came in from the user's requirements 2026-11-24 §5, ADR-0568 Corrections) —
@@ -46,9 +48,8 @@ consumer dispatch with the function's signal; README + compat rows.
 - The Node reference for a pending call (an outstanding libuv request: keeps the loop alive,
   settles in a later macrotask, `process.exit()` abandons it) — owner: agent — the carrier's
   parity cases.
-- Pool fixes in flight (`t3/isolate-pool-rerun-admission`, `t3/isolate-pool-stdin-write-error`)
-  change the lost-worker path this goal's rerun rule sits on — owner: agent — rebase after they
-  land.
+- The pool fixes the rerun rule sits on landed (#488, #489, ADR-0563 Corrections 2026-11-29):
+  the rule's ADR change starts from main's lost-worker path — owner: agent — the ADR.
 
 ## Out of scope
 
