@@ -1,14 +1,22 @@
 ---
 area: distribution
 status: draft
-title: Isolate host — at a natural exit only the first microtask hop an 'exit' listener queues counts
+title: Isolate host — at a natural exit a throw an 'exit' listener queues keeps exit 0, and its nextTick runs
 created: 2026-11-22
-why: Node runs what its 'exit' listeners queue at a natural exit to the end (output and status); the isolate host reports the run at the run promise's reaction, so later hops neither print nor set the status, and a queued nextTick prints where Node runs none.
+why: At a natural exit Node fails the run (exit 1, `[eval]:1` diagnostic) on a throw in a microtask an 'exit' listener queued, and runs no nextTick it queued; the isolate host keeps exit 0 with a headerless report, and prints the nextTick.
 sources: [docs/public/compat/isolate-host.md, docs/backlog/runtime-js/node-eval-work-queued-at-exit-runs.md]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/src/guest/entry.ts]
 ---
 
 ## Context
+
+2026-11-29 (`isolate-host-rejection-in-exit-listener-exits-0`): a natural exit now emits `'exit'`
+behind `_exiting` and reads the status after the listeners' microtasks and rejections (guest
+`status`, ADR-0557 dated line 2026-11-29) — the `.then`/`await` hops, an `exitCode`/`exit()` there and
+the output after an `exit()` inside a listener are Node's (corpus `exit-listener-*-natural`,
+`exit-in-exit-listener-at-natural-exit-queued-microtask`). Left: the two cases in the title. The
+throw is the realm-uncaught path (`entry.ts` `setUncaughtHandler`, its `phase === 'natural'` branch:
+report only, no status, no eval projection); Node's status there is `exitCode ?? 1`. History below.
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: distribution (isolate host). Trigger: the capture-at-terminal probe (`distribution/isolate-host-sandbox-capture-at-process-terminal`), or a sandbox consumer finding a file written by an `'exit'` listener's microtask.
 
