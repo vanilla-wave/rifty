@@ -51,11 +51,15 @@ export interface Pin {
   readonly rifty: readonly string[];
 }
 
-/** A V8 stack frame line: `    at f (loc)`, `    at loc`, loc `file:line:col` or V8's own. */
+/**
+ * A V8 stack frame line: `    at f (loc)`, `    at loc`, loc `file:line:col` or V8's own; the last
+ * frame of an error printed with its own properties ends ` {`.
+ */
 const FRAME =
-  /^ {4}at (?:(?:async |new )?\S.* \((?:\S+:\d+:\d+|<anonymous>|native|index \d+)\)|\S+:\d+:\d+)$/;
-/** Node's loader excerpt above an uncaught error: `<path>:<line>`, the source line, a caret line. */
-const EXCERPT = /^(?:\/|file:\/\/|node:)\S*:\d+\n[^\n]*\n[ \t]*\^+[ \t]*\n/gm;
+  /^ {4}at (?:(?:async |new )?\S.* \((?:\S+:\d+:\d+|<anonymous>|native|index \d+)\)|\S+:\d+:\d+)(?: \{)?$/;
+/** Node's loader excerpt above an uncaught error: `<path>:<line>` (a path or its mask), the source line, a caret line. */
+const EXCERPT =
+  /^(?:\/|file:\/\/|node:|<(?:entry|cwd|root|tmp|repo)>)\S*:\d+\n[^\n]*\n[ \t]*\^+[ \t]*\n/gm;
 /** stderr without what the module loader, not the program, decides (named normalisation). */
 export const stderrWithoutFrames = (stderr: string): string =>
   stderr

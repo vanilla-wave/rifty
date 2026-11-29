@@ -146,6 +146,12 @@ describe('differential comparator', () => {
     ).toBe('Error: x\n');
     expect(stderrWithoutFrames('/a/b.js:3\n  throw e;\n  ^\n\nError: x\n')).toBe('\nError: x\n');
     expect(stderrWithoutFrames('warn x:3\nline\n ^\n')).toBe('warn x:3\nline\n ^\n');
+    expect(stderrWithoutFrames('<entry>/p.cjs:18\n  throw e;\n  ^\n\nError: x\n')).toBe(
+      '\nError: x\n',
+    );
+    expect(
+      stderrWithoutFrames('Error: x\n    at process.f (node:internal/q:90:21) {\n  code: 1\n}\n'),
+    ).toBe('Error: x\n  code: 1\n}\n');
   });
 
   it("paths: each column's own directories by name, longest first, nothing else", () => {
