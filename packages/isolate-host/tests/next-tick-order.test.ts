@@ -1,0 +1,153 @@
+/**
+ * Owner runtime-js/next-tick-order-as-node: `process.nextTick` against promise jobs in the isolate
+ * guest, `runCode` (`node -e`) and a sandbox's `exec('main.js')`, against live `node` over the same
+ * source. Programs: `tests/browser-unit/fixtures/next-tick-order-programs.ts`. Each row prints
+ * Node's line beside rifty's and is pinned to today's rifty line: a row that becomes Node's (or
+ * changes at all) turns this red — move its pin to `'node'` then. Rows with a witness file also
+ * compare what the file holds after the run (`exec` reads it back; `runCode` keeps no files). No ES
+ * module row (this host has no ES module loader) and no Worker / child row (none here). An
+ * unhandled rejection against a queued callback is `runtime-js/node-eval-unhandled-rejection-timing`'s.
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  nextTickLine,
+  nextTickOrderPrograms,
+  nextTickSource,
+} from '../../../tests/browser-unit/fixtures/next-tick-order-programs.ts';
+import { type Sandbox, createSandbox, runCode } from '../src/index.ts';
+import { nodeEval } from './support.ts';
+
+type Pin = string | 'node';
+
+const PATCHED_THEN =
+  'name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame>wrapF';
+
+/** Today's rifty line per row (`exec`), or `'node'`; a witness row adds ` witness=<content>`. */
+const EXEC: Readonly<Record<string, Pin>> = {
+  'top-tick-first': 'node',
+  'top-then-first': 'node',
+  // The `then` patch drains ticks only ahead of then-callbacks.
+  'top-microtask-first': 'q,a,t',
+  'in-tick': 'node',
+  'in-promise-job': 'p1,t,p2,p3',
+  // ... but ahead of every then-callback, one queued before the tick too.
+  'then-before-tick': 'p1,t,p2',
+  'finally-tick': 'f,t,p1,p2,p3,after',
+  'thenable-tick': 'then,t,p1,a,p2,p3',
+  'in-queue-microtask': 'q1,t,q2,q3',
+  'after-await': 'a1,t,a2,a3',
+  'async-iterator': 'ita,ticka,pa,itb,tickb,pb,end',
+  timer: 'node',
+  immediate: 'node',
+  'fs-callback': 'node',
+  'fs-promise': 'cb,t,p',
+  nested: 't1,p0,p1,t2,p1b,p2',
+  args: 'node',
+  // stdout is Node's, but the promise queued before `exit()` still ran:
+  // `runtime-js/node-eval-work-queued-at-exit-runs`.
+  'exit-in-tick': 't1,exit witness=before,p',
+  // A tick queued in an `'exit'` listener runs: `distribution/isolate-host-natural-exit-listener-queued-work`.
+  'tick-in-exit-listener': 'exit,tick-in-exit,stat-ok',
+  'review-map': 'c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2',
+  'review-pipeline': 'c0,c1,got,c2,c3,c4,done,c5,c6,c7,c8,c9,c10,c11',
+  'review-for-await': 'ita,tickaA,paA,itb,tickbA,pbA,end',
+  'promise-surface': PATCHED_THEN,
+  'then-surface':
+    'ownPrototype=true,new=TypeError:Method Promise.prototype.then called on incompatible receiver [object Object]',
+  'replaced-queue-microtask': 'node',
+};
+
+/** `runCode`: no witness; `done` one link later on one row. */
+const RUN_CODE: Readonly<Record<string, Pin>> = {
+  ...EXEC,
+  'exit-in-tick': 'node',
+  'review-pipeline': 'c0,c1,got,c2,c3,c4,c5,done,c6,c7,c8,c9,c10,c11',
+};
+
+const program = (name: string) => {
+  const p = nextTickOrderPrograms.find((row) => row.name === name);
+  if (p === undefined) throw new Error(`no next-tick program ${name}`);
+  return p;
+};
+const source = (name: string) => nextTickSource(program(name));
+const withWitness = (line: string, witness: string | undefined) =>
+  witness === undefined ? line : `${line} witness=${witness}`;
+
+/** Live `node main.js` in a fresh dir; its line, with the witness when the row has one. */
+function nodeFile(name: string): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-next-tick-')));
+  try {
+    writeFileSync(join(dir, 'main.js'), source(name));
+    const r = spawnSync(process.execPath, ['main.js'], {
+      cwd: dir,
+      env: {},
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    let witness: string | undefined;
+    if (program(name).nodeWitness !== undefined) {
+      try {
+        witness = readFileSync(join(dir, 'witness.txt'), 'utf8');
+      } catch {
+        witness = 'absent';
+      }
+    }
+    return withWitness(nextTickLine(r.stdout), witness);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const pinned = (pins: Readonly<Record<string, Pin>>, withFile: boolean) =>
+  Object.entries(pins).map(([name, pin]) => {
+    const p = program(name);
+    const node = withFile ? withWitness(p.node, p.nodeWitness) : p.node;
+    return { name, node, rifty: pin === 'node' ? node : pin };
+  });
+
+describe('process.nextTick order vs promise jobs, isolate guest (owner runtime-js/next-tick-order-as-node)', () => {
+  let sandbox: Sandbox;
+  beforeAll(async () => {
+    sandbox = await createSandbox();
+  });
+  afterAll(() => sandbox.destroy());
+
+  it('runCode (node -e)', async () => {
+    const rows = [];
+    for (const name of Object.keys(RUN_CODE)) {
+      const node = nextTickLine(nodeEval(source(name)).stdout);
+      const result = await runCode(source(name));
+      expect(result.exitCode, name).toBe(0);
+      rows.push({ name, node, rifty: nextTickLine(result.stdout) });
+    }
+    expect(rows).toEqual(pinned(RUN_CODE, false));
+  }, 120_000);
+
+  it("a sandbox's exec('main.js')", async () => {
+    const rows = [];
+    for (const name of Object.keys(EXEC)) {
+      await sandbox.remove('/workspace/witness.txt').catch(() => {});
+      await sandbox.writeFile('/workspace/main.js', source(name));
+      const result = await sandbox.exec('main.js');
+      expect(result.exitCode, name).toBe(0);
+      let witness: string | undefined;
+      if (program(name).nodeWitness !== undefined) {
+        try {
+          witness = new TextDecoder().decode(await sandbox.readFile('/workspace/witness.txt'));
+        } catch {
+          witness = 'absent';
+        }
+      }
+      rows.push({
+        name,
+        node: nodeFile(name),
+        rifty: withWitness(nextTickLine(result.stdout), witness),
+      });
+    }
+    expect(rows).toEqual(pinned(EXEC, true));
+  }, 120_000);
+});

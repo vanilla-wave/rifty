@@ -582,6 +582,10 @@ importers:
       '@riftydev/workbench':
         specifier: workspace:*
         version: link:../packages/workbench
+    devDependencies:
+      stackback:
+        specifier: 0.0.2
+        version: 0.0.2
 
   tools/agent-bench:
     dependencies:
