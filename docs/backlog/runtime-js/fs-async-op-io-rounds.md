@@ -63,7 +63,8 @@ The manager's reading, not the user's words:
   declared, no test pins it) and `writeFile` followed by
   `process.exit()` in one tick (Node leaves the file empty, rifty writes the data —
   `docs/public/compat/fs.md` «Async completion turn» ⚠️). Those are differences in file content,
-  declared since PR #468; whether the «ок» covers them is the user's to say — asked 2026-11-29.
+  declared since PR #468; whether the «ок» covers them is the user's to say — asked 2026-11-29,
+  answered the same day (next block).
 - The other table rows: row 2 is stale — callback `appendFile` exists since PR #468 and runs
   through the same single turn as callback `writeFile`, so it is in row 1's class (rifty's side not
   re-measured); its `FileHandle.*` entries are still missing. Row 3 is a race in Node itself. Row 4
@@ -75,6 +76,28 @@ The manager's reading, not the user's words:
   rounds together with the deferred question `runtime-js/fs-js-layer-from-node-sources` (Node's
   `lib/fs.js` over a binding makes one round per binding call); a program that refills a pooled
   buffer before its write settles still reopens this item earlier.
+
+Answered 2026-11-29, the two file-content rows — the user (manager thread 846de647): «с
+рекомендациями согласен» on the manager's block, shown whole:
+
+> «Два хода» в `fs`. Ваше «ок» было на формулировку «расходится только время отмены», а она
+> неполная: в двух случаях расходится содержимое файла.
+> — Программа меняет буфер в `setImmediate` сразу после `writeFile`: Node пишет изменённые байты,
+> rifty — прежние.
+> — `writeFile` и сразу `process.exit()`: Node оставляет файл пустым, rifty записывает данные.
+> Оба случая объявлены в таблице совместимости. Рекомендую оставить и вернуться к ним, когда будем
+> брать `fs` из исходников Node.
+
+The manager's reading, not the user's words:
+
+- The two rows stay declared ⚠️ under this item (`docs/public/compat/fs.md` «Buffer mutated while
+  an async write is pending», «Async completion turn»); no work on them now.
+- The block named `writeFile` only. Callback `appendFile` and `fs.promises.writeFile`/`appendFile`
+  are the same class by code (one operation turn); they were not named to the user.
+- The same message carried a second recommendation («Как код Node попадает в браузерную сборку»),
+  so «рекомендациями» is plural; that answer is recorded with unit E (PR #482, ADR-0580).
+- Return: as the block above says, with `runtime-js/fs-js-layer-from-node-sources`; the earlier
+  reopen condition (a program that refills a pooled buffer before its write settles) stands.
 
 ## Challenge
 
