@@ -489,7 +489,10 @@ export function sharedPool(): Pool {
   return shared;
 }
 
-/** Calls of this process's pool rerun after a lost worker (ADR-0563 §6); 0 before the first call. */
+/**
+ * Calls of this process's pool rerun after a lost worker (ADR-0563 §6), counted once their solo
+ * worker started; 0 before the first call.
+ */
 export function poolReruns(): number {
   return shared?.reruns ?? 0;
 }
@@ -497,7 +500,7 @@ export function poolReruns(): number {
 export class Pool {
   readonly #workers: Worker[] = [];
   #nextId = 1;
-  /** Calls placed on a solo worker for their rerun: a call that ran twice is otherwise invisible. */
+  /** Calls whose rerun's solo worker started: a call that ran twice is otherwise invisible. */
   reruns = 0;
 
   /**
@@ -572,7 +575,8 @@ export class Pool {
       try {
         solo = this.#spawn(true);
         solo.place(call);
-        this.reruns++;
+        // A solo that fails to start runs nothing: the call is lost, not run twice.
+        solo.child.once('spawn', () => this.reruns++);
       } catch {
         // A solo that got no call has nothing to do: it ends at once.
         solo?.end();

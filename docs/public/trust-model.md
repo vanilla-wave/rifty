@@ -65,8 +65,10 @@ calls share a worker process.
   Atomics retains its native semantics. `performance.now()` resolves to ~3 µs. Use a separate consumer process for each tenant that requires process isolation.
 - **Consumer's duty.** Put the workers behind an external boundary: a separate uid, a sandbox or
   container, an RSS cgroup above the pool's bound: at most (calls in flight + 1) workers — a timed-out call still in flight until its isolate stops — each up
-  to 256 MiB (or the RSS it held when it last went busy, if more) + 3 × the largest sum of its
-  concurrent calls' `memoryLimitMb` since then (README §API, with an example). No secrets may be reachable by that user. Limit the call rate per
+  to 256 MiB + 3 × (A + R) + the request it is receiving + one 25 ms sample of a guest's
+  allocation, where A is the largest sum of its concurrent calls' `memoryLimitMb` since it last
+  went busy and R the limits of the up to 4 calls already on their way to it once it retired
+  (README §API, with the measured constants and an example). No secrets may be reachable by that user. Limit the call rate per
   source: a guest can repeat an attack in new calls without bound. `ERR_ISOLATE_HOST_WORKER_LOST`
   can be the call's own doing (a guest that exhausts its worker only at first or only late), and
   each retry reruns its worker's other calls: retry at most once, counted against that source's

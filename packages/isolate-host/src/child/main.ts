@@ -82,10 +82,22 @@ interface Live {
   stateSent: boolean;
 }
 const live = new Map<number, Live>();
+/** `id` leaves `live`; the last one out samples what the finished calls left. */
+const leave = (id: number): void => {
+  live.delete(id);
+  if (live.size === 0) sampleLeft();
+};
 /** Largest sum of live calls' `memoryLimitMb` since the worker was last idle. */
 let busyAllowanceMb = 0;
-/** RSS when the worker last went from idle to busy, at least the watermark: its ceiling's base. */
+/** What finished calls left when the worker last went busy, at least the watermark: its ceiling's base. */
 let busyBaseBytes = RECYCLE_RSS_BYTES;
+/** Characters of a request line still arriving: no call's yet, so no ceiling counts them. */
+let pendingChars = 0;
+/** RSS finished calls left, without a request still arriving: sampled whenever the worker is idle. */
+let leftBytes = 0;
+const sampleLeft = (): void => {
+  leftBytes = process.memoryUsage.rss() - pendingChars;
+};
 let retiring = false;
 const retire = (): void => {
   if (retiring) return;
@@ -100,12 +112,13 @@ setInterval(() => {
     if (call.isolate.isDisposed && !call.disposedHere && call.stateWork === undefined)
       call.report(KIND.memory, new Uint8Array(0));
   }
-  const rss = process.memoryUsage.rss();
   // Idle above the watermark: retire, never die under a call the consumer may be placing.
   if (live.size === 0) {
-    if (rss > RECYCLE_RSS_BYTES) retire();
+    sampleLeft();
+    if (process.memoryUsage.rss() > RECYCLE_RSS_BYTES) retire();
     return;
   }
+  const rss = process.memoryUsage.rss() - pendingChars;
   // The allowance never shrinks while the worker is busy: memory a finished call
   // left resident is not a later call's (ADR-0563 §5).
   let liveMb = 0;
@@ -197,7 +210,7 @@ async function run(request: RunRequest): Promise<void> {
     state.unwound = true;
     gone();
     if (!live.has(id)) return;
-    if (state.reported) live.delete(id);
+    if (state.reported) leave(id);
     if (live.size === 0 && process.memoryUsage.rss() > RECYCLE_RSS_BYTES) retire();
   };
   const state: Live = {
@@ -248,7 +261,7 @@ async function run(request: RunRequest): Promise<void> {
         // Not inside an isolate callback (`importModuleDynamically` reports from one).
         setImmediate(() => isolate.isDisposed || isolate.dispose());
       }
-      if (state.unwound) live.delete(id);
+      if (state.unwound) leave(id);
       else {
         // Still running after dispose (a builtin that ignores termination): this
         // worker takes no new call (I4).
@@ -256,14 +269,18 @@ async function run(request: RunRequest): Promise<void> {
       }
     },
   };
-  // Idle → busy: the allowance starts from this call, the ceiling from what the worker holds
-  // now — RSS a finished call left resident is not this one's (its request may have been on
-  // the way while that call ran: the consumer placed it on a busy worker).
+  // Idle → busy: the allowance starts from this call, the ceiling from what finished calls left
+  // (sampled idle, before this request was whole) — not this one's to pay, while its own request
+  // is (it may have been on the way while they ran: the consumer placed it on a busy worker).
   if (live.size === 0) {
     busyAllowanceMb = 0;
-    busyBaseBytes = Math.max(RECYCLE_RSS_BYTES, process.memoryUsage.rss());
+    busyBaseBytes = Math.max(RECYCLE_RSS_BYTES, leftBytes);
   }
   live.set(id, state);
+  // Counted as it joins, not at the next sample: a call that ends between two still raised it.
+  let liveMb = 0;
+  for (const call of live.values()) liveMb += call.limitMb;
+  busyAllowanceMb = Math.max(busyAllowanceMb, liveMb);
   try {
     const context = await isolate.createContext();
     const jail = context.global;
@@ -418,10 +435,14 @@ process.stdin.on('data', (data: string) => {
     pending.push(data.slice(from, nl));
     const request = JSON.parse(pending.join('')) as WorkerRequest;
     pending = [];
+    pendingChars = 0;
     from = nl + 1;
     if (request.type === 'run') void run(request);
     else cancel(request.call);
   }
-  if (from < data.length) pending.push(data.slice(from));
+  if (from < data.length) {
+    pending.push(data.slice(from));
+    pendingChars += data.length - from;
+  }
 });
 process.stdin.on('end', die);

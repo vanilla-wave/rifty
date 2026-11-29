@@ -100,13 +100,14 @@ if (concurrent > 0) {
   // Async: a blocking `ps` (~0.1–0.5 s on a loaded Linux host) starved the runs it measures.
   const workersRss = () =>
     new Promise((resolve) =>
-      execFile('ps', ['-A', '-o', 'ppid=,rss='], { encoding: 'utf8' }, (_, out = '') =>
+      execFile('ps', ['-A', '-o', 'ppid=,rss=,args='], { encoding: 'utf8' }, (_, out = '') =>
         resolve(
           out
             .split('\n')
-            .map((l) => l.trim().split(/\s+/).map(Number))
-            .filter(([parent]) => parent === process.pid)
-            .reduce((n, [, rss]) => n + rss, 0) / 1024,
+            .map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
+            // Workers only: not this `ps` itself, a child of this process too.
+            .filter((m) => m && Number(m[1]) === process.pid && m[3].includes('child.js'))
+            .reduce((n, m) => n + Number(m[2]), 0) / 1024,
         ),
       ),
     );
