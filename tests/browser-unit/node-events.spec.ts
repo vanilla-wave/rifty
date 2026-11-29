@@ -1,7 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import {
-  BARE_HEADERS,
   DECLARED,
   DECLARED_ROWS,
   NOT_RUN,
@@ -108,22 +107,13 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
       exitCode: node.exitCode,
     });
   }
-  // Stack-header guard (declared; owner runtime-js/realm-default-prepare-stack-trace).
+  // Stack header of Node's errors (ADR-0581; was declared bare until PR #487).
   {
     const guest = stackHeaderRows(observed['row:stack-header']?.stdout ?? '');
     const node = stackHeaderRows(inNodeProgram('stack-header', STACK_HEADER_PROGRAM).stdout);
-    expect
-      .soft(
-        guest.map((r) => r.slice(1)),
-        'stack-header: message, code, context',
-      )
-      .toEqual(node.map((r) => r.slice(1)));
-    expect
-      .soft(
-        guest.map((r) => r[0]),
-        'stack-header: pinned bare header',
-      )
-      .toEqual(BARE_HEADERS);
+    // ADR-0581's realm hook over the realm's one `kIsNodeError` (the generated `internal/errors`
+    // takes it through its prelude): header, message, code and context are Node's.
+    expect.soft(guest, 'stack-header: Node errors').toEqual(node);
   }
   // Declared rows (owner outside node:events): rifty's stdout pinned, Node's checked live.
   for (const [name, row] of Object.entries(DECLARED_ROWS).filter(

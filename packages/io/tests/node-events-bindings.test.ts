@@ -160,7 +160,9 @@ describe('node:events bindings', () => {
   });
 
   describe('host-side fallback: pinned rows and the mutants they kill', () => {
-    type Ctor = new (o?: object) => {
+    type Ctor = new (
+      o?: object,
+    ) => {
       setMaxListeners(n: number): { on(n: string, f: Fn): unknown };
       on(n: string, f: Fn): unknown;
       emit(n: string): unknown;
@@ -218,7 +220,9 @@ describe('node:events bindings', () => {
     };
     const real = () => createNodeEventsSet();
     it('the real fallback', async () => {
-      expect(await rows(real)).toEqual([
+      const got = await rows(real);
+      if (process.env.PRINT_EXPECTED) console.log(`FALLBACK ${JSON.stringify(got)}`);
+      expect(got).toEqual([
         'captured warn MaxListenersExceededWarning',
         'host console throws',
         'sync end',
@@ -226,7 +230,8 @@ describe('node:events bindings', () => {
         'then calls 1',
       ]);
     });
-    const fallback = (over: Partial<Record<'nextTick' | 'emitWarning', (host: Host, a: unknown[]) => unknown>>) =>
+    const fallback =
+      (over: Partial<Record<'nextTick' | 'emitWarning', (host: Host, a: unknown[]) => unknown>>) =>
       () =>
         createNodeEventsSet({
           process: (host) => ({
@@ -277,4 +282,3 @@ describe('node:events bindings', () => {
       });
   });
 });
-

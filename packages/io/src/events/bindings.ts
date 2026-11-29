@@ -26,6 +26,7 @@
  *   of runtime-js/stream-core-abort-listeners-host-event-target, the user's open question.
  */
 import { loadBuiltin, readBuiltinUncached } from '../builtin-registry.ts';
+import { kIsNodeError } from '../errors.ts';
 import { type Primordials, primordials } from '../primordials/node-primordials.ts';
 import createNodeEvents from './generated/node-events.js';
 
@@ -183,6 +184,8 @@ export const BINDING_TABLE: Readonly<Record<string, Entry>> = {
     kind: 'captured',
     make: () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
   },
+  // ADR-0581 §3: the realm's one `kIsNodeError`, for Node's `internal/errors` (its prelude).
+  'rifty/io-errors': { kind: 'captured', make: () => ({ kIsNodeError }) },
   util: { kind: 'rifty', make: () => utilBinding },
 } as unknown as Readonly<Record<string, Entry>>;
 
@@ -202,11 +205,11 @@ export interface SetInputs {
 }
 /**
  * A fresh generated set over the bindings, `overrides` replacing table entries or `process` (the
- * mutation runner's mutants; the realm's one set is {@link nodeEventsModule}'s).
+ * mutation runner's mutants; the realm's one set is {@link nodeEventsSet}'s).
  */
 export function createNodeEventsSet(
   overrides: { readonly modules?: Table; readonly process?: (host: Host) => object } = {},
-): { readonly load: (id: string) => unknown; readonly inputs: SetInputs } {
+): { readonly load: ReturnType<typeof createNodeEvents>; readonly inputs: SetInputs } {
   const host = captureHost();
   const table: Table = { __proto__: null } as unknown as Table;
   const ids = boundIds();
@@ -232,22 +235,63 @@ export function createNodeEventsSet(
 }
 
 let realm: ReturnType<typeof createNodeEventsSet> | undefined;
-let shapeMode: symbol | undefined;
-/** The realm's one generated set (created on first read: io load). */
+/** This io copy's own generated set (created on first read: io load), the realm's first copy's. */
 export function nodeEventsSet(): ReturnType<typeof createNodeEventsSet> {
-  if (realm === undefined) {
-    realm = createNodeEventsSet();
-    shapeMode = realm.load.moduleOf('events').internals?.kShapeMode as symbol | undefined;
-  }
+  realm ??= createNodeEventsSet();
   return realm;
 }
-/**
- * Node's module-local `kShapeMode` of the realm's set, by identity (the generator's `events`
- * epilogue); `undefined` while no set exists — then no emitter of Node's does either. Reading it
- * keeps no set in a bundle (`retireEventEmitterListeners` is in the SDK document entry).
- */
-export const realmShapeMode = (): symbol | undefined => shapeMode;
-/** A module of the realm's generated set by Node's id (`events`, `internal/errors`, …). */
-export function nodeEventsModule(id: string): unknown {
-  return nodeEventsSet().load(id);
+
+/** What a later io copy in the realm takes from the first one (frozen; nothing else is reachable). */
+export interface RealmNodeEvents {
+  readonly EventEmitter: unknown;
+  readonly kEnhanceStackBeforeInspector: symbol;
+  /** Node's module-local `kShapeMode` (the generator's `events` epilogue), by identity. */
+  readonly kShapeMode: symbol;
 }
+const EVENTS_SLOT = 'rifty.io.node-events.v1';
+const realmGlobal = globalThis as object;
+let realmEvents: RealmNodeEvents | undefined;
+/**
+ * The realm's one node:events (PR #482 review round 2, S5): the production Workbench evaluates two
+ * bundles' io copies in its kernel-worker realm (`toolchain-build/worker-bundle-shared-runtime-dedup`).
+ * The first copy creates its set and publishes these three values in a non-enumerable,
+ * non-writable, non-configurable `Symbol.for` slot on `globalThis` (ADR-0581 §3's mechanism); a
+ * later copy takes them, so `process instanceof require('events')` and `defaultMaxListeners` hold
+ * across bundles. Not the set's loader: a guest reaching the slot gets nothing `require('events')`
+ * does not give, but `kShapeMode` (declared).
+ */
+export function realmNodeEvents(): RealmNodeEvents {
+  if (realmEvents !== undefined) return realmEvents;
+  const slot = P().SymbolFor(EVENTS_SLOT);
+  const published = P().ReflectGet(realmGlobal, slot) as RealmNodeEvents | undefined;
+  if (published !== undefined) {
+    realmEvents = published;
+    return realmEvents;
+  }
+  const set = nodeEventsSet();
+  const errors = set.load('internal/errors') as { kEnhanceStackBeforeInspector: symbol };
+  realmEvents = P().ObjectFreeze({
+    __proto__: null,
+    EventEmitter: set.load('events'),
+    kEnhanceStackBeforeInspector: errors.kEnhanceStackBeforeInspector,
+    kShapeMode: set.load.moduleOf('events').internals?.kShapeMode as symbol,
+  }) as RealmNodeEvents;
+  P().ReflectDefineProperty(realmGlobal, slot, {
+    __proto__: null,
+    value: realmEvents,
+    configurable: false,
+    enumerable: false,
+    writable: false,
+  } as PropertyDescriptor);
+  return realmEvents;
+}
+/**
+ * Node's `kShapeMode` of the realm, by identity; `undefined` while the realm has no set — then no
+ * emitter of Node's exists either. Reading it keeps no set in a bundle
+ * (`retireEventEmitterListeners` is in the SDK document entry).
+ */
+export const realmShapeMode = (): symbol | undefined =>
+  (
+    realmEvents ??
+    (P().ReflectGet(realmGlobal, P().SymbolFor(EVENTS_SLOT)) as RealmNodeEvents | undefined)
+  )?.kShapeMode;

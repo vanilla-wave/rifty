@@ -57,3 +57,10 @@ Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); own
 ## Challenge
 
 challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge)
+
+2026-11-29, PR #482 (unit E, review round 2): the production Workbench's kernel-worker realm evaluates two
+bundles' `@riftydev/io` copies (host and program entry; root cause and owner
+`toolchain-build/worker-bundle-shared-runtime-dedup`); node:events is one object there only through a
+realm-wide authority (ADR-0580). 8c on the browser hosts must not ship two copies of the stream core per
+realm: that item is a prerequisite there (or the same authority).
+

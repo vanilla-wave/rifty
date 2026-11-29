@@ -25,7 +25,7 @@ export {
   kEnhanceStackBeforeInspector,
   retireEventEmitterListeners,
 } from './event-emitter.ts';
-export { bindNodeEventTarget, bindNodeEventsUtil, nodeEventsModule } from './events/bindings.ts';
+export { bindNodeEventTarget, bindNodeEventsUtil } from './events/bindings.ts';
 export {
   type Primordials,
   type SafeMapLike,

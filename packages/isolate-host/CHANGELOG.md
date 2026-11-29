@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tests only: unit E's stack-header rows equal Node (`TypeError [ERR_INVALID_ARG_TYPE]: …`, the fatal `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`) now that the generated `internal/errors` takes the realm's `kIsNodeError` (ADR-0581); the `events/poison-all` row and the `<Ctor>`/inspect declared rows replay on the isolate.
 - Tests only: unit E's isolate rows also replay `events/intrinsics-reached`, `process-util-replaced`, `inspect-intrinsics-replaced`, `emitter-constructor-names` and the `object-prototype-polluted` row (`fixtures/node-events-rows/`), and pin declared rows (`DECLARED_ROWS`); `egress-modules.test.ts`'s null-prototype rows are strict now (rifty's inspect prints Node's prefix).
 - Node v24.16.0's own `test-event-emitter-*`/`test-events-*` (36 files) run as a carrier (`tests/node-events-suite.test.ts`): 28 of 34 run equal live Node, 6 declared, 2 not run; unit E's programs, Node's `EventTarget` statics and the error-event fatal block (`tests/node-events-rows.test.ts`). `abort-event-target.test.ts`: the `events.on`/`getEventListeners`/`setMaxListeners` rows are Node's now.
 - A fatal error whose `message` getter throws prints Node's `--trace-uncaught` hint only. With no function in `Error.prepareStackTrace` at a stack's first read, Node's errors read `TypeError: <message>` (see `@riftydev/isolate-guest`).

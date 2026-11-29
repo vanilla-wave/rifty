@@ -8,7 +8,6 @@
 import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
 import {
-  BARE_HEADERS,
   DECLARED_ROWS,
   ROW_PROGRAMS,
   STACK_HEADER_PROGRAM,
@@ -81,22 +80,22 @@ describe('isolate: an unhandled error event', () => {
   });
 });
 
-describe('isolate: the stack header of Node errors (declared, ADR-0580)', () => {
-  it("message, code and context are Node's; the header is pinned bare until realm-default-prepare-stack-trace", async () => {
+describe("isolate: the stack header of Node errors (ADR-0581's realm hook, the realm kIsNodeError)", () => {
+  it("header, message, code and context are Node's", async () => {
     const node = stackHeaderRows(nodeEval(STACK_HEADER_PROGRAM).stdout);
     const guest = stackHeaderRows((await runCode(STACK_HEADER_PROGRAM)).stdout);
-    expect(guest.map((r) => r.slice(1))).toEqual(node.map((r) => r.slice(1)));
-    expect(guest.map((r) => r[0])).toEqual(BARE_HEADERS);
-    expect(node.map((r) => r[0])).not.toEqual(BARE_HEADERS);
+    expect(guest).toEqual(node);
   });
 
-  it("an unhandled non-Error 'error': Node's code and context, the header pinned bare", async () => {
+  it("an unhandled non-Error 'error': Node's fatal header, code and context", async () => {
     const code = "const E = require('events'); new E().emit('error', 'str');";
     const guest = await runCode(code);
     expect(guest.exitCode).toBe(1);
-    // Node: `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`; rifty main before unit E:
-    // `Error: Unhandled 'error' event: str`. Today: the bare header, then Node's props.
-    expect(guest.stderr.split('\n')[0]).toBe('Error');
+    // Node: `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`, frames, then the props.
+    const node = nodeEval(code);
+    const head = (s: string) => s.split('\n').find((l) => l.startsWith('Error'));
+    expect(head(guest.stderr)).toBe(head(node.stderr));
+    expect(head(guest.stderr)).toBe("Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')");
     expect(guest.stderr).toContain("code: 'ERR_UNHANDLED_ERROR'");
     expect(guest.stderr).toContain("context: 'str'");
   });

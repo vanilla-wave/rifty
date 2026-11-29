@@ -127,12 +127,15 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
   (compat modules.md `node:events`); 2 not run (`--expose-internals`).
 - Declared, not Node's: on a bundled host `String(fn)` of Node's functions shows the bundler's
   print and renames (`once22(type2, …)` in `guest.js`), and V8 names `EventEmitterAsyncResource2`
-  in its class-constructor message (`runtime-js/builtin-function-names`); the `stack` header of an
-  `ERR_*` whose message Node sets after `super()` is the bare class name on every guest realm
-  (`runtime-js/realm-default-prepare-stack-trace`) — so the fatal text of `emit('error', 'str')`
-  regresses from rifty's `Error: Unhandled 'error' event: str` to `Error` + frames +
-  `{ code, context }` until that unit lands; host-`EventTarget` reads (AL); `inspect.custom`
-  (`runtime-js/util-surface-completions`).
+  in its class-constructor message (`runtime-js/builtin-function-names`); host-`EventTarget` reads
+  (AL); `inspect.custom` (`runtime-js/util-surface-completions`).
+- The generated `internal/errors` takes the realm's `kIsNodeError` (`@riftydev/io/errors`, ADR-0581
+  §3) through its prelude (`const { kIsNodeError } = require('rifty/io-errors')`, a bound id): the
+  slicer then takes no upstream declaration of it, Node's statements stay unedited. Node's own
+  order — `super()`, then `message` defined — gives Node's `Name [CODE]: message` header under
+  ADR-0581's lazy realm hook on the guest realms (isolate, Workbench, SDK); with no function in the
+  slot, ADR-0581's declared `Name: message`; in-process (Node's realm, Node's own `kIsNodeError`)
+  bare, as ADR-0581 declares for every rifty copy.
 - A bundler pass where esbuild (0.21.5, 0.28.0 measured) lowers class fields below ES2022 moves
   `super()` into Node's `NodeError` `get ["constructor"]()`: the bundle builds, but loading it
   throws `SyntaxError: 'super' keyword unexpected here` — at Vite 5.4's default dev pre-bundle
@@ -167,6 +170,12 @@ files in `backlog/runtime-js/reference/events-node-source/`. No budget (goal Dec
 | `emit`, 1 / 3 listeners, ns/op (median of 3 rounds) | 12.2 / 37.3 | 13.1 / 20.1 | Node native 12.5 / 19.3 |
 | `once` + `emit`, ns/op | 515 | 408 | Node native 103 |
 
-The warm Δ is the set's evaluation and Node's whole `primordials.js` (≈ 814 keys, against the 52
-hand-built before review round 1: +2.79 ms then, at load ≈ 5) in each fresh isolate; this run's
-load is 5–6 × that one's. `check:es-floor` (Chromium 108): 355 shipped bundles, green.
+The warm Δ is real, not load: the review measured +5.16 ms (95 % 4.56–5.68; main 30.43 →
+35.59 ms, n = 300/side, ABA/BAB, under the lock at load ≈ 5.4; independently +4.81 ms), matching
+this run's +5.09 ms at load 26–30. Node's `primordials.js` alone is 2.0–2.1 ms per fresh isolate
+(compiled from the code cache and run on a fresh object, 813 keys; 3 × 50 isolated-vm 7.0.2
+contexts, load ≈ 2; the review measured ≈ 2.67 ms); the rest, ≈ 2.5–3 ms by difference, is the
+events set's evaluation and bindings. Both are paid per call (a fresh isolate per call, ADR-0563).
+The lever: `distribution/isolate-guest-load-cost-per-call` (build once per isolate host, reuse the
+built objects). Before review round 1, the 52 hand-built primordials cost +2.79 ms.
+`check:es-floor` (Chromium 108): 355 shipped bundles, green.

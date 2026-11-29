@@ -43,6 +43,9 @@
     "internal/v8/startup_snapshot": [
       "namespace"
     ],
+    "rifty/io-errors": [
+      "kIsNodeError"
+    ],
     "util": [
       "format",
       "inspect"

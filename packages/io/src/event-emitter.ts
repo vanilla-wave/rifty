@@ -5,7 +5,7 @@
  * `_eventsCount`): no-COI invocation retirement and silent teardown — both rifty actions with no
  * Node counterpart, so they emit no `'removeListener'`.
  */
-import { nodeEventsModule, realmShapeMode } from './events/bindings.ts';
+import { realmNodeEvents, realmShapeMode } from './events/bindings.ts';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -57,7 +57,10 @@ interface EventEmitterConstructor {
  * local name: a bundle's top-level `EventEmitter` would make the bundler rename Node's own
  * `function EventEmitter` (`String(EventEmitter)` would read `function EventEmitter2`).
  */
-const NodeEventEmitter = /* @__PURE__ */ nodeEventsModule('events') as EventEmitterConstructor;
+const NodeEventEmitter = /* @__PURE__ */ realmEmitter();
+function realmEmitter(): EventEmitterConstructor {
+  return realmNodeEvents().EventEmitter as EventEmitterConstructor;
+}
 /** An emitter instance (the type of `EventEmitter`, merged with the value under one local name). */
 type NodeEventEmitter = EventEmitterInstance;
 export { NodeEventEmitter as EventEmitter };
@@ -65,8 +68,7 @@ export { NodeEventEmitter as EventEmitter };
 /** Node's `kEnhanceStackBeforeInspector` (generated `internal/errors`), read by the fatal report. */
 export const kEnhanceStackBeforeInspector: symbol = /* @__PURE__ */ enhanceSymbol();
 function enhanceSymbol(): symbol {
-  return (nodeEventsModule('internal/errors') as { kEnhanceStackBeforeInspector: symbol })
-    .kEnhanceStackBeforeInspector;
+  return realmNodeEvents().kEnhanceStackBeforeInspector;
 }
 
 type Store = Record<string | symbol, Listener | Listener[] | undefined>;

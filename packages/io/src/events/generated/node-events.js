@@ -3,7 +3,7 @@
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });
 const PRIMORDIALS = ["Array", "ArrayIsArray", "ArrayPrototypeFill", "ArrayPrototypeIncludes", "ArrayPrototypeIndexOf", "ArrayPrototypeJoin", "ArrayPrototypePop", "ArrayPrototypePush", "ArrayPrototypeSlice", "ArrayPrototypeSplice", "ArrayPrototypeUnshift", "AsyncIteratorPrototype", "Boolean", "Error", "ErrorCaptureStackTrace", "FunctionPrototypeBind", "JSONStringify", "MathAbs", "MathMin", "NumberIsInteger", "NumberIsNaN", "NumberMAX_SAFE_INTEGER", "NumberMIN_SAFE_INTEGER", "ObjectAssign", "ObjectDefineProperties", "ObjectDefineProperty", "ObjectFreeze", "ObjectGetOwnPropertyDescriptor", "ObjectGetPrototypeOf", "ObjectIsExtensible", "ObjectPrototypeHasOwnProperty", "ObjectSetPrototypeOf", "Promise", "PromiseReject", "PromiseResolve", "RangeError", "ReflectApply", "ReflectOwnKeys", "RegExpPrototypeExec", "SafeMap", "String", "StringPrototypeEndsWith", "StringPrototypeIncludes", "StringPrototypeIndexOf", "StringPrototypeSlice", "StringPrototypeSplit", "StringPrototypeToLowerCase", "Symbol", "SymbolAsyncIterator", "SymbolDispose", "SymbolFor", "TypeError"];
-const BINDINGS = ["async_hooks", "buffer", "internal/event_target", "internal/process/task_queues", "internal/v8/startup_snapshot", "util"];
+const BINDINGS = ["async_hooks", "buffer", "internal/event_target", "internal/process/task_queues", "internal/v8/startup_snapshot", "rifty/io-errors", "util"];
 const INTERNAL_BINDINGS = [];
 function createNodeEvents(setPrimordials, setInternalBinding, bind, setProcess) {
   for (let i = 0; i < PRIMORDIALS.length; i++)
@@ -1014,7 +1014,7 @@ Emitted 'error' event${ctorInfo} at:
         SymbolFor,
         TypeError: TypeError2
       } = primordials;
-      const kIsNodeError = Symbol2("kIsNodeError");
+      const { kIsNodeError } = require2("rifty/io-errors");
       const messages = new SafeMap();
       const codes = {};
       const classRegExp = /^[A-Z][a-zA-Z0-9]*$/;

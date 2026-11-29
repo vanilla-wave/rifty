@@ -45,7 +45,10 @@ export const WHOLE = new Set([
 ]);
 /** Selected modules → names their selection reads from a binding instead of an upstream statement. */
 export const PRELUDE = {
-  'internal/errors': '',
+  // ADR-0581 §3: the realm's one `kIsNodeError` (`@riftydev/io/errors`) in place of Node's
+  // module-local `Symbol('kIsNodeError')`, so the realm stack hook prints Node's `Name [CODE]:`
+  // header: the prelude supplies the name, the slicer then takes no upstream declaration of it.
+  'internal/errors': "const { kIsNodeError } = require('rifty/io-errors');\n",
   'internal/validators': '',
   'internal/util': '',
   // inspect.js defines Node's `inspect`/`format`; here rifty's (`util`), only `identicalSequenceRange` is Node's text.
@@ -68,6 +71,7 @@ const EXPECTED = {
     'internal/event_target': ['isEventTarget', 'kEvents', 'kResistStopPropagation'],
     'internal/process/task_queues': ['queueMicrotask'],
     'internal/v8/startup_snapshot': ['namespace'],
+    'rifty/io-errors': ['kIsNodeError'],
     util: ['format', 'inspect'],
   },
   internalBindings: [],

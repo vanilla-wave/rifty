@@ -14,6 +14,7 @@
  * has no mutants here; neither has a host-side realm's fallback (no process registered: io's test).
  */
 import { loadBuiltin } from '@riftydev/io';
+import { kIsNodeError } from '@riftydev/io/errors';
 import { describe, expect, it } from 'vitest';
 import {
   BINDING_TABLE,
@@ -241,6 +242,16 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     ].join('; ');
   },
 
+  async "rifty/io-errors: an ERR_* carries the realm's kIsNodeError (ADR-0581)"(set) {
+    const EE = events(set);
+    try {
+      new EE().on('x', 1);
+      return 'no throw';
+    } catch (error) {
+      return `realm kIsNodeError ${(error as Record<symbol, unknown>)[kIsNodeError] === true}`;
+    }
+  },
+
   async 'process: read per call, not the registry cache a guest require fills'(set) {
     const EE = events(set);
     const a = new NodeProcess();
@@ -371,10 +382,13 @@ function processMutants(): Record<string, Overrides> {
         const cached = loadBuiltin('process') as Mod;
         return ReflectApply(cached[method] as Fn, cached, args);
       }),
-    'a live Reflect.apply': (method) => () => (...args) => {
-      const p = activeProcess() as Mod;
-      return Reflect.apply(p[method] as Fn, p, args);
-    },
+    'a live Reflect.apply':
+      (method) =>
+      () =>
+      (...args) => {
+        const p = activeProcess() as Mod;
+        return Reflect.apply(p[method] as Fn, p, args);
+      },
     'receiver dropped': (method) =>
       forward(method, (p, args) => ReflectApply(p[method] as Fn, undefined, args)),
     'member read once': (method) => () => {
@@ -441,6 +455,8 @@ function tableMutants(): Record<string, Overrides> {
         queueMicrotask: (cb: () => void) => host.queueMicrotask(() => host.queueMicrotask(cb)),
       }));
       add('dropped', () => ({ queueMicrotask: () => {} }));
+    } else if (id === 'rifty/io-errors') {
+      add('a module-local symbol', () => ({ kIsNodeError: Symbol('kIsNodeError') }));
     } else if (id === 'internal/v8/startup_snapshot') {
       add('building a snapshot', () => ({ namespace: { isBuildingSnapshot: () => 1 } }));
     } else if (id === 'util') {
@@ -491,6 +507,7 @@ describe('node:events bindings: every mutant changes a row the real bindings fix
       return out;
     };
     const real = await run(createNodeEventsSet());
+    if (process.env.PRINT_EXPECTED) console.log(`EXPECTED ${JSON.stringify(real, null, 2)}`);
     expect(real).toEqual(EXPECTED);
     const killed: string[] = [];
     const survivors: string[] = [];

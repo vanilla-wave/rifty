@@ -99,11 +99,12 @@ describe('retireEventEmitterListeners', () => {
     retireEventEmitterListeners(o);
     expect(writes).toEqual([]);
     const own = Object.getOwnPropertySymbols(o).filter((s) => s.description === 'shapeMode');
-    expect(own.map((s) => (s === guest ? 'guest' : (o as unknown as Record<symbol, unknown>)[s]))).toEqual(['guest', false]);
+    expect(
+      own.map((s) => (s === guest ? 'guest' : (o as unknown as Record<symbol, unknown>)[s])),
+    ).toEqual(['guest', false]);
     // Never initialised (`Object.create(prototype)`): nothing to retire, as Node's removeAllListeners.
     const bare = Object.create(EventEmitter.prototype) as InstanceType<typeof EventEmitter>;
     expect(() => retireEventEmitterListeners(bare)).not.toThrow();
     expect(Object.getOwnPropertySymbols(bare)).toEqual([]);
   });
 });
-

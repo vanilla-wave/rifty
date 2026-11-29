@@ -123,12 +123,22 @@ resolved here:
    `registry` modules (identity with the realm's, test); hand-written — `process` (the active
    rifty process at call time, `nextTick`/`emitWarning` read and called per call with it as
    receiver), `util.inspect`/`format` captured when runtime-js registers its builtins, before guest
-   code, the host `EventTarget` brand. A committed mutation runner
+   code, the host `EventTarget` brand, the realm's `kIsNodeError` (`rifty/io-errors`, ADR-0581).
+   rifty's own code on those paths — `events/bindings.ts`, the registry lookup, the active-process
+   lookup, the host-console fallback, `repl/inspect.ts` — reads intrinsics only through the shared
+   primordials object, enforced by `pnpm check:primordials-only` (TypeScript checker; CI,
+   `pr:check`): no global builtin read, no method reached through a prototype, no prototype
+   accessor, no `instanceof`, spread, `for…of`, array destructuring or non-primitive coercion
+   outside a file's listed load-time captures. A committed mutation runner
    (`packages/runtime-js/tests/node-events-binding-mutants.test.ts`, over rifty's real `process`,
-   `util`, `async_hooks`, `buffer`) derives each binding's mutants from its kind — live read,
-   dropped receiver/arguments, a microtask of delay, a swallowed throw, a target or member cached
-   at first call, a brand by `instanceof`/a live global/never, a copy of a module — and fails on a
-   survivor (25 killed, 0 survive). → ADR-0580
+   `util`, `async_hooks`, `buffer`, two real `NodeProcess`es) holds the real bindings to `EXPECTED`
+   rows and fails on a mutant whose rows all equal them. Its mutants: the `process` forwards one
+   list per member (live read, dropped receiver/arguments, a microtask of delay, a swallowed throw,
+   a target or member cached at first call, the cached registry entry, a live `Reflect.apply`); a
+   `registry` entry its kind's (a copy of the module), derived from the table; a `captured` or
+   hand-written entry its own per-id list — a new entry with none makes the runner throw
+   (fail-closed). The host-side fallback's mutants (live `console.warn`, a swallowed throw, a
+   synchronous / `Promise.then` / live-`queueMicrotask` tick) are io's bindings test. → ADR-0580
 3. **Intrinsics captured at load.** A guest replacing an intrinsic after start changes nothing
    Node's own `events` does not change: same outcome as live Node with the same replacement, on
    every host (parity in-process, the same program on the isolate and both browser hosts). Proven
@@ -139,7 +149,10 @@ resolved here:
    replaced alone after the emitters are prepared (`intrinsics-reached`: the captured copies are
    reached; what Node reads live — `push`/`pop`/`shift`/`unshift` on a listener array, `bind`/
    `call`/`apply` of a listener — throws as Node's); `Reflect.ownKeys`, `Symbol.for`,
-   `Error.captureStackTrace`, `globalThis.Promise` (`intrinsics-replaced`); `process.emitWarning`/
+   `Error.captureStackTrace`, `globalThis.Promise` (`intrinsics-replaced`); every own method and
+   accessor of every ECMAScript constructor, prototype and namespace (enumerated by reflection)
+   and every writable such global at once, then all but what Node's events reads live
+   (`poison-all`, every first lazy access driven); `process.emitWarning`/
    `nextTick` replaced (called per call with `this` the process, a throw propagating as Node's),
    `util.inspect`, `queueMicrotask`, `EventTarget`/its `Symbol.hasInstance`, an
    `Error.stackTraceLimit` accessor (`process-util-replaced`); the inspect Node's events reaches
@@ -197,8 +210,12 @@ resolved here:
    `({ Symbol(a): 1 })`) and `util.inspect.custom` is undefined — both declared, owner
    `runtime-js/util-surface-completions` (`DECLARED_ROWS['unhandled-error-symbol-key']`, Node's
    `test-event-emitter-errors.js` row); the
-   `Emitted` block's guest frames equal Node's in the isolate; the `stack` header of the non-Error
-   case is declared (§Out of scope, fork 2). → I1
+   `Emitted` block's guest frames equal Node's in the isolate; the `stack` header of every `ERR_*`
+   is Node's `Name [CODE]: message` on the guest realms (ADR-0581's realm hook over the realm's
+   `kIsNodeError`, which the generated `internal/errors` takes through its prelude), so an unhandled
+   `emit('error', 'str')` prints Node's `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`
+   (isolate: `node-events-rows.test.ts`; Workbench/SDK: the specs' `stack-header` row); in-process
+   (Node's realm, Node's own `kIsNodeError`) the header stays bare, ADR-0581's declared row. → I1
 8. **MaxListeners warning, every host.** 11 listeners → `process.emitWarning` of a
    `MaxListenersExceededWarning` (`emitter`, `type`, `count`; `added to [<Ctor>]`), a
    `'warning'` event, Node's stderr line; `setMaxListeners(-1)` → `ERR_OUT_OF_RANGE` (`e3`). The
@@ -230,7 +247,19 @@ resolved here:
 11. **One `EventEmitter` per realm.** `require('events')`, `@riftydev/io`'s `EventEmitter`, the
     streams', process', net's and the isolate `EventTarget` binding's `events` are one object;
     `addAbortListener` is Node's `abort_listener.js` (replacing the hand copy of unit 3) and
-    `events.once` Node's (replacing PR #472's hand-taken copy, once merged here). → I9
+    `events.once` Node's (replacing PR #472's hand-taken copy, once merged here). Proven: on the
+    isolate (one bundle) and on the production Workbench, whose kernel-worker realm evaluates two
+    bundles' io copies (the host's and the program entry's; root cause and owner
+    `toolchain-build/worker-bundle-shared-runtime-dedup`), through a realm-wide authority: the first
+    copy publishes the primordials object and node:events (`EventEmitter`,
+    `kEnhanceStackBeforeInspector`, `kShapeMode`; frozen) in non-enumerable, non-writable,
+    non-configurable `Symbol.for` slots on `globalThis` (ADR-0581 §3's mechanism), a later copy
+    takes them (`packages/io/tests/node-events-realm-authority.test.ts`: two bundles, the second
+    evaluated after the guest replaced intrinsics; guard `tests/e2e-prod/node-events-copies.spec.ts`
+    equal to Node). No shipped realm evaluates an io copy after guest code (load order: the
+    kernel-worker host bundle at worker start, the entry bundle at `runEntry` before the program, one
+    process per worker; the entry's later `import()`s are its own chunks). The SDK (no-COI): one copy
+    per realm by code reading (not dynamically verified). → I9
 12. **Cost, measured and reported (no budget):** bytes of `guest.js` and of the Workbench/SDK
     consumer bundles raw/gzip (`client-bundle-budget`), base vs change; warm isolate
     `runCode('1')` median with a bootstrap interval; an `emit` micro-benchmark old vs new
@@ -277,8 +306,9 @@ Boundary «builtin prototype → guest subclass/patch (same realm)» (`fault-cla
 | guest overrides `on`/`addListener`/`removeListener` on a subclass × `once`, `events.once`, `removeAllListeners` | Node's dispatch (through `this.on`, `this.removeListener`) | parity 1, Node test `test-event-emitter-subclass.js` | → I1 |
 | guest replaces `util.inspect` or an intrinsic rifty's inspect read × warning/error text | no change (captured before guest code) | parity 9 (`process-util-replaced`, `inspect-intrinsics-replaced`) | → I1 |
 | guest replaces `process.emitWarning`/`nextTick` × warning, captured rejection | the replacement is called per call with `this` the process, its throw propagating, as in Node | parity 9 (`process-util-replaced`, `node-cli-eval`: in the default `cjs` kind the guest's `process` is the host Node's, so these rows are not expressible there); mutation runner | → I1 |
-| a realm with no rifty `process`/`util` bound (host-side, no guest runs there) × MaxListeners warning, captured rejection | the host console gets Node's warning text; `nextTick` → the host microtask queue; neither a throw from `addListener` nor a lost warning | io `node-events-bindings.test.ts` «host-side realm» | → ADR-0580 |
-| same-realm child process × a warning / captured rejection on an emitter it adds to | the active process's `emitWarning`/`nextTick`, read per call | mutation runner (two real `NodeProcess`es) | → ADR-0580 |
+| a realm with no rifty `process`/`util` bound (host-side, no guest runs there) × MaxListeners warning, captured rejection | the console captured at set creation gets Node's warning text synchronously (a throwing one propagates from `addListener`: no guest realm; Node's own `emitWarning` defers its output to a tick); `nextTick` → one microtask of the captured `queueMicrotask` | io `node-events-bindings.test.ts` «host-side fallback» rows and mutants | → ADR-0580 |
+| same-realm child process × a warning / captured rejection on an emitter it adds to, the registry cache filled by a guest `require('process')` | the active process's `emitWarning`/`nextTick`, read per call, never the cached entry | mutation runner rows (two real `NodeProcess`es) | → ADR-0580 |
+| guest replaces any intrinsic rifty's own code on events' paths could read | Node's outcome | `pnpm check:primordials-only`; parity `poison-all` (`node-cli-eval`, isolate, browser hosts) | → ADR-0580 |
 
 ## Out of scope
 
@@ -303,14 +333,6 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   seeded on the primordials object before Node's file runs and only when `Symbol.dispose` is
   absent (nothing Node's file builds is replaced; `events.js` reads no `SymbolAsyncDispose`);
   `addAbortListener`'s disposable and `on`'s iterator key on it. Compat note.
-- The `stack` header of a Node `ERR_*` whose `message` is set after `super()` (most codes): the bare
-  class name on every guest realm (`e.stack.split('\n')[0]` `TypeError`; Node
-  `TypeError [ERR_INVALID_ARG_TYPE]: …`), so an unhandled `emit('error', 'str')` prints `Error` +
-  frames + `{ code, context }` — a regression against main's `Error: Unhandled 'error' event: str`
-  (Node `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`). Owner
-  `runtime-js/realm-default-prepare-stack-trace` (one owner; the manager's decision on fork 2).
-  Guards pin the bare header and go red when it becomes Node's: `node-events-rows.test.ts`
-  «stack header», the browser specs' `stack-header` row. Compat ⚠️.
 - `String(fn)` of Node's functions is the bundle's print (`function once22(type2, …)` in `guest.js`)
   and V8 names `EventEmitterAsyncResource2` in its class-constructor message
   (`bundle-public-names.test.ts` pins it) — owner `runtime-js/builtin-function-names`.
@@ -349,7 +371,8 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   reversible; (A) runtime evaluation vs (B) is the user's): (B), `keepNames` at generation (ADR-0574's
   step), not minified.
 - 2026-11-29 — manager (fork 2, stack header of Node's `ERR_*` in guest realms): declared, one owner
-  `runtime-js/realm-default-prepare-stack-trace` (its own unit, before 8c).
+  `runtime-js/realm-default-prepare-stack-trace`; PR #487 (ADR-0581) landed it: this unit binds its
+  generated `internal/errors` to the realm's `kIsNodeError` and its guard rows equal Node.
 - 2026-11-29 — manager (review round 1, B1): `primordials` = Node's own `per_context/primordials.js`
   as io's shared module (one object per realm, before guest code), converted in this PR; #471
   switches to it; the other Node-source units keep theirs (`toolchain-build/node-source-generators-one-pipeline`).

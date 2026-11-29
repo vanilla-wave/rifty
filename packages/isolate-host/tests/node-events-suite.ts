@@ -244,8 +244,6 @@ for (const f of rows) {
   }
 }
 `;
-/** Today's headers on a rifty guest realm (isolate, Workbench, SDK); Node's are `<Class> [<code>]: <message>`. */
-export const BARE_HEADERS = ['TypeError', 'TypeError', 'RangeError', 'Error'];
 
 /** Rows of the program's stdout: [header, message, code, context]. */
 export const stackHeaderRows = (stdout: string): unknown[][] =>
@@ -268,6 +266,25 @@ export interface DeclaredRow {
   readonly hosts?: readonly ('isolate' | 'browser')[];
 }
 export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
+  // The constructor names a MaxListeners warning prints (`[<Ctor>]`) of rifty's fs streams and
+  // stdio (PR #482 review round 2, nit 4). Node's stdio class depends on the fd: the isolate's
+  // oracle (`nodeEval`) ignores stdin (`ReadStream`), the browser rows' (`inNodeProgram`) pipes it.
+  'ctor-names-fs-streams-stdio': {
+    owner:
+      'runtime-js/stream-core-node-sources (8c: Node’s internal/fs/streams classes) and runtime-js/process-stdio-writable-end-surface (stdio classes by fd type)',
+    hosts: ['isolate'],
+    code: "const fs = require('fs');\nfs.writeFileSync('ctor-names.txt', 'x');\nconst r = fs.createReadStream('ctor-names.txt');\nconst w = fs.createWriteStream('ctor-names-out.txt');\nconsole.log(r.constructor.name, w.constructor.name, process.stdout.constructor.name, process.stdin.constructor.name);\nr.destroy();\nw.destroy();\n",
+    rifty: 'FileReadStream FileWriteStream EventEmitter NodeStdinEmitter\n',
+    node: 'ReadStream WriteStream Socket ReadStream\n',
+  },
+  'ctor-names-fs-streams-stdio-browser': {
+    owner:
+      'runtime-js/stream-core-node-sources (8c: Node’s internal/fs/streams classes) and runtime-js/process-stdio-writable-end-surface (stdio classes by fd type)',
+    hosts: ['browser'],
+    code: "const fs = require('fs');\nfs.writeFileSync('ctor-names.txt', 'x');\nconst r = fs.createReadStream('ctor-names.txt');\nconst w = fs.createWriteStream('ctor-names-out.txt');\nconsole.log(r.constructor.name, w.constructor.name, process.stdout.constructor.name, process.stdin.constructor.name);\nr.destroy();\nw.destroy();\n",
+    rifty: 'FileReadStream FileWriteStream EventEmitter NodeStdinEmitter\n',
+    node: 'ReadStream WriteStream Socket Socket\n',
+  },
   // Node's `ERR_UNHANDLED_ERROR` message inspects the value: rifty's inspect prints no symbol keys.
   'unhandled-error-symbol-key': {
     owner: 'runtime-js/util-surface-completions (inspect of symbol keys)',

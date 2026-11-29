@@ -42,6 +42,20 @@ either collapses to one chunk OR every loader-bearing worker chunk reinstalls th
 deterministically on `dist`; (b) `tests/e2e-prod/buffer-realm-identity.spec.ts` stays green; (c) a
 note in the CHANGELOG. Pure whack-a-mole removal (delete reinstalls without dedup) is NOT done.
 
+## Measurement 2026-11-29 (PR #482, unit E review round 2)
+
+Production Workbench (`pnpm build:playground`, static count of the generated `node:events` set and
+of Node's `per_context/primordials.js` in the built chunks): 7 chunks each carry one copy of both.
+The kernel-worker realm (where `node` runs) evaluates two of them: `quickjs-kernel-worker-host-*.js`
+at worker start and the program's entry bundle (`node-entry-bootstrap-*.js`; the dev-server child's
+`net-*.js` chunk) `import()`ed at `runEntry` before the program; the owner, ts-lsp and page copies
+are each alone in their realm. A guest saw it: `process instanceof require('events')` false and
+`EventEmitter.defaultMaxListeners = 27` not reaching `process` (Node: true / 27; program
+`tests/integration/fixtures/node-events-copies.cjs`). PR #482 makes node:events and the primordials
+one per realm through a realm-wide authority (`Symbol.for` slots, ADR-0581 §3's mechanism); every
+other io module (`Buffer`, the builtin registry, streams' own state) stays two per realm until this
+item lands. The isolate guest is one bundle; the SDK, by code reading, one copy per realm.
+
 ## Reversibility
 
 REVERSIBLE — bundling/chunking + a test; no public API or wire-format change. The per-realm
