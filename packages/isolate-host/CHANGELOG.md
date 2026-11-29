@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Guest `fs.readFile`/`writeFile`/`appendFile` and `fs.promises` forms check `signal` as Node (see `@riftydev/runtime-js`); `abort-event-target.test.ts` runs parity `fs/file-signal` in `exec` and `runCode`, its declared fs rows gone.
+- Guest `fs.readFile`/`writeFile`/`appendFile` and `fs.promises` forms ignore `signal` (as on every host; compat `fs.md` ❌, Acceptance 5a: PR #492): `abort-event-target.test.ts` pins it, Node's line beside rifty's (`fs-signal-ignored-program.ts`).
 - Guest `AbortController`/`AbortSignal`/`EventTarget`/`Event`/`CustomEvent` as Node v24.16.0's (ADR-0579; see `@riftydev/isolate-guest`): a `signal` option no longer stops at `isolate-host.AbortController`; `events.addAbortListener`/`events.once` resist an earlier `stopImmediatePropagation()` as Node's (`tests/abort-event-target.test.ts`, `tests/wpt-dom.test.ts`). Tests only: the shared WPT harness compares a file's process warnings (`{ stderr: true }`).
 - Guest fs callbacks and `fs.promises` complete in their own loop turn, as in Node: a loop of fs calls lets timers run (was 0 ticks), `setImmediate` is a host turn, not a 1 ms timer (`@riftydev/isolate-guest`, `@riftydev/runtime-js`). Tests: `tests/fs-io-turn.test.ts` against live Node.
 - Tests only: `protocol.test.ts` «accepted output is copied» judges by the live holders of bytes the pending call added (`Uint8Array` incl. `Buffer`, `DataView`, `ArrayBuffer`; `v8.queryObjects`; product 3, a consumer keeping one holder per frame ≥ 65538; bound 64), not a post-`gc()` heap-size delta: that delta also depends on heap state outside the property (V8 code, lazily freed backing stores), and its floor `≥ 0` red on CI twice (−0.37, −0.047 MiB; neither fully explained, −0.05 reproduced under CPU saturation).

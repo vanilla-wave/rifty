@@ -157,6 +157,9 @@ Node. Node's globals are data properties before and after the first read (measur
 - 2026-11-29 — manager (review round 2): one function runs a submitted fs call (checks, then
   operation) for its turn and the process end; a path read's phases are by position (open, then all
   after it), not by an error's label.
+- 2026-11-29 — manager (after three review rounds on it): Acceptance 5a is delivered by unit 7's
+  second PR, #492 (`t3/fs-signal-as-node`, from #472's `7c9b8f6c0`); #472 ships the classes with
+  `fs` `signal` declared not honoured (compat ❌, guard rows `fs-signal-ignored-program.ts`).
 
 ## Challenge
 

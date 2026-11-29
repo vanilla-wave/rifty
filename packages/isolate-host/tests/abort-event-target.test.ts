@@ -13,18 +13,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
-  FILE_SIGNAL_EXIT_CHILD,
-  FILE_SIGNAL_EXIT_FILES,
-  FILE_SIGNAL_EXIT_LISTENER,
-  FILE_SIGNAL_EXIT_NODE,
-  FILE_SIGNAL_EXIT_RIFTY,
-} from '../../../tools/node-parity-runner/cases/fs/file-signal-exit-program.ts';
-import { tooLate } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
-import fileSignal from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
-import {
-  NO_SIGNAL_STACKS_ISOLATE,
-  NO_SIGNAL_STACKS_PROGRAM,
-} from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
+  fsSignalIgnored,
+  fsSignalIgnoredNode,
+  fsSignalIgnoredRifty,
+} from '../../../tools/node-parity-runner/cases/fs/fs-signal-ignored-program.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { burnedAfter } from './support.ts';
 
@@ -55,6 +47,12 @@ const CASES_DECLARED: Declared = {
   'timers/promises.setTimeout abort later': NOT_ABORT,
   'timers/promises.setImmediate aborted': 'throw why',
   'timers/promises.setInterval aborted': NOT_ABORT,
+  // TODO(backlog: distribution/isolate-stream-core-abort-controller) fs `signal` is not honoured yet: Acceptance 5a, PR #492
+  // (unit 7's second PR, manager 2026-11-29); guard rows on every host: `fs-signal-ignored-program.ts`.
+  'fs.readFile signal aborted': '"abc"',
+  'fs.promises.readFile signal aborted': '"abc"',
+  'fs.promises.writeFile signal aborted': 'undefined',
+  'g.txt exists': 'true',
   // Transferring a signal (`structuredClone`/`postMessage` are ceilings): the MessageChannel gap.
   'signal[kTransferList]()': `throw NotImplementedError|NotImplementedError: Not implemented: isolate-host.MessageChannel ${GAP}`,
 };
@@ -137,61 +135,18 @@ for (const [name, declared] of [
   });
 }
 
-// `fs` `signal` (unit Acceptance 5a): the parity case, every printed row Node's.
-describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
-  const node = inNode('file-signal.cjs', fileSignal.code);
-  it('Node runs it cleanly', () => {
-    expect({ stderr: node.stderr, exitCode: node.exitCode }).toEqual({ stderr: '', exitCode: 0 });
-  });
-  it('as a sandbox exec', { timeout: 120_000 }, async () => {
-    expect(await inSandbox('file-signal.cjs', fileSignal.code)).toMatchObject(node);
-  });
-  it('as runCode', { timeout: 120_000 }, async () => {
-    expect(await runCode(fileSignal.code)).toMatchObject(node);
-  });
-  // A call without a signal is main's (`no-signal-stacks-program.ts`: its frames, name for name).
-  it('fs calls without a signal fail with main stacks', { timeout: 60_000 }, async () => {
-    expect((await runCode(NO_SIGNAL_STACKS_PROGRAM)).stdout).toBe(NO_SIGNAL_STACKS_ISOLATE);
-  });
-  // The process end runs each submitted call's checks before its operation (`file-signal-exit-program.ts`).
-  it(
-    'process.exit() after aborting submitted writes: the files Node leaves',
-    { timeout: 60_000 },
-    async () => {
-      const sb = await createSandbox();
-      try {
-        await sb.writeFile('child.js', FILE_SIGNAL_EXIT_CHILD);
-        const r = await sb.exec('child.js');
-        const files: Record<string, string> = {};
-        for (const f of FILE_SIGNAL_EXIT_FILES)
-          files[f] = Buffer.from(await sb.readFile(f)).toString('utf8');
-        expect({ exitCode: r.exitCode, files }).toEqual({
-          exitCode: 0,
-          files: FILE_SIGNAL_EXIT_RIFTY,
-        });
-      } finally {
-        await sb.destroy();
-      }
-    },
-  );
-  it('the same read in an exit listener (exec and runCode)', { timeout: 60_000 }, async () => {
-    expect(inNode('listener.cjs', FILE_SIGNAL_EXIT_LISTENER).stdout).toBe(
-      FILE_SIGNAL_EXIT_NODE.listener,
+// Guard, declared: fs ignores `signal` until Acceptance 5a lands (PR #492): Node's line and rifty's.
+it(
+  'declared: fs ignores an aborted signal (Acceptance 5a, PR #492)',
+  { timeout: 60_000 },
+  async () => {
+    expect(inNode('fs-signal.cjs', fsSignalIgnored.code).stdout).toBe(fsSignalIgnoredNode);
+    expect((await inSandbox('fs-signal.cjs', fsSignalIgnored.code)).stdout).toBe(
+      fsSignalIgnoredRifty,
     );
-    expect((await inSandbox('listener.cjs', FILE_SIGNAL_EXIT_LISTENER)).stdout).toBe(
-      FILE_SIGNAL_EXIT_NODE.listener,
-    );
-    expect((await runCode(FILE_SIGNAL_EXIT_LISTENER)).stdout).toBe(FILE_SIGNAL_EXIT_NODE.listener);
-  });
-  // Declared (backlog runtime-js/fs-async-op-io-rounds): an abort after the operation's turn is too
-  // late in rifty (`file-signal-too-late-program.ts`: Node's line and rifty's).
-  for (const row of tooLate) {
-    it(`declared: too late, ${row.name}`, { timeout: 60_000 }, async () => {
-      expect(row.node).toContain(inNode(`${row.name}.cjs`, row.case.code).stdout);
-      expect((await runCode(row.case.code)).stdout).toBe(row.rifty);
-    });
-  }
-});
+    expect((await runCode(fsSignalIgnored.code)).stdout).toBe(fsSignalIgnoredRifty);
+  },
+);
 
 describe('lifecycle', () => {
   it('a pending AbortSignal.timeout does not keep the process alive, as in Node', async () => {

@@ -6,14 +6,7 @@ import { dirname, join } from 'node:path';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
-import {
-  FILE_SIGNAL_EXIT_CHILD,
-  FILE_SIGNAL_EXIT_LISTENER,
-  FILE_SIGNAL_EXIT_PARENT,
-} from '../../../tools/node-parity-runner/cases/fs/file-signal-exit-program.ts';
-import { tooLate } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
-import fileSignalCase from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
-import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
+import { fsSignalIgnored } from '../../../tools/node-parity-runner/cases/fs/fs-signal-ignored-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
@@ -265,33 +258,11 @@ console.log('done');
     argv: ['main.js'],
   },
   {
-    name: 'fs-file-signal',
-    files: { 'main.js': fileSignalCase.code },
+    // Guard, declared: fs ignores `signal` until Acceptance 5a lands (PR #492).
+    name: 'fs-signal-ignored',
+    files: { 'main.js': fsSignalIgnored.code },
     argv: ['main.js'],
   },
-  {
-    // A call without a signal is main's, frame for frame (no-signal-stacks-program.ts).
-    name: 'fs-no-signal-stacks',
-    files: { 'main.js': NO_SIGNAL_STACKS_PROGRAM },
-    argv: ['main.js'],
-  },
-  {
-    // The process end runs each submitted call's abort check (file-signal-exit-program.ts).
-    name: 'fs-signal-exit',
-    files: { 'main.js': FILE_SIGNAL_EXIT_PARENT, 'child.js': FILE_SIGNAL_EXIT_CHILD },
-    argv: ['main.js'],
-  },
-  {
-    name: 'fs-signal-exit-listener',
-    files: { 'main.js': FILE_SIGNAL_EXIT_LISTENER },
-    argv: ['main.js'],
-  },
-  // Declared: an fs abort after the operation turn is too late (each pinned to rifty's line).
-  ...tooLate.map((row) => ({
-    name: `fs-signal-too-late-${row.name}`,
-    files: { 'main.js': row.case.code },
-    argv: ['main.js'],
-  })),
   {
     // Declared: a browser host's `AbortSignal` default reason has the browser's message
     // (backlog runtime-js/host-abort-signal-default-reason-message).
