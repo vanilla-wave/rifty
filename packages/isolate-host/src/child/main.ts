@@ -90,23 +90,23 @@ interface Live {
 const live = new Map<number, Live>();
 /** Largest sum of live calls' `memoryLimitMb` since the worker was last idle. */
 let busyAllowanceMb = 0;
-/** What finished calls left when the worker last went busy, at least the watermark: its ceiling's base. */
+/** What finished calls left when the worker last went busy, at least 256 MiB: its ceiling's base. */
 let busyBaseBytes = RECYCLE_RSS_BYTES;
 /** Templates by key (ADR-0572 §1): their packs, outside every isolate, for this worker's life. */
 const templates = new Map<string, ivm.ExternalCopy<ArrayBuffer>>();
-/** Their bytes: part of what an idle worker holds by design. */
+/** Their bytes: held by design, no call's and no leftover. */
 let heldBytes = 0;
-/** Idle above this, a worker retires: 256 MiB beyond the templates it holds. */
-const watermark = (): number => RECYCLE_RSS_BYTES + heldBytes;
+/** The worker's RSS beyond the templates it holds: what the watermark and the ceiling judge. */
+const ownRss = (): number => process.memoryUsage.rss() - heldBytes;
 /** The ceiling the finished calls ran under when the worker last went idle. */
 let idleCeilingBytes = Number.POSITIVE_INFINITY;
 /** What finished calls left, sampled while idle: never a request still arriving, never over their ceiling. */
 let leftBytes = 0;
-/** One RSS read: what finished calls left, and the retirement above the watermark (B > 256 MiB ⇒ retired). */
+/** One RSS read (templates left out): what finished calls left, and the retirement above 256 MiB (B > 256 MiB ⇒ retired). */
 const sampleLeft = (): void => {
-  const rss = process.memoryUsage.rss();
+  const rss = ownRss();
   leftBytes = Math.min(rss - pendingBytes(), idleCeilingBytes);
-  if (rss > watermark()) retire();
+  if (rss > RECYCLE_RSS_BYTES) retire();
 };
 /** `id` leaves `live`; the last one out samples what the finished calls left. */
 const leave = (id: number): void => {
@@ -136,7 +136,7 @@ setInterval(() => {
     sampleLeft();
     return;
   }
-  const rss = process.memoryUsage.rss() - pendingBytes();
+  const rss = ownRss() - pendingBytes();
   // The allowance never shrinks while the worker is busy: memory a finished call
   // left resident is not a later call's (ADR-0563 §5).
   let liveMb = 0;
@@ -265,7 +265,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       // Retire first (call 0, order-free): the consumer stops placing calls here
       // before this slot frees, however the bytes are split into chunks.
       const idle = [...live.values()].every((c) => c === state || c.reported);
-      if (state.unwound && idle && process.memoryUsage.rss() > watermark()) retire();
+      if (state.unwound && idle && ownRss() > RECYCLE_RSS_BYTES) retire();
       if (state.unwound) {
         // Already stopped: the terminal frame and `gone` in one write, so the consumer reads
         // the slot free with the result (a separate `gone` chunk made it spawn a worker).
@@ -292,7 +292,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
   // is (it may have been on the way while they ran: the consumer placed it on a busy worker).
   if (live.size === 0) {
     busyAllowanceMb = 0;
-    busyBaseBytes = Math.max(watermark(), leftBytes);
+    busyBaseBytes = Math.max(RECYCLE_RSS_BYTES, leftBytes);
   }
   live.set(id, state);
   // Counted as it joins, not at the next sample: a call that ends between two still raised it.

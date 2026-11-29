@@ -298,7 +298,10 @@ export function readLayeredState(
     maxBytes,
   });
   let charges = 0;
+  // Collected once: a stat of a row's parent counts its children, quadratic in a wide state.
+  const dirs = new Set<string>();
   const walk = (dir: string): void => {
+    dirs.add(dir);
     charges += entryCost(dir.length, depthOf(dir));
     for (const d of entries.readdirSync(dir)) {
       const p = dir === '/' ? `/${d.name}` : `${dir}/${d.name}`;
@@ -335,9 +338,7 @@ export function readLayeredState(
     charges += entryCost(path.length, depthOf(path));
     if (length + charges > maxBytes) throw tooLarge(maxBytes);
     if (seen.has(path) || entries.existsSync(path)) throw corrupt('duplicate path', at);
-    const parent = entries.statSyncOrNull(parentOf(path));
-    if (parent === null || !parent.isDirectory)
-      throw corrupt('row outside an explicit directory', at);
+    if (!dirs.has(parentOf(path))) throw corrupt('row outside an explicit directory', at);
     seen.add(path);
     need(32);
     const t: number[] = [];

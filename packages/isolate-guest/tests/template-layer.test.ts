@@ -145,4 +145,42 @@ describe('the layered state reader (ADR-0572 §5)', () => {
       expect.objectContaining({ code: 'ERR_FS_SNAPSHOT_TOO_LARGE' }),
     );
   });
+
+  it('reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files', () => {
+    const fs = new LayeredFsSync(INDEX);
+    for (let i = 0; i < 20_000; i++) fs.writeFileSync(`/workspace/f${i}`, new Uint8Array(0));
+    const base = writeLayeredState(fs, BIG);
+    const blob = new DataView(base.buffer).getUint32(12, true);
+    const parts: number[] = [];
+    const u32 = (n: number) => parts.push(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24);
+    const str = (t: string) => {
+      u32(t.length);
+      for (let i = 0; i < t.length; i++) parts.push(t.charCodeAt(i) & 255, t.charCodeAt(i) >>> 8);
+    };
+    u32(20_000);
+    for (let i = 0; i < 20_000; i++) {
+      parts.push(1);
+      str(`/workspace/r${i}`);
+      str('/node_modules');
+      const f = new DataView(new ArrayBuffer(32));
+      for (let k = 0; k < 4; k++) f.setFloat64(8 * k, T0, true);
+      for (const b of new Uint8Array(f.buffer)) parts.push(b);
+    }
+    const bytes = new Uint8Array(16 + blob + parts.length);
+    bytes.set(base.subarray(0, 16 + blob));
+    bytes.set(Uint8Array.from(parts), 16 + blob);
+    const started = performance.now();
+    expect(readLayeredState(bytes, BIG).rows).toHaveLength(20_000);
+    // Linear: tens of ms; a stat of the parent per row (20 000 children counted each) takes seconds.
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it('removes and renames a directory of 200 000 entries (no argument-count limit)', () => {
+    const fs = new LayeredFsSync(INDEX);
+    fs.mkdirSync('/workspace/wide/sub', { recursive: true });
+    for (let i = 0; i < 200_000; i++) fs.writeFileSync(`/workspace/wide/sub/f${i}`, new Uint8Array(0));
+    fs.renameSync('/workspace/wide', '/workspace/moved');
+    fs.rmSync('/workspace/moved', { recursive: true });
+    expect(fs.existsSync('/workspace/moved')).toBe(false);
+  });
 });

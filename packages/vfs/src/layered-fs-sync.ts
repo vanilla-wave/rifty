@@ -160,12 +160,12 @@ export class LayeredFsSync implements FsSync {
     for (const p of gone) this.#dirty(parentOf(p));
   }
   /** The upper's paths at and below `p` (a lazy directory is a leaf): the op's own footprint. */
-  #subtree(p: string): string[] {
+  #subtree(p: string, out: string[] = []): string[] {
     const st = this.#upper.statSyncOrNull(p);
-    if (st === null) return [];
-    const out = [p];
+    if (st === null) return out;
+    out.push(p);
     if (st.isDirectory && !this.#lazy.has(p))
-      for (const d of this.#upper.readdirSync(p)) out.push(...this.#subtree(join(p, d.name)));
+      for (const d of this.#upper.readdirSync(p)) this.#subtree(join(p, d.name), out);
     return out;
   }
   /** Origins, marks and change records of `paths` follow a rename to `to`, or go (`to` null). */
