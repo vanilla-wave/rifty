@@ -8,8 +8,8 @@
  *   node --no-node-snapshot isolate-host-exit-differential-probe.mjs run <dist> > <out.jsonl>
  *   node isolate-host-exit-differential-probe.mjs compare <main.jsonl> <head.jsonl>
  *
- * `compare` prints the table (Markdown) and the summary: a cell where main = Node ≠ head
- * is a blocker.
+ * `compare` prints the table (Markdown) and the summary: a sink of a cell where
+ * main = Node ≠ head is a blocker.
  */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -60,7 +60,10 @@ if (mode === 'compare') {
     const hOk = same(h.rifty, h.node);
     if (mOk) s.mainEqNode += 1;
     if (hOk) s.headEqNode += 1;
-    if (mOk && !hOk) s.blockers.push(key);
+    // Per sink: a sink `main` has as Node and head does not is a blocker, whatever the rest.
+    for (const sink of ['stdout', 'stderr', 'exitCode', 'files', 'termination'])
+      if (same(m.rifty[sink], h.node[sink]) && !same(h.rifty[sink], h.node[sink]))
+        s.blockers.push(`${key} ${sink}`);
     if (!mOk && hOk) s.fixed.push(key);
     if (!hOk) s.headDiffers.push(key);
     if (!(mOk && hOk))

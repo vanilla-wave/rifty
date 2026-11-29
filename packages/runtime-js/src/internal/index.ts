@@ -20,6 +20,7 @@ export {
   exitNodeProcessNaturally,
   fatalReportText,
   installNodeFatalReport,
+  readNodeProcessFatalExitCode,
   readNodeProcessTerminal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';

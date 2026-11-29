@@ -24,6 +24,7 @@ import {
   inspect,
   installNodeFatalReport,
   invalidArgTypeMessage,
+  readNodeProcessFatalExitCode,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
   terminateNodeProcess,
@@ -234,6 +235,15 @@ function settle(caught: unknown): number {
     // A broken lifecycle read is a failed run, not an exit.
   }
   writeDiagnostic(esmGapOf(caught) ?? caught);
+  // Node's fatal status (`TriggerUncaughtException`): `exitCode ?? 1` as the fatal's
+  // 'exit' listeners left it, else as it stands (a throw no fatal handled).
+  try {
+    const fatalCode = readNodeProcessFatalExitCode(riftyProcess);
+    const code = fatalCode === null ? riftyProcess.exitCode : fatalCode;
+    if (typeof code === 'number') return ((Math.trunc(code) % 256) + 256) % 256;
+  } catch {
+    // A broken read is a failed run.
+  }
   return 1;
 }
 

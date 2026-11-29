@@ -1,0 +1,912 @@
+{
+  "beforeExit/clearFlag [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/clearFlag [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/end [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/end [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/exit [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/exit [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/exitCode [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/exitCode [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/fromData [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/fromData [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/fsAppend [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/fsAppend [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "same"
+  },
+  "beforeExit/fsAwait [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/fsAwait [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "same"
+  },
+  "beforeExit/fsCallback [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/fsCallback [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/fsDirect [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "same"
+  },
+  "beforeExit/fsPromises [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "same"
+  },
+  "beforeExit/fsQueued [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/fsQueued [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "same"
+  },
+  "beforeExit/immediate [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/immediate [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/iterate [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/iterate [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/microtask [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/microtask [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/pipe [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/pipe [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/push [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/push [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/reject [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/reject [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/tick [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/tick [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/write [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/write [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "deleted/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": "x"
+      }
+    },
+    "main": "same"
+  },
+  "deletedInListener/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": "x"
+      }
+    },
+    "main": "same"
+  },
+  "explicit/end [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "explicit/end [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "explicit/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": "x"
+      }
+    },
+    "main": "same"
+  },
+  "explicit/write [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "explicit/write [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "fatal/end [file]": {
+    "observed": {
+      "stdout": "exit#1 1\n",
+      "stderr": "Error: boom",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "fatal/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 1\n",
+      "stderr": "Error: boom",
+      "exitCode": 1,
+      "files": {
+        "f": "x"
+      }
+    },
+    "main": "same"
+  },
+  "fatal/iterate [e]": {
+    "observed": {
+      "stdout": "exit#1 1\nit a\n",
+      "stderr": "Error: boom",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "fatal/microtask [e]": {
+    "observed": {
+      "stdout": "exit#1 1\nmt\n",
+      "stderr": "Error: boom",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "fatal/pipe [e]": {
+    "observed": {
+      "stdout": "exit#1 1\nw Q\n",
+      "stderr": "Error: boom",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "fatal/push [file]": {
+    "observed": {
+      "stdout": "exit#1 1\n",
+      "stderr": "Error: boom",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "fatal/write [file]": {
+    "observed": {
+      "stdout": "exit#1 1\n",
+      "stderr": "Error: boom",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "flagged/pipe [e]": {
+    "observed": {
+      "stdout": "w Q\nexit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "flagged/pipe [file]": {
+    "observed": {
+      "stdout": "w Q\nexit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "getter/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": "x"
+      }
+    },
+    "main": "same"
+  },
+  "natural/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": "x"
+      }
+    },
+    "main": "same"
+  },
+  "natural/pipe [e]": {
+    "observed": {
+      "stdout": "exit#1 0\nw Q\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "natural/pipe [file]": {
+    "observed": {
+      "stdout": "exit#1 0\nw Q\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "readOnly/exit [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 8
+    },
+    "main": "differs"
+  },
+  "readOnly/exit [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 8,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnly/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": "x"
+      }
+    },
+    "main": "same"
+  },
+  "readOnlyExit/clearFlag [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/clearFlag [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/end [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/end [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/exit [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/exit [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/exitCode [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/exitCode [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fromData [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fromData [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsAppend [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsAppend [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsAwait [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsAwait [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsCallback [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsCallback [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsDirect [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsDirect [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsPromises [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsPromises [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsQueued [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/fsQueued [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {
+        "f": ""
+      }
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/immediate [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/immediate [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/iterate [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/iterate [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/microtask [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/microtask [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/pipe [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/pipe [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/push [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/reject [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/reject [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/tick [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/tick [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/write [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/write [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyInListener/exit [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 8
+    },
+    "main": "differs"
+  },
+  "readOnlyInListener/exit [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 8,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyInListener/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": "x"
+      }
+    },
+    "main": "same"
+  },
+  "setter/fsDirect [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {
+        "f": "x"
+      }
+    },
+    "main": "same"
+  }
+}

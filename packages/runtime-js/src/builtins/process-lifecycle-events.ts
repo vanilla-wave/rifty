@@ -102,6 +102,11 @@ export class NodeProcessExit {
     return this.#exiting;
   }
 
+  /** `exitCode` as a fatal's `'exit'` listeners left it (Node's status there); null: no fatal began. */
+  get fatalExitCode(): number | undefined | null {
+    return this.#fatalExitCode === null ? null : this.#fatalExitCode.value;
+  }
+
   /** The slot behind `process._exiting` (Node's accessor; its setter coerces). */
   get nodeExiting(): boolean {
     return this.#nodeExiting;
@@ -241,6 +246,7 @@ type NodeProcessExitLike = Pick<
   | 'terminal'
   | 'hasExitControl'
   | 'nodeExiting'
+  | 'fatalExitCode'
   | 'beginNatural'
   | 'terminateAsIs'
   | 'beginFatal'
@@ -335,6 +341,11 @@ function naturalExitState(process: unknown): NodeProcessExitLike {
   if (exit === null)
     throw new TypeError('process exit state target is not a runtime-owned NodeProcess');
   return exit;
+}
+
+/** A fatal's status as Node reads it (`exitCode` after its `'exit'`); null when none began. */
+export function readNodeProcessFatalExitCode(process: unknown): number | undefined | null {
+  return exitStateOf(process)?.fatalExitCode ?? null;
 }
 
 /** Node `nextTick`'s check: the active process's own `_exiting`, read through the property. */

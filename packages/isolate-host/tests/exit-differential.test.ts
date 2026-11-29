@@ -1,113 +1,66 @@
 /**
- * The exit differential (PR #486 review round 2): every cell of `exit-differential-cells.ts`
- * in both lanes — `runCode` against `node -e`, a sandbox's `exec` against `node <file>` —
- * equals live Node, or is declared below (`it.fails`: a declared cell that turns Node's
- * fails until promoted). `main`'s value per cell, measured once:
- * `docs/backlog/distribution/reference/isolate-host-exit-differential.md`.
+ * The exit differential (PR #486 review rounds 2–3): every cell of `exit-differential-cells.ts`
+ * in both lanes — `runCode` against `node -e`, a sandbox's `exec` (and the files it leaves)
+ * against `node <file>` — equals live Node, or equals its pin exactly
+ * (`exit-differential-pins.json`: `main`'s output, or — `main: 'differs'` — this host's,
+ * where `main` was further from Node) and the pin is not Node's, so a declared cell that
+ * drifts to a third value or turns Node's fails. Each pin needs an owner below.
+ * `main`'s value per cell: `docs/backlog/distribution/reference/isolate-host-exit-differential.md`.
  */
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createSandbox, runCode } from '../src/index.ts';
-import { type Observed, cells, observe } from './exit-differential-cells.ts';
-
-type Lane = 'e' | 'file';
+import { type Lane, type Outcome, cells, runNode, runRifty } from './exit-differential-cells.ts';
+import pins from './exit-differential-pins.json' with { type: 'json' };
 
 const BEFORE_EXIT = "'beforeExit' is never emitted (process.md ❌)";
 const SYNC_DATA =
   "a stream written in an 'exit' listener after exit() or a fatal: Node emits 'data' synchronously, rifty flows in a microtask after the terminal and its output is dropped (backlog/runtime-js/readable-steps-on-microtasks)";
 const FRESH_STREAM =
-  'a stream first piped or iterated at exit flows; Node never reads it (its first read, a tick, is refused once _exiting) (backlog/runtime-js/readable-steps-on-microtasks)';
+  'a stream first piped at exit flows; Node never reads it (a fresh stream has kSync set and only buffers) (backlog/runtime-js/readable-steps-on-microtasks)';
 const QUEUED_AT_FATAL =
-  'work queued at a fatal still runs (backlog/runtime-js/node-eval-queued-exit-overrides-pending-fatal)';
-const LISTENER_AT_FATAL =
-  "an 'exit' listener's exitCode after a fatal is not the status; Node takes it (backlog/runtime-js/process-exit-listener-effects)";
+  'work queued at a fatal still runs; its status is the fatal’s (backlog/runtime-js/node-eval-queued-exit-overrides-pending-fatal)';
+const FS_IN_LISTENER =
+  'an fs call started inside an \'exit\' listener completes (the pool is joined after the listeners); Node leaves it undone (compat isolate-host.md "An fs operation in flight at the process end")';
+const CLASS_NAME =
+  "the TypeError of a read-only process._exiting names '#<NodeProcess>', Node '#<process>' (rifty's process class name); status and output are Node's";
 
-/** Cells where this host is not Node's: `<id> [<lane>]` → owner; `main` reads the same. */
-const DECLARED: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(
-    [
-      'write',
-      'end',
-      'push',
-      'pipe',
-      'iterate',
-      'fromData',
-      'tick',
-      'microtask',
-      'immediate',
-      'fsCallback',
-      'reject',
-      'exitCode',
-      'exit',
-      'clearFlag',
-    ].flatMap((a) => [
-      [`beforeExit/${a} [e]`, BEFORE_EXIT],
-      [`beforeExit/${a} [file]`, BEFORE_EXIT],
-    ]),
-  ),
-  'explicit/write [e]': SYNC_DATA,
-  'explicit/write [file]': SYNC_DATA,
-  'explicit/end [e]': SYNC_DATA,
-  'explicit/end [file]': SYNC_DATA,
-  'fatal/write [file]': SYNC_DATA,
-  'fatal/end [file]': SYNC_DATA,
-  'fatal/push [file]': SYNC_DATA,
-  'natural/pipe [e]': FRESH_STREAM,
-  'natural/pipe [file]': FRESH_STREAM,
-  'flagged/pipe [e]': FRESH_STREAM,
-  'flagged/pipe [file]': FRESH_STREAM,
-  'fatal/pipe [e]': QUEUED_AT_FATAL,
-  'fatal/iterate [e]': QUEUED_AT_FATAL,
-  'fatal/microtask [e]': QUEUED_AT_FATAL,
-  'fatal/exitCode [e]': LISTENER_AT_FATAL,
-  'fatal/clearFlag [e]': LISTENER_AT_FATAL,
-};
-
-function nodeRun(code: string, lane: Lane): Observed {
-  if (lane === 'e') {
-    const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', timeout: 10_000 });
-    return observe({ stdout: r.stdout, stderr: r.stderr, exitCode: r.status });
-  }
-  const dir = mkdtempSync(join(tmpdir(), 'exit-diff-'));
-  try {
-    writeFileSync(join(dir, 'p.js'), code);
-    const r = spawnSync(process.execPath, ['p.js'], {
-      cwd: dir,
-      encoding: 'utf8',
-      timeout: 10_000,
-    });
-    return observe({ stdout: r.stdout, stderr: r.stderr, exitCode: r.status });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+/** Why a pinned cell is not Node's. */
+function owner(key: string): string | undefined {
+  const [cell = '', lane = ''] = key.split(' ');
+  const [place = '', action = ''] = cell.split('/');
+  if (place === 'beforeExit') return BEFORE_EXIT;
+  if (place === 'readOnlyExit' || action === 'exit') return CLASS_NAME;
+  if (action === 'fsDirect' && lane === '[file]') return FS_IN_LISTENER;
+  if (
+    (place === 'explicit' && (action === 'write' || action === 'end')) ||
+    (place === 'fatal' && lane === '[file]')
+  )
+    return SYNC_DATA;
+  if (action === 'pipe' && (place === 'natural' || place === 'flagged')) return FRESH_STREAM;
+  if (place === 'fatal' && lane === '[e]') return QUEUED_AT_FATAL;
+  return undefined;
 }
 
-async function riftyRun(code: string, lane: Lane): Promise<Observed | { termination?: string }> {
-  if (lane === 'e') {
-    const r = await runCode(code, { timeoutMs: 5000 });
-    return r.exitCode === null ? { termination: r.termination } : observe(r);
-  }
-  const sb = await createSandbox();
-  try {
-    await sb.writeFile('p.js', code);
-    const r = await sb.exec('p.js', { timeoutMs: 5000 });
-    return r.exitCode === null ? { termination: r.termination } : observe(r);
-  } finally {
-    await sb.destroy();
-  }
-}
+const PINS = pins as Readonly<
+  Record<string, { readonly observed: Outcome; readonly main: string }>
+>;
+const api = { runCode, createSandbox } as unknown as Parameters<typeof runRifty>[0];
 
-describe('the exit differential: each place × action equals Node (PR #486)', () => {
+describe('the exit differential: each place × action equals Node, or its pin (PR #486)', () => {
   for (const { id, code } of cells()) {
-    for (const lane of ['e', 'file'] as const) {
+    for (const lane of ['e', 'file'] as const satisfies readonly Lane[]) {
       const key = `${id} [${lane}]`;
-      const declared = DECLARED[key];
-      const test = declared === undefined ? it : it.fails;
-      test(declared === undefined ? key : `${key} — declared: ${declared}`, async () => {
-        expect(await riftyRun(code, lane)).toEqual(nodeRun(code, lane));
+      const pin = PINS[key];
+      it(pin === undefined ? key : `${key} — pinned: ${owner(key) ?? 'NO OWNER'}`, async () => {
+        const node = runNode(code, lane);
+        const here = await runRifty(api, code, lane);
+        if (pin === undefined) {
+          expect(here).toEqual(node);
+          return;
+        }
+        expect(owner(key), 'a pinned cell needs an owner').toBeDefined();
+        expect(pin.observed, 'a pin must not be Node’s: drop it').not.toEqual(node);
+        expect(here).toEqual(pin.observed);
       });
     }
   }

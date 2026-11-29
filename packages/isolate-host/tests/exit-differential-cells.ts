@@ -98,13 +98,24 @@ export interface Observed {
 
 export type Outcome = Observed | { readonly termination: string | undefined };
 
+/**
+ * Not compared: `exit()` in a listener whose `_exiting` always reads false re-enters
+ * `exit()` until a `RangeError`, in Node too; the line count is the stack's depth.
+ */
+const RECURSIVE: ReadonlySet<string> = new Set(['getter/exit', 'deletedInListener/exit']);
+
 export function cells(): Cell[] {
   const out: Cell[] = [];
   for (const [place, at] of Object.entries(PLACES))
-    for (const [action, [setup, act]] of Object.entries(ACTIONS))
-      out.push({ id: `${place}/${action}`, code: `${PRELUDE} ${setup} ${at(act)}` });
+    for (const [action, [setup, act]] of Object.entries(ACTIONS)) {
+      const id = `${place}/${action}`;
+      if (!RECURSIVE.has(id)) out.push({ id, code: `${PRELUDE} ${setup} ${at(act)}` });
+    }
   return out;
 }
+
+/** The sinks one cell observes; a blocker is any sink where `main` is Node's and head is not. */
+export const SINKS = ['stdout', 'stderr', 'exitCode', 'files', 'termination'] as const;
 
 /** What a cell observes: stdout, the first `…Error…` line of stderr (or ''), the exit code. */
 export function observe(
