@@ -85,6 +85,11 @@ const HEADER = 13;
 /** kind + path length + four f64 times. */
 const RECORD = 37;
 const CRC_BYTES = 4;
+/** A blob's encoded size beyond its records: header, end marker, CRC (no template). */
+export const BLOB_FRAME = HEADER + 1 + CRC_BYTES;
+/** A record's encoded size for a path of `units` code units; a file's adds 8 + its bytes. */
+export const recordSize = (units: number, file: number | null): number =>
+  RECORD + 2 * units + (file === null ? 0 : 8 + file);
 const MAX_TEMPLATE_UNITS = 0xffff;
 /**
  * Longest name V8 hashes by its content: longer strings hash by length alone,
@@ -113,7 +118,7 @@ const DEPTH_COST = 80;
 /** The Date range, ms: a time a `fs.Stats` Date can hold. */
 const MAX_TIME = 8.64e15;
 
-const validTime = (t: number): boolean => Number.isFinite(t) && Math.abs(t) <= MAX_TIME;
+export const validTime = (t: number): boolean => Number.isFinite(t) && Math.abs(t) <= MAX_TIME;
 
 /** A directory entry name the format carries: not empty, `.`, `..`, no `/` or NUL, not overlong. */
 function validName(name: string): boolean {
@@ -212,7 +217,7 @@ function timesOf(s: ReturnType<SnapshotFs['statSync']>): SnapshotStat {
 }
 
 /** Budget one entry takes beyond its bytes, for a path of `units` code units (ADR-0567 §7). */
-const entryCost = (units: number, depth: number): number =>
+export const entryCost = (units: number, depth: number): number =>
   ENTRY_COST + PATH_COST * units + DEPTH_COST * depth;
 
 /** The whole tree of `fs` as one blob (ADR-0567 §1). Throws `ERR_FS_SNAPSHOT_TOO_LARGE` before allocating. */
@@ -474,7 +479,7 @@ function decode(bytes: Uint8Array, expected: SnapshotTemplate | null, maxBytes: 
 }
 
 /** Absolute, not `/`, no empty / `.` / `..` / overlong segment, no NUL. */
-function isCanonical(path: string): boolean {
+export function isCanonical(path: string): boolean {
   if (path.length < 2 || path.charCodeAt(0) !== 0x2f || path.includes('\0')) return false;
   for (const segment of path.slice(1).split('/'))
     if (segment === '' || segment === '.' || segment === '..' || segment.length > MAX_NAME_UNITS)

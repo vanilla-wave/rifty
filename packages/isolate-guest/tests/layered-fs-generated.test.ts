@@ -277,18 +277,17 @@ const PRODUCT: Construction = {
   rebuild: (fs) => decodeLayeredState(INDEX, writeLayeredState(fs as LayeredFsSync, OPTS), OPTS),
   wire: (fs) => Buffer.from(writeLayeredState(fs as LayeredFsSync, OPTS)).toString('base64'),
   budgets(fs) {
-    const { entries, rows } = readLayeredState(writeLayeredState(fs as LayeredFsSync, OPTS), OPTS);
-    let n = 0;
+    // ADR-0567 §7 over the wire: its bytes + a charge per explicit node (`/` included) and row.
+    const bytes = writeLayeredState(fs as LayeredFsSync, OPTS);
+    const { entries, rows } = readLayeredState(bytes, OPTS);
+    let n = bytes.byteLength;
     for (const r of rows) n += charge(r.path);
-    const walk = (dir: string): void => {
-      for (const d of entries.readdirSync(dir)) {
-        const q = dir === '/' ? `/${d.name}` : `${dir}/${d.name}`;
-        n += charge(q);
-        if (d.isDirectory) walk(q);
-        else n += entries.readFileBytesSync(q).byteLength;
-      }
+    const walk = (q: string): void => {
+      n += charge(q);
+      if (entries.statSync(q).isDirectory)
+        for (const d of entries.readdirSync(q)) walk(q === '/' ? `/${d.name}` : `${q}/${d.name}`);
     };
-    if (!rows.some((r) => r.path === '/')) walk('/');
+    walk('/');
     return [layeredStateBudget(fs as LayeredFsSync), n];
   },
   audit(fs) {
