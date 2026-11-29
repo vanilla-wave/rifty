@@ -508,10 +508,18 @@ export function formatFatalReport(error: unknown): string {
         : `${primitiveText(error)}\n${HINT}`;
     return `${body}\n${FATAL_TRAILER}`;
   }
-  // Node: a `stack` that throws when read leaves the error's own text and the hint.
-  if (readStack(error) === STACK_THREW)
-    return `${reflectApply(errorToString, error, []) as string}\n${HINT}\n${FATAL_TRAILER}`;
+  // Node: a `stack` that throws when read leaves the error's own text (empty when that
+  // throws too: a `message` getter the default hook already met) and the hint.
+  if (readStack(error) === STACK_THREW) return `${ownText(error)}\n${HINT}\n${FATAL_TRAILER}`;
   return `${unmark(guestStack(inspectError(error, 0, { ancestors: [], circular: false }, 0)).text)}\n${FATAL_TRAILER}`;
+}
+
+function ownText(error: object): string {
+  try {
+    return reflectApply(errorToString, error, []) as string;
+  } catch {
+    return '';
+  }
 }
 
 /** Node's fallback where inspecting the error fails (a throwing Proxy trap): its stack alone. */

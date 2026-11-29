@@ -18,6 +18,7 @@ Measured 2026-11-26, `sandbox.exec` and `runCode` vs Node v24.16.0:
 | observation | Node | isolate |
 |---|---|---|
 | `Reflect.ownKeys(new AbortController().abort() … signal.reason)` (default reason) | `stack` | `stack,message` |
+| `const e = new DOMException('dm', 'AbortError'); Reflect.set(e, 'message', 'x')`; then `e.stack` head, `e.message` (PR #487 review rounds 1–2; carrier row `stack-domexception-message`) | `false`, `AbortError: dm`, `dm` | `true`, `AbortError: x`, `x` (main: `AbortError: dm`, the header fixed at construction) |
 
 Node's `DOMException` (`lib/internal/per_context/domexception.js`) keeps `name`/`message`/`code` in
 private state behind prototype getters with `ERR_INVALID_THIS` brand checks. `name`, `code`, `message`

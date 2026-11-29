@@ -7,6 +7,8 @@ export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';
 export { installConsole } from '../repl/console.ts';
 // Node's error text pieces, for host-side Node-shaped modules (isolate guest, ADR-0557 §6).
 export { describeReceived, invalidArgTypeMessage } from './node-received.ts';
+// Node's default `Error.prepareStackTrace` in a realm the host creates (ADR-0581).
+export { installRealmStackHook } from './error-stack-hook.ts';
 // A host without an ES module loader declares its gap (isolate guest).
 export { declareNoEsmLoader } from './esm-loader.ts';
 export { inspect } from '../repl/inspect.ts';
@@ -46,10 +48,8 @@ export { spawnToolchainRuntime } from '../host.ts';
 export { captureRuntimeStartupOptions } from './worker-startup-options.ts';
 export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
 export { isNodeProcessExiting, terminateFatal } from '../builtins/process-lifecycle-events.ts';
-export {
-  captureNodeProcessGlobals,
-  createModuleLoaderWithBuiltinOverrides,
-} from '../module-loader/loader.ts';
+export { createModuleLoaderWithBuiltinOverrides } from '../module-loader/loader.ts';
+export { captureNodeProcessGlobals } from './node-process-globals.ts';
 export {
   claimSandboxToolchainResidentTransition,
   releaseSandboxToolchainResidentTransition,

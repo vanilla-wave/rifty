@@ -23,6 +23,7 @@ import {
   handleRealmUnhandledRejection,
   inspect,
   installNodeFatalReport,
+  installRealmStackHook,
   invalidArgTypeMessage,
   readNodeProcessFatalExitCode,
   readNodeProcessTerminal,
@@ -412,6 +413,7 @@ function resolvePosix(base: string, p: string): string {
 function setUp(): void {
   // The isolate host prints Node's fatal report (ADR-0571).
   installNodeFatalReport();
+  installRealmStackHook();
   installProcessGlobals();
   installTimerGlobals();
   (globalThis as { Buffer?: unknown }).Buffer = Buffer;

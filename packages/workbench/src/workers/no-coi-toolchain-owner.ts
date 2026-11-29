@@ -33,6 +33,7 @@ import {
   exitNodeProcessNaturally,
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
+  installRealmStackHook,
   invalidateRuntimeWorkerModules,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
@@ -59,6 +60,7 @@ Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
   enumerable: false,
   writable: false,
 });
+installRealmStackHook();
 installEventLoopKeepalive();
 registerNetBuiltins();
 const closeToolchainWorker = installToolchainCloseSignal();
@@ -391,9 +393,9 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       if (command.requiresTermination) {
         unsettled = true;
         mustTerminate = true;
-        return { command };
-      }
-      invalidateRuntimeWorkerModules();
+        // A retired realm finished its command: its flushed state stands for the next realm.
+        if (command.retire !== true) return { command };
+      } else invalidateRuntimeWorkerModules();
       const state =
         command.effects.persistence === 'failed'
           ? undefined
