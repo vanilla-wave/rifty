@@ -134,15 +134,16 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
   in the carrier prove it.
 - Two guest-observable slots on `globalThis` (`Object.getOwnPropertySymbols`),
   as the existing toolchain-realm slots.
-- Cost, measured 2026-11-29 under the heavy lock, old = main's code, new =
-  this unit; guest loop of 2000, median of 9 batches (`zz-bench-stack`
-  carrier row, not committed; isolate ×5 runs ×2 rounds):
+- Cost, re-measured 2026-11-29 on `1e0fb3fa9` vs main `bbc973f69`'s code
+  (review round 1, N2), under the heavy lock, load 3–6 on 20 cpus; guest loop
+  of 2000, median of 9 batches (`zz-bench-stack` carrier row, not committed);
+  isolate: 5 runs × 2 rounds, the range of the medians:
 
-  | host | `new Error()` old → new | + first `.stack` old → new |
-  |---|---|---|
-  | isolate (isolated-vm, V8 13.6) | 2.3 → 2.3 µs | 5.7 → 8.7 µs |
-  | COI Workbench (Chromium 148) | 4.95 → 5.30 µs | 9.0 → 11.7 µs |
-  | no-COI SDK (Chromium 148) | 11.3 → 12.0 µs | 15.7 → 19.5 µs |
+  | host | `new Error()` | + first `.stack` | a Node error + `.stack` |
+  |---|---|---|---|
+  | isolate (isolated-vm, V8 13.6) | 2.21–2.39 → 2.21–2.32 µs | 5.38–5.84 → 8.06–8.58 µs | 7.84–8.32 → 10.64–11.11 µs |
+  | COI Workbench (Chromium 148) | 5.18 → 5.03 µs | 8.95 → 11.40 µs | 10.60 → 12.48 µs |
+  | no-COI SDK (Chromium 148) | 17.0 → 16.75 µs | 21.35 → 23.05 µs | 22.85 → 24.60 µs |
 
-  Warm isolate `runCode('1')` median 30.1–31.1 → 29.0–29.9 ms (p90 32.0–35.7
-  → 31.0–32.9). `guest.js` 7 401 346 → 7 402 082 B (+736; gzip +66).
+  Warm isolate `runCode('1')` median 27.78–27.83 → 27.90–27.92 ms (within
+  noise). `guest.js` 7 401 346 → 7 405 612 B (+4 266; gzip +810).
