@@ -131,10 +131,23 @@ export function retireEventEmitterListeners(emitter: EventEmitterInstance): void
   if (state._events === undefined) return;
   state._events = { __proto__: null } as unknown as Store;
   state._eventsCount = 0;
-  // Node's `this[kShapeMode] = false` (events.js `removeAllListeners`); the symbol is the instance's own.
-  for (const key of Object.getOwnPropertySymbols(emitter))
-    if (key.description === 'shapeMode')
-      (emitter as unknown as Record<symbol, boolean>)[key] = false;
+  // Node's `this[kShapeMode] = false` (events.js `removeAllListeners`).
+  (emitter as unknown as Record<symbol, boolean>)[shapeMode()] = false;
+}
+
+let kShapeMode: symbol | undefined;
+/**
+ * Node's module-local `kShapeMode`, by identity: the one own symbol `init` gives a fresh emitter of
+ * ours (a guest's own `Symbol('shapeMode')` on its emitter is never it).
+ */
+function shapeMode(): symbol {
+  if (kShapeMode !== undefined) return kShapeMode;
+  const found = Object.getOwnPropertySymbols(new NodeEventEmitter()).filter(
+    (key) => key.description === 'shapeMode',
+  );
+  if (found.length !== 1) throw new Error('node-events: no kShapeMode on a fresh emitter');
+  kShapeMode = found[0] as symbol;
+  return kShapeMode;
 }
 
 export default NodeEventEmitter;

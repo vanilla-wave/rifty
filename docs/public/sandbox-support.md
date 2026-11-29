@@ -45,11 +45,21 @@ before any probe starts. No new dependency is needed if the host already imports
 Workbench.
 
 Bundle `@riftydev/*` at ES2022 or newer (the shipped floor, ADR-0469). Do not let esbuild lower
-class fields below it: esbuild (0.21–0.28) then moves `super()` into the `get ["constructor"]()`
-of Node's `NodeError` (`node:events`, ADR-0580) and the module fails to parse: the symptom is
-`SyntaxError: 'super' keyword unexpected here` when a worker or page loads the pre-bundled chunk
-(in Workbench: «TypeScript language-service child exited (code 1)»). Vite's dev pre-bundler
-defaults to es2020: set `optimizeDeps.esbuildOptions.target` to `'es2022'`. Minimal reproduction:
+class fields below it: esbuild (0.21.5 and 0.28.0 measured) then moves `super()` into the
+`get ["constructor"]()` of Node's `NodeError` (`node:events`, ADR-0580); the bundle builds, but
+fails to parse when a page or worker loads it: `SyntaxError: 'super' keyword unexpected here` (in
+Workbench: «TypeScript language-service child exited (code 1)»). Measured on `@riftydev/io`:
+
+- Vite 5.4's dev pre-bundle target (`['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14']`,
+  through Vite's own esbuild 0.21.5), and bare `es2020`/`es2021` on either esbuild: that
+  `SyntaxError` (main before ADR-0580: parses).
+- The same Vite list or `safari14` through esbuild 0.28.0: the build itself fails, «Transforming
+  destructuring to the configured target environment … is not supported yet» (56 errors; main
+  before ADR-0580: 15 — that combination already failed).
+- `chrome87`, `chrome90`, `safari16`, `chrome108`, `es2022`: parses.
+
+With Vite set `optimizeDeps.esbuildOptions.target` to `'es2022'` (and `build.target` no lower).
+Rows and reproduction:
 `docs/backlog/runtime-js/reference/events-node-source/esbuild-constructor-getter/`.
 
 ## Reading the report

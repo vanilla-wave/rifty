@@ -16,7 +16,7 @@ re-verified below; not tracked before this draft. `node:async_hooks` is
 `misc-stubs.ts` `async_hooks`:
 `createHook(_handlers)` returns `{ enable() {}, disable() {} }` and never
 calls `init`/`destroy`/`promiseResolve`; `executionAsyncId()` returns `0`;
-`triggerAsyncId` is absent. Silent — no `NotImplementedError`; compat ❌
+the module's `triggerAsyncId` is absent. Silent — no `NotImplementedError`; compat ❌
 `docs/public/compat/modules.md` "`node:async_hooks` `createHook` /
 `executionAsyncId`" added with this draft.
 
@@ -40,6 +40,14 @@ goal's default `vitest run` path.
 
 `AsyncLocalStorage` / `AsyncResource.runInAsyncScope` are documented
 sync-scope subsets (code comments), not part of this finding.
+
+Unit E (PR #482, ADR-0580): `AsyncResource#asyncId()`/`#triggerAsyncId()` now throw
+`NotImplementedError('async_hooks.AsyncResource.asyncId')` / `('…triggerAsyncId')` (were absent).
+`events.EventEmitterAsyncResource` is Node's own class over rifty's `AsyncResource`: its
+`asyncId`/`triggerAsyncId` getters reach the throwing methods, and `asyncResource` is the
+sync-scope `AsyncResource`. Guard: Node's `test-eventemitter-asyncresource.js`, declared on every
+host (`packages/isolate-host/tests/node-events-suite.ts` `DECLARED`, stderr
+`Not implemented: async_hooks.AsyncResource.asyncId`); it goes red when this item gives real ids.
 
 ## Next
 

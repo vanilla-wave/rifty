@@ -26,6 +26,39 @@ const getPrototypeOfPrimordial = Object.getPrototypeOf;
 const datePrimordialToISOString = Date.prototype.toISOString;
 const regExpPrimordialToString = RegExp.prototype.toString;
 
+// Captured at load (before guest code) for the path Node's events reaches — `inspect(value,
+// { depth: -1 })` of an emitter or a listener (MaxListeners warning, `ERR_INVALID_ARG_TYPE`): the
+// type dispatch, `formatObject`, the circular bookkeeping. The rest of this file reads intrinsics
+// live (declared: backlog runtime-js/post-guest-paths-use-replaceable-intrinsics).
+const uncurry =
+  <A extends unknown[], R>(fn: (...args: A) => R) =>
+  (self: unknown, ...args: A): R =>
+    reflectApplyPrimordial(fn, self, args) as R;
+const isPrototypeOf = uncurry(Object.prototype.isPrototypeOf as (v: unknown) => boolean);
+const objectIs = Object.is;
+const objectKeys = Object.keys;
+const arrayIsArray = Array.isArray;
+const arraySlice = uncurry(Array.prototype.slice as (a?: number, b?: number) => unknown[]);
+const arrayMap = uncurry(Array.prototype.map as (f: (v: string) => string) => string[]) as (
+  self: readonly string[],
+  f: (v: string) => string,
+) => string[];
+const arrayJoin = uncurry(Array.prototype.join as (sep: string) => string);
+const arrayPush = uncurry(Array.prototype.push as (...v: unknown[]) => number);
+const StringCtor = String;
+const bufferIsBuffer = Buffer.isBuffer;
+const weakSetHas = uncurry(WeakSet.prototype.has as (v: object) => boolean);
+const weakSetAdd = uncurry(WeakSet.prototype.add as (v: object) => unknown);
+const weakSetDelete = uncurry(WeakSet.prototype.delete as (v: object) => boolean);
+const weakMapGet = uncurry(WeakMap.prototype.get as (k: object) => number | undefined);
+const weakMapSet = uncurry(WeakMap.prototype.set as (k: object, v: number) => unknown);
+const ErrorPrototype = Error.prototype;
+const DatePrototype = Date.prototype;
+const RegExpPrototype = RegExp.prototype;
+const PromisePrototype = Promise.prototype;
+const MapPrototype = Map.prototype;
+const SetPrototype = Set.prototype;
+
 /**
  * An accessor as Node's `formatProperty`: `[Getter]`/`[Setter]`/`[Getter/Setter]`,
  * never run — unless the `getters` option asks (`[Getter: <value>]`).
@@ -54,15 +87,15 @@ function accessorText(
   }
 }
 
-/** The first data `constructor` up the chain, read without running a getter. */
-function constructorNameOf(obj: object): string {
+/** The first data `constructor` up the chain, read without running a getter; `null` for none. */
+function constructorOf(obj: object): string | null {
   for (let o: object | null = obj; o !== null; o = getPrototypeOfPrimordial(o)) {
     const ctor = getOwnPropertyDescriptorPrimordial(o, 'constructor')?.value;
     if (typeof ctor !== 'function') continue;
     const name = getOwnPropertyDescriptorPrimordial(ctor, 'name')?.value;
     return typeof name === 'string' ? name : '';
   }
-  return '';
+  return null;
 }
 
 interface InspectContext {
@@ -122,39 +155,43 @@ function inspectValue(
   const type = typeof value;
   if (type === 'string') return quoteString(value as string);
   // Node prints negative zero as `-0` (`String(-0)` is `'0'`).
-  if (type === 'number') return Object.is(value, -0) ? '-0' : String(value);
-  if (type === 'boolean') return String(value);
+  if (type === 'number') return objectIs(value, -0) ? '-0' : StringCtor(value);
+  if (type === 'boolean') return StringCtor(value);
   // Node renders bigints with a trailing `n` at every depth (`3n`, `{ a: 3n }`).
-  if (type === 'bigint') return `${String(value)}n`;
-  if (type === 'symbol') return (value as symbol).toString();
+  if (type === 'bigint') return `${StringCtor(value)}n`;
+  if (type === 'symbol') return StringCtor(value);
   if (type === 'function') return formatFunction(value as (...args: unknown[]) => unknown);
-  if (value instanceof Error) return formatError(value);
-  if (value instanceof Date) return reflectApplyPrimordial(datePrimordialToISOString, value, []);
-  if (value instanceof RegExp) return reflectApplyPrimordial(regExpPrimordialToString, value, []);
-  if (value instanceof Promise) return 'Promise { <pending> }';
+  if (isPrototypeOf(ErrorPrototype, value)) return formatError(value as Error);
+  if (isPrototypeOf(DatePrototype, value))
+    return reflectApplyPrimordial(datePrimordialToISOString, value, []);
+  if (isPrototypeOf(RegExpPrototype, value))
+    return reflectApplyPrimordial(regExpPrimordialToString, value, []);
+  if (isPrototypeOf(PromisePrototype, value)) return 'Promise { <pending> }';
   // Buffer renders as Node's `<Buffer 01 02 …>` hex, truncated at the live
   // `buffer.INSPECT_MAX_BYTES`. Checked before the generic Uint8Array/object
   // paths so a Buffer never falls through to a key dump.
-  if (Buffer.isBuffer(value)) return formatBuffer(value as Uint8Array, depth, context, maxDepth);
-  if (value instanceof Map) return formatMap(value, depth, context, maxDepth);
-  if (value instanceof Set) return formatSet(value, depth, context, maxDepth);
-  if (Array.isArray(value)) return formatArray(value, depth, context, maxDepth);
+  if (bufferIsBuffer(value)) return formatBuffer(value as Uint8Array, depth, context, maxDepth);
+  if (isPrototypeOf(MapPrototype, value))
+    return formatMap(value as Map<unknown, unknown>, depth, context, maxDepth);
+  if (isPrototypeOf(SetPrototype, value))
+    return formatSet(value as Set<unknown>, depth, context, maxDepth);
+  if (arrayIsArray(value)) return formatArray(value, depth, context, maxDepth);
   if (type === 'object') return formatObject(value as object, depth, context, maxDepth);
-  return String(value);
+  return StringCtor(value);
 }
 
 function circularReference(value: object, context: InspectContext): string | null {
-  if (!context.ancestors.has(value)) return null;
-  let id = context.referenceIds.get(value);
+  if (!weakSetHas(context.ancestors, value)) return null;
+  let id = weakMapGet(context.referenceIds, value);
   if (id === undefined) {
     id = context.nextReferenceId++;
-    context.referenceIds.set(value, id);
+    weakMapSet(context.referenceIds, value, id);
   }
   return `[Circular *${id}]`;
 }
 
 function referencePrefix(value: object, context: InspectContext): string {
-  const id = context.referenceIds.get(value);
+  const id = weakMapGet(context.referenceIds, value);
   return id === undefined ? '' : `<ref *${id}> `;
 }
 
@@ -318,13 +355,25 @@ function formatObject(
 ): string {
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
-  const keys = Object.keys(obj);
-  const name = constructorNameOf(obj);
-  // Node `formatRaw`: a key-less object prints whole at any depth; past it, `getCtxName` names it.
-  if (depth > maxDepth && keys.length > 0) return `[${name !== '' ? name : 'Object'}]`;
-  context.ancestors.add(obj);
+  const found = constructorOf(obj);
+  const name = found ?? '';
+  // Node `formatRaw`: an object with no keys prints whole at any depth; past it, `getCtxName` names
+  // it (`[Object: null prototype]` with no constructor). Symbol keys are not counted, as rifty prints
+  // none (Node counts enumerable ones: declared, runtime-js/util-surface-completions). A Proxy's
+  // `ownKeys` that throws past the depth names it too (Node reads its target, no trap; rifty cannot
+  // see through a Proxy: declared, same owner).
+  if (depth > maxDepth) {
+    let keyless = false;
+    try {
+      keyless = objectKeys(obj).length === 0;
+    } catch {}
+    if (!keyless)
+      return found === null ? '[Object: null prototype]' : `[${name !== '' ? name : 'Object'}]`;
+  }
+  const keys = objectKeys(obj);
+  weakSetAdd(context.ancestors, obj);
   const ctor = name !== 'Object' ? name : '';
-  const items = keys.slice(0, MAX_OBJECT_KEYS).map((k) => {
+  const items = arrayMap(arraySlice(keys, 0, MAX_OBJECT_KEYS) as string[], (k) => {
     const descriptor = getOwnPropertyDescriptorPrimordial(obj, k);
     const text =
       descriptor === undefined
@@ -333,10 +382,11 @@ function formatObject(
           inspectValue(descriptor.value, depth + 1, context, maxDepth));
     return `${k}: ${text}`;
   });
-  if (keys.length > MAX_OBJECT_KEYS) items.push(`... ${keys.length - MAX_OBJECT_KEYS} more keys`);
-  context.ancestors.delete(obj);
-  const prefix = ctor ? `${ctor} ` : '';
-  const body = items.length === 0 ? '{}' : `{ ${items.join(', ')} }`;
+  if (keys.length > MAX_OBJECT_KEYS)
+    arrayPush(items, `... ${keys.length - MAX_OBJECT_KEYS} more keys`);
+  weakSetDelete(context.ancestors, obj);
+  const prefix = found === null ? '[Object: null prototype] ' : ctor ? `${ctor} ` : '';
+  const body = items.length === 0 ? '{}' : `{ ${arrayJoin(items, ', ')} }`;
   return `${referencePrefix(obj, context)}${prefix}${body}`;
 }
 

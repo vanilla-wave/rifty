@@ -52,7 +52,10 @@ export interface Declared {
 }
 const OUTSIDE: Readonly<Record<string, Declared>> = {
   'test-event-emitter-errors.js': {
-    owner: 'runtime-js/util-surface-completions (`util.inspect.custom`)',
+    // `util.inspect.custom` is undefined: the throwing custom inspector is a key `undefined` never
+    // called, so the message is `({ message: 'Error!', undefined: [Function: undefined] })`, not
+    // Node's `([object Object])` fallback.
+    owner: 'runtime-js/util-surface-completions (`util.inspect.custom` undefined)',
     stderr: 'Unhandled error. ([object Object])',
   },
   'test-event-emitter-no-error-provided-to-error-event.js': {
@@ -106,7 +109,7 @@ export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declar
 export const TEST_FILES: readonly string[] = readdirSync(join(SUITE_DIR, 'parallel')).sort();
 export const RUN: readonly string[] = TEST_FILES.filter((f) => !(f in NOT_RUN));
 
-/** Node's `// Flags:` of a test file (Node's `common` re-spawns itself with them). */
+/** Node's `// Flags:` of a test file (live Node gets them on its command line; the vendored `common` does not re-spawn). */
 export function flagsOf(file: string): string[] {
   const head = readFileSync(join(SUITE_DIR, 'parallel', file), 'utf8')
     .split('\n')
@@ -170,10 +173,27 @@ export const ROW_PROGRAMS = [
   'remove-all-listeners',
   'intrinsics-replaced',
   'function-names',
+  'emitter-constructor-names',
+  'intrinsics-reached',
+  'process-util-replaced',
+  'inspect-intrinsics-replaced',
+  'object-prototype-polluted',
 ] as const;
+
+/**
+ * Row programs that are no parity case: the in-process parity host cannot run them (its tsx
+ * transform gives every rifty module esbuild's `__name`, whose descriptor inherits
+ * `Object.prototype`; shipped bundles carry none but the generated file's, which io's
+ * `node-events-bindings.test.ts` holds in-process).
+ */
+const HOST_ROW_PROGRAMS: Readonly<Record<string, string>> = {
+  'object-prototype-polluted': 'fixtures/node-events-rows/object-prototype-polluted.cjs',
+};
 
 /** A case's program: its `code`, or a `node-cli-eval` case's `-e` source. */
 export async function rowProgram(name: string): Promise<string> {
+  const file = HOST_ROW_PROGRAMS[name];
+  if (file !== undefined) return readFileSync(new URL(file, import.meta.url), 'utf8');
   const c = (
     (await import(`../../../tools/node-parity-runner/cases/events/${name}.case.ts`)) as {
       default: {
@@ -233,3 +253,55 @@ export const stackHeaderRows = (stdout: string): unknown[][] =>
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line) as unknown[]);
+
+/**
+ * Declared program rows (not Node's for a reason outside node:events, each with its owner): rifty's
+ * stdout pinned on every guest host, Node's checked against live Node. A row goes red when its
+ * owner lands; the fixer moves it to the programs compared equal.
+ */
+export interface DeclaredRow {
+  readonly owner: string;
+  readonly code: string;
+  readonly rifty: string;
+  readonly node: string;
+  /** The hosts it is declared on (default: every guest host; elsewhere it is not run). */
+  readonly hosts?: readonly ('isolate' | 'browser')[];
+}
+export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
+  // Node's `ERR_UNHANDLED_ERROR` message inspects the value: rifty's inspect prints no symbol keys.
+  'unhandled-error-symbol-key': {
+    owner: 'runtime-js/util-surface-completions (inspect of symbol keys)',
+    code: "const E = require('events');\ntry { new E().emit('error', { [Symbol('a')]: 1 }); } catch (e) { console.log(e.message); }\n",
+    rifty: 'Unhandled error. ({})\n',
+    node: 'Unhandled error. ({ Symbol(a): 1 })\n',
+  },
+  // Node's events names a value by `inspect(value, { depth: -1 })` (MaxListeners warning,
+  // ERR_INVALID_ARG_TYPE): rifty's inspect counts no symbol keys (it prints none), and cannot see
+  // through a Proxy (Node inspects its target, no trap runs).
+  'inspect-past-depth-symbol-keys-proxy': {
+    owner: 'runtime-js/util-surface-completions (inspect of symbol keys; Proxy details)',
+    code: "const u = require('util');\nconsole.log(u.inspect({ [Symbol('a')]: 1 }, { depth: -1 }));\nlet ran = 0;\nconst p = new Proxy({}, { ownKeys() { ran++; throw new Error('trap'); } });\nconsole.log(u.inspect(p, { depth: -1 }), ran);\n",
+    rifty: '{}\n[Object] 1\n',
+    node: '[Object]\n{} 0\n',
+  },
+  // A host `EventTarget`'s brand is its prototype chain (variant A); Node reads
+  // `constructor[kIsEventTarget]` of its own class (the isolate binds Node's: equal there). Same
+  // in-process (parity runner, PR #482 review round 1 nit 4).
+  'host-event-target-brand': {
+    owner:
+      'runtime-js/stream-core-abort-listeners-host-event-target (the host EventTarget has none of Node’s internals; the user’s question)',
+    hosts: ['browser'],
+    code: "const E = require('events');\nconst r = (f) => { try { return String(f()); } catch (e) { return e.code; } };\nconst et = new EventTarget(); et.constructor = null;\nconsole.log(r(() => E.setMaxListeners(3, et)), r(() => E.getMaxListeners(et)));\nconst o = { constructor: EventTarget };\nconsole.log(r(() => E.setMaxListeners(2, o)), r(() => E.getMaxListeners(o)));\n",
+    rifty: 'undefined 3\nERR_INVALID_ARG_TYPE ERR_INVALID_ARG_TYPE\n',
+    node: 'undefined 10\nundefined 2\n',
+  },
+  // A captured rejection's `'error'` is a `process.nextTick` queued inside a promise job: rifty runs
+  // it before the later promise jobs, Node once the microtask queue is empty.
+  'capture-rejection-order': {
+    owner:
+      'runtime-js/next-tick-order-as-node (a tick queued in a promise job runs before later promise jobs; PR #491)',
+    code: "const E = require('events');\nconst log = [];\nconst e = new E({ captureRejections: true });\ne.on('error', (err) => log.push('error:' + err));\ne.on('x', async () => { throw 'r'; });\ne.emit('x');\nlog.push('tick');\nlet p = Promise.resolve();\nfor (let i = 0; i < 4; i++) p = p.then(() => log.push('m' + i));\nsetTimeout(() => console.log(log.join(' ')), 5);\n",
+    rifty: 'tick error:r m0 m1 m2 m3\n',
+    node: 'tick m0 m1 m2 m3 error:r\n',
+  },
+};

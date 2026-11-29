@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import {
   BARE_HEADERS,
   DECLARED,
+  DECLARED_ROWS,
   NOT_RUN,
   ROW_PROGRAMS,
   RUN,
@@ -66,6 +67,12 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
     }
     await writeOwnerFile(page, '/scratch/ev/rows/stack-header.cjs', STACK_HEADER_PROGRAM);
     observed['row:stack-header'] = await run('ev/rows', 'stack-header.cjs');
+    for (const [name, row] of Object.entries(DECLARED_ROWS).filter(
+      ([, r]) => r.hosts?.includes('browser') ?? true,
+    )) {
+      await writeOwnerFile(page, `/scratch/ev/rows/declared-${name}.cjs`, row.code);
+      observed[`row:declared-${name}`] = await run('ev/rows', `declared-${name}.cjs`);
+    }
   } finally {
     await closeOwner(page);
   }
@@ -117,6 +124,16 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
         'stack-header: pinned bare header',
       )
       .toEqual(BARE_HEADERS);
+  }
+  // Declared rows (owner outside node:events): rifty's stdout pinned, Node's checked live.
+  for (const [name, row] of Object.entries(DECLARED_ROWS).filter(
+    ([, r]) => r.hosts?.includes('browser') ?? true,
+  )) {
+    const guest = observed[`row:declared-${name}`];
+    expect.soft(inNodeProgram(name, row.code).stdout, `${name}: Node`).toBe(row.node);
+    expect
+      .soft({ stdout: guest?.stdout, exitCode: guest?.exitCode }, `${name}: ${row.owner}`)
+      .toEqual({ stdout: row.rifty, exitCode: 0 });
   }
   const report = JSON.stringify({ summary, observed }, null, 2);
   writeFileSync(test.info().outputPath('node-events.json'), report);

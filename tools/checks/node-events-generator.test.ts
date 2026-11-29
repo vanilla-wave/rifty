@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PINS, PRELUDE, VENDOR, WHOLE, generate } from '../publishing/generate-node-events.mjs';
-import { acorn } from '../publishing/node-module-set.mjs';
+import { acorn, buildModuleSet } from '../publishing/node-module-set.mjs';
 
 type Statement = { start: number; end: number };
 const statements = (text: string): string[] =>
@@ -102,5 +102,30 @@ describe('generate-node-events', () => {
       (n) => !vendored.has(n) && /\d$/.test(n) && vendored.has(n.replace(/\d+$/, '')),
     );
     expect(added.sort()).toEqual(RENAMED);
+  });
+
+  it('the slicer refuses a statement that completes a taken binding in a form it does not keep', async () => {
+    const sources: Record<string, string> = {
+      root: "'use strict';\nconst { kept } = require('sel');\nmodule.exports = kept;\n",
+      sel: "'use strict';\nconst kept = {};\nkept.a = 1;\nObjectFreeze(kept);\nmodule.exports = { kept };\n",
+    };
+    const set = (sel: string) =>
+      buildModuleSet({
+        label: 'probe',
+        roots: ['root'],
+        read: async (id: string) => (id === 'sel' ? sel : (sources[id] as string)),
+        isWhole: (id: string) => id === 'root',
+        prelude: { sel: '' },
+        expected: {},
+      });
+    await expect(set(sources.sel as string)).rejects.toThrow(
+      'probe: sel completes kept by an unrecognised statement: ObjectFreeze(kept);',
+    );
+    const kept = await set(
+      "'use strict';\nconst kept = {};\nkept.a.b = 1;\nmodule.exports = { kept };\n",
+    );
+    expect(kept.modules.find((m: { id: string }) => m.id === 'sel')?.text).toContain(
+      'kept.a.b = 1;',
+    );
   });
 });

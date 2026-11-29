@@ -34,3 +34,27 @@ default hook before installing its own (source-map support chaining), or
 the next realm-bootstrap unit. Parity first in Chromium browser-unit
 against the live Node oracle: descriptor shape, `name`, and output of
 `Error.prepareStackTrace(err, callSites)` vs the native `stack`.
+
+## Unit E gap (PR #482, ADR-0580)
+
+Node's generated `events` (`packages/io/src/events/generated/node-events.js`) carries Node's own
+`internal/errors`, whose `ERR_*` classes set `message` after `super()`. On every guest realm
+(isolate, Workbench, SDK) the `stack` header is fixed before that, so it reads the bare class name:
+`e.stack.split('\n')[0]` is `TypeError` where Node prints `TypeError [ERR_INVALID_ARG_TYPE]: …`.
+`message`, `code` and `context` equal Node's on every host. Visible regression against main: an
+unhandled `emit('error', 'str')` prints `Error` + frames + `{ code: 'ERR_UNHANDLED_ERROR', context:
+'str' }` (main: `Error: Unhandled 'error' event: str`; Node `Error [ERR_UNHANDLED_ERROR]: Unhandled
+error. ('str')`).
+
+Guard rows (pin the bare header; red once it becomes Node's):
+- `packages/isolate-host/tests/node-events-suite.ts` `STACK_HEADER_PROGRAM` (four `ERR_*` throws
+  through `node:events`), `BARE_HEADERS`, `stackHeaderRows`;
+- `packages/isolate-host/tests/node-events-rows.test.ts` «isolate: the stack header of Node errors
+  (declared, ADR-0580)» (both rows, including the unhandled `emit('error', 'str')` fatal header);
+- `tests/browser-unit/node-events.spec.ts` and `tests/no-coi/node-events.spec.ts`, soft rows
+  `stack-header: pinned bare header` (and `stack-header: message, code, context`, already Node's).
+
+Kill condition: the fix makes those rows red. The fixer flips them to Node's header, binds the
+generated `internal/errors` copy to `settleNodeErrorStack` / the realm-wide `kIsNodeError` (the
+generated copy's module-local `kIsNodeError` must not stay), and removes the declared row from
+`docs/public/compat/modules.md` `node:events`. Lands with whichever of PR #482 / #487 merges second.

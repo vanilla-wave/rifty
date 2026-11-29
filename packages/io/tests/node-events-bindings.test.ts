@@ -1,151 +1,161 @@
 /**
- * The bindings of Node's generated `events` (`src/events/bindings.ts`, ADR-0580): the table binds
- * exactly the generator's ids; each primordial has live Node's `name`/`length`; each binding is
- * load-bearing — swapped for a wrong one (a mutant), a row Node's behaviour fixes goes wrong.
+ * The bindings of Node's generated `events` (`src/events/bindings.ts`, ADR-0580), what io alone can
+ * hold: the table binds exactly the generator's ids; `primordials` is the realm's one object, built
+ * by Node's own `per_context/primordials.js` and equal to Node's; `captured` entries are the host
+ * values themselves; Node's builtin loader re-evaluates a module whose evaluation threw. The
+ * `process`/`util`/registry bindings and their mutants run over rifty's real modules:
+ * `packages/runtime-js/tests/node-events-binding-mutants.test.ts`.
  */
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { boundIds, createNodeEventsSet } from '../src/events/bindings.ts';
-import { BINDINGS, PRIMORDIALS } from '../src/events/generated/node-events.js';
-import { nodePrimordials } from '../src/events/primordials.ts';
-import { registerBuiltin } from '../src/index.ts';
+import {
+  BINDING_TABLE,
+  boundIds,
+  createNodeEventsSet,
+  nodeEventsSet,
+} from '../src/events/bindings.ts';
+import createNodeEvents, { BINDINGS, PRIMORDIALS } from '../src/events/generated/node-events.js';
+import { primordials } from '../src/primordials/node-primordials.ts';
 
 type Fn = (...args: unknown[]) => unknown;
-type Events = Fn & Record<string, Fn & Record<string, unknown>>;
+type Bag = Record<PropertyKey, unknown>;
+
+/** Each key with its value's `typeof`, and `name`/`length` of a function (`String` of a symbol). */
+const shape = (p: Bag): string[] =>
+  Reflect.ownKeys(p)
+    .map((k) => {
+      const v = p[k];
+      const detail =
+        typeof v === 'function'
+          ? `${(v as Fn).name}/${(v as Fn).length}`
+          : typeof v === 'symbol'
+            ? String(v)
+            : '';
+      return `${String(k)} ${typeof v} ${detail}`;
+    })
+    .sort();
 
 describe('node:events bindings', () => {
   it("bind exactly the generator's ids", () => {
     expect(boundIds()).toEqual([...BINDINGS].sort());
   });
 
-  it("primordials carry live Node's name and length", () => {
+  it("the realm's set reads the realm's one primordials object", () => {
+    expect(nodeEventsSet().inputs.primordials).toBe(primordials);
+    expect(createNodeEventsSet().inputs.primordials).toBe(primordials);
+    expect(Object.isFrozen(primordials)).toBe(true);
+    expect(Object.getPrototypeOf(primordials)).toBeNull();
+    for (const name of PRIMORDIALS) expect(primordials[name], name).not.toBeUndefined();
+  });
+
+  it("primordials equal Node's own (built without the snapshot), key for key", () => {
     if (process.version !== 'v24.16.0') return;
     const node = JSON.parse(
       execFileSync(
         process.execPath,
         [
+          '--no-node-snapshot',
           '--expose-internals',
+          '--no-warnings',
           '-e',
           `const { primordials } = require('internal/test/binding');
-           const names = ${JSON.stringify(PRIMORDIALS)};
-           console.log(JSON.stringify(names.map((n) => { const v = primordials[n];
-             return [n, typeof v, typeof v === 'function' ? v.name + '/' + v.length : typeof v === 'symbol' ? String(v) : ''];
-           })));`,
+           const shape = ${shape.toString()};
+           console.log(JSON.stringify(shape(primordials)));`,
         ],
         { encoding: 'utf8' },
       ),
-    ) as [string, string, string][];
-    const ours = nodePrimordials(PRIMORDIALS);
-    const rifty = PRIMORDIALS.map((n) => {
-      const v = ours[n];
-      return [
-        n,
-        typeof v,
-        typeof v === 'function'
-          ? `${(v as Fn).name}/${(v as Fn).length}`
-          : typeof v === 'symbol'
-            ? String(v)
-            : '',
-      ];
-    });
-    expect(rifty).toEqual(node);
+    ) as string[];
+    // Node's file run again on a fresh object also copies `Error.prepareStackTrace`, which Node's
+    // bootstrap installs after its own build (measured: 813 keys vs 814, PR #471 round 3).
+    expect(shape(primordials as Bag)).toEqual(
+      [...node, 'ErrorPrepareStackTrace function prepareStackTrace/2'].sort(),
+    );
   });
 
-  describe('each binding is load-bearing (a mutant turns its row wrong)', () => {
-    const real = createNodeEventsSet()('events') as Events;
+  it('captured entries are the host values themselves', () => {
+    const set = createNodeEventsSet();
+    expect(BINDING_TABLE['internal/process/task_queues']?.kind).toBe('captured');
+    const tq = set.load('internal/process/task_queues') as { queueMicrotask: unknown };
+    expect(tq.queueMicrotask).toBe(globalThis.queueMicrotask);
+    expect(set.inputs.host.queueMicrotask).toBe(globalThis.queueMicrotask);
+    expect(set.inputs.host.console).toBe(globalThis.console);
+    expect(set.inputs.host.warn).toBe(globalThis.console.warn);
+    expect(set.inputs.host.EventTarget).toBe(globalThis.EventTarget);
+    expect(BINDING_TABLE['internal/v8/startup_snapshot']?.kind).toBe('captured');
+    // rifty builds no startup snapshot; Node's reads its flag buffer (`0`).
+    const snap = set.load('internal/v8/startup_snapshot') as {
+      namespace: { isBuildingSnapshot(): unknown };
+    };
+    expect(snap.namespace.isBuildingSnapshot()).toBe(0);
+  });
 
-    it('util: the inspect in ERR_INVALID_ARG_TYPE (a null-prototype listener)', () => {
-      registerBuiltin('process', () => process as unknown as Record<string, unknown>);
-      const row = (ee: Events) => {
-        try {
-          new (ee as unknown as new () => { on(a: unknown, b: unknown): void })().on(
-            'x',
-            Object.create(null),
-          );
-        } catch (e) {
-          return (e as Error).message;
-        }
+  it("Node's loader: a module whose evaluation threw is evaluated again on the next require", () => {
+    let fail = true;
+    const set = createNodeEventsSet();
+    const bind = (id: string): unknown => {
+      if (id === 'util' && fail) {
+        fail = false;
+        throw new Error('first util read fails');
+      }
+      return (BINDING_TABLE[id] as { make: (h: unknown) => unknown }).make(set.inputs.host);
+    };
+    const load = createNodeEvents(
+      primordials,
+      (id) => {
+        throw new Error(id);
+      },
+      bind,
+      set.inputs.process,
+    );
+    expect(() => load('events')).toThrow('first util read fails');
+    const EE = load('events') as Fn & { prototype: { on: Fn } };
+    expect(typeof EE).toBe('function');
+    expect(typeof (load('internal/util/inspect') as { inspect?: unknown }).inspect).toBe(
+      'function',
+    );
+  });
+
+  describe('a host-side realm (no process registered, no guest): the fallback', () => {
+    it("a MaxListeners warning goes to the host console in Node's text; it neither throws nor is lost", () => {
+      const lines: unknown[][] = [];
+      const warn = console.warn;
+      console.warn = (...args: unknown[]) => {
+        lines.push(args);
       };
-      const mutant = createNodeEventsSet({
-        modules: { util: () => ({ inspect: () => 'MUTANT', format: () => 'MUTANT' }) },
-      })('events') as Events;
-      expect(row(mutant)).not.toBe(row(real));
+      try {
+        const EE = createNodeEventsSet().load('events') as new () => {
+          setMaxListeners(n: number): { on(n: string, f: Fn): unknown };
+        };
+        const e = new EE().setMaxListeners(1);
+        e.on('x', () => {});
+        expect(() => e.on('x', () => {})).not.toThrow();
+      } finally {
+        console.warn = warn;
+      }
+      expect(lines).toEqual([
+        [
+          'MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 2 x listeners added to [EventEmitter]. MaxListeners is 1. Use emitter.setMaxListeners() to increase limit',
+        ],
+      ]);
     });
 
-    it('internal/event_target: setMaxListeners on a host EventTarget', () => {
-      const row = (ee: Events) => {
-        const target = new EventTarget();
-        ee.setMaxListeners?.(3, target);
-        return ee.getMaxListeners?.(target);
+    it("process.nextTick runs the callback in a host microtask (a captured rejection's 'error')", async () => {
+      const EE = createNodeEventsSet().load('events') as new (
+        o: object,
+      ) => {
+        on(n: string, f: Fn): unknown;
+        emit(n: string): unknown;
       };
-      expect(row(real)).toBe(3);
-      const mutant = createNodeEventsSet({
-        modules: {
-          'internal/event_target': () => ({
-            isEventTarget: () => false,
-            kEvents: Symbol('kEvents'),
-            kResistStopPropagation: Symbol('kResistStopPropagation'),
-          }),
-        },
-      })('events') as Events;
-      expect(() => row(mutant)).toThrow(/ERR_INVALID_ARG_TYPE|must be an instance/);
-    });
-
-    it('internal/process/task_queues: addAbortListener on an aborted signal', async () => {
-      const row = async (ee: Events) => {
-        let called = false;
-        ee.addAbortListener?.(AbortSignal.abort(), () => {
-          called = true;
-        });
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        return called;
-      };
-      expect(await row(real)).toBe(true);
-      const mutant = createNodeEventsSet({
-        modules: { 'internal/process/task_queues': () => ({ queueMicrotask: () => {} }) },
-      })('events') as Events;
-      expect(await row(mutant)).toBe(false);
-    });
-
-    it('async_hooks: EventEmitterAsyncResource is built on it', () => {
-      registerBuiltin('async_hooks', () => ({
-        AsyncResource: class AsyncResource {
-          runInAsyncScope(fn: Fn, self: unknown, ...args: unknown[]) {
-            return Reflect.apply(fn, self, args);
-          }
-        },
-      }));
-      const row = (ee: Events) => {
-        const Ctor = ee.EventEmitterAsyncResource as unknown as new (
-          o: object,
-        ) => { emit(n: string): boolean };
-        return new Ctor({ name: 'r' }).emit('x');
-      };
-      expect(row(real)).toBe(false);
-      const mutant = createNodeEventsSet({
-        modules: { async_hooks: () => ({ AsyncResource: undefined }) },
-      })('events') as Events;
-      expect(() => row(mutant)).toThrow();
-    });
-
-    it('process: the MaxListeners warning goes through its emitWarning', () => {
-      const seen: unknown[] = [];
-      const mutant = createNodeEventsSet({
-        process: { nextTick: queueMicrotask, emitWarning: (w: unknown) => seen.push(w) },
-      })('events') as Events;
-      const ee = new (mutant as unknown as new () => { on(a: string, b: Fn): void })();
-      for (let i = 0; i < 11; i++) ee.on('x', () => {});
-      expect((seen[0] as Error).name).toBe('MaxListenersExceededWarning');
-    });
-
-    it('internal/v8/startup_snapshot, buffer: Node values; no node:events path observes them', () => {
-      // `isBuildingSnapshot()` only picks how `HideStackFramesError` trims its stack, which the
-      // validators' `hideStackFrames` capture redoes; `buffer` only reaches `SystemError`'s getters,
-      // which node:events never constructs. Pinned to Node's values instead.
-      const errors = createNodeEventsSet()('internal/v8/startup_snapshot') as {
-        namespace: { isBuildingSnapshot(): unknown };
-      };
-      expect(errors.namespace.isBuildingSnapshot()).toBe(0);
+      const seen: string[] = [];
+      const e = new EE({ captureRejections: true });
+      e.on('error', (err) => seen.push((err as Error).message));
+      e.on('x', async () => {
+        throw new Error('r');
+      });
+      e.emit('x');
+      expect(seen).toEqual([]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(seen).toEqual(['r']);
     });
   });
 });

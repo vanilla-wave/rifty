@@ -20,9 +20,12 @@ describe('events', events);
 describe('EventEmitter.prototype', events.prototype);
 const e = new events();
 e.once('x', function f() {});
-rows.push(`once wrapper ${JSON.stringify(e.rawListeners('x')[0].name)}`);
+const w = e.rawListeners('x')[0];
+rows.push(`once wrapper ${JSON.stringify(w.name)}/${w.length}`);
 const it = events.on(e, 'y');
-describe('on iterator', Object.getPrototypeOf(it));
+// `next`/`return`/`throw`/`[Symbol.asyncIterator]` are the iterator's own; its prototype is V8's.
+describe('on iterator', it);
+describe('on iterator prototype', Object.getPrototypeOf(it));
 it.return();
 const R = events.EventEmitterAsyncResource;
 rows.push(`EventEmitterAsyncResource ${JSON.stringify(R.name)}/${R.length}`);

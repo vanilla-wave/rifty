@@ -1,58 +1,60 @@
 /**
- * Bindings of Node v24.16.0's generated `events` (`generated/node-events.js`; backlog
- * runtime-js/events-static-surface): what its modules read outside the generated set —
- * `primordials`, `require(id)` of a bound id, `process`. Each repeats Node's binding, not an
- * analogue; an id outside the table throws by name. Nothing else here is hand-written.
+ * Bindings of Node v24.16.0's generated `events` (`generated/node-events.js`, ADR-0580): what its
+ * modules read outside the generated set. An id outside {@link BINDING_TABLE} throws by name.
  *
- * - `primordials` (`primordials.ts`) and host globals are captured when the set is created, at io
- *   load, before guest code.
- * - `async_hooks`, `buffer`: rifty's modules through the builtin registry, when first read.
+ * - `primordials`: the realm's one object, Node's own `per_context/primordials.js`
+ *   (`../primordials/node-primordials.ts`), passed as is.
+ * - Each table entry is one of three kinds (the binding mutation runner derives its mutants from
+ *   them, `packages/runtime-js/tests/node-events-binding-mutants.test.ts`):
+ *   - `captured`: a host value captured when the set is created (io load, before guest code);
+ *   - `registry`: rifty's module through io's builtin registry, read when first required (as Node's
+ *     lazy `require`);
+ *   - `rifty`: hand-written (`process`, `util`, `internal/event_target`), each line below.
+ * - `process`: the active rifty process at call time (ADR-0458), its `nextTick`/`emitWarning` read
+ *   and called per call with that process as receiver, as Node's events reads its `process`. A
+ *   realm where runtime-js never registered one runs no guest code (host-side emitters only): there
+ *   a warning goes to the host console in Node's text and `nextTick` to the host microtask queue.
  * - `util` (`inspect`, `format`, read by `internal/util/inspect`'s prelude): rifty's, captured by
  *   {@link bindNodeEventsUtil} when runtime-js registers its builtins, before guest code; a guest's
  *   later `util.inspect = …` reaches no message (Node's internal inspect is not the public slot).
+ *   Unbound (a host-side realm), a message names the value by its constructor.
  * - `internal/event_target`: Node's own where the realm's `EventTarget` is Node's (the isolate,
- *   {@link bindNodeEventTarget}); elsewhere the host's: `isEventTarget` its brand (so
- *   `setMaxListeners(n, signal)` writes Node's symbol, as Node), `kEvents` a symbol a host target
- *   lacks (`getEventListeners`/`listenerCount` of one then throw where Node reads its list) and
- *   `kResistStopPropagation` a fresh symbol the host ignores — variant A of
- *   runtime-js/stream-core-abort-listeners-host-event-target, the user's open question.
- * - `process`: the active rifty process at call time (ADR-0458), its `nextTick`/`emitWarning` read
- *   live, as Node's events reads its `process`. A realm where runtime-js never registered one runs
- *   no guest code (host-side emitters only): there a warning goes to the host console in Node's
- *   text and `nextTick` to the host microtask queue — never a throw from `addListener`. Same for
- *   `util`: unbound, a host-side message names the value by its constructor.
+ *   {@link bindNodeEventTarget}); elsewhere the host's: `isEventTarget` its brand (prototype
+ *   ancestry of the captured `EventTarget.prototype`; Node reads `constructor[kIsEventTarget]`),
+ *   `kEvents` a symbol a host target lacks (`getEventListeners`/`listenerCount` of one then throw
+ *   where Node reads its list), `kResistStopPropagation` a fresh symbol the host ignores — variant A
+ *   of runtime-js/stream-core-abort-listeners-host-event-target, the user's open question.
  */
 import { loadBuiltin, readBuiltinUncached } from '../builtin-registry.ts';
-import createNodeEvents, { PRIMORDIALS } from './generated/node-events.js';
-import { nodePrimordials } from './primordials.ts';
+import { primordials } from '../primordials/node-primordials.ts';
+import createNodeEvents from './generated/node-events.js';
 
 type Fn = (...args: unknown[]) => unknown;
 type Mod = Record<string, unknown>;
 
-/** Host intrinsics and globals, captured when the set is created (io load, before guest code). */
-interface Host {
-  readonly ReflectApply: typeof Reflect.apply;
-  readonly protoOf: (proto: object, value: unknown) => boolean;
-  readonly Symbol: SymbolConstructor;
+const {
+  ReflectApply,
+  ObjectPrototypeIsPrototypeOf,
+  Symbol: SymbolCtor,
+} = primordials as {
+  ReflectApply: typeof Reflect.apply;
+  ObjectPrototypeIsPrototypeOf: (proto: object, value: unknown) => boolean;
+  Symbol: SymbolConstructor;
+};
+
+/** Host values outside the primordials, captured when a set is created (io load: before guest code). */
+export interface Host {
   readonly queueMicrotask: (callback: () => void) => void;
   readonly console: Console;
   readonly warn: Console['warn'];
   readonly EventTarget: { prototype: object } | undefined;
 }
-let host: Host | undefined;
-function captureHost(): Host {
-  host ??= {
-    ReflectApply: Reflect.apply,
-    protoOf: Function.prototype.call.bind(Object.prototype.isPrototypeOf) as Host['protoOf'],
-    Symbol,
-    queueMicrotask: globalThis.queueMicrotask,
-    console: globalThis.console,
-    warn: globalThis.console.warn,
-    EventTarget: (globalThis as { EventTarget?: { prototype: object } }).EventTarget,
-  };
-  return host;
-}
-const h = (): Host => host ?? captureHost();
+const captureHost = (): Host => ({
+  queueMicrotask: globalThis.queueMicrotask,
+  console: globalThis.console,
+  warn: globalThis.console.warn,
+  EventTarget: (globalThis as { EventTarget?: { prototype: object } }).EventTarget,
+});
 
 /** A rifty module by bare id through io's builtin registry; one not registered throws by name. */
 function rifty(id: string): Mod {
@@ -61,27 +63,43 @@ function rifty(id: string): Mod {
   return m;
 }
 
-/** The active process at call time (ADR-0458: the registry factory, uncached); `null` in a host-side realm. */
-const active = (): Mod | null => readBuiltinUncached('process');
-/** `process` as Node's events reads it (`nextTick`, `emitWarning`). */
-const processBinding = {
-  nextTick(callback: Fn, ...args: unknown[]): unknown {
-    const p = active();
-    if (p !== null) return h().ReflectApply(p.nextTick as Fn, p, [callback, ...args]);
-    return h().queueMicrotask(() => h().ReflectApply(callback, undefined, args));
-  },
-  emitWarning(...args: unknown[]): unknown {
-    const p = active();
-    if (p !== null) return h().ReflectApply(p.emitWarning as Fn, p, args);
-    const warning = args[0] as { name?: unknown; message?: unknown };
-    return h().ReflectApply(h().warn, h().console, [
-      `${String(warning.name)}: ${String(warning.message)}`,
-    ]);
+/** The `process` members Node's events calls. */
+export const PROCESS_METHODS = ['nextTick', 'emitWarning'] as const;
+type ProcessMethod = (typeof PROCESS_METHODS)[number];
+
+/** With no active process (a host-side realm, no guest): Node's effect on the host. */
+const FALLBACK: Readonly<Record<ProcessMethod, (host: Host, args: unknown[]) => unknown>> = {
+  nextTick: (host, [callback, ...args]) =>
+    ReflectApply(host.queueMicrotask, undefined, [
+      () => ReflectApply(callback as Fn, undefined, args),
+    ]),
+  emitWarning: (host, [warning]) => {
+    const w = warning as { name?: unknown; message?: unknown };
+    return ReflectApply(host.warn, host.console, [`${String(w.name)}: ${String(w.message)}`]);
   },
 };
 
-let util: { readonly inspect: Fn; readonly format: Fn } | undefined;
-/** rifty's `util.inspect`/`format` as Node's internal ones; called before guest code. */
+/** The active process at call time (ADR-0458: the registry factory, uncached); `null` in a host-side realm. */
+export const activeProcess = (): Mod | null => readBuiltinUncached('process');
+
+/** `process` as Node's events reads it: each member forwarded per call to the active process. */
+function processBinding(host: Host): Readonly<Record<ProcessMethod, Fn>> {
+  const forward =
+    (method: ProcessMethod): Fn =>
+    (...args) => {
+      const p = activeProcess();
+      if (p !== null) return ReflectApply(p[method] as Fn, p, args);
+      return FALLBACK[method](host, args);
+    };
+  return { nextTick: forward('nextTick'), emitWarning: forward('emitWarning') };
+}
+
+interface UtilFns {
+  readonly inspect: Fn;
+  readonly format: Fn;
+}
+let util: UtilFns | undefined;
+/** rifty's `util.inspect`/`format` as Node's internal ones, captured now; called before guest code. */
 export function bindNodeEventsUtil(u: {
   readonly inspect: unknown;
   readonly format: unknown;
@@ -89,20 +107,18 @@ export function bindNodeEventsUtil(u: {
   util = { inspect: u.inspect as Fn, format: u.format as Fn };
 }
 /** A host-side realm's stand-in (no guest runs there): `[Ctor]` as Node's `depth: -1` names an object. */
-const hostSide = {
-  inspect: (value: unknown): string => {
+export const hostSideUtil: UtilFns = {
+  inspect: (value) => {
     if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
       return String(value);
     const name = (value as { constructor?: { name?: unknown } }).constructor?.name;
     return `[${typeof name === 'string' && name !== '' ? name : 'Object'}]`;
   },
-  format: (...args: unknown[]): string => args.map(String).join(' '),
+  format: (...args) => args.map(String).join(' '),
 };
-const boundUtil = (): { readonly inspect: Fn; readonly format: Fn } =>
-  util ?? (hostSide as { inspect: Fn; format: Fn });
-const utilBinding = {
-  inspect: (...args: unknown[]): unknown => h().ReflectApply(boundUtil().inspect, undefined, args),
-  format: (...args: unknown[]): unknown => h().ReflectApply(boundUtil().format, undefined, args),
+const utilBinding: UtilFns = {
+  inspect: (...args) => ReflectApply((util ?? hostSideUtil).inspect, undefined, args),
+  format: (...args) => ReflectApply((util ?? hostSideUtil).format, undefined, args),
 };
 
 interface NodeEventTarget {
@@ -123,63 +139,93 @@ export function bindNodeEventTarget(module: NodeEventTarget): void {
   eventTarget = module;
 }
 /** A host `EventTarget`: its brand; none of Node's internals (`kEvents`, `kResistStopPropagation`). */
-const hostEventTarget = (): NodeEventTarget => ({
-  isEventTarget: (value: unknown): boolean =>
-    h().EventTarget !== undefined &&
-    h().protoOf((h().EventTarget as { prototype: object }).prototype, value),
-  kEvents: h().Symbol('kEvents'),
-  kResistStopPropagation: h().Symbol('kResistStopPropagation'),
+const hostEventTarget = (host: Host): NodeEventTarget => ({
+  isEventTarget: (value) =>
+    host.EventTarget !== undefined &&
+    ObjectPrototypeIsPrototypeOf(host.EventTarget.prototype, value),
+  kEvents: SymbolCtor('kEvents'),
+  kResistStopPropagation: SymbolCtor('kResistStopPropagation'),
 });
 
+type Kind = 'captured' | 'registry' | 'rifty';
+interface Entry {
+  readonly kind: Kind;
+  readonly make: (host: Host) => unknown;
+}
 /** `require(id)` of an id outside the generated set (the generator's `BINDINGS`). */
-const MODULES: Readonly<Record<string, () => unknown>> = {
+export const BINDING_TABLE: Readonly<Record<string, Entry>> = {
   __proto__: null,
-  async_hooks: () => rifty('async_hooks'),
-  buffer: () => rifty('buffer'),
-  'internal/event_target': () => {
-    eventTargetRead = true;
-    eventTarget ??= hostEventTarget();
-    return eventTarget;
+  async_hooks: { kind: 'registry', make: () => rifty('async_hooks') },
+  buffer: { kind: 'registry', make: () => rifty('buffer') },
+  'internal/event_target': {
+    kind: 'rifty',
+    make: (host: Host) => {
+      eventTargetRead = true;
+      eventTarget ??= hostEventTarget(host);
+      return eventTarget;
+    },
   },
-  'internal/process/task_queues': () => ({ queueMicrotask: h().queueMicrotask }),
+  'internal/process/task_queues': {
+    kind: 'captured',
+    make: (host: Host) => ({ queueMicrotask: host.queueMicrotask }),
+  },
   // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
-  'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
-  util: () => utilBinding,
-} as unknown as Readonly<Record<string, () => unknown>>;
+  'internal/v8/startup_snapshot': {
+    kind: 'captured',
+    make: () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
+  },
+  util: { kind: 'rifty', make: () => utilBinding },
+} as unknown as Readonly<Record<string, Entry>>;
 
 /** The ids the table binds (held to the generated `BINDINGS` by the bindings test). */
-export const boundIds = (): string[] => Object.keys(MODULES).sort();
+export const boundIds = (): string[] => Object.keys(BINDING_TABLE).sort();
 
-type Table = Readonly<Record<string, () => unknown>>;
+type Table = Readonly<Record<string, (host: Host) => unknown>>;
 function internalBinding(id: string): never {
   throw new Error(`node-events: no internalBinding ${id}`);
 }
 
+/** What a set was created with (the bindings test holds `primordials` to the realm's one). */
+export interface SetInputs {
+  readonly primordials: Readonly<Mod>;
+  readonly host: Host;
+  readonly process: object;
+}
 /**
- * A fresh generated set over the bindings, `overrides` replacing table entries or `process`
- * (the bindings test's mutants; the realm's one set is {@link nodeEventsModule}'s).
+ * A fresh generated set over the bindings, `overrides` replacing table entries or `process` (the
+ * mutation runner's mutants; the realm's one set is {@link nodeEventsModule}'s).
  */
 export function createNodeEventsSet(
-  overrides: { readonly modules?: Table; readonly process?: object } = {},
-): (id: string) => unknown {
-  captureHost();
-  const table = { ...MODULES, ...overrides.modules } as Table;
+  overrides: { readonly modules?: Table; readonly process?: (host: Host) => object } = {},
+): { readonly load: (id: string) => unknown; readonly inputs: SetInputs } {
+  const host = captureHost();
+  const table: Table = { __proto__: null } as unknown as Table;
+  for (const id of boundIds())
+    (table as Record<string, unknown>)[id] =
+      overrides.modules?.[id] ?? (BINDING_TABLE[id] as Entry).make;
   const bind = (id: string): unknown => {
     const make = Object.hasOwn(table, id) ? table[id] : undefined;
     if (make === undefined) throw new Error(`node-events: no binding ${id}`);
-    return make();
+    return make(host);
   };
-  return createNodeEvents(
-    nodePrimordials(PRIMORDIALS),
-    internalBinding,
-    bind,
-    overrides.process ?? processBinding,
-  );
+  const inputs: SetInputs = {
+    primordials,
+    host,
+    process: overrides.process?.(host) ?? processBinding(host),
+  };
+  return {
+    load: createNodeEvents(inputs.primordials, internalBinding, bind, inputs.process),
+    inputs,
+  };
 }
 
-let load: ((id: string) => unknown) | undefined;
-/** A module of the realm's generated set by Node's id (`events`, `internal/errors`, …); created on first read. */
+let realm: ReturnType<typeof createNodeEventsSet> | undefined;
+/** The realm's one generated set (created on first read: io load). */
+export function nodeEventsSet(): ReturnType<typeof createNodeEventsSet> {
+  realm ??= createNodeEventsSet();
+  return realm;
+}
+/** A module of the realm's generated set by Node's id (`events`, `internal/errors`, …). */
 export function nodeEventsModule(id: string): unknown {
-  load ??= createNodeEventsSet();
-  return load(id);
+  return nodeEventsSet().load(id);
 }

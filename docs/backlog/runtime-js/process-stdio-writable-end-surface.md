@@ -33,6 +33,13 @@ resolves names by its own `^utf-?8$` test, a third name point beside `normalizeE
 `unknownEncodingError` (`@riftydev/io`); other valid encodings stay the declared loud gap (compat
 `process.md` «Flowing stdin»).
 
+Review discovery (PR #482 round 1, S1, 2026-11-29): the stdio objects' `constructor.name` — a
+MaxListeners warning names its target by it (`[EventEmitter]`). rifty: `process.stdout`/`stderr`
+`EventEmitter`, `process.stdin` `NodeStdinEmitter`; Node v24.16.0 by fd type: `WriteStream`
+(tty), `SyncWriteStream` (file), `Socket` (pipe), stdin `ReadStream`/`Socket`. Not renamed: no
+one name is Node's, and the objects are not Node's stream classes. Out of
+`events/emitter-constructor-names` (the other emitters' names are pinned there).
+
 ## Next
 
 Owner runtime-js; trigger: a claimed program calling `process.stdout.end()` or

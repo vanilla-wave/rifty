@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
 import {
   BARE_HEADERS,
+  DECLARED_ROWS,
   ROW_PROGRAMS,
   STACK_HEADER_PROGRAM,
   rowProgram,
@@ -99,4 +100,19 @@ describe('isolate: the stack header of Node errors (declared, ADR-0580)', () => 
     expect(guest.stderr).toContain("code: 'ERR_UNHANDLED_ERROR'");
     expect(guest.stderr).toContain("context: 'str'");
   });
+});
+
+describe('isolate: declared rows (owner outside node:events)', () => {
+  for (const [name, row] of Object.entries(DECLARED_ROWS).filter(
+    ([, r]) => r.hosts?.includes('isolate') ?? true,
+  )) {
+    it(`${name}: pinned while ${row.owner} holds`, { timeout: 60_000 }, async () => {
+      expect(nodeEval(row.code).stdout, 'Node').toBe(row.node);
+      const guest = await runCode(row.code);
+      expect({ stdout: guest.stdout, exitCode: guest.exitCode }, row.owner).toEqual({
+        stdout: row.rifty,
+        exitCode: 0,
+      });
+    });
+  }
 });

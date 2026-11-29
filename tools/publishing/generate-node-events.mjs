@@ -82,6 +82,21 @@ export async function buildNodeEvents(vendor = VENDOR, pins = PINS) {
     keepNames: true,
     legalComments: 'none',
   });
+  // esbuild's `keepNames` helper defines `name` with an `Object.prototype`-inheriting descriptor at
+  // call time: a guest's `Object.prototype.get`/`writable`/`enumerable` would reach it (Node's
+  // functions get `name` from the engine). The helper's own text gets a null-prototype descriptor
+  // over the `Object.defineProperty` captured at io load; any other injected helper is drift.
+  const helpers = printed.code.match(/^var __\w+ = .*$/gm) ?? [];
+  const HELPERS = [
+    'var __defProp = Object.defineProperty;',
+    'var __name = (target, value) => __defProp(target, "name", { value, configurable: true });',
+  ];
+  if (JSON.stringify(helpers) !== JSON.stringify(HELPERS))
+    throw new Error(`node-events anchor drift: esbuild helpers ${JSON.stringify(helpers)}`);
+  printed.code = printed.code.replace(
+    HELPERS[1],
+    'var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });',
+  );
   // The loader's own `__name` is the module's one top-level statement with a side effect: without
   // it a bundle that never creates the set drops all of it (trap io-treeshake-side-effect).
   const own = '__name(createNodeEvents, "createNodeEvents");\n';

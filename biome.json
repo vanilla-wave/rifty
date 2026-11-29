@@ -46,6 +46,8 @@
       "packages/isolate-guest/src/guest/node-blob/generated/**",
       "tools/publishing/node-events/vendor/**",
       "packages/io/src/events/generated/**",
+      "tools/publishing/node-primordials/vendor/**",
+      "packages/io/src/primordials/generated/**",
       "tools/publishing/node-event-target/vendor/**",
       "packages/isolate-guest/src/guest/node-event-target/generated/**",
       "tests/wpt/fixtures/**",

@@ -10,6 +10,11 @@ export interface ActiveNodeProcessBootstrap {
 }
 
 const identities = new WeakMap<object, NodeProcessBootstrapIdentity>();
+// Captured: the active-process lookup runs on guest-reachable paths (node:events' `process` binding,
+// ADR-0580) after a guest may have replaced `WeakMap.prototype.get`.
+const { apply } = Reflect;
+const weakMapGet = WeakMap.prototype.get;
+const weakMapSet = WeakMap.prototype.set;
 let activeProcess: object | null = null;
 let activeProcessFederated = false;
 
@@ -17,13 +22,18 @@ export function attachNodeProcessBootstrapIdentity(
   process: object,
   identity: NodeProcessBootstrapIdentity,
 ): void {
-  identities.set(process, Object.freeze({ pid: identity.pid, ppid: identity.ppid }));
+  apply(weakMapSet, identities, [
+    process,
+    Object.freeze({ pid: identity.pid, ppid: identity.ppid }),
+  ]);
 }
 
 export function readNodeProcessBootstrapIdentity(
   process: object,
 ): NodeProcessBootstrapIdentity | null {
-  return identities.get(process) ?? null;
+  return (
+    (apply(weakMapGet, identities, [process]) as NodeProcessBootstrapIdentity | undefined) ?? null
+  );
 }
 
 /** Runtime-owned realm binding; guest replacement of globalThis.process cannot replace it. */

@@ -827,6 +827,8 @@ export class NodeProcess extends EventEmitter {
     this.#disconnectIpc();
   }
 }
+// Node's constructor name (`[process]` in a MaxListeners warning, `process {` in inspect).
+Object.defineProperty(NodeProcess, 'name', { value: 'process', configurable: true });
 
 /** Apply an exact entry envelope's PTY metadata before that entry runs user code. */
 export function applyNodeProcessTerminalBootstrap(

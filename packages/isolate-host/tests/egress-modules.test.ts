@@ -42,9 +42,7 @@ describe('module shape equals live node -e (Acceptance 1)', () => {
  * runtime fix turns this red, and the row joins the strict ones.
  */
 const DECLARED_FORMAT_ROWS = [
-  ' null-proto ',
   ' Number object ',
-  ' nested null-proto ',
   ' Error with stack, cause, code, subclass ',
   'new http.Agent scheduling long ',
 ];

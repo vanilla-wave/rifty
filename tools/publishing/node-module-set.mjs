@@ -234,19 +234,23 @@ export async function buildModuleSet({
         if (entry === header) continue;
         for (const m of entry.names) take.add(m);
         pull(entry.st);
-        // Statements that finish a taken binding: `x.y = …` / ObjectDefineProperty(x, …).
+        // Statements that finish a taken binding: `x.y… = …` / ObjectDefineProperty(ies)(x, …).
+        // Any other top-level call on it (`ObjectFreeze(x)`, `ObjectSetPrototypeOf(x, …)`) refuses:
+        // dropped, the selection would differ from Node's module without a word.
         for (const o of others) {
+          if (o.taken) continue;
           const e = o.st.expression;
+          const assigned = e?.type === 'AssignmentExpression' ? rootName(e.left) : undefined;
+          const called = e?.type === 'CallExpression' ? e.arguments[0]?.name : undefined;
           const target =
-            e?.type === 'AssignmentExpression' && e.left.type === 'MemberExpression'
-              ? e.left.object.name
-              : e?.type === 'CallExpression' && /^ObjectDefineProperties?$/.test(e.callee.name)
-                ? e.arguments[0]?.name
-                : undefined;
-          if (target && entry.names.includes(target) && !o.taken) {
+            assigned ?? (/^ObjectDefineProperties?$/.test(e?.callee?.name) ? called : undefined);
+          if (target && entry.names.includes(target)) {
             o.taken = true;
             pull(o.st);
-          }
+          } else if (called && entry.names.includes(called))
+            throw new Error(
+              `${label}: ${id} completes ${called} by an unrecognised statement: ${text.slice(o.st.start, o.st.end).slice(0, 80)}`,
+            );
         }
         if (id === 'internal/errors')
           for (const c of codes)
@@ -331,9 +335,18 @@ export async function buildModuleSet({
   return { modules, found, primordials: [...primordialNames].sort() };
 }
 
+/** The identifier a member chain starts at (`a.b.c` → `a`). */
+function rootName(node) {
+  let n = node;
+  while (n?.type === 'MemberExpression') n = n.object;
+  return n?.type === 'Identifier' && n !== node ? n.name : undefined;
+}
+
 /**
- * Node's builtin loader over `modules`: cache before run (a cycle sees partial exports), plain call
- * (`this` undefined, as BuiltinModule.compileForInternalLoader), no intrinsic read at call time.
+ * Node's builtin loader over `modules`, as `BuiltinModule.compileForInternalLoader` (v24.16.0
+ * `internal/bootstrap/realm`): a module `loading` or `loaded` returns its exports (a cycle sees
+ * partial exports); an evaluation that throws leaves it neither, so the next `require` evaluates it
+ * again into the same `exports`; plain call (`this` undefined); no intrinsic read at call time.
  * Declarations only, so a bundle that never calls the factory drops it. The factory's own parameters
  * are named apart from the wrapper's, so a bundler never renames an identifier in Node's text.
  */
@@ -350,13 +363,17 @@ ${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, requi
   };
   const cache = { __proto__: null };
   function load(id) {
-    const cached = cache[id];
-    if (cached !== undefined) return cached.exports;
     const def = defs[id];
     if (def === undefined) return bind(id);
-    const module = { exports: {} };
-    cache[id] = module;
-    def(module.exports, load, module, setProcess, setInternalBinding, setPrimordials);
+    const module = (cache[id] ??= { exports: {}, loaded: false, loading: false });
+    if (module.loaded || module.loading) return module.exports;
+    module.loading = true;
+    try {
+      def(module.exports, load, module, setProcess, setInternalBinding, setPrimordials);
+      module.loaded = true;
+    } finally {
+      module.loading = false;
+    }
     return module.exports;
   }
   return load;
