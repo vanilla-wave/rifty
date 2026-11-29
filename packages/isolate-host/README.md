@@ -77,9 +77,10 @@ rerun does not finish before its deadline, rejects with an `Error` whose
 text.
 
 A rerun result looks like any other. `poolReruns() → number` counts the calls
-of your process whose rerun started on a worker of its own (0 before the first
-call; a rerun whose worker could not start is a lost call, not counted): read it
-before and after a batch.
+of your process whose rerun's request reached a worker of its own whole (0 before
+the first call; a rerun whose worker could not start, or whose request could not
+be sent to it, ran nothing: a lost call, not counted): read it before and after a
+batch.
 
 `ERR_ISOLATE_HOST_WORKER_LOST` can be the call's own doing: a guest that
 exhausts its worker only on its first attempt, or only late, is not caught by
@@ -226,7 +227,7 @@ its own but its files were not kept. What survives a run:
 | exits (any code, `process.exit`, an uncaught throw or rejection) | as the run left them — work the realm still runs before the run's status is out included (compat Sandbox row "A run's lifecycle and exit status"); a guest that replaced intrinsics the capture uses can leave another tree (compat Sandbox row "The guest's realm while its state is captured") |
 | `termination: 'timeout'` or `'memory'`, or aborted by its `signal` (`exec` rejects `AbortError`) | as before the run: a killed run's writes are rolled back (Node keeps them) |
 | its worker lost (rerun once, alone; then `ERR_ISOLATE_HOST_WORKER_LOST`) | as before the run; the rerun starts from the same files |
-| its state could not be sent whole (a throw while writing it to the worker, e.g. out of memory): `exec` rejects with that error, no rerun; that worker ends, its other calls rerun | as before the run |
+| its state could not be sent whole (a throw while writing it to the worker, e.g. out of memory, or a write the worker's stdin refuses after the request's first write called back done): `exec` rejects with that error (a rerun's: `ERR_ISOLATE_HOST_WORKER_LOST` naming it), no rerun; that worker ends, its other calls rerun (among them a refused request whose first write did not call back done, also one whose head went in a `writev` batch that then failed counts as not sent and reruns — safe, its line never completes and the worker is killed) | as before the run |
 | `stateRefused` (`ERR_FS_SNAPSHOT_TOO_LARGE`: the run's files are over `maxFsBytes` (write fewer or smaller files, or raise `maxFsBytes` with `memoryLimitMb`); `ERR_ISOLATE_HOST_SANDBOX_CAPTURE`: the end state could not be captured — most often the files did not fit the run's isolate memory (same remedies), else the run hit the `import()` gap or broke its own capture (rewrite that code); another `ERR_FS_SNAPSHOT_*`: the consumer's codec refused the bytes; `ERR_ISOLATE_HOST_SANDBOX_RESTORE`: the files did not fit the run's isolate or its worker, no guest code ran, `exitCode: null`; an isolate too small for the runtime itself is `termination: 'memory'`, as for `runCode`) | as before the run |
 
 Each run is a fresh isolate, like a new `node` process: only files carry over.
@@ -381,8 +382,9 @@ review of PR #460 counted ~12 % reruns at 4–8 runs at once on macOS, from two 
 latency there was up to twice a lone one's (compat Sandbox row «Concurrent runs over a template»):
 the RSS watchdog losing a worker for what finished runs left resident — changed since (ADR-0563
 Corrections 2026-11-29), carried by `tests/pool-admission.test.ts` on the real worker and pool, not
-re-measured on macOS — and a swallowed `ENOBUFS` writing a state to a worker (open:
-`distribution/isolate-host-pool-stdin-write-error-swallowed`). linux-x64 (WSL2, 20 CPUs, load 3–6,
+re-measured on macOS — and an `ENOBUFS` writing states to a worker, then swallowed (since: every
+stdin write is bytes, and a refused one ends the worker with its failure named, compat row «A
+request the worker's stdin refuses»). linux-x64 (WSL2, 20 CPUs, load 3–6,
 `--rounds 20`): 0 reruns of 160 at 8 at once and of 80 at 4, before the change and after it;
 `exec` median 7.6 / 5.2 s. Your process during 8 runs at once: 3.8–4.7 GiB on macOS (same review).
 

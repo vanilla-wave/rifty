@@ -247,7 +247,9 @@ describe('through the pool: a call already on its way to a worker that goes idle
       const write = Socket.prototype.write;
       let held;
       Socket.prototype.write = function (chunk, ...rest) {
-        if (held === undefined && typeof chunk === 'string' && chunk.startsWith('{"type":"run"') && chunk.includes('"call":2,')) {
+        // The pool writes bytes (PR #489): judge a request by its head.
+        const head = typeof chunk === 'string' ? chunk : Buffer.isBuffer(chunk) ? chunk.toString('latin1', 0, 128) : '';
+        if (held === undefined && head.startsWith('{"type":"run"') && head.includes('"call":2,')) {
           held = () => write.call(this, chunk, ...rest);
           return true;
         }
