@@ -34,24 +34,31 @@ const uncurry =
   <A extends unknown[], R>(fn: (...args: A) => R) =>
   (self: unknown, ...args: A): R =>
     reflectApplyPrimordial(fn, self, args) as R;
-const isPrototypeOf = uncurry(Object.prototype.isPrototypeOf as (v: unknown) => boolean);
+const isPrototypeOf = /* @__PURE__ */ uncurry(
+  Object.prototype.isPrototypeOf as (v: unknown) => boolean,
+);
 const objectIs = Object.is;
 const objectKeys = Object.keys;
 const arrayIsArray = Array.isArray;
-const arraySlice = uncurry(Array.prototype.slice as (a?: number, b?: number) => unknown[]);
-const arrayMap = uncurry(Array.prototype.map as (f: (v: string) => string) => string[]) as (
-  self: readonly string[],
-  f: (v: string) => string,
-) => string[];
-const arrayJoin = uncurry(Array.prototype.join as (sep: string) => string);
-const arrayPush = uncurry(Array.prototype.push as (...v: unknown[]) => number);
+const arraySlice = /* @__PURE__ */ uncurry(
+  Array.prototype.slice as (a?: number, b?: number) => unknown[],
+);
+const arrayMap = /* @__PURE__ */ uncurry(
+  Array.prototype.map as (f: (v: string) => string) => string[],
+) as (self: readonly string[], f: (v: string) => string) => string[];
+const arrayJoin = /* @__PURE__ */ uncurry(Array.prototype.join as (sep: string) => string);
+const arrayPush = /* @__PURE__ */ uncurry(Array.prototype.push as (...v: unknown[]) => number);
 const StringCtor = String;
-const bufferIsBuffer = Buffer.isBuffer;
-const weakSetHas = uncurry(WeakSet.prototype.has as (v: object) => boolean);
-const weakSetAdd = uncurry(WeakSet.prototype.add as (v: object) => unknown);
-const weakSetDelete = uncurry(WeakSet.prototype.delete as (v: object) => boolean);
-const weakMapGet = uncurry(WeakMap.prototype.get as (k: object) => number | undefined);
-const weakMapSet = uncurry(WeakMap.prototype.set as (k: object, v: number) => unknown);
+const bufferIsBuffer = /* @__PURE__ */ (() => Buffer.isBuffer)();
+const weakSetHas = /* @__PURE__ */ uncurry(WeakSet.prototype.has as (v: object) => boolean);
+const weakSetAdd = /* @__PURE__ */ uncurry(WeakSet.prototype.add as (v: object) => unknown);
+const weakSetDelete = /* @__PURE__ */ uncurry(WeakSet.prototype.delete as (v: object) => boolean);
+const weakMapGet = /* @__PURE__ */ uncurry(
+  WeakMap.prototype.get as (k: object) => number | undefined,
+);
+const weakMapSet = /* @__PURE__ */ uncurry(
+  WeakMap.prototype.set as (k: object, v: number) => unknown,
+);
 const ErrorPrototype = Error.prototype;
 const DatePrototype = Date.prototype;
 const RegExpPrototype = RegExp.prototype;
