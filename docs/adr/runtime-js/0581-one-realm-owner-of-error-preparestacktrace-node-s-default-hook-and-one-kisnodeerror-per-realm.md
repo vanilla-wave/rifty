@@ -69,7 +69,9 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
    each ends (`captureNodeProcessGlobals`): Node starts each process with its
    default. An unchanged slot is left (a frozen `Error` still exits 0); a
    changed one that cannot go back never replaces the program's own result:
-   the command reports its status and exit code with `requiresTermination`,
+   the command reports its status, exit code and flushed effects with
+   `requiresTermination` + `retire` (the host replaces the Worker from the
+   command's activation state and keeps the effects),
    and the host runs the next command in a new realm (review round 1, S2).
 3. **One `kIsNodeError` per realm**: `@riftydev/io/errors` (no imports, so a
    copy evaluated before the runtime can take it). Realm-wide: the owner and
@@ -88,17 +90,33 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
    node-blob; node-blob's `nodeStack` removed). A generated `errors.js` takes
    it through its bindings in place of its own `Symbol('kIsNodeError')` (one
    shared generator step once `node-sources.mjs` lands); its carrier rows red
-   otherwise. **Fallback** (review round 1, S1): with no function in the slot
-   Node still formats its errors with its default; V8 without Node's callback
-   keeps a header fixed at construction. Every copy calls
-   `settleNodeErrorStack(error)` (`@riftydev/io/errors`) where Node's code
-   fixes frames — a NodeError constructor's end, after `Error.captureStackTrace`
-   — which, only when the slot holds no function, borrows the slot for the
-   realm default for one `stack` read and restores it as found. The header is
-   Node's, fixed at that point (Node: on first read); main had it right for
-   Blob only. The same shared generator step adds the call to a generated
-   `errors.js` (its NodeError constructors; its `ErrorCaptureStackTrace`
-   primordial through the bindings).
+   otherwise. `@riftydev/io/errors` is internal, not consumer API: it exists
+   so rifty's own packages share one `kIsNodeError` before io's index can
+   load (the convention of `@riftydev/vfs/internal`); no public doc lists it.
+   **Fallback** (review rounds 1–2): with no function in the slot at a
+   stack's first read Node still formats its errors with its default; V8
+   without Node's callback uses its own format. Every copy passes its message
+   to `super()` (re-defined after `code`, Node's key order) and nothing else:
+   no `stack` read at construction, no write to the realm slot. Measured
+   (`realm-stack-hook-engine-probe`, review round 2 probes, isolate and
+   Chromium 108/148): 148 and isolated-vm keep an Error instance's message
+   as of construction and read `name` late, so the header there is
+   `Name: message` without `[CODE]`; a later `Error.captureStackTrace`, even
+   after deleting `stack`, and a temporary own or prototype `name` around the
+   construction do not change it, nor does Node ≤ 11's `addCodeToName`
+   re-capture on 108, whose own format reads `name` and `message` at the first
+   read, after the temporary name is gone (probe: `TypeError: m` on both). A hook assigned after construction is called (nothing was
+   formatted). Round 1's slot-borrowing `settleNodeErrorStack` is removed: it
+   failed wherever the borrow could not happen (locked slot, frozen `Error`)
+   and fixed the stack where it did.
+   **Fork** (open): main's eager `nodeStack` gave the shared isolate copy
+   (Blob, EventTarget, AbortSignal) `Name [CODE]: message` in the no-function
+   states; option A (this) gives `Name: message` there and keeps every
+   stack lazy; option B adds, only when the slot holds no function at
+   construction, main's eager native read + own data `stack` with `[CODE]` —
+   `[CODE]` back for those states except «emptied after construction», a hook
+   assigned later skipped for those errors, the cost of a stack format per
+   error in those states.
 4. **One owner.** The module holds the default, the slot API
    (`readPrepareStackTrace` / `writePrepareStackTrace`, ADR-0136 window) and
    ADR-0450's accessor (`installStackProjection()`). The
@@ -119,10 +137,12 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
   for Node's errors and for messages set after construction; hooks that chain
   to or restore the default (stackback, vite, depd-style save/restore) take
   Node's branch.
-- Declared gaps (compat ❌ modules.md): before an offset script, after `delete`
-  or a non-function in the slot V8's own format returns (header at
-  construction, no `[CODE]`), and a bound function or Proxy hook is not
-  called; no-COI `vm` contexts (rewrite engine) share the host's hook;
+- Declared gaps (compat ❌ modules.md): with no function in the slot at a
+  stack's first read V8's own format returns for every error, Node's
+  included (current `name` + the message as of construction on 148 and
+  isolated-vm, so no `[CODE]` and no late message; the current message on
+  108); a bound function or Proxy hook is not called; within one shell line a
+  later in-place `node` after a retire is refused by name; no-COI `vm` contexts (rewrite engine) share the host's hook;
   source-map branch absent. Not measured: what a module rifty transforms
   (ADR-0136 window, TypeScript through a transform provider) reads in the slot
   while it evaluates — a `node main.mts` with types does not load on the

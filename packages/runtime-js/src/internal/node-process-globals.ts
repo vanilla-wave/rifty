@@ -3,6 +3,7 @@ import { readRuntimeGlobal } from './worker-globals.ts';
 const reflectDefinePropertyPrimordial = Reflect.defineProperty;
 const reflectDeletePropertyPrimordial = Reflect.deleteProperty;
 const reflectGetOwnPropertyDescriptorPrimordial = Reflect.getOwnPropertyDescriptor;
+const reflectIsExtensiblePrimordial = Reflect.isExtensible;
 
 // Node v24 lib/internal/process/execution.js runScriptInContext: the globals `[eval]` defines.
 export const NODE_EVAL_CJS_BINDINGS = [
@@ -22,9 +23,10 @@ const ErrorPrimordial = Error;
  * `Error.stackTraceLimit` (ADR-0581: each Node process starts with the default) end
  * with the process. The restore puts the realm back (a guest value survives):
  * `unrestored` names a binding it could not return (a guest made it
- * non-configurable); `retire` says an Error slot changed and could not be put
- * back (a frozen `Error`): the program's own result stands, the realm must not
- * serve the next process.
+ * non-configurable); `retire` says an Error slot (any attribute) or
+ * `Error`'s extensibility changed and could not be put back (a frozen,
+ * sealed or non-extensible `Error`): the program's own result stands, the
+ * realm must not serve the next process.
  */
 export interface NodeProcessGlobalsRestore {
   readonly unrestored: string | null;
@@ -46,6 +48,7 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
   const errorSlots = ERROR_STACK_SLOTS.map(
     (key) => [key, reflectGetOwnPropertyDescriptorPrimordial(ErrorPrimordial, key)] as const,
   );
+  const errorExtensible = reflectIsExtensiblePrimordial(ErrorPrimordial);
   return () => {
     let unrestored: string | null = null;
     let retire = false;
@@ -58,6 +61,7 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
           : reflectDefinePropertyPrimordial(ErrorPrimordial, key, descriptor);
       if (!restored) retire = true;
     }
+    if (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial)) retire = true;
     for (const [key, descriptor] of prior) {
       const restored =
         descriptor === undefined
@@ -76,8 +80,15 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
   };
 }
 
-/** Same value (or accessors): a frozen but unchanged slot needs no restore. */
+/** The whole descriptor: value or accessors and every attribute. */
 function sameDescriptor(a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) {
   if (a === undefined || b === undefined) return a === b;
-  return a.value === b.value && a.get === b.get && a.set === b.set;
+  return (
+    a.value === b.value &&
+    a.get === b.get &&
+    a.set === b.set &&
+    a.writable === b.writable &&
+    a.enumerable === b.enumerable &&
+    a.configurable === b.configurable
+  );
 }

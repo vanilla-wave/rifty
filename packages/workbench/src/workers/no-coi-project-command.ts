@@ -206,6 +206,13 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
+    // A process of this command already left an Error slot the realm cannot put back:
+    // a later in-place process would start with it (Node: fresh). Loud, not dirty.
+    if (retireRealm)
+      throw new NotImplementedError(
+        'no-coi.nodeAfterRetiredRealm',
+        'an earlier node process in this command changed Error.prepareStackTrace or Error.stackTraceLimit and froze Error; run the next node as its own command',
+      );
     const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval');
     const settled = await runInPlace(entry, argv, execArgv, ctx).then(
       (exitCode) => ({ ok: true as const, exitCode }),
@@ -377,6 +384,6 @@ export async function runNoCoiProjectCommand(
     exitCode,
     effects: { applied: hooks.effects(), persistence },
     ...(failed ? { error: serializeError(failure) } : {}),
-    ...(retireRealm ? { requiresTermination: true } : {}),
+    ...(retireRealm ? { requiresTermination: true, retire: true as const } : {}),
   };
 }

@@ -26,6 +26,20 @@ function row(id, fn) {
 }
 `;
 
+const NODE_ERROR_HELPERS = `const NODE_ERRORS = {
+  url: () => require('url').format(1),
+  blob: () => new Blob([], { endings: 'bad' }),
+  decoderOptions: () => new TextDecoder('utf8', 1),
+  decoderLabel: () => new TextDecoder('nope'),
+  signalTimeout: () => AbortSignal.timeout('x'),
+  invalidThis: () => EventTarget.prototype.dispatchEvent.call({}, new Event('x')),
+  illegalConstructor: () => new AbortSignal(),
+};
+const buildNodeErrors = () => Object.entries(NODE_ERRORS).map(([k, fn]) => { try { fn(); return [k, null]; } catch (e) { return [k, e]; } });
+const readHeaders = (built) => built.map(([k, e]) => { if (e === null) return k + ':no throw'; try { return k + ':' + head(e.stack); } catch (x) { return k + ':THROW ' + x.message; } });
+const restoreSlot = () => Object.defineProperty(Error, 'prepareStackTrace', { value: P0, writable: true, configurable: true, enumerable: false });
+`;
+
 const program = (
   name: string,
   body: string,
@@ -228,6 +242,26 @@ row('restored', () => [Error.prepareStackTrace === P0, headers()]);
 `,
   ),
   program(
+    // Review round 2 (R2-S1): Node's errors in every state of the slot at construction and at first read.
+    'stack-node-errors-slot-states',
+    `${NODE_ERROR_HELPERS}row('function', () => readHeaders(buildNodeErrors()));
+row('deleted', () => { delete Error.prepareStackTrace; try { return readHeaders(buildNodeErrors()); } finally { restoreSlot(); } });
+row('non-function', () => { Error.prepareStackTrace = 5; try { return readHeaders(buildNodeErrors()); } finally { restoreSlot(); } });
+row('accessor-undefined', () => { let reads = 0; Object.defineProperty(Error, 'prepareStackTrace', { get() { reads++; return undefined; }, configurable: true }); try { const h = readHeaders(buildNodeErrors()); return [h, reads > 0]; } finally { restoreSlot(); } });
+row('emptied-after-construction', () => { const built = buildNodeErrors(); delete Error.prepareStackTrace; try { return readHeaders(built); } finally { restoreSlot(); } });
+row('hook-after-construction', () => { delete Error.prepareStackTrace; const built = buildNodeErrors(); Error.prepareStackTrace = () => 'HOOK'; try { return readHeaders(built); } finally { restoreSlot(); } });
+row('guest-capture-after-delete', () => { delete Error.prepareStackTrace; try { const built = buildNodeErrors(); for (const [, e] of built) if (e) Error.captureStackTrace(e); return readHeaders(built); } finally { restoreSlot(); } });
+row('throwing-name-getter', () => { const t = Object.getOwnPropertyDescriptor(TypeError.prototype, 'name'); const r = Object.getOwnPropertyDescriptor(RangeError.prototype, 'name'); delete Error.prepareStackTrace; const get = { get() { throw new RangeError('nameget'); }, configurable: true }; Object.defineProperty(TypeError.prototype, 'name', get); Object.defineProperty(RangeError.prototype, 'name', get); try { const built = buildNodeErrors(); return [built.map(([k, e]) => k + ':' + (e === null ? 'no throw' : e.code)), readHeaders(built)]; } finally { Object.defineProperty(TypeError.prototype, 'name', t); Object.defineProperty(RangeError.prototype, 'name', r); restoreSlot(); } });
+row('restored', () => readHeaders(buildNodeErrors()));
+`,
+  ),
+  program(
+    // Owner backlog distribution/isolate-guest-domexception-node-shape: the guest's own `message`.
+    'stack-domexception-message',
+    `row('set-then-read', () => { const e = new DOMException('dm', 'AbortError'); const set = Reflect.set(e, 'message', 'x'); return [set, head(e.stack), e.message]; });
+`,
+  ),
+  program(
     // A getter in the slot: Node's callback reads it twice per format, V8 once.
     'stack-hook-getter',
     `row('reads', () => { let n = 0; Object.defineProperty(Error, 'prepareStackTrace', { get() { n++; return P0; }, configurable: true }); try { new Error('x').stack; return n; } finally { Object.defineProperty(Error, 'prepareStackTrace', { value: P0, writable: true, configurable: true, enumerable: false }); } });
@@ -300,6 +334,33 @@ export const stackHookFatalPrograms: readonly NodeFileProgram[] = [
  * process starts with Node's default; an unchanged frozen `Error` stays (as on main).
  */
 export const stackHookRealmPrograms: readonly NodeFileProgram[] = [
+  program(
+    'stack-node-errors-locked-slot',
+    `${NODE_ERROR_HELPERS}Object.defineProperty(Error, 'prepareStackTrace', { value: null, writable: false, configurable: false });
+row('headers', () => readHeaders(buildNodeErrors()));
+`,
+  ),
+  program(
+    'stack-node-errors-non-extensible',
+    `${NODE_ERROR_HELPERS}delete Error.prepareStackTrace;
+Object.preventExtensions(Error);
+row('headers', () => readHeaders(buildNodeErrors()));
+`,
+  ),
+  program(
+    'stack-node-errors-sealed',
+    `${NODE_ERROR_HELPERS}delete Error.prepareStackTrace;
+Object.seal(Error);
+row('headers', () => readHeaders(buildNodeErrors()));
+`,
+  ),
+  program(
+    'stack-node-errors-frozen',
+    `${NODE_ERROR_HELPERS}delete Error.prepareStackTrace;
+Object.freeze(Error);
+row('headers', () => readHeaders(buildNodeErrors()));
+`,
+  ),
   program(
     'stack-hook-then-frozen-error',
     `Error.prepareStackTrace = (e, s) => 'guest:' + P0(e, s);

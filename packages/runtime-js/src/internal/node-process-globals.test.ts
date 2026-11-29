@@ -38,36 +38,60 @@ describe('captureNodeProcessGlobals restores the Error stack slots', () => {
   // Freezing `Error` would poison this test worker: each case runs in a fresh Node process.
   const MODULE = fileURLToPath(new URL('./node-process-globals.ts', import.meta.url));
   const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
+  const RESTORED = { unrestored: null, retire: false };
+  const RETIRE = { unrestored: null, retire: true };
+  // [label, guest code, restore() result, what the slots read afterwards]
   const cases: readonly [string, string, unknown][] = [
     [
-      'Object.freeze(Error), nothing changed: nothing to restore',
+      'an attribute only: stackTraceLimit non-enumerable',
+      'Object.defineProperty(Error, "stackTraceLimit", { enumerable: false });',
+      RESTORED,
+    ],
+    [
+      'an attribute only: prepareStackTrace non-writable',
+      'Object.defineProperty(Error, "prepareStackTrace", { writable: false });',
+      RESTORED,
+    ],
+    [
+      'an attribute only: prepareStackTrace enumerable',
+      'Object.defineProperty(Error, "prepareStackTrace", { enumerable: true });',
+      RESTORED,
+    ],
+    [
+      'Object.freeze(Error), values unchanged: attributes cannot go back',
       'Object.freeze(Error);',
-      { unrestored: null, retire: false },
+      RETIRE,
     ],
+    ['Object.seal(Error)', 'Object.seal(Error);', RETIRE],
+    ['Object.preventExtensions(Error)', 'Object.preventExtensions(Error);', RETIRE],
     [
-      'Object.preventExtensions(Error), nothing changed',
-      'Object.preventExtensions(Error);',
-      { unrestored: null, retire: false },
-    ],
-    [
-      'a hook set, then Error frozen: the realm retires',
+      'a hook set, then Error frozen',
       'Error.prepareStackTrace = () => "guest"; Object.freeze(Error);',
-      { unrestored: null, retire: true },
+      RETIRE,
     ],
     [
-      'a non-configurable redefinition: the realm retires',
-      'Object.defineProperty(Error, "stackTraceLimit", { value: 2, configurable: false });',
-      { unrestored: null, retire: true },
+      'stackTraceLimit made non-configurable',
+      'Object.defineProperty(Error, "stackTraceLimit", { configurable: false });',
+      RETIRE,
     ],
   ];
   for (const [label, guest, expected] of cases) {
     it(label, () => {
       const code = `import { captureNodeProcessGlobals } from ${JSON.stringify(MODULE)};
+const slots = () => JSON.stringify(['prepareStackTrace', 'stackTraceLimit'].map((k) => Object.getOwnPropertyDescriptor(Error, k)));
+const before = slots();
 const restore = captureNodeProcessGlobals(false); ${guest}
-process.stdout.write(JSON.stringify(restore()));`;
+const result = restore();
+process.stdout.write(JSON.stringify({ result, restored: before === slots() }));`;
       const child = spawnSync(TSX, ['--eval', code], { encoding: 'utf8' });
       expect(child.status, child.stderr).toBe(0);
-      expect(JSON.parse(child.stdout)).toEqual(expected);
+      const { result, restored } = JSON.parse(child.stdout) as {
+        result: unknown;
+        restored: boolean;
+      };
+      expect(result).toEqual(expected);
+      // Restored means every attribute is back; a retire leaves the realm for replacement.
+      if (expected === RESTORED) expect(restored).toBe(true);
     });
   }
 });

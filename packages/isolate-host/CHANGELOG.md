@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Node's errors keep `Name [CODE]: message` after `delete Error.prepareStackTrace` (see `@riftydev/isolate-guest`); a fatal error whose `message` getter throws prints Node's `--trace-uncaught` hint only.
+- A fatal error whose `message` getter throws prints Node's `--trace-uncaught` hint only. With no function in `Error.prepareStackTrace` at a stack's first read, Node's errors read `TypeError: <message>` (see `@riftydev/isolate-guest`).
 - `err.stack` and the fatal report name an error as Node does (ADR-0581, see `@riftydev/isolate-guest`): a message set after `super()` (fatal report `E [Error]: late`, was `E [Error]`), one reassigned before the stack was read (`Error: new`, was `Error: old`), `TypeError [ERR_INVALID_ARG_TYPE]: …` for `url`/`TextDecoder`/`Blob` errors (was `TypeError`).
 - Guest `fs.readFile`/`writeFile`/`appendFile` and `fs.promises` forms ignore `signal` (as on every host; compat `fs.md` ❌, Acceptance 5a: PR #492): `abort-event-target.test.ts` pins it, Node's line beside rifty's (`fs-signal-ignored-program.ts`).
 - Guest `AbortController`/`AbortSignal`/`EventTarget`/`Event`/`CustomEvent` as Node v24.16.0's (ADR-0579; see `@riftydev/isolate-guest`): a `signal` option no longer stops at `isolate-host.AbortController`; `events.addAbortListener`/`events.once` resist an earlier `stopImmediatePropagation()` as Node's (`tests/abort-event-target.test.ts`, `tests/wpt-dom.test.ts`). Tests only: the shared WPT harness compares a file's process warnings (`{ stderr: true }`).

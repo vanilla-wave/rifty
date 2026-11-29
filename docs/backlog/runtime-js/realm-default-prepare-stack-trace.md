@@ -104,13 +104,19 @@ late` / `Error: late`.
    `Object.getOwnPropertyNames(Error)` in Node's order; a realm reused for
    several in-place `node` processes (no-COI owner) restores a changed
    `Error.prepareStackTrace` / `Error.stackTraceLimit` when each ends (Node
-   starts each process with its default); an unchanged one is left alone (a
-   frozen `Error` keeps exit 0), a changed one that cannot go back (frozen
-   after a hook was set) leaves the program's status and exit code as they are
-   and retires the realm, the next command running in a new one
+   starts each process with its default): any change of a descriptor
+   (value, accessors or an attribute) is put back; one that cannot go back,
+   or an `Error` made non-extensible (frozen, sealed, `preventExtensions`, a
+   hook set then frozen), leaves the program's status, exit code and flushed
+   effects as they are and retires the realm — the host replaces the Worker
+   from the command's activation state, the next command starts fresh
    (`stack-hook-then-frozen-error`, `stack-after-retired-realm`,
    `stack-error-prevent-extensions`, `stack-frozen-error`, last in each corpus;
-   `node-process-globals.test.ts`) → scenario
+   `node-process-globals.test.ts`; `no-coi-shared-realm.spec.ts` «keeps its
+   result; the next node is fresh»). Within one shell line the realm cannot be
+   replaced: a later in-place `node` after a retire is refused by name
+   (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`, the command exits 1;
+   Node runs it fresh) — declared, «refused loudly» row → scenario
 3. Header laziness: an error's header is read from `name`/`message` (and
    `code` for a Node error) on the first read of `stack` and fixed after it,
    for `new Error`, subclasses, `AggregateError`, `Error.captureStackTrace(obj)`
@@ -119,19 +125,30 @@ late` / `Error: late`.
    `kIsNodeError` (`@riftydev/io/errors`) and gets `Name [CODE]: message`:
    url-legacy, node-encoding, node-blob on main (`stack-node-errors`,
    `stack-node-errors-web` `one-symbol`); node-blob's eager `nodeStack` is
-   removed. With no function in the slot (deleted, non-function,
-   `undefined`) Node still formats its errors with its default; every copy
-   calls `settleNodeErrorStack` (`@riftydev/io/errors`) where Node's code fixes
-   frames (constructor end, after `Error.captureStackTrace`), which then formats
-   the stack through the realm default at that point (`stack-hook-fallback-node-errors`:
-   url, Blob, TextDecoder ×2 equal Node on the isolate; main gave `TypeError` and
-   TextDecoder's without `[CODE]`, Blob right). Owner and symbol are realm-wide, not module-wide: a second bundle's
+   removed. Every copy passes its message to `super()` (then re-defines it
+   after `code`, Node's key order); nothing reads `stack` at construction and
+   nothing writes the realm slot. With no function in the slot at the first
+   read, V8's own format is what remains: on Chromium 148 and isolated-vm it
+   reads the error's current `name` and the message as of construction, so the
+   header is `Name: message` without `[CODE]` (Chromium 108: the current
+   message); with a function there the realm default formats on that read
+   (`stack-node-errors-slot-states` and the four destructive programs:
+   url, Blob, TextDecoder ×2, `AbortSignal.timeout`, `ERR_INVALID_THIS`,
+   `ERR_ILLEGAL_CONSTRUCTOR` × function, deleted, non-function, accessor →
+   `undefined`, emptied after construction, hook after construction, guest
+   `captureStackTrace` after `delete`, throwing prototype `name` getter,
+   locked slot, non-extensible, sealed, frozen). Against main: url better
+   (main `TypeError`), TextDecoder equal, the shared isolate `node-errors.ts`
+   copy (Blob, EventTarget, AbortSignal) **worse** in the states with no
+   function at the first read — main's eager `nodeStack` wrote `[CODE]` there
+   (fork, review round 2, `## Decisions`). Owner and symbol are realm-wide, not module-wide: a second bundle's
    copy in the same realm (production Workbench: kernel worker + node-entry
    bundles) delegates to the first (`error-stack-hook.test.ts`, two module
-   instances). PRs #471/#472/#482 land with their own `Symbol('kIsNodeError')`
-   (generated `errors.js`, isolate `node-errors.ts`) and an eager `nodeStack`:
-   when main has them, this PR binds their copies to the realm symbol (one
-   shared generator step for the generated `errors.js`), removes `nodeStack`
+   instances). PR #472 (merged): its isolate `node-errors.ts` (Blob, the
+   generated EventTarget/AbortController) is bound to the realm symbol, its
+   `nodeStack` removed (its suites pin no header). PRs #471/#482 land with their
+   own `Symbol('kIsNodeError')` (generated `errors.js`) and an eager
+   `nodeStack`: whichever lands second binds them (one shared generator step)
    and flips their bare-header rows; a row still pinning the bare header reds → ADR-0581
 5. A guest assigning, chaining to, restoring a hook sees Node's values and
    text: identity read back, receiver `Error`, CallSite array, throw
@@ -155,7 +172,8 @@ late` / `Error: late`.
    (ADR-0571 Decision 3, process.md «Fatal error stderr bytes»): rifty frames,
    no class prefix, no `{ code }` block, no trailer — pinned as there.
    `throw-message-getter-throws` (a `message` getter that throws) equals Node
-   on the isolate: the hint only → ADR-0581
+   on the isolate: the hint only; on the browser hosts it differs from main's
+   text too (the throw escapes main's fatal path, `fatal-report-node-shape`) → ADR-0581
 8. The in-process host keeps Node's own slot (`error-stack-hook.test.ts`;
    install is a no-op where the slot exists) → ADR-0581
 9. Chromium 108 (ADR-0469 floor): the engine facts the mechanism relies on,
@@ -188,6 +206,7 @@ late` / `Error: late`.
 6. `stack-node-errors` (`url-format`, `message-before-access`, `code-before-access`, `fixed-at-first-access`, `default-call`, `handwritten`) and `stack-node-errors-web` (`decoder`, `decoder-fatal`, `blob`, `blob-message-before-access`, `one-symbol`) — RED isolate → ADR-0581
 7. `stack-realms` (worker_threads: slot, late header in a worker, posted and uncaught error read in main) and `stack-vm-contexts` (`runInNewContext`) — browser hosts → scenario
 8. `stack-hook-after-offset-script` (accessor mode, incl. `deleted`, `deleted-then-offset-script`), `stack-hook-bound-proxy`, `stack-hook-getter` (reads per format; a getter throwing on its second read), `stack-hook-fallback-node-errors` (url, Blob, TextDecoder ×2 under `delete` / non-function / `undefined`) → ADR-0581
+8b. Slot states × Node's errors (review round 2): `stack-node-errors-slot-states` (function, deleted, non-function, accessor → `undefined`, emptied after construction, hook after construction, guest `captureStackTrace` after `delete`, throwing prototype `name` getter, restored) and, last in each corpus, `stack-node-errors-locked-slot`, `-non-extensible`, `-sealed`, `-frozen`; errors: `url.format(1)`, Blob `endings`, `TextDecoder('utf8', 1)`, `TextDecoder('nope')`, `AbortSignal.timeout('x')`, `ERR_INVALID_THIS`, `ERR_ILLEGAL_CONSTRUCTOR` → ADR-0581
 8a. Realm reuse, last in each corpus: `stack-hook-then-frozen-error`, `stack-after-retired-realm`, `stack-error-prevent-extensions`, `stack-frozen-error` → ADR-0581
 9. Pinned guards of neighbouring gaps: `stack-callsite-shape` (a CJS frame's CallSite getters), `stack-esm-source-map-window` (`Error.prepareStackTrace` while an inline-source-mapped ES module evaluates; browser hosts) → ADR-0581
 10. Fatal: `throw-late-message`, `throw-message-reassigned`, `throw-message-reassigned-after-stack`, `throw-node-error`, `throw-message-getter-throws`, `reject-late-message` → scenario
@@ -196,8 +215,7 @@ late` / `Error: late`.
 
 Boundary: builtin prototype → guest patch (same realm; `fault-classes.md`).
 One serializing owner of the slot: `internal/error-stack-hook.ts`; writers
-through it: guest (as in Node), ADR-0450 first offset script, ADR-0136 window,
-`settleNodeErrorStack` (borrows the slot for one read, restores it as found).
+through it: guest (as in Node), ADR-0450 first offset script, ADR-0136 window.
 Two more writers restore by descriptor and compose with it: the `vm`
 own-`sourceURL` probe (`builtins/vm/own-source-url.ts`, borrows the slot and
 `stackTraceLimit` for one probe error — it must run with V8's view of the slot,
@@ -209,22 +227,27 @@ puts back what the realm had when a process started).
 | `sibling-drift` × a copy of Node's errors with its own `kIsNodeError` | its header is bare: the carrier row of that copy reds | `stack-node-errors*` rows; a later unit adds its rows | → ADR-0581 |
 | `sibling-drift` × a second default formatter (ADR-0136 `renderDefaultStack`) | removed: the window's no-function fallback is the realm default | `source-map-remap.test.ts` | → ADR-0581 |
 | `observable-order` × guest replaces `Error.prototype.toString` | the default reads the captured intrinsic (Node's primordial) | `proto-toString-ignored` | → scenario |
-| guest `delete` / non-function in the slot | rifty's copies of Node's errors: Node's header, settled where Node fixes frames; other errors: V8's own format (no `[CODE]`; header at construction on 148/isolated-vm, late on 108): pinned gap | `stack-hook-fallback-node-errors` (`node`), `stack-hook-fallbacks` | → ADR-0581 |
+| no function in the slot at the first read (deleted, non-function, accessor → `undefined`, emptied after construction, locked, non-extensible, sealed, frozen) | V8's own format: current `name` + the message as of construction on 148/isolated-vm (`Name: message`, no `[CODE]`), current message on 108; a hook assigned after construction is called; no constructor reads `name` or `stack` or throws: pinned gap | `stack-node-errors-slot-states`, `stack-node-errors-{locked-slot,non-extensible,sealed,frozen}`, `stack-hook-fallback-node-errors`, `stack-hook-fallbacks` | → ADR-0581 |
 | non-function after an offset script (accessor) | Node's default formats; the read-back is the default, not the value (ADR-0450 ❌) | `stack-hook-after-offset-script` | → ADR-0581 |
 | `delete` after an offset script | the accessor is gone: as before an offset script; the next offset script re-installs it (`typeof` `'function'`, Node `'undefined'`) | `stack-hook-after-offset-script` `deleted*` | → ADR-0581 |
 | guest holds the owner's registry key | frozen object, no caller-supplied code: nothing beyond `Error`/`vm` | `error-stack-hook.test.ts` | → ADR-0581 |
 | `sibling-drift` × two bundles' module copies in one realm | one owner and one symbol per realm (registry slots on `globalThis`) | `error-stack-hook.test.ts` | → ADR-0581 |
-| `torn-state` × a reused realm's next in-place `node` process | a changed slot / `stackTraceLimit` restored at process end, an unchanged one left; a changed one that cannot go back keeps the program's status and retires the realm (`requiresTermination` after the result) | `captureNodeProcessGlobals` | → ADR-0581 |
+| `torn-state` × a reused realm's next in-place `node` process | any changed descriptor restored at process end; one that cannot go back, or a non-extensible `Error`, keeps the program's status and flushed effects and retires the realm (`requiresTermination` + `retire`); a later in-place `node` in the same line is refused by name | `node-process-globals.test.ts`, `no-coi-shared-realm.spec.ts` | → ADR-0581 |
 
 ## Out of scope
 
-- After `Error.prepareStackTrace = <non-function>` or `delete Error.prepareStackTrace`
-  Node keeps its default. rifty: its copies of Node's errors keep Node's
-  header, fixed where Node fixes frames (Node: on first read); every other
-  error falls back to V8's own format (header at construction on Chromium 148
-  and isolated-vm, read late on Chromium 108): compat ❌ modules.md, pinned
-  `stack-hook-fallbacks`. After an offset script `delete` removes ADR-0450's
-  accessor the same way, and the next offset script puts it back.
+- No function in `Error.prepareStackTrace` at a stack's first read (deleted,
+  a non-function, an accessor returning one, emptied after construction, a
+  locked slot, a frozen/sealed/non-extensible `Error`): Node formats with its
+  default; rifty gets V8's own format — on Chromium 148 and isolated-vm the
+  current `name` and the message as of construction (its copies of Node's
+  errors: `Name: message` without `[CODE]`; `class E extends Error {
+  constructor() { super(); this.message = 'late' } }`: `Error`), on Chromium
+  108 the current message. No engine API sets that header, and the review's
+  decision forbids reading `stack` at construction: compat ❌ modules.md,
+  pinned `stack-node-errors-slot-states`, `stack-hook-fallbacks`. After an
+  offset script `delete` removes ADR-0450's accessor the same way, and the next
+  offset script puts it back.
 - A getter in the slot: Node's callback reads it twice per format (creation
   realm, then main realm), V8 once; a getter that throws on its second read
   throws in Node, not in rifty. Engine boundary, pinned `stack-hook-getter`.
@@ -236,7 +259,7 @@ puts back what the realm had when a process started).
   `runtime-js/fatal-report-node-shape` (pinned `reject-late-message`).
 - A reused no-COI realm after `Object.freeze(Error)` with nothing changed:
   the next process sees the frozen `Error` (as on main; Node's is fresh), with
-  other frozen globals, `runtime-js/reused-realm-frozen-globals`.
+  other frozen globals, `distribution/no-coi-node-process-realm`.
 - Source-map branch (`--enable-source-maps`, `process.setSourceMapsEnabled`,
   `module.setSourceMapsSupport` → `prepareStackTraceWithSourceMaps`): the realm
   default never maps; the two functions are absent today, owner
@@ -277,3 +300,5 @@ puts back what the realm had when a process started).
 - Realm-wide owner and symbol through `Symbol.for`-keyed, non-enumerable `globalThis` slots (precedent `sandbox-toolchain-realm.ts`); `Symbol.for('kIsNodeError')` as the symbol itself rejected (`Symbol.keyFor` would differ from Node) (ADR-0581).
 - Data property, not an accessor, until an offset script: Node's descriptor and identity; fallback rows are the price (ADR-0581).
 - `fatal-report-reassigned-message` closes with this unit (its row is `throw-message-reassigned`) (ADR-0581).
+- Fork (review round 2, R2-S1; awaiting the manager / user): with no function in the slot at the first read, the shared isolate `node-errors.ts` copy (Blob, EventTarget, AbortSignal errors) prints `Name: message` without `[CODE]`, where main's eager `nodeStack` printed Node's header — no engine route gives `[CODE]` without reading `stack` at construction (probes: 148/isolated-vm keep the construction-time message, read `name` late; a re-capture, a temporary own or prototype `name` do not change it). Chosen meanwhile: message to `super`, no eager read (option A); option B (an eager native read + own `stack` only when the slot holds no function at construction) is recorded in ADR-0581 (ADR-0581).
+
