@@ -286,7 +286,9 @@ console.log('done');
     files: { 'main.js': FILE_SIGNAL_EXIT_LISTENER },
     argv: ['main.js'],
   },
-  // Declared: an fs abort after the operation turn is too late (each pinned to rifty's line).
+  // Declared: an fs abort after the operation turn is too late (each pinned to rifty's line). Node's
+  // property is asserted in-process and on the isolate (`TooLate.node`); a `nodeStdout` pin here waits
+  // for PR #491's field.
   ...tooLate.map((row) => ({
     name: `fs-signal-too-late-${row.name}`,
     files: { 'main.js': row.case.code },

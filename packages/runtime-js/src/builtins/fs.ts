@@ -424,11 +424,11 @@ export function readFileSync(
   return decodeResult(bytes, enc);
 }
 
-/** Async `readFile` after its open (`fs-signal.ts`): its bytes (their count to `sized`), decoded. */
-function readOpened(p: string, readable: boolean, enc: Encoding | null, sized: (n: number) => void) {
-  if (!readable) throw fsError('EBADF', p, 'read');
+/** Async `readFile` after its open (`fs-signal.ts`): its bytes (their count to `n`), decoded. */
+function readOpened(p: string, ok: boolean, enc: Encoding | null, n: (bytes: number) => void) {
+  if (!ok) throw fsError('EBADF', p, 'read');
   const bytes = withSyscall('read', p, () => syncMirror().readFileBytesSync(resolvePath(p)));
-  sized(bytes.byteLength);
+  n(bytes.byteLength);
   return decodeResult(bytes, enc);
 }
 
