@@ -136,7 +136,8 @@ describe('child fs canonical scenario and artifact authority', () => {
   });
 
   it('anchors real-build lanes to the native Node run of the committed lock', async () => {
-    const [{ childFsNativeTransformedModules, childFsScenario }] = await subject();
+    const [{ childFsNativeTransformedModules, childFsScenario, childFsScenarioIdentity }] =
+      await subject();
     const golden = JSON.parse(
       readFileSync(new URL('../child-fs/vite-7.3.6-node-golden-v3.json', import.meta.url), 'utf8'),
     );
@@ -148,7 +149,10 @@ describe('child fs canonical scenario and artifact authority', () => {
       viteVersion: 'vite/7.3.6 linux-x64 node-v24.16.0',
       npmVersion: '11.13.0',
       lockSha256: createHash('sha256').update(PACKAGE_LOCK_JSON).digest('hex'),
+      // Whole workload (app files, vite config, overrides, lock), not just the lock.
+      scenarioDigest: childFsScenarioIdentity().scenarioDigest,
       rawOutput: '✓ 2192 modules transformed.\n✓ built in 2.09s\n',
+      rawOutputSelection: 'only the lines starting with ✓ from the command output',
     });
     expect(childFsNativeTransformedModules()).toBe(2192);
   });
