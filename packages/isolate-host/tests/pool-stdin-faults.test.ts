@@ -35,6 +35,8 @@ const proto = ChildProcess.prototype as ChildProcess & {
 
 interface Spawned {
   readonly child: ChildProcess;
+  /** What each `stdin.write` of the pool was given: `string` or `bytes`. */
+  readonly chunks: string[];
   /** From now on `after` more writes pass, then each is refused. */
   refuse(after?: number): void;
 }
@@ -58,8 +60,16 @@ function hookSpawns(
       const write = handle[name].bind(handle);
       handle[name] = (...a) => (left-- > 0 ? write(...a) : -constants.errno[errno]);
     }
+    const chunks: string[] = [];
+    const stdin = this.stdin as NodeJS.WritableStream;
+    const queue = stdin.write.bind(stdin) as (...a: unknown[]) => boolean;
+    stdin.write = ((chunk: unknown, ...rest: unknown[]) => {
+      chunks.push(typeof chunk === 'string' ? 'string' : 'bytes');
+      return queue(chunk, ...rest);
+    }) as typeof stdin.write;
     spawned.push({
       child: this,
+      chunks,
       refuse: (after = 0) => {
         left = after;
       },
@@ -151,6 +161,25 @@ describe('four large states placed at once on one worker', () => {
   }, 180_000);
 });
 
+describe("what the pool queues to a worker's stdin", () => {
+  it("is bytes only: a request, a sandbox run and a cancel (no string reaches Node's INT_MAX / 3 bound)", async () => {
+    const { run } = await bigState();
+    const pool = new Pool();
+    const { started, chunks } = onNextWorker(() =>
+      pool.run({ ...spec, code: "console.log('one')" }),
+    );
+    await expect(started).resolves.toMatchObject({ stdout: 'one\n' });
+    await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
+    // Its deadline sends `cancel`.
+    await expect(pool.run({ ...spec, timeoutMs: 300, code: 'for (;;) {}' })).resolves.toMatchObject(
+      { termination: 'timeout' },
+    );
+    // 1 + (head, 3 pieces, tail) + 1 + its cancel.
+    expect(chunks.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(chunks)).toEqual(new Set(['bytes']));
+  });
+});
+
 describe("a write the worker's stdin refuses", () => {
   it('rejects the call it cut, by name: no silent rerun', async () => {
     const { run } = await bigState();
@@ -165,17 +194,37 @@ describe("a write the worker's stdin refuses", () => {
     await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
   });
 
-  it('a call already sent whole is lost with that worker and reruns: its own result once', async () => {
+  it('only the call it cut rejects: one sent whole and one not sent at all rerun, each its own result once', async () => {
     const { run } = await bigState();
     const pool = new Pool();
     const { started: sent, refuse } = onNextWorker(() =>
       pool.run({ ...spec, code: "setTimeout(() => console.log('sent'), 500)" }),
     );
     await sleep(100);
-    refuse();
+    // The cut call's JSON head passes, its state's pieces are refused; the next call's
+    // request, queued behind them in the same tick, reaches nothing of the worker.
+    refuse(1);
     const cut = pool.run(run);
+    const unsent = pool.run({ ...spec, code: "console.log('unsent')" });
     await expect(cut).rejects.toMatchObject(ENOBUFS);
     await expect(sent).resolves.toEqual({ stdout: 'sent\n', stderr: '', exitCode: 0 });
+    await expect(unsent).resolves.toEqual({ stdout: 'unsent\n', stderr: '', exitCode: 0 });
+  });
+
+  it('a call lost with that worker carries the failure in its loss reason', async () => {
+    const pool = new Pool();
+    // Its one write is refused: nothing reached the worker, so it reruns — past its deadline.
+    const { started } = onNextWorker(
+      () =>
+        pool.run({ ...spec, timeoutMs: 4000, code: "setTimeout(() => console.log('late'), 8000)" }),
+      0,
+    );
+    await expect(started).rejects.toMatchObject({
+      code: 'ERR_ISOLATE_HOST_WORKER_LOST',
+      message: expect.stringMatching(
+        /after its stdin failed \(write ENOBUFS\); its rerun did not finish within timeoutMs$/,
+      ),
+    });
   });
 
   it("a rerun's request refused on its solo worker rejects LOST, naming the failure", async () => {

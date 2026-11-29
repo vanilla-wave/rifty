@@ -288,8 +288,9 @@ class Worker {
    * The worker's stdin failed: destroyed, the worker reads its end and dies. A worker
    * that died meanwhile surfaces through its exit: its end of the pipe closed (EPIPE,
    * ECONNRESET), or ours closed at its exit (no error, or a pending write ECANCELED).
-   * Any other failure is the consumer's write: this worker ends as lost with it named,
-   * and `cut` — a call whose request did not reach it whole — rejects with it.
+   * Any other failure is the consumer's write: this worker ends as lost with it named
+   * (its calls rerun once), and `cut` — a call whose request reached it only in part —
+   * rejects with it.
    */
   #stdinFailed(cut?: Call): void {
     const error = this.child.stdin?.errored as NodeJS.ErrnoException | null | undefined;
@@ -305,8 +306,17 @@ class Worker {
     );
   }
 
+  /**
+   * Every byte for the worker's stdin passes here, as bytes: Node refuses a queued string
+   * past INT_MAX / 3 chars with ENOBUFS (`StreamBase::Writev`, `WriteString`: a string
+   * counts 3 bytes per char, a buffer nothing), so four large requests at once would fail.
+   */
+  #write(text: string, done?: (error?: Error | null) => void): void {
+    this.child.stdin?.write(Buffer.from(text, 'utf8'), done);
+  }
+
   send(request: WorkerRequest): void {
-    this.child.stdin?.write(`${JSON.stringify(request)}\n`);
+    this.#write(`${JSON.stringify(request)}\n`);
   }
 
   /**
@@ -343,33 +353,33 @@ class Worker {
     call.worker = this;
     this.calls.set(call.id, call);
     this.running.set(call.id, call);
-    const stdin = this.child.stdin;
-    // Called back once the request's last byte is handed to the OS, or with a failure.
-    const sent = (error?: Error | null) => error && this.#stdinFailed(call);
+    // Write callbacks come in order: the first says whether any byte reached the OS, the
+    // last whether all did. A failed request is cut (half a line on the worker) only if
+    // its first write went; one none of whose bytes went is lost with the worker (rerun).
+    let reached = false;
+    const first = (error?: Error | null) => {
+      reached = error == null;
+    };
+    const sent = (error?: Error | null) => error && this.#stdinFailed(reached ? call : undefined);
     try {
       if (state === undefined) {
-        stdin?.write(`${line}\n`, sent);
+        this.#write(`${line}\n`, sent);
         return;
       }
       // The same JSON line, written in pieces: the state's base64 never becomes one string
-      // (the consumer's memory per run, ADR-0568 §6). Pieces as bytes: Node's `writev` of
-      // queued strings refuses (`ENOBUFS`) past INT_MAX / 3 chars (~683 MiB, four ~136 MiB
-      // states placed at once); queued buffers have no such bound.
+      // (the consumer's memory per run, ADR-0568 §6).
       const at = line.lastIndexOf('""}}');
-      stdin?.write(line.slice(0, at + 1));
+      this.#write(line.slice(0, at + 1), first);
       const step = 3 << 20; // a multiple of 3: the pieces join into one base64 text
       for (let from = 0; from < state.byteLength; from += step)
-        stdin?.write(
+        this.#write(
           Buffer.from(
-            Buffer.from(
-              state.buffer,
-              state.byteOffset + from,
-              Math.min(step, state.byteLength - from),
-            ).toString('base64'),
-            'latin1',
-          ),
+            state.buffer,
+            state.byteOffset + from,
+            Math.min(step, state.byteLength - from),
+          ).toString('base64'),
         );
-      stdin?.write('"}}\n', sent);
+      this.#write('"}}\n', sent);
     } catch (error) {
       // Half a line on the wire: this worker can read no further request. It ends as lost
       // (its other calls rerun); this call rejects with the error, no rerun (the caller's).
