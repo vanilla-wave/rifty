@@ -307,3 +307,32 @@ describe('a worker that died meanwhile surfaces through its exit (no rejection)'
       await expect(started).resolves.toMatchObject(BIG_RUN);
     });
 });
+
+describe('poolReruns counts a rerun once its request reached its solo worker whole (ADR-0563 §6)', () => {
+  it('a rerun refused on its solo worker ran nothing: not counted', async () => {
+    const { run } = await bigState();
+    const pool = new Pool();
+    const hook = hookSpawns((i) => (i === 0 ? Number.POSITIVE_INFINITY : 1));
+    try {
+      const started = pool.run(run);
+      hook.spawned[0]?.child.kill('SIGKILL');
+      await expect(started).rejects.toMatchObject({ code: 'ERR_ISOLATE_HOST_WORKER_LOST' });
+      // Its solo worker started (two spawns) and took the head of the request, not the rest.
+      expect({ spawned: hook.spawned.length, reruns: pool.reruns }).toEqual({
+        spawned: 2,
+        reruns: 0,
+      });
+    } finally {
+      hook.restore();
+    }
+  });
+
+  it('a rerun whose request went through is counted once', async () => {
+    const { run } = await bigState();
+    const pool = new Pool();
+    const { started, child: worker } = onNextWorker(() => pool.run(run));
+    worker.kill('SIGKILL');
+    await expect(started).resolves.toMatchObject(BIG_RUN);
+    expect(pool.reruns).toBe(1);
+  });
+});

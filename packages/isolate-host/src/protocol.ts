@@ -71,14 +71,20 @@ export const HEADER = 9;
 export const SHARD = 4;
 /** A disposed isolate still running after this retires its worker (pool ADR). */
 export const STUCK_GRACE_MS = 1000;
-/** An idle worker above this RSS retires; it is also the RSS base each call's allowance adds to. */
+/** An idle worker above this RSS retires; it is also the least RSS base each call's allowance adds to. */
 export const RECYCLE_RSS_BYTES = 256 * 1024 * 1024;
 
-/** The worker's RSS ceiling for calls with these memory limits: 256 MiB + 3 × the sum (ADR-0557 §3, summed). */
-export function rssCeilingBytes(memoryLimitsMb: Iterable<number>): number {
+/**
+ * The worker's RSS ceiling for calls with these memory limits: `baseBytes` (256 MiB, or the RSS
+ * the worker held when it went busy) + 3 × the sum (ADR-0557 §3, summed; ADR-0563 §5).
+ */
+export function rssCeilingBytes(
+  memoryLimitsMb: Iterable<number>,
+  baseBytes = RECYCLE_RSS_BYTES,
+): number {
   let sum = 0;
   for (const mb of memoryLimitsMb) sum += mb;
-  return RECYCLE_RSS_BYTES + 3 * sum * 1024 * 1024;
+  return baseBytes + 3 * sum * 1024 * 1024;
 }
 
 export function frame(kind: number, call: number, payload: Uint8Array): Uint8Array {

@@ -90,6 +90,8 @@ class Call {
   cancelled = false;
   /** Why the previous attempt's worker was lost. */
   lost: string | undefined;
+  /** Its request's last write called back done (`place`). */
+  onSent: (() => void) | undefined;
   worker: Worker | undefined;
   readonly deadline: NodeJS.Timeout;
   /**
@@ -361,7 +363,8 @@ class Worker {
     const first = (error?: Error | null) => {
       reached = error == null;
     };
-    const sent = (error?: Error | null) => error && this.#stdinFailed(reached ? call : undefined);
+    const sent = (error?: Error | null) =>
+      error ? this.#stdinFailed(reached ? call : undefined) : call.onSent?.();
     try {
       if (state === undefined) {
         this.#write(`${line}\n`, sent);
@@ -530,9 +533,19 @@ export function sharedPool(): Pool {
   return shared;
 }
 
+/**
+ * Calls of this process's pool rerun after a lost worker (ADR-0563 §6), counted once the
+ * rerun's request reached its solo worker whole; 0 before the first call.
+ */
+export function poolReruns(): number {
+  return shared?.reruns ?? 0;
+}
+
 export class Pool {
   readonly #workers: Worker[] = [];
   #nextId = 1;
+  /** Calls whose rerun's request reached its solo whole: a call that ran twice is otherwise invisible. */
+  reruns = 0;
 
   /**
    * `handle.abort(error)` (a destroyed sandbox): reject with `error` now and
@@ -605,6 +618,9 @@ export class Pool {
       let solo: Worker | undefined;
       try {
         solo = this.#spawn(true);
+        // Counted once its request reached the solo whole: one that could not start or could
+        // not be sent ran nothing — lost, not run twice.
+        call.onSent = () => this.reruns++;
         solo.place(call);
       } catch {
         // A solo that got no call has nothing to do: it ends at once.
