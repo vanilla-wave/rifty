@@ -209,10 +209,11 @@ the split-out of `URL`/ESM.
   `node:events`, остальные API с `signal`). Рекомендую разрешить мне исправить эту фразу.» I3's last
   sentence now names the three carriers; the promise of I3 is unchanged. The manager's, not the
   user's words: the split itself (2026-11-26, PR #472's body and unit contract;
-  `runtime-js/signal-apis-as-node` is a draft on that PR's branch, its epic this goal); it supersedes
-  the 2026-11-25 entry above («handed to unit 7 … this goal's closure checks its contract») — I3 is
-  done when all three have landed; this goal's `map.md` and the streams goal's `map.md` get that
-  sentence with PR #472.
+  `runtime-js/signal-apis-as-node` is a draft on that PR's branch, its epic this goal); for I3's
+  rows it supersedes the 2026-11-25 entry above (I3's rows «handed to `node-streams-as-in-node` unit
+  7 … this goal's closure checks its contract»; `CustomEvent` stays with unit 7) — I3 is done when
+  all three have landed; this goal's `map.md` gets that sentence with PR #472, and the streams
+  goal's `map.md` names the two other carriers there.
 - rejected route: npm polyfills (`event-target-shim` 6.0.2 + `abortcontroller-polyfill` 1.7.8:
   22/31 differ; `formdata-node` Blob 9/19, `blob-polyfill` 13/19; `text-encoding` 0.7.0 differs on
   `iso-8859-8-i` and gbk/gb18030; iconv-lite has no `fatal`) — violates I1–I3.
