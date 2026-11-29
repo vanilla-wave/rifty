@@ -41,21 +41,39 @@ Does rifty model Node's round count per operation (open/write/close turns), or i
 operation the declared ceiling with these rows ⚠️? Settled by unit 4's turn shape and a re-run of
 the probe on it.
 
-Answered 2026-11-29 — the user (manager thread 846de647): «ок» on the second of the two options the
-manager put under «Вопрос к вам: моделировать ли заходы Node для каждой операции `fs`.» — «Оставить
-два хода и объявить это пределом. Расхождение остаётся только во времени срабатывания отмены;
-результат всегда согласован с диском.» So: one operation turn and one completion turn per operation
-stays, as a declared ceiling (⚠️ rows).
+Answered in part 2026-11-29 — the user (manager thread 846de647): «ок» on the second of the two
+options the manager put under «Вопрос к вам: моделировать ли заходы Node для каждой операции `fs`.»
+— «Оставить два хода и объявить это пределом. Расхождение остаётся только во времени срабатывания
+отмены; результат всегда согласован с диском.»
 
-The manager's reading, not the user's words: the rows above (a buffer mutated in a `setImmediate`
-after the call) and the «abort arrives after the first host turn» class of the `signal` option
-(PR #492 adds that section here) are declared under this ceiling, pinned with Node's outcome beside
-rifty's; the rule for what is declared is the manager's — rifty never reports a result that
-contradicts what it did to the file or the fd. The manager's recommendation that went with the
-option: return to Node's rounds together with the deferred question
-`runtime-js/fs-js-layer-from-node-sources` (a binding per call would bring the rounds with it). This
-item stays as the owner of the declared rows until then.
+The manager's reading, not the user's words:
+
+- «два хода» = the turn shape unit 4 landed (PR #468): one operation turn and one completion turn
+  per operation (`packages/runtime-js/src/builtins/fs-io-turn.ts`), not Node's round per syscall.
+  It stays, as a declared ceiling.
+- **What the user was shown, and what not.** The question was put while the `signal` option of
+  `readFile`/`writeFile`/`appendFile` was under review, and the quoted premise («только во времени
+  срабатывания отмены … согласован с диском») describes that case only: an abort that arrives after
+  the operation's first host turn is too late in rifty (unit 7's Acceptance 5a; that work has not
+  landed on main — its section comes to this item with its PR). The premise does **not** hold for
+  this item's own rows, which the manager's message did not put before the user: the first table
+  row above (a buffer mutated in a `setImmediate` after the call: Node writes the mutated bytes,
+  rifty the bytes as they were at the call — `docs/public/compat/fs.md` «Buffer mutated while an
+  async write is pending» ⚠️, declared, no test pins it) and `writeFile` followed by
+  `process.exit()` in one tick (Node leaves the file empty, rifty writes the data —
+  `docs/public/compat/fs.md` «Async completion turn» ⚠️). Those are differences in file content,
+  declared since PR #468; whether the «ок» covers them is the user's to say — asked 2026-11-29.
+- The other table rows are not rows of this ceiling: row 2 is stale (callback `appendFile` exists
+  since PR #468), row 3 is a race in Node itself, row 4 (an open `WriteStream`) belongs to
+  `runtime-js/fs-write-stream-node-source`.
+- The rule for what may be declared under the ceiling is the manager's (unit 7's contract,
+  Decisions): rifty never reports a result that contradicts what it did to the file or the fd.
+- Return condition, replacing «Trigger: unit 4 landing» above (unit 4 is done; the probe was not
+  re-run on its turn shape): the manager's plan stated with the option is to return to Node's
+  rounds together with the deferred question `runtime-js/fs-js-layer-from-node-sources` (Node's
+  `lib/fs.js` over a binding makes one round per binding call); a program that refills a pooled
+  buffer before its write settles still reopens this item earlier.
 
 ## Challenge
 
-challenge: 2026-11-26 — finding capture; no premise critic (README §Challenge)
+challenge: 2026-11-29 — the user's partial answer recorded; the premise shown to the user covered the `signal` case only (fresh reviewer, PR #493); premise critic when the question is taken up (README §Challenge)
