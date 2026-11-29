@@ -1,9 +1,13 @@
 /**
  * The differential's one comparison (review of PR #471 round 2, S1): two columns' observations are
  * compared whole and in order — exit, stderr, every stdout line at its position, every file.
- * Every tolerated difference is a named, narrow substitution applied to both sides first:
+ * Every tolerated difference is a named, narrow normalisation applied to both sides first:
+ * - paths: each column's own directories read as `<entry>`/`<cwd>`/`<root>`/`<tmp>`/`<repo>`
+ *   (`maskPaths`, applied by the harness to each column's stdout/stderr);
+ * - stderr: real stack frames, Node's loader excerpt and a warning's pid (`stderrWithoutFrames`);
  * - a race (Node's own variance): a declared set of correlated outcomes (stdout lines + file
- *   digests); each side must hold exactly one outcome whole, which then reads as `<race id>`;
+ *   digests); each side must hold exactly one outcome whole, each part then `<race id #k>` in place;
+ *   a race may pin rifty's outcome with its owner (rifty's order never varies);
  * - a pin (a rifty difference with its owner): Node's value on one side, rifty's on the other,
  *   each then `<pin n>` in place.
  * No other path compares anything.
@@ -33,6 +37,8 @@ export interface Race {
   /** Node's measured variance (frequencies), for the reader. */
   readonly why: string;
   readonly outcomes: readonly RaceOutcome[];
+  /** Rifty's outcome where it never varies (index into `outcomes`), and the unit that owns it. */
+  readonly rifty?: { readonly outcome: number; readonly owner: string };
 }
 
 export interface Pin {
@@ -45,14 +51,25 @@ export interface Pin {
   readonly rifty: readonly string[];
 }
 
+/** A V8 stack frame line: `    at f (loc)`, `    at loc`, loc `file:line:col` or V8's own. */
+const FRAME =
+  /^ {4}at (?:(?:async |new )?\S.* \((?:\S+:\d+:\d+|<anonymous>|native|index \d+)\)|\S+:\d+:\d+)$/;
+/** Node's loader excerpt above an uncaught error: `<path>:<line>`, the source line, a caret line. */
+const EXCERPT = /^(?:\/|file:\/\/|node:)\S*:\d+\n[^\n]*\n[ \t]*\^+[ \t]*\n/gm;
 /** stderr without what the module loader, not the program, decides (named normalisation). */
 export const stderrWithoutFrames = (stderr: string): string =>
   stderr
     .replace(/^\(node:\d+\) /gm, '(node:<pid>) ')
-    .replace(/^\S[^\n]*:\d+\n[^\n]*\n[ \t]*\^+[ \t]*\n/gm, '')
+    .replace(EXCERPT, '')
     .split('\n')
-    .filter((l) => !/^\s+at /.test(l))
+    .filter((l) => !FRAME.test(l))
     .join('\n');
+
+/** `text` with each of a column's own directories by its name, longest first (named normalisation). */
+export function maskPaths(text: string, dirs: readonly (readonly [string, string])[]): string {
+  const pairs = [...dirs].sort((a, b) => b[0].length - a[0].length);
+  return pairs.reduce((t, [dir, name]) => t.split(dir).join(name), text);
+}
 
 export const sha256 = (bytes: Uint8Array): string =>
   createHash('sha256').update(bytes).digest('hex');
@@ -95,8 +112,11 @@ const once = (lines: readonly string[], line: string): number => {
 };
 const rowName = (line: string): string => line.slice(0, Math.max(0, line.indexOf(' => ')));
 
-/** `o` with race `r`'s outcome substituted, or the reason none (or more than one) fits. */
-export function applyRace(o: Observation, r: Race): Observation | string {
+/** `o` with race `r`'s outcome substituted and its index, or the reason none (or more than one) fits. */
+export function applyRace(
+  o: Observation,
+  r: Race,
+): { readonly o: Observation; readonly outcome: number } | string {
   const fits = r.outcomes.filter(
     (out) =>
       (out.lines ?? []).every((l) => once(o.stdout, l) !== -1) &&
@@ -115,11 +135,13 @@ export function applyRace(o: Observation, r: Race): Observation | string {
   }
   const out = fits[0] as RaceOutcome;
   const stdout = [...o.stdout];
-  for (const l of out.lines ?? []) stdout[once(stdout, l)] = `<race ${r.id}>`;
+  (out.lines ?? []).forEach((l, k) => {
+    stdout[once(stdout, l)] = `<race ${r.id} #${k}>`;
+  });
   const files = o.files.map((f) =>
-    f.path in (out.files ?? {}) ? { ...f, entry: `<race ${r.id}>`, sha256: '' } : f,
+    f.path in (out.files ?? {}) ? { ...f, entry: `<race ${r.id} ${f.path}>`, sha256: '' } : f,
   );
-  return { ...o, stdout, files };
+  return { o: { ...o, stdout, files }, outcome: r.outcomes.indexOf(out) };
 }
 
 /** `o` with `value` at the pin's place replaced by `token`, or null when `o` does not hold it. */
@@ -177,8 +199,15 @@ export function compareColumns(
     let cur = o;
     for (const r of declared.races) {
       const next = applyRace(cur, r);
-      if (typeof next === 'string') into.push(`${col}: ${next}`);
-      else cur = next;
+      if (typeof next === 'string') {
+        into.push(`${col}: ${next}`);
+        continue;
+      }
+      cur = next.o;
+      if (col !== 'rifty' || r.rifty === undefined || next.outcome === r.rifty.outcome) continue;
+      unpinnedEqual.push(
+        `race ${r.id} (${r.rifty.owner}): rifty gives outcome ${next.outcome}, pinned ${r.rifty.outcome}: drop its pin`,
+      );
     }
     return cur;
   };

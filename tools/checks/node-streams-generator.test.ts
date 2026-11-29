@@ -17,6 +17,7 @@ import {
   VENDOR,
   acorn,
   buildNodeStreams,
+  buildPrimordials,
   generate,
 } from '../publishing/generate-node-streams.mjs';
 
@@ -99,6 +100,21 @@ describe('node-streams generator', () => {
     );
     expect(r.status, r.stderr).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual([]);
+  });
+
+  it("primordials: Node's per-context file whole, unedited, in its wrapper; a changed byte is drift", async () => {
+    const text = vendored('internal/per_context/primordials');
+    const out = readFileSync(join(OUT, 'primordials.js'), 'utf8');
+    expect(out).toContain(
+      `export default function nodePrimordials(exports, primordials, privateSymbols, perIsolateSymbols) {\n${text}}\n`,
+    );
+    expect(out).toBe(await buildPrimordials());
+    const dir = vendorWith('lib/internal/per_context/primordials.js', (t) =>
+      t.replace('SafeMap', 'SafeMaq'),
+    );
+    await expect(buildPrimordials(dir)).rejects.toThrow(
+      /Node source drift: lib\/internal\/per_context\/primordials\.js/,
+    );
   });
 
   it('a changed vendored byte is drift', async () => {

@@ -3,7 +3,15 @@
  * is seen, every tolerated one only as declared (review of PR #471 round 2, S1).
  */
 import { describe, expect, it } from 'vitest';
-import { type Observation, type Pin, type Race, compareColumns, sha256 } from './compare.ts';
+import {
+  type Observation,
+  type Pin,
+  type Race,
+  compareColumns,
+  maskPaths,
+  sha256,
+  stderrWithoutFrames,
+} from './compare.ts';
 
 const file = (path: string, text: string) => {
   const h = sha256(Buffer.from(text));
@@ -108,5 +116,43 @@ describe('differential comparator', () => {
 
   it("a pin whose Node value Node no longer gives is the oracle's", () => {
     expect(run(base, [], [{ ...pin, node: 'r1 => old' }]).oracle).not.toEqual([]);
+  });
+
+  const two: Race = {
+    id: 'two',
+    why: 'test',
+    outcomes: [{ lines: ['r1 => x', 'finish => ok'] }, { lines: ['r1 => y', 'finish => ok'] }],
+  };
+  it('a multi-line race outcome keeps the order of its own lines', () => {
+    expect(run(base, [two])).toEqual(clean);
+    expect(run(obs(['finish => ok', 'r1 => x', 'close => ok', '']), [two]).differs).not.toEqual([]);
+  });
+
+  it("a race's pinned rifty outcome passes; Node's other outcome there is reported, to be dropped", () => {
+    const pinned: Race = { ...two, rifty: { outcome: 1, owner: 'o' } };
+    expect(run(obs(['r1 => y', 'finish => ok', 'close => ok', '']), [pinned])).toEqual(clean);
+    expect(run(base, [pinned]).unpinnedEqual).toHaveLength(1);
+  });
+
+  it('stderr: only real stack frames and the loader excerpt go', () => {
+    expect(stderrWithoutFrames('warn\n  at least 3 items\n')).not.toBe(
+      stderrWithoutFrames('warn\n  at most 1 item\n'),
+    );
+    expect(stderrWithoutFrames('    at user-data\n')).toBe('    at user-data\n');
+    expect(
+      stderrWithoutFrames(
+        'Error: x\n    at f (/a/b.js:1:2)\n    at /a/c.js:3:4\n    at new Promise (<anonymous>)\n    at async Promise.all (index 0)\n',
+      ),
+    ).toBe('Error: x\n');
+    expect(stderrWithoutFrames('/a/b.js:3\n  throw e;\n  ^\n\nError: x\n')).toBe('\nError: x\n');
+    expect(stderrWithoutFrames('warn x:3\nline\n ^\n')).toBe('warn x:3\nline\n ^\n');
+  });
+
+  it("paths: each column's own directories by name, longest first, nothing else", () => {
+    const dirs = [
+      ['/tmp/a', '<root>'],
+      ['/tmp/a/w', '<cwd>'],
+    ] as const;
+    expect(maskPaths('/tmp/a/w/x /tmp/a/y /tmp/ab', dirs)).toBe('<cwd>/x <root>/y <root>b');
   });
 });

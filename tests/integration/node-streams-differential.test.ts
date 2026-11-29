@@ -64,6 +64,9 @@ const AL = 'runtime-js/stream-core-abort-listeners-host-event-target';
 // rifty's `process.nextTick` order against promise jobs (one array drained by a microtask).
 // TODO(backlog: runtime-js/next-tick-order-as-node)
 const TICK = 'runtime-js/next-tick-order-as-node';
+// rifty's fs completion turn after a submitting immediate: Node's later order, always.
+// TODO(backlog: runtime-js/loop-phase-of-current-turn)
+const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
 // TODO(backlog: runtime-js/fs-io-turn-failed-submit-end-step)
 const TDZ = 'runtime-js/fs-io-turn-failed-submit-end-step';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
@@ -442,7 +445,9 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'threw replaced add called',
     ),
   },
-  // fs's in-flight set deletes live, at completion and in the process end: the run is lost (exit 7, no exit handler).
+  // fs's in-flight set deletes live, at completion and in the process end. Exit 7 and the lost exit
+  // handler are this harness's failure path (Node's `uncaughtException` listener throwing inside
+  // rifty's lifecycle), not a host's: what a real host does is not measured.
   'p1-intrinsics-replaced: Set.prototype.delete throws': {
     exit: pin(LIVE, '0', '7'),
     stderr: pin(LIVE, '', '\nError: replaced delete called\n\nNode.js v24.16.0\n'),
@@ -511,10 +516,11 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
     },
     {
       id: 'read-vs-timer',
-      why: 'the pool read completes before or after the check phase (live Node under load: 1 of 36 runs `immediate` first, CI run 2026-11-26)',
+      why: 'the pool read completes before or after the check phase (live Node: `timer,read cb,immediate` 298 of 300, `timer,immediate,read cb` 2 of 300, review round 3); rifty gives the second 20 of 20: pinned',
       outcomes: ['timer,read cb,immediate', 'timer,immediate,read cb'].map((v) => ({
         lines: [`fs.read callback vs a timer due now => ${v}`],
       })),
+      rifty: { outcome: 1, owner: LOOP_PHASE },
     },
   ],
   'm1-hooks-matrix': [

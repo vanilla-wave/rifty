@@ -31,7 +31,10 @@ Node's bindings complete every one; pinned in `tests/integration/node-streams-di
   core's `Writable.write` string path; `%TypedArray%.prototype.set`: `Buffer.from` (`buffer.ts`);
   `%TypedArray%.prototype.subarray`: `Buffer#toString` (`buffer-prototype.ts`);
 - `Set.prototype.add`/`delete`: fs's in-flight set (`fs-io-turn.ts`); `delete` also runs in the
-  process end: the run is lost (exit 7, no exit handler);
+  process end. In the differential that run ends with exit 7 and no exit handler, but that is the
+  in-process harness's failure path (Node's `uncaughtException` listener throwing inside rifty's
+  lifecycle, review round 3: reproduced on main without PR #471); what a real host does is not
+  measured;
 - `Math.min`: the vfs range read (`vfs/src/fs-sync.ts` `sliceReadRange`).
 Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill`,
 `JSON.stringify`, `Array.isArray`, `ArrayBuffer.isView`, `Symbol.for`,

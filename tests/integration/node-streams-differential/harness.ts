@@ -17,6 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { maskPaths } from './compare.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../../..');
@@ -148,13 +149,11 @@ async function inRiftyColumn(run: Run): Promise<Outcome> {
   }
 }
 
-/** Paths a run prints: `<entry>`, `<cwd>`, `<root>`, `<repo>`; longest first. */
+/** Paths a run prints, by name (compare.ts `maskPaths`): `<entry>`, `<cwd>`, `<root>`, `<tmp>`, `<repo>`. */
 function masks(r: { stdout: string; stderr: string }, dirs: string[]) {
   const names = ['<entry>', '<cwd>', '<root>', '<tmp>'];
   const pairs = dirs.map((d, i) => [d, names[i] ?? '<tmp>'] as const).concat([[repo, '<repo>']]);
-  pairs.sort((a, b) => b[0].length - a[0].length);
-  const mask = (s: string) => pairs.reduce((t, [d, n]) => t.split(d).join(n), s);
-  return { stdout: mask(r.stdout), stderr: mask(r.stderr) };
+  return { stdout: maskPaths(r.stdout, pairs), stderr: maskPaths(r.stderr, pairs) };
 }
 
 export function runColumn(column: Column, run: Run): Promise<Outcome> {
