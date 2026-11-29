@@ -232,6 +232,8 @@ function installBlobKeepalive(target: HostAsyncTarget): void {
 }
 
 function installWebSocketKeepalive(target: HostAsyncTarget): void {
+  // No WebSocket, no hold: a realm may install its EventTarget later (the isolate guest).
+  if (typeof target.WebSocket !== 'function') return;
   const addEventListener = EventTarget.prototype.addEventListener;
   const removeEventListener = EventTarget.prototype.removeEventListener;
   wrapConstructor(target, 'WebSocket', (original, args, newTarget) => {
