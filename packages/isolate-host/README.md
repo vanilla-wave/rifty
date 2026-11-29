@@ -354,11 +354,13 @@ acceptance but measures no cost:
 | runs that lost their files, 100 each: at the default `memoryLimitMb`, empty / pdf / docx / pptx / xlsx | 0 / 0 / 0 / 0 / 0 | not run |
 | the same, empty / pdf / xlsx, at 224 / 256 (two series) / 320 / 384 | 0 / pdf 5, then 0 / 0 / 0 | not run |
 
-Under concurrency some runs run twice (all complete): the external review of PR #460 counted ~12 %
-reruns at 4–8 runs at once on macOS — a worker retiring on its RSS watchdog after a momentary
-idle, or a swallowed `ENOBUFS` writing a state to it — so `exec` latency there is up to twice a
-lone one's (compat Sandbox row «Concurrent runs over a template»). Your process during 8 runs at
-once: 3.8–4.7 GiB on macOS (same review).
+Under concurrency some runs run twice (all complete; `poolReruns()` counts them): the external
+review of PR #460 counted ~12 % reruns at 4–8 runs at once on macOS — the RSS watchdog killing a
+worker for what finished runs left resident (fixed since, not re-measured on macOS), or a swallowed
+`ENOBUFS` writing a state to it — so `exec` latency there was up to twice a lone one's (compat
+Sandbox row «Concurrent runs over a template»). linux-x64 (WSL2, 20 CPUs, load 3–6): 0 reruns of
+160 at 8 at once and of 80 at 4, `exec` median 7.6 / 5.2 s (`--rounds 20`). Your process during 8
+runs at once: 3.8–4.7 GiB on macOS (same review).
 
 Deferred, so these numbers fall later without a change to this API: a template layer kept out of
 the sandbox's state (backlog `distribution/isolate-host-sandbox-template-layer`), a live isolate
