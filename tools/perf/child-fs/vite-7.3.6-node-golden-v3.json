@@ -6,5 +6,7 @@
   "viteVersion": "vite/7.3.6 linux-x64 node-v24.16.0",
   "npmVersion": "11.13.0",
   "lockSha256": "296dad7d5b8f3431f1d6922d0a01f2435b7b6de69f3b16fad148a0f88a292f29",
-  "rawOutput": "✓ 2192 modules transformed.\n✓ built in 2.09s\n"
+  "scenarioDigest": "85f79b639bdd6dfa113e4ae2c8f59fe7ab442a80a5afd81b6afbcee31c2938ad",
+  "rawOutput": "✓ 2192 modules transformed.\n✓ built in 2.09s\n",
+  "rawOutputSelection": "only the lines starting with ✓ from the command output"
 }
