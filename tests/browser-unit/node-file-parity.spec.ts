@@ -30,9 +30,11 @@ import {
 // in the renderer (trap nested-worker-notice-drop), and one page for both lists ran out of it.
 const programs = [...entryPrograms, ...builtinPrograms, ...coiBuiltinPrograms, ...fatalPrograms];
 const stackPrograms = [...stackHookPrograms, ...stackHookFatalPrograms, ...stackHookRealmPrograms];
-const dump: unknown[] = [];
 const RUNNER = `const { spawn } = require('node:child_process');
-const [dir, ...argv] = process.argv.slice(2);
+const [dir, ...rest] = process.argv.slice(2);
+// \`--nf-witness=<file>\`: read back after the child closed (\`NodeFileProgram.witness\`).
+const witness = rest[0]?.startsWith('--nf-witness=') ? rest.shift().slice(13) : undefined;
+const argv = rest;
 const cwd = require('node:path').resolve(dir);
 const child = spawn('node', argv, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
 let stdout = '';
@@ -40,6 +42,11 @@ let stderr = '';
 child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
 child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
 child.on('close', (exitCode) => {
+  if (witness !== undefined) {
+    let w = 'absent';
+    try { w = require('node:fs').readFileSync(require('node:path').join(cwd, witness), 'utf8'); } catch {}
+    stdout += 'witness=' + w + '\\n';
+  }
   process.stdout.write('@@NF' + JSON.stringify({ root: cwd, stdout, stderr, exitCode }) + 'NF@@\\n');
 });
 `;
@@ -78,6 +85,8 @@ function carrier(title: string, workspaceId: string, programs: readonly NodeFile
         }
         let observed: { root: string; stdout: string; stderr: string; exitCode: number | null };
         if (program.line !== undefined) {
+          if (program.witness !== undefined)
+            throw new Error(`${program.name}: a shell row reads no witness`);
           // A spawned `node -e` loads `-e` as a module here (backlog
           // runtime-js/coi-spawn-node-eval-flag): run the line in the shell. Without
           // `2>` its output is one stream, so such a row writes nothing to stdout.
@@ -87,9 +96,10 @@ function carrier(title: string, workspaceId: string, programs: readonly NodeFile
           await execLine(page, 'cd /home/project');
           observed = { root, stdout: '', stderr: run.out, exitCode: run.exit };
         } else {
+          const witness = program.witness === undefined ? '' : ` --nf-witness=${program.witness}`;
           const run = await execLine(
             page,
-            `node nf/runner.cjs nf/${name} ${program.argv.join(' ')}`,
+            `node nf/runner.cjs nf/${name}${witness} ${program.argv.join(' ')}`,
           );
           const json = /@@NF(.*)NF@@/su.exec(run.out)?.[1];
           if (json === undefined)
@@ -108,6 +118,7 @@ function carrier(title: string, workspaceId: string, programs: readonly NodeFile
   });
 }
 
+const dump: unknown[] = [];
 carrier('node <file> matches Node (COI Workbench)', 'bu-node-file-parity', programs);
 carrier(
   'node <file> stack rows match Node (COI Workbench, ADR-0581)',

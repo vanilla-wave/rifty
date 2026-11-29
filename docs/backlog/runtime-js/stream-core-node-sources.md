@@ -43,6 +43,8 @@ Row to close (PR #462 review N4): `new Readable({ encoding: 'UTF-8' }).readableE
 value (`'UTF-8'`, `'Binary'`; also Duplex/Transform), rifty normalises (`utf8`): `callable-constructor.ts`
 routes the option through `setEncoding`. Node's `ReadableState` sets `encoding = options.encoding`.
 
+nextTick order (2026-11-29): the core schedules through `process.nextTick`, whose order against promise jobs differs from Node's on every host; this unit is not blocked — its stream rows that show it are pinned to `runtime-js/next-tick-order-as-node`.
+
 ## Open findings (review round 4)
 
 Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); owner = this unit. They close when the unit is taken into work, by its own contract and review.
