@@ -1,0 +1,189 @@
+/**
+ * Async WebAssembly with nothing else pending (ADR-0529 in the isolate guest): Node holds the
+ * process until `WebAssembly.compile`/`instantiate` settles and runs its continuation. Each row,
+ * unchanged, by live Node v24.16.0 (`node <file>`, `node -e`), a sandbox `exec` and `runCode`.
+ * Modules are built in-process (`fixtures/wasm/module-bytes.cjs`): `BIG` (12 MB) compiles for
+ * longer than an unheld drain's idle window; `compile-chain` needs 1000 compile round trips,
+ * whatever one costs. The oracle's fatal report goes through the declared projection
+ * (`nodeFileExpected`: no `node:*` header, trailer `v24.0.0`; compat rows "Fatal report").
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { nodeFileExpected } from '../../../tests/browser-unit/fixtures/node-file-programs.ts';
+import { createSandbox, runCode } from '../src/index.ts';
+import { nodeEval } from './support.ts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const GEN = readFileSync(join(here, 'fixtures/wasm/module-bytes.cjs'), 'utf8');
+const BIG = '{ functions: 4000, adds: 1000 }';
+
+const ROWS: readonly { readonly id: string; readonly code: string }[] = [
+  {
+    id: 'compile(bytes).then',
+    code: `WebAssembly.compile(moduleBytes(${BIG})).then(
+      (m) => console.log('compile', m instanceof WebAssembly.Module, WebAssembly.Module.exports(m)[0].name),
+      (e) => console.log('rejected', e.name));`,
+  },
+  {
+    id: 'await compile(bytes) in an async function',
+    code: `(async () => {
+      const m = await WebAssembly.compile(moduleBytes(${BIG}));
+      console.log('await compile', m instanceof WebAssembly.Module);
+    })();`,
+  },
+  {
+    id: 'instantiate(bytes, imports) fulfils',
+    code: `WebAssembly.instantiate(moduleBytes({ ...${BIG}, imports: true }), { env: { f() {} } }).then(
+      ({ module, instance }) => console.log('instantiate', module instanceof WebAssembly.Module, instance.exports.last()));`,
+  },
+  {
+    id: 'instantiate(bytes, {}) rejects: imports missing',
+    code: `WebAssembly.instantiate(moduleBytes({ ...${BIG}, imports: true }), {}).then(
+      () => console.log('fulfilled'),
+      (e) => console.log('rejected', e.name, e.message));`,
+  },
+  {
+    id: 'a failing compile nobody subscribed to: unhandled CompileError',
+    code: `WebAssembly.compile(moduleBytes({ ...${BIG}, invalidLast: true }));`,
+  },
+  {
+    id: 'compile-chain: 1000 sequential compiles of a one-function module',
+    code: `const tiny = moduleBytes({ functions: 1, adds: 1 });
+    let n = 0;
+    const step = () => WebAssembly.compile(tiny).then(() => (++n < 1000 ? step() : console.log('chain', n)));
+    step();`,
+  },
+  // Equal to Node before the hold; they stay equal.
+  {
+    id: 'instantiate(Module, {}) rejects: imports missing',
+    code: `WebAssembly.instantiate(new WebAssembly.Module(moduleBytes({ ...${BIG}, imports: true })), {}).then(
+      () => console.log('fulfilled'),
+      (e) => console.log('rejected', e.name, e.message));`,
+  },
+  {
+    id: 'a failing compile of 6 bytes nobody subscribed to',
+    code: 'WebAssembly.compile(Uint8Array.of(0, 1, 2, 3, 4, 5));',
+  },
+  {
+    id: 'one compile of a one-function module',
+    code: `WebAssembly.compile(moduleBytes({ functions: 1, adds: 1 })).then(() => console.log('tiny'));`,
+  },
+];
+
+interface Outcome {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number | null;
+}
+const source = (code: string): string => `${GEN}\n${code}\n`;
+const projected = (oracle: Outcome): Outcome =>
+  nodeFileExpected({ ...oracle, root: '\0' }, 'v24.0.0');
+const FILE = 'async-wasm.cjs';
+
+/** `node <FILE>` over `code` in a fresh dir, empty env: the oracle of a sandbox `exec`. */
+function nodeFile(code: string): Outcome {
+  const dir = mkdtempSync(join(tmpdir(), 'async-wasm-'));
+  try {
+    writeFileSync(join(dir, FILE), source(code));
+    const r = spawnSync(process.execPath, [FILE], { cwd: dir, env: {}, encoding: 'utf8' });
+    const stderr = r.stderr.replaceAll(dir, '/workspace');
+    return projected({ stdout: r.stdout, stderr, exitCode: r.status });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+beforeAll(() => {
+  if (process.version !== 'v24.16.0')
+    throw new Error(`oracle is Node v24.16.0, this is ${process.version}`);
+});
+
+describe('async WebAssembly with nothing else pending equals Node v24.16.0', () => {
+  for (const row of ROWS) {
+    it(`${row.id} — sandbox exec`, { timeout: 120_000 }, async () => {
+      const sb = await createSandbox({ maxFsBytes: 16 << 20 });
+      try {
+        await sb.writeFile(FILE, source(row.code));
+        const r = await sb.exec(FILE, { timeoutMs: 60_000 });
+        expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual(
+          nodeFile(row.code),
+        );
+      } finally {
+        await sb.destroy();
+      }
+    });
+
+    it(`${row.id} — runCode`, { timeout: 120_000 }, async () => {
+      const r = await runCode(source(row.code), { timeoutMs: 60_000 });
+      const raw = nodeEval(source(row.code));
+      expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual(
+        projected({ stdout: raw.stdout, stderr: raw.stderr, exitCode: raw.code }),
+      );
+    });
+  }
+});
+
+/**
+ * `compileStreaming`/`instantiateStreaming` (compat ❌): Node's shape, a named rejection. They
+ * take a `Response`, and `fetch`/`Response` are this host's ceilings.
+ */
+const STREAMING = `for (const n of ['compileStreaming', 'instantiateStreaming']) {
+  const f = WebAssembly[n];
+  const d = Object.getOwnPropertyDescriptor(WebAssembly, n) ?? {};
+  console.log(n, typeof f, f?.name, f?.length, d.writable, d.enumerable, d.configurable, 'prototype' in Object(f));
+  Promise.resolve().then(() => f(new Uint8Array(8))).then(() => console.log(n, 'fulfilled'), (e) => console.log(n, 'rejected', e.name, e.message));
+}`;
+const GAP = '(not available in the rifty isolate host, ADR-0557)';
+const STREAMING_DECLARED = [
+  `compileStreaming rejected NotImplementedError Not implemented: isolate-host.WebAssembly.compileStreaming ${GAP}`,
+  `instantiateStreaming rejected NotImplementedError Not implemented: isolate-host.WebAssembly.instantiateStreaming ${GAP}`,
+];
+
+describe('WebAssembly streaming entry points: Node shape, named gap', () => {
+  let node: string[];
+  beforeAll(() => {
+    const raw = nodeEval(STREAMING);
+    expect(raw.code).toBe(0);
+    node = raw.stdout.trimEnd().split('\n');
+    // Node rejects bytes: not a Response.
+    expect(node.slice(2)).toEqual(
+      ['compileStreaming', 'instantiateStreaming'].map(
+        (n) =>
+          `${n} rejected TypeError The "source" argument must be an instance of Response or an Promise resolving to Response. Received an instance of Uint8Array`,
+      ),
+    );
+  });
+  const expected = () => ({
+    exitCode: 0,
+    stderr: '',
+    lines: [...node.slice(0, 2), ...STREAMING_DECLARED],
+  });
+
+  it('sandbox exec', async () => {
+    const sb = await createSandbox();
+    try {
+      await sb.writeFile(FILE, STREAMING);
+      const r = await sb.exec(FILE);
+      expect({
+        exitCode: r.exitCode,
+        stderr: r.stderr,
+        lines: r.stdout.trimEnd().split('\n'),
+      }).toEqual(expected());
+    } finally {
+      await sb.destroy();
+    }
+  });
+
+  it('runCode', async () => {
+    const r = await runCode(STREAMING);
+    expect({
+      exitCode: r.exitCode,
+      stderr: r.stderr,
+      lines: r.stdout.trimEnd().split('\n'),
+    }).toEqual(expected());
+  });
+});
