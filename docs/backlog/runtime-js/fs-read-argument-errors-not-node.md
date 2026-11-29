@@ -44,7 +44,7 @@ shows these differences:
 10. `fs.readFile(fs.openSync('d', 'r'), cb)` on a directory's fd (PR #472 review round 2, in-process vs
     Node v24.16.0; also on main): Node `ok` with 0 bytes (its user-fd close drops the read's
     `EISDIR`), rifty `EISDIR`.
-11. Callback `fs.readFile(f, { encoding: 'buffer' }, cb)` of an empty file (PR #492 review round 3,
+11. Callback `fs.readFile(f, { encoding: 'buffer' }, cb)` of an empty file (PR #472/#494 review round 3,
     in-process vs Node v24.16.0; also on main): Node `ok ""` (its `buffer.toString('buffer')` never
     runs for zero bytes), rifty `ERR_UNKNOWN_ENCODING`. A non-empty file: both `ERR_UNKNOWN_ENCODING`.
 

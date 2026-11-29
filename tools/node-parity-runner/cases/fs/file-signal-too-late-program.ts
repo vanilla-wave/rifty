@@ -3,19 +3,20 @@
  * operation's first host turn — from an immediate or a sibling fs completion — is too late in rifty:
  * a write completes `ok` with its data, a caller's-fd read delivers its bytes, a path read is
  * `ABORT_ERR` (its completion check). Node, whose open is its own round trip, stops there
- * (`ABORT_ERR`, the open alone) or has already finished. Each program prints Node's outcome in
- * `node` (every output Node gives) and rifty's in `rifty`; the rows go red when rounds are modelled.
- * Node v24.16.0, 2026-11-29: each 300/300 at 16 parallel (load ~5) and sequentially; under heavier
- * load the review saw A 299/300 and B's second outcome.
+ * (`ABORT_ERR`, the open alone) or has already finished; and, before its open, a write reads its
+ * signal and a read already uses the path (Node: after the open round trip, the file it opened).
+ * Each row pins rifty's line (`rifty`, red when rounds are modelled) and asserts of Node only a
+ * property that held in every measured run (`node`); where Node races, none.
  */
 import type { ParityCase } from '../../src/types.ts';
 
 export type TooLate = {
   readonly name: string;
   readonly case: ParityCase;
-  /** Every output Node gives (a race: more than one; the counts in the row's comment). */
-  readonly node: readonly string[];
+  /** rifty's line, every host: red when rounds are modelled. */
   readonly rifty: string;
+  /** A property of Node's output that held in every measured run (none where Node races on all). */
+  readonly node?: { readonly holds: string; readonly test: (stdout: string) => boolean };
 };
 
 // A: a sibling rejection aborts the shared signal (main module).
@@ -96,36 +97,95 @@ const rows = [
 })();
 `;
 
+// A write reads \`signal\`/\`aborted\` before its open (Node after): \`aborted\` throws on its 2nd read.
+const writeGetterOrder = `const fs = require('node:fs');
+fs.writeFileSync('g.txt', 'old');
+let n = 0;
+const signal = {
+  get aborted() {
+    if (++n === 2) throw new Error('getter');
+    return false;
+  },
+};
+fs.promises
+  .writeFile('g.txt', 'new', { signal })
+  .then(
+    () => 'ok',
+    (e) => e.message,
+  )
+  .then((r) => console.log('G ' + r + ' reads=' + n + ' ' + JSON.stringify(fs.readFileSync('g.txt', 'utf8'))));
+`;
+
+// A read uses the path after its open (Node: the file it opened): the 3rd \`encoding\` read renames it.
+const readPathAfterOpen = `const fs = require('node:fs');
+fs.writeFileSync('p.txt', 'old');
+let k = 0;
+const options = {
+  get encoding() {
+    if (++k === 3) {
+      fs.renameSync('p.txt', 'q.txt');
+      fs.writeFileSync('p.txt', 'new');
+    }
+    return 'utf8';
+  },
+};
+fs.promises.readFile('p.txt', options).then(
+  (v) => console.log('I ' + JSON.stringify(v) + ' reads=' + k),
+  (e) => console.log('I ' + e.code + ' reads=' + k),
+);
+`;
+
 const writes = (code: string, w: string, a: string) =>
   ['writeFile', 'appendFile', 'promises.writeFile', 'promises.appendFile']
     .map((n) => `${n} ${code} ${JSON.stringify(n.endsWith('writeFile') ? w : a)}\n`)
     .join('');
 
+// Node v24.16.0, 2026-11-29 (PR #494): 900 runs at 16 parallel (load 6→15), then 300 sequential
+// (load 15→7). Where Node races, nothing of it is asserted; the counts stay here and in
+// backlog runtime-js/fs-async-op-io-rounds.
 export const tooLate: readonly TooLate[] = [
   {
+    // Node: `A ENOENT ABORT_ERR ""` 894/900, 299/300; `A ENOENT ok "new"` (rifty's line) 6/900, 1/300.
     name: 'sibling-rejection',
     case: { code: siblingRejection },
-    node: ['A ENOENT ABORT_ERR ""\n'],
     rifty: 'A ENOENT ok "new"\n',
   },
   {
+    // Node: `w=ok r1=ok r2=ok "new"` 896/900, 300/300; `w=ABORT_ERR r1=ok r2=ok ""` 3/900;
+    // `w=ok r1=ok r2=ABORT_ERR "new"` (rifty's line) 1/900. Review round 3: 895/4/1 of 900, 295/3/2.
     name: 'sibling-callback',
     case: { code: siblingCallback },
-    // Node races r1's callback against w's open: the second 3/300 at load 8→40 (review round 2),
-    // 0/300 at 16 parallel (load ~5) and sequentially (PR #472, 2026-11-29).
-    node: ['B w=ok r1=ok r2=ok "new"\n', 'B w=ABORT_ERR r1=ok r2=ok ""\n'],
     rifty: 'B w=ok r1=ok r2=ABORT_ERR "new"\n',
   },
   {
+    // Node: `S2 ok "" next=6` 900/900, 300/300.
     name: 'fd-read-immediate',
     case: { code: fdReadImmediate },
-    node: ['S2 ok "" next=6\n'],
     rifty: 'S2 ok "abcdef" next=0\n',
+    node: {
+      holds: 'the fd is not read: its next read gets all 6 bytes',
+      test: (o) => o.endsWith(' next=6\n'),
+    },
   },
   {
+    // Node: `ABORT_ERR`, `w` "", `a` "old", each 900/900, 300/300.
     name: 'write-immediate',
     case: { code: writeImmediate },
-    node: [writes('ABORT_ERR', '', 'old')],
     rifty: writes('ok', 'new', 'old+'),
+    node: { holds: 'no data is written', test: (o) => o === writes('ABORT_ERR', '', 'old') },
+  },
+  {
+    // Node: `G getter reads=2 ""` 900/900, 300/300.
+    name: 'write-getter-order',
+    case: { code: writeGetterOrder },
+    rifty: 'G getter reads=2 "old"\n',
+    node: { holds: 'the getter throws after the open', test: (o) => o === 'G getter reads=2 ""\n' },
+  },
+  {
+    // Node: `I "old" reads=3` 900/900, 300/300.
+    name: 'read-path-after-open',
+    case: { code: readPathAfterOpen },
+    rifty: 'I "new" reads=3\n',
+    node: { holds: 'the opened file is read', test: (o) => o === 'I "old" reads=3\n' },
   },
 ];

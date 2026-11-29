@@ -3,7 +3,8 @@
  * Node never writes their data: what its open did races its pool at exit (v24.16.0, 300 runs at 16
  * parallel, load ~11: the four files `"" "old" "" "old"` 277, `h.txt` still `"old"` 17, all `"old"`
  * 6; sequentially 300/300 the first; an `'exit'` listener reading `e.txt`: `""` 230, `"old"` 70), so
- * each row prints whether the data landed — stable in Node — and rifty's files are pinned beside it
+ * each row prints whether the data landed — stable in Node: `written=false` 900/900 at 16 parallel
+ * (load 6→15) and 300/300 sequential, both rows (PR #494) — and rifty's files are pinned beside it
  * (`FILE_SIGNAL_EXIT_RIFTY`: each submitted call's check runs at the end, the open alone). A child
  * (`FILE_SIGNAL_EXIT_CHILD`) and what its parent reads back; the same in an `'exit'` listener. The in-process runner cannot show it: it emits no `'exit'` and
  * its `process.exit()` ends the case, so nothing reads the files after (isolate `exec`/`runCode` and

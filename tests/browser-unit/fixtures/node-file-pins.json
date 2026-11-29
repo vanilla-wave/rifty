@@ -48,6 +48,16 @@
       "stderr": "",
       "exitCode": 0
     },
+    "fs-signal-too-late-write-getter-order": {
+      "stdout": "G getter reads=2 \"old\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-read-path-after-open": {
+      "stdout": "I \"new\" reads=3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "abort-signal-default-reason": {
       "stdout": "signal is aborted without reason | signal is aborted without reason\n",
       "stderr": "",
@@ -424,6 +434,16 @@
     },
     "fs-signal-too-late-write-immediate": {
       "stdout": "writeFile ok \"new\"\nappendFile ok \"old+\"\npromises.writeFile ok \"new\"\npromises.appendFile ok \"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-getter-order": {
+      "stdout": "G getter reads=2 \"old\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-read-path-after-open": {
+      "stdout": "I \"new\" reads=3\n",
       "stderr": "",
       "exitCode": 0
     },

@@ -21,7 +21,7 @@ Measured 2026-11-26, Node v24.16.0, probe `reference/signal-apis-probe.cjs` (its
 isolate = `sandbox.exec` on PR #472 (Node's `AbortSignal` in the guest); in-process = the parity
 runner (rifty's browser-host code over Node's native `AbortSignal`, the browser hosts' code path).
 Both rifty columns are equal on every row (the `{signal: 1}` row: measured by hand in the isolate, `runCode` of
-`require('timers/promises').setTimeout(1,'v',{signal:1})`). Rows marked † are not this item's: → Acceptance 5a / PR #492 (unit 7's second PR, manager 2026-11-29), which owns their result:
+`require('timers/promises').setTimeout(1,'v',{signal:1})`). Rows marked † are not this item's: → Acceptance 5a / PR #494 (unit 7's second PR, manager 2026-11-29), which owns their result:
 
 | call | Node | rifty (isolate, in-process) |
 |---|---|---|
@@ -46,7 +46,7 @@ The `timers/promises` rows are pinned in the isolate (`packages/isolate-host/tes
 `CASES_DECLARED`). Before PR #472 the isolate rows stopped at
 `NotImplementedError('isolate-host.AbortController')`; with Node's classes the fs rows became a silent
 wrong result there. All fs `signal` behaviour — every † row, and what an abort after the call leaves
-on disk — is Acceptance 5a, delivered by PR #492 (its declared remainder: `runtime-js/fs-async-op-io-rounds`).
+on disk — is Acceptance 5a, delivered by PR #494 (its declared remainder: `runtime-js/fs-async-op-io-rounds`).
 
 Node's behavior source: v24.16.0 `lib/timers/promises.js` (`cancelListenerHandler`,
 `AbortError(undefined, { cause })`, `validateNumber`/`validateObject`/`validateAbortSignal`/
