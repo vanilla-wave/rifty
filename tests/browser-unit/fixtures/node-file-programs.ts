@@ -11,6 +11,10 @@ import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/case
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
+import {
+  nextTickCoiNodeFilePrograms,
+  nextTickNodeFilePrograms,
+} from './next-tick-order-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
 // (temp dir) and in rifty (`<root>` = the project root). Three surfaces: what
@@ -201,6 +205,7 @@ console.log(JSON.stringify({
  */
 export const builtinPrograms: readonly NodeFileProgram[] = [
   ...fsIoTurnPrograms,
+  ...nextTickNodeFilePrograms,
   {
     name: 'fs-write-read-buffer-ownership',
     files: { 'main.js': writeReadBufferOwnershipCase.code },
@@ -269,8 +274,9 @@ console.log('after abort');
   },
 ];
 
-/** Rows that need `SharedArrayBuffer`: the COI host only (no-COI has none by construction). */
+/** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
+  ...nextTickCoiNodeFilePrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',
     files: { 'main.js': writeSharedArrayBufferOwnershipCase.code },

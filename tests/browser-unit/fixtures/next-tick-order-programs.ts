@@ -1,0 +1,175 @@
+import type { NodeFileProgram } from './node-file-programs.ts';
+
+// Unit runtime-js/next-tick-order-as-node: `process.nextTick` against promise jobs. Node v24.16.0
+// (`lib/internal/process/task_queues.js`, `src/api/callback.cc`): when a callback of a loop turn
+// returns, its ticks run before its microtasks, then microtasks, repeated until both are empty
+// (and unhandled rejections are processed in that loop); a tick queued inside a microtask runs only
+// once the microtask queue is empty. `node` below: every row 300/300 alone + 304/304 under load
+// (16 parallel + 8 CPU burners); the throwing-tick row races in Node (258/300) and is not here; an
+// unhandled rejection against a queued callback is `runtime-js/late-unhandled-rejection-drain`'s
+// (browser hosts) and `runtime-js/node-eval-unhandled-rejection-timing`'s (isolate, `node -e`).
+// Each host's carrier pins rifty's order beside Node's and goes red when a row becomes Node's:
+// `tools/node-parity-runner/cases/process/next-tick-order.test.ts` (in-process),
+// `packages/isolate-host/tests/next-tick-order.test.ts`, the node-file rows (Workbench, SDK).
+
+export interface NextTickOrderProgram {
+  readonly name: string;
+  /** Logs with `log(s)`; the header prints every logged value, comma-joined, at `'exit'`. */
+  readonly body: string;
+  /** Node's printed line. */
+  readonly node: string;
+}
+
+export const NEXT_TICK_HEADER =
+  "const out = []; const log = (s) => out.push(s); process.on('exit', () => console.log(out.join(',')));\n";
+
+export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
+  {
+    name: 'top-tick-first',
+    body: "process.nextTick(() => log('t')); Promise.resolve().then(() => log('p'));\n",
+    node: 't,p',
+  },
+  {
+    name: 'top-then-first',
+    body: "Promise.resolve().then(() => log('p')); queueMicrotask(() => log('q')); process.nextTick(() => log('t'));\n",
+    node: 't,p,q',
+  },
+  {
+    name: 'in-tick',
+    body: "process.nextTick(() => { log('t1'); Promise.resolve().then(() => log('p')); process.nextTick(() => log('t2')); });\n",
+    node: 't1,t2,p',
+  },
+  {
+    name: 'in-promise-job',
+    body: "Promise.resolve().then(() => { log('p1'); process.nextTick(() => log('t')); Promise.resolve().then(() => log('p2')).then(() => log('p3')); });\n",
+    node: 'p1,p2,p3,t',
+  },
+  {
+    name: 'in-queue-microtask',
+    body: "queueMicrotask(() => { log('q1'); process.nextTick(() => log('t')); queueMicrotask(() => { log('q2'); queueMicrotask(() => log('q3')); }); });\n",
+    node: 'q1,q2,q3,t',
+  },
+  {
+    name: 'after-await',
+    body: "(async () => { await null; log('a1'); process.nextTick(() => log('t')); await null; log('a2'); await null; log('a3'); })();\n",
+    node: 'a1,a2,a3,t',
+  },
+  {
+    name: 'async-iterator',
+    body: "async function* gen() { yield 'a'; yield 'b'; }\n(async () => { for await (const v of gen()) { log('it' + v); process.nextTick(() => log('tick' + v)); Promise.resolve().then(() => log('p' + v)); } log('end'); })();\n",
+    node: 'ita,pa,itb,pb,end,ticka,tickb',
+  },
+  {
+    name: 'timer',
+    body: "setTimeout(() => { log('A'); process.nextTick(() => log('tA')); Promise.resolve().then(() => log('pA')); }, 0);\nsetTimeout(() => { log('B'); process.nextTick(() => log('tB')); Promise.resolve().then(() => log('pB')); }, 0);\n",
+    node: 'A,tA,pA,B,tB,pB',
+  },
+  {
+    name: 'immediate',
+    body: "setImmediate(() => { log('A'); Promise.resolve().then(() => log('pA')); process.nextTick(() => log('tA')); });\nsetImmediate(() => { log('B'); Promise.resolve().then(() => log('pB')); process.nextTick(() => log('tB')); });\n",
+    node: 'A,tA,pA,B,tB,pB',
+  },
+  {
+    name: 'fs-callback',
+    body: "require('fs').stat('.', () => { log('cb'); Promise.resolve().then(() => log('p')); process.nextTick(() => log('t')); });\n",
+    node: 'cb,t,p',
+  },
+  {
+    name: 'fs-promise',
+    body: "require('fs').promises.stat('.').then(() => { log('cb'); process.nextTick(() => log('t')); Promise.resolve().then(() => log('p')); });\n",
+    node: 'cb,p,t',
+  },
+  {
+    name: 'nested',
+    body: "process.nextTick(() => { log('t1'); Promise.resolve().then(() => { log('p1'); process.nextTick(() => { log('t2'); Promise.resolve().then(() => log('p2')); }); Promise.resolve().then(() => log('p1b')); }); });\nPromise.resolve().then(() => log('p0'));\n",
+    node: 't1,p0,p1,p1b,t2,p2',
+  },
+  {
+    name: 'args',
+    body: "process.nextTick(function () { log(arguments.length + ':' + [...arguments].join('/') + ':' + (this === globalThis)); }, 'x', 2, undefined);\n",
+    node: '3:x/2/:true',
+  },
+  {
+    name: 'exit-in-tick',
+    body: "process.on('exit', () => log('exit'));\nprocess.nextTick(() => { log('t1'); process.exit(0); });\nprocess.nextTick(() => log('t2'));\nPromise.resolve().then(() => log('p'));\n",
+    node: 't1',
+  },
+  {
+    name: 'review-map',
+    body: "const { Readable } = require('stream');\n(async () => { for (let i = 0; i < 12; i++) { await null; log('c' + i); } })();\nReadable.from([1, 2]).map((x) => { log('m' + x); return x; }).toArray().then((r) => log('done' + r));\n",
+    node: 'c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,m2,done1,2',
+  },
+  {
+    name: 'review-pipeline',
+    body: "const { Readable, Writable } = require('stream');\nconst { pipeline } = require('stream/promises');\n(async () => { for (let i = 0; i < 12; i++) { await null; log('c' + i); } })();\npipeline(Readable.from(['x']), new Writable({ write(c, e, cb) { log('got'); cb(); } })).then(() => log('done'));\n",
+    node: 'got,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,done',
+  },
+  {
+    name: 'review-for-await',
+    body: "const { Readable } = require('stream');\n(async () => { for await (const v of Readable.from(['a', 'b'])) { log('it' + v); process.nextTick(() => log('tick' + v + 'A')); Promise.resolve().then(() => log('p' + v + 'A')); } log('end'); })();\n",
+    node: 'ita,paA,itb,pbA,tickaA,tickbA,end',
+  },
+  {
+    name: 'promise-surface',
+    body: "const then = Promise.prototype.then;\nconst d = Object.getOwnPropertyDescriptor(Promise.prototype, 'then');\nlog('name=' + then.name);\nlog('length=' + then.length);\nlog('native=' + /\\{\\s*\\[native code\\]\\s*\\}$/.test(Function.prototype.toString.call(then)));\nlog('desc=' + [d.writable, d.enumerable, d.configurable].join('/'));\nclass Sub extends Promise {}\nlog('species=' + (Sub.resolve(1).then(() => {}) instanceof Sub));\ntry { then.call({}, () => {}); } catch (e) { log('receiver=' + e.constructor.name + ':' + e.message); }\nlet frames = '';\nPromise.resolve().then(function cbFrame() { frames = new Error().stack.split('\\n').slice(1, 3).filter((l) => !l.includes('(node:')).map((l) => l.trim().split(' ')[1]).join('>'); });\nsetTimeout(() => log('frames=' + frames), 0);\n",
+    node: 'name=then,length=2,native=true,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame',
+  },
+  {
+    name: 'replaced-queue-microtask',
+    body: "const qm = globalThis.queueMicrotask;\nglobalThis.queueMicrotask = (fn) => { log('guest-qm'); qm(fn); };\nprocess.nextTick(() => log('t'));\nPromise.resolve().then(() => log('p'));\n",
+    node: 't,p',
+  },
+];
+
+/** ES module top level: module evaluation is itself a promise job, so the tick waits for `p`. */
+export const NEXT_TICK_ESM_TOP = `${NEXT_TICK_HEADER}process.nextTick(() => log('t')); Promise.resolve().then(() => log('p'));\n`;
+
+const RUN_IN = (kind: 'worker' | 'child') => `const path = require('path');
+${kind === 'worker' ? "const { Worker } = require('worker_threads');" : "const { spawn } = require('child_process');"}
+const files = ['top-tick-first.js', 'in-promise-job.js', 'after-await.js', 'timer.js'];
+(async () => {
+  const res = [];
+  for (const f of files) {
+    res.push(await new Promise((ok) => {
+      const w = ${kind === 'worker' ? 'new Worker(path.join(__dirname, f), { stdout: true })' : "spawn(process.execPath, [path.join(__dirname, f)], { stdio: ['ignore', 'pipe', 'inherit'] })"};
+      let s = '';
+      w.stdout.setEncoding('utf8').on('data', (c) => { s += c; });
+      w.on('${kind === 'worker' ? 'exit' : 'close'}', () => ok(f.replace('.js', '') + '=' + s.trim()));
+    }));
+  }
+  console.log(res.join(' '));
+})();
+`;
+
+const source = (name: string): string => {
+  const program = nextTickOrderPrograms.find((p) => p.name === name);
+  if (program === undefined) throw new Error(`no next-tick program ${name}`);
+  return NEXT_TICK_HEADER + program.body;
+};
+
+/** `node main.js` rows of the node-file carrier (Workbench, SDK): `next-tick-<name>`. */
+export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
+  ...nextTickOrderPrograms.map((p) => ({
+    name: `next-tick-${p.name}`,
+    files: { 'main.js': NEXT_TICK_HEADER + p.body },
+    argv: ['main.js'],
+  })),
+  { name: 'next-tick-esm-top', files: { 'main.mjs': NEXT_TICK_ESM_TOP }, argv: ['main.mjs'] },
+];
+
+/** Four rows, each in its own `worker_threads` Worker / child process: the COI host only (no-COI has neither). */
+export const nextTickCoiNodeFilePrograms: readonly NodeFileProgram[] = (
+  ['worker', 'child'] as const
+).map((kind) => ({
+  name: `next-tick-in-${kind}`,
+  files: {
+    'main.js': RUN_IN(kind),
+    ...Object.fromEntries(
+      ['top-tick-first', 'in-promise-job', 'after-await', 'timer'].map((n) => [
+        `${n}.js`,
+        source(n),
+      ]),
+    ),
+  },
+  argv: ['main.js'],
+}));
