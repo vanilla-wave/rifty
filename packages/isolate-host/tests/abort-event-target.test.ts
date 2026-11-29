@@ -189,9 +189,7 @@ describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
     it(`declared: too late, ${row.name}`, { timeout: 60_000 }, async () => {
       expect((await runCode(row.case.code)).stdout).toBe(row.rifty);
       if (row.node)
-        expect(row.node.test(inNode(`${row.name}.cjs`, row.case.code).stdout), row.node.holds).toBe(
-          true,
-        );
+        expect(inNode(`${row.name}.cjs`, row.case.code).stdout, row.node.holds).toBe(row.node.line);
     });
   }
 });

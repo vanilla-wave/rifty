@@ -9,6 +9,7 @@ import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/
 import {
   FILE_SIGNAL_EXIT_CHILD,
   FILE_SIGNAL_EXIT_LISTENER,
+  FILE_SIGNAL_EXIT_NODE,
   FILE_SIGNAL_EXIT_PARENT,
 } from '../../../tools/node-parity-runner/cases/fs/file-signal-exit-program.ts';
 import { tooLate } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
@@ -297,19 +298,20 @@ console.log('done');
     name: 'fs-signal-exit',
     files: { 'main.js': FILE_SIGNAL_EXIT_PARENT, 'child.js': FILE_SIGNAL_EXIT_CHILD },
     argv: ['main.js'],
+    nodeStdout: FILE_SIGNAL_EXIT_NODE.parent,
   },
   {
     name: 'fs-signal-exit-listener',
     files: { 'main.js': FILE_SIGNAL_EXIT_LISTENER },
     argv: ['main.js'],
   },
-  // Declared: an fs abort after the operation turn is too late (each pinned to rifty's line). Node's
-  // property is asserted in-process and on the isolate (`TooLate.node`); a `nodeStdout` pin here waits
-  // for PR #491's field.
+  // Declared: an fs abort after the operation turn is too late (each pinned to rifty's line; Node's
+  // line, where it holds in every measured run, as `nodeStdout`).
   ...tooLate.map((row) => ({
     name: `fs-signal-too-late-${row.name}`,
     files: { 'main.js': row.case.code },
     argv: ['main.js'],
+    ...(row.node ? { nodeStdout: row.node.line } : {}),
   })),
   {
     // Declared: a browser host's `AbortSignal` default reason has the browser's message

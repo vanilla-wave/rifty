@@ -9,7 +9,7 @@ describe('declared: an fs abort after the operation turn is too late in rifty', 
   for (const row of tooLate) {
     it(row.name, async () => {
       expect(await runInRifty(row.case)).toBe(row.rifty);
-      if (row.node) expect(row.node.test(await runInNode(row.case)), row.node.holds).toBe(true);
+      if (row.node) expect(await runInNode(row.case), row.node.holds).toBe(row.node.line);
     }, 30_000);
   }
 });

@@ -15,8 +15,9 @@ export type TooLate = {
   readonly case: ParityCase;
   /** rifty's line, every host: red when rounds are modelled. */
   readonly rifty: string;
-  /** A property of Node's output that held in every measured run (none where Node races on all). */
-  readonly node?: { readonly holds: string; readonly test: (stdout: string) => boolean };
+  /** Node's line where it held in every measured run (none where Node races): asserted in-process,
+   * on the isolate and, as `nodeStdout`, on Workbench and SDK. */
+  readonly node?: { readonly holds: string; readonly line: string };
 };
 
 // A: a sibling rejection aborts the shared signal (main module).
@@ -164,7 +165,7 @@ export const tooLate: readonly TooLate[] = [
     rifty: 'S2 ok "abcdef" next=0\n',
     node: {
       holds: 'the fd is not read: its next read gets all 6 bytes',
-      test: (o) => o.endsWith(' next=6\n'),
+      line: 'S2 ok "" next=6\n',
     },
   },
   {
@@ -172,20 +173,20 @@ export const tooLate: readonly TooLate[] = [
     name: 'write-immediate',
     case: { code: writeImmediate },
     rifty: writes('ok', 'new', 'old+'),
-    node: { holds: 'no data is written', test: (o) => o === writes('ABORT_ERR', '', 'old') },
+    node: { holds: 'no data is written', line: writes('ABORT_ERR', '', 'old') },
   },
   {
     // Node: `G getter reads=2 ""` 900/900, 300/300.
     name: 'write-getter-order',
     case: { code: writeGetterOrder },
     rifty: 'G getter reads=2 "old"\n',
-    node: { holds: 'the getter throws after the open', test: (o) => o === 'G getter reads=2 ""\n' },
+    node: { holds: 'the getter throws after the open', line: 'G getter reads=2 ""\n' },
   },
   {
     // Node: `I "old" reads=3` 900/900, 300/300.
     name: 'read-path-after-open',
     case: { code: readPathAfterOpen },
     rifty: 'I "new" reads=3\n',
-    node: { holds: 'the opened file is read', test: (o) => o === 'I "old" reads=3\n' },
+    node: { holds: 'the opened file is read', line: 'I "old" reads=3\n' },
   },
 ];
