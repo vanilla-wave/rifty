@@ -353,7 +353,9 @@
     "throw-message-reassigned-after-stack": "node",
     "throw-node-error": "node",
     "stack-esm-source-map-window": "node",
-    "stack-callsite-shape": "node"
+    "stack-callsite-shape": "node",
+    "stack-hook-after-offset-script": "node",
+    "stack-hook-bound-proxy": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -702,7 +704,9 @@
     "throw-message-reassigned-after-stack": "node",
     "throw-node-error": "node",
     "stack-esm-source-map-window": "node",
-    "stack-callsite-shape": "node"
+    "stack-callsite-shape": "node",
+    "stack-hook-after-offset-script": "node",
+    "stack-hook-bound-proxy": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -1014,6 +1018,16 @@
     "throw-node-error": "node",
     "stack-callsite-shape": {
       "stdout": "frame-0\t[\"f\",null,true,true,null,\"<root>/main.js\",\"f (<root>/main.js:18:17)\"]\nframe-1\t[\"Object.<anonymous>\",\"Object\",true,false,null,\"<root>/main.js\",\"Object.<anonymous> (<root>/main.js:19:15)\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-after-offset-script": {
+      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-bound-proxy": {
+      "stdout": "bound\t\"Error: x\"\nproxy\t\"Error: x\"\n",
       "stderr": "",
       "exitCode": 0
     }

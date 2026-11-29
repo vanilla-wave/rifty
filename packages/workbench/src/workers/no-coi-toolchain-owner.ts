@@ -32,6 +32,7 @@ import {
   claimSandboxToolchainResidentTransition,
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
+  installRealmStackHook,
   invalidateRuntimeWorkerModules,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
@@ -58,6 +59,7 @@ Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
   enumerable: false,
   writable: false,
 });
+installRealmStackHook();
 installEventLoopKeepalive();
 registerNetBuiltins();
 // ADR-0445 rule 6: natural exit is Node's own `exit()`, captured before any guest

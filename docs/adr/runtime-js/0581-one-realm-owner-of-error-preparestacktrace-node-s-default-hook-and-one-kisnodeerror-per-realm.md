@@ -42,11 +42,13 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
 3. **`kIsNodeError` by symbol description** (any `Symbol(kIsNodeError)`):
    userland copies of Node's errors would get a `[CODE]` header Node never
    gives them. Killed.
-4. **`Symbol.for('kIsNodeError')`** (realm identity across duplicate bundles):
-   `Symbol.keyFor` differs from Node; no measured host has two module
-   instances in one realm (Workbench bundles with esbuild `splitting`). Not
-   taken; reopen if a carrier row shows two symbols.
-5. **Data-property default + one owner + one realm symbol** — chosen.
+4. **Module-level owner and symbol**: the production Workbench loads the
+   kernel-worker and node-entry bundles (separate Vite `?worker&url` builds)
+   into one realm, two copies of each module; copy B's errors miss copy A's
+   symbol, copy B's accessor wraps copy A's default. Killed (review 2026-11-29).
+5. **`Symbol.for('kIsNodeError')`** as the symbol: realm-wide, but
+   `Symbol.keyFor` differs from Node. Killed.
+6. **Data-property default + one realm-wide owner + one realm symbol** — chosen.
 
 ## Decision
 
@@ -57,11 +59,18 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
    calls Node's `defaultPrepareStackTrace` over intrinsics captured at load. No
    source-map branch (`internalPrepareStackTrace` is the default).
 2. **Seams.** Called before guest code in `installNodeRuntime` (every kernel
-   Node worker: Workbench children, no-COI children, worker_threads), the REPL
-   `worker-entry.ts` and the isolate guest `setUp`. A realm that already has
-   the slot (Node's: the in-process host) keeps it.
+   Node worker: Workbench children, no-COI children, worker_threads), the
+   no-COI toolchain owner (runs `node` in place), the REPL `worker-entry.ts`
+   and the isolate guest `setUp`. A realm that already has the slot (Node's:
+   the in-process host) keeps it. A realm reused for in-place `node` processes
+   restores `Error.prepareStackTrace` / `Error.stackTraceLimit` as each ends
+   (`captureNodeProcessGlobals`): Node starts each process with its default.
 3. **One `kIsNodeError` per realm**: `@riftydev/io/errors` (no imports, so a
-   copy evaluated before the runtime can take it). Every rifty copy of Node's
+   copy evaluated before the runtime can take it). Realm-wide: the owner and
+   the symbol are published once per realm in non-enumerable `Symbol.for`
+   slots on `globalThis` (`rifty.runtime-js.error-stack-hook.v1`,
+   `rifty.io.kIsNodeError.v1`; precedent `sandbox-toolchain-realm.ts`); a later
+   module copy delegates. Every rifty copy of Node's
    error classes defines its `kIsNodeError` with it (url-legacy, node-encoding,
    node-blob; node-blob's `nodeStack` removed). A generated `errors.js` takes
    it through its bindings in place of its own `Symbol('kIsNodeError')` (one
@@ -83,12 +92,16 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
   for Node's errors and for messages set after construction; hooks that chain
   to or restore the default (stackback, vite, depd-style save/restore) take
   Node's branch.
-- Declared gaps (compat ❌ modules.md): after `delete` or a non-function in
-  the slot V8's own format returns (header at construction, no `[CODE]`); the
+- Declared gaps (compat ❌ modules.md): before an offset script, after `delete`
+  or a non-function in the slot V8's own format returns (header at
+  construction, no `[CODE]`), and a bound function or Proxy hook is not
+  called; no-COI `vm` contexts (rewrite engine) share the host's hook; the
   ADR-0136 window's dispatcher is visible while a source-mapped module
   evaluates; source-map branch absent.
 - Hand-written `Object.assign(new TypeError(m), { code })` errors keep a bare
   header (`runtime-js/node-error-code-label`).
 - A unit adding a copy of Node's errors uses `@riftydev/io/errors`; its rows
   in the carrier prove it.
+- Two guest-observable slots on `globalThis` (`Object.getOwnPropertySymbols`),
+  as the existing toolchain-realm slots.
 - Cost: see the contract's report (first `.stack` read now runs a JS hook).

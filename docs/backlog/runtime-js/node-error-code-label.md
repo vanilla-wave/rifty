@@ -44,6 +44,11 @@ its own `toString`, so `%s` prints one line `TypeError [ERR_INVALID_ARG_TYPE]: T
 takes the inspect branch and prints `TypeError: The …` plus its stack.
 Compat isolate-host.md "Node errors rifty throws" ⚠️.
 
+Stack-header mechanism (2026-11-29, ADR-0581): the realm default hook prints
+`Name [CODE]: message` for an error carrying the realm's `kIsNodeError`
+(`@riftydev/io/errors`); a site built as Node's class shape with it gets the
+header. Pinned: carrier row `stack-node-errors` `handwritten`.
+
 ## Question
 
 One shared Node-error constructor (Node's `makeNodeErrorWithCode`: class per

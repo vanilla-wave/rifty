@@ -17,6 +17,21 @@ export class NotImplementedError extends Error {
 /**
  * Node's `internal/errors` `kIsNodeError`, one per realm (ADR-0581): the realm stack hook prints
  * `Name [CODE]: message` for an error that has it, so every rifty copy of Node's error classes
- * defines it with this symbol, never its own.
+ * defines it with this symbol, never its own. Realm-wide: a second bundle's copy of this module
+ * in the same realm reads the first one's symbol from its registry slot.
  */
-export const kIsNodeError: unique symbol = Symbol('kIsNodeError');
+export const kIsNodeError: symbol = realmNodeErrorSymbol();
+
+function realmNodeErrorSymbol(): symbol {
+  const slot = Symbol.for('rifty.io.kIsNodeError.v1');
+  const published: unknown = Reflect.get(globalThis, slot);
+  if (typeof published === 'symbol') return published;
+  const created = Symbol('kIsNodeError');
+  Reflect.defineProperty(globalThis, slot, {
+    value: created,
+    configurable: false,
+    enumerable: false,
+    writable: false,
+  });
+  return created;
+}

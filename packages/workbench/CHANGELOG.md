@@ -1,5 +1,6 @@
 # Changelog
 
+- The no-COI toolchain owner realm, where `node` runs in place, starts with Node's default `Error.prepareStackTrace` (ADR-0581), and each in-place process ends with it restored.
 - The dependency snapshot tar reader moved to `@riftydev/npm-client` (internal), shared with `@riftydev/isolate-host`; same acceptance and messages.
 - `OwnerVfsAuthorityImpl`, `createNoCoiProjectFs`, `InstallClaimFs` and `ProjectTerminalFsSync` serve `readFileRangeSync` (ADR-0576): forwarded, the owner wrappers copy the range only (were whole-file `.slice()` per fd read). `SyncMirrorVfs.openReadable` reads only its window, one snapshot at open as before, with no copy of its own; it validates its window as `MemoryVfs`/`OpfsVfs` (`chunkSize: 0`, `start > end`, a negative or fractional `start`/`end` are `RangeError`s; were an empty stream or `TypeError`).
 - `dist/THIRD_PARTY_NOTICES.md` lists every package bundled into `dist/assets` (49 npm packages, the generated undici/TypeScript/esbuild-wasm/Node `url` sources, the copied `quickjs.wasm`/`sql-wasm.wasm` packages) with their license texts; each asset ends with a link line to it. Was: no notices.

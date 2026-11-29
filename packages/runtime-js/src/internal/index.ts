@@ -44,10 +44,8 @@ export { spawnToolchainRuntime } from '../host.ts';
 export { captureRuntimeStartupOptions } from './worker-startup-options.ts';
 export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
 export { isNodeProcessExiting, terminateFatal } from '../builtins/process-lifecycle-events.ts';
-export {
-  captureNodeProcessGlobals,
-  createModuleLoaderWithBuiltinOverrides,
-} from '../module-loader/loader.ts';
+export { createModuleLoaderWithBuiltinOverrides } from '../module-loader/loader.ts';
+export { captureNodeProcessGlobals } from '../module-loader/node-process-globals.ts';
 export {
   claimSandboxToolchainResidentTransition,
   releaseSandboxToolchainResidentTransition,

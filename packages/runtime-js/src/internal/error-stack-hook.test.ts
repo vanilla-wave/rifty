@@ -1,7 +1,13 @@
 import { spawnSync } from 'node:child_process';
+import { kIsNodeError } from '@riftydev/io/errors';
 import { describe, expect, it } from 'vitest';
 import url from '../builtins/url.ts';
-import { formatStackTrace, installRealmStackHook } from './error-stack-hook.ts';
+import {
+  formatStackTrace,
+  installRealmStackHook,
+  installStackProjection,
+  readPrepareStackTrace,
+} from './error-stack-hook.ts';
 
 // ADR-0581. A realm that has the slot (Node's, the in-process host; here
 // vitest's hook on top of it) is left as it is. The default's text against
@@ -45,5 +51,34 @@ describe("the realm default's header equals live Node's ErrorPrepareStackTrace",
     expect(rifty.at(-1)).toBe(
       'TypeError [ERR_INVALID_ARG_TYPE]: The "urlObject" argument must be one of type object or string. Received type number (1)',
     );
+  });
+});
+
+// A production realm can hold two bundles' copies of these modules (kernel worker + node-entry).
+describe('a second module copy in the same realm', () => {
+  it('reads the same kIsNodeError', async () => {
+    const copy = (await import('../../../io/src/errors.ts?second-copy')) as {
+      kIsNodeError: symbol;
+    };
+    expect(copy.kIsNodeError).toBe(kIsNodeError);
+  });
+
+  it("delegates to the first copy's owner (ADR-0450 accessor installed by either)", async () => {
+    const before = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+    const copy = (await import('./error-stack-hook.ts?second-copy')) as {
+      readPrepareStackTrace: () => unknown;
+    };
+    try {
+      expect(installStackProjection((trace) => trace)).toBe(true);
+      const hook = () => 'hook';
+      Error.prepareStackTrace = hook;
+      expect(Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')?.get).toBeTypeOf(
+        'function',
+      );
+      expect(copy.readPrepareStackTrace()).toBe(hook);
+      expect(readPrepareStackTrace()).toBe(hook);
+    } finally {
+      if (before) Object.defineProperty(Error, 'prepareStackTrace', before);
+    }
   });
 });

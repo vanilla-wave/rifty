@@ -137,6 +137,25 @@ row('restored', () => { stackback(new Error('x')); return [Error.prepareStackTra
     stackback,
   ),
   program(
+    // After a vm script with offsets (every vitest run: vite-node's columnOffset), ADR-0450's accessor.
+    'stack-hook-after-offset-script',
+    `require('vm').runInThisContext('0', { filename: '/offset.js', lineOffset: 1 });
+row('desc', desc);
+row('default-identity', () => Error.prepareStackTrace === P0);
+row('late-message', () => head(new Late().stack));
+row('assign-read-back', () => { const f = () => 'f'; Error.prepareStackTrace = f; try { return [Error.prepareStackTrace === f, new Error('x').stack]; } finally { Error.prepareStackTrace = P0; } });
+row('null-read-back', () => { Error.prepareStackTrace = null; try { return [Error.prepareStackTrace === null, typeof Error.prepareStackTrace, head(new Late().stack)]; } finally { Error.prepareStackTrace = P0; } });
+row('chain-node-error', () => { const prev = Error.prepareStackTrace; Error.prepareStackTrace = (e, s) => 'W:' + prev(e, s); try { try { require('url').format(1); } catch (e) { return head(e.stack); } } finally { Error.prepareStackTrace = prev; } });
+row('restore', () => [Error.prepareStackTrace === P0, desc()]);
+`,
+  ),
+  program(
+    'stack-hook-bound-proxy',
+    `row('bound', () => { Error.prepareStackTrace = function () { return 'bound'; }.bind(null); try { return head(new Error('x').stack); } finally { Error.prepareStackTrace = P0; } });
+row('proxy', () => { Error.prepareStackTrace = new Proxy(() => 'proxy', {}); try { return head(new Error('x').stack); } finally { Error.prepareStackTrace = P0; } });
+`,
+  ),
+  program(
     'stack-hook-fallbacks',
     `row('non-function', () => { Error.prepareStackTrace = 1; try { return [head(new Late().stack), Error.prepareStackTrace]; } finally { Error.prepareStackTrace = P0; } });
 row('undefined', () => { Error.prepareStackTrace = undefined; try { let n; try { require('url').format(1); } catch (e) { n = head(e.stack); } return [head(new Late().stack), n, desc()]; } finally { Error.prepareStackTrace = P0; } });

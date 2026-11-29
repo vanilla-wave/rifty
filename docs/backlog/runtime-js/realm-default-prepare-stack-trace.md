@@ -44,7 +44,16 @@ eagerly (`nodeStack`), which breaks laziness.
 
 ## Challenge
 
-challenge: 2026-11-29 — pending (fresh reviewer, before implementation lands)
+challenge: 2026-11-29 — 8 problems (fresh reviewer; verified, resolved below)
+
+1. no-COI SDK runs `node` in place in the toolchain owner realm, which had no seam; the reused realm kept a guest's slot → seam added, slot restored per process (Acceptance 2).
+2. production Workbench loads kernel-worker and node-entry bundles into one realm, two module copies → owner and symbol realm-wide (Acceptance 4).
+3. #471/#472/#482 carry their own symbol and `nodeStack` → bound and flipped in this PR when main has them (Acceptance 4).
+4. no-COI `vm` contexts are the rewrite engine sharing the host `Error` → declared (Out of scope).
+5. Chromium 108 floor not covered → one run per carrier on 108 (Acceptance 9).
+6. isolate fatal `E [Error]: late` vs Node `-e` `Error: late` → named, owner the deferred header item (Out of scope).
+7. accessor mode untested; fault rows wrong for it → `stack-hook-after-offset-script`, fault matrix split.
+8. bound/Proxy hooks ignored by V8 without the callback → `stack-hook-bound-proxy` pinned, compat ❌.
 
 ## User scenario
 
@@ -68,11 +77,15 @@ late` / `Error: late`.
    `node-file-pins.json` except the declared gaps below, each an exact pin that
    still differs from Node (a fix or a regression reds it) → scenario
 2. In every realm rifty creates (isolate guest run, kernel Node workers incl.
-   worker_threads, the REPL worker) `Error.prepareStackTrace` before guest code
+   worker_threads and no-COI children, the no-COI toolchain owner realm that
+   runs `node` in place, the REPL worker) `Error.prepareStackTrace` before guest code
    is Node's: data property, writable, non-enumerable, configurable, a strict
    function named `ErrorPrepareStackTrace`, length 2, own keys `length, name,
    prototype`, Node's source text; `Error.prepareStackTrace(err, sites)` equals
-   the native-joined stack of `err` with Node's header (`stack-default-hook`) → scenario
+   the native-joined stack of `err` with Node's header (`stack-default-hook`);
+   a realm reused for several in-place `node` processes restores
+   `Error.prepareStackTrace` / `Error.stackTraceLimit` when each ends (Node
+   starts each process with its default) → scenario
 3. Header laziness: an error's header is read from `name`/`message` (and
    `code` for a Node error) on the first read of `stack` and fixed after it,
    for `new Error`, subclasses, `AggregateError`, `Error.captureStackTrace(obj)`
@@ -81,12 +94,21 @@ late` / `Error: late`.
    `kIsNodeError` (`@riftydev/io/errors`) and gets `Name [CODE]: message`:
    url-legacy, node-encoding, node-blob on main (`stack-node-errors`,
    `stack-node-errors-web` `one-symbol`); node-blob's eager `nodeStack` is
-   removed; PRs #471/#472/#482 flip their bare-header rows when merged → ADR-0581
+   removed. Owner and symbol are realm-wide, not module-wide: a second bundle's
+   copy in the same realm (production Workbench: kernel worker + node-entry
+   bundles) delegates to the first (`error-stack-hook.test.ts`, two module
+   instances). PRs #471/#472/#482 land with their own `Symbol('kIsNodeError')`
+   (generated `errors.js`, isolate `node-errors.ts`) and an eager `nodeStack`:
+   when main has them, this PR binds their copies to the realm symbol (one
+   shared generator step for the generated `errors.js`), removes `nodeStack`
+   and flips their bare-header rows; a row still pinning the bare header reds → ADR-0581
 5. A guest assigning, chaining to, restoring a hook sees Node's values and
    text: identity read back, receiver `Error`, CallSite array, throw
    propagation, nested format, `prev(e, s)` with Node's header (`stack-guest-hooks`),
    stackback@0.0.2's `save || FormatStackTrace` taking Node's branch
-   (`stack-hook-stackback`) → scenario
+   (`stack-hook-stackback`); after a `vm` script with offsets (every vitest run)
+   the same rows run against ADR-0450's accessor, its declared read-back rows
+   pinned (`stack-hook-after-offset-script`) → scenario
 6. One owner: `internal/error-stack-hook.ts` holds the default, the slot
    API the ADR-0136 window uses and ADR-0450's accessor; the accessor's
    default read back is the realm default itself (identity kept across the
@@ -99,7 +121,10 @@ late` / `Error: late`.
    deferred source header (ADR-0571) → ADR-0581
 8. The in-process host keeps Node's own slot (`error-stack-hook.test.ts`;
    install is a no-op where the slot exists) → ADR-0581
-9. Cost reported per host: `new Error()` + first `.stack` old vs new, warm
+9. Chromium 108 (ADR-0469 floor): the COI and no-COI carriers run once on
+   Playwright 1.28.1's `chromium-1033` (108.0.5359.29); each stack row's
+   outcome there is reported against 148's, a difference declared → ADR-0581
+10. Cost reported per host: `new Error()` + first `.stack` old vs new, warm
    isolate `runCode('1')`, bundle bytes → ADR-0581
 
 ## Reference contract
@@ -118,8 +143,9 @@ late` / `Error: late`.
 5. `stack-hook-stackback`: `callsites`, `stack-after`, `own-toString`, `node-error`, `restored` — RED isolate (`own-toString`) → scenario
 6. `stack-node-errors` (`url-format`, `message-before-access`, `code-before-access`, `fixed-at-first-access`, `default-call`, `handwritten`) and `stack-node-errors-web` (`decoder`, `decoder-fatal`, `blob`, `blob-message-before-access`, `one-symbol`) — RED isolate → ADR-0581
 7. `stack-realms` (worker_threads: slot, late header in a worker, posted and uncaught error read in main) and `stack-vm-contexts` (`runInNewContext`) — browser hosts → scenario
-8. Pinned guards of neighbouring gaps: `stack-callsite-shape` (a CJS frame's CallSite getters), `stack-esm-source-map-window` (`Error.prepareStackTrace` while an inline-source-mapped ES module evaluates; browser hosts) → ADR-0581
-9. Fatal: `throw-late-message`, `throw-message-reassigned`, `throw-message-reassigned-after-stack`, `throw-node-error` → scenario
+8. `stack-hook-after-offset-script` (accessor mode) and `stack-hook-bound-proxy` → ADR-0581
+9. Pinned guards of neighbouring gaps: `stack-callsite-shape` (a CJS frame's CallSite getters), `stack-esm-source-map-window` (`Error.prepareStackTrace` while an inline-source-mapped ES module evaluates; browser hosts) → ADR-0581
+10. Fatal: `throw-late-message`, `throw-message-reassigned`, `throw-message-reassigned-after-stack`, `throw-node-error` → scenario
 
 ## Fault matrix
 
@@ -132,7 +158,10 @@ guest, ADR-0450 first offset script, ADR-0136 window.
 | `sibling-drift` × a copy of Node's errors with its own `kIsNodeError` | its header is bare: the carrier row of that copy reds | `stack-node-errors*` rows; a later unit adds its rows | → ADR-0581 |
 | `sibling-drift` × a second default formatter (ADR-0136 `renderDefaultStack`) | removed: the window's no-function fallback is the realm default | `source-map-remap.test.ts` | → ADR-0581 |
 | `observable-order` × guest replaces `Error.prototype.toString` | the default reads the captured intrinsic (Node's primordial) | `proto-toString-ignored` | → scenario |
-| guest `delete` / non-function in the slot | V8's own format (header at construction, no `[CODE]`): pinned gap | `stack-hook-fallbacks` | → ADR-0581 |
+| guest `delete` / non-function in the slot, before an offset script | V8's own format (header at construction, no `[CODE]`): pinned gap | `stack-hook-fallbacks` | → ADR-0581 |
+| the same after an offset script (accessor) | Node's default formats; the read-back is the default, not the value (ADR-0450 ❌) | `stack-hook-after-offset-script` | → ADR-0581 |
+| `sibling-drift` × two bundles' module copies in one realm | one owner and one symbol per realm (registry slots on `globalThis`) | `error-stack-hook.test.ts` | → ADR-0581 |
+| `torn-state` × a reused realm's next in-place `node` process | the slot and `stackTraceLimit` restored at process end; a non-restorable one replaces the Worker (existing rule) | `captureNodeProcessGlobals` | → ADR-0581 |
 
 ## Out of scope
 
@@ -150,10 +179,21 @@ guest, ADR-0450 first offset script, ADR-0136 window.
   not Node's class shape: their bare header stays (`handwritten` row pinned),
   owner `runtime-js/node-error-code-label`.
 - Cross-realm hook resolution (Node: the creation realm's hook, then the main
-  realm's; V8: the reading realm's): unreachable — rifty creates no second V8
-  realm a guest can read errors across (workers clone, `vm` contexts are QuickJS).
-- `vm` contexts (QuickJS, ADR-0142) and the isolate's worker_threads ceiling
-  (ADR-0557): as pinned per host.
+  realm's; V8: the reading realm's): rifty creates no second V8 realm a guest
+  reads errors across (workers clone). `vm` contexts: QuickJS (ADR-0142) or,
+  the no-COI default, the rewrite engine (ADR-0383), whose contexts share the
+  host's `Error` — there `typeof Error.prepareStackTrace` reads `'function'`
+  and a context's assignment is the host's (Node: `'undefined'`, local to the
+  context); pinned per host (`stack-vm-contexts`), owner ADR-0383's engine.
+- A bound function or a Proxy in the slot (before an offset script): V8
+  without the embedder callback calls only plain functions; the stack keeps
+  V8's own format (Node calls them). Pinned `stack-hook-bound-proxy`.
+- The in-process host: rifty's own copies of Node's errors run in Node's
+  realm, whose default keys on Node's `kIsNodeError`; their header is bare there.
+- The isolate's `node -e require(file)` fatal report prints inspect's class
+  prefix (`E [Error]: late`) where Node's `-e` prints its decorated stack raw
+  (`Error: late`): part of the deferred header, `runtime-js/sync-uncaught-header-throw-site-source`.
+- The isolate's worker_threads ceiling (ADR-0557): pinned.
 - The fatal report's source header (`<file>:<line>`, source, caret): deferred,
   `runtime-js/sync-uncaught-header-throw-site-source` (ADR-0571).
 - The ADR-0136 window shows rifty's remap dispatcher as `Error.prepareStackTrace`
@@ -163,6 +203,7 @@ guest, ADR-0450 first offset script, ADR-0136 window.
 
 - One owner module `runtime-js/src/internal/error-stack-hook.ts`; ADR-0450's accessor moves into it (ADR-0581).
 - Realm `kIsNodeError` lives in `@riftydev/io/errors` (lowest tier holding Node error copies: io streams/events in #471/#482) (ADR-0581).
-- Installed at the three realm seams (`installNodeRuntime`, `worker-entry.ts`, isolate `setUp`); a realm that has the slot keeps it (ADR-0581).
+- Installed at the realm seams (`installNodeRuntime`, `worker-entry.ts`, no-COI toolchain owner, isolate `setUp`); a realm that has the slot keeps it (ADR-0581).
+- Realm-wide owner and symbol through `Symbol.for`-keyed, non-enumerable `globalThis` slots (precedent `sandbox-toolchain-realm.ts`); `Symbol.for('kIsNodeError')` as the symbol itself rejected (`Symbol.keyFor` would differ from Node) (ADR-0581).
 - Data property, not an accessor, until an offset script: Node's descriptor and identity; fallback rows are the price (ADR-0581).
 - `fatal-report-reassigned-message` closes with this unit (its row is `throw-message-reassigned`) (ADR-0581).
