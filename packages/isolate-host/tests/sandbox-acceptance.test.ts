@@ -506,7 +506,15 @@ process.on('exit', () => { queueMicrotask(() => { fs.writeFileSync('late', '1');
       'fatal.js':
         "require('fs').writeFileSync('w', '1'); process.on('exit', () => { process.exitCode = 5 }); throw new Error('x')",
     },
-    runs: [['rej.js'], ['ur.js'], ['code.js'], ['once.js'], ['tick.js'], ['urtick.js'], ['fatal.js']],
+    runs: [
+      ['rej.js'],
+      ['ur.js'],
+      ['code.js'],
+      ['once.js'],
+      ['tick.js'],
+      ['urtick.js'],
+      ['fatal.js'],
+    ],
   },
   {
     label: 'missing module',

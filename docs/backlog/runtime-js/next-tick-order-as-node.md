@@ -120,8 +120,8 @@ E 7 of 22, I 7 of 22, W 7 of 25, S 7 of 23. Differences by kind:
    14; the D side is `toolchain-build/parity-runner-next-tick-after-promise-jobs`);
 3. `exit()` and `'exit'`: work queued before `exit()` still runs (row 18, E, I, W, S:
    `runtime-js/node-eval-work-queued-at-exit-runs`), a tick queued in an `'exit'` listener runs
-   (row 19, R6: E, W this item; I `distribution/isolate-host-natural-exit-listener-queued-work`; S
-   fails without an exit code when the tick throws: `distribution/no-coi-exit-listener-tick-crash`);
+   (row 19, R6 — since PR #486 it is not queued on any host, as in Node: `nextTick` reads `_exiting`;
+   E ×20, I, W and S rows pinned `node`; what is left on S: `distribution/no-coi-exit-listener-tick-crash`);
    files such late work writes, and writes Node itself makes from work an `'exit'` listener queues,
    are lost as a W spawn child (a later shell read too); from the W shell row 18's write lands 3/3,
    those from work an `'exit'` listener queues 2 of 3 (`runtime-js/kernel-child-exit-writes-data-loss`),

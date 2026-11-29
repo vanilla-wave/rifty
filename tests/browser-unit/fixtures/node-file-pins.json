@@ -451,11 +451,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "next-tick-tick-in-exit-listener": {
-      "stdout": "exit\n",
-      "stderr": "",
-      "exitCode": null
-    }
+    "next-tick-tick-in-exit-listener": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -912,11 +908,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "next-tick-tick-in-exit-listener": {
-      "stdout": "exit\ntick-in-exit\n",
-      "stderr": "",
-      "exitCode": 0
-    }
+    "next-tick-tick-in-exit-listener": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

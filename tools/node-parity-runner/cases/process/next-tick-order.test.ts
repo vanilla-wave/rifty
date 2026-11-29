@@ -81,8 +81,8 @@ const EVAL_MODE: Readonly<Record<string, Pin>> = {
   'fs-promise': 'cb,t,p',
   nested: 't1,p0,p1,t2,p1b,p2',
   args: 'node',
-  // A tick queued in an `'exit'` listener runs; Node drops it (R6).
-  'tick-in-exit-listener': 'exit,tick-in-exit',
+  // A tick queued in an `'exit'` listener runs nothing, as Node (`_exiting`; PR #486).
+  'tick-in-exit-listener': 'node',
   'review-map': REVIEW_MAP,
   'review-pipeline': REVIEW_PIPELINE,
   'review-for-await': REVIEW_FOR_AWAIT,

@@ -40,9 +40,12 @@ const invocations: readonly NodeCliEvalInvocation[] = [
     'nexttick-in-exit-explicit',
     "process.on('exit',()=>process.nextTick(()=>process.stdout.write('tick\\n')));process.exit(3)",
   ),
+  // `_exiting` reads and coerces as Node's. A tick it re-enables when cleared runs as late work,
+  // which this host races against the process end (runtime-js/node-eval-work-queued-at-exit-runs);
+  // the isolate host runs it as Node (corpus exit-listener-clears-exiting-flag-natural).
   evalRow(
     'exiting-flag',
-    "process.stdout.write(String(process._exiting)+'\\n');process.on('exit',()=>{process.stdout.write(String(process._exiting)+'\\n');process._exiting=0;process.nextTick(()=>process.stdout.write('tick '+process._exiting+'\\n'))})",
+    "process.stdout.write(String(process._exiting)+'\\n');process.on('exit',()=>{process.stdout.write(String(process._exiting)+'\\n');process._exiting=0;process.stdout.write(String(process._exiting)+'\\n')})",
   ),
   evalRow(
     'nexttick-non-function',

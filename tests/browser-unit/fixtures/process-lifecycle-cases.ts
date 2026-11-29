@@ -71,8 +71,18 @@ export const exitingFlagCases: readonly ProcessLifecycleCase[] = [
   program('exiting-setter-exit', `${EXIT_ROW}\n${LOGGING_EXITING}\nprocess.exit(2);`),
 ];
 
+/** A fatal's status is `exitCode ?? 1` as its `'exit'` listeners left it (PR #486 round 3: kernel children). */
+export const fatalStatusCases: readonly ProcessLifecycleCase[] = [
+  program(
+    'fatal-exit-listener-exit-code',
+    `${EXIT_ROW}\nprocess.on('exit', () => { process.exitCode = 5; });\nthrow new Error('FATAL-STATUS');`,
+    { fatal: 'FATAL-STATUS' },
+  ),
+];
+
 export const processLifecycleCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases,
+  ...fatalStatusCases,
   // Handlers receive the error; the process continues (I3).
   program(
     'timer-handler',

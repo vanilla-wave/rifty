@@ -1,14 +1,24 @@
 ---
 area: distribution
 status: draft
-title: "A no-COI command whose `'exit'` listener queues a tick that throws ends without an exit code (a relative fs path is one way it throws there)"
+title: "A no-COI command's late tick — one an 'exit' listener queues after a guest deleted or cleared `process._exiting` — runs after the command ended"
 created: 2026-11-29
-why: "Node drops a tick queued in an `'exit'` listener (`nextTick` is a no-op while `process._exiting`); the no-COI SDK runs it, with its output dropped, and an uncaught throw in it crashes the toolchain Worker: the command ends `status: failed`, `exitCode: null`, `worker: replaced`, `error.code` `WORKER_CRASHED` — ordinary guest code ends a command without an exit code, worse than an order difference. Why the tick runs there and why its throw takes the Worker down: unknown"
+why: "Since PR #486 the SDK queues no tick once `_exiting` is set, as Node (the crash rows below are gone); a guest that deletes or clears the flag lets the tick queue, as in Node, but it runs after the command ended — its output is lost where Node prints it, and what an uncaught throw there does is not measured."
 sources: ["PR #491 outside review rounds 2 and 3 (manager-relayed, 2026-11-29)", docs/backlog/runtime-js/next-tick-order-as-node.md, docs/backlog/runtime-js/reference/next-tick-order/README.md]
 code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbench/src/workers/no-coi-toolchain-worker.ts, packages/rifty/src/sandbox-project.ts]
 ---
 
 ## Context
+
+PR #486 round 4 (2026-11-29, this branch after merging `main` `784e4398c`, Chromium, `sdk-probe.spec.ts`
+`NT_N=5`, load 4–24): every program in the table below now ends `exit`, `exited`, exit 0, worker
+retained (5/5 each) — Node's; the controls read as before (`exit-listener-microtask-*`: the job dropped,
+`distribution/no-coi-exit-microtask-dropped`; `exit-listener-sync-write`: `before,sync`). The node-file row
+`next-tick-tick-in-exit-listener` is pinned `node` on every host. What remains: `delete process._exiting`
+then a tick in an `'exit'` listener (`tests/browser-unit/fixtures/process-lifecycle-cases.ts`
+`exiting-deleted-tick`) — Node `L|exit 0 undefined`, `L|tick`, exit 0; the SDK (and `main` `784e4398c`)
+`L|exit 0 undefined` only, exit 0 — a declared row in `tests/no-coi/no-coi-process-exit-status.spec.ts`.
+History (before PR #486):
 
 Reproducers (`docs/backlog/runtime-js/reference/next-tick-order/programs/`), each `node <file>` through
 `sandbox.project({ root }).run(…)` on the no-COI SDK (`sdk-probe.spec.ts`, which records the

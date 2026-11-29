@@ -135,10 +135,9 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
   {
     name: 'tick-in-exit-listener',
     direct: true,
-    // The tick stats a relative path: on the no-COI SDK it throws there (an uncaught throw in this
-    // late tick fails the command: distribution/no-coi-exit-listener-tick-crash). The node-file pin
-    // (stdout, stderr, exitCode null) does not tell this failure (status failed, WORKER_CRASHED,
-    // worker replaced) from another one without an exit code; sdk-probe.spec.ts records those.
+    // The tick stats a relative path. Since PR #486 no host queues it (Node's `_exiting` rule); before,
+    // on the no-COI SDK it ran after the command and its throw failed it
+    // (distribution/no-coi-exit-listener-tick-crash, what is left there).
     body: "process.on('exit', () => {\n  log('exit');\n  process.nextTick(() => {\n    log('tick-in-exit');\n    require('node:fs').statSync('.');\n    log('stat-ok');\n  });\n});\n",
     node: 'exit',
   },
