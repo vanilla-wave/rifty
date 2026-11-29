@@ -51,6 +51,15 @@ becomes historical), or wait for the next corpus version
 (`docs/backlog/distribution/agent-bench-contract-first-corpus.md`) and drop the
 rows then? Owner: user.
 
+Answered 2026-11-29 — the user (manager thread 846de647), «ок, продолжай» to the manager's list
+introduced with «„ок" означает мою рекомендацию по всем трём»; the second: «Корпус бенча с адресами
+внутреннего зеркала (19 lock-файлов в исключениях проверки). Варианты: переписать адреса сейчас или
+дождаться следующей версии корпуса. Рекомендую ждать: файлы только для замеров, в поставку не
+идут.» So: wait for the next corpus version
+(`docs/backlog/distribution/agent-bench-contract-first-corpus.md`); the `EXEMPT` rows stay until
+then. The manager's line named only the 19 lock files; the 3 report archives and 2 prose lines
+above were not put before the user.
+
 Whoever rewrites must measure, not assume:
 
 - `integrity` unchanged; `npm ci --cache <empty> --registry=https://registry.npmjs.org/`

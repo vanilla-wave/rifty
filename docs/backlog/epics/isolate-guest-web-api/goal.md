@@ -82,8 +82,11 @@ scenario: `pptx.write()` → `blob is not supported by this platform`, `Packer.t
   failure is a valid comparison); `signal.reason` is an instance of the guest's
   global `DOMException` (today's class; its descriptor and `.code` equal Node's per
   `reference/today`; Node's code is bound to it); Node's APIs taking a `signal` (`events.once`/`on`, `timers/promises`, `fs.readFile`,
-  `fs.promises.readFile`) equal Node in the guest. Carried by `node-streams-as-in-node` unit 7
-  (`distribution/isolate-stream-core-abort-controller`) as its acceptance.
+  `fs.promises.readFile`) equal Node in the guest. Carried by three units of `node-streams-as-in-node`
+  (Decisions 2026-11-29): unit 7 (`distribution/isolate-stream-core-abort-controller`, PR #472 — the
+  classes, the globals, WPT, `DOMException`, `events.once`, `events.addAbortListener`, the `fs`
+  reads), unit E (`runtime-js/events-static-surface` — `events.on`) and the draft
+  «signal APIs as Node» that PR #472 adds (`timers/promises`).
 - I4. Same objects: `buffer.Blob`/`buffer.File` and `util.TextDecoder`/`util.TextEncoder` are `===`
   the guest's globals in a file run and in `runCode`; `({}) instanceof require('buffer').Blob` is
   `false`.
@@ -200,6 +203,13 @@ the split-out of `URL`/ESM.
   declared anchored edit); utf-8 throughput is an acceptance row.
 - 2026-11-26 — user (manager thread cf2ae711), on I2. Asked «Китайские кодировки и utf-16: устраивает ли „равно Node, кроме декодера, который продолжают использовать после его ошибки“? Цель обещала полное равенство; инвариант я сделанным не отметил»: «ок». So I2 holds with that declared exception for gb18030, gbk, utf-16le, utf-16be (rule and numbers: ADR-0577, compat `isolate-host.md` ⚠️); ICU's state after a decoder's error is not emulated.
 - 2026-11-26 — user (same thread), on the per-call cost. Asked «Цена вызова в isolate: runCode('1') вырос с 15,0 до 16,8 мс (+11,5 %) из-за трёх единиц с исходниками Node, а ядро потоков добавит ещё. Нужен ли бюджет?»: «пока нет, оптимизируем отдельно». No per-call budget; the cost stays measured and recorded, its optimisation is separate work.
+- 2026-11-29 — the user, in the manager thread 846de647 (recorded by the manager): «ок, продолжай» to
+  the manager's list of three open questions, introduced with «„ок" означает мою рекомендацию по
+  всем трём»; the first: «Правка в вашем файле цели Web API (`goal.md`, строки 85–86). Там написано,
+  что работу `signal` закрывает одна единица; на деле их три (#472, `node:events`, остальные API с
+  `signal`). Рекомендую разрешить мне исправить эту фразу.» I3's last sentence now names the three
+  carriers (the split itself is the manager's, 2026-11-26, PR #472's body); the promise of I3 is
+  unchanged.
 - rejected route: npm polyfills (`event-target-shim` 6.0.2 + `abortcontroller-polyfill` 1.7.8:
   22/31 differ; `formdata-node` Blob 9/19, `blob-polyfill` 13/19; `text-encoding` 0.7.0 differs on
   `iso-8859-8-i` and gbk/gb18030; iconv-lite has no `fatal`) — violates I1–I3.
