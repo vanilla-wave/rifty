@@ -27,6 +27,8 @@ interface Entry {
   readonly weak: boolean;
   removed: boolean;
   wrapper: (this: unknown, event: Event) => void;
+  /** Its `abort` listener on `signal` that drops it (removed with it). */
+  cleanup: (() => void) | undefined;
 }
 export interface CPatch {
   readonly resist: symbol;
@@ -105,6 +107,10 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
     const i = entries?.indexOf(e) ?? -1;
     if (i >= 0) entries?.splice(i, 1);
     apply(nativeRemove, target, [e.type, e.wrapper, e.capture]);
+    const cleanup = e.cleanup;
+    e.cleanup = undefined;
+    if (cleanup !== undefined && e.signal !== undefined)
+      apply(patched.removeEventListener, e.signal, ['abort', cleanup]);
   }
   const invoke = (e: Entry, self: unknown, event: Event): void => {
     const cb = deref(e);
@@ -143,7 +149,7 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
     function (this: unknown, event: Event): void {
       if (!live(e)) return;
       let state = states.get(event);
-      // This entry already ran for this Event, or its stop flag was cleared: a new dispatch.
+      // This entry already ran for this Event, or (DOM nodes) its stop flag was cleared: a new dispatch.
       if (
         state === undefined ||
         state.ran.has(e) ||
@@ -204,6 +210,7 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
         weak: isWeak,
         removed: false,
         wrapper: () => {},
+        cleanup: undefined,
       };
       e.wrapper = makeWrapper(e);
       const nativeOptions: AddEventListenerOptions = { capture, once };
@@ -213,12 +220,14 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
       if (signal !== undefined && apply(signalAborted, signal as AbortSignal, [])) return;
       list(this, t, true)?.push(e);
       // The host drops the wrapper when `signal` aborts; the registry follows, resisting a guest stop.
-      if (signal !== undefined)
+      if (signal !== undefined) {
+        e.cleanup = () => drop(e, e.target);
         apply(patched.addEventListener, signal, [
           'abort',
-          () => drop(e, e.target),
+          e.cleanup,
           { once: true, [resist]: true },
         ]);
+      }
       if (isWeak) {
         const held = owners.get(owner as object);
         if (held === undefined) owners.set(owner as object, [listener]);
@@ -247,7 +256,7 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
       apply(nativeStop, this, []);
       if (apply(eventPhase, this, []) === 0) return;
       let state = states.get(this);
-      // Stopped in an earlier dispatch of this Event (the host clears the flag at its end): new one.
+      // Stopped in an earlier dispatch of this Event and the flag cleared since (DOM nodes): new one.
       if (state === undefined || (state.stoppedBy !== undefined && !wasStopped))
         state = fresh(this);
       if (state.stoppedBy !== undefined) return;

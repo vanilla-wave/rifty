@@ -40,8 +40,9 @@ API, in the page or, via `Target.sendMessageToTarget`, in the worker); under D, 
 Harness pages: `coi` = `unit-harness.html` on the playground dev server (Workbench's COI headers),
 `nocoi` = `no-coi-harness.html` on `vite.no-coi.config.ts` (the SDK's). These are the realms' header
 contexts; the Workbench owner and the SDK sandbox themselves were not booted for the variants (their
-`today` m9/m10 pins in `tests/browser-unit/streams-scenario.spec.ts` / `tests/no-coi/streams-scenario.spec.ts`
-equal this probe's `today` column row for row: the vehicle check).
+`today` pins in `tests/browser-unit/streams-scenario.spec.ts` / `tests/no-coi/streams-scenario.spec.ts`
+equal this probe's `today` on m9's first five rows and, by error class, `m10` row 1 — the vehicle
+check; the item says which rows have no host pin).
 
 ## Rerun
 

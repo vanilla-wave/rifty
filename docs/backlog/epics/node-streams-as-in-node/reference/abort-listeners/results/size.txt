@@ -1,6 +1,6 @@
 A: core + bindings (8c base): raw 120617 B, gzip 37764 B
 B: core-B + bindings: raw 120833 B, gzip 37800 B
-C/Cl: c-patch.ts (on top of A): raw 3445 B, gzip 1620 B
+C/Cl: c-patch.ts (on top of A): raw 3592 B, gzip 1662 B
 D: d-globals.ts with PR #472 event_target/abort_controller + node-blob (webidl, Blob, File) + node-errors (on top of A): raw 45401 B, gzip 15685 B
 D without node-blob: node-event-target bindings + generated + node-errors + node-internal + loud: raw 27552 B, gzip 9579 B
 D: node-blob alone (bindings + generated + byte-store): raw 17504 B, gzip 6775 B

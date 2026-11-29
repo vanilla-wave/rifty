@@ -42,8 +42,9 @@ Chromium 148.0.7778.96 (workspace Playwright) and 108.0.5359.29 (Playwright 1.28
 each under the COI harness page (Workbench's headers) and the no-COI one (the SDK's).
 
 Facts that collapse the matrix:
-- COI = no-COI on every compared row, every variant, both versions. Page = worker on every m9/m10/et/
-  events row (148). Each 148 cell ran twice: identical lines.
+- COI = no-COI on every compared row, every variant, both versions. Page = worker on every m9/m10/
+  et/events row (148). One sample per cell; two earlier full runs (on earlier C prototypes) gave the
+  same lines outside C but one GC-timing cell (C, 108 no-COI, `reduce` before GC: 0 once).
 - 108, page realm: no variant runs. rifty's runtime does not load in a 108 page —
   `RangeError: WebAssembly.Compile is disallowed on the main thread, if the buffer size is larger
   than 4KB` (`initSync` at `runtime-js/src/module-loader/cjs-static-exports.ts:17`; the same cause
@@ -57,9 +58,11 @@ Facts that collapse the matrix:
   (B) falls back to the plain listener, i.e. = (A).
 - The Workbench owner and the SDK sandbox were not booted for the variants. Their `today` pins
   (`tests/browser-unit/streams-scenario.spec.ts`, `tests/no-coi/streams-scenario.spec.ts`) equal the
-  probe's `today` on m9's five rows and `m10` row 1. They have no line for the rest: there the
-  fixture counts `n/a` (no Node `getEventListeners` off Node) and the uncaught `cb is not a function`
-  ends the run (Workbench exit 1; SDK worker replaced), while the probe records it and goes on.
+  probe's `today` on m9's first five rows and, by error class (`TypeError`), on `m10` row 1. The
+  pins' `reduce` line reads `listeners=n/a` (no Node `getEventListeners` off Node), and the uncaught
+  `cb is not a function` ends their run (Workbench exit 1; SDK worker replaced), while the probe
+  records it and goes on: the `map` without a signal, mirror, after-GC and `finished` rows have no
+  host pin.
 - Page realm: no shipped host runs guest code in one (guest realms are workers: runtime-js
   `worker-entry.ts`, the Workbench kernel and toolchain workers; ADR-0043's page-realm adapters are
   gone from the tree). The page rows say what a guest would meet if one did.
@@ -76,21 +79,21 @@ Facts that collapse the matrix:
 | `m9` `readable.reduce(fn, init, {signal})` after a stopping listener | `ABORT_ERR` | = | = | = | = | = | = |
 | `m10` a guest listener added after `pipeline` sees the source destroyed | `true` | `TypeError` | = | `false` / = | = | = | = |
 | `m10` a guest listener added before `pipeline` sees it not yet destroyed | `false` | `TypeError` | = | = | = | = | = |
-| `m10` listeners after 10000 `reduce({signal})`, before the forced GC | 10000 | 0 | = | = | = (108 no-COI once 0: finalized already) | = | = |
+| `m10` listeners after 10000 `reduce({signal})`, before the forced GC | 10000 | 0 | = | = | = (an earlier run read 0 once on 108 no-COI: finalized already) | = | = |
 | — the same after GC | 0 | 0 | 10000 | 10000 | = | = | = |
-| — heap after GC, KiB (148 / 108) | +968 | +130–146 / +166–167 | +15 364–15 380 / +17 436–17 444 | +15 357–15 374 / +17 436–17 439 | +228–244 / +350–351 | +229–241 / +359 | +437–438 / +468–470 |
+| — heap after GC, KiB (148 / 108) | +952 | +130–147 / +164–165 | +15 364–15 378 / +17 433–17 444 | +15 357–15 374 / +17 432–17 438 | +227–245 / +350–351 | +230–241 / +361–363 | +438–440 / +464–467 |
 | `m10` listeners after 40000 `finished(r, {signal})` | 0 | hangs (uncaught `cb is not a function`) | = | = | = | = | = |
-| — heap after GC, KiB (148 / 108) | +58 | — | +27–30 / +47–49 | +31–34 / +51–52 | +27–32 / −136–−116 | +40–46 / −136–−116 | +40–47 / +51–54 |
+| — heap after GC, KiB (148 / 108) | +62 | — | +27–30 / +47–51 | +31–34 / +52–56 | +29–33 / −132–−130 | +41–46 / −140–−116 | +37–43 / +50–52 |
 | `events.addAbortListener` after a stopping listener | runs | not run | not run | not run | = | = | = |
 | `events.once(…, {signal})` after a stopping listener | rejects `ABORT_ERR` | resolves late | resolves late | resolves late | = | = | = |
 
 Heap: used JS heap after three forced GCs minus the same before the loop, one sample per cell (two
-on 148); the baseline moves with what ran before (a single-cell rerun read A +15 411, D +568), so
-read magnitudes, not digits. Node's column is `process.memoryUsage().heapUsed`, Chromium's CDP
+on 148); the baseline moves with what ran before (the reviewer's single-cell rerun read A +15 411,
+D +568; not committed), so read magnitudes, not digits. Node's column is `process.memoryUsage().heapUsed`, Chromium's CDP
 `usedSize`: not like for like across them. The review's S5 (+13.9 MiB for 40000 `finished` under B)
 was not reproduced after forced GC (+31 KiB): nothing is retained; the heap before GC was not read.
 
-EventTarget semantics with the core's options (`et.cjs`; 148 = 108 for every variant):
+EventTarget semantics with the core's options (`et.cjs`; 148 = 108 for every variant but the cells marked 108):
 
 | row | Node | today, A, B | C | Cl | D |
 |---|---|---|---|---|---|
@@ -107,6 +110,8 @@ EventTarget semantics with the core's options (`et.cjs`; 148 = 108 for every var
 | resisting plain R then resisting capture R, after a stopper | plain, capture | never | = | = | = |
 | event A stopped from a nested dispatch of event B; resisting R on A | L1's rest, R | R never | = | R, L1's rest | = |
 | one Event dispatched twice: a stopper, then resisting R | R, R | never | R once | R once | = |
+| resisting R added during the dispatch, before a stop | stop, R | stop | stop (R never) | = | = |
+| resisting `{signal}` listeners on one live signal: 1000 added + removed, 1000 `once` fired; listeners left on the signal | 2000 (weak; 1 after GC) | 0 | 0 | 0 | = |
 | resisting R added between two dispatches of one Event, stopped | R | never | never | never | = |
 | a plain listener added during dispatch (pinned, below) | called in the same dispatch when added before a listener not yet called | next dispatch only | next | next | = |
 | dispatching the event being dispatched (pinned) | `ERR_EVENT_RECURSION` | `InvalidStateError` 11 | 11 | 11 | = |
@@ -146,18 +151,20 @@ What a guest observes (`obs.cjs`, 148 = 108 but B's rows):
   not `[native code]` (Node's are JS too); `name`, `length`, not-constructible, property descriptor
   equal the native ones;
 - frames between a listener and `dispatchEvent`: C 2 (wrappers), Cl 0 (= native), D 3, Node 2;
-- C: every listener in the realm is a wrapper (DevTools shows the wrapper) — in a page realm, were a
-  guest to run in one, the page's DOM listeners too; their behaviour (capture/bubble, `once`,
+- C: every listener in the realm is a wrapper (DevTools shows the wrapper) — were a guest to run in
+  a page realm, the page's DOM listeners too; their behaviour (capture/bubble, `once`,
   `{signal}`, `handleEvent`, `stopPropagation`, `stopImmediatePropagation`) equals today in C and Cl;
 - a guest wrapping `addEventListener` and forwarding every argument: the core still resists (C, Cl,
   D, Node; B on 148 only; A and 108's B hang); a guest replacement forwarding only `(type, listener, capture)`: the core's
   options are lost and `pipeline` hangs in Node, A, C, Cl and D alike; B resolves (`ABORT_ERR`) on
   148 — B differs from Node there;
-- measured limit: Chromium keeps an Event's stop flag after its dispatch (148 and 108: `cancelBubble`
-  still `true`), and dispatching that Event again calls no listener at all — so no patch of these
-  three methods runs; Node's second dispatch calls the resisting listeners again. Closing it takes a
-  fourth patch point (`dispatchEvent`). Only code that re-dispatches its own stopped Event meets it;
-  the core does not;
+- measured limit of the three-method patch: on a target that is not a DOM node, Chromium keeps an
+  Event's stop flag after its dispatch (148 and 108: `cancelBubble` still `true`, setting it `false`
+  changes nothing), and dispatching that Event again calls no listener — so the patch never runs.
+  The DOM spec unsets the flags at the dispatch's end; on a DOM element Chromium does (the listener
+  runs again). Node keeps the flag too (a plain listener is not called again) but calls its resisting
+  listeners. Closing it takes a fourth patch point (`dispatchEvent`). Only code that re-dispatches
+  its own stopped Event meets it; the core does not;
 - known limits of the prototype (by reading, not measured): the rescue handles a target's own
   listeners only (DOM nodes in a tree, with capture and bubble phases, not covered); an Event
   dispatched again after a dispatch no one stopped, then stopped before any wrapped listener ran,
@@ -173,7 +180,8 @@ unless named). Every row here is `today` = host behaviour; D's line:
   property from 'RequestInit'` — rifty's guest `fetch` (`runtime-js/builtins/fetch/network.ts`)
   hands its `Request`'s signal, now Node's, to the native `fetch`. Every guest `fetch` fails.
 - host target `addEventListener(type, f, {signal})` (`MessagePort`, the global, a page element):
-  `TypeError` (`signal` not an `AbortSignal`). In a page realm this is the embedding app's code too.
+  `TypeError` (`signal` not an `AbortSignal`). Were a guest to run in a page realm, the embedding
+  app's own such calls too.
 - host target `dispatchEvent(new Event(…))`/`new CustomEvent`: `TypeError: parameter 1 is not of
   type 'Event'`; page element too.
 - `ReadableStream#pipeTo(ws, {signal})`: rejects `TypeError` (today and Node: `AbortError`).
@@ -183,8 +191,9 @@ unless named). Every row here is `today` = host behaviour; D's line:
 - host events reaching a guest listener (`MessageEvent` of a port or `Worker`, `WebSocket` `error`):
   `instanceof Event` `false`.
 - `new EventTarget().dispatchEvent(new MessageEvent(…))`: `ERR_INVALID_ARG_TYPE` (Node: dispatched).
-- equal to Node under D only: `structuredClone`/`postMessage` of a signal, the EventTarget rows
-  above, `events.addAbortListener`/`once` resisting, `abort()`'s default reason message (Node's
+- equal to Node under D and not under C/Cl: `structuredClone`/`postMessage` of a signal, the
+  EventTarget rows only D closes (a listener added during dispatch, the recursion error, option getter
+  order, `handleEvent`'s `currentTarget`, re-dispatch), `abort()`'s default reason message (Node's
   `This operation was aborted`; host: `signal is aborted without reason`, declared row
   `abort-signal-default-reason`), and on 108 `AbortSignal.any` (absent under every host-signal
   variant, so feature detection reads `any=undefined` there). Equal under every variant on 148:
@@ -206,7 +215,10 @@ and `network.ts` hands that signal to the native `fetch` — installing the clas
 avoid it), rifty translates Node signals to host ones. Where the guest calls the browser directly —
 a host target's `addEventListener({signal})`/`dispatchEvent(new Event)`, `instanceof EventTarget`,
 `pipeTo({signal})` — no rifty code is in between: bridging means patching the host prototypes or
-`Symbol.hasInstance` (C's kind of patch, with C's observability costs), one per API.
+`Symbol.hasInstance` (C's kind of patch, with C's observability costs), one per API. The other
+direction too: host events reaching Node's classes (`dispatchEvent(host MessageEvent)` →
+`ERR_INVALID_ARG_TYPE`; `instanceof Event` `false`); a `Symbol.hasInstance` bridge would let Node's
+dispatch run on a host event whose getters ignore Node's internal state — not measured.
 
 ## Costs
 
@@ -217,23 +229,24 @@ product build — 8c measures the consumer-bundle delta):
 |---|---|---|
 | A (core + bindings, 8c's base) | 120 617 | 37 764 |
 | B over A | +216 | +36 |
-| C/Cl over A (`c-patch.ts`) | +3 445 | +1 620 |
+| C/Cl over A (`c-patch.ts`) | +3 592 | +1 662 |
 | D over A (PR #472's two files + bindings + node-blob for `internal/webidl` + node-errors) | +45 401 | +15 685 |
 | — of which node-blob (webidl + Blob + File) | 17 504 | 6 775 |
 
 Time per operation, ns (`bench.cjs`, median of 5 × 20000; `results/bench.jsonl`, Chromium 148 COI,
-under the heavy-run lock, load average 5.1–6.1 from other work: read as ratios):
+the final prototype, under the heavy-run lock, load average 5.0–5.7 from other work: read as
+ratios; `table.txt`'s bench lines ran unlocked):
 
 | | Node | today | A | B | C | Cl | D |
 |---|---|---|---|---|---|---|---|
-| add + remove, plain listener (page / worker) | 156 | 230 / 218 | 220 / 220 | 214 / 211 | 799 / 878 | 321 / 320 | 136 / 147 |
-| add + remove, the core's options | 213 | 529 / 404 | 396 / 404 | 391 / 383 | 696 / 572 | 981 / 621 | 180 / 177 |
-| new controller, 2 listeners, `abort()` | 4 596 | 5 793 / 5 401 | 6 160 / 5 414 | 6 070 / 5 612 | 7 449 / 8 218 | 8 146 / 7 909 | 1 026 / 1 091 |
-| page DOM element add + remove | — | 227 | 234 | 235 | 732 | 333 | 274 |
+| add + remove, plain listener (page / worker) | 184 | 349 / 195 | 204 / 202 | 204 / 194 | 829 / 829 | 285 / 211 | 144 / 184 |
+| add + remove, the core's options | 184 | 674 / 367 | 366 / 376 | 366 / 373 | 613 / 568 | 777 / 822 | 176 / 181 |
+| new controller, 2 listeners, `abort()` | 4 563 | 6 269 / 5 002 | 5 655 / 5 234 | 5 538 / 5 073 | 6 929 / 8 192 | 6 982 / 6 790 | 1 081 / 983 |
+| page DOM element add + remove | — | 240 | 226 | 224 | 804 | 260 | 258 |
 
-C's wrapper taxes every listener in the realm (×3.5 on add/remove, the page's DOM listeners too);
-Cl taxes the patched pass-through (×1.4) and its symbol carriers; D's JS `EventTarget` is faster than
-the host's for guest-made targets and leaves DOM listeners native.
+C's wrapper taxes every listener in the realm (×4 on a plain add/remove over A, the page's DOM
+listeners too); Cl's pass-through costs ×1.0–1.4 on plain listeners and ×2.1 on the core's own;
+D's JS `EventTarget` is faster than the host's for guest-made targets and leaves DOM listeners native.
 
 ## What each row means for a program
 
@@ -266,41 +279,44 @@ the host's for guest-made targets and leaves DOM listeners native.
 - (B): ~10 lines in the generated `abort_listener`. Programs: m9 = Node on 148; m10 order wrong
   (B3); `reduce` leak as A; on 108 = A (hangs). Upkeep: an edit of Node's source (a declared
   adaptation). Does not fix `reduce` (its listener is not `abort_listener`'s).
-- (C) full: a 3.4 KB realm patch of three prototype methods, a registry, a wrapper per listener.
+- (C) full: a 3.6 KB realm patch of three prototype methods, a registry, a wrapper per listener.
   Programs: every m9/m10/events row = Node on 148 and on 108's worker realm (`map` on 108 aside);
   everything else today's host semantics. Divergence: three non-native `toString`s, 2 stack frames per
-  listener, every listener of the realm wrapped, add/remove ×3.5 (costs). Upkeep: depends on
+  listener, every listener of the realm wrapped, add/remove ×4 (costs). Upkeep: depends on
   Chromium's at-target dispatch order, on `stopImmediatePropagation` being the only immediate stop, on
-  the stop flag clearing at a dispatch's end, on `reportError`; re-measure (`et.cjs`, `obs.cjs`) on
-  Chromium upgrades.
+  how Chromium keeps or clears the stop flag after a dispatch (non-DOM: kept, against the spec), on
+  `reportError`; re-measure (`et.cjs`, `obs.cjs`) on Chromium upgrades.
 - (Cl) lite: the same file, wrappers only for symbol carriers. Programs: = C, but a stopping
   listener's code after its `stopImmediatePropagation()` runs after the core's listener (Node: before).
   That is B3's class (a guest listener reading `r.destroyed` against Node) but needs a listener that
   both stops and then reads what the core changed. Divergence: three non-native `toString`s; every
   `addEventListener`/`removeEventListener`/`stopImmediatePropagation` call of the realm passes through
-  JS (×1.4 on a plain add/remove); no frames, no wrapper for listeners without the symbols. Upkeep: as C.
+  JS (×1.0–1.4 on a plain add/remove, ×2.1 on the core's); no frames, no wrapper for listeners without the symbols. Upkeep: as C.
 - (D): +45 KB raw / +15.7 KB gzip, PR #472's module reused. Programs: every core row = Node and
   Node's EventTarget semantics for guest-made targets; but every `fetch` fails and every browser API
   taking a signal or an event breaks (boundaries above) until each is bridged, the direct ones only by
   patching host prototypes. Upkeep: a bridge per boundary, growing with each browser API rifty exposes.
 
 Recommendation (agent's, not a decision): (Cl). It makes every measured core and events row Node's on
-148 and on 108's worker realm (with the floor shim), wraps only listeners that carry Node's symbols,
-adds 1.6 KB gzip, and leaves browser APIs as they are. Weak where:
+148 and on 108's worker realm (with the floor shim; `map` on 108 aside, which no variant but D fixes),
+wraps only listeners that carry Node's symbols,
+adds 1.7 KB gzip, and leaves browser APIs as they are. Weak where:
 - one ordering row differs from Node (the stopping listener's rest after the rescue; B3's class,
   narrower); C closes it at the price of wrapping every listener in the realm;
 - the symbols are not private: a guest wrapping `addEventListener` sees the core's options object
   and can read them with `Object.getOwnPropertySymbols`, as in Node;
-- every call of the three methods in the realm goes through the patch (×1.4), and their `toString` is
+- every call of the three methods in the realm goes through the patch (×1.0–1.4), and their `toString` is
   not native;
 - it is a probe: the review found five bugs in the first prototype (four fixed, rows in `et.cjs`; the
-  re-dispatch row is Chromium's own limit above); the
+  re-dispatch row is a limit of the three-method patch, above), and one leak the fix itself added
+  (fixed, row «one live `{signal}`»); the
   rows not measured in (C) above, fault rows (a throwing rescued listener) and the Workbench/SDK hosts
   themselves are 8c's to prove;
 - it rests on Chromium dispatch details that a Chromium upgrade can change (a re-run of `et.cjs` per
   upgrade);
-- 108: `map` needs an `AbortSignal.any` for host signals whatever is chosen (8c's floor), the core
-  needs 8c's ES floor, and rifty's runtime does not load in a 108 page realm at all;
+- 108 (whatever is chosen): `map` needs an `AbortSignal.any` for host signals and the core needs
+  8c's ES floor (8c's floor both); rifty's runtime does not load in a 108 page realm at all (no
+  shipped guest runs there);
 - the guest-visible EventTarget differences pinned below stay (only D closes them, at D's cost).
 
 Open fork — owner: user, for browser hosts only (map §Open questions): the candidates above and what
@@ -320,7 +336,7 @@ item; D changes each to Node's): `event-target-listener-added-during-dispatch`,
 - the variants inside the Workbench owner and the SDK sandbox (the probe's realms only; `today`
   checked against both hosts' pins);
 - Chromium 109–147 other than via 108 and 148;
-- heap before GC; memory beyond one sample per cell (two for 148); bench at load 0 (it ran at 5–6) and on 108;
+- heap before GC (but the listener counts); memory beyond one sample per cell; bench at load 0 and a bench under the lock on 108 (`table.txt`'s 108 bench lines ran unlocked);
 - (B) and (C) with Node's `compose` and the web adapters; `events-add-abort-listener-throw` under C/D.
 
 ## In-process measurements (2026-11-25)

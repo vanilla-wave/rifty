@@ -286,6 +286,38 @@ const rows = [
     },
   ],
   [
+    'resisting R added during dispatch, before a stop',
+    (L, al) => {
+      const t = new EventTarget();
+      t.addEventListener('x', () =>
+        t.addEventListener('x', () => L.push('Radded'), resistOpts(al)),
+      );
+      t.addEventListener('x', (e) => {
+        L.push('stop');
+        e.stopImmediatePropagation();
+      });
+      t.dispatchEvent(ev());
+    },
+  ],
+  [
+    'resisting listeners with one live {signal}: 1000 added and removed, 1000 once fired; listeners on the signal',
+    async (L, al) => {
+      const t = new EventTarget();
+      const ac = new AbortController();
+      for (let i = 0; i < 1000; i++) {
+        const f = () => {};
+        t.addEventListener('x', f, resistOpts(al, { signal: ac.signal }));
+        t.removeEventListener('x', f);
+      }
+      for (let i = 0; i < 1000; i++)
+        t.addEventListener('y', () => {}, resistOpts(al, { signal: ac.signal, once: true }));
+      for (let i = 0; i < 1000; i++) t.dispatchEvent(ev('y'));
+      L.push(`listeners=${await al.count(ac.signal)}`);
+      await al.gc();
+      L.push(`after gc listeners=${await al.count(ac.signal)}`);
+    },
+  ],
+  [
     'weak resisting listener, owner dropped, after gc',
     async (L, al) => {
       const t = new EventTarget();
