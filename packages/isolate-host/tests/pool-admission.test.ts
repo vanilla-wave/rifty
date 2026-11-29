@@ -34,6 +34,8 @@ class Wire {
       env: {},
       stdio: ['pipe', 'ignore', 'ignore', 'pipe'],
     });
+    // A worker that died meanwhile surfaces through 'close', not an EPIPE (as in the pool).
+    (this.child.stdin as Writable).on('error', () => {});
     const reader = new FrameReader(() => 2 ** 31);
     (this.child.stdio[FRAME_CHANNEL_FD] as Readable).on('data', (chunk: Buffer) => {
       reader.push(chunk, (kind, call, payload) => {
@@ -89,6 +91,15 @@ class Wire {
   }
 }
 
+/** `mib` MiB of `x` into the request line being written. */
+function writeMiB(wire: Wire, mib: number): void {
+  const piece = 'x'.repeat(MiB);
+  for (let i = 0; i < mib; i++) wire.write(piece);
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const rssBytes = (wire: Wire): number => (rssKb(wire.child.pid as number) ?? 0) * 1024;
+
 const wires: Wire[] = [];
 afterEach(() => {
   for (const w of wires.splice(0)) w.child.kill('SIGKILL');
@@ -103,14 +114,12 @@ async function afterABigRequest(): Promise<{ wire: Wire; rssBytes: number }> {
   const wire = new Wire();
   wires.push(wire);
   wire.write('{"type":"run","call":1,"code":"console.log(1)//');
-  const piece = 'x'.repeat(MiB);
-  for (let i = 0; i < 96; i++) wire.write(piece);
+  writeMiB(wire, 96);
   wire.write(`","memoryLimitMb":1024,"maxOutputBytes":${MiB}}\n`);
   await wire.left(1);
   // Its isolate is disposed just after `gone`: read what stays.
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  const kb = rssKb(wire.child.pid as number);
-  return { wire, rssBytes: (kb ?? 0) * 1024 };
+  await sleep(300);
+  return { wire, rssBytes: rssBytes(wire) };
 }
 
 describe('the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5)', () => {
@@ -120,7 +129,8 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
     // call's own ceiling (256 + 3 × 16 MiB) with room to spare.
     expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
     expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
-    wire.run(2, "setTimeout(() => console.log('b'), 300)", 16);
+    // It lives 2 s: a watchdog that skipped the first moments of a busy period would still see it.
+    wire.run(2, "setTimeout(() => console.log('b'), 2000)", 16);
     await wire.left(2);
     expect({ trace: wire.trace().slice(3), exit: wire.exit }).toEqual({
       trace: ['output:2=b\n', 'exit:2=0', 'gone:2'],
@@ -147,6 +157,92 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
   }, 60_000);
 });
 
+describe('a call pays for its own request, and only for it (ADR-0563 §5)', () => {
+  it('a fresh worker is lost when a call’s own request alone passes that call’s ceiling', async () => {
+    const wire = new Wire();
+    wires.push(wire);
+    // 384 MiB in a field the worker parses and keeps with the request (a `code` that size would
+    // need an isolate of > 8 × it): the bytes are this call's, over its ceiling at memoryLimitMb
+    // 32 (352 MiB). Counted from the RSS at its admission (request included) it would survive.
+    wire.write('{"type":"run","call":1,"code":"setTimeout(() => console.log(1), 2000)","pad":"');
+    writeMiB(wire, 384);
+    wire.write(`","memoryLimitMb":32,"maxOutputBytes":${MiB}}\n`);
+    await wire.left(1);
+    expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
+      trace: [],
+      exit: { code: null, signal: 'SIGKILL' },
+    });
+  }, 60_000);
+
+  it('a request still arriving is no call’s: it does not lose its busy neighbour’s worker', async () => {
+    const wire = new Wire();
+    wires.push(wire);
+    wire.run(1, "setTimeout(() => console.log('x'), 3000)", 16);
+    await sleep(300);
+    // Call 2's line, all but its end: 320 MiB of `code` held by the worker as a partial line.
+    wire.write('{"type":"run","call":2,"code":"console.log(2)//');
+    writeMiB(wire, 320);
+    // Precondition: those bytes alone put the worker over call 1's ceiling (256 + 3 × 16 MiB).
+    const end = Date.now() + 20_000;
+    while (
+      wire.exit === undefined &&
+      rssBytes(wire) < rssCeilingBytes([16]) + 64 * MiB &&
+      Date.now() < end
+    )
+      await sleep(20);
+    await sleep(300);
+    expect(wire.exit).toBeUndefined();
+    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
+    wire.write(`","memoryLimitMb":4096,"maxOutputBytes":${MiB}}\n`);
+    await wire.left(1);
+    await wire.left(2);
+    expect({ trace: wire.trace().sort(), exit: wire.exit }).toEqual({
+      trace: ['exit:1=0', 'exit:2=0', 'gone:1', 'gone:2', 'output:1=x\n', 'output:2=2\n'],
+      exit: undefined,
+    });
+  }, 90_000);
+});
+
+describe('through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5)', () => {
+  it('runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends', async () => {
+    // The pool places call 2 next to call 1; its request is held in this consumer's socket until
+    // call 1 has ended, as a large request still in the pipe would be.
+    const { value } = await consumer(`
+      const { Socket } = await import('node:net');
+      const write = Socket.prototype.write;
+      let held;
+      Socket.prototype.write = function (chunk, ...rest) {
+        if (held === undefined && typeof chunk === 'string' && chunk.startsWith('{"type":"run"') && chunk.includes('"call":2,')) {
+          held = () => write.call(this, chunk, ...rest);
+          return true;
+        }
+        return write.call(this, chunk, ...rest);
+      };
+      const first = settle(runCode("console.log('first')//" + 'x'.repeat(96 * 2 ** 20), { memoryLimitMb: 1024, timeoutMs: 30000 }));
+      const second = settle(runCode("setTimeout(() => console.log('second'), 2000)", { memoryLimitMb: 16, timeoutMs: 30000 }));
+      Socket.prototype.write = write;
+      const worker = await waitFor(() => children()[0], 5000);
+      const firstResult = await first;
+      await sleep(300);
+      const third = await runCode("console.log('third')");
+      const thirdElsewhere = children().some((p) => p !== worker);
+      const wasHeld = held !== undefined;
+      held();
+      const secondResult = await second;
+      const ended = await waitFor(() => (children().includes(worker) ? undefined : true), 5000).catch(() => false);
+      out({ wasHeld, firstResult, third, thirdElsewhere, secondResult, ended, reruns: poolReruns() });`);
+    expect(value).toEqual({
+      wasHeld: true,
+      firstResult: { stdout: 'first\n', stderr: '', exitCode: 0 },
+      third: { stdout: 'third\n', stderr: '', exitCode: 0 },
+      thirdElsewhere: true,
+      secondResult: { stdout: 'second\n', stderr: '', exitCode: 0 },
+      ended: true,
+      reruns: 0,
+    });
+  }, 90_000);
+});
+
 describe('poolReruns (ADR-0563 §6)', () => {
   it('counts each call rerun after its worker was lost, none otherwise', async () => {
     const { value } = await consumer(`
@@ -166,5 +262,17 @@ describe('poolReruns (ADR-0563 §6)', () => {
       results: [0, 1].map((i) => ({ stdout: `y${i}\n`, stderr: '', exitCode: 0 })),
       after: 2,
     });
+  });
+
+  it('does not count a rerun whose worker could not start: that call ran once', async () => {
+    const { value } = await consumer(`
+      const call = settle(runCode("setTimeout(() => console.log('y'), 3000)", { timeoutMs: 20000 }));
+      const first = await waitFor(() => children()[0], 5000);
+      await sleep(500);
+      process.execPath = '/nonexistent/rifty-node';
+      kill(first);
+      const result = await call;
+      out({ code: result.code, reruns: poolReruns() });`);
+    expect(value).toEqual({ code: 'ERR_ISOLATE_HOST_WORKER_LOST', reruns: 0 });
   });
 });
