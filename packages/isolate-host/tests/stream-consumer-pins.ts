@@ -432,7 +432,8 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         'http.ServerResponse: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'net.Socket: chain': 'net/http-objects-stream-lifecycle',
+        'net.Socket: chain':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
         'net.Socket: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
