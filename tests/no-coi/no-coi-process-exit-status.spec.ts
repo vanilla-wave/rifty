@@ -1,6 +1,7 @@
 import { type Page, expect, test } from '@playwright/test';
 import {
   type ProcessLifecycleCase,
+  exitingFlagCases,
   lifecycleRows,
   processLifecycleCases,
   runLifecycleOracle,
@@ -139,6 +140,7 @@ const exitListenerTickAppend = program(
 );
 
 const commandCases: readonly ProcessLifecycleCase[] = [
+  ...exitingFlagCases,
   exitListenerTickStat,
   exitListenerTickAppend,
   listenerThrowRejection,

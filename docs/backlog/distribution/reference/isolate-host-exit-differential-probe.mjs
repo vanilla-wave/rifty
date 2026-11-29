@@ -11,51 +11,14 @@
  * `compare` prints the table (Markdown) and the summary: a cell where main = Node ≠ head
  * is a blocker.
  */
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const [mode, a, b] = process.argv.slice(2);
 
-function nodeRun(observe, code, lane) {
-  if (lane === 'e') {
-    const r = spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', timeout: 10_000 });
-    return observe({ stdout: r.stdout, stderr: r.stderr, exitCode: r.status });
-  }
-  const dir = mkdtempSync(join(tmpdir(), 'exit-diff-'));
-  try {
-    writeFileSync(join(dir, 'p.js'), code);
-    const r = spawnSync(process.execPath, ['p.js'], {
-      cwd: dir,
-      encoding: 'utf8',
-      timeout: 10_000,
-    });
-    return observe({ stdout: r.stdout, stderr: r.stderr, exitCode: r.status });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-async function riftyRun(api, observe, code, lane) {
-  const opts = { timeoutMs: 5000 };
-  if (lane === 'e') {
-    const r = await api.runCode(code, opts);
-    return r.exitCode === null ? { termination: r.termination } : observe(r);
-  }
-  const sb = await api.createSandbox();
-  try {
-    await sb.writeFile('p.js', code);
-    const r = await sb.exec('p.js', opts);
-    return r.exitCode === null ? { termination: r.termination } : observe(r);
-  } finally {
-    await sb.destroy();
-  }
-}
-
 if (mode === 'run') {
-  const { cells, observe } = await import(
+  const { cells, runNode, runRifty } = await import(
     '../../../../packages/isolate-host/tests/exit-differential-cells.ts'
   );
   const api = await import(pathToFileURL(join(resolve(a), 'index.js')).href);
@@ -65,8 +28,8 @@ if (mode === 'run') {
         JSON.stringify({
           id,
           lane,
-          node: nodeRun(observe, code, lane),
-          rifty: await riftyRun(api, observe, code, lane),
+          node: runNode(code, lane),
+          rifty: await runRifty(api, code, lane),
         }),
       );
   process.exit(0);
@@ -87,7 +50,7 @@ if (mode === 'compare') {
   const cell = (r) =>
     'termination' in r
       ? r.termination
-      : `${r.exitCode} ${JSON.stringify(r.stdout)}${r.stderr ? ` ${r.stderr}` : ''}`;
+      : `${r.exitCode} ${JSON.stringify(r.stdout)}${r.stderr ? ` ${r.stderr}` : ''}${r.files ? ` files ${JSON.stringify(r.files)}` : ''}`;
   const s = { cells: 0, mainEqNode: 0, headEqNode: 0, blockers: [], fixed: [], headDiffers: [] };
   const rows = ['| cell | Node | main | head |', '|---|---|---|---|'];
   for (const [key, h] of head) {

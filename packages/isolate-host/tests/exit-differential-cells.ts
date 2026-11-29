@@ -1,12 +1,19 @@
 /**
- * The exit differential (PR #486 review round 2): where an action sits × what it does,
+ * The exit differential (PR #486 review rounds 2–3): where an action sits × what it does,
  * observed as stdout (an `'exit'` count line per emission included), the first error
- * line of stderr and the exit code. One generated program per cell; the same program
- * is `node -e` (`runCode`) and `node <file>` (a sandbox's `exec`).
+ * line of stderr, the exit code and — `node <file>` lane — the files the run leaves
+ * (name → contents). One generated program per cell; the same program is `node -e`
+ * (`runCode`) and `node <file>` (a sandbox's `exec`), each in a fresh directory.
  */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const PRELUDE =
-  "const stream = require('stream'); let __n = 0; process.on('exit', (c) => console.log('exit#' + ++__n, c));";
+  "const stream = require('stream'); const fs = require('fs'); let __n = 0; process.on('exit', (c) => console.log('exit#' + ++__n, c));";
+const READ_ONLY =
+  "Object.defineProperty(process, '_exiting', { value: false, writable: false, configurable: true });";
 
 /** Where the action runs. */
 export const PLACES: Readonly<Record<string, (act: string) => string>> = {
@@ -16,7 +23,20 @@ export const PLACES: Readonly<Record<string, (act: string) => string>> = {
     `process.on('exit', () => { ${act} }); setTimeout(() => { throw new Error('boom') }, 1);`,
   beforeExit: (act) => `process.once('beforeExit', () => { ${act} });`,
   flagged: (act) => `process._exiting = true; ${act}`,
+  // `_exiting` replaced before the exit (round 3): Node's natural exit writes its field,
+  // `exit()` and `nextTick` the property.
+  deleted: (act) => `delete process._exiting; process.on('exit', () => { ${act} });`,
+  readOnly: (act) => `${READ_ONLY} process.on('exit', () => { ${act} });`,
+  readOnlyExit: (act) => `${READ_ONLY} process.on('exit', () => { ${act} }); process.exit(3);`,
+  getter: (act) =>
+    `Object.defineProperty(process, '_exiting', { get() { return false }, configurable: true }); process.on('exit', () => { ${act} });`,
+  setter: (act) =>
+    `{ let v = false; Object.defineProperty(process, '_exiting', { get() { return v }, set(x) { console.log('set', x); v = x }, configurable: true }) } process.on('exit', () => { ${act} });`,
+  deletedInListener: (act) => `process.on('exit', () => { delete process._exiting; ${act} });`,
+  readOnlyInListener: (act) => `process.on('exit', () => { ${READ_ONLY} ${act} });`,
 };
+
+const FILE = "fs.writeFileSync('f', '');";
 
 /** What it does: top-level setup, then the action. */
 export const ACTIONS: Readonly<Record<string, readonly [setup: string, act: string]>> = {
@@ -43,8 +63,17 @@ export const ACTIONS: Readonly<Record<string, readonly [setup: string, act: stri
   immediate: ['', "setImmediate(() => { console.log('imm'); process.exitCode = 2 })"],
   fsCallback: [
     '',
-    "require('fs').writeFile(require('os').tmpdir() + '/xd-' + process.pid, 'x', () => { console.log('fs'); process.exitCode = 7 })",
+    "fs.writeFile(require('os').tmpdir() + '/xd-' + process.pid, 'x', () => { console.log('fs'); process.exitCode = 7 })",
   ],
+  // Files the run leaves (round 3): an fs call made at exit, directly or from queued work.
+  fsDirect: [FILE, "fs.writeFile('f', 'x', () => console.log('cb'))"],
+  fsQueued: [FILE, "queueMicrotask(() => fs.writeFile('f', 'x', () => console.log('cb')))"],
+  fsAwait: [
+    FILE,
+    "(async () => { await null; fs.writeFile('f', 'x', () => console.log('cb')) })()",
+  ],
+  fsPromises: [FILE, "queueMicrotask(() => fs.promises.writeFile('f', 'x'))"],
+  fsAppend: [FILE, "queueMicrotask(() => fs.appendFile('f', 'x', () => console.log('cb')))"],
   reject: ['', "Promise.reject(new Error('rj'))"],
   exitCode: ['', 'process.exitCode = 9'],
   exit: ['', 'process.exit(8)'],
@@ -57,11 +86,17 @@ export interface Cell {
   readonly code: string;
 }
 
+export type Lane = 'e' | 'file';
+
 export interface Observed {
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number | null;
+  /** `file` lane: the files besides `p.js`, name → contents. */
+  readonly files?: Readonly<Record<string, string>>;
 }
+
+export type Outcome = Observed | { readonly termination: string | undefined };
 
 export function cells(): Cell[] {
   const out: Cell[] = [];
@@ -72,8 +107,69 @@ export function cells(): Cell[] {
 }
 
 /** What a cell observes: stdout, the first `…Error…` line of stderr (or ''), the exit code. */
-export function observe({ stdout, stderr, exitCode }: Observed): Observed {
+export function observe(
+  r: { stdout: string; stderr: string; exitCode: number | null },
+  files?: Readonly<Record<string, string>>,
+): Observed {
   const line =
-    stderr.split('\n').find((l) => /^[\w$.]*Error\b/.test(l)) ?? (stderr === '' ? '' : '?');
-  return { stdout, stderr: line, exitCode };
+    r.stderr.split('\n').find((l) => /^[\w$.]*Error\b/.test(l)) ?? (r.stderr === '' ? '' : '?');
+  return { stdout: r.stdout, stderr: line, exitCode: r.exitCode, ...(files ? { files } : {}) };
+}
+
+/** Live Node, in a fresh directory: `-e <code>` or `node p.js`. */
+export function runNode(code: string, lane: Lane): Observed {
+  const dir = mkdtempSync(join(tmpdir(), 'exit-diff-'));
+  try {
+    if (lane === 'file') writeFileSync(join(dir, 'p.js'), code);
+    const argv = lane === 'e' ? ['-e', code] : ['p.js'];
+    const r = spawnSync(process.execPath, argv, { cwd: dir, encoding: 'utf8', timeout: 10_000 });
+    const files: Record<string, string> = {};
+    if (lane === 'file')
+      for (const name of readdirSync(dir).sort())
+        if (name !== 'p.js') files[name] = readFileSync(join(dir, name), 'utf8');
+    return observe(
+      { stdout: r.stdout, stderr: r.stderr, exitCode: r.status },
+      lane === 'file' ? files : undefined,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+interface Api {
+  runCode(
+    code: string,
+    options: { timeoutMs: number },
+  ): Promise<{ stdout: string; stderr: string; exitCode: number | null; termination?: string }>;
+  createSandbox(): Promise<{
+    writeFile(path: string, data: string): Promise<void>;
+    exec(
+      path: string,
+      options: { timeoutMs: number },
+    ): Promise<{ stdout: string; stderr: string; exitCode: number | null; termination?: string }>;
+    list(): Promise<readonly { name: string; type: string }[]>;
+    readFile(path: string): Promise<Uint8Array>;
+    destroy(): Promise<void>;
+  }>;
+}
+
+/** One `@riftydev/isolate-host` build: `runCode`, or a sandbox's `exec` and its files after. */
+export async function runRifty(api: Api, code: string, lane: Lane): Promise<Outcome> {
+  if (lane === 'e') {
+    const r = await api.runCode(code, { timeoutMs: 5000 });
+    return r.exitCode === null ? { termination: r.termination } : observe(r);
+  }
+  const sb = await api.createSandbox();
+  try {
+    await sb.writeFile('p.js', code);
+    const r = await sb.exec('p.js', { timeoutMs: 5000 });
+    if (r.exitCode === null) return { termination: r.termination };
+    const files: Record<string, string> = {};
+    for (const e of [...(await sb.list())].sort((a, b) => (a.name < b.name ? -1 : 1)))
+      if (e.type === 'file' && e.name !== 'p.js')
+        files[e.name] = new TextDecoder().decode(await sb.readFile(e.name));
+    return observe(r, files);
+  } finally {
+    await sb.destroy();
+  }
 }

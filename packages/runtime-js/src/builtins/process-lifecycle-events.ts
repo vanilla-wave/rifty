@@ -141,24 +141,32 @@ export class NodeProcessExit {
   }
 
   /**
-   * A natural exit (Node `EmitProcessExitInternal`): `_exiting` set and `'exit'`
-   * emitted whatever the flag held; no terminal — `terminateNatural` reads the status
-   * after what the listeners queued, rejections included, ran.
+   * A natural exit (Node `EmitProcessExitInternal`): the `_exiting` field set directly,
+   * never through the guest's property, and `'exit'` emitted unless rifty's own process
+   * end already began; no terminal (`terminateAsIs` reads the status after the drain).
+   * The pool is joined before and after the listeners, where `exit()` joins it — an fs
+   * call queued after them is not completed, as Node's is not.
    */
   beginNatural(): void {
+    this.#nodeExiting = true;
+    if (this.#exiting) return;
     this.#exiting = true;
-    (this.#host.process as unknown as Record<string, unknown>)._exiting = true;
     completeSubmittedIo();
     this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+    completeSubmittedIo();
   }
 
   /**
    * The status as it stands, `exitCode ?? fallback`, with no `'exit'` (Node reads it
    * after a natural exit's drain, fallback 0, or in its fatal handler, fallback 1).
    */
-  terminateAsIs(fallback: number): never {
+  terminateAsIs(fallback: number, joinPool: boolean): never {
     if (this.#terminal !== null) throw this.#terminal;
-    return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? fallback));
+    return this.#terminate(
+      toUint8ExitCode(this.#host.readExitCode() ?? fallback),
+      undefined,
+      joinPool,
+    );
   }
 
   /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
@@ -215,8 +223,8 @@ export class NodeProcessExit {
    * `died.cause`: the error a runtime terminal ended the process for; an
    * in-process host (no-COI runBin) reads a declared gap from it.
    */
-  #terminate(status: number, died?: { readonly cause: unknown }): never {
-    completeSubmittedIo();
+  #terminate(status: number, died?: { readonly cause: unknown }, joinPool = true): never {
+    if (joinPool) completeSubmittedIo();
     const signal = Object.assign(new Error(`process.exit(${status})`, died), {
       code: RIFTY_PROCESS_EXIT,
       exitCode: status,
@@ -306,8 +314,20 @@ export function beginNodeProcessNaturalExit(process: unknown): void {
  * 1 for a fatal), thrown as `process.exit()` throws it — never through `exit()`, which
  * re-emits `'exit'` once a guest cleared `_exiting`.
  */
-export function terminateNodeProcess(process: unknown, fallback: number): never {
-  return naturalExitState(process).terminateAsIs(fallback);
+export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
+  // A natural exit joined the pool at its `'exit'` (`beginNatural`); a fatal joins it now.
+  return naturalExitState(process).terminateAsIs(fallback, fallback === 1);
+}
+
+/**
+ * A host's natural exit once its loop drained (Node `EmitProcessExitInternal`, then
+ * `exitCode ?? 0`): never the guest-visible `exit()`, whose `'exit'` a guest's write
+ * of `_exiting` gates. Throws the terminal as `process.exit()` does.
+ */
+export function exitNodeProcessNaturally(process: unknown): never {
+  const exit = naturalExitState(process);
+  exit.beginNatural();
+  return exit.terminateAsIs(0, false);
 }
 
 function naturalExitState(process: unknown): NodeProcessExitLike {

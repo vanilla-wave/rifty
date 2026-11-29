@@ -41,7 +41,38 @@ function evalCase(name: string, source: string, fatal?: string): ProcessLifecycl
   };
 }
 
+/**
+ * Node's `_exiting` (PR #486): a natural exit sets its field directly and emits `'exit'`
+ * whatever the property holds; `exit()` claims it through the property (a read-only one
+ * throws there); `nextTick` reads it, so a deleted one lets a tick run.
+ */
+const READ_ONLY_EXITING =
+  "Object.defineProperty(process, '_exiting', { value: false, writable: false, configurable: true });";
+const LOGGING_EXITING =
+  "{ let v = false; Object.defineProperty(process, '_exiting', { get() { return v; }, set(x) { console.log('L|set', x); v = x; }, configurable: true }); }";
+export const exitingFlagCases: readonly ProcessLifecycleCase[] = [
+  program(
+    'exiting-set-natural',
+    `${EXIT_ROW}\nprocess._exiting = true;\nprocess.on('exit', () => { process.exitCode = 7; });`,
+  ),
+  program('exiting-read-only-natural', `${EXIT_ROW}\n${READ_ONLY_EXITING}`),
+  program('exiting-read-only-exit', `${EXIT_ROW}\n${READ_ONLY_EXITING}\nprocess.exit(3);`, {
+    fatal: 'TypeError',
+  }),
+  program(
+    'exiting-deleted-tick',
+    `${EXIT_ROW}\ndelete process._exiting;\nprocess.on('exit', () => process.nextTick(() => console.log('L|tick')));`,
+  ),
+  program(
+    'exit-listener-tick',
+    `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => console.log('L|tick')));`,
+  ),
+  program('exiting-setter-natural', `${EXIT_ROW}\n${LOGGING_EXITING}`),
+  program('exiting-setter-exit', `${EXIT_ROW}\n${LOGGING_EXITING}\nprocess.exit(2);`),
+];
+
 export const processLifecycleCases: readonly ProcessLifecycleCase[] = [
+  ...exitingFlagCases,
   // Handlers receive the error; the process continues (I3).
   program(
     'timer-handler',
