@@ -32,6 +32,8 @@ const n = Number(flag('--n') ?? 5);
 /** `--x` given: removed from `argv`. */
 const bool = (name) => argv.includes(name) && argv.splice(argv.indexOf(name), 1).length === 1;
 const noLeast = bool('--no-least');
+// `--no-sampler`: no RSS sampling during the rounds (its own cost, paired; or no /proc).
+const noSampler = bool('--no-sampler');
 // `--phases`: under the `scripts/exec-phases/consumer.mjs` preload, where each concurrent `exec`'s
 // time goes (its events in the preload's dir; the breakdown printed).
 const phases = bool('--phases');
@@ -113,21 +115,22 @@ row('idle sandbox, your process', `${((mem() - base) / 4 / MiB).toFixed(1)} MiB`
 await Promise.all(idle.map((s) => s.destroy()));
 
 if (concurrent > 0) {
-  const { execFile } = await import('node:child_process');
-  // Async: a blocking `ps` (~0.1–0.5 s on a loaded Linux host) starved the runs it measures.
-  const workersRss = () =>
-    new Promise((resolve) =>
-      execFile('ps', ['-A', '-o', 'ppid=,rss=,args='], { encoding: 'utf8' }, (_, out = '') =>
-        resolve(
-          out
-            .split('\n')
-            .map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
-            // Workers only: not this `ps` itself, a child of this process too.
-            .filter((m) => m && Number(m[1]) === process.pid && m[3].includes('child.js'))
-            .reduce((n, m) => n + Number(m[2]), 0) / 1024,
-        ),
-      ),
-    );
+  // Read from /proc, synchronously (~15 µs a sample): the earlier `ps -A` every 50 ms forked from
+  // this process, each fork taking its thread in proportion to its RSS (PR #500 review) — the
+  // thread the concurrent runs measure. Elsewhere: `--no-sampler` (no workers' RSS).
+  const workersRss = () => {
+    let kb = 0;
+    const children = readFileSync(`/proc/${process.pid}/task/${process.pid}/children`, 'utf8');
+    for (const pid of children.split(' ').filter(Boolean)) {
+      try {
+        if (!readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('child.js')) continue;
+        kb += Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0);
+      } catch {
+        // Exited between the listing and the read.
+      }
+    }
+    return kb / 1024;
+  };
   const boxes = await Promise.all(Array.from({ length: concurrent }, () => open()));
   const file = concurrentFile;
   const bytes = file === 'empty.cjs' ? '' : readFileSync(join(gens, file));
@@ -137,16 +140,12 @@ if (concurrent > 0) {
   await Promise.all(boxes.map((b) => b.exec(file, { args })));
   let peakRss = 0;
   let peakOwn = 0;
-  let sampling = false;
-  const sampler = setInterval(() => {
-    peakOwn = Math.max(peakOwn, process.memoryUsage.rss());
-    if (sampling) return;
-    sampling = true;
-    void workersRss().then((mb) => {
-      peakRss = Math.max(peakRss, mb);
-      sampling = false;
-    });
-  }, 50);
+  const sampler = noSampler
+    ? undefined
+    : setInterval(() => {
+        peakOwn = Math.max(peakOwn, process.memoryUsage.rss());
+        peakRss = Math.max(peakRss, workersRss());
+      }, 50);
   const lat = [];
   let lost = 0;
   const rerunsBefore = poolReruns();
@@ -174,7 +173,7 @@ if (concurrent > 0) {
   const ownCpu = (cpu.user + cpu.system) / 1000;
   const reruns = poolReruns() - rerunsBefore;
   console.log(
-    `${concurrent} at once, ${file}, ${rounds} rounds: exec ${spread(lat)}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, workers' RSS peak ${peakRss.toFixed(0)} MiB, your RSS peak ${(peakOwn / MiB).toFixed(0)} MiB, your event loop busy ${(busy * 100).toFixed(0)} %, rounds ${ms(took)}, your main thread's CPU ${ms(ownCpu / lat.length)} per exec`,
+    `${concurrent} at once, ${file}, ${rounds} rounds: exec ${spread(lat)}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, ${noSampler ? 'RSS not sampled' : `workers' RSS peak ${peakRss.toFixed(0)} MiB, your RSS peak ${(peakOwn / MiB).toFixed(0)} MiB`}, your event loop busy ${(busy * 100).toFixed(0)} %, rounds ${ms(took)}, your main thread's CPU ${ms(ownCpu / lat.length)} per exec`,
   );
   await Promise.all(boxes.map((b) => b.destroy()));
   if (phases) {

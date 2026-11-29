@@ -6,7 +6,11 @@ import { openSync, writeSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { Socket } from 'node:net';
 
-const dir = new URL(import.meta.url).searchParams.get('dir');
+const params = new URL(import.meta.url).searchParams;
+const dir = params.get('dir');
+// `rss=1`: the worker's RSS at each exit frame, 200 ms later (its isolate disposed) and after a full
+// GC (`--expose-gc`, added by `consumer.mjs`) — what a finished run leaves (PR #500 review).
+const rss = params.get('rss') === '1';
 const fd = openSync(`${dir}/worker-${process.pid}.jsonl`, 'a');
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const tcpu = () => {
@@ -87,10 +91,24 @@ const write = Socket.prototype.write;
 Socket.prototype.write = function (data, encoding, cb) {
   if (this === process.stdout || this === process.stderr || !(data instanceof Uint8Array))
     return write.call(this, data, encoding, cb);
+  // `rss=1`: the worker keeps running to be sampled — its `retire` frame is held back (recorded).
+  if (rss && data.byteLength === 9 && data[4] === 5) {
+    emit(undefined, 'retire', { mib: Math.round(process.memoryUsage.rss() / 2 ** 20) });
+    return true;
+  }
   const kind = KINDS[data[4]];
   if (kind === undefined || data.byteLength < 9) return write.call(this, data, encoding, cb);
   const call = new DataView(data.buffer, data.byteOffset).getUint32(5);
   emit(call, `${kind}W`, { bytes: data.byteLength });
+  if (rss && kind === 'exit') {
+    const mib = () => Math.round(process.memoryUsage.rss() / 2 ** 20);
+    emit(call, 'rss', { at: 'exit frame', mib: mib() });
+    setTimeout(() => {
+      emit(call, 'rss', { at: '+200 ms', mib: mib() });
+      globalThis.gc?.();
+      emit(call, 'rss', { at: 'after gc()', mib: mib() });
+    }, 200);
+  }
   const done = typeof encoding === 'function' ? encoding : cb;
   return write.call(this, data, (error) => {
     emit(call, `${kind}F`);

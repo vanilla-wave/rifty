@@ -10,8 +10,13 @@
 import childProcess from 'node:child_process';
 import { registerHooks, syncBuiltinESMExports } from 'node:module';
 
-const dir = new URL(import.meta.url).searchParams.get('dir');
-const workerPreload = new URL(`./worker.mjs?dir=${encodeURIComponent(dir)}`, import.meta.url).href;
+const params = new URL(import.meta.url).searchParams;
+const dir = params.get('dir');
+const rss = params.get('rss') === '1';
+const workerPreload = new URL(
+  `./worker.mjs?dir=${encodeURIComponent(dir)}${rss ? '&rss=1' : ''}`,
+  import.meta.url,
+).href;
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const tcpu = () => {
   const u = process.threadCpuUsage();
@@ -129,7 +134,13 @@ childProcess.spawn = function (command, args, options, ...rest) {
   const child = spawn.call(
     this,
     command,
-    [...args.slice(0, entry), '--import', workerPreload, ...args.slice(entry)],
+    [
+      ...args.slice(0, entry),
+      ...(rss ? ['--expose-gc'] : []),
+      '--import',
+      workerPreload,
+      ...args.slice(entry),
+    ],
     options,
   );
   emit(undefined, 'spawn', { t0, pid: child.pid });
