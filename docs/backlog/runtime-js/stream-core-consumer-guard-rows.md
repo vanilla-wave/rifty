@@ -105,7 +105,8 @@ Mechanism — the carrier's (PR #467), not a new harness:
    one line per declared sub in declared order, values of one sub in event order; subs never span
    two event sources whose order Node does not fix (server vs client, stdout vs stderr vs `'exit'`); a
    row ends when each of its sources reached its terminal event. Its own deadline, one one-shot timer
-   (3 s, a child's or a Worker's 10 s), prints `<row>: TIMEOUT => <ms> ms, nothing for <subs>` — which
+   (3 s; a child's or a Worker's 10 s; named longer ones where Node itself needs it under load: stdin
+   `'end'` 10 s, two children in turn 30 s, a 16 MB read 20 s), prints `<row>: TIMEOUT => <ms> ms, nothing for <subs>` — which
    callback never came — and runs its cleanup (kill the child, close the socket), so a hang is a named
    red. What a row records after its line, a
    process warning and an uncaught error print one line each (`late: <row>: <sub>`, `warning: <name>`,
@@ -203,7 +204,7 @@ Proof that rows guard:
     `g-http` unread-response row (`1<=reads<=700 true` → `false`); the `pipeline(src, res)` callback after the
     response or with other arguments → its `g-http` row (pinned `args=1` until 8c); `ClientRequest`,
     `ServerResponse`, `process.stdout`, upgrade/`net` sockets accepted but never finishing → their
-    `finished` rows (`TIMEOUT`); a listener leak → the `warnings` row. → I7
+    `finished` rows (`TIMEOUT`); a listener leak would print a `warning:` key (no mutant run for it). → I7
 16. Timing: each program's whole outcome is stable — rifty ≥ 50/50 per host; Node ≥ 299/300
     sequential and ≥ 299/300 at 16 in parallel, per stdin configuration, on Linux (CI's OS). A key
     below that in Node is a declared race on every host: its observed values and frequencies; Node's
@@ -211,7 +212,8 @@ Proof that rows guard:
     not in rifty is a pin with an owner (a filed finding), never a race. No row pins ticks against
     promise jobs (PR #491's declared difference). → ADR-0575
 17. Every pin row has an owner: an existing item, or a finding filed through `rifty-to-backlog` in
-    this PR (a revealed undeclared gap also gets its compat row). → ADR-0575
+    this PR (a revealed undeclared gap also gets its compat row: `http.md`, `zlib.md`, `process.md`;
+    `crypto` has no matrix). → ADR-0575
 18. `runInRifty`'s failed run carries the stdout it printed (`RUN_STDOUT`, also out of the seeded
     Worker), with its own test (`run-in-rifty-failed-stdout.test.ts`); the runner's drain cap is not
     this unit's (the drain-cap PR's). → ADR-0575

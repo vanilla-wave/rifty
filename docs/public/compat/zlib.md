@@ -12,6 +12,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | `deflate` / `inflate` (async) | ⚠️ | `'deflate'` — RFC-1950 zlib-wrapped; both-direction wire-compat. `inflate` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end` |
 | `deflateRaw` / `inflateRaw` (async) | ⚠️ | `'deflate-raw'` — RFC-1951 raw; both-direction wire-compat. `inflateRaw` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end` |
 | `util.promisify(zlib.gzip)` | ✅ | Standard `(err, Buffer)` callback convention |
+| `createGzip()` stream with nothing else pending (in-process) | ⚠️ | The `CompressionStream` work holds no event-loop ref: in the in-process embedding the run ends before the pipeline's output (data loss); Workbench and SDK complete — backlog `runtime-js/zlib-gzip-stream-lost-output-at-exit`; row `g-gzip` «alone in the loop» (unit 8b) |
 | String / Buffer / TypedArray / ArrayBuffer input | ✅ | Normalised to bytes, utf-8 for strings |
 | `constants` / `codes` | ✅ | Full real Node table; legacy top-level aliases are non-enumerable; `codes` frozen (Node shape) |
 | `maxOutputLength` option | ✅ | Honored — output reader aborts early and throws `RangeError [ERR_BUFFER_TOO_LARGE]` (decompression-bomb guard, matches Node) |

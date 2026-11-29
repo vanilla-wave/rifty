@@ -310,6 +310,11 @@ const matrices = [
         '❌',
         "Present with Node's shape (subclassable, parity-pinned); `new Agent()` throws `NotImplementedError('node:http.Agent')` — no socket pool to manage (ADR-0464)",
       ],
+      [
+        'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
+        '⚠️',
+        "Hand-written `EventEmitter`s: a server `res` gets no `'close'` when the client aborts, `ClientRequest.destroy()` emits no `'close'`, a GET `req` nobody reads never ends, `addAbortSignal` on `res` throws `TypeError` and on `req.socket` `NotImplementedError`, an upgrade socket delivers no raw bytes or `'end'`; not `instanceof Stream` — backlog `net/http-objects-stream-lifecycle`; rows `g-http*` (unit 8b)",
+      ],
       ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
       ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],
     ],
@@ -361,6 +366,11 @@ const matrices = [
         "`'deflate-raw'` — RFC-1951 raw; both-direction wire-compat. `inflateRaw` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end`",
       ],
       ['`util.promisify(zlib.gzip)`', '✅', 'Standard `(err, Buffer)` callback convention'],
+      [
+        '`createGzip()` stream with nothing else pending (in-process)',
+        '⚠️',
+        "The `CompressionStream` work holds no event-loop ref: in the in-process embedding the run ends before the pipeline's output (data loss); Workbench and SDK complete — backlog `runtime-js/zlib-gzip-stream-lost-output-at-exit`; row `g-gzip` «alone in the loop» (unit 8b)",
+      ],
       [
         'String / Buffer / TypedArray / ArrayBuffer input',
         '✅',

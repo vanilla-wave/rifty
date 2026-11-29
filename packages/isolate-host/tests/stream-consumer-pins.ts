@@ -1065,56 +1065,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     },
   },
   sdk: {
-    'g-child-stdio': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'spawn echo: pipeline in and out: stdin => pipeline cb args=1 null\nspawn echo: pipeline in and out: stdout => end\nspawn echo: pipeline in and out: stderr => data e:4, finished args=1 null, end\nspawn echo: pipeline in and out: child => exit 0 null, close 0 null\nspawn echo: pipeline in and out: after close => stdin.destroyed=true, write cb Error:Cannot call write after a stream was destroyed\nchild.stdout.destroy(err) mid-run: stdout => data a, destroyed=true, error Error:boom, close\nchild.stdout.destroy(err) mid-run: child => exit 3 null, close 3 null\nchild.stdin.destroy() before a write: stdin => destroyed=true, close\nchild.stdin.destroy() before a write: child => (none)\nchild.stdin.destroy() before a write: TIMEOUT => 10000 ms, nothing for child\nspawn in a missing cwd: ended stdout: stdout => end, finished args=1 null\nspawn in a missing cwd: ended stdout: child => error ENOENT, close -2 null\nspawn in a missing cwd: ended stdout: TIMEOUT => 10000 ms, nothing for (every sub had a value)\nspawn kill -USR2 <own pid>: stdout => end\nspawn kill -USR2 <own pid>: child => close 1 null\nspawn kill -USR2 <own pid>: signal => (none)\nspawn kill -USR2 <own pid>: TIMEOUT => 10000 ms, nothing for signal\nspawn a missing command: stdout => end\nspawn a missing command: child => close 127 null\nspawn a missing command: TIMEOUT => 10000 ms, nothing for (every sub had a value)\nexec: buffered output: ok => none stdout="IN\\n" stderr="e:3"\nexec: buffered output: failing => code=2 killed=false stdout="partial" stderr="bad thing"\ninherited line\n\nspawn with stdio \'inherit\': child => stdout=null, close 0 null\nexecSync: ok => threw NotImplementedError\nexecSync: failing => status=undefined stderr="undefined" stdout="undefined"\nreadline over child.stdout: lines => one, two, three\nreadline over child.stdout: child => exit 0 null, close 0 null\nlate: child.stdin.destroy() before a write: child => close null SIGTERM\nlate: child.stdin.destroy() before a write: child => exit null SIGTERM\nlate: readline over child.stdout: lines => rl close\nlate: spawn echo: pipeline in and out: stdout => pipeline cb args=1 null body="X\\nY\\n"\ntail => done\n',
-        stderr: '',
-        output:
-          'echo.cjs sha256 a940efa7f30e1c3c8ae827ff72cdad41341ed15702a26553b481a5fd91e85407\nfail.cjs sha256 02898fa0adef91f0d8ca7e0b5792c93732b6d060e11e1934ca0d63b6deca2956\nhold.cjs sha256 fadffb24ce0efcb0335fd3eb358cb39a7b338710eb7a6ceac455cf64d174750f\nlines.cjs sha256 7733fcc636ec89ba5e81700d98da1ca9cdd88fbe7727ca466caeb03ea55c6e3d\nsay.cjs sha256 d107137fc7ab6ceac0a84b1002e969130148c48dcfe4f840c4b260aeb2d3e335\n',
-        status: 'exited',
-        worker: 'retained',
-        effects: { applied: 'yes', persistence: 'flushed' },
-        failure: null,
-      },
-      rows: {
-        'child.stdin.destroy() before a write: TIMEOUT': 'runtime-js/child-stdin-destroy-no-eof',
-        'child.stdin.destroy() before a write: child': 'runtime-js/child-stdin-destroy-no-eof',
-        'execSync: failing': 'runtime-js/exec-sync-failure-error-shape',
-        'execSync: ok': 'runtime-js/exec-sync-failure-error-shape',
-        'late: child.stdin.destroy() before a write: child':
-          'runtime-js/child-stdin-destroy-no-eof',
-        'late: child.stdin.destroy() before a write: child #2':
-          'runtime-js/child-stdin-destroy-no-eof',
-        'late: readline over child.stdout: lines':
-          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
-        'late: spawn echo: pipeline in and out: stdout':
-          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'readline over child.stdout: lines':
-          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
-        'spawn a missing command: TIMEOUT': 'runtime-js/same-realm-child-async-throw-ownership',
-        'spawn a missing command: child': 'runtime-js/same-realm-child-async-throw-ownership',
-        'spawn a missing command: stdout': 'runtime-js/same-realm-child-async-throw-ownership',
-        'spawn echo: pipeline in and out: after close':
-          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
-        'spawn echo: pipeline in and out: stderr':
-          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
-        'spawn echo: pipeline in and out: stdin':
-          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
-        'spawn echo: pipeline in and out: stdout':
-          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
-        'spawn in a missing cwd: ended stdout: TIMEOUT':
-          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
-        'spawn in a missing cwd: ended stdout: stdout':
-          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
-        'spawn kill -USR2 <own pid>: TIMEOUT': 'runtime-js/same-realm-child-async-throw-ownership',
-        'spawn kill -USR2 <own pid>: child': 'runtime-js/same-realm-child-async-throw-ownership',
-        'spawn kill -USR2 <own pid>: signal': 'runtime-js/same-realm-child-async-throw-ownership',
-        'spawn kill -USR2 <own pid>: stdout': 'runtime-js/same-realm-child-async-throw-ownership',
-      },
-    },
     'g-worker-stdio': {
       outcome: {
         exitCode: 0,
@@ -1336,7 +1286,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'process.stdout shape: shape => Stream:false Readable:false Writable:false isReadable:null isWritable:null finished:ok addAbortSignal:ok Readable.from:threw TypeError compose:threw ERR_INVALID_ARG_TYPE\nprocess.stderr shape: shape => Stream:false Readable:false Writable:false isReadable:null isWritable:null finished:ok addAbortSignal:ok Readable.from:threw TypeError compose:threw ERR_INVALID_ARG_TYPE\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, close\nprocess.stdin shape: shape => Stream:false Readable:false Writable:false isReadable:null isWritable:null finished:ok addAbortSignal:ok Readable.from:threw NotImplementedError compose:threw ERR_INVALID_ARG_TYPE\nfinished(process.stdin): cb => (none)\nfinished(process.stdin): TIMEOUT => 3000 ms, nothing for cb\ntail => done\n',
+          'process.stdout shape: shape => Stream:false Readable:false Writable:false isReadable:null isWritable:null finished:ok addAbortSignal:ok Readable.from:threw TypeError compose:threw ERR_INVALID_ARG_TYPE\nprocess.stderr shape: shape => Stream:false Readable:false Writable:false isReadable:null isWritable:null finished:ok addAbortSignal:ok Readable.from:threw TypeError compose:threw ERR_INVALID_ARG_TYPE\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, close\nprocess.stdin shape: shape => Stream:false Readable:false Writable:false isReadable:null isWritable:null finished:ok addAbortSignal:ok Readable.from:threw NotImplementedError compose:threw ERR_INVALID_ARG_TYPE\nfinished(process.stdin): cb => (none)\nfinished(process.stdin): TIMEOUT => 10000 ms, nothing for cb\ntail => done\n',
         stderr: '',
         output: null,
         status: 'exited',
@@ -1447,6 +1397,56 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
         'uncaught: TypeError:stream.on is not a function':
           "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+      },
+    },
+    'g-child-stdio': {
+      outcome: {
+        exitCode: 0,
+        stdout:
+          'spawn echo: pipeline in and out: stdin => pipeline cb args=1 null\nspawn echo: pipeline in and out: stdout => end\nspawn echo: pipeline in and out: stderr => data e:4, finished args=1 null, end\nspawn echo: pipeline in and out: child => exit 0 null, close 0 null\nspawn echo: pipeline in and out: after close => stdin.destroyed=true, write cb Error:Cannot call write after a stream was destroyed\nchild.stdout.destroy(err) mid-run: stdout => data a, destroyed=true, error Error:boom, close\nchild.stdout.destroy(err) mid-run: child => exit 3 null, close 3 null\nchild.stdin.destroy() before a write: stdin => destroyed=true, close\nchild.stdin.destroy() before a write: child => (none)\nchild.stdin.destroy() before a write: TIMEOUT => 10000 ms, nothing for child\nspawn in a missing cwd: ended stdout: stdout => end, finished args=1 null\nspawn in a missing cwd: ended stdout: child => error ENOENT, close -2 null\nspawn in a missing cwd: ended stdout: TIMEOUT => 10000 ms, nothing for (every sub had a value)\nspawn kill -USR2 <own pid>: stdout => end\nspawn kill -USR2 <own pid>: child => close 1 null\nspawn kill -USR2 <own pid>: signal => (none)\nspawn kill -USR2 <own pid>: TIMEOUT => 10000 ms, nothing for signal\nspawn a missing command: stdout => end\nspawn a missing command: child => close 127 null\nspawn a missing command: TIMEOUT => 10000 ms, nothing for (every sub had a value)\nexec: buffered output: ok => none stdout="IN\\n" stderr="e:3"\nexec: buffered output: failing => code=2 killed=false stdout="partial" stderr="bad thing"\ninherited line\n\nspawn with stdio \'inherit\': child => stdout=null, close 0 null\nexecSync: ok => threw NotImplementedError\nexecSync: failing => status=undefined stderr="undefined" stdout="undefined"\nreadline over child.stdout: lines => one, two, three\nreadline over child.stdout: child => exit 0 null, close 0 null\nlate: child.stdin.destroy() before a write: child => close null SIGTERM\nlate: child.stdin.destroy() before a write: child => exit null SIGTERM\nlate: readline over child.stdout: lines => rl close\nlate: spawn echo: pipeline in and out: stdout => pipeline cb args=1 null body="X\\nY\\n"\ntail => done\n',
+        stderr: '',
+        output:
+          'echo.cjs sha256 a940efa7f30e1c3c8ae827ff72cdad41341ed15702a26553b481a5fd91e85407\nfail.cjs sha256 02898fa0adef91f0d8ca7e0b5792c93732b6d060e11e1934ca0d63b6deca2956\nhold.cjs sha256 fadffb24ce0efcb0335fd3eb358cb39a7b338710eb7a6ceac455cf64d174750f\nlines.cjs sha256 7733fcc636ec89ba5e81700d98da1ca9cdd88fbe7727ca466caeb03ea55c6e3d\nsay.cjs sha256 d107137fc7ab6ceac0a84b1002e969130148c48dcfe4f840c4b260aeb2d3e335\n',
+        status: 'exited',
+        worker: 'retained',
+        effects: { applied: 'yes', persistence: 'flushed' },
+        failure: null,
+      },
+      rows: {
+        'child.stdin.destroy() before a write: TIMEOUT': 'runtime-js/child-stdin-destroy-no-eof',
+        'child.stdin.destroy() before a write: child': 'runtime-js/child-stdin-destroy-no-eof',
+        'execSync: failing': 'runtime-js/exec-sync-failure-error-shape',
+        'execSync: ok': 'runtime-js/exec-sync-failure-error-shape',
+        'late: child.stdin.destroy() before a write: child':
+          'runtime-js/child-stdin-destroy-no-eof',
+        'late: child.stdin.destroy() before a write: child #2':
+          'runtime-js/child-stdin-destroy-no-eof',
+        'late: readline over child.stdout: lines':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+        'late: spawn echo: pipeline in and out: stdout':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+        order: 'follows the owned row keys of this program (rows added, missing or moved)',
+        'readline over child.stdout: lines':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+        'spawn a missing command: TIMEOUT': 'runtime-js/same-realm-child-async-throw-ownership',
+        'spawn a missing command: child': 'runtime-js/same-realm-child-async-throw-ownership',
+        'spawn a missing command: stdout': 'runtime-js/same-realm-child-async-throw-ownership',
+        'spawn echo: pipeline in and out: after close':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+        'spawn echo: pipeline in and out: stderr':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+        'spawn echo: pipeline in and out: stdin':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+        'spawn echo: pipeline in and out: stdout':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+        'spawn in a missing cwd: ended stdout: TIMEOUT':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+        'spawn in a missing cwd: ended stdout: stdout':
+          "8c (Node's stream core: callback arguments, autoDestroy 'close', error codes, Stream chain, web streams; map 8c, I1/I3/I7)",
+        'spawn kill -USR2 <own pid>: TIMEOUT': 'runtime-js/same-realm-child-async-throw-ownership',
+        'spawn kill -USR2 <own pid>: child': 'runtime-js/same-realm-child-async-throw-ownership',
+        'spawn kill -USR2 <own pid>: signal': 'runtime-js/same-realm-child-async-throw-ownership',
+        'spawn kill -USR2 <own pid>: stdout': 'runtime-js/same-realm-child-async-throw-ownership',
       },
     },
   },
