@@ -202,6 +202,16 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    absent keys stay 8c's floor row; `SymbolDispose`/`SymbolAsyncDispose` there follow PR #482's rule
    (Node v20's `Symbol.for('nodejs.dispose')`), no second rule here. When the shared primordials of
    `toolchain-build/node-source-generators-one-pipeline` land, 8a imports them and drops its copy.
+
+   2026-11-29 (8a, review round 4): one core per active process. The core's `process` is the active
+   rifty `NodeProcess` itself (ADR-0458: resolved uncached through the registry at each
+   `nodeStreamModule` read; the cores kept in a `SafeWeakMap` keyed by that object), as in Node, where
+   each process has its own core: member call sites (`process.nextTick(…)`) get the process as their
+   receiver, unbound ones (deprecate's `emitWarning(…)`) none, a throw propagates; no forwarding layer
+   is left to differ. A same-realm child gets its own core while it is active (cost: one core
+   evaluation per such child, 8c measures it). Two capture moments: JS intrinsics and Node's
+   primordials at module evaluation; host-provided globals (`HOST_GLOBALS`) and the rifty members
+   re-bound as Node internals at the first core creation (after a host's install, before guest code).
 3. `fs.ReadStream`/`fs.WriteStream` read and write through fds on every host. This replaces
    ADR-0020's «`createReadStream` rebuilds on `Vfs.openReadable`». The condition: positional fd I/O
    by range (map 4b/4c).

@@ -1,18 +1,22 @@
 // Mutation runner of the stream-core bindings rifty writes (io streams/node/bindings.ts; the
 // primordials are Node's own file): every binding of bindings-vs-node.mts's table swapped, one at a
-// time, for the wrong forms of its kind (live read, `instanceof` brand, a sibling type accepted,
-// wrong receiver, deferred call, independent copy, no-op, wrong name/length, …), each run in a child
-// of that probe; a mutant it prints `[]` for survives. On demand, not a CI lane.
-// usage: node --import tsx mutate-bindings.mts [--parts N] [--lock FILE]
-//   runs the mutants in N parts, each a child (under `flock FILE` when given), and writes
+// time, for the wrong forms of its kind (live read, `instanceof` brand, a sibling type accepted, the
+// empty one rejected, independent copy, no-op, wrong name/length, …), plus source-level
+// regressions of bindings.ts (`SOURCE`: primordials, capture moment, one core per process); each run in a child of
+// that probe; a mutant it prints `[]` for survives. On demand, not a CI lane.
+// usage: node --import tsx mutate-bindings.mts [--lock FILE] [--lock-wait S] [--part-minutes M]
+//          [--unlocked-on-timeout]
+//   runs the mutants in parts of at most M minutes (default 12), each a child under
+//   `flock -w S FILE` (default 900 s) when --lock is given; a lock not taken in S seconds stops the
+//   run (exit 2), or with --unlocked-on-timeout runs that part unlocked and records the load. Writes
 //   bindings-mutants.txt; exit 1 on a survivor or a stale declaration.
-//   (internal: --part I/N --out FILE runs part I and writes its rows as JSON)
+//   (internal: --from K --until MS --out FILE runs mutants from K until MS and writes its rows)
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Probe } from './bindings-vs-node.mts';
 
 // Captured before the probe patches anything: a form's only live read is its defect.
@@ -24,6 +28,22 @@ const ObjectToString = Object.prototype.toString;
 const ArrayBufferSlice = ArrayBuffer.prototype.slice;
 const WeakMapCtor = WeakMap;
 const queueMicrotaskCaptured = queueMicrotask;
+// A form's value is made when the core first reads its id, under the probe's guest patch: only
+// these, captured now, so the form's own construction reads nothing live.
+const SymbolCtor = Symbol;
+const SymbolFor = Symbol.for;
+const SymbolHasInstance: typeof Symbol.hasInstance = Symbol.hasInstance;
+const symbolDescription = getOwnPropertyDescriptor(Symbol.prototype, 'description')?.get as F;
+const typedArrayLength = getOwnPropertyDescriptor(
+  getPrototypeOf(Uint8Array.prototype) as object,
+  'length',
+)?.get as F;
+const { keys: ObjectKeys } = Object;
+const Uint8ArrayCtor = Uint8Array;
+const Uint32ArrayCtor = Uint32Array;
+const Int32ArrayCtor = Int32Array;
+const descriptionOf = (o: unknown) => ReflectApply(symbolDescription, o, []) as string;
+const lengthOf = (o: unknown) => ReflectApply(typedArrayLength, o, []) as number;
 const g = globalThis as unknown as Record<string, Record<PropertyKey, unknown>>;
 
 type F = (...a: unknown[]) => unknown;
@@ -40,7 +60,6 @@ interface Bindings {
   readonly primordials: Mod;
   readonly internalBinding: (id: string) => unknown;
   readonly bind: (id: string) => unknown;
-  readonly process: Mod;
 }
 /** A replacement: computed once (when the core first reads it), or a getter read each time. */
 type Rep =
@@ -76,6 +95,22 @@ function wrap(o: F): F {
 
 /** Brand checks: the constructors an `instanceof` form tests, the tags, a sibling, the brand read. */
 const tagOf = (v: unknown) => ReflectApply(ObjectToString, v, []) as string;
+const SIZES = [
+  getOwnPropertyDescriptor(getPrototypeOf(Uint8Array.prototype) as object, 'byteLength')?.get,
+  getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get,
+  getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get,
+  getOwnPropertyDescriptor(SharedArrayBuffer.prototype, 'byteLength')?.get,
+  getOwnPropertyDescriptor(Blob.prototype, 'size')?.get,
+] as F[];
+/** The byte length or size a captured getter reads; undefined for a value of none. */
+const sizeOf = (v: unknown): unknown => {
+  for (let i = 0; i < SIZES.length; i++) {
+    try {
+      return ReflectApply(SIZES[i] as F, v, []);
+    } catch {}
+  }
+  return undefined;
+};
 const liveGet = (ctor: string, key: PropertyKey, v: unknown) => {
   try {
     (getOwnPropertyDescriptor((g[ctor] as Mod).prototype as object, key)?.get as F).call(v);
@@ -89,6 +124,8 @@ interface Brand {
   readonly tags: readonly string[];
   /** A neighbour type a wrong check also accepts (review round 3: `Uint8ClampedArray`). */
   readonly sibling: string;
+  /** Its kinds have a size: a wrong check rejects the empty one (review round 4). */
+  readonly sized: boolean;
   readonly live: (v: unknown) => boolean;
 }
 const BRANDS: Record<string, Brand> = {
@@ -96,12 +133,14 @@ const BRANDS: Record<string, Brand> = {
     ctors: ['Blob'],
     tags: ['Blob'],
     sibling: 'ReadableStream',
+    sized: true,
     live: (v) => liveGet('Blob', 'size', v),
   },
   isUint8Array: {
     ctors: ['Uint8Array'],
     tags: ['Uint8Array'],
     sibling: 'Uint8ClampedArray',
+    sized: true,
     live: (v) =>
       ReflectApply(
         getOwnPropertyDescriptor(
@@ -116,6 +155,7 @@ const BRANDS: Record<string, Brand> = {
     ctors: ['ArrayBuffer', 'SharedArrayBuffer'],
     tags: ['ArrayBuffer', 'SharedArrayBuffer'],
     sibling: 'DataView',
+    sized: true,
     live: (v) =>
       liveGet('ArrayBuffer', 'byteLength', v) || liveGet('SharedArrayBuffer', 'byteLength', v),
   },
@@ -123,12 +163,14 @@ const BRANDS: Record<string, Brand> = {
     ctors: ['ReadableStream'],
     tags: ['ReadableStream'],
     sibling: 'TransformStream',
+    sized: false,
     live: (v) => liveGet('ReadableStream', 'locked', v),
   },
   isWritableStream: {
     ctors: ['WritableStream'],
     tags: ['WritableStream'],
     sibling: 'TransformStream',
+    sized: false,
     live: (v) => liveGet('WritableStream', 'locked', v),
   },
 };
@@ -164,6 +206,13 @@ function brandForms(member: string): Forms {
       shaped((v: unknown) => (o as F)(v) === true || tagOf(v) === sibling, o),
     ),
     'live-brand': val((o) => shaped((v: unknown) => b.live(v), o)),
+    ...(b.sized
+      ? {
+          'rejects-empty': val((o) =>
+            shaped((v: unknown) => (o as F)(v) === true && sizeOf(v) !== 0, o),
+          ),
+        }
+      : {}),
     // Review round 3: `branded()`'s catch path reads `WeakMap.prototype.get` live.
     'catch-reads-live': val((o) => {
       const seen = new WeakMapCtor<object, boolean>();
@@ -239,11 +288,14 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
   if (p.brand) Object.assign(forms, brandForms(member));
   if (p.symbol)
     Object.assign(forms, {
-      registered: val((o) => Symbol.for((o as symbol).description ?? '')),
-      renamed: val((o) => Symbol(`${(o as symbol).description}_`)),
+      registered: val((o) => SymbolFor(descriptionOf(o))),
+      renamed: val((o) => SymbolCtor(`${descriptionOf(o)}_`)),
       shared: val((o, holder) => {
-        for (const k of ownKeys(holder))
-          if (typeof holder[k] === 'symbol' && holder[k] !== o) return holder[k];
+        const ks = ownKeys(holder);
+        for (let i = 0; i < ks.length; i++) {
+          const v = holder[ks[i] as PropertyKey];
+          if (typeof v === 'symbol' && v !== o) return v;
+        }
         throw new Error(`${key}: no other symbol`);
       }),
       undefined: val(() => undefined),
@@ -252,20 +304,26 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
   if (p.data === 'table')
     Object.assign(forms, {
       'missing-key': val((o) => {
-        const c = { ...(o as Mod) };
-        delete c[Object.keys(c).at(-1) as string];
+        const ks = ObjectKeys(o as Mod);
+        const c: Mod = {};
+        for (let i = 0; i < ks.length - 1; i++) c[ks[i] as string] = (o as Mod)[ks[i] as string];
         return c;
       }),
-      reordered: val((o) => Object.fromEntries(Object.entries(o as Mod).reverse())),
+      reordered: val((o) => {
+        const ks = ObjectKeys(o as Mod);
+        const c: Mod = {};
+        for (let i = ks.length - 1; i >= 0; i--) c[ks[i] as string] = (o as Mod)[ks[i] as string];
+        return c;
+      }),
     });
   if (p.data === 'state')
     Object.assign(forms, {
-      Uint32Array: val((o) => new Uint32Array((o as Int32Array).length)),
-      longer: val((o) => new Int32Array((o as Int32Array).length + 1)),
+      Uint32Array: val((o) => new Uint32ArrayCtor(lengthOf(o))),
+      longer: val((o) => new Int32ArrayCtor(lengthOf(o) + 1)),
     });
   if (member === 'FastBuffer')
     Object.assign(forms, {
-      Uint8Array: val(() => Uint8Array),
+      Uint8Array: val(() => Uint8ArrayCtor),
       // Review round 3: an equal view on an independent copy of the buffer.
       'independent-copy': val((o) => {
         const B = o as new (...a: unknown[]) => Uint8Array;
@@ -290,7 +348,7 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
     forms['matches-all'] = val((o) =>
       shaped(
         class {
-          static [Symbol.hasInstance]() {
+          static [SymbolHasInstance]() {
             return true;
           }
           constructor() {
@@ -308,93 +366,10 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
   if (Object.keys(forms).length === 0) throw new Error(`no mutant forms for ${key}`);
   return forms;
 }
-function processForms(member: string, p: Probe, ctx: Ctx): Forms {
-  const active = () => ctx.readBuiltinUncached('process') as Mod;
-  if (p.process === 'call')
-    return {
-      'captured-member': val((o) => {
-        let proc: Mod | undefined;
-        let f: F | undefined;
-        return shaped((...a: unknown[]) => {
-          if (f === undefined) {
-            proc = active();
-            f = proc[member] as F;
-          }
-          return ReflectApply(f, proc, a);
-        }, o);
-      }),
-      'cached-process': val((o) => {
-        let proc: Mod | undefined;
-        return shaped((...a: unknown[]) => {
-          proc ??= active();
-          return ReflectApply(proc[member] as F, proc, a);
-        }, o);
-      }),
-      'live-apply': val((o) =>
-        shaped((...a: unknown[]) => {
-          const proc = active();
-          return (proc[member] as F).apply(proc, a);
-        }, o),
-      ),
-      // Review round 3: the wrong receiver.
-      'receiver-undefined': val((o) =>
-        shaped((...a: unknown[]) => ReflectApply(active()[member] as F, undefined, a), o),
-      ),
-      'receiver-binding': val((o, holder) =>
-        shaped((...a: unknown[]) => ReflectApply(active()[member] as F, holder, a), o),
-      ),
-      // A call one microtask later (captured `queueMicrotask`).
-      deferred: val((o) =>
-        shaped((...a: unknown[]) => {
-          const proc = active();
-          queueMicrotaskCaptured(() => ReflectApply(proc[member] as F, proc, a));
-        }, o),
-      ),
-      // The bindings before N5: rest parameters, length 0.
-      'length-0': val((o) =>
-        shaped(
-          (...a: unknown[]) => {
-            const proc = active();
-            return ReflectApply(proc[member] as F, proc, a);
-          },
-          o,
-          undefined,
-          0,
-        ),
-      ),
-      noop: val((o) => shaped(() => undefined, o)),
-      name: val((o) => shaped(wrap(o as F), o, 'x')),
-    };
-  if (p.process === 'read') {
-    let done = false;
-    let captured: unknown;
-    let proc: Mod | undefined;
-    return {
-      undefined: { get: () => undefined },
-      captured: {
-        get: () => {
-          if (!done) {
-            captured = active()[member];
-            done = true;
-          }
-          return captured;
-        },
-      },
-      'cached-process': {
-        get: () => {
-          proc ??= active();
-          return proc[member];
-        },
-      },
-    };
-  }
-  throw new Error(`no mutant forms for process.${member}`);
-}
 const parse = (key: string) =>
   /^(\w+)(?:\(([^)]*)\))?\.?(.*)$/.exec(key) as unknown as [string, string, string, string];
 function formsOf(e: Entry, ctx: Ctx): Forms {
   const [, kind, , member] = parse(e.key);
-  if (kind === 'process') return processForms(member, e.probe, ctx);
   return memberForms(e.key, member, e.probe, ctx);
 }
 const NO_CTX: Ctx = { loadBuiltin: () => null, readBuiltinUncached: () => null };
@@ -415,7 +390,10 @@ export function applyMutant(
   const cut = id.lastIndexOf('~');
   const key = id.slice(0, cut);
   const entry = entries.find((e) => e.key === key);
-  const rep = entry && formsOf(entry, ctx)[id.slice(cut + 1)];
+  const form = id.slice(cut + 1);
+  // A control: the substitution path with the binding unchanged (it must survive).
+  const unchanged: Rep = val((o) => o);
+  const rep = entry && (form === 'control' ? unchanged : formsOf(entry, ctx)[form]);
   if (rep === undefined) throw new Error(`no mutant ${id}`);
   const [, kind, mod, member] = parse(key);
   const put = (target: object, holder: Mod, k: string) => {
@@ -430,12 +408,18 @@ export function applyMutant(
           };
     if (!defineProperty(target, k, d)) throw new Error(`${id}: ${k} not replaceable`);
   };
-  const copy = (o: Mod) => create(getPrototypeOf(o), getOwnPropertyDescriptors(o)) as Mod;
-  if (kind === 'process') {
-    const p = copy(b.process);
-    put(p, b.process, member);
-    return { ...b, process: p };
-  }
+  /** `o`'s own properties on a fresh, unfrozen object (one of them is then replaced). */
+  const copy = (o: Mod) => {
+    const c = create(getPrototypeOf(o)) as Mod;
+    const ds = getOwnPropertyDescriptors(o);
+    // An index loop: the core's first read runs under the guest patch (no array iterator here).
+    const ks = ownKeys(ds);
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i] as string;
+      defineProperty(c, k, { ...ds[k], configurable: true });
+    }
+    return c;
+  };
   // A table entry: replaced when the core first reads that id.
   const orig = kind === 'bind' ? b.bind : b.internalBinding;
   let made: { v: unknown } | undefined;
@@ -466,6 +450,88 @@ interface Row {
   readonly by?: string;
 }
 const here = dirname(fileURLToPath(import.meta.url));
+const repo = join(here, '../../..');
+const BINDINGS_TS = join(repo, 'packages/io/src/streams/node/bindings.ts');
+/** A source-level change of bindings.ts: `[pattern, replacement]` pairs, each pattern present once. */
+type Edit = readonly [string, string];
+const REBUILT = `import nodePrimordials from './generated/primordials.js';
+const primordials: Readonly<Record<string, unknown>> = (() => {
+  const p: Record<string, unknown> = {};
+  nodePrimordials(undefined, p);
+  return p;
+})();`;
+const PRIMORDIALS_IMPORT = "import { primordials } from './generated/primordials.js';";
+/**
+ * Regressions no module-level substitution can express (review round 4): the core created over a
+ * same-shaped rebuild of the primordials (S2), one whose `SafePromisePrototypeFinally` swallows a
+ * callback's throw (S2), the host's classes captured at load (S3).
+ */
+const SOURCE: Record<string, readonly Edit[]> = {
+  'source~primordials-rebuilt': [[PRIMORDIALS_IMPORT, REBUILT]],
+  'source~primordials-rebuilt-finally-swallows': [
+    [
+      PRIMORDIALS_IMPORT,
+      `import nodePrimordials from './generated/primordials.js';
+const primordials: Readonly<Record<string, unknown>> = (() => {
+  const built: Record<string, unknown> = {};
+  nodePrimordials(undefined, built);
+  const p: Record<PropertyKey, unknown> = Object.create(null);
+  for (const k of Reflect.ownKeys(built)) p[k] = built[k];
+  const finallyOf = built.SafePromisePrototypeFinally as (a: unknown, f: () => void) => unknown;
+  p.SafePromisePrototypeFinally = (a: unknown, f: () => void) =>
+    finallyOf(a, () => {
+      try {
+        f();
+      } catch {}
+    });
+  return Object.freeze(p) as Record<string, unknown>;
+})();`,
+    ],
+  ],
+  'source~host-at-load': [
+    [
+      'let hostAtCreation: ReturnType<typeof captureHost> | undefined;',
+      'let hostAtCreation: ReturnType<typeof captureHost> | undefined = captureHost();',
+    ],
+    ['    hostAtCreation = captureHost();\n', ''],
+  ],
+  // Review round 4, the `process` decision: one core per realm, with the first process.
+  'source~stale-process': [
+    ['  let load = cores.get(p);', '  let load = cores.get(cores);'],
+    ['    cores.set(p, load);', '    cores.set(cores, load);'],
+  ],
+  // A forwarding object as the core's `process` (round 4's getters, any Proxy).
+  'source~forwarding-object': [
+    [
+      'createNodeStreamCore(b.primordials, b.internalBinding, b.bind, p)',
+      'createNodeStreamCore(b.primordials, b.internalBinding, b.bind, new Proxy({}, { get: (_t, k) => active()[k as string] }))',
+    ],
+  ],
+  // The cores keyed by the pid (every same-realm `NodeProcess` is pid 1), not the process.
+  'source~cores-keyed-by-pid': [
+    [
+      'const cores = /* @__PURE__ */ new SafeWeakMap<object, (id: string) => unknown>();',
+      'const cores = new Map<unknown, (id: string) => unknown>();',
+    ],
+    ['  let load = cores.get(p);', '  let load = cores.get(p.pid);'],
+    ['    cores.set(p, load);', '    cores.set(p.pid, load);'],
+  ],
+};
+/** bindings.ts with `edits`, its relative imports made absolute, in `dir`. */
+function writeSource(id: string, dir: string): string {
+  let text = readFileSync(BINDINGS_TS, 'utf8');
+  for (const [from, to] of SOURCE[id] ?? []) {
+    if (text.split(from).length !== 2) throw new Error(`${id}: pattern not found once: ${from}`);
+    text = text.replace(from, to);
+  }
+  text = text.replace(
+    /from '(\.\.?\/[^']+)'/g,
+    (_, rel: string) => `from '${pathToFileURL(resolve(dirname(BINDINGS_TS), rel)).href}'`,
+  );
+  const file = join(dir, `${id.replace(/\W/g, '_')}.mts`);
+  writeFileSync(file, text);
+  return file;
+}
 const tsx = createRequire(import.meta.url).resolve('tsx');
 const probe = (...args: string[]) =>
   spawnSync(
@@ -477,99 +543,160 @@ const arg = (name: string) => {
   const i = process.argv.indexOf(name);
   return i < 0 ? undefined : process.argv[i + 1];
 };
-const listMutants = () => {
+/**
+ * Controls: one per substitution path (a member of `bind`, of `internalBinding`, a whole rifty
+ * module), the binding unchanged. One killed means the runner's own machinery
+ * (not the form) is what a probe sees.
+ */
+const CONTROLS = [
+  'bind(internal/blob).isBlob~control',
+  'internalBinding(uv).UV_EOF~control',
+  'bind(buffer)~control',
+];
+const listMutants = (): string[] => {
   const listed = probe('--list');
   if (listed.status !== 0) throw new Error(listed.stderr);
-  return JSON.parse(listed.stdout) as { id: string; key: string; form: string }[];
+  return [
+    ...(JSON.parse(listed.stdout) as { id: string }[]).map((m) => m.id),
+    ...Object.keys(SOURCE),
+    ...CONTROLS,
+  ];
 };
-/** Part `i` of `n`: every n-th mutant from the i-th, each in its own probe child. */
-const runPart = (i: number, n: number): Row[] =>
-  listMutants()
-    .filter((_, k) => k % n === i - 1)
-    .map((m) => {
-      const r = probe('--mutant', m.id);
-      if (r.status !== 0) {
-        const line = r.stderr.split('\n').find((l) => /Error/.test(l));
-        return { id: m.id, by: `exit ${r.status}: ${line}` };
-      }
-      if (r.stdout !== '[]') return { id: m.id, by: (JSON.parse(r.stdout) as string[])[0] };
-      return { id: m.id };
-    });
+function runOne(id: string, dir: string): Row {
+  const r = id in SOURCE ? probe('--bindings', writeSource(id, dir)) : probe('--mutant', id);
+  if (r.status !== 0) {
+    const line = r.stderr.split('\n').find((l) => /Error/.test(l));
+    return { id, by: `exit ${r.status}: ${line}` };
+  }
+  if (r.stdout !== '[]') return { id, by: (JSON.parse(r.stdout) as string[])[0] };
+  return { id };
+}
+const loadavg = () => {
+  try {
+    return readFileSync('/proc/loadavg', 'utf8').trim();
+  } catch {
+    return 'unknown';
+  }
+};
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const part = arg('--part');
-  if (part !== undefined) {
-    const [i, n] = part.split('/').map(Number) as [number, number];
-    writeFileSync(arg('--out') as string, JSON.stringify(runPart(i, n)));
+  const from = arg('--from');
+  if (from !== undefined) {
+    // A part: mutants from `from` until the deadline, at least one.
+    const ids = listMutants();
+    const until = Number(arg('--until'));
+    const dir = mkdtempSync(join(tmpdir(), 'rifty-mutant-src-'));
+    const rows: Row[] = [];
+    let k = Number(from);
+    do rows.push(runOne(ids[k++] as string, dir));
+    while (k < ids.length && Date.now() < until);
+    writeFileSync(arg('--out') as string, JSON.stringify({ rows, next: k }));
     process.exit(0);
   }
   const base = probe();
   if (base.status !== 0 || base.stdout !== '[]')
     throw new Error(`the unmutated bindings differ: ${base.stdout}${base.stderr}`);
-  const parts = Number(arg('--parts') ?? '1');
   const lock = arg('--lock');
+  const wait = Number(arg('--lock-wait') ?? '900');
+  const minutes = Number(arg('--part-minutes') ?? '12');
+  const unlockedOnTimeout = process.argv.includes('--unlocked-on-timeout');
+  const ids = listMutants();
   const dir = mkdtempSync(join(tmpdir(), 'rifty-mutants-'));
+  const self = [process.execPath, '--import', tsx, fileURLToPath(import.meta.url)];
   const results: Row[] = [];
-  for (let i = 1; i <= parts; i++) {
-    const out = join(dir, `${i}.json`);
-    const self = [process.execPath, '--import', tsx, fileURLToPath(import.meta.url)];
-    const cmd = [
-      ...(lock ? ['flock', lock] : []),
-      ...self,
-      '--part',
-      `${i}/${parts}`,
-      '--out',
-      out,
-    ];
-    const r = spawnSync(cmd[0] as string, cmd.slice(1), { stdio: 'inherit' });
-    if (r.status !== 0) throw new Error(`part ${i}/${parts} exited ${r.status}`);
-    results.push(...(JSON.parse(readFileSync(out, 'utf8')) as Row[]));
-    process.stdout.write(`part ${i}/${parts}: ${results.length} mutants run\n`);
+  const unlocked: string[] = [];
+  let parts = 0;
+  for (let k = 0; k < ids.length; ) {
+    const out = join(dir, `${++parts}.json`);
+    // The deadline starts when the part holds the lock (`date` inside it).
+    const part = [...self, '--from', String(k), '--out', out, '--until'];
+    const budget = minutes * 60_000;
+    const run = (locked: boolean) => {
+      const cmd = locked
+        ? [
+            'flock',
+            '-w',
+            String(wait),
+            '-E',
+            '75',
+            lock as string,
+            'sh',
+            '-c',
+            `exec "$@" $(( $(date +%s%3N) + ${budget} ))`,
+            'part',
+            ...part,
+          ]
+        : ['sh', '-c', `exec "$@" $(( $(date +%s%3N) + ${budget} ))`, 'part', ...part];
+      return spawnSync(cmd[0] as string, cmd.slice(1), { stdio: 'inherit' }).status;
+    };
+    let status = run(lock !== undefined);
+    if (status === 75) {
+      const msg = `part ${parts}: ${lock} not taken in ${wait} s (load ${loadavg()})`;
+      if (!unlockedOnTimeout) {
+        process.stderr.write(`${msg}; stopped (--unlocked-on-timeout runs it unlocked)\n`);
+        process.exit(2);
+      }
+      process.stderr.write(`${msg}; running unlocked\n`);
+      unlocked.push(`part ${parts} unlocked, load ${loadavg()}`);
+      status = run(false);
+    }
+    if (status !== 0) throw new Error(`part ${parts} exited ${status}`);
+    const { rows, next } = JSON.parse(readFileSync(out, 'utf8')) as { rows: Row[]; next: number };
+    results.push(...rows);
+    k = next;
+    process.stdout.write(`part ${parts}: ${k}/${ids.length} mutants run\n`);
   }
-  const mutants = listMutants();
   const byId = new Map(results.map((r) => [r.id, r]));
-  const rows: string[] = [];
+  const lines: string[] = [];
   const bad: string[] = [];
   let killed = 0;
   let declared = 0;
-  for (const m of mutants) {
-    const r = byId.get(m.id);
-    const reason = DECLARED[m.id];
-    if (r === undefined) {
-      bad.push(m.id);
-      rows.push(`NOT RUN   ${m.id}`);
+  let controls = 0;
+  for (const id of ids) {
+    const r = byId.get(id);
+    const reason = DECLARED[id];
+    if (CONTROLS.includes(id)) {
+      if (r?.by === undefined && r !== undefined) controls++;
+      else bad.push(id);
+      lines.push(
+        `${r?.by === undefined ? 'control  ' : 'CONTROL KILLED'} ${id}${r?.by ? `  by  ${r.by}` : ''}`,
+      );
+    } else if (r === undefined) {
+      bad.push(id);
+      lines.push(`NOT RUN   ${id}`);
     } else if (r.by !== undefined && reason === undefined) {
       killed++;
-      rows.push(`killed    ${m.id}  by  ${r.by.slice(0, 160)}`);
+      lines.push(`killed    ${id}  by  ${r.by.slice(0, 160)}`);
     } else if (r.by === undefined && reason !== undefined) {
       declared++;
-      rows.push(`declared  ${m.id}  ${reason}`);
+      lines.push(`declared  ${id}  ${reason}`);
     } else {
-      bad.push(m.id);
-      rows.push(
-        `${r.by === undefined ? 'SURVIVED' : 'STALE    '} ${m.id}${r.by ? `  by  ${r.by}` : ''}`,
+      bad.push(id);
+      lines.push(
+        `${r.by === undefined ? 'SURVIVED' : 'STALE    '} ${id}${r.by ? `  by  ${r.by}` : ''}`,
       );
     }
   }
   for (const id of Object.keys(DECLARED))
-    if (!mutants.some((m) => m.id === id)) bad.push(`declared, not generated: ${id}`);
+    if (!ids.includes(id)) bad.push(`declared, not generated: ${id}`);
   const head = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync(
     'git',
     ['status', '--porcelain', '--', 'packages/io/src/streams/node', here],
-    { encoding: 'utf8', cwd: join(here, '../../..') },
+    { encoding: 'utf8', cwd: repo },
   ).trim();
   writeFileSync(
     join(here, 'bindings-mutants.txt'),
     [
       '# mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind',
-      `# node ${process.version}, ${new Date().toISOString().slice(0, 10)}, HEAD ${head}${dirty ? ' + working tree' : ''}, ${parts} part(s)`,
-      `# generated ${mutants.length}, killed ${killed}, declared ${declared}, survived or stale ${bad.length}`,
-      ...rows,
+      `# node ${process.version}, ${new Date().toISOString().slice(0, 10)}, HEAD ${head}${dirty ? ' + working tree' : ''}, ${parts} part(s) of at most ${minutes} min${lock ? ` under ${lock}` : ''}`,
+      ...unlocked.map((u) => `# ${u}`),
+      `# generated ${ids.length - CONTROLS.length}, killed ${killed}, declared ${declared}, survived or stale ${bad.length}; controls ${controls}/${CONTROLS.length} unchanged`,
+      ...lines,
       '',
     ].join('\n'),
   );
   process.stdout.write(
-    `generated ${mutants.length}, killed ${killed}, declared ${declared}, bad ${bad.length}\n`,
+    `generated ${ids.length - CONTROLS.length}, killed ${killed}, declared ${declared}, controls ${controls}/${CONTROLS.length}, bad ${bad.length}\n`,
   );
   if (bad.length > 0) {
     process.stdout.write(`${bad.join('\n')}\n`);

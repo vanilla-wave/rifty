@@ -1,9 +1,9 @@
-// In a Node child with --expose-internals: rifty's stream-core bindings (io streams/node/bindings.ts)
-// against Node's own, printed as JSON for node-stream-bindings.test.ts.
+// In a Node child with --expose-internals: the stream core's primordials (io streams/node/generated)
+// and binding data against Node's own, printed as JSON for node-stream-bindings.test.ts.
 import { createRequire } from 'node:module';
-import { primordials } from '../../src/streams/node/bindings.ts';
 import { PRIMORDIALS } from '../../src/streams/node/generated/node-streams.js';
-import nodePrimordials from '../../src/streams/node/generated/primordials.js';
+// The object the bindings hand the core (bindings-vs-node.mts observes that it reaches it).
+import nodePrimordials, { primordials } from '../../src/streams/node/generated/primordials.js';
 
 const require = createRequire(import.meta.url);
 const emitWarning = process.emitWarning;
@@ -27,7 +27,7 @@ const rows = (PRIMORDIALS as readonly string[]).map((n) => {
     node: shape(b),
   };
 });
-// Node's file run again now: the bindings' object must be what it builds (keys in order, shapes).
+// Node's file run again now: the module's object must be what it builds (keys in order, shapes).
 const fresh: Record<string, unknown> = {};
 nodePrimordials(undefined, fresh);
 const keys = (o: object) => Reflect.ownKeys(o).map(String);

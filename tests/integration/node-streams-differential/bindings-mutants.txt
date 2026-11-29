@@ -1,6 +1,7 @@
 # mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind
-# node v24.16.0, 2026-11-29, HEAD 60da04442, 3 part(s)
-# generated 230, killed 230, declared 0, survived or stale 0
+# node v24.16.0, 2026-11-29, HEAD f39458e5c + working tree, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
+# part 1 unlocked, load 7.38 7.05 6.44 6/1141 2101995
+# generated 209, killed 209, declared 0, survived or stale 0; controls 3/3 unchanged
 killed    bind(async_hooks)~other-module  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~fresh-copy  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~undefined  by  bind(async_hooks): not the registry's module
@@ -35,12 +36,13 @@ killed    bind(internal/blob).isBlob~live-instanceof  by  bind(internal/blob).is
 killed    bind(internal/blob).isBlob~tag  by  bind(internal/blob).isBlob call Object.create(Blob.prototype): rifty boolean true / Node boolean false
 killed    bind(internal/blob).isBlob~accepts-sibling  by  bind(internal/blob).isBlob call ReadableStream: rifty boolean true / Node boolean false
 killed    bind(internal/blob).isBlob~live-brand  by  bind(internal/blob).isBlob marks: rifty ["globalThis.Blob get","Function.prototype.call","Blob.prototype.size get","globalThis.Blob get","Function.prototype.cal
+killed    bind(internal/blob).isBlob~rejects-empty  by  bind(internal/blob).isBlob call Blob length 0: rifty boolean false / Node boolean true
 killed    bind(internal/blob).isBlob~catch-reads-live  by  bind(internal/blob).isBlob marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap g
-killed    bind(internal/blob).isBlob~constant-false  by  bind(internal/blob).isBlob call Blob: rifty boolean false / Node boolean true
-killed    bind(internal/blob).isBlob~constant-true  by  bind(internal/blob).isBlob call Uint8Array: rifty boolean true / Node boolean false
+killed    bind(internal/blob).isBlob~constant-false  by  bind(internal/blob).isBlob call Blob length 0: rifty boolean false / Node boolean true
+killed    bind(internal/blob).isBlob~constant-true  by  bind(internal/blob).isBlob call Uint8Array length 0: rifty boolean true / Node boolean false
 killed    bind(internal/blob).isBlob~name  by  bind(internal/blob).isBlob shape: rifty x/1 / Node isBlob/1
 killed    bind(internal/blob).isBlob~length  by  bind(internal/blob).isBlob shape: rifty isBlob/2 / Node isBlob/1
-killed    bind(internal/blob).isBlob~noop  by  bind(internal/blob).isBlob call Uint8Array: rifty undefined undefined / Node boolean false
+killed    bind(internal/blob).isBlob~noop  by  bind(internal/blob).isBlob call Uint8Array length 0: rifty undefined undefined / Node boolean false
 killed    bind(internal/blob).isBlob~undefined  by  bind(internal/blob).isBlob shape: rifty undefined / Node isBlob/1
 killed    bind(internal/buffer).FastBuffer~bind-time-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get","rifty buffer.Buffer.Symbol(Symbol.species) get"] / Node []
 killed    bind(internal/buffer).FastBuffer~live-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get","rifty buffer.Buffer.Symbol(Symbol.species) get"] / Node []
@@ -48,31 +50,31 @@ killed    bind(internal/buffer).FastBuffer~name  by  bind(internal/buffer).FastB
 killed    bind(internal/buffer).FastBuffer~length  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
 killed    bind(internal/buffer).FastBuffer~noop  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
 killed    bind(internal/buffer).FastBuffer~undefined  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
-killed    bind(internal/buffer).FastBuffer~Uint8Array  by  first read marks: rifty ["globalThis.Uint8Array get"] / Node []
+killed    bind(internal/buffer).FastBuffer~Uint8Array  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
 killed    bind(internal/buffer).FastBuffer~independent-copy  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
 killed    bind(internal/encoding).TextEncoder~live-global  by  first read marks: rifty ["globalThis.TextEncoder get"] / Node []
 killed    bind(internal/encoding).TextEncoder~bind-time-global  by  first read marks: rifty ["globalThis.TextEncoder get"] / Node []
 killed    bind(internal/encoding).TextEncoder~wrapped  by  bind(internal/encoding).TextEncoder source: rifty false / Node true
 killed    bind(internal/encoding).TextEncoder~undefined  by  bind(internal/encoding).TextEncoder source: rifty false / Node true
-killed    bind(internal/event_target).kResistStopPropagation~registered  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","Symbol.for"] / Node []
-killed    bind(internal/event_target).kResistStopPropagation~renamed  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","globalThis.Symbol"] / Node []
-killed    bind(internal/event_target).kResistStopPropagation~shared  by  first read marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next"] / Node []
+killed    bind(internal/event_target).kResistStopPropagation~registered  by  bind(internal/event_target).kResistStopPropagation symbol: rifty symbol Symbol(kResistStopPropagation) registered=true shared=0 / Node symbol Symbol(kResistStop
+killed    bind(internal/event_target).kResistStopPropagation~renamed  by  bind(internal/event_target).kResistStopPropagation symbol: rifty symbol Symbol(kResistStopPropagation_) registered=false shared=0 / Node symbol Symbol(kResistSt
+killed    bind(internal/event_target).kResistStopPropagation~shared  by  bind(internal/event_target).kResistStopPropagation symbol: rifty symbol Symbol(kWeak) registered=false shared=1 / Node symbol Symbol(kResistStopPropagation) reg
 killed    bind(internal/event_target).kResistStopPropagation~undefined  by  bind(internal/event_target).kResistStopPropagation symbol: rifty undefined undefined registered=false shared=0 / Node symbol Symbol(kResistStopPropagation) regi
-killed    bind(internal/event_target).kWeakHandler~registered  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","Symbol.for"] / Node []
-killed    bind(internal/event_target).kWeakHandler~renamed  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","globalThis.Symbol"] / Node []
-killed    bind(internal/event_target).kWeakHandler~shared  by  first read marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next"] / Node []
+killed    bind(internal/event_target).kWeakHandler~registered  by  bind(internal/event_target).kWeakHandler symbol: rifty symbol Symbol(kWeak) registered=true shared=0 / Node symbol Symbol(kWeak) registered=false shared=0
+killed    bind(internal/event_target).kWeakHandler~renamed  by  bind(internal/event_target).kWeakHandler symbol: rifty symbol Symbol(kWeak_) registered=false shared=0 / Node symbol Symbol(kWeak) registered=false shared=0
+killed    bind(internal/event_target).kWeakHandler~shared  by  bind(internal/event_target).kResistStopPropagation symbol: rifty symbol Symbol(kResistStopPropagation) registered=false shared=1 / Node symbol Symbol(kResistSto
 killed    bind(internal/event_target).kWeakHandler~undefined  by  bind(internal/event_target).kWeakHandler symbol: rifty undefined undefined registered=false shared=0 / Node symbol Symbol(kWeak) registered=false shared=0
 killed    bind(internal/fs/promises).FileHandle~noop  by  bind(internal/fs/promises).FileHandle: not the named gap fs.promises.FileHandle (no throw)
 killed    bind(internal/fs/promises).FileHandle~plain-error  by  bind(internal/fs/promises).FileHandle: not the named gap fs.promises.FileHandle (Error: fs.promises.FileHandle)
 killed    bind(internal/fs/promises).FileHandle~undefined  by  bind(internal/fs/promises).FileHandle: not the named gap fs.promises.FileHandle (TypeError: v is not a constructor)
-killed    bind(internal/fs/promises).FileHandle~matches-all  by  first read marks: rifty ["globalThis.Symbol get"] / Node []
-killed    bind(internal/fs/promises).kRef~registered  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","Symbol.for"] / Node []
-killed    bind(internal/fs/promises).kRef~renamed  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","globalThis.Symbol"] / Node []
-killed    bind(internal/fs/promises).kRef~shared  by  first read marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next"] / N
+killed    bind(internal/fs/promises).FileHandle~matches-all  by  bind(internal/fs/promises).FileHandle scenario: rifty returned [boolean true, boolean true, boolean true, boolean true, boolean true, boolean true, boolean true
+killed    bind(internal/fs/promises).kRef~registered  by  bind(internal/fs/promises).kRef symbol: rifty symbol Symbol(kRef) registered=true shared=0 / Node symbol Symbol(kRef) registered=false shared=0
+killed    bind(internal/fs/promises).kRef~renamed  by  bind(internal/fs/promises).kRef symbol: rifty symbol Symbol(kRef_) registered=false shared=0 / Node symbol Symbol(kRef) registered=false shared=0
+killed    bind(internal/fs/promises).kRef~shared  by  bind(internal/fs/promises).kRef symbol: rifty symbol Symbol(kUnref) registered=false shared=1 / Node symbol Symbol(kRef) registered=false shared=0
 killed    bind(internal/fs/promises).kRef~undefined  by  bind(internal/fs/promises).kRef symbol: rifty undefined undefined registered=false shared=0 / Node symbol Symbol(kRef) registered=false shared=0
-killed    bind(internal/fs/promises).kUnref~registered  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","Symbol.for"] / Node []
-killed    bind(internal/fs/promises).kUnref~renamed  by  first read marks: rifty ["globalThis.Symbol get","Symbol.prototype.description get","globalThis.Symbol"] / Node []
-killed    bind(internal/fs/promises).kUnref~shared  by  first read marks: rifty ["Array.prototype[Symbol.iterator]","%ArrayIteratorPrototype%.next","%ArrayIteratorPrototype%.next"] / Node []
+killed    bind(internal/fs/promises).kUnref~registered  by  bind(internal/fs/promises).kUnref symbol: rifty symbol Symbol(kUnref) registered=true shared=0 / Node symbol Symbol(kUnref) registered=false shared=0
+killed    bind(internal/fs/promises).kUnref~renamed  by  bind(internal/fs/promises).kUnref symbol: rifty symbol Symbol(kUnref_) registered=false shared=0 / Node symbol Symbol(kUnref) registered=false shared=0
+killed    bind(internal/fs/promises).kUnref~shared  by  bind(internal/fs/promises).kRef symbol: rifty symbol Symbol(kRef) registered=false shared=1 / Node symbol Symbol(kRef) registered=false shared=0
 killed    bind(internal/fs/promises).kUnref~undefined  by  bind(internal/fs/promises).kUnref symbol: rifty undefined undefined registered=false shared=0 / Node symbol Symbol(kUnref) registered=false shared=0
 killed    bind(internal/process/task_queues).queueMicrotask~live-global  by  first read marks: rifty ["globalThis.queueMicrotask get"] / Node []
 killed    bind(internal/process/task_queues).queueMicrotask~bind-time-global  by  first read marks: rifty ["globalThis.queueMicrotask get"] / Node []
@@ -102,14 +104,15 @@ killed    bind(internal/util/inspect).format~undefined  by  bind(internal/util/i
 killed    bind(internal/util/types).isAnyArrayBuffer~instanceof  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isAnyArrayBuffer~live-instanceof  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isAnyArrayBuffer~tag  by  bind(internal/util/types).isAnyArrayBuffer call Object.create(ArrayBuffer.prototype): rifty boolean true / Node boolean false
-killed    bind(internal/util/types).isAnyArrayBuffer~accepts-sibling  by  bind(internal/util/types).isAnyArrayBuffer call DataView: rifty boolean true / Node boolean false
+killed    bind(internal/util/types).isAnyArrayBuffer~accepts-sibling  by  bind(internal/util/types).isAnyArrayBuffer call DataView length 0: rifty boolean true / Node boolean false
 killed    bind(internal/util/types).isAnyArrayBuffer~live-brand  by  bind(internal/util/types).isAnyArrayBuffer marks: rifty ["globalThis.ArrayBuffer get","Function.prototype.call","ArrayBuffer.prototype.byteLength get","globalTh
+killed    bind(internal/util/types).isAnyArrayBuffer~rejects-empty  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer length 0: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isAnyArrayBuffer~catch-reads-live  by  bind(internal/util/types).isAnyArrayBuffer marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.prototype.get","glob
-killed    bind(internal/util/types).isAnyArrayBuffer~constant-false  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer: rifty boolean false / Node boolean true
-killed    bind(internal/util/types).isAnyArrayBuffer~constant-true  by  bind(internal/util/types).isAnyArrayBuffer call Uint8Array: rifty boolean true / Node boolean false
+killed    bind(internal/util/types).isAnyArrayBuffer~constant-false  by  bind(internal/util/types).isAnyArrayBuffer call ArrayBuffer length 0: rifty boolean false / Node boolean true
+killed    bind(internal/util/types).isAnyArrayBuffer~constant-true  by  bind(internal/util/types).isAnyArrayBuffer call Uint8Array length 0: rifty boolean true / Node boolean false
 killed    bind(internal/util/types).isAnyArrayBuffer~name  by  bind(internal/util/types).isAnyArrayBuffer shape: rifty x/0 / Node /0
 killed    bind(internal/util/types).isAnyArrayBuffer~length  by  bind(internal/util/types).isAnyArrayBuffer shape: rifty /1 / Node /0
-killed    bind(internal/util/types).isAnyArrayBuffer~noop  by  bind(internal/util/types).isAnyArrayBuffer call Uint8Array: rifty undefined undefined / Node boolean false
+killed    bind(internal/util/types).isAnyArrayBuffer~noop  by  bind(internal/util/types).isAnyArrayBuffer call Uint8Array length 0: rifty undefined undefined / Node boolean false
 killed    bind(internal/util/types).isAnyArrayBuffer~undefined  by  bind(internal/util/types).isAnyArrayBuffer shape: rifty undefined / Node /0
 killed    bind(internal/util/types).isArrayBufferView~live-static  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
 killed    bind(internal/util/types).isArrayBufferView~wrapped  by  bind(internal/util/types).isArrayBufferView source: rifty false / Node true
@@ -117,14 +120,15 @@ killed    bind(internal/util/types).isArrayBufferView~undefined  by  bind(intern
 killed    bind(internal/util/types).isUint8Array~instanceof  by  bind(internal/util/types).isUint8Array call Uint8Array of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isUint8Array~live-instanceof  by  bind(internal/util/types).isUint8Array call Uint8Array of another realm: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isUint8Array~tag  by  bind(internal/util/types).isUint8Array call a Uint8Array tag: rifty boolean true / Node boolean false
-killed    bind(internal/util/types).isUint8Array~accepts-sibling  by  bind(internal/util/types).isUint8Array call Uint8ClampedArray: rifty boolean true / Node boolean false
+killed    bind(internal/util/types).isUint8Array~accepts-sibling  by  bind(internal/util/types).isUint8Array call Uint8ClampedArray length 0: rifty boolean true / Node boolean false
 killed    bind(internal/util/types).isUint8Array~live-brand  by  bind(internal/util/types).isUint8Array marks: rifty ["globalThis.Uint8Array get","globalThis.Symbol get","%TypedArray%.prototype[Symbol.toStringTag] get","globa
+killed    bind(internal/util/types).isUint8Array~rejects-empty  by  bind(internal/util/types).isUint8Array call Uint8Array length 0: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isUint8Array~catch-reads-live  by  bind(internal/util/types).isUint8Array marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.prototype.get","globalTh
-killed    bind(internal/util/types).isUint8Array~constant-false  by  bind(internal/util/types).isUint8Array call Uint8Array: rifty boolean false / Node boolean true
+killed    bind(internal/util/types).isUint8Array~constant-false  by  bind(internal/util/types).isUint8Array call Uint8Array length 0: rifty boolean false / Node boolean true
 killed    bind(internal/util/types).isUint8Array~constant-true  by  bind(internal/util/types).isUint8Array call Object.create(Uint8Array.prototype): rifty boolean true / Node boolean false
 killed    bind(internal/util/types).isUint8Array~name  by  bind(internal/util/types).isUint8Array shape: rifty x/1 / Node isUint8Array/1
 killed    bind(internal/util/types).isUint8Array~length  by  bind(internal/util/types).isUint8Array shape: rifty isUint8Array/2 / Node isUint8Array/1
-killed    bind(internal/util/types).isUint8Array~noop  by  bind(internal/util/types).isUint8Array call Uint8Array: rifty undefined undefined / Node boolean true
+killed    bind(internal/util/types).isUint8Array~noop  by  bind(internal/util/types).isUint8Array call Uint8Array length 0: rifty undefined undefined / Node boolean true
 killed    bind(internal/util/types).isUint8Array~undefined  by  bind(internal/util/types).isUint8Array shape: rifty undefined / Node isUint8Array/1
 killed    bind(internal/v8/startup_snapshot).namespace~false  by  bind(internal/v8/startup_snapshot).namespace scenario: rifty returned boolean false / Node returned number 0
 killed    bind(internal/v8/startup_snapshot).namespace~undefined  by  bind(internal/v8/startup_snapshot).namespace shape: rifty undefined / Node object
@@ -147,10 +151,10 @@ killed    bind(internal/webstreams/readablestream).isReadableStream~accepts-sibl
 killed    bind(internal/webstreams/readablestream).isReadableStream~live-brand  by  bind(internal/webstreams/readablestream).isReadableStream marks: rifty ["globalThis.ReadableStream get","Function.prototype.call","ReadableStream.prototype.lock
 killed    bind(internal/webstreams/readablestream).isReadableStream~catch-reads-live  by  bind(internal/webstreams/readablestream).isReadableStream marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.proto
 killed    bind(internal/webstreams/readablestream).isReadableStream~constant-false  by  bind(internal/webstreams/readablestream).isReadableStream call ReadableStream: rifty boolean false / Node boolean true
-killed    bind(internal/webstreams/readablestream).isReadableStream~constant-true  by  bind(internal/webstreams/readablestream).isReadableStream call Uint8Array: rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/readablestream).isReadableStream~constant-true  by  bind(internal/webstreams/readablestream).isReadableStream call Uint8Array length 0: rifty boolean true / Node boolean false
 killed    bind(internal/webstreams/readablestream).isReadableStream~name  by  bind(internal/webstreams/readablestream).isReadableStream shape: rifty x/1 / Node /1
 killed    bind(internal/webstreams/readablestream).isReadableStream~length  by  bind(internal/webstreams/readablestream).isReadableStream shape: rifty /2 / Node /1
-killed    bind(internal/webstreams/readablestream).isReadableStream~noop  by  bind(internal/webstreams/readablestream).isReadableStream call Uint8Array: rifty undefined undefined / Node boolean false
+killed    bind(internal/webstreams/readablestream).isReadableStream~noop  by  bind(internal/webstreams/readablestream).isReadableStream call Uint8Array length 0: rifty undefined undefined / Node boolean false
 killed    bind(internal/webstreams/readablestream).isReadableStream~undefined  by  bind(internal/webstreams/readablestream).isReadableStream shape: rifty undefined / Node /1
 killed    bind(internal/webstreams/writablestream).WritableStream~live-global  by  first read marks: rifty ["globalThis.WritableStream get"] / Node []
 killed    bind(internal/webstreams/writablestream).WritableStream~bind-time-global  by  first read marks: rifty ["globalThis.WritableStream get"] / Node []
@@ -163,13 +167,13 @@ killed    bind(internal/webstreams/writablestream).isWritableStream~accepts-sibl
 killed    bind(internal/webstreams/writablestream).isWritableStream~live-brand  by  bind(internal/webstreams/writablestream).isWritableStream marks: rifty ["globalThis.WritableStream get","Function.prototype.call","WritableStream.prototype.lock
 killed    bind(internal/webstreams/writablestream).isWritableStream~catch-reads-live  by  bind(internal/webstreams/writablestream).isWritableStream marks: rifty ["globalThis.WeakMap get","WeakMap.prototype.get","globalThis.WeakMap get","WeakMap.proto
 killed    bind(internal/webstreams/writablestream).isWritableStream~constant-false  by  bind(internal/webstreams/writablestream).isWritableStream call WritableStream: rifty boolean false / Node boolean true
-killed    bind(internal/webstreams/writablestream).isWritableStream~constant-true  by  bind(internal/webstreams/writablestream).isWritableStream call Uint8Array: rifty boolean true / Node boolean false
+killed    bind(internal/webstreams/writablestream).isWritableStream~constant-true  by  bind(internal/webstreams/writablestream).isWritableStream call Uint8Array length 0: rifty boolean true / Node boolean false
 killed    bind(internal/webstreams/writablestream).isWritableStream~name  by  bind(internal/webstreams/writablestream).isWritableStream shape: rifty x/1 / Node /1
 killed    bind(internal/webstreams/writablestream).isWritableStream~length  by  bind(internal/webstreams/writablestream).isWritableStream shape: rifty /2 / Node /1
-killed    bind(internal/webstreams/writablestream).isWritableStream~noop  by  bind(internal/webstreams/writablestream).isWritableStream call Uint8Array: rifty undefined undefined / Node boolean false
+killed    bind(internal/webstreams/writablestream).isWritableStream~noop  by  bind(internal/webstreams/writablestream).isWritableStream call Uint8Array length 0: rifty undefined undefined / Node boolean false
 killed    bind(internal/webstreams/writablestream).isWritableStream~undefined  by  bind(internal/webstreams/writablestream).isWritableStream shape: rifty undefined / Node /1
-killed    internalBinding(constants).zlib~missing-key  by  first read marks: rifty ["globalThis.Object get","Object.keys","Array.prototype.at"] / Node []
-killed    internalBinding(constants).zlib~reordered  by  first read marks: rifty ["globalThis.Object get","globalThis.Object get","Object.entries","Array.prototype.reverse","Object.fromEntries","Array.prototype[Symbol
+killed    internalBinding(constants).zlib~missing-key  by  internalBinding(constants).zlib data: rifty [["Z_NO_FLUSH","0"],["Z_PARTIAL_FLUSH","1"],["Z_SYNC_FLUSH","2"],["Z_FULL_FLUSH","3"],["Z_FINISH","4"],["Z_BLOCK","5
+killed    internalBinding(constants).zlib~reordered  by  internalBinding(constants).zlib data: rifty [["ZSTD_error_noForwardProgress_inputEmpty","82"],["ZSTD_error_noForwardProgress_destFull","80"],["ZSTD_error_dstBuf
 killed    internalBinding(stream_wrap).WriteWrap~noop  by  internalBinding(stream_wrap).WriteWrap: not the named gap stream_wrap.WriteWrap (no throw)
 killed    internalBinding(stream_wrap).WriteWrap~plain-error  by  internalBinding(stream_wrap).WriteWrap: not the named gap stream_wrap.WriteWrap (Error: stream_wrap.WriteWrap)
 killed    internalBinding(stream_wrap).WriteWrap~undefined  by  internalBinding(stream_wrap).WriteWrap: not the named gap stream_wrap.WriteWrap (TypeError: v is not a constructor)
@@ -180,8 +184,8 @@ killed    internalBinding(stream_wrap).kReadBytesOrError~off-by-one  by  interna
 killed    internalBinding(stream_wrap).kArrayBufferOffset~off-by-one  by  internalBinding(stream_wrap).kArrayBufferOffset data: rifty number 2 / Node number 1
 killed    internalBinding(stream_wrap).kBytesWritten~off-by-one  by  internalBinding(stream_wrap).kBytesWritten data: rifty number 3 / Node number 2
 killed    internalBinding(stream_wrap).kLastWriteWasAsync~off-by-one  by  internalBinding(stream_wrap).kLastWriteWasAsync data: rifty number 4 / Node number 3
-killed    internalBinding(stream_wrap).streamBaseState~Uint32Array  by  first read marks: rifty ["globalThis.Uint32Array get","%TypedArray%.prototype.length get","globalThis.Uint32Array"] / Node []
-killed    internalBinding(stream_wrap).streamBaseState~longer  by  first read marks: rifty ["globalThis.Int32Array get","%TypedArray%.prototype.length get","globalThis.Int32Array"] / Node []
+killed    internalBinding(stream_wrap).streamBaseState~Uint32Array  by  internalBinding(stream_wrap).streamBaseState data: rifty [object Uint32Array] 4 / Node [object Int32Array] 4
+killed    internalBinding(stream_wrap).streamBaseState~longer  by  internalBinding(stream_wrap).streamBaseState data: rifty [object Int32Array] 5 / Node [object Int32Array] 4
 killed    internalBinding(types).isPromise~bind-time-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get"] / Node []
 killed    internalBinding(types).isPromise~live-read  by  first read marks: rifty ["String.prototype.startsWith","Map.prototype.get"] / Node []
 killed    internalBinding(types).isPromise~name  by  internalBinding(types).isPromise relation: rifty false / Node true
@@ -201,33 +205,12 @@ killed    internalBinding(uv).errname~undefined  by  internalBinding(uv).errname
 killed    internalBinding(uv).getErrorMap~noop  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (no throw)
 killed    internalBinding(uv).getErrorMap~plain-error  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (Error: uv.getErrorMap)
 killed    internalBinding(uv).getErrorMap~undefined  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (TypeError: v is not a function)
-killed    process.nextTick~captured-member  by  process.nextTick marks: rifty ["Array.prototype.push","globalThis.queueMicrotask get","globalThis.queueMicrotask"] / Node ["process.nextTick"]
-killed    process.nextTick~cached-process  by  process.nextTick marks: rifty ["Array.prototype.push","globalThis.queueMicrotask get","globalThis.queueMicrotask"] / Node ["process.nextTick"]
-killed    process.nextTick~live-apply  by  process.nextTick marks: rifty ["String.prototype.startsWith","Function.prototype.apply","process.nextTick"] / Node ["process.nextTick"]
-killed    process.nextTick~receiver-undefined  by  process.nextTick called as: rifty this=undefined after 0 jobs / Node this=the process after 0 jobs
-killed    process.nextTick~receiver-binding  by  process.nextTick called as: rifty this=object after 0 jobs / Node this=the process after 0 jobs
-killed    process.nextTick~deferred  by  process.nextTick marks: rifty ["String.prototype.startsWith"] / Node ["process.nextTick"]
-killed    process.nextTick~length-0  by  process.nextTick shape: rifty nextTick/0 / Node nextTick/1
-killed    process.nextTick~noop  by  process.nextTick marks: rifty [] / Node ["process.nextTick"]
-killed    process.nextTick~name  by  process.nextTick shape: rifty x/1 / Node nextTick/1
-killed    process.emitWarning~captured-member  by  process.emitWarning marks: rifty ["Array.prototype.push","globalThis.queueMicrotask get","globalThis.queueMicrotask"] / Node ["process.emitWarning"]
-killed    process.emitWarning~cached-process  by  process.emitWarning marks: rifty ["Array.prototype.push","globalThis.queueMicrotask get","globalThis.queueMicrotask"] / Node ["process.emitWarning"]
-killed    process.emitWarning~live-apply  by  process.emitWarning marks: rifty ["String.prototype.startsWith","Function.prototype.apply","process.emitWarning"] / Node ["process.emitWarning"]
-killed    process.emitWarning~receiver-undefined  by  process.emitWarning called as: rifty this=undefined after 0 jobs / Node this=the process after 0 jobs
-killed    process.emitWarning~receiver-binding  by  process.emitWarning called as: rifty this=object after 0 jobs / Node this=the process after 0 jobs
-killed    process.emitWarning~deferred  by  process.emitWarning marks: rifty ["String.prototype.startsWith"] / Node ["process.emitWarning"]
-killed    process.emitWarning~length-0  by  process.emitWarning shape: rifty emitWarning/0 / Node emitWarning/4
-killed    process.emitWarning~noop  by  process.emitWarning marks: rifty [] / Node ["process.emitWarning"]
-killed    process.emitWarning~name  by  process.emitWarning shape: rifty x/4 / Node emitWarning/4
-killed    process.platform~undefined  by  process.platform read: rifty undefined undefined / Node the guest's value
-killed    process.platform~captured  by  process.platform read: rifty string rifty / Node the guest's value
-killed    process.platform~cached-process  by  process.platform read: rifty string rifty / Node the guest's value
-killed    process.noDeprecation~undefined  by  process.noDeprecation read: rifty undefined undefined / Node the guest's value
-killed    process.noDeprecation~captured  by  process.noDeprecation read: rifty undefined undefined / Node the guest's value
-killed    process.noDeprecation~cached-process  by  process.noDeprecation read: rifty undefined undefined / Node the guest's value
-killed    process.stdout~undefined  by  process.stdout read: rifty undefined undefined / Node the guest's value
-killed    process.stdout~captured  by  process.stdout read: rifty EventEmitter {"_listenersMap":{},"_warned":{},"isTTY":false,"fd":1} / Node the guest's value
-killed    process.stdout~cached-process  by  process.stdout read: rifty EventEmitter {"_listenersMap":{},"_warned":{},"isTTY":false,"fd":1} / Node the guest's value
-killed    process.stderr~undefined  by  process.stderr read: rifty undefined undefined / Node the guest's value
-killed    process.stderr~captured  by  process.stderr read: rifty EventEmitter {"_listenersMap":{},"_warned":{},"isTTY":false,"fd":2} / Node the guest's value
-killed    process.stderr~cached-process  by  process.stderr read: rifty EventEmitter {"_listenersMap":{},"_warned":{},"isTTY":false,"fd":2} / Node the guest's value
+killed    source~primordials-rebuilt  by  primordials: not the generated module’s object
+killed    source~primordials-rebuilt-finally-swallows  by  primordials: not the generated module’s object
+killed    source~host-at-load  by  host installed after load Readable.from([1]).map(x => x).toArray(): rifty threw TypeError: Cannot read properties of undefined (reading 'any') / Node [number 1]
+killed    source~stale-process  by  process #2 core's nextTick receiver: rifty none / Node the process
+killed    source~forwarding-object  by  process #1 core's nextTick receiver: rifty object / Node the process
+killed    source~cores-keyed-by-pid  by  process #2 core's nextTick receiver: rifty none / Node the process
+control   bind(internal/blob).isBlob~control
+control   internalBinding(uv).UV_EOF~control
+control   bind(buffer)~control

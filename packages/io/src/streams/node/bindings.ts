@@ -3,23 +3,31 @@
  * what its modules read outside the generated set — `primordials`, `internalBinding(id)`,
  * `require(id)`, `process`.
  *
- * - `primordials`: Node's own `lib/internal/per_context/primordials.js` (`generated/primordials.js`,
- *   unedited), run once when this module evaluates — before guest code, as Node runs it per
- *   context — so a guest's later `Array.prototype.push = …` or `globalThis.Promise = …` does not
- *   reach the core. One the realm lacks (Chromium 108: `PromiseWithResolvers`, `SymbolDispose`,
- *   `SymbolAsyncDispose`) is absent; creating the core then throws by name (the ES floor is 8c's).
- * - The rest repeats Node's bindings by hand, over those primordials and the host globals captured
- *   at the same moment (`HOST_GLOBALS`): each is a captured host object, a primordial or a rifty
- *   module (member), or a brand check, symbol, data table or named gap probed against Node's
- *   (`tests/integration/node-streams-differential/bindings-vs-node.mts`). The rifty code behind
- *   them does not capture: io's builtin registry (`startsWith`, every `process.*` read), `buffer`,
- *   `events`, `fs`, process' `nextTick`, vfs, … (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
+ * Two capture moments:
+ * - module evaluation (before guest code): JS intrinsics — the `primordials` the core gets are the
+ *   object `generated/primordials.js` builds (Node's own `per_context/primordials.js`, unedited,
+ *   run once), and the bindings' own reads come from it; plus `LOAD_GLOBALS`. A guest's later
+ *   `Array.prototype.push = …` or `globalThis.Promise = …` does not reach the core. One the realm
+ *   lacks (Chromium 108: `PromiseWithResolvers`, `SymbolDispose`, `SymbolAsyncDispose`) is absent;
+ *   creating the core then throws by name (the ES floor is 8c's).
+ * - core creation (`coreBindings()`, after the host installs its web classes — the isolate guest's
+ *   `setUp()` — and before guest code): `HOST_GLOBALS`, and the rifty members re-bound as Node
+ *   internals (`util.inspect`/`format`/`debuglog`, `util/types` brands, `Buffer[Symbol.species]`):
+ *   io's own test loads this module with no `util` registered; 8c's load order
+ *   (`runtime-js/stream-core-node-sources`).
+ *
+ * The rest repeats Node's bindings by hand: each is a captured host object, a primordial or a rifty
+ * module (member), or a brand check, symbol, data table or named gap probed against Node's
+ * (`tests/integration/node-streams-differential/bindings-vs-node.mts`). `process` is no binding:
+ * as in Node, each process has its own core, created over that process object itself — one core per
+ * active rifty process (`nodeStreamModule`; a same-realm child, while it is the active bootstrap,
+ * gets its own, ADR-0458), so a member call site's receiver is the process and an unbound one's is
+ * none. The rifty code behind the bindings does not capture: io's builtin registry (`startsWith`),
+ * `buffer`, `events`, `fs`, process' `nextTick`, vfs, …
+ * (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
  * - rifty modules (`buffer`, `events`, `fs`, `string_decoder`, `url`, `util`, `util/types`,
  *   `async_hooks`, `process`) through the builtin registry, when the core first reads them; one
- *   not registered throws by name. The members re-bound as Node internals (`util.inspect`/`format`/
- *   `debuglog`, `util/types` brands, `Buffer[Symbol.species]`) are captured when the core is
- *   created, not at load: io's own test loads this module with no `util` registered; 8c's load
- *   order closes it (`runtime-js/stream-core-node-sources`).
+ *   not registered throws by name.
  * - Named gaps: `internal/event_target`'s `kResistStopPropagation`/`kWeakHandler` are fresh symbols a
  *   host `EventTarget` ignores (`runtime-js/stream-core-abort-listeners-host-event-target`);
  *   `FileHandle` (no rifty one: nothing is an instance); StreamBase handles (`stream_wrap`),
@@ -32,28 +40,19 @@
 import { loadBuiltin, readBuiltinUncached } from '../../builtin-registry.ts';
 import { NotImplementedError } from '../../errors.ts';
 import createNodeStreamCore from './generated/node-streams.js';
-import nodePrimordials from './generated/primordials.js';
+import { primordials } from './generated/primordials.js';
 import { ZLIB_CONSTANTS } from './zlib-constants.ts';
 
-type Fn = (...args: never[]) => unknown;
 type Mod = Record<string, unknown>;
 type Uncurried = (self: unknown, ...args: unknown[]) => unknown;
 type Table = Readonly<Record<string, () => unknown>>;
 
-/** Node's file, run on a fresh object: it fills it, sets a null prototype and freezes it. */
-function buildPrimordials(): Readonly<Mod> {
-  const p: Mod = {};
-  nodePrimordials(undefined, p);
-  return p;
-}
-/** Built when this module evaluates (a pure call: dropped by a bundle that never reads it). */
-export const primordials = /* @__PURE__ */ buildPrimordials();
 const {
   ArrayBufferIsView,
   ArrayBufferPrototypeGetByteLength,
   Int32Array: Int32ArrayCtor,
-  ReflectApply,
   ReflectGetOwnPropertyDescriptor,
+  SafeWeakMap,
   Symbol: SymbolCtor,
   SymbolHasInstance,
   SymbolSpecies,
@@ -63,8 +62,8 @@ const {
   ArrayBufferIsView: (v: unknown) => boolean;
   ArrayBufferPrototypeGetByteLength: Uncurried;
   Int32Array: Int32ArrayConstructor;
-  ReflectApply: typeof Reflect.apply;
   ReflectGetOwnPropertyDescriptor: typeof Reflect.getOwnPropertyDescriptor;
+  SafeWeakMap: WeakMapConstructor;
   Symbol: SymbolConstructor;
   SymbolHasInstance: symbol;
   SymbolSpecies: symbol;
@@ -72,7 +71,22 @@ const {
   uncurryThis: (fn: unknown) => Uncurried;
 };
 
-/** The host globals the bindings read (not primordials: web APIs and `SharedArrayBuffer`). */
+/** `uncurryThis` of a prototype getter; it throws on a value without the slot it reads. */
+const getterOf = (C: unknown, key: string): Uncurried | undefined => {
+  const get =
+    typeof C === 'function'
+      ? ReflectGetOwnPropertyDescriptor((C as { prototype: object }).prototype, key)?.get
+      : undefined;
+  return get === undefined ? undefined : uncurryThis(get);
+};
+/** JS globals the bindings read that are no primordial, captured when this module evaluates. */
+export const LOAD_GLOBALS = ['SharedArrayBuffer'] as const;
+// Node's file skips `SharedArrayBuffer` (absent without cross-origin isolation).
+const sharedArrayBufferByteLength = /* @__PURE__ */ getterOf(
+  (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer,
+  'byteLength',
+);
+/** The host's web classes the bindings read, captured when the core is created. */
 export const HOST_GLOBALS = [
   'AbortController',
   'AbortSignal',
@@ -83,19 +97,9 @@ export const HOST_GLOBALS = [
   'CountQueuingStrategy',
   'queueMicrotask',
   'Blob',
-  'SharedArrayBuffer',
 ] as const;
-/** Captured with the primordials. */
 function captureHost() {
   const g = globalThis as unknown as Record<(typeof HOST_GLOBALS)[number], unknown>;
-  /** `uncurryThis` of a prototype getter; it throws on a value without the slot it reads. */
-  const getterOf = (C: unknown, key: string): Uncurried | undefined => {
-    const get =
-      typeof C === 'function'
-        ? ReflectGetOwnPropertyDescriptor((C as { prototype: object }).prototype, key)?.get
-        : undefined;
-    return get === undefined ? undefined : uncurryThis(get);
-  };
   return {
     AbortController: g.AbortController,
     AbortSignal: g.AbortSignal,
@@ -108,11 +112,10 @@ function captureHost() {
     blobSize: getterOf(g.Blob, 'size'),
     readableLocked: getterOf(g.ReadableStream, 'locked'),
     writableLocked: getterOf(g.WritableStream, 'locked'),
-    // Not a primordial: Node's file skips `SharedArrayBuffer` (absent without isolation).
-    sharedArrayBufferByteLength: getterOf(g.SharedArrayBuffer, 'byteLength'),
   };
 }
-const host = /* @__PURE__ */ captureHost();
+let hostAtCreation: ReturnType<typeof captureHost> | undefined;
+const host = (): ReturnType<typeof captureHost> => hostAtCreation as ReturnType<typeof captureHost>;
 
 /** True when `get(value)` does not throw: `value` carries the slot the getter checks. */
 function branded(get: Uncurried | undefined, value: unknown): boolean {
@@ -147,39 +150,12 @@ function rifty(id: string): Mod {
   if (m === null) throw new Error(`node-streams: node:${id} is not registered in this realm`);
   return m;
 }
-/** The active process at call time (ADR-0458: read through the registry factory, uncached). */
+/** The active process (ADR-0458: read through the registry factory, uncached). */
 function active(): Mod {
   const p = readBuiltinUncached('process');
   if (p === null) throw new Error('node-streams: node:process is not registered in this realm');
   return p;
 }
-/** `process` as the core reads it: `nextTick`, `emitWarning`, `platform`, `noDeprecation`, `stdout`, `stderr`. */
-// Node's arity (`nextTick` 1, `emitWarning` 4), the caller's argument list forwarded as given.
-const processBinding = {
-  nextTick(_callback: unknown): unknown {
-    const p = active();
-    // biome-ignore lint/style/noArguments: the exact list, without a live array iterator.
-    return ReflectApply(p.nextTick as Fn, p, arguments);
-  },
-  emitWarning(_warning: unknown, _type: unknown, _code: unknown, _ctor: unknown): unknown {
-    const p = active();
-    // biome-ignore lint/style/noArguments: the exact list, without a live array iterator.
-    return ReflectApply(p.emitWarning as Fn, p, arguments);
-  },
-  get platform(): unknown {
-    return active().platform;
-  },
-  get noDeprecation(): unknown {
-    return active().noDeprecation;
-  },
-  get stdout(): unknown {
-    return active().stdout;
-  },
-  get stderr(): unknown {
-    return active().stderr;
-  },
-};
-
 /** `require(id)` of an id outside the generated set (the generator's `EXPECTED.bindings`). */
 const MODULES = {
   __proto__: null,
@@ -191,14 +167,14 @@ const MODULES = {
   url: () => rifty('url'),
   util: () => rifty('util'),
   'internal/abort_controller': () => ({
-    AbortController: host.AbortController,
-    AbortSignal: host.AbortSignal,
+    AbortController: host().AbortController,
+    AbortSignal: host().AbortSignal,
   }),
   // Node: `object?.[kHandle] !== undefined`, the brand of its own Blob; here the host's (or the
   // isolate's Node) Blob brand.
-  'internal/blob': () => ({ isBlob: (object: unknown) => branded(host.blobSize, object) }),
+  'internal/blob': () => ({ isBlob: (object: unknown) => branded(host().blobSize, object) }),
   'internal/buffer': () => ({ FastBuffer: atCreation().FastBuffer }),
-  'internal/encoding': () => ({ TextEncoder: host.TextEncoder }),
+  'internal/encoding': () => ({ TextEncoder: host().TextEncoder }),
   'internal/event_target': () => ({
     kResistStopPropagation: SymbolCtor('kResistStopPropagation'),
     kWeakHandler: SymbolCtor('kWeak'),
@@ -215,7 +191,7 @@ const MODULES = {
     kRef: SymbolCtor('kRef'),
     kUnref: SymbolCtor('kUnref'),
   }),
-  'internal/process/task_queues': () => ({ queueMicrotask: host.queueMicrotask }),
+  'internal/process/task_queues': () => ({ queueMicrotask: host().queueMicrotask }),
   'internal/process/warning': () => ({ emitWarningSync: gap('process.emitWarningSync') }),
   // Node's public `util.debuglog` is this function; rifty's `util.debuglog`.
   'internal/util/debuglog': () => ({ debuglog: atCreation().debuglog }),
@@ -229,7 +205,7 @@ const MODULES = {
     isAnyArrayBuffer: anonymous(
       (...args: unknown[]) =>
         branded(ArrayBufferPrototypeGetByteLength, args[0]) ||
-        branded(host.sharedArrayBufferByteLength, args[0]),
+        branded(sharedArrayBufferByteLength, args[0]),
     ),
     isArrayBufferView: ArrayBufferIsView,
     isUint8Array: (value: unknown) => toStringTag(value) === 'Uint8Array',
@@ -237,17 +213,17 @@ const MODULES = {
   // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
   'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
   'internal/webstreams/queuingstrategies': () => ({
-    ByteLengthQueuingStrategy: host.ByteLengthQueuingStrategy,
-    CountQueuingStrategy: host.CountQueuingStrategy,
+    ByteLengthQueuingStrategy: host().ByteLengthQueuingStrategy,
+    CountQueuingStrategy: host().CountQueuingStrategy,
   }),
   'internal/webstreams/readablestream': () => ({
-    ReadableStream: host.ReadableStream,
+    ReadableStream: host().ReadableStream,
     // Node's: the arrow `isBrandCheck` returns (no name).
-    isReadableStream: anonymous((value: unknown) => branded(host.readableLocked, value)),
+    isReadableStream: anonymous((value: unknown) => branded(host().readableLocked, value)),
   }),
   'internal/webstreams/writablestream': () => ({
-    WritableStream: host.WritableStream,
-    isWritableStream: anonymous((value: unknown) => branded(host.writableLocked, value)),
+    WritableStream: host().WritableStream,
+    isWritableStream: anonymous((value: unknown) => branded(host().writableLocked, value)),
   }),
 } as unknown as Table;
 /** `internalBinding(id)` (the generator's `EXPECTED.internalBindings`). */
@@ -293,16 +269,15 @@ let bindings:
       readonly primordials: Readonly<Mod>;
       readonly internalBinding: (id: string) => unknown;
       readonly bind: (id: string) => unknown;
-      readonly process: object;
     }
   | undefined;
-let load: ((id: string) => unknown) | undefined;
 let captured: Readonly<Record<string, unknown>> | undefined;
 /** The rifty members re-bound as Node internals, as they were when the core was created. */
 const atCreation = (): Readonly<Record<string, unknown>> => captured as Readonly<Mod>;
-/** What the core is created over (also for the bindings-vs-Node test); rifty members captured now. */
+/** The realm's bindings every core is created over (also for the probe): host globals and rifty members captured at the first call, the first core's creation. */
 export function coreBindings() {
   if (bindings === undefined) {
+    hostAtCreation = captureHost();
     const u = rifty('util');
     const t = rifty('util/types');
     captured = {
@@ -318,19 +293,23 @@ export function coreBindings() {
       primordials,
       internalBinding: cached(INTERNAL, 'internalBinding'),
       bind: cached(MODULES, 'binding'),
-      process: processBinding,
     };
   }
   return bindings;
 }
+/** The core created for each process, keyed by that process object. */
+const cores = /* @__PURE__ */ new SafeWeakMap<object, (id: string) => unknown>();
 /**
  * A module of the generated core by Node's id (`stream`, `stream/promises`, `internal/fs/streams`,
- * …), the core created on first read.
+ * …), from the core of the active process: created on its first read, over that process itself.
  */
 export function nodeStreamModule(id: string): unknown {
+  const b = coreBindings();
+  const p = active();
+  let load = cores.get(p);
   if (load === undefined) {
-    const b = coreBindings();
-    load = createNodeStreamCore(b.primordials, b.internalBinding, b.bind, b.process);
+    load = createNodeStreamCore(b.primordials, b.internalBinding, b.bind, p);
+    cores.set(p, load);
   }
   return load(id);
 }

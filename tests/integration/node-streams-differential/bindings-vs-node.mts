@@ -39,10 +39,38 @@ const { loadBuiltin, readBuiltinUncached, registerBuiltin } = await load(
 const { NotImplementedError } = (await load('packages/io/src/errors.ts')) as {
   NotImplementedError: new (feature: string) => Error & { readonly feature: string };
 };
-const real = await load('packages/io/src/streams/node/bindings.ts');
-const { BINDINGS, INTERNAL_BINDINGS } = (await load(
+// The host's web classes appear only after the bindings evaluate (the isolate guest installs them
+// in `setUp()`); the bindings must take them when the core is created (S3, review round 4).
+const HOST_INSTALLED = [
+  'AbortController',
+  'AbortSignal',
+  'Blob',
+  'File',
+  'Event',
+  'EventTarget',
+  'ReadableStream',
+  'WritableStream',
+  'TransformStream',
+  'ByteLengthQueuingStrategy',
+  'CountQueuingStrategy',
+  'TextEncoder',
+  'TextDecoder',
+  'queueMicrotask',
+];
+const installed = HOST_INSTALLED.map((n) => [n, getOwnPropertyDescriptor(globalThis, n)] as const);
+for (const [n] of installed) deleteProperty(globalThis, n);
+const bindingsAt = process.argv.indexOf('--bindings');
+const real = await (bindingsAt < 0
+  ? load('packages/io/src/streams/node/bindings.ts')
+  : import(pathToFileURL(process.argv[bindingsAt + 1] as string).href));
+for (const [n, d] of installed) if (d) defineProperty(globalThis, n, d);
+// The object Node's file built, as the drift-checked generated module exports it.
+const { primordials: GENERATED } = await load(
+  'packages/io/src/streams/node/generated/primordials.js',
+);
+const { BINDINGS, INTERNAL_BINDINGS, PROCESS_MEMBERS } = (await load(
   'packages/io/src/streams/node/generated/node-streams.js',
-)) as Record<'BINDINGS' | 'INTERNAL_BINDINGS', readonly string[]>;
+)) as Record<'BINDINGS' | 'INTERNAL_BINDINGS' | 'PROCESS_MEMBERS', readonly string[]>;
 const require = createRequire(import.meta.url);
 const emitWarning = process.emitWarning;
 process.emitWarning = () => {};
@@ -78,8 +106,6 @@ export interface Probe {
   readonly gap?: readonly ['call' | 'new', string];
   readonly symbol?: true;
   readonly data?: 'value' | 'table' | 'state';
-  /** A `process` member as the core uses it: a member call, or a read. */
-  readonly process?: 'call' | 'read';
 }
 
 // --- guest patch: delegating markers --------------------------------------------------------
@@ -137,7 +163,7 @@ function patchGlobal(name: string): Restore | undefined {
   return () => defineProperty(globalThis, name, d);
 }
 
-const P = real.primordials as Mod;
+const P = GENERATED as Mod;
 const upperFirst = (s: string) => (s[0] ?? '').toUpperCase() + s.slice(1);
 const valueOf = (o: object, k: PropertyKey) => getOwnPropertyDescriptor(o, k)?.value as unknown;
 /** A global Node's primordials capture: the global itself, or a static of it. */
@@ -153,6 +179,7 @@ const capturedByNode = (k: string) => {
 const GLOBALS = [
   ...new Set([
     ...ownKeys(globalThis).filter((k): k is string => typeof k === 'string' && capturedByNode(k)),
+    ...(real.LOAD_GLOBALS as readonly string[]),
     ...(real.HOST_GLOBALS as readonly string[]),
   ]),
 ];
@@ -283,44 +310,47 @@ const KINDS = [
   'WritableStream',
   'TransformStream',
 ].filter((k) => typeof valueOf(globalThis, k) === 'function');
-const ARGS: Record<string, string> = {
-  DataView: 'new ArrayBuffer(2)',
-  Blob: "['x']",
-  File: "['x'], 'f'",
-  ReadableStream: '',
-  WritableStream: '',
-  TransformStream: '',
-};
-const argsOf = (k: string) => ARGS[k] ?? '2';
-const make = (C: new (...a: unknown[]) => object, k: string): object =>
+const SIZED = new Set(['DataView', 'ArrayBuffer', 'SharedArrayBuffer', 'Blob', 'File']);
+const sized = (k: string) =>
+  SIZED.has(k) || getPrototypeOf(valueOf(globalThis, k) as F) === TypedArray;
+/** A `k` of `n` elements (bytes for buffers and views, one `'x'` for a blob). */
+const make = (C: new (...a: unknown[]) => object, k: string, n = 1): object =>
   k === 'DataView'
-    ? new C(new ArrayBuffer(2))
+    ? new C(new ArrayBuffer(n))
     : k === 'Blob'
-      ? new C(['x'])
+      ? new C(n ? ['x'] : [])
       : k === 'File'
-        ? new C(['x'], 'f')
-        : ARGS[k] === ''
-          ? new C()
-          : new C(2);
+        ? new C(n ? ['x'] : [], 'f')
+        : sized(k)
+          ? new C(n)
+          : new C();
+const otherRealm = (k: string) =>
+  k === 'DataView' ? 'new DataView(new ArrayBuffer(1))' : sized(k) ? `new ${k}(1)` : `new ${k}()`;
+/** Each kind empty, with one element and subclassed (sized kinds), from another realm, behind a
+ * Proxy, as `Object.create` of its prototype and as a forged tag; then the other values. */
 const SAMPLES: readonly [string, () => unknown][] = [
   ...KINDS.flatMap((k): [string, () => unknown][] => {
     const C = g[k] as new (...a: unknown[]) => object;
-    const other = runInNewContext(`typeof ${k}`) === 'function';
-    return [
-      [k, () => make(C, k)],
-      [`${k} subclass`, () => make(class extends C {}, k)],
-      ...(other
-        ? [
-            [`${k} of another realm`, () => runInNewContext(`new ${k}(${argsOf(k)})`)] as [
-              string,
-              () => unknown,
-            ],
-          ]
-        : []),
+    const Sub = class extends C {};
+    const out: [string, () => unknown][] = sized(k)
+      ? [
+          [`${k} length 0`, () => make(C, k, 0)],
+          [`${k} length 1`, () => make(C, k, 1)],
+          [`${k} subclass length 0`, () => make(Sub, k, 0)],
+          [`${k} subclass length 1`, () => make(Sub, k, 1)],
+        ]
+      : [
+          [k, () => make(C, k)],
+          [`${k} subclass`, () => make(Sub, k)],
+        ];
+    if (runInNewContext(`typeof ${k}`) === 'function')
+      out.push([`${k} of another realm`, () => runInNewContext(otherRealm(k))]);
+    out.push(
       [`Object.create(${k}.prototype)`, () => Object.create(C.prototype)],
       [`a ${k} tag`, () => ({ [Symbol.toStringTag]: k })],
       [`Proxy of ${k}`, () => new Proxy(make(C, k), {})],
-    ];
+    );
+    return out;
   }),
   ['Buffer', () => Buffer.alloc(1)],
   // ES2024 options (the lib this repo types against is older).
@@ -340,7 +370,7 @@ const SAMPLES: readonly [string, () => unknown][] = [
 const cases = (...t: (() => unknown[])[]) => t;
 
 // --- the table ---------------------------------------------------------------------------------
-/** Every bound member and every `process` member. */
+/** Every bound member (`process` is no binding: each process has its own core, probed below). */
 export const PROBES: Readonly<Record<string, Probe>> = {
   // rifty modules: the registry's module object (their behaviour is the differential's).
   'bind(async_hooks)': { rifty: true },
@@ -442,26 +472,16 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'internalBinding(uv).UV_EOF': { data: 'value' },
   'internalBinding(uv).errname': { gap: ['call', 'uv.errname'] },
   'internalBinding(uv).getErrorMap': { gap: ['call', 'uv.getErrorMap'] },
-  'process.nextTick': { process: 'call' },
-  'process.emitWarning': { process: 'call' },
-  'process.platform': { process: 'read' },
-  'process.noDeprecation': { process: 'read' },
-  'process.stdout': { process: 'read' },
-  'process.stderr': { process: 'read' },
 };
 /**
  * Declared: Node's C++ `IsPromise`/`IsNativeError` read internal slots no JS check can; the binding
  * is rifty's `util/types` brand test, which a forged `Symbol.toStringTag` (`isPromise`) or an
  * `Object.create(Error.prototype)` (`isNativeError`) passes. The core reads `isPromise` only in
- * `promisify`'s DEP0174 test and `isNativeError` nowhere (its selection of `internal/util`). Every
- * `process` call reads the active process through io's registry, whose `startsWith` is live
- * (header of bindings.ts; `p1`).
+ * `promisify`'s DEP0174 test and `isNativeError` nowhere (its selection of `internal/util`).
  */
 const DECLARED = new Set([
   'internalBinding(types).isPromise call 2: rifty returned boolean true / Node returned boolean false',
   'internalBinding(types).isNativeError call 1: rifty returned boolean true / Node returned boolean false',
-  'process.nextTick marks: rifty ["String.prototype.startsWith","process.nextTick"] / Node ["process.nextTick"]',
-  'process.emitWarning marks: rifty ["String.prototype.startsWith","process.emitWarning"] / Node ["process.emitWarning"]',
 ]);
 
 // --- the bindings under probe (one mutant applied, for mutate-bindings.mts) --------------------
@@ -469,7 +489,6 @@ interface Bindings {
   readonly primordials: Mod;
   readonly internalBinding: (id: string) => unknown;
   readonly bind: (id: string) => unknown;
-  readonly process: Mod;
 }
 const entries = () => Object.entries(PROBES).map(([key, probe]) => ({ key, probe }));
 const mode = process.argv[2];
@@ -489,8 +508,47 @@ const out: string[] = [];
 const differ = (key: string, field: string, x: string, y: string) => {
   if (x !== y) out.push(`${key} ${field}: rifty ${x} / Node ${y}`);
 };
-// The core is created over the object Node's file built (its keys: the io test).
-if (api.primordials !== P) out.push('primordials: not the object Node’s file built');
+// The core gets the object the generated module built (its keys: the io test) …
+if (api.primordials !== GENERATED) out.push('primordials: not the generated module’s object');
+{
+  // … and its modules hold it: a Readable piped twice keeps its writers in a SafeSet of it.
+  const { Readable, Writable } = real.nodeStreamModule('stream') as Record<
+    string,
+    new (
+      o: object,
+    ) => Mod
+  >;
+  const r = new (Readable as new (o: object) => Mod & { pipe: F })({ read() {} });
+  const sink = () =>
+    new (Writable as new (o: object) => Mod)({ write: (_c: unknown, _e: unknown, cb: F) => cb() });
+  r.pipe(sink());
+  r.pipe(sink());
+  const set = (r._readableState as Mod).awaitDrainWriters as object;
+  if (getPrototypeOf(set) !== (GENERATED.SafeSet as { prototype: object }).prototype)
+    out.push('primordials: the core’s modules hold another object (SafeSet)');
+}
+{
+  // The host's classes, installed after the bindings evaluated, reach the core (S3's repro).
+  const run = async (stream: Mod) => {
+    try {
+      return show(
+        await (
+          ((stream.Readable as { from: F }).from([1]) as { map: F }).map((x: unknown) => x) as {
+            toArray: F;
+          }
+        ).toArray(),
+      );
+    } catch (e) {
+      return `threw ${show(e)}`;
+    }
+  };
+  differ(
+    'host installed after load',
+    'Readable.from([1]).map(x => x).toArray()',
+    await run(real.nodeStreamModule('stream') as Mod),
+    await run(require('node:stream')),
+  );
+}
 const parse = (key: string) => /^(\w+)(?:\(([^)]*)\))?\.?(.*)$/.exec(key) as RegExpExecArray;
 const isRiftyModule = (id: string) => PROBES[`bind(${id})`]?.rifty === true;
 const resolve = (side: Side, path: Path) => {
@@ -558,13 +616,11 @@ for (const id of BINDINGS.filter(isRiftyModule)) {
   }
   ours.set(`bind(${id})`, v);
 }
-for (const k of Object.keys(api.process)) ours.set(`process.${k}`, api.process[k]);
 
 const nodeValue = (key: string): unknown => {
   const [, kind, id, member] = parse(key);
   if (kind === 'bind') return require(id as string)[member as string];
-  if (kind === 'internalBinding') return node.internalBinding(id as string)[member as string];
-  return (process as unknown as Mod)[member as string];
+  return node.internalBinding(id as string)[member as string];
 };
 
 // Coverage: each binding has a probe, each probe a binding.
@@ -649,108 +705,6 @@ async function observe(key: string, p: Probe, v: unknown, side: Side, all: Map<s
     o.data = `${Object.prototype.toString.call(v)} ${(v as Int32Array).length}`;
   return o;
 }
-/**
- * The core's `process.X(…)`: a guest replaced X on the process the program sees; the call reaches
- * it, with that process as receiver, before any promise job runs (a job counter ticks meanwhile).
- */
-async function processCall(member: string, side: Side) {
-  const log: unknown[] = [];
-  const calledAs: string[] = [];
-  let jobs = 0;
-  const args =
-    member === 'nextTick'
-      ? [(a: unknown, b: unknown) => log.push(a, b), 1, 2]
-      : ['probe', 'DeprecationWarning'];
-  const quiet = (p: object) => {
-    const d = getOwnPropertyDescriptor(p, 'noDeprecation');
-    defineProperty(p, 'noDeprecation', { value: true, configurable: true });
-    return () =>
-      d === undefined ? deleteProperty(p, 'noDeprecation') : defineProperty(p, 'noDeprecation', d);
-  };
-  const guest = (target: object) => () => {
-    const d = getOwnPropertyDescriptor(target, member);
-    const orig = (target as Mod)[member] as F;
-    defineProperty(target, member, {
-      configurable: true,
-      value: function (this: unknown, ...a: unknown[]) {
-        calledAs[calledAs.length] =
-          `this=${this === target ? 'the process' : typeof this} after ${jobs} jobs`;
-        mark(`process.${member}`);
-        const was = armed;
-        armed = false;
-        try {
-          return ReflectApply(orig, this, a);
-        } finally {
-          armed = was;
-        }
-      },
-    });
-    return [
-      ...intrinsics(),
-      () => (d === undefined ? deleteProperty(target, member) : defineProperty(target, member, d)),
-    ];
-  };
-  const jobCounter = () => {
-    const step = () => {
-      if (++jobs < 8) ReflectApply(PromiseThen, PromiseResolve(), [step]);
-    };
-    ReflectApply(PromiseThen, PromiseResolve(), [step]);
-  };
-  let w: Awaited<ReturnType<typeof windowed>>;
-  if (side === 'rifty') {
-    const b = api.process;
-    // A first call on this realm's process (a binding caching it keeps that one) …
-    const loud = quiet(readBuiltinUncached('process'));
-    ReflectApply(b[member] as F, b, member === 'nextTick' ? [() => {}] : args);
-    loud();
-    // … then the next run's process is the active one, its member replaced by the guest.
-    const next = new NodeProcess();
-    quiet(next);
-    registerBuiltin('process', () => next);
-    w = await windowed(guest(next), () => {
-      jobCounter();
-      return () => ReflectApply(b[member] as F, b, args);
-    });
-    await tick();
-    rt.refreshRuntimeJsProcessBuiltin();
-  } else {
-    const loud = quiet(process);
-    w = await windowed(guest(process), () => {
-      jobCounter();
-      return () => ReflectApply((process as unknown as Mod)[member] as F, process, args);
-    });
-    await tick();
-    loud();
-  }
-  await tick();
-  return {
-    result: `${w.how} ${show(w.value)}`,
-    marks: w.marks,
-    'called as': calledAs.join('; '),
-    callback: show(log),
-  };
-}
-async function processRead(member: string, side: Side) {
-  const sentinel = { guest: member };
-  let r: unknown;
-  if (side === 'rifty') {
-    const b = api.process;
-    void b[member];
-    const next = new NodeProcess();
-    defineProperty(next, member, { value: sentinel, configurable: true });
-    registerBuiltin('process', () => next);
-    r = b[member];
-    rt.refreshRuntimeJsProcessBuiltin();
-  } else {
-    const d = getOwnPropertyDescriptor(process, member);
-    defineProperty(process, member, { value: sentinel, configurable: true });
-    r = (process as unknown as Mod)[member];
-    if (d === undefined) deleteProperty(process, member);
-    else defineProperty(process, member, d);
-  }
-  return { read: r === sentinel ? "the guest's value" : show(r) };
-}
-
 const nodeAll = new Map([...ours.keys()].map((k) => [k, nodeValue(k)]));
 for (const [key, v] of ours) {
   const p = PROBES[key];
@@ -775,21 +729,61 @@ for (const [key, v] of ours) {
     }
     let a: Record<string, string>;
     let b: Record<string, string>;
-    if (p.process === 'call') {
-      a = { shape: shape(v), ...(await processCall(parse(key)[3] as string, 'rifty')) };
-      b = { shape: shape(nodeValue(key)), ...(await processCall(parse(key)[3] as string, 'node')) };
-    } else if (p.process === 'read') {
-      a = await processRead(parse(key)[3] as string, 'rifty');
-      b = await processRead(parse(key)[3] as string, 'node');
-    } else {
-      a = await observe(key, p, v, 'rifty', ours);
-      b = await observe(key, p, nodeValue(key), 'node', nodeAll);
-    }
+    a = await observe(key, p, v, 'rifty', ours);
+    b = await observe(key, p, nodeValue(key), 'node', nodeAll);
     for (const f of new Set([...Object.keys(a), ...Object.keys(b)]))
       differ(key, f, a[f] ?? 'absent', b[f] ?? 'absent');
   } catch (e) {
     out.push(`${key}: probe threw ${show(e)}`);
   }
+}
+// `process`: each process its own core, created over that process object (two real rifty processes
+// in this realm; Node's one process and its own stream core the oracle).
+{
+  const procs = [readBuiltinUncached('process') as Mod, new NodeProcess() as Mod];
+  const activate = (i: number) =>
+    i === 0 ? rt.refreshRuntimeJsProcessBuiltin() : registerBuiltin('process', () => procs[i]);
+  // A guest's recorder on `nextTick`; `destroy()` reaches it by the core's `process.nextTick(…)`.
+  const receiverOf = (stream: Mod, proc: Mod) => {
+    const seen: string[] = [];
+    const d = getOwnPropertyDescriptor(proc, 'nextTick');
+    const orig = proc.nextTick as F;
+    defineProperty(proc, 'nextTick', {
+      configurable: true,
+      writable: true,
+      value: function (this: unknown, ...a: unknown[]) {
+        seen.push(this === proc ? 'the process' : typeof this);
+        return ReflectApply(orig, this, a);
+      },
+    });
+    try {
+      new (stream.Readable as new (o: object) => { destroy: F })({ read() {} }).destroy();
+    } finally {
+      if (d === undefined) deleteProperty(proc, 'nextTick');
+      else defineProperty(proc, 'nextTick', d);
+    }
+    return seen.join() || 'none';
+  };
+  const node1 = receiverOf(require('node:stream'), process as unknown as Mod);
+  const first: unknown[] = [];
+  for (let i = 0; i < procs.length; i++) {
+    activate(i);
+    const stream = real.nodeStreamModule('stream') as Mod;
+    first[i] = stream;
+    differ(
+      `process #${i + 1}`,
+      "core's nextTick receiver",
+      receiverOf(stream, procs[i] as Mod),
+      node1,
+    );
+  }
+  activate(0);
+  const again = real.nodeStreamModule('stream');
+  const cores = `${first[1] === first[0] ? 'shared' : 'one each'}, back on #1: ${again === first[0] ? 'its own' : 'another'}`;
+  differ('process', 'cores', cores, 'one each, back on #1: its own');
+  // The generated list of members the core reads: each is the real process's as it is Node's.
+  for (const m of PROCESS_MEMBERS)
+    differ(`process.${m}`, 'present', String(m in (procs[1] as Mod)), String(m in process));
 }
 for (const line of DECLARED) if (!out.includes(line)) out.push(`declared, not observed: ${line}`);
 process.stdout.write(JSON.stringify(out.filter((line) => !DECLARED.has(line))));
