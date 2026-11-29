@@ -30,6 +30,11 @@ PR CI run of the pin is the Workbench measurement): it goes red when the message
 host's); a hypothesis, unmeasured: its variant D (Node's classes as globals there) would close this
 too. Compat: `fs.md` row `signal` (⚠️). No owner decided.
 
+Same root, PR #494 CI (no-COI SDK and COI Workbench, Chromium): `new Proxy(new AbortController().signal, {})` passed as
+`fs.promises.writeFile`'s `signal` — reading its `aborted` through the Proxy throws `TypeError:
+Illegal invocation` (the host's native getter, brand-checked); Node's `AbortSignal` is JS, the same
+read works (`ok`).
+
 ## Question
 
 - (open) Is the default reason's text a browser-host ceiling (compat ⚠️ row) or closed with the

@@ -53,7 +53,8 @@ Rows (`tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts`; in-pr
 rifty's line, red when rounds are modelled; of Node they assert only its line where it held in every
 run below; where Node races (`node.races`, one declaration for every carrier) nothing. Node v24.16.0,
 900 runs at 16 parallel (load 6→15) + 300 sequential (load 15→7), 2026-11-29; the rows added in
-review round 1 of #494: 300 sequential (load 14→10), the parallel series below them:
+review round 1 of #494: 900 at 16 parallel (load 9→16) and 300 sequential (load 14→10; the
+callback getter row 300 sequential):
 
 | program | Node (parallel / sequential) | asserted of Node | rifty |
 |---|---|---|---|
@@ -63,10 +64,10 @@ review round 1 of #494: 300 sequential (load 14→10), the parallel series below
 | `writeFile` (`w`) / `appendFile` (`a`), callback and promise, abort in an immediate (after an fs turn) | `ABORT_ERR`; `w` "", `a` "old" 900 / 300 | no data written | `ok`; `new`, `old+` |
 | `fs.promises.writeFile` whose signal's `aborted` throws on its 2nd read | `G getter reads=2 ""` 900 / 300 | throws after the open (file opened) | `G getter reads=2 "old"` |
 | callback `fs.writeFile` whose signal's `aborted` throws on its 2nd read | no stdout, exit 1 (uncaught) 300 sequential | its line and exit code | `cb getter`, file `"old"` |
-| `fs.promises.readFile` whose 3rd `encoding` read rewrites the file | `I "new" reads=3` 300 sequential | its line | `I "old" reads=3` |
-| `fs.promises.writeFile` of 600 KiB, `aborted` true on its 4th read | `W ABORT_ERR size=524288 checks=4` 300 sequential | its line | `W ok size=614400 checks=3` |
-| `fs.readFile(fd)` of 600 KiB, `aborted` true on its 2nd read | `F ok 524288 rest=90112 checks=2` 300 sequential | its line | `F ok 614400 rest=0 checks=1` |
-| `fs.readFile(fd)` of an empty file the first `aborted` read grows by 600 KiB | `G ok 614400 checks=11` 300 sequential | its line | `G ok 614400 checks=1` |
+| `fs.promises.readFile` whose 3rd `encoding` read rewrites the file | `I "new" reads=3` 900 / 300 | its line | `I "old" reads=3` |
+| `fs.promises.writeFile` of 600 KiB, `aborted` true on its 4th read | `W ABORT_ERR size=524288 checks=4` 900 / 300 | its line | `W ok size=614400 checks=3` |
+| `fs.readFile(fd)` of 600 KiB, `aborted` true on its 2nd read | `F ok 524288 rest=90112 checks=2` 900 / 300 | its line | `F ok 614400 rest=0 checks=1` |
+| `fs.readFile(fd)` of an empty file the first `aborted` read grows by 600 KiB | `G ok 614400 checks=11` 900 / 300 | its line | `G ok 614400 checks=1` |
 
 Not pinned, races in Node: the write row called from the main module (callback `writeFile` `ok`,
 written, 115/300); an abort in a 0 ms timer (`ok` 260–292/300,

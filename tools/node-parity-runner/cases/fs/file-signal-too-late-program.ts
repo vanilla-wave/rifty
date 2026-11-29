@@ -243,7 +243,7 @@ export const tooLate: readonly TooLate[] = [
     node: { holds: 'the getter throws after the open', line: 'G getter reads=2 ""\n' },
   },
   {
-    // Node: `I "new" reads=3` 300/300 sequential (load 14→10); 900 at 16 parallel: NODE_PAR.
+    // Node: `I "new" reads=3` 900/900 at 16 parallel (load 9→16), 300/300 sequential (load 14→10).
     name: 'read-before-late-reads',
     case: { code: readBeforeLateReads },
     rifty: 'I "old" reads=3\n',
@@ -257,21 +257,21 @@ export const tooLate: readonly TooLate[] = [
     node: { holds: "the getter's error ends the process before the callback", line: '', exit: 1 },
   },
   {
-    // Node: `W ABORT_ERR size=524288 checks=4` 300/300 sequential (load 14→10); 900 at 16 parallel: NODE_PAR.
+    // Node: `W ABORT_ERR size=524288 checks=4` 900/900 at 16 parallel (load 9→16), 300/300 sequential (load 14→10).
     name: 'write-chunks',
     case: { code: writeChunks },
     rifty: 'W ok size=614400 checks=3\n',
     node: { holds: 'it stops after its first chunk', line: 'W ABORT_ERR size=524288 checks=4\n' },
   },
   {
-    // Node: `F ok 524288 rest=90112 checks=2` 300/300 sequential (load 14→10); 900 at 16 parallel: NODE_PAR.
+    // Node: `F ok 524288 rest=90112 checks=2` 900/900 at 16 parallel (load 9→16), 300/300 sequential (load 14→10).
     name: 'fd-read-chunks',
     case: { code: fdReadChunks },
     rifty: 'F ok 614400 rest=0 checks=1\n',
     node: { holds: 'it stops after its first chunk', line: 'F ok 524288 rest=90112 checks=2\n' },
   },
   {
-    // Node: `G ok 614400 checks=11` 300/300 sequential (load 14→10); 900 at 16 parallel: NODE_PAR.
+    // Node: `G ok 614400 checks=11` 900/900 at 16 parallel (load 9→16), 300/300 sequential (load 14→10).
     name: 'fd-read-grows',
     case: { code: fdReadGrows },
     rifty: 'G ok 614400 checks=1\n',

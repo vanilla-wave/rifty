@@ -179,7 +179,9 @@ const c: ParityCase = {
           // getter that gives \`{}\` on that later read (Node: its unnamed validator's own assertion).
           reset('f.txt');
           let traps = 0;
-          const proxied = new Proxy(new AbortController().signal, { has: (t, k) => (traps++, Reflect.has(t, k)) });
+          // A duck: a host's native AbortSignal behind a Proxy fails its brand check on browser hosts
+          // (backlog runtime-js/host-abort-signal-default-reason-message).
+          const proxied = new Proxy({ aborted: false }, { has: (t, k) => (traps++, Reflect.has(t, k)) });
           log(name + ' proxy signal: ' + (await call(run, 'f.txt', { signal: proxied })) + ' has=' + traps);
           reset('f.txt');
           let k = 0;
