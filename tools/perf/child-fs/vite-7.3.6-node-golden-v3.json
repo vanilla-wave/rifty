@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "child-fs-hot-path-v3",
+  "command": "npm ci && ./node_modules/.bin/vite build --clearScreen false",
+  "exitCode": 0,
+  "viteVersion": "vite/7.3.6 linux-x64 node-v24.16.0",
+  "npmVersion": "11.13.0",
+  "lockSha256": "296dad7d5b8f3431f1d6922d0a01f2435b7b6de69f3b16fad148a0f88a292f29",
+  "rawOutput": "✓ 2192 modules transformed.\n✓ built in 2.09s\n"
+}
