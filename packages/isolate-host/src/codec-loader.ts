@@ -22,8 +22,26 @@ export interface EntryTimes {
   readonly ctimeMs: number;
   readonly birthtimeMs: number;
 }
+/** A template's immutable index (vfs `TemplateIndex`): built once per process from its pack. */
+export interface TemplateIndex {
+  get(path: string): { readonly dir: boolean } | undefined;
+  children(path: string): readonly string[];
+}
+export interface PackEntry {
+  readonly path: string;
+  readonly dir: boolean;
+  readonly bytes?: Uint8Array;
+  readonly times: EntryTimes;
+}
 export interface Codec {
   MemoryFsSync: new () => Fs;
+  LayeredFsSync: new (index: TemplateIndex) => Fs;
+  packTemplate(entries: readonly PackEntry[]): Uint8Array;
+  templateIndex(pack: Uint8Array): TemplateIndex;
+  /** The state cap's count of a layered sandbox (ADR-0572 §6). */
+  layeredStateBudget(fs: Fs): number;
+  writeLayeredState(fs: Fs, options: { maxBytes: number }): Uint8Array;
+  decodeLayeredState(index: TemplateIndex, bytes: Uint8Array, options: { maxBytes: number }): Fs;
   GUEST_DIRS: readonly string[];
   snapshotFs(fs: Fs, options: SnapshotOptions): Uint8Array;
   /** The least `maxBytes` the snapshot of `fs` fits (ADR-0567 §7). */

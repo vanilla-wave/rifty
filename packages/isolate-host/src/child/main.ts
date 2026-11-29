@@ -92,6 +92,12 @@ const live = new Map<number, Live>();
 let busyAllowanceMb = 0;
 /** What finished calls left when the worker last went busy, at least the watermark: its ceiling's base. */
 let busyBaseBytes = RECYCLE_RSS_BYTES;
+/** Templates by key (ADR-0572 §1): their packs, outside every isolate, for this worker's life. */
+const templates = new Map<string, ivm.ExternalCopy<ArrayBuffer>>();
+/** Their bytes: part of what an idle worker holds by design. */
+let heldBytes = 0;
+/** Idle above this, a worker retires: 256 MiB beyond the templates it holds. */
+const watermark = (): number => RECYCLE_RSS_BYTES + heldBytes;
 /** The ceiling the finished calls ran under when the worker last went idle. */
 let idleCeilingBytes = Number.POSITIVE_INFINITY;
 /** What finished calls left, sampled while idle: never a request still arriving, never over their ceiling. */
@@ -100,7 +106,7 @@ let leftBytes = 0;
 const sampleLeft = (): void => {
   const rss = process.memoryUsage.rss();
   leftBytes = Math.min(rss - pendingBytes(), idleCeilingBytes);
-  if (rss > RECYCLE_RSS_BYTES) retire();
+  if (rss > watermark()) retire();
 };
 /** `id` leaves `live`; the last one out samples what the finished calls left. */
 const leave = (id: number): void => {
@@ -259,7 +265,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       // Retire first (call 0, order-free): the consumer stops placing calls here
       // before this slot frees, however the bytes are split into chunks.
       const idle = [...live.values()].every((c) => c === state || c.reported);
-      if (state.unwound && idle && process.memoryUsage.rss() > RECYCLE_RSS_BYTES) retire();
+      if (state.unwound && idle && process.memoryUsage.rss() > watermark()) retire();
       if (state.unwound) {
         // Already stopped: the terminal frame and `gone` in one write, so the consumer reads
         // the slot free with the result (a separate `gone` chunk made it spawn a worker).
@@ -286,7 +292,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
   // is (it may have been on the way while they ran: the consumer placed it on a busy worker).
   if (live.size === 0) {
     busyAllowanceMb = 0;
-    busyBaseBytes = Math.max(RECYCLE_RSS_BYTES, leftBytes);
+    busyBaseBytes = Math.max(watermark(), leftBytes);
   }
   live.set(id, state);
   // Counted as it joins, not at the next sample: a call that ends between two still raised it.
@@ -346,14 +352,27 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     const snapshotOptions = { template: null, maxBytes: sandbox?.maxFsBytes ?? 0 };
     const snapshot = sandbox ? await guest.get('snapshot', { reference: true }) : undefined;
     if (sandbox) {
-      const restore = await guest.get('restore', { reference: true });
+      const layer = sandbox.template === undefined ? undefined : templates.get(sandbox.template);
+      if (sandbox.template !== undefined && layer === undefined)
+        throw new Error(`no template ${sandbox.template} on this worker`);
+      const restore = await guest.get(layer === undefined ? 'restore' : 'restoreLayered', {
+        reference: true,
+      });
       // Decoding and copying the state into the isolate is the restore.
       state.stateWork = 0;
       try {
         // An exact buffer of the state (`RequestReader`).
-        await restore.apply(undefined, [stateBytes, snapshotOptions], {
-          arguments: { copy: true },
-        });
+        if (layer === undefined)
+          await restore.apply(undefined, [stateBytes, snapshotOptions], {
+            arguments: { copy: true },
+          });
+        // The template: one copy of its pack into this fresh isolate (ADR-0572 §3).
+        else
+          await restore.apply(undefined, [
+            layer.copyInto(),
+            new ivm.ExternalCopy(stateBytes).copyInto({ release: true }),
+            new ivm.ExternalCopy(snapshotOptions).copyInto({ release: true }),
+          ]);
       } catch {
         // Before any guest code: the bundle's own refusal, or the isolate's memory.
         if (state.cancelled) throw new Error('cancelled');
@@ -446,7 +465,15 @@ function cancel(id: number): void {
 // orphan never keeps running.
 const requests = new RequestReader((request, bytes) => {
   if (request.type === 'run') void run(request, bytes);
-  else cancel(request.call);
+  else if (request.type === 'cancel') cancel(request.call);
+  else if (bytes !== undefined && !templates.has(request.key)) {
+    // Its bytes move into the copy (no second copy); they stay this worker's.
+    templates.set(
+      request.key,
+      new ivm.ExternalCopy(bytes.buffer as ArrayBuffer, { transferOut: true }),
+    );
+    heldBytes += bytes.byteLength;
+  }
 });
 /** Bytes of a request still arriving (held as read): no call's yet, so no ceiling counts them. */
 const pendingBytes = (): number => requests.pendingBytes;

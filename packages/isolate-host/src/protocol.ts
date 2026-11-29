@@ -1,7 +1,7 @@
 /**
  * Consumer ↔ worker wire (ADR-0557 §6, pool ADR). Consumer → worker: on the worker's
- * stdin, a JSON line per request; a sandbox run's state comes before its line, a `bytes` line and
- * that many raw bytes — the worker trusts its consumer. Worker → consumer:
+ * stdin, a JSON line per request; raw bytes of it (a sandbox run's state, a template's pack) come
+ * before its line, a `bytes` line and that many of them — the worker trusts its consumer. Worker → consumer:
  * length-framed binary frames on fd 3, parsed by the consumer itself — no Node
  * IPC deserializer between a possibly escaped worker and the consumer.
  *
@@ -32,10 +32,15 @@ export interface RunRequest {
   readonly sandbox?: SandboxRun;
 }
 
-/** The sandbox's state (ADR-0567 snapshot bytes) comes before the request's line (`BytesLine`). */
+/**
+ * Its state comes before the request's line (`BytesLine`): ADR-0567 snapshot bytes, or over a
+ * template the layered state (ADR-0572 §5) of a sandbox over the template this worker holds as `template`.
+ */
 export interface SandboxRun {
   readonly path: string;
   readonly args: readonly string[];
+  /** A template's key, sent to this worker before (`TemplateRequest`). */
+  readonly template?: string;
   /** The snapshot codec's bound, both directions. */
   readonly maxFsBytes: number;
 }
@@ -46,7 +51,13 @@ export interface CancelRequest {
   readonly call: number;
 }
 
-export type WorkerRequest = RunRequest | CancelRequest;
+/** A template's pack (ADR-0572 §1), its raw bytes before the line: the worker keeps it by `key` for its life. */
+export interface TemplateRequest {
+  readonly type: 'template';
+  readonly key: string;
+}
+
+export type WorkerRequest = RunRequest | CancelRequest | TemplateRequest;
 
 /** The raw bytes of the next request, `bytes` of them, follow this line. */
 export interface BytesLine {
@@ -161,7 +172,7 @@ export class FrameReader {
 
 /**
  * The worker's side of its stdin: JSON lines. A `bytes` line declares the raw bytes that follow
- * it, a sandbox run's state, and the run's own line comes after them: a request is whole, parsed
+ * it, a sandbox run's state or a template's pack, and its own line comes after them: a request is whole, parsed
  * and handed over in one step, at its line's end, so nothing of it is ever parsed and no call's.
  * Linear in the input: a line is scanned once and joined once; bytes are copied once, as they
  * arrive, into a buffer of exactly their size — never a view of a larger one (isolated-vm copies a
@@ -210,8 +221,10 @@ export class RequestReader {
         continue;
       }
       this.#body = undefined;
-      if ((body !== undefined) !== (line.type === 'run' && line.sandbox !== undefined))
-        throw new TypeError('isolate-host wire: bytes without a sandbox run, or one without them');
+      const takesBytes =
+        line.type === 'template' || (line.type === 'run' && line.sandbox !== undefined);
+      if ((body !== undefined) !== takesBytes)
+        throw new TypeError('isolate-host wire: bytes without a request of them, or one without them');
       this.onRequest(line, body?.bytes);
     }
   }

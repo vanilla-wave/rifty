@@ -53,7 +53,11 @@ export interface CallSpec {
    * files do not change while its run is in flight), so the call holds no copy of it
    * between writes; on the wire its bytes come before the request's line.
    */
-  readonly sandbox?: SandboxRun & { readonly state: () => Uint8Array };
+  readonly sandbox?: Omit<SandboxRun, 'template'> & {
+    readonly state: () => Uint8Array;
+    /** Its template's layer: sent to a worker before its first run over it. */
+    readonly template?: { readonly key: string; readonly pack: Uint8Array };
+  };
 }
 
 /** Accepted output, copied into one growable buffer: never a view into a received chunk. */
@@ -205,6 +209,8 @@ class Worker {
     | { readonly done: true }
     | undefined;
   readonly child: ChildProcess;
+  /** Templates sent to this worker (its stdin is ordered: a later run finds it there). */
+  readonly #templates = new Set<string>();
   constructor(
     private readonly pool: Pool,
     /** Holds one rerun call, takes no other, ends with it. */
@@ -340,7 +346,14 @@ class Worker {
       maxOutputBytes,
       ...(this.solo ? { solo: true as const } : {}),
       ...(sandbox
-        ? { sandbox: { path: sandbox.path, args: sandbox.args, maxFsBytes: sandbox.maxFsBytes } }
+        ? {
+            sandbox: {
+              path: sandbox.path,
+              args: sandbox.args,
+              maxFsBytes: sandbox.maxFsBytes,
+              ...(sandbox.template === undefined ? {} : { template: sandbox.template.key }),
+            },
+          }
         : {}),
     };
     const state = sandbox?.state();
@@ -361,6 +374,16 @@ class Worker {
     const sent = (error?: Error | null) =>
       error ? this.#stdinFailed(reached ? call : undefined) : call.onSent?.();
     try {
+      const template = sandbox?.template;
+      if (template !== undefined && !this.#templates.has(template.key)) {
+        // Once per worker, before its first run over it; a failed write loses this worker
+        // (`#stdinFailed`): its calls rerun on workers that get it again.
+        this.#templates.add(template.key);
+        const pack: BytesLine = { type: 'bytes', bytes: template.pack.byteLength };
+        this.#write(`${JSON.stringify(pack)}\n`);
+        this.#write(template.pack);
+        this.send({ type: 'template', key: template.key });
+      }
       if (state === undefined) {
         this.#write(line, sent);
         return;
