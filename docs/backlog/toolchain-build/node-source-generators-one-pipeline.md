@@ -24,6 +24,17 @@ now ships unminified. node-blob runs with `minifySyntax`: its one named function
 url-legacy runs with `keepNames`. Not measured: whether a guest observes it (`webidl.converters` is
 internal; a stack frame's name is).
 
+Primordials (PR #471 review round 3, 2026-11-29, Node v24.16.0): the stream core's bindings now take
+Node's own `lib/internal/per_context/primordials.js` (vendored, generated unedited, run at load;
+ADR-0575 §2 note 2026-11-29) after three review rounds of plausible-but-wrong hand-built mutants. The
+other Node-source units still hand-build theirs: url-legacy (`runtime-js/src/builtins/url-legacy/bindings.ts`),
+node-blob (`isolate-guest/src/guest/node-blob/bindings.ts`), node-encoding, the event-target unit
+(PR #472), `events` (PR #482). Measured for the file, unedited: builds in Node main realm and `vm`
+(813–814 keys, ~1.2 ms), an `isolated-vm` isolate (813, 1.8 ms per fresh context, script compiled
+once; warm `runCode('1')` 29 ms), Chromium 148 (825) and Chromium 108.0.5359.29 (777) page and
+worker; 21 700 B raw / 5 141 B gzip. Question for this item: one shared `primordials` per realm for
+every generated Node module (built once before guest code), and the hosts' load order that makes it so.
+
 ## Challenge
 
 challenge: 2026-11-26 — finding capture; no premise critic (README §Challenge)

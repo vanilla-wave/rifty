@@ -182,6 +182,17 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    changed the playground bundle (measured). The generated module is committed unminified: esbuild's
    `minifySyntax` dropped 9 of Node's function names and renamed a class (review of PR #471); the
    test holds every function reachable from the exports to Node's `name`/`length`.
+
+   2026-11-29 (8a, PR #471 review round 3): `primordials` are Node's own: `lib/internal/per_context/
+   primordials.js` vendored (sha256-pinned), generated unedited in its per-context wrapper and run
+   when the bindings module evaluates (the same moment: before guest code). Hand-built primordials
+   kept producing plausible-but-wrong mutants no probe set closes (3 review rounds). Measured,
+   unedited: Node main realm and `vm`, an `isolated-vm` isolate, Chromium 148 and 108 page + worker
+   all build it; the core's 79 are present everywhere but Chromium 108's `PromiseWithResolvers`,
+   `SymbolAsyncDispose`, `SymbolDispose` (as before: the floor is 8c's). Cost: 21 700 B raw / 5 141 B
+   gzip (unminified), ~1–2 ms per realm build (isolate: 1.8 ms per fresh context against a 29 ms warm
+   `runCode('1')`). The rifty-own bindings (`internalBinding` members, `processBinding`, bound
+   `require` ids) stay hand-written, probed and mutated.
 3. `fs.ReadStream`/`fs.WriteStream` read and write through fds on every host. This replaces
    ADR-0020's «`createReadStream` rebuilds on `Vfs.openReadable`». The condition: positional fd I/O
    by range (map 4b/4c).
