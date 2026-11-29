@@ -9,3 +9,7 @@
 - `emit-bench.mts` → `emit-bench-2026-11-29.txt`: per round, in order: base (PR #472 head `6fc9ea3be`,
   the hand-written emitter), change (this branch, Node's file), Node's native `events`; under the
   shared heavy-run lock (load ≈ 3.5).
+- `warm-runcode-2026-11-29.txt`: `docs/backlog/distribution/reference/isolate-guest-load-cost/warm.mts`
+  (ABA/BAB triples, n = 300 per side, bootstrap 95 % of the median Δ) over base and change
+  `packages/isolate-host/dist`, under the lock; `guest-bytes-2026-11-29.txt`: `guest.js` raw and
+  `gzip -9` bytes, base then change.
