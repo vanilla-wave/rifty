@@ -344,8 +344,8 @@ export const stackHookFatalPrograms: readonly NodeFileProgram[] = [
 
 /**
  * Last in every carrier: on the no-COI SDK one reused realm runs the programs in turn
- * (review round 1, S2). A frozen `Error` that changed retires the realm; the next
- * process starts with Node's default; an unchanged frozen `Error` stays (as on main).
+ * (review rounds 1–3). Any `Error` shape the realm cannot put back (frozen, sealed,
+ * non-extensible, a slot value) retires it after the command; the next command starts fresh.
  */
 export const stackHookRealmPrograms: readonly NodeFileProgram[] = [
   program(

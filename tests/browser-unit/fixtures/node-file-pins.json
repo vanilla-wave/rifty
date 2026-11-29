@@ -576,8 +576,16 @@
       "stderr": "",
       "exitCode": 0
     },
-    "stack-hide-frames-limit-deleted": "node",
-    "stack-url-capture-order": "node"
+    "stack-hide-frames-limit-deleted": {
+      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-url-capture-order": {
+      "stdout": "limit-set-while-formatting\t[\"ERR_INVALID_ARG_TYPE\",false]\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "COI": {
     "entry-facts": "node",
@@ -1159,8 +1167,16 @@
       "stderr": "",
       "exitCode": 0
     },
-    "stack-hide-frames-limit-deleted": "node",
-    "stack-url-capture-order": "node"
+    "stack-hide-frames-limit-deleted": {
+      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-url-capture-order": {
+      "stdout": "limit-set-while-formatting\t[\"ERR_INVALID_ARG_TYPE\",false]\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "isolate": {
     "first-line-html-close": "node",

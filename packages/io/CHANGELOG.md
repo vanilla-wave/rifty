@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `NotImplementedError` defines its own `name` instead of assigning it: under a guest's frozen `Error.prototype` building one threw `Cannot assign to read only property 'name'` and hid the named gap.
 - `@riftydev/io/errors` (internal subpath, not consumer API) also exports `STACK_HOOK_OWNER`, the registry key of the realm's `Error.prepareStackTrace` owner (ADR-0581).
 - `@riftydev/io/errors` exports `kIsNodeError`, the realm's one Node-error identity (ADR-0581): every rifty copy of Node's error classes defines it with this symbol, and the realm stack hook prints `Name [CODE]: message` for an error that has it.
 - `EventEmitter.kMaxEventTargetListeners`/`kMaxEventTargetListenersWarned` (Node's symbols, non-enumerable). `bindNodeEventTargetSymbols`: where the realm's `EventTarget` is Node's (isolate guest, ADR-0579) `addAbortSignal` and the stream helpers' abort listeners resist `stopImmediatePropagation()` as Node's. The 2-argument `once` helper moved to runtime-js's `events.once` (Node's).

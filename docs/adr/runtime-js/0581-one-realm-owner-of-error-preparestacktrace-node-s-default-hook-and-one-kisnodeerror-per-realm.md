@@ -65,14 +65,20 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
    no-COI toolchain owner (runs `node` in place), the REPL `worker-entry.ts`
    and the isolate guest `setUp`. A realm that already has the slot (Node's:
    the in-process host) keeps it. A realm reused for in-place `node` processes
-   restores a changed `Error.prepareStackTrace` / `Error.stackTraceLimit` as
-   each ends (`captureNodeProcessGlobals`): Node starts each process with its
-   default. An unchanged slot is left (a frozen `Error` still exits 0); a
-   changed one that cannot go back never replaces the program's own result:
-   the command reports its status, exit code and flushed effects with
-   `requiresTermination` + `retire` (the host replaces the Worker from the
-   command's activation state and keeps the effects),
-   and the host runs the next command in a new realm (review round 1, S2).
+   puts back any changed descriptor of `Error.prepareStackTrace` /
+   `Error.stackTraceLimit` as each ends (`captureNodeProcessGlobals`): Node
+   starts each process with its default. What cannot go back never replaces
+   the program's own result: the command reports its status, exit code and
+   flushed effects with `requiresTermination` + `retire`, and the host
+   replaces the Worker from the command's activation state (review rounds
+   1–2). Within one shell line the realm cannot be replaced (the shell and the
+   rest of the line live in it); the next in-place `node` there depends on
+   what it could observe (review round 3, S1): only attributes or `Error`'s
+   extensibility lost (`Object.freeze(Error)`, seal, `preventExtensions`) — it
+   runs, as on main, and sees that `Error` (declared, compat ⚠️ process.md,
+   `distribution/no-coi-node-process-realm`); a slot's value lost (a hook or a
+   limit set, then `Error` frozen) — it is refused by name
+   (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`, naming the slot).
 3. **One `kIsNodeError` per realm**: `@riftydev/io/errors` (no imports, so a
    copy evaluated before the runtime can take it). Realm-wide: the owner and
    the symbol are published once per realm in non-enumerable `Symbol.for`
@@ -93,30 +99,42 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
    otherwise. `@riftydev/io/errors` is internal, not consumer API: it exists
    so rifty's own packages share one `kIsNodeError` before io's index can
    load (the convention of `@riftydev/vfs/internal`); no public doc lists it.
-   **Fallback** (review rounds 1–2): with no function in the slot at a
+   **Fallback** (review rounds 1–3): with no function in the slot at a
    stack's first read Node still formats its errors with its default; V8
    without Node's callback uses its own format. Every copy passes its message
    to `super()` (re-defined after `code`, Node's key order) and nothing else:
-   no `stack` read at construction, no write to the realm slot. Measured
-   (`realm-stack-hook-engine-probe`, review round 2 probes, isolate and
-   Chromium 108/148): 148 and isolated-vm keep an Error instance's message
-   as of construction and read `name` late, so the header there is
-   `Name: message` without `[CODE]`; a later `Error.captureStackTrace`, even
-   after deleting `stack`, and a temporary own or prototype `name` around the
-   construction do not change it, nor does Node ≤ 11's `addCodeToName`
-   re-capture on 108, whose own format reads `name` and `message` at the first
-   read, after the temporary name is gone (probe: `TypeError: m` on both). A hook assigned after construction is called (nothing was
-   formatted). Round 1's slot-borrowing `settleNodeErrorStack` is removed: it
-   failed wherever the borrow could not happen (locked slot, frozen `Error`)
-   and fixed the stack where it did.
-   **Fork** (open): main's eager `nodeStack` gave the shared isolate copy
-   (Blob, EventTarget, AbortSignal) `Name [CODE]: message` in the no-function
-   states; option A (this) gives `Name: message` there and keeps every
-   stack lazy; option B adds, only when the slot holds no function at
-   construction, main's eager native read + own data `stack` with `[CODE]` —
-   `[CODE]` back for those states except «emptied after construction», a hook
-   assigned later skipped for those errors, the cost of a stack format per
-   error in those states.
+   no `stack` read at construction, no write to the realm slot. Chromium 148
+   and isolated-vm keep an Error instance's message as of construction and
+   read `name` late, so the header there is `Name: message` without
+   `[CODE]`; 108 reads the current message. Routes tried for `[CODE]` with
+   no function in the slot (`realm-stack-hook-engine-probe/header-routes.js`,
+   `run.mjs <108> header-routes.js`; page = worker; the review listed
+   fourteen, those reproducible here):
+
+   | route | 148 / isolate | 108 | Node | cost / why not |
+   |---|---|---|---|---|
+   | A: message to `super` (chosen) | `TypeError: m`, late message no, later hook yes | `TypeError: m`, late message yes | `TypeError: m` (Node's own hook decides) | none |
+   | main's eager own data `stack` | `[CODE]`, late message no, later hook **no** | same | — | a stack format per error; a later hook skipped |
+   | borrow the realm slot for one read (round 1) | `[CODE]`, later hook **no** | same | — | writes the realm slot; fails on a locked slot / frozen `Error` |
+   | `addCodeToName`: own `name`, `captureStackTrace` | `TypeError` | `TypeError: m` | — | the header is not re-taken |
+   | the same after deleting `stack` | `TypeError` | `TypeError: m` | — | as above |
+   | temporary prototype `name` around `super()` | `TypeError: m` | `TypeError: m` | — | `name` is read late |
+   | own `stack` accessor delegating to V8's getter (review round 3) | `[CODE]`, late message yes, later hook yes | n/a: `stack` is own **data** on 108 (`TypeError: m`) | — | rejected below |
+
+   **Decided** (the manager, 2026-11-29): A. The only route found without an
+   eager read is a per-error own `stack` accessor; rejected because it buys
+   Node's `[CODE]` label only for programs that removed the default hook and
+   pays in every state: the own getter is observably not V8's shared one
+   (Node: `getOwnPropertyDescriptor(e, 'stack').get` equals a plain
+   `TypeError`'s), a guest `Error.captureStackTrace(e)` after `delete` gets
+   V8's accessor back, an accessor slot gets one extra read, one
+   `defineProperty` per construction in the default state too, and on 108 it
+   would change `stack` from a data to an accessor property. Declared with
+   this decision: in the no-function states the isolate's `node-errors.ts`
+   copy (Blob, EventTarget, AbortSignal) prints `Name: message`, where main's
+   eager `nodeStack` printed Node's header. A hook assigned after construction
+   is called (nothing was formatted). Round 1's slot-borrowing
+   `settleNodeErrorStack` is removed.
 4. **One owner.** The module holds the default, the slot API
    (`readPrepareStackTrace` / `writePrepareStackTrace`, ADR-0136 window) and
    ADR-0450's accessor (`installStackProjection()`). The
@@ -142,7 +160,7 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
   included (current `name` + the message as of construction on 148 and
   isolated-vm, so no `[CODE]` and no late message; the current message on
   108); a bound function or Proxy hook is not called; within one shell line a
-  later in-place `node` after a retire is refused by name; no-COI `vm` contexts (rewrite engine) share the host's hook;
+  later in-place `node` after a retire runs in the frozen `Error` when only its shape was lost and is refused by name when a slot's value was; no-COI `vm` contexts (rewrite engine) share the host's hook;
   source-map branch absent. Not measured: what a module rifty transforms
   (ADR-0136 window, TypeScript through a transform provider) reads in the slot
   while it evaluates — a `node main.mts` with types does not load on the

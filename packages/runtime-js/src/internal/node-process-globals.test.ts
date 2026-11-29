@@ -15,7 +15,7 @@ describe('captureNodeProcessGlobals restores the Error stack slots', () => {
     const restore = captureNodeProcessGlobals(false);
     Error.prepareStackTrace = () => 'guest';
     Error.stackTraceLimit = 3;
-    expect(restore()).toEqual({ unrestored: null, retire: false });
+    expect(restore()).toEqual({ unrestored: null, retire: false, lostValue: null });
     expect(Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')).toEqual(
       before.prepareStackTrace,
     );
@@ -26,7 +26,7 @@ describe('captureNodeProcessGlobals restores the Error stack slots', () => {
     const again = captureNodeProcessGlobals(false);
     Reflect.deleteProperty(Error, 'prepareStackTrace');
     Object.defineProperty(Error, 'stackTraceLimit', { get: () => 1, configurable: true });
-    expect(again()).toEqual({ unrestored: null, retire: false });
+    expect(again()).toEqual({ unrestored: null, retire: false, lostValue: null });
     expect(Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')).toEqual(
       before.prepareStackTrace,
     );
@@ -38,8 +38,9 @@ describe('captureNodeProcessGlobals restores the Error stack slots', () => {
   // Freezing `Error` would poison this test worker: each case runs in a fresh Node process.
   const MODULE = fileURLToPath(new URL('./node-process-globals.ts', import.meta.url));
   const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
-  const RESTORED = { unrestored: null, retire: false };
-  const RETIRE = { unrestored: null, retire: true };
+  const RESTORED = { unrestored: null, retire: false, lostValue: null };
+  const RETIRE = { unrestored: null, retire: true, lostValue: null };
+  const LOST = (slot: string) => ({ unrestored: null, retire: true, lostValue: slot });
   // [label, guest code, restore() result, what the slots read afterwards]
   const cases: readonly [string, string, unknown][] = [
     [
@@ -67,7 +68,7 @@ describe('captureNodeProcessGlobals restores the Error stack slots', () => {
     [
       'a hook set, then Error frozen',
       'Error.prepareStackTrace = () => "guest"; Object.freeze(Error);',
-      RETIRE,
+      LOST('Error.prepareStackTrace'),
     ],
     [
       'stackTraceLimit made non-configurable',

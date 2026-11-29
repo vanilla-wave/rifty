@@ -114,9 +114,15 @@ late` / `Error: late`.
    `stack-error-prevent-extensions`, `stack-frozen-error`, last in each corpus;
    `node-process-globals.test.ts`; `no-coi-shared-realm.spec.ts` «keeps its
    result; the next node is fresh»). Within one shell line the realm cannot be
-   replaced: a later in-place `node` after a retire is refused by name
-   (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`, the command exits 1;
-   Node runs it fresh) — declared, «refused loudly» row → scenario
+   replaced, so the next in-place `node` there depends on what it could
+   observe: only attributes or extensibility lost (`Object.freeze(Error)`,
+   seal, `preventExtensions`) — it runs, as on main, and sees that `Error`
+   (declared, `no-coi-shared-realm.spec.ts` «runs, seeing it frozen», owner
+   `distribution/no-coi-node-process-realm`); a slot's value lost (a hook or a
+   limit set, then `Error` frozen) — refused by name
+   (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`, naming the slot,
+   exit 1; «refused loudly»; `no-coi-project-command-retire.test.ts` both
+   cases and a frozen `Error.prototype`) → scenario
 3. Header laziness: an error's header is read from `name`/`message` (and
    `code` for a Node error) on the first read of `stack` and fixed after it,
    for `new Error`, subclasses, `AggregateError`, `Error.captureStackTrace(obj)`
@@ -141,7 +147,7 @@ late` / `Error: late`.
    (main `TypeError`), TextDecoder equal, the shared isolate `node-errors.ts`
    copy (Blob, EventTarget, AbortSignal) **worse** in the states with no
    function at the first read — main's eager `nodeStack` wrote `[CODE]` there
-   (fork, review round 2, `## Decisions`). Owner and symbol are realm-wide, not module-wide: a second bundle's
+   (decided A by the manager, `## Decisions`). Owner and symbol are realm-wide, not module-wide: a second bundle's
    copy in the same realm (production Workbench: kernel worker + node-entry
    bundles) delegates to the first (`error-stack-hook.test.ts`, two module
    instances). PR #472 (merged): its isolate `node-errors.ts` (Blob, the
@@ -243,11 +249,17 @@ puts back what the realm had when a process started).
   current `name` and the message as of construction (its copies of Node's
   errors: `Name: message` without `[CODE]`; `class E extends Error {
   constructor() { super(); this.message = 'late' } }`: `Error`), on Chromium
-  108 the current message. No engine API sets that header, and the review's
-  decision forbids reading `stack` at construction: compat ❌ modules.md,
+  108 the current message. The only route found without an eager read — a
+  per-error own `stack` accessor — was rejected by the manager (2026-11-29,
+  ADR-0581 Decision 3 table: observably not V8's getter, a define on every
+  construction, a different property kind on 108): compat ❌ modules.md,
   pinned `stack-node-errors-slot-states`, `stack-hook-fallbacks`. After an
   offset script `delete` removes ADR-0450's accessor the same way, and the next
   offset script puts it back.
+- Message built before `super()` (decision A): frames are captured after the
+  message's guest reads — `require('url').format(fn)` with a `fn.name` getter
+  that sets `Error.stackTraceLimit = 0` gives one stack line (Node 10, main 6);
+  pinned `stack-url-capture-order`.
 - A getter in the slot: Node's callback reads it twice per format (creation
   realm, then main realm), V8 once; a getter that throws on its second read
   throws in Node, not in rifty. Engine boundary, pinned `stack-hook-getter`.
@@ -300,5 +312,5 @@ puts back what the realm had when a process started).
 - Realm-wide owner and symbol through `Symbol.for`-keyed, non-enumerable `globalThis` slots (precedent `sandbox-toolchain-realm.ts`); `Symbol.for('kIsNodeError')` as the symbol itself rejected (`Symbol.keyFor` would differ from Node) (ADR-0581).
 - Data property, not an accessor, until an offset script: Node's descriptor and identity; fallback rows are the price (ADR-0581).
 - `fatal-report-reassigned-message` closes with this unit (its row is `throw-message-reassigned`) (ADR-0581).
-- Fork (review round 2, R2-S1; awaiting the manager / user): with no function in the slot at the first read, the shared isolate `node-errors.ts` copy (Blob, EventTarget, AbortSignal errors) prints `Name: message` without `[CODE]`, where main's eager `nodeStack` printed Node's header — no engine route gives `[CODE]` without reading `stack` at construction (probes: 148/isolated-vm keep the construction-time message, read `name` late; a re-capture, a temporary own or prototype `name` do not change it). Chosen meanwhile: message to `super`, no eager read (option A); option B (an eager native read + own `stack` only when the slot holds no function at construction) is recorded in ADR-0581 (ADR-0581).
+- Fork (review round 2, R2-S1) decided by the manager, 2026-11-29: A — message to `super`, no eager read. Declared with it: with no function in the slot at the first read the isolate's `node-errors.ts` copy (Blob, EventTarget, AbortSignal) prints `Name: message`, where main's eager `nodeStack` printed `[CODE]`; the own-`stack`-accessor route and the others tried are in ADR-0581 Decision 3 (ADR-0581).
 
