@@ -417,13 +417,14 @@ row('client res.destroy() mid-body', ['client res', 'server res'], (out, end) =>
   }).end();
 });
 // Route B read every chunk here (2001 of 2001; `route-b-s5-consumers.txt`): the source must pause on a
-// full response (Node 56–96 reads) and resume on 'drain' once the client reads.
+// full response and resume on 'drain' once the client reads. Node fills the socket buffers first: 348
+// of 1000 reads on this Linux runner (29/30; the s5 setup's 56–96 differs), the bound twice that.
 row(
   'Readable.pipe(res) of an unread response, then read',
   ['paused', 'read'],
   (out, end) => {
     let reads = 0;
-    const N = 400;
+    const N = 1000;
     const chunk = Buffer.alloc(16384, 97);
     handler = (_req, res) => {
       new Readable({
@@ -436,7 +437,7 @@ row(
     request({}, (res) => {
       res.pause();
       setTimeout(() => {
-        out('paused', `1<=reads<=192 ${reads >= 1 && reads <= 192}`);
+        out('paused', `1<=reads<=700 ${reads >= 1 && reads <= 700}`);
         let bytes = 0;
         res
           .on('data', (d) => {

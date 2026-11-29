@@ -1,7 +1,7 @@
 import { type Page, expect, test } from '@playwright/test';
+import { CONSUMER_PINS } from '../../packages/isolate-host/tests/stream-consumer-pins.ts';
 import {
   CONSUMERS,
-  type ConsumerPin,
   differingRows,
   nodePin,
 } from '../../packages/isolate-host/tests/stream-consumers.ts';
@@ -529,9 +529,6 @@ test.describe('node-streams goal scenario vs Node (COI Workbench)', () => {
   }
 });
 
-/** Unit 8b's consumer rows on this host (`stream-consumers.ts`); measured on `d57f31f18`. */
-const CONSUMER_PINS: Readonly<Record<string, ConsumerPin<Pin>>> = {};
-
 test.describe('unit 8b consumer rows vs Node (COI Workbench)', () => {
   for (const p of CONSUMERS) {
     test(`${p.id} ${p.title}`, async ({ page }) => {
@@ -543,7 +540,7 @@ test.describe('unit 8b consumer rows vs Node (COI Workbench)', () => {
         '/tmp/claude-1000/-home-user--t3-worktrees-rifty-t3-stream-core-consumer-cb0232a9463689f4/d790126d-2a1e-49bd-afd5-2c6663a05869/scratchpad/workbench.jsonl',
         `${JSON.stringify({ id: p.id, node: node, rifty: rifty })}\n`,
       expect(node, "Node's side").toEqual(nodePin(p.id, 'ignore'));
-      const pin = CONSUMER_PINS[p.id];
+      const pin = CONSUMER_PINS.workbench[p.id];
       expect(rifty).toEqual(pin?.outcome ?? node);
       expect(differingRows(node, rifty), 'differing keys = the pin’s owned keys').toEqual(
         Object.keys(pin?.rows ?? {}).sort(),

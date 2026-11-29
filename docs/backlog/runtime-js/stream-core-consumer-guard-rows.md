@@ -104,9 +104,10 @@ Mechanism — the carrier's (PR #467), not a new harness:
    each takes in-process. A row prints `<row>: <sub> => <values>` lines when its terminal event fires,
    one line per declared sub in declared order, values of one sub in event order; subs never span
    two event sources whose order Node does not fix (server vs client, stdout vs stderr vs `'exit'`); a
-   row ends when each of its sources reached its terminal event. Its own deadline (3 s, a child's or a
-   Worker's 10 s; a program's sum below IP's 120 s drain cap) prints `TIMEOUT` and runs its cleanup
-   (kill the child, close the socket), so a hang is a named red. What a row records after its line, a
+   row ends when each of its sources reached its terminal event. Its own deadline, one one-shot timer
+   (3 s, a child's or a Worker's 10 s), prints `<row>: TIMEOUT => <ms> ms, nothing for <subs>` — which
+   callback never came — and runs its cleanup (kill the child, close the socket), so a hang is a named
+   red. What a row records after its line, a
    process warning and an uncaught error print one line each (`late: <row>: <sub>`, `warning: <name>`,
    `uncaught: <code>`), sorted, 500 ms after the last row, then `tail => done`; anything later prints
    `after tail: …` at once (ISO/WB/SDK until `'exit'`; IP's seeded process emits no `'exit'`). The
@@ -125,7 +126,10 @@ Mechanism — the carrier's (PR #467), not a new harness:
    stderr, written files (`browserMasks` on WB/SDK). One oracle, the carrier's `inNode`, with each
    host's stdin (§Context, host launchers).
    Node's pins are per stdin configuration (`CONSUMER_NODE`, `CONSUMER_NODE_STDIN_IGNORE`). → I1, I7
-3. Hosts: IP `tools/node-parity-runner/cases/stream/consumer-guards.test.ts`; ISO
+3. Hosts: IP `tools/node-parity-runner/cases/stream/consumer-guards.test.ts` (`g-child-stdio`, `g-http`,
+   `g-net-server` written and skipped there until the runner's long-running mark lands — branch
+   `t3/parity-drain-cap-reds`, manager 2026-11-29: their run outlives today's 1 s post-entry drain cap;
+   then marked long-running, unskipped, green unchanged); ISO
    `packages/isolate-host/tests/streams-scenario.test.ts`; WB/SDK the carrier specs
    `tests/{browser-unit,no-coi}/streams-scenario.spec.ts`; C6 rows in
    `tests/browser-unit/file-stdout.spec.ts` (its witness file, its oracle with a real redirected fd).
@@ -160,8 +164,9 @@ Node's `pipe`/`pipeline`/`finished`/`addAbortSignal`/`Readable.from`/`compose` d
    ClientRequest)`; `pipeline(clientRes, sink)`; `ClientRequest.destroy(err)` before end; client
    `res.destroy()` mid-body (client side and server side separate subs); `new Readable().wrap(clientRes)`,
    `stream/consumers` `text(req)`, `for await` over the client `res` (`Duplex.from(o)` is `compose(o)`
-   of one stream); a source of 400 chunks piped into an unread response reads between 1 and 2× Node's
-   maximum (`1<=reads<=192`), then the client reads every byte and the `'end'`. `addAbortSignal` rows
+   of one stream); a source of 1000 chunks piped into an unread response reads between 1 and 2× Node's
+   (348 on this Linux runner, 29/30: Node fills the loopback socket buffers first; the s5 setup's 56–96
+   differs) — `1<=reads<=700` — then the client reads every byte and the `'end'`. `addAbortSignal` rows
    are their own program, `g-http-abort` (an abort listener's throw ends the IP run). → I3, I7
 8. `g-http-upgrade` (C12): both sockets' chain; `finished(serverSocket)` callback; a handshake and a
    frame through `Readable.pipe(socket)` (bytes and `'end'` the client gets); `socket.destroy(err)`
@@ -193,7 +198,7 @@ Proof that rows guard:
     rewritten until a mutant kills it, never removed. → ADR-0575
 15. Route B and the unmeasured objects → the row that goes red, by mutant (item 14): `finished(req.socket)`
     throwing → `g-http` `req.socket` `finished` row (callback → `threw ERR_INVALID_ARG_TYPE`); 2001 reads →
-    `g-http` unread-response row (`reads<=192 true` → `false`); the `pipeline(src, res)` callback after the
+    `g-http` unread-response row (`1<=reads<=700 true` → `false`); the `pipeline(src, res)` callback after the
     response or with other arguments → its `g-http` row (pinned `args=1` until 8c); `ClientRequest`,
     `ServerResponse`, `process.stdout`, upgrade/`net` sockets accepted but never finishing → their
     `finished` rows (`TIMEOUT`); a listener leak → the `warnings` row. → I7
@@ -205,9 +210,9 @@ Proof that rows guard:
     promise jobs (PR #491's declared difference). → ADR-0575
 17. Every pin row has an owner: an existing item, or a finding filed through `rifty-to-backlog` in
     this PR (a revealed undeclared gap also gets its compat row). → ADR-0575
-18. `runInRifty`'s opt-in `drainCapMs` (default unchanged) and its failed run carrying the stdout it
-    printed (`RUN_STDOUT`, also out of the seeded Worker) have their own test
-    (`run-in-rifty-drain-cap.test.ts`). → ADR-0575
+18. `runInRifty`'s failed run carries the stdout it printed (`RUN_STDOUT`, also out of the seeded
+    Worker), with its own test (`run-in-rifty-failed-stdout.test.ts`); the runner's drain cap is not
+    this unit's (the drain-cap PR's). → ADR-0575
 
 ## Reference contract
 

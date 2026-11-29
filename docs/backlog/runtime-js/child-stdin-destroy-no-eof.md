@@ -20,9 +20,12 @@ row «child.stdin.destroy() before a write»): the child is
   `d57f31f18`: `destroyed=true, close`; the child never ends (row `TIMEOUT`, killed by its cleanup:
   `exit null SIGTERM`).
 
-`SameRealmStdinPipe` signals the child only from `final` (`end()`); `destroy()` skips `final`, so its
-`#ended`/`'end'` never fire. Other hosts: see the row's pins in unit 8b (kernel-Worker stdin
-`worker-stdin-writer.ts`, no-COI stdin `no-coi-child-process.ts:50` have the same `final`-only shape).
+- rifty on Workbench (kernel-Worker child, `kernel/worker-stdin-writer.ts`): the same — the child
+  never ends (`TIMEOUT`, then `exit null SIGTERM`). SDK (no-COI stdin, `no-coi-child-process.ts:50`):
+  the row's pin in unit 8b.
+
+Each stdin `Writable` signals the child only from `final` (`end()`); `destroy()` skips `final`, so the
+EOF (`#ended`/`'end'`, `stdin:eof`) is never sent.
 
 Dedup: no item names stdin destroy/EOF (`child-*`, `same-realm-*`, kernel items).
 

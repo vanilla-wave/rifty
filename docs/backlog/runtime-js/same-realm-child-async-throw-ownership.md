@@ -38,7 +38,9 @@ same-realm child alive — `process.stdin.on('end', () => { process.exitCode = 3
 out of the parent's `end()` call; `exec` of a failing child reports `code=null killed=null` (Node
 `code=2 killed=false`); `spawn('no-such-command')` closes `127` with no `'error'` and no stdout
 `'close'` (Node `error ENOENT`, `close -2`; the same-realm route serves every non-`node` command on the
-browser hosts too, `child_process.ts:383-388`). Owner of those 8b pins: this item.
+browser hosts too, `child_process.ts:383-388`); on Workbench `spawn('kill', ['-USR2', String(process.pid)])`
+closes `1` and no `SIGUSR2` reaches the program (Node `close 0`, the signal delivered). Owner of
+those 8b pins: this item.
 
 ## Fork to settle
 

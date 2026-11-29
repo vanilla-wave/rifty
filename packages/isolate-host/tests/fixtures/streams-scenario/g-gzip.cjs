@@ -83,9 +83,9 @@ const sink = (into) =>
     },
   });
 row('pipeline(src, createGzip(), sink)', ['cb', 'round trip', 'gz'], (out, end) => {
-  const keep = setInterval(() => {}, 50); // the loop held, as in the alone row's Node
   const got = [];
   const gz = zlib.createGzip();
+  const keep = setInterval(() => {}, 50); // the loop held (after the Gzip: its throw leaks no timer)
   gz.on('end', () => out('gz', 'end'))
     .on('finish', () => out('gz', 'finish'))
     .on('close', () => out('gz', 'close'));
@@ -147,8 +147,8 @@ row('pipeline(failing src, createGzip(), sink)', ['cb', 'gz'], (out, end) => {
   });
 });
 row('finished(gz) after end()', ['cb'], (out, end) => {
-  const keep = setInterval(() => {}, 50);
   const gz = zlib.createGzip();
+  const keep = setInterval(() => {}, 50);
   gz.resume();
   finished(gz, (...a) => {
     out('cb', args(a));

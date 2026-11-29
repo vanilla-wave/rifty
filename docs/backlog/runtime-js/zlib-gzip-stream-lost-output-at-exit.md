@@ -23,9 +23,9 @@ pipeline(Readable.from([Buffer.from('hello '), Buffer.from('world')]), zlib.crea
 - rifty, in-process (parity runner, seeded process, main `d57f31f18`): the run ends before `cb`; no
   line after the row, no `tail`. The same pipeline with any other pending timer completes (the
   program's other rows), so the loss is the missing loop hold, not the compression.
-- Measured hosts: in-process. The isolate host has no `zlib` (loud, ADR-0557). Workbench and SDK:
-  see the row's pins in unit 8b (`tests/browser-unit/streams-scenario.spec.ts`,
-  `tests/no-coi/streams-scenario.spec.ts`).
+- Measured hosts: in-process (the run ends, output lost). Workbench (a kernel-Worker child of the
+  carrier's runner): the pipeline completes — that child's loop is held; SDK: the row's pin in unit 8b
+  (`tests/no-coi/streams-scenario.spec.ts`). The isolate host has no `zlib` (loud, ADR-0557).
 
 `Gzip` (`zlib.ts:243`) writes into a `CompressionStream` and drains its readable in `drainCompressed`:
 promises, not a ref'd handle. Fault: `unbounded-read` inverted — a silent truncation (honest outcome

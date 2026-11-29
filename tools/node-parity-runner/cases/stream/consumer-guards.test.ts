@@ -6,9 +6,9 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CONSUMER_PINS } from '../../../../packages/isolate-host/tests/stream-consumer-pins.ts';
 import {
   CONSUMERS,
-  type ConsumerPin,
   differingRows,
   nodePin,
 } from '../../../../packages/isolate-host/tests/stream-consumers.ts';
@@ -23,14 +23,20 @@ const PROGRAMS = new URL(
 );
 
 /**
- * Written, not run here yet: their run outlives the runner's 1 s post-entry drain cap (rows of about
- * 2 s in Node, plus rifty's pinned TIMEOUT rows) — the parity runner's drain-cap rework (branch
- * `t3/parity-drain-cap-reds`) is to run them unchanged. Their rows run on the other three hosts.
+ * Written, not run here yet: they wait for the parity runner's long-running mark (branch
+ * `t3/parity-drain-cap-reds`, manager 2026-11-29); then marked, unskipped, green unchanged. Their
+ * rows run on the other three hosts.
+ * - `g-child-stdio`, `g-http`, `g-net-server`: their own timed work (rows of about 2 s in Node, plus
+ *   rifty's pinned TIMEOUT rows) outlives today's 1 s post-entry drain cap: 50/50 runs end on it.
+ * - `g-worker-stdio` (`worker-env`, 4 physical Workers): 5/50 runs end on the 10 s cap, the startup of
+ *   sequential Workers counted as drain.
  */
-const WAIT_FOR_DRAIN_CAP_REWORK = new Set(['g-child-stdio', 'g-http', 'g-net-server']);
-
-/** Measured on this branch's base `d57f31f18` (rifty ≥ 50/50). */
-const PINS: Readonly<Record<string, ConsumerPin<{ stdout: string }>>> = {};
+const WAIT_FOR_LONG_RUNNING_MARK = new Set([
+  'g-child-stdio',
+  'g-http',
+  'g-net-server',
+  'g-worker-stdio',
+]);
 
 /**
  * A failed run (its drain cap, or a host-level throw the seeded process does not route to the
@@ -62,7 +68,7 @@ describe('unit 8b consumer rows vs Node (in-process)', () => {
   for (const p of CONSUMERS) {
     const kind = p.kind;
     if (kind === null) continue;
-    const run = WAIT_FOR_DRAIN_CAP_REWORK.has(p.id) ? it.skip : it;
+    const run = WAIT_FOR_LONG_RUNNING_MARK.has(p.id) ? it.skip : it;
     run(`${p.id} ${p.title}`, { timeout: 300_000 }, async () => {
       const c: ParityCase = {
         kind,
@@ -75,7 +81,7 @@ describe('unit 8b consumer rows vs Node (in-process)', () => {
       expect(oracle, "Node's side").toEqual(nodePin(p.id, 'pipe'));
       const node = { stdout: oracle.stdout };
       const rifty = { stdout: await inRifty(c) };
-      const pin = PINS[p.id];
+      const pin = CONSUMER_PINS.inproc[p.id];
       expect(rifty).toEqual(pin?.outcome ?? node);
       expect(differingRows(node, rifty), 'differing keys = the pin’s owned keys').toEqual(
         Object.keys(pin?.rows ?? {}).sort(),

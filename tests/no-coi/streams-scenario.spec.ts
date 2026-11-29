@@ -1,6 +1,6 @@
+import { CONSUMER_PINS } from '../../packages/isolate-host/tests/stream-consumer-pins.ts';
 import {
   CONSUMERS,
-  type ConsumerPin,
   differingRows,
   nodePin,
 } from '../../packages/isolate-host/tests/stream-consumers.ts';
@@ -559,12 +559,20 @@ interface SdkRun {
   readonly files: [string, { bytes: number[] } | { sha256: string }][];
 }
 
-/** The program's run in a fresh SDK sandbox on `page`, its written files read back by the page. */
-async function inSdk(page: Page, p: Program, args: readonly string[]): Promise<SdkPin> {
+/**
+ * The program's run in a fresh SDK sandbox on `page`, its written files read back by the page.
+ * `serviceWorker`: the sandbox registers its service worker (the no-COI child route needs it).
+ */
+async function inSdk(
+  page: Page,
+  p: Program,
+  args: readonly string[],
+  serviceWorker = false,
+): Promise<SdkPin> {
   await serveSteps(page, () => new Map([[p.id, { files: workspace(p) }]]));
   await page.goto('/no-coi-harness.html');
   const r = await page.evaluate(
-    async ({ root, url, id, program, args, unpack, archive, cap }): Promise<SdkRun> => {
+    async ({ root, url, id, program, args, unpack, archive, cap, sw }): Promise<SdkRun> => {
       interface Outcome {
         stdout: string;
         stderr: string;
@@ -588,7 +596,7 @@ async function inSdk(page: Page, p: Program, args: readonly string[]): Promise<S
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = (await createSandbox({
         requireCrossOriginIsolation: false,
-        skipServiceWorker: true,
+        ...(sw ? { serviceWorkerUrl: '/sw.js' } : { skipServiceWorker: true }),
         toolchain: {
           workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
         },
@@ -660,6 +668,7 @@ async function inSdk(page: Page, p: Program, args: readonly string[]): Promise<S
       unpack: UNPACK,
       archive: ARCHIVE.source,
       cap: RUN_CAP_MS,
+      sw: serviceWorker,
     },
   );
   const entries = await Promise.all(
@@ -710,30 +719,28 @@ test.describe('node-streams goal scenario vs Node (no-COI SDK)', () => {
   }
 });
 
-/** The SDK's report of a run that exits on its own (unit 8b consumer rows). */
-const SDK_EXITED = {
+/** The SDK's report of a run that exits on its own, its effects applied when it wrote files (unit 8b). */
+const sdkExited = (output: string | null) => ({
   status: 'exited',
   worker: 'retained',
-  effects: { applied: 'yes', persistence: 'flushed' },
+  effects: { applied: output === null ? 'no' : 'yes', persistence: 'flushed' },
   failure: null,
-} as const;
-
-/** Unit 8b's consumer rows on this host (`stream-consumers.ts`); measured on `d57f31f18`. */
-const CONSUMER_PINS: Readonly<Record<string, ConsumerPin<SdkPin>>> = {};
+});
 
 test.describe('unit 8b consumer rows vs Node (no-COI SDK)', () => {
   for (const p of CONSUMERS) {
     test(`${p.id} ${p.title}`, async ({ page }) => {
       test.setTimeout(300_000);
-      const rifty = await inSdk(page, p, []);
+      // With its service worker, as the SDK runs: the no-COI child route needs it (C3).
+      const rifty = await inSdk(page, p, [], true);
       const oracle = pinOf(await inNode(p));
       (await import('node:fs')).appendFileSync(
         '/tmp/claude-1000/-home-user--t3-worktrees-rifty-t3-stream-core-consumer-cb0232a9463689f4/d790126d-2a1e-49bd-afd5-2c6663a05869/scratchpad/sdk.jsonl',
         `${JSON.stringify({ id: p.id, node: oracle, rifty: rifty })}\n`,
       expect(oracle, "Node's side").toEqual(nodePin(p.id, 'pipe'));
       // A run that exits as Node's does: the SDK's own report of it (pinned, not copied from rifty).
-      const node = { ...oracle, ...SDK_EXITED };
-      const pin = CONSUMER_PINS[p.id];
+      const node = { ...oracle, ...sdkExited(oracle.output) };
+      const pin = CONSUMER_PINS.sdk[p.id];
       expect(rifty).toEqual(pin?.outcome ?? node);
       expect(differingRows(node, rifty), 'differing keys = the pin’s owned keys').toEqual(
         Object.keys(pin?.rows ?? {}).sort(),

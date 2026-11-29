@@ -153,5 +153,7 @@ row('finished(process.stdin)', ['cb'], (out, end) => {
     end();
   });
   process.stdin.resume();
+  // A stdin that never ends must not keep the program alive past its row.
+  return () => process.stdin.pause();
 });
 runRows();

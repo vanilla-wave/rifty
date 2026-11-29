@@ -15,6 +15,7 @@
  * streams-scenario.spec.ts`).
  */
 import fromWebOptions from '../../../tools/node-parity-runner/cases/stream/from-web-options.case.ts';
+import { CONSUMER_NODE, CONSUMER_NODE_STDIN_IGNORE } from './stream-consumer-pins.ts';
 import type { Program } from './streams-scenario.ts';
 
 export type Host = 'inproc' | 'isolate' | 'workbench' | 'sdk';
@@ -56,7 +57,6 @@ export interface RowsOutcome {
   readonly stdout: string;
   readonly stderr?: string;
   readonly output?: string | null;
-  readonly [field: string]: unknown;
 }
 
 /** A host's pin of a program: rifty's whole outcome, and the owner of each key that differs from Node. */
@@ -89,7 +89,7 @@ function keyedLines(text: string, prefix: string, into: Map<string, string>): vo
 export function rowsOf(o: RowsOutcome): Map<string, string> {
   const keys = new Map<string, string>();
   keyedLines(o.stdout, '', keys);
-  for (const [field, value] of Object.entries(o)) {
+  for (const [field, value] of Object.entries(o as object)) {
     if (field === 'stdout') continue;
     if (field === 'stderr' && typeof value === 'string') keyedLines(value, 'stderr: ', keys);
     else if (field === 'output' && typeof value === 'string') {
@@ -109,18 +109,6 @@ export function differingRows(node: RowsOutcome, rifty: RowsOutcome): string[] {
   return [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k)).sort();
 }
 
-/**
- * Live Node v24.16.0's whole outcome per program (`inNode`, stdin an empty pipe), Node's side on every
- * host; stable ≥ 299/300 sequential and at 16 in parallel (PR body).
- */
-export const CONSUMER_NODE: Readonly<
-  Record<string, Required<Pick<RowsOutcome, 'exitCode' | 'stdout' | 'stderr' | 'output'>>>
-> = {};
-/** Where Node's outcome differs with stdin `ignore` (the Workbench runner's spawn). */
-export const CONSUMER_NODE_STDIN_IGNORE: typeof CONSUMER_NODE = {};
-/** Node's pinned outcome of `id` for the host's stdin. */
-export const nodePin = (
-  id: string,
-  stdin: 'pipe' | 'ignore',
-): (typeof CONSUMER_NODE)[string] | undefined =>
+/** Node's pinned outcome of `id` for the host's stdin (`stream-consumer-pins.ts`). */
+export const nodePin = (id: string, stdin: 'pipe' | 'ignore'): RowsOutcome | undefined =>
   (stdin === 'ignore' ? CONSUMER_NODE_STDIN_IGNORE[id] : undefined) ?? CONSUMER_NODE[id];
