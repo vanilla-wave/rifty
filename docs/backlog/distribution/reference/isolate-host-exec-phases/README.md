@@ -26,6 +26,13 @@ own CPU, all its descendants counted through a subreaper, `tools/sub.py`); `upti
 and the verdict in each raw output. A difference (the sampler's cost, the probe's) is measured
 paired: alternating in one hold.
 
+Round 2's discards: one run (W8's second table pass, the rest of the machine 2.08 cores); two split
+runs `dropped-*` (a runner that missed forked consumers' CPU). Refusals for load (no run; re-run
+later and kept): W4.16 pdf / W4.17 xlsx alone at 22:57 / 23:00 (load 17.8 / 6.2), W4.1 pdf alone at
+23:36 (load 4.49) — `runs/r2/refused.log`, with `ps` at the last one. One run was interrupted at
+23:01 (the chain stopped for the window to end; its folder is empty). Foreign load 23:02–23:17
+(another thread's install / vitest / tsc, its own report): no run of ours started in that window.
+
 **Round 1 is withdrawn for every concurrent row and every consumer phase.** Its script sampled the
 workers' RSS by forking `ps -A` every ≥ 50 ms from the measuring process (already on main since
 PR #488), and each fork took the consumer's thread in proportion to its RSS (PR #500 review, round
