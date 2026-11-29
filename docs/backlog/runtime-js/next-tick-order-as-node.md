@@ -74,8 +74,8 @@ stdout; round 2: rows 6, 18, 19, 1–3 runs; row 18's witness differs by path, s
 | 15 | `fs.promises.stat` continuation: tick + promise | `cb,p,t` | `cb,t,p` | same | same | same | same |
 | 16 | nested tick → job → tick → job | `t1,p0,p1,p1b,t2,p2` | `t1,p0,p1,t2,p1b,p2` | same | same | same | same |
 | 17 | `nextTick(fn, 'x', 2, undefined)` | `3:x/2/:true` | = | = | = | = | = |
-| 18 | `exit(0)` in a tick; a later tick, a promise queued before (each appends to `w`) | `t1,exit` w=`before` | — (harness: no exit) | `t1,exit,p`, writes `before,p` | `runCode` = (output after the status dropped); `exec` `t1,exit` w=`before,p` | `t1,exit,p`; w=`before` as a spawn child (carrier, 5/5 probe), `before,p` from the shell (3/3) | `t1,exit,p` w=`before,p` |
-| 19 | a tick queued in an `'exit'` listener; it stats `.` | `exit`, exit 0 | — | `exit,tick-in-exit` (the tick is cut off: no `stat-ok`, stderr empty, exit 0) | `exit,tick-in-exit,stat-ok` | `exit,tick-in-exit` (as E) | `exit`, `status: failed`, `exitCode: null`, `worker: replaced`, `error` `WORKER_CRASHED: Worker crashed: Uncaught Error: ENOENT: no such file or directory, stat '.'` |
+| 18 | `exit(0)` in a tick; a later tick, a promise queued before (each appends to `w`) | `t1,exit` w=`before` | — (harness: no exit) | race (declared): `t1,exit,p`, writes `before,p` 100/100 (load 15–35); the promise runs µs after `exit()`, the teardown's cut-off a round trip later, so not guaranteed | `runCode` = (output after the status dropped); `exec` `t1,exit` w=`before,p` | race (declared, as E): `t1,exit,p` every run so far; w=`before` as a spawn child (carrier, 5/5 probe), `before,p` from the shell (3/3) | `t1,exit,p` w=`before,p` |
+| 19 | a tick queued in an `'exit'` listener; it stats `.` | `exit`, exit 0 | — | = since PR #486 (the tick is refused, `_exiting`; ×20); before: race, cut off after its log `exit,tick-in-exit` 95, before it 4, not at all 1, of 100 | = since PR #486; before: `exit,tick-in-exit,stat-ok` | = since PR #486 (×20); before: race, `exit,tick-in-exit` | = since PR #486 (`exited`, exit 0); before: `exit`, `status: failed`, `exitCode: null`, `worker: replaced`, `WORKER_CRASHED` … `ENOENT` … `stat '.'` |
 | 20 | ESM top level | `p,t` | — | — | ESM loud throw (ADR-0568) | `t,p` | `t,p` |
 | 21 | review: 12 awaits beside `Readable.from([1,2]).map(f).toArray()` | `c0,c1,m1,c2,…,c11,m2,done1,2` | `c0,c1,c2,c3,m1,c4,…,c7,m2,c8,…,c11,done1,2` | same | same | same | same |
 | 22 | review: 12 awaits beside `stream/promises.pipeline` | `got,c0,…,c11,done` | `c0,c1,got,c2,…,c5,done,c6,…` | same as D | `runCode` as D; `exec` `…,c4,done,c5,…` | as `exec` | as `exec` |
@@ -104,8 +104,9 @@ value at once (18 also writes `w`): a buffered row sees nothing that runs after 
 safe only where the process ends naturally with the loop drained — every other row (no `exit()`, no
 uncaught error, no `'exit'` listener queueing work).
 
-Order rows (1–25, Worker and child counted apart), equal to Node of those each host runs: D 5 of 20,
-E 7 of 22, I 7 of 22, W 7 of 25, S 7 of 23. Differences by kind:
+Order rows (1–25, Worker and child counted apart; row 18 on E and W is a declared race, counted as
+differing), equal to Node of those each host runs: D 5 of 20,
+E 8 of 22, I 8 of 22, W 8 of 25, S 8 of 23 (row 19 since PR #486; 7 each before). Differences by kind:
 
 1. a tick queued inside a microtask runs before the microtask queue is empty (R2) — promise job,
    `finally`, a thenable's `then`, `queueMicrotask`, after `await`, async iterator,
@@ -316,6 +317,14 @@ the isolate's re-entry with the host's real bridge (timers, fs turns); Chromium 
 148, Firefox, WebKit; the REPL (`riftyProcess`); which guest entries are foreign turns.
 
 ## Carriers (pinned today, owner this item)
+
+Declared races (exactly the observed outcomes accepted, anything else red): row 18 under `node -e`
+(parity) and on the COI Workbench (node-file `raceStdout`) — a promise job queued before `exit()`,
+which `_exiting` does not refuse (`runtime-js/node-eval-work-queued-at-exit-runs`). The isolate
+(`runCode`, `exec`: rows 18–19 50/50 each at load ~30; one thread, and isolated-vm drains the whole
+checkpoint before the host reads the result) and the SDK (nothing terminates its realm per command)
+stay pinned. Row 19 was a race on E and W until PR #486; the tick is refused now, pinned `node`
+on every host (E and W ×20).
 
 - in-process: `tools/node-parity-runner/cases/process/next-tick-order.test.ts` (D and E);
 - isolate: `packages/isolate-host/tests/next-tick-order.test.ts` (`runCode`, `exec`);
