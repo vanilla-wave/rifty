@@ -62,6 +62,15 @@ tolerance: a fix ends the realm at the terminal (the isolate host's child sees n
 removed a guest-reachable `done`) or stops rifty's dispatchers once the terminal exists (V8 microtasks stay a
 ceiling).
 
+2026-11-29 (`runtime-js/next-tick-order-as-node`, in-process `node -e` = the parity runner's kernel Worker): a 0 ms
+timer beside `exit(0)` in a tick ran after the exit in 4 of 8 runs (load 20–29; the promise queued before it 8/8).
+At a natural exit (that item's row 19, R6): a tick an `'exit'` listener queued (Node: never runs) printed every time, its `appendFileSync` landed 3 of 8 (load 9–16).
+That tick is cut off about 1 ms in, silently (load 3–5): a relative `statSync` in `try/catch` logging `ERR` prints
+neither branch (`node -e` 5/5, Workbench shell 5/5; review 11/11, 3/3), a 0 ms spin then a log keeps the log, 1 or 20 ms
+loses it (5/5 each, both); a `throw` there exits 0 (`node -e` 5/5; Workbench 3–4 of 5, else `Uncaught Error`, exit 1);
+the isolate runs it to the end. Not established: the Worker terminated or only its output dropped. Programs:
+`runtime-js/reference/next-tick-order/programs/tick-in-exit-listener-{trycatch,spin0,spin1,spin20,throw}.cjs`.
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)
