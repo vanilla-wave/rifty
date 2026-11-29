@@ -191,7 +191,7 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   sandbox's `exec` and host ops, PR #431), a concurrency limit (semaphore) and per-tenant worker affinity in `runCode` — the consumer caps concurrency and
   separates tenants by process itself today.
 - Direction and order (user 2026-11-29; his words with the manager's lines they answer:
-  `distribution/isolate-host-guest-calls-host-functions`, `docs/adr/README.md` §Declined concepts):
+  `epics/isolate-host-guest-calls-host-functions`, `docs/adr/README.md` §Declined concepts):
   the isolate is a prepared box — «изолейт это скорее про то, что мы дали коробочку с содержимом и
   разрешили в ней что-то делать, а не про то, что нужно чего-то накачать, установить, и вот это вот
   все.» The manager's reading: packages come prepared by the host (today: a template), the guest
@@ -205,6 +205,6 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   `distribution/isolate-host-async-wasm-compile-run-ends-early`); then the template layer
   (`distribution/isolate-host-sandbox-template-layer`, its fork still `owner: user`). Host function
   calls from the guest — to be fitted as a goal, «ок»
-  (`distribution/isolate-host-guest-calls-host-functions`). Whether an isolate lives a turn or one
+  (`epics/isolate-host-guest-calls-host-functions`). Whether an isolate lives a turn or one
   `node` run stays open (deferred 2026-11-25, the manager's «until real load»:
   `distribution/isolate-host-sandbox-live-isolate-per-turn`).
