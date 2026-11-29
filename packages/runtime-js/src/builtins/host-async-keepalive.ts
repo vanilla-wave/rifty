@@ -1,20 +1,25 @@
-import { runtimeProxy } from '../internal/proxy-identity.ts';
 /** Host-I/O keepalive: Blob reads, WebAssembly, crypto, WebSocket and BroadcastChannel.
  * Fetch classes/bodies are JS-owned (ADR-0541); only actual host requests hold refs.
  */
 
 import { HOST_BROADCAST_CHANNEL } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import {
+  type AnyFunction,
+  type WebAssemblyHoldTarget,
+  hold,
+  holdMethod,
+  installWebAssemblyHold,
+  isObject,
+  wrapFunction,
+  wrapMethod,
+} from './host-async-hold.ts';
 
-type AnyFunction = (...args: unknown[]) => unknown;
 type Construct = new (...args: unknown[]) => object;
 
 const promiseThen = Promise.prototype.then;
 const reflectApply = Reflect.apply;
 const reflectConstruct = Reflect.construct;
-const defineProperty = Object.defineProperty;
-// Null prototype: defining it reads nothing the guest can poison.
-const OWN_UNDEFINED = { __proto__: null, value: undefined } as PropertyDescriptor;
 // Realm primordials for host Blob reads (guest patches cannot reach them).
 const streamPrototype = typeof ReadableStream === 'function' ? ReadableStream.prototype : undefined;
 const readerPrototype =
@@ -31,114 +36,13 @@ const broadcastChannelName =
     ? Object.getOwnPropertyDescriptor(BroadcastChannel.prototype, 'name')?.get
     : undefined;
 
-interface HostAsyncTarget {
-  Function?: typeof Function;
+interface HostAsyncTarget extends WebAssemblyHoldTarget {
   Blob?: typeof Blob;
   ReadableStream?: typeof ReadableStream;
-  WebAssembly?: Pick<typeof WebAssembly, 'compile' | 'instantiate'>;
   SubtleCrypto?: typeof SubtleCrypto;
   WebSocket?: typeof WebSocket;
   BroadcastChannel?: typeof BroadcastChannel;
 }
-
-/** Wrapper → wrapped native function, for `Function#toString`. */
-const originals = new WeakMap<object, object>();
-const isObject = (value: unknown): value is object =>
-  (typeof value === 'object' || typeof value === 'function') && value !== null;
-
-/**
- * One ref until the native promise settles; returns the tracked copy (rejection stays unhandled
- * if unobserved). `plain`: the Node counterpart returns a plain `%Promise%`, so the
- * copy must not consult the guest's species: an own `constructor: undefined` on the native
- * promise (never handed out) makes `then`'s SpeciesConstructor take `%Promise%` without a lookup.
- * Captured primordials only, no syntax through a prototype (`async-wasm.test.ts` poison rows).
- */
-function hold<T>(value: T, plain: boolean): T {
-  let tracked: T;
-  try {
-    if (plain) defineProperty(value, 'constructor', OWN_UNDEFINED);
-    tracked = reflectApply(promiseThen, value, [
-      (result: unknown) => {
-        keepaliveUnref();
-        return result;
-      },
-      (error: unknown) => {
-        keepaliveUnref();
-        throw error;
-      },
-    ]) as T;
-  } catch {
-    // Not a promise (nothing pending), or — not `plain` — the guest's species threw; Node's
-    // `text`/`bytes` would throw it synchronously (`backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics`).
-    return value;
-  }
-  keepaliveRef();
-  return tracked;
-}
-
-function wrapFunction<F extends object>(original: F, handler: ProxyHandler<F>): F {
-  const proxy = runtimeProxy(original, handler);
-  originals.set(proxy, original);
-  return proxy;
-}
-
-function wrapMethod(
-  owner: object,
-  name: PropertyKey,
-  apply: (original: AnyFunction, self: unknown, args: unknown[]) => unknown,
-): void {
-  const descriptor = Object.getOwnPropertyDescriptor(owner, name);
-  if (typeof descriptor?.value !== 'function') return;
-  Object.defineProperty(owner, name, {
-    ...descriptor,
-    value: wrapFunction(descriptor.value as AnyFunction, { apply }),
-  });
-}
-
-function holdMethod(
-  owner: object,
-  name: PropertyKey,
-  counts: (self: unknown, args: unknown[]) => boolean,
-  plain = false,
-): void {
-  wrapMethod(owner, name, (original, self, args) => {
-    // Before the call: inside it guest code can run (a compile's `options.builtins` getter)
-    // and detach or shrink the bytes V8 already copied into its job.
-    const held = counts(self, args);
-    const result = reflectApply(original, self, args);
-    return held ? hold(result, plain) : result;
-  });
-}
-
-// Internal-slot reads: no guest lookup. %TypedArray%'s getter throws off a TypedArray, ArrayBuffer's
-// off a shared or non-buffer.
-const typedArrayByteLength = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Uint8Array.prototype) as object,
-  'byteLength',
-)?.get as AnyFunction;
-const arrayBufferByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')
-  ?.get as AnyFunction;
-/**
- * V8 starts a compile job only for non-empty TypedArray or ArrayBuffer bytes; every other
- * source (a `Module`, a DataView, a SharedArrayBuffer, empty or detached bytes, a non-buffer)
- * settles inside the call, so holding it would only move its settle a microtask past Node's.
- */
-function compilesOnHost(source: unknown): boolean {
-  try {
-    return (reflectApply(typedArrayByteLength, source, []) as number) > 0;
-  } catch {}
-  try {
-    return (reflectApply(arrayBufferByteLength, source, []) as number) > 0;
-  } catch {}
-  return false;
-}
-/** Argument `i` as V8 sees it: a missing one is `undefined`, never an `Array.prototype` index. */
-const arg = (args: unknown[], i: number): unknown => (i < args.length ? args[i] : undefined);
-/** `instantiate(bytes, imports)`: V8 rejects a non-object `imports` inside the call. */
-const instantiatesOnHost = (_self: unknown, args: unknown[]): boolean => {
-  const imports = arg(args, 1);
-  return (imports === undefined || isObject(imports)) && compilesOnHost(arg(args, 0));
-};
 
 /** Proxy a global constructor; `X.prototype.constructor === X` stays true, as in Node. */
 function wrapConstructor(
@@ -156,14 +60,6 @@ function wrapConstructor(
   const descriptor = Object.getOwnPropertyDescriptor(prototype, 'constructor');
   Object.defineProperty(prototype, 'constructor', { ...descriptor, value: proxy });
   return prototype;
-}
-
-function installToStringMask(target: HostAsyncTarget): void {
-  const prototype = target.Function?.prototype;
-  if (prototype === undefined) return;
-  wrapMethod(prototype, 'toString', (original, self, args) =>
-    reflectApply(original, (isObject(self) && originals.get(self)) || self, args),
-  );
 }
 
 /** Brand checks run no Proxy traps or guest accessors. */
@@ -318,14 +214,9 @@ function installBroadcastChannelKeepalive(target: HostAsyncTarget): void {
 export function installHostAsyncKeepalive(
   target: HostAsyncTarget = globalThis as HostAsyncTarget,
 ): void {
-  installToStringMask(target);
+  installWebAssemblyHold(target);
   installBlobKeepalive(target);
   const always = (): boolean => true;
-  const wasm = target.WebAssembly;
-  if (wasm !== undefined) {
-    holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(arg(args, 0)), true);
-    holdMethod(wasm, 'instantiate', instantiatesOnHost, true);
-  }
   const subtle = target.SubtleCrypto?.prototype;
   if (subtle !== undefined) {
     for (const name of Object.getOwnPropertyNames(subtle)) {
