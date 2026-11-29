@@ -129,9 +129,11 @@ describe('async WebAssembly with nothing else pending equals Node v24.16.0', () 
 
 /**
  * `compileStreaming`/`instantiateStreaming` (compat ❌): Node's shape, a named rejection. They
- * take a `Response`, and `fetch`/`Response` are this host's ceilings.
+ * take a `Response`, and `fetch`/`Response` are this host's ceilings. The held `compile`/
+ * `instantiate` keep Node's `Function#toString`.
  */
-const STREAMING = `for (const n of ['compileStreaming', 'instantiateStreaming']) {
+const STREAMING = `console.log(String(WebAssembly.compile), String(WebAssembly.instantiate), Object.keys(WebAssembly).join());
+for (const n of ['compileStreaming', 'instantiateStreaming']) {
   const f = WebAssembly[n];
   const d = Object.getOwnPropertyDescriptor(WebAssembly, n) ?? {};
   console.log(n, typeof f, f?.name, f?.length, d.writable, d.enumerable, d.configurable, 'prototype' in Object(f));
@@ -150,7 +152,7 @@ describe('WebAssembly streaming entry points: Node shape, named gap', () => {
     expect(raw.code).toBe(0);
     node = raw.stdout.trimEnd().split('\n');
     // Node rejects bytes: not a Response.
-    expect(node.slice(2)).toEqual(
+    expect(node.slice(3)).toEqual(
       ['compileStreaming', 'instantiateStreaming'].map(
         (n) =>
           `${n} rejected TypeError The "source" argument must be an instance of Response or an Promise resolving to Response. Received an instance of Uint8Array`,
@@ -160,7 +162,7 @@ describe('WebAssembly streaming entry points: Node shape, named gap', () => {
   const expected = () => ({
     exitCode: 0,
     stderr: '',
-    lines: [...node.slice(0, 2), ...STREAMING_DECLARED],
+    lines: [...node.slice(0, 3), ...STREAMING_DECLARED],
   });
 
   it('sandbox exec', async () => {

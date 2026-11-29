@@ -105,6 +105,10 @@ Precedents add one class each on the same seam: ADR-0158 (fetch), ADR-0446
 
 ## Corrections
 
+- 2026-11-29 — The isolate guest (ADR-0557) installs it too, over `{ Function, WebAssembly }` only:
+  its other §2 classes are guest JS or ceilings there, so a hold would only shift their settle by a
+  microtask. Its streaming pair, absent in bare V8, is a rejecting `isolate-host.*` ceiling.
+
 - 2026-11-26 — `fs.promises` and the fs callbacks leave §3: they settle in their own host
   turns now, as Node's threadpool round trip (`runtime-js/fs-callbacks-io-turn`, PR #468), each
   turn holding a keepalive ref until it runs, so they are counted. The deterministic §3 row drops
