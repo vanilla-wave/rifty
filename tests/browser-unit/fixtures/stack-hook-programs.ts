@@ -218,7 +218,7 @@ row('main-hook', () => { const e = vm.runInNewContext('new Error("x")'); Error.p
       'main.mjs': `const name = () => (typeof Error.prepareStackTrace === 'function' ? Error.prepareStackTrace.name : typeof Error.prepareStackTrace);
 console.log('evaluating\\t' + JSON.stringify(name()));
 setTimeout(() => console.log('after\\t' + JSON.stringify(name())));
-//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify({ version: 3, sources: ['main.ts'], names: [], mappings: 'AAAA' })).toString('base64')}
+//# ${'sourceMappingURL'}=data:application/json;base64,${Buffer.from(JSON.stringify({ version: 3, sources: ['main.ts'], names: [], mappings: 'AAAA' })).toString('base64')}
 `,
     },
     argv: ['main.mjs'],
