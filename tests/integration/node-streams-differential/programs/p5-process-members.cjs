@@ -7,7 +7,6 @@ const path = require('node:path');
 const { Duplex, Readable, Writable, PassThrough, finished } = require('node:stream');
 
 const file = path.join(__dirname, 'p5.txt');
-fs.writeFileSync(file, 'p5');
 const e2s = (e) =>
   e ? `${e.name}${e.code ? `[${e.code}]` : ''}: ${String(e.message).split('\n')[0]}` : String(e);
 const who = (self) =>
@@ -187,6 +186,7 @@ const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
 if (process.argv.includes('--list')) for (const [name] of rows) console.log(name);
 else
   (async () => {
+    fs.writeFileSync(file, 'p5'); // the run's one written file (not on `--list`)
     for (const [name, fn] of rows) {
       if (only !== undefined && name !== only) continue;
       let v;
