@@ -254,6 +254,22 @@ the place is approximate by construction (AGENTS §Fidelity).
 - 2026-11-29 — manager's caution: switching only the parity runner / in-process side to the host's
   `nextTick` would make the runner agree with Node while the product hosts do not — not ahead of
   the hosts.
+- 2026-11-29 — the user (manager thread 846de647, recorded by the manager): «ок» on the manager's
+  «Рекомендую пока первый вариант и вернуться к вопросу с данными. Когда ядро потоков будет
+  подключено, приёмочные программы и офисные библиотеки покажут, задевает ли это реальный код.
+  Если задевает — чинить сначала isolate.», where the first variant was «Оставить как есть,
+  объявить и закрепить тестами.» The manager's reading, not the user's words: candidate A stands
+  until unit 8c is wired — the answer to question 3 below is «8c's stream rows pinned to this item
+  meanwhile»; questions 1 and 2 (how to fix the isolate and the browser hosts) are not answered and
+  return to the user with what 8c's acceptance programs and the office libraries show, the isolate
+  first if they show a difference. Put before the user with the question: the per-host counts of
+  rows equal to Node, the kinds of code that observe the difference, both isolate variants with
+  their costs — including, in a later message before the answer, that synchronous re-entry lets a
+  spinning tick block its own cancel and that the asynchronous cost is 0.56–1.42 s on the 1e4
+  loop — and the browser variant's reliance on Chromium's task priority. Not put before the user:
+  the three exit-time findings this work filed (`distribution/no-coi-exit-listener-tick-crash`,
+  `runtime-js/kernel-child-exit-writes-data-loss`, `distribution/no-coi-exit-microtask-dropped`)
+  are separate defects, reported to the user as such, not part of this answer.
 
 ## Question
 
@@ -271,7 +287,7 @@ Owner-level choices before a `ready` contract (owner: user, each):
    fallback may be needed on Firefox 114/115 and WebKit, not probed); R3 against a foreign message
    queued during the turn (rifty's own turns can be fenced: `late-unhandled-rejection-drain`); and a
    gate that hops when a turn finds ticks waiting (not designed)?
-3. order against streams unit 8c: B before 8c, or 8c's stream rows pinned to this item meanwhile?
+3. order against streams unit 8c: B before 8c, or 8c's stream rows pinned to this item meanwhile? — answered 2026-11-29: pinned meanwhile (Decisions).
 
 Not verified: B in product code on any host; whether E's and W's cut-off late tick is the Worker
 terminated or only its output dropped; an absolute-path write in the late SDK tick; Chromium 108 for
