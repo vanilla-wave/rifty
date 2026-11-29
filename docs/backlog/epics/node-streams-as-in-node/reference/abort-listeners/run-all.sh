@@ -5,7 +5,7 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 TREE=$1 C108=$2 OUT=${3:?OUT: a new file (run.mjs appends)}
-[ ! -e "$OUT" ] && [ ! -e "$OUT.noshim" ] || { echo "run-all: $OUT exists; write a fresh file" >&2; exit 1; }
+for f in "$OUT" "$OUT.noshim"; do [ ! -e "$f" ] || { echo "run-all: $f exists; write a fresh OUT" >&2; exit 1; }; done
 [ -n "$ONLY108" ] || node --expose-gc --expose-internals --no-warnings "$HERE/node-column.mjs" --out "$OUT"
 [ -n "$ONLY108" ] || node "$HERE/run.mjs" --tree "$TREE" --host coi --port 5531 --out "$OUT"
 [ -n "$ONLY108" ] || node "$HERE/run.mjs" --tree "$TREE" --host nocoi --port 5541 --out "$OUT"

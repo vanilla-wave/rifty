@@ -10,10 +10,15 @@
  * - `lite`: only listeners that carry a symbol are wrappers; the patched `stopImmediatePropagation`
  *   runs the resisting listeners not yet called at once, before the rest of the stopping listener.
  * - scope `AbortSignal` (variant Cs): `lite`, the two listener methods patched on
- *   `AbortSignal.prototype` only (own properties there); every other target's calls stay native.
+ *   `AbortSignal.prototype` only (own properties there); other targets' listener calls stay native,
+ *   `Event.prototype.stopImmediatePropagation` is patched realm-wide as in the other shapes.
  * Weak: the wrapper holds the listener through a `WeakRef`, the owner (`kWeakHandler`'s value) holds
  * one listener (Node's `objectToWeakListenerMap.set`: the last one), a `FinalizationRegistry` removes
  * the host listener; nothing the registry holds keeps a target alive.
+ * Retention contract: nothing the patch holds outlives what the host holds for the same
+ * registration — the registry is keyed by target (WeakMap), per-dispatch state holds entries
+ * weakly, an entry holds its `signal` weakly, owners and the FinalizationRegistry hold weakly
+ * (`life.cjs` measures it).
  * Throwaway code (README): never in `packages/`.
  */
 type Listener = ((this: unknown, event: Event) => unknown) | { handleEvent?: unknown };
@@ -23,7 +28,8 @@ interface Entry {
   readonly capture: boolean;
   readonly once: boolean;
   readonly resist: boolean;
-  readonly signal: AbortSignal | undefined;
+  /** Weakly: a registration does not keep its signal (Node's does not). */
+  readonly signal: WeakRef<AbortSignal> | undefined;
   readonly seq: number;
   /** The listener, or a WeakRef to it (weak entries). */
   readonly ref: Listener | WeakRef<object>;
@@ -73,14 +79,15 @@ export function installCPatch(
    * later are not called). A new dispatch of the same Event resets it (`state`).
    */
   interface State {
-    ran: Set<Entry>;
-    stoppedBy: Entry | null | undefined;
+    /** Weakly: a saved Event does not keep the listeners it reached. */
+    ran: WeakSet<Entry>;
+    stoppedBy: WeakRef<Entry> | null | undefined;
     start: number;
   }
   const states = new WeakMap<Event, State>();
   const cancelBubble = getDescriptor(EP, 'cancelBubble')?.get as (this: Event) => boolean;
   const fresh = (event: Event): State => {
-    const s: State = { ran: new Set(), stoppedBy: undefined, start: seq };
+    const s: State = { ran: new WeakSet(), stoppedBy: undefined, start: seq };
     states.set(event, s);
     return s;
   };
@@ -114,7 +121,7 @@ export function installCPatch(
   const deref = (e: Entry): Listener | undefined =>
     e.weak ? ((e.ref as WeakRef<object>).deref() as Listener | undefined) : (e.ref as Listener);
   const live = (e: Entry): boolean =>
-    !e.removed && (e.signal === undefined || !apply(signalAborted, e.signal, []));
+    !e.removed && !(e.signal?.deref() !== undefined && apply(signalAborted, e.signal.deref(), []));
   function drop(e: Entry, target: EventTarget): void {
     if (e.removed) return;
     e.removed = true;
@@ -132,8 +139,9 @@ export function installCPatch(
     }
     const cleanup = e.cleanup;
     e.cleanup = undefined;
-    if (cleanup !== undefined && e.signal !== undefined)
-      apply(patched.removeEventListener, e.signal, ['abort', cleanup]);
+    const signalOf = e.signal?.deref();
+    if (cleanup !== undefined && signalOf !== undefined)
+      apply(patched.removeEventListener, signalOf, ['abort', cleanup]);
   }
   const invoke = (e: Entry, self: unknown, event: Event): void => {
     const cb = deref(e);
@@ -186,12 +194,14 @@ export function installCPatch(
         invoke(e, this, event);
       } finally {
         stack.pop();
-        if (mode === 'full' && state.stoppedBy === e) runRescue(event, this, state);
+        if (mode === 'full' && state.stoppedBy?.deref() === e) runRescue(event, this, state);
       }
     };
 
   const patched = {
     addEventListener(this: EventTarget, type: unknown, listener: unknown): unknown {
+      // A bare or destructured call on the global: the host uses the global object.
+      const self = (this ?? globalThis) as EventTarget;
       // biome-ignore lint/style/noArguments: the exact list, as the native call sees it.
       const args = arguments;
       const options = args[2] as unknown;
@@ -204,9 +214,9 @@ export function installCPatch(
           (options as Record<symbol, unknown>)[weak] ||
           (options as Record<symbol, unknown>)[weakMany]);
       if ((mode === 'lite' && !hasSymbol) || listener == null || args.length < 2)
-        return apply(nativeAdd, this, args);
+        return apply(nativeAdd, self, args);
       if (typeof listener !== 'function' && typeof listener !== 'object')
-        return apply(nativeAdd, this, args);
+        return apply(nativeAdd, self, args);
       // Read each option once, in the DOM's order; the host gets a fresh object (no second getter call).
       let capture = false;
       let once = false;
@@ -220,18 +230,18 @@ export function installCPatch(
         signal = o.signal;
       } else capture = Boolean(options);
       const t = typeof type === 'symbol' ? (type as unknown as string) : `${type}`;
-      const entries = list(this, typeof t === 'string' ? t : '', false);
+      const entries = list(self, typeof t === 'string' ? t : '', false);
       if (entries?.some((e) => live(e) && deref(e) === listener && e.capture === capture)) return;
       const many = isObj ? (options as Record<symbol, unknown>)[weakMany] : undefined;
       const owner = many ?? (isObj ? (options as Record<symbol, unknown>)[weak] : undefined);
       const isWeak = owner !== undefined && owner !== null && typeof owner === 'object';
       const e: Entry = {
-        target: this,
+        target: self,
         type: t,
         capture,
         once,
         resist: isObj && Boolean((options as Record<symbol, unknown>)[resist]),
-        signal: signal as AbortSignal | undefined,
+        signal: signal === undefined ? undefined : new WeakRef(signal as AbortSignal),
         seq: ++seq,
         ref: isWeak ? new WeakRef(listener as object) : (listener as Listener),
         weak: isWeak,
@@ -244,9 +254,9 @@ export function installCPatch(
       const nativeOptions: AddEventListenerOptions = { capture, once };
       if (passive !== undefined) nativeOptions.passive = passive as boolean;
       if (signal !== undefined) nativeOptions.signal = signal as AbortSignal;
-      apply(nativeAdd, this, [t, e.wrapper, nativeOptions]);
+      apply(nativeAdd, self, [t, e.wrapper, nativeOptions]);
       if (signal !== undefined && apply(signalAborted, signal as AbortSignal, [])) return;
-      list(this, t, true)?.push(e);
+      list(self, t, true)?.push(e);
       // The host drops the wrapper when `signal` aborts; the registry follows, resisting a guest stop.
       // Weak on the target, as Node's own `{signal}` listener: a dropped target leaves no cleanup.
       if (signal !== undefined) {
@@ -254,7 +264,7 @@ export function installCPatch(
         apply(patched.addEventListener, signal, [
           'abort',
           e.cleanup,
-          { once: true, [resist]: true, [weakMany]: this },
+          { once: true, [resist]: true, [weakMany]: self },
         ]);
       }
       if (isWeak) {
@@ -263,24 +273,25 @@ export function installCPatch(
           if (held === undefined) manyOwners.set(owner as object, [listener]);
           else held.push(listener);
         } else owners.set(owner as object, listener);
-        finalizer.register(listener as object, { t: new WeakRef(this), e: new WeakRef(e) }, e);
+        finalizer.register(listener as object, { t: new WeakRef(self), e: new WeakRef(e) }, e);
       }
     },
     removeEventListener(this: EventTarget, type: unknown, listener: unknown): unknown {
+      const self = (this ?? globalThis) as EventTarget;
       // biome-ignore lint/style/noArguments: the exact list, as the native call sees it.
       const args = arguments;
       const options = args[2] as unknown;
-      if (args.length < 2) return apply(nativeRemove, this, args);
+      if (args.length < 2) return apply(nativeRemove, self, args);
       // `capture` read once; the host gets the boolean.
       const capture =
         options !== null && (typeof options === 'object' || typeof options === 'function')
           ? Boolean((options as Record<string, unknown>).capture)
           : Boolean(options);
       const entries =
-        typeof type === 'symbol' || listener == null ? undefined : list(this, `${type}`, false);
+        typeof type === 'symbol' || listener == null ? undefined : list(self, `${type}`, false);
       const e = entries?.find((x) => live(x) && deref(x) === listener && x.capture === capture);
-      if (e === undefined) return apply(nativeRemove, this, [type, listener, capture]);
-      drop(e, this);
+      if (e === undefined) return apply(nativeRemove, self, [type, listener, capture]);
+      drop(e, self);
     },
   };
   const stop = {
@@ -299,7 +310,7 @@ export function installCPatch(
           by = (stack[i] as { e: Entry }).e;
           break;
         }
-      state.stoppedBy = by;
+      state.stoppedBy = by === null ? null : new WeakRef(by);
       // A stopping listener the patch did not wrap (lite, or added before the patch): rescue now.
       if (mode === 'lite' || by === null) runRescue(this, apply(currentTarget, this, []), state);
     },

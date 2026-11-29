@@ -1,4 +1,4 @@
-# runs.jsonl: 65 runs; Node v24.16.0; core origin/t3/stream-core-node-sources-unwired 7c774e383b6c89a1e3e026a75e7d1a8434e0104e
+# runs.jsonl: 65 runs; Node v24.16.0; core 7c774e383 7c774e383b6c89a1e3e026a75e7d1a8434e0104e
 # 108 coi page today: Error: page.evaluate: RangeError: WebAssembly.Compile is disallowed on the main thread, if the buffer size is larger than 4KB. Use WebAssembly.compile, or compile on a worker thread.
 # 108 coi worker today:  floor shim: Symbol.dispose Symbol.asyncDispose Promise.withResolvers
 # 108 coi page A: Error: page.evaluate: RangeError: WebAssembly.Compile is disallowed on the main thread, if the buffer size is larger than 4KB. Use WebAssembly.compile, or compile on a worker thread.
@@ -116,25 +116,25 @@ node: guest sees destroyed=false
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
 108 nocoi worker | today: threw TypeError: pipeline: argument must be a stream (index 2 received a non-stream value) | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
 ### listeners left on the signal after 10000 completed reduce({signal})
-node: listeners=10000,after gc listeners=0,heap +957KiB
-148 coi page | today: listeners=0,after gc listeners=0,heap +145KiB | A: listeners=10000,after gc listeners=10000,heap +15388KiB | B: listeners=10000,after gc listeners=10000,heap +15374KiB | C: = (listeners=10000,after gc listeners=0,heap +375KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +375KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +373KiB) | D: = (listeners=10000,after gc listeners=0,heap +434KiB) | Df: = (listeners=10000,after gc listeners=0,heap +434KiB)
-148 coi worker | today: listeners=0,after gc listeners=0,heap +130KiB | A: listeners=10000,after gc listeners=10000,heap +15374KiB | B: listeners=10000,after gc listeners=10000,heap +15359KiB | C: = (listeners=10000,after gc listeners=0,heap +361KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +364KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +363KiB) | D: = (listeners=10000,after gc listeners=0,heap +433KiB) | Df: = (listeners=10000,after gc listeners=0,heap +438KiB)
-148 nocoi page | today: listeners=0,after gc listeners=0,heap +154KiB | A: listeners=10000,after gc listeners=10000,heap +15377KiB | B: listeners=10000,after gc listeners=10000,heap +15372KiB | C: = (listeners=10000,after gc listeners=0,heap +375KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +372KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +373KiB) | D: = (listeners=10000,after gc listeners=0,heap +439KiB) | Df: = (listeners=10000,after gc listeners=0,heap +437KiB)
-148 nocoi worker | today: listeners=0,after gc listeners=0,heap +131KiB | A: listeners=10000,after gc listeners=10000,heap +15363KiB | B: listeners=10000,after gc listeners=10000,heap +15357KiB | C: = (listeners=10000,after gc listeners=0,heap +360KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +366KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +365KiB) | D: = (listeners=10000,after gc listeners=0,heap +435KiB) | Df: = (listeners=10000,after gc listeners=0,heap +435KiB)
+node: listeners=10000,after gc listeners=0,heap +950KiB
+148 coi page | today: listeners=0,after gc listeners=0,heap +153KiB | A: listeners=10000,after gc listeners=10000,heap +15377KiB | B: listeners=10000,after gc listeners=10000,heap +15371KiB | C: = (listeners=10000,after gc listeners=0,heap +375KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +372KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +372KiB) | D: = (listeners=10000,after gc listeners=0,heap +445KiB) | Df: = (listeners=10000,after gc listeners=0,heap +441KiB)
+148 coi worker | today: listeners=0,after gc listeners=0,heap +131KiB | A: listeners=10000,after gc listeners=10000,heap +15367KiB | B: listeners=10000,after gc listeners=10000,heap +15358KiB | C: = (listeners=10000,after gc listeners=0,heap +360KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +363KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +363KiB) | D: = (listeners=10000,after gc listeners=0,heap +442KiB) | Df: = (listeners=10000,after gc listeners=0,heap +437KiB)
+148 nocoi page | today: listeners=0,after gc listeners=0,heap +145KiB | A: listeners=10000,after gc listeners=10000,heap +15377KiB | B: listeners=10000,after gc listeners=10000,heap +15372KiB | C: = (listeners=10000,after gc listeners=0,heap +375KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +372KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +373KiB) | D: = (listeners=10000,after gc listeners=0,heap +438KiB) | Df: = (listeners=10000,after gc listeners=0,heap +440KiB)
+148 nocoi worker | today: listeners=0,after gc listeners=0,heap +131KiB | A: listeners=10000,after gc listeners=10000,heap +15365KiB | B: listeners=10000,after gc listeners=10000,heap +15361KiB | C: = (listeners=10000,after gc listeners=0,heap +360KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +364KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +363KiB) | D: = (listeners=10000,after gc listeners=0,heap +440KiB) | Df: = (listeners=10000,after gc listeners=0,heap +437KiB)
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 coi worker | today: listeners=0,after gc listeners=0,heap +134KiB | A: listeners=10000,after gc listeners=10000,heap +17438KiB | B: listeners=10000,after gc listeners=10000,heap +17435KiB | C: = (listeners=10000,after gc listeners=0,heap +490KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +489KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +491KiB) | D: = (listeners=10000,after gc listeners=0,heap +468KiB) | Df: = (listeners=10000,after gc listeners=0,heap +468KiB)
+108 coi worker | today: listeners=0,after gc listeners=0,heap +163KiB | A: listeners=10000,after gc listeners=10000,heap +17438KiB | B: listeners=10000,after gc listeners=10000,heap +17439KiB | C: = (listeners=10000,after gc listeners=0,heap +491KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +492KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +493KiB) | D: = (listeners=10000,after gc listeners=0,heap +479KiB) | Df: = (listeners=10000,after gc listeners=0,heap +468KiB)
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 nocoi worker | today: listeners=0,after gc listeners=0,heap +156KiB | A: listeners=10000,after gc listeners=10000,heap +17428KiB | B: listeners=10000,after gc listeners=10000,heap +17459KiB | C: = (listeners=10000,after gc listeners=0,heap +490KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +490KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +490KiB) | D: = (listeners=10000,after gc listeners=0,heap +468KiB) | Df: = (listeners=10000,after gc listeners=0,heap +466KiB)
+108 nocoi worker | today: listeners=0,after gc listeners=0,heap +158KiB | A: listeners=10000,after gc listeners=10000,heap +17431KiB | B: listeners=10000,after gc listeners=10000,heap +17412KiB | C: = (listeners=10000,after gc listeners=0,heap +491KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +493KiB) | Cs: = (listeners=10000,after gc listeners=0,heap +493KiB) | D: = (listeners=10000,after gc listeners=0,heap +471KiB) | Df: = (listeners=10000,after gc listeners=0,heap +469KiB)
 ### listeners left on the signal after 40000 completed finished(r, {signal})
-node: listeners=0,heap +57KiB
-148 coi page | today: no settle in 60s | A: = (listeners=0,heap +28KiB) | B: = (listeners=0,heap +33KiB) | C: = (listeners=0,heap +33KiB) | Cl: = (listeners=0,heap +45KiB) | Cs: = (listeners=0,heap +47KiB) | D: = (listeners=0,heap +43KiB) | Df: = (listeners=0,heap +43KiB)
-148 coi worker | today: no settle in 60s | A: = (listeners=0,heap +26KiB) | B: = (listeners=0,heap +31KiB) | C: = (listeners=0,heap +32KiB) | Cl: = (listeners=0,heap +45KiB) | Cs: = (listeners=0,heap +44KiB) | D: = (listeners=0,heap +47KiB) | Df: = (listeners=0,heap +42KiB)
-148 nocoi page | today: no settle in 60s | A: = (listeners=0,heap +30KiB) | B: = (listeners=0,heap +34KiB) | C: = (listeners=0,heap +34KiB) | Cl: = (listeners=0,heap +47KiB) | Cs: = (listeners=0,heap +47KiB) | D: = (listeners=0,heap +43KiB) | Df: = (listeners=0,heap +43KiB)
-148 nocoi worker | today: no settle in 60s | A: = (listeners=0,heap +27KiB) | B: = (listeners=0,heap +31KiB) | C: = (listeners=0,heap +31KiB) | Cl: = (listeners=0,heap +45KiB) | Cs: = (listeners=0,heap +43KiB) | D: = (listeners=0,heap +46KiB) | Df: = (listeners=0,heap +44KiB)
+node: listeners=0,heap +63KiB
+148 coi page | today: no settle in 60s | A: = (listeners=0,heap +29KiB) | B: = (listeners=0,heap +33KiB) | C: = (listeners=0,heap +33KiB) | Cl: = (listeners=0,heap +47KiB) | Cs: = (listeners=0,heap +47KiB) | D: = (listeners=0,heap +41KiB) | Df: = (listeners=0,heap +43KiB)
+148 coi worker | today: no settle in 60s | A: = (listeners=0,heap +27KiB) | B: = (listeners=0,heap +31KiB) | C: = (listeners=0,heap +32KiB) | Cl: = (listeners=0,heap +44KiB) | Cs: = (listeners=0,heap +45KiB) | D: = (listeners=0,heap +43KiB) | Df: = (listeners=0,heap +46KiB)
+148 nocoi page | today: no settle in 60s | A: = (listeners=0,heap +30KiB) | B: = (listeners=0,heap +34KiB) | C: = (listeners=0,heap +34KiB) | Cl: = (listeners=0,heap +47KiB) | Cs: = (listeners=0,heap +47KiB) | D: = (listeners=0,heap +43KiB) | Df: = (listeners=0,heap +40KiB)
+148 nocoi worker | today: no settle in 60s | A: = (listeners=0,heap +27KiB) | B: = (listeners=0,heap +31KiB) | C: = (listeners=0,heap +31KiB) | Cl: = (listeners=0,heap +45KiB) | Cs: = (listeners=0,heap +45KiB) | D: = (listeners=0,heap +41KiB) | Df: = (listeners=0,heap +47KiB)
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 coi worker | today: no settle in 60s | A: = (listeners=0,heap +45KiB) | B: = (listeners=0,heap +47KiB) | C: = (listeners=0,heap +-117KiB) | Cl: = (listeners=0,heap +-123KiB) | Cs: = (listeners=0,heap +-139KiB) | D: = (listeners=0,heap +55KiB) | Df: = (listeners=0,heap +44KiB)
+108 coi worker | today: no settle in 60s | A: = (listeners=0,heap +46KiB) | B: = (listeners=0,heap +48KiB) | C: = (listeners=0,heap +-133KiB) | Cl: = (listeners=0,heap +-117KiB) | Cs: = (listeners=0,heap +-136KiB) | D: = (listeners=0,heap +44KiB) | Df: = (listeners=0,heap +45KiB)
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 nocoi worker | today: no settle in 60s | A: = (listeners=0,heap +40KiB) | B: = (listeners=0,heap +45KiB) | C: = (listeners=0,heap +-116KiB) | Cl: = (listeners=0,heap +-117KiB) | Cs: = (listeners=0,heap +-114KiB) | D: = (listeners=0,heap +52KiB) | Df: = (listeners=0,heap +53KiB)
+108 nocoi worker | today: no settle in 60s | A: = (listeners=0,heap +48KiB) | B: = (listeners=0,heap +46KiB) | C: = (listeners=0,heap +-117KiB) | Cl: = (listeners=0,heap +-132KiB) | Cs: = (listeners=0,heap +-121KiB) | D: = (listeners=0,heap +44KiB) | Df: = (listeners=0,heap +47KiB)
 ### uncaught Uncaught TypeError: cb is not a function
 node: (no line)
 148 coi page | today:  | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
@@ -508,6 +508,168 @@ node: (no line)
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
 108 nocoi worker | today:  | A:  | B:  | C:  | Cl:  | Cs:  | D:  | Df: 
 
+## life.cjs
+### targets dropped, each with a plain listener
+node: alive=1
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### plain listeners added then removed, target kept, listeners dropped
+node: alive=1,target=object
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### targets dropped, each with a resisting listener
+node: alive=1
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### resisting listeners added then removed, target kept, listeners dropped
+node: alive=1,target=object
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### targets dropped, each with a weak resisting (owner kept) listener
+node: alive=1
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### weak resisting (owner kept) listeners added then removed, target kept, listeners dropped
+node: alive=1,target=object
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### targets dropped, each with a {signal} (signal kept) listener
+node: alive=1
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### {signal} (signal kept) listeners added then removed, target kept, listeners dropped
+node: alive=1,target=object
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### targets dropped, each with a resisting {signal} (signal kept) listener
+node: alive=1
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### resisting {signal} (signal kept) listeners added then removed, target kept, listeners dropped
+node: alive=1,target=object
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### signals dropped, each the {signal} of a listener on a kept target (not aborted)
+node: alive=1,target=object
+148 coi page | today: alive=100,target=object | A: alive=100,target=object | B: alive=100,target=object | C: alive=100,target=object | Cl: alive=100,target=object | Cs: alive=100,target=object | D: = | Df: =
+148 coi worker | today: alive=100,target=object | A: alive=100,target=object | B: alive=100,target=object | C: alive=100,target=object | Cl: alive=100,target=object | Cs: alive=100,target=object | D: = | Df: =
+148 nocoi page | today: alive=100,target=object | A: alive=100,target=object | B: alive=100,target=object | C: alive=100,target=object | Cl: alive=100,target=object | Cs: alive=100,target=object | D: = | Df: =
+148 nocoi worker | today: alive=100,target=object | A: alive=100,target=object | B: alive=100,target=object | C: alive=100,target=object | Cl: alive=100,target=object | Cs: alive=100,target=object | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### signals dropped, each the {signal} of a resisting listener on a kept target (not aborted)
+node: alive=1,target=object
+148 coi page | today: alive=100,target=object | A: alive=100,target=object | B: alive=100,target=object | C: alive=100,target=object | Cl: alive=100,target=object | Cs: alive=100,target=object | D: = | Df: =
+148 coi worker | today: alive=100,target=object | A: alive=100,target=object | B: alive=100,target=object | C: alive=100,target=object | Cl: alive=100,target=object | Cs: alive=100,target=object | D: = | Df: =
+148 nocoi page | today: alive=100,target=object | A: alive=100,target=object | B: alive=100,target=object | C: alive=100,target=object | Cl: alive=100,target=object | Cs: alive=100,target=object | D: = | Df: =
+148 nocoi worker | today: alive=100,target=object | A: alive=100,target=object | B: alive=100,target=object | C: alive=100,target=object | Cl: alive=100,target=object | Cs: alive=100,target=object | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### weak owners dropped (target kept): owners alive, listeners alive
+node: owners=1,listeners=1,target=object
+148 coi page | today: owners=1,listeners=100,target=object | A: owners=1,listeners=100,target=object | B: owners=1,listeners=100,target=object | C: = | Cl: = | Cs: owners=1,listeners=100,target=object | D: = | Df: =
+148 coi worker | today: owners=1,listeners=100,target=object | A: owners=1,listeners=100,target=object | B: owners=1,listeners=100,target=object | C: = | Cl: = | Cs: owners=1,listeners=100,target=object | D: = | Df: =
+148 nocoi page | today: owners=1,listeners=100,target=object | A: owners=1,listeners=100,target=object | B: owners=1,listeners=100,target=object | C: = | Cl: = | Cs: owners=1,listeners=100,target=object | D: = | Df: =
+148 nocoi worker | today: owners=1,listeners=100,target=object | A: owners=1,listeners=100,target=object | B: owners=1,listeners=100,target=object | C: = | Cl: = | Cs: owners=1,listeners=100,target=object | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: owners=1,listeners=100,target=object | A: owners=1,listeners=100,target=object | B: owners=1,listeners=100,target=object | C: = | Cl: = | Cs: owners=1,listeners=100,target=object | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: owners=1,listeners=100,target=object | A: owners=1,listeners=100,target=object | B: owners=1,listeners=100,target=object | C: = | Cl: = | Cs: owners=1,listeners=100,target=object | D: = | Df: =
+### saved abort Events, streams dropped (addAbortSignal, a guest listener keeps the event)
+node: streams alive=1,events kept=100
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### saved Events, resisting listeners and their targets dropped after a stopped dispatch
+node: listeners=100,targets=100,events kept=100
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+### fired resisting once callbacks, target kept, events kept
+node: callbacks=1,events kept=100,target=object
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
+
 ## obs.cjs
 ### EventTarget.prototype.addEventListener
 node: name=addEventListener length=2 native=false ctor=false
@@ -599,6 +761,46 @@ node: pending,destroyed=false
 108 coi worker | today: threw TypeError: pipeline: argument must be a stream (index 2 received a non-stream value) | A: = | B: = | C: = | Cl: = | Cs: ABORT_ERR,destroyed=true | D: = | Df: =
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
 108 nocoi worker | today: threw TypeError: pipeline: argument must be a stream (index 2 received a non-stream value) | A: = | B: = | C: = | Cl: = | Cs: ABORT_ERR,destroyed=true | D: = | Df: =
+### bare and destructured global addEventListener, then dispatch on the global
+node: n/a
+148 coi page | today: bare ok,destructured ok,calls=2 | A: bare ok,destructured ok,calls=2 | B: bare ok,destructured ok,calls=2 | C: bare ok,destructured ok,calls=2 | Cl: bare ok,destructured ok,calls=2 | Cs: bare ok,destructured ok,calls=2 | D: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'. | Df: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.
+148 coi worker | today: bare ok,destructured ok,calls=2 | A: bare ok,destructured ok,calls=2 | B: bare ok,destructured ok,calls=2 | C: bare ok,destructured ok,calls=2 | Cl: bare ok,destructured ok,calls=2 | Cs: bare ok,destructured ok,calls=2 | D: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'. | Df: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.
+148 nocoi page | today: bare ok,destructured ok,calls=2 | A: bare ok,destructured ok,calls=2 | B: bare ok,destructured ok,calls=2 | C: bare ok,destructured ok,calls=2 | Cl: bare ok,destructured ok,calls=2 | Cs: bare ok,destructured ok,calls=2 | D: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'. | Df: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.
+148 nocoi worker | today: bare ok,destructured ok,calls=2 | A: bare ok,destructured ok,calls=2 | B: bare ok,destructured ok,calls=2 | C: bare ok,destructured ok,calls=2 | Cl: bare ok,destructured ok,calls=2 | Cs: bare ok,destructured ok,calls=2 | D: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'. | Df: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: bare ok,destructured ok,calls=2 | A: bare ok,destructured ok,calls=2 | B: bare ok,destructured ok,calls=2 | C: bare ok,destructured ok,calls=2 | Cl: bare ok,destructured ok,calls=2 | Cs: bare ok,destructured ok,calls=2 | D: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'. | Df: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: bare ok,destructured ok,calls=2 | A: bare ok,destructured ok,calls=2 | B: bare ok,destructured ok,calls=2 | C: bare ok,destructured ok,calls=2 | Cl: bare ok,destructured ok,calls=2 | Cs: bare ok,destructured ok,calls=2 | D: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'. | Df: bare ok,destructured ok,threw TypeError: Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.
+### AbortSignal.prototype: own addEventListener, same function as EventTarget.prototype
+node: own=false,same=true
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: own=true,same=false | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: own=true,same=false | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: own=true,same=false | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: own=true,same=false | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: own=true,same=false | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: own=true,same=false | D: = | Df: =
+### a tracker patching EventTarget.prototype.addEventListener: adds seen of one on a signal and one on a plain target
+node: seen=2 of 2
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: seen=1 of 2 | D: = | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: seen=1 of 2 | D: = | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: seen=1 of 2 | D: = | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: seen=1 of 2 | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: seen=1 of 2 | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: seen=1 of 2 | D: = | Df: =
+### EventTarget.prototype.addEventListener.call(signal, abort, R, resist) after a stopper
+node: R,done
+148 coi page | today: done | A: done | B: done | C: = | Cl: = | Cs: done | D: = | Df: =
+148 coi worker | today: done | A: done | B: done | C: = | Cl: = | Cs: done | D: = | Df: =
+148 nocoi page | today: done | A: done | B: done | C: = | Cl: = | Cs: done | D: = | Df: =
+148 nocoi worker | today: done | A: done | B: done | C: = | Cl: = | Cs: done | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: done | A: done | B: done | C: = | Cl: = | Cs: done | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: done | A: done | B: done | C: = | Cl: = | Cs: done | D: = | Df: =
 ### page DOM: capture/bubble/stop/once/handleEvent/remove on elements
 node: n/a
 148 coi page | today: parent capture,obj 2,child once,child signal,child this=true,parent capture,obj 2,child this=true | A: parent capture,obj 2,child once,child signal,child this=true,parent capture,obj 2,child this=true | B: parent capture,obj 2,child once,child signal,child this=true,parent capture,obj 2,child this=true | C: parent capture,obj 2,child once,child signal,child this=true,parent capture,obj 2,child this=true | Cl: parent capture,obj 2,child once,child signal,child this=true,parent capture,obj 2,child this=true | Cs: parent capture,obj 2,child once,child signal,child this=true,parent capture,obj 2,child this=true | D: signal option threw TypeError,parent capture,obj 2,child once,child this=true,parent capture,obj 2,child this=true | Df: signal option threw TypeError,parent capture,obj 2,child once,child this=true,parent capture,obj 2,child this=true
@@ -651,6 +853,46 @@ node: threw 20: This operation was aborted
 108 coi worker | today: threw 20: The user aborted a request. | A: threw 20: The user aborted a request. | B: threw 20: The user aborted a request. | C: threw 20: The user aborted a request. | Cl: threw 20: The user aborted a request. | Cs: threw 20: The user aborted a request. | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: threw 20: The user aborted a request.
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
 108 nocoi worker | today: threw 20: The user aborted a request. | A: threw 20: The user aborted a request. | B: threw 20: The user aborted a request. | C: threw 20: The user aborted a request. | Cl: threw 20: The user aborted a request. | Cs: threw 20: The user aborted a request. | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: threw 20: The user aborted a request.
+### fetch(url, {signal}) with an already aborted signal
+node: threw 20: This operation was aborted
+148 coi page | today: threw 20: signal is aborted without reason | A: threw 20: signal is aborted without reason | B: threw 20: signal is aborted without reason | C: threw 20: signal is aborted without reason | Cl: threw 20: signal is aborted without reason | Cs: threw 20: signal is aborted without reason | D: = | Df: =
+148 coi worker | today: threw 20: signal is aborted without reason | A: threw 20: signal is aborted without reason | B: threw 20: signal is aborted without reason | C: threw 20: signal is aborted without reason | Cl: threw 20: signal is aborted without reason | Cs: threw 20: signal is aborted without reason | D: = | Df: =
+148 nocoi page | today: threw 20: signal is aborted without reason | A: threw 20: signal is aborted without reason | B: threw 20: signal is aborted without reason | C: threw 20: signal is aborted without reason | Cl: threw 20: signal is aborted without reason | Cs: threw 20: signal is aborted without reason | D: = | Df: =
+148 nocoi worker | today: threw 20: signal is aborted without reason | A: threw 20: signal is aborted without reason | B: threw 20: signal is aborted without reason | C: threw 20: signal is aborted without reason | Cl: threw 20: signal is aborted without reason | Cs: threw 20: signal is aborted without reason | D: = | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: threw 20: signal is aborted without reason | A: threw 20: signal is aborted without reason | B: threw 20: signal is aborted without reason | C: threw 20: signal is aborted without reason | Cl: threw 20: signal is aborted without reason | Cs: threw 20: signal is aborted without reason | D: = | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: threw 20: signal is aborted without reason | A: threw 20: signal is aborted without reason | B: threw 20: signal is aborted without reason | C: threw 20: signal is aborted without reason | Cl: threw 20: signal is aborted without reason | Cs: threw 20: signal is aborted without reason | D: = | Df: =
+### fetch(url, {signal}) aborted in flight with a custom reason
+node: rejected same=true Error: mine
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: rejected same=false TypeError: Failed to execute 'fetch' on 'Window': Failed to read the 'signal' property from 'RequestInit': Failed to convert value to 'AbortSignal'. | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: rejected same=false TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property from 'RequestInit': Failed to convert value to 'AbortSignal'. | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: rejected same=false TypeError: Failed to execute 'fetch' on 'Window': Failed to read the 'signal' property from 'RequestInit': Failed to convert value to 'AbortSignal'. | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: rejected same=false TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property from 'RequestInit': Failed to convert value to 'AbortSignal'. | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: rejected same=false AbortError: The user aborted a request. | A: rejected same=false AbortError: The user aborted a request. | B: rejected same=false AbortError: The user aborted a request. | C: rejected same=false AbortError: The user aborted a request. | Cl: rejected same=false AbortError: The user aborted a request. | Cs: rejected same=false AbortError: The user aborted a request. | D: rejected same=false TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property from 'RequestInit': Failed to convert value to 'AbortSignal'. | Df: rejected same=false AbortError: The user aborted a request.
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: rejected same=false AbortError: The user aborted a request. | A: rejected same=false AbortError: The user aborted a request. | B: rejected same=false AbortError: The user aborted a request. | C: rejected same=false AbortError: The user aborted a request. | Cl: rejected same=false AbortError: The user aborted a request. | Cs: rejected same=false AbortError: The user aborted a request. | D: rejected same=false TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property from 'RequestInit': Failed to convert value to 'AbortSignal'. | Df: rejected same=false AbortError: The user aborted a request.
+### fetch(url, {signal}) aborted after the headers, while reading the body
+node: body rejected Error: mid
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'Window': Failed to read the 'signal' property from 'RequestI | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'Window': Failed to read the 'signal' property from 'RequestI | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: =
+### fetch(url, {signal}) aborted after completion
+node: ok status=200 aborted=true
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'Window': Failed to read the 'signal' property from 'RequestI | Df: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'Window': Failed to read the 'signal' property from 'RequestI | Df: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'fetch' on 'WorkerGlobalScope': Failed to read the 'signal' property fro | Df: =
 ### new Request(url, {signal}).signal instanceof AbortSignal
 node: true
 148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
@@ -661,8 +903,28 @@ node: true
 108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
 108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: = | Df: =
-### host target addEventListener(type, f, {signal})
-node: threw TypeError: scope.addEventListener is not a function
+### MessagePort addEventListener(type, f, {signal}), then abort
+node: ok
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+### BroadcastChannel addEventListener(type, f, {signal}), then abort
+node: ok
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | Cs: = | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
+### the global addEventListener(type, f, {signal}), then abort
+node: no addEventListener
 148 coi page | today: ok | A: ok | B: ok | C: ok | Cl: ok | Cs: ok | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
 148 coi worker | today: ok | A: ok | B: ok | C: ok | Cl: ok | Cs: ok | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
 148 nocoi page | today: ok | A: ok | B: ok | C: ok | Cl: ok | Cs: ok | D: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert | Df: threw TypeError: Failed to execute 'addEventListener' on 'EventTarget': Failed to read the 'signal' propert
@@ -866,40 +1128,40 @@ node: calls=1,after remove calls=0
 
 ## bench.cjs
 ### add+remove, plain
-node: 462
-148 coi page | today: 625 | A: 540 | B: 352 | C: 1489 | Cl: 877 | Cs: 558 | D: 413 | Df: 359
-148 coi worker | today: 866 | A: 484 | B: 343 | C: 1826 | Cl: 862 | Cs: 513 | D: 319 | Df: 424
-148 nocoi page | today: 310 | A: 205 | B: 220 | C: 1510 | Cl: 495 | Cs: 530 | D: 375 | Df: 410
-148 nocoi worker | today: 315 | A: 205 | B: 200 | C: 1080 | Cl: 590 | Cs: 870 | D: 410 | Df: 440
+node: 416
+148 coi page | today: 327 | A: 219 | B: 223 | C: 766 | Cl: 373 | Cs: 322 | D: 214 | Df: 164
+148 coi worker | today: 370 | A: 297 | B: 395 | C: 689 | Cl: 299 | Cs: 323 | D: 188 | Df: 165
+148 nocoi page | today: 325 | A: 200 | B: 205 | C: 655 | Cl: 310 | Cs: 325 | D: 170 | Df: 170
+148 nocoi worker | today: 315 | A: 245 | B: 200 | C: 670 | Cl: 350 | Cs: 310 | D: 170 | Df: 335
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 coi worker | today: 1403 | A: 1257 | B: 2181 | C: 4686 | Cl: 1115 | Cs: 1627 | D: 482 | Df: 451
+108 coi worker | today: 744 | A: 734 | B: 761 | C: 1615 | Cl: 792 | Cs: 940 | D: 220 | Df: 232
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 nocoi worker | today: 1595 | A: 1160 | B: 2140 | C: 1975 | Cl: 1350 | Cs: 940 | D: 285 | Df: 270
+108 nocoi worker | today: 810 | A: 775 | B: 775 | C: 1760 | Cl: 930 | Cs: 830 | D: 235 | Df: 530
 ### add+remove, core options (once, resist)
-node: 566
-148 coi page | today: 965 | A: 669 | B: 650 | C: 1663 | Cl: 2069 | Cs: 1250 | D: 446 | Df: 410
-148 coi worker | today: 736 | A: 635 | B: 633 | C: 1024 | Cl: 2026 | Cs: 1218 | D: 437 | Df: 512
-148 nocoi page | today: 495 | A: 385 | B: 510 | C: 1160 | Cl: 1160 | Cs: 1800 | D: 540 | Df: 400
-148 nocoi worker | today: 490 | A: 375 | B: 405 | C: 1185 | Cl: 1240 | Cs: 1655 | D: 445 | Df: 505
+node: 589
+148 coi page | today: 632 | A: 429 | B: 387 | C: 604 | Cl: 784 | Cs: 644 | D: 241 | Df: 232
+148 coi worker | today: 559 | A: 418 | B: 372 | C: 580 | Cl: 545 | Cs: 596 | D: 276 | Df: 233
+148 nocoi page | today: 495 | A: 375 | B: 600 | C: 580 | Cl: 640 | Cs: 750 | D: 250 | Df: 235
+148 nocoi worker | today: 505 | A: 390 | B: 380 | C: 590 | Cl: 665 | Cs: 680 | D: 245 | Df: 255
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 coi worker | today: 2063 | A: 1817 | B: 1796 | C: 3027 | Cl: 3014 | Cs: 3050 | D: 588 | Df: 579
+108 coi worker | today: 1172 | A: 1089 | B: 1109 | C: 1730 | Cl: 3156 | Cs: 1924 | D: 328 | Df: 309
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 nocoi worker | today: 3295 | A: 1830 | B: 1835 | C: 2865 | Cl: 2855 | Cs: 2060 | D: 425 | Df: 415
+108 nocoi worker | today: 1275 | A: 1065 | B: 1410 | C: 1700 | Cl: 1855 | Cs: 1995 | D: 335 | Df: 725
 ### new controller, guest + core listener, abort()
-node: 9734
-148 coi page | today: 10802 | A: 12308 | B: 11946 | C: 16352 | Cl: 15960 | Cs: 12792 | D: 3137 | Df: 3328
-148 coi worker | today: 9431 | A: 11609 | B: 10084 | C: 15055 | Cl: 17766 | Cs: 17284 | D: 3222 | Df: 2899
-148 nocoi page | today: 5835 | A: 5160 | B: 5110 | C: 14790 | Cl: 13465 | Cs: 13705 | D: 2035 | Df: 2670
-148 nocoi worker | today: 5305 | A: 4920 | B: 5105 | C: 15120 | Cl: 15115 | Cs: 14615 | D: 2815 | Df: 2175
+node: 8826
+148 coi page | today: 8074 | A: 5481 | B: 5990 | C: 9929 | Cl: 8946 | Cs: 8165 | D: 1447 | Df: 1163
+148 coi worker | today: 6776 | A: 6299 | B: 6015 | C: 8375 | Cl: 6728 | Cs: 6512 | D: 1184 | Df: 1412
+148 nocoi page | today: 5880 | A: 5500 | B: 5475 | C: 9730 | Cl: 7205 | Cs: 8665 | D: 1190 | Df: 1235
+148 nocoi worker | today: 6020 | A: 5210 | B: 5415 | C: 7750 | Cl: 6505 | Cs: 6905 | D: 1400 | Df: 1300
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 coi worker | today: 17680 | A: 18971 | B: 29443 | C: 29464 | Cl: 37066 | Cs: 23855 | D: 2694 | Df: 4364
+108 coi worker | today: 12026 | A: 10707 | B: 10491 | C: 14196 | Cl: 14162 | Cs: 14287 | D: 1824 | Df: 1873
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-108 nocoi worker | today: 17455 | A: 17060 | B: 20380 | C: 17105 | Cl: 19785 | Cs: 14330 | D: 2230 | Df: 2545
+108 nocoi worker | today: 11375 | A: 10515 | B: 11150 | C: 15770 | Cl: 14145 | Cs: 14995 | D: 1985 | Df: 1950
 ### page DOM element add+remove click
 node: (no line)
-148 coi page | today: 273 | A: 701 | B: 537 | C: 1032 | Cl: 687 | Cs: 539 | D: 709 | Df: 743
+148 coi page | today: 202 | A: 201 | B: 217 | C: 817 | Cl: 363 | Cs: 213 | D: 377 | Df: 292
 148 coi worker | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
-148 nocoi page | today: 175 | A: 255 | B: 210 | C: 975 | Cl: 465 | Cs: 410 | D: 410 | Df: 665
+148 nocoi page | today: 185 | A: 175 | B: 175 | C: 635 | Cl: 335 | Cs: 300 | D: 285 | Df: 260
 148 nocoi worker | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)
 108 coi worker | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | Cs: (no line) | D: (no line) | Df: (no line)

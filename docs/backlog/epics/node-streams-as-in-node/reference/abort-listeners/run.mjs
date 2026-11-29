@@ -21,7 +21,7 @@ const { values: o } = parseArgs({
     port: { type: 'string', default: '5431' },
     variants: { type: 'string', default: 'today,A,B,C,Cl,Cs,D,Df' },
     realms: { type: 'string', default: 'page,worker' },
-    only: { type: 'string', default: 'm9,m10,et,obs,bound,events,bench' },
+    only: { type: 'string', default: 'm9,m10,et,life,obs,bound,events,bench' },
     'floor-shim': { type: 'string', default: 'auto' },
     out: { type: 'string' },
   },

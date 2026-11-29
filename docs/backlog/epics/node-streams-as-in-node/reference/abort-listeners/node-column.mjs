@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 const here = dirname(fileURLToPath(import.meta.url));
 const { values: o } = parseArgs({
   options: {
-    only: { type: 'string', default: 'm9,m10,et,obs,bound,events,bench' },
+    only: { type: 'string', default: 'm9,m10,et,life,obs,bound,events,bench' },
     out: { type: 'string' },
   },
 });

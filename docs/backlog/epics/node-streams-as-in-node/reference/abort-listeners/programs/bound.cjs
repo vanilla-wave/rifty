@@ -37,6 +37,59 @@ const rows = [
       }),
   ],
   [
+    'fetch(url, {signal}) with an already aborted signal',
+    (L, al) =>
+      tryLine(L, async () => {
+        const ac = new AbortController();
+        ac.abort();
+        await fetch(al.url, { signal: ac.signal });
+        return 'resolved';
+      }),
+  ],
+  [
+    'fetch(url, {signal}) aborted in flight with a custom reason',
+    (L, al) =>
+      tryLine(L, async () => {
+        const ac = new AbortController();
+        const reason = new Error('mine');
+        const p = fetch(al.url, { signal: ac.signal });
+        ac.abort(reason);
+        try {
+          await p;
+          return 'resolved';
+        } catch (e) {
+          return `rejected same=${e === reason} ${e?.name}: ${e?.message}`;
+        }
+      }),
+  ],
+  [
+    'fetch(url, {signal}) aborted after the headers, while reading the body',
+    (L, al) =>
+      tryLine(L, async () => {
+        const ac = new AbortController();
+        const res = await fetch(al.url, { signal: ac.signal });
+        const p = res.text();
+        ac.abort(new Error('mid'));
+        try {
+          await p;
+          return 'body resolved';
+        } catch (e) {
+          return `body rejected ${e?.name}: ${e?.message}`;
+        }
+      }),
+  ],
+  [
+    'fetch(url, {signal}) aborted after completion',
+    (L, al) =>
+      tryLine(L, async () => {
+        const ac = new AbortController();
+        const res = await fetch(al.url, { signal: ac.signal });
+        await res.text();
+        ac.abort();
+        return `ok status=${res.status} aborted=${ac.signal.aborted}`;
+      }),
+  ],
+  [
     'new Request(url, {signal}).signal instanceof AbortSignal',
     (L, al) =>
       tryLine(
@@ -46,19 +99,29 @@ const rows = [
           AbortSignal,
       ),
   ],
-  [
-    'host target addEventListener(type, f, {signal})',
+  ...['MessagePort', 'BroadcastChannel', 'the global'].map((kind) => [
+    `${kind} addEventListener(type, f, {signal}), then abort`,
     (L) =>
       tryLine(L, () => {
         const ac = new AbortController();
-        const { port1 } = new MessageChannel();
-        port1.addEventListener('message', () => {}, { signal: ac.signal });
-        scope.addEventListener('al-probe', () => {}, { signal: ac.signal });
+        let target;
+        let close = () => {};
+        if (kind === 'MessagePort') {
+          const { port1 } = new MessageChannel();
+          target = port1;
+          close = () => port1.close();
+        } else if (kind === 'BroadcastChannel') {
+          const bc = new BroadcastChannel('al-probe-signal');
+          target = bc;
+          close = () => bc.close();
+        } else target = scope;
+        if (typeof target.addEventListener !== 'function') return 'no addEventListener';
+        target.addEventListener('message', () => {}, { signal: ac.signal });
         ac.abort();
-        port1.close();
+        close();
         return 'ok';
       }),
-  ],
+  ]),
   [
     'host targets instanceof EventTarget',
     (L) =>

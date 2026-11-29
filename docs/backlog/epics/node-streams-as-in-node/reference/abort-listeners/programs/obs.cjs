@@ -123,6 +123,71 @@ const rows = [
     },
   ],
   [
+    'bare and destructured global addEventListener, then dispatch on the global',
+    (L) => {
+      const g = globalThis;
+      if (typeof g.addEventListener !== 'function') return L.push('n/a');
+      let n = 0;
+      const f = () => n++;
+      const { addEventListener: destructured } = g;
+      try {
+        Reflect.apply(g.addEventListener, undefined, ['al-bare', f]);
+        L.push('bare ok');
+      } catch (e) {
+        L.push(`bare threw ${e.name}: ${e.message}`);
+      }
+      try {
+        Reflect.apply(destructured, undefined, ['al-bare2', f]);
+        L.push('destructured ok');
+      } catch (e) {
+        L.push(`destructured threw ${e.name}: ${e.message}`);
+      }
+      g.dispatchEvent(new Event('al-bare'));
+      g.dispatchEvent(new Event('al-bare2'));
+      L.push(`calls=${n}`);
+      g.removeEventListener('al-bare', f);
+      g.removeEventListener('al-bare2', f);
+    },
+  ],
+  [
+    'AbortSignal.prototype: own addEventListener, same function as EventTarget.prototype',
+    (L) =>
+      L.push(
+        `own=${Object.hasOwn(AbortSignal.prototype, 'addEventListener')}`,
+        `same=${AbortSignal.prototype.addEventListener === EventTarget.prototype.addEventListener}`,
+      ),
+  ],
+  [
+    'a tracker patching EventTarget.prototype.addEventListener: adds seen of one on a signal and one on a plain target',
+    (L) => {
+      const proto = EventTarget.prototype;
+      const orig = proto.addEventListener;
+      let seen = 0;
+      proto.addEventListener = function (...args) {
+        seen++;
+        return Reflect.apply(orig, this, args);
+      };
+      try {
+        new AbortController().signal.addEventListener('abort', () => {});
+        new EventTarget().addEventListener('x', () => {});
+      } finally {
+        proto.addEventListener = orig;
+      }
+      L.push(`seen=${seen} of 2`);
+    },
+  ],
+  [
+    'EventTarget.prototype.addEventListener.call(signal, abort, R, resist) after a stopper',
+    (L, al) => {
+      const ac = new AbortController();
+      ac.signal.addEventListener('abort', (e) => e.stopImmediatePropagation());
+      const o = al.sym ? { [al.sym.resist]: true } : {};
+      EventTarget.prototype.addEventListener.call(ac.signal, 'abort', () => L.push('R'), o);
+      ac.abort();
+      L.push('done');
+    },
+  ],
+  [
     'page DOM: capture/bubble/stop/once/handleEvent/remove on elements',
     async (L, al) => {
       if (al.realm !== 'page' || typeof document === 'undefined') return L.push('n/a');

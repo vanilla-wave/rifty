@@ -1,7 +1,7 @@
 // PROBE setup of a throwaway tree (a `git worktree add` of main; README §Rerun): PR #471's generated
 // core and bindings (`git archive` of REF), the variant files, PR #472's Node EventTarget module for (D),
 // and this probe's realm files under `<tree>/al-probe/`. Nothing here is product code.
-// usage: node prepare.mjs TREE [REF=origin/t3/stream-core-node-sources-unwired]
+// usage: node prepare.mjs TREE REF   (REF: the core's commit, e.g. 7c774e383; a moving branch is refused)
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,8 +12,10 @@ const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], {
   cwd: here,
   encoding: 'utf8',
 }).trim();
-const [tree, ref = 'origin/t3/stream-core-node-sources-unwired'] = process.argv.slice(2);
-if (!tree) throw new Error('usage: node prepare.mjs TREE [REF]');
+const [tree, ref] = process.argv.slice(2);
+if (!tree || !ref) throw new Error('usage: node prepare.mjs TREE REF (a commit of the core)');
+if (!/^[0-9a-f]{7,40}$/.test(ref))
+  throw new Error(`prepare: REF must be a commit, not a moving ref (${ref})`);
 const sha = execFileSync('git', ['rev-parse', ref], { cwd: repo, encoding: 'utf8' }).trim();
 execFileSync(
   'sh',

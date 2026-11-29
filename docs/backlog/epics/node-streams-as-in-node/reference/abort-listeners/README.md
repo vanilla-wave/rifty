@@ -11,7 +11,7 @@ Chromium — a page, or a dedicated module worker it starts — set up as the br
 `Buffer`), through rifty's module loader. `stream`/`stream/promises` are PR #471's generated core over
 its bindings (`origin/t3/stream-core-node-sources-unwired` `7c774e383`), wired as PR #471's own
 differential wires it (`createModuleLoaderWithBuiltinOverrides`, `rifty-core.mts`); `today` = rifty's
-hand-written streams; runtime at this branch's `60168834e` (main `784e4398c` merged).
+hand-written streams; runtime = main `eedba8c99` (the tree the recipe below makes).
 
 Variants (`realm.ts` installs each before the runtime loads; `prepare.mjs` makes their files):
 
@@ -30,7 +30,7 @@ C, Cl, D also bind the variant's resist symbol into io (`bindNodeEventTargetSymb
 does, so rifty's `events.addAbortListener`/`once` resist too (`events.cjs`).
 
 Programs: `m9` and `m10` (the streams-scenario fixtures' rows, `m10` with its mirror row and after-GC
-lines), `et` (EventTarget semantics with the core's options), `obs` (what a guest sees of C/D; page
+lines), `et` (EventTarget semantics with the core's options), `life` (lifetime: 100 of each kind of object dropped, survivors after GC, per kind), `obs` (what a guest sees of C/D; page
 DOM listeners), `bound` (host objects meeting the realm's classes), `events` (rifty's own abort
 listeners), `bench` (ns per operation).
 
@@ -50,9 +50,10 @@ check; the item says which rows have no host pin).
 
 ```sh
 export PATH=/home/user/.local/node/node-v24.16.0-linux-x64/bin:$PATH      # Node 24 (system node is 18)
-git fetch origin t3/stream-core-node-sources-unwired
-git worktree add --detach /tmp/al-wt origin/main && (cd /tmp/al-wt && pnpm install --frozen-lockfile)
-node prepare.mjs /tmp/al-wt                       # core + variants + al-probe/ into the tree
+git fetch origin main t3/stream-core-node-sources-unwired
+# The commits the committed results were made from (moving branches are refused by prepare.mjs):
+git worktree add --detach /tmp/al-wt eedba8c99 && (cd /tmp/al-wt && pnpm install --frozen-lockfile)   # main
+node prepare.mjs /tmp/al-wt 7c774e383            # PR #471's core + variants + al-probe/ into the tree
 # Chromium 108 (the floor; tools/floor-lane/run.mjs's install):
 npm install --prefix /tmp/c108 --ignore-scripts playwright@1.28.1
 PLAYWRIGHT_BROWSERS_PATH=/tmp/c108/browsers npx --package=node@18.20.8 -- node /tmp/c108/node_modules/playwright/cli.js install chromium
@@ -62,6 +63,7 @@ node report.mjs results/runs.jsonl > results/table.txt   # refuses a file holdin
 node size.mjs /tmp/al-wt > results/size.txt
 ```
 
+`node life-mutants.mjs /tmp/al-wt [--exe CHROME108]` reruns the lifetime rows per mutant (C, worker).
 `run.mjs` alone: `--host coi|nocoi --exe <chrome> --variants … --realms … --only m9,m10 --out FILE`
 (appends; `--out` required, never the committed file). It starts its own dev server and refuses a
 port that already answers (another tree's server on a shared machine: `run-all.sh` uses 5531–5571). Current
@@ -81,6 +83,9 @@ created there without them (`results/runs.jsonl.noshim`): a probe assumption, 8c
   `run.mjs --host coi --only bench` (Chromium 148), under `flock -w 900 /tmp/rifty-heavy.lock`
   falling back to no lock (which one held was not recorded; load average in each record: 13.9–25.3).
 - `results/runs.jsonl.noshim`: 108 without the floor shim.
+- `results/life-mutants.txt`: `life-mutants.mjs` (does the lifetime probe see each structure of the C
+  patch: one strong hold put back at a time, C, worker, Chromium 148 then 108 — the entry's `signal`
+  is masked on 148, where the host itself keeps it, and caught on 108).
 
 Limits: bench figures were taken with other work on the machine (load average in each record);
 read them as ratios within one run. Heap deltas are one sample each. `today`'s m10 row 4 hangs 60 s
