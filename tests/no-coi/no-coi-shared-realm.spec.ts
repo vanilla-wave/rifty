@@ -47,6 +47,7 @@ interface RiftyRun {
   readonly stdout: string;
   readonly stderr: string;
   readonly error: string | null;
+  readonly effects: { readonly applied: unknown; readonly persistence: unknown };
 }
 
 // One row per name: its type and, for an object/function, its own enumerable keys.
@@ -77,6 +78,38 @@ const getGuest = `for (const name of ${JSON.stringify(NAMES)}) {
 
 const files: Readonly<Record<string, string>> = {
   'later.mjs': typeofRows,
+  // ADR-0581: a node that changes Error.prepareStackTrace and then freezes Error.
+  'hook-freeze.mjs': `import fs from 'node:fs';
+fs.writeFileSync('hook-freeze.out', 'written');
+Error.prepareStackTrace = () => 'BAD';
+Object.freeze(Error);
+console.log('L|frozen ' + Object.isFrozen(Error) + ' ' + new Error('x').stack);
+`,
+  'later-stack.mjs': `const d = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+console.log('L|slot ' + typeof d.value + ' ' + d.value.name + ' ' + d.writable);
+console.log('L|frozen ' + Object.isFrozen(Error) + ' ' + new Error('next').stack.split('\\n')[0]);
+`,
+  'freeze-only.mjs': "Object.freeze(Error);\nconsole.log('L|froze');\n",
+  'both-freeze-only.mjs': `import { execFileSync } from 'node:child_process';
+for (const name of ['freeze-only.mjs', 'later-stack.mjs']) process.stdout.write(execFileSync(process.execPath, [name]));
+`,
+  // What the slot restore does not cover (review round 3, N4): the next process reads them.
+  'error-shapes.mjs': `const capture = Error.captureStackTrace;
+Error.captureStackTrace = function guestCapture(o) { return capture(o); };
+Object.defineProperty(Error, Symbol.hasInstance, { value: () => true, configurable: true });
+Error.guestStatic = 1;
+Object.freeze(Error.prototype);
+console.log('L|set');
+`,
+  'read-shapes.mjs': `console.log('L|captureStackTrace ' + Error.captureStackTrace.name);
+console.log('L|hasInstance ' + ({} instanceof Error));
+console.log('L|guestStatic ' + typeof Error.guestStatic);
+console.log('L|prototypeFrozen ' + Object.isFrozen(Error.prototype));
+`,
+  // Node's side of the compound line: the same two processes, one after the other.
+  'both.mjs': `import { execFileSync } from 'node:child_process';
+for (const name of ['hook-freeze.mjs', 'later-stack.mjs']) process.stdout.write(execFileSync(process.execPath, [name]));
+`,
   'sealed-global.mjs': 'Object.preventExtensions(globalThis);\n',
   'claim-require.mjs': "globalThis.require = 'guest';\n",
   'frozen-guest.mjs':
@@ -257,6 +290,7 @@ async function runRifty(
             stdout: done.stdout,
             stderr: done.stderr,
             error: done.error?.message ?? null,
+            effects: { applied: done.effects.applied, persistence: done.effects.persistence },
           });
         }
         return runs;
@@ -506,5 +540,103 @@ test('console eval keeps its require around project-command node', async ({ page
     'node later.mjs exited retained: require function',
     'node later.cjs exited retained: require function',
     'node claim-require.mjs exited retained: string',
+  ]);
+});
+
+// ADR-0581 (PR #487 review rounds 1–2): a node that changed Error.prepareStackTrace and froze
+// Error leaves the realm unable to start the next process with Node's default. Its own status
+// and its flushed effects stand; the Worker is replaced, the next command sees Node's default.
+test('a node that hooks Error.prepareStackTrace and freezes Error keeps its result; the next node is fresh', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const steps = [file('hook-freeze.mjs'), file('later-stack.mjs')];
+  const native = await nativeOracle(steps);
+  const rifty = await runRifty(page, steps);
+  const label = `vs Node ${process.version}\n${JSON.stringify({ native, rifty }, null, 2)}`;
+  const retired = rifty[0]!;
+  expectSameStatus(retired, native[0]!, steps[0]!, label);
+  expect(retired.worker, label).toBe('replaced');
+  expect(rows(retired.stdout), label).toEqual(rows(native[0]!.stdout));
+  expect(retired.effects.persistence, label).not.toBe('unknown');
+  expect(rifty[1]!.worker, label).toBe('retained');
+  expectSameStatus(rifty[1]!, native[1]!, steps[1]!, label);
+  expect(rows(rifty[1]!.stdout), label).toEqual(rows(native[1]!.stdout));
+});
+
+// Declared (owner backlog distribution/no-coi-node-process-realm): within one shell line the
+// realm cannot be replaced between two in-place processes, so the second one is refused by
+// name instead of running with the first one's frozen hook (Node: a fresh process).
+test('a later node in the same command after the realm retired is refused loudly', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const steps: Step[] = [
+    { argv: ['both.mjs'], line: 'node hook-freeze.mjs && node later-stack.mjs' },
+    file('later-stack.mjs'),
+  ];
+  const native = await nativeOracle(steps);
+  const rifty = await runRifty(page, steps);
+  const label = `vs Node ${process.version}\n${JSON.stringify({ native, rifty }, null, 2)}`;
+  expect(native[0]!.code, label).toBe(0);
+  const compound = rifty[0]!;
+  expect(rows(compound.stdout), label).toEqual(rows(native[0]!.stdout).slice(0, 1));
+  expect(compound.stderr, label).toContain('no-coi.nodeAfterRetiredRealm');
+  expect(compound.worker, label).toBe('replaced');
+  expect(rifty[1]!.worker, label).toBe('retained');
+  expect(rows(rifty[1]!.stdout), label).toEqual(rows(native[1]!.stdout));
+});
+
+// Declared (review round 3, S1; owner backlog distribution/no-coi-node-process-realm): a node
+// that froze Error without changing a slot's value is followed in the same line by the next
+// in-place node as on main; that node sees the frozen Error (Node: a fresh one). The realm
+// retires after the command, so the next command is fresh.
+test('a later node in the same command after only a frozen Error runs, seeing it frozen', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const steps: Step[] = [
+    { argv: ['both-freeze-only.mjs'], line: 'node freeze-only.mjs && node later-stack.mjs' },
+    file('later-stack.mjs'),
+  ];
+  const native = await nativeOracle(steps);
+  const rifty = await runRifty(page, steps);
+  const label = `vs Node ${process.version}\n${JSON.stringify({ native, rifty }, null, 2)}`;
+  expectSameStatus(rifty[0]!, native[0]!, steps[0]!, label);
+  expect(rows(native[0]!.stdout), label).toEqual([
+    'L|froze',
+    'L|slot function ErrorPrepareStackTrace true',
+    'L|frozen false Error: next',
+  ]);
+  // Declared: the second process runs in the frozen realm.
+  expect(rows(rifty[0]!.stdout), label).toEqual([
+    'L|froze',
+    'L|slot function ErrorPrepareStackTrace false',
+    'L|frozen true Error: next',
+  ]);
+  expect(rifty[0]!.worker, label).toBe('replaced');
+  expect(rows(rifty[1]!.stdout), label).toEqual(rows(native[1]!.stdout));
+});
+
+// Declared (review round 3, N4; owner backlog distribution/no-coi-node-process-realm): what
+// the restore does not cover reaches the next command's node; Node starts fresh.
+test('Error shapes the restore does not cover reach the next node', async ({ page }) => {
+  test.setTimeout(120_000);
+  const steps = [file('error-shapes.mjs'), file('read-shapes.mjs')];
+  const native = await nativeOracle(steps);
+  const rifty = await runRifty(page, steps);
+  const label = `vs Node ${process.version}\n${JSON.stringify({ native, rifty }, null, 2)}`;
+  expectSameRealm(rifty, label);
+  expect(rows(native[1]!.stdout), label).toEqual([
+    'L|captureStackTrace captureStackTrace',
+    'L|hasInstance false',
+    'L|guestStatic undefined',
+    'L|prototypeFrozen false',
+  ]);
+  expect(rows(rifty[1]!.stdout), label).toEqual([
+    'L|captureStackTrace guestCapture',
+    'L|hasInstance true',
+    'L|guestStatic number',
+    'L|prototypeFrozen true',
   ]);
 });

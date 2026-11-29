@@ -360,7 +360,7 @@ and every host write encodes it once (§Sandbox); each sandbox holds its own cop
 medians. macOS (2026-11-25): M3 Pro, 12 cores, load ~2–5. Linux arm64 (2026-11-25): a colima VM
 container (`node:24.16.0-bookworm`, 4 CPUs, 7 GiB) on the same Mac. **Linux x64 (2026-11-29): a VM —
 WSL2 on an i5-13600KF (20 threads), 27 GB, shared with other work; main `d57f31f18` (with #472, not
-#485/#486), isolated-vm 7.0.2; a run is kept only if it started at load1 ≤ 3 under a machine lock
+#485/#486, nor main merged later (#483, #487, …)), isolated-vm 7.0.2; a run is kept only if it started at load1 ≤ 3 under a machine lock
 and the rest of the machine used ≤ 2.0 cores meanwhile** (method, raw outputs, the probe and the
 split below: `docs/backlog/distribution/reference/isolate-host-exec-phases/`). x64 timed rows:
 median [min–p95–max] over n samples. macOS and arm64 rows: medians of 3–7, not re-measured since;

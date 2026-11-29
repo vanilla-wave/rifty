@@ -9,7 +9,9 @@
  * runtime: everything here is captured at load; `inspect` and the
  * `ERR_INVALID_ARG_TYPE` message are the runtime's, bound by the entry.
  */
+import { kIsNodeError } from '@riftydev/io/errors';
 import loadExodusTextDecoder from './exodus-bytes/generated/text-decoder.js';
+import { hideStackFrames, hideStackFramesError } from './hide-stack-frames.ts';
 import { notImplemented } from './loud.ts';
 import createNodeEncoding from './node-encoding/generated/encoding.js';
 import { decodeUtf8, encodeIntoUtf8, encodeUtf8 } from './text-codec.ts';
@@ -130,7 +132,8 @@ function bound(): EncodingRuntime {
   return runtime;
 }
 
-// --- internal/errors: Node's `makeNodeErrorWithCode` shapes (own `code`; `constructor` → base) ---
+// --- internal/errors: Node's `makeNodeErrorWithCode` shapes (own `code`; `constructor` → base;
+// the realm's `kIsNodeError`, ADR-0581) ---
 type Message = (self: Error, a: unknown, b: unknown, c: unknown) => string;
 /** Node's fixed-message case (`%s` → the one string argument), before guest code splits it. */
 function nodeError(Base: ErrorConstructor, key: string, message: string) {
@@ -144,6 +147,9 @@ function nodeError(Base: ErrorConstructor, key: string, message: string) {
     override get ['constructor']() {
       return Base;
     }
+    get [kIsNodeError]() {
+      return true;
+    }
     override toString(): string {
       return `${this.name} [${key}]: ${this.message}`;
     }
@@ -154,8 +160,9 @@ function nodeErrorFn(Base: ErrorConstructor, key: string, message: Message) {
   return class NodeError extends Base {
     code = key;
     constructor(a?: unknown, b?: unknown, c?: unknown) {
-      // The message first, so V8's stack header carries it (Node formats it lazily); then Node's
-      // key order: `stack`, `code`, what the message function sets, `message`.
+      // The message goes to `super`: V8 without Node's callback keeps the construction-time
+      // message in its own format (ADR-0581 fallback). Then Node's key order: `stack`, `code`,
+      // what the message function sets, `message`.
       const fields = { __proto__: null } as unknown as Error;
       const text = message(fields, a, b, c);
       super(text);
@@ -172,17 +179,11 @@ function nodeErrorFn(Base: ErrorConstructor, key: string, message: Message) {
     override get ['constructor']() {
       return Base;
     }
+    get [kIsNodeError]() {
+      return true;
+    }
     override toString(): string {
       return `${this.name} [${key}]: ${this.message}`;
-    }
-  };
-}
-/** What Node's `hideStackFrames` validators throw: one more class between the error and its NodeError. */
-function hideStackFramesError(NodeError: ReturnType<typeof nodeErrorFn>, Base: ErrorConstructor) {
-  return class HideStackFramesError extends NodeError {
-    // biome-ignore lint/complexity/useLiteralKeys: see nodeError
-    override get ['constructor']() {
-      return Base;
     }
   };
 }
@@ -245,19 +246,22 @@ const kValidateObjectAllowNullable = 1;
 const kValidateObjectAllowArray = 2;
 const kValidateObjectAllowFunction = 4;
 const isArray = Array.isArray;
+function validateString(value: unknown, name: string): void {
+  if (typeof value !== 'string') throw new ERR_INVALID_ARG_TYPE_HIDDEN(name, 'string', value);
+}
+function validateObject(value: unknown, name: string, options = 0): void {
+  if (
+    (!(options & kValidateObjectAllowNullable) && value === null) ||
+    (!(options & kValidateObjectAllowArray) && isArray(value)) ||
+    (typeof value !== 'object' &&
+      (!(options & kValidateObjectAllowFunction) || typeof value !== 'function'))
+  )
+    throw new ERR_INVALID_ARG_TYPE_HIDDEN(name, 'Object', value);
+}
+// Node's validators are `hideStackFrames` wrappers: frames start at their caller.
 const validators = {
-  validateString(value: unknown, name: string): void {
-    if (typeof value !== 'string') throw new ERR_INVALID_ARG_TYPE_HIDDEN(name, 'string', value);
-  },
-  validateObject(value: unknown, name: string, options = 0): void {
-    if (
-      (!(options & kValidateObjectAllowNullable) && value === null) ||
-      (!(options & kValidateObjectAllowArray) && isArray(value)) ||
-      (typeof value !== 'object' &&
-        (!(options & kValidateObjectAllowFunction) || typeof value !== 'function'))
-    )
-      throw new ERR_INVALID_ARG_TYPE_HIDDEN(name, 'Object', value);
-  },
+  validateString: hideStackFrames(validateString),
+  validateObject: hideStackFrames(validateObject),
   kValidateObjectAllowObjectsAndNull:
     kValidateObjectAllowNullable | kValidateObjectAllowArray | kValidateObjectAllowFunction,
 };

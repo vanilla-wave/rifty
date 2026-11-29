@@ -156,7 +156,8 @@ export function createSandboxProject(
                 ? await replace()
                 : 'retained';
             settled = true;
-            const effects = worker === 'retained' ? result.effects : unknownEffects;
+            const effects =
+              worker === 'retained' || result.retire === true ? result.effects : unknownEffects;
             owner.recordEffects(effects);
             return {
               status:

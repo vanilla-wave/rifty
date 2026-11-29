@@ -1,0 +1,24 @@
+A1a Callback {async:true} over an async host fn: rejected: #<Promise> could not be cloned.
+A1b guest Reference.apply result.promise: {"t":"function","v":{"echo":"hi","n":1}} calls 1
+A2 guest→host 1                                                → ok, host saw [object Number]:1 | back in guest number
+A2 guest→host 's'                                              → ok, host saw [object String]:"s" | back in guest string
+A2 guest→host {a:{b:[1,2]}}                                    → ok, host saw [object Object]:{"a":{"b":[1,2]}} | back in guest [object Object]
+A2 guest→host new Uint8Array([1,2,3])                          → ok, host saw [object Uint8Array]:U8 3 | back in guest [object Uint8Array]
+A2 guest→host new Date(0)                                      → ok, host saw [object Date]:"1970-01-01T00:00:00.000Z" | back in guest [object Date]
+A2 guest→host new Map([[1,2]])                                 → ok, host saw [object Map]:{} | back in guest [object Map]
+A2 guest→host (() => 1)                                        → THROWS () => 1 could not be cloned.
+   guest: getter ran in host call
+A2 guest→host ({ get g() { log("getter ran in host call"); return 1; } }) → ok, host saw [object Object]:{"g":1} | back in guest [object Object]
+A2 guest→host new Proxy({}, {})                                → THROWS #<Object> could not be cloned.
+A2 guest→host (() => { const o = {}; o.self = o; return o; })() → ok, host saw [object Object]:cycle kept | back in guest [object Object]
+A2 guest→host new Error("e")                                   → ok, host saw [object Error]:{} | back in guest [object Error]
+A2 guest→host Symbol("x")                                      → THROWS Symbol(x) could not be cloned.
+A2 guest→host 10n                                              → ok, host saw [object BigInt]:10 | back in guest bigint
+   HOST unhandledRejection: db down
+A3 host throw → {"ctor":"Error","msg":"db down","stackHasHostFrame":true}
+A4 applySyncPromise: value | order: host fn start → host timer due → host fn end → guest got value → eval returned after 202ms → guest ping ran → ping settled
+A5 dispose during blocking call → rejected: Isolate was disposed during execution (102 ms)
+A5 next isolate in the same process: 2
+A6 dispose with an async call pending → rejected: Promise was abandoned
+A6 host settled after dispose: process alive
+A7 after a 300 ms blocking call: isolate cpuTime 1.165696 ms, wallTime 302.054948 ms

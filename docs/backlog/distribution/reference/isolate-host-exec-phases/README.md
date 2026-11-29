@@ -8,8 +8,9 @@ itself: `packages/isolate-host/README.md` §Sandbox template.
 
 **Machine:** Linux x64 under WSL2 (a VM: Intel i5-13600KF — 6 P-cores × 2 threads + 8 E-cores = 20
 threads; the VM reports 10 × 2 — 27 GB), shared with other agent threads. Node 24.16.0, isolated-vm
-7.0.2. **Commit:** product code = main `d57f31f18` (with #472, `guest.js` 7.46 MB; identical in
-the merged head, `8c6f51d2d` on); measuring scripts at the head named in each raw output's series
+7.0.2. **Commit:** every measured run is of product code = main `d57f31f18` (with #472,
+`guest.js` 7.46 MB; identical through `8c6f51d2d`). main merged after the windows (#483, #487: the
+runtime's stack hooks) changes `runtime-js` and is **not** what these numbers describe; measuring scripts at the head named in each raw output's series
 (round 1: `afd52fc55` / `44ddfd2e1`; round 2: `d4b537d98` on). Not in: #485, #486. Date 2026-11-29.
 
 **What the VM exposes** (no bare-metal or cloud reference was measured): forking a process costs
