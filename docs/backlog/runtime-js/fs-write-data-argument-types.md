@@ -31,6 +31,11 @@ With an aborted `signal` (PR #472, 2026-11-29, in-process): `writeFile('f', 5, {
 AbortSignal.abort() }, cb)` and its promise form — Node `ERR_INVALID_ARG_TYPE` `"data"` (data checked
 before the signal), rifty `AbortError` (it checks no data). Closed by (a).
 
+Zero bytes to a read-only flag (PR #492, 2026-11-29, in-process): `fs.promises.writeFile(f, 'x', {
+encoding: 'hex', flag: 'r' })` (and `appendFile`, a file or a directory) — Node `ok` (its
+`writeFileHandle` returns before any write when there are no bytes), rifty `EBADF`; the callback
+forms equal Node (`EBADF`). With or without a signal (`fs/file-signal-live-equals-none`).
+
 Callback `fs.appendFile` exists since PR #468. On main the
 store kept the object itself (`writeFileSync(p, arr); arr[0] = 9` changed the file; `stat.size` 0
 while `readFileSync` gave 1,2,3); PR #469 removed that.

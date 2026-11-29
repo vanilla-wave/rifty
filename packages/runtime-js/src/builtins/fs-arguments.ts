@@ -105,7 +105,7 @@ export const at = {
     const aborted = fd ? null : abortErrorOf(o.signal);
     return {
       aborted,
-      path: aborted ? '' : pathOrFd(path),
+      path: aborted ? '' : promise ? validatedPath(path) : pathOrFd(path),
       fd,
       promise,
       flag: readFlag(flag),
@@ -148,7 +148,7 @@ export const at = {
       if (promise) void o.encoding;
       return s;
     };
-    return { aborted, path: aborted ? '' : pathOrFd(path), bytes, flag, mode, signal, promise };
+    return { aborted, path: aborted ? '' : promise ? validatedPath(path) : pathOrFd(path), bytes, flag, mode, signal, promise };
   },
   appendFile(path: unknown, data: unknown, options: unknown, promise: boolean) {
     const o = copyObject(getOptions(options, { encoding: 'utf8', mode: 0o666, flag: 'a' }));

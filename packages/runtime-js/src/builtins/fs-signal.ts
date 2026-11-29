@@ -2,15 +2,16 @@
  * `options.signal` of `readFile`/`writeFile`/`appendFile`, callback and `fs.promises` (Node
  * v24.16.0 `checkAborted`: `lib/fs.js`, `internal/fs/read/context.js`, `internal/fs/promises.js`).
  * The call-time check is the caller's (`fs-arguments.ts`); here Node's later ones, on the two turns
- * of `fs-io-turn.ts`, never contradicting what the operation did. A write: before the write (its
- * open done) — aborted, the open alone, then `AbortError`; once written it completes. A caller's fd
- * read: before the read — aborted, no bytes and no error (Node's user-fd close drops it); once read
- * its bytes are delivered. A path read (no effect on the file): its open first (its error wins), then
- * all after it, whose error waits for a check at completion, before the result is delivered (an
- * abort wins, as Node's check comes before its read). Each check reads `aborted` as often as Node's.
- * Only checks, run by `ioTurn` for the turn and the process end alike; the operation is the
- * caller's, so a call without a signal runs as without this file. Declared: an abort after the operation's turn is too late for a write or an
- * fd read (Node's open is its own round trip; backlog runtime-js/fs-async-op-io-rounds).
+ * of `fs-io-turn.ts`, never contradicting what the operation did, run by `ioTurn` for the turn and
+ * the process end alike; the steps are the same with or without a signal, only the abort checks
+ * depend on one. A write: before the write — aborted, the open alone, then `AbortError`; once
+ * written it completes. A caller's fd read: before the read — aborted, no bytes and no error (Node's
+ * user-fd close drops it); once read its bytes are delivered. A path read: its open first (its error
+ * wins), then all after it, whose error waits for the checks at completion. `aborted` is read as
+ * often as Node's. Declared (backlog runtime-js/fs-async-op-io-rounds; Node's open is its own round
+ * trip): an abort after the operation's turn is too late for a write or an fd read; a write reads
+ * `signal`/`aborted` before its open (Node after); a read uses the path after its open, not the file
+ * it opened.
  */
 import { AbortError } from '../internal/abort-error.ts';
 import { Buffer, type Encoding } from './buffer.ts';
@@ -27,46 +28,48 @@ export function abortErrorOf(signal: unknown): AbortError | null {
 
 type Read = { fd: boolean; promise: boolean; signal(): unknown; encoding(): unknown };
 
+/** Node's read chunk (`kReadFileBufferLength`): both forms check `aborted` before each. */
+const READ_CHUNK = 512 * 1024;
+
 /**
- * A read's checks over `r.signal()` (read when its turn runs). Without a signal: none, the operation
- * as it is. With one, a path read is two phases: `open` here (its error wins over an abort; the promise
- * form's decoder after it: `StringDecoder(encoding)`), then the operation — everything after the open,
- * its error held until the abort check. `opened` tells the operation which it is; `encoding` is the
- * one read after the open.
+ * A read's steps around its operation, one body with or without a signal. A path read: its open
+ * first (`open()`; its error wins over an abort), then — as Node's fs/promises after its open — the
+ * signal and the encoding read, the promise form's `StringDecoder(encoding)`; the operation is all
+ * after the open, its error held. Only the abort checks depend on the signal: a caller's fd before
+ * its read (aborted: no bytes, no error), a path read at completion, as often as Node's (callback:
+ * one per 512 KiB chunk; promise: two more, after its open and its fstat).
  */
 export function readChecks<T>(r: Read, open: () => void) {
   let s: unknown;
-  let opened = false;
   let encoding: unknown;
-  const checks = {
-    opened: () => opened,
+  let size = 0;
+  return {
     encoding: () => encoding,
+    sized: (bytes: number) => {
+      size = bytes;
+    },
     before: (): { readonly value: string | Buffer } | undefined => {
+      if (!r.fd) open();
       s = r.signal();
-      if (s === undefined) return undefined;
-      if (r.fd) {
-        if (!abortErrorOf(s)) return undefined;
-        const e = r.encoding() as Encoding | undefined;
-        return { value: e ? Buffer.alloc(0).toString(e) : Buffer.alloc(0) };
-      }
-      open();
-      opened = true;
       encoding = r.encoding();
       if (r.promise && encoding)
         new (StringDecoder as unknown as new (e: unknown) => object)(encoding);
-      return undefined;
+      if (!r.fd || !abortErrorOf(s)) return undefined;
+      const e = encoding as Encoding | undefined;
+      return { value: e ? Buffer.alloc(0).toString(e) : Buffer.alloc(0) };
     },
     completion: (outcome: Outcome<T>): T => {
-      // fs/promises checks after its open, after its fstat and before its read; lib/fs before its read.
-      for (let i = opened ? (r.promise ? 3 : 1) : 0; i > 0; i--) {
-        const error = abortErrorOf(s);
-        if (error) throw error;
+      if (s !== undefined && !r.fd) {
+        const chunks = Math.max(1, Math.ceil(size / READ_CHUNK));
+        for (let i = (r.promise ? 2 : 0) + chunks; i > 0; i--) {
+          const error = abortErrorOf(s);
+          if (error) throw error;
+        }
       }
       if ('error' in outcome) throw outcome.error;
       return outcome.value;
     },
   };
-  return checks;
 }
 
 /**

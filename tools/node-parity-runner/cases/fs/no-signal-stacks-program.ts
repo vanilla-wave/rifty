@@ -21,10 +21,13 @@ const rows = [
   ['readFile', (cb) => fs.readFile('missing.txt', cb)],
   ['readFile fd', (cb) => fs.readFile(1e6, cb)],
   ['writeFile', (cb) => fs.writeFile('no/f.txt', 'x', cb)],
+  ['writeFile fd', (cb) => fs.writeFile(1e6, 'x', cb)],
   ['appendFile', (cb) => fs.appendFile('no/f.txt', 'x', cb)],
   ['promises.readFile', (cb) => fs.promises.readFile('missing.txt').then(() => cb(null), cb)],
   ['promises.writeFile', (cb) => fs.promises.writeFile('no/f.txt', 'x').then(() => cb(null), cb)],
   ['promises.appendFile', (cb) => fs.promises.appendFile('no/f.txt', 'x').then(() => cb(null), cb)],
+  ['promises.readFile fd', (cb) => fs.promises.readFile(1e6).then(() => cb(null), cb)],
+  ['promises.writeFile fd', (cb) => fs.promises.writeFile(1e6, 'x').then(() => cb(null), cb)],
 ];
 (async () => {
   for (const [name, run] of rows) {

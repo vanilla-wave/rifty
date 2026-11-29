@@ -151,6 +151,21 @@ const c: ParityCase = {
           if (fd !== undefined) fs.closeSync(fd);
           log(name + ' reads by ' + target + ': ' + row + ' signal=' + n.signal + ' aborted=' + n.aborted);
         }
+        if (read) {
+          // One \`aborted\` check per 512 KiB chunk (a live signal; 600 KiB and 3 MiB).
+          for (const size of [600 * 1024, 3 * 1024 * 1024]) {
+            fs.writeFileSync('big.bin', Buffer.alloc(size, 1));
+            const n = { aborted: 0 };
+            const signal = { get aborted() { n.aborted++; return false; } };
+            const row = await call(run, 'big.bin', { signal });
+            log(name + ' ' + size + ' bytes: ' + row + ' aborted=' + n.aborted);
+          }
+          fs.rmSync('big.bin');
+          // The open comes before the late reads: a missing path whose signal getter throws on its 4th read.
+          let k = 0;
+          const missingOptions = { get signal() { if (++k === 4) throw new Error('getter'); return new AbortController().signal; } };
+          log(name + ' missing, getter throws on read 4: ' + (await call(run, 'missing/f.txt', missingOptions)) + ' reads=' + k);
+        }
         // fs/promises checks again after reading its handle's view of the bytes.
         if (!read && name.startsWith('promises.')) {
           reset('f.txt');
