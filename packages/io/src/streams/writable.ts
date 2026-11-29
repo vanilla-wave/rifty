@@ -10,13 +10,13 @@
  */
 import { unknownEncodingError } from '../buffer-codec.ts';
 import { Buffer, type Encoding } from '../buffer.ts';
+import { readBuiltinUncached } from '../builtin-registry.ts';
 import { EventEmitter } from '../event-emitter.ts';
 import {
   type CallableStreamConstructor,
   initializeWritable,
   makeCallableStreamConstructor,
 } from './callable-constructor.ts';
-import { deferTick } from './defer-tick.ts';
 import { acquireWritableFromWeb } from './from-web-validation.ts';
 import { methodNotImplementedError } from './method-not-implemented.ts';
 import { chunkSize } from './readable.ts';
@@ -125,7 +125,11 @@ export interface WritableState {
 
 const noopWrite = (): void => {};
 
-const deferWritable = deferTick;
+function deferWritable(callback: () => void): void {
+  const process = readBuiltinUncached('process');
+  if (typeof process?.nextTick === 'function') process.nextTick(callback);
+  else queueMicrotask(callback);
+}
 
 /** Only the unconsumed tail owns callbacks; consumed slots are cleared during a drain. */
 function takeBuffered(state: WritableState): BufferedWrite[] {

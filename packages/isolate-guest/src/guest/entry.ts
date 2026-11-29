@@ -26,6 +26,7 @@ import {
   invalidArgTypeMessage,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
+  terminateNodeProcess,
 } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { syncMirror } from '@riftydev/vfs';
@@ -274,11 +275,6 @@ let phase: 'running' | 'natural' | 'ended' = 'running';
 /** No rejection was delivered since the last `status` call at a natural exit. */
 let quiet = false;
 
-/** The runtime's own `process.exit`, captured before guest code can replace it. */
-let nativeExit: () => void = () => {
-  throw new Error('isolate-host guest: exit before the runtime was installed');
-};
-
 /**
  * An uncaught error the runtime did not claim (no eval lifecycle): Node's fatal
  * exit. The status rides the run's own return value, so this only reports the
@@ -287,7 +283,8 @@ let nativeExit: () => void = () => {
 function fatal(error: unknown): void {
   // After an explicit exit() Node prints nothing more (its output drop, above).
   if (readNodeProcessTerminal(riftyProcess) === null) writeDiagnostic(error);
-  nativeExit();
+  // Node's fatal handler: `exitCode ?? 1`, no second `'exit'`.
+  terminateNodeProcess(riftyProcess, 1);
 }
 
 /**
@@ -353,7 +350,7 @@ function status(): number | typeof NATURAL_EXIT {
   phase = 'ended';
   let caught: unknown;
   try {
-    if (readNodeProcessTerminal(riftyProcess) === null) nativeExit();
+    terminateNodeProcess(riftyProcess, 0);
   } catch (thrown) {
     caught = thrown;
   }
@@ -436,7 +433,6 @@ function setUp(): void {
     BroadcastChannel: g.BroadcastChannel,
   };
   setProcessCwd(CWD);
-  nativeExit = riftyProcess.exit.bind(riftyProcess) as () => void;
 }
 
 /**

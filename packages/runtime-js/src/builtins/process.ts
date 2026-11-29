@@ -55,7 +55,7 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
-  isActiveProcessExiting,
+  isActiveProcessNodeExiting,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessBrand, defineNodeProcessRelease } from './process-own-identity.ts';
@@ -169,7 +169,7 @@ function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
       code: 'ERR_INVALID_ARG_TYPE',
     });
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (isActiveProcessExiting()) return;
+  if (isActiveProcessNodeExiting()) return;
   nextTickQueue.push({ fn, args });
   ensureDrainScheduled();
 }

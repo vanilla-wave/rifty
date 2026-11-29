@@ -1,4 +1,5 @@
 import { getDefaultHighWaterMark } from './default-highwatermark.ts';
+import { nodeTickRefused } from './node-tick.ts';
 import type { Readable, ReadableOptions, ReadableState } from './readable.ts';
 import type { Writable, WritableOptions, WritableState, WriteChunk } from './writable.ts';
 
@@ -74,7 +75,7 @@ interface ReadableInitializationTarget {
   on(event: 'newListener', listener: (event: string | symbol) => void): unknown;
   rawListeners(event: 'newListener'): Array<(event: string | symbol) => void>;
   setEncoding(encoding: string): unknown;
-  scheduleFlow(): void;
+  scheduleFlow(resumed?: boolean): void;
   scheduleReadable(): void;
   maybeRead(): void;
 }
@@ -83,10 +84,11 @@ function handleReadableNewListener(
   this: ReadableInitializationTarget,
   event: string | symbol,
 ): void {
+  // Node: `'data'` resumes (`resume_`), `'readable'` reads (`nReadingNextTick`), both on a tick.
   if (event === 'data' && this._readableState.flowing === null) {
     this._readableState.flowing = true;
-    this.scheduleFlow();
-  } else if (event === 'readable' && !this._readableState.endEmitted) {
+    this.scheduleFlow(true);
+  } else if (event === 'readable' && !this._readableState.endEmitted && !nodeTickRefused()) {
     queueMicrotask(() => {
       const state = this._readableState;
       if (state.destroyed || state.endEmitted) return;

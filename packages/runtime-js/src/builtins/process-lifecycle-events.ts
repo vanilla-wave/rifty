@@ -79,10 +79,15 @@ export interface NodeProcessExitHost {
   hasExitControl(): boolean;
 }
 
-/** One process's exit state: Node's `_exiting`. */
+/**
+ * One process's exit state. `exiting` is rifty's own (the process is ending: no queue
+ * of its runs); `_exiting` is Node's guest-visible flag, read where Node reads it
+ * (`exit()`, the fatal handler, `nextTick`) — a guest may write it, as in Node.
+ */
 export class NodeProcessExit {
   readonly #host: NodeProcessExitHost;
   #exiting = false;
+  #nodeExiting = false;
   /** The first requested terminal: after it the process is gone for Node. */
   #terminal: RiftyProcessExitSignal | null = null;
   /** `exitCode` as the fatal `'exit'` listeners left it; null before `beginFatal`. */
@@ -92,14 +97,26 @@ export class NodeProcessExit {
     this.#host = host;
   }
 
-  /** Node `process._exiting`: an `exit()` or the fatal `'exit'` has begun. */
+  /** The process is ending: an `exit()`, a fatal or a natural exit has begun. */
   get exiting(): boolean {
     return this.#exiting;
   }
 
-  /** Node's `_exiting` setter: a guest may clear it (then `nextTick` queues again). */
-  set exiting(value: unknown) {
-    this.#exiting = Boolean(value);
+  /** The slot behind `process._exiting` (Node's accessor; its setter coerces). */
+  get nodeExiting(): boolean {
+    return this.#nodeExiting;
+  }
+
+  set nodeExiting(value: unknown) {
+    this.#nodeExiting = Boolean(value);
+  }
+
+  /** Node's `if (!process._exiting) { process._exiting = true; … }`, through the property. */
+  #claimNodeExiting(): boolean {
+    const process = this.#host.process as unknown as Record<string, unknown>;
+    if (process._exiting) return false;
+    process._exiting = true;
+    return true;
   }
 
   /** The first requested terminal; null while the process lives. */
@@ -114,34 +131,51 @@ export class NodeProcessExit {
   /** Node `per_thread.js` `exit()`: the status is read after the listeners. */
   exit(hasCode: boolean, code: unknown): never {
     if (hasCode) this.#host.writeExitCode(code);
-    this.beginExit();
+    this.#exiting = true;
+    if (this.#claimNodeExiting()) {
+      // Node's pool has finished what was submitted before its 'exit' listeners run.
+      completeSubmittedIo();
+      this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+    }
     return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0));
   }
 
   /**
-   * `'exit'` behind `_exiting`, once; no terminal. A natural exit (Node
-   * `EmitProcessExitInternal`) reads its status later, by `exit()`, after
-   * what its listeners queued — rejections included — ran.
+   * A natural exit (Node `EmitProcessExitInternal`): `_exiting` set and `'exit'`
+   * emitted whatever the flag held; no terminal — `terminateNatural` reads the status
+   * after what the listeners queued, rejections included, ran.
    */
-  beginExit(): void {
-    if (this.#exiting) return;
+  beginNatural(): void {
     this.#exiting = true;
-    // Node's pool has finished what was submitted before its 'exit' listeners run.
+    (this.#host.process as unknown as Record<string, unknown>)._exiting = true;
     completeSubmittedIo();
     this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
   }
 
+  /**
+   * The status as it stands, `exitCode ?? fallback`, with no `'exit'` (Node reads it
+   * after a natural exit's drain, fallback 0, or in its fatal handler, fallback 1).
+   */
+  terminateAsIs(fallback: number): never {
+    if (this.#terminal !== null) throw this.#terminal;
+    return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? fallback));
+  }
+
   /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
   beginFatal(): void {
-    if (this.#exiting) return;
     this.#exiting = true;
-    completeSubmittedIo();
+    let claimed = false;
     try {
-      this.#host.writeExitCode(1);
-      this.#host.process.emit('exit', 1);
+      claimed = this.#claimNodeExiting();
+      if (claimed) {
+        completeSubmittedIo();
+        this.#host.writeExitCode(1);
+        this.#host.process.emit('exit', 1);
+      }
     } catch {
       // Node: "Nothing to be done about it at this point."
     }
+    if (!claimed) return;
     // The process is dying: hosts that print the report themselves never reach `#terminate`.
     completeSubmittedIo();
     this.#fatalExitCode = { value: this.#host.readExitCode() };
@@ -172,6 +206,7 @@ export class NodeProcessExit {
   reset(): void {
     this.#host.writeExitCode(undefined);
     this.#exiting = false;
+    this.#nodeExiting = false;
     this.#terminal = null;
     this.#fatalExitCode = null;
   }
@@ -197,7 +232,9 @@ type NodeProcessExitLike = Pick<
   | 'exiting'
   | 'terminal'
   | 'hasExitControl'
-  | 'beginExit'
+  | 'nodeExiting'
+  | 'beginNatural'
+  | 'terminateAsIs'
   | 'beginFatal'
   | 'fatal'
   | 'listenerThrew'
@@ -211,11 +248,11 @@ export function attachNodeProcessExit(process: object, exit: NodeProcessExit): v
     configurable: false,
     writable: false,
   });
-  // Node's own enumerable accessor; streams read it to run no step once exiting.
+  // Node's own enumerable accessor (`nextTick` and the streams' ticks read it).
   Object.defineProperty(process, '_exiting', {
-    get: () => exit.exiting,
+    get: () => exit.nodeExiting,
     set: (value: unknown) => {
-      exit.exiting = value;
+      exit.nodeExiting = value;
     },
     enumerable: true,
     configurable: true,
@@ -261,10 +298,29 @@ export function isDrainOnlyNodeProcess(): boolean {
  * listeners' queued work and rejections then run, and `process.exit()` takes the status.
  */
 export function beginNodeProcessNaturalExit(process: unknown): void {
+  naturalExitState(process).beginNatural();
+}
+
+/**
+ * End a drain-only host's process with `exitCode ?? fallback` (0 after a natural exit,
+ * 1 for a fatal), thrown as `process.exit()` throws it — never through `exit()`, which
+ * re-emits `'exit'` once a guest cleared `_exiting`.
+ */
+export function terminateNodeProcess(process: unknown, fallback: number): never {
+  return naturalExitState(process).terminateAsIs(fallback);
+}
+
+function naturalExitState(process: unknown): NodeProcessExitLike {
   const exit = exitStateOf(process);
   if (exit === null)
     throw new TypeError('process exit state target is not a runtime-owned NodeProcess');
-  exit.beginExit();
+  return exit;
+}
+
+/** Node `nextTick`'s check: the active process's own `_exiting`, read through the property. */
+export function isActiveProcessNodeExiting(): boolean {
+  const process = readActiveNodeProcessBootstrap()?.process;
+  return process !== undefined && Boolean(Reflect.get(process as object, '_exiting'));
 }
 
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */

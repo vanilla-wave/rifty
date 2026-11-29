@@ -20,6 +20,7 @@ export {
   fatalReportText,
   installNodeFatalReport,
   readNodeProcessTerminal,
+  terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 export {
   handleRealmUncaughtError,
