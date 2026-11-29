@@ -34,9 +34,21 @@ Acceptance:
   text names Node's `signal` inside `abort_listener` (variant A). The Workbench consumer bundle renames,
   so 8c either keeps identifiers in the module there or declares the row; a guard row runs
   `from-web-options` on that bundle. AL's variant can change this.
-- the core is created before guest code runs (bindings `coreBindings()` captures `util.inspect`/`format`/
-  `debuglog`, the `util/types` brands and `Buffer[Symbol.species]` then): a guest's `util.inspect = …` before
-  the first `require('stream')` reaches no `ERR_*` text, as in Node (PR #471 review N10).
+- the core is created after the host installed its globals and before guest code runs, on every host
+  (PR #471 reviews N10, round 4 S3): the bindings capture JS intrinsics and Node's primordials at
+  module evaluation, and at core creation the host-provided globals (`HOST_GLOBALS`: `Blob`,
+  `AbortController`/`AbortSignal`, web streams, `TextEncoder`, `queueMicrotask`, …) and the rifty
+  members re-bound as Node internals (`util.inspect`/`format`/`debuglog`, the `util/types` brands,
+  `Buffer[Symbol.species]`). Per host: the isolate guest installs Node's `Blob`/`File`/`EventTarget`/
+  `AbortController`/`AbortSignal` in `setUp()` (`isolate-guest/src/guest/entry.ts`), after the bundle's
+  module code; kernel Workers (Workbench, SDK) have the browser's classes before module code, and the
+  pre-entry hook (`installNodeRuntime`) then replaces `fetch`, `global`, and (COI) `TextDecoder` — none
+  captured. So creation goes after `setUp()`/the pre-entry hook and before the guest entry; a guest's
+  `util.inspect = …` or `globalThis.Blob = …` before the first `require('stream')` reaches nothing;
+- the primordials' key set per host: in-process it is compared with Node's own (`--no-node-snapshot`;
+  one declared extra, `ErrorPrepareStackTrace`, the host having set it before the file runs); in the
+  isolate and the browser realms it is not compared with any oracle yet. Once PR #487 gives every rifty
+  realm that slot before guest code, the extra key exists on every host: 8c's rows say so per host.
 
 - the bundle caps: if `pnpm test:client-bundles` crosses a cap, the PR recomputes it by
   `tools/checks/client-bundle-budget.mjs`'s rule (cleaned size × 1.5, rounded up to 1000 B), with the new

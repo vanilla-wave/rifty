@@ -159,6 +159,9 @@ describe('differential comparator', () => {
       ['/tmp/a', '<root>'],
       ['/tmp/a/w', '<cwd>'],
     ] as const;
-    expect(maskPaths('/tmp/a/w/x /tmp/a/y /tmp/ab', dirs)).toBe('<cwd>/x <root>/y <root>b');
+    expect(maskPaths('/tmp/a/w/x /tmp/a/y /tmp/ab', dirs)).toBe('<cwd>/x <root>/y /tmp/ab');
+    expect(maskPaths("at (/tmp/a:1:2) '/tmp/a' /tmp/a", dirs)).toBe(
+      "at (<root>:1:2) '<root>' <root>",
+    );
   });
 });

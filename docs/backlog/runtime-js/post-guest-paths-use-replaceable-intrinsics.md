@@ -34,7 +34,7 @@ Node's bindings complete every one; pinned in `tests/integration/node-streams-di
   process end. In the differential that run ends with exit 7 and no exit handler, but that is the
   in-process harness's failure path (Node's `uncaughtException` listener throwing inside rifty's
   lifecycle, review round 3: reproduced on main without PR #471); what a real host does is not
-  measured;
+  measured, so that row is declared (the differential's `NOT_RUN`, owner this item), not pinned;
 - `Math.min`: the vfs range read (`vfs/src/fs-sync.ts` `sliceReadRange`).
 Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill`,
 `JSON.stringify`, `Array.isArray`, `ArrayBuffer.isView`, `Symbol.for`,

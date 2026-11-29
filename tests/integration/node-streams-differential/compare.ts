@@ -72,7 +72,12 @@ export const stderrWithoutFrames = (stderr: string): string =>
 /** `text` with each of a column's own directories by its name, longest first (named normalisation). */
 export function maskPaths(text: string, dirs: readonly (readonly [string, string])[]): string {
   const pairs = [...dirs].sort((a, b) => b[0].length - a[0].length);
-  return pairs.reduce((t, [dir, name]) => t.split(dir).join(name), text);
+  const escape = (d: string) => d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Bounded at a separator: `/tmp/a` is not the start of `/tmp/ab`.
+  return pairs.reduce(
+    (t, [dir, name]) => t.replace(new RegExp(`${escape(dir)}(?=$|[/\\s'"\`:),\\]>])`, 'gm'), name),
+    text,
+  );
 }
 
 export const sha256 = (bytes: Uint8Array): string =>

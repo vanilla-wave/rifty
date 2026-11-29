@@ -51,6 +51,9 @@ const CASES = join(repo, 'tools/node-parity-runner/cases');
 const NOT_RUN: Readonly<Record<string, string>> = {
   'stream/pipe-process-stdio-exit.case.ts':
     'node-cli-eval case: process exit through the CLI, not the core',
+  // Declared, not pinned (a pin is rifty's value): owner runtime-js/post-guest-paths-use-replaceable-intrinsics.
+  'p1-intrinsics-replaced: Set.prototype.delete throws':
+    "fs's in-flight set deletes live (fs-io-turn.ts), also at the process end: this harness's run then ends through its own failure path (exit 7, Node's uncaughtException listener throwing inside rifty's lifecycle, no exit handler), not a host's; a real host is not measured",
 };
 /**
  * Owners of the rows where rifty's bindings differ from Node's today (each a backlog item; the
@@ -67,6 +70,8 @@ const TICK = 'runtime-js/next-tick-order-as-node';
 // rifty's fs completion turn after a submitting immediate: Node's later order, always.
 // TODO(backlog: runtime-js/loop-phase-of-current-turn)
 const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
+// TODO(backlog: runtime-js/fs-empty-path-opens-cwd)
+const EMPTY_PATH = 'runtime-js/fs-empty-path-opens-cwd';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
 const LIVE = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 // Every row where the core shows rifty's EventEmitter, not Node's (its table of dependency points).
@@ -436,24 +441,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'threw replaced add called',
     ),
   },
-  // fs's in-flight set deletes live, at completion and in the process end. Exit 7 and the lost exit
-  // handler are this harness's failure path (Node's `uncaughtException` listener throwing inside
-  // rifty's lifecycle), not a host's: what a real host does is not measured.
-  'p1-intrinsics-replaced: Set.prototype.delete throws': {
-    exit: pin(LIVE, '0', '7'),
-    stderr: pin(LIVE, '', '\nError: replaced delete called\n\nNode.js v24.16.0\n'),
-    stdout: pin(
-      LIVE,
-      'Set.prototype.delete throws => A.B.C. 12 hello intrinsics finished:ok\n',
-      '',
-    ),
-    // Node's files: the program and its `p1.txt`; rifty's dump is lost with its exit handler.
-    files: pin(
-      LIVE,
-      `p1-intrinsics-replaced.cjs sha256 ${sha256(readFileSync(join(LOCAL, 'p1-intrinsics-replaced.cjs')))}\np1.txt sha256 ${sha256(Buffer.from('hello intrinsics'))}`,
-      `(no dump: the exit handler did not run) sha256 ${sha256(new Uint8Array())}`,
-    ),
-  },
   // A SILENTLY LOST RUN: rifty's `process.nextTick` drains through the live `queueMicrotask`, so no
   // tick runs and the program ends with exit 0 and no output.
   'p1-intrinsics-replaced: globalThis.queueMicrotask is a no-op': {
@@ -469,6 +456,14 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced min called',
+    ),
+  },
+  // rifty's fs resolves an empty path to the cwd (a directory) and opens it; Node: ENOENT.
+  'p5-process-members: fs.createReadStream(empty Uint8Array path)': {
+    'fs.createReadStream(empty Uint8Array path)': pin(
+      EMPTY_PATH,
+      "error Error[ENOENT]: ENOENT: no such file or directory, open ''",
+      'open',
     ),
   },
 };
@@ -571,7 +566,11 @@ const localProgram = (file: string, row?: string): Item => ({
   }),
 });
 /** Local programs run one row per process (`--list`, `--only=`): a row that ends the process hides no other. */
-const PER_ROW = new Set(['p1-intrinsics-replaced.cjs', 't1-tick-order.cjs']);
+const PER_ROW = new Set([
+  'p1-intrinsics-replaced.cjs',
+  'p5-process-members.cjs',
+  't1-tick-order.cjs',
+]);
 const rowsOfProgram = (file: string): string[] =>
   spawnSync(process.execPath, [join(LOCAL, file), '--list'], { encoding: 'utf8' })
     .stdout.split('\n')
@@ -626,7 +625,11 @@ const locals = readdirSync(LOCAL).filter((n) => n.endsWith('.cjs'));
 const ITEMS: readonly Item[] = [
   ...fixtures.filter((id) => !(id in NOT_RUN)).map(fixtureProgram),
   ...locals.flatMap((f) =>
-    PER_ROW.has(f) ? rowsOfProgram(f).map((r) => localProgram(f, r)) : [localProgram(f)],
+    PER_ROW.has(f)
+      ? rowsOfProgram(f)
+          .filter((r) => !(`${f.replace(/\.cjs$/, '')}: ${r}` in NOT_RUN))
+          .map((r) => localProgram(f, r))
+      : [localProgram(f)],
   ),
   ...caseFiles()
     .filter((p) => !(p in NOT_RUN))
