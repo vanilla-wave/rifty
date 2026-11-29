@@ -46,9 +46,11 @@ Workbench.
 
 Bundle `@riftydev/*` at ES2022 or newer (the shipped floor, ADR-0469). Do not let esbuild lower
 class fields below it: esbuild (0.21–0.28) then moves `super()` into the `get ["constructor"]()`
-of Node's `NodeError` (`node:events`, ADR-0580) and the module fails to parse
-(`SyntaxError: 'super' keyword unexpected here`). Vite's dev pre-bundler defaults to es2020: set
-`optimizeDeps.esbuildOptions.target` to `'es2022'`.
+of Node's `NodeError` (`node:events`, ADR-0580) and the module fails to parse: the symptom is
+`SyntaxError: 'super' keyword unexpected here` when a worker or page loads the pre-bundled chunk
+(in Workbench: «TypeScript language-service child exited (code 1)»). Vite's dev pre-bundler
+defaults to es2020: set `optimizeDeps.esbuildOptions.target` to `'es2022'`. Minimal reproduction:
+`docs/backlog/runtime-js/reference/events-node-source/esbuild-constructor-getter/`.
 
 ## Reading the report
 

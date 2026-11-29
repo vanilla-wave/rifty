@@ -44,13 +44,17 @@ export const nodePrimordials: (names: readonly string[]) => Readonly<Bag> = /* @
       : `${String(key)[0]?.toUpperCase()}${String(key).slice(1)}`;
   }
 
+  /** The names being built: Node's loops run over every member, only these are created. */
+  let need: ReadonlySet<string> = new Set();
+
   function copyAccessor(dest: Bag, prefix: string, key: string, desc: PropertyDescriptor): void {
-    ReflectDefineProperty(dest, `${prefix}Get${key}`, {
-      __proto__: null,
-      value: uncurryThis(desc.get),
-      enumerable: desc.enumerable,
-    } as PropertyDescriptor);
-    if (desc.set !== undefined) {
+    if (need.has(`${prefix}Get${key}`))
+      ReflectDefineProperty(dest, `${prefix}Get${key}`, {
+        __proto__: null,
+        value: uncurryThis(desc.get),
+        enumerable: desc.enumerable,
+      } as PropertyDescriptor);
+    if (desc.set !== undefined && need.has(`${prefix}Set${key}`)) {
       ReflectDefineProperty(dest, `${prefix}Set${key}`, {
         __proto__: null,
         value: uncurryThis(desc.set),
@@ -74,11 +78,12 @@ export const nodePrimordials: (names: readonly string[]) => Readonly<Bag> = /* @
         continue;
       }
       const { value } = desc;
+      const name = `${prefix}${newKey}`;
+      if (!need.has(name) && !need.has(`${name}Apply`)) continue;
       if (typeof value === 'function' && mode === 'bound') desc.value = (value as Fn).bind(src);
       if (typeof value === 'function' && mode === 'prototype') desc.value = uncurryThis(value);
-      const name = `${prefix}${newKey}`;
       ReflectDefineProperty(dest, name, { __proto__: null, ...desc } as PropertyDescriptor);
-      if (varargsMethods.includes(name)) {
+      if (varargsMethods.includes(name) && need.has(`${name}Apply`)) {
         ReflectDefineProperty(dest, `${name}Apply`, {
           __proto__: null,
           value: mode === 'prototype' ? applyBind(value) : applyBind(value, src),
@@ -212,6 +217,7 @@ export const nodePrimordials: (names: readonly string[]) => Readonly<Bag> = /* @
   return function nodePrimordials(names: readonly string[]): Readonly<Bag> {
     const all: Bag = { __proto__: null } as unknown as Bag;
     const g = globalThis as unknown as Bag;
+    need = new Set(names);
     const wanted = (prefix: string) => names.some((n) => n.startsWith(prefix));
     for (const name of NAMESPACES) if (wanted(name)) copy(g[name] as object, all, name, 'static');
     for (const name of CONSTRUCTORS) {
