@@ -152,7 +152,9 @@ resolved here:
    `Error.captureStackTrace`, `globalThis.Promise` (`intrinsics-replaced`); every own method and
    accessor of every ECMAScript constructor, prototype and namespace (enumerated by reflection)
    and every writable such global at once, then all but what Node's events reads live
-   (`poison-all`, every first lazy access driven); `process.emitWarning`/
+   (`poison-all`, every first lazy access driven; the MaxListeners warning's text is inspect's —
+   Node's internal inspect reads intrinsics live, rifty's is the declared `util` binding — so it
+   is `inspect-intrinsics-replaced`'s); `process.emitWarning`/
    `nextTick` replaced (called per call with `this` the process, a throw propagating as Node's),
    `util.inspect`, `queueMicrotask`, `EventTarget`/its `Symbol.hasInstance`, an
    `Error.stackTraceLimit` accessor (`process-util-replaced`); the inspect Node's events reaches
