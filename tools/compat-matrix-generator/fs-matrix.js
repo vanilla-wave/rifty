@@ -71,6 +71,11 @@ export const fsMatrix = {
       'Over their `fs.promises` forms, in the I/O turn shape above; `rm` checks its options at the call. Declared: a `data` that is not a string or view (`appendFile(p, 123, cb)`) is not refused (Node `ERR_INVALID_ARG_TYPE`): `backlog/runtime-js/fs-write-data-argument-types`; an fd instead of the path (`appendFile(fd, data, cb)`, also `writeFile(fd, …)`, `appendFileSync(fd, …)`) throws a non-Node `TypeError` (Node writes through the fd): `backlog/runtime-js/fs-write-file-family-fd-target`. Parity `fs/append-file-rm-callbacks`',
     ],
     [
+      '`signal` of `readFile` / `writeFile` / `appendFile` and their `fs.promises` forms',
+      '⚠️',
+      "Node v24.16.0's checks (`validateAbortSignal`, `checkAborted`) on every host: a bad `signal` is `ERR_INVALID_ARG_TYPE` (an object with `aborted` passes, as in Node); aborted before the call, `AbortError` (`cause` = `reason`), the callback called inside the call, nothing written; `abort()` in the same tick, a microtask or an immediate: a read is `AbortError`; a write aborted in the same tick or a microtask is `AbortError` and leaves only what its open made (`w` empty, `a` as it was); a read of a caller's fd aborted yields no bytes and no error, as Node's; aborted after completion, no effect; an open's error comes before the abort. Parity `fs/file-signal` (in-process, isolate `exec`/`runCode`, Workbench and SDK `node-file-parity` row `fs-file-signal`; Node 300/300 per row under load). Not Node: a write aborted in an immediate after a call made from an fs completion is `AbortError` with the data written (Node: nothing past its open; from the main module Node races) — `backlog/runtime-js/signal-apis-as-node`; on browser hosts the `cause` of a signal aborted without a reason carries the browser's message (`signal is aborted without reason`, Node `This operation was aborted`) — `backlog/runtime-js/host-abort-signal-default-reason-message`",
+    ],
+    [
       '`fs.promises` file ops',
       '✅',
       '`readFile`, `writeFile`, `appendFile`, `readdir`, `copyFile`, `rename`, `rm`, `access`',

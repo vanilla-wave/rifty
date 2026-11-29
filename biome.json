@@ -45,6 +45,8 @@
       "packages/isolate-guest/src/guest/node-blob/generated/**",
       "tools/publishing/node-events/vendor/**",
       "packages/io/src/events/generated/**",
+      "tools/publishing/node-event-target/vendor/**",
+      "packages/isolate-guest/src/guest/node-event-target/generated/**",
       "tests/wpt/fixtures/**",
       "packages/runtime-js/src/internal/generated/proxy-identity.js",
       "tools/shadow-registry/generated/**",

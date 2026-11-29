@@ -26,6 +26,7 @@ export {
   retireEventEmitterListeners,
 } from './event-emitter.ts';
 export { bindNodeEventTarget, bindNodeEventsUtil, nodeEventsModule } from './events/bindings.ts';
+export { bindNodeEventTargetSymbols, resistingOnceOptions } from './node-event-target-symbols.ts';
 export {
   Buffer,
   getInspectMaxBytes,
