@@ -21,7 +21,7 @@ Measured 2026-11-26, Node v24.16.0, probe `reference/signal-apis-probe.cjs` (its
 isolate = `sandbox.exec` on PR #472 (Node's `AbortSignal` in the guest); in-process = the parity
 runner (rifty's browser-host code over Node's native `AbortSignal`, the browser hosts' code path).
 Both rifty columns are equal on every row (the `{signal: 1}` row: measured by hand in the isolate, `runCode` of
-`require('timers/promises').setTimeout(1,'v',{signal:1})`). Rows marked † are not this item's: → Acceptance 5a / PR #494 (unit 7's second PR, manager 2026-11-29), which owns their result:
+`require('timers/promises').setTimeout(1,'v',{signal:1})`). Rows marked † are not this item's: → Acceptance 5a / PR #494 (unit 7's second PR, manager 2026-11-29), which owns their result; their rifty column is the state before that PR:
 
 | call | Node | rifty (isolate, in-process) |
 |---|---|---|

@@ -47,6 +47,11 @@ shows these differences:
 11. Callback `fs.readFile(f, { encoding: 'buffer' }, cb)` of an empty file (PR #472/#494 review round 3,
     in-process vs Node v24.16.0; also on main): Node `ok ""` (its `buffer.toString('buffer')` never
     runs for zero bytes), rifty `ERR_UNKNOWN_ENCODING`. A non-empty file: both `ERR_UNKNOWN_ENCODING`.
+12. Callback `fs.readFile(p, { flag: 'bogus' }, cb)` (PR #494 review round 1, in-process vs Node
+    v24.16.0; on main as well): Node throws `ERR_INVALID_ARG_VALUE` at the call (`stringToFlags`
+    before the path), rifty calls back `EINVAL` for a path, and for a non-int32 number
+    (`readFile(1.5, …)`) throws `ERR_INVALID_ARG_TYPE` (its path check first). `fs.promises.readFile`
+    equals Node (`ERR_INVALID_ARG_TYPE` for `1.5`).
 
 Not decided: whether these are fixed as one validation pass (`fs-read-arguments.ts`, Node's
 `validateOffsetLengthRead`/`validateInteger`) or row by row.

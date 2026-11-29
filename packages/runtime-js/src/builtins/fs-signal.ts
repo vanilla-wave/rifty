@@ -31,43 +31,55 @@ type Read = { fd: boolean; promise: boolean; signal(): unknown; encoding(): unkn
 /** Node's read chunk (`kReadFileBufferLength`): both forms check `aborted` before each. */
 const READ_CHUNK = 512 * 1024;
 
+/** A path read's two phases, told by where it failed (the VFS marks a failure after the open). */
+export type ReadPhases =
+  | { readonly open: unknown }
+  | { readonly read: unknown }
+  | { readonly bytes: Uint8Array };
+
 /**
- * A read's steps around its operation, one body with or without a signal. A path read: its open
- * first (`open()`; its error wins over an abort), then — as Node's fs/promises after its open — the
- * signal and the encoding read, the promise form's `StringDecoder(encoding)`; the operation is all
- * after the open, its error held. Only the abort checks depend on the signal: a caller's fd before
- * its read (aborted: no bytes, no error), a path read at completion, as often as Node's (callback:
- * one per 512 KiB chunk; promise: two more, after its open and its fstat).
+ * A read's steps around its operation, one body with or without a signal. A path read: the
+ * operation is its one store call (`ReadPhases`); then, as Node's fs/promises after its open, the
+ * signal and the encoding read, the promise form's `StringDecoder(encoding)`, the abort checks, the
+ * failure after the open or the decode (`decode`). An open's failure wins over all of it. The checks
+ * run on bytes already read: as many as Node's (callback: one per 512 KiB chunk; promise: two more),
+ * they stop nothing mid-way (declared). A caller's fd: checked before its read (aborted: no bytes,
+ * no error); once read, delivered.
  */
-export function readChecks<T>(r: Read, open: () => void) {
+export function readChecks<T>(r: Read, decode: (bytes: Uint8Array, encoding: unknown) => T) {
   let s: unknown;
   let encoding: unknown;
-  let size = 0;
+  const empty = (): T => {
+    const e = encoding as Encoding | undefined;
+    return (e ? Buffer.alloc(0).toString(e) : Buffer.alloc(0)) as T;
+  };
   return {
     encoding: () => encoding,
-    sized: (bytes: number) => {
-      size = bytes;
+    before: (): { readonly value: T } | undefined => {
+      if (!r.fd) return undefined;
+      s = r.signal();
+      encoding = r.encoding();
+      return abortErrorOf(s) ? { value: empty() } : undefined;
     },
-    before: (): { readonly value: string | Buffer } | undefined => {
-      if (!r.fd) open();
+    completion: (outcome: Outcome<T | ReadPhases>): T => {
+      if ('error' in outcome) throw outcome.error;
+      if (r.fd) return outcome.value as T;
+      const phases = outcome.value as ReadPhases;
+      if ('open' in phases) throw phases.open;
       s = r.signal();
       encoding = r.encoding();
       if (r.promise && encoding)
         new (StringDecoder as unknown as new (e: unknown) => object)(encoding);
-      if (!r.fd || !abortErrorOf(s)) return undefined;
-      const e = encoding as Encoding | undefined;
-      return { value: e ? Buffer.alloc(0).toString(e) : Buffer.alloc(0) };
-    },
-    completion: (outcome: Outcome<T>): T => {
-      if (s !== undefined && !r.fd) {
+      if (s !== undefined) {
+        const size = 'bytes' in phases ? phases.bytes.byteLength : 0;
         const chunks = Math.max(1, Math.ceil(size / READ_CHUNK));
         for (let i = (r.promise ? 2 : 0) + chunks; i > 0; i--) {
           const error = abortErrorOf(s);
           if (error) throw error;
         }
       }
-      if ('error' in outcome) throw outcome.error;
-      return outcome.value;
+      if ('read' in phases) throw phases.read;
+      return decode(phases.bytes, encoding);
     },
   };
 }

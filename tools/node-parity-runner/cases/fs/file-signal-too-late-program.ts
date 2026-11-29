@@ -4,7 +4,7 @@
  * a write completes `ok` with its data, a caller's-fd read delivers its bytes, a path read is
  * `ABORT_ERR` (its completion check). Node, whose open is its own round trip, stops there
  * (`ABORT_ERR`, the open alone) or has already finished; and, before its open, a write reads its
- * signal and a read already uses the path (Node: after the open round trip, the file it opened).
+ * signal and a read takes its bytes (Node: after the open round trip, after its late reads).
  * Each row pins rifty's line (`rifty`, red when rounds are modelled) and asserts of Node only a
  * property that held in every measured run (`node`); where Node races, none.
  */
@@ -15,9 +15,14 @@ export type TooLate = {
   readonly case: ParityCase;
   /** rifty's line, every host: red when rounds are modelled. */
   readonly rifty: string;
-  /** Node's line where it held in every measured run (none where Node races): asserted in-process,
-   * on the isolate and, as `nodeStdout`, on Workbench and SDK. */
-  readonly node?: { readonly holds: string; readonly line: string };
+  /**
+   * Node, declared once for every carrier: its line where it held in every measured run (asserted
+   * in-process, on the isolate and, as `nodeStdout`, on Workbench and SDK), or `races` — its measured
+   * distribution — and then nothing about Node is asserted anywhere (`nodeRaces` on the browser rows).
+   */
+  readonly node:
+    | { readonly holds: string; readonly line: string; readonly exit?: number }
+    | { readonly races: string };
 };
 
 // A: a sibling rejection aborts the shared signal (main module).
@@ -117,16 +122,14 @@ fs.promises
   .then((r) => console.log('G ' + r + ' reads=' + n + ' ' + JSON.stringify(fs.readFileSync('g.txt', 'utf8'))));
 `;
 
-// A read uses the path after its open (Node: the file it opened): the 3rd \`encoding\` read renames it.
-const readPathAfterOpen = `const fs = require('node:fs');
+// A read takes its bytes in its one store call, before Node's late reads (Node reads after them):
+// the 3rd \`encoding\` read rewrites the file.
+const readBeforeLateReads = `const fs = require('node:fs');
 fs.writeFileSync('p.txt', 'old');
 let k = 0;
 const options = {
   get encoding() {
-    if (++k === 3) {
-      fs.renameSync('p.txt', 'q.txt');
-      fs.writeFileSync('p.txt', 'new');
-    }
+    if (++k === 3) fs.writeFileSync('p.txt', 'new');
     return 'utf8';
   },
 };
@@ -134,6 +137,58 @@ fs.promises.readFile('p.txt', options).then(
   (v) => console.log('I ' + JSON.stringify(v) + ' reads=' + k),
   (e) => console.log('I ' + e.code + ' reads=' + k),
 );
+`;
+
+// The callback form: Node's getter throws inside its open callback (uncaught, the process ends).
+const writeGetterOrderCallback = `const fs = require('node:fs');
+const { setTimeout } = require('node:timers');
+fs.writeFileSync('g.txt', 'old');
+let n = 0;
+const signal = {
+  get aborted() {
+    if (++n === 2) throw new Error('getter');
+    return false;
+  },
+};
+fs.writeFile('g.txt', 'new', { signal }, (e) => console.log('cb ' + (e ? e.message : 'ok')));
+setTimeout(() => console.log('C reads=' + n + ' ' + JSON.stringify(fs.readFileSync('g.txt', 'utf8'))), 50);
+`;
+
+// Node checks before each 512 KiB chunk of an fd read or a write and can stop mid-way; rifty
+// checks a fixed number of times and runs the operation whole. A promise write whose \`aborted\`
+// is true on its 4th read:
+const writeChunks = `const fs = require('node:fs');
+const { Buffer } = require('node:buffer');
+fs.writeFileSync('w.bin', '');
+let n = 0;
+const signal = { get aborted() { return ++n === 4; }, reason: 'stop' };
+fs.promises.writeFile('w.bin', Buffer.alloc(600 * 1024, 1), { signal }).then(
+  () => 'ok',
+  (e) => e.code,
+).then((r) => console.log('W ' + r + ' size=' + fs.statSync('w.bin').size + ' checks=' + n));
+`;
+
+// An fd read whose \`aborted\` is true on its 2nd read (Node keeps the first chunk, the fd's rest unread):
+const fdReadChunks = `const fs = require('node:fs');
+const { Buffer } = require('node:buffer');
+fs.writeFileSync('r.bin', Buffer.alloc(600 * 1024, 1));
+const fd = fs.openSync('r.bin', 'r');
+let n = 0;
+const signal = { get aborted() { return ++n === 2; } };
+fs.readFile(fd, { signal }, (e, v) => {
+  const rest = fs.readSync(fd, Buffer.alloc(700 * 1024));
+  console.log('F ' + (e ? e.code : 'ok ' + v.length) + ' rest=' + rest + ' checks=' + n);
+});
+`;
+
+// An fd read of an empty file that the first \`aborted\` read grows (Node reads until EOF, checking each chunk):
+const fdReadGrows = `const fs = require('node:fs');
+const { Buffer } = require('node:buffer');
+fs.writeFileSync('g.bin', '');
+const fd = fs.openSync('g.bin', 'r');
+let n = 0;
+const signal = { get aborted() { if (++n === 1) fs.appendFileSync('g.bin', Buffer.alloc(600 * 1024, 1)); return false; } };
+fs.readFile(fd, { signal }, (e, v) => console.log('G ' + (e ? e.code : 'ok ' + v.length) + ' checks=' + n));
 `;
 
 const writes = (code: string, w: string, a: string) =>
@@ -150,6 +205,7 @@ export const tooLate: readonly TooLate[] = [
     name: 'sibling-rejection',
     case: { code: siblingRejection },
     rifty: 'A ENOENT ok "new"\n',
+    node: { races: '`A ENOENT ABORT_ERR ""` 894/900, 299/300; rifty\'s line 6/900, 1/300' },
   },
   {
     // Node: `w=ok r1=ok r2=ok "new"` 896/900, 300/300; `w=ABORT_ERR r1=ok r2=ok ""` 3/900;
@@ -157,6 +213,10 @@ export const tooLate: readonly TooLate[] = [
     name: 'sibling-callback',
     case: { code: siblingCallback },
     rifty: 'B w=ok r1=ok r2=ABORT_ERR "new"\n',
+    node: {
+      races:
+        '`w=ok r1=ok r2=ok "new"` 896/900, 300/300; `w=ABORT_ERR …` 3/900; rifty\'s line 1/900',
+    },
   },
   {
     // Node: `S2 ok "" next=6` 900/900, 300/300.
@@ -183,10 +243,38 @@ export const tooLate: readonly TooLate[] = [
     node: { holds: 'the getter throws after the open', line: 'G getter reads=2 ""\n' },
   },
   {
-    // Node: `I "old" reads=3` 900/900, 300/300.
-    name: 'read-path-after-open',
-    case: { code: readPathAfterOpen },
-    rifty: 'I "new" reads=3\n',
-    node: { holds: 'the opened file is read', line: 'I "old" reads=3\n' },
+    // Node: `I "new" reads=3` 300/300 sequential (load 14→10); 900 at 16 parallel: NODE_PAR.
+    name: 'read-before-late-reads',
+    case: { code: readBeforeLateReads },
+    rifty: 'I "old" reads=3\n',
+    node: { holds: 'the file is read after the late reads', line: 'I "new" reads=3\n' },
+  },
+  {
+    // Node: no stdout, exit 1 (the getter's error, uncaught) — deterministic.
+    name: 'write-getter-order-callback',
+    case: { code: writeGetterOrderCallback },
+    rifty: 'cb getter\nC reads=2 "old"\n',
+    node: { holds: "the getter's error ends the process before the callback", line: '', exit: 1 },
+  },
+  {
+    // Node: `W ABORT_ERR size=524288 checks=4` 300/300 sequential (load 14→10); 900 at 16 parallel: NODE_PAR.
+    name: 'write-chunks',
+    case: { code: writeChunks },
+    rifty: 'W ok size=614400 checks=3\n',
+    node: { holds: 'it stops after its first chunk', line: 'W ABORT_ERR size=524288 checks=4\n' },
+  },
+  {
+    // Node: `F ok 524288 rest=90112 checks=2` 300/300 sequential (load 14→10); 900 at 16 parallel: NODE_PAR.
+    name: 'fd-read-chunks',
+    case: { code: fdReadChunks },
+    rifty: 'F ok 614400 rest=0 checks=1\n',
+    node: { holds: 'it stops after its first chunk', line: 'F ok 524288 rest=90112 checks=2\n' },
+  },
+  {
+    // Node: `G ok 614400 checks=11` 300/300 sequential (load 14→10); 900 at 16 parallel: NODE_PAR.
+    name: 'fd-read-grows',
+    case: { code: fdReadGrows },
+    rifty: 'G ok 614400 checks=1\n',
+    node: { holds: 'a check before each chunk', line: 'G ok 614400 checks=11\n' },
   },
 ];

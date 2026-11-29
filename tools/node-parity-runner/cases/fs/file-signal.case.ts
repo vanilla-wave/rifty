@@ -165,6 +165,26 @@ const c: ParityCase = {
           let k = 0;
           const missingOptions = { get signal() { if (++k === 4) throw new Error('getter'); return new AbortController().signal; } };
           log(name + ' missing, getter throws on read 4: ' + (await call(run, 'missing/f.txt', missingOptions)) + ' reads=' + k);
+          // A late \`encoding\` read renames the file: the read already has its bytes (Node: its fd's).
+          if (name === 'promises.readFile') {
+            reset('f.txt');
+            let j = 0;
+            const renaming = { get encoding() { if (++j === 3) fs.renameSync('f.txt', 'g.txt'); return 'utf8'; } };
+            log(name + ' renamed at its late encoding read: ' + (await call(run, 'f.txt', renaming)) + ' reads=' + j);
+            fs.rmSync('g.txt', { force: true });
+          }
+        }
+        if (!read && name.startsWith('promises.')) {
+          // fs/promises validates \`signal\` again after its data step: a Proxy's \`has\` traps, and a
+          // getter that gives \`{}\` on that later read (Node: its unnamed validator's own assertion).
+          reset('f.txt');
+          let traps = 0;
+          const proxied = new Proxy(new AbortController().signal, { has: (t, k) => (traps++, Reflect.has(t, k)) });
+          log(name + ' proxy signal: ' + (await call(run, 'f.txt', { signal: proxied })) + ' has=' + traps);
+          reset('f.txt');
+          let k = 0;
+          const late = { get signal() { return ++k === 3 ? {} : new AbortController().signal; } };
+          log(name + ' signal {} on its 3rd read: ' + (await call(run, 'f.txt', late)) + ' reads=' + k);
         }
         // fs/promises checks again after reading its handle's view of the bytes.
         if (!read && name.startsWith('promises.')) {

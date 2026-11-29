@@ -16,7 +16,7 @@ import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver, optional } from './fs-callback.ts';
 import { Dir } from './fs-dir.ts';
-import { fsError, withSyscall } from './fs-errors.ts';
+import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { type Turn, inTurn, ioTurn } from './fs-io-turn.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
 import {
@@ -26,7 +26,7 @@ import {
   checkedSliceBounds,
   readPositionOf,
 } from './fs-read-arguments.ts';
-import { calledBack, readChecks, unaborted, writeChecks } from './fs-signal.ts';
+import { type ReadPhases, calledBack, readChecks, unaborted, writeChecks } from './fs-signal.ts';
 import { Dirent, type StatOptions, Stats } from './fs-stats.ts';
 import { closeStdin, readStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -424,12 +424,17 @@ export function readFileSync(
   return decodeResult(bytes, enc);
 }
 
-/** Async `readFile` after its open (`fs-signal.ts`): its bytes (their count to `n`), decoded. */
-function readOpened(p: string, ok: boolean, enc: Encoding | null, n: (bytes: number) => void) {
-  if (!ok) throw fsError('EBADF', p, 'read');
-  const bytes = withSyscall('read', p, () => syncMirror().readFileBytesSync(resolvePath(p)));
-  n(bytes.byteLength);
-  return decodeResult(bytes, enc);
+/** Async `readFile`'s one store call (a flag's preflight as `readFileSync`'s), by phase (`fs-signal.ts`). */
+function readByPhase(p: string, flag: string): ReadPhases {
+  try {
+    const parsed = flag === 'r' ? null : parseOpenFlags(flag);
+    if (parsed) openPreflight(p, parsed);
+    if (parsed && !parsed.readable) return { read: fsError('EBADF', p, 'read') };
+    return { bytes: syncMirror().readFileBytesSync(resolvePath(p)) };
+  } catch (e) {
+    const read = e instanceof VfsError && e.syscall === 'read';
+    return read ? { read: toNodeFsError(e, 'read', p) } : { open: toNodeFsError(e, 'open', p) };
+  }
 }
 
 export function writeFileSync(
@@ -1078,17 +1083,12 @@ function promised<A extends unknown[], R>(parse: (...args: A) => Turn<R>) {
 /** Each async API's operation over its call-time record (`fs-arguments.ts`). */
 const op = {
   readFile: (r: ReturnType<typeof at.readFile>) => {
-    let readable = true;
-    const checks = readChecks<string | Uint8Array>(r, () => {
-      const parsed = parseOpenFlags(r.flag);
-      openPreflight(r.path as string, parsed);
-      readable = parsed.readable;
-    });
+    const checks = readChecks(r, (bytes, e) => decodeResult(bytes, (e ?? null) as Encoding | null));
     return [
       () =>
         r.fd
           ? readFileSync(r.path as number, { encoding: checks.encoding() as Encoding })
-          : readOpened(r.path as string, readable, checks.encoding() as Encoding, checks.sized),
+          : readByPhase(r.path as string, r.flag),
       checks,
     ] as const;
   },

@@ -43,7 +43,7 @@ const VFS_ERROR_CODES = new Set<VfsErrorCode>([
 function restoreTransportVfsError(error: unknown): unknown {
   if (error instanceof VfsError) return error;
   if (!(error instanceof Error) || error.name !== 'VfsError') return error;
-  const transported = error as Error & { code?: unknown; path?: unknown };
+  const transported = error as Error & { code?: unknown; path?: unknown; syscall?: unknown };
   if (
     typeof transported.code !== 'string' ||
     !VFS_ERROR_CODES.has(transported.code as VfsErrorCode) ||
@@ -53,6 +53,7 @@ function restoreTransportVfsError(error: unknown): unknown {
   }
   return new VfsError(transported.code as VfsErrorCode, transported.path, transported.message, {
     cause: error,
+    ...(transported.syscall === 'read' ? { syscall: 'read' as const } : {}),
   });
 }
 

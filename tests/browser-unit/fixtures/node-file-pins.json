@@ -53,8 +53,28 @@
       "stderr": "",
       "exitCode": 0
     },
-    "fs-signal-too-late-read-path-after-open": {
-      "stdout": "I \"new\" reads=3\n",
+    "fs-signal-too-late-read-before-late-reads": {
+      "stdout": "I \"old\" reads=3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-getter-order-callback": {
+      "stdout": "cb getter\nC reads=2 \"old\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-chunks": {
+      "stdout": "W ok size=614400 checks=3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-chunks": {
+      "stdout": "F ok 614400 rest=0 checks=1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-grows": {
+      "stdout": "G ok 614400 checks=1\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -544,8 +564,28 @@
       "stderr": "",
       "exitCode": 0
     },
-    "fs-signal-too-late-read-path-after-open": {
-      "stdout": "I \"new\" reads=3\n",
+    "fs-signal-too-late-read-before-late-reads": {
+      "stdout": "I \"old\" reads=3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-getter-order-callback": {
+      "stdout": "cb getter\nC reads=2 \"old\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-chunks": {
+      "stdout": "W ok size=614400 checks=3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-chunks": {
+      "stdout": "F ok 614400 rest=0 checks=1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-grows": {
+      "stdout": "G ok 614400 checks=1\n",
       "stderr": "",
       "exitCode": 0
     },

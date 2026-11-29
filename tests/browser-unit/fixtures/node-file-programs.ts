@@ -47,6 +47,11 @@ export interface NodeFileProgram {
   readonly witness?: string;
   /** Live Node's stdout as recorded (with the witness line): the oracle must still give it. */
   readonly nodeStdout?: string;
+  /**
+   * Node's output races here (its measured distribution): nothing about Node is asserted for the row —
+   * no `nodeStdout`, no «differs from Node»; the rifty pin stays.
+   */
+  readonly nodeRaces?: string;
 }
 
 /** stdout with the witness line a program with `witness` carries. */
@@ -311,7 +316,7 @@ console.log('done');
     name: `fs-signal-too-late-${row.name}`,
     files: { 'main.js': row.case.code },
     argv: ['main.js'],
-    ...(row.node ? { nodeStdout: row.node.line } : {}),
+    ...('line' in row.node ? { nodeStdout: row.node.line } : { nodeRaces: row.node.races }),
   })),
   {
     // Declared: a browser host's `AbortSignal` default reason has the browser's message
@@ -1004,6 +1009,8 @@ export function nodeFileVerdict(
       row.program.nodeStdout,
     );
   if (pin === 'node') {
+    if (row.program.nodeRaces !== undefined)
+      throw new Error(`${label}: Node races, it cannot be pinned "node"`);
     assert(row.actual, `${label} vs Node`).toEqual(row.expected);
     return;
   }
@@ -1016,6 +1023,7 @@ export function nodeFileVerdict(
   assert(row.actual, `${label} vs its pin (a change: read the diff, then move the pin)`).toEqual(
     pin,
   );
+  if (row.program.nodeRaces !== undefined) return;
   assert(row.actual, `${label}: pinned row equals Node — pin it "node"`).not.toEqual(row.expected);
 }
 

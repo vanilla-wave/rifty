@@ -513,7 +513,7 @@ export class OpfsFsSync implements FsSync {
       this.assertNoFileAncestor(normalized, path);
       throw new VfsError('ENOENT', path);
     }
-    if (entry.kind === 'dir') throw new VfsError('EISDIR', path);
+    if (entry.kind === 'dir') throw new VfsError('EISDIR', path, undefined, { syscall: 'read' });
     return this.readCachedContent(normalized, path);
   }
 
@@ -525,7 +525,9 @@ export class OpfsFsSync implements FsSync {
   private readCachedContent(normalized: string, reportPath: string): Uint8Array {
     const bytes = this.content.get(normalized);
     if (bytes === undefined) {
-      throw new VfsError('EIO', reportPath, `OPFS content is unavailable: ${reportPath}`);
+      throw new VfsError('EIO', reportPath, `OPFS content is unavailable: ${reportPath}`, {
+        syscall: 'read',
+      });
     }
     return bytes;
   }

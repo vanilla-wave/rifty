@@ -1,9 +1,11 @@
 /**
- * A path read that fails after its open, with a signal aborted meanwhile: the abort wins, as in Node
- * (its `checkAborted` comes before its read). The store answers through the real sync-RPC client and
- * the owner's real `fs.*` handlers over a `MemoryFsSync`; only the read of `x.txt` after its open
- * (`fs.readFileHead`) gets an `EIO`, as a disk would. Node: `/proc/self/mem` (open succeeds, read
- * `EIO`), aborted in the same tick → `ABORT_ERR`; not aborted → `EIO`.
+ * A path read that fails, with a signal aborted meanwhile. The store answers through the real
+ * sync-RPC client and the owner's real `fs.*` handlers over a `MemoryFsSync`; only the read of
+ * `x.txt` (`fs.readFileHead`) gets an `EIO`, as a disk would, in the shape the wire carries an owner
+ * `VfsError` (`syscall` its failing step). After the open (`syscall: 'read'`, as OPFS marks content
+ * it cannot read): the abort wins, as in Node — `/proc/self/mem` (open succeeds, read `EIO`), aborted
+ * in the same tick → `ABORT_ERR`; not aborted → `EIO`. Unmarked, the open failed: its `EIO` wins
+ * over the abort, as an open's `ENOENT` does in Node (`fs/file-signal`).
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,7 +16,7 @@ import { promises, readFile } from './fs.ts';
 
 afterEach(() => resetSyncMirror());
 
-function storeFailingReadOf(path: string): void {
+function storeFailingReadOf(path: string, step?: 'read'): void {
   const owner = new MemoryFsSync();
   owner.writeFileSync(path, new TextEncoder().encode('abc'));
   const handlers = new Map<string, (payload: unknown) => unknown>();
@@ -24,7 +26,12 @@ function storeFailingReadOf(path: string): void {
   );
   installTestSyncRpcFs((method, payload) => {
     if (method === 'fs.readFileHead' && (payload as { path?: unknown }).path === path)
-      throw Object.assign(new Error(`EIO: ${path}`), { name: 'VfsError', code: 'EIO', path });
+      throw Object.assign(new Error(`EIO: ${path}`), {
+        name: 'VfsError',
+        code: 'EIO',
+        path,
+        ...(step ? { syscall: step } : {}),
+      });
     const handler = handlers.get(method);
     if (handler === undefined) throw new Error(`missing handler: ${method}`);
     return handler(payload);
@@ -41,13 +48,25 @@ const forms = {
 describe('a read failing after its open: an abort wins, as in Node', () => {
   for (const [form, read] of Object.entries(forms)) {
     it(`${form}: aborted in the same tick → ABORT_ERR; not aborted → EIO`, async () => {
-      storeFailingReadOf('/x.txt');
+      storeFailingReadOf('/x.txt', 'read');
       const live = new AbortController();
       expect(await read(live.signal)).toBe('EIO');
       const ac = new AbortController();
       const aborted = read(ac.signal);
       ac.abort();
       expect(await aborted).toBe('ABORT_ERR');
+    });
+  }
+});
+
+describe('a read whose open fails: its error wins over an abort, as in Node', () => {
+  for (const [form, read] of Object.entries(forms)) {
+    it(`${form}: aborted in the same tick → EIO`, async () => {
+      storeFailingReadOf('/x.txt');
+      const ac = new AbortController();
+      const aborted = read(ac.signal);
+      ac.abort();
+      expect(await aborted).toBe('EIO');
     });
   }
 });

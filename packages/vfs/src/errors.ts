@@ -3,12 +3,24 @@ import type { VfsErrorCode } from './types.ts';
 export class VfsError extends Error {
   readonly code: VfsErrorCode;
   readonly path: string;
+  /**
+   * A file read's failing step, set where the store fails: `'read'` after the path resolved to its
+   * entry (a directory, its content unavailable); absent, its resolution (the open). The sync-RPC
+   * wire carries it as `syscall`.
+   */
+  readonly syscall?: 'read';
 
-  constructor(code: VfsErrorCode, path: string, message?: string, options?: { cause?: unknown }) {
+  constructor(
+    code: VfsErrorCode,
+    path: string,
+    message?: string,
+    options?: { cause?: unknown; syscall?: 'read' },
+  ) {
     super(message ?? `${code}: ${path}`, options);
     this.name = 'VfsError';
     this.code = code;
     this.path = path;
+    if (options?.syscall !== undefined) this.syscall = options.syscall;
   }
 }
 

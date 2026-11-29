@@ -43,13 +43,17 @@ An abort that arrives after the operation's first host turn — an immediate, a 
 completion — is too late in rifty: the write completes `ok` with its data, a caller's-fd read
 delivers its bytes (the fd's position moved), a path read (no effect on the file) is still checked
 at completion, `ABORT_ERR`. Node, whose open is its own round trip, stops there (`ABORT_ERR`, the
-open alone) or has already finished. Two rows of the same round: a write reads `signal`/`aborted`
-before its open (Node after it), and a read uses the path after its open (Node the file it opened).
+open alone) or has already finished. Node checks `aborted` before each 512 KiB chunk of a read or a
+write and can stop mid-way; rifty performs the operation whole: a write and a caller's-fd read check
+a fixed number of times, a path read as often as Node's but on bytes already read (it stops nothing
+mid-way). Two more rows of the same round: a write reads `signal`/`aborted` before its open (Node
+after it), and a read takes its bytes in its one store call, before Node's late reads.
 Rows (`tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts`; in-process, isolate
 `abort-event-target.test.ts`, Workbench and SDK `node-file-parity` rows `fs-signal-too-late-*`) pin
-rifty's line, red when rounds are modelled; of Node they assert only a property that held in every
-run below, none where Node races. Node v24.16.0, 900 runs at 16 parallel (load 6→15) + 300
-sequential (load 15→7), 2026-11-29:
+rifty's line, red when rounds are modelled; of Node they assert only its line where it held in every
+run below; where Node races (`node.races`, one declaration for every carrier) nothing. Node v24.16.0,
+900 runs at 16 parallel (load 6→15) + 300 sequential (load 15→7), 2026-11-29; the rows added in
+review round 1 of #494: 300 sequential (load 14→10), the parallel series below them:
 
 | program | Node (parallel / sequential) | asserted of Node | rifty |
 |---|---|---|---|
@@ -58,7 +62,11 @@ sequential (load 15→7), 2026-11-29:
 | S2: `readFile(fd, {signal})`, abort in an immediate, then `readSync(fd)` (after an fs turn) | `ok "" next=6` 900 / 300 | the fd is not read (`next=6`) | `ok "abcdef" next=0` |
 | `writeFile` (`w`) / `appendFile` (`a`), callback and promise, abort in an immediate (after an fs turn) | `ABORT_ERR`; `w` "", `a` "old" 900 / 300 | no data written | `ok`; `new`, `old+` |
 | `fs.promises.writeFile` whose signal's `aborted` throws on its 2nd read | `G getter reads=2 ""` 900 / 300 | throws after the open (file opened) | `G getter reads=2 "old"` |
-| `fs.promises.readFile` whose 3rd `encoding` read renames the file and recreates its path | `I "old" reads=3` 900 / 300 | the opened file is read | `I "new" reads=3` (compat «fd reads after `unlink` / rename», ADR-0576) |
+| callback `fs.writeFile` whose signal's `aborted` throws on its 2nd read | no stdout, exit 1 (uncaught) 300 sequential | its line and exit code | `cb getter`, file `"old"` |
+| `fs.promises.readFile` whose 3rd `encoding` read rewrites the file | `I "new" reads=3` 300 sequential | its line | `I "old" reads=3` |
+| `fs.promises.writeFile` of 600 KiB, `aborted` true on its 4th read | `W ABORT_ERR size=524288 checks=4` 300 sequential | its line | `W ok size=614400 checks=3` |
+| `fs.readFile(fd)` of 600 KiB, `aborted` true on its 2nd read | `F ok 524288 rest=90112 checks=2` 300 sequential | its line | `F ok 614400 rest=0 checks=1` |
+| `fs.readFile(fd)` of an empty file the first `aborted` read grows by 600 KiB | `G ok 614400 checks=11` 300 sequential | its line | `G ok 614400 checks=1` |
 
 Not pinned, races in Node: the write row called from the main module (callback `writeFile` `ok`,
 written, 115/300); an abort in a 0 ms timer (`ok` 260–292/300,

@@ -1,5 +1,6 @@
 # Changelog
 
+- `VfsError.syscall`: a file read's failing step, set where the store fails — `'read'` after the path resolved to its entry (`EISDIR`; OPFS content unavailable, `EIO`), absent for its resolution (the open). `MemoryFsSync`/`OpfsFsSync` set it; the sync-RPC wire carries it as `syscall`.
 - `FsSync.writeFileSync` documents ownership: `data` is handed over, a store may keep it (`MemoryFsSync` does, `OpfsFsSync` copies); a caller passing memory a guest still holds copies first.
 - **Breaking for `FsSync` implementations:** `FsSync.readFileRangeSync(path, position, length)` (required, ADR-0576): exactly the bytes `[position, min(size, position + length))`, empty at/after EOF, errors as `readFileBytesSync`; `MemoryFsSync` a view of its store, `OpfsFsSync` a view of its authoritative content cache (not the disk). `assertReadRange` in `./internal`. Every `FsSync` implementation must add it.
 - Supply session-local inode/clock/link metadata through memory and OPFS stats for stock Node guests.

@@ -28,6 +28,9 @@ export function getOptions(options: unknown, defaults: Options = {}): Options {
   return o;
 }
 
+const UNNAMED_SIGNAL_ASSERTION =
+  "'name' must be a string\nThis is caused by either a bug in Node.js or incorrect usage of Node.js internals.\nPlease open an issue with this stack trace at https://github.com/nodejs/node/issues\n";
+
 /** `validateAbortSignal`: an object with `aborted`. */
 function validateAbortSignal(signal: unknown): void {
   if (typeof signal !== 'object' || signal === null || !('aborted' in signal))
@@ -135,7 +138,15 @@ export const at = {
       typeof data === 'string'
         ? Buffer.from(data, ((o.encoding as string) || 'utf8') as 'utf8')
         : (data as Uint8Array);
-    if (promise) void o.signal;
+    // fs/promises validates again after its data step, with no name (`validateAbortSignal(options.signal)`):
+    // a non-signal there is Node's own internal assertion.
+    if (promise) {
+      const s = o.signal;
+      if (s !== undefined && (typeof s !== 'object' || s === null || !('aborted' in s)))
+        throw Object.assign(new Error(UNNAMED_SIGNAL_ASSERTION), {
+          code: 'ERR_INTERNAL_ASSERTION',
+        });
+    }
     // `checkAborted` before the open's path check (a caller's fd: `writeAll` at the call).
     const aborted = abortErrorOf(o.signal);
     const fd = !promise && isFd(path);
