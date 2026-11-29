@@ -41,6 +41,21 @@ Does rifty model Node's round count per operation (open/write/close turns), or i
 operation the declared ceiling with these rows ⚠️? Settled by unit 4's turn shape and a re-run of
 the probe on it.
 
+Answered 2026-11-29 — the user (manager thread 846de647): «ок» on the second of the two options the
+manager put under «Вопрос к вам: моделировать ли заходы Node для каждой операции `fs`.» — «Оставить
+два хода и объявить это пределом. Расхождение остаётся только во времени срабатывания отмены;
+результат всегда согласован с диском.» So: one operation turn and one completion turn per operation
+stays, as a declared ceiling (⚠️ rows).
+
+The manager's reading, not the user's words: the rows above (a buffer mutated in a `setImmediate`
+after the call) and the «abort arrives after the first host turn» class of the `signal` option
+(PR #492 adds that section here) are declared under this ceiling, pinned with Node's outcome beside
+rifty's; the rule for what is declared is the manager's — rifty never reports a result that
+contradicts what it did to the file or the fd. The manager's recommendation that went with the
+option: return to Node's rounds together with the deferred question
+`runtime-js/fs-js-layer-from-node-sources` (a binding per call would bring the rounds with it). This
+item stays as the owner of the declared rows until then.
+
 ## Challenge
 
 challenge: 2026-11-26 — finding capture; no premise critic (README §Challenge)
