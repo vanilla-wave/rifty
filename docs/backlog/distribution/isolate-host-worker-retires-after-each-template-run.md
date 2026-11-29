@@ -1,0 +1,42 @@
+---
+area: distribution
+status: draft
+title: A worker that ran one sandbox exec over a template retires at idle, so every serial exec spawns a worker and compiles the guest bundle cold
+created: 2026-11-29
+why: On Linux x64 every `exec` over the four-library template lands on a freshly spawned worker (spawn on the consumer's thread, a cold compile of the guest bundle) — ~140 ms of a 1.8–2.7 s `exec` alone, once per worker per round at 4 / 8 at once — because what the run leaves resident is above the 256 MiB idle watermark.
+sources: [docs/backlog/distribution/reference/isolate-host-exec-phases/README.md, packages/isolate-host/README.md, ADR-0563, ADR-0572]
+code: [packages/isolate-host/src/child/main.ts, packages/isolate-host/src/protocol.ts, packages/isolate-host/src/pool.ts]
+---
+
+## Context
+
+Measured 2026-11-29, Linux x64 under WSL2 (i5-13600KF, 20 threads, 27 GB), Node 24.16.0, main
+`d57f31f18` + the phase probe (`scripts/exec-phases/`, `../reference/isolate-host-exec-phases/`):
+one sandbox over the four-library `frozen` gzip artifact, 15 serial `exec`s each of an empty file,
+pdf and xlsx — 15 / 15 calls on a worker spawned for them, one `retire` frame per call. At 4 and 8
+at once: one spawn and one retire per worker per round (10 / 20 over 10 rounds), every call on a
+worker spawned in its round.
+
+Mechanism (code): `child/main.ts` samples RSS when the last call leaves and every 25 ms while
+idle; above `RECYCLE_RSS_BYTES` (256 MiB, `protocol.ts`) it sends `retire`, and the pool ends a
+retiring worker once its calls are settled (`pool.ts` `settleWorker`). A template run restores,
+runs and captures an ~88 MB state at `memoryLimitMb` ≈ 503 (workers' RSS peak 850–980 MiB alone);
+what stays resident after the isolate's dispose is above 256 MiB (not measured directly: the
+`retire` frame is the evidence).
+
+Cost per serial `exec` (medians, the probe): the consumer's `spawn()` 16–19 ms alone (62 ms at 8),
+on its thread; the bundle's compile 107–111 ms CPU (a new process has no code cache) against
+2.5–3.7 ms for the other calls of a worker in a round. Not measured: macOS or Linux arm64 (whether
+their allocators keep the worker under the watermark), and the cost of keeping such a worker
+(its resident memory between turns).
+
+Related: ADR-0563 (the watermark, an idle worker kept warm); ADR-0572 §1 (a worker holding a
+template counts it in its RSS ceiling and idle watermark — the layer changes what stays resident).
+
+## Question
+
+Owner: distribution (isolate host). Is the retire after every template run the intended price of
+the 256 MiB watermark (a worker's resident memory bounded between turns), or should a worker that
+served a template stay warm — and at what idle RSS? Trigger: the consumer's serial `exec` latency
+over a template, or the template layer's pickup (its worker keeps the template resident, so the
+watermark has to be decided there anyway).

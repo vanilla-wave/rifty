@@ -357,25 +357,39 @@ and every host write encodes it once (§Sandbox); each sandbox holds its own cop
 `node --expose-gc scripts/measure-template.mjs <artifact>` (`--concurrent N`, `--repeat N --limits
 …`; public API only, every option at its default) on the four libraries' `frozen` gzip artifact
 (pptxgenjs 4.0.1, pdf-lib 1.17.1, docx 9.15.3, exceljs 4.4.0; 8 753 tar entries), Node 24.16.0,
-medians. macOS: M3 Pro, 12 cores, load ~2–5. Linux: aarch64, a colima VM container
-(`node:24.16.0-bookworm`, 4 CPUs, 7 GiB) on the same Mac — not linux-x64, where rifty's CI runs the
-acceptance but measures no cost:
+medians. macOS (2026-11-25): M3 Pro, 12 cores, load ~2–5. Linux arm64 (2026-11-25): a colima VM
+container (`node:24.16.0-bookworm`, 4 CPUs, 7 GiB) on the same Mac. **Linux x64 (2026-11-29): a VM —
+WSL2 on an i5-13600KF (20 threads), 27 GB, shared with other work; main `d57f31f18` (with #472, not
+#485/#486), isolated-vm 7.0.2; each run started at load1 ≤ 3 under a machine lock; the CPU the rest
+of the machine used meanwhile beside each run** (method, raw outputs and where an `exec`'s time goes:
+`docs/backlog/distribution/reference/isolate-host-exec-phases/`). x64 timed rows: median [min–p95–max]
+over n samples; two or three processes where shown. macOS and arm64 rows: medians of 3–7, not
+re-measured since:
 
-| | macOS | Linux (arm64 VM) |
-|---|---|---|
-| artifact | 18.9 MiB | |
-| `registerTemplate`, first / the same bytes again | 377 / 7 ms | 970 / 9 ms |
-| the template's budget (on top of `maxFsBytes`) | 97 433 506 (92.9 MiB) | |
-| `createSandbox({ template })` | 91 ms | 147 ms |
-| an idle sandbox in your process (heap + ArrayBuffers) | 86 MiB | 86 MiB |
-| host `writeFile` 10 KiB / `list('/node_modules')` | 113 / 0.03 ms | 148 / 0.04 ms |
-| warm `exec`: empty file / pdf / docx / pptx / xlsx generator | 596 / 763 / 757 / 880 / 1 007 ms | 1 405 / 1 201 / 2 041 / 1 224 / 1 403 ms |
-| your process during one `exec` (pdf): peak over idle / longest event-loop stall | 406 MiB / 80 ms | 157 MiB / 122 ms |
-| 4 sandboxes running pdf at once, 10 rounds: `exec` median / max, workers' RSS peak | 1 657 / 1 999 ms, 2.4 GiB | 2 638 / 3 235 ms, 2.3 GiB |
-| 8 at once: the same | 2 931 / 3 551 ms, 4.3 GiB | 6 000 / 8 039 ms, 2.9 GiB |
-| smallest `memoryLimitMb` one run passes with (4 MiB steps): empty / pdf / docx / pptx / xlsx | 212 / 216 / 224 / 220 / 220 | 188 / 196 / 196 / 200 / 200 |
-| runs that lost their files, 100 each: at the default `memoryLimitMb`, empty / pdf / docx / pptx / xlsx | 0 / 0 / 0 / 0 / 0 | not run |
-| the same, empty / pdf / xlsx, at 224 / 256 (two series) / 320 / 384 | 0 / pdf 5, then 0 / 0 / 0 | not run |
+| | macOS | Linux (arm64 VM) | Linux x64 (WSL2) |
+|---|---|---|---|
+| artifact | 18.9 MiB | | 18.9 MiB |
+| `registerTemplate`, first / the same bytes again | 377 / 7 ms | 970 / 9 ms | 734–791 / 12–13 ms (3 processes) |
+| the template's budget (on top of `maxFsBytes`) | 97 433 506 (92.9 MiB) | | |
+| `createSandbox({ template })` | 91 ms | 147 ms | 154 [144–179–179] ms, n 15; 2nd process 151 |
+| an idle sandbox in your process (heap + ArrayBuffers) | 86 MiB | 86 MiB | 86.3 MiB |
+| host `writeFile` 10 KiB / `list('/node_modules')` | 113 / 0.03 ms | 148 / 0.04 ms | 170 [165–188] / 0.03 ms, n 15; 2nd 165 / 0.03 |
+| warm `exec`: empty file / pdf / docx / pptx / xlsx generator | 596 / 763 / 757 / 880 / 1 007 ms | 1 405 / 1 201 / 2 041 / 1 224 / 1 403 ms | 1 729 / 2 086 / 2 069 / 2 044 / 2 500 ms, n 15 each, p95 2 085 / 2 786 / 2 300 / 2 429 / 2 655; 2nd process 1 710 / 2 045 / 2 030 / 2 030 / (xlsx under load: discarded) |
+| your process during one `exec` (pdf): peak over idle / longest event-loop stall | 406 MiB / 80 ms | 157 MiB / 122 ms | 129 MiB / 214 ms |
+| 4 sandboxes running pdf at once, 10 rounds: `exec` median / max, workers' RSS peak | 1 657 / 1 999 ms, 2.4 GiB | 2 638 / 3 235 ms, 2.3 GiB | 5 070 [3 340–6 126–6 767] ms, n 40, workers 1.8 GiB, your process 1.5 GiB, 0 reruns, 0 lost (rest of the machine 0.9 cores) |
+| 8 at once: the same | 2 931 / 3 551 ms, 4.3 GiB | 6 000 / 8 039 ms, 2.9 GiB | 7 970 [5 267–9 989–10 391] and 8 602 [5 696–11 126–11 882] ms, n 80 each (rest of the machine 4.0 / 3.4 cores; 7 353 under the phase probe at 1.1), workers 3.5–4.1 GiB, your process 2.5 GiB, 0 reruns, 0 lost |
+| 4 / 8 at once running xlsx | | | 5 588 [4 136–6 592–6 889] ms, n 40 / 8 697 [5 979–11 380–12 665] and 8 638 [6 134–10 392–11 093] ms, n 80; workers 2.1 / 4.2 GiB, your process 1.4 / 2.2–2.3 GiB, 0 reruns, 0 lost |
+| your process's main thread: CPU per `exec` / event loop busy, alone; 8 at once | | | 0.95 s (empty) / 57–66 %; 0.91–0.98 s / 89–95 % |
+| smallest `memoryLimitMb` one run passes with (4 MiB steps): empty / pdf / docx / pptx / xlsx | 212 / 216 / 224 / 220 / 220 | 188 / 196 / 196 / 200 / 200 | 188 / 196 / 196 / 196 / 200 (one bisection) |
+| runs that lost their files, 100 each: at the default `memoryLimitMb`, empty / pdf / docx / pptx / xlsx | 0 / 0 / 0 / 0 / 0 | not run | not run (0 of the 1 040 concurrent runs above) |
+| the same, empty / pdf / xlsx, at 224 / 256 (two series) / 320 / 384 | 0 / pdf 5, then 0 / 0 / 0 | not run | not run |
+
+On Linux x64 the consumer's one thread sets these numbers: each `exec` costs it ~0.95 s of CPU
+(encoding the 87.5 MB state, writing it as base64, reading the end state back off the pipe, decoding
+it), so N at once take ≥ N × that per round; and every `exec` lands on a newly spawned worker, which
+compiles the guest bundle cold (~110 ms; backlog
+`distribution/isolate-host-worker-retires-after-each-template-run`). The isolate's own phases grow
+only 17–42 % at 8 at once (the phase breakdown, link above).
 
 Under concurrency some runs ran twice (all complete; `poolReruns()` counts them): the external
 review of PR #460 counted ~12 % reruns at 4–8 runs at once on macOS, from two causes, so `exec`
@@ -385,8 +399,8 @@ Corrections 2026-11-29), carried by `tests/pool-admission.test.ts` on the real w
 re-measured on macOS — and an `ENOBUFS` writing states to a worker, then swallowed (since: every
 stdin write is bytes, and a refused one ends the worker with its failure named, compat row «A
 request the worker's stdin refuses»). linux-x64 (WSL2, 20 CPUs, load 3–6,
-`--rounds 20`): 0 reruns of 160 at 8 at once and of 80 at 4, before the change and after it;
-`exec` median 7.6 / 5.2 s. Your process during 8 runs at once: 3.8–4.7 GiB on macOS (same review).
+`--rounds 20`, PR #488, 2026-11-29): 0 reruns of 160 at 8 at once and of 80 at 4, before the change
+and after it; `exec` median 7.6 / 5.2 s; this table's x64 column: 0 of 1 040. Your process during 8 runs at once: 3.8–4.7 GiB on macOS (same review).
 
 Deferred, so these numbers fall later without a change to this API: a template layer kept out of
 the sandbox's state (backlog `distribution/isolate-host-sandbox-template-layer`), a live isolate
