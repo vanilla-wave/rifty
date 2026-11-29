@@ -1,13 +1,28 @@
-import type { ParityCase } from '../../src/types.ts';
-
 /**
- * node:events unit E (backlog runtime-js/events-static-surface, parity max-listeners-warning): Node v24.16.0's
- * stdout, stable over 300 runs.
+ * node:events unit E (backlog runtime-js/events-static-surface, parity max-listeners-warning):
+ * Node's MaxListenersExceededWarning through `process.emitWarning` — the warning object, the
+ * `'warning'` event, symbol/`null` names, `setMaxListeners` validation. `node-cli-eval`: the
+ * guest's `process` is rifty's (the `cjs` kind runs it beside the host Node's). The stderr text is
+ * the Node test carrier's (`test-event-emitter-max-listeners-warning*.js`).
  */
+import type { NodeCliEvalInvocation, ParityCase } from '../../src/types.ts';
+
+const invocations: readonly NodeCliEvalInvocation[] = [
+  {
+    label: 'max-listeners-warning',
+    nodeArgv: [
+      '-e',
+      "const EE = require('events');\nconst log = (...a) => console.log(...a);\n// Node's default writer is a 'warning' listener: off, so stdout alone carries the rows.\nprocess.removeAllListeners('warning');\nprocess.on('warning', (w) => log('warning', w.name, w.message, w.emitter && w.emitter.constructor.name, String(w.type), w.count, w.code));\nclass PassThrough extends EE {}\nconst p = new PassThrough();\nfor (let i = 0; i < 11; i++) p.on('unpipe', () => {});\nconst s = new EE();\nfor (let i = 0; i < 11; i++) s.on(Symbol('sym'), () => {});\nconst sy = Symbol('one');\nfor (let i = 0; i < 11; i++) s.on(sy, () => {});\nconst n = new EE();\nfor (let i = 0; i < 11; i++) n.on(null, () => {});\nconst once = new EE();\nonce.setMaxListeners(1);\nonce.on('x', () => {}); once.on('x', () => {}); once.on('x', () => {});\nlog('max', once.getMaxListeners(), EE.defaultMaxListeners, new EE().getMaxListeners());\ntry { once.setMaxListeners(-1); } catch (e) { log(e.code, e.message); }\ntry { once.setMaxListeners('1'); } catch (e) { log(e.code, e.message); }\ntry { EE.defaultMaxListeners = NaN; } catch (e) { log(e.code, e.message); }\nconst z = new EE(); z.setMaxListeners(0); for (let i = 0; i < 20; i++) z.on('x', () => {});\nlog('static get/set', EE.getMaxListeners(once));\nEE.setMaxListeners(3, once);\nlog('after static set', once.getMaxListeners());\ntry { EE.setMaxListeners(1, {}); } catch (e) { log(e.code, e.message); }\ntry { EE.getMaxListeners({}); } catch (e) { log(e.code, e.message); }\nlog('sync end');\n",
+    ],
+  },
+];
+
 const c: ParityCase = {
-  code: "'use strict';\nconst EE = require('events');\nconst log = (...a) => console.log(...a);\nprocess.on('warning', (w) => log('warning', w.name, w.message, w.emitter && w.emitter.constructor.name, String(w.type), w.count, w.code));\nclass PassThrough extends EE {}\nconst p = new PassThrough();\nfor (let i = 0; i < 11; i++) p.on('unpipe', () => {});\nconst s = new EE();\nfor (let i = 0; i < 11; i++) s.on(Symbol('sym'), () => {});\nconst sy = Symbol('one');\nfor (let i = 0; i < 11; i++) s.on(sy, () => {});\nconst n = new EE();\nfor (let i = 0; i < 11; i++) n.on(null, () => {});\nconst once = new EE();\nonce.setMaxListeners(1);\nonce.on('x', () => {}); once.on('x', () => {}); once.on('x', () => {});\nlog('max', once.getMaxListeners(), EE.defaultMaxListeners, new EE().getMaxListeners());\ntry { once.setMaxListeners(-1); } catch (e) { log(e.code, e.message); }\ntry { once.setMaxListeners('1'); } catch (e) { log(e.code, e.message); }\ntry { EE.defaultMaxListeners = NaN; } catch (e) { log(e.code, e.message); }\nconst z = new EE(); z.setMaxListeners(0); for (let i = 0; i < 20; i++) z.on('x', () => {});\nlog('static get/set', EE.getMaxListeners(once));\nEE.setMaxListeners(3, once);\nlog('after static set', once.getMaxListeners());\ntry { EE.setMaxListeners(1, {}); } catch (e) { log(e.code, e.message); }\ntry { EE.getMaxListeners({}); } catch (e) { log(e.code, e.message); }\nlog('sync end');\n",
-  expected:
-    'max 1 10 10\nERR_OUT_OF_RANGE The value of "setMaxListeners" is out of range. It must be >= 0. Received -1\nERR_INVALID_ARG_TYPE The "setMaxListeners" argument must be of type number. Received type string (\'1\')\nERR_OUT_OF_RANGE The value of "defaultMaxListeners" is out of range. It must be >= 0. Received NaN\nstatic get/set 1\nafter static set 3\nERR_INVALID_ARG_TYPE The "eventTargets" argument must be an instance of EventEmitter or EventTarget. Received an instance of Object\nERR_INVALID_ARG_TYPE The "emitter" argument must be an instance of EventEmitter or EventTarget. Received an instance of Object\nsync end\nwarning MaxListenersExceededWarning Possible EventEmitter memory leak detected. 11 unpipe listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit PassThrough unpipe 11 undefined\nwarning MaxListenersExceededWarning Possible EventEmitter memory leak detected. 11 Symbol(one) listeners added to [EventEmitter]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit EventEmitter Symbol(one) 11 undefined\nwarning MaxListenersExceededWarning Possible EventEmitter memory leak detected. 11 null listeners added to [EventEmitter]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit EventEmitter null 11 undefined\nwarning MaxListenersExceededWarning Possible EventEmitter memory leak detected. 2 x listeners added to [EventEmitter]. MaxListeners is 1. Use emitter.setMaxListeners() to increase limit EventEmitter x 2 undefined\n',
+  kind: 'node-cli-eval',
+  code: '',
+  cwd: '/',
+  expectedPhysicalWorkers: invocations.length,
+  nodeCliEval: { sequential: invocations },
 };
 
 export default c;

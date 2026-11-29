@@ -35,6 +35,15 @@
       "changes": "lib/url.js, lib/querystring.js, lib/internal/{querystring,constants}.js and the internal/url protocol sets bundled and minified by esbuild, tools/publishing/generate-url-legacy.mjs",
       "sourcesKey": "node"
     },
+    "packages/io/src/events/generated": {
+      "files": ["node-events.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT",
+      "licenseFiles": ["packages/io/src/events/generated/node.LICENSE"],
+      "changes": "lib/events.js and lib/internal/{assert,events/abort_listener,events/symbols,fixed_queue}.js whole, the statements read of lib/internal/{errors,validators,util,util/inspect}.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified), tools/publishing/generate-node-events.mjs",
+      "sourcesKey": "node"
+    },
     "packages/isolate-guest/src/guest/node-blob/generated": {
       "files": ["node-blob.js", "node.LICENSE"],
       "name": "node",

@@ -318,10 +318,11 @@ function formatObject(
 ): string {
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
-  if (depth > maxDepth) return '[Object]';
-  context.ancestors.add(obj);
   const keys = Object.keys(obj);
   const name = constructorNameOf(obj);
+  // Node `formatRaw`: a key-less object prints whole at any depth; past it, `getCtxName` names it.
+  if (depth > maxDepth && keys.length > 0) return `[${name !== '' ? name : 'Object'}]`;
+  context.ancestors.add(obj);
   const ctor = name !== 'Object' ? name : '';
   const items = keys.slice(0, MAX_OBJECT_KEYS).map((k) => {
     const descriptor = getOwnPropertyDescriptorPrimordial(obj, k);

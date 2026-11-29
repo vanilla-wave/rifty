@@ -4,7 +4,7 @@
  * Per ADR-0012, this package owns the Node-compatible primitives consumed by
  * `@riftydev/runtime-js`, `@riftydev/kernel`, and `@riftydev/net`:
  *   - `NotImplementedError` for loud, structured "not yet" stubs.
- *   - `EventEmitter` (full Node-compatible) + `once()` promise helper.
+ *   - `EventEmitter`: Node v24.16.0's `lib/events.js`, generated (`events/`).
  *   - `Buffer` factory + per-instance method patching.
  *   - Stream primitives: `Readable`, `Writable`, `Duplex`, `Transform`,
  *     `PassThrough`, plus `pipeline` and `finished` helpers.
@@ -19,7 +19,13 @@
  */
 
 export { NotImplementedError } from './errors.ts';
-export { EventEmitter, once, captureEventEmitterListenerScope } from './event-emitter.ts';
+export {
+  EventEmitter,
+  captureEventEmitterListenerScope,
+  kEnhanceStackBeforeInspector,
+  retireEventEmitterListeners,
+} from './event-emitter.ts';
+export { bindNodeEventTarget, bindNodeEventsUtil, nodeEventsModule } from './events/bindings.ts';
 export {
   Buffer,
   getInspectMaxBytes,

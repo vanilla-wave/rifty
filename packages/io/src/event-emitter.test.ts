@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { EventEmitter, once } from './event-emitter.ts';
+import { EventEmitter } from './event-emitter.ts';
+
+const { once } = EventEmitter;
 
 describe('EventEmitter.listeners vs rawListeners', () => {
   it('listeners() returns unwrapped originals for once()', () => {
@@ -102,9 +104,8 @@ describe("EventEmitter 'newListener' meta-event", () => {
     ee.prependOnceListener('foo', handler);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.[0]).toBe('foo');
-    // The wrapper is registered, but it carries `.listener` pointing at the
-    // original handler — same shape Node passes to the newListener hook.
-    expect((seen[0]?.[1] as { listener?: typeof handler }).listener).toBe(handler);
+    // Node passes the original, not the wrapper (events.js `listener.listener ?? listener`).
+    expect(seen[0]?.[1]).toBe(handler);
   });
 
   it('does not re-emit when adding a `newListener` handler itself', () => {

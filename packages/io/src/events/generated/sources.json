@@ -1,0 +1,111 @@
+{
+  "node": "v24.16.0",
+  "esbuild": "0.28.0",
+  "sha256": "4c549f34897e6dd46d6de8d14067b0a28f2182dbb2628d42ef15ba7a94a872a9",
+  "sources": {
+    "lib/events.js": "113b0cd4b1c81c909022c572525ae844136a746dd26e2b7e4a3161841e744281",
+    "lib/internal/events/abort_listener.js": "349abf5f54373518279092b802faa3ce9687d1e63cf81255290406c4a1c0302e",
+    "lib/internal/fixed_queue.js": "7835f56dd55679da79eb676af0daa57fd23a87e811a2fce709965a83311bb74c",
+    "lib/internal/events/symbols.js": "eff49f22c59c0d97da42fe6834dcc8a482b4892b701185baed81050270e441e3",
+    "lib/internal/errors.js": "3aec99056e74bbe3d64e89b05bda6ca49e56c9a5b5b2a5a75f2a5b67f42c1ca1",
+    "lib/internal/validators.js": "b01b3b0ce9919f157ec0b193bb2cf72ccb1a708cc8c3786acff8afb1287a4f46",
+    "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
+    "lib/internal/util/inspect.js": "4df57a8b8c0a2db3fdd448a3fc8452ec1e93362287ff1cb1f573880b8d4e3b37",
+    "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807",
+    "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+  },
+  "modules": {
+    "events": "whole",
+    "internal/assert": "whole",
+    "internal/errors": "selected",
+    "internal/events/abort_listener": "whole",
+    "internal/events/symbols": "whole",
+    "internal/fixed_queue": "whole",
+    "internal/util": "selected",
+    "internal/util/inspect": "selected",
+    "internal/validators": "selected"
+  },
+  "bindings": {
+    "async_hooks": [
+      "AsyncResource"
+    ],
+    "buffer": [
+      "Buffer"
+    ],
+    "internal/event_target": [
+      "isEventTarget",
+      "kEvents",
+      "kResistStopPropagation"
+    ],
+    "internal/process/task_queues": [
+      "queueMicrotask"
+    ],
+    "internal/v8/startup_snapshot": [
+      "namespace"
+    ],
+    "util": [
+      "format",
+      "inspect"
+    ]
+  },
+  "internalBindings": [],
+  "hostGlobals": [
+    "Infinity",
+    "arguments",
+    "undefined"
+  ],
+  "primordials": [
+    "Array",
+    "ArrayIsArray",
+    "ArrayPrototypeFill",
+    "ArrayPrototypeIncludes",
+    "ArrayPrototypeIndexOf",
+    "ArrayPrototypeJoin",
+    "ArrayPrototypePop",
+    "ArrayPrototypePush",
+    "ArrayPrototypeSlice",
+    "ArrayPrototypeSplice",
+    "ArrayPrototypeUnshift",
+    "AsyncIteratorPrototype",
+    "Boolean",
+    "Error",
+    "ErrorCaptureStackTrace",
+    "FunctionPrototypeBind",
+    "JSONStringify",
+    "MathAbs",
+    "MathMin",
+    "NumberIsInteger",
+    "NumberIsNaN",
+    "NumberMAX_SAFE_INTEGER",
+    "NumberMIN_SAFE_INTEGER",
+    "ObjectAssign",
+    "ObjectDefineProperties",
+    "ObjectDefineProperty",
+    "ObjectFreeze",
+    "ObjectGetOwnPropertyDescriptor",
+    "ObjectGetPrototypeOf",
+    "ObjectIsExtensible",
+    "ObjectPrototypeHasOwnProperty",
+    "ObjectSetPrototypeOf",
+    "Promise",
+    "PromiseReject",
+    "PromiseResolve",
+    "RangeError",
+    "ReflectApply",
+    "ReflectOwnKeys",
+    "RegExpPrototypeExec",
+    "SafeMap",
+    "String",
+    "StringPrototypeEndsWith",
+    "StringPrototypeIncludes",
+    "StringPrototypeIndexOf",
+    "StringPrototypeSlice",
+    "StringPrototypeSplit",
+    "StringPrototypeToLowerCase",
+    "Symbol",
+    "SymbolAsyncIterator",
+    "SymbolDispose",
+    "SymbolFor",
+    "TypeError"
+  ]
+}
