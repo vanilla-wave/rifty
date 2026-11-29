@@ -202,6 +202,89 @@ const rows = [
       ac.abort();
     },
   ],
+  // Edge rows from the review of the (C) prototype (2026-11-29).
+  [
+    'a listener re-added after its {signal} removed it, then removed',
+    (L) => {
+      const t = new EventTarget();
+      let n = 0;
+      const f = () => n++;
+      const ac = new AbortController();
+      t.addEventListener('x', f, { signal: ac.signal });
+      ac.abort();
+      t.addEventListener('x', f);
+      t.removeEventListener('x', f);
+      t.dispatchEvent(ev());
+      L.push(`calls=${n}`);
+    },
+  ],
+  [
+    'one Event dispatched twice: a stopper, then resisting R',
+    (L, al) => {
+      const t = new EventTarget();
+      t.addEventListener('x', (e) => e.stopImmediatePropagation());
+      t.addEventListener('x', () => L.push('R'), resistOpts(al));
+      const e = ev();
+      t.dispatchEvent(e);
+      t.dispatchEvent(e);
+      L.push('done');
+    },
+  ],
+  [
+    'resisting R added between two dispatches of one Event, stopped',
+    (L, al) => {
+      const t = new EventTarget();
+      t.addEventListener('x', (e) => e.stopImmediatePropagation());
+      const e = ev();
+      t.dispatchEvent(e);
+      t.addEventListener('x', () => L.push('R2'), resistOpts(al));
+      t.dispatchEvent(e);
+      L.push('done');
+    },
+  ],
+  [
+    'resisting plain R then resisting capture R after a stopper',
+    (L, al) => {
+      const t = new EventTarget();
+      t.addEventListener('x', (e) => e.stopImmediatePropagation());
+      t.addEventListener('x', () => L.push('plainR'), resistOpts(al));
+      t.addEventListener('x', () => L.push('capR'), resistOpts(al, { capture: true }));
+      t.dispatchEvent(ev());
+      L.push('done');
+    },
+  ],
+  [
+    'event A stopped from a nested dispatch of event B, then resisting R on A',
+    (L, al) => {
+      const a = new EventTarget();
+      const b = new EventTarget();
+      let evA;
+      b.addEventListener('y', () => evA.stopImmediatePropagation());
+      a.addEventListener('x', (e) => {
+        evA = e;
+        b.dispatchEvent(ev('y'));
+        L.push('L1 rest');
+      });
+      a.addEventListener('x', () => L.push('R'), resistOpts(al));
+      a.dispatchEvent(ev());
+    },
+  ],
+  [
+    '1000 listeners removed by their {signal}, alive after gc',
+    async (L, al) => {
+      const t = new EventTarget();
+      const refs = [];
+      for (let i = 0; i < 1000; i++) {
+        const ac = new AbortController();
+        const f = () => {};
+        refs.push(new WeakRef(f));
+        t.addEventListener('x', f, { signal: ac.signal });
+        ac.abort();
+      }
+      await al.gc();
+      L.push(`alive=${refs.filter((r) => r.deref() !== undefined).length}`);
+    },
+  ],
   [
     'weak resisting listener, owner dropped, after gc',
     async (L, al) => {

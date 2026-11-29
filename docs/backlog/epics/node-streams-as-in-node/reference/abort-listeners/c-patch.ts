@@ -54,13 +54,26 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
   const weak = Symbol('kWeak');
 
   const registry = new WeakMap<EventTarget, Map<string, Entry[]>>();
-  /** Per event: the entries already called, and the entry during which it was stopped. */
-  const ran = new WeakMap<Event, Set<Entry>>();
-  const stoppedBy = new WeakMap<Event, Entry | null>();
-  /** Per event: the sequence number when its first wrapper ran (listeners added later are not called). */
-  const startSeq = new WeakMap<Event, number>();
+  /**
+   * Per event, for its current dispatch: the entries called, the entry during which it was stopped
+   * (`undefined`: not stopped), the sequence number when the dispatch was first seen (listeners added
+   * later are not called). A new dispatch of the same Event resets it (`state`).
+   */
+  interface State {
+    ran: Set<Entry>;
+    stoppedBy: Entry | null | undefined;
+    start: number;
+  }
+  const states = new WeakMap<Event, State>();
+  const cancelBubble = getDescriptor(EP, 'cancelBubble')?.get as (this: Event) => boolean;
+  const fresh = (event: Event): State => {
+    const s: State = { ran: new Set(), stoppedBy: undefined, start: seq };
+    states.set(event, s);
+    return s;
+  };
   const owners = new WeakMap<object, unknown[]>();
-  const stack: Entry[] = [];
+  /** Wrappers running, innermost last, with the event each runs for (nested dispatches). */
+  const stack: { e: Entry; event: Event }[] = [];
   let seq = 0;
   const finalizer = new FinalizationRegistry<{ t: WeakRef<EventTarget>; e: Entry }>(({ t, e }) => {
     const target = t.deref();
@@ -104,24 +117,20 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
       apply(h, cb, [event]);
     }
   };
-  /** Resisting entries on the event's current target not yet called, in at-target dispatch order. */
-  const pending = (event: Event): Entry[] => {
+  /**
+   * Resisting entries on the event's current target not yet called, in registration order (Chromium's
+   * at-target order on a standalone target, measured: `et.cjs`; Node's order).
+   */
+  const pending = (event: Event, state: State): Entry[] => {
     const target = apply(currentTarget, event, []);
     const entries = target ? list(target, event.type, false) : undefined;
     if (entries === undefined) return [];
-    const done = ran.get(event);
-    const start = startSeq.get(event) ?? seq;
-    const ok = (e: Entry) => e.resist && live(e) && !done?.has(e) && e.seq <= start;
-    // At target the host calls capture listeners first (Chromium ≥ 89), then the others.
-    return [
-      ...entries.filter((e) => e.capture && ok(e)),
-      ...entries.filter((e) => !e.capture && ok(e)),
-    ];
+    return entries.filter((e) => e.resist && live(e) && !state.ran.has(e) && e.seq <= state.start);
   };
-  const runRescue = (event: Event, self: unknown): void => {
-    for (const r of pending(event)) {
+  const runRescue = (event: Event, self: unknown, state: State): void => {
+    for (const r of pending(event, state)) {
       if (!live(r)) continue;
-      ran.get(event)?.add(r) ?? ran.set(event, new Set([r]));
+      state.ran.add(r);
       if (r.once) drop(r, r.target);
       try {
         invoke(r, self, event);
@@ -133,17 +142,22 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
   const makeWrapper = (e: Entry) =>
     function (this: unknown, event: Event): void {
       if (!live(e)) return;
-      if (!startSeq.has(event)) startSeq.set(event, seq);
-      const done = ran.get(event);
-      if (done === undefined) ran.set(event, new Set([e]));
-      else done.add(e);
+      let state = states.get(event);
+      // This entry already ran for this Event, or its stop flag was cleared: a new dispatch.
+      if (
+        state === undefined ||
+        state.ran.has(e) ||
+        (state.stoppedBy !== undefined && !apply(cancelBubble, event, []))
+      )
+        state = fresh(event);
+      state.ran.add(e);
       if (e.once) drop(e, e.target);
-      stack.push(e);
+      stack.push({ e, event });
       try {
         invoke(e, this, event);
       } finally {
         stack.pop();
-        if (mode === 'full' && stoppedBy.get(event) === e) runRescue(event, this);
+        if (mode === 'full' && state.stoppedBy === e) runRescue(event, this, state);
       }
     };
 
@@ -198,6 +212,13 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
       apply(nativeAdd, this, [t, e.wrapper, nativeOptions]);
       if (signal !== undefined && apply(signalAborted, signal as AbortSignal, [])) return;
       list(this, t, true)?.push(e);
+      // The host drops the wrapper when `signal` aborts; the registry follows, resisting a guest stop.
+      if (signal !== undefined)
+        apply(patched.addEventListener, signal, [
+          'abort',
+          () => drop(e, e.target),
+          { once: true, [resist]: true },
+        ]);
       if (isWeak) {
         const held = owners.get(owner as object);
         if (held === undefined) owners.set(owner as object, [listener]);
@@ -215,19 +236,30 @@ export function installCPatch(mode: 'full' | 'lite'): CPatch {
           : Boolean(options);
       const entries =
         typeof type === 'symbol' || listener == null ? undefined : list(this, `${type}`, false);
-      const e = entries?.find((x) => deref(x) === listener && x.capture === capture);
+      const e = entries?.find((x) => live(x) && deref(x) === listener && x.capture === capture);
       if (e === undefined) return apply(nativeRemove, this, args);
       drop(e, this);
     },
   };
   const stop = {
     stopImmediatePropagation(this: Event): void {
+      const wasStopped = apply(cancelBubble, this, []);
       apply(nativeStop, this, []);
-      if (stoppedBy.has(this) || apply(eventPhase, this, []) === 0) return;
-      const by = stack.length > 0 ? (stack[stack.length - 1] as Entry) : null;
-      stoppedBy.set(this, by);
+      if (apply(eventPhase, this, []) === 0) return;
+      let state = states.get(this);
+      // Stopped in an earlier dispatch of this Event (the host clears the flag at its end): new one.
+      if (state === undefined || (state.stoppedBy !== undefined && !wasStopped))
+        state = fresh(this);
+      if (state.stoppedBy !== undefined) return;
+      let by: Entry | null = null;
+      for (let i = stack.length - 1; i >= 0; i--)
+        if (stack[i]?.event === this) {
+          by = (stack[i] as { e: Entry }).e;
+          break;
+        }
+      state.stoppedBy = by;
       // A stopping listener the patch did not wrap (lite, or added before the patch): rescue now.
-      if (mode === 'lite' || by === null) runRescue(this, apply(currentTarget, this, []));
+      if (mode === 'lite' || by === null) runRescue(this, apply(currentTarget, this, []), state);
     },
   };
   const keep = (proto: object, key: string, value: unknown) =>

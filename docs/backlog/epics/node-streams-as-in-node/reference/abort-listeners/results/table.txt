@@ -1,4 +1,4 @@
-# runs.jsonl: 73 runs; Node v24.16.0; core origin/t3/stream-core-node-sources-unwired 7c774e383b6c89a1e3e026a75e7d1a8434e0104e
+# runs.jsonl: 49 runs; Node v24.16.0; core origin/t3/stream-core-node-sources-unwired 7c774e383b6c89a1e3e026a75e7d1a8434e0104e
 # 108 coi page today: Error: page.evaluate: RangeError: WebAssembly.Compile is disallowed on the main thread, if the buffer size is larger than 4KB. Use WebAssembly.compile, or compile on a worker thread.
 # 108 coi worker today:  floor shim: Symbol.dispose Symbol.asyncDispose Promise.withResolvers
 # 108 coi page A: Error: page.evaluate: RangeError: WebAssembly.Compile is disallowed on the main thread, if the buffer size is larger than 4KB. Use WebAssembly.compile, or compile on a worker thread.
@@ -108,25 +108,25 @@ node: guest sees destroyed=false
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
 108 nocoi worker | today: threw TypeError: pipeline: argument must be a stream (index 2 received a non-stream value) | A: = | B: = | C: = | Cl: = | D: =
 ### listeners left on the signal after 10000 completed reduce({signal})
-node: listeners=10000,after gc listeners=0,heap +951KiB
-148 coi page | today: listeners=0,after gc listeners=0,heap +148KiB | A: listeners=10000,after gc listeners=10000,heap +15379KiB | B: listeners=10000,after gc listeners=10000,heap +15374KiB | C: = (listeners=10000,after gc listeners=0,heap +245KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +239KiB) | D: = (listeners=10000,after gc listeners=0,heap +438KiB)
-148 coi worker | today: listeners=0,after gc listeners=0,heap +131KiB | A: listeners=10000,after gc listeners=10000,heap +15365KiB | B: listeners=10000,after gc listeners=10000,heap +15358KiB | C: = (listeners=10000,after gc listeners=0,heap +228KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +228KiB) | D: = (listeners=10000,after gc listeners=0,heap +437KiB)
-148 nocoi page | today: listeners=0,after gc listeners=0,heap +146KiB | A: listeners=10000,after gc listeners=10000,heap +15377KiB | B: listeners=10000,after gc listeners=10000,heap +15372KiB | C: = (listeners=10000,after gc listeners=0,heap +245KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +241KiB) | D: = (listeners=10000,after gc listeners=0,heap +440KiB)
-148 nocoi worker | today: listeners=0,after gc listeners=0,heap +131KiB | A: listeners=10000,after gc listeners=10000,heap +15367KiB | B: listeners=10000,after gc listeners=10000,heap +15360KiB | C: = (listeners=10000,after gc listeners=0,heap +228KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +228KiB) | D: = (listeners=10000,after gc listeners=0,heap +434KiB)
+node: listeners=10000,after gc listeners=0,heap +968KiB
+148 coi page | today: listeners=0,after gc listeners=0,heap +145KiB | A: listeners=10000,after gc listeners=10000,heap +15379KiB | B: listeners=10000,after gc listeners=10000,heap +15374KiB | C: = (listeners=10000,after gc listeners=0,heap +244KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +240KiB) | D: = (listeners=10000,after gc listeners=0,heap +438KiB)
+148 coi worker | today: listeners=0,after gc listeners=0,heap +130KiB | A: listeners=10000,after gc listeners=10000,heap +15364KiB | B: listeners=10000,after gc listeners=10000,heap +15362KiB | C: = (listeners=10000,after gc listeners=0,heap +228KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +229KiB) | D: = (listeners=10000,after gc listeners=0,heap +437KiB)
+148 nocoi page | today: listeners=0,after gc listeners=0,heap +146KiB | A: listeners=10000,after gc listeners=10000,heap +15380KiB | B: listeners=10000,after gc listeners=10000,heap +15372KiB | C: = (listeners=10000,after gc listeners=0,heap +244KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +241KiB) | D: = (listeners=10000,after gc listeners=0,heap +438KiB)
+148 nocoi worker | today: listeners=0,after gc listeners=0,heap +133KiB | A: listeners=10000,after gc listeners=10000,heap +15364KiB | B: listeners=10000,after gc listeners=10000,heap +15357KiB | C: = (listeners=10000,after gc listeners=0,heap +228KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +230KiB) | D: = (listeners=10000,after gc listeners=0,heap +437KiB)
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 coi worker | today: listeners=0,after gc listeners=0,heap +165KiB | A: listeners=10000,after gc listeners=10000,heap +17433KiB | B: listeners=10000,after gc listeners=10000,heap +17444KiB | C: = (listeners=10000,after gc listeners=0,heap +358KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +358KiB) | D: = (listeners=10000,after gc listeners=0,heap +464KiB)
+108 coi worker | today: listeners=0,after gc listeners=0,heap +167KiB | A: listeners=10000,after gc listeners=10000,heap +17444KiB | B: listeners=10000,after gc listeners=10000,heap +17436KiB | C: = (listeners=10000,after gc listeners=0,heap +350KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +359KiB) | D: = (listeners=10000,after gc listeners=0,heap +470KiB)
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 nocoi worker | today: listeners=0,after gc listeners=0,heap +191KiB | A: listeners=10000,after gc listeners=10000,heap +17434KiB | B: listeners=10000,after gc listeners=10000,heap +17413KiB | C: = (listeners=10000,after gc listeners=0,heap +356KiB) | Cl: = (listeners=10000,after gc listeners=0,heap +359KiB) | D: = (listeners=10000,after gc listeners=0,heap +466KiB)
+108 nocoi worker | today: listeners=0,after gc listeners=0,heap +166KiB | A: listeners=10000,after gc listeners=10000,heap +17436KiB | B: listeners=10000,after gc listeners=10000,heap +17439KiB | C: listeners=0,after gc listeners=0,heap +351KiB | Cl: = (listeners=10000,after gc listeners=0,heap +359KiB) | D: = (listeners=10000,after gc listeners=0,heap +468KiB)
 ### listeners left on the signal after 40000 completed finished(r, {signal})
-node: listeners=0,heap +64KiB
-148 coi page | today: no settle in 60s | A: = (listeners=0,heap +29KiB) | B: = (listeners=0,heap +178KiB) | C: = (listeners=0,heap +31KiB) | Cl: = (listeners=0,heap +45KiB) | D: = (listeners=0,heap +39KiB)
-148 coi worker | today: no settle in 60s | A: = (listeners=0,heap +27KiB) | B: = (listeners=0,heap +31KiB) | C: = (listeners=0,heap +26KiB) | Cl: = (listeners=0,heap +40KiB) | D: = (listeners=0,heap +43KiB)
-148 nocoi page | today: no settle in 60s | A: = (listeners=0,heap +29KiB) | B: = (listeners=0,heap +31KiB) | C: = (listeners=0,heap +32KiB) | Cl: = (listeners=0,heap +46KiB) | D: = (listeners=0,heap +43KiB)
-148 nocoi worker | today: no settle in 60s | A: = (listeners=0,heap +27KiB) | B: = (listeners=0,heap +31KiB) | C: = (listeners=0,heap +26KiB) | Cl: = (listeners=0,heap +40KiB) | D: = (listeners=0,heap +46KiB)
+node: listeners=0,heap +58KiB
+148 coi page | today: no settle in 60s | A: = (listeners=0,heap +29KiB) | B: = (listeners=0,heap +33KiB) | C: = (listeners=0,heap +32KiB) | Cl: = (listeners=0,heap +45KiB) | D: = (listeners=0,heap +40KiB)
+148 coi worker | today: no settle in 60s | A: = (listeners=0,heap +27KiB) | B: = (listeners=0,heap +31KiB) | C: = (listeners=0,heap +27KiB) | Cl: = (listeners=0,heap +40KiB) | D: = (listeners=0,heap +42KiB)
+148 nocoi page | today: no settle in 60s | A: = (listeners=0,heap +30KiB) | B: = (listeners=0,heap +34KiB) | C: = (listeners=0,heap +32KiB) | Cl: = (listeners=0,heap +46KiB) | D: = (listeners=0,heap +41KiB)
+148 nocoi worker | today: no settle in 60s | A: = (listeners=0,heap +27KiB) | B: = (listeners=0,heap +31KiB) | C: = (listeners=0,heap +27KiB) | Cl: = (listeners=0,heap +41KiB) | D: = (listeners=0,heap +47KiB)
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 coi worker | today: no settle in 60s | A: = (listeners=0,heap +47KiB) | B: = (listeners=0,heap +50KiB) | C: = (listeners=0,heap +-144KiB) | Cl: = (listeners=0,heap +-123KiB) | D: = (listeners=0,heap +55KiB)
+108 coi worker | today: no settle in 60s | A: = (listeners=0,heap +49KiB) | B: = (listeners=0,heap +51KiB) | C: = (listeners=0,heap +-136KiB) | Cl: = (listeners=0,heap +-116KiB) | D: = (listeners=0,heap +51KiB)
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 nocoi worker | today: no settle in 60s | A: = (listeners=0,heap +46KiB) | B: = (listeners=0,heap +49KiB) | C: = (listeners=0,heap +-146KiB) | Cl: = (listeners=0,heap +-122KiB) | D: = (listeners=0,heap +59KiB)
+108 nocoi worker | today: no settle in 60s | A: = (listeners=0,heap +47KiB) | B: = (listeners=0,heap +52KiB) | C: = (listeners=0,heap +-116KiB) | Cl: = (listeners=0,heap +-136KiB) | D: = (listeners=0,heap +54KiB)
 ### uncaught Uncaught TypeError: cb is not a function
 node: (no line)
 148 coi page | today:  | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
@@ -299,6 +299,66 @@ node: type=abort trusted=true phase=2 target=true cancelable=false
 108 coi worker | today: = | A: = | B: = | C: = | Cl: = | D: =
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
 108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | D: =
+### a listener re-added after its {signal} removed it, then removed
+node: calls=0
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | D: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | D: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | D: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | D: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 coi worker | today: = | A: = | B: = | C: = | Cl: = | D: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | D: =
+### one Event dispatched twice: a stopper, then resisting R
+node: R,R,done
+148 coi page | today: done | A: done | B: done | C: R,done | Cl: R,done | D: =
+148 coi worker | today: done | A: done | B: done | C: R,done | Cl: R,done | D: =
+148 nocoi page | today: done | A: done | B: done | C: R,done | Cl: R,done | D: =
+148 nocoi worker | today: done | A: done | B: done | C: R,done | Cl: R,done | D: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 coi worker | today: done | A: done | B: done | C: R,done | Cl: R,done | D: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 nocoi worker | today: done | A: done | B: done | C: R,done | Cl: R,done | D: =
+### resisting R added between two dispatches of one Event, stopped
+node: R2,done
+148 coi page | today: done | A: done | B: done | C: done | Cl: done | D: =
+148 coi worker | today: done | A: done | B: done | C: done | Cl: done | D: =
+148 nocoi page | today: done | A: done | B: done | C: done | Cl: done | D: =
+148 nocoi worker | today: done | A: done | B: done | C: done | Cl: done | D: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 coi worker | today: done | A: done | B: done | C: done | Cl: done | D: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 nocoi worker | today: done | A: done | B: done | C: done | Cl: done | D: =
+### resisting plain R then resisting capture R after a stopper
+node: plainR,capR,done
+148 coi page | today: done | A: done | B: done | C: = | Cl: = | D: =
+148 coi worker | today: done | A: done | B: done | C: = | Cl: = | D: =
+148 nocoi page | today: done | A: done | B: done | C: = | Cl: = | D: =
+148 nocoi worker | today: done | A: done | B: done | C: = | Cl: = | D: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 coi worker | today: done | A: done | B: done | C: = | Cl: = | D: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 nocoi worker | today: done | A: done | B: done | C: = | Cl: = | D: =
+### event A stopped from a nested dispatch of event B, then resisting R on A
+node: L1 rest,R
+148 coi page | today: L1 rest | A: L1 rest | B: L1 rest | C: = | Cl: R,L1 rest | D: =
+148 coi worker | today: L1 rest | A: L1 rest | B: L1 rest | C: = | Cl: R,L1 rest | D: =
+148 nocoi page | today: L1 rest | A: L1 rest | B: L1 rest | C: = | Cl: R,L1 rest | D: =
+148 nocoi worker | today: L1 rest | A: L1 rest | B: L1 rest | C: = | Cl: R,L1 rest | D: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 coi worker | today: L1 rest | A: L1 rest | B: L1 rest | C: = | Cl: R,L1 rest | D: =
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 nocoi worker | today: L1 rest | A: L1 rest | B: L1 rest | C: = | Cl: R,L1 rest | D: =
+### 1000 listeners removed by their {signal}, alive after gc
+node: alive=0
+148 coi page | today: = | A: = | B: = | C: = | Cl: = | D: =
+148 coi worker | today: = | A: = | B: = | C: = | Cl: = | D: =
+148 nocoi page | today: = | A: = | B: = | C: = | Cl: = | D: =
+148 nocoi worker | today: = | A: = | B: = | C: = | Cl: = | D: =
+108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 coi worker | today: alive=1 | A: alive=1 | B: alive=1 | C: alive=1 | Cl: alive=1 | D: alive=1
+108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
+108 nocoi worker | today: alive=1 | A: alive=1 | B: alive=1 | C: alive=1 | Cl: alive=1 | D: alive=1
 ### weak resisting listener, owner dropped, after gc
 node: listeners=1,after gc listeners=0
 148 coi page | today: listeners=1,after gc listeners=1,R | A: listeners=1,after gc listeners=1,R | B: listeners=1,after gc listeners=1,R | C: = | Cl: = | D: =
@@ -668,40 +728,40 @@ node: rejected ABORT_ERR
 
 ## bench.cjs
 ### add+remove, plain
-node: 341
-148 coi page | today: 595 | A: 260 | B: 216 | C: 641 | Cl: 305 | D: 192
-148 coi worker | today: 399 | A: 231 | B: 208 | C: 764 | Cl: 329 | D: 220
-148 nocoi page | today: 790 | A: 665 | B: 540 | C: 5740 | Cl: 300 | D: 190
-148 nocoi worker | today: 515 | A: 405 | B: 270 | C: 1140 | Cl: 335 | D: 295
+node: 216
+148 coi page | today: 334 | A: 248 | B: 280 | C: 943 | Cl: 330 | D: 218
+148 coi worker | today: 509 | A: 221 | B: 240 | C: 1037 | Cl: 309 | D: 179
+148 nocoi page | today: 385 | A: 230 | B: 220 | C: 770 | Cl: 360 | D: 165
+148 nocoi worker | today: 340 | A: 240 | B: 220 | C: 715 | Cl: 300 | D: 170
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 coi worker | today: 812 | A: 745 | B: 830 | C: 1444 | Cl: 882 | D: 246
+108 coi worker | today: 767 | A: 759 | B: 778 | C: 1384 | Cl: 791 | D: 238
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 nocoi worker | today: 5535 | A: 920 | B: 1005 | C: 1790 | Cl: 755 | D: 345
+108 nocoi worker | today: 825 | A: 775 | B: 800 | C: 1395 | Cl: 890 | D: 255
 ### add+remove, core options (once, resist)
-node: 350
-148 coi page | today: 671 | A: 529 | B: 386 | C: 916 | Cl: 989 | D: 241
-148 coi worker | today: 436 | A: 542 | B: 410 | C: 804 | Cl: 815 | D: 377
-148 nocoi page | today: 755 | A: 4110 | B: 635 | C: 1310 | Cl: 3425 | D: 235
-148 nocoi worker | today: 710 | A: 605 | B: 550 | C: 1145 | Cl: 955 | D: 295
+node: 302
+148 coi page | today: 597 | A: 451 | B: 457 | C: 909 | Cl: 962 | D: 303
+148 coi worker | today: 738 | A: 446 | B: 428 | C: 755 | Cl: 983 | D: 245
+148 nocoi page | today: 525 | A: 395 | B: 430 | C: 660 | Cl: 835 | D: 240
+148 nocoi worker | today: 550 | A: 415 | B: 375 | C: 715 | Cl: 845 | D: 235
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 coi worker | today: 1241 | A: 1249 | B: 1106 | C: 1511 | Cl: 1668 | D: 335
+108 coi worker | today: 1167 | A: 1036 | B: 1106 | C: 1466 | Cl: 1748 | D: 328
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 nocoi worker | today: 1470 | A: 1435 | B: 1415 | C: 2115 | Cl: 1800 | D: 380
+108 nocoi worker | today: 1380 | A: 1070 | B: 1235 | C: 1500 | Cl: 1705 | D: 325
 ### new controller, guest + core listener, abort()
-node: 6793
-148 coi page | today: 7368 | A: 6149 | B: 6581 | C: 9528 | Cl: 7638 | D: 1876
-148 coi worker | today: 6424 | A: 6853 | B: 5940 | C: 10832 | Cl: 12588 | D: 1910
-148 nocoi page | today: 10115 | A: 10435 | B: 7515 | C: 18315 | Cl: 10005 | D: 1655
-148 nocoi worker | today: 8200 | A: 8910 | B: 6140 | C: 13060 | Cl: 15405 | D: 1795
+node: 5041
+148 coi page | today: 6518 | A: 7009 | B: 6321 | C: 10005 | Cl: 8320 | D: 1491
+148 coi worker | today: 9374 | A: 6310 | B: 6290 | C: 10125 | Cl: 8667 | D: 1552
+148 nocoi page | today: 6655 | A: 5685 | B: 5760 | C: 9940 | Cl: 9485 | D: 1270
+148 nocoi worker | today: 6140 | A: 5485 | B: 5295 | C: 8350 | Cl: 8525 | D: 1195
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 coi worker | today: 12247 | A: 11092 | B: 11652 | C: 16239 | Cl: 15763 | D: 1821
+108 coi worker | today: 10227 | A: 10234 | B: 10777 | C: 15056 | Cl: 14596 | D: 1767
 108 nocoi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-108 nocoi worker | today: 17020 | A: 14905 | B: 18090 | C: 20260 | Cl: 19315 | D: 2115
+108 nocoi worker | today: 11805 | A: 10345 | B: 10990 | C: 15050 | Cl: 13995 | D: 1815
 ### page DOM element add+remove click
 node: (no line)
-148 coi page | today: 170 | A: 229 | B: 345 | C: 554 | Cl: 345 | D: 396
+148 coi page | today: 226 | A: 333 | B: 257 | C: 737 | Cl: 435 | D: 294
 148 coi worker | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
-148 nocoi page | today: 205 | A: 275 | B: 305 | C: 835 | Cl: 385 | D: 370
+148 nocoi page | today: 195 | A: 245 | B: 225 | C: 635 | Cl: 415 | D: 270
 148 nocoi worker | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
 108 coi page | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)
 108 coi worker | today: (no line) | A: (no line) | B: (no line) | C: (no line) | Cl: (no line) | D: (no line)

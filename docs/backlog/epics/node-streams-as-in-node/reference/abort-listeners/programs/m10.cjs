@@ -1,7 +1,7 @@
 // m10 of packages/isolate-host/tests/fixtures/streams-scenario/m10-abort-order-leak.cjs, same three rows
 // plus their mirror and the after-GC lines. Listener counts and heap come from the harness (`al.count`:
 // Node's getEventListeners; in Chromium DevTools' getEventListeners over CDP, or Node's kEvents under D;
-// `al.heap`: used JS heap after two forced GCs, bytes).
+// `al.heap`: used JS heap after three forced GCs, bytes).
 const { Readable, Writable, finished } = require('node:stream');
 const sp = require('node:stream/promises');
 const e2s = (e) => (e ? `${e.code || e.name}` : 'none');
