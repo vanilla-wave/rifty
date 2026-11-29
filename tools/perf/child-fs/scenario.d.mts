@@ -10,3 +10,4 @@ export function childFsScenarioIdentity(): {
   readonly scenarioDigest: string;
   readonly dependencyDigest: string;
 };
+export function childFsNativeTransformedModules(): number;

@@ -1,4 +1,5 @@
 import {
+  childFsNativeTransformedModules,
   childFsScenario,
   childFsScenarioIdentity,
 } from '../../../tools/perf/child-fs/scenario.mjs';
@@ -342,9 +343,9 @@ export async function runChildFsInRealmLane(ordinal: number, host: ChildFsInReal
       },
     };
     const parsed = validateChildFsRawSample(sample);
-    if (parsed.vite.transformedModules !== 2192) {
+    if (parsed.vite.transformedModules !== childFsNativeTransformedModules()) {
       throw new Error(
-        `in-realm child fs scenario transformed ${parsed.vite.transformedModules} modules, expected 2192`,
+        `in-realm child fs scenario transformed ${parsed.vite.transformedModules} modules, expected ${childFsNativeTransformedModules()}`,
       );
     }
     return { identity: childFsScenarioIdentity(), sample };

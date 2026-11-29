@@ -1,4 +1,5 @@
 import LOCKFILE from './scenario-lock.json' with { type: 'json' };
+import NATIVE_GOLDEN from './vite-7.3.6-node-golden-v3.json' with { type: 'json' };
 
 const DEPENDENCIES = Object.freeze({
   '@gravity-ui/icons': '2.22.0',
@@ -26,7 +27,9 @@ const PACKAGE_JSON = `${JSON.stringify(
 )}\n`;
 
 // Real npm lock for PACKAGE_JSON: transitives fixed, so the build's module count is
-// canonical, not a live-registry snapshot. Regenerate: npm 11 `npm install` on these files.
+// canonical, not a live-registry snapshot. Regenerate (npm 11.13): write these files
+// without /package-lock.json, `npm install --package-lock-only`, copy the lock here
+// byte-exact, then re-record the native golden (`npm ci` + its command) — never rifty output.
 const PACKAGE_LOCK_JSON = `${JSON.stringify(LOCKFILE, null, 2)}\n`;
 
 const FILES = Object.freeze({
@@ -64,4 +67,16 @@ export function childFsScenario() {
 
 export function childFsScenarioIdentity() {
   return IDENTITY;
+}
+
+// Native Node oracle for the locked scenario; every real-build lane anchors to it.
+const NATIVE_TRANSFORMED_MODULES = Number(
+  /^✓ (\d+) modules transformed\.$/mu.exec(NATIVE_GOLDEN.rawOutput)?.[1],
+);
+if (!Number.isSafeInteger(NATIVE_TRANSFORMED_MODULES) || NATIVE_TRANSFORMED_MODULES <= 0) {
+  throw new TypeError('child-fs native golden has no transformed-module count');
+}
+
+export function childFsNativeTransformedModules() {
+  return NATIVE_TRANSFORMED_MODULES;
 }

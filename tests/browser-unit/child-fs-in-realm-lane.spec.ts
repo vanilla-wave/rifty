@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { childFsScenario } from '../../tools/perf/child-fs/scenario.mjs';
+import {
+  childFsNativeTransformedModules,
+  childFsScenario,
+} from '../../tools/perf/child-fs/scenario.mjs';
 import { validateChildFsRawSample } from '../../tools/perf/src/child-fs-artifact.mjs';
 import { gotoHarness } from './fixtures.ts';
 
@@ -219,5 +222,7 @@ test('canonical anchors run through one recorded real in-realm Worker', async ({
       marker,
     },
   });
-  expect(validateChildFsRawSample(observed.result.sample).vite.transformedModules).toBe(2192);
+  expect(validateChildFsRawSample(observed.result.sample).vite.transformedModules).toBe(
+    childFsNativeTransformedModules(),
+  );
 });

@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { childFsScenario } from '../../tools/perf/child-fs/scenario.mjs';
+import {
+  childFsNativeTransformedModules,
+  childFsScenario,
+} from '../../tools/perf/child-fs/scenario.mjs';
 import {
   bootOwner,
   closeOwner,
@@ -21,6 +24,7 @@ const coiPort = Number(process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412);
 const resourcePort = Number(process.env.RIFTY_NO_COI_RESOURCE_PORT ?? 5413);
 const coiBaseUrl = `http://localhost:${coiPort}`;
 const marker = 'no-coi-build-parity-marker';
+const nativeTransformLine = `✓ ${childFsNativeTransformedModules()} modules transformed.`;
 const catalog = JSON.parse(
   readFileSync(
     new URL(
@@ -678,7 +682,7 @@ async function runCoiProduct(
   await writeOwnerFile(page, '/scratch/src/Panel.jsx', panelWithMarker(panel));
   const build = await execLineOutcome(page, 'vite build');
   assertCommandSuccess(build, 'COI vite build');
-  expect(moduleTransformLines(build.out)).toEqual(['✓ 2192 modules transformed.']);
+  expect(moduleTransformLines(build.out)).toEqual([nativeTransformLine]);
   return { dist: await collectProjectDist(page), output: build.out };
 }
 
@@ -2374,7 +2378,7 @@ test('build parity: headerless SDK dist equals live COI product bytes — design
       });
       const noCoi = await runNoCoiProduct(host);
       expect(noCoi.exitCode).toBe(0);
-      expect(moduleTransformLines(noCoi.output)).toEqual(['✓ 2192 modules transformed.']);
+      expect(moduleTransformLines(noCoi.output)).toEqual([nativeTransformLine]);
       expect(noCoi.dist).toEqual(coi.dist);
       expect(noCoi.esbuildAdmission).toMatchObject({
         protocol: 'rifty.shadow-substitutions/v2',
@@ -2422,7 +2426,7 @@ test('build parity: headerless SDK dist equals live COI product bytes — design
       assertHostSnapshot(await hostSnapshot(host), baseline);
       expect(await openerRoundTrip(host)).toBe(true);
       await renewCrossOriginImage(host);
-      expect(moduleTransformLines(coi.output)).toEqual(['✓ 2192 modules transformed.']);
+      expect(moduleTransformLines(coi.output)).toEqual([nativeTransformLine]);
     } finally {
       await disposeSandbox(host);
       await host.close();

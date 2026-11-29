@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { childFsScenario, childFsScenarioIdentity } from '../../tools/perf/child-fs/scenario.mjs';
+import {
+  childFsNativeTransformedModules,
+  childFsScenario,
+  childFsScenarioIdentity,
+} from '../../tools/perf/child-fs/scenario.mjs';
 import { validateChildFsRawSample } from '../../tools/perf/src/child-fs-artifact.mjs';
 import { gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 
@@ -206,5 +210,5 @@ test('canonical anchors follow the recorded real sealed-Workbench product path',
     },
   });
   const sample = validateChildFsRawSample(observed.result.sample);
-  expect(sample.vite.transformedModules).toBe(2192);
+  expect(sample.vite.transformedModules).toBe(childFsNativeTransformedModules());
 });
