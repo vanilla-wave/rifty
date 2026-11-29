@@ -5,7 +5,8 @@ main `41e7d5af3`, Linux x64 (20 cores, shared: load average next to each run), N
 Chromium 148.0.7778.96 (Playwright 1.60) and 108.0.5359.29 (Playwright 1.28.1 build 1033, `executablePath`).
 The committed carriers take their programs from `tests/browser-unit/fixtures/next-tick-order-programs.ts`;
 `programs/` here is the probe set (plus rows not committed: `before-exit`, `throwing-tick`,
-`unhandled-rejection`, `replaced-promise`, `bench`; `in-worker` / `in-child` are committed in the
+`unhandled-rejection`, `uncaught-handler-ticks`, `fatal-tick-after-then`,
+`fatal-rejection-beside-callbacks`, `replaced-promise`, `bench`; `in-worker` / `in-child` are committed in the
 fixture's own form). Every file here backs a table cell, a cost or a ceiling line below.
 
 ## Rerun (repo root, `export PATH=<node v24.16.0>/bin:$PATH`, `R=docs/backlog/runtime-js/reference/next-tick-order`)
@@ -13,7 +14,9 @@ fixture's own form). Every file here backs a table cell, a cost or a ceiling lin
 - Node column: `$R/node-oracle.sh 300 [program…]`; under load:
   `flock /tmp/rifty-heavy.lock $R/node-oracle-load.sh`.
 - In-process D / E: `node $R/gen-parity-probes.mjs $PWD && $R/inproc-loop.sh $PWD 5 [cjs-<p> | eval-<p> …]`,
-  then delete `tools/node-parity-runner/cases/zz-ntprobe/`.
+  then delete `tools/node-parity-runner/cases/zz-ntprobe/`. Cases come from the fixture bodies as the
+  carrier builds them; the witness rows get no `eval-` case (their writes fail the harness's VFS
+  audit unless pinned: the carrier pins them). A failed run prints `ERROR` and the loop exits 1.
 - Isolate: `pnpm --dir packages/isolate-host build && pnpm exec tsx $R/isolate-probe.mts $PWD 30 [program…]`.
 - Workbench: `cp $R/workbench-probe.spec.ts tests/browser-unit/zz-ntprobe.spec.ts`, then
   `NT_N=10 NT_OUT=<file> [NT_ONLY=a.cjs,b.cjs] [NT_PROTO=1] RIFTY_PLAYGROUND_PORT=<free> npx playwright test --config playwright.browser-unit.config.ts zz-ntprobe`; delete the copy.
@@ -30,8 +33,8 @@ fixture's own form). Every file here backs a table cell, a cost or a ceiling lin
 
 | file | what, how |
 |---|---|
-| `programs/*.cjs`, `esm-top.mjs` | one program each; prints its log at `'exit'` |
-| `node-oracle.sh N` | each program N times under `node`; distinct lines with counts. 300 runs, load 3.5–5.1 |
+| `programs/*.cjs`, `esm-top.mjs` | one program each; prints its log at `'exit'`, except `exit-in-tick` (each value at once, plus `witness.txt`) and `tick-in-exit-listener` (each value at once) |
+| `node-oracle.sh N` | each program N times under `node`, each run in a fresh dir (` | w=` the witness); distinct lines with counts. 300 runs, load 3.5–5.1 |
 | `node-oracle-load.sh` | 16 copies × 19 runs (304) beside 8 CPU burners, under `flock /tmp/rifty-heavy.lock`; load 10–31 |
 | `gen-parity-probes.mjs REPO` + `inproc-loop.sh REPO N` + `inproc-probe.ts` | the parity runner's rifty side only, one generated case per program, a fresh runner process per run: `cjs-*` = default in-process mode, `eval-*` = `kind: 'node-cli-eval'` (kernel Worker, production install). 5 runs, load 4.5–5.1 |
 | `isolate-probe.mts REPO N` | `runCode(source)` and a sandbox's `exec('main.cjs')`, after `pnpm --dir packages/isolate-host build`. 30 runs, load 5 |
@@ -113,3 +116,42 @@ hops let no due timer, port message or page message in, 108 and 148.
   `imm,timer` exit 1.
 - `unhandled-rejection` under `node -e` (E): `t,p,imm,ur:x,tu,pu` 5/5 (06:48, load 4.5–5, beside the
   Node oracle loop), `t,p,ur:x,tu,pu,imm` 10/10 (07:10, load 6) and in the carrier's batch run.
+
+## Round 2 (outside review round 1, 2026-11-29)
+
+- New programs (in the fixture and here): `then-before-tick`, `finally-tick`, `thenable-tick`,
+  `then-surface`, `exit-in-tick` (now printing directly, with `witness.txt`; the first round's
+  version printed at `'exit'` and could not see work after it), `tick-in-exit-listener`,
+  `uncaught-handler-ticks` (a declared race). Node 300/300 each (load 10), `uncaught-handler-ticks`
+  288/12; the fixture rows' lines re-checked against live Node 20/20.
+- `exit-in-tick` with a 0 ms timer beside it (dropped): `node -e` ran the timer after `exit()` in 4
+  of 8 runs (load 20–29, writes `before | before,p | before,p,timer`), the isolate `exec` 5/5.
+- `tick-in-exit-listener` first appended to `witness.txt` from the tick: under `node -e` the tick
+  printed every time but the write landed 3 of 8 (load 9–16): the write dropped; Node 300/300 `exit`.
+  On the SDK that first version ended without a status (`null`, 4 of 4 carrier runs); without the
+  write the SDK equals Node (2 carrier runs).
+- Browser outcomes: the node-file carrier with `NODE_FILE_DUMP` (pins in `node-file-pins.json`);
+  no-COI 4 runs, COI 3 runs, the same each time.
+- `node -e` with a replaced `globalThis.Promise` (`programs/replaced-promise.cjs` as an `eval` case):
+  exit 1, stdout empty, `TypeError: Promise.resolve is not a function` at `node-program-lifecycle.ts:109`.
+- Isolate re-entry, one call per re-entry, 3 more runs at load 5–14: `applySync` 19.5–32.3 ms,
+  `apply` 1 285–1 416 ms.
+- Node, `node-oracle.sh 300` at load 12: `then-before-tick` `p1,p2,t`, `finally-tick`
+  `f,p1,p2,p3,after,t`, `thenable-tick` `then,p1,a,p2,p3,t`, `exit-in-tick` `t1 exit | w=before`,
+  `tick-in-exit-listener` `exit` (its first version, with a witness write, `exit | w=before`), `then-surface` `ownPrototype=false,new=TypeError:then is
+  not a constructor` — each 300/300; `uncaught-handler-ticks` `A,ue,B,t-ue,p-ue` 292, `A,ue,t-ue,p-ue,B`
+  8. The 16-parallel load run (`node-oracle-load.sh`) did not get the lock within 15 minutes: not run.
+- Isolate probe (5 runs each, `runCode` / `exec` with the witness read back): `then-before-tick`
+  `p1,t,p2`, `finally-tick` `f,t,p1,p2,p3,after`, `thenable-tick` `then,t,p1,a,p2,p3`,
+  `exit-in-tick` `t1,exit` (`exec` w=`before,p,timer` with the dropped timer), `tick-in-exit-listener`
+  `exit,tick-in-exit` (first version: `exec` w=`before,tick`), `then-surface` the patched line,
+  `uncaught-handler-ticks` `A,ue,t-ue,p-ue,B` (Node's minority line).
+- Workbench probe from the shell (1 run): `exit-in-tick` `t1,exit,p`, `tick-in-exit-listener`
+  `exit,tick-in-exit`, `then-before-tick` `p1,t,p2`, `in-promise-job` `p1,t,p2,p3`.
+- SDK probe (1 run): `uncaught-handler-ticks` `A,ue,t-ue,p-ue,B` (Node's minority line),
+  `fatal-tick-after-then` `then-ran` status `null`, `fatal-rejection-beside-callbacks` `imm,timer` exit 1.
+  The probe specs now join all stdout lines, and the SDK one runs `replaced-promise` last (it breaks
+  the shared realm for every later command).
+- Every rerun recipe above was run once on main `b8008af5d` + this branch (oracle N=3, in-process
+  N=1 over all 48 cases, isolate N=1, the browser probe specs N=1, the three Chromium probes on 148
+  and 108, re-entry, gate); not the load run (lock).

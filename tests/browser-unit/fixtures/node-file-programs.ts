@@ -30,6 +30,18 @@ export interface NodeFileProgram {
   readonly argv: readonly string[];
   /** The rifty line after `node` when argv needs shell quoting (`-e "…"`). */
   readonly line?: string;
+  /**
+   * A root-relative file the program writes, read back after the run (oracle and rifty alike) and
+   * appended to stdout as `witness=<content|absent>`: shows work that ran after the last print.
+   */
+  readonly witness?: string;
+  /** Live Node's stdout as recorded (with the witness line): the oracle must still give it. */
+  readonly nodeStdout?: string;
+}
+
+/** stdout with the witness line a program with `witness` carries. */
+export function withWitness(stdout: string, witness: string | null | undefined): string {
+  return witness === undefined ? stdout : `${stdout}witness=${witness ?? 'absent'}\n`;
 }
 
 const ENTRY_FACTS = `const dep = require('./lib/dep');
@@ -772,9 +784,23 @@ export async function runNodeFileOracle(
         stderr += chunk;
       });
       child.once('error', reject);
-      child.once('close', (exitCode) =>
-        resolve({ root: physical, version: process.version, stdout, stderr, exitCode }),
-      );
+      child.once('close', (exitCode) => {
+        let witness: string | null | undefined;
+        if (program.witness !== undefined) {
+          try {
+            witness = readFileSync(join(physical, program.witness), 'utf8');
+          } catch {
+            witness = null;
+          }
+        }
+        resolve({
+          root: physical,
+          version: process.version,
+          stdout: withWitness(stdout, witness),
+          stderr,
+          exitCode,
+        });
+      });
     });
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -895,6 +921,11 @@ export function nodeFileVerdict(
   assert(NODE_HEADER.exec(row.actual.stderr)?.[0] ?? null, `${label}: no Node header`).toEqual(
     null,
   );
+  // Rows that record Node's line: the live oracle must still print it (a pin says nothing otherwise).
+  if (row.program.nodeStdout !== undefined)
+    assert(row.expected.stdout, `${label}: live Node vs its recorded line`).toEqual(
+      row.program.nodeStdout,
+    );
   if (pin === 'node') {
     assert(row.actual, `${label} vs Node`).toEqual(row.expected);
     return;

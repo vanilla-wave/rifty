@@ -84,7 +84,9 @@ as `node main.cjs` — Node prints `t,p,a`, exit 0; isolate (`runCode`, `exec`) 
 exit 1 after main, `TypeError: Promise.resolve is not a function` at
 `packages/workbench/src/workers/node-program-lifecycle.ts:57` (`nextWake`); no-COI SDK first run
 exit `null`, `node: Promise.race is not a function`, every later command in that sandbox `null`
-(its shared realm: `distribution/no-coi-node-process-realm`).
+(its shared realm: `distribution/no-coi-node-process-realm`); in-process `node -e` (parity runner's
+kernel Worker, the browser hosts' lifecycle module) exit 1, stdout empty, `TypeError: Promise.resolve
+is not a function` at `node-program-lifecycle.ts:109` (main `b8008af5d`).
 
 ## Challenge
 

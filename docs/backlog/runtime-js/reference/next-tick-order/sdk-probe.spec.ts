@@ -12,7 +12,8 @@ const root = process.cwd().replaceAll('\\', '/');
 test('nextTick order probe (no-COI SDK)', async ({ page }) => {
   test.setTimeout(1_800_000);
   // The Worker and child rows last: a run that breaks the sandbox must not take later rows with it.
-  const last = (f: string) => (/^in-(worker|child)/u.test(f) ? 1 : 0);
+  // replaced-promise breaks the shared no-COI realm for every later command (distribution/no-coi-node-process-realm).
+  const last = (f: string) => (/^(in-(worker|child)|replaced-promise)/u.test(f) ? 1 : 0);
   const only = process.env.NT_ONLY?.split(',');
   const files = readdirSync(dir)
     .filter((f) => !only || only.includes(f))
@@ -48,7 +49,7 @@ test('nextTick order probe (no-COI SDK)', async ({ page }) => {
               done.exitCode === 0
                 ? ''
                 : ` stderr: ${done.stderr.trim().split('\n').slice(0, 3).join(' | ')}`;
-            const key = `${done.stdout.trim().split('\n').at(-1) ?? ''} [exit ${done.exitCode}]${err}`;
+            const key = `${done.stdout.trim().split('\n').join(',')} [exit ${done.exitCode}]${err}`;
             out[f][key] = (out[f][key] ?? 0) + 1;
           }
         }

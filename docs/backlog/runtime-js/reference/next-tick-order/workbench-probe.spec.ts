@@ -40,7 +40,7 @@ test('nextTick order probe (COI Workbench)', async ({ page }) => {
         const lines = run.out.trim().split(/\r?\n/u);
         const key =
           run.exit === 0
-            ? `${lines.at(-1) ?? ''} [exit 0]`
+            ? `${lines.join(',')} [exit 0]`
             : `[exit ${run.exit}] ${lines.slice(0, 4).join(' | ')}`;
         tally[f][key] = (tally[f][key] ?? 0) + 1;
       }

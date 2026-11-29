@@ -375,7 +375,11 @@
       "exitCode": 0
     },
     "next-tick-args": "node",
-    "next-tick-exit-in-tick": "node",
+    "next-tick-exit-in-tick": {
+      "stdout": "t1\nexit\np\nwitness=before,p\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "next-tick-review-map": {
       "stdout": "c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2\n",
       "stderr": "",
@@ -410,7 +414,28 @@
       "stdout": "q,a,t\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "next-tick-then-before-tick": {
+      "stdout": "p1,t,p2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-finally-tick": {
+      "stdout": "f,t,p1,p2,p3,after\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-thenable-tick": {
+      "stdout": "then,t,p1,a,p2,p3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-then-surface": {
+      "stdout": "ownPrototype=true,new=TypeError:Method Promise.prototype.then called on incompatible receiver [object Object]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-tick-in-exit-listener": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -781,7 +806,11 @@
       "exitCode": 0
     },
     "next-tick-args": "node",
-    "next-tick-exit-in-tick": "node",
+    "next-tick-exit-in-tick": {
+      "stdout": "t1\nexit\np\nwitness=before\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "next-tick-review-map": {
       "stdout": "c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2\n",
       "stderr": "",
@@ -824,6 +853,31 @@
     },
     "next-tick-top-microtask-first": {
       "stdout": "q,a,t\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-then-before-tick": {
+      "stdout": "p1,t,p2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-finally-tick": {
+      "stdout": "f,t,p1,p2,p3,after\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-thenable-tick": {
+      "stdout": "then,t,p1,a,p2,p3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-then-surface": {
+      "stdout": "ownPrototype=true,new=TypeError:Method Promise.prototype.then called on incompatible receiver [object Object]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-tick-in-exit-listener": {
+      "stdout": "exit\ntick-in-exit\n",
       "stderr": "",
       "exitCode": 0
     }

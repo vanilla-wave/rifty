@@ -8,20 +8,35 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 // (16 parallel + 8 CPU burners); the throwing-tick row races in Node (258/300) and is not here; an
 // unhandled rejection against a queued callback is `runtime-js/late-unhandled-rejection-drain`'s
 // (browser hosts) and `runtime-js/node-eval-unhandled-rejection-timing`'s (isolate, `node -e`).
+// Rows printing at `'exit'` see nothing that runs after it; that is only safe at a natural exit
+// (the loop has drained). Rows where work can run after the print point (`exit()`, an `'exit'`
+// listener) print each value at once (`direct`) and write `witness.txt`, read back after the run.
 // Each host's carrier pins rifty's order beside Node's and goes red when a row becomes Node's:
 // `tools/node-parity-runner/cases/process/next-tick-order.test.ts` (in-process),
 // `packages/isolate-host/tests/next-tick-order.test.ts`, the node-file rows (Workbench, SDK).
 
 export interface NextTickOrderProgram {
   readonly name: string;
-  /** Logs with `log(s)`; the header prints every logged value, comma-joined, at `'exit'`. */
+  /** Logs with `log(s)`: the header prints every logged value, comma-joined, at `'exit'`. */
   readonly body: string;
-  /** Node's printed line. */
+  /** Node's printed line (a `direct` row: its lines, comma-joined). */
   readonly node: string;
+  /** `log` prints at once, one line per value. */
+  readonly direct?: true;
+  /** Node's `witness.txt` after the run (the body writes it). */
+  readonly nodeWitness?: string;
 }
 
 export const NEXT_TICK_HEADER =
   "const out = []; const log = (s) => out.push(s); process.on('exit', () => console.log(out.join(',')));\n";
+export const NEXT_TICK_DIRECT_HEADER = 'const log = (s) => console.log(s);\n';
+
+/** A program's whole source: its header, then its body. */
+export const nextTickSource = (p: NextTickOrderProgram): string =>
+  (p.direct ? NEXT_TICK_DIRECT_HEADER : NEXT_TICK_HEADER) + p.body;
+
+/** Its printed values comma-joined, either header. */
+export const nextTickLine = (stdout: string): string => stdout.trim().split('\n').join(',');
 
 export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
   {
@@ -48,6 +63,22 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
     name: 'in-promise-job',
     body: "Promise.resolve().then(() => { log('p1'); process.nextTick(() => log('t')); Promise.resolve().then(() => log('p2')).then(() => log('p3')); });\n",
     node: 'p1,p2,p3,t',
+  },
+  {
+    // The `then` patch drains ticks at a then-callback's start: one queued before the tick too.
+    name: 'then-before-tick',
+    body: "Promise.resolve().then(() => { log('p1'); Promise.resolve().then(() => log('p2')); process.nextTick(() => log('t')); });\n",
+    node: 'p1,p2,t',
+  },
+  {
+    name: 'finally-tick',
+    body: "Promise.resolve().finally(() => { log('f'); process.nextTick(() => log('t')); }).then(() => log('after'));\nPromise.resolve().then(() => log('p1')).then(() => log('p2')).then(() => log('p3'));\n",
+    node: 'f,p1,p2,p3,after,t',
+  },
+  {
+    name: 'thenable-tick',
+    body: "const thenable = { then(resolve) { log('then'); process.nextTick(() => log('t')); resolve(); } };\nPromise.resolve(thenable).then(() => log('a'));\nPromise.resolve().then(() => log('p1')).then(() => log('p2')).then(() => log('p3'));\n",
+    node: 'then,p1,a,p2,p3,t',
   },
   {
     name: 'in-queue-microtask',
@@ -96,8 +127,16 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
   },
   {
     name: 'exit-in-tick',
-    body: "process.on('exit', () => log('exit'));\nprocess.nextTick(() => { log('t1'); process.exit(0); });\nprocess.nextTick(() => log('t2'));\nPromise.resolve().then(() => log('p'));\n",
-    node: 't1',
+    direct: true,
+    body: "const fs = require('fs');\nfs.writeFileSync('witness.txt', 'before');\nprocess.on('exit', () => log('exit'));\nprocess.nextTick(() => { log('t1'); process.exit(0); log('after-exit'); });\nprocess.nextTick(() => { log('t2'); fs.appendFileSync('witness.txt', ',t2'); });\nPromise.resolve().then(() => { log('p'); fs.appendFileSync('witness.txt', ',p'); });\n",
+    node: 't1,exit',
+    nodeWitness: 'before',
+  },
+  {
+    name: 'tick-in-exit-listener',
+    direct: true,
+    body: "process.on('exit', () => {\n  log('exit');\n  process.nextTick(() => log('tick-in-exit'));\n});\n",
+    node: 'exit',
   },
   {
     name: 'review-map',
@@ -118,6 +157,11 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
     name: 'promise-surface',
     body: "const then = Promise.prototype.then;\nconst d = Object.getOwnPropertyDescriptor(Promise.prototype, 'then');\nlog('name=' + then.name);\nlog('length=' + then.length);\nlog('native=' + /\\{\\s*\\[native code\\]\\s*\\}$/.test(Function.prototype.toString.call(then)));\nlog('desc=' + [d.writable, d.enumerable, d.configurable].join('/'));\nclass Sub extends Promise {}\nlog('species=' + (Sub.resolve(1).then(() => {}) instanceof Sub));\ntry { then.call({}, () => {}); } catch (e) { log('receiver=' + e.constructor.name + ':' + e.message); }\nlet frames = '';\nPromise.resolve().then(function cbFrame() { frames = new Error().stack.split('\\n').slice(1, 3).filter((l) => !l.includes('(node:')).map((l) => l.trim().split(' ')[1]).join('>'); });\nsetTimeout(() => log('frames=' + frames), 0);\n",
     node: 'name=then,length=2,native=true,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame',
+  },
+  {
+    name: 'then-surface',
+    body: "const then = Promise.prototype.then;\nlog('ownPrototype=' + Object.hasOwn(then, 'prototype'));\ntry { new then(); } catch (e) { log('new=' + e.constructor.name + ':' + e.message); }\n",
+    node: 'ownPrototype=false,new=TypeError:then is not a constructor',
   },
   {
     name: 'replaced-queue-microtask',
@@ -149,17 +193,27 @@ const files = ['top-tick-first.js', 'in-promise-job.js', 'after-await.js', 'time
 const source = (name: string): string => {
   const program = nextTickOrderPrograms.find((p) => p.name === name);
   if (program === undefined) throw new Error(`no next-tick program ${name}`);
-  return NEXT_TICK_HEADER + program.body;
+  return nextTickSource(program);
 };
+
+const recorded = (p: NextTickOrderProgram): string =>
+  `${p.direct ? p.node.split(',').join('\n') : p.node}\n${p.nodeWitness === undefined ? '' : `witness=${p.nodeWitness}\n`}`;
 
 /** `node main.js` rows of the node-file carrier (Workbench, SDK): `next-tick-<name>`. */
 export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
   ...nextTickOrderPrograms.map((p) => ({
     name: `next-tick-${p.name}`,
-    files: { 'main.js': NEXT_TICK_HEADER + p.body },
+    files: { 'main.js': nextTickSource(p) },
     argv: ['main.js'],
+    ...(p.nodeWitness === undefined ? {} : { witness: 'witness.txt' }),
+    nodeStdout: recorded(p),
   })),
-  { name: 'next-tick-esm-top', files: { 'main.mjs': NEXT_TICK_ESM_TOP }, argv: ['main.mjs'] },
+  {
+    name: 'next-tick-esm-top',
+    files: { 'main.mjs': NEXT_TICK_ESM_TOP },
+    argv: ['main.mjs'],
+    nodeStdout: 'p,t\n',
+  },
 ];
 
 /** Four rows, each in its own `worker_threads` Worker / child process: the COI host only (no-COI has neither). */
@@ -177,4 +231,6 @@ export const nextTickCoiNodeFilePrograms: readonly NodeFileProgram[] = (
     ),
   },
   argv: ['main.js'],
+  nodeStdout:
+    'top-tick-first=t,p in-promise-job=p1,p2,p3,t after-await=a1,a2,a3,t timer=A,tA,pA,B,tB,pB\n',
 }));

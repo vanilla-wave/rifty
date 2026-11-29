@@ -103,6 +103,7 @@ Core, three adjacent PRs (ADR-0575 §7):
     `from-web-options` on that bundle. AL's variant can change this.
 
   Stands on 8a, 8b, 1, 2, E, AL and, in the isolate, 7. Absorbs 21 drafts. → I1–I3, I6, I7.
+  nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker, manager 2026-11-29).
 
   Merge order: 8a and 8b merge only once 8c's PR is open and its CI differential is green, so the
   arrow 8a → 8b → 8c is the build order and the three merges are adjacent.

@@ -52,7 +52,10 @@ the harness's `require('process')` gives `tick, p`). So in-process no matrix row
 Correction (2026-11-29, `runtime-js/next-tick-order-as-node`, its column D):
 - «every product host equals Node» holds for this program only: a tick queued inside a microtask
   (promise job, after `await`, async iterator, the stream core) runs before later promise jobs on
-  every host, the runner included — that item's table and carriers.
+  every host, the runner included — that item's table and carriers. Where: the runner (no patch)
+  runs it at its FIFO place, after microtasks queued before it; the patched hosts also run it at
+  the start of the next then-callback, even one queued before the tick (that table's rows 6–8: the
+  runner equals Node on row 6, the product hosts do not).
 - The title program in a fresh runner process (one case, rifty's `process` required) gives Node's
   `t,p` (5/5); the `p, tick` above came from the full suite, so state left by earlier cases (lead 1
   or 2 above) fits it — not proven. The default mode calls no patch install: a tick after a microtask
