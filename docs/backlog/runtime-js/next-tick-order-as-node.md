@@ -258,24 +258,36 @@ the place is approximate by construction (AGENTS §Fidelity).
   «Рекомендую пока первый вариант и вернуться к вопросу с данными. Когда ядро потоков будет
   подключено, приёмочные программы и офисные библиотеки покажут, задевает ли это реальный код.
   Если задевает — чинить сначала isolate.», where the first variant was «Оставить как есть,
-  объявить и закрепить тестами.» The manager's reading, not the user's words: candidate A stands
-  until unit 8c is wired — the answer to question 3 below is «8c's stream rows pinned to this item
-  meanwhile»; questions 1 and 2 (how to fix the isolate and the browser hosts) are not answered and
-  return to the user with what 8c's acceptance programs and the office libraries show, the isolate
-  first if they show a difference. Put before the user with the question: the per-host counts of
-  rows equal to Node, the kinds of code that observe the difference, both isolate variants with
-  their costs — including, in a later message before the answer, that synchronous re-entry lets a
-  spinning tick block its own cancel and that the asynchronous cost is 0.56–1.42 s on the 1e4
-  loop — and the browser variant's reliance on Chromium's task priority. Not put before the user:
-  the three exit-time findings this work filed (`distribution/no-coi-exit-listener-tick-crash`,
+  объявить и закрепить тестами. Ничего не стоит. Ядро потоков подключается на этом порядке,
+  зависящие от порядка программы ведут себя иначе, чем в Node.»
+  The manager's reading, not the user's words:
+  - candidate A stands until the question returns to the user with data and the user chooses
+    again; it does not lapse when unit 8c merges — wiring 8c is when the data starts to exist.
+    This replaces the condition of the first entry above («until the user answers the owner
+    questions below»);
+  - question 3 below is thereby answered «8c's stream rows pinned to this item meanwhile»;
+    questions 1 and 2 are deferred, not asked now: first what 8c's acceptance programs and the
+    office libraries show; if real code observes the difference, the isolate (question 1) first;
+  - whoever closes unit 8c (`runtime-js/stream-core-node-sources`) owes the user that data.
+  What was before the user when they answered (the manager's messages in that thread): rows equal
+  to Node per host (isolate 8/18, Workbench 8/21, SDK 8/19); the kinds of code that observe the
+  difference; both isolate variants with their costs — as corrected in later messages before the
+  answer: synchronous re-entry lets a spinning tick block the pool's cancel for that run and for
+  the worker's other isolates, the way out being to kill the worker (stated as read from the code,
+  not probed), and asynchronous re-entry adds 0.56–1.42 s on the 1e4 loop; the browser variant's
+  reliance on Chromium's task priority and its residuals. The three exit-time findings this work
+  filed (`distribution/no-coi-exit-listener-tick-crash`,
   `runtime-js/kernel-child-exit-writes-data-loss`, `distribution/no-coi-exit-microtask-dropped`)
-  are separate defects, reported to the user as such, not part of this answer.
+  were reported to the user in the same thread as separate defects; they are not part of this
+  question or this answer.
 
 ## Question
 
 B is the only candidate that reaches the kind-1 and kind-2 rows (in-process and isolate as measured;
 the browser half needs a gate that hops, not designed); its per-host halves differ in mechanism and cost.
-Owner-level choices before a `ready` contract (owner: user, each):
+Owner-level choices before a `ready` contract (owner: user, each). **Deferred, not pending now**
+(Decisions, the user's answer of 2026-11-29): they return to the user with what unit 8c's
+acceptance programs and the office libraries show.
 1. isolate: synchronous re-entry (adds ≈ 16–32 ms to the 1e4 await-on-tick loop; holds the
    pool worker's event loop while the guest's ticks run, so a spinning tick blocks its own deadline
    cancel and every other isolate in that worker; the pool kills the worker 1 s after that deadline
@@ -287,7 +299,8 @@ Owner-level choices before a `ready` contract (owner: user, each):
    fallback may be needed on Firefox 114/115 and WebKit, not probed); R3 against a foreign message
    queued during the turn (rifty's own turns can be fenced: `late-unhandled-rejection-drain`); and a
    gate that hops when a turn finds ticks waiting (not designed)?
-3. order against streams unit 8c: B before 8c, or 8c's stream rows pinned to this item meanwhile? — answered 2026-11-29: pinned meanwhile (Decisions).
+3. order against streams unit 8c: B before 8c, or 8c's stream rows pinned to this item meanwhile? — answered 2026-11-29 by the user's «ок»
+   as the manager reads it (Decisions): pinned meanwhile.
 
 Not verified: B in product code on any host; whether E's and W's cut-off late tick is the Worker
 terminated or only its output dropped; an absolute-path write in the late SDK tick; Chromium 108 for
