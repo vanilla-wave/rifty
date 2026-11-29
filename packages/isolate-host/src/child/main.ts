@@ -82,21 +82,30 @@ interface Live {
   stateSent: boolean;
 }
 const live = new Map<number, Live>();
-/** `id` leaves `live`; the last one out samples what the finished calls left. */
-const leave = (id: number): void => {
-  live.delete(id);
-  if (live.size === 0) sampleLeft();
-};
 /** Largest sum of live calls' `memoryLimitMb` since the worker was last idle. */
 let busyAllowanceMb = 0;
 /** What finished calls left when the worker last went busy, at least the watermark: its ceiling's base. */
 let busyBaseBytes = RECYCLE_RSS_BYTES;
-/** Characters of a request line still arriving: no call's yet, so no ceiling counts them. */
-let pendingChars = 0;
-/** RSS finished calls left, without a request still arriving: sampled whenever the worker is idle. */
+/** Bytes of a request line still arriving (held as read): no call's yet, so no ceiling counts them. */
+let pendingBytes = 0;
+/** The ceiling the finished calls ran under when the worker last went idle. */
+let idleCeilingBytes = Number.POSITIVE_INFINITY;
+/** What finished calls left, sampled while idle: never a request still arriving, never over their ceiling. */
 let leftBytes = 0;
+/** One RSS read: what finished calls left, and the retirement above the watermark (B > 256 MiB ⇒ retired). */
 const sampleLeft = (): void => {
-  leftBytes = process.memoryUsage.rss() - pendingChars;
+  const rss = process.memoryUsage.rss();
+  leftBytes = Math.min(rss - pendingBytes, idleCeilingBytes);
+  if (rss > RECYCLE_RSS_BYTES) retire();
+};
+/** `id` leaves `live`; the last one out samples what the finished calls left. */
+const leave = (id: number): void => {
+  live.delete(id);
+  if (live.size > 0) return;
+  idleCeilingBytes = rssCeilingBytes([busyAllowanceMb], busyBaseBytes);
+  sampleLeft();
+  // Again once its isolate is disposed (that immediate was queued first): what stays.
+  setImmediate(() => live.size === 0 && sampleLeft());
 };
 let retiring = false;
 const retire = (): void => {
@@ -115,10 +124,9 @@ setInterval(() => {
   // Idle above the watermark: retire, never die under a call the consumer may be placing.
   if (live.size === 0) {
     sampleLeft();
-    if (process.memoryUsage.rss() > RECYCLE_RSS_BYTES) retire();
     return;
   }
-  const rss = process.memoryUsage.rss() - pendingChars;
+  const rss = process.memoryUsage.rss() - pendingBytes;
   // The allowance never shrinks while the worker is busy: memory a finished call
   // left resident is not a later call's (ADR-0563 §5).
   let liveMb = 0;
@@ -211,7 +219,6 @@ async function run(request: RunRequest): Promise<void> {
     gone();
     if (!live.has(id)) return;
     if (state.reported) leave(id);
-    if (live.size === 0 && process.memoryUsage.rss() > RECYCLE_RSS_BYTES) retire();
   };
   const state: Live = {
     limitMb: request.memoryLimitMb,
@@ -426,23 +433,23 @@ function cancel(id: number): void {
 
 // The consumer owns this worker's lifetime: stdin ends when it dies, and an
 // orphan never keeps running.
-// Linear in the bytes: each chunk is scanned once, a line is joined once.
-let pending: string[] = [];
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (data: string) => {
+// Linear in the bytes: each chunk is scanned once, a line is joined once. Kept as the chunks
+// read (no decoded copy beside them until the line is whole): `pendingBytes` is what it holds.
+let pending: Buffer[] = [];
+process.stdin.on('data', (data: Buffer) => {
   let from = 0;
-  for (let nl = data.indexOf('\n'); nl >= 0; nl = data.indexOf('\n', from)) {
-    pending.push(data.slice(from, nl));
-    const request = JSON.parse(pending.join('')) as WorkerRequest;
+  for (let nl = data.indexOf(10); nl >= 0; nl = data.indexOf(10, from)) {
+    pending.push(data.subarray(from, nl));
+    const request = JSON.parse(Buffer.concat(pending).toString('utf8')) as WorkerRequest;
     pending = [];
-    pendingChars = 0;
+    pendingBytes = 0;
     from = nl + 1;
     if (request.type === 'run') void run(request);
     else cancel(request.call);
   }
   if (from < data.length) {
-    pending.push(data.slice(from));
-    pendingChars += data.length - from;
+    pending.push(data.subarray(from));
+    pendingBytes += data.length - from;
   }
 });
 process.stdin.on('end', die);

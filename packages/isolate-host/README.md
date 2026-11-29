@@ -88,22 +88,26 @@ that share its worker, at up to four processes. Retry such a call at most once,
 and count the retry against the rate limit of its source.
 
 How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS every
-25 ms against its ceiling B + 3 × A:
+25 ms against the ceiling B + 3 × A of its current busy period (idle to idle):
 
-- A: the largest sum of `memoryLimitMb` over the calls it ran at the same time since
-  it last went from idle to busy, counted as each call joins. A does not fall while
-  the worker stays busy.
-- B: 256 MiB, or, if more, what finished calls left resident when the worker went
-  busy (sampled while it was idle). A call's own request counts against its own
-  allowance; a request line still arriving counts against no call until it is whole.
+- A: the largest sum of `memoryLimitMb` over the calls it ran at the same time in
+  that period, counted as each call joins. A does not fall while the worker stays
+  busy.
+- B: 256 MiB, or, if more, what finished calls left resident when it went busy —
+  sampled while idle (once more after the last isolate is disposed), never above
+  the ceiling those calls ran under. A call's own request counts against its own
+  allowance. A request line still arriving counts against no call until it is
+  whole: the worker holds it as the bytes read and leaves exactly those out (all
+  but the line's first 64 KiB read).
 
-B is above 256 MiB only on a worker that has retired (idle above 256 MiB): it takes
-no new call, runs the calls already placed on it (at most 4: placed before it read
-its retirement, their requests on their way) and then ends. Its B is at most its
-ceiling before. So one worker's RSS stays below
+B is above 256 MiB only on a worker that has retired (idle above 256 MiB, judged on
+the same RSS read): it takes no new call, runs the calls already placed on it (at
+most 4: placed before it read its retirement, their requests on their way) and then
+ends. So one worker's RSS stays below
 
   256 MiB + 3 × (A + R) + Q + S
 
+- A: as above, for the busy period in which it retired, if it did.
 - R: 0, or for a retired worker the sum of `memoryLimitMb` of those up to 4 calls.
 - Q: the request line it is receiving, if any (a sandbox run's: its state as base64,
   4/3 of the state's bytes).
@@ -112,9 +116,10 @@ ceiling before. So one worker's RSS stays below
   the peak at 2 × the ceiling.
 
 Example: a call at 1024 and a call at 64 run together (A = 1088); the 1024 one ends
-and the 64 one goes on alone — that worker may still reach 256 + 3 × 1088 = 3520 MiB,
-not 448. With the defaults (256) a full worker can reach 3328 MiB, a retired one
-256 + 3 × (1024 + 1024) = 6400 MiB; a call rerun alone, 256 MiB + 3 × its own limit.
+and the 64 one goes on alone — that worker may still reach 256 + 3 × 1088 = 3520 MiB
+(+ Q + S), not 448. With the defaults (256) a full worker: 3328 MiB + Q + S; a retired
+one: 256 + 3 × (1024 + 1024) = 6400 MiB + Q + S; a call rerun alone:
+256 MiB + 3 × its own limit + Q + S.
 The pool runs at most (calls in flight + 1) workers at once: every worker but one
 warm idle one holds a call. A call that timed out counts as in flight until its
 isolate stops (at most ~1 s more for a guest that ignores termination). Size the
@@ -336,9 +341,9 @@ await sandbox.destroy();
   ERR_ISOLATE_HOST_SANDBOX_CAPTURE`, `exitCode: 0`), while one bisection run passes at 216–224.
   Pass a lower `memoryLimitMb` only with that in mind. The workers' RSS ceiling follows the limits
   (B + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB for one run at 503,
-  6 292 MiB for a full worker of four (a retired one: up to 256 + 3 × 8 × 503 = 12 328 MiB, plus a
-  request still arriving, ~146 MB at the cap); measured worker RSS 1.0–1.35 GiB per run, ~2.0 GiB
-  near the cap. A run's own request, its state included, counts against its own allowance.
+  6 292 MiB + Q + S for a full worker of four, a retired one 256 + 3 × (4 + 4) × 503 =
+  12 328 MiB + Q + S (Q at the cap: ~146 MB; §API); measured worker RSS 1.0–1.35 GiB per run,
+  ~2.0 GiB near the cap. A run's own request, its state included, counts against its own allowance.
 - **Not kept.** `snapshot()` of a sandbox over a template and `createSandbox({ template, snapshot })`
   throw `NotImplementedError('isolate-host.sandbox-template-snapshot')`: a turn's sandbox is
   destroyed, the host keeps the files it took.
