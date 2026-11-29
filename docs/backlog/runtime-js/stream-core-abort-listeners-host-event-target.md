@@ -182,9 +182,19 @@ product build — 8c measures the consumer-bundle delta):
 | D over A (PR #472's two files + bindings + node-blob for `internal/webidl` + node-errors) | +45 401 | +15 685 |
 | — of which node-blob (webidl + Blob + File) | 17 504 | 6 775 |
 
-Time per operation, ns (`bench.cjs`, median of 5 × 20000; BENCH_HEADER):
+Time per operation, ns (`bench.cjs`, median of 5 × 20000; `results/bench.jsonl`, Chromium 148 COI,
+under the heavy-run lock, load average 5.1–6.1 from other work: read as ratios):
 
-BENCH_TABLE
+| | Node | today | A | B | C | Cl | D |
+|---|---|---|---|---|---|---|---|
+| add + remove, plain listener (page / worker) | 156 | 230 / 218 | 220 / 220 | 214 / 211 | 799 / 878 | 321 / 320 | 136 / 147 |
+| add + remove, the core's options | 213 | 529 / 404 | 396 / 404 | 391 / 383 | 696 / 572 | 981 / 621 | 180 / 177 |
+| new controller, 2 listeners, `abort()` | 4 596 | 5 793 / 5 401 | 6 160 / 5 414 | 6 070 / 5 612 | 7 449 / 8 218 | 8 146 / 7 909 | 1 026 / 1 091 |
+| page DOM element add + remove | — | 227 | 234 | 235 | 732 | 333 | 274 |
+
+C's wrapper taxes every listener in the realm (×3.5 on add/remove, the page's DOM listeners too);
+Cl taxes the patched pass-through (×1.4) and its symbol carriers; D's JS `EventTarget` is faster than
+the host's for guest-made targets and leaves DOM listeners native.
 
 ## What each row means for a program
 
@@ -263,7 +273,7 @@ item; D changes each to Node's): `event-target-listener-added-during-dispatch`,
 - the variants inside the Workbench owner and the SDK sandbox (the probe's realms only; `today`
   checked against both hosts' pins);
 - Chromium 109–147 other than via 108 and 148;
-- heap before GC; memory beyond one sample per cell; bench on a quiet machine (load in each record);
+- heap before GC; memory beyond one sample per cell (two for 148); bench at load 0 (it ran at 5–6) and on 108;
 - (B) and (C) with Node's `compose` and the web adapters; `events-add-abort-listener-throw` under C/D.
 
 ## In-process measurements (2026-11-25)

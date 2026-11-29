@@ -70,6 +70,8 @@ created there without them (`results/runs.jsonl.noshim`): a probe assumption, 8c
   every line, load average; plus the Node record.
 - `results/table.txt`: `report.mjs` — per row Node's line, then per column `=` or rifty's line.
 - `results/size.txt`: `size.mjs` — bytes each variant adds (esbuild-minified, gzip -9).
+- `results/bench.jsonl`: `node-column.mjs --only bench` and `run.mjs --host coi --only bench` under
+  `flock /tmp/rifty-heavy.lock` (Chromium 148; load average in each record).
 - `results/runs.jsonl.noshim`: 108 without the floor shim.
 
 Limits: bench figures were taken with other work on the machine (load average in each record);
