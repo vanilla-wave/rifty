@@ -1,0 +1,239 @@
+/**
+ * PROBE, variant (C): the guest realm's `EventTarget.prototype.addEventListener` understands Node's
+ * `kResistStopPropagation` and `kWeakHandler` (the symbols this module hands the stream core).
+ *
+ * A host `EventTarget` stops calling listeners once one calls `stopImmediatePropagation()`, and
+ * nothing in `addEventListener` alone can see that call or the end of the stopping listener. So
+ * resisting needs two more patch points (`removeEventListener`, `Event.prototype.stopImmediatePropagation`):
+ * - `full`: every listener added in the realm is a wrapper; after the listener that stopped returns,
+ *   the wrapper runs the resisting listeners after it on that target, in dispatch order (Node's order).
+ * - `lite`: only listeners that carry a symbol are wrappers; the patched `stopImmediatePropagation`
+ *   runs the resisting listeners not yet called at once, before the rest of the stopping listener.
+ * Weak: the wrapper holds the listener through a `WeakRef`, the owner (`kWeakHandler`'s value) holds
+ * it strongly (Node's `objectToWeakListenerMap`), a `FinalizationRegistry` removes the host listener.
+ * Throwaway code (README): never in `packages/`.
+ */
+type Listener = ((this: unknown, event: Event) => unknown) | { handleEvent?: unknown };
+interface Entry {
+  readonly target: EventTarget;
+  readonly type: string;
+  readonly capture: boolean;
+  readonly once: boolean;
+  readonly resist: boolean;
+  readonly signal: AbortSignal | undefined;
+  readonly seq: number;
+  /** The listener, or a WeakRef to it (weak entries). */
+  readonly ref: Listener | WeakRef<object>;
+  readonly weak: boolean;
+  removed: boolean;
+  wrapper: (this: unknown, event: Event) => void;
+}
+export interface CPatch {
+  readonly resist: symbol;
+  readonly weak: symbol;
+  readonly mode: 'full' | 'lite';
+}
+
+const apply = Reflect.apply;
+const defineProperty = Object.defineProperty;
+const getDescriptor = Object.getOwnPropertyDescriptor;
+
+export function installCPatch(mode: 'full' | 'lite'): CPatch {
+  const ETP = EventTarget.prototype;
+  const EP = Event.prototype;
+  const nativeAdd = ETP.addEventListener;
+  const nativeRemove = ETP.removeEventListener;
+  const nativeStop = EP.stopImmediatePropagation;
+  const currentTarget = getDescriptor(EP, 'currentTarget')?.get as (this: Event) => EventTarget;
+  const eventPhase = getDescriptor(EP, 'eventPhase')?.get as (this: Event) => number;
+  const signalAborted = getDescriptor(AbortSignal.prototype, 'aborted')?.get as (
+    this: AbortSignal,
+  ) => boolean;
+  const report = globalThis.reportError;
+  const resist = Symbol('kResistStopPropagation');
+  const weak = Symbol('kWeak');
+
+  const registry = new WeakMap<EventTarget, Map<string, Entry[]>>();
+  /** Per event: the entries already called, and the entry during which it was stopped. */
+  const ran = new WeakMap<Event, Set<Entry>>();
+  const stoppedBy = new WeakMap<Event, Entry | null>();
+  /** Per event: the sequence number when its first wrapper ran (listeners added later are not called). */
+  const startSeq = new WeakMap<Event, number>();
+  const owners = new WeakMap<object, unknown[]>();
+  const stack: Entry[] = [];
+  let seq = 0;
+  const finalizer = new FinalizationRegistry<{ t: WeakRef<EventTarget>; e: Entry }>(({ t, e }) => {
+    const target = t.deref();
+    if (target !== undefined) drop(e, target);
+  });
+
+  const list = (target: EventTarget, type: string, create: boolean): Entry[] | undefined => {
+    let byType = registry.get(target);
+    if (byType === undefined) {
+      if (!create) return undefined;
+      byType = new Map();
+      registry.set(target, byType);
+    }
+    let entries = byType.get(type);
+    if (entries === undefined && create) {
+      entries = [];
+      byType.set(type, entries);
+    }
+    return entries;
+  };
+  const deref = (e: Entry): Listener | undefined =>
+    e.weak ? ((e.ref as WeakRef<object>).deref() as Listener | undefined) : (e.ref as Listener);
+  const live = (e: Entry): boolean =>
+    !e.removed && (e.signal === undefined || !apply(signalAborted, e.signal, []));
+  function drop(e: Entry, target: EventTarget): void {
+    if (e.removed) return;
+    e.removed = true;
+    const entries = list(target, e.type, false);
+    const i = entries?.indexOf(e) ?? -1;
+    if (i >= 0) entries?.splice(i, 1);
+    apply(nativeRemove, target, [e.type, e.wrapper, e.capture]);
+  }
+  const invoke = (e: Entry, self: unknown, event: Event): void => {
+    const cb = deref(e);
+    if (cb === undefined) return;
+    if (typeof cb === 'function') apply(cb, self, [event]);
+    else {
+      const h = (cb as { handleEvent?: unknown }).handleEvent;
+      if (typeof h !== 'function')
+        throw new TypeError("The 'handleEvent' property is not callable");
+      apply(h, cb, [event]);
+    }
+  };
+  /** Resisting entries on the event's current target not yet called, in at-target dispatch order. */
+  const pending = (event: Event): Entry[] => {
+    const target = apply(currentTarget, event, []);
+    const entries = target ? list(target, event.type, false) : undefined;
+    if (entries === undefined) return [];
+    const done = ran.get(event);
+    const start = startSeq.get(event) ?? seq;
+    const ok = (e: Entry) => e.resist && live(e) && !done?.has(e) && e.seq <= start;
+    // At target the host calls capture listeners first (Chromium ≥ 89), then the others.
+    return [
+      ...entries.filter((e) => e.capture && ok(e)),
+      ...entries.filter((e) => !e.capture && ok(e)),
+    ];
+  };
+  const runRescue = (event: Event, self: unknown): void => {
+    for (const r of pending(event)) {
+      if (!live(r)) continue;
+      ran.get(event)?.add(r) ?? ran.set(event, new Set([r]));
+      if (r.once) drop(r, r.target);
+      try {
+        invoke(r, self, event);
+      } catch (error) {
+        report(error);
+      }
+    }
+  };
+  const makeWrapper = (e: Entry) =>
+    function (this: unknown, event: Event): void {
+      if (!live(e)) return;
+      if (!startSeq.has(event)) startSeq.set(event, seq);
+      const done = ran.get(event);
+      if (done === undefined) ran.set(event, new Set([e]));
+      else done.add(e);
+      if (e.once) drop(e, e.target);
+      stack.push(e);
+      try {
+        invoke(e, this, event);
+      } finally {
+        stack.pop();
+        if (mode === 'full' && stoppedBy.get(event) === e) runRescue(event, this);
+      }
+    };
+
+  const patched = {
+    addEventListener(this: EventTarget, type: unknown, listener: unknown): unknown {
+      // biome-ignore lint/style/noArguments: the exact list, as the native call sees it.
+      const args = arguments;
+      const options = args[2] as unknown;
+      const isObj = options !== null && typeof options === 'object';
+      const hasSymbol =
+        isObj &&
+        ((options as Record<symbol, unknown>)[resist] ||
+          (options as Record<symbol, unknown>)[weak]);
+      if ((mode === 'lite' && !hasSymbol) || listener == null || args.length < 2)
+        return apply(nativeAdd, this, args);
+      if (typeof listener !== 'function' && typeof listener !== 'object')
+        return apply(nativeAdd, this, args);
+      // Read each option once, in the DOM's order; the host gets a fresh object (no second getter call).
+      let capture = false;
+      let once = false;
+      let passive: unknown;
+      let signal: unknown;
+      if (isObj) {
+        const o = options as Record<string, unknown>;
+        capture = Boolean(o.capture);
+        once = Boolean(o.once);
+        passive = o.passive;
+        signal = o.signal;
+      } else capture = Boolean(options);
+      const t = typeof type === 'symbol' ? (type as unknown as string) : `${type}`;
+      const entries = list(this, typeof t === 'string' ? t : '', false);
+      if (entries?.some((e) => live(e) && deref(e) === listener && e.capture === capture)) return;
+      const owner = isObj ? (options as Record<symbol, unknown>)[weak] : undefined;
+      const isWeak = owner !== undefined && owner !== null && typeof owner === 'object';
+      const e: Entry = {
+        target: this,
+        type: t,
+        capture,
+        once,
+        resist: isObj && Boolean((options as Record<symbol, unknown>)[resist]),
+        signal: signal as AbortSignal | undefined,
+        seq: ++seq,
+        ref: isWeak ? new WeakRef(listener as object) : (listener as Listener),
+        weak: isWeak,
+        removed: false,
+        wrapper: () => {},
+      };
+      e.wrapper = makeWrapper(e);
+      const nativeOptions: AddEventListenerOptions = { capture, once };
+      if (passive !== undefined) nativeOptions.passive = passive as boolean;
+      if (signal !== undefined) nativeOptions.signal = signal as AbortSignal;
+      apply(nativeAdd, this, [t, e.wrapper, nativeOptions]);
+      if (signal !== undefined && apply(signalAborted, signal as AbortSignal, [])) return;
+      list(this, t, true)?.push(e);
+      if (isWeak) {
+        const held = owners.get(owner as object);
+        if (held === undefined) owners.set(owner as object, [listener]);
+        else held.push(listener);
+        finalizer.register(listener as object, { t: new WeakRef(this), e });
+      }
+    },
+    removeEventListener(this: EventTarget, type: unknown, listener: unknown): unknown {
+      // biome-ignore lint/style/noArguments: the exact list, as the native call sees it.
+      const args = arguments;
+      const options = args[2] as unknown;
+      const capture =
+        options !== null && typeof options === 'object'
+          ? Boolean((options as Record<string, unknown>).capture)
+          : Boolean(options);
+      const entries =
+        typeof type === 'symbol' || listener == null ? undefined : list(this, `${type}`, false);
+      const e = entries?.find((x) => deref(x) === listener && x.capture === capture);
+      if (e === undefined) return apply(nativeRemove, this, args);
+      drop(e, this);
+    },
+  };
+  const stop = {
+    stopImmediatePropagation(this: Event): void {
+      apply(nativeStop, this, []);
+      if (stoppedBy.has(this) || apply(eventPhase, this, []) === 0) return;
+      const by = stack.length > 0 ? (stack[stack.length - 1] as Entry) : null;
+      stoppedBy.set(this, by);
+      // A stopping listener the patch did not wrap (lite, or added before the patch): rescue now.
+      if (mode === 'lite' || by === null) runRescue(this, apply(currentTarget, this, []));
+    },
+  };
+  const keep = (proto: object, key: string, value: unknown) =>
+    defineProperty(proto, key, { ...getDescriptor(proto, key), value });
+  keep(ETP, 'addEventListener', patched.addEventListener);
+  keep(ETP, 'removeEventListener', patched.removeEventListener);
+  keep(EP, 'stopImmediatePropagation', stop.stopImmediatePropagation);
+  return { resist, weak, mode };
+}

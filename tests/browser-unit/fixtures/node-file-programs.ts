@@ -313,6 +313,59 @@ console.log('after abort');
     },
     argv: ['main.js'],
   },
+  {
+    // A browser host's `EventTarget` is the browser's: a listener added during dispatch waits for the
+    // next one; Node's calls it when it lands after a listener not yet called. Pinned, owner
+    // runtime-js/stream-core-abort-listeners-host-event-target (its variant D changes it).
+    name: 'event-target-listener-added-during-dispatch',
+    files: {
+      'main.js': `const t = new EventTarget();
+const seen = [];
+t.addEventListener('x', () => {
+  seen.push('L1');
+  t.addEventListener('x', () => seen.push('added'));
+});
+t.dispatchEvent(new Event('x'));
+seen.push('|');
+t.dispatchEvent(new Event('x'));
+console.log(seen.join(','));
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // Dispatching the event being dispatched: the browser's `InvalidStateError`, Node's
+    // `ERR_EVENT_RECURSION`. Pinned, same owner.
+    name: 'event-target-dispatch-recursion',
+    files: {
+      'main.js': `const t = new EventTarget();
+t.addEventListener('x', (event) => {
+  try {
+    t.dispatchEvent(event);
+    console.log('reentered');
+  } catch (error) {
+    console.log(error.name + ' ' + error.code);
+  }
+});
+t.dispatchEvent(new Event('x'));
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // A host `AbortSignal` is not cloneable (`DataCloneError`); Node clones its own as a plain
+    // object. Pinned, same owner.
+    name: 'abort-signal-structured-clone',
+    files: {
+      'main.js': `try {
+  console.log(Object.prototype.toString.call(structuredClone(new AbortController().signal)));
+} catch (error) {
+  console.log(error.name + ' ' + error.code);
+}
+`,
+    },
+    argv: ['main.js'],
+  },
 ];
 
 /** Rows that need `SharedArrayBuffer`: the COI host only (no-COI has none by construction). */

@@ -36,6 +36,21 @@
       "stderr": "",
       "exitCode": 0
     },
+    "event-target-listener-added-during-dispatch": {
+      "stdout": "L1,|,L1,added\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "event-target-dispatch-recursion": {
+      "stdout": "InvalidStateError 11\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-structured-clone": {
+      "stdout": "DataCloneError 25\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "throw-top-level": {
       "stdout": "",
       "stderr": "Error: boom\n    at Object.<anonymous> (<root>/main.js:1:126)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
@@ -389,6 +404,21 @@
     },
     "events-add-abort-listener-throw": {
       "stdout": "uncaughtException: from listener\nafter abort\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "event-target-listener-added-during-dispatch": {
+      "stdout": "L1,|,L1,added\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "event-target-dispatch-recursion": {
+      "stdout": "InvalidStateError 11\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-structured-clone": {
+      "stdout": "DataCloneError 25\n",
       "stderr": "",
       "exitCode": 0
     },
