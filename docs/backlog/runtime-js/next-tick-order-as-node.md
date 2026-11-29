@@ -266,16 +266,22 @@ the place is approximate by construction (AGENTS §Fidelity).
     This replaces the condition of the first entry above («until the user answers the owner
     questions below»);
   - question 3 below is thereby answered «8c's stream rows pinned to this item meanwhile»;
-    questions 1 and 2 are deferred, not asked now: first what 8c's acceptance programs and the
-    office libraries show; if real code observes the difference, the isolate (question 1) first;
+    questions 1 and 2 are deferred, not asked now: first what the goal's carrier programs (the
+    `c-*` programs of `node-streams-as-in-node`, as far as they run once the core is wired — two
+    of them wait for the fs-stream units) and the office libraries show; if real code observes
+    the difference, the isolate (question 1) first;
   - whoever closes unit 8c (`runtime-js/stream-core-node-sources`) owes the user that data.
   What was before the user when they answered (the manager's messages in that thread): rows equal
-  to Node per host (isolate 8/18, Workbench 8/21, SDK 8/19); the kinds of code that observe the
-  difference; both isolate variants with their costs — as corrected in later messages before the
+  to Node per host as the table stood at the question — isolate 8/18, Workbench 8/21, SDK 8/19;
+  the table above is the later one (7 of 22, 7 of 25, 7 of 23: the review's rounds added rows and
+  corrected the two exit rows, 18–19), and those totals were not put before the user; two kinds of
+  code that observe the difference — code that awaits beside a stream, and code that mixes
+  `nextTick` and `await`; both isolate variants with their costs — as corrected in later messages before the
   answer: synchronous re-entry lets a spinning tick block the pool's cancel for that run and for
   the worker's other isolates, the way out being to kill the worker (stated as read from the code,
   not probed), and asynchronous re-entry adds 0.56–1.42 s on the 1e4 loop; the browser variant's
-  reliance on Chromium's task priority and its residuals. The three exit-time findings this work
+  reliance on Chromium's task priority (measured on 108 and 148 only), its unfinished design and
+  «two caveats that stay in any case», unnamed there. The three exit-time findings this work
   filed (`distribution/no-coi-exit-listener-tick-crash`,
   `runtime-js/kernel-child-exit-writes-data-loss`, `distribution/no-coi-exit-microtask-dropped`)
   were reported to the user in the same thread as separate defects; they are not part of this
@@ -285,9 +291,9 @@ the place is approximate by construction (AGENTS §Fidelity).
 
 B is the only candidate that reaches the kind-1 and kind-2 rows (in-process and isolate as measured;
 the browser half needs a gate that hops, not designed); its per-host halves differ in mechanism and cost.
-Owner-level choices before a `ready` contract (owner: user, each). **Deferred, not pending now**
-(Decisions, the user's answer of 2026-11-29): they return to the user with what unit 8c's
-acceptance programs and the office libraries show.
+Owner-level choices before a `ready` contract (owner: user, each). **1 and 2 are deferred, not
+pending now** (Decisions, the user's answer of 2026-11-29): they return to the user with what the
+goal's carrier programs and the office libraries show once the core is wired.
 1. isolate: synchronous re-entry (adds ≈ 16–32 ms to the 1e4 await-on-tick loop; holds the
    pool worker's event loop while the guest's ticks run, so a spinning tick blocks its own deadline
    cancel and every other isolate in that worker; the pool kills the worker 1 s after that deadline
