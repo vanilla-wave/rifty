@@ -1,4 +1,4 @@
-import { kIsNodeError, settleNodeErrorStack } from '@riftydev/io/errors';
+import { kIsNodeError } from '@riftydev/io/errors';
 import { setImmediate } from '@riftydev/runtime-js/builtins/timers';
 /**
  * Inputs of Node v24.16.0's generated `internal/webidl`/`blob`/`file` (ADR-0578 §2–§4):
@@ -109,6 +109,7 @@ const primordials = {
 
 // --- internal/errors: Node's `makeNodeErrorWithCode` shape and the `E()` texts these files throw ---
 const defineProperty = Object.defineProperty;
+const deleteProperty = Reflect.deleteProperty;
 type Message = (...args: never[]) => string;
 type ErrorBase = new (message?: string) => Error;
 const captureStackTrace = Error.captureStackTrace;
@@ -121,16 +122,20 @@ function nodeError(Base: ErrorBase, key: string, message: Message, formatted: bo
   class NodeError extends Base {
     code = key;
     constructor(...args: never[]) {
-      if (formatted) super(apply(message, undefined, args));
-      else super();
-      if (!formatted)
+      // The message goes to `super` either way (V8 without Node's callback keeps the
+      // construction-time message in its own format, ADR-0581); a function's text is then
+      // re-defined after `code`, Node's key order.
+      const text = apply(message, undefined, args) as string;
+      super(text);
+      if (!formatted) {
+        deleteProperty(this, 'message');
         defineProperty(this, 'message', {
-          value: apply(message, undefined, args),
+          value: text,
           enumerable: false,
           writable: true,
           configurable: true,
         });
-      settleNodeErrorStack(this);
+      }
     }
     // Node: «a workaround for wpt tests that expect that the error constructor has a `name`
     // property of the base class». A class cannot name an accessor `constructor`.
@@ -326,7 +331,6 @@ function validateDictionary(value: unknown, name: string): void {
     ) => Error;
     const error = new Err(name, 'a dictionary', value);
     captureStackTrace(error, validateDictionary);
-    settleNodeErrorStack(error);
     throw error;
   }
 }

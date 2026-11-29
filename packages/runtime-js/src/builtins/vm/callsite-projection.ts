@@ -32,6 +32,11 @@ export const SCHEME = 'rifty-vm://';
 const IDENTITY_RE = /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?$/;
 
 const projectedSites = new WeakSet<object>();
+// Captured: a guest's `WeakSet` / `bind` must not reach a hooked `.stack` read.
+const apply = Reflect.apply;
+const WeakSetPrototypeHas = WeakSet.prototype.has;
+const WeakSetPrototypeAdd = WeakSet.prototype.add;
+const FunctionPrototypeBind = Function.prototype.bind;
 
 /** A trace with every offset-identity CallSite handed out as its projection. */
 export function projectTrace(trace: unknown): unknown {
@@ -48,13 +53,18 @@ export function projectTrace(trace: unknown): unknown {
 }
 
 function projectCallSite(site: unknown): unknown {
-  if (typeof site !== 'object' || site === null || projectedSites.has(site)) return site;
+  if (
+    typeof site !== 'object' ||
+    site === null ||
+    apply(WeakSetPrototypeHas, projectedSites, [site])
+  )
+    return site;
   const callSite = site as CallSiteLike;
   if (typeof callSite.getScriptNameOrSourceURL !== 'function') return site;
   const identity = parseIdentity(callSite.getScriptNameOrSourceURL());
   if (!identity) return site;
   const proxy = runtimeProxy(callSite, projectionHandler(identity));
-  projectedSites.add(proxy);
+  apply(WeakSetPrototypeAdd, projectedSites, [proxy]);
   return proxy;
 }
 
@@ -85,7 +95,9 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
       }
       const value: unknown = Reflect.get(target, key, target);
       // CallSite natives check their receiver: bind them to the real CallSite.
-      return typeof value === 'function' && key !== 'constructor' ? value.bind(target) : value;
+      return typeof value === 'function' && key !== 'constructor'
+        ? apply(FunctionPrototypeBind, value, [target])
+        : value;
     },
   };
 }

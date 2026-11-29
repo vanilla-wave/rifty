@@ -25,7 +25,6 @@ type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
 interface StackHookOwner {
   readonly install: () => void;
   readonly format: (error: object, trace: readonly unknown[]) => string;
-  readonly settle: (error: object) => void;
   readonly read: () => unknown;
   readonly write: (value: unknown) => void;
   readonly installProjection: () => boolean;
@@ -82,11 +81,13 @@ function createOwner(): StackHookOwner {
   const getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
   const ErrorPrototypeToString = Error.prototype.toString;
   const ArrayPrototypeJoin = Array.prototype.join;
+  // Captured: a guest's `WeakMap.prototype.set` must not reach a hooked `.stack` read.
+  const WeakMapPrototypeGet = WeakMap.prototype.get;
+  const WeakMapPrototypeHas = WeakMap.prototype.has;
+  const WeakMapPrototypeSet = WeakMap.prototype.set;
 
   /** Set by the first offset script; only offset identities are projected. */
   let projecting = false;
-  /** This realm's default is ours (not Node's own slot). */
-  let realmOwned = false;
 
   /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` over projected CallSites. */
   function defaultPrepareStackTrace(error: object, rawTrace: readonly unknown[]): string {
@@ -134,18 +135,19 @@ function createOwner(): StackHookOwner {
 
   function unwrap(value: unknown): unknown {
     if (value === ErrorPrepareStackTrace) return undefined;
-    if (typeof value === 'function' && hookOf.has(value)) return hookOf.get(value);
+    if (typeof value === 'function' && apply(WeakMapPrototypeHas, hookOf, [value]))
+      return apply(WeakMapPrototypeGet, hookOf, [value]);
     return value;
   }
 
   function wrapperFor(hook: StackHook): StackHook {
-    let wrapper = wrapperOf.get(hook);
+    let wrapper = apply(WeakMapPrototypeGet, wrapperOf, [hook]) as StackHook | undefined;
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
         return apply(hook, this, [error, projecting ? projectTrace(trace) : trace]);
       };
-      wrapperOf.set(hook, wrapper);
-      hookOf.set(wrapper, hook);
+      apply(WeakMapPrototypeSet, wrapperOf, [hook, wrapper]);
+      apply(WeakMapPrototypeSet, hookOf, [wrapper, hook]);
     }
     return wrapper;
   }
@@ -161,21 +163,6 @@ function createOwner(): StackHookOwner {
       for (const [key] of after) deleteProperty(ErrorCtor, key);
       defineProperty(ErrorCtor, 'prepareStackTrace', defaultSlot);
       for (const [key, d] of after) defineProperty(ErrorCtor, key, d as PropertyDescriptor);
-      realmOwned = true;
-    },
-    // Node formats a Node error with its default when the slot holds no function; here V8's
-    // header is fixed at construction, so the default formats it now (a copy calls this).
-    settle(error) {
-      if (!realmOwned) return;
-      const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
-      if (slot !== undefined && slot.configurable !== true) return;
-      if (!defineProperty(ErrorCtor, 'prepareStackTrace', defaultSlot)) return;
-      try {
-        void (error as { stack?: unknown }).stack;
-      } finally {
-        if (slot === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
-        else defineProperty(ErrorCtor, 'prepareStackTrace', slot);
-      }
     },
     read: () => (isAccessorInstalled() ? assigned : ErrorCtor.prepareStackTrace),
     write(value) {

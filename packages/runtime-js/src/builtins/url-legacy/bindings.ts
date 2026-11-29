@@ -6,7 +6,7 @@
  * (`backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics`).
  */
 import { NotImplementedError } from '@riftydev/io';
-import { kIsNodeError, settleNodeErrorStack } from '@riftydev/io/errors';
+import { kIsNodeError } from '@riftydev/io/errors';
 import { invalidArgTypeMessage } from '../../internal/node-received.ts';
 import { URLConstructor } from '../../internal/posix-file-url.ts';
 import bufferModule from '../buffer.ts';
@@ -52,6 +52,11 @@ const primordials = {
   decodeURIComponent,
 };
 
+const objectCreate = Object.create;
+const objectAssign = Object.assign;
+const reflectDefineProperty = Reflect.defineProperty;
+const reflectDeleteProperty = Reflect.deleteProperty;
+
 /**
  * Node's `makeNodeErrorWithCode` shape: own `code`, `constructor` → the base, the realm's
  * `kIsNodeError` (its `Name [CODE]` stack header, ADR-0581), coded `toString`.
@@ -65,14 +70,20 @@ function nodeError<A extends unknown[]>(
   return class NodeError extends Parent {
     code = key;
     constructor(...args: A) {
-      super();
-      Reflect.defineProperty(this, 'message', {
-        value: message(this, ...args),
+      // The message goes to `super` (V8 without Node's callback keeps the construction-time
+      // message in its own format, ADR-0581); then Node's key order: `stack`, `code`, what the
+      // message function sets, `message`.
+      const fields = objectCreate(null) as Error;
+      const text = message(fields, ...args);
+      super(text);
+      reflectDeleteProperty(this, 'message');
+      objectAssign(this, fields);
+      reflectDefineProperty(this, 'message', {
+        value: text,
         enumerable: false,
         writable: true,
         configurable: true,
       });
-      settleNodeErrorStack(this);
     }
     // Node's NodeError: `constructor` reads the base. A class cannot name an accessor `constructor`.
     // biome-ignore lint/complexity/useLiteralKeys: see above
