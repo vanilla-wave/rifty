@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- A project command whose realm retires after completing (`retire`, ADR-0581) reports its own effects; the Worker is still replaced.
 - Document frozen prepared snapshots (`profile: 'frozen'`, named `compact` before release) for no-COI apply/build/saved reopen/reapply and the cold-cache install refusal text; no install policy change (ADR-0547).
 - README and `SandboxCommandOptions.env` state that every no-COI `node` shares the toolchain Worker's JS realm: earlier commands' globals, builtin-module patches and state, intrinsics and `process` properties persist; rifty's `__rifty`/`__riftyImport` globals are visible (compat process.md).
 
