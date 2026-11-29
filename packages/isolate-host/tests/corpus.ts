@@ -26,8 +26,6 @@ export interface Row {
  */
 export const GC_CHURN = 'for (let i = 0; i < 2e6; i++) globalThis.gcChurn = { i };';
 
-const NATURAL_EXIT_QUEUED =
-  "at a natural exit only the output of the first microtask hop an 'exit' listener queues is kept; a status change there is lost (distribution/isolate-host-natural-exit-listener-queued-work)";
 const NATURAL_EXIT_TICK =
   "a nextTick an 'exit' listener queues at a natural exit runs; Node runs none (distribution/isolate-host-natural-exit-listener-queued-work)";
 
@@ -227,14 +225,53 @@ export const CORPUS: readonly Row[] = [
     label: 'reject-caught-exit-code-then-gc',
     code: `(async () => { throw new Error('rej') })().catch((e) => { console.error(e.message); process.exitCode = 1 }); ${GC_CHURN}`,
   },
-  {
-    // Exit 0 in 160/160 runs, 16 concurrent under load: the run's status is fixed before the report arrives.
-    label: 'reject-in-exit-listener',
-    code: "process.on('exit', () => { Promise.reject(new Error('rej')) })",
-    evalError: true,
-    ceiling:
-      'a rejection inside an exit listener exits 0 (distribution/isolate-host-rejection-in-exit-listener-exits-0)',
-  },
+  // A natural exit's 'exit' listeners: Node then drains their microtasks and rejections,
+  // and reads the status (`exitCode ?? 0`; a fatal there `exitCode ?? 1`) after. After
+  // `exit()` or a fatal it processes neither.
+  ...Object.entries({
+    'reject-in-exit-listener': "process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'async-throw-in-exit-listener': "process.on('exit', async () => { throw new Error('rej') })",
+    'reject-in-then-in-exit-listener':
+      "process.on('exit', () => { Promise.resolve().then(() => Promise.reject(new Error('rej'))) })",
+    'reject-in-exit-listener-twice':
+      "process.on('exit', () => { Promise.reject(new Error('rej')); Promise.reject(new Error('two')) })",
+    'reject-in-exit-listener-before-another-listener':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); process.on('exit', () => console.log('second'))",
+    'reject-in-exit-listener-output-after':
+      "process.on('exit', () => { Promise.reject(new Error('rej')); Promise.resolve().then(() => console.log('mt')) })",
+    'reject-in-exit-listener-exit-code-preset':
+      "process.on('exit', (c) => { console.log('exit', c, process.exitCode); Promise.reject(new Error('rej')) }); process.exitCode = 4",
+    'reject-in-exit-listener-exit-code-zero':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); process.exitCode = 0",
+    'reject-in-exit-listener-exit-code-in-microtask':
+      "process.on('exit', () => { Promise.resolve().then(() => { process.exitCode = 6; Promise.reject(new Error('rej')) }) })",
+    'reject-in-exit-listener-caught-from-timer':
+      "process.on('exit', () => { const p = Promise.reject(new Error('rej')); setTimeout(() => p.catch(() => {}), 0) })",
+    'reject-in-exit-listener-timer-armed':
+      "process.on('exit', () => { setTimeout(() => console.log('t'), 0); Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-after-fatal':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); setTimeout(() => { throw new Error('x') }, 1)",
+  }).map(([label, code]): Row => ({ label, code, evalError: true })),
+  ...Object.entries({
+    'reject-in-exit-listener-caught':
+      "process.on('exit', () => { Promise.reject(new Error('rej')).catch(() => console.log('caught')) })",
+    'reject-in-exit-listener-caught-in-microtask':
+      "process.on('exit', () => { const p = Promise.reject(new Error('rej')); queueMicrotask(() => p.catch(() => console.log('late-caught'))) })",
+    'reject-in-exit-listener-unhandled-rejection-listener':
+      "process.on('unhandledRejection', (r) => console.log('UR', r.message)); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-unhandled-rejection-listener-exit-code':
+      "process.on('unhandledRejection', (r) => { console.log('UR', r.message); process.exitCode = 7 }); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-unhandled-rejection-listener-rejects':
+      "let n = 0; process.on('unhandledRejection', (r) => { console.log('UR', r.message); if (n++ < 2) Promise.reject(new Error('again' + n)) }); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-uncaught-exception-listener':
+      "process.on('uncaughtException', (e) => console.log('UE', e.message)); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-then-exit-in-microtask':
+      "process.on('exit', () => { Promise.reject(new Error('rej')); Promise.resolve().then(() => process.exit(5)) })",
+    'reject-in-exit-listener-after-exit':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); process.exit(3)",
+    'reject-in-exit-listener-after-exit-in-then':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); Promise.resolve().then(() => process.exit(3))",
+  }).map(([label, code]): Row => ({ label, code })),
   // A terminal from work the synchronous run queued, before any later task.
   { label: 'exit-in-then', code: 'Promise.resolve().then(() => process.exit(3))' },
   {
@@ -299,13 +336,14 @@ export const CORPUS: readonly Row[] = [
   {
     label: 'exit-in-exit-listener-at-natural-exit-queued-microtask',
     code: "process.on('exit', () => { Promise.resolve().then(() => console.log('late')); process.exit(3) })",
-    ceiling:
-      "output of work queued before an exit() inside a natural exit's listener still prints (runtime-js/node-eval-work-queued-at-exit-runs)",
   },
   {
     label: 'exit-listener-microtask-chain-natural',
     code: "process.on('exit', () => { Promise.resolve().then(() => console.log('a1')).then(() => console.log('a2')).then(() => console.log('a3')) })",
-    ceiling: NATURAL_EXIT_QUEUED,
+  },
+  {
+    label: 'exit-listener-async-awaits-natural',
+    code: "process.on('exit', async () => { console.log('a'); await null; console.log('b'); await null; console.log('c'); await null; console.log('d') })",
   },
   {
     label: 'exit-listener-next-tick-natural',
@@ -315,7 +353,10 @@ export const CORPUS: readonly Row[] = [
   {
     label: 'exit-listener-microtask-exit-code-natural',
     code: "process.on('exit', () => { Promise.resolve().then(() => { process.exitCode = 6 }) })",
-    ceiling: NATURAL_EXIT_QUEUED,
+  },
+  {
+    label: 'exit-listener-microtask-exit-natural',
+    code: "process.on('exit', () => { Promise.resolve().then(() => process.exit(4)).then(() => console.log('after')) })",
   },
   {
     label: 'exit-listener-microtask-after-fatal',

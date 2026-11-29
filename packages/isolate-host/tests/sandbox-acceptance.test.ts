@@ -483,6 +483,24 @@ process.on('exit', () => { queueMicrotask(() => { fs.writeFileSync('late', '1');
     runs: [['nat.js']],
   },
   {
+    // At a natural exit Node runs its 'exit' listeners' rejections and queued work before
+    // it reads the status: a diagnostic and exit 1, an unhandledRejection listener's file,
+    // an exitCode set two microtasks later.
+    label: "a natural exit's 'exit' listeners: a rejection, its listener, a later exitCode",
+    files: {
+      'rej.js':
+        "require('fs').writeFileSync('a', '1'); process.on('exit', () => { Promise.reject(new Error('r')) })",
+      'ur.js':
+        "const fs = require('fs'); fs.writeFileSync('b', '1'); process.on('unhandledRejection', () => fs.writeFileSync('l', '1')); process.on('exit', () => { Promise.reject(new Error('r')) })",
+      'code.js':
+        "process.on('exit', () => { Promise.resolve().then(() => null).then(() => { require('fs').writeFileSync('c', '1'); process.exitCode = 4 }) })",
+      // exit() in the listener ends the process: the second rejection runs nothing.
+      'once.js':
+        "const fs = require('fs'); process.on('unhandledRejection', (r) => { fs.appendFileSync('u', r.message); process.exit(5) }); process.on('exit', () => { Promise.reject(new Error('one')); Promise.reject(new Error('two')) })",
+    },
+    runs: [['rej.js'], ['ur.js'], ['code.js'], ['once.js']],
+  },
+  {
     label: 'missing module',
     files: { 'main.js': "require('./nope')\n" },
     runs: [['main.js'], ['missing.js']],
@@ -618,11 +636,6 @@ describe('declared: the run ends where runCode does, with its file outcome (comp
     },
   );
   const STATUS: Record<string, { code: string; node: number; here: number }> = {
-    'a rejection inside an exit listener: 0 where Node exits 1': {
-      code: "require('fs').writeFileSync('w', '1'); process.on('exit', () => { Promise.reject(new Error('r')) })",
-      node: 1,
-      here: 0,
-    },
     'process.exitCode set by an exit listener after an uncaught throw: 1 where Node exits 5': {
       code: "require('fs').writeFileSync('w', '1'); process.on('exit', () => { process.exitCode = 5 }); throw new Error('x')",
       node: 5,

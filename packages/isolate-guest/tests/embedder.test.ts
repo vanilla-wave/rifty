@@ -188,6 +188,7 @@ describe('the packed export (ADR-0558 §1)', () => {
           'FsSnapshotError',
           'GUEST_DIRS',
           'IMPORT_GAP',
+          'NATURAL_EXIT',
           'UNCOPYABLE_REJECTION',
           'createHostBridge',
           'exitStatus',
