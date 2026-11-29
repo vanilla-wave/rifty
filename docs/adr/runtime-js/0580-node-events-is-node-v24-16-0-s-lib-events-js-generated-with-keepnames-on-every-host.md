@@ -108,6 +108,11 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
   regresses from rifty's `Error: Unhandled 'error' event: str` to `Error` + frames +
   `{ code, context }` until that unit lands; host-`EventTarget` reads (AL); `inspect.custom`
   (`runtime-js/util-surface-completions`).
+- A bundler pass that lowers class fields below ES2022 with esbuild (0.21.5, 0.28.0 measured) moves
+  `super()` into Node's `NodeError` `get ["constructor"]()` — a SyntaxError. rifty's Vite configs
+  pre-bundle at es2022 (Vite 5's dev default is es2020); consumers must too
+  (`docs/public/sandbox-support.md`). Kill condition: an esbuild that keeps a computed
+  `"constructor"` key a method, or (A).
 - One more copy of Node's error classes beside url-legacy's, node-blob's, PR #472's (8a adds
   another): a value check across them compares `code`, not class identity.
 - Re-pin of Node: rerun the generator, the carrier, the parity cases.
