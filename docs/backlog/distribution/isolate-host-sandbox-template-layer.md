@@ -63,6 +63,11 @@ the trigger item; whether the layer is the first step of the «resources» theme
 Linux x64 cost table (thread on branch `t3/isolate-linux-x64-cost-table`). The agent's note: the
 trigger item's N and M come from the layer's own measurements, so it is filed with the layer's PR.
 
+Answer, user 2026-11-29 (manager session), on the manager's «Порядок кандидатов не изменился: слой
+шаблона первым» (said after the re-measured Linux x64 numbers, PR #500): «ок, согласен». The
+manager's reading: the layer is the first step of the «resources» theme; ADR-0572 moves from
+Proposed to Accepted on that word.
+
 Also open with the layer (owner: agent, at pickup): the process registry's release (a consumer
 rebuilding its template keeps every old one); the run's per-call overhead of the layered class
 (probe F: +16…+39 ms per generator) against ADR-0572's F1 return condition; the read-only oracle on
