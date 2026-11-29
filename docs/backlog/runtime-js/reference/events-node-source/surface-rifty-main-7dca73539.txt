@@ -1,0 +1,33 @@
+exports = EventEmitter,addAbortListener,captureRejectionSymbol,defaultMaxListeners,length,name,once,prototype
+EventEmitter.length = 0
+toString head = function(){initialiseOwnListen
+proto keys = 
+instance keys = _listenersMap,_warned
+method names/lengths = 
+static names = once:once/2 on:undefined getEventListeners:undefined getMaxListeners:undefined setMaxListeners:undefined listenerCount:undefined addAbortListener:addAbortListener/2 init:undefined
+listenerCount(ev, fn) = 2
+errorMonitor = 0
+unhandled non-Error = throws Error: Unhandled 'error' event: str
+unhandled undefined = throws Error: Unhandled 'error' event: undefined
+setMaxListeners(-1) = {"_listenersMap":{},"_warned":{},"_maxListeners":-1}
+on(non-fn) = {"_listenersMap":{},"_warned":{}}
+removeAllListeners emits removeListener = []
+removeAllListeners(undefined) = 0
+eventNames = ["a","Symbol(s)"]
+_eventsCount = undefined
+for-in mixin = undefined
+captureRejections = undefined
+defaultMaxListeners = -1 = undefined
+events.once(1) = pending
+getEventListeners(ee) = throws TypeError: events.getEventListeners is not a function
+getEventListeners(signal) = throws TypeError: events.getEventListeners is not a function
+setMaxListeners(1, signal) = throws TypeError: events.setMaxListeners is not a function
+listenerCount(signal) = throws TypeError: events.listenerCount is not a function
+EventEmitterAsyncResource = undefined
+once wrapper name = wrapper
+inspect = EventEmitter { _listenersMap: Map(0) {  }, _warned: Set(0) {  } }
+emit in-flight add = [1,2]
+events.on throws events.on(...) is not a function or its return value is not async iterable
+once(1) rejects undefined emitter.once is not a function
+
+

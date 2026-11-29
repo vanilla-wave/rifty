@@ -1,0 +1,8 @@
+# events-node-source — baseline probe
+
+`surface-probe.cjs`: `node:events` surface rows, one line each.
+
+- `surface-node-v24.16.0.txt` — `node surface-probe.cjs`, Node v24.16.0, linux-x64, 2026-11-29.
+- `surface-rifty-main-7dca73539.txt` — the same program as a scratch parity case (`pnpm test:parity`,
+  rifty in-process on main `7dca73539`), the two `captureRejections` lines removed: on rifty the
+  async listener's rejection escapes as an unhandled rejection and ends the runner.
