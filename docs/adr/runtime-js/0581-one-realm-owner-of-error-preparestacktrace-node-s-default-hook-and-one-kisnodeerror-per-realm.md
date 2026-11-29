@@ -107,4 +107,15 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
   in the carrier prove it.
 - Two guest-observable slots on `globalThis` (`Object.getOwnPropertySymbols`),
   as the existing toolchain-realm slots.
-- Cost: see the contract's report (first `.stack` read now runs a JS hook).
+- Cost, measured 2026-11-29 under the heavy lock, old = main's code, new =
+  this unit; guest loop of 2000, median of 9 batches (`zz-bench-stack`
+  carrier row, not committed; isolate ×5 runs ×2 rounds):
+
+  | host | `new Error()` old → new | + first `.stack` old → new |
+  |---|---|---|
+  | isolate (isolated-vm, V8 13.6) | 2.3 → 2.3 µs | 5.7 → 8.7 µs |
+  | COI Workbench (Chromium 148) | 4.95 → 5.30 µs | 9.0 → 11.7 µs |
+  | no-COI SDK (Chromium 148) | 11.3 → 12.0 µs | 15.7 → 19.5 µs |
+
+  Warm isolate `runCode('1')` median 30.1–31.1 → 29.0–29.9 ms (p90 32.0–35.7
+  → 31.0–32.9). `guest.js` 7 401 346 → 7 402 082 B (+736; gzip +66).
