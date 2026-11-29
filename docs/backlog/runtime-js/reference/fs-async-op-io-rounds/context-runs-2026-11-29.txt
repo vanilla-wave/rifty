@@ -1,0 +1,29 @@
+context.cjs, Node v24.16.0, WSL2 Linux x64, ext4, 25 runs per cell, 2026-11-29. Counts per result.
+
+run 1 (load ~10; the probe before its lint rewrite, same statements):
+main cb:      20 1,2,3       5 9,9,9
+main promise:      20 1,2,3       5 9,9,9
+main append:      20 1,2,3       5 9,9,9
+timer cb:      10 1,2,3      15 9,9,9
+timer promise:      18 1,2,3       7 9,9,9
+timer append:      12 1,2,3      13 9,9,9
+immediate cb:       5 1,2,3      20 9,9,9
+immediate promise:       2 1,2,3      23 9,9,9
+immediate append:       7 1,2,3      18 9,9,9
+poll cb:      25 9,9,9
+poll promise:      25 9,9,9
+poll append:      25 9,9,9
+
+run 2 (load ~11–17):
+main cb:      10 1,2,3      15 9,9,9
+main promise:       5 1,2,3      20 9,9,9
+main append:      10 1,2,3      15 9,9,9
+timer cb:       8 1,2,3      17 9,9,9
+timer promise:       6 1,2,3      19 9,9,9
+timer append:      10 1,2,3      15 9,9,9
+immediate cb:       6 1,2,3      19 9,9,9
+immediate promise:       1 1,2,3      24 9,9,9
+immediate append:       5 1,2,3      20 9,9,9
+poll cb:      25 9,9,9
+poll promise:      25 9,9,9
+poll append:      25 9,9,9
