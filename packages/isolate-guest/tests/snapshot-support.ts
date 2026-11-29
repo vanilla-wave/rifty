@@ -15,7 +15,12 @@ const WORKSPACE_IVM = dirname(
 
 export type Step =
   | { readonly op: 'isolate'; readonly memoryLimit?: number }
-  | { readonly op: 'run'; readonly code: string; readonly wait?: false }
+  | {
+      readonly op: 'run';
+      readonly code: string;
+      readonly wait?: false;
+      readonly holdRejections?: true;
+    }
   | { readonly op: 'settle' }
   | { readonly op: 'snapshot'; readonly options: unknown }
   | {
@@ -35,6 +40,8 @@ export interface StepResult {
   readonly exact?: boolean;
   readonly type?: string;
   readonly ms?: number;
+  /** `holdRejections`: the reports held, and what `run` settled with before they were delivered. */
+  readonly held?: { readonly count: number; readonly settled: unknown };
 }
 
 /** Run `steps` in one embedder process over real isolated-vm (`snapshot-driver.mjs`). */
