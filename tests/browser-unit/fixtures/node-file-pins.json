@@ -15,6 +15,22 @@
       "stderr": "",
       "exitCode": 0
     },
+    "events-once-signal": "node",
+    "fs-signal-ignored": {
+      "stdout": "readFile aborted signal: ok \"old\" file=\"old\"\nwriteFile aborted signal: ok file=\"new\"\nappendFile aborted signal: ok file=\"old+\"\npromises.readFile aborted signal: ok \"old\" file=\"old\"\npromises.writeFile aborted signal: ok file=\"new\"\npromises.appendFile aborted signal: ok file=\"old+\"\nreadFile signal {}: ok \"old\" file=\"old\"\nwriteFile signal {}: ok file=\"new\"\nappendFile signal {}: ok file=\"old+\"\npromises.readFile signal {}: ok \"old\" file=\"old\"\npromises.writeFile signal {}: ok file=\"new\"\npromises.appendFile signal {}: ok file=\"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-default-reason": {
+      "stdout": "signal is aborted without reason | signal is aborted without reason\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "events-once-signal-stop-propagation": {
+      "stdout": "resolved [\"late\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "events-add-abort-listener-throw": {
       "stdout": "uncaughtException: from listener\nafter abort\n",
       "stderr": "",
@@ -454,6 +470,22 @@
     "events-add-abort-listener": "node",
     "events-add-abort-listener-stop-propagation": {
       "stdout": "first listener: stopImmediatePropagation\ndone\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "events-once-signal": "node",
+    "fs-signal-ignored": {
+      "stdout": "readFile aborted signal: ok \"old\" file=\"old\"\nwriteFile aborted signal: ok file=\"new\"\nappendFile aborted signal: ok file=\"old+\"\npromises.readFile aborted signal: ok \"old\" file=\"old\"\npromises.writeFile aborted signal: ok file=\"new\"\npromises.appendFile aborted signal: ok file=\"old+\"\nreadFile signal {}: ok \"old\" file=\"old\"\nwriteFile signal {}: ok file=\"new\"\nappendFile signal {}: ok file=\"old+\"\npromises.readFile signal {}: ok \"old\" file=\"old\"\npromises.writeFile signal {}: ok file=\"new\"\npromises.appendFile signal {}: ok file=\"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-default-reason": {
+      "stdout": "signal is aborted without reason | signal is aborted without reason\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "events-once-signal-stop-propagation": {
+      "stdout": "resolved [\"late\"]\n",
       "stderr": "",
       "exitCode": 0
     },

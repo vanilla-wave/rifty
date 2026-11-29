@@ -88,6 +88,15 @@ exit `null`, `node: Promise.race is not a function`, every later command in that
 kernel Worker, the browser hosts' lifecycle module) exit 1, stdout empty, `TypeError: Promise.resolve
 is not a function` at `node-program-lifecycle.ts:109` (main `b8008af5d`).
 
+fs's I/O turn (PR #472, 2026-11-29; found by PR #471's differential row `p1` `bind`): a guest's
+throwing `Function.prototype.bind` around `fs.readFile(…, cb)` reaches `setImmediate`'s keepalive,
+whose state is made lazily on the first `ref()` (`event-loop-keepalive.ts` `keepaliveState`,
+`globalThis.setTimeout.bind`): the callback gets the guest's error; Node reads the file (`cb abc`).
+Pinned: `tools/node-parity-runner/cases/fs/io-turn-replaced-bind-program.ts` (in-process
+`io-turn-replaced-bind.test.ts`, isolate `fs-io-turn.test.ts`). The exit-time `ReferenceError` the
+same row gave (`ioTurn` registering its end step before its turn existed) was a separate bug, fixed
+there: exit 0 as Node.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

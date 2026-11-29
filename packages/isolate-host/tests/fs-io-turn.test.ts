@@ -21,6 +21,11 @@ import argumentsAtCall from '../../../tools/node-parity-runner/cases/fs/async-ar
 import optionsAtCall from '../../../tools/node-parity-runner/cases/fs/async-options-at-call.case.ts';
 import callbackTurnOrder from '../../../tools/node-parity-runner/cases/fs/callback-turn-order.case.ts';
 import dirReadTurns from '../../../tools/node-parity-runner/cases/fs/dir-read-turns.case.ts';
+import {
+  replacedBind,
+  replacedBindNode,
+  replacedBindRifty,
+} from '../../../tools/node-parity-runner/cases/fs/io-turn-replaced-bind-program.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { inSandbox } from './package-closure.ts';
 import { nodeEval } from './support.ts';
@@ -81,6 +86,18 @@ describe('fs completions take their own loop turn, as in Node (isolate guest)', 
       });
     }, 60_000);
   }
+
+  // No process-end step reads a turn that was never made (`io-turn-replaced-bind-program.ts`).
+  it('a throw while an fs call schedules its turn: exit 0, as Node', async () => {
+    const node = nodeEval(replacedBind.code);
+    expect({ stdout: node.stdout, code: node.code }).toEqual({ stdout: replacedBindNode, code: 0 });
+    const result = await runCode(replacedBind.code);
+    expect({ stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode }).toEqual({
+      stdout: replacedBindRifty,
+      stderr: '',
+      exitCode: 0,
+    });
+  }, 60_000);
 
   it('a program whose only work is 1000 chained readFile callbacks: exit after the last', async () => {
     const node = nodeEval(FS_IO_TURN_CHAIN);

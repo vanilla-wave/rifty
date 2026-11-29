@@ -4,7 +4,9 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
+import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
+import { fsSignalIgnored } from '../../../tools/node-parity-runner/cases/fs/fs-signal-ignored-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
@@ -263,6 +265,50 @@ addAbortListener(ac.signal, () => console.log('addAbortListener: ran'));
 ac.signal.addEventListener('abort', () => console.log('later addEventListener: ran'));
 ac.abort();
 console.log('done');
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'events-once-signal',
+    files: { 'main.js': onceSignalCase.code },
+    argv: ['main.js'],
+  },
+  {
+    // Guard, declared: fs ignores `signal` until Acceptance 5a lands (PR #492). Pinned to rifty's line;
+    // Node's is asserted in-process and on the isolate (`fsSignalIgnoredNode`); a `nodeStdout` pin
+    // here is PR #492's, after PR #491's field lands.
+    name: 'fs-signal-ignored',
+    files: { 'main.js': fsSignalIgnored.code },
+    argv: ['main.js'],
+  },
+  {
+    // Declared: a browser host's `AbortSignal` default reason has the browser's message
+    // (backlog runtime-js/host-abort-signal-default-reason-message).
+    name: 'abort-signal-default-reason',
+    files: {
+      'main.js': `const ac = new AbortController();
+ac.abort();
+console.log(AbortSignal.abort().reason.message + ' | ' + ac.signal.reason.message);
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // As `events-add-abort-listener-stop-propagation`: `events.once`'s abort listener resists in
+    // Node, not on a host `EventTarget` (same owner); the event then resolves it.
+    name: 'events-once-signal-stop-propagation',
+    files: {
+      'main.js': `const { EventEmitter, once } = require('node:events');
+const ee = new EventEmitter();
+const ac = new AbortController();
+ac.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+once(ee, 'x', { signal: ac.signal }).then(
+  (args) => console.log('resolved ' + JSON.stringify(args)),
+  (error) => console.log('rejected ' + error.code),
+);
+ac.abort();
+setTimeout(() => ee.emit('x', 'late'), 10);
 `,
     },
     argv: ['main.js'],
