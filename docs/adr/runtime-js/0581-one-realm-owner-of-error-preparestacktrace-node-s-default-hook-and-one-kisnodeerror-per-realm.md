@@ -154,16 +154,22 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
   in the carrier prove it.
 - Two guest-observable slots on `globalThis` (`Object.getOwnPropertySymbols`),
   as the existing toolchain-realm slots.
-- Cost, re-measured 2026-11-29 on `1e0fb3fa9` vs main `bbc973f69`'s code
-  (review round 1, N2), under the heavy lock, load 3–6 on 20 cpus; guest loop
-  of 2000, median of 9 batches (`zz-bench-stack` carrier row, not committed);
-  isolate: 5 runs × 2 rounds, the range of the medians:
+- Cost, review round 2, on `9047116c7` vs `origin/main` at #472's merge, under the heavy lock; guest loop of 2000, median of 9 batches
+  (`zz-bench-stack`, not committed). Isolate: medians over 5 runs × 2 rounds,
+  load 2.8–4.7; no-COI one run each, load ~3; COI main at load 12.9→6,
+  head in a later hold at 7.3→6 (the COI pair is noisy). url = a legacy
+  `url.format(1)` error (every host); Blob = the isolate's `node-errors.ts`
+  copy (a browser's native Blob elsewhere):
 
-  | host | `new Error()` | + first `.stack` | a Node error + `.stack` |
-  |---|---|---|---|
-  | isolate (isolated-vm, V8 13.6) | 2.21–2.39 → 2.21–2.32 µs | 5.38–5.84 → 8.06–8.58 µs | 7.84–8.32 → 10.64–11.11 µs |
-  | COI Workbench (Chromium 148) | 5.18 → 5.03 µs | 8.95 → 11.40 µs | 10.60 → 12.48 µs |
-  | no-COI SDK (Chromium 148) | 17.0 → 16.75 µs | 21.35 → 23.05 µs | 22.85 → 24.60 µs |
+  | host | `new Error()` | + first `.stack` | construct url error | url error + `.stack` | construct Blob error | url / Blob, slot deleted |
+  |---|---|---|---|---|---|---|
+  | isolate | 2.48 → 2.36 µs | 6.07 → 8.85 µs | 4.33 → 4.73 µs | 8.52 → 12.23 µs | 9.33 → 4.60 µs | 4.37 → 4.76 / 9.17 → 4.58 µs |
+  | no-COI SDK (Chromium 148) | 17.70 → 18.05 µs | 22.25 → 24.65 µs | 18.80 → 19.70 µs | 23.85 → 27.00 µs | 19.35 → 20.05 µs | 18.95 → 19.55 / 20.20 → 20.30 µs |
+  | COI Workbench (Chromium 148) | 5.25 → 5.87 µs | 9.84 → 13.47 µs | 6.72 → 7.82 µs | 11.29 → 16.57 µs | 7.75 → 8.39 µs | 6.70 → 8.20 / 7.88 → 8.23 µs |
 
-  Warm isolate `runCode('1')` median 27.78–27.83 → 27.90–27.92 ms (within
-  noise). `guest.js` 7 401 346 → 7 405 612 B (+4 266; gzip +810).
+  Constructing a Node error without reading `.stack` (invariant 4): url
+  +0.4 µs on the isolate (message to `super`, then re-defined for Node's key
+  order), the isolate's `node-errors.ts` copy half of main's (main formatted
+  every stack eagerly); with the slot deleted the same as with it. Warm
+  isolate `runCode('1')` median 30.18–30.29 → 30.45–30.53 ms (within noise).
+  `guest.js` against main at round 1: +4 266 B (gzip +810).
