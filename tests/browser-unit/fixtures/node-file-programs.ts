@@ -258,7 +258,9 @@ console.log('done');
     argv: ['main.js'],
   },
   {
-    // Guard, declared: fs ignores `signal` until Acceptance 5a lands (PR #492).
+    // Guard, declared: fs ignores `signal` until Acceptance 5a lands (PR #492). Pinned to rifty's line;
+    // Node's is asserted in-process and on the isolate (`fsSignalIgnoredNode`); a `nodeStdout` pin
+    // here is PR #492's, after PR #491's field lands.
     name: 'fs-signal-ignored',
     files: { 'main.js': fsSignalIgnored.code },
     argv: ['main.js'],

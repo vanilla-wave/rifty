@@ -73,7 +73,7 @@ export const fsMatrix = {
     [
       '`signal` of `readFile` / `writeFile` / `appendFile` and their `fs.promises` forms',
       '❌',
-      "Not honoured yet on any host: an aborted signal and the operation completes (Node: `AbortError`, nothing written). A bad `signal` is refused at the call (`ERR_INVALID_ARG_TYPE`). Owner: unit 7's second PR (`backlog/distribution/isolate-stream-core-abort-controller` Acceptance 5a, PR #492). Guard rows: `fs-signal-ignored-program.ts` (in-process, isolate, Workbench and SDK `node-file-parity` row `fs-signal-ignored`).",
+      "Not honoured yet on any host: an aborted signal and the operation completes (Node: `AbortError`, nothing written). A non-object `signal` (`1`, `'x'`, `null`, `false`) is refused at the call (`ERR_INVALID_ARG_TYPE`, as Node); an object without `aborted` (`{}`) is accepted and the operation runs, where Node refuses it. Owner: unit 7's second PR (`backlog/distribution/isolate-stream-core-abort-controller` Acceptance 5a, PR #492). Guard rows: `fs-signal-ignored-program.ts` (in-process, isolate, Workbench and SDK `node-file-parity` row `fs-signal-ignored`).",
     ],
     [
       '`fs.promises` file ops',

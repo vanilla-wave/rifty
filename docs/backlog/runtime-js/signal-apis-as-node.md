@@ -1,13 +1,13 @@
 ---
 area: runtime-js
 status: draft
-title: Node APIs taking a `signal` — `timers/promises`, and the `fs` write aborted after its call — behave as Node's on every host
+title: Node's `timers/promises` APIs taking a `signal` behave as Node's on every host
 created: 2026-11-26
-why: rifty's `timers/promises` rejects with the abort reason itself and checks no options; rifty's `fs` file APIs ignore `signal` (unit 7 adds Node's checks on #468; a write aborted after its call still writes the file)
+why: rifty's `timers/promises` rejects with the abort reason itself and checks no options
 epic: isolate-guest-web-api
 blocked_by: [distribution/isolate-stream-core-abort-controller]
 sources: [docs/adr/distribution/0579-isolate-guest-eventtarget-event-customevent-abortcontroller-and-abortsignal-are-node-v24-16-0-s-event-target-js-and-abort-controller-js.md, PR-472, PR-468]
-code: [packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/fs.ts, packages/isolate-host/tests/abort-event-target.test.ts, docs/backlog/runtime-js/reference/signal-apis-probe.cjs]
+code: [packages/runtime-js/src/builtins/timers.ts, packages/isolate-host/tests/abort-event-target.test.ts, docs/backlog/runtime-js/reference/signal-apis-probe.cjs]
 ---
 
 ## Context
@@ -21,7 +21,7 @@ Measured 2026-11-26, Node v24.16.0, probe `reference/signal-apis-probe.cjs` (its
 isolate = `sandbox.exec` on PR #472 (Node's `AbortSignal` in the guest); in-process = the parity
 runner (rifty's browser-host code over Node's native `AbortSignal`, the browser hosts' code path).
 Both rifty columns are equal on every row (the `{signal: 1}` row: measured by hand in the isolate, `runCode` of
-`require('timers/promises').setTimeout(1,'v',{signal:1})`). Rows marked † are closed by unit 7 on top of #468 (its Acceptance 5a, PR #492 — manager 2026-11-29):
+`require('timers/promises').setTimeout(1,'v',{signal:1})`). Rows marked † are not this item's: → Acceptance 5a / PR #492 (unit 7's second PR, manager 2026-11-29), which owns their result:
 
 | call | Node | rifty (isolate, in-process) |
 |---|---|---|
@@ -39,22 +39,19 @@ Both rifty columns are equal on every row (the `{signal: 1}` row: measured by ha
 | † `fs.promises.readFile(f,{signal: aborted})` | `AbortError` | the data |
 | † `fs.promises.writeFile(g,'x',{signal: aborted})`, `fs.writeFile(…, cb)` | `AbortError`, no file | resolves; the file is written |
 | † `fs.promises.appendFile(…, {signal: aborted})` | `AbortError` | resolves; written |
-| `fs.writeFile(f,'xyz',{signal},cb)`; `abort()` right after | `ABORT_ERR`, file size 0 | success, size 3 (expected after unit 7: `ABORT_ERR`, size 3) |
-| `fs.promises.writeFile(f,'xyz',{signal})`; `abort()` in a microtask | `ABORT_ERR`, size 0 | resolves, size 3 (expected after unit 7: `ABORT_ERR`, size 3) |
+| † `fs.writeFile(f,'xyz',{signal},cb)`; `abort()` right after | `ABORT_ERR`, file size 0 | success, size 3 |
+| † `fs.promises.writeFile(f,'xyz',{signal})`; `abort()` in a microtask | `ABORT_ERR`, size 0 | resolves, size 3 |
 
-Pinned in the isolate: `packages/isolate-host/tests/abort-event-target.test.ts` `CASES_DECLARED`.
-Before PR #472 the isolate rows stopped at `NotImplementedError('isolate-host.AbortController')`;
-the fs rows became a silent wrong result there, and the manager's decision (PR #472) is that unit 7
-lands the fs `signal` checks on top of #468 (`validateAbortSignal` + Node's `checkAborted` at call,
-again before a read's result): this draft keeps the `timers/promises` rows, and the fs rows that
-unit leaves (a write aborted after the call: Node creates the file empty, rifty writes it whole).
+The `timers/promises` rows are pinned in the isolate (`packages/isolate-host/tests/abort-event-target.test.ts`
+`CASES_DECLARED`). Before PR #472 the isolate rows stopped at
+`NotImplementedError('isolate-host.AbortController')`; with Node's classes the fs rows became a silent
+wrong result there. All fs `signal` behaviour — every † row, and what an abort after the call leaves
+on disk — is Acceptance 5a, delivered by PR #492 (its own declared remainder has its owner there);
+#472 declares fs `signal` not honoured (compat `fs.md` ❌, guard rows `fs-signal-ignored-program.ts`).
 
 Node's behavior source: v24.16.0 `lib/timers/promises.js` (`cancelListenerHandler`,
 `AbortError(undefined, { cause })`, `validateNumber`/`validateObject`/`validateAbortSignal`/
-`validateBoolean` before scheduling, `kResistStopPropagation` listeners); `lib/fs.js` `checkAborted`
-(readFile, writeFile at call; `ReadFileContext` before each read; `writeAll` before each write) and
-`lib/internal/fs/promises.js` `checkAborted` (readFile before open, after fstat, before each read;
-writeFile before open and before each write); `getOptions` validates `options.signal`.
+`validateBoolean` before scheduling, `kResistStopPropagation` listeners).
 
 ## Question
 
