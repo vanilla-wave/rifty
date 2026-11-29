@@ -1,10 +1,17 @@
+'use strict';
+
 const common = require('../common');
 const { EventEmitterAsyncResource } = require('events');
-const { createHook, executionAsyncId } = require('async_hooks');
+const {
+  createHook,
+  executionAsyncId,
+} = require('async_hooks');
 
 const assert = require('assert');
 
-const { setImmediate: tick } = require('timers/promises');
+const {
+  setImmediate: tick,
+} = require('timers/promises');
 
 function makeHook(trackedTypes) {
   const eventMap = new Map();
@@ -28,15 +35,9 @@ function makeHook(trackedTypes) {
       }
     },
 
-    before(asyncId) {
-      log(asyncId, 'before');
-    },
-    after(asyncId) {
-      log(asyncId, 'after');
-    },
-    destroy(asyncId) {
-      log(asyncId, 'destroy');
-    },
+    before(asyncId) { log(asyncId, 'before'); },
+    after(asyncId) { log(asyncId, 'after'); },
+    destroy(asyncId) { log(asyncId, 'destroy'); },
   }).enable();
 
   return {
@@ -70,22 +71,19 @@ function makeHook(trackedTypes) {
 
   await tick();
 
-  assert.deepStrictEqual(
-    tracer.done(),
-    new Set([
-      [
-        {
-          name: 'init',
-          type: 'Foo',
-          triggerAsyncId: origExecutionAsyncId,
-          resource: foo.asyncResource,
-        },
-        { name: 'before' },
-        { name: 'after' },
-        { name: 'destroy' },
-      ],
-    ]),
-  );
+  assert.deepStrictEqual(tracer.done(), new Set([
+    [
+      {
+        name: 'init',
+        type: 'Foo',
+        triggerAsyncId: origExecutionAsyncId,
+        resource: foo.asyncResource,
+      },
+      { name: 'before' },
+      { name: 'after' },
+      { name: 'destroy' },
+    ],
+  ]));
 })().then(common.mustCall());
 
 // Can explicitly specify name as positional arg
@@ -97,19 +95,16 @@ function makeHook(trackedTypes) {
 
   const foo = new Foo('ResourceName');
 
-  assert.deepStrictEqual(
-    tracer.done(),
-    new Set([
-      [
-        {
-          name: 'init',
-          type: 'ResourceName',
-          triggerAsyncId: origExecutionAsyncId,
-          resource: foo.asyncResource,
-        },
-      ],
-    ]),
-  );
+  assert.deepStrictEqual(tracer.done(), new Set([
+    [
+      {
+        name: 'init',
+        type: 'ResourceName',
+        triggerAsyncId: origExecutionAsyncId,
+        resource: foo.asyncResource,
+      },
+    ],
+  ]));
 })().then(common.mustCall());
 
 // Can explicitly specify name as option
@@ -121,35 +116,35 @@ function makeHook(trackedTypes) {
 
   const foo = new Foo({ name: 'ResourceName' });
 
-  assert.deepStrictEqual(
-    tracer.done(),
-    new Set([
-      [
-        {
-          name: 'init',
-          type: 'ResourceName',
-          triggerAsyncId: origExecutionAsyncId,
-          resource: foo.asyncResource,
-        },
-      ],
-    ]),
-  );
+  assert.deepStrictEqual(tracer.done(), new Set([
+    [
+      {
+        name: 'init',
+        type: 'ResourceName',
+        triggerAsyncId: origExecutionAsyncId,
+        resource: foo.asyncResource,
+      },
+    ],
+  ]));
 })().then(common.mustCall());
 
-assert.throws(() => EventEmitterAsyncResource.prototype.emit(), {
-  name: 'TypeError',
-  message: /Cannot read private member/,
-});
+assert.throws(
+  () => EventEmitterAsyncResource.prototype.emit(),
+  { name: 'TypeError', message: /Cannot read private member/ }
+);
 
-assert.throws(() => EventEmitterAsyncResource.prototype.emitDestroy(), {
-  name: 'TypeError',
-  message: /Cannot read private member/,
-});
+assert.throws(
+  () => EventEmitterAsyncResource.prototype.emitDestroy(),
+  { name: 'TypeError', message: /Cannot read private member/ }
+);
 
 ['asyncId', 'triggerAsyncId', 'asyncResource'].forEach((getter) => {
-  assert.throws(() => Reflect.get(EventEmitterAsyncResource.prototype, getter, {}), {
-    name: 'TypeError',
-    message: /Cannot read private member/,
-    stack: new RegExp(`at get ${getter}`),
-  });
+  assert.throws(
+    () => Reflect.get(EventEmitterAsyncResource.prototype, getter, {}),
+    {
+      name: 'TypeError',
+      message: /Cannot read private member/,
+      stack: new RegExp(`at get ${getter}`),
+    }
+  );
 });

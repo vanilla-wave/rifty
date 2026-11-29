@@ -1,7 +1,7 @@
-import * as assert from 'node:assert';
-import * as events from 'node:events';
-import { describe, it } from 'node:test';
 import * as common from '../common/index.mjs';
+import * as events from 'node:events';
+import * as assert from 'node:assert';
+import { describe, it } from 'node:test';
 
 describe('events.addAbortListener', () => {
   it('should throw if signal not provided', () => {
@@ -18,9 +18,7 @@ describe('events.addAbortListener', () => {
     const { signal } = new AbortController();
     assert.throws(() => events.addAbortListener(signal), { code: 'ERR_INVALID_ARG_TYPE' });
     assert.throws(() => events.addAbortListener(signal, {}), { code: 'ERR_INVALID_ARG_TYPE' });
-    assert.throws(() => events.addAbortListener(signal, undefined), {
-      code: 'ERR_INVALID_ARG_TYPE',
-    });
+    assert.throws(() => events.addAbortListener(signal, undefined), { code: 'ERR_INVALID_ARG_TYPE' });
   });
 
   it('should return a Disposable', () => {

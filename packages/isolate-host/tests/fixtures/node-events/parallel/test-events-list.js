@@ -1,3 +1,5 @@
+'use strict';
+
 require('../common');
 const EventEmitter = require('events');
 const assert = require('assert');

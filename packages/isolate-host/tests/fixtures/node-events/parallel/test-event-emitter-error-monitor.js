@@ -1,3 +1,4 @@
+'use strict';
 const common = require('../common');
 const assert = require('assert');
 const EventEmitter = require('events');
@@ -9,18 +10,18 @@ EE.on(
   EventEmitter.errorMonitor,
   common.mustCall(function onErrorMonitor(e) {
     assert.strictEqual(e, theErr);
-  }, 3),
+  }, 3)
 );
 
 // Verify with no error listener
-assert.throws(() => EE.emit('error', theErr), theErr);
+assert.throws(
+  () => EE.emit('error', theErr), theErr
+);
 
 // Verify with error listener
-EE.once(
-  'error',
-  common.mustCall((e) => assert.strictEqual(e, theErr)),
-);
+EE.once('error', common.mustCall((e) => assert.strictEqual(e, theErr)));
 EE.emit('error', theErr);
+
 
 // Verify it works with once
 process.nextTick(() => EE.emit('error', theErr));

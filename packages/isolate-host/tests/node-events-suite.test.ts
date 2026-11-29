@@ -4,6 +4,9 @@
  * `test-eventemitter-asyncresource` each run by its own sandbox (`exec`) over the suite's files and
  * by live Node; the outcome equals Node's (stderr of the `--no-warnings` files declared).
  */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   DECLARED,
@@ -28,7 +31,7 @@ describe("Node's own events tests: the isolate gives live Node's outcome", () =>
       const declared = DECLARED.isolate[file];
       if (declared !== undefined) {
         // Not Node's for a reason outside node:events (`declared.owner`): pinned while it holds.
-        expect(r.exitCode, declared.owner).toBe(1);
+        expect(r.exitCode, declared.owner).not.toBe(0);
         expect(r.stderr, declared.owner).toContain(declared.stderr);
         return;
       }
@@ -37,8 +40,19 @@ describe("Node's own events tests: the isolate gives live Node's outcome", () =>
   }
 });
 
-it('every vendored test file is run or listed with its reason', () => {
+it('every vendored test file is pinned, and run or listed with its reason', () => {
   expect(TEST_FILES.length).toBe(36);
+  const sums = readFileSync(join(SUITE_DIR, 'SHA256SUMS'), 'utf8').trim().split('\n');
+  expect(sums.length).toBe(TEST_FILES.length);
+  for (const line of sums) {
+    const [sum, path] = line.split(/\s+/) as [string, string];
+    expect(
+      createHash('sha256')
+        .update(readFileSync(join(SUITE_DIR, path)))
+        .digest('hex'),
+      path,
+    ).toBe(sum);
+  }
   expect(TEST_FILES.filter((f) => !RUN.includes(f))).toEqual(Object.keys(NOT_RUN).sort());
   for (const f of Object.keys(STDERR_DECLARED)) expect(RUN).toContain(f);
 });

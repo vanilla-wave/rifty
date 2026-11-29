@@ -1,14 +1,25 @@
+// The subset of Node v24.16.0's test/common/index.js the vendored events tests use (MIT,
+// © Node.js contributors; ../README.md). The functions are Node's text, unedited; `getCallSites`
+// below stands in for `util.getCallSites` (a frame of `new Error().stack`, on both sides alike).
+'use strict';
+
 const assert = require('assert');
 const { inspect } = require('util');
 
 const noop = () => {};
+
+function getCallSites() {
+  const line = (new Error().stack.split('\n')[3] || '').trim();
+  const at = /\(?([^()\s]+):(\d+):\d+\)?$/.exec(line);
+  return [undefined, { scriptName: at ? at[1] : '', lineNumber: at ? Number(at[2]) : 0 }];
+}
 
 const mustCallChecks = [];
 
 function runCallChecks(exitCode) {
   if (exitCode !== 0) return;
 
-  const failed = mustCallChecks.filter((context) => {
+  const failed = mustCallChecks.filter(function(context) {
     if ('minimum' in context) {
       context.messageSegment = `at least ${context.minimum}`;
       return context.actual < context.minimum;
@@ -17,13 +28,11 @@ function runCallChecks(exitCode) {
     return context.actual !== context.exact;
   });
 
-  failed.forEach((context) => {
-    console.log(
-      'Mismatched %s function calls. Expected %s, actual %d.',
-      context.name,
-      context.messageSegment,
-      context.actual,
-    );
+  failed.forEach(function(context) {
+    console.log('Mismatched %s function calls. Expected %s, actual %d.',
+                context.name,
+                context.messageSegment,
+                context.actual);
     console.log(context.stack.split('\n').slice(2).join('\n'));
   });
 
@@ -39,7 +48,8 @@ function mustCallAtLeast(fn, minimum) {
 }
 
 function _mustCallInner(fn, criteria = 1, field) {
-  if (process._exiting) throw new Error('Cannot use common.mustCall*() in process exit handler');
+  if (process._exiting)
+    throw new Error('Cannot use common.mustCall*() in process exit handler');
   if (typeof fn === 'number') {
     criteria = fn;
     fn = noop;
@@ -47,7 +57,8 @@ function _mustCallInner(fn, criteria = 1, field) {
     fn = noop;
   }
 
-  if (typeof criteria !== 'number') throw new TypeError(`Invalid ${field} value: ${criteria}`);
+  if (typeof criteria !== 'number')
+    throw new TypeError(`Invalid ${field} value: ${criteria}`);
 
   const context = {
     [field]: criteria,
@@ -61,8 +72,7 @@ function _mustCallInner(fn, criteria = 1, field) {
 
   mustCallChecks.push(context);
 
-  const _return = function () {
-    // eslint-disable-line func-style
+  const _return = function() { // eslint-disable-line func-style
     context.actual++;
     return fn.apply(this, arguments);
   };
@@ -87,17 +97,16 @@ function _mustCallInner(fn, criteria = 1, field) {
 }
 
 function mustNotCall(msg) {
-  const callSite = (new Error().stack.split('\n')[2] || '').trim();
+  const callSite = getCallSites()[1]; // rifty: see the header
   return function mustNotCall(...args) {
-    const argsInfo =
-      args.length > 0
-        ? `\ncalled with arguments: ${args.map((arg) => inspect(arg)).join(', ')}`
-        : '';
-    assert.fail(`${msg || 'function should not have been called'} ${callSite}` + argsInfo);
+    const argsInfo = args.length > 0 ?
+      `\ncalled with arguments: ${args.map((arg) => inspect(arg)).join(', ')}` : '';
+    assert.fail(
+      `${msg || 'function should not have been called'} at ${callSite.scriptName}:${callSite.lineNumber}` +
+      argsInfo);
   };
 }
 
-// Useful for testing expected internal/error objects
 function expectsError(validator, exact) {
   return mustCall((...args) => {
     if (args.length !== 1) {
@@ -109,14 +118,11 @@ function expectsError(validator, exact) {
     // The error message should be non-enumerable
     assert.strictEqual(Object.prototype.propertyIsEnumerable.call(error, 'message'), false);
 
-    assert.throws(() => {
-      throw error;
-    }, validator);
+    assert.throws(() => { throw error; }, validator);
     return true;
   }, exact);
 }
 
-// A helper function to simplify checking for ERR_INVALID_ARG_TYPE output.
 function invalidArgTypeHelper(input) {
   if (input == null) {
     return ` Received ${input}`;
@@ -132,9 +138,7 @@ function invalidArgTypeHelper(input) {
   }
 
   let inspected = inspect(input, { colors: false });
-  if (inspected.length > 28) {
-    inspected = `${inspected.slice(inspected, 0, 25)}...`;
-  }
+  if (inspected.length > 28) { inspected = `${inspected.slice(inspected, 0, 25)}...`; }
 
   return ` Received type ${typeof input} (${inspected})`;
 }

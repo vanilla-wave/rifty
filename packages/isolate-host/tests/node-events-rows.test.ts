@@ -6,37 +6,14 @@
  * unhandled-`'error'` fatal report.
  */
 import { describe, expect, it } from 'vitest';
-import type { ParityCase } from '../../../tools/node-parity-runner/src/types.ts';
 import { runCode } from '../src/index.ts';
+import { ROW_PROGRAMS, rowProgram } from './node-events-suite.ts';
 import { nodeEval } from './support.ts';
 
-const CASES = [
-  'surface',
-  'shape-mode-store',
-  'capture-rejections',
-  'on-iterator',
-  'unhandled-error',
-  'max-listeners-warning',
-  'remove-all-listeners',
-  'intrinsics-replaced',
-  'function-names',
-] as const;
-
-/** A case's program: its `code`, or a `node-cli-eval` case's `-e` source. */
-async function programOf(name: string): Promise<string> {
-  const c = (await import(`../../../tools/node-parity-runner/cases/events/${name}.case.ts`))
-    .default as ParityCase;
-  return c.kind === 'node-cli-eval'
-    ? (c.nodeCliEval?.sequential[0]?.nodeArgv[1] as string)
-    : c.code;
-}
-
-/** The parity runner's `cjs` kind prints no `process.removeAllListeners === EE.prototype…` row
- * difference; here the process is rifty's in both senses. */
 describe('unit E programs: the isolate equals node -e', () => {
-  for (const name of CASES) {
+  for (const name of ROW_PROGRAMS) {
     it(name, { timeout: 120_000 }, async () => {
-      const code = await programOf(name);
+      const code = await rowProgram(name);
       const node = nodeEval(code);
       const guest = await runCode(code);
       expect({ stdout: guest.stdout, exitCode: guest.exitCode }).toEqual({

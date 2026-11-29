@@ -1,3 +1,25 @@
+// Copyright Joyent, Inc. and other Node contributors.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a
+// copy of this software and associated documentation files (the
+// "Software"), to deal in the Software without restriction, including
+// without limitation the rights to use, copy, modify, merge, publish,
+// distribute, sublicense, and/or sell copies of the Software, and to permit
+// persons to whom the Software is furnished to do so, subject to the
+// following conditions:
+//
+// The above copyright notice and this permission notice shall be included
+// in all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+// OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+// MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+// NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+// DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+// OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+// USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+'use strict';
 const common = require('../common');
 const assert = require('assert');
 const EventEmitter = require('events');
@@ -10,27 +32,25 @@ const EventEmitter = require('events');
   // Sanity check
   assert.strictEqual(ee.addListener, ee.on);
 
-  ee.on('newListener', (event, listener) => {
+  ee.on('newListener', function(event, listener) {
     // Don't track newListener listeners.
-    if (event === 'newListener') return;
+    if (event === 'newListener')
+      return;
 
     events_new_listener_emitted.push(event);
     listeners_new_listener_emitted.push(listener);
   });
 
-  const hello = common.mustCall((a, b) => {
+  const hello = common.mustCall(function(a, b) {
     assert.strictEqual(a, 'a');
     assert.strictEqual(b, 'b');
   });
 
-  ee.once(
-    'newListener',
-    common.mustCall(function (name, listener) {
-      assert.strictEqual(name, 'hello');
-      assert.strictEqual(listener, hello);
-      assert.deepStrictEqual(this.listeners('hello'), []);
-    }),
-  );
+  ee.once('newListener', common.mustCall(function(name, listener) {
+    assert.strictEqual(name, 'hello');
+    assert.strictEqual(listener, hello);
+    assert.deepStrictEqual(this.listeners('hello'), []);
+  }));
 
   ee.on('hello', hello);
   ee.once('foo', assert.fail);
@@ -52,19 +72,13 @@ const EventEmitter = require('events');
   const listen2 = () => {};
   const ee = new EventEmitter();
 
-  ee.once(
-    'newListener',
-    common.mustCall(() => {
+  ee.once('newListener', common.mustCall(() => {
+    assert.deepStrictEqual(ee.listeners('hello'), []);
+    ee.once('newListener', common.mustCall(() => {
       assert.deepStrictEqual(ee.listeners('hello'), []);
-      ee.once(
-        'newListener',
-        common.mustCall(() => {
-          assert.deepStrictEqual(ee.listeners('hello'), []);
-        }),
-      );
-      ee.on('hello', listen2);
-    }),
-  );
+    }));
+    ee.on('hello', listen2);
+  }));
   ee.on('hello', listen1);
   // The order of listeners on an event is not always the order in which the
   // listeners were added.

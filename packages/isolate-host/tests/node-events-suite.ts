@@ -6,7 +6,8 @@
  * test and the browser-host specs.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -41,11 +42,13 @@ export const STDERR_DECLARED: Readonly<Record<string, string>> = {
 export type SuiteHost = 'isolate' | 'workbench' | 'sdk';
 /**
  * A file whose outcome on a host is not Node's for a reason outside `node:events`, each with its
- * owner; pinned by a marker of rifty's stderr (and exit 1) while the reason holds.
+ * owner; pinned by a marker of rifty's stderr and a failing exit while the reason holds.
  */
 export interface Declared {
   readonly owner: string;
   readonly stderr: string;
+  /** A stdout marker where the failure prints there (`test/common`'s mustCall report). */
+  readonly stdout?: string;
 }
 const OUTSIDE: Readonly<Record<string, Declared>> = {
   'test-event-emitter-errors.js': {
@@ -65,6 +68,20 @@ const OUTSIDE: Readonly<Record<string, Declared>> = {
     stderr: 'NotImplementedError: Not implemented: async_hooks.AsyncResource.asyncId',
   },
 };
+/** Both browser hosts (Workbench, SDK). */
+const BROWSER: Readonly<Record<string, Declared>> = {
+  ...OUTSIDE,
+  'test-event-capture-rejections.js': {
+    owner:
+      'runtime-js/browser-unhandled-rejection-lost-after-handler (a rejection after the test’s listener churn is lost)',
+    stderr: '',
+    stdout: 'Mismatched',
+  },
+  'test-events-add-abort-listener.mjs': {
+    owner: 'runtime-js/node-test-runner-built-in (`node:test` absent on browser hosts)',
+    stderr: "Built-in 'node:test' is not implemented",
+  },
+};
 export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declared>>>> = {
   isolate: {
     ...OUTSIDE,
@@ -77,8 +94,8 @@ export const DECLARED: Readonly<Record<SuiteHost, Readonly<Record<string, Declar
       stderr: 'Not implemented: isolate-host.esm',
     },
   },
-  workbench: OUTSIDE,
-  sdk: OUTSIDE,
+  workbench: BROWSER,
+  sdk: BROWSER,
 };
 
 /** Every vendored test file, sorted. */
@@ -112,6 +129,8 @@ export function suiteFiles(): Map<string, Uint8Array> {
 export function inNodeSuite(file: string): SuiteOutcome {
   const r = spawnSync(process.execPath, [...flagsOf(file), `parallel/${file}`], {
     cwd: SUITE_DIR,
+    // No inherited FORCE_COLOR (Playwright sets it): Node's output as a program's, uncoloured.
+    env: {},
     encoding: 'utf8',
     timeout: 60_000,
   });
@@ -134,4 +153,50 @@ export function masked(o: SuiteOutcome, file: string, root: string): SuiteOutcom
     stdout: mask(o.stdout),
     stderr: file in STDERR_DECLARED ? '<declared>' : mask(o.stderr),
   };
+}
+
+/** Unit E's events parity programs (`tools/node-parity-runner/cases/events/`), replayed per host. */
+export const ROW_PROGRAMS = [
+  'surface',
+  'shape-mode-store',
+  'capture-rejections',
+  'on-iterator',
+  'unhandled-error',
+  'max-listeners-warning',
+  'remove-all-listeners',
+  'intrinsics-replaced',
+  'function-names',
+] as const;
+
+/** A case's program: its `code`, or a `node-cli-eval` case's `-e` source. */
+export async function rowProgram(name: string): Promise<string> {
+  const c = (
+    (await import(`../../../tools/node-parity-runner/cases/events/${name}.case.ts`)) as {
+      default: {
+        kind?: string;
+        code: string;
+        nodeCliEval?: { sequential: { nodeArgv: string[] }[] };
+      };
+    }
+  ).default;
+  return c.kind === 'node-cli-eval'
+    ? (c.nodeCliEval?.sequential[0]?.nodeArgv[1] as string)
+    : c.code;
+}
+
+/** Live `node <name>.cjs` over `code` in a fresh directory. */
+export function inNodeProgram(name: string, code: string): SuiteOutcome {
+  const dir = mkdtempSync(join(tmpdir(), 'node-events-row-'));
+  try {
+    writeFileSync(join(dir, `${name}.cjs`), code);
+    const r = spawnSync(process.execPath, [`${name}.cjs`], {
+      cwd: dir,
+      env: {},
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

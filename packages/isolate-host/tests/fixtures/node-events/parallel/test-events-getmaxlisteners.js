@@ -1,11 +1,8 @@
+'use strict';
+
 require('../common');
 const assert = require('node:assert');
-const {
-  getMaxListeners,
-  EventEmitter,
-  defaultMaxListeners,
-  setMaxListeners,
-} = require('node:events');
+const { getMaxListeners, EventEmitter, defaultMaxListeners, setMaxListeners } = require('node:events');
 
 {
   const ee = new EventEmitter();

@@ -1,7 +1,13 @@
+// Flags: --expose-internals --no-warnings
+'use strict';
+
 const common = require('../common');
 const assert = require('assert');
 const { on, EventEmitter } = require('events');
-const { NodeEventTarget, kEvents } = require('internal/event_target');
+const {
+  NodeEventTarget,
+  kEvents
+} = require('internal/event_target');
 
 async function basic() {
   const ee = new EventEmitter();
@@ -31,24 +37,18 @@ async function basic() {
 }
 
 async function invalidArgType() {
-  assert.throws(
-    () => on({}, 'foo'),
-    common.expectsError({
-      code: 'ERR_INVALID_ARG_TYPE',
-      name: 'TypeError',
-    }),
-  );
+  assert.throws(() => on({}, 'foo'), common.expectsError({
+    code: 'ERR_INVALID_ARG_TYPE',
+    name: 'TypeError',
+  }));
 
   const ee = new EventEmitter();
 
   [1, 'hi', null, false, () => {}, Symbol(), 1n].forEach((options) => {
-    return assert.throws(
-      () => on(ee, 'foo', options),
-      common.expectsError({
-        code: 'ERR_INVALID_ARG_TYPE',
-        name: 'TypeError',
-      }),
-    );
+    return assert.throws(() => on(ee, 'foo', options), common.expectsError({
+      code: 'ERR_INVALID_ARG_TYPE',
+      name: 'TypeError',
+    }));
   });
 }
 
@@ -127,28 +127,28 @@ async function next() {
   const ee = new EventEmitter();
   const iterable = on(ee, 'foo');
 
-  process.nextTick(() => {
+  process.nextTick(function() {
     ee.emit('foo', 'bar');
     ee.emit('foo', 42);
     iterable.return();
   });
 
-  const results = await Promise.all([iterable.next(), iterable.next(), iterable.next()]);
-
-  assert.deepStrictEqual(results, [
-    {
-      value: ['bar'],
-      done: false,
-    },
-    {
-      value: [42],
-      done: false,
-    },
-    {
-      value: undefined,
-      done: true,
-    },
+  const results = await Promise.all([
+    iterable.next(),
+    iterable.next(),
+    iterable.next(),
   ]);
+
+  assert.deepStrictEqual(results, [{
+    value: ['bar'],
+    done: false,
+  }, {
+    value: [42],
+    done: false,
+  }, {
+    value: undefined,
+    done: true,
+  }]);
 
   assert.deepStrictEqual(await iterable.next(), {
     value: undefined,
@@ -160,30 +160,30 @@ async function nextError() {
   const ee = new EventEmitter();
   const iterable = on(ee, 'foo');
   const _err = new Error('kaboom');
-  process.nextTick(() => {
+  process.nextTick(function() {
     ee.emit('error', _err);
   });
-  const results = await Promise.allSettled([iterable.next(), iterable.next(), iterable.next()]);
-  assert.deepStrictEqual(results, [
-    {
-      status: 'rejected',
-      reason: _err,
-    },
-    {
-      status: 'fulfilled',
-      value: {
-        value: undefined,
-        done: true,
-      },
-    },
-    {
-      status: 'fulfilled',
-      value: {
-        value: undefined,
-        done: true,
-      },
-    },
+  const results = await Promise.allSettled([
+    iterable.next(),
+    iterable.next(),
+    iterable.next(),
   ]);
+  assert.deepStrictEqual(results, [{
+    status: 'rejected',
+    reason: _err,
+  }, {
+    status: 'fulfilled',
+    value: {
+      value: undefined,
+      done: true,
+    },
+  }, {
+    status: 'fulfilled',
+    value: {
+      value: undefined,
+      done: true,
+    },
+  }]);
   assert.strictEqual(ee.listeners('error').length, 0);
 }
 
@@ -200,18 +200,14 @@ async function iterableThrow() {
   const _err = new Error('kaboom');
   let thrown = false;
 
-  assert.throws(
-    () => {
-      // No argument
-      iterable.throw();
-    },
-    {
-      message:
-        'The "EventEmitter.AsyncIterator" property must be' +
-        ' an instance of Error. Received undefined',
-      name: 'TypeError',
-    },
-  );
+  assert.throws(() => {
+    // No argument
+    iterable.throw();
+  }, {
+    message: 'The "EventEmitter.AsyncIterator" property must be' +
+    ' an instance of Error. Received undefined',
+    name: 'TypeError',
+  });
 
   const expected = [['bar'], [42]];
 
@@ -234,7 +230,7 @@ async function eventTarget() {
   const tick = () => et.dispatchEvent(new Event('tick'));
   const interval = setInterval(tick, 0);
   let count = 0;
-  for await (const [event] of on(et, 'tick')) {
+  for await (const [ event ] of on(et, 'tick')) {
     count++;
     assert.strictEqual(event.type, 'tick');
     if (count >= 5) {
@@ -256,7 +252,7 @@ async function nodeEventTarget() {
   const tick = () => et.dispatchEvent(new Event('tick'));
   const interval = setInterval(tick, 0);
   let count = 0;
-  for await (const [event] of on(et, 'tick')) {
+  for await (const [ event] of on(et, 'tick')) {
     count++;
     assert.strictEqual(event.type, 'tick');
     if (count >= 5) {
@@ -305,15 +301,11 @@ async function abortableOnAfter() {
     }
   }
 
-  foo()
-    .catch(
-      common.mustCall((error) => {
-        assert.strictEqual(error.name, 'AbortError');
-      }),
-    )
-    .finally(() => {
-      clearInterval(i);
-    });
+  foo().catch(common.mustCall((error) => {
+    assert.strictEqual(error.name, 'AbortError');
+  })).finally(() => {
+    clearInterval(i);
+  });
 
   process.nextTick(() => ac.abort());
 }
@@ -330,15 +322,11 @@ async function eventTargetAbortableOnAfter() {
     }
   }
 
-  foo()
-    .catch(
-      common.mustCall((error) => {
-        assert.strictEqual(error.name, 'AbortError');
-      }),
-    )
-    .finally(() => {
-      clearInterval(i);
-    });
+  foo().catch(common.mustCall((error) => {
+    assert.strictEqual(error.name, 'AbortError');
+  })).finally(() => {
+    clearInterval(i);
+  });
 
   process.nextTick(() => ac.abort());
 }
@@ -357,15 +345,11 @@ async function eventTargetAbortableOnAfter2() {
     }
   }
 
-  foo()
-    .catch(
-      common.mustCall((error) => {
-        assert.strictEqual(error.name, 'AbortError');
-      }),
-    )
-    .finally(() => {
-      clearInterval(i);
-    });
+  foo().catch(common.mustCall((error) => {
+    assert.strictEqual(error.name, 'AbortError');
+  })).finally(() => {
+    clearInterval(i);
+  });
 }
 
 async function abortableOnAfterDone() {
@@ -378,9 +362,10 @@ async function abortableOnAfterDone() {
   async function foo() {
     for await (const f of on(ee, 'foo', { signal: ac.signal })) {
       assert.strictEqual(f[0], 'foo');
-      if (++count === 5) break;
+      if (++count === 5)
+        break;
     }
-    ac.abort(); // No error will occur
+    ac.abort();  // No error will occur
   }
 
   foo().finally(() => {

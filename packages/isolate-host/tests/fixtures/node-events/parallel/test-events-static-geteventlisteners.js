@@ -1,3 +1,4 @@
+'use strict';
 // Flags: --expose-internals --no-warnings
 const common = require('../common');
 const { kWeakHandler } = require('internal/event_target');

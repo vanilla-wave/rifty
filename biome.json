@@ -48,6 +48,7 @@
       "tools/publishing/node-event-target/vendor/**",
       "packages/isolate-guest/src/guest/node-event-target/generated/**",
       "tests/wpt/fixtures/**",
+      "packages/isolate-host/tests/fixtures/node-events/**",
       "packages/runtime-js/src/internal/generated/proxy-identity.js",
       "tools/shadow-registry/generated/**",
       "packages/ts-language-service/vendor/**",
