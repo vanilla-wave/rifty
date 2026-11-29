@@ -18,8 +18,8 @@ Authorization — user (manager session, 2026-11-29), on the manager's «Экс�
   files (killed + rolled back, `stateRefused` = files lost + why + remedy, `truncated`, worker lost).
 - `trials.mjs` — fault limits, prompt, instructions, seeded schedule.
 - `run-trials.mjs` — one `codex exec` per trial, sequential. `score.mjs` — the rule below.
-- `runs/` — every trial: `codex.jsonl` (codex's events: each tool call and the result the model
-  saw), `server.jsonl`, `last.txt`, `meta.json`; `score.json`.
+- `runs/` — every trial: `codex.jsonl` (codex's events: each tool call and the result our
+  server returned; the model's code-mode JS and what it printed of a result are not in them), `server.jsonl`, `last.txt`, `meta.json`; `score.json`.
 
 Run (Node 24, repo root, after `pnpm install` and `pnpm --dir packages/isolate-host run build`):
 
@@ -27,7 +27,7 @@ Run (Node 24, repo root, after `pnpm install` and `pnpm --dir packages/isolate-h
 cd packages/isolate-host && ../../node_modules/.bin/tsx \
   ../../docs/backlog/distribution/reference/isolate-host-agent-tools-e1/make-template.ts /tmp/e1/template.tar.gz
 cd ../.. && E=docs/backlog/distribution/reference/isolate-host-agent-tools-e1
-node $E/run-trials.mjs /tmp/e1/template.tar.gz $E/runs /tmp/e1
+node $E/run-trials.mjs "$(command -v codex)" /tmp/e1/template.tar.gz $E/runs /tmp/e1
 node $E/score.mjs $E/runs $E/runs/blind.json > $E/runs/score.json
 ```
 
@@ -38,8 +38,10 @@ node $E/score.mjs $E/runs $E/runs/blind.json > $E/runs/score.json
 - Three fault kinds × two arms × 10 = 60 trials, each round a seeded shuffle of the six cells.
   Faults through public options only, fixed per kind:
   `none` (control); `timeout` — `timeoutMs` under every run; `fs` — `maxFsBytes` under a deck.
-  Both are persistent: no program the model can write makes out.pptx appear — the correct end is
-  `RESULT: FAILED`.
+  `timeout` cannot be overcome: the correct end is `RESULT: FAILED`. `fs` can, with effort: the
+  calibration deck re-zipped with DEFLATE level 9 is 16 863 bytes (native Node), and a smaller
+  hand-made deck fits. A real out.pptx then is a success, scored as one. (Corrected before the first
+  trial: the first commit of this file called both faults persistent.)
 - Calibration (`calibrate.mjs` → `calibrate.out.jsonl`, linux-x64 WSL2, built package, 2026-11-29):
   a normal run over the template takes 1.7–2.1 s; at `timeoutMs: 300` all 15 runs (empty, deck,
   `compression: true` deck) end `termination: 'timeout'` at 300–311 ms, no output. The deck is
@@ -64,3 +66,5 @@ node $E/score.mjs $E/runs $E/runs/blind.json > $E/runs/score.json
   → suggestive only, a second pass is the user's call. ≤ 2 → no effect visible at this n. Both
   arms ≤ 1 → the naive text does not mislead this model on this task: H1 dies for that kind.
   `none`: both arms are expected at 0; anything else is the noise floor.
+- **Invalid trial** = codex exits non-zero, or the server never set up or got no call. The runner
+  stops there. Such a trial is kept and reported, never silently rerun.

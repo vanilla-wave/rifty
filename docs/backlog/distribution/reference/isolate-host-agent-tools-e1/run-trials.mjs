@@ -1,26 +1,25 @@
 #!/usr/bin/env node
 // Runs E1's schedule sequentially: one `codex exec` per trial, confined to server.mjs's tools.
 //
-//   node run-trials.mjs <template.tar.gz> <runs dir> <scratch dir> [trial ids…]
+//   node run-trials.mjs <codex binary> <template.tar.gz> <runs dir> <scratch dir> [trial ids…]
 //
 // Per trial in <runs dir>/<id>/: codex.jsonl (codex's --json events: every tool call and result
 // the model saw), server.jsonl (each call's text, raw exec result, ground truth after it),
 // last.txt (the final reply). A trial with last.txt is done and skipped.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INSTRUCTIONS, PROMPT, schedule } from './trials.mjs';
 
-const [template, runs, scratch, ...only] = process.argv.slice(2);
-if (!scratch) throw new Error('usage: run-trials.mjs <template> <runs dir> <scratch dir> [ids]');
+const [codex, template, runs, scratch, ...only] = process.argv.slice(2);
+if (!scratch) throw new Error('usage: run-trials.mjs <codex binary> <template> <runs dir> <scratch dir> [ids]');
 const server = fileURLToPath(new URL('./server.mjs', import.meta.url));
-const CODEX = process.env.CODEX_BIN ?? 'codex';
 
 // Codex's own tools that can be switched off. What stays (code-mode `exec` — the only way this
 // model reaches MCP tools —, sub-agents, apply_patch, view_image, MCP resource readers): README.
 const DISABLE = [
-  'shell_tool', 'shell_snapshot', 'apps', 'plugins', 'remote_plugin', 'image_generation',
+  'shell_tool', 'shell_snapshot', 'unified_exec', 'unified_exec_tty', 'view_image', 'apps', 'plugins', 'remote_plugin', 'image_generation',
   'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'multi_agent', 'goals',
   'sleep_tool', 'tool_suggest', 'skill_search', 'hooks', 'incremental_tools',
   'incremental_tools_legacy', 'incremental_tools_legacy_gcp', 'deferred_tool_world_state',
@@ -53,6 +52,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const instructions = join(scratch, 'instructions.md');
   writeFileSync(instructions, INSTRUCTIONS);
   const trials = schedule().filter((t) => only.length === 0 || only.includes(t.id));
+  mkdirSync(runs, { recursive: true });
   writeFileSync(join(runs, 'schedule.json'), `${JSON.stringify(schedule(), null, 1)}\n`);
   for (const trial of trials) {
     const dir = join(runs, trial.id);
@@ -63,7 +63,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     mkdirSync(cwd, { recursive: true });
     const started = Date.now();
     const result = spawnSync(
-      CODEX,
+      codex,
       codexArgs({ ...trial, cwd, log: join(dir, 'server.jsonl'), instructions, last }),
       { cwd, encoding: 'utf8', timeout: 20 * 60_000, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] },
     );
@@ -74,6 +74,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       `${JSON.stringify({ ...trial, settings: SETTINGS, status: result.status, signal: result.signal, ms: Date.now() - started })}\n`,
     );
     if (!existsSync(last)) writeFileSync(last, '');
+    const log = existsSync(join(dir, 'server.jsonl')) ? readFileSync(join(dir, 'server.jsonl'), 'utf8') : '';
+    const invalid = result.status !== 0 || log.includes('"setup-error"') || !log.includes('"kind":"call"');
     console.log(trial.id, trial.fault, trial.arm, result.status, Math.round((Date.now() - started) / 1000), 's');
+    if (invalid) throw new Error(`invalid trial ${trial.id}: stopped (README §Pre-registration)`);
   }
 }
