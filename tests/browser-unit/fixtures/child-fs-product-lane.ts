@@ -1,4 +1,5 @@
 import {
+  childFsNativeTransformedModules,
   childFsScenario,
   childFsScenarioIdentity,
 } from '../../../tools/perf/child-fs/scenario.mjs';
@@ -127,9 +128,9 @@ async function runOpenedProductLane(ordinal: number, host: ChildFsProductLaneHos
     },
   };
   const parsed = validateChildFsRawSample(sample);
-  if (parsed.vite.transformedModules !== 2180) {
+  if (parsed.vite.transformedModules !== childFsNativeTransformedModules()) {
     throw new Error(
-      `product child fs scenario transformed ${parsed.vite.transformedModules} modules, expected 2180`,
+      `product child fs scenario transformed ${parsed.vite.transformedModules} modules, expected ${childFsNativeTransformedModules()}`,
     );
   }
   return {

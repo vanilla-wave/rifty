@@ -352,5 +352,6 @@ next pick; trigger as listed):
   one channel name).
 - `npm-client/bcrypt-substitution-install` — `rifty-fix` (observed, compat ❌).
 - `npm-client/napi-rs-force-wasi-launch-env` — the ADR-0534 kill probe.
-- `distribution/build-module-count-pins-over-live-transitives`,
+- `distribution/build-module-count-pins-over-live-transitives` (closed 2026-11-29:
+  child-fs scenario now replays a committed npm lock),
   `npm-client/vite-7-3-7-from-scratch-esbuild-refusal` — existing drafts.
