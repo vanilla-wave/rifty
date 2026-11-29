@@ -1,0 +1,94 @@
+# ADR 0581: One realm owner of Error.prepareStackTrace: Node's default hook and one kIsNodeError per realm
+
+Status: Accepted
+Date: 2026-11
+
+> TL;DR: every realm rifty creates gets Node 24's `ErrorPrepareStackTrace` as
+> a data property before guest code, so V8 formats each stack on its first
+> read with Node's header (`Name [CODE]: message` keyed on one `kIsNodeError`
+> per realm, `@riftydev/io/errors`); one module owns the slot, ADR-0450's
+> accessor included.
+
+Corrects ADR-0450 §3 (owner and default; dated note there) and its
+Consequences line «Chromium's `undefined` default hook before any offset
+script». Contract: `backlog/runtime-js/realm-default-prepare-stack-trace`.
+
+## Context
+
+Node v24.16.0 (`internal/bootstrap/realm` `setupPrepareStackTrace`,
+`lib/internal/errors.js`): V8's prepare-stack-trace callback formats every
+stack on first read — the creation realm's `Error.prepareStackTrace` if a
+function, else the main realm's, else `defaultPrepareStackTrace`
+(`kIsNodeError in error` → `` `${name} [${code}]: ${message}` ``, else
+`ErrorPrototypeToString`). Node's error classes call `super()` and define
+`message` after, so Node's header depends on the late read.
+
+rifty's guest realms are V8 without that callback: isolated-vm (isolate
+guest), Chromium pages/workers (Workbench, SDK). Measured (contract table): no
+slot; V8 fixes the header at construction; a JS hook is called lazily, once,
+receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
+148: ADR-0450 evidence). Copies of Node's `internal/errors` each had their own
+`kIsNodeError` or none, and some fixed the header eagerly (`nodeStack`).
+
+## Candidates
+
+1. **Per-copy eager header** (`nodeStack` in node-blob, #472, #482): Node's
+   text only when `message`/`code` never change before the first read; no
+   default hook for guests; one more copy per unit. Killed.
+2. **Accessor from realm boot** (catch `delete` / non-function, keep Node's
+   fallback): Node's slot is a data property; a getter cannot tell V8's read
+   from a guest's, so a guest reading back gets a wrapper. Killed; the
+   fallback rows are a declared gap.
+3. **`kIsNodeError` by symbol description** (any `Symbol(kIsNodeError)`):
+   userland copies of Node's errors would get a `[CODE]` header Node never
+   gives them. Killed.
+4. **`Symbol.for('kIsNodeError')`** (realm identity across duplicate bundles):
+   `Symbol.keyFor` differs from Node; no measured host has two module
+   instances in one realm (Workbench bundles with esbuild `splitting`). Not
+   taken; reopen if a carrier row shows two symbols.
+5. **Data-property default + one owner + one realm symbol** — chosen.
+
+## Decision
+
+1. **Default.** `runtime-js/src/internal/error-stack-hook.ts`
+   `installRealmStackHook()` defines `Error.prepareStackTrace` = Node's
+   `ErrorPrepareStackTrace` (writable, non-enumerable, configurable; strict;
+   Node's source text, made by `Function` so no bundler renames it), which
+   calls Node's `defaultPrepareStackTrace` over intrinsics captured at load. No
+   source-map branch (`internalPrepareStackTrace` is the default).
+2. **Seams.** Called before guest code in `installNodeRuntime` (every kernel
+   Node worker: Workbench children, no-COI children, worker_threads), the REPL
+   `worker-entry.ts` and the isolate guest `setUp`. A realm that already has
+   the slot (Node's: the in-process host) keeps it.
+3. **One `kIsNodeError` per realm**: `@riftydev/io/errors` (no imports, so a
+   copy evaluated before the runtime can take it). Every rifty copy of Node's
+   error classes defines its `kIsNodeError` with it (url-legacy, node-encoding,
+   node-blob; node-blob's `nodeStack` removed). A generated `errors.js` takes
+   it through its bindings in place of its own `Symbol('kIsNodeError')` (one
+   shared generator step once `node-sources.mjs` lands); its carrier rows red
+   otherwise.
+4. **One owner.** The module holds the default, the slot API
+   (`readPrepareStackTrace` / `writePrepareStackTrace`, ADR-0136 window) and
+   ADR-0450's accessor (`installStackProjection(projectTrace)`). The
+   accessor's default read back is the realm default itself; the default
+   projects offset CallSites once an offset script ran. The window's
+   no-function fallback is the realm default (Node's), not a second formatter.
+5. **Proof**: ADR-0571's `node <file>` carrier, rows
+   `tests/browser-unit/fixtures/stack-hook-programs.ts`, three hosts vs live
+   Node; every non-Node row pinned in `node-file-pins.json`.
+
+## Consequences
+
+- `err.stack`, `console.error(err)` and the fatal report read Node's header
+  for Node's errors and for messages set after construction; hooks that chain
+  to or restore the default (stackback, vite, depd-style save/restore) take
+  Node's branch.
+- Declared gaps (compat ❌ modules.md): after `delete` or a non-function in
+  the slot V8's own format returns (header at construction, no `[CODE]`); the
+  ADR-0136 window's dispatcher is visible while a source-mapped module
+  evaluates; source-map branch absent.
+- Hand-written `Object.assign(new TypeError(m), { code })` errors keep a bare
+  header (`runtime-js/node-error-code-label`).
+- A unit adding a copy of Node's errors uses `@riftydev/io/errors`; its rows
+  in the carrier prove it.
+- Cost: see the contract's report (first `.stack` read now runs a JS hook).

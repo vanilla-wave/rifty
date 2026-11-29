@@ -201,3 +201,11 @@ format, receiver `Error`), and freezes every `CallSite.prototype` method
   tree, load 110–112 → 118–122 ms (+7–10%). The 2026-11-22 line's +5% and the
   2026-10-20 line's "ordinary require uses one Function" are superseded.
 
+## Corrections
+
+- 2026-11-29 — ADR-0581 owns the slot: the accessor (§3) lives in
+  `runtime-js/src/internal/error-stack-hook.ts`, its default read back is the
+  realm's Node default (`ErrorPrepareStackTrace`, installed before guest code,
+  identity kept across the first offset script), and the Consequences line
+  «Chromium's `undefined` default hook before any offset script» no longer
+  holds. Projection, identity and validation (§1, §2, §4–§6) unchanged.
