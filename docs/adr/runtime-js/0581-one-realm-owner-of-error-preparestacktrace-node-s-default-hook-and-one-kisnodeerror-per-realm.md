@@ -191,3 +191,9 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
   every stack eagerly); with the slot deleted the same as with it. Warm
   isolate `runCode('1')` median 30.18–30.29 → 30.45–30.53 ms (within noise).
   `guest.js` against main at round 1: +4 266 B (gzip +810).
+  Re-taken on the round-3 head `ac3de07f0` vs `origin/main` `784e4398c`,
+  isolate: the lock stayed busy past a 20-minute bound, so unlocked, load
+  4.9–6.6 — `new Error()` 2.40 → 2.38 µs, + first `.stack` 6.00 → 9.22 µs,
+  construct url error 4.30 → 4.71 µs, url error + `.stack` 9.18 → 13.11 µs,
+  construct Blob error 9.40 → 4.68 µs, slot deleted url / Blob 4.46 / 9.36 →
+  4.94 / 4.71 µs; `runCode('1')` 36.5 / 33.0 → 36.6 / 33.6 ms.
