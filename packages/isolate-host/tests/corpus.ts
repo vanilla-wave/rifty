@@ -379,6 +379,12 @@ export const CORPUS: readonly Row[] = [
     label: 'exit-listener-queue-microtask-exit-natural',
     code: "process.on('exit', () => { queueMicrotask(() => process.exit(4)) })",
   },
+  // `process._exiting` is Node's flag: a natural exit emits 'exit' whatever it holds, and
+  // cleared there it lets a tick run, as in Node (PR #486 review round 2).
+  {
+    label: 'exit-listener-clears-exiting-flag-natural',
+    code: "process.on('exit', (c) => console.log('exit', c)); console.log(process._exiting); process.on('exit', () => { console.log(process._exiting); process._exiting = 0; process.nextTick(() => console.log('tick', process._exiting)) })",
+  },
   {
     label: 'next-tick-non-function',
     code: "try { process.nextTick(5) } catch (e) { console.log(e.name, e.code, e.message) } process.on('exit', () => { try { process.nextTick() } catch (e) { console.log(e.code, e.message) } })",
