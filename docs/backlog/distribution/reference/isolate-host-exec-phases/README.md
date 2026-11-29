@@ -92,9 +92,10 @@ consumer's event loop busy: 57–66 % alone, 87–88 % at 4, 93–95 % at 8.
 ## What stretches under concurrency, and why
 
 Every call ran on a worker spawned for it (alone: 15 / 15, one `retire` frame per call; at 4 / 8:
-one spawn per worker per round) — the worker retires at idle above 256 MiB after a template run
-(new backlog `distribution/isolate-host-worker-retires-after-each-template-run`); its cold compile
-is phase 8 alone (~110 ms CPU), the first call per worker per round at 4 / 8.
+one spawn per worker per round): after each template run the worker sends `retire` (RSS above
+256 MiB at a sample that may precede its isolate's dispose — which sample is not recorded; new
+backlog `distribution/isolate-host-worker-retires-after-each-template-run`); its cold compile is
+phase 8 alone (~110 ms CPU), the first call per worker per round at 4 / 8.
 
 From alone to 8 at once (pdf): wall +5.1 s. Phases 1, 5 and 14 give +5.1 s of it (20 → 977, 149 →
 2 207, 330 → 2 173); every other phase together +0.2 s.
