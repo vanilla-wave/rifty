@@ -16,5 +16,8 @@
     "@riftydev/shell": "workspace:*",
     "@riftydev/vfs": "workspace:*",
     "@riftydev/workbench": "workspace:*"
+  },
+  "devDependencies": {
+    "stackback": "0.0.2"
   }
 }

@@ -20,6 +20,11 @@ import {
   nodeFileNormalized,
   nodeFileVerdict,
 } from '../../../tests/browser-unit/fixtures/node-file-programs.ts';
+import {
+  stackHookFatalPrograms,
+  stackHookPrograms,
+  stackHookRealmPrograms,
+} from '../../../tests/browser-unit/fixtures/stack-hook-programs.ts';
 import { runCode } from '../src/index.ts';
 
 const GUEST_ROOT = '/workspace';
@@ -31,7 +36,12 @@ const RIFTY_VERSION = 'v24.0.0';
  */
 const programs = [
   ...entryPrograms.filter((program) => program.name === 'first-line-html-close'),
-  ...fatalPrograms.filter(
+  ...[
+    ...stackHookPrograms,
+    ...fatalPrograms,
+    ...stackHookFatalPrograms,
+    ...stackHookRealmPrograms,
+  ].filter(
     (program) =>
       !program.argv[0]?.endsWith('.mjs') && program.files[program.argv[0] ?? ''] !== undefined,
   ),

@@ -66,7 +66,7 @@ Row to close (PR #462 review N4): `new Readable({ encoding: 'UTF-8' }).readableE
 value (`'UTF-8'`, `'Binary'`; also Duplex/Transform), rifty normalises (`utf8`): `callable-constructor.ts`
 routes the option through `setEncoding`. Node's `ReadableState` sets `encoding = options.encoding`.
 
-nextTick order (2026-11-29): the core schedules through `process.nextTick`, whose order against promise jobs differs from Node's on every host; this unit is not blocked — its stream rows that show it are pinned to `runtime-js/next-tick-order-as-node`.
+nextTick order (2026-11-29): the core schedules through `process.nextTick`, whose order against promise jobs differs from Node's on every host; this unit is not blocked — its stream rows that show it are pinned to `runtime-js/next-tick-order-as-node`. Owed at this unit's close (that item's Decisions, the user's answer of 2026-11-29): whether the goal's carrier programs (as far as they run at this unit's close; the rest with 9r/9w) and the office libraries observe the difference once the core is wired — reported to the user, who then takes that item's questions 1–2.
 
 ## Open findings (review round 4)
 

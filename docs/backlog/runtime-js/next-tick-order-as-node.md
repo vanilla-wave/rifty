@@ -74,8 +74,8 @@ stdout; round 2: rows 6, 18, 19, 1–3 runs; row 18's witness differs by path, s
 | 15 | `fs.promises.stat` continuation: tick + promise | `cb,p,t` | `cb,t,p` | same | same | same | same |
 | 16 | nested tick → job → tick → job | `t1,p0,p1,p1b,t2,p2` | `t1,p0,p1,t2,p1b,p2` | same | same | same | same |
 | 17 | `nextTick(fn, 'x', 2, undefined)` | `3:x/2/:true` | = | = | = | = | = |
-| 18 | `exit(0)` in a tick; a later tick, a promise queued before (each appends to `w`) | `t1,exit` w=`before` | — (harness: no exit) | `t1,exit,p`, writes `before,p` | `runCode` = (output after the status dropped); `exec` `t1,exit` w=`before,p` | `t1,exit,p`; w=`before` as a spawn child (carrier, 5/5 probe), `before,p` from the shell (3/3) | `t1,exit,p` w=`before,p` |
-| 19 | a tick queued in an `'exit'` listener; it stats `.` | `exit`, exit 0 | — | `exit,tick-in-exit` (the tick is cut off: no `stat-ok`, stderr empty, exit 0) | `exit,tick-in-exit,stat-ok` | `exit,tick-in-exit` (as E) | `exit`, `status: failed`, `exitCode: null`, `worker: replaced`, `error` `WORKER_CRASHED: Worker crashed: Uncaught Error: ENOENT: no such file or directory, stat '.'` |
+| 18 | `exit(0)` in a tick; a later tick, a promise queued before (each appends to `w`) | `t1,exit` w=`before` | — (harness: no exit) | race (declared): `t1,exit,p`, writes `before,p` 100/100 (load 15–35); the promise runs µs after `exit()`, the teardown's cut-off a round trip later, so not guaranteed | `runCode` = (output after the status dropped); `exec` `t1,exit` w=`before,p` | race (declared, as E): `t1,exit,p` every run so far; w=`before` as a spawn child (carrier, 5/5 probe), `before,p` from the shell (3/3) | `t1,exit,p` w=`before,p` |
+| 19 | a tick queued in an `'exit'` listener; it stats `.` | `exit`, exit 0 | — | race (declared): cut off after its log `exit,tick-in-exit` 95, before it `exit` (Node's) 4, not at all `exit,tick-in-exit,stat-ok` 1, of 100 (load 8–31; main's CI at `784e4398c` gave `exit`); exit 0 | `exit,tick-in-exit,stat-ok` (50/50 each at load ~30) | race (declared, as E): `exit,tick-in-exit` in every run so far | `exit`, `status: failed`, `exitCode: null`, `worker: replaced`, `error` `WORKER_CRASHED: Worker crashed: Uncaught Error: ENOENT: no such file or directory, stat '.'` |
 | 20 | ESM top level | `p,t` | — | — | ESM loud throw (ADR-0568) | `t,p` | `t,p` |
 | 21 | review: 12 awaits beside `Readable.from([1,2]).map(f).toArray()` | `c0,c1,m1,c2,…,c11,m2,done1,2` | `c0,c1,c2,c3,m1,c4,…,c7,m2,c8,…,c11,done1,2` | same | same | same | same |
 | 22 | review: 12 awaits beside `stream/promises.pipeline` | `got,c0,…,c11,done` | `c0,c1,got,c2,…,c5,done,c6,…` | same as D | `runCode` as D; `exec` `…,c4,done,c5,…` | as `exec` | as `exec` |
@@ -104,7 +104,8 @@ value at once (18 also writes `w`): a buffered row sees nothing that runs after 
 safe only where the process ends naturally with the loop drained — every other row (no `exit()`, no
 uncaught error, no `'exit'` listener queueing work).
 
-Order rows (1–25, Worker and child counted apart), equal to Node of those each host runs: D 5 of 20,
+Order rows (1–25, Worker and child counted apart; rows 18–19 on E and W are declared races, counted as
+differing), equal to Node of those each host runs: D 5 of 20,
 E 7 of 22, I 7 of 22, W 7 of 25, S 7 of 23. Differences by kind:
 
 1. a tick queued inside a microtask runs before the microtask queue is empty (R2) — promise job,
@@ -268,12 +269,46 @@ the place is approximate by construction (AGENTS §Fidelity).
 - 2026-11-29 — manager's caution: switching only the parity runner / in-process side to the host's
   `nextTick` would make the runner agree with Node while the product hosts do not — not ahead of
   the hosts.
+- 2026-11-29 — the user (manager thread 846de647, recorded by the manager): «ок» on the manager's
+  «Рекомендую пока первый вариант и вернуться к вопросу с данными. Когда ядро потоков будет
+  подключено, приёмочные программы и офисные библиотеки покажут, задевает ли это реальный код.
+  Если задевает — чинить сначала isolate.», where the first variant was «Оставить как есть,
+  объявить и закрепить тестами. Ничего не стоит. Ядро потоков подключается на этом порядке,
+  зависящие от порядка программы ведут себя иначе, чем в Node.»
+  The manager's reading, not the user's words:
+  - candidate A stands until the question returns to the user with data and the user chooses
+    again; it does not lapse when unit 8c merges — wiring 8c is when the data starts to exist.
+    This replaces the condition of the first entry above («until the user answers the owner
+    questions below»);
+  - question 3 below is thereby answered «8c's stream rows pinned to this item meanwhile»;
+    questions 1 and 2 are deferred, not asked now: first what the goal's carrier programs (the
+    `c-*` programs of `node-streams-as-in-node`, as far as they run once the core is wired — two
+    of them wait for the fs-stream units) and the office libraries show; if real code observes
+    the difference, the isolate (question 1) first;
+  - whoever closes unit 8c (`runtime-js/stream-core-node-sources`) owes the user that data.
+  What was before the user when they answered (the manager's messages in that thread): rows equal
+  to Node per host as the table stood at the question — isolate 8/18, Workbench 8/21, SDK 8/19;
+  the table above is the later one (7 of 22, 7 of 25, 7 of 23: the review's rounds added rows and
+  corrected the two exit rows, 18–19), and those totals were not put before the user; two kinds of
+  code that observe the difference — code that awaits beside a stream, and code that mixes
+  `nextTick` and `await`; both isolate variants with their costs — as corrected in later messages before the
+  answer: synchronous re-entry lets a spinning tick block the pool's cancel for that run and for
+  the worker's other isolates, the way out being to kill the worker (stated as read from the code,
+  not probed), and asynchronous re-entry adds 0.56–1.42 s on the 1e4 loop; the browser variant's
+  reliance on Chromium's task priority (measured on 108 and 148 only), its unfinished design and
+  «two caveats that stay in any case», unnamed there. The three exit-time findings this work
+  filed (`distribution/no-coi-exit-listener-tick-crash`,
+  `runtime-js/kernel-child-exit-writes-data-loss`, `distribution/no-coi-exit-microtask-dropped`)
+  were reported to the user in the same thread as separate defects; they are not part of this
+  question or this answer.
 
 ## Question
 
 B is the only candidate that reaches the kind-1 and kind-2 rows (in-process and isolate as measured;
 the browser half needs a gate that hops, not designed); its per-host halves differ in mechanism and cost.
-Owner-level choices before a `ready` contract (owner: user, each):
+Owner-level choices before a `ready` contract (owner: user, each). **1 and 2 are deferred, not
+pending now** (Decisions, the user's answer of 2026-11-29): they return to the user with what the
+goal's carrier programs and the office libraries show once the core is wired.
 1. isolate: synchronous re-entry (adds ≈ 16–32 ms to the 1e4 await-on-tick loop; holds the
    pool worker's event loop while the guest's ticks run, so a spinning tick blocks its own deadline
    cancel and every other isolate in that worker; the pool kills the worker 1 s after that deadline
@@ -285,7 +320,8 @@ Owner-level choices before a `ready` contract (owner: user, each):
    fallback may be needed on Firefox 114/115 and WebKit, not probed); R3 against a foreign message
    queued during the turn (rifty's own turns can be fenced: `late-unhandled-rejection-drain`); and a
    gate that hops when a turn finds ticks waiting (not designed)?
-3. order against streams unit 8c: B before 8c, or 8c's stream rows pinned to this item meanwhile?
+3. order against streams unit 8c: B before 8c, or 8c's stream rows pinned to this item meanwhile? — answered 2026-11-29 by the user's «ок»
+   as the manager reads it (Decisions): pinned meanwhile.
 
 Not verified: B in product code on any host; whether E's and W's cut-off late tick is the Worker
 terminated or only its output dropped; an absolute-path write in the late SDK tick; Chromium 108 for
@@ -295,6 +331,12 @@ the isolate's re-entry with the host's real bridge (timers, fs turns); Chromium 
 148, Firefox, WebKit; the REPL (`riftyProcess`); which guest entries are foreign turns.
 
 ## Carriers (pinned today, owner this item)
+
+Declared races (exactly the observed outcomes accepted, anything else red): rows 18–19 under `node -e`
+(parity) and on the COI Workbench (node-file `raceStdout`). The isolate (`runCode`, `exec`: rows 18–19
+50/50 each at load ~30; one thread, and isolated-vm drains the whole checkpoint before the host reads
+the result) and the SDK (nothing terminates its realm per command) stay pinned. When PR #486 lands, row
+19's races become the pin `exit` (Node's).
 
 - in-process: `tools/node-parity-runner/cases/process/next-tick-order.test.ts` (D and E);
 - isolate: `packages/isolate-host/tests/next-tick-order.test.ts` (`runCode`, `exec`);

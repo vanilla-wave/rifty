@@ -39,6 +39,11 @@ export interface NodeFileProgram {
   readonly witness?: string;
   /** Live Node's stdout as recorded (with the witness line): the oracle must still give it. */
   readonly nodeStdout?: string;
+  /**
+   * A declared race on a host: rifty's stdout is exactly one of these (stderr and status still the
+   * pin's); the pin's own stdout must be one of them.
+   */
+  readonly raceStdout?: Partial<Readonly<Record<NodeFileHost, readonly string[]>>>;
 }
 
 /** stdout with the witness line a program with `witness` carries. */
@@ -976,6 +981,13 @@ export function nodeFileVerdict(
     assert(row.actual, `${label} vs Node`).toEqual(row.expected);
     return;
   }
+  const race = row.program.raceStdout?.[host];
+  if (race !== undefined) {
+    assert(race, `${label}: the pin is one of the race's outcomes`).toContain(pin.stdout);
+    assert(race, `${label}: a declared race (one of its outcomes)`).toContain(row.actual.stdout);
+    assert({ ...row.actual, stdout: '' }, `${label} vs its pin`).toEqual({ ...pin, stdout: '' });
+    return;
+  }
   const racy = nodeFileRacy[row.program.name];
   if (racy !== undefined) {
     assert({ ...row.actual, stdout: '' }, `${label} vs its pin`).toEqual({ ...pin, stdout: '' });
@@ -988,9 +1000,22 @@ export function nodeFileVerdict(
   assert(row.actual, `${label}: pinned row equals Node — pin it "node"`).not.toEqual(row.expected);
 }
 
-/** Dev aid: `NODE_FILE_DUMP=<dir>` writes each host's rows for diffing. */
-export function nodeFileDump(host: NodeFileHost, rows: unknown): void {
+/**
+ * Dev aid: `NODE_FILE_DUMP=<dir>` writes each host's rows for diffing, merged by program name
+ * with what an earlier test of the same host wrote (a failed test restarts the worker).
+ */
+export function nodeFileDump(host: NodeFileHost, rows: readonly unknown[]): void {
   const dir = process.env.NODE_FILE_DUMP;
-  if (dir !== undefined)
-    writeFileSync(join(dir, `node-file-${host}.json`), JSON.stringify(rows, null, 2));
+  if (dir === undefined) return;
+  const path = join(dir, `node-file-${host}.json`);
+  const nameOf = (row: unknown) => (row as { program: NodeFileProgram }).program.name;
+  const fresh = new Set(rows.map(nameOf));
+  let earlier: unknown[] = [];
+  try {
+    earlier = JSON.parse(readFileSync(path, 'utf8')) as unknown[];
+  } catch {
+    earlier = [];
+  }
+  const merged = [...earlier.filter((row) => !fresh.has(nameOf(row))), ...rows];
+  writeFileSync(path, JSON.stringify(merged, null, 2));
 }
