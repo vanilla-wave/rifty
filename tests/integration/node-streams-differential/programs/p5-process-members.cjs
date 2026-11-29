@@ -49,7 +49,7 @@ const rows = [
         'emitWarning',
         () =>
           function (...args) {
-            seen.push(`this=${who(this)} argc=${arguments.length} type=${args[1]} code=${args[2]}`);
+            seen.push(`this=${who(this)} argc=${args.length} type=${args[1]} code=${args[2]}`);
           },
         async () => {
           openDeprecated();
