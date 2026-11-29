@@ -11,25 +11,15 @@
    order of a call's settlement against `setTimeout`/`setImmediate`/`fs` callbacks, a run ending
    with a call pending, an uncaught host error. Fault cases: timeout, abort, destroy with a call
    pending (the function's signal aborted, its late result dropped), a hostile worker frame
-   addressing a call (protocol violation), a lost worker after a call (the rerun rule).
+   addressing a call (protocol violation), a worker lost after a call (not repeated, for each cause:
+   external kill, a neighbour's memory, its own in a shared worker) and before one (reruns).
 
 Later units, hypotheses until the carrier's run hits them: an ADR (option name, guest module,
-wire frames `call`/`result`/`abort`, the rerun rule, limits); worker + protocol; guest module;
+wire frames `call`/`result`, the not-repeated rule and its error code, limits); worker + protocol; guest module;
 consumer dispatch with the function's signal; README + compat rows.
 
 ## Open questions
 
-- Research 2026-11-29 (`reference/research.md`): the menu with costs, the first step, questions В1–В5 for
-  the user (В1–В3 are the three `owner: user` lines below, В4–В5 new) — discussion pending.
-- Extending live-sandbox I8 «every argument and result of the sandbox API is a string, number,
-  boolean, plain object/array or `Uint8Array`» to a function-valued run option, values staying
-  plain (`signal` came in from the user's requirements 2026-11-24 §5, ADR-0568 Corrections) —
-  owner: user (confirmation) — frontier 2026-11-29.
-- A lost worker's rerun once a run has called the host (probe `rerun`, ADR-0563 §6) — owner: user —
-  frontier 2026-11-29. Either answer corrects ADR-0563's «Its input is bytes, so §6's rerun stays
-  idempotent» (Corrections 2026-11-22).
-- Tier: `robust` proposed (goal Decisions) — owner: user (confirmation the manager asked for) —
-  frontier 2026-11-29.
 - The guest module's specifier or global: one no npm package or Node builtin can take — owner:
   agent — the ADR.
 - The consumer function's signature (one argument vs positional; the `{ signal }` it gets) —
@@ -48,6 +38,17 @@ consumer dispatch with the function's signal; README + compat rows.
 - The Node reference for a pending call (an outstanding libuv request: keeps the loop alive,
   settles in a later macrotask, `process.exit()` abandons it) — owner: agent — the carrier's
   parity cases.
+- The result's bytes to the worker: base64 in a JSON line or raw bytes after the line. PR #504 (draft)
+  builds the latter for a sandbox run's state (`bytes: N`, `RequestReader`); a result reuses that
+  frame if it lands, else this goal's ADR decides — owner: agent — the ADR.
+- A call's latency beside neighbours: calls of one worker share its stdin and main thread with the
+  states of other runs (PR #500's table, not merged: up to ~370 ms of that thread per template
+  `exec`); the idle-worker probe does not show it — owner: agent — the carrier's measured row.
+- A result's bytes against the isolate's memory limit and the worker's RSS ceiling — owner: agent —
+  the carrier's large-value case.
+- What counts as «started» when the worker dies with a call frame read, buffered or cut — owner:
+  agent — the consumer's own record of the function it invoked (I6), never the worker's word; the
+  carrier's kill-at-each-step case.
 - The pool fixes the rerun rule sits on landed (#488, #489, ADR-0563 Corrections 2026-11-29):
   the rule's ADR change starts from main's lost-worker path — owner: agent — the ADR.
 
@@ -59,9 +60,13 @@ consumer dispatch with the function's signal; README + compat rows.
   host and may pass functions through `run_node`; this goal sits below it).
 - The host calling guest functions; streaming a call's result; host functions for custom
   embedders of `@riftydev/isolate-guest` (`HostFunctions` stays rifty's fixed bridge).
+- Different abilities per template/image, and an orchestrating host (the user's В1 caveat: later).
+- Events from the host into a running guest; a guest that outlives its request (the user's В5).
+- Schemas and model-facing descriptions of functions (`epics/isolate-host-agent-tools` H9); a guest
+  cancelling its own call (an `AbortSignal` argument is I2's `TypeError`).
 - `fetch` and `node:http`/`https` clients served by a consumer function (pptxgenjs's URL images
   use `https.get`): they stay loud (`NotImplementedError('isolate-host.fetch')`,
   `isolate-host.<module>.<member>`, compat ❌); web streams: draft
   `distribution/isolate-guest-web-streams`.
-- A blocking host call (goal Decisions, §Simplicity).
+- A blocking host call (goal Decisions, §Simplicity): the guest module has no such member.
 - RPC transport; npm publication (`epics/isolate-host-npm-delivery`).

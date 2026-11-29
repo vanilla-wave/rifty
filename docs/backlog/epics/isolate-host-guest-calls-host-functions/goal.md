@@ -5,6 +5,7 @@ title: Isolate host — guest code calls functions the host provides, the guest'
 created: 2026-11-29
 value: A Node service gives a run named functions of its own (data, a checked download, storage); the model's code in the sandbox calls them and gets their results, and the service decides and does the outside work — no direct network for the guest, ever.
 user_story: As a Node service whose LLM agent writes document generators run in an isolate-host sandbox, I want the generator to ask my service for data and images through functions I provide and check, but today the guest reaches only rifty's own bridge (output, timers, clock, random) and `exec` refuses any such option.
+tier: robust
 ---
 
 ## Outcome
@@ -18,16 +19,16 @@ code and nothing of the host's stack or paths. The guest's behaviour around a ca
 against timers and I/O, the run ending with a call pending — is pinned by parity against Node.
 Every ending of a run (natural, `process.exit()`, timeout, memory, abort, destroy, lost worker)
 settles the calls in flight: the consumer's function is told to stop, its later result reaches no
-guest. Direct guest network stays absent (declined, `docs/adr/README.md` §Declined concepts). The
-README documents how to provide functions, what crosses, the limits and the rerun rule.
+guest. No guest call reaches a consumer's function twice: a run that has called one is not rerun
+when its worker is lost. Direct guest network stays absent (declined, `docs/adr/README.md` §Declined concepts). The
+README documents how to provide functions, what crosses, the limits and the not-repeated rule.
 
 ## User scenario
 
-<!-- Draft: steps 2 and 7 depend on the `owner: user` lines in map.md (how functions are given, rerun). -->
-
 1. The service creates a sandbox over a template holding pptxgenjs 4.0.1 and writes the model's
    `/workspace/main.js`.
-2. It runs `exec('main.js', { args: ['out.pptx'], <functions> })` with two functions of its own:
+2. It runs `exec('main.js', { args: ['out.pptx'], hostFunctions: { … } })` with two functions of its own
+   (an option of the run; its spelling is the ADR's):
    `quarterSales({ quarter })` (reads its database) and `downloadImage(url)` (checks the URL
    against its allow-list, downloads, returns the bytes). `main.js` calls both — concurrently —
    puts the numbers in a chart and the image as `data:` bytes on a slide, writes `out.pptx` and
@@ -46,26 +47,72 @@ README documents how to provide functions, what crosses, the limits and the reru
 6. Ending with a call pending behaves as Node with an I/O request pending: a guest that just
    returns waits for the call (the pending call keeps the run alive); `process.exit(2)` ends the
    run at once with status 2 and the pending call is aborted.
-7. The run's worker is lost after `main.js` called a function: the run follows the rerun rule
-   (map.md, `owner: user`).
+7. The run's worker is lost after `main.js` called a function: the run is not repeated. It rejects
+   with an error that says the host was already called (not today's
+   `ERR_ISOLATE_HOST_WORKER_LOST` alone, which says a rerun failed), the sandbox keeps the files of
+   before the run, and the pending function sees its abort signal. A run that had called nothing
+   reruns once, as today.
 8. The same functions given to `runCode(code, …)` behave as in `exec` for what `runCode` has —
    the calls, the host error, the refusals, a timeout with a call pending, the ending rule, the
-   rerun rule; its result carries no files (it has no `signal` and no sandbox to destroy).
+   not-repeated rule; its result carries no files (it has no `signal` and no sandbox to destroy).
 9. The service owner reads the README: how to provide functions, the values that cross, the
-   limits, the rerun rule, and that there is no network.
+   limits, the not-repeated rule, and that there is no network.
 
 ## Invariants
 
-<!-- Drafted at FIT step 4 after the user's answers (map.md `owner: user`). False on main
-@ 7dca73539 (probes: docs/backlog/distribution/reference/isolate-host-host-function-probes):
-`exec('main.js', { hostFunctions })` rejects ERR_INVALID_ARG_VALUE, `runCode` ignores it, the
-consumer function is called 0 times; no guest module or global reaches a consumer function
-(`HostFunctions` is rifty's fixed bridge, isolate-guest `contract.ts`); the worker → consumer
-frames carry no call (`KIND` 1–8, isolate-host `protocol.ts`). -->
+<!-- Each false on main @ 56370d4d1 for one reason: there is no call. Probes rerun 2026-11-30 on the
+merge of that main, same output (`docs/backlog/distribution/reference/isolate-host-host-function-probes`,
+`main-today`): `exec('main.js', { hostFunctions })` rejects ERR_INVALID_ARG_VALUE, `runCode` ignores
+the option, the consumer function is called 0 times, no guest module or global reaches one
+(`HostFunctions` is rifty's fixed bridge, isolate-guest `contract.ts`); no frame carries a call
+(`KIND` 1–8, isolate-host `protocol.ts`). I6's second half is false by behaviour: `Pool.rerun` reruns
+every lost call (`pool.ts`; probe `rerun`: the guest ran again from its first line, unsaid).
+Preserved, true today and not an invariant: no guest network (`fetch`, `http`/`https` stay loud). -->
+
+- I1. Calls: in an `exec` or `runCode` given functions, guest code calls each by its name; the
+  function runs once per call in the consumer's process with the values the guest passed, and the
+  guest's promise settles with that call's own result or error — concurrent calls in any settlement
+  order. A run sees exactly the functions given to it: another name, an inherited one
+  (`constructor`, `__proto__`) included, is a loud guest error and calls nothing. An option that is
+  not an object of functions rejects before any guest code runs, from both entries.
+- I2. Values: string, number, boolean, `null`, `undefined` as a whole result, plain objects and
+  arrays of them, and `Uint8Array` cross both ways exactly (a view's own bytes only). Any other
+  value is a `TypeError` at the side that produced it — from the guest the function is not called,
+  from the consumer the guest's promise rejects — never a silent conversion; no guest getter, Proxy
+  trap or replaced intrinsic runs consumer code or changes what the consumer gets unseen.
+- I3. Host errors: a throw or rejection of the function, of any value, rejects the guest's promise
+  with an `Error` carrying the message and `code` and nothing of the host's stack, paths or other
+  fields; uncaught it ends the run as Node ends on that error (exit 1, stderr).
+- I4. Order: around a call the guest's stdout, stderr, exit code and files are those of the same
+  `main.js` in Node v24.16.0 with the host module an in-process stand-in answering the same values
+  through an outstanding I/O request: settlement against timers, `setImmediate`, `fs` callbacks and
+  microtasks; a pending call keeps the run alive, `process.exit()` does not wait for it.
+- I5. Every ending settles the calls in flight — natural end, `process.exit()`, uncaught error,
+  `timeout`, `memory`, abort, `destroy()`, a lost worker, a protocol violation: each pending
+  function's signal is aborted, a result or error that comes later reaches no guest and no later
+  run and is no unhandled rejection in the consumer, and the run ends as it ends today (files
+  included: live-sandbox I1). A function that never settles holds no slot, worker or sandbox past
+  its run's end.
+- I6. At most once: one guest call starts its function at most once. A run that started a function
+  and whose worker is then lost — for any cause ADR-0563 §6 would rerun — is not rerun: it rejects
+  naming that the host was called, at once, telling that apart from a failed rerun. A run that
+  started none reruns as today.
+- I7. Trust boundary, decided on the host side: every frame of a call is hostile input (the worker
+  may be escaped). A frame naming no live call, breaking the format or a bound is a protocol
+  violation, buffered at most to its bound; it reaches no function. A guest cannot call another
+  run's functions, read another run's results or forge a settlement. Value size each way, nesting and calls in
+  flight per run are bounded, passing a bound is a loud guest error, and the consumer process
+  survives every case. The guest gets no isolated-vm handle.
+- I8. Reentrancy: an operation on a sandbox issued from inside a function its own run called rejects
+  loudly instead of waiting on that run; the same operation from elsewhere queues (live-sandbox I4).
+- I9. Documented: the package README names how functions are given, the values, errors, limits, the
+  signal, the not-repeated rule and that its error means «outcome unknown», that the function is
+  the consumer's own code on hostile input, and that there is no network; compat rows name every
+  gap.
 
 ## Challenge
 
-challenge: 2026-11-29 — the user's decisions recorded (draft); premise critic pending (FIT step 6)
+challenge: pending
 
 ## Decisions
 
@@ -94,7 +141,7 @@ challenge: 2026-11-29 — the user's decisions recorded (draft); premise critic 
   `undefined` as a whole result (a function that returns nothing); anything else is a loud
   `TypeError` at the side that produced it, never a silent conversion (JSON would turn a `Date`
   into a string). Functions are given to a run as a function-valued option, which extends
-  live-sandbox I8's wording: map.md `owner: user` (confirmation). Over a later RPC either form
+  live-sandbox I8's wording: confirmed (В1 below). Over a later RPC either form
   (option or plain-data call events answered by a method) needs a server → client path; only
   the ergonomics differ, which are the ADR's.
 - 2026-11-29 — agent (§Simplicity): a call is a promise only. A blocking form exists in
@@ -124,6 +171,26 @@ challenge: 2026-11-29 — the user's decisions recorded (draft); premise critic 
 - rejected route: isolated-vm's structured-clone copy as the value set (`Date`, `Map`, `BigInt`,
   cycles; probe A2) — violates live-sandbox I8; and values cross the process boundary as bytes
   anyway, so isolated-vm's rules are not what the consumer would see.
-- 2026-11-29 — tier proposed `robust` (the manager asked it confirmed by the user, map.md): the
-  Outcome promises that every ending of a run settles its calls in flight, and the feature sits
-  on live-sandbox's robust I1, I5, I7; `works` would leave those endings without fault proof.
+- 2026-11-29 — user, in this goal's thread, each answer verbatim after the line of the research
+  summary it answers (`reference/research.md` §Вопросы holds the full questions В1–В5):
+  - В1, on «Функции передаются запуску опцией hostFunctions. Значения остаются простыми, но сама опция — функция. Советую да.» — «ок. С важной оговоркой. Как будто мы идем к тому, что хост может и оркестратором стать, вот тогда понадобится давать разным "образам" разные возможности, но пока как будто до этого далеко».
+  - В2, on «Повтор. Если прогон уже вызвал хост, при потере воркера он не повторяется, а падает с пометкой «хост уже вызывался». Советую да.» — «ок».
+  - В3, on «Уровень robust. Советую да.» — «ок».
+  - В4, on «Наружу гость ходит только явным вызовом функции хоста. fetch и https.get остаются громкой ошибкой.» — «да».
+  - В5, on «Прогон — короткая задача «запрос → результат», без событий от хоста и без потоков. Советую да.» — «ок».
+- 2026-11-30 — agent's readings of those answers, not the user's words: В1 amends live-sandbox I8
+  for a function-valued run option (values stay plain) and settles functions per run now; its
+  caveat is a direction, no obligation of this goal — different abilities per «образ» (read: per
+  template/image) when the host orchestrates. Nothing here may bind functions to the process or
+  the pool; a default per image can be laid over the per-run option. Orchestration is outside rifty
+  in `AGENTS.md` §Mission today; that line is the user's to change, not changed here. В3 sets
+  `tier: robust`. The summary also asked whether guest `fetch` may ever be run by the host; not
+  answered, and not a question of this goal: it stays loud here (В4).
+- 2026-11-30 — consequence of В2, agent, from `pool.ts`: a worker lost to a neighbour's memory, or
+  an RSS crossing of a shared worker by the run itself, is the same lost-worker path (ADR-0563 §5–6),
+  so a run that called the host rejects there where today its solo rerun completes or names
+  `memory`. Follows the user's rule; the carrier pins it, the README says it.
+- 2026-11-30 — agent: no `abort` frame for the function's signal — every run ending is known in the
+  consumer (its own cancel, a terminal frame, the worker's exit); the signal is aborted there.
+- rejected route: rerun with an idempotency key (`runId`, call number) — violates I6 (and the number
+  is not stable across attempts of a guest that reads time, random or settlement order).
