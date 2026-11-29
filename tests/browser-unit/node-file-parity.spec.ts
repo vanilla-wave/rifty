@@ -27,7 +27,8 @@ import {
 // tests/no-coi/node-file-parity.spec.ts.
 
 // Two tests, each its own page and owner: every program's kernel children keep Wasm memory
-// in the renderer (trap nested-worker-notice-drop), and one page for both lists ran out of it.
+// in the renderer (trap nested-worker-notice-drop). On one dev machine (27 GB) a single page
+// for both lists ran out of it, and so does main's list alone there; CI has not.
 const programs = [...entryPrograms, ...builtinPrograms, ...coiBuiltinPrograms, ...fatalPrograms];
 const stackPrograms = [...stackHookPrograms, ...stackHookFatalPrograms, ...stackHookRealmPrograms];
 const RUNNER = `const { spawn } = require('node:child_process');
