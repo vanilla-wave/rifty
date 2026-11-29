@@ -14,7 +14,7 @@ Command (repo root; a `main` build at `packages/isolate-host/main-build/dist`, t
 one build per process — the pool is a process-wide singleton):
 `node --no-node-snapshot docs/backlog/distribution/reference/isolate-host-exit-differential-probe.mjs run <dist> > <out.jsonl>`,
 then `… compare main.jsonl head.jsonl`. Node v24.16.0, linux-x64; `main` = `origin/main` `b8008af5d`, head = this
-branch after review round 2.
+branch after review round 2. Re-measured after merging `main` `d57f31f18` (#472): the same summary and table.
 
 **Summary:** 140 cells; Node's in 78 on `main`, 96 on head; **0 blockers** (main = Node ≠ head); 18 fixed (main ≠ Node = head); 44 where head ≠ Node, every one declared in the carrier — 28 of them `beforeExit` (never emitted, process.md ❌; `main` the same).
 
