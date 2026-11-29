@@ -13,9 +13,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const { values: o } = parseArgs({
   options: {
     only: { type: 'string', default: 'm9,m10,et,obs,bound,events,bench' },
-    out: { type: 'string', default: join(here, 'results', 'runs.jsonl') },
+    out: { type: 'string' },
   },
 });
+if (!o.out)
+  throw new Error('--out FILE is required (records are appended; never the committed results/)');
 const require = createRequire(import.meta.url);
 const { getEventListeners } = require('node:events');
 const { kResistStopPropagation, kWeakHandler } = require('internal/event_target');

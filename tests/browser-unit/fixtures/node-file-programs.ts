@@ -349,6 +349,7 @@ console.log(seen.join(','));
 `,
     },
     argv: ['main.js'],
+    nodeStdout: 'L1,|,L1,added,added\n',
   },
   {
     // Dispatching the event being dispatched: the browser's `InvalidStateError`, Node's
@@ -368,6 +369,7 @@ t.dispatchEvent(new Event('x'));
 `,
     },
     argv: ['main.js'],
+    nodeStdout: 'Error ERR_EVENT_RECURSION\n',
   },
   {
     // A host `AbortSignal` is not cloneable (`DataCloneError`); Node clones its own as a plain
@@ -382,6 +384,7 @@ t.dispatchEvent(new Event('x'));
 `,
     },
     argv: ['main.js'],
+    nodeStdout: '[object Object]\n',
   },
 ];
 

@@ -107,7 +107,14 @@ for (const f of [
     throw new Error(`prepare: ${f} still imports isolate shims or package ids`);
   writeFileSync(p, text);
 }
-for (const f of ['realm.ts', 'worker.ts', 'c-patch.ts', 'd/browser-shim.ts', 'd/d-globals.ts'])
+for (const f of [
+  'realm.ts',
+  'worker.ts',
+  'c-patch.ts',
+  'd/browser-shim.ts',
+  'd/d-globals.ts',
+  'd/fetch-bridge.ts',
+])
   cpSync(join(here, f), join(probe, f));
 writeFileSync(join(probe, 'REF.txt'), `${ref} ${sha}\n`);
 console.log(`prepared ${tree} from ${ref} ${sha}`);

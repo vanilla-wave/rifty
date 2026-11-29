@@ -33,6 +33,26 @@ const rows = [
       L.push(await p);
     },
   ],
+  [
+    'one function added plainly and through events.addAbortListener: calls on abort; after removeEventListener',
+    (L) => {
+      const { addAbortListener } = require('node:events');
+      let n = 0;
+      const f = () => n++;
+      const a = new AbortController();
+      a.signal.addEventListener('abort', f);
+      addAbortListener(a.signal, f);
+      a.abort();
+      const b = new AbortController();
+      let m = 0;
+      const g = () => m++;
+      b.signal.addEventListener('abort', g);
+      addAbortListener(b.signal, g);
+      b.signal.removeEventListener('abort', g);
+      b.abort();
+      L.push(`calls=${n}`, `after remove calls=${m}`);
+    },
+  ],
 ];
 module.exports = async (al) => {
   for (const [name, fn] of rows) {

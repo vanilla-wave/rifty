@@ -2,7 +2,7 @@
 // playground dev server of a prepared tree (prepare.mjs): `coi` = the browser-unit harness page
 // (Workbench's COI headers), `nocoi` = the no-COI SDK harness page. Listener counts and heap are read
 // over CDP (DevTools' getEventListeners, Runtime.getHeapUsage) for the page or its worker.
-// usage: node run.mjs --tree T --host coi|nocoi [--exe CHROME] [--port P] [--variants today,A,B,C,Cl,D]
+// usage: node run.mjs --tree T --host coi|nocoi [--exe CHROME] [--port P] [--variants today,A,B,C,Cl,Cs,D,Df]
 //          [--realms page,worker] [--only m9,m10] [--floor-shim auto|on|off] [--out FILE.jsonl]
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
@@ -19,13 +19,15 @@ const { values: o } = parseArgs({
     host: { type: 'string', default: 'coi' },
     exe: { type: 'string' },
     port: { type: 'string', default: '5431' },
-    variants: { type: 'string', default: 'today,A,B,C,Cl,D' },
+    variants: { type: 'string', default: 'today,A,B,C,Cl,Cs,D,Df' },
     realms: { type: 'string', default: 'page,worker' },
     only: { type: 'string', default: 'm9,m10,et,obs,bound,events,bench' },
     'floor-shim': { type: 'string', default: 'auto' },
-    out: { type: 'string', default: join(here, 'results', 'runs.jsonl') },
+    out: { type: 'string' },
   },
 });
+if (!o.out)
+  throw new Error('--out FILE is required (records are appended; never the committed results/)');
 const tree = o.tree;
 if (!tree) throw new Error('--tree is required');
 const { chromium } = createRequire(join(tree, 'package.json'))('@playwright/test');
@@ -41,6 +43,12 @@ const programs = Object.fromEntries(
 const port = Number(o.port);
 const harness = o.host === 'coi' ? 'unit-harness.html' : 'no-coi-harness.html';
 const origin = o.host === 'coi' ? `http://localhost:${port}` : `http://127.0.0.1:${port}`;
+// A server already on the port is another tree's (shared machine): refuse rather than probe it.
+const busy = await fetch(`${origin}/`).then(
+  () => true,
+  () => false,
+);
+if (busy) throw new Error(`port ${port} is in use; pick a free one (lsof -i :${port})`);
 const server = spawn(
   'sh',
   [
@@ -69,6 +77,11 @@ const stop = () => {
   } catch {}
 };
 process.on('exit', stop);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+  process.on(signal, () => {
+    stop();
+    process.exit(1);
+  });
 for (let i = 0; ; i++) {
   try {
     if ((await fetch(`${origin}/${harness}`)).ok) break;

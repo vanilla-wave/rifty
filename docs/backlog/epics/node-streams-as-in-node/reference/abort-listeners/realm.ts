@@ -6,7 +6,7 @@
  * PR #471's differential does in Node (`tests/integration/node-streams-differential/rifty-core.mts`).
  * Copied by prepare.mjs to `<tree>/al-probe/realm.ts`; imports are relative to that place.
  */
-export type Variant = 'today' | 'A' | 'B' | 'C' | 'Cl' | 'D';
+export type Variant = 'today' | 'A' | 'B' | 'C' | 'Cl' | 'Cs' | 'D' | 'Df';
 export interface HostBridge {
   /** Counts host listeners of `globalThis.__alTarget` for `type` (DevTools' getEventListeners, CDP). */
   count(type: string): Promise<number>;
@@ -70,12 +70,21 @@ export async function runAl(spec: RunSpec, host: HostBridge): Promise<RunResult>
   let sym: { resist: symbol; weak: symbol } | null = null;
   let kEvents: symbol | undefined;
   const t0 = performance.now();
-  if (spec.variant === 'C' || spec.variant === 'Cl') {
+  if (spec.variant === 'C' || spec.variant === 'Cl' || spec.variant === 'Cs') {
     const { installCPatch } = await import('./c-patch.ts');
-    sym = installCPatch(spec.variant === 'C' ? 'full' : 'lite');
-  } else if (spec.variant === 'D') {
+    const t1 = performance.now();
+    sym = installCPatch(
+      spec.variant === 'C' ? 'full' : 'lite',
+      spec.variant === 'Cs' ? 'AbortSignal' : 'EventTarget',
+    );
+    setup.installCallMs = performance.now() - t1;
+  } else if (spec.variant === 'D' || spec.variant === 'Df') {
     const { installNodeEventGlobals } = await import('./d/d-globals.ts');
+    const { installFetchBridge } = await import('./d/fetch-bridge.ts');
+    const t1 = performance.now();
     const d = installNodeEventGlobals();
+    if (spec.variant === 'Df') installFetchBridge(d.host, d.resist);
+    setup.installCallMs = performance.now() - t1;
     sym = { resist: d.resist, weak: d.weak };
     kEvents = d.kEvents;
   }

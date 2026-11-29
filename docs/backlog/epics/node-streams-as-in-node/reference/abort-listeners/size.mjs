@@ -55,5 +55,10 @@ const rows = {
     join(tree, 'al-probe/d/node-blob/bindings.ts'),
     [join(tree, 'al-probe/d/node-blob')],
   ),
+  'Df over D: d/fetch-bridge.ts': await size(join(tree, 'al-probe/d/fetch-bridge.ts'), [
+    join(tree, 'al-probe/d/fetch-bridge.ts'),
+  ]),
+  'D: of which node-errors.ts (Node error texts; 8c core carries its own internal/errors slice)':
+    await size(join(tree, 'al-probe/d/node-errors.ts'), [join(tree, 'al-probe/d/node-errors.ts')]),
 };
 for (const [k, v] of Object.entries(rows)) console.log(`${k}: raw ${v.raw} B, gzip ${v.gzip} B`);

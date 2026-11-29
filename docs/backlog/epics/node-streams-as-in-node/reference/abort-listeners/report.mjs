@@ -15,7 +15,14 @@ const runs = readFileSync(file, 'utf8')
   .split('\n')
   .map((l) => JSON.parse(l));
 const node = runs.find((r) => r.host === 'node');
-const VARIANTS = ['today', 'A', 'B', 'C', 'Cl', 'D'];
+const VARIANTS = ['today', 'A', 'B', 'C', 'Cl', 'Cs', 'D', 'Df'];
+// One record per cell: a file that appended a second run of a cell is refused (rerun into a fresh file).
+const seen = new Set();
+for (const r of runs) {
+  const cell = `${r.host} ${r.chromium} ${r.variant} ${r.realm}`;
+  if (seen.has(cell)) throw new Error(`report: ${cell} appears twice in ${file}`);
+  seen.add(cell);
+}
 const split = (line) => {
   const i = line.indexOf(' => ');
   return i < 0 ? [line, ''] : [line.slice(0, i), line.slice(i + 4)];

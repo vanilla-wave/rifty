@@ -317,6 +317,146 @@ const rows = [
       L.push(`after gc listeners=${await al.count(ac.signal)}`);
     },
   ],
+  // Rows from the outside review, round 1 (2026-11-29).
+  [
+    'resisting R1; L0 adds resisting R2; L1 stops',
+    (L, al) => {
+      const t = new EventTarget();
+      t.addEventListener('x', () => L.push('R1'), resistOpts(al));
+      t.addEventListener('x', () => t.addEventListener('x', () => L.push('R2'), resistOpts(al)));
+      t.addEventListener('x', (e) => {
+        L.push('stop');
+        e.stopImmediatePropagation();
+      });
+      t.dispatchEvent(ev());
+    },
+  ],
+  [
+    'a stopper that throws, then resisting R: order with the error report',
+    async (L, al) => {
+      const onError = () => L.push('error');
+      const node = typeof globalThis.addEventListener !== 'function';
+      const h = (e) => {
+        e.preventDefault();
+        onError();
+      };
+      if (node) process.once('uncaughtException', onError);
+      else globalThis.addEventListener('error', h, { once: true });
+      const t = new EventTarget();
+      t.addEventListener('x', (e) => {
+        e.stopImmediatePropagation();
+        L.push('L1 rest');
+        throw new Error('boom');
+      });
+      t.addEventListener('x', () => L.push('R'), resistOpts(al));
+      t.dispatchEvent(ev());
+      L.push('after dispatch');
+      await settle(30);
+    },
+  ],
+  [
+    'a rescued plain resisting listener: eventPhase, currentTarget',
+    (L, al) => {
+      const t = new EventTarget();
+      t.addEventListener('x', (e) => e.stopImmediatePropagation());
+      t.addEventListener(
+        'x',
+        (e) => L.push(`phase=${e.eventPhase} current=t:${e.currentTarget === t}`),
+        resistOpts(al),
+      );
+      t.dispatchEvent(ev());
+    },
+  ],
+  [
+    'a rescued passive resisting listener calls preventDefault',
+    (L, al) => {
+      const t = new EventTarget();
+      t.addEventListener('x', (e) => e.stopImmediatePropagation());
+      t.addEventListener('x', (e) => e.preventDefault(), resistOpts(al, { passive: true }));
+      const e = new Event('x', { cancelable: true });
+      t.dispatchEvent(e);
+      L.push(`defaultPrevented=${e.defaultPrevented}`);
+    },
+  ],
+  [
+    'a capture getter returning false then true, on remove of a listener added without symbols',
+    (L) => {
+      const t = new EventTarget();
+      let n = 0;
+      const f = () => n++;
+      t.addEventListener('x', f);
+      let reads = 0;
+      t.removeEventListener('x', f, {
+        get capture() {
+          return reads++ > 0;
+        },
+      });
+      t.dispatchEvent(ev());
+      L.push(`calls=${n} reads=${reads}`);
+    },
+  ],
+  [
+    'a function passed as options, then removeEventListener(type, f)',
+    (L) => {
+      const t = new EventTarget();
+      let n = 0;
+      const f = () => n++;
+      t.addEventListener('x', f, () => {});
+      t.removeEventListener('x', f);
+      t.dispatchEvent(ev());
+      L.push(`calls=${n}`);
+    },
+  ],
+  [
+    'weak resisting listeners, one owner kept, 10000 added; listeners after gc',
+    async (L, al) => {
+      const t = new EventTarget();
+      const owner = {};
+      for (let i = 0; i < 10000; i++)
+        t.addEventListener(
+          'x',
+          () => {},
+          al.sym ? { [al.sym.weak]: owner, [al.sym.resist]: true } : {},
+        );
+      await al.gc();
+      L.push(`after gc listeners=${await al.count(t, 'x')}`, `owner=${typeof owner}`);
+    },
+  ],
+  [
+    '100 targets with a removed weak listener whose callback stays alive: targets alive after gc',
+    async (L, al) => {
+      const keep = [];
+      const refs = [];
+      const owner = {};
+      for (let i = 0; i < 100; i++) {
+        const t = new EventTarget();
+        const f = () => {};
+        keep.push(f);
+        t.addEventListener('x', f, al.sym ? { [al.sym.weak]: owner, [al.sym.resist]: true } : {});
+        t.removeEventListener('x', f);
+        refs.push(new WeakRef(t));
+      }
+      await al.gc();
+      L.push(`alive=${refs.filter((r) => r.deref() !== undefined).length}`, `kept=${keep.length}`);
+    },
+  ],
+  [
+    '10000 dropped targets with a {signal} listener on one live signal: targets alive, listeners on it, after gc',
+    async (L, al) => {
+      const ac = new AbortController();
+      const refs = [];
+      for (let i = 0; i < 10000; i++) {
+        const t = new EventTarget();
+        t.addEventListener('x', () => {}, { signal: ac.signal });
+        refs.push(new WeakRef(t));
+      }
+      await al.gc();
+      L.push(
+        `alive=${refs.filter((r) => r.deref() !== undefined).length}`,
+        `listeners=${await al.count(ac.signal)}`,
+      );
+    },
+  ],
   [
     'weak resisting listener, owner dropped, after gc',
     async (L, al) => {
