@@ -270,8 +270,6 @@ export class HttpServer extends EventEmitter {
     this.emit('upgrade', req, socket, Buffer.alloc(0));
   }
 }
-// Node's `http.Server` name (`[Server]` in a MaxListeners warning); the export stays `HttpServer`.
-Object.defineProperty(HttpServer, 'name', { value: 'Server', configurable: true });
 
 export function createServer(handler?: RequestListener): HttpServer;
 export function createServer(options: ServerOptions, handler?: RequestListener): HttpServer;
