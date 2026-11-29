@@ -192,7 +192,7 @@ waits for the checkpoint (R2), then drains from:
   isolate, Node 11) gains about the bare re-entry total: `applySync` 16–32 ms (≈ 1.6–3.2 µs per
   re-entry), `apply` 0.56–1.42 s (≈ 56–142 µs), load 3.5–14 (review: 16.4 / 559 ms quieter, 18.3 /
   940 ms at load 10). `applySync` holds the pool worker's event loop while the guest's ticks run:
-  a deadline's cancel (`pool.ts:587-591` → the worker's stdin `'data'` → `cancel()` →
+  a deadline's cancel (`pool.ts:628-634` → the worker's stdin `'data'` → `cancel()` →
   `isolate.dispose()`, `child/main.ts:392-419`) and every other isolate's deliveries in that worker
   wait behind it; a spinning tick (`await null; process.nextTick(() => { for (;;); })`) then ends
   only by `applySync`'s own timeout or a SIGKILL of the worker, which kills every isolate in it.
