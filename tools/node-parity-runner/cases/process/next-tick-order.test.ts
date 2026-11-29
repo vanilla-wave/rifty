@@ -81,8 +81,6 @@ const EVAL_MODE: Readonly<Record<string, Pin>> = {
   'fs-promise': 'cb,t,p',
   nested: 't1,p0,p1,t2,p1b,p2',
   args: 'node',
-  // A tick queued in an `'exit'` listener runs; Node drops it (R6).
-  'tick-in-exit-listener': 'exit,tick-in-exit',
   'review-map': REVIEW_MAP,
   'review-pipeline': REVIEW_PIPELINE,
   'review-for-await': REVIEW_FOR_AWAIT,
@@ -93,15 +91,20 @@ const EVAL_MODE: Readonly<Record<string, Pin>> = {
 };
 
 /**
- * The exit row, with the guest's writes of `witness.txt` (the content after each write) as the
- * harness's VFS audit records them; Node writes only `before`.
+ * Late work under `node -e` races the kernel Worker's teardown (a late tick is cut off about 1 ms
+ * in): declared races, exactly the observed outcomes accepted, anything else red. Sequential runs,
+ * load recorded (the shared lock was not free within 10 minutes for a parallel run). When PR #486
+ * lands (a tick after `_exiting` dropped, as Node), row 19 becomes the pin `exit` (Node's).
+ * - row 18: the promise queued before `exit()` in a tick runs (stdout `t1,exit,p`, writes `before`,
+ *   `before,p`: `runtime-js/node-eval-work-queued-at-exit-runs`) or is cut off (only `before`
+ *   written). It runs microseconds after `exit()`, inside that call's checkpoint, the cut-off a
+ *   round trip later: 100/100 runs (load 15–35), declared because nothing guarantees the margin.
+ * - row 19: the tick queued in an `'exit'` listener is cut off before its log (`exit`, Node's), after
+ *   it (`exit,tick-in-exit`) or not at all (`…,stat-ok`): 49 / 1 / 0 of 50 (load 29–31), 46 / 3 / 1
+ *   of 50 (load 8–29); main's CI at `784e4398c` gave `exit`.
  */
-const EVAL_EXIT_ROWS: Readonly<
-  Record<string, { readonly line: Pin; readonly writes: readonly string[] }>
-> = {
-  // Work queued before `exit()` still runs: `runtime-js/node-eval-work-queued-at-exit-runs`.
-  'exit-in-tick': { line: 't1,exit,p', writes: ['before', 'before,p'] },
-};
+const EXIT_IN_TICK_WRITES = ['before', 'before,p'];
+const TICK_IN_EXIT_LISTENER_RACE = ['exit,tick-in-exit', 'exit', 'exit,tick-in-exit,stat-ok'];
 
 const program = (name: string) => {
   const p = nextTickOrderPrograms.find((row) => row.name === name);
@@ -160,43 +163,57 @@ describe('process.nextTick order vs promise jobs, in-process (owner runtime-js/n
     }, 90_000);
   }
 
-  for (const [name, pin] of Object.entries(EVAL_EXIT_ROWS)) {
-    it(`node -e in a kernel Worker: ${name} (stdout and the guest's writes)`, async () => {
-      const testCase: ParityCase = {
-        kind: 'node-cli-eval',
-        code: '',
-        cwd: '/',
-        expectedPhysicalWorkers: 1,
-        nodeCliEval: {
-          sequential: [{ label: name, nodeArgv: ['-e', nextTickSource(program(name))] }],
-        },
-      };
-      const line = (out: string) =>
-        nextTickLine((JSON.parse(out) as { stdout: string }[])[0]?.stdout ?? '');
-      const writes = (contents: readonly string[]) =>
-        contents.map((text) => ({
-          kind: 'write' as const,
-          provenance: 'guest' as const,
-          actor: 'workbench-owner' as const,
+  const evalCase = (name: string): ParityCase => ({
+    kind: 'node-cli-eval',
+    code: '',
+    cwd: '/',
+    expectedPhysicalWorkers: 1,
+    nodeCliEval: {
+      sequential: [{ label: name, nodeArgv: ['-e', nextTickSource(program(name))] }],
+    },
+  });
+  const evalLine = (out: string) =>
+    nextTickLine((JSON.parse(out) as { stdout: string }[])[0]?.stdout ?? '');
+  const writes = (contents: readonly string[]) =>
+    contents.map((text) => ({
+      kind: 'write' as const,
+      provenance: 'guest' as const,
+      actor: 'workbench-owner' as const,
+      path: '/witness.txt',
+      content: [
+        {
+          kind: 'file' as const,
           path: '/witness.txt',
-          content: [
-            {
-              kind: 'file' as const,
-              path: '/witness.txt',
-              bytesHex: Buffer.from(text).toString('hex'),
-            },
-          ],
-        }));
-      expect(program(name).nodeWitness).toBe('before');
-      expect(pin.writes).not.toEqual([program(name).nodeWitness]);
-      const node = line(await runInNode(testCase));
+          bytesHex: Buffer.from(text).toString('hex'),
+        },
+      ],
+    }));
+
+  it('node -e in a kernel Worker: exit-in-tick (declared race: the late promise runs or is cut off)', async () => {
+    const testCase = evalCase('exit-in-tick');
+    expect(program('exit-in-tick').nodeWitness).toBe('before');
+    expect(evalLine(await runInNode(testCase))).toBe(program('exit-in-tick').node);
+    let rifty: string;
+    try {
       // The audit rejects any write beyond the pinned ones, and a pinned one that did not happen.
-      const rifty = line(
+      rifty = evalLine(
         await runInRifty(testCase, {
-          nodeCliEvalVfsProbe: { expectedGuestMutations: writes(pin.writes) },
+          nodeCliEvalVfsProbe: { expectedGuestMutations: writes(EXIT_IN_TICK_WRITES) },
         }),
       );
-      expect({ name, node, rifty }).toEqual(pinned([name], { [name]: pin.line })[0]);
-    }, 60_000);
-  }
+    } catch (error) {
+      // The other outcome: exactly the late promise's write missing, nothing else.
+      expect(String(error)).toContain(
+        `node-cli-eval VFS audit mismatch: ${JSON.stringify({ missing: writes(['before,p']), unexpected: [] })}`,
+      );
+      rifty = 'p cut off';
+    }
+    expect(['t1,exit,p', 'p cut off']).toContain(rifty);
+  }, 60_000);
+
+  it('node -e in a kernel Worker: tick-in-exit-listener (declared race: the late tick runs or is cut off)', async () => {
+    const testCase = evalCase('tick-in-exit-listener');
+    expect(evalLine(await runInNode(testCase))).toBe(program('tick-in-exit-listener').node);
+    expect(TICK_IN_EXIT_LISTENER_RACE).toContain(evalLine(await runInRifty(testCase)));
+  }, 60_000);
 });

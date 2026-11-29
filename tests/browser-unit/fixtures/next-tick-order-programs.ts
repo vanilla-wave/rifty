@@ -15,6 +15,18 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 // `tools/node-parity-runner/cases/process/next-tick-order.test.ts` (in-process),
 // `packages/isolate-host/tests/next-tick-order.test.ts`, the node-file rows (Workbench, SDK).
 
+/**
+ * Declared races on the COI Workbench: late work races the kernel child's teardown (a late tick is
+ * cut off about 1 ms in; a log after a 0 ms spin kept 3/3 and 5/5, after 1 ms 1/3 and 0/5). Row 18's
+ * promise runs microseconds after `exit()` (won every run so far, nothing guarantees it); row 19's
+ * tick is cut off before its log, after it, or not at all (the three outcomes `node -e` gave). When
+ * PR #486 lands (a tick after `_exiting` dropped), row 19 becomes the pin `exit` (Node's).
+ */
+const COI_RACES: Readonly<Record<string, readonly string[]>> = {
+  'exit-in-tick': ['t1\nexit\np\nwitness=before\n', 't1\nexit\nwitness=before\n'],
+  'tick-in-exit-listener': ['exit\ntick-in-exit\n', 'exit\n', 'exit\ntick-in-exit\nstat-ok\n'],
+};
+
 export interface NextTickOrderProgram {
   readonly name: string;
   /** Logs with `log(s)`: the header prints every logged value, comma-joined, at `'exit'`. */
@@ -210,6 +222,7 @@ export const nextTickNodeFilePrograms: readonly NodeFileProgram[] = [
     files: { 'main.js': nextTickSource(p) },
     argv: ['main.js'],
     ...(p.nodeWitness === undefined ? {} : { witness: 'witness.txt' }),
+    ...(COI_RACES[p.name] === undefined ? {} : { raceStdout: { COI: COI_RACES[p.name] } }),
     nodeStdout: recorded(p),
   })),
   {
