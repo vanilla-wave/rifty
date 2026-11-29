@@ -172,10 +172,12 @@ const parse = (text) =>
 
 const BLOCK = /^(?:BlockStatement|StaticBlock|SwitchStatement|For(?:In|Of)?Statement|Program)$/;
 const isFn = (n) => /Function/.test(n.type);
+/** `var` scope: a function or a class static block (its own function-like scope). */
+const isVarScope = (n) => isFn(n) || n.type === 'StaticBlock';
 /**
  * References under `node` no scope inside it declares, `cb(identifier, parent)`. Strict-mode
- * lexical scopes: function (params, `var`, own name), block/for/switch (`let`/`const`/class/
- * function declarations), catch param, class expression name.
+ * lexical scopes: function (params, `var`, own name), class static block (`var`), block/for/
+ * switch (`let`/`const`/class/function declarations), catch param, class expression name.
  */
 function freeRefs(node, cb) {
   const scopes = new Map();
@@ -194,7 +196,8 @@ function freeRefs(node, cb) {
   const nearest = (anc, is) => anc.findLast((a, i) => i < anc.length - 1 && is(a)) ?? node;
   walk.fullAncestor(node, (n, _s, anc) => {
     if (n.type === 'VariableDeclaration') {
-      const scope = n.kind === 'var' ? nearest(anc, isFn) : nearest(anc, (a) => BLOCK.test(a.type));
+      const scope =
+        n.kind === 'var' ? nearest(anc, isVarScope) : nearest(anc, (a) => BLOCK.test(a.type));
       for (const d of n.declarations) declare(scope, d.id);
     }
     if (n.type === 'FunctionDeclaration' || n.type === 'ClassDeclaration')
@@ -240,9 +243,12 @@ const rootName = (e) => {
   while (x?.type === 'MemberExpression') x = x.object;
   return x?.type === 'Identifier' ? x.name : undefined;
 };
+/** Calls that mutate their first argument only (the others are read): the completers at the pin. */
+const COMPLETERS = new Set(['ObjectDefineProperties', 'ObjectFreeze', 'ObjectSetPrototypeOf']);
 /**
- * The binding a top-level expression statement finishes: `x.….y = …`, `delete x.….y`, or a call's
- * first argument (`ObjectSetPrototypeOf(x.prototype, …)`, `ObjectFreeze(x)`). `null`: another shape.
+ * The binding a top-level expression statement finishes: `x.….y = …`, `delete x.….y`, or a
+ * `COMPLETERS` call's first argument (`ObjectSetPrototypeOf(x.prototype, …)`, `ObjectFreeze(x)`).
+ * `null`: another shape (any other call included: it may mutate any argument).
  */
 function finishes(st) {
   const e = st.type === 'ExpressionStatement' ? st.expression : undefined;
@@ -251,7 +257,7 @@ function finishes(st) {
       ? e.left
       : e?.type === 'UnaryExpression' && e.operator === 'delete'
         ? e.argument
-        : e?.type === 'CallExpression'
+        : e?.type === 'CallExpression' && COMPLETERS.has(e.callee.name)
           ? e.arguments[0]
           : undefined;
   return rootName(target) ?? null;
@@ -405,7 +411,8 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
             }
       }
       // Refuse, not drop: a `finishes`-unknown shape reading a taken binding (a top-level `for`
-      // filling it…); exact handling per shape would be machinery no input at the pin needs.
+      // filling it, a call outside `COMPLETERS`…); exact handling per shape would be machinery no
+      // input at the pin needs.
       for (const o of others) {
         const hit =
           o.taken || finishes(o.st) !== null ? [] : freeNames(o.st).filter((n) => take.has(n));

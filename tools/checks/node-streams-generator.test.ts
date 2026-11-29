@@ -182,6 +182,39 @@ describe('node-streams generator', () => {
     );
   });
 
+  it('a `var` in a class static block is scoped to that block, not the enclosing function', async () => {
+    await expect(
+      buildEdited(
+        'lib/internal/streams/legacy.js',
+        (t) => `${t}\nclass Zq { static { var queueMicrotask = 1; } }\nqueueMicrotask(() => {});\n`,
+      ),
+    ).rejects.toThrow(/node-streams anchor drift: hostGlobals .*"queueMicrotask"/);
+  });
+
+  it('a call outside the known completers that passes a taken binding refuses, not drops', async () => {
+    const dir = vendorWith(
+      'lib/internal/fs/streams.js',
+      (t) => `${t}\nrequire('internal/fs/utils').Stats;\n`,
+    );
+    const utils = 'lib/internal/fs/utils.js';
+    const text = `${readFileSync(join(dir, utils), 'utf8')}\nconst unrelated = {};\nfunction modifyStats(_, C) { C.prototype.isFile = () => true; }\nmodifyStats(unrelated, Stats);\n`;
+    writeFileSync(join(dir, utils), text);
+    const { createHash } = await import('node:crypto');
+    const pin = (path: string) =>
+      createHash('sha256')
+        .update(readFileSync(join(dir, path), 'utf8'))
+        .digest('hex');
+    await expect(
+      buildNodeStreams(dir, {
+        ...PINS,
+        'lib/internal/fs/streams.js': pin('lib/internal/fs/streams.js'),
+        [utils]: pin(utils),
+      }),
+    ).rejects.toThrow(
+      /node-streams: internal\/fs\/utils: unhandled top-level ExpressionStatement reads taken Stats/,
+    );
+  });
+
   it('a new `process` member read is drift', async () => {
     await expect(
       buildEdited('lib/internal/streams/legacy.js', (t) => `${t}\nprocess.umask();\n`),

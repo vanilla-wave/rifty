@@ -191,6 +191,9 @@ const dependencyPolicyRules = [
  * NODE_STREAM_CORE_RULE's edges depcruise does not extract (it reads literal specifiers only):
  * a computed `import(x)`, `new URL(x, import.meta.url)`. Under `paths`, a production module whose
  * string literal (or template head) resolves from its directory into the core is an importer.
+ * Not seen: a path built at runtime (`'./streams/' + x`, `` `./streams/${x}` ``, `join(…)`): no
+ * literal names the core, and flagging every non-literal `import()` reds legitimate ones
+ * (isolate-host codec-loader, workbench support-worker, playground presets).
  */
 function nodeStreamCoreLiteralImporters(paths) {
   const fs = require('node:fs');

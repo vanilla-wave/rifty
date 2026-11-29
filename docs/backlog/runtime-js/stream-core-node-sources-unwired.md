@@ -137,7 +137,8 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    (4b's rows are all Workbench, not run). A pinned row that turns equal is red until its pin goes;
    every program and case is run or in `NOT_RUN` with its reason. → I1–I7, I9, I10
 5. Not wired: `check:arch` `node-stream-core-has-no-production-importer` (a product importer is
-   red). 0 B on every artifact, measured on HEAD against its merge-base with main (worktrees at
+   red; a path built at runtime — concatenation, template with substitutions, `join` — is not seen:
+   no literal names the core, and flagging every non-literal `import()` reds legitimate ones). 0 B on every artifact, measured on HEAD against its merge-base with main (worktrees at
    equal-length paths): every file of `packages/*/dist`, `tools/shadow-registry/dist`,
    `services/eddy/dist` after `pnpm build:libs` (sha256; `guest.js` included) and of
    `apps/playground/dist` after `pnpm build:playground` byte-equal; `pnpm test:client-bundles`
