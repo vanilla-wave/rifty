@@ -11,6 +11,7 @@
  */
 import { kIsNodeError } from '@riftydev/io/errors';
 import loadExodusTextDecoder from './exodus-bytes/generated/text-decoder.js';
+import { hideStackFrames, hideStackFramesError } from './hide-stack-frames.ts';
 import { notImplemented } from './loud.ts';
 import createNodeEncoding from './node-encoding/generated/encoding.js';
 import { decodeUtf8, encodeIntoUtf8, encodeUtf8 } from './text-codec.ts';
@@ -186,15 +187,6 @@ function nodeErrorFn(Base: ErrorConstructor, key: string, message: Message) {
     }
   };
 }
-/** What Node's `hideStackFrames` validators throw: one more class between the error and its NodeError. */
-function hideStackFramesError(NodeError: ReturnType<typeof nodeErrorFn>, Base: ErrorConstructor) {
-  return class HideStackFramesError extends NodeError {
-    // biome-ignore lint/complexity/useLiteralKeys: see nodeError
-    override get ['constructor']() {
-      return Base;
-    }
-  };
-}
 const codes = {
   ERR_ENCODING_NOT_SUPPORTED: nodeError(
     RangeErrorPrimordial,
@@ -254,19 +246,22 @@ const kValidateObjectAllowNullable = 1;
 const kValidateObjectAllowArray = 2;
 const kValidateObjectAllowFunction = 4;
 const isArray = Array.isArray;
+function validateString(value: unknown, name: string): void {
+  if (typeof value !== 'string') throw new ERR_INVALID_ARG_TYPE_HIDDEN(name, 'string', value);
+}
+function validateObject(value: unknown, name: string, options = 0): void {
+  if (
+    (!(options & kValidateObjectAllowNullable) && value === null) ||
+    (!(options & kValidateObjectAllowArray) && isArray(value)) ||
+    (typeof value !== 'object' &&
+      (!(options & kValidateObjectAllowFunction) || typeof value !== 'function'))
+  )
+    throw new ERR_INVALID_ARG_TYPE_HIDDEN(name, 'Object', value);
+}
+// Node's validators are `hideStackFrames` wrappers: frames start at their caller.
 const validators = {
-  validateString(value: unknown, name: string): void {
-    if (typeof value !== 'string') throw new ERR_INVALID_ARG_TYPE_HIDDEN(name, 'string', value);
-  },
-  validateObject(value: unknown, name: string, options = 0): void {
-    if (
-      (!(options & kValidateObjectAllowNullable) && value === null) ||
-      (!(options & kValidateObjectAllowArray) && isArray(value)) ||
-      (typeof value !== 'object' &&
-        (!(options & kValidateObjectAllowFunction) || typeof value !== 'function'))
-    )
-      throw new ERR_INVALID_ARG_TYPE_HIDDEN(name, 'Object', value);
-  },
+  validateString: hideStackFrames(validateString),
+  validateObject: hideStackFrames(validateObject),
   kValidateObjectAllowObjectsAndNull:
     kValidateObjectAllowNullable | kValidateObjectAllowArray | kValidateObjectAllowFunction,
 };

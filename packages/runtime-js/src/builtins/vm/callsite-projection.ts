@@ -37,8 +37,9 @@ const apply = Reflect.apply;
 const WeakSetPrototypeHas = WeakSet.prototype.has;
 const WeakSetPrototypeAdd = WeakSet.prototype.add;
 const FunctionPrototypeBind = Function.prototype.bind;
+const ReflectGet = Reflect.get;
+const ReflectDefineProperty = Reflect.defineProperty;
 const ArrayIsArray = Array.isArray;
-const ArrayFrom = Array.from;
 const StringCtor = String;
 const NumberCtor = Number;
 const NumberParseInt = Number.parseInt;
@@ -46,6 +47,10 @@ const StringFromCharCode = String.fromCharCode;
 const StringPrototypeLastIndexOf = String.prototype.lastIndexOf;
 const StringPrototypeSlice = String.prototype.slice;
 const StringPrototypeStartsWith = String.prototype.startsWith;
+const StringPrototypeCharCodeAt = String.prototype.charCodeAt;
+const StringPrototypeToUpperCase = String.prototype.toUpperCase;
+const StringPrototypePadStart = String.prototype.padStart;
+const NumberPrototypeToString = Number.prototype.toString;
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const HEX_RE = /^[0-9A-F]+$/;
 
@@ -57,10 +62,24 @@ export function projectTrace(trace: unknown): unknown {
     const site: unknown = trace[index];
     const next = projectCallSite(site);
     if (next === site) continue;
-    projected ??= ArrayFrom(trace) as unknown[];
+    projected ??= copyTrace(trace);
     projected[index] = next;
   }
   return projected ?? trace;
+}
+
+// Own elements defined, not assigned or iterated: no guest iterator or `Array.prototype` setter.
+function copyTrace(trace: readonly unknown[]): unknown[] {
+  const copy: unknown[] = [];
+  for (let index = 0; index < trace.length; index++)
+    ReflectDefineProperty(copy, index, {
+      __proto__: null,
+      value: trace[index],
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    } as PropertyDescriptor);
+  return copy;
 }
 
 function projectCallSite(site: unknown): unknown {
@@ -104,7 +123,7 @@ function projectionHandler(identity: ScriptIdentity): ProxyHandler<CallSiteLike>
         case 'toString':
           return () => projectedToString(identity, target);
       }
-      const value: unknown = Reflect.get(target, key, target);
+      const value: unknown = ReflectGet(target, key, target);
       // CallSite natives check their receiver: bind them to the real CallSite.
       return typeof value === 'function' && key !== 'constructor'
         ? apply(FunctionPrototypeBind, value, [target])
@@ -173,12 +192,28 @@ function parseIdentity(url: unknown): ScriptIdentity | undefined {
 // escape every other UTF-16 unit (lone surrogates included). No raw `/`, so an
 // owner bypass never renders a plausible `/path:line:col`.
 export function encodeFilename(filename: string): string {
-  return filename.replace(/[^A-Za-z0-9._-]/g, (char) => {
-    const code = char.charCodeAt(0);
-    return code < 0x100
-      ? `%${code.toString(16).toUpperCase().padStart(2, '0')}`
-      : `%u${code.toString(16).toUpperCase().padStart(4, '0')}`;
-  });
+  // A loop over captured methods: a guest's `RegExp.prototype[Symbol.replace]` must not mint it.
+  let out = '';
+  for (let i = 0; i < filename.length; i++) {
+    const code = apply(StringPrototypeCharCodeAt, filename, [i]) as number;
+    if (
+      (code >= 0x30 && code <= 0x39) ||
+      (code >= 0x41 && code <= 0x5a) ||
+      (code >= 0x61 && code <= 0x7a) ||
+      code === 0x2e ||
+      code === 0x5f ||
+      code === 0x2d
+    ) {
+      out += filename[i];
+      continue;
+    }
+    const hex = apply(StringPrototypeToUpperCase, apply(NumberPrototypeToString, code, [16]), []);
+    out +=
+      code < 0x100
+        ? `%${apply(StringPrototypePadStart, hex, [2, '0'])}`
+        : `%u${apply(StringPrototypePadStart, hex, [4, '0'])}`;
+  }
+  return out;
 }
 
 function decodeFilename(encoded: string): string {

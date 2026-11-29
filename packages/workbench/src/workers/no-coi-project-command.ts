@@ -213,7 +213,7 @@ export async function runNoCoiProjectCommand(
     if (lostErrorSlot !== null)
       throw new NotImplementedError(
         'no-coi.nodeAfterRetiredRealm',
-        `an earlier node process in this command changed ${lostErrorSlot} and made it impossible to put back (a frozen or sealed Error); run this node as its own command`,
+        `an earlier node process in this command left ${lostErrorSlot}, so its value cannot be put back; run this node as its own command`,
       );
     const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval');
     const settled = await runInPlace(entry, argv, execArgv, ctx).then(

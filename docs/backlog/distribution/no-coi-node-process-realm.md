@@ -72,10 +72,12 @@ are put back after each in-place process (every attribute); one that cannot go
 back (a frozen, sealed or non-extensible `Error`) keeps the program's status
 and effects and retires the realm (the next command starts fresh). Two shapes
 remain: within one shell line (`node a.js && node b.js`) the realm cannot be
-replaced between the processes: after a lost slot value the second in-place
-`node` is refused by name (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`,
+replaced between the processes: after a lost slot value (frozen after a change;
+deleted, then non-extensible; a non-configurable accessor) the second in-place
+`node` is refused, naming the slot and the case (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`,
 Node: a fresh process; `no-coi-shared-realm.spec.ts` «refused loudly»); after
-only attributes or extensibility lost (`Object.freeze(Error)`) it runs, as main
+only attributes or extensibility lost (`Object.freeze(Error)`; a sealed or
+non-configurable but writable slot, whose value goes back alone, review round 4) it runs, as main
 did, and sees the frozen `Error` (Node `false Error: next`, rifty
 `true Error: next`; «runs, seeing it frozen»); not restored at all and seen by
 the next command (review round 3, N4; «Error shapes the restore does not

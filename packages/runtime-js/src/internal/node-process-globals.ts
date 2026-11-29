@@ -32,9 +32,10 @@ export interface NodeProcessGlobalsRestore {
   readonly unrestored: string | null;
   readonly retire: boolean;
   /**
-   * The value (or accessors) of an Error slot that could not be put back, e.g.
+   * An Error slot whose value (or accessors) could not be put back, in words, e.g.
    * `Error.prepareStackTrace = f; Object.freeze(Error)`: a later in-place process would
-   * observe this process's value. Only attributes or extensibility lost: null.
+   * observe this process's value. Only attributes or extensibility lost (a sealed but
+   * writable slot gets its value back): null.
    */
   readonly lostValue: string | null;
 }
@@ -68,7 +69,17 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
           : reflectDefinePropertyPrimordial(ErrorPrimordial, key, descriptor);
       if (restored) continue;
       retire = true;
-      if (!sameValue(now, descriptor)) lostValue ??= `Error.${key}`;
+      // The attributes stay lost; the value may still go back alone (a sealed but writable slot).
+      if (descriptor !== undefined && now !== undefined) {
+        const valueOnly: PropertyDescriptor =
+          'value' in descriptor
+            ? { value: descriptor.value }
+            : { get: descriptor.get, set: descriptor.set };
+        reflectDefinePropertyPrimordial(ErrorPrimordial, key, valueOnly);
+      }
+      const after = reflectGetOwnPropertyDescriptorPrimordial(ErrorPrimordial, key);
+      if (!sameValue(after, descriptor))
+        lostValue ??= lostValueCase(`Error.${key}`, descriptor, after);
     }
     if (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial)) retire = true;
     for (const [key, descriptor] of prior) {
@@ -87,6 +98,19 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcess
       unrestored ??= 'require';
     return { unrestored, retire, lostValue };
   };
+}
+
+/** What this process left, in words: why the slot's value cannot go back. */
+function lostValueCase(
+  slot: string,
+  before: PropertyDescriptor | undefined,
+  after: PropertyDescriptor | undefined,
+): string {
+  if (before === undefined) return `${slot} added as a non-configurable property`;
+  if (after === undefined) return `${slot} deleted while Error is not extensible`;
+  if ('value' in after) return `${slot} changed and made read-only and non-configurable`;
+  // V8 reads `stackTraceLimit` as data only: a getter, even one reading the old value, is a change.
+  return `${slot} replaced by a non-configurable accessor`;
 }
 
 /** Same presence and value (or accessors), attributes aside. */

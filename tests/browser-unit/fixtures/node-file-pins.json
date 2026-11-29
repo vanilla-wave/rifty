@@ -577,7 +577,7 @@
       "exitCode": 0
     },
     "stack-hide-frames-limit-deleted": {
-      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\n",
+      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\t\"eval\"\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1168,7 +1168,7 @@
       "exitCode": 0
     },
     "stack-hide-frames-limit-deleted": {
-      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\n",
+      "stdout": "blob-dictionary\t[\"undefined\",1,\"undefined\",null]\ndecoder-options\t[\"undefined\",1,\"undefined\",null]\ndecoder-limit-accessor\t[0,1]\ndecoder-top-frame\t\"eval\"\n",
       "stderr": "",
       "exitCode": 0
     },

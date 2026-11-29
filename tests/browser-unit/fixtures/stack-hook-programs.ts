@@ -262,10 +262,13 @@ row('restored', () => readHeaders(buildNodeErrors()));
 `,
   ),
   program(
-    // Review round 3, N6: Node's HideStackFramesError builds with the limit at 0 and the
-    // hideStackFrames wrapper re-captures only while there is a limit.
+    // Review rounds 3–4 (N6): Node's HideStackFramesError builds with the limit at 0 and the
+    // hideStackFrames wrapper re-captures only while there is a limit (Blob, TextDecoder).
     'stack-hide-frames-limit-deleted',
     `row('blob-dictionary', () => { const l = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit'); delete Error.stackTraceLimit; try { new Blob([], 1); } catch (e) { return [typeof e.stack, String(e.stack).split('\\n').length, head(e.stack), Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit')]; } finally { Object.defineProperty(Error, 'stackTraceLimit', l); } });
+row('decoder-options', () => { const l = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit'); delete Error.stackTraceLimit; try { new TextDecoder('utf8', 1); } catch (e) { return [typeof e.stack, String(e.stack).split('\\n').length, head(e.stack), Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit')]; } finally { Object.defineProperty(Error, 'stackTraceLimit', l); } });
+row('decoder-limit-accessor', () => { const l = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit'); let sets = 0; let v = 10; Object.defineProperty(Error, 'stackTraceLimit', { get() { return v; }, set(x) { sets++; v = x; }, configurable: true }); try { new TextDecoder('utf8', 1); } catch (e) { return [sets, String(e.stack).split('\\n').length]; } finally { Object.defineProperty(Error, 'stackTraceLimit', l); } });
+row('decoder-top-frame', () => { try { new TextDecoder('utf8', 1); } catch (e) { return /^\\s+at (\\S+(?: \\S+)?) \\(/.exec(e.stack.split('\\n')[1])?.[1]; } });
 `,
   ),
   program(
@@ -344,8 +347,10 @@ export const stackHookFatalPrograms: readonly NodeFileProgram[] = [
 
 /**
  * Last in every carrier: on the no-COI SDK one reused realm runs the programs in turn
- * (review rounds 1–3). Any `Error` shape the realm cannot put back (frozen, sealed,
- * non-extensible, a slot value) retires it after the command; the next command starts fresh.
+ * (review rounds 1–4). An `Error.prepareStackTrace`/`stackTraceLimit` descriptor it cannot put
+ * back, or a non-extensible `Error`, retires it after the command (the next starts fresh). Not
+ * restored, so seen by later programs (declared, process.md): a frozen `Error.prototype`, a
+ * replaced `captureStackTrace`, new statics on `Error`.
  */
 export const stackHookRealmPrograms: readonly NodeFileProgram[] = [
   program(

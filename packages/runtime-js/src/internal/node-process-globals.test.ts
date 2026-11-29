@@ -68,12 +68,33 @@ describe('captureNodeProcessGlobals restores the Error stack slots', () => {
     [
       'a hook set, then Error frozen',
       'Error.prepareStackTrace = () => "guest"; Object.freeze(Error);',
-      LOST('Error.prepareStackTrace'),
+      LOST('Error.prepareStackTrace changed and made read-only and non-configurable'),
     ],
     [
       'stackTraceLimit made non-configurable',
       'Object.defineProperty(Error, "stackTraceLimit", { configurable: false });',
       RETIRE,
+    ],
+    // Review round 4, N1: the attributes stay lost, the value goes back alone.
+    [
+      'stackTraceLimit changed, then Error sealed',
+      'Error.stackTraceLimit = 3; Object.seal(Error);',
+      RETIRE,
+    ],
+    [
+      'stackTraceLimit changed and made non-configurable, still writable',
+      'Error.stackTraceLimit = 3; Object.defineProperty(Error, "stackTraceLimit", { configurable: false });',
+      RETIRE,
+    ],
+    [
+      'stackTraceLimit a non-configurable getter',
+      'Object.defineProperty(Error, "stackTraceLimit", { get: () => 10, configurable: false });',
+      LOST('Error.stackTraceLimit replaced by a non-configurable accessor'),
+    ],
+    [
+      'prepareStackTrace deleted, then Error non-extensible',
+      'delete Error.prepareStackTrace; Object.preventExtensions(Error);',
+      LOST('Error.prepareStackTrace deleted while Error is not extensible'),
     ],
   ];
   for (const [label, guest, expected] of cases) {

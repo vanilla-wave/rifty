@@ -1,5 +1,5 @@
 // Routes to Node's `Name [CODE]: message` header with no function in `Error.prepareStackTrace`
-// at the first read (ADR-0581 Decision 3, PR #487 review rounds 1–3). Each route builds a
+// at the first read (ADR-0581 Decision 3, PR #487 review rounds 1–4). Each route builds a
 // NodeError-shaped error (`super()` or `super(msg)`, own `code`, `message` defined after) and
 // is measured with the slot absent. Evaluated in a page, a worker, the isolate or Node.
 (() => {
@@ -76,9 +76,10 @@
         enumerable: false,
         get() {
           if (cached !== undefined) return cached;
-          const slot = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+          // The slot's value decides (a getter may yield no function): one read before V8's own.
+          const hook = Error.prepareStackTrace;
           const raw = d.get.call(this);
-          if (slot !== undefined && (typeof slot.value === 'function' || slot.get)) {
+          if (typeof hook === 'function') {
             cached = raw;
             return cached;
           }
@@ -122,6 +123,23 @@
     const hook = hooked.stack;
     drop(Error, 'prepareStackTrace');
     const twice = new C();
+    // A guest's `delete` + `captureStackTrace`: whose accessor, which header (review round 4, N5).
+    const recaptured = new C();
+    drop(recaptured, 'stack');
+    Error.captureStackTrace(recaptured);
+    const rd = Object.getOwnPropertyDescriptor(recaptured, 'stack');
+    // A getter in the slot yielding no function: how often one `.stack` read calls it.
+    let slotReads = 0;
+    const counted = new C();
+    define(Error, 'prepareStackTrace', {
+      get() {
+        slotReads++;
+        return undefined;
+      },
+      configurable: true,
+    });
+    const countedHeader = head(counted.stack);
+    drop(Error, 'prepareStackTrace');
     const d = Object.getOwnPropertyDescriptor(fresh, 'stack');
     return {
       header: head(fresh.stack),
@@ -133,6 +151,9 @@
       })(),
       stackKind: d ? ('value' in d ? 'data' : 'accessor') : 'none',
       v8SharedGetter: d?.get !== undefined && d.get === v8StackGet,
+      recaptureHeader: head(recaptured.stack),
+      recaptureV8Getter: rd?.get !== undefined && rd.get === v8StackGet,
+      accessorSlot: [countedHeader, slotReads],
     };
   };
   const out = {};

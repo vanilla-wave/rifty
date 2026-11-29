@@ -6,6 +6,9 @@
  */
 import { kIsNodeError } from '@riftydev/io/errors';
 import { describeReceived, inspect } from '@riftydev/runtime-js/internal';
+import { hideStackFramesError } from './hide-stack-frames.ts';
+
+export { hideStackFrames } from './hide-stack-frames.ts';
 
 type Fn = (...args: never[]) => unknown;
 const apply = Reflect.apply;
@@ -28,16 +31,10 @@ const isArray = Array.isArray;
 const NumberIsInteger = Number.isInteger;
 const MathAbs = Math.abs;
 const StringCtor = String;
-const ErrorLimitTarget = Error;
-const getOwnPropertyDescriptorOf = Reflect.getOwnPropertyDescriptor;
-const isExtensible = Reflect.isExtensible;
-const hasOwn = Object.hasOwn;
 const defineProperty = Object.defineProperty;
 const deleteProperty = Reflect.deleteProperty;
 type Message = (...args: never[]) => string;
 type ErrorBase = new (message?: string) => Error;
-const captureStackTrace = Error.captureStackTrace;
-const ErrorCtor = Error;
 
 /**
  * `makeNodeErrorWithCode(Base, key)`: a `%s` text (`formatted`) is passed to `super` (own keys
@@ -76,30 +73,6 @@ function nodeError(Base: ErrorBase, key: string, message: Message, formatted: bo
     }
   }
   return NodeError;
-}
-/** Node's `makeNodeErrorForHideStackFrame`: what a `hideStackFrames` validator throws. */
-/** Node's `isErrorStackTraceLimitWritable` (not building a snapshot). */
-function isErrorStackTraceLimitWritable(): boolean {
-  const desc = getOwnPropertyDescriptorOf(ErrorLimitTarget, 'stackTraceLimit');
-  if (desc === undefined) return isExtensible(ErrorLimitTarget);
-  return hasOwn(desc, 'writable') ? desc.writable === true : desc.set !== undefined;
-}
-function hideStackFramesError(Err: new (...args: never[]) => Error, Base: ErrorBase) {
-  return class HideStackFramesError extends Err {
-    // Node: frames come from the `hideStackFrames` wrapper; built with the limit at 0.
-    constructor(...args: never[]) {
-      if (isErrorStackTraceLimitWritable()) {
-        const limit = (ErrorLimitTarget as { stackTraceLimit?: unknown }).stackTraceLimit;
-        (ErrorLimitTarget as { stackTraceLimit?: unknown }).stackTraceLimit = 0;
-        super(...args);
-        (ErrorLimitTarget as { stackTraceLimit?: unknown }).stackTraceLimit = limit;
-      } else super(...args);
-    }
-    // biome-ignore lint/complexity/useLiteralKeys: as `nodeError`
-    override get ['constructor']() {
-      return Base;
-    }
-  };
 }
 /**
  * `E(key, message, Base, ...otherClasses)`: `codes[key]`, `codes[key][Other.name]`, and with
@@ -293,18 +266,3 @@ export const codes = {
     true,
   ),
 };
-
-/** `internal/errors` `hideStackFrames`: the error's frames start at the wrapper's caller. */
-export function hideStackFrames<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
-  function wrappedFn(this: unknown, ...args: A): R {
-    try {
-      return apply(fn, this, args) as R;
-    } catch (error) {
-      if ((ErrorCtor as { stackTraceLimit?: number }).stackTraceLimit)
-        captureStackTrace(error as object, wrappedFn);
-      throw error;
-    }
-  }
-  (wrappedFn as { withoutStackTrace?: unknown }).withoutStackTrace = fn;
-  return wrappedFn;
-}

@@ -118,11 +118,14 @@ late` / `Error: late`.
    observe: only attributes or extensibility lost (`Object.freeze(Error)`,
    seal, `preventExtensions`) — it runs, as on main, and sees that `Error`
    (declared, `no-coi-shared-realm.spec.ts` «runs, seeing it frozen», owner
-   `distribution/no-coi-node-process-realm`); a slot's value lost (a hook or a
-   limit set, then `Error` frozen) — refused by name
-   (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`, naming the slot,
-   exit 1; «refused loudly»; `no-coi-project-command-retire.test.ts` both
-   cases and a frozen `Error.prototype`) → scenario
+   `distribution/no-coi-node-process-realm`; a sealed or non-configurable but
+   still writable slot gets its value back alone, so this case); a slot's
+   value lost (a hook or a limit set, then `Error` frozen; deleted, then
+   `Error` non-extensible; a non-configurable accessor, which V8 reads as no
+   limit) — refused (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`,
+   the message naming the slot and what happened, exit 1; «refused loudly»;
+   `no-coi-project-command-retire.test.ts` every shape and a frozen
+   `Error.prototype`) → scenario
 3. Header laziness: an error's header is read from `name`/`message` (and
    `code` for a Node error) on the first read of `stack` and fixed after it,
    for `new Error`, subclasses, `AggregateError`, `Error.captureStackTrace(obj)`
@@ -238,7 +241,7 @@ puts back what the realm had when a process started).
 | `delete` after an offset script | the accessor is gone: as before an offset script; the next offset script re-installs it (`typeof` `'function'`, Node `'undefined'`) | `stack-hook-after-offset-script` `deleted*` | → ADR-0581 |
 | guest holds the owner's registry key | frozen object, no caller-supplied code: nothing beyond `Error`/`vm` | `error-stack-hook.test.ts` | → ADR-0581 |
 | `sibling-drift` × two bundles' module copies in one realm | one owner and one symbol per realm (registry slots on `globalThis`) | `error-stack-hook.test.ts` | → ADR-0581 |
-| `torn-state` × a reused realm's next in-place `node` process | any changed descriptor restored at process end; one that cannot go back, or a non-extensible `Error`, keeps the program's status and flushed effects and retires the realm (`requiresTermination` + `retire`); a later in-place `node` in the same line is refused by name | `node-process-globals.test.ts`, `no-coi-shared-realm.spec.ts` | → ADR-0581 |
+| `torn-state` × a reused realm's next in-place `node` process | any changed descriptor restored at process end; one that cannot go back, or a non-extensible `Error`, keeps the program's status and flushed effects and retires the realm (`requiresTermination` + `retire`); a later in-place `node` in the same line runs when only attributes or extensibility were lost (the value goes back alone; it sees that `Error`) and is refused, naming the slot and the case, when a value was lost; shapes the restore does not cover (a frozen `Error.prototype`, a replaced `captureStackTrace`, new statics) reach later processes, declared | `node-process-globals.test.ts`, `no-coi-project-command-retire.test.ts`, `no-coi-shared-realm.spec.ts` | → ADR-0581 |
 
 ## Out of scope
 

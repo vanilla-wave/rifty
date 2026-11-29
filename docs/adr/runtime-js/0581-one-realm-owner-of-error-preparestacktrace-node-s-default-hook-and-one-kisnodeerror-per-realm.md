@@ -76,9 +76,12 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
    what it could observe (review round 3, S1): only attributes or `Error`'s
    extensibility lost (`Object.freeze(Error)`, seal, `preventExtensions`) — it
    runs, as on main, and sees that `Error` (declared, compat ⚠️ process.md,
-   `distribution/no-coi-node-process-realm`); a slot's value lost (a hook or a
-   limit set, then `Error` frozen) — it is refused by name
-   (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`, naming the slot).
+   `distribution/no-coi-node-process-realm`; a sealed or non-configurable but
+   writable slot gets its value back alone, review round 4); a slot's value
+   lost (a hook or a limit set, then `Error` frozen; deleted, then `Error`
+   non-extensible; a non-configurable accessor) — it is refused
+   (`NotImplementedError('no-coi.nodeAfterRetiredRealm')`, naming the slot and
+   what happened).
 3. **One `kIsNodeError` per realm**: `@riftydev/io/errors` (no imports, so a
    copy evaluated before the runtime can take it). Realm-wide: the owner and
    the symbol are published once per realm in non-enumerable `Symbol.for`
@@ -119,7 +122,7 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
    | `addCodeToName`: own `name`, `captureStackTrace` | `TypeError` | `TypeError: m` | — | the header is not re-taken |
    | the same after deleting `stack` | `TypeError` | `TypeError: m` | — | as above |
    | temporary prototype `name` around `super()` | `TypeError: m` | `TypeError: m` | — | `name` is read late |
-   | own `stack` accessor delegating to V8's getter (review round 3) | `[CODE]`, late message yes, later hook yes | n/a: `stack` is own **data** on 108 (`TypeError: m`) | — | rejected below |
+   | own `stack` accessor delegating to V8's getter (review round 3) | `[CODE]`, late message yes, later hook yes; after `delete` + `captureStackTrace` `TypeError` (V8's getter back); accessor slot read twice | n/a: `stack` is own **data** on 108 (`TypeError: m`) | — | rejected below |
 
    **Decided** (the manager, 2026-11-29): A. The only route found without an
    eager read is a per-error own `stack` accessor; rejected because it buys
@@ -127,7 +130,10 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
    pays in every state: the own getter is observably not V8's shared one
    (Node: `getOwnPropertyDescriptor(e, 'stack').get` equals a plain
    `TypeError`'s), a guest `Error.captureStackTrace(e)` after `delete` gets
-   V8's accessor back, an accessor slot gets one extra read, one
+   V8's accessor back and loses `[CODE]` (probe `recaptureV8Getter` true,
+   `recaptureHeader` `TypeError` on 148 / isolate), an accessor slot yielding
+   no function gets one extra read (probe `accessorSlot`: 2 reads per `.stack`
+   on 148 / isolate where A takes 1; Node 3 where A takes 2), one
    `defineProperty` per construction in the default state too, and on 108 it
    would change `stack` from a data to an accessor property. Declared with
    this decision: in the no-function states the isolate's `node-errors.ts`

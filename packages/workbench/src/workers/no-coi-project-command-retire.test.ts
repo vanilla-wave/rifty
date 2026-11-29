@@ -93,4 +93,54 @@ describe('a later in-place node after the realm retired, in the same command', (
     // Not V8's `Cannot assign to read only property 'name'`, which quotes the refusal's text.
     expect(out.stderr).not.toContain('read only');
   });
+
+  // Review round 4, N1: the value goes back alone when only the attributes cannot.
+  const READ =
+    "console.log('b', Object.isFrozen(Error), Error.stackTraceLimit, typeof Error.prepareStackTrace, new Error('ok').stack.split('\\n')[0]);\n";
+  const NODE_B = 'b false 10 function Error: ok\n';
+  it.each([
+    ['sealed, slot still writable', 'Error.stackTraceLimit = 3;\nObject.seal(Error);'],
+    ['a hook, then sealed', "Error.prepareStackTrace = () => 'BAD';\nObject.seal(Error);"],
+    [
+      'made non-configurable, still writable',
+      "Error.stackTraceLimit = 3;\nObject.defineProperty(Error, 'stackTraceLimit', { configurable: false });",
+    ],
+  ])("%s: the later node runs and reads Node's values", (_label, guest) => {
+    const out = run(
+      { '/project/a.cjs': `${guest}\nconsole.log('a');\n`, '/project/b.cjs': READ },
+      'node a.cjs && node b.cjs',
+    );
+    expect(out, out.stderr).toMatchObject({
+      status: 'exited',
+      exitCode: 0,
+      stdout: `a\n${NODE_B}`,
+    });
+    expect(out).toMatchObject({ requiresTermination: true, retire: true });
+  });
+
+  it.each([
+    [
+      'frozen after a change',
+      'Error.stackTraceLimit = 3;\nObject.freeze(Error);',
+      'Error.stackTraceLimit changed and made read-only and non-configurable',
+    ],
+    [
+      'deleted, then Error made non-extensible',
+      'delete Error.prepareStackTrace;\nObject.preventExtensions(Error);',
+      'Error.prepareStackTrace deleted while Error is not extensible',
+    ],
+    [
+      // V8 reads the limit as data only: with the getter, b's error would have no stack.
+      'a non-configurable getter reading the original value',
+      "Object.defineProperty(Error, 'stackTraceLimit', { get: () => 10, configurable: false });",
+      'Error.stackTraceLimit replaced by a non-configurable accessor',
+    ],
+  ])('%s: the refusal says what happened', (_label, guest, text) => {
+    const out = run(
+      { '/project/a.cjs': `${guest}\nconsole.log('a');\n`, '/project/b.cjs': READ },
+      'node a.cjs && node b.cjs',
+    );
+    expect(out).toMatchObject({ exitCode: 1, stdout: 'a\n' });
+    expect(out.stderr).toContain(text);
+  });
 });
