@@ -138,8 +138,9 @@ describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
     expect(await runCode(fileSignal.code)).toMatchObject(node);
   });
   // Declared (backlog runtime-js/signal-apis-as-node): a write aborted in an immediate after its
-  // call. Node: `ABORT_ERR`, nothing past its open (its open round trip comes first); rifty's write
-  // ran in the first turn after the call: `ABORT_ERR`, the data written.
+  // call made from an fs completion. Node: `ABORT_ERR`, nothing past its open (its open round trip
+  // comes first; 300/300 at 16 parallel); rifty's write ran in the first turn after the call:
+  // `ABORT_ERR`, the data written.
   it('declared: a write aborted in an immediate after its call', { timeout: 60_000 }, async () => {
     const code = `const fs = require('node:fs');
 const { setImmediate } = require('node:timers');
@@ -150,6 +151,8 @@ const rows = [
   ['promises.appendFile', (d) => fs.promises.appendFile('f.txt', '+', { signal: d.signal }).then(() => d.cb(null), d.cb)],
 ];
 (async () => {
+  // Called from an fs completion, as measured: from the main module Node's open can win the race.
+  await fs.promises.stat('.');
   for (const [name, run] of rows) {
     fs.writeFileSync('f.txt', 'old');
     const ac = new AbortController();

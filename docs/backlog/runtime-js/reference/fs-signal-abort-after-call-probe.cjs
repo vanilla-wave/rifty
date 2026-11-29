@@ -5,7 +5,10 @@
 // Measured (flags: writeFile's default `w`, appendFile's default `a`): tick, micro, immediate — every
 // API 300/300 `ABORT_ERR`; writes leave `w` "" and `a` "old"; reads "old" untouched. timeout0 races:
 // ok 284 (writeFile), 289 (appendFile), 290 (p.writeFile), 292 (p.appendFile), 265 (readFile),
-// 260 (p.readFile) of 300, else `ABORT_ERR` with nothing written.
+// 260 (p.readFile) of 300, else `ABORT_ERR` with nothing written. Each row is called from an fs
+// completion (after an await); the first from the main module, an immediate abort races there: the
+// isolate pin's program without its leading `await fs.promises.stat('.')` gave callback `writeFile`
+// `ok "new"` 115/300 (the others 300/300 `ABORT_ERR`).
 const fs = require('node:fs');
 const { setImmediate, setTimeout } = require('node:timers');
 const out = [];

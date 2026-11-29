@@ -41,7 +41,7 @@ Both rifty columns are equal on every row (the `{signal: 1}` row: measured by ha
 | † `fs.promises.appendFile(…, {signal: aborted})` | `AbortError` | resolves; written |
 | † `fs.writeFile(f,'xyz',{signal},cb)`; `abort()` right after | `ABORT_ERR`, file size 0 | success, size 3 |
 | † `fs.promises.writeFile(f,'xyz',{signal})`; `abort()` in a microtask | `ABORT_ERR`, size 0 | resolves, size 3 |
-| `fs.writeFile` (`w`) / `appendFile` (`a`), callback and promise; `abort()` in a `setImmediate` after the call (2026-11-29, `reference/fs-signal-abort-after-call-probe.cjs`: 300/300 at 16 parallel) | `ABORT_ERR`; `w` empty, `a` as it was (its open round trip precedes the write check) | after unit 7 (`runCode`, isolate): `ABORT_ERR`, the data written |
+| `fs.writeFile` (`w`) / `appendFile` (`a`), callback and promise; `abort()` in a `setImmediate` after a call made from an fs completion (2026-11-29, `reference/fs-signal-abort-after-call-probe.cjs`: 300/300 at 16 parallel; from the main module Node races: callback `writeFile` `ok`, written, 115/300) | `ABORT_ERR`; `w` empty, `a` as it was (its open round trip precedes the write check) | after unit 7 (`runCode`, isolate): `ABORT_ERR`, the data written |
 
 Pinned in the isolate: `packages/isolate-host/tests/abort-event-target.test.ts` (`CASES_DECLARED` for `timers/promises`; the fs row: «declared: a write aborted in an immediate after its call»). The rifty column of the † and later fs rows is unit 7's measurement, not 2026-11-26's.
 Before PR #472 the isolate rows stopped at `NotImplementedError('isolate-host.AbortController')`;
