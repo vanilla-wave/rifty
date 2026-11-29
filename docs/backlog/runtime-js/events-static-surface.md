@@ -105,9 +105,10 @@ resolved here:
    `lib/internal/{assert,errors,validators,util,util/inspect}.js` and `LICENSE`, each sha256-pinned
    and equal to live v24.16.0's `process.binding('natives')` text (test). `generate-node-events.mjs`
    (shared steps `node-sources.mjs`; module-set slicer of PR #471, shared as
-   `node-module-set.mjs`) writes `packages/io/src/events/generated/`: whole files as Node's builtin
-   wrapper bodies byte-equal to the vendored text (test), the four selected `internal/*` modules
-   as the statements read, each statement byte-equal to its vendored text (test); no minifier. `check:node-events-drift` runs in CI and `pr:check`; a
+   `node-module-set.mjs`) hands esbuild the whole files byte-equal to the vendored text and the
+   four selected `internal/*` modules as the statements read, each byte-equal to an upstream
+   statement (test); the committed file is that text printed by the pinned esbuild with
+   `keepNames`, not minified (the manager's decision on fork 1), its renames a pinned set (test). `check:node-events-drift` runs in CI and `pr:check`; a
    third-party manifest entry ships Node's notice. → I1
 2. **Bindings repeat Node's.** Every `require(id)`/`internalBinding(id)` outside the set is bound
    by exact id, an unknown one throws by name; the bound ids/members and the prelude names equal
@@ -127,9 +128,11 @@ resolved here:
 4. **Names and lengths.** Every function reachable from `require('events')` — the module, its
    statics, `EventEmitter.prototype` methods, `on`'s iterator methods,
    `EventEmitterAsyncResource` and its accessors, a `once` wrapper (`bound onceWrapper`) —
-   has Node's `name`, `length` and `String(EventEmitter)` head on each host's shipped bundle:
-   in-process, isolate `guest.js`, and the bundles the Workbench and SDK lanes run (one names row per
-   host, against live Node). A minifying consumer bundle: §Decisions fork. → ADR-0580
+   has Node's `name` and `length` on each host's bundle and on the minified production builds:
+   in-process, isolate `guest.js`, the Workbench and SDK lanes, the production Workbench
+   (`tests/e2e-prod/node-events-names.spec.ts`) and the packed SDK consumer
+   (`tests/integration/node-events-names-browser-proof.mjs`), each against live Node. `String(fn)`
+   and V8 messages naming a renamed local: declared (§Out of scope). → ADR-0580
 5. **Node's own tests, every host.** Node v24.16.0's `test/parallel/test-event-emitter-*.js`,
    `test-events-*.{js,mjs}` (but `test-events-customevent.js`, an `EventTarget` test),
    `test-event-capture-rejections.js`, `test-eventemitter-asyncresource.js` — 36 files, vendored
@@ -158,8 +161,9 @@ resolved here:
    fatal report adds Node's `Emitted 'error' event[ on <Ctor> instance] at:` block (rifty's fatal
    report applies Node's `kEnhanceStackBeforeInspector`, the symbol of the generated
    `internal/errors`); a non-Error → `ERR_UNHANDLED_ERROR` `Unhandled error. (<inspect>)` with
-   `context` (`e1`, `e2`): stderr and exit code equal live Node's on each host (masked as in 5).
-   → I1
+   `context` (`e1`, `e2`): `message`, `code`, `context` equal Node's on every host (hard row); the
+   `Emitted` block's guest frames equal Node's in the isolate; the `stack` header of the non-Error
+   case is declared (§Out of scope, fork 2). → I1
 8. **MaxListeners warning, every host.** 11 listeners → `process.emitWarning` of a
    `MaxListenersExceededWarning` (`emitter`, `type`, `count`; `added to [<Ctor>]`), a
    `'warning'` event, Node's stderr line; `setMaxListeners(-1)` → `ERR_OUT_OF_RANGE` (`e3`).
@@ -250,13 +254,33 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
 - An engine without `Symbol.dispose` (Chromium 108, ADR-0469 floor): `SymbolDispose` is
   `Symbol.for('nodejs.dispose')`, Node v20's own rule (`lib/internal/util.js:919` at v20.19.0);
   `addAbortListener`'s disposable and `on`'s iterator key on it. Compat note.
+- The `stack` header of a Node `ERR_*` whose `message` is set after `super()` (most codes): the bare
+  class name on every guest realm (`e.stack.split('\n')[0]` `TypeError`; Node
+  `TypeError [ERR_INVALID_ARG_TYPE]: …`), so an unhandled `emit('error', 'str')` prints `Error` +
+  frames + `{ code, context }` — a regression against main's `Error: Unhandled 'error' event: str`
+  (Node `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`). Owner
+  `runtime-js/realm-default-prepare-stack-trace` (one owner; the manager's decision on fork 2).
+  Guards pin the bare header and go red when it becomes Node's: `node-events-rows.test.ts`
+  «stack header», the browser specs' `stack-header` row. Compat ⚠️.
+- `String(fn)` of Node's functions is the bundle's print (`function once22(type2, …)` in `guest.js`)
+  and V8 names `EventEmitterAsyncResource2` in its class-constructor message
+  (`bundle-public-names.test.ts` pins it) — owner `runtime-js/builtin-function-names`.
+- Node tests failing for a reason outside `node:events`, pinned per host
+  (`node-events-suite.ts` `DECLARED`): `util.inspect.custom` (`runtime-js/util-surface-completions`),
+  `node:domain` (`runtime-js/node-domain-module`), legacy `Stream.prototype.pipe` (8c),
+  `AsyncResource#asyncId`; isolate: a copied `unhandledRejection` reason
+  (`runtime-js/isolate-unhandled-rejection-listener-args`), no ESM (ADR-0568); browser hosts:
+  `node:test` (`runtime-js/node-test-runner-built-in`), a rejection lost after `unhandledRejection`
+  listener churn (`runtime-js/browser-unhandled-rejection-lost-after-handler`), host `EventTarget`
+  reads (AL); the `--no-warnings` files' stderr (`runtime-js/spawn-node-eval-arg`).
 - Node tests needing `--expose-internals` (`test-events-on-async-iterator.js`,
   `test-events-static-geteventlisteners.js`: `internal/event_target` internals), `domain`
   (`test-event-emitter-no-error-provided-to-error-event.js`, `domain` ❌) — run where their
   public parts allow, else listed with the reason.
-- `util.inspect` differences of rifty's inspect (`runtime-js/inspect-default-format-gaps`) and
-  the fatal report's source header for a builtin frame (`node:events:<line>` + the `throw` line;
-  `runtime-js/fatal-report-node-shape`), each measured per host and declared if they differ.
+- `util.inspect` of an emitter (the null-prototype store, symbol keys:
+  `runtime-js/inspect-null-prototype-prefix`, `runtime-js/util-surface-completions`) and the fatal
+  report's source header for a builtin frame (`node:events:<line>` + the `throw` line;
+  `runtime-js/fatal-report-node-shape`).
 
 ## Decisions
 
@@ -264,9 +288,11 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
 - `internal/{errors,validators,util,util/inspect}` are Node's statements read (PR #471's slicer,
   shared as `node-module-set.mjs`), not hand-written: one more copy of Node's error classes beside
   url-legacy's, node-blob's and #472's (8a would bring another).
-- Fork, reported to the manager 2026-11-29, open: names under a minifying consumer bundle
-  (blocker 1). Until answered the generated text ships verbatim (as 8a) and rows 4/7/8 hold on the
-  bundles the host lanes run; nothing irreversible.
+- 2026-11-29 — manager (fork 1, names under a minifying consumer bundle; recorded as the manager's,
+  reversible; (A) runtime evaluation vs (B) is the user's): (B), `keepNames` at generation (ADR-0574's
+  step), not minified.
+- 2026-11-29 — manager (fork 2, stack header of Node's `ERR_*` in guest realms): declared, one owner
+  `runtime-js/realm-default-prepare-stack-trace` (its own unit, before 8c).
 - Browser-host `EventTarget` binding = variant A (fresh `kResistStopPropagation`, as 8a and
   PR #472); the choice of variant stays AL's (the user's).
 - Absorbed drafts (deleted by this PR when their rows are green): `events-listener-count-listener-arg`,
