@@ -8,7 +8,7 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 ## Items
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4b (PR #457).
+**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457).
 **Draft** — 4c, 5, P, 7, AL, 8a, 8b, 8c, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work.
 
@@ -18,8 +18,9 @@ verbatim, closed when the unit is taken into work.
   pinning today's whole outcome against live Node and naming its owners. Programs' one source:
   `packages/isolate-host/tests/fixtures/streams-scenario/`. Declared skips, tied to 4c by markers:
   `c-transform-big` on Workbench, the `m5` 16 MiB WriteStream row on Workbench and SDK. Chromium
-  108: SDK import and Workbench owner boot fail by name (`runtime-js/chromium108-sdk-sync-wasm-import`,
-  `runtime-js/chromium108-workbench-owner-arraybuffer-detached`). → I8.
+  108: SDK import fails by name (`runtime-js/chromium108-sdk-sync-wasm-import`); the Workbench owner
+  boots with #470 (Chromium 108.0.5359.29, 2026-11-26) and the Workbench carrier passes there (21 + 1 declared skip); the lane's other 108
+  reds: `distribution/chromium108-coi-browser-unit-reds`. → I8.
 
 Bindings and fs platform. Each is a parity fix that holds without the core, with its own proof
 against Node:
@@ -32,7 +33,7 @@ against Node:
   `toString`/`from` throw (`b1`). → I9.
 - **3** `runtime-js/events-add-abort-listener` — `events.addAbortListener` for guest code (`b1`).
   Independent of the core, which carries Node's own `abort_listener`. → I9.
-- **4** `runtime-js/fs-callbacks-io-turn` — `fs` callback APIs complete in an I/O turn, so timers
+- **4** ~~fs-callbacks-io-turn~~ **done** (PR #468; item file deleted; decisions in `packages/runtime-js/src/builtins/fs-io-turn.ts`'s header, compat `fs.md`, `runtime-js/loop-phase-of-current-turn`) — `fs` callback APIs complete in an I/O turn, so timers
   interleave with them (`m4` «fs.read(fd) loop»: Node `ticks>0=true`, rifty `false`; Workbench 0 ticks
   on every fd path, `results/chromium-fd/`). A write before close lands today, so that is a guard
   row. It has its own regression row. → I10.
@@ -78,6 +79,8 @@ against Node:
   `m10` (`results/abort-variants/`). On browser hosts 8c stands on AL (edge 8c ← AL). The whole
   variants table is the user's question for browser hosts (§Open questions). → I1, I3.
 
+- **E** `runtime-js/events-static-surface` — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings (dependency table in that item, PR #471). Draft; not started.
+
 Core, three adjacent PRs (ADR-0575 §7):
 
 - **8a** `runtime-js/stream-core-node-sources-unwired`:
@@ -100,7 +103,7 @@ Core, three adjacent PRs (ADR-0575 §7):
     so 8c either keeps identifiers in the module there or declares the row; a guard row runs
     `from-web-options` on that bundle. AL's variant can change this.
 
-  Stands on 8a, 8b, 1, 2, AL and, in the isolate, 7. Absorbs 21 drafts. → I1–I3, I6, I7.
+  Stands on 8a, 8b, 1, 2, E, AL and, in the isolate, 7. Absorbs 21 drafts. → I1–I3, I6, I7.
 
   Merge order: 8a and 8b merge only once 8c's PR is open and its CI differential is green, so the
   arrow 8a → 8b → 8c is the build order and the three merges are adjacent.

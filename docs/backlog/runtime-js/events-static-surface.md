@@ -76,3 +76,7 @@ After the Question: parity-first per row (a failing parity test against live Nod
 ## Reversibility
 
 REVERSIBLE — recorded in this backlog item. EventEmitterAsyncResource sync-scope subset = doc-as-built, not a hidden gap; full async-context propagation stays a separate ALS ceiling.
+
+## Decisions
+
+- 2026-11-29 — the user (manager thread cf2ae711; goal `node-streams-as-in-node` §Decisions carries the words): `node:events` becomes Node v24.16.0's `lib/events.js` whole, through the Node-sources conveyor, before the stream core is wired (unit E of that goal's map). «Options or Next» above (hand-written wrappers, feature by feature) is superseded; this item is the base of that unit's contract at pickup.
