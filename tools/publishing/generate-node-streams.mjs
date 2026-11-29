@@ -9,9 +9,10 @@
 //   in upstream order, under a narrowed `const { … } = primordials;` header, the `PRELUDE`
 //   requires (narrowed upstream requires) and a `module.exports = { … }` of the names read;
 // - every other id: `bind(id)`/`internalBinding(id)`, the bindings (`streams/node/bindings.ts`).
-// Checked: sha256 per file; the bound ids and members, the internalBinding ids, the host globals
-// read (`EXPECTED`) — a new upstream input is drift, not a silent gap. The text is committed as
-// built, not minified (see `generate`); `buildNodeStreams` returns its modules for the verbatim test.
+// Checked: sha256 per file; the bound ids and members, the internalBinding ids, the `process`
+// members and host globals read (`EXPECTED`) — a new upstream input is drift, not a silent gap.
+// The text is committed as built, not minified (see `generate`); `buildNodeStreams` returns its
+// modules for the verbatim test.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { NODE, cliMode, emit, nodeLicensePart, vendorReader } from './node-sources.mjs';
@@ -150,6 +151,8 @@ const EXPECTED = {
   },
   internalBindings: ['constants', 'stream_wrap', 'types', 'uv'],
   hostGlobals: ['Infinity', 'NaN', 'arguments', 'undefined'],
+  // The `process` the bindings pass (`processBinding`, bindings.ts).
+  processMembers: ['emitWarning', 'nextTick', 'noDeprecation', 'platform', 'stderr', 'stdout'],
 };
 const WRAPPER = new Set([
   'exports',
@@ -167,29 +170,44 @@ const parse = (text) =>
     allowReturnOutsideFunction: true,
   });
 
-/** Identifiers a node reads that it does not declare itself (over-approximate on declarations). */
-function freeNames(node) {
-  const declared = new Set();
-  const used = new Set();
-  const addPattern = (p) => {
+const BLOCK = /^(?:BlockStatement|StaticBlock|SwitchStatement|For(?:In|Of)?Statement|Program)$/;
+const isFn = (n) => /Function/.test(n.type);
+/**
+ * References under `node` no scope inside it declares, `cb(identifier, parent)`. Strict-mode
+ * lexical scopes: function (params, `var`, own name), block/for/switch (`let`/`const`/class/
+ * function declarations), catch param, class expression name.
+ */
+function freeRefs(node, cb) {
+  const scopes = new Map();
+  const declare = (scope, p) => {
     if (!p) return;
-    if (p.type === 'Identifier') declared.add(p.name);
-    else if (p.type === 'ObjectPattern')
-      for (const q of p.properties) addPattern(q.type === 'RestElement' ? q.argument : q.value);
-    else if (p.type === 'ArrayPattern') for (const q of p.elements) addPattern(q);
-    else if (p.type === 'RestElement') addPattern(p.argument);
-    else if (p.type === 'AssignmentPattern') addPattern(p.left);
+    if (p.type === 'Identifier') {
+      if (!scopes.has(scope)) scopes.set(scope, new Set());
+      scopes.get(scope).add(p.name);
+    } else if (p.type === 'ObjectPattern')
+      for (const q of p.properties) declare(scope, q.type === 'RestElement' ? q.argument : q.value);
+    else if (p.type === 'ArrayPattern') for (const q of p.elements) declare(scope, q);
+    else if (p.type === 'RestElement') declare(scope, p.argument);
+    else if (p.type === 'AssignmentPattern') declare(scope, p.left);
   };
+  // Innermost ancestor (excluding the node itself) that `is`; else `node`, the root.
+  const nearest = (anc, is) => anc.findLast((a, i) => i < anc.length - 1 && is(a)) ?? node;
+  walk.fullAncestor(node, (n, _s, anc) => {
+    if (n.type === 'VariableDeclaration') {
+      const scope = n.kind === 'var' ? nearest(anc, isFn) : nearest(anc, (a) => BLOCK.test(a.type));
+      for (const d of n.declarations) declare(scope, d.id);
+    }
+    if (n.type === 'FunctionDeclaration' || n.type === 'ClassDeclaration')
+      declare(
+        nearest(anc, (a) => BLOCK.test(a.type) || isFn(a)),
+        n.id,
+      );
+    if (n.type === 'FunctionExpression' || n.type === 'ClassExpression') declare(n, n.id);
+    if (isFn(n)) for (const p of n.params) declare(n, p);
+    if (n.type === 'CatchClause') declare(n, n.param);
+  });
   walk.fullAncestor(node, (n, _s, anc) => {
     const parent = anc[anc.length - 2];
-    if (n.type === 'VariableDeclarator') addPattern(n.id);
-    if (/Function/.test(n.type)) {
-      if (n.id) declared.add(n.id.name);
-      for (const p of n.params) addPattern(p);
-    }
-    if ((n.type === 'ClassDeclaration' || n.type === 'ClassExpression') && n.id)
-      declared.add(n.id.name);
-    if (n.type === 'CatchClause') addPattern(n.param);
     if (n.type !== 'Identifier' || !parent) return;
     if (parent.type === 'MemberExpression' && parent.property === n && !parent.computed) return;
     if (
@@ -200,9 +218,43 @@ function freeNames(node) {
     )
       return;
     if (/Labeled|Break|Continue|MetaProperty/.test(parent.type)) return;
-    used.add(n.name);
+    if (!anc.some((a) => scopes.get(a)?.has(n.name))) cb(n, parent);
   });
-  return [...used].filter((u) => !declared.has(u));
+}
+/** Names a node reads that no scope inside it declares. */
+function freeNames(node) {
+  const used = new Set();
+  freeRefs(node, (n) => used.add(n.name));
+  return [...used];
+}
+/** `'x'`, `"x"`, `` `x` `` → x; anything computed → `(computed)` (drift, never a silent gap). */
+const staticString = (a) =>
+  a?.type === 'Literal' && typeof a.value === 'string'
+    ? a.value
+    : a?.type === 'TemplateLiteral' && a.expressions.length === 0
+      ? a.quasis[0].value.cooked
+      : '(computed)';
+/** Root identifier name of `x`, `x.y`, `x[k].z`. */
+const rootName = (e) => {
+  let x = e;
+  while (x?.type === 'MemberExpression') x = x.object;
+  return x?.type === 'Identifier' ? x.name : undefined;
+};
+/**
+ * The binding a top-level expression statement finishes: `x.….y = …`, `delete x.….y`, or a call's
+ * first argument (`ObjectSetPrototypeOf(x.prototype, …)`, `ObjectFreeze(x)`). `null`: another shape.
+ */
+function finishes(st) {
+  const e = st.type === 'ExpressionStatement' ? st.expression : undefined;
+  const target =
+    e?.type === 'AssignmentExpression' && e.left.type === 'MemberExpression'
+      ? e.left
+      : e?.type === 'UnaryExpression' && e.operator === 'delete'
+        ? e.argument
+        : e?.type === 'CallExpression'
+          ? e.arguments[0]
+          : undefined;
+  return rootName(target) ?? null;
 }
 
 /** Top-level statements of a file by declared name; E('CODE', …) registrations by code. */
@@ -337,15 +389,9 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
         if (entry === header) continue;
         for (const m of entry.names) take.add(m);
         pull(entry.st);
-        // Statements that finish a taken binding: `x.y = …` / ObjectDefineProperty(x, …).
+        // Statements that finish a taken binding.
         for (const o of others) {
-          const e = o.st.expression;
-          const target =
-            e?.type === 'AssignmentExpression' && e.left.type === 'MemberExpression'
-              ? e.left.object.name
-              : e?.type === 'CallExpression' && /^ObjectDefineProperties?$/.test(e.callee.name)
-                ? e.arguments[0]?.name
-                : undefined;
+          const target = finishes(o.st);
           if (target && entry.names.includes(target) && !o.taken) {
             o.taken = true;
             pull(o.st);
@@ -357,6 +403,16 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
               errorDefs.get(c).taken = true;
               pull(errorDefs.get(c).st);
             }
+      }
+      // Refuse, not drop: a `finishes`-unknown shape reading a taken binding (a top-level `for`
+      // filling it…); exact handling per shape would be machinery no input at the pin needs.
+      for (const o of others) {
+        const hit =
+          o.taken || finishes(o.st) !== null ? [] : freeNames(o.st).filter((n) => take.has(n));
+        if (hit.length)
+          throw new Error(
+            `node-streams: ${id}: unhandled top-level ${o.st.type} reads taken ${hit.join(', ')}; re-probe ADR-0575`,
+          );
       }
       // Upstream order: each kept statement unedited, where it stands.
       const parts = [];
@@ -395,6 +451,7 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
   const primordialNames = new Set();
   const hostGlobals = new Set();
   const internalBindings = new Set();
+  const processMembers = new Set();
   for (const [, text] of [...whole, ...selected]) {
     const ast = parse(text);
     const top = new Set();
@@ -406,18 +463,35 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
           for (const p of d.id.properties) primordialNames.add(p.key.name);
       }
     }
-    for (const m of text.matchAll(/internalBinding\('([^']+)'\)/g)) internalBindings.add(m[1]);
-    for (const f of freeNames(ast)) if (!top.has(f) && !WRAPPER.has(f)) hostGlobals.add(f);
+    freeRefs(ast, (n, parent) => {
+      if (top.has(n.name)) return;
+      if (!WRAPPER.has(n.name)) hostGlobals.add(n.name);
+      // A wrapper parameter read other than a call / static member: `(value)`, drift.
+      else if (n.name === 'internalBinding')
+        internalBindings.add(
+          parent.type === 'CallExpression' && parent.callee === n
+            ? staticString(parent.arguments[0])
+            : '(value)',
+        );
+      else if (n.name === 'process')
+        processMembers.add(
+          parent.type === 'MemberExpression' && parent.object === n && !parent.computed
+            ? parent.property.name
+            : '(value)',
+        );
+    });
   }
   const found = {
     bindings: Object.fromEntries([...bindIds].sort().map(([k, v]) => [k, [...v].sort()])),
     internalBindings: [...internalBindings].sort(),
     hostGlobals: [...hostGlobals].sort(),
   };
+  // `processMembers`: checked, not reported (sources.json stays as generated before).
+  const checked = { ...found, processMembers: [...processMembers].sort() };
   for (const key of Object.keys(EXPECTED))
-    if (JSON.stringify(found[key]) !== JSON.stringify(EXPECTED[key]))
+    if (JSON.stringify(checked[key]) !== JSON.stringify(EXPECTED[key]))
       throw new Error(
-        `node-streams anchor drift: ${key} ${JSON.stringify(found[key])}; re-probe ADR-0575`,
+        `node-streams anchor drift: ${key} ${JSON.stringify(checked[key])}; re-probe ADR-0575`,
       );
 
   // 4. Node's builtin loader: cache before run (a cycle sees partial exports), plain call

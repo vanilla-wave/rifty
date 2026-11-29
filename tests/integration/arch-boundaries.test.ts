@@ -215,6 +215,45 @@ describe('check:arch layer boundaries', () => {
     expect(ruleNames([root])).not.toContain('editor-stack-loads-lazily');
   });
 
+  it('flags a production module reaching the Node stream core by computed import() or new URL (ADR-0575 unit 8a)', () => {
+    const core = { 'io/src/streams/node/bindings.ts': 'export const b = 1;\n' };
+    for (const [file, src] of [
+      [
+        'io/src/a.ts',
+        "const target = './streams/node/bindings.ts';\nexport const load = () => import(target);\n",
+      ],
+      [
+        'io/src/a.ts',
+        "export const url = new URL('./streams/node/bindings.ts', import.meta.url);\n",
+      ],
+      [
+        'io/src/streams/a.ts',
+        'export const url = new URL(`./node/bindings.ts`, import.meta.url);\n',
+      ],
+      [
+        'kernel/src/a.ts',
+        'const target = "../../io/src/streams/node/bindings.ts";\nexport const load = () => import(target);\n',
+      ],
+    ] as const) {
+      const root = fixture({ ...core, [file]: src });
+      expect(ruleNames([root]), `${file}: ${src}`).toContain(
+        'node-stream-core-has-no-production-importer',
+      );
+    }
+  });
+
+  it('allows computed import() / new URL elsewhere, the core reaching itself, and its tests', () => {
+    const root = fixture({
+      'io/src/a.ts':
+        "const target = './other.ts';\nexport const load = () => import(target);\nexport const url = new URL('./streams/web.ts', import.meta.url);\n// see streams/node/bindings.ts\n",
+      'io/src/streams/node/bindings.ts':
+        "export const g = new URL('./generated/node-streams.js', import.meta.url);\n",
+      'io/src/streams/node/generated/node-streams.js': 'export default 1;\n',
+      'io/tests/core.test.ts': "export const t = import('../src/streams/node/bindings.ts');\n",
+    });
+    expect(ruleNames([root])).not.toContain('node-stream-core-has-no-production-importer');
+  });
+
   it('resolves cross-package subpath exports (madge blindspot regression)', () => {
     const edges = runArch(['packages/runtime-js/src/worker-entry.ts']).modules.flatMap(
       (m) => m.dependencies,

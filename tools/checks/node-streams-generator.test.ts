@@ -32,6 +32,19 @@ function vendorWith(path: string, edit: (text: string) => string): string {
   return dir;
 }
 
+/** `buildNodeStreams` over a vendor copy with `edit` applied to `path`, its pin re-taken. */
+async function buildEdited(path: string, edit: (text: string) => string) {
+  const dir = vendorWith(path, edit);
+  const { createHash } = await import('node:crypto');
+  const text = readFileSync(join(dir, path), 'utf8');
+  return buildNodeStreams(dir, {
+    ...PINS,
+    [path]: createHash('sha256').update(text).digest('hex'),
+  });
+}
+const selectedText = (modules: { id: string; text: string }[], id: string) =>
+  (modules.find((m) => m.id === id) as { text: string }).text;
+
 describe('node-streams generator', () => {
   it('the committed output is a fresh run (check:node-streams-drift)', async () => {
     await expect(generate('--check', { out: OUT })).resolves.toBeDefined();
@@ -122,5 +135,64 @@ describe('node-streams generator', () => {
         new RegExp(`node-streams anchor drift: ${what} `),
       );
     }
+  });
+
+  it('a global read is free even where an unrelated scope declares the same name (lexical scope)', async () => {
+    for (const shadow of [
+      'function unrelated(queueMicrotask) {}',
+      '{ let queueMicrotask; }',
+      'try {} catch (queueMicrotask) {}',
+      'const f = function queueMicrotask() {};',
+    ])
+      await expect(
+        buildEdited(
+          'lib/internal/streams/legacy.js',
+          (t) => `${t}\n${shadow}\nqueueMicrotask(() => {});\n`,
+        ),
+        shadow,
+      ).rejects.toThrow(/node-streams anchor drift: hostGlobals .*"queueMicrotask"/);
+  });
+
+  it('a taken binding keeps the statements that finish it: `X.prototype.m = …`, `ObjectSetPrototypeOf(X, …)`', async () => {
+    const { modules } = await buildEdited(
+      'lib/internal/fs/streams.js',
+      (t) => `${t}\nrequire('internal/fs/utils').Stats;\n`,
+    );
+    const text = selectedText(modules, 'internal/fs/utils');
+    for (const st of [
+      'ObjectSetPrototypeOf(Stats.prototype, StatsBase.prototype);',
+      'ObjectSetPrototypeOf(Stats, StatsBase);',
+      'ObjectDefineProperties(Stats.prototype, lazyDateFields);',
+      'StatsBase.prototype.isDirectory = function() {',
+      'StatsBase.prototype.isSocket = function() {',
+    ])
+      expect(text, st).toContain(st);
+    expect(text).not.toContain('BigIntStats');
+  });
+
+  it('a top-level statement of another shape that touches a taken binding refuses, not drops', async () => {
+    // util.js:939-941: `encodingsMap` is filled by a top-level `for`.
+    await expect(
+      buildEdited(
+        'lib/internal/fs/streams.js',
+        (t) => `${t}\nrequire('internal/util').encodingsMap;\n`,
+      ),
+    ).rejects.toThrow(
+      /node-streams: internal\/util: unhandled top-level ForStatement .*encodingsMap/,
+    );
+  });
+
+  it('a new `process` member read is drift', async () => {
+    await expect(
+      buildEdited('lib/internal/streams/legacy.js', (t) => `${t}\nprocess.umask();\n`),
+    ).rejects.toThrow(/node-streams anchor drift: processMembers .*"umask"/);
+  });
+
+  it('an internalBinding id is drift whatever its quotes', async () => {
+    for (const call of ['internalBinding("new")', 'internalBinding(`new`)'])
+      await expect(
+        buildEdited('lib/internal/streams/legacy.js', (t) => `${t}\n${call};\n`),
+        call,
+      ).rejects.toThrow(/node-streams anchor drift: internalBindings .*"new"/);
   });
 });
