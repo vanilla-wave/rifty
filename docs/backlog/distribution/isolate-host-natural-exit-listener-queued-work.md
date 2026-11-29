@@ -1,9 +1,9 @@
 ---
 area: distribution
 status: draft
-title: Isolate host — at a natural exit a throw an 'exit' listener queues keeps exit 0, and its nextTick runs
+title: Isolate host — at a natural exit a throw an 'exit' listener queues keeps exit 0
 created: 2026-11-22
-why: At a natural exit Node fails the run (exit 1, `[eval]:1` diagnostic) on a throw in a microtask an 'exit' listener queued, and runs no nextTick it queued; the isolate host keeps exit 0 with a headerless report, and prints the nextTick.
+why: At a natural exit Node fails the run (exit 1, `[eval]:1` diagnostic) on a throw in a microtask an 'exit' listener queued; the isolate host keeps exit 0 with a headerless report.
 sources: [docs/public/compat/isolate-host.md, docs/backlog/runtime-js/node-eval-work-queued-at-exit-runs.md]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/src/guest/entry.ts]
 ---
@@ -14,7 +14,7 @@ code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/src/guest
 behind `_exiting` and reads the status after the listeners' microtasks and rejections (guest
 `status`, ADR-0557 dated line 2026-11-29) — the `.then`/`await` hops, an `exitCode`/`exit()` there and
 the output after an `exit()` inside a listener are Node's (corpus `exit-listener-*-natural`,
-`exit-in-exit-listener-at-natural-exit-queued-microtask`). Left: the two cases in the title. The
+`exit-in-exit-listener-at-natural-exit-queued-microtask`); since PR #486 round 1 `process.nextTick` queues nothing once exiting, as Node (corpus `exit-listener-next-tick-*-natural`). Left: the case in the title. The
 throw is the realm-uncaught path (`entry.ts` `setUncaughtHandler`, its `phase === 'natural'` branch:
 report only, no status, no eval projection); Node's status there is `exitCode ?? 1`. History below.
 
