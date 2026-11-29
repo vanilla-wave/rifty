@@ -31,6 +31,19 @@ const invocations: readonly NodeCliEvalInvocation[] = [
     'nexttick-handler',
     "process.on('uncaughtException',(e,o)=>process.stdout.write('caught '+e.message+' '+o+'\\n'));process.nextTick(()=>{throw new Error('tick')});setTimeout(()=>process.stdout.write('after\\n'),20)",
   ),
+  // Node queues no nextTick once exiting (`_exiting`); a non-function is refused first.
+  evalRow(
+    'nexttick-in-exit-natural',
+    "process.on('exit',()=>process.nextTick(()=>{process.stdout.write('tick\\n');process.exitCode=4}))",
+  ),
+  evalRow(
+    'nexttick-in-exit-explicit',
+    "process.on('exit',()=>process.nextTick(()=>process.stdout.write('tick\\n')));process.exit(3)",
+  ),
+  evalRow(
+    'nexttick-non-function',
+    "try{process.nextTick(5)}catch(e){process.stdout.write(e.code+' '+e.message+'\\n')}",
+  ),
 ];
 
 const c: ParityCase = {
