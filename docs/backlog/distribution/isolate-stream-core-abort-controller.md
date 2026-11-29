@@ -77,19 +77,19 @@ Node. Node's globals are data properties before and after the first read (measur
    write (its open done); a caller's-fd read's before the read; a path read in two phases — its open
    (its error wins), then all after it, whose error waits for the check at completion. One function
    runs a submitted call's checks, then its operation — its turn's, or the process end's (`exit()`).
-   A call without a signal is main's, frame for frame (PR #492: `fs-no-signal-stacks`). Equal to Node: a bad
+   A call without a signal is main's, frame for frame (`fs-no-signal-stacks`). Equal to Node: a bad
    `signal` (`ERR_INVALID_ARG_TYPE`), aborted before the call (`AbortError`, nothing written), `abort()`
    in the same tick or a microtask (a write: only what its open made, `w` empty, `a` as it was), a
    path read aborted in an immediate, after completion (no effect), a directory, a missing
    directory, a read failing after its open (`EIO`, fault row), `encoding: 'buffer'` per form,
    `process.exit()` after aborting submitted writes, Node's read counts of `options.signal`/`aborted`
    (Node 300/300 per row). Declared, one
-   class (owner `runtime-js/fs-async-op-io-rounds`, whose `signal` section PR #492 adds): an abort
-   after the operation's first host turn —
+   class (owner `runtime-js/fs-async-op-io-rounds`): an abort after the operation's first host
+   turn —
    an immediate, a timer, a sibling fs completion — is too late in rifty: the write completes `ok`
    with its data, a caller's-fd read delivers its bytes; Node, whose open is its own round trip, stops
    there (`ABORT_ERR`, the open alone); a path read sharing such a signal is `ABORT_ERR` where Node's
-   has finished `ok`. Proof (PR #492): parity `fs/file-signal` over the in-process host, the isolate
+   has finished `ok`. Proof: parity `fs/file-signal` over the in-process host, the isolate
    rows and Workbench/SDK `node-file-parity` row `fs-file-signal`; the declared rows
    (`file-signal-too-late-program.ts`, `node-file-parity` `fs-signal-too-late-*`) on the same four. → I3
 6. Replaced intrinsics after load (`Array.prototype.*`, its iterator, `Function.prototype.call/apply/
@@ -120,7 +120,7 @@ Node. Node's globals are data properties before and after the first read (measur
 2. `abort-intrinsics.cjs`: the replaced-intrinsics table. → ADR-0579
 3. `tools/node-parity-runner/cases/events/once-signal.case.ts` (in-process; Workbench and SDK as
    `node-file-parity` rows `events-once-signal`, `events-once-signal-stop-propagation`); with 5a,
-   PR #492: `tools/node-parity-runner/cases/fs/file-signal.case.ts` (every host). → I3
+   `tools/node-parity-runner/cases/fs/file-signal.case.ts` (every host). → I3
 4. WPT `dom/abort`, `dom/events` (13 files). → I3
 5. `m7`, `m9`, `m10` (`fixtures/streams-scenario/`) in the isolate. → I7
 
@@ -133,7 +133,7 @@ Node. Node's globals are data properties before and after the first read (measur
 - `DOMException`'s shape (`distribution/isolate-guest-domexception-node-shape`).
 - `events.on`, `getEventListeners`, `get/setMaxListeners` (`runtime-js/events-static-surface`);
   `timers/promises` `signal` (`runtime-js/signal-apis-as-node`); an fs abort after the operation's
-  first host turn (`runtime-js/fs-async-op-io-rounds`; PR #492 adds its `signal` section).
+  first host turn (`runtime-js/fs-async-op-io-rounds`).
 - Browser hosts' `EventTarget` and `kResistStopPropagation` there
   (`runtime-js/stream-core-abort-listeners-host-event-target`).
 - GC-proven cleanup of weak listeners and `AbortSignal.any` (no `gc()` in the guest).
@@ -153,12 +153,14 @@ Node. Node's globals are data properties before and after the first read (measur
   in an immediate (live Node 300/300 per row, PR #472).
 - 2026-11-29 — manager (review round 1, reversible): rifty never reports a result that contradicts
   what it did to the file or the fd — no check after a write or an fd read has run; the difference
-  from Node is one declared class owned by `runtime-js/fs-async-op-io-rounds` (its `signal` section
-  added by PR #492; rounds per operation
+  from Node is one declared class owned by `runtime-js/fs-async-op-io-rounds` (rounds per operation
   go to the user as a question).
 - 2026-11-29 — manager (review round 2): one function runs a submitted fs call (checks, then
   operation) for its turn and the process end; a path read's phases are by position (open, then all
   after it), not by an error's label.
+- 2026-11-29 — manager (after three review rounds on it): Acceptance 5a is delivered by unit 7's
+  second PR, #492 (`t3/fs-signal-as-node`, from #472's `7c9b8f6c0`); #472 shipped the classes with
+  `fs` `signal` declared not honoured (its guard rows go with #492).
 
 ## Challenge
 

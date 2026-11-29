@@ -13,7 +13,6 @@ import {
 } from '../../../tools/node-parity-runner/cases/fs/file-signal-exit-program.ts';
 import { tooLate } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
 import fileSignalCase from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
-import { fsSignalIgnored } from '../../../tools/node-parity-runner/cases/fs/fs-signal-ignored-program.ts';
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
@@ -263,14 +262,6 @@ console.log('done');
   {
     name: 'events-once-signal',
     files: { 'main.js': onceSignalCase.code },
-    argv: ['main.js'],
-  },
-  {
-    // Guard, declared: fs ignores `signal` until Acceptance 5a lands (PR #492). Pinned to rifty's line;
-    // Node's is asserted in-process and on the isolate (`fsSignalIgnoredNode`); a `nodeStdout` pin
-    // here is PR #492's, after PR #491's field lands.
-    name: 'fs-signal-ignored',
-    files: { 'main.js': fsSignalIgnored.code },
     argv: ['main.js'],
   },
   {

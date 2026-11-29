@@ -46,8 +46,7 @@ The `timers/promises` rows are pinned in the isolate (`packages/isolate-host/tes
 `CASES_DECLARED`). Before PR #472 the isolate rows stopped at
 `NotImplementedError('isolate-host.AbortController')`; with Node's classes the fs rows became a silent
 wrong result there. All fs `signal` behaviour — every † row, and what an abort after the call leaves
-on disk — is Acceptance 5a, delivered by PR #492 (its own declared remainder has its owner there);
-#472 declares fs `signal` not honoured (compat `fs.md` ❌, guard rows `fs-signal-ignored-program.ts`).
+on disk — is Acceptance 5a, delivered by PR #492 (its declared remainder: `runtime-js/fs-async-op-io-rounds`).
 
 Node's behavior source: v24.16.0 `lib/timers/promises.js` (`cancelListenerHandler`,
 `AbortError(undefined, { cause })`, `validateNumber`/`validateObject`/`validateAbortSignal`/
