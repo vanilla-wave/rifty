@@ -355,6 +355,7 @@ column labels corrected.
 - 2026-11-25 — manager, round 5: last pass before merge. AL has no default candidate: (A) hangs where
   today throws, and a hang is not declarable; the variants table (today / A / B / C / D) is the
   user's question with the globals.
+- 2026-11-29 — the user, in the manager thread cf2ae711 (recorded by the manager): «ок» to the manager's «Рекомендация: B, и до подключения ядра потоков», where B = «Взять `lib/events.js` Node целиком» (the conveyor of `url`, Blob, TextDecoder; rifty owns the bindings) against A = «Дописывать свой `EventEmitter`». So `node:events` becomes Node v24.16.0's `lib/events.js`, in a unit that lands before the core is wired (8c). Put before the user with it: the stream core's dependency points on `EventEmitter` and where rifty's differs (`runtime-js/events-static-surface`, section «Stream core's dependency», PR #471); the cost — the base primitive under every builtin on all four hosts is replaced, source 36 KB / about 10 KB gzip per host (minified size and the isolate per-call cost not measured), bindings for process warnings and `async_hooks`, some of which may stay a named gap.
 - rejected route: route A, rifty's hand-written streams fixed per member in 8 units. It could meet the
   invariants in principle; it is rejected on delivery risk and §Simplicity, not on an invariant. Its
   unit graph had three hidden dependencies after one review, the same class that broke the zlib goal
