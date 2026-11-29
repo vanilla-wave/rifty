@@ -415,9 +415,11 @@ function setUp(): void {
   setUncaughtHandler((error) => {
     // Work a natural exit's 'exit' listeners queued: its throw is reported, the status
     // stays (Node: `[eval]:1` header, exit 1; backlog
-    // distribution/isolate-host-natural-exit-listener-queued-work).
-    if (phase === 'natural') writeDiagnostic(error);
-    else if (!handleRealmUncaughtError(error)) fatal(error);
+    // distribution/isolate-host-natural-exit-listener-queued-work); after a terminal
+    // (an `exit()` there throws its signal) nothing.
+    if (phase === 'natural') {
+      if (readNodeProcessTerminal(riftyProcess) === null) writeDiagnostic(error);
+    } else if (!handleRealmUncaughtError(error)) fatal(error);
   });
   for (const name of EGRESS_MODULES) registerBuiltin(name, () => egressModule(name));
   for (const name of Object.keys(HOST_GAP_MODULES) as (keyof typeof HOST_GAP_MODULES)[])

@@ -32,6 +32,7 @@ import {
   decodeNodeIpcMessage,
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
+import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -54,6 +55,7 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
+  isActiveProcessExiting,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessBrand, defineNodeProcessRelease } from './process-own-identity.ts';
@@ -162,6 +164,12 @@ function ensureDrainScheduled(): void {
 }
 
 function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
+  if (typeof fn !== 'function')
+    throw Object.assign(new TypeError(invalidArgTypeMessage('callback', 'Function', fn)), {
+      code: 'ERR_INVALID_ARG_TYPE',
+    });
+  // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
+  if (isActiveProcessExiting()) return;
   nextTickQueue.push({ fn, args });
   ensureDrainScheduled();
 }
