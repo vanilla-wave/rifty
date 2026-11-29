@@ -9,6 +9,7 @@
  * runtime: everything here is captured at load; `inspect` and the
  * `ERR_INVALID_ARG_TYPE` message are the runtime's, bound by the entry.
  */
+import { kIsNodeError } from '@riftydev/io/errors';
 import loadExodusTextDecoder from './exodus-bytes/generated/text-decoder.js';
 import { notImplemented } from './loud.ts';
 import createNodeEncoding from './node-encoding/generated/encoding.js';
@@ -21,7 +22,6 @@ const getPrototypeOf = Reflect.getPrototypeOf;
 const ownKeys = Reflect.ownKeys;
 const freeze = Object.freeze;
 const assign = Object.assign;
-const deleteProperty = Reflect.deleteProperty;
 const isView = ArrayBuffer.isView;
 const fromCharCode = String.fromCharCode;
 const Uint8ArrayPrimordial = Uint8Array;
@@ -130,7 +130,8 @@ function bound(): EncodingRuntime {
   return runtime;
 }
 
-// --- internal/errors: Node's `makeNodeErrorWithCode` shapes (own `code`; `constructor` → base) ---
+// --- internal/errors: Node's `makeNodeErrorWithCode` shapes (own `code`; `constructor` → base;
+// the realm's `kIsNodeError`, ADR-0581) ---
 type Message = (self: Error, a: unknown, b: unknown, c: unknown) => string;
 /** Node's fixed-message case (`%s` → the one string argument), before guest code splits it. */
 function nodeError(Base: ErrorConstructor, key: string, message: string) {
@@ -144,6 +145,9 @@ function nodeError(Base: ErrorConstructor, key: string, message: string) {
     override get ['constructor']() {
       return Base;
     }
+    get [kIsNodeError]() {
+      return true;
+    }
     override toString(): string {
       return `${this.name} [${key}]: ${this.message}`;
     }
@@ -154,15 +158,9 @@ function nodeErrorFn(Base: ErrorConstructor, key: string, message: Message) {
   return class NodeError extends Base {
     code = key;
     constructor(a?: unknown, b?: unknown, c?: unknown) {
-      // The message first, so V8's stack header carries it (Node formats it lazily); then Node's
-      // key order: `stack`, `code`, what the message function sets, `message`.
-      const fields = { __proto__: null } as unknown as Error;
-      const text = message(fields, a, b, c);
-      super(text);
-      deleteProperty(this, 'message');
-      assign(this, fields);
+      super();
       defineProperty(this, 'message', {
-        value: text,
+        value: message(this, a, b, c),
         enumerable: false,
         writable: true,
         configurable: true,
@@ -171,6 +169,9 @@ function nodeErrorFn(Base: ErrorConstructor, key: string, message: Message) {
     // biome-ignore lint/complexity/useLiteralKeys: see nodeError
     override get ['constructor']() {
       return Base;
+    }
+    get [kIsNodeError]() {
+      return true;
     }
     override toString(): string {
       return `${this.name} [${key}]: ${this.message}`;

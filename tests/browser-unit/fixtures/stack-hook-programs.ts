@@ -115,6 +115,17 @@ row('restore', () => { const prev = Error.prepareStackTrace; Error.prepareStackT
 `,
   ),
   program(
+    // A CJS module's CallSites as a depd/callsites-style hook reads them (owner backlog
+    // runtime-js/cjs-module-callsite-eval-shape).
+    'stack-callsite-shape',
+    `Error.prepareStackTrace = (_, s) => s;
+const f = () => new Error('x').stack;
+const sites = f();
+Error.prepareStackTrace = P0;
+for (const [i, c] of sites.slice(0, 2).entries()) row('frame-' + i, () => [c.getFunctionName(), c.getTypeName(), c.isEval(), c.isToplevel(), c.getFileName(), c.getScriptNameOrSourceURL(), String(c)]);
+`,
+  ),
+  program(
     'stack-hook-stackback',
     `const stackback = require('stackback');
 row('callsites', () => { const sites = stackback(new Late()); return [sites.length > 0, typeof sites[0].getLineNumber]; });
@@ -179,6 +190,18 @@ row('read-in-main', () => head(vm.runInNewContext('class E extends Error { const
 row('main-hook', () => { const e = vm.runInNewContext('new Error("x")'); Error.prepareStackTrace = () => 'main'; try { return e.stack; } finally { Error.prepareStackTrace = P0; } });
 `,
   ),
+  {
+    // ESM with an inline source map: rifty's ADR-0136 window holds the slot while it evaluates.
+    name: 'stack-esm-source-map-window',
+    files: {
+      'main.mjs': `const name = () => (typeof Error.prepareStackTrace === 'function' ? Error.prepareStackTrace.name : typeof Error.prepareStackTrace);
+console.log('evaluating\\t' + JSON.stringify(name()));
+setTimeout(() => console.log('after\\t' + JSON.stringify(name())));
+//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify({ version: 3, sources: ['main.ts'], names: [], mappings: 'AAAA' })).toString('base64')}
+`,
+    },
+    argv: ['main.mjs'],
+  },
 ];
 
 /** Uncaught errors whose header Node formats on first access: the fatal report (ADR-0571). */

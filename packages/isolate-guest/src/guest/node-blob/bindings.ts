@@ -1,3 +1,4 @@
+import { kIsNodeError } from '@riftydev/io/errors';
 import { setImmediate } from '@riftydev/runtime-js/builtins/timers';
 /**
  * Inputs of Node v24.16.0's generated `internal/webidl`/`blob`/`file` (ADR-0578 §2–§4):
@@ -107,26 +108,10 @@ const primordials = {
 };
 
 // --- internal/errors: Node's `makeNodeErrorWithCode` shape and the `E()` texts these files throw ---
-const kIsNodeError = Symbol('kIsNodeError');
 const defineProperty = Object.defineProperty;
 type Message = (...args: never[]) => string;
 type ErrorBase = new (message?: string) => Error;
 const captureStackTrace = Error.captureStackTrace;
-const indexOf = String.prototype.indexOf;
-
-/** Node's stack header for its own errors (`TypeError [CODE]: message`, its prepareStackTrace);
- * the isolate formats `stack` when it is captured. */
-function nodeStack(error: Error, key: string): void {
-  const stack = (error as { stack?: unknown }).stack;
-  if (typeof stack !== 'string') return;
-  const frames = apply(indexOf, stack, ['\n    at ']) as number;
-  defineProperty(error, 'stack', {
-    value: `${error.name} [${key}]: ${error.message}${frames < 0 ? '' : apply(sliceString, stack, [frames])}`,
-    enumerable: false,
-    writable: true,
-    configurable: true,
-  });
-}
 
 /**
  * `makeNodeErrorWithCode(Base, key)`: a `%s` text (`formatted`) is passed to `super` (own keys
@@ -145,7 +130,6 @@ function nodeError(Base: ErrorBase, key: string, message: Message, formatted: bo
           writable: true,
           configurable: true,
         });
-      nodeStack(this, key);
     }
     // Node: «a workaround for wpt tests that expect that the error constructor has a `name`
     // property of the base class». A class cannot name an accessor `constructor`.
@@ -341,7 +325,6 @@ function validateDictionary(value: unknown, name: string): void {
     ) => Error;
     const error = new Err(name, 'a dictionary', value);
     captureStackTrace(error, validateDictionary);
-    nodeStack(error, 'ERR_INVALID_ARG_TYPE');
     throw error;
   }
 }

@@ -6,6 +6,7 @@
  * (`backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics`).
  */
 import { NotImplementedError } from '@riftydev/io';
+import { kIsNodeError } from '@riftydev/io/errors';
 import { invalidArgTypeMessage } from '../../internal/node-received.ts';
 import { URLConstructor } from '../../internal/posix-file-url.ts';
 import bufferModule from '../buffer.ts';
@@ -51,7 +52,10 @@ const primordials = {
   decodeURIComponent,
 };
 
-/** Node's `makeNodeErrorWithCode` shape: own `code`, `constructor` → the base, coded `toString`. */
+/**
+ * Node's `makeNodeErrorWithCode` shape: own `code`, `constructor` → the base, the realm's
+ * `kIsNodeError` (its `Name [CODE]` stack header, ADR-0581), coded `toString`.
+ */
 function nodeError<A extends unknown[]>(
   Base: TypeErrorConstructor | URIErrorConstructor,
   key: string,
@@ -73,6 +77,9 @@ function nodeError<A extends unknown[]>(
     // biome-ignore lint/complexity/useLiteralKeys: see above
     override get ['constructor']() {
       return Base;
+    }
+    get [kIsNodeError]() {
+      return true;
     }
     override toString(): string {
       return `${this.name} [${key}]: ${this.message}`;

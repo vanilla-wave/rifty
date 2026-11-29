@@ -24,6 +24,7 @@ import { resolveVmEngineName, setVmEngineOverride } from './builtins/vm/engine-c
 import { ensureVmEngineReady } from './builtins/vm/quickjs-loader.ts';
 import { installWebGlobals } from './builtins/web-globals.ts';
 import { installCloneAdmission } from './internal/clone-admission.ts';
+import { installRealmStackHook } from './internal/error-stack-hook.ts';
 import {
   isSandboxToolchainRealm,
   isSandboxToolchainResidentTransitionActive,
@@ -48,6 +49,7 @@ const startup = runtimeWorkerOptionsFromName(self.name);
 const selectedVmEngine = startup.vmEngine;
 if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 
+installRealmStackHook();
 installProcessGlobals();
 installTimerGlobals();
 installWebGlobals();

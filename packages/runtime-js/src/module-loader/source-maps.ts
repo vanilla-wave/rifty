@@ -1,4 +1,8 @@
-import { readPrepareStackTrace, writePrepareStackTrace } from '../builtins/vm/script-offsets.ts';
+import {
+  formatStackTrace,
+  readPrepareStackTrace,
+  writePrepareStackTrace,
+} from '../internal/error-stack-hook.ts';
 
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const BASE64_VALUES = new Map([...BASE64].map((char, index) => [char, index] as const));
@@ -76,11 +80,12 @@ interface ActiveSourceMap {
 const activeSourceMaps: ActiveSourceMap[] = [];
 let previousPrepareStackTrace: unknown;
 
+// A slot without a function formats as Node's default (`prepareStackTraceCallback`).
 const dispatcherPrepareStackTrace: PrepareStackTrace = (err, stackTraces) => {
   const rendered =
     typeof previousPrepareStackTrace === 'function'
       ? String((previousPrepareStackTrace as PrepareStackTrace)(err, stackTraces))
-      : renderDefaultStack(err, stackTraces);
+      : formatStackTrace(err, stackTraces);
   return remapActiveStack(rendered);
 };
 
@@ -124,8 +129,8 @@ export async function withStackRemapping<T>(
   }
 }
 
-// The slot goes through the vm offset owner (ADR-0450) once installed: reads
-// see the assigned hook, restoring `undefined` clears it without removing the owner.
+// The slot goes through its owner (ADR-0581): once an offset script made it an accessor
+// (ADR-0450), reads see the assigned hook and restoring `undefined` keeps the accessor.
 function installStackDispatcher(): void {
   if (activeSourceMaps.length > 0) return;
   previousPrepareStackTrace = readPrepareStackTrace();
@@ -161,12 +166,6 @@ function remapActiveStack(stack: string): string {
     out = entry.registry.remapStack(out, entry.id, entry.lineOffset);
   }
   return out;
-}
-
-function renderDefaultStack(err: Error, stackTraces: readonly StackFrameLike[]): string {
-  const title =
-    err.name && err.message ? `${err.name}: ${err.message}` : err.name || err.message || 'Error';
-  return [title, ...stackTraces.map((frame) => `    at ${frame.toString()}`)].join('\n');
 }
 
 function decodeRawSourceMap(encoded: string): RawSourceMap {

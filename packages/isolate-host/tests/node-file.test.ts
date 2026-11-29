@@ -35,8 +35,7 @@ const RIFTY_VERSION = 'v24.0.0';
  */
 const programs = [
   ...entryPrograms.filter((program) => program.name === 'first-line-html-close'),
-  ...stackHookPrograms,
-  ...[...fatalPrograms, ...stackHookFatalPrograms].filter(
+  ...[...stackHookPrograms, ...fatalPrograms, ...stackHookFatalPrograms].filter(
     (program) =>
       !program.argv[0]?.endsWith('.mjs') && program.files[program.argv[0] ?? ''] !== undefined,
   ),

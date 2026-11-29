@@ -254,8 +254,21 @@ opt-in; supersedes ADR-0138, which had recorded the rewrite direct-eval leak as 
 | Host-realm frame shape (any offsets) | ❌ | Eval frames: top level `at eval (…)`, `isEval()` true, `getFileName()` undefined (so with an own `sourceURL`, `getFileName() \|\| getScriptNameOrSourceURL()` is that name; Node: the filename), `getEvalOrigin()` = filename. Tracked in `backlog/runtime-js/vm-host-realm-frame-naming` |
 | Default `displayErrors` decoration | ❌ | Absent on errors thrown synchronously out of `runInThisContext` / `Script`. Tracked in `backlog/runtime-js/vm-display-errors-decoration` |
 | Zero-offset filename omitted, or not a valid `sourceURL` (whitespace) | ❌ | Frames show `<anonymous>` (Node: the filename / `evalmachine.<anonymous>`); the omitted-filename frame nests `eval at <anonymous>` around rifty's own `vm/index.ts` path. Tracked in `backlog/runtime-js/vm-host-realm-frame-naming` |
-| Default `Error.prepareStackTrace` before any offset script | ❌ | Chromium's `undefined` (Node 24: `ErrorPrepareStackTrace`). Tracked in `backlog/runtime-js/realm-default-prepare-stack-trace` |
 | Frozen `Error` (non-configurable `stackTraceLimit` / `prepareStackTrace`) | ❌ | `NotImplementedError('vm.runInThisContext.frozenError')` for an offset script or code that spells `sourceURL` (Node runs both); other code runs |
+
+#### `Error.prepareStackTrace` and `stack` text (ADR-0581)
+
+Every realm rifty creates (isolate guest, kernel Node workers incl. worker_threads, the REPL worker); the in-process host is Node's own realm. Carrier: `tests/browser-unit/fixtures/stack-hook-programs.ts` vs live Node v24.16.0 on the COI Workbench, the no-COI SDK and the isolate guest (pins: `node-file-pins.json`).
+
+| Behavior | Status | Notes |
+|---|---|---|
+| Default `Error.prepareStackTrace` | ✅ | Node's `ErrorPrepareStackTrace`: data property (writable, non-enumerable, configurable), strict, length 2, Node's source text; `Error.prepareStackTrace(err, callSites)` = the stack with Node's header |
+| Stack header read on first `stack` read | ✅ | `name`/`message` set after `super()` or before the first read appear, fixed after it; `Error.captureStackTrace(obj)`; `Error.prototype.toString` / an own `toString` ignored |
+| `Name [CODE]: message` header of Node's errors | ✅ | Errors of rifty's copies of Node's sources (`url`, the isolate's `TextDecoder` / `Blob`) carry the realm's one `kIsNodeError`. Hand-written rifty errors keep `TypeError: …` (isolate-host.md "Node errors rifty throws") |
+| A guest hook: assign, chain to the default, restore | ✅ | Read back as assigned, receiver `Error`, CallSites, throws propagate; stackback@0.0.2 |
+| `delete Error.prepareStackTrace`, or a non-function in it | ❌ | V8's own format until a function is assigned again: header fixed at construction, no `[CODE]` (Node: its default keeps formatting) |
+| An ES module with an inline source map, while it evaluates | ❌ | `Error.prepareStackTrace` reads rifty's remap dispatcher (ADR-0136; Node: its default) |
+| Source-map branch of the default (`--enable-source-maps`, `process.setSourceMapsEnabled`, `module.setSourceMapsSupport`) | ❌ | The default never maps frames; the two functions are absent (`TypeError: … is not a function`), tracked in `backlog/runtime-js/process-module-loader-surface` |
 
 - The in-Worker VFS is in-memory only (M4 adds OPFS).
 - A `.ts`/`.tsx` module that classifies as CJS (its nearest package scope is not `type:module`) cannot be `require()`d: `transformSource` is an async caller-injected contract and a synchronous `require()` cannot await it (ADR-0052 D1 alt-C). It throws `NotImplementedError('module-loader.ts-via-require')` rather than feeding raw TypeScript to `new Function`. A `.ts` under a `type:module` scope loads as ESM via `import()`, where the injected transform runs.

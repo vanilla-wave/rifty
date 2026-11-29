@@ -13,3 +13,10 @@ export class NotImplementedError extends Error {
     this.feature = feature;
   }
 }
+
+/**
+ * Node's `internal/errors` `kIsNodeError`, one per realm (ADR-0581): the realm stack hook prints
+ * `Name [CODE]: message` for an error that has it, so every rifty copy of Node's error classes
+ * defines it with this symbol, never its own.
+ */
+export const kIsNodeError: unique symbol = Symbol('kIsNodeError');

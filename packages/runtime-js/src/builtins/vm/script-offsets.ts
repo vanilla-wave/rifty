@@ -1,13 +1,12 @@
-import { runtimeProxy } from '../../internal/proxy-identity.ts';
 /**
  * Host-realm `vm` script offsets (ADR-0450). A script with a non-zero
  * `lineOffset` / `columnOffset` is evaluated under a `sourceURL` identity that
- * carries its offsets and filename; one owned `Error.prepareStackTrace`
- * accessor hands every stack hook (guest or default) CallSites projected to
- * Node's positions. The ADR-0136 source-map window reads and writes the slot
- * through {@link readPrepareStackTrace} / {@link writePrepareStackTrace}.
+ * carries its offsets and filename; the realm's `Error.prepareStackTrace`
+ * owner (ADR-0581, `internal/error-stack-hook.ts`) then hands every stack hook
+ * (guest or default) CallSites projected to Node's positions by {@link projectTrace}.
  */
-
+import { installStackProjection } from '../../internal/error-stack-hook.ts';
+import { runtimeProxy } from '../../internal/proxy-identity.ts';
 import { frozenErrorGap, ownSourceURL } from './own-source-url.ts';
 
 interface CallSiteLike {
@@ -32,19 +31,10 @@ interface ScriptIdentity {
   readonly enclosingColumnOffset: number;
 }
 
-type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
-
 const SCHEME = 'rifty-vm://';
 const IDENTITY_RE = /^rifty-vm:\/\/(-?\d+)\/(-?\d+)\/([A-Za-z0-9._%-]*)(?:\/([A-Za-z0-9._%-]+))?$/;
 const DEFAULT_FILENAME = 'evalmachine.<anonymous>';
-const errorCtor = Error as unknown as { prepareStackTrace?: unknown };
-const errorToString = Error.prototype.toString;
-const arrayJoin = Array.prototype.join;
 
-/** Unwrapped value the guest last assigned to `Error.prepareStackTrace`. */
-let assigned: unknown;
-const wrapperOf = new WeakMap<object, StackHook>();
-const hookOf = new WeakMap<object, unknown>();
 const projectedSites = new WeakSet<object>();
 
 /**
@@ -66,85 +56,13 @@ export function hostScriptSourceURL(
     if (own !== undefined && !own.startsWith(SCHEME)) return undefined;
     if (own === undefined && !plain?.startsWith(SCHEME)) return plain || undefined;
   }
-  installStackProjection();
+  if (!installStackProjection(projectTrace)) throw frozenErrorGap('prepareStackTrace');
   const ownPart = own === undefined ? '' : `/${encodeFilename(own)}`;
   return `${SCHEME}${lineOffset}/${columnOffset}/${encodeFilename(plain ?? DEFAULT_FILENAME)}${ownPart}`;
 }
 
-/** The hook as assigned (projection wrappers unwrapped). */
-export function readPrepareStackTrace(): unknown {
-  return isOwnerInstalled() ? assigned : errorCtor.prepareStackTrace;
-}
-
-/** Assign the hook (`undefined` clears it) without removing the projection owner. */
-export function writePrepareStackTrace(value: unknown): void {
-  if (isOwnerInstalled()) {
-    assigned = value;
-    return;
-  }
-  if (value === undefined) Reflect.deleteProperty(errorCtor, 'prepareStackTrace');
-  else errorCtor.prepareStackTrace = value;
-}
-
-// Node 24's default `Error.prepareStackTrace` (`ErrorPrepareStackTrace` →
-// `defaultPrepareStackTrace`), fed projected CallSites.
-const defaultPrepareStackTrace = {
-  ErrorPrepareStackTrace(error: unknown, trace: unknown): string {
-    const header = errorToString.call(error);
-    const sites = projectTrace(trace) as readonly unknown[];
-    return sites.length === 0 ? header : `${header}\n    at ${arrayJoin.call(sites, '\n    at ')}`;
-  },
-}.ErrorPrepareStackTrace;
-
-function getPrepareStackTrace(): unknown {
-  return typeof assigned === 'function'
-    ? wrapperFor(assigned as StackHook)
-    : defaultPrepareStackTrace;
-}
-
-function setPrepareStackTrace(value: unknown): void {
-  assigned = unwrap(value);
-}
-
-function isOwnerInstalled(): boolean {
-  return (
-    Object.getOwnPropertyDescriptor(errorCtor, 'prepareStackTrace')?.get === getPrepareStackTrace
-  );
-}
-
-/** (Re)install the owner, keeping whatever hook the slot holds now. */
-function installStackProjection(): void {
-  if (isOwnerInstalled()) return;
-  const current = unwrap(errorCtor.prepareStackTrace);
-  const installed = Reflect.defineProperty(errorCtor, 'prepareStackTrace', {
-    configurable: true,
-    enumerable: false,
-    get: getPrepareStackTrace,
-    set: setPrepareStackTrace,
-  });
-  if (!installed) throw frozenErrorGap('prepareStackTrace');
-  assigned = current;
-}
-
-function unwrap(value: unknown): unknown {
-  if (value === defaultPrepareStackTrace) return undefined;
-  if (typeof value === 'function' && hookOf.has(value)) return hookOf.get(value);
-  return value;
-}
-
-function wrapperFor(hook: StackHook): StackHook {
-  let wrapper = wrapperOf.get(hook);
-  if (!wrapper) {
-    wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-      return Reflect.apply(hook, this, [error, projectTrace(trace)]);
-    };
-    wrapperOf.set(hook, wrapper);
-    hookOf.set(wrapper, hook);
-  }
-  return wrapper;
-}
-
-function projectTrace(trace: unknown): unknown {
+/** A trace with every offset-identity CallSite handed out as its projection. */
+export function projectTrace(trace: unknown): unknown {
   if (!Array.isArray(trace)) return trace;
   let projected: unknown[] | undefined;
   for (let index = 0; index < trace.length; index++) {

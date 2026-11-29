@@ -351,7 +351,9 @@
     "throw-late-message": "node",
     "throw-message-reassigned": "node",
     "throw-message-reassigned-after-stack": "node",
-    "throw-node-error": "node"
+    "throw-node-error": "node",
+    "stack-esm-source-map-window": "node",
+    "stack-callsite-shape": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -698,7 +700,9 @@
     "throw-late-message": "node",
     "throw-message-reassigned": "node",
     "throw-message-reassigned-after-stack": "node",
-    "throw-node-error": "node"
+    "throw-node-error": "node",
+    "stack-esm-source-map-window": "node",
+    "stack-callsite-shape": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -971,14 +975,47 @@
     "stack-capture-limit": "node",
     "stack-guest-hooks": "node",
     "stack-hook-stackback": "node",
-    "stack-hook-fallbacks": "node",
-    "stack-node-errors": "node",
+    "stack-hook-fallbacks": {
+      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-node-errors": {
+      "stdout": "url-format\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"ERR_INVALID_ARG_TYPE\"]\nmessage-before-access\t\"TypeError [ERR_INVALID_ARG_TYPE]: changed\"\ncode-before-access\t\"TypeError [ERR_CHANGED]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nfixed-at-first-access\t\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\ndefault-call\t\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nhandwritten\t[\"TypeError: The \\\"signal\\\" argument must be an instance of AbortSignal. Received type number (1)\",\"ERR_INVALID_ARG_TYPE\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "stack-node-errors-web": "node",
-    "stack-realms": "node",
-    "stack-vm-contexts": "node",
-    "throw-late-message": "node",
-    "throw-message-reassigned": "node",
-    "throw-message-reassigned-after-stack": "node",
-    "throw-node-error": "node"
+    "stack-realms": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: isolate-host.worker_threads.Worker (no worker threads in the rifty isolate host, ADR-0557)\n    at Object.<anonymous> (<root>/main.js:18:16)\n    at [eval]:1:1818 {\n  feature: 'isolate-host.worker_threads.Worker'\n}\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "stack-vm-contexts": {
+      "stdout": "typeof\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nlate\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nhook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nread-in-main\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\nmain-hook\t\"THROW Error: QuickJS vm engine not preloaded. Call await ensureVmEngineReady() at boot (joined to the worker boot promise) before any synchronous vm.* sandbox call.\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "throw-late-message": {
+      "stdout": "",
+      "stderr": "E [Error]: late\n    at Object.<anonymous> (<root>/main.js:7:7)\n    at [eval]:1:281\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "throw-message-reassigned": {
+      "stdout": "",
+      "stderr": "Error: new\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at [eval]:1:242\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "throw-message-reassigned-after-stack": {
+      "stdout": "",
+      "stderr": "Error: old\n    at Object.<anonymous> (<root>/main.js:1:15)\n    at [eval]:1:256\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "throw-node-error": "node",
+    "stack-callsite-shape": {
+      "stdout": "frame-0\t[\"f\",null,true,true,null,\"<root>/main.js\",\"f (<root>/main.js:18:17)\"]\nframe-1\t[\"Object.<anonymous>\",\"Object\",true,false,null,\"<root>/main.js\",\"Object.<anonymous> (<root>/main.js:19:15)\"]\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   }
 }
