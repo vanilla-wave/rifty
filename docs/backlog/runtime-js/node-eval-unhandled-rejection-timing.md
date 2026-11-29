@@ -35,6 +35,10 @@ PR #468 (2026-11-26), isolate: `fs.write(fd, 'data', cb)` + `Promise.reject(…)
 beside it (each capped at 2000): Node 0, 0; main `c2250727d` 2000 callbacks, 1 immediate; PR #468 0
 callbacks, 1 immediate (`runCode` 10/10, sandbox 8/8): the late report lets one host turn run.
 
+2026-11-29 (`runtime-js/next-tick-order-as-node` probes), no listener:
+`Promise.reject(new Error('x')); setImmediate(() => console.log('imm')); setTimeout(() => console.log('timer'), 0)`
+— Node stdout `""`, exit 1 (20/20); isolate `runCode` / `exec` `imm`, `timer`, exit 1 (5/5).
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

@@ -353,7 +353,109 @@
     "fs-read-stream-chunk-ownership": "node",
     "fs-write-array-buffer-view-kinds": "node",
     "fs-async-write-buffer-moment": "node",
-    "fs-write-view-bytes-intrinsics": "node"
+    "fs-write-view-bytes-intrinsics": "node",
+    "next-tick-top-tick-first": "node",
+    "next-tick-top-then-first": "node",
+    "next-tick-in-tick": "node",
+    "next-tick-in-promise-job": {
+      "stdout": "p1,t,p2,p3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-in-queue-microtask": {
+      "stdout": "q1,t,q2,q3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-after-await": {
+      "stdout": "a1,t,a2,a3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-async-iterator": {
+      "stdout": "ita,ticka,pa,itb,tickb,pb,end\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-timer": "node",
+    "next-tick-immediate": "node",
+    "next-tick-fs-callback": "node",
+    "next-tick-fs-promise": {
+      "stdout": "cb,t,p\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-nested": {
+      "stdout": "t1,p0,p1,t2,p1b,p2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-args": "node",
+    "next-tick-exit-in-tick": {
+      "stdout": "t1\nexit\np\nwitness=before,p\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-review-map": {
+      "stdout": "c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-review-pipeline": {
+      "stdout": "c0,c1,got,c2,c3,c4,done,c5,c6,c7,c8,c9,c10,c11\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-review-for-await": {
+      "stdout": "ita,tickaA,paA,itb,tickbA,pbA,end\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-promise-surface": {
+      "stdout": "name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame>wrapF\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-replaced-queue-microtask": {
+      "stdout": "guest-qm,t,p\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-esm-top": {
+      "stdout": "t,p\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-top-microtask-first": {
+      "stdout": "q,a,t\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-then-before-tick": {
+      "stdout": "p1,t,p2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-finally-tick": {
+      "stdout": "f,t,p1,p2,p3,after\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-thenable-tick": {
+      "stdout": "then,t,p1,a,p2,p3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-then-surface": {
+      "stdout": "ownPrototype=true,new=TypeError:Method Promise.prototype.then called on incompatible receiver [object Object]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-tick-in-exit-listener": {
+      "stdout": "exit\n",
+      "stderr": "",
+      "exitCode": null
+    }
   },
   "COI": {
     "entry-facts": "node",
@@ -702,7 +804,119 @@
     "fs-write-array-buffer-view-kinds": "node",
     "fs-async-write-buffer-moment": "node",
     "fs-write-view-bytes-intrinsics": "node",
-    "fs-write-shared-array-buffer-ownership": "node"
+    "fs-write-shared-array-buffer-ownership": "node",
+    "next-tick-top-tick-first": "node",
+    "next-tick-top-then-first": "node",
+    "next-tick-in-tick": "node",
+    "next-tick-in-promise-job": {
+      "stdout": "p1,t,p2,p3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-in-queue-microtask": {
+      "stdout": "q1,t,q2,q3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-after-await": {
+      "stdout": "a1,t,a2,a3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-async-iterator": {
+      "stdout": "ita,ticka,pa,itb,tickb,pb,end\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-timer": "node",
+    "next-tick-immediate": "node",
+    "next-tick-fs-callback": "node",
+    "next-tick-fs-promise": {
+      "stdout": "cb,t,p\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-nested": {
+      "stdout": "t1,p0,p1,t2,p1b,p2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-args": "node",
+    "next-tick-exit-in-tick": {
+      "stdout": "t1\nexit\np\nwitness=before\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-review-map": {
+      "stdout": "c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-review-pipeline": {
+      "stdout": "c0,c1,got,c2,c3,c4,done,c5,c6,c7,c8,c9,c10,c11\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-review-for-await": {
+      "stdout": "ita,tickaA,paA,itb,tickbA,pbA,end\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-promise-surface": {
+      "stdout": "name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame>wrapF\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-replaced-queue-microtask": {
+      "stdout": "guest-qm,t,p\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-esm-top": {
+      "stdout": "t,p\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-in-worker": {
+      "stdout": "top-tick-first=t,p in-promise-job=p1,t,p2,p3 after-await=a1,t,a2,a3 timer=A,tA,pA,B,tB,pB\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-in-child": {
+      "stdout": "top-tick-first=t,p in-promise-job=p1,t,p2,p3 after-await=a1,t,a2,a3 timer=A,tA,pA,B,tB,pB\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-top-microtask-first": {
+      "stdout": "q,a,t\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-then-before-tick": {
+      "stdout": "p1,t,p2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-finally-tick": {
+      "stdout": "f,t,p1,p2,p3,after\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-thenable-tick": {
+      "stdout": "then,t,p1,a,p2,p3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-then-surface": {
+      "stdout": "ownPrototype=true,new=TypeError:Method Promise.prototype.then called on incompatible receiver [object Object]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-tick-in-exit-listener": {
+      "stdout": "exit\ntick-in-exit\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "isolate": {
     "first-line-html-close": "node",

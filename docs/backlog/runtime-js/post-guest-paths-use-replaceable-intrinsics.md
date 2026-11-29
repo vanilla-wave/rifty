@@ -78,6 +78,16 @@ no-COI SDK — the run passes but OPFS write-through fails afterwards (`SandboxP
 persistence failed (7 unhealed): … guest Uint8Array called; … guest DataView called`). Node writes the
 bytes. Compat: `fs.md` row on write data.
 
+Global `Promise` (2026-11-29, `runtime-js/next-tick-order-as-node` probes, main `41e7d5af3`):
+`const P = Promise; globalThis.Promise = function Fake() { throw new Error('fake') }; process.nextTick(…); P.resolve().then(…); (async () => { await null; … })()`
+as `node main.cjs` — Node prints `t,p,a`, exit 0; isolate (`runCode`, `exec`) = Node; COI Workbench
+exit 1 after main, `TypeError: Promise.resolve is not a function` at
+`packages/workbench/src/workers/node-program-lifecycle.ts:57` (`nextWake`); no-COI SDK first run
+exit `null`, `node: Promise.race is not a function`, every later command in that sandbox `null`
+(its shared realm: `distribution/no-coi-node-process-realm`); in-process `node -e` (parity runner's
+kernel Worker, the browser hosts' lifecycle module) exit 1, stdout empty, `TypeError: Promise.resolve
+is not a function` at `node-program-lifecycle.ts:109` (main `b8008af5d`).
+
 fs's I/O turn (PR #472, 2026-11-29; found by PR #471's differential row `p1` `bind`): a guest's
 throwing `Function.prototype.bind` around `fs.readFile(…, cb)` reaches `setImmediate`'s keepalive,
 whose state is made lazily on the first `ref()` (`event-loop-keepalive.ts` `keepaliveState`,
