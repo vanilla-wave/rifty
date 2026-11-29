@@ -26,10 +26,12 @@ import {
 // line. Normalization: `nodeFileExpected`. no-COI twin:
 // tests/no-coi/node-file-parity.spec.ts.
 
-// Two tests, each its own page and owner: every program's kernel children keep Wasm memory
+// Three tests, each its own page and owner: every program's kernel children keep Wasm memory
 // in the renderer (trap nested-worker-notice-drop). On one dev machine (27 GB) a single page
-// for both lists ran out of it, and so does main's list alone there; CI has not.
-const programs = [...entryPrograms, ...builtinPrograms, ...coiBuiltinPrograms, ...fatalPrograms];
+// for both lists ran out of it; on CI one page for the 134 programs did (PR #494, 14 rows
+// `WebAssembly.Instance(): Out of memory` at the child's `cjs-module-lexer` init).
+const programs = [...entryPrograms, ...builtinPrograms];
+const fatalRows = [...coiBuiltinPrograms, ...fatalPrograms];
 const stackPrograms = [...stackHookPrograms, ...stackHookFatalPrograms, ...stackHookRealmPrograms];
 const RUNNER = `const { spawn } = require('node:child_process');
 const [dir, ...rest] = process.argv.slice(2);
@@ -121,6 +123,7 @@ function carrier(title: string, workspaceId: string, programs: readonly NodeFile
 
 const dump: unknown[] = [];
 carrier('node <file> matches Node (COI Workbench)', 'bu-node-file-parity', programs);
+carrier('node <file> fatal rows match Node (COI Workbench)', 'bu-node-file-fatal', fatalRows);
 carrier(
   'node <file> stack rows match Node (COI Workbench, ADR-0581)',
   'bu-node-file-stack',
