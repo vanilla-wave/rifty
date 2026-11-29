@@ -39,6 +39,11 @@ export interface NodeFileProgram {
   readonly witness?: string;
   /** Live Node's stdout as recorded (with the witness line): the oracle must still give it. */
   readonly nodeStdout?: string;
+  /**
+   * A declared race on a host: rifty's stdout is exactly one of these (stderr and status still the
+   * pin's); the pin's own stdout must be one of them.
+   */
+  readonly raceStdout?: Partial<Readonly<Record<NodeFileHost, readonly string[]>>>;
 }
 
 /** stdout with the witness line a program with `witness` carries. */
@@ -974,6 +979,13 @@ export function nodeFileVerdict(
     );
   if (pin === 'node') {
     assert(row.actual, `${label} vs Node`).toEqual(row.expected);
+    return;
+  }
+  const race = row.program.raceStdout?.[host];
+  if (race !== undefined) {
+    assert(race, `${label}: the pin is one of the race's outcomes`).toContain(pin.stdout);
+    assert(race, `${label}: a declared race (one of its outcomes)`).toContain(row.actual.stdout);
+    assert({ ...row.actual, stdout: '' }, `${label} vs its pin`).toEqual({ ...pin, stdout: '' });
     return;
   }
   const racy = nodeFileRacy[row.program.name];
