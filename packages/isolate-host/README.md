@@ -360,11 +360,13 @@ and every host write encodes it once (§Sandbox); each sandbox holds its own cop
 medians. macOS (2026-11-25): M3 Pro, 12 cores, load ~2–5. Linux arm64 (2026-11-25): a colima VM
 container (`node:24.16.0-bookworm`, 4 CPUs, 7 GiB) on the same Mac. **Linux x64 (2026-11-29): a VM —
 WSL2 on an i5-13600KF (20 threads), 27 GB, shared with other work; main `d57f31f18` (with #472, not
-#485/#486), isolated-vm 7.0.2; each run started at load1 ≤ 3 under a machine lock; the CPU the rest
-of the machine used meanwhile beside each run** (method, raw outputs and where an `exec`'s time goes:
-`docs/backlog/distribution/reference/isolate-host-exec-phases/`). x64 timed rows: median [min–p95–max]
-over n samples; two or three processes where shown. macOS and arm64 rows: medians of 3–7, not
-re-measured since:
+#485/#486), isolated-vm 7.0.2; a run is kept only if it started at load1 ≤ 3 under a machine lock
+and the rest of the machine used ≤ 2.0 cores meanwhile** (method, raw outputs, the probe and the
+split below: `docs/backlog/distribution/reference/isolate-host-exec-phases/`). x64 timed rows:
+median [min–p95–max] over n samples. macOS and arm64 rows: medians of 3–7, not re-measured since;
+their concurrent rows were taken with the script's old `ps` sampler, which forked from the measured
+process every ≥ 50 ms (PR #500 review: on x64 it added ~2 s at 8 at once) — read them as upper
+bounds:
 
 | | macOS | Linux (arm64 VM) | Linux x64 (WSL2) |
 |---|---|---|---|
@@ -376,20 +378,24 @@ re-measured since:
 | host `writeFile` 10 KiB / `list('/node_modules')` | 113 / 0.03 ms | 148 / 0.04 ms | 170 [165–188] / 0.03 ms, n 15; 2nd 165 / 0.03 |
 | warm `exec`: empty file / pdf / docx / pptx / xlsx generator | 596 / 763 / 757 / 880 / 1 007 ms | 1 405 / 1 201 / 2 041 / 1 224 / 1 403 ms | 1 729 / 2 086 / 2 069 / 2 044 / 2 500 ms, n 15 each, p95 2 085 / 2 786 / 2 300 / 2 429 / 2 655; 2nd process 1 710 / 2 045 / 2 030 / 2 030 / (xlsx: the machine's load rose to 11.8, discarded); a 3rd at load 5.6 (discarded) 1 669 / 1 981 / 1 980 / 1 902 / 2 348 |
 | your process during one `exec` (pdf): peak over idle / longest event-loop stall | 406 MiB / 80 ms | 157 MiB / 122 ms | 129 MiB / 214 ms |
-| 4 sandboxes running pdf at once, 10 rounds: `exec` median / max, workers' RSS peak | 1 657 / 1 999 ms, 2.4 GiB | 2 638 / 3 235 ms, 2.3 GiB | 5 070 [3 340–6 126–6 767] and 4 681 [3 465–6 101–6 651] ms, n 40 each (rest of the machine 0.9 / 2.4 cores), workers 1.8–2.1 GiB, your process 1.5 GiB, 0 reruns, 0 lost |
-| 8 at once: the same | 2 931 / 3 551 ms, 4.3 GiB | 6 000 / 8 039 ms, 2.9 GiB | 7 970 [5 267–9 989–10 391] and 8 602 [5 696–11 126–11 882] ms, n 80 each (rest of the machine 4.0 / 3.4 cores; 7 353 under the phase probe at 1.1), workers 3.5–4.1 GiB, your process 2.5 GiB, 0 reruns, 0 lost |
-| 4 / 8 at once running xlsx | | | 5 588 [4 136–6 592–6 889] ms, n 40 / 8 697 [5 979–11 380–12 665] and 8 638 [6 134–10 392–11 093] ms, n 80; workers 2.1 / 4.2 GiB, your process 1.4 / 2.2–2.3 GiB, 0 reruns, 0 lost |
-| your process's main thread: CPU per `exec` / event loop busy, alone; 4 at once; 8 at once | | | 0.95 s (empty) / 57–66 %; 0.95–1.04 s / 84–90 %; 0.91–0.98 s / 89–95 % |
+| 4 sandboxes running pdf at once, 10 rounds: `exec` median / max, workers' RSS peak | 1 657 / 1 999 ms, 2.4 GiB | 2 638 / 3 235 ms, 2.3 GiB | 3 789 [3 072–4 559–5 056] ms, n 40; workers 2.4 GiB, your process 1.4 GiB |
+| 8 at once: the same | 2 931 / 3 551 ms, 4.3 GiB | 6 000 / 8 039 ms, 2.9 GiB | 5 972 [4 520–7 065–7 436] ms, n 80; workers 4.5 GiB, your process 2.2 GiB. Without RSS sampling (paired, 5 rounds): 5 635 and 5 528 ms, n 40 each |
+| pdf alone, the same script (15 rounds) | | | 2 148 [1 959–2 324–2 324] ms; paired without / with RSS sampling: 1 989, 1 948 / 1 962, 1 958 |
+| 4 / 8 at once running xlsx | | | 4 490 [3 671–5 043–5 172] ms, n 40 / 6 827 [5 067–8 089–8 398] ms, n 80; workers 2.1 / 4.2 GiB, your process 1.3 / 2.2 GiB |
+| reruns (`poolReruns()`) / lost, every concurrent run of this column | | | 0 / 0 |
+| your process's main thread: CPU per `exec` / event loop busy, alone; 4 at once; 8 at once | | | 0.65–0.74 s / 33–35 %; 0.59–0.60 s / 49–56 %; 0.57–0.62 s / 64–71 % |
 | smallest `memoryLimitMb` one run passes with (4 MiB steps): empty / pdf / docx / pptx / xlsx | 212 / 216 / 224 / 220 / 220 | 188 / 196 / 196 / 200 / 200 | 188 / 196 / 196 / 196 / 200 (one bisection) |
-| runs that lost their files, 100 each: at the default `memoryLimitMb`, empty / pdf / docx / pptx / xlsx | 0 / 0 / 0 / 0 / 0 | not run | not run (0 of the 995 concurrent runs of this column's series) |
+| runs that lost their files, 100 each: at the default `memoryLimitMb`, empty / pdf / docx / pptx / xlsx | 0 / 0 / 0 / 0 / 0 | not run | not run (none lost in any concurrent run above) |
 | the same, empty / pdf / xlsx, at 224 / 256 (two series) / 320 / 384 | 0 / pdf 5, then 0 / 0 / 0 | not run | not run |
 
-On Linux x64 the consumer's one thread sets these numbers: each `exec` costs it ~0.95 s of CPU
-(encoding the 87.5 MB state, writing it as base64, reading the end state back off the pipe, decoding
-it), so N at once take ≥ N × that per round; and every `exec` lands on a newly spawned worker, which
-compiles the guest bundle cold (~110 ms; backlog
-`distribution/isolate-host-worker-retires-after-each-template-run`). The isolate's own phases grow
-only 17–42 % at 8 at once (the phase breakdown, link above).
+On Linux x64 each `exec` costs your process's thread ~0.6–0.7 s of CPU (encoding the 87.5 MB
+state, writing it as base64, reading the end state back off the pipe, decoding it). The same 8 pdf
+runs at once from 1 / 2 / 4 / 8 consumer processes: 5 860–6 114 / 4 319–4 431 / 3 241–3 390 /
+3 159–3 239 ms (two runs each; alone ~2.0 s) — of the ~4 s that 8 at once add, ~1.6 s is sharing
+your process's one thread, ~1.1 s sharing a worker (its one stdin and main thread for 4 calls'
+states), ~1.2 s the machine itself (the same per-call work costs each consumer ~1.0 s of CPU there,
+not 0.6). Every `exec` lands on a newly spawned worker, which compiles the guest bundle cold
+(~110 ms; backlog `distribution/isolate-host-worker-retires-after-each-template-run`).
 
 Under concurrency some runs ran twice (all complete; `poolReruns()` counts them): the external
 review of PR #460 counted ~12 % reruns at 4–8 runs at once on macOS, from two causes, so `exec`
@@ -400,7 +406,7 @@ re-measured on macOS — and an `ENOBUFS` writing states to a worker, then swall
 stdin write is bytes, and a refused one ends the worker with its failure named, compat row «A
 request the worker's stdin refuses»). linux-x64 (WSL2, 20 CPUs, load 3–6,
 `--rounds 20`, PR #488, 2026-11-29): 0 reruns of 160 at 8 at once and of 80 at 4, before the change
-and after it; `exec` median 7.6 / 5.2 s; this table's x64 column: 0 of 995. Your process during 8 runs at once: 3.8–4.7 GiB on macOS (same review).
+and after it; `exec` median 7.6 / 5.2 s (with the `ps` sampler); this table's x64 column: 0 reruns. Your process during 8 runs at once: 3.8–4.7 GiB on macOS (same review).
 
 Deferred, so these numbers fall later without a change to this API: a template layer kept out of
 the sandbox's state (backlog `distribution/isolate-host-sandbox-template-layer`), a live isolate
