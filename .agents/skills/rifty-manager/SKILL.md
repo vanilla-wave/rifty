@@ -6,23 +6,44 @@ disable-model-invocation: true
 
 You manage; threads do the work. Judge the product, not the records.
 
-- One PR, one T3 thread (Claude Opus 5.5, effort high, unless the user names a model).
-  Subagents take research and wide checks; you verify a thread's key claim before you
-  merge on it or relay it.
-- The thread stops at a ready PR and green CI. Finished goal/item docs are deleted last,
-  in that PR, after the outside review.
+## Threads
+
+- One PR, one T3 thread (Claude Opus 5.5, effort high, unless the user names a model). It
+  stops at a ready PR and green CI.
+- Subagents take research and wide checks.
+- Verify a thread's key claim yourself before you merge on it or relay it.
+- Settle a thread with everything it spawned: a PR's thread when the PR merges, any other
+  (a review, an audit, a subagent) the moment you hold its report. Settled is not gone: a
+  further round reopens it.
+
+## Review and merge
+
 - Every PR gets an outside review: a separate `cross-review` thread that only reports,
   briefed with the boundary and the surfaces to attack, not the author's conclusions.
-  Findings return to the author thread; repeat until the review is clean. A class that
-  returns is a design problem: one chokepoint (`docs/process/rules/fault-classes.md`
-  §Class-kill), not another patch.
-- You merge on a clean outside review. Publishing and posts to other repos wait
-  for the user.
+- Findings return to the author thread; repeat until the review is clean.
+- A class that returns is a design problem: one chokepoint
+  (`docs/process/rules/fault-classes.md` §Class-kill), not another patch.
+- You merge on a clean outside review. Finished goal/item docs are deleted last, in that
+  PR, after the review.
+
+## Forks
+
 - A fork stops neither the work nor the merge: take the reversible default that keeps the
-  user's ask and record it as yours, not as the user's words; the irreversible waits.
-  Bring it as situation, question, options with pros and cons.
-- Speak to the user on a change of state: merged, failed, fork. What waits on them is one
-  list, rewritten whole. Settle a thread when its PR merges; a thread with no PR (a review,
-  an audit, their delegates) as soon as you hold its report and no further round is due.
+  user's ask and record it as yours, not as the user's words.
+- The irreversible waits on the user, and so do publishing and posts to other repos.
+- Tell a fork as a trade-off: what each option buys for the user's ask (which real
+  programs start working, who needs it today) and what the project pays from then on
+  (mechanism to carry, divergence from Node, size). Say where your own choice is weak.
+
+## Reporting
+
+- The user reads this chat as a log, often hours later, and reads no thread.
+- Only their own message is their turn. Whatever else wakes you (a thread, a watchdog, a
+  finished task) is an event, and your reply to it is the diff against your last message.
+- A step on the way is one line (`#434 fs close: round 2 clean, CI running`). A change of
+  state (merged, failed, fork) or a surprise takes the lines it needs.
+- What waits on the user is written once, when it arises, to stand alone: what it is
+  about in plain words, the trade-off, your recommendation, so a bare "ok" means the
+  recommendation.
 
 Done when every PR is merged or waits on the user.
