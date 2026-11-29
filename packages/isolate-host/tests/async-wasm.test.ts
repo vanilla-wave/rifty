@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { wasmSettleOrderSource } from '../../../tests/browser-unit/fixtures/host-async-keepalive-cases.ts';
 import { nodeFileExpected } from '../../../tests/browser-unit/fixtures/node-file-programs.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { nodeEval } from './support.ts';
@@ -57,7 +58,8 @@ const ROWS: readonly { readonly id: string; readonly code: string }[] = [
     const step = () => WebAssembly.compile(tiny).then(() => (++n < 1000 ? step() : console.log('chain', n)));
     step();`,
   },
-  // Equal to Node before the hold; they stay equal.
+  // Equal to Node before the hold too: V8 settles the Module overload inside the call (not held);
+  // the 6-byte and one-function compiles settled inside the drain's idle window (now held).
   {
     id: 'instantiate(Module, {}) rejects: imports missing',
     code: `WebAssembly.instantiate(new WebAssembly.Module(moduleBytes({ ...${BIG}, imports: true })), {}).then(
@@ -72,6 +74,8 @@ const ROWS: readonly { readonly id: string; readonly code: string }[] = [
     id: 'one compile of a one-function module',
     code: `WebAssembly.compile(moduleBytes({ functions: 1, adds: 1 })).then(() => console.log('tiny'));`,
   },
+  // The order, not only the output: a hold must not move a settle V8 makes inside the call.
+  { id: 'settle order of each compile/instantiate shape', code: wasmSettleOrderSource },
 ];
 
 interface Outcome {

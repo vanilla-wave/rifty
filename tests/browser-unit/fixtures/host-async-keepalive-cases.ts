@@ -33,6 +33,50 @@ subtle.importKey('raw', Buffer.from('password'), 'PBKDF2', false, ['deriveBits']
   .then((bits) => done('derive-bits', Buffer.from(bits).toString('hex')), (e) => fail('derive-bits', e));
 `;
 
+/**
+ * Microtask order of each `WebAssembly.compile`/`instantiate` shape against a 3-step chain: V8
+ * settles argument errors and a `Module`'s instantiation inside the call (`wasm p1 p2 p3`), a
+ * compile job after it; a hold must not move either (ADR-0529 2026-11-29).
+ */
+export const wasmSettleOrderSource = `const bytes = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
+const mod = new WebAssembly.Module(bytes);
+const detached = new Uint8Array(8);
+detached.buffer.transfer();
+const resizable = new ArrayBuffer(8, { maxByteLength: 16 });
+new Uint8Array(resizable).set(bytes);
+const shapes = {
+  'instantiate(Module)': () => WebAssembly.instantiate(mod),
+  'instantiate(Module, {})': () => WebAssembly.instantiate(mod, {}),
+  'instantiate(Module, 5)': () => WebAssembly.instantiate(mod, 5),
+  'instantiate()': () => WebAssembly.instantiate(),
+  'instantiate(5)': () => WebAssembly.instantiate(5),
+  'instantiate(bytes, 5)': () => WebAssembly.instantiate(bytes, 5),
+  'instantiate(bytes, null)': () => WebAssembly.instantiate(bytes, null),
+  'instantiate(bytes, function)': () => WebAssembly.instantiate(bytes, () => {}),
+  'instantiate(bytes)': () => WebAssembly.instantiate(bytes),
+  'compile()': () => WebAssembly.compile(),
+  'compile(5)': () => WebAssembly.compile(5),
+  'compile({})': () => WebAssembly.compile({}),
+  'compile(empty)': () => WebAssembly.compile(new Uint8Array(0)),
+  'compile(detached)': () => WebAssembly.compile(detached),
+  'compile(DataView)': () => WebAssembly.compile(new DataView(bytes.buffer.slice(0))),
+  'compile(SharedArrayBuffer)': () => WebAssembly.compile(new SharedArrayBuffer(8)),
+  'compile(bytes)': () => WebAssembly.compile(bytes),
+  'compile(ArrayBuffer)': () => WebAssembly.compile(bytes.buffer.slice(0)),
+  'compile(resizable ArrayBuffer)': () => WebAssembly.compile(resizable),
+  'compile(Float64Array)': () => WebAssembly.compile(new Float64Array(1)),
+};
+(async () => {
+  for (const [name, call] of Object.entries(shapes)) {
+    const log = [];
+    const settled = call().then(() => log.push('wasm'), (e) => log.push('wasm:' + e.name));
+    await Promise.resolve().then(() => log.push('p1')).then(() => log.push('p2')).then(() => log.push('p3'));
+    await settled;
+    console.log('HA|order:' + name + '=' + log.join(' '));
+  }
+})();
+`;
+
 export const hostAsyncCases: readonly HostAsyncCase[] = [
   {
     // The counted globals keep Node's observable shape (identity, names, instanceof).
@@ -131,6 +175,7 @@ step().catch((e) => fail('digest-chain', e));
   .then((t) => done('request', t.length + ':' + t.slice(0, 2)), (e) => fail('request', e));
 `,
   },
+  { name: 'webassembly-settle-order', source: wasmSettleOrderSource },
   {
     name: 'webassembly-compile-rejects',
     source: `${report}WebAssembly.compile(new Uint8Array([0, 0x61, 0x73, 0x6d, 2, 0, 0, 0]))

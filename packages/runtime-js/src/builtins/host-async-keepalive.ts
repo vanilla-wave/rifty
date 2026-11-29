@@ -83,12 +83,41 @@ function wrapMethod(
   });
 }
 
-function holdMethod(owner: object, name: PropertyKey, counts: (self: unknown) => boolean): void {
+function holdMethod(
+  owner: object,
+  name: PropertyKey,
+  counts: (self: unknown, args: unknown[]) => boolean,
+): void {
   wrapMethod(owner, name, (original, self, args) => {
     const result = reflectApply(original, self, args);
-    return counts(self) ? hold(result) : result;
+    return counts(self, args) ? hold(result) : result;
   });
 }
+
+// Internal-slot reads: no guest lookup. %TypedArray%'s getter throws off a TypedArray, ArrayBuffer's
+// off a shared or non-buffer.
+const typedArrayByteLength = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype) as object,
+  'byteLength',
+)?.get as AnyFunction;
+const arrayBufferByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')
+  ?.get as AnyFunction;
+/**
+ * V8 starts a compile job only for non-empty TypedArray or ArrayBuffer bytes; every other
+ * source (a `Module`, a DataView, a SharedArrayBuffer, empty or detached bytes, a non-buffer)
+ * settles inside the call, so holding it would only move its settle a microtask past Node's.
+ */
+function compilesOnHost(source: unknown): boolean {
+  for (const byteLength of [typedArrayByteLength, arrayBufferByteLength]) {
+    try {
+      return (reflectApply(byteLength, source, []) as number) > 0;
+    } catch {}
+  }
+  return false;
+}
+/** `instantiate(bytes, imports)`: V8 rejects a non-object `imports` inside the call. */
+const instantiatesOnHost = (_self: unknown, args: unknown[]): boolean =>
+  (args[1] === undefined || isObject(args[1])) && compilesOnHost(args[0]);
 
 /** Proxy a global constructor; `X.prototype.constructor === X` stays true, as in Node. */
 function wrapConstructor(
@@ -265,8 +294,8 @@ export function installHostAsyncKeepalive(
   const always = (): boolean => true;
   const wasm = target.WebAssembly;
   if (wasm !== undefined) {
-    holdMethod(wasm, 'compile', always);
-    holdMethod(wasm, 'instantiate', always);
+    holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(args[0]));
+    holdMethod(wasm, 'instantiate', instantiatesOnHost);
   }
   const subtle = target.SubtleCrypto?.prototype;
   if (subtle !== undefined) {
