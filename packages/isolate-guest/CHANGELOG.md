@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A fatal whose `'exit'` listener cleared `exitCode` ends with 1 whatever a microtask it queued sets (was that microtask's `exitCode`: 0 after a crash; PR #486 review round 4, corpus `fatal-exit-listener-clears-exit-code-microtask-sets*`).
 - A throw no terminal took (a throw from an `'exit'` listener, a `-e` fatal) ends with Node's fatal status, `exitCode ?? 1` as the fatal's `'exit'` listeners left it — was always 1: `process.on('exit', () => { process.exitCode = 5 }); throw …` exits 5, a listener's throw after `exit(3)` exits 3. A natural exit sets `_exiting` without its property and joins the fs pool at `'exit'`, not when its status is read: an fs call queued after the listeners no longer lands in a sandbox's files.
 - A natural exit emits `'exit'` whatever `process._exiting` holds and takes its status without `exit()`; a fatal's status is `exitCode ?? 1` without `exit()` either (Node's fatal handler): a guest that clears `_exiting` in an `'exit'` listener no longer gets a second `'exit'` and a status Node never reports. Carrier: the exit differential (`isolate-host/tests/exit-differential.test.ts`).
 - Tests only: `tests/late-rejection.test.ts` holds isolated-vm's rejection reports until `run` settled (`snapshot-driver.mjs` `holdRejections`): a report after the drain's end fails the run as in Node (was exit 0, empty stderr).

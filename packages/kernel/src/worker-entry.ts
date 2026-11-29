@@ -225,9 +225,7 @@ function fatalStatus(hook: KernelFatalStatusHook | null | undefined): number {
   try {
     const code = hook?.();
     // No intrinsic a guest can replace: an integer 0..255 is its own `| 0`.
-    return typeof code === 'number' && (code | 0) === code && code >= 0 && code <= 255
-      ? code
-      : 1;
+    return typeof code === 'number' && (code | 0) === code && code >= 0 && code <= 255 ? code : 1;
   } catch {
     return 1;
   }

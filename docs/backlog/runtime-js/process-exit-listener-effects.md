@@ -33,7 +33,10 @@ host exit 1, Node 0 (both print the error). Compat ⚠️
 `docs/public/compat/isolate-host.md`. Since PR #486 round 3 the isolate host takes Node's status there
 (`exitCode ?? 1` as the fatal's `'exit'` listeners left it; a listener's throw after `exit(n)`: n) — corpus
 `exit-listener-exit-code-after-fatal`, `exit-listener-throw-after-exit`; left there: the throw's missing `[eval]:1`
-header and `'uncaughtException'` routing. The browser hosts are unchanged (the probe above).
+header and `'uncaughtException'` routing. Kernel children (COI Workbench): since that round an entry's uncaught
+throw ends with the listeners' `exitCode ?? 1` (`setKernelFatalStatusHook`; browser-unit
+`owner-node-process-lifecycle` row `fatal-exit-listener-exit-code`, Node 5); a timer's fatal still exits 1 where Node
+exits 5 (the probe's second row, `main` and PR #486 alike, review round 4).
 
 Compat ⚠️ `docs/public/compat/process.md` "Throw from an `'exit'` listener"
 and "Fatal throw with an `'exit'` listener that sets `exitCode`" (a

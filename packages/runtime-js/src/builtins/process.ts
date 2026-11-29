@@ -124,7 +124,6 @@ function installProcessExitErrorTrap(): void {
 }
 
 const reflectApply = Reflect.apply;
-const objectAssign = Object.assign;
 
 function drainNextTicks(): void {
   // Re-read `.length` each iteration so items enqueued mid-drain (nextTick from
@@ -166,7 +165,7 @@ function ensureDrainScheduled(): void {
 
 function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
   if (typeof fn !== 'function')
-    throw objectAssign(new TypeError(invalidArgTypeMessage('callback', 'Function', fn)), {
+    throw Object.assign(new TypeError(invalidArgTypeMessage('callback', 'Function', fn)), {
       code: 'ERR_INVALID_ARG_TYPE',
     });
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).

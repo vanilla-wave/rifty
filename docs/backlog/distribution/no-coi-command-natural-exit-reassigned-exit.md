@@ -28,6 +28,11 @@ The no-COI tier is an unclaimed lifecycle owner (ADR-0445 Consequences;
 compat ⚠️ `docs/public/compat/process.md` "Handler dispatch in no-COI
 in-process project commands").
 
+Done 2026-11-29 (PR #486 round 3): the command's natural exit is `exitNodeProcessNaturally(riftyProcess)`, never the
+guest-visible `exit()`; `tests/no-coi/no-coi-process-exit-status.spec.ts` rows `natural-exit-reassigned-exit` (Node 0;
+`main` 1) and `natural-exit-reassigned-exit-code` (Node 3; `main` `null`), RED on `main` `eedba8c99`, GREEN on the branch.
+The manager deletes this item with the PR's done items.
+
 ## Next
 
 Owner distribution (no-COI command settlement, ADR-0418/0423). Trigger: the

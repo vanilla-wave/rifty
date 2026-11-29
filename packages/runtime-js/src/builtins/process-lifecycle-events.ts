@@ -279,7 +279,9 @@ function exitStateOf(process: unknown): NodeProcessExitLike | null {
     return null;
   }
   // A non-configurable own slot (`attachNodeProcessExit`): read directly, no replaceable intrinsic.
-  const exit = (process as { [NODE_PROCESS_LIFECYCLE]?: NodeProcessExitLike })[NODE_PROCESS_LIFECYCLE];
+  const exit = (process as { [NODE_PROCESS_LIFECYCLE]?: NodeProcessExitLike })[
+    NODE_PROCESS_LIFECYCLE
+  ];
   return exit === undefined ? null : exit;
 }
 
