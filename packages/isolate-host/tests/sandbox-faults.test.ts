@@ -29,9 +29,17 @@ const createSandbox = (options?: Record<string, unknown>): Promise<Sandbox> =>
 const text = async (sb: Sandbox, path: string) => Buffer.from(await sb.readFile(path)).toString();
 
 describe('surface (I8)', () => {
-  carrier('the package root exports createSandbox, registerTemplate and runCode', () => {
-    expect(Object.keys(pkg).sort()).toEqual(['createSandbox', 'registerTemplate', 'runCode']);
-  });
+  carrier(
+    'the package root exports createSandbox, poolReruns, registerTemplate and runCode',
+    () => {
+      expect(Object.keys(pkg).sort()).toEqual([
+        'createSandbox',
+        'poolReruns',
+        'registerTemplate',
+        'runCode',
+      ]);
+    },
+  );
 
   carrier('exec and createSandbox refuse what they do not do, loudly', async () => {
     const sb = await createSandbox();
