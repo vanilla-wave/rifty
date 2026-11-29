@@ -17,14 +17,23 @@ writes `witness.txt` = `before`, then an `'exit'` listener logs `exit` and queue
 | host | stdout | `witness.txt` after the run | status |
 |---|---|---|---|
 | Node v24.16.0 (`node-oracle.sh`) | `exit,mt` | `before,mt` | 0 (300/300) |
-| no-COI SDK (`sdk-probe.spec.ts`, `sandbox.fs.readFile` after the command) | `exit` | `before` | 0, `status: exited` (5/5; review 3/3) |
+| no-COI SDK (`sdk-probe.spec.ts`, `sandbox.fs.readFile` after the command) | `exit` | `before` | 0, `status: exited`, `worker: retained` (5/5, +5; review 3/3) |
 | isolate `runCode` / `exec` | `exit,mt` | `exec`: `before,mt` | 0 (5/5) |
 | COI Workbench | `exit,mt` | lost or raced: `runtime-js/kernel-child-exit-writes-data-loss` | 0 |
 
-Chromium 148, main `b8008af5d` + PR #491. The same command keeps a write made after `exit()` in a
+Chromium 148, main `b8008af5d` + PR #491 (and its head `2123177c0`).
+
+Controls on the SDK (5/5 each): the same listener appending synchronously instead
+(`exit-listener-sync-write.cjs`) — `exit`, `before,sync`, as Node; a promise job queued there that stats
+`.` (`exit-listener-microtask-stat.cjs`; Node `exit,mt,stat-ok`) — `exit`, exit 0, no crash; one that
+throws (`exit-listener-microtask-throw.cjs`; Node `exit,mt`, exit 1) — `exit`, exit 0. So the job is
+dropped, not run late as a tick queued there is (`distribution/no-coi-exit-listener-tick-crash`). The same command keeps a write made after `exit()` in a
 tick (`exit-in-tick.cjs`: `before,p`), so the loss is specific to work queued from an `'exit'`
 listener; whether a tick queued there runs at all is visible only by a crash
 (`distribution/no-coi-exit-listener-tick-crash`).
+
+Compat: `docs/public/compat/process.md` row «Work an `'exit'` listener queues …» ⚠️ (and the
+`'exit'` event row, now ⚠️).
 
 Dedup (2026-11-29): `distribution/isolate-host-natural-exit-listener-queued-work` (the isolate host
 keeps only the first hop — here the SDK keeps none), `runtime-js/process-exit-listener-effects`

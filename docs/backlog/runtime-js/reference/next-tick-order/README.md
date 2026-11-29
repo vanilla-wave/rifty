@@ -183,3 +183,29 @@ In-process `node -e` (`RAW=1 inproc-probe.ts` on the generated `eval-tick-in-exi
 `exitCode: null` (3 runs), COI `exit,tick-in-exit` / 0 (2 runs). Findings filed:
 `distribution/no-coi-exit-listener-tick-crash`, `runtime-js/kernel-child-exit-writes-data-loss`,
 `distribution/no-coi-exit-microtask-dropped`.
+
+## Round 4 (outside review round 3, 2026-11-29)
+
+Load 3–5, PR #491 head `2123177c0`. The SDK probe key now carries the completion's `worker` and
+`error` (the crash text was there all along; round 3's key had dropped it). New programs: the late tick
+throws (`-throw`), stats `/` (`-abs`), stats `.` in `try/catch` (`-trycatch`), spins 0 / 1 / 20 ms then
+logs (`-spin0`, `-spin1`, `-spin20`); controls `exit-listener-sync-write`, `exit-listener-microtask-stat`,
+`exit-listener-microtask-throw`. Node (`node-oracle.sh 100`): every tick program `exit`;
+`exit-listener-sync-write` `exit | w=before,sync`; `-microtask-stat` `exit mt stat-ok`; `-microtask-throw`
+`exit mt` (exit 1, the error printed).
+
+| program | SDK (5) | `node -e` (5) | Workbench shell (5) | Workbench spawn (5) | isolate (5) |
+|---|---|---|---|---|---|
+| `tick-in-exit-listener-throw` | `exit`, failed, null, replaced, `WORKER_CRASHED: … Uncaught Error: boom-in-tick` | `exit,tick-in-exit`, 0 | `exit,tick-in-exit` 0 ×3; `Uncaught Error: boom-in-tick`, exit 1 ×2 | 0 ×4; the error, child exit 1 ×1 | `exit,tick-in-exit`, 0 |
+| `tick-in-exit-listener-fs` | the same, `… stat '.'` | (round 3) | `exit,tick-in-exit` | the same | (round 3) |
+| `tick-in-exit-listener-write` | the same, `… open 'witness.txt'`, w=`before` | — | w=`before,tick` 4, `before` 1 | w=`before` | — |
+| `tick-in-exit-listener-abs` | `exit`, exited, 0, retained | `exit,tick-in-exit`, 0 | `exit,tick-in-exit` | the same | — |
+| `tick-in-exit-listener-trycatch` | `exit`, exited, 0 | `exit,tick-in-exit` (no branch) | the same | the same | `…,stat-ok` |
+| `tick-in-exit-listener-spin0` / `-spin1` / `-spin20` | `exit` ×3, 0 | `after-spin` kept / lost / lost | kept / lost / lost | kept / lost / lost | `-spin20` kept |
+| `exit-listener-sync-write` | `exit`, w=`before,sync` | — | w=`before,sync` | `before,sync` at close and 200 ms | `exec` w=`before,sync` |
+| `exit-listener-microtask-stat` | `exit`, 0 | — | `exit,mt` (no `stat-ok`) | the same | `exit,mt,stat-ok` |
+| `exit-listener-microtask-throw` | `exit`, 0 | — | `exit,mt`, 0 | the same | — |
+| `exit-listener-microtask-write` | `exit`, w=`before` | — | w=`before,mt` 4, `before` 1 | w=`before` | (round 3) |
+| `exit-in-tick` | `t1,exit,p`, w=`before,p` | (pinned) | w=`before,p` | w=`before` | (round 3) |
+
+`node -e` from `inproc-loop.sh` on `eval-` cases built from these programs as the generator builds them.

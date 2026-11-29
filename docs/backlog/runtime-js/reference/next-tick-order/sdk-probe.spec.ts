@@ -1,7 +1,7 @@
 // Throwaway (copied to tests/no-coi/zz-ntprobe.spec.ts to run, never committed): every program N times
 // on the no-COI SDK (`createSandbox`, `project.run('node <file>')`). Writes NT_OUT.
 // NT_PROTO=1: each under proto/run.cjs (candidate B emulation). A program that writes witness.txt:
-// removed before each run, read back after it; every key carries the completion's `status`.
+// removed before each run, read back after it; every key carries the completion's `status`, `worker` and `error`.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './fixtures/test.ts';
@@ -55,7 +55,7 @@ test('nextTick order probe (no-COI SDK)', async ({ page }) => {
               done.exitCode === 0
                 ? ''
                 : ` stderr: ${done.stderr.trim().split('\n').slice(0, 3).join(' | ')}`;
-            const key = `${done.stdout.trim().split('\n').join(',')} [exit ${done.exitCode} status ${done.status}]${w}${err}`;
+            const key = `${done.stdout.trim().split('\n').join(',')} [exit ${done.exitCode} status ${done.status} worker ${done.worker}${done.error ? ` error ${(done.error as { code?: string }).code}: ${(done.error as { message?: string }).message}` : ''}]${w}${err}`;
             out[f][key] = (out[f][key] ?? 0) + 1;
           }
         }

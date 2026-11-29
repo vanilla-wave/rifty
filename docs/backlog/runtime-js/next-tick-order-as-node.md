@@ -75,7 +75,7 @@ stdout; round 2: rows 6, 18, 19, 1–3 runs; row 18's witness differs by path, s
 | 16 | nested tick → job → tick → job | `t1,p0,p1,p1b,t2,p2` | `t1,p0,p1,t2,p1b,p2` | same | same | same | same |
 | 17 | `nextTick(fn, 'x', 2, undefined)` | `3:x/2/:true` | = | = | = | = | = |
 | 18 | `exit(0)` in a tick; a later tick, a promise queued before (each appends to `w`) | `t1,exit` w=`before` | — (harness: no exit) | `t1,exit,p`, writes `before,p` | `runCode` = (output after the status dropped); `exec` `t1,exit` w=`before,p` | `t1,exit,p`; w=`before` as a spawn child (carrier, 5/5 probe), `before,p` from the shell (3/3) | `t1,exit,p` w=`before,p` |
-| 19 | a tick queued in an `'exit'` listener; it stats `.` | `exit`, exit 0 | — | `exit,tick-in-exit` (no `stat-ok`, stderr empty, exit 0) | `exit,tick-in-exit,stat-ok` | `exit,tick-in-exit` (as E) | `exit`, `status: failed`, `exitCode: null`, stderr empty (the review saw `Worker crashed: Uncaught Error: ENOENT … stat '.'`, the Worker replaced) |
+| 19 | a tick queued in an `'exit'` listener; it stats `.` | `exit`, exit 0 | — | `exit,tick-in-exit` (the tick is cut off: no `stat-ok`, stderr empty, exit 0) | `exit,tick-in-exit,stat-ok` | `exit,tick-in-exit` (as E) | `exit`, `status: failed`, `exitCode: null`, `worker: replaced`, `error` `WORKER_CRASHED: Worker crashed: Uncaught Error: ENOENT: no such file or directory, stat '.'` |
 | 20 | ESM top level | `p,t` | — | — | ESM loud throw (ADR-0568) | `t,p` | `t,p` |
 | 21 | review: 12 awaits beside `Readable.from([1,2]).map(f).toArray()` | `c0,c1,m1,c2,…,c11,m2,done1,2` | `c0,c1,c2,c3,m1,c4,…,c7,m2,c8,…,c11,done1,2` | same | same | same | same |
 | 22 | review: 12 awaits beside `stream/promises.pipeline` | `got,c0,…,c11,done` | `c0,c1,got,c2,…,c5,done,c6,…` | same as D | `runCode` as D; `exec` `…,c4,done,c5,…` | as `exec` | as `exec` |
@@ -89,11 +89,16 @@ stdout; round 2: rows 6, 18, 19, 1–3 runs; row 18's witness differs by path, s
 
 Row 18 also had a 0 ms timer at first: E ran it after `exit()` in 4 of 8 runs (load 20–29), the
 isolate `exec` 5/5; dropped from the program so the pin holds. Row 19: on S the tick is visible
-only through what it breaks — without fs nothing prints and the command exits 0, like Node; with fs
-(a stat, an append) the command fails without an exit code, 5/5 each; by the review's crash text it
-runs after the command's teardown (`distribution/no-coi-exit-listener-tick-crash`: ordinary guest
-code ends a command without an exit code, worse than an order difference). On E and W `stat-ok`
-never prints with stderr empty and exit 0: read as the stat throwing (inferred). Its earlier
+only through what it breaks — its output is dropped; an uncaught throw in it (a plain `throw`, or a
+relative fs path, which throws there; an absolute one resolves) fails the command without an exit
+code, the crash text in the completion's `error`, 5/5 each; why is not established
+(`distribution/no-coi-exit-listener-tick-crash`: ordinary guest code ends a command without an exit
+code, worse than an order difference). On E and W the late tick is cut off about 1 ms in, silently:
+the stat in a `try/catch` prints neither `stat-ok` nor `ERR` (E 5/5, W 5/5; review 11/11, 3/3); a
+0 ms spin then a log keeps the log, 1 ms or 20 ms loses it (E 5/5, W 5/5 each); a plain `throw` in
+it exits 0 on E (5/5), on W exits 0 3–4 of 5 and surfaces as `Uncaught Error`, exit 1, 1–2 of 5
+(`runtime-js/node-eval-work-queued-at-exit-runs`); whether the Worker is terminated or only its output
+dropped is not established. Its earlier
 version appended to `w` instead of the stat: under E that write landed 3 of 8 (load 9–16). Rows print at `'exit'` (one buffer) except 18 and 19, which print each
 value at once (18 also writes `w`): a buffered row sees nothing that runs after its `'exit'` print, which is
 safe only where the process ends naturally with the loop drained — every other row (no `exit()`, no
@@ -116,7 +121,7 @@ E 7 of 22, I 7 of 22, W 7 of 25, S 7 of 23. Differences by kind:
 3. `exit()` and `'exit'`: work queued before `exit()` still runs (row 18, E, I, W, S:
    `runtime-js/node-eval-work-queued-at-exit-runs`), a tick queued in an `'exit'` listener runs
    (row 19, R6: E, W this item; I `distribution/isolate-host-natural-exit-listener-queued-work`; S
-   fails without an exit code when it touches fs: `distribution/no-coi-exit-listener-tick-crash`);
+   fails without an exit code when the tick throws: `distribution/no-coi-exit-listener-tick-crash`);
    files such late work writes, and writes Node itself makes from work an `'exit'` listener queues,
    are lost as a W spawn child (a later shell read too); from the W shell row 18's write lands 3/3,
    those from work an `'exit'` listener queues 2 of 3 (`runtime-js/kernel-child-exit-writes-data-loss`),
@@ -149,8 +154,8 @@ timer — Node exit 1 before either, rifty runs both, exit 1 (`runtime-js/node-e
 - code that inspects `Promise.prototype.then` (its name, `toString`, own `prototype`, `new`,
   stack frames) or replaces `globalThis.queueMicrotask`;
 - code that calls `process.exit()` with work queued, or queues a tick in an `'exit'` listener
-  (rows 18–19: it runs and prints; on S a tick from an `'exit'` listener prints nothing and fails the
-  command when it touches fs). Row 18's late write lands on E, I, S and from the W shell, not as a W
+  (rows 18–19: it runs and prints, cut off after about 1 ms on E and W; on S a tick from an `'exit'`
+  listener prints nothing and fails the command when it throws). Row 18's late write lands on E, I, S and from the W shell, not as a W
   spawn child; writes of work an `'exit'` listener queues: below and in the three items named there.
 Unaffected: a tick against the then-callbacks of the same timer, immediate, fs callback or CJS main
 (a `queueMicrotask` or an `await` there differs: row 3), ticks queued from ticks, and anything that
@@ -268,7 +273,9 @@ Owner-level choices before a `ready` contract (owner: user, each):
    gate that hops when a turn finds ticks waiting (not designed)?
 3. order against streams unit 8c: B before 8c, or 8c's stream rows pinned to this item meanwhile?
 
-Not verified: B in product code on any host; the spinning-tick consequence of synchronous re-entry
+Not verified: B in product code on any host; whether E's and W's cut-off late tick is the Worker
+terminated or only its output dropped; an absolute-path write in the late SDK tick; Chromium 108 for
+the exit rows; the spinning-tick consequence of synchronous re-entry
 (read from the code, not probed); the SDK crash's and the Workbench lost writes' causes (their own items); stream programs under B; `Promise` with the patch removed; R3 and R4 under B;
 the isolate's re-entry with the host's real bridge (timers, fs turns); Chromium other than 108 /
 148, Firefox, WebKit; the REPL (`riftyProcess`); which guest entries are foreign turns.
