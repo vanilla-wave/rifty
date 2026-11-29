@@ -51,8 +51,13 @@ interface EventEmitterConstructor {
   listenerCount(emitter: unknown, name: string | symbol): number;
 }
 
-/** Node's `require('events')`: the `EventEmitter` function with its statics. */
-export const EventEmitter = /* @__PURE__ */ nodeEventsModule('events') as EventEmitterConstructor;
+/**
+ * Node's `require('events')`: the `EventEmitter` function with its statics. Bound under another
+ * local name: a bundle's top-level `EventEmitter` would make the bundler rename Node's own
+ * `function EventEmitter` (`String(EventEmitter)` would read `function EventEmitter2`).
+ */
+const NodeEventEmitter = /* @__PURE__ */ nodeEventsModule('events') as EventEmitterConstructor;
+export { NodeEventEmitter as EventEmitter };
 
 /** Node's `kEnhanceStackBeforeInspector` (generated `internal/errors`), read by the fatal report. */
 export const kEnhanceStackBeforeInspector = /* @__PURE__ */ (
@@ -127,4 +132,4 @@ export function retireEventEmitterListeners(emitter: EventEmitter): void {
       (emitter as unknown as Record<symbol, boolean>)[key] = false;
 }
 
-export default EventEmitter;
+export default NodeEventEmitter;
