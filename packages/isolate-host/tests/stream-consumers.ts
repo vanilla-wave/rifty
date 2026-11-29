@@ -57,6 +57,11 @@ export interface RowsOutcome {
   readonly stdout: string;
   readonly stderr?: string;
   readonly output?: string | null;
+  /** The SDK's run report (`tests/no-coi/streams-scenario.spec.ts`). */
+  readonly status?: string;
+  readonly worker?: string;
+  readonly effects?: unknown;
+  readonly failure?: unknown;
 }
 
 /** A host's pin of a program: rifty's whole outcome, and the owner of each key that differs from Node. */
