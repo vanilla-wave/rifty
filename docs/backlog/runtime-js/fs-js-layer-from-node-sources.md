@@ -1,0 +1,42 @@
+---
+area: runtime-js
+status: draft
+title: Should the JS layer of node:fs be Node's own lib/fs.js over rifty bindings, as a goal of its own
+created: 2026-11-29
+why: "`fs` is hand-written and keeps yielding parity drafts one corner at a time (missing exports reading `undefined`, argument and option corners); the Node-sources conveyor is the project's chosen route for `events` and the stream core"
+sources: [docs/backlog/epics/node-streams-as-in-node/goal.md, docs/backlog/runtime-js/fs-promises-filehandle.md, docs/backlog/runtime-js/fs-module-export-list.md, docs/backlog/runtime-js/fs-async-option-corners.md, docs/backlog/runtime-js/fs-write-data-argument-types.md, docs/backlog/runtime-js/fs-write-file-family-fd-target.md, docs/backlog/runtime-js/fs-path-invalid-arg-type.md, docs/backlog/runtime-js/fs-read-argument-errors-not-node.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
+code: [packages/runtime-js/src/builtins/fs.ts]
+---
+
+## Question
+
+Does `node:fs`'s JS layer (`lib/fs.js`, `lib/internal/fs/promises.js`, `lib/internal/fs/utils.js`) become
+Node v24.16.0's own source over a rifty-owned `internalBinding('fs')` on every host — a goal of its
+own — or does the hand-written module stay and its drafts close one by one?
+
+Context, the manager's, nothing measured: the `fs-*` drafts in `sources` are examples of the tail a
+hand-written `fs` produces (not the whole list). Node's files would bring the export list, argument validation, option handling and
+`signal` checks as Node has them; rifty would own a binding the size of Node's C++ `fs` binding over
+the VFS on four hosts (sync and async forms, `FSReqCallback`, `Stats` arrays, `FileHandle`). Size,
+the per-call cost in the isolate, and how much of today's host-specific `fs` (RPC, fd tables, I/O
+turn of PR #468) survives under such a binding are not measured.
+
+Answered for now, 2026-11-29 — the user (manager thread 846de647), «ок, продолжай» to the manager's
+list introduced with «Открыты три небольших вопроса; «ок» означает мою рекомендацию по всем трём.»;
+the third: «JS-слой `fs` целиком из исходников Node отдельной целью. Это закрыло бы разом около
+двадцати функций `fs`, которые сейчас молча `undefined`, и углы проверки аргументов. Цена — свои
+привязки под `lib/fs.js` на четырёх хостах; размер я не мерил. Рекомендую отложить до ядра потоков
+и zlib, офисным библиотекам это не мешает. Слабое место: тихие `undefined` — нарушение наших же
+правил, их, возможно, стоит закрыть раньше отдельным небольшим PR.» So: deferred.
+
+The manager's reading, not the user's words: «до ядра потоков и zlib» = until the stream core is
+wired (units 8a–8c of goal `node-streams-as-in-node`) and `node:zlib` has landed (goal
+`node-zlib-on-every-host`); the question then returns to the user, with measurements; the silent
+`undefined` exports keep their own draft (`runtime-js/fs-module-export-list`) and are not deferred
+by this answer.
+
+Owner: the manager, after those two.
+
+## Challenge
+
+challenge: 2026-11-29 — the user's deferral recorded; premise critic when the question is taken up (README §Challenge)
