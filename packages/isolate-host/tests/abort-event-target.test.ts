@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import fileSignal from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { burnedAfter } from './support.ts';
 
@@ -42,11 +43,6 @@ const CASES_DECLARED: Declared = {
   'timers/promises.setTimeout abort later': NOT_ABORT,
   'timers/promises.setImmediate aborted': 'throw why',
   'timers/promises.setInterval aborted': NOT_ABORT,
-  // TODO(backlog: distribution/isolate-stream-core-abort-controller) fs `signal` lands here on top of #468.
-  'fs.readFile signal aborted': '"abc"',
-  'fs.promises.readFile signal aborted': '"abc"',
-  'fs.promises.writeFile signal aborted': 'undefined',
-  'g.txt exists': 'true',
   // Transferring a signal (`structuredClone`/`postMessage` are ceilings): the MessageChannel gap.
   'signal[kTransferList]()': `throw NotImplementedError|NotImplementedError: Not implemented: isolate-host.MessageChannel ${GAP}`,
 };
@@ -128,6 +124,48 @@ for (const [name, declared] of [
     });
   });
 }
+
+// `fs` `signal` (unit Acceptance 5a): the parity case, every printed row Node's.
+describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
+  const node = inNode('file-signal.cjs', fileSignal.code);
+  it('Node runs it cleanly', () => {
+    expect({ stderr: node.stderr, exitCode: node.exitCode }).toEqual({ stderr: '', exitCode: 0 });
+  });
+  it('as a sandbox exec', { timeout: 120_000 }, async () => {
+    expect(await inSandbox('file-signal.cjs', fileSignal.code)).toMatchObject(node);
+  });
+  it('as runCode', { timeout: 120_000 }, async () => {
+    expect(await runCode(fileSignal.code)).toMatchObject(node);
+  });
+  // Declared (backlog runtime-js/signal-apis-as-node): a write aborted in an immediate after its
+  // call. Node: `ABORT_ERR`, nothing past its open (its open round trip comes first); rifty's write
+  // ran in the first turn after the call: `ABORT_ERR`, the data written.
+  it('declared: a write aborted in an immediate after its call', { timeout: 60_000 }, async () => {
+    const code = `const fs = require('node:fs');
+const { setImmediate } = require('node:timers');
+const rows = [
+  ['writeFile', (d) => fs.writeFile('f.txt', 'new', { signal: d.signal }, d.cb)],
+  ['appendFile', (d) => fs.appendFile('f.txt', '+', { signal: d.signal }, d.cb)],
+  ['promises.writeFile', (d) => fs.promises.writeFile('f.txt', 'new', { signal: d.signal }).then(() => d.cb(null), d.cb)],
+  ['promises.appendFile', (d) => fs.promises.appendFile('f.txt', '+', { signal: d.signal }).then(() => d.cb(null), d.cb)],
+];
+(async () => {
+  for (const [name, run] of rows) {
+    fs.writeFileSync('f.txt', 'old');
+    const ac = new AbortController();
+    const code = await new Promise((cb) => { run({ signal: ac.signal, cb: (e) => cb(e ? e.code : 'ok') }); setImmediate(() => ac.abort()); });
+    console.log(name + ' ' + code + ' ' + JSON.stringify(fs.readFileSync('f.txt', 'utf8')));
+  }
+})();
+`;
+    const rows = (w: string, a: string) =>
+      ['writeFile', 'appendFile', 'promises.writeFile', 'promises.appendFile']
+        .map((name) => `${name} ABORT_ERR ${JSON.stringify(name.endsWith('writeFile') ? w : a)}\n`)
+        .join('');
+    expect(inNode('immediate.cjs', code).stdout).toBe(rows('', 'old'));
+    expect((await runCode(code)).stdout).toBe(rows('new', 'old+'));
+  });
+});
 
 describe('lifecycle', () => {
   it('a pending AbortSignal.timeout does not keep the process alive, as in Node', async () => {

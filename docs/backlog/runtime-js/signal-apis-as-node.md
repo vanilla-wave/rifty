@@ -1,11 +1,11 @@
 ---
 area: runtime-js
 status: draft
-title: Node APIs taking a `signal` — `timers/promises`, and the `fs` write aborted after its call — behave as Node's on every host
+title: Node APIs taking a `signal` — `timers/promises`, and the `fs` write aborted in an immediate after its call — behave as Node's on every host
 created: 2026-11-26
-why: rifty's `timers/promises` rejects with the abort reason itself and checks no options; rifty's `fs` file APIs ignore `signal` (unit 7 adds Node's checks on #468; a write aborted after its call still writes the file)
+why: rifty's `timers/promises` rejects with the abort reason itself and checks no options; an `fs` write aborted in an immediate after its call still writes the file (unit 7 closed the other fs rows, PR #472)
 epic: isolate-guest-web-api
-blocked_by: [runtime-js/fs-callbacks-io-turn, distribution/isolate-stream-core-abort-controller]
+blocked_by: [distribution/isolate-stream-core-abort-controller]
 sources: [docs/adr/distribution/0579-isolate-guest-eventtarget-event-customevent-abortcontroller-and-abortsignal-are-node-v24-16-0-s-event-target-js-and-abort-controller-js.md, PR-472, PR-468]
 code: [packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/fs.ts, packages/isolate-host/tests/abort-event-target.test.ts, docs/backlog/runtime-js/reference/signal-apis-probe.cjs]
 ---
@@ -39,15 +39,18 @@ Both rifty columns are equal on every row (the `{signal: 1}` row: measured by ha
 | † `fs.promises.readFile(f,{signal: aborted})` | `AbortError` | the data |
 | † `fs.promises.writeFile(g,'x',{signal: aborted})`, `fs.writeFile(…, cb)` | `AbortError`, no file | resolves; the file is written |
 | † `fs.promises.appendFile(…, {signal: aborted})` | `AbortError` | resolves; written |
-| `fs.writeFile(f,'xyz',{signal},cb)`; `abort()` right after | `ABORT_ERR`, file size 0 | success, size 3 (expected after unit 7: `ABORT_ERR`, size 3) |
-| `fs.promises.writeFile(f,'xyz',{signal})`; `abort()` in a microtask | `ABORT_ERR`, size 0 | resolves, size 3 (expected after unit 7: `ABORT_ERR`, size 3) |
+| † `fs.writeFile(f,'xyz',{signal},cb)`; `abort()` right after | `ABORT_ERR`, file size 0 | success, size 3 |
+| † `fs.promises.writeFile(f,'xyz',{signal})`; `abort()` in a microtask | `ABORT_ERR`, size 0 | resolves, size 3 |
+| `fs.writeFile` (`w`) / `appendFile` (`a`), callback and promise; `abort()` in a `setImmediate` after the call (2026-11-29, `reference/fs-signal-abort-after-call-probe.cjs`: 300/300 at 16 parallel) | `ABORT_ERR`; `w` empty, `a` as it was (its open round trip precedes the write check) | after unit 7 (`runCode`, isolate): `ABORT_ERR`, the data written |
 
-Pinned in the isolate: `packages/isolate-host/tests/abort-event-target.test.ts` `CASES_DECLARED`.
+Pinned in the isolate: `packages/isolate-host/tests/abort-event-target.test.ts` (`CASES_DECLARED` for `timers/promises`; the fs row: «declared: a write aborted in an immediate after its call»). The rifty column of the † and later fs rows is unit 7's measurement, not 2026-11-26's.
 Before PR #472 the isolate rows stopped at `NotImplementedError('isolate-host.AbortController')`;
 the fs rows became a silent wrong result there, and the manager's decision (PR #472) is that unit 7
-lands the fs `signal` checks on top of #468 (`validateAbortSignal` + Node's `checkAborted` at call,
-again before a read's result): this draft keeps the `timers/promises` rows, and the fs rows that
-unit leaves (a write aborted after the call: Node creates the file empty, rifty writes it whole).
+lands the fs `signal` checks on top of #468. It does (parity `fs/file-signal`): at the call, a write's
+when its operation runs (aborted: the open alone), a read's at completion. This draft keeps the
+`timers/promises` rows and the one fs row left: rifty's write runs in the first host turn after the
+call, before an immediate the caller queues; Node's write waits for its open round trip
+(`runtime-js/fs-async-op-io-rounds`). An abort in a 0 ms timer races in Node (ok 284–292/300): no row.
 
 Node's behavior source: v24.16.0 `lib/timers/promises.js` (`cancelListenerHandler`,
 `AbortError(undefined, { cause })`, `validateNumber`/`validateObject`/`validateAbortSignal`/

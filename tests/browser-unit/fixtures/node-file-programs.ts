@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
+import fileSignalCase from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
@@ -254,6 +255,11 @@ console.log('done');
   {
     name: 'events-once-signal',
     files: { 'main.js': onceSignalCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-file-signal',
+    files: { 'main.js': fileSignalCase.code },
     argv: ['main.js'],
   },
   {

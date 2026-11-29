@@ -9,6 +9,7 @@ import { bytesToString } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
+import { abortErrorOf } from './fs-signal.ts';
 import { utimesArgs } from './fs-times.ts';
 import { isAnyArrayBuffer } from './view-bytes.ts';
 
@@ -23,7 +24,12 @@ export function getOptions(options: unknown, defaults: Options = {}): Options {
     throw invalidArgType('"options" argument', 'one of type string or Object', options);
   else o = options as Options;
   if (o.encoding !== 'buffer') assertEncoding(o.encoding);
-  if (o.signal !== undefined && (typeof o.signal !== 'object' || o.signal === null))
+  // `validateAbortSignal`: an object with `aborted`.
+  const signal = o.signal;
+  if (
+    signal !== undefined &&
+    (typeof signal !== 'object' || signal === null || !('aborted' in signal))
+  )
     throw invalidArgType('"options.signal" property', 'an instance of AbortSignal', o.signal);
   return o;
 }
@@ -86,13 +92,21 @@ const readFlag = (flag: unknown): string => (flag ?? 'r') as string;
 export const at = {
   readFile(path: unknown, options: unknown, promise: boolean) {
     const o = getOptions(options, { flag: 'r' });
-    // The callback form reads `encoding` at the call, the promise form after its open.
+    // The callback form reads `encoding` and `signal` at the call, the promise form after its open.
     const encoding = promise ? undefined : o.encoding;
-    if (!promise) void o.signal;
+    const signal = promise ? undefined : o.signal;
     const flag = promise ? o.flag || 'r' : o.flag;
-    void o.signal;
-    const p = pathOrFd(path);
-    return { path: p, flag: readFlag(flag), encoding: () => (promise ? o.encoding : encoding) };
+    // `checkAborted` before the path's check; a caller's fd: none at the call (callback form).
+    const fd = !promise && typeof path === 'number';
+    const aborted = fd ? null : abortErrorOf(o.signal);
+    return {
+      aborted,
+      path: aborted ? '' : pathOrFd(path),
+      fd,
+      flag: readFlag(flag),
+      encoding: () => (promise ? o.encoding : encoding),
+      signal: () => (promise ? o.signal : signal),
+    };
   },
   writeFile(path: unknown, data: unknown, options: unknown, promise: boolean, flagDefault = 'w') {
     const o = getOptions(options, {
@@ -117,13 +131,19 @@ export const at = {
         ? Buffer.from(data, ((o.encoding as string) || 'utf8') as 'utf8')
         : (data as Uint8Array);
     if (promise) void o.signal;
-    void o.signal;
+    // `checkAborted` before the open's path check (a caller's fd: `writeAll` at the call).
+    const aborted = abortErrorOf(o.signal);
+    const fd = !promise && typeof path === 'number';
     const mode = o.mode as number | undefined;
-    // Node's promise form passes `options.encoding` to its handle write once the open settles.
-    const late = () => {
+    // Read once the open settles: `options.signal` (a caller's fd: its write is already submitted),
+    // and in the promise form `options.encoding`, passed to its handle write.
+    const signal = () => {
+      if (fd) return undefined;
+      const s = o.signal;
       if (promise) void o.encoding;
+      return s;
     };
-    return { path: pathOrFd(path), bytes, flag, mode, late, promise };
+    return { aborted, path: aborted ? '' : pathOrFd(path), bytes, flag, mode, signal, promise };
   },
   appendFile(path: unknown, data: unknown, options: unknown, promise: boolean) {
     const o = copyObject(getOptions(options, { encoding: 'utf8', mode: 0o666, flag: 'a' }));

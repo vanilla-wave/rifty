@@ -5,7 +5,6 @@ title: The isolate guest's EventTarget, Event, CustomEvent, AbortController and 
 created: 2026-11-25
 why: Node's pipeline creates an AbortController per call and every `signal` option needs one; in the isolate guest the five were ceiling throwers
 epic: node-streams-as-in-node
-blocked_by: [runtime-js/fs-callbacks-io-turn]
 sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, docs/backlog/epics/node-streams-as-in-node/map.md, docs/backlog/epics/isolate-guest-web-api/goal.md, docs/backlog/epics/isolate-guest-web-api/reference/sources-js/README.md, docs/adr/distribution/0579-isolate-guest-eventtarget-event-customevent-abortcontroller-and-abortsignal-are-node-v24-16-0-s-event-target-js-and-abort-controller-js.md]
 code: [packages/runtime-js/src/builtins/fs.ts, packages/isolate-guest/src/guest/node-event-target/bindings.ts, packages/isolate-guest/src/guest/web-shim.ts, packages/isolate-guest/src/guest/entry.ts, packages/runtime-js/src/builtins/events.ts, packages/io/src/node-event-target-symbols.ts, packages/isolate-host/tests/abort-event-target.test.ts, packages/isolate-host/tests/wpt-dom.test.ts]
 ---
@@ -77,10 +76,11 @@ Node. Node's globals are data properties before and after the first read (measur
    `writeFile`/`appendFile`. Reads equal Node for a signal aborted before the call, `abort()` in the
    same tick, in a microtask, after completion (no effect), a bad `signal` (`ERR_INVALID_ARG_TYPE`);
    writes for aborted before the call (`AbortError`, nothing written), after completion and a bad
-   `signal`. Declared remainder (owner `runtime-js/signal-apis-as-node`): a write aborted after the
-   call, same tick or microtask — Node `ABORT_ERR` and the file created empty (measured v24.16.0:
-   size 0), rifty `ABORT_ERR` with the file written. Proof: parity case over the in-process host +
-   the isolate rows. → I3
+   `signal`. A write aborted after the call, same tick or microtask: `ABORT_ERR`, only what its open
+   made (`w` empty, `a` as it was) — as Node (measured 300/300). Declared remainder (owner
+   `runtime-js/signal-apis-as-node`): a write aborted in an immediate after the call — Node `ABORT_ERR`,
+   nothing written (300/300), rifty `ABORT_ERR` with the data written. Proof: parity case over the
+   in-process host + the isolate rows + Workbench/SDK `node-file-parity` row `fs-file-signal`. → I3
 6. Replaced intrinsics after load (`Array.prototype.*`, its iterator, `Function.prototype.call/apply/
    bind`, `Promise.prototype.*`, `Map`/`Set`/`WeakMap`/`WeakSet`/`WeakRef`/`FinalizationRegistry`
    prototypes, `Object.*`, `Reflect.apply`) change the classes' results as they change Node's
@@ -136,6 +136,9 @@ Node. Node's globals are data properties before and after the first read (measur
   primordials as rifty bindings with Node's text, shared with node-blob (ADR-0579).
 - 2026-11-26 — agent: the `kResistStopPropagation` seam lives in `@riftydev/io` (lowest layer using
   abort listeners); unbound on browser hosts.
+- 2026-11-29 — agent: a write checks `signal` when its operation runs (Node's check after its open):
+  aborted, the open alone, so same tick and microtask equal Node; the remainder shrinks to an abort
+  in an immediate (live Node 300/300 per row, PR #472).
 
 ## Challenge
 
