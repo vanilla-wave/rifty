@@ -32,15 +32,18 @@ import createNodeEvents from './generated/node-events.js';
 type Fn = (...args: unknown[]) => unknown;
 type Mod = Record<string, unknown>;
 
-const {
-  ReflectApply,
-  ObjectPrototypeIsPrototypeOf,
-  Symbol: SymbolCtor,
-} = primordials as {
-  ReflectApply: typeof Reflect.apply;
-  ObjectPrototypeIsPrototypeOf: (proto: object, value: unknown) => boolean;
-  Symbol: SymbolConstructor;
-};
+/** Read when called, not at module top: a bundle that never creates the set keeps no primordials (trap io-treeshake-side-effect). */
+const P = () =>
+  primordials as {
+    ReflectApply: typeof Reflect.apply;
+    ObjectPrototypeIsPrototypeOf: (proto: object, value: unknown) => boolean;
+    Symbol: SymbolConstructor;
+  };
+const ReflectApply = (
+  fn: (...a: never[]) => unknown,
+  self: unknown,
+  args: ArrayLike<unknown>,
+): unknown => P().ReflectApply(fn, self, args);
 
 /** Host values outside the primordials, captured when a set is created (io load: before guest code). */
 export interface Host {
@@ -142,9 +145,9 @@ export function bindNodeEventTarget(module: NodeEventTarget): void {
 const hostEventTarget = (host: Host): NodeEventTarget => ({
   isEventTarget: (value) =>
     host.EventTarget !== undefined &&
-    ObjectPrototypeIsPrototypeOf(host.EventTarget.prototype, value),
-  kEvents: SymbolCtor('kEvents'),
-  kResistStopPropagation: SymbolCtor('kResistStopPropagation'),
+    P().ObjectPrototypeIsPrototypeOf(host.EventTarget.prototype, value),
+  kEvents: P().Symbol('kEvents'),
+  kResistStopPropagation: P().Symbol('kResistStopPropagation'),
 });
 
 type Kind = 'captured' | 'registry' | 'rifty';
