@@ -10,7 +10,7 @@ code: [packages/runtime-js/src/module-loader/cjs.ts]
 
 ## Context
 
-Found by unit `runtime-js/realm-default-prepare-stack-trace` (ADR-0581),
+Found by ADR-0581's unit (PR #487),
 carrier row `stack-callsite-shape` (pinned). A CJS module is compiled as an
 indirect `eval` + `sourceURL` (ADR-0450 §CJS compiler boundary), so V8 reports
 its frames as eval code. `main.js`:

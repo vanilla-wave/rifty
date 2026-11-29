@@ -11,7 +11,8 @@ Date: 2026-11
 
 Corrects ADR-0450 §3 (owner and default; dated note there) and its
 Consequences line «Chromium's `undefined` default hook before any offset
-script». Contract: `backlog/runtime-js/realm-default-prepare-stack-trace`.
+script». Contract (`runtime-js/realm-default-prepare-stack-trace`) deleted on done (PR #487);
+its engine probe stays at `backlog/runtime-js/reference/realm-stack-hook-engine-probe/`.
 
 ## Context
 
@@ -24,11 +25,29 @@ function, else the main realm's, else `defaultPrepareStackTrace`
 `message` after, so Node's header depends on the late read.
 
 rifty's guest realms are V8 without that callback: isolated-vm (isolate
-guest), Chromium pages/workers (Workbench, SDK). Measured (contract table): no
-slot; V8 fixes the header at construction; a JS hook is called lazily, once,
-receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
-148: ADR-0450 evidence). Copies of Node's `internal/errors` each had their own
+guest), Chromium pages/workers (Workbench, SDK). Measured on main `41e7d5af3`
+(2026-11-29): no slot; V8 fixes the header at construction; a JS hook is called
+lazily, once, receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`;
+Chromium 148: ADR-0450 evidence). Copies of Node's `internal/errors` each had their own
 `kIsNodeError` or none, and some fixed the header eagerly (`nodeStack`).
+
+Engine probe (no rifty; `page.evaluate` + a Blob-URL worker, page = worker on
+every row; Node's row is Node's own callback, not bare V8;
+`realm-stack-hook-engine-probe/probe.js`):
+
+| fact | Node v24.16.0 | Chromium 108.0.5359.29 | Chromium 148.0.7778.96 |
+|---|---|---|---|
+| data-property hook: calls at construct / after 2 reads | 0 / 1 | 0 / 1 | 0 / 1 |
+| hook header of `Late`; `captureStackTrace` then `message` | `Error: late` ×2 | same | same |
+| receiver `Error`, CallSites, frame count = native | yes | yes | yes |
+| a throwing hook, two reads | throws twice | throws twice | throws twice |
+| `stackTraceLimit = 0`: hook called with | `[]` | `[]` | `[]` |
+| accessor slot: honoured, getter reads per format | yes, 2 | yes, 1 | yes, 1 |
+| header after `getOwnPropertyDescriptor(e,'stack')` then `message` | `after` | **`before`** | `after` |
+| header after `Object.keys(e)` then `message` | `after` | `after` | `after` |
+| bound hook called | yes | no | no |
+| own format: no slot / non-function / deleted | `Error: late` | `Error: late` (lazy) | `Error` (fixed at construction) |
+| `new Function` strict text, own keys | 75 chars, `length,name,prototype` | same | same |
 
 ## Candidates
 
@@ -166,7 +185,7 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
   included (current `name` + the message as of construction on 148 and
   isolated-vm, so no `[CODE]` and no late message; the current message on
   108); a bound function or Proxy hook is not called; within one shell line a
-  later in-place `node` after a retire runs in the frozen `Error` when only its shape was lost and is refused by name when a slot's value was; no-COI `vm` contexts (rewrite engine) share the host's hook;
+  later in-place `node` after a retire runs in the frozen `Error` when only its shape was lost (a sealed or non-configurable but writable slot gets its value back) and is refused, naming the slot and the case, when a slot's value was; no-COI `vm` contexts (rewrite engine) share the host's hook;
   source-map branch absent. Not measured: what a module rifty transforms
   (ADR-0136 window, TypeScript through a transform provider) reads in the slot
   while it evaluates — a `node main.mts` with types does not load on the
@@ -174,6 +193,10 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
   `stack-esm-source-map-window`: Node's).
 - Hand-written `Object.assign(new TypeError(m), { code })` errors keep a bare
   header (`runtime-js/node-error-code-label`).
+- The in-process host: rifty's own copies of Node's errors run in Node's realm,
+  whose default keys on Node's `kIsNodeError`, so their header is bare there.
+  Node's `overrideStackTrace` (internal per-error formatter) is not reproduced:
+  no rifty internal uses it.
 - A unit adding a copy of Node's errors uses `@riftydev/io/errors`; its rows
   in the carrier prove it.
 - Two guest-observable slots on `globalThis` (`Object.getOwnPropertySymbols`),

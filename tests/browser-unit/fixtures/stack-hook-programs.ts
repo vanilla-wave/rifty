@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type { NodeFileProgram } from './node-file-programs.ts';
 
-// Contract backlog/runtime-js/realm-default-prepare-stack-trace (ADR-0581): what a
+// ADR-0581 (unit contract deleted on done, PR #487): what a
 // program observes about `Error.prepareStackTrace` and `stack` text, each row
 // `id<TAB>JSON` on stdout, against live Node through the ADR-0571 `node <file>`
 // carrier (COI Workbench, no-COI SDK, isolate guest).
