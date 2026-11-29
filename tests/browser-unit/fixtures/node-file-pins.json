@@ -21,6 +21,38 @@
       "stderr": "",
       "exitCode": 0
     },
+    "fs-file-signal": "node",
+    "fs-no-signal-stacks": {
+      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs.ts | readSync fs.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-exit": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:3:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": null
+    },
+    "fs-signal-exit-listener": "node",
+    "fs-signal-too-late-sibling-rejection": {
+      "stdout": "A ENOENT ok \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-sibling-callback": {
+      "stdout": "B w=ok r1=ok r2=ABORT_ERR \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-immediate": {
+      "stdout": "S2 ok \"abcdef\" next=0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-immediate": {
+      "stdout": "writeFile ok \"new\"\nappendFile ok \"old+\"\npromises.writeFile ok \"new\"\npromises.appendFile ok \"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "abort-signal-default-reason": {
       "stdout": "signal is aborted without reason | signal is aborted without reason\n",
       "stderr": "",
@@ -374,6 +406,34 @@
     "events-once-signal": "node",
     "fs-signal-ignored": {
       "stdout": "readFile aborted signal: ok \"old\" file=\"old\"\nwriteFile aborted signal: ok file=\"new\"\nappendFile aborted signal: ok file=\"old+\"\npromises.readFile aborted signal: ok \"old\" file=\"old\"\npromises.writeFile aborted signal: ok file=\"new\"\npromises.appendFile aborted signal: ok file=\"old+\"\nreadFile signal {}: ok \"old\" file=\"old\"\nwriteFile signal {}: ok file=\"new\"\nappendFile signal {}: ok file=\"old+\"\npromises.readFile signal {}: ok \"old\" file=\"old\"\npromises.writeFile signal {}: ok file=\"new\"\npromises.appendFile signal {}: ok file=\"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-file-signal": "node",
+    "fs-no-signal-stacks": {
+      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs.ts | readSync fs.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-exit": "node",
+    "fs-signal-exit-listener": "node",
+    "fs-signal-too-late-sibling-rejection": {
+      "stdout": "A ENOENT ok \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-sibling-callback": {
+      "stdout": "B w=ok r1=ok r2=ABORT_ERR \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-immediate": {
+      "stdout": "S2 ok \"abcdef\" next=0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-immediate": {
+      "stdout": "writeFile ok \"new\"\nappendFile ok \"old+\"\npromises.writeFile ok \"new\"\npromises.appendFile ok \"old+\"\n",
       "stderr": "",
       "exitCode": 0
     },

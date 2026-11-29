@@ -11,8 +11,9 @@
  * behind `operation` is over before the settling turn is queued: two requests never overlap
  * on a sync-RPC ring. The caller parses its arguments at the call as Node's JS layer does
  * (`fs-arguments.ts`); `operation` reads a view's data bytes when it runs (`view-bytes.ts`).
- * A process end (`exit()`, a fatal error) runs the submitted operations, no callback
- * (`fs-io-submitted.ts`; Node joins its pool); `worker.terminate()` and a sandbox stop do not.
+ * A process end (`exit()`, a fatal error) runs the submitted calls — checks, then operation, as
+ * their turn would — no callback (`fs-io-submitted.ts`; Node joins its pool); `worker.terminate()`
+ * and a sandbox stop do not.
  * Cost (PR #468): one extra host turn per call, accepted.
  */
 import { inFlightIo } from './fs-io-submitted.ts';
@@ -21,38 +22,74 @@ import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
 
 const PromisePrimordial = Promise;
 
-export function ioTurn<T>(operation: () => T): Promise<T> {
-  return new PromisePrimordial<T>((resolve, reject) => {
+export type Outcome<T> = { readonly value: T } | { readonly error: unknown };
+/**
+ * Checks around an operation (`fs-signal.ts`), so the operation itself is the caller's function:
+ * `before` runs first (a result skips the operation; a throw is the call's error, no later check),
+ * then the operation, its outcome — an error held — mapped by `completion` in the settling turn.
+ */
+export type Checks<T, R = T> = {
+  before?(): { readonly value: R } | undefined;
+  completion?(outcome: Outcome<T>): R;
+};
+/** An operation, or one with its checks (`ioTurn`'s arguments). */
+export type Turn<R> = (() => R) | readonly [() => unknown, Checks<unknown, R>?];
+
+export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Promise<R> {
+  return new PromisePrimordial<R>((resolve, reject) => {
     const inFlight = inFlightIo();
     let submitted = true;
     let cancelCompletion: (() => void) | null = null;
-    // The process ends first: a submitted operation still runs, nothing settles, no turn is left.
+    // The one way to the operation: the submitted call, once — its checks, then its operation — as
+    // its turn, or at the process end (`atEnd`: nothing settles). Anonymous, so the operation's
+    // stack is a turn's (an array element gets no inferred name).
+    const [run] = [
+      (atEnd?: unknown): void => {
+        submitted = false;
+        let settle: () => R;
+        let early: { readonly value: R } | undefined;
+        try {
+          early = checks?.before?.();
+          if (early) {
+            const { value } = early;
+            settle = () => value;
+          } else {
+            let outcome: Outcome<T>;
+            try {
+              outcome = { value: operation() };
+            } catch (error) {
+              outcome = { error };
+            }
+            settle = () => {
+              if (checks?.completion) return checks.completion(outcome);
+              if ('error' in outcome) throw outcome.error;
+              return outcome.value as unknown as R;
+            };
+          }
+        } catch (error) {
+          settle = () => {
+            throw error;
+          };
+        }
+        if (atEnd === true) return;
+        cancelCompletion = queueIoCompletion(() => {
+          inFlight.delete(end);
+          try {
+            resolve(settle());
+          } catch (error) {
+            reject(error);
+          }
+        });
+      },
+    ];
+    // The process ends first: the submitted call still runs, nothing settles, no turn is left.
     const end = (): void => {
       inFlight.delete(end);
       clearImmediate(turn);
       cancelCompletion?.();
-      if (!submitted) return;
-      submitted = false;
-      try {
-        operation();
-      } catch {
-        // Its callback would have had it; there is none now.
-      }
+      if (submitted) run(true);
     };
-    const turn = setImmediate(() => {
-      submitted = false;
-      let settle: () => void;
-      try {
-        const value = operation();
-        settle = () => resolve(value);
-      } catch (error) {
-        settle = () => reject(error);
-      }
-      cancelCompletion = queueIoCompletion(() => {
-        inFlight.delete(end);
-        settle();
-      });
-    });
+    const turn = setImmediate(run);
     // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.
     inFlight.add(end);
   });

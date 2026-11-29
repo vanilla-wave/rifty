@@ -17,7 +17,7 @@ import { at, getOptions, readTwice, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver, optional } from './fs-callback.ts';
 import { Dir } from './fs-dir.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
-import { inTurn, ioTurn } from './fs-io-turn.ts';
+import { type Turn, inTurn, ioTurn } from './fs-io-turn.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
 import {
   type FdReadOptions,
@@ -26,6 +26,7 @@ import {
   checkedSliceBounds,
   readPositionOf,
 } from './fs-read-arguments.ts';
+import { calledBack, readChecks, unaborted, writeChecks } from './fs-signal.ts';
 import { Dirent, type StatOptions, Stats } from './fs-stats.ts';
 import { closeStdin, readStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -167,11 +168,8 @@ let nextFd = 3;
 // fs-streams.ts); pathToString / resolvePath in fs-path.ts.
 
 /**
- * Strict preflight probe for open-semantics entry points (openSync + flagged
- * read/write + access): only a true miss is `null`; ENOTDIR through a file
- * propagates (Node: `open 'plain.txt/deep'` → ENOTDIR). The non-throwing
- * `statSyncOrNull`/`existsSync` probes collapse that case to "missing" —
- * correct for the module resolver's candidate walk (ADR-0083), wrong here.
+ * Strict probe for open semantics: only a true miss is `null`; ENOTDIR through a file propagates
+ * (Node: `open 'plain.txt/deep'`), unlike `statSyncOrNull`/`existsSync` (the resolver's, ADR-0083).
  */
 function statStrictOrNull(np: string): { isFile: boolean; isDirectory: boolean } | null {
   try {
@@ -215,12 +213,8 @@ function encodeData(data: Uint8Array | string, encoding: Encoding | null): Uint8
 }
 
 /**
- * One Stats-shaping boundary for every stat surface (statSync/lstatSync/
- * fstatSync + the promises/callback twins). The BigIntStats gap fires HERE —
- * AFTER the underlying stat succeeded — so Node-visible errors keep their
- * priority over the rifty gap throw: `stat(missing, { bigint: true })` is
- * ENOENT and `fstat(badFd, …)` is EBADF in Node, never a bigint error
- * (gap throws only replace Node's SUCCESS path, not its error path).
+ * Every stat surface's Stats shaping. The BigIntStats gap fires after the stat succeeded, so
+ * Node's errors (ENOENT, EBADF) keep their priority.
  * TODO(backlog: runtime-js/fs-watchfile-bigint-stats)
  */
 function shapeStats(
@@ -326,15 +320,10 @@ function getFd(fd: number, syscall: string): FdRecord {
 }
 
 /**
- * Node open(2) preflight shared by `openSync` and the flagged
- * `readFileSync`/`writeFileSync`/`appendFileSync` branches (review 2026-07-05
- * handoff #2: four hand-rolled copies drifted — flagged directory reads fell
- * through to a read-shaped EISDIR, appendFile raised EISDIR where Node's
- * O_EXCL existence check wins with EEXIST). Check order matches Node:
- * EINVAL (O_CREAT|O_DIRECTORY, before any target inspection) →
- * EEXIST (O_CREAT|O_EXCL) → ENOTDIR (O_DIRECTORY on non-dir) → EISDIR
- * (writable/truncating a directory) → ENOENT (miss without O_CREAT); applies
- * the create/truncate open side effects. All failures are open-shaped.
+ * Node's open(2) preflight, the one copy (`openSync`, flagged `readFileSync`/`writeFileSync`/
+ * `appendFileSync`, `readFile`'s open). Node's order: EINVAL (O_CREAT|O_DIRECTORY) → EEXIST
+ * (O_CREAT|O_EXCL) → ENOTDIR (O_DIRECTORY on non-dir) → EISDIR (writable/truncating a directory) →
+ * ENOENT (miss without O_CREAT); applies create/truncate. All failures are open-shaped.
  */
 function openPreflight(p: PathLike, parsed: ParsedOpenFlags): { existed: boolean } {
   const np = resolvePath(p);
@@ -435,6 +424,13 @@ export function readFileSync(
   return decodeResult(bytes, enc);
 }
 
+/** `readFile` after its open (`fs-signal.ts`): its bytes, decoded. */
+function readOpened(p: string, readable: boolean, enc: Encoding | null): Uint8Array | string {
+  if (!readable) throw fsError('EBADF', p, 'read');
+  const bytes = withSyscall('read', p, () => syncMirror().readFileBytesSync(resolvePath(p)));
+  return decodeResult(bytes, enc);
+}
+
 export function writeFileSync(
   p: string,
   data: Uint8Array | string,
@@ -452,13 +448,9 @@ export function appendFileSync(
 }
 
 /**
- * Shared body of `writeFileSync`/`appendFileSync` — in Node they are the SAME
- * operation modulo the default flag ('w' vs 'a'), both honoring an explicit
- * `flag` through open semantics. One impl (review 2026-07-05 handoff #2: the
- * two hand-rolled flag branches drifted — writeFileSync `r+` truncated the
- * tail Node preserves). Flag semantics after {@link openPreflight}:
- * append → concat at EOF; truncate/created → plain write; 'r+' on an existing
- * file → write from offset 0 PRESERVING the tail beyond the data.
+ * `writeFileSync`/`appendFileSync` (Node: one operation, default flag 'w'/'a'). After
+ * {@link openPreflight}: append → at EOF; truncate/created → plain write; 'r+' → from 0, the
+ * tail kept.
  */
 function writeFileImpl(
   p: string,
@@ -585,15 +577,8 @@ export function mkdirSync(p: string, opts?: MkdirOptions): void {
 }
 
 /**
- * `fs.statSync(path[, options])`.
- *
- * Honours Node v24 `throwIfNoEntry`: `false` returns `undefined` for a missing
- * path instead of throwing `ENOENT`. Real packages probe with this idiom
- * (opencode's `Filesystem.stat` does `statSync(p, { throwIfNoEntry: false }) ??
- * undefined`; its shell-tool resolution walls on a thrown ENOENT). Overloaded so
- * 1-arg callers keep the `Stats` return; only the `{ throwIfNoEntry: false }`
- * form widens to `Stats | undefined`. Other errors (and a miss without the opt)
- * throw.
+ * `fs.statSync(path[, options])`: `throwIfNoEntry: false` returns `undefined` for a missing path
+ * (opencode's `Filesystem.stat` idiom); overloaded so only that form widens the return.
  */
 function statImpl(
   p: string,
@@ -1077,26 +1062,44 @@ export async function openAsBlob(p: PathLike, options?: { type?: string }): Prom
 }
 
 /** A promise form: Node's synchronous part (a throw rejects) at the call, its operation in its turn. */
-function promised<A extends unknown[], R>(parse: (...args: A) => () => R) {
+function promised<A extends unknown[], R>(parse: (...args: A) => Turn<R>) {
   return (...args: A): Promise<R> => {
-    let operation: () => R;
+    let turn: Turn<R>;
     try {
-      operation = parse(...args);
+      turn = parse(...args);
     } catch (error) {
       return Promise.reject(error);
     }
-    return ioTurn(operation);
+    return typeof turn === 'function' ? ioTurn(turn) : ioTurn(...turn);
   };
 }
 
 /** Each async API's operation over its call-time record (`fs-arguments.ts`). */
 const op = {
-  readFile: (r: ReturnType<typeof at.readFile>) => () =>
-    readFileSync(r.path as string, { flag: r.flag, encoding: r.encoding() as Encoding }),
-  writeFile: (r: ReturnType<typeof at.writeFile>) => () => {
-    const bytes = r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes;
-    writeFileSync(r.path as string, bytes, { flag: r.flag, mode: r.mode });
-    r.late();
+  readFile: (r: ReturnType<typeof at.readFile>) => {
+    let readable = true;
+    const checks = readChecks<string | Uint8Array>(r, () => {
+      const parsed = parseOpenFlags(r.flag);
+      openPreflight(r.path as string, parsed);
+      readable = parsed.readable;
+    });
+    return [
+      () =>
+        checks.opened()
+          ? readOpened(r.path as string, readable, checks.encoding() as Encoding)
+          : readFileSync(r.path as string, { flag: r.flag, encoding: r.encoding() as Encoding }),
+      checks,
+    ] as const;
+  },
+  writeFile: (r: ReturnType<typeof at.writeFile>) => {
+    const checks = writeChecks(r, () => closeSync(openSync(r.path as string, r.flag, r.mode)));
+    return [
+      () => {
+        const bytes = r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes;
+        writeFileSync(r.path as string, checks.again(bytes), { flag: r.flag, mode: r.mode });
+      },
+      checks,
+    ] as const;
   },
   readdir: (r: ReturnType<typeof at.readdir>) => () => readdirSync(r.path, r),
   mkdir: (r: ReturnType<typeof at.mkdir>) => () => {
@@ -1119,13 +1122,13 @@ const op = {
 
 export const promises = {
   readFile: promised((path: unknown, options?: unknown) =>
-    op.readFile(at.readFile(path, options, true)),
+    op.readFile(unaborted(at.readFile(path, options, true))),
   ),
   writeFile: promised((path: unknown, data: unknown, options?: unknown) =>
-    op.writeFile(at.writeFile(path, data, options, true)),
+    op.writeFile(unaborted(at.writeFile(path, data, options, true))),
   ),
   appendFile: promised((path: unknown, data: unknown, options?: unknown) =>
-    op.writeFile(at.appendFile(path, data, options, true)),
+    op.writeFile(unaborted(at.appendFile(path, data, options, true))),
   ),
   readdir: promised((path: unknown, options?: unknown) =>
     op.readdir(at.readdir(path, options, true)),
@@ -1211,7 +1214,9 @@ export const promises = {
 
 export function readFile(p: unknown, options: unknown, cb?: unknown): void {
   const done = cbOf(cb || options);
-  deliver(done, ioTurn(op.readFile(at.readFile(p, options, false))));
+  const r = at.readFile(p, options, false);
+  if (calledBack(r, done)) return;
+  deliver(done, ioTurn(...op.readFile(r)));
 }
 
 export function open(p: PathLike, ...rest: unknown[]): void {
@@ -1344,12 +1349,16 @@ export function ftruncate(fd: number, lenOrCb?: unknown, cb?: unknown): void {
 
 export function writeFile(p: unknown, data: unknown, options: unknown, cb?: unknown) {
   const done = cbOf(cb || options);
-  deliver(done, ioTurn(op.writeFile(at.writeFile(p, data, options, false))), true);
+  const r = at.writeFile(p, data, options, false);
+  if (calledBack(r, done)) return;
+  deliver(done, ioTurn(...op.writeFile(r)), true);
 }
 
 export function appendFile(p: unknown, data: unknown, options: unknown, cb?: unknown) {
   const done = cbOf(cb || options);
-  deliver(done, ioTurn(op.writeFile(at.appendFile(p, data, options, false))), true);
+  const r = at.appendFile(p, data, options, false);
+  if (calledBack(r, done)) return;
+  deliver(done, ioTurn(...op.writeFile(r)), true);
 }
 
 export function rm(p: unknown, options: unknown, cb?: unknown): void {
