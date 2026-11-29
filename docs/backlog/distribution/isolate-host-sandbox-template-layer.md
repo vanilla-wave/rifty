@@ -38,8 +38,8 @@ pickup: `distribution/isolate-host-binary-request-frame` (a template to a worker
 
 ## Question
 
-The layer's open bound — owner: user — asked 2026-11-25 by the manager, unanswered when the user
-chose the simple start: a host op's cost and an idle sandbox's memory are bounded by the entries of
+The layer's bound — owner: user, answered 2026-11-29 (below); asked 2026-11-25 by the manager,
+unanswered then when the user chose the simple start: a host op's cost and an idle sandbox's memory are bounded by the entries of
 the template directories touched since the sandbox's last run plus those of every template
 directory marked since its creation (touching a directory — first read, `list`, `stat`, a write,
 removal, rename or copy in it — touches all its entries; a mutating call marks it, a failed one
@@ -52,6 +52,16 @@ write in `pdf-lib` 189 rows, 0.2 % of the 64 MiB cap) (probe W). Options as aske
 declared narrowing of §3 + an item with trigger «touched + marked entries above N or idle memory
 per sandbox above M»; (2) redesign — a directory delta (`lazy(O)` + changed children + removed
 names) with per-entry lazy lookup, checked by probe G's generator and mutants before it lands.
+
+Answer, user 2026-11-29 (manager session), on the manager's «Слой шаблона — принять ограничение или
+переделать. Со слоем цена растёт с числом записей в папках шаблона, которых коснулась песочница.
+Потолок для четырёх библиотек — 32 мс и 4,3 МБ на песочницу против 88 МБ сегодня. Рекомендую принять;
+окончательно разумно решать после таблицы Linux x64.» — «ок» (on the last clause the user also wrote
+«и вот тут напомни, что мы меряем и зачем» — a request to the manager, not a decision). The
+manager's reading: option (1) accepted — the bound as a declared narrowing of requirements §3, with
+the trigger item; whether the layer is the first step of the «resources» theme is decided after the
+Linux x64 cost table (thread on branch `t3/isolate-linux-x64-cost-table`). The agent's note: the
+trigger item's N and M come from the layer's own measurements, so it is filed with the layer's PR.
 
 Also open with the layer (owner: agent, at pickup): the process registry's release (a consumer
 rebuilding its template keeps every old one); the run's per-call overhead of the layered class
