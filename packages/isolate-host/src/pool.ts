@@ -50,9 +50,9 @@ export interface CallSpec {
   /**
    * A sandbox run. `state()` encodes the state again for each attempt (the sandbox's
    * files do not change while its run is in flight), so the call holds no copy of it
-   * between writes; on the wire its base64 is written in pieces.
+   * between writes; on the wire its bytes follow the request's line.
    */
-  readonly sandbox?: Omit<SandboxRun, 'state'> & { readonly state: () => Uint8Array };
+  readonly sandbox?: SandboxRun & { readonly state: () => Uint8Array };
 }
 
 /** Accepted output, copied into one growable buffer: never a view into a received chunk. */
@@ -313,8 +313,8 @@ class Worker {
    * past INT_MAX / 3 chars with ENOBUFS (`StreamBase::Writev`, `WriteString`: a string
    * counts 3 bytes per char, a buffer nothing), so four large requests at once would fail.
    */
-  #write(text: string, done?: (error?: Error | null) => void): void {
-    this.child.stdin?.write(Buffer.from(text, 'utf8'), done);
+  #write(data: string | Uint8Array, done?: (error?: Error | null) => void): void {
+    this.child.stdin?.write(typeof data === 'string' ? Buffer.from(data, 'utf8') : data, done);
   }
 
   send(request: WorkerRequest): void {
@@ -324,13 +324,13 @@ class Worker {
   /**
    * Send `call` here. Everything that can throw — the request, a sandbox run's state —
    * is built before the call is registered, so a throw leaves no phantom call (no slot,
-   * no waiter). A write that throws after registration (half a line on the wire) ends
+   * no waiter). A write that throws after registration (half a request on the wire) ends
    * this worker as lost and rethrows: the caller rejects the call with that error. A
    * write that fails later rejects it in `#stdinFailed`.
    */
   place(call: Call): void {
     const { code, memoryLimitMb, maxOutputBytes, sandbox } = call.spec;
-    const request: RunRequest = {
+    const request: Omit<RunRequest, 'bytes'> = {
       type: 'run',
       allowSharedArrayBuffer: call.spec.allowSharedArrayBuffer,
       call: call.id,
@@ -338,27 +338,19 @@ class Worker {
       memoryLimitMb,
       maxOutputBytes,
       ...(this.solo ? { solo: true as const } : {}),
-      // `state` last and empty: its base64 is streamed into the line below.
       ...(sandbox
-        ? {
-            sandbox: {
-              path: sandbox.path,
-              args: sandbox.args,
-              maxFsBytes: sandbox.maxFsBytes,
-              state: '',
-            },
-          }
+        ? { sandbox: { path: sandbox.path, args: sandbox.args, maxFsBytes: sandbox.maxFsBytes } }
         : {}),
     };
-    const line = JSON.stringify(request);
     const state = sandbox?.state();
+    const line = `${JSON.stringify(state === undefined ? request : { ...request, bytes: state.byteLength })}\n`;
     call.worker = this;
     this.calls.set(call.id, call);
     this.running.set(call.id, call);
-    // Write callbacks come in order: a failed request is cut (half a line on the worker)
-    // when its first write called back done; otherwise it is lost with the worker (rerun).
-    // One callback answers a whole `writev` batch: a head inside a batch written in part
-    // and then failed counts as not sent — its line never completes, so the rerun is safe.
+    // Write callbacks come in order: a failed request is cut (its line on the worker, its
+    // bytes not) when its first write called back done; otherwise it is lost with the worker
+    // (rerun). One callback answers a whole `writev` batch: a line inside a batch written in
+    // part and then failed counts as not sent — the request never completes, so the rerun is safe.
     let reached = false;
     const first = (error?: Error | null) => {
       reached = error == null;
@@ -366,26 +358,15 @@ class Worker {
     const sent = (error?: Error | null) =>
       error ? this.#stdinFailed(reached ? call : undefined) : call.onSent?.();
     try {
-      if (state === undefined) {
-        this.#write(`${line}\n`, sent);
+      if (state === undefined || state.byteLength === 0) {
+        this.#write(line, sent);
         return;
       }
-      // The same JSON line, written in pieces: the state's base64 never becomes one string
-      // (the consumer's memory per run, ADR-0568 §6).
-      const at = line.lastIndexOf('""}}');
-      this.#write(line.slice(0, at + 1), first);
-      const step = 3 << 20; // a multiple of 3: the pieces join into one base64 text
-      for (let from = 0; from < state.byteLength; from += step)
-        this.#write(
-          Buffer.from(
-            state.buffer,
-            state.byteOffset + from,
-            Math.min(step, state.byteLength - from),
-          ).toString('base64'),
-        );
-      this.#write('"}}\n', sent);
+      this.#write(line, first);
+      // The state's own bytes, no copy: the call encodes them per attempt (ADR-0568 §6).
+      this.#write(state, sent);
     } catch (error) {
-      // Half a line on the wire: this worker can read no further request. It ends as lost
+      // Half a request on the wire: this worker can read no further request. It ends as lost
       // (its other calls rerun); this call rejects with the error, no rerun (the caller's).
       if (this.ended === undefined) {
         this.ended = { lost: 'after a request it could not be sent whole' };

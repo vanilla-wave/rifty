@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { consumer } from './support.ts';
+import { FAKE_WORKER_REQUESTS, consumer } from './support.ts';
 
 /** The acceptance carrier; RED was `it.fails` before the pool landed. */
 const carrier = it;
@@ -46,15 +46,11 @@ function hostileWorkerPackage(): string {
        writeSync(3, Uint8Array.from([...h, ...b]));
      };
      const text = (s) => [...Buffer.from(s)];
-     let pending = '';
-     process.stdin.setEncoding('utf8').on('data', (d) => {
-       pending += d;
-       for (let nl; (nl = pending.indexOf('\\n')) >= 0; ) {
-         const req = JSON.parse(pending.slice(0, nl)); pending = pending.slice(nl + 1);
-         if (req.type !== 'run') continue;
+     ${FAKE_WORKER_REQUESTS}
+     onRequests((req) => {
+         if (req.type !== 'run') return;
          appendFileSync(LEDGER, process.pid + ' ' + req.call + '\\n');
          new Function('call', 'f', 'text', 'others', 'writeFileSync', 'FORGER_PID', req.code)(req.call, f, text, others, writeFileSync, FORGER_PID);
-       }
      });
      // Like a real worker, gone when its consumer is (stdin end): no orphan per test run.
      process.stdin.on('end', () => process.exit(0));

@@ -112,7 +112,7 @@ const spec: CallSpec = {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** A real sandbox state of ~7 MiB (three pieces on the wire) and its entry. */
+/** A real sandbox state of ~7 MiB and its entry. */
 async function bigState(): Promise<{ state: Uint8Array; run: CallSpec }> {
   const sb = await createSandbox();
   try {
@@ -135,10 +135,10 @@ const ENOBUFS = { code: 'ENOBUFS', syscall: 'write', message: 'write ENOBUFS' };
 
 describe('four large states placed at once on one worker', () => {
   it('reach it: one worker serves all four, none rerun or rejected', async () => {
-    // 4 × 181 MiB of base64 queued behind the first write: past 682 MiB, Node's `writev`
-    // of queued strings refuses them all (`write ENOBUFS`, its worst-case UTF-8 size over
-    // INT_MAX). Zero bytes are no snapshot: the worker refuses them only once the whole
-    // line arrived; each of the four gets what the same state gets alone (181 MiB queued).
+    // 4 × 136 MiB queued behind the first write (as base64 strings, 181 MiB each, Node's
+    // `writev` refused them all past 682 MiB: `write ENOBUFS`, the strings' worst-case UTF-8
+    // size over INT_MAX). Zero bytes are no snapshot: the worker refuses them only once the
+    // whole request arrived; each of the four gets what the same state gets alone.
     const state = new Uint8Array(136 << 20);
     const run: CallSpec = {
       ...spec,
@@ -174,8 +174,8 @@ describe("what the pool queues to a worker's stdin", () => {
     await expect(pool.run({ ...spec, timeoutMs: 300, code: 'for (;;) {}' })).resolves.toMatchObject(
       { termination: 'timeout' },
     );
-    // 1 + (head, 3 pieces, tail) + 1 + its cancel.
-    expect(chunks.length).toBeGreaterThanOrEqual(8);
+    // 1 + (line, state) + 1 + its cancel.
+    expect(chunks).toHaveLength(5);
     expect(new Set(chunks)).toEqual(new Set(['bytes']));
   });
 });
@@ -185,7 +185,7 @@ describe("a write the worker's stdin refuses", () => {
     const { run } = await bigState();
     const pool = new Pool();
     const before = childPids();
-    // The request's first piece (its JSON head) is accepted; the state's pieces are refused.
+    // The request's line is accepted; its state's bytes are refused.
     const { started } = onNextWorker(() => pool.run(run), 1);
     await expect(started).rejects.toMatchObject(ENOBUFS);
     // That worker ended (it can read no further request); no solo rerun was spawned.
@@ -201,7 +201,7 @@ describe("a write the worker's stdin refuses", () => {
       pool.run({ ...spec, code: "setTimeout(() => console.log('sent'), 500)" }),
     );
     await sleep(100);
-    // The cut call's JSON head passes, its state's pieces are refused; the next call's
+    // The cut call's line passes, its state's bytes are refused; the next call's
     // request, queued behind them in the same tick, reaches nothing of the worker.
     refuse(1);
     const cut = pool.run(run);
@@ -257,7 +257,7 @@ describe("a write the worker's stdin refuses", () => {
   it("a rerun's request refused on its solo worker rejects LOST, naming the failure", async () => {
     const { run } = await bigState();
     const pool = new Pool();
-    // The first worker takes writes; the solo rerun's accepts its request's head only.
+    // The first worker takes writes; the solo rerun's accepts its request's line only.
     const hook = hookSpawns((i) => (i === 0 ? Number.POSITIVE_INFINITY : 1));
     try {
       const started = pool.run(run);
@@ -317,7 +317,7 @@ describe('poolReruns counts a rerun once its request reached its solo worker who
       const started = pool.run(run);
       hook.spawned[0]?.child.kill('SIGKILL');
       await expect(started).rejects.toMatchObject({ code: 'ERR_ISOLATE_HOST_WORKER_LOST' });
-      // Its solo worker started (two spawns) and took the head of the request, not the rest.
+      // Its solo worker started (two spawns) and took the request's line, not its state.
       expect({ spawned: hook.spawned.length, reruns: pool.reruns }).toEqual({
         spawned: 2,
         reruns: 0,

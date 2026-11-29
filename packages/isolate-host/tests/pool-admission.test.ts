@@ -53,8 +53,8 @@ class Wire {
       for (const wake of this.#wake) wake();
     });
   }
-  write(text: string): void {
-    (this.child.stdin as Writable).write(text);
+  write(data: string | Uint8Array): void {
+    (this.child.stdin as Writable).write(data);
   }
   run(call: number, code: string, memoryLimitMb: number): void {
     this.write(
@@ -206,6 +206,41 @@ describe('a call pays for its own request, and only for it (ADR-0563 §5)', () =
     await wire.left(2);
     expect({ trace: wire.trace().sort(), exit: wire.exit }).toEqual({
       trace: ['exit:1=0', 'exit:2=0', 'gone:1', 'gone:2', 'output:1=x\n', 'output:2=2\n'],
+      exit: undefined,
+    });
+  }, 90_000);
+});
+
+describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () => {
+  it('its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s', async () => {
+    const wire = new Wire();
+    wires.push(wire);
+    wire.run(1, "setTimeout(() => console.log('x'), 3000)", 16);
+    await sleep(300);
+    // Call 2's line declares a 336 MiB state; all but its last MiB arrive and are held.
+    const state = 336;
+    wire.write(
+      `${JSON.stringify({ type: 'run', call: 2, code: '', memoryLimitMb: 4096, maxOutputBytes: MiB, bytes: state * MiB, sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: state * MiB } })}\n`,
+    );
+    const piece = new Uint8Array(MiB).fill(7);
+    for (let i = 0; i < state - 1; i++) wire.write(piece);
+    // Precondition: those bytes alone put the worker over call 1's ceiling (256 + 3 × 16 MiB).
+    const end = Date.now() + 20_000;
+    while (
+      wire.exit === undefined &&
+      rssBytes(wire) < rssCeilingBytes([16]) + 64 * MiB &&
+      Date.now() < end
+    )
+      await sleep(20);
+    await sleep(300);
+    expect(wire.exit).toBeUndefined();
+    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
+    wire.write(piece);
+    await wire.left(1);
+    await wire.left(2);
+    // Not a snapshot: its restore is refused (no guest code ran); call 1 ran to its end.
+    expect({ trace: wire.trace().sort(), exit: wire.exit }).toEqual({
+      trace: ['exit:1=0', 'exit:2=1', 'gone:1', 'gone:2', 'output:1=x\n', 'refused:2'],
       exit: undefined,
     });
   }, 90_000);

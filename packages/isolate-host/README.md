@@ -97,9 +97,10 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
 - B: 256 MiB, or, if more, what finished calls left resident when it went busy —
   sampled while idle (once more after the last isolate is disposed), never above
   the ceiling those calls ran under. A call's own request counts against its own
-  allowance. A request line still arriving counts against no call until it is
-  whole: the worker holds it as the bytes read and leaves exactly those out (it also
-  keeps, uncounted, at most 64 KiB of the previous line's last read). Exception: memory a finished call took past its ceiling within its last 25 ms sample is charged to the next call (the base is clamped to that ceiling: a computable bound, manager decision 2026-11-29, over a window not reached in real time).
+  allowance. A request still arriving — its line, or a sandbox run's state after it —
+  counts against no call until it is whole: the worker holds it as the bytes read
+  (a state: copied into one buffer of its size as it arrives) and leaves exactly those
+  out (it also keeps, uncounted, at most 64 KiB of the previous line's last read). Exception: memory a finished call took past its ceiling within its last 25 ms sample is charged to the next call (the base is clamped to that ceiling: a computable bound, manager decision 2026-11-29, over a window not reached in real time).
 
 B is above 256 MiB only on a worker that has retired (idle above 256 MiB, judged on
 the same RSS read): it takes no new call, runs the calls already placed on it (at
@@ -110,8 +111,9 @@ ends. So one worker's RSS stays below
 
 - A: as above, for the busy period in which it retired, if it did.
 - R: 0, or for a retired worker the sum of `memoryLimitMb` of those up to 4 calls.
-- Q: the request line it is receiving or parsing, up to 5 × its size (a sandbox run's
-  line: its state as base64, 4/3 of the state's bytes). While a line is parsed, its
+- Q: the request line it is parsing, up to 5 × its size (a `runCode` line: its
+  `code`; a sandbox run's state is not in its line but the raw bytes after it, held
+  once, as read: no Q). While a line is parsed, its
   bytes, their join, the decoded text and the parsed request are alive at once, in
   one synchronous turn no sample sees. Measured here (linux-x64): 4.3–5.0 × for 64–256
   MiB lines, over the worker's RSS before the line, its call's start included.
@@ -202,9 +204,8 @@ encoding the state on your event loop (about one snapshot of the whole state:
 ~40 ms at 56 MB, table below), the worker's restore, the run and the capture.
 Outside it, also on your event loop: decoding the run's state after it, about
 one restore of the whole state. The state
-travels to the worker as base64 inside the JSON-line request (the wire of
-ADR-0563 §3): a third more bytes and one more pass each way, kept because a
-binary request frame is a wire change no part of this contract needs.
+travels to the worker as its own bytes, after the request's JSON line (the wire of
+ADR-0563 §3): no text encoding either way.
 
 Every host op that writes measures the state cap by encoding the whole state
 once, so its cost follows the state's size, not the op's. Measured (M3 Pro,
@@ -243,8 +244,8 @@ a later change to your array or object does not reach it.
 Memory in your process. Between operations a sandbox holds no process and no
 isolate, only its files — rifty's in-memory FS: about their size, plus ~400
 bytes per entry (88 000 empty files, a 6.6 MiB snapshot, hold 37 MiB). During
-an `exec` your process holds, for that run, the encoded state, its base64 on the
-wire, the run's end state and the new FS beside the old one. Peak (heap +
+an `exec` your process holds, for that run, the encoded state (also what is queued
+to the worker), the run's end state and the new FS beside the old one. Peak (heap +
 ArrayBuffers over the idle level) is at most 5 × S + 16 MiB per concurrent run
 for a state of S — an upper bound over every measurement so far (S = 56 MB: 212
 and 255 MiB for one run, 884–925 MiB for four at once; 16 MB: 88 / 276 MiB), not
@@ -346,7 +347,7 @@ await sandbox.destroy();
   Pass a lower `memoryLimitMb` only with that in mind. The workers' RSS ceiling follows the limits
   (B + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB for one run at 503,
   6 292 MiB + Q + S for a full worker of four, a retired one 256 + 3 × (4 + 4) × 503 =
-  12 328 MiB + Q + S (Q at the cap: up to 5 × a ~146 MB line; §API); measured worker RSS 1.0–1.35 GiB per run,
+  12 328 MiB + Q + S (a sandbox run's state adds no Q: §API); measured worker RSS 1.0–1.35 GiB per run,
   ~2.0 GiB near the cap. A run's own request, its state included, counts against its own allowance.
 - **Not kept.** `snapshot()` of a sandbox over a template and `createSandbox({ template, snapshot })`
   throw `NotImplementedError('isolate-host.sandbox-template-snapshot')`: a turn's sandbox is

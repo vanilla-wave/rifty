@@ -13,7 +13,15 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CHANNEL_END_GRACE_MS } from '../src/pool.ts';
-import { FrameReader, HEADER, KIND, STUCK_GRACE_MS, decodeState, frame } from '../src/protocol.ts';
+import {
+  FrameReader,
+  HEADER,
+  KIND,
+  RequestReader,
+  STUCK_GRACE_MS,
+  type WorkerRequest,
+  frame,
+} from '../src/protocol.ts';
 import { consumer } from './support.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
@@ -550,15 +558,83 @@ describe('FrameReader framing is independent of how the bytes are chunked', () =
   });
 });
 
-describe('a sandbox state crosses into the isolate as exactly its bytes (ADR-0568, I7)', () => {
-  it('decodeState returns a buffer of the state alone, never a view of a larger one', () => {
-    // A small Buffer.from() is a view into Node's shared 8 KiB pool: isolated-vm would copy the pool.
-    for (const size of [0, 1, 100, 5000, 70_000]) {
-      const bytes = Uint8Array.from({ length: size }, (_, i) => i % 251);
-      const out = decodeState(Buffer.from(bytes).toString('base64'));
+describe("the worker's stdin: a JSON line per request, then the raw bytes it declares", () => {
+  const read = (chunks: readonly Uint8Array[]) => {
+    const got: { request: WorkerRequest; bytes?: Uint8Array }[] = [];
+    const pending: number[] = [];
+    const reader = new RequestReader((request, bytes) =>
+      got.push(bytes === undefined ? { request } : { request, bytes }),
+    );
+    for (const c of chunks) {
+      reader.push(Buffer.from(c));
+      pending.push(reader.pendingBytes);
+    }
+    return { got, pending };
+  };
+  const line = (request: object): Uint8Array =>
+    new TextEncoder().encode(`${JSON.stringify(request)}\n`);
+  const run = (call: number, bytes?: number) => ({
+    type: 'run',
+    call,
+    code: '',
+    memoryLimitMb: 16,
+    maxOutputBytes: 1,
+    ...(bytes === undefined ? {} : { bytes, sandbox: { path: '/a', args: [], maxFsBytes: 9 } }),
+  });
+  const state = Uint8Array.from({ length: 70_000 }, (_, i) => (i * 7) % 251);
+  const wire = Buffer.concat([
+    line(run(1)),
+    line(run(2, state.byteLength)),
+    state,
+    line({ type: 'cancel', call: 1 }),
+    // A state of bytes that look like newlines: the line ends only where its bytes end.
+    line(run(3, 3)),
+    Uint8Array.of(10, 10, 10),
+  ]);
+  const whole = [
+    { request: run(1) },
+    { request: run(2, state.byteLength), bytes: state },
+    { request: { type: 'cancel', call: 1 } },
+    { request: run(3, 3), bytes: Uint8Array.of(10, 10, 10) },
+  ];
+
+  it('reads the same requests at every split of the input', () => {
+    expect(read([wire]).got).toEqual(whole);
+    for (const at of [
+      1,
+      30,
+      line(run(1)).byteLength,
+      line(run(1)).byteLength + 5,
+      200,
+      40_000,
+      wire.byteLength - 2,
+    ])
+      expect(read([wire.subarray(0, at), wire.subarray(at)]).got, `split at ${at}`).toEqual(whole);
+    // One byte at a time.
+    expect(read([...wire].map((b) => Uint8Array.of(b))).got).toEqual(whole);
+  });
+
+  it("hands a request's bytes over as a buffer of exactly them, never a view of a larger one", () => {
+    // isolated-vm copies a view's whole backing store into the isolate (ADR-0568 step 0 S2).
+    for (const size of [1, 100, 5000, 70_000]) {
+      const bytes = state.subarray(0, size);
+      const { got } = read([Buffer.concat([line(run(1, size)), bytes, line(run(2))])]);
+      const out = got[0]?.bytes as Uint8Array;
       expect(out).toEqual(bytes);
       expect(out.byteOffset).toBe(0);
       expect(out.buffer.byteLength).toBe(size);
     }
+  });
+
+  it('counts exactly what it holds of a request still arriving, and nothing once it is whole', () => {
+    const head = line(run(2, state.byteLength));
+    const { pending } = read([
+      head.subarray(0, 10),
+      head.subarray(10),
+      state.subarray(0, 1000),
+      state.subarray(1000, 50_000),
+      state.subarray(50_000),
+    ]);
+    expect(pending).toEqual([10, 0, 1000, 50_000, 0]);
   });
 });
