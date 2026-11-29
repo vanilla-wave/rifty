@@ -71,6 +71,11 @@ export const fsMatrix = {
       'Over their `fs.promises` forms, in the I/O turn shape above; `rm` checks its options at the call. Declared: a `data` that is not a string or view (`appendFile(p, 123, cb)`) is not refused (Node `ERR_INVALID_ARG_TYPE`): `backlog/runtime-js/fs-write-data-argument-types`; an fd instead of the path (`appendFile(fd, data, cb)`, also `writeFile(fd, …)`, `appendFileSync(fd, …)`) throws a non-Node `TypeError` (Node writes through the fd): `backlog/runtime-js/fs-write-file-family-fd-target`. Parity `fs/append-file-rm-callbacks`',
     ],
     [
+      '`signal` of `readFile` / `writeFile` / `appendFile` and their `fs.promises` forms',
+      '❌',
+      "Not honoured yet on any host: an aborted signal and the operation completes (Node: `AbortError`, nothing written). A non-object `signal` (`1`, `'x'`, `null`, `false`) is refused at the call (`ERR_INVALID_ARG_TYPE`, as Node); an object without `aborted` (`{}`) is accepted and the operation runs, where Node refuses it. Owner: unit 7's second PR (`backlog/distribution/isolate-stream-core-abort-controller` Acceptance 5a, PR #492). Guard rows: `fs-signal-ignored-program.ts` (in-process, isolate, Workbench and SDK `node-file-parity` row `fs-signal-ignored`).",
+    ],
+    [
       '`fs.promises` file ops',
       '✅',
       '`readFile`, `writeFile`, `appendFile`, `readdir`, `copyFile`, `rename`, `rm`, `access`',

@@ -27,6 +27,8 @@ const WORKER_ENTRY = fileURLToPath(new URL('../dist/child.js', import.meta.url))
 /** How long a closed result channel waits for the worker's own exit to explain it. */
 export const CHANNEL_END_GRACE_MS = 50;
 const MAX_CALL_ID = 2 ** 32 - 1;
+/** Write failures of a stdin whose worker is gone (`Worker.#stdinFailed`). */
+const WORKER_GONE = new Set(['EPIPE', 'ECONNRESET', 'ECANCELED']);
 
 export type Termination = 'timeout' | 'memory';
 export interface Result {
@@ -88,6 +90,8 @@ class Call {
   cancelled = false;
   /** Why the previous attempt's worker was lost. */
   lost: string | undefined;
+  /** Its request's last write called back done (`place`). */
+  onSent: (() => void) | undefined;
   worker: Worker | undefined;
   readonly deadline: NodeJS.Timeout;
   /**
@@ -214,8 +218,7 @@ class Worker {
     child.unref();
     const stdin = child.stdin as (Socket & NodeJS.WritableStream) | null;
     stdin?.unref();
-    // A worker that died meanwhile surfaces through 'exit', not an EPIPE.
-    stdin?.on('error', () => {});
+    stdin?.on('error', () => this.#stdinFailed());
     const frames = child.stdio[FRAME_CHANNEL_FD] as (Socket & NodeJS.ReadableStream) | null;
     frames?.unref();
     frames?.on('error', () => {});
@@ -283,15 +286,47 @@ class Worker {
     this.pool.settleWorker(this);
   }
 
+  /**
+   * The worker's stdin failed: destroyed, the worker reads its end and dies. A worker
+   * that died meanwhile surfaces through its exit: its end of the pipe closed (EPIPE,
+   * ECONNRESET), or ours closed at its exit (no error, or a pending write ECANCELED).
+   * Any other failure is the consumer's write: this worker ends as lost with it named
+   * (its calls rerun once), and `cut` — a call whose request its write callbacks show
+   * cut (`place`) — rejects with it.
+   */
+  #stdinFailed(cut?: Call): void {
+    const error = this.child.stdin?.errored as NodeJS.ErrnoException | null | undefined;
+    if (error == null || WORKER_GONE.has(String(error.code))) return;
+    if (this.ended === undefined) {
+      this.ended = { lost: `after its stdin failed (${error.message})` };
+      this.kill();
+    }
+    cut?.rejectWith(
+      cut.lost === undefined
+        ? error
+        : lostError(`${cut.lost}; its rerun could not be sent (${error.message})`),
+    );
+  }
+
+  /**
+   * Every byte for the worker's stdin passes here, as bytes: Node refuses a queued string
+   * past INT_MAX / 3 chars with ENOBUFS (`StreamBase::Writev`, `WriteString`: a string
+   * counts 3 bytes per char, a buffer nothing), so four large requests at once would fail.
+   */
+  #write(text: string, done?: (error?: Error | null) => void): void {
+    this.child.stdin?.write(Buffer.from(text, 'utf8'), done);
+  }
+
   send(request: WorkerRequest): void {
-    this.child.stdin?.write(`${JSON.stringify(request)}\n`);
+    this.#write(`${JSON.stringify(request)}\n`);
   }
 
   /**
    * Send `call` here. Everything that can throw — the request, a sandbox run's state —
    * is built before the call is registered, so a throw leaves no phantom call (no slot,
    * no waiter). A write that throws after registration (half a line on the wire) ends
-   * this worker as lost and rethrows: the caller rejects the call with that error.
+   * this worker as lost and rethrows: the caller rejects the call with that error. A
+   * write that fails later rejects it in `#stdinFailed`.
    */
   place(call: Call): void {
     const { code, memoryLimitMb, maxOutputBytes, sandbox } = call.spec;
@@ -320,26 +355,35 @@ class Worker {
     call.worker = this;
     this.calls.set(call.id, call);
     this.running.set(call.id, call);
-    const stdin = this.child.stdin;
+    // Write callbacks come in order: a failed request is cut (half a line on the worker)
+    // when its first write called back done; otherwise it is lost with the worker (rerun).
+    // One callback answers a whole `writev` batch: a head inside a batch written in part
+    // and then failed counts as not sent — its line never completes, so the rerun is safe.
+    let reached = false;
+    const first = (error?: Error | null) => {
+      reached = error == null;
+    };
+    const sent = (error?: Error | null) =>
+      error ? this.#stdinFailed(reached ? call : undefined) : call.onSent?.();
     try {
       if (state === undefined) {
-        stdin?.write(`${line}\n`);
+        this.#write(`${line}\n`, sent);
         return;
       }
       // The same JSON line, written in pieces: the state's base64 never becomes one string
       // (the consumer's memory per run, ADR-0568 §6).
       const at = line.lastIndexOf('""}}');
-      stdin?.write(line.slice(0, at + 1));
+      this.#write(line.slice(0, at + 1), first);
       const step = 3 << 20; // a multiple of 3: the pieces join into one base64 text
       for (let from = 0; from < state.byteLength; from += step)
-        stdin?.write(
+        this.#write(
           Buffer.from(
             state.buffer,
             state.byteOffset + from,
             Math.min(step, state.byteLength - from),
           ).toString('base64'),
         );
-      stdin?.write('"}}\n');
+      this.#write('"}}\n', sent);
     } catch (error) {
       // Half a line on the wire: this worker can read no further request. It ends as lost
       // (its other calls rerun); this call rejects with the error, no rerun (the caller's).
@@ -489,9 +533,19 @@ export function sharedPool(): Pool {
   return shared;
 }
 
+/**
+ * Calls of this process's pool rerun after a lost worker (ADR-0563 §6), counted once the
+ * rerun's request reached its solo worker whole; 0 before the first call.
+ */
+export function poolReruns(): number {
+  return shared?.reruns ?? 0;
+}
+
 export class Pool {
   readonly #workers: Worker[] = [];
   #nextId = 1;
+  /** Calls whose rerun's request reached its solo whole: a call that ran twice is otherwise invisible. */
+  reruns = 0;
 
   /**
    * `handle.abort(error)` (a destroyed sandbox): reject with `error` now and
@@ -564,6 +618,9 @@ export class Pool {
       let solo: Worker | undefined;
       try {
         solo = this.#spawn(true);
+        // Counted once its request reached the solo whole: one that could not start or could
+        // not be sent ran nothing — lost, not run twice.
+        call.onSent = () => this.reruns++;
         solo.place(call);
       } catch {
         // A solo that got no call has nothing to do: it ends at once.

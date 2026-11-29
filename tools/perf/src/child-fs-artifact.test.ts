@@ -31,14 +31,21 @@ const PACKAGE_JSON = `${JSON.stringify(
     version: '0.0.0',
     type: 'module',
     dependencies: DEPENDENCIES,
-    overrides: { '@gravity-ui/icons': DEPENDENCIES['@gravity-ui/icons'] },
+    overrides: { '@gravity-ui/icons': DEPENDENCIES['@gravity-ui/icons'], esbuild: '0.28.0' },
   },
   null,
   2,
 )}\n`;
 
+// Byte-exact npm output: the seeded lock must be the file npm wrote, not a reformat.
+const PACKAGE_LOCK_JSON = readFileSync(
+  new URL('../child-fs/scenario-lock.json', import.meta.url),
+  'utf8',
+);
+
 const FILES = Object.freeze({
   '/package.json': PACKAGE_JSON,
+  '/package-lock.json': PACKAGE_LOCK_JSON,
   '/index.html':
     '<!doctype html><div id="root"></div><script type="module" src="/src/main.jsx"></script>\n',
   '/vite.config.js':
@@ -54,7 +61,7 @@ const FILES = Object.freeze({
 });
 
 const CANONICAL_SCENARIO = Object.freeze({
-  id: 'child-fs-hot-path-v2',
+  id: 'child-fs-hot-path-v3',
   root: '/bench',
   dependencies: DEPENDENCIES,
   files: FILES,
@@ -126,6 +133,28 @@ describe('child fs canonical scenario and artifact authority', () => {
       dependencies: DEPENDENCIES,
       rawOutput: '✓ 2195 modules transformed.\n✓ built in 908ms\n',
     });
+  });
+
+  it('anchors real-build lanes to the native Node run of the committed lock', async () => {
+    const [{ childFsNativeTransformedModules, childFsScenario, childFsScenarioIdentity }] =
+      await subject();
+    const golden = JSON.parse(
+      readFileSync(new URL('../child-fs/vite-7.3.6-node-golden-v3.json', import.meta.url), 'utf8'),
+    );
+    expect(golden).toEqual({
+      schemaVersion: 1,
+      scenarioId: childFsScenario().id,
+      command: 'npm ci && ./node_modules/.bin/vite build --clearScreen false',
+      exitCode: 0,
+      viteVersion: 'vite/7.3.6 linux-x64 node-v24.16.0',
+      npmVersion: '11.13.0',
+      lockSha256: createHash('sha256').update(PACKAGE_LOCK_JSON).digest('hex'),
+      // Whole workload (app files, vite config, overrides, lock), not just the lock.
+      scenarioDigest: childFsScenarioIdentity().scenarioDigest,
+      rawOutput: '✓ 2192 modules transformed.\n✓ built in 2.09s\n',
+      rawOutputSelection: 'only the lines starting with ✓ from the command output',
+    });
+    expect(childFsNativeTransformedModules()).toBe(2192);
   });
 
   it('owns exact guest bytes/dependencies and derives both digests', async () => {
