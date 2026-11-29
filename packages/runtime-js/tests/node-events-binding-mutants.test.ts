@@ -276,7 +276,7 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     return seen.join('; ');
   },
 
-  async 'process: the forwards run with Reflect.apply and Function.prototype.call/apply replaced'(
+  async 'process: the forwards run with Reflect.apply (Function.prototype.call around the warning) replaced'(
     set,
   ) {
     const EE = events(set);
@@ -290,7 +290,7 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     };
     const R = Reflect as unknown as Mod;
     const F = Function.prototype as unknown as Mod;
-    const saved = { apply: R.apply, call: F.call, fapply: F.apply };
+    const saved = { apply: R.apply, call: F.call };
     await asActive(a, async () => {
       const boom = () => {
         throw new Error('replaced');
@@ -299,19 +299,22 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
       const e = new EE().setMaxListeners(1);
       e.on('x', () => {});
       const c = new EE({ captureRejections: true });
+      c.on('error', (err: Error) => seen.push(`error ${err.message}`));
       c.on('x', () => ({ then: (_ok: unknown, no: (e: Error) => void) => no(new Error('t')) }));
+      // Both halves run with Reflect.apply replaced. Function.prototype.call only around the
+      // warning: Node's own `addCatch` reads `then.call` live (node:events v24.16.0:367), and
+      // Function.prototype.apply not at all: Node's `emit` reads `handler.apply` live.
       R.apply = boom;
       F.call = boom;
-      F.apply = boom;
       try {
         e.on('x', () => {});
+        F.call = saved.call;
         c.emit('x');
       } catch (error) {
         seen.push(`throws ${(error as Error).message}`);
       } finally {
         R.apply = saved.apply;
         F.call = saved.call;
-        F.apply = saved.fapply;
       }
     });
     return seen.join('; ');
@@ -368,8 +371,8 @@ const EXPECTED: Readonly<Record<string, string>> = {
   'process.nextTick: per call, receiver, arguments, turn':
     'A this=A args=5 t=1; A replaced this=A args=5 t=1; sync error guest nextTick throws; B this=B args=5 t=1',
   'process: read per call, not the registry cache a guest require fills': 'A this=A; B this=B',
-  'process: the forwards run with Reflect.apply and Function.prototype.call/apply replaced':
-    'warning this=true; throws replaced',
+  'process: the forwards run with Reflect.apply (Function.prototype.call around the warning) replaced':
+    'warning this=true; nextTick this=true',
   'registry: async_hooks and buffer are the realm modules':
     "async_hooks true; buffer true; asyncResource is rifty's AsyncResource true",
   "rifty/io-errors: an ERR_* carries the realm's kIsNodeError (ADR-0581)":

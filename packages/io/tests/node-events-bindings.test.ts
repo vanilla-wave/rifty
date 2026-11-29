@@ -209,9 +209,9 @@ describe('node:events bindings', () => {
       g.queueMicrotask = () => out.push('live queueMicrotask');
       const e = new EE({ captureRejections: true });
       e.on('error', (err) => out.push(`error ${(err as Error).message}`));
-      e.on('c', async () => {
-        throw new Error('r');
-      });
+      // A thenable rejecting inside `then`: `nextTick` is called during `emit`, so the turn and the
+      // `queueMicrotask` it reads are observable.
+      e.on('c', () => ({ then: (_ok: unknown, no: (e: Error) => void) => no(new Error('r')) }));
       e.emit('c');
       out.push('sync end');
       g.queueMicrotask = savedQ;

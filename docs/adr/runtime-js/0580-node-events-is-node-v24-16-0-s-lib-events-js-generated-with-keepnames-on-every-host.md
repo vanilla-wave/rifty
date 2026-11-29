@@ -69,7 +69,7 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    module, hand-written `rifty` — and a committed mutation runner
    (`packages/runtime-js/tests/node-events-binding-mutants.test.ts`, over rifty's real modules)
    derives each binding's mutants from its kind and the `process` forwards and fails on a
-   survivor (25 killed, 0 survive); io's `node-events-bindings.test.ts` holds identity, the
+   survivor (30 killed, 0 survive); io's `node-events-bindings.test.ts` holds identity, the
    loader and the host-side fallback.
 4. **Internal consumers.** `NodeProcess#removeAllListeners` and `Worker#removeAllListeners` overrides
    (and `worker-reference.ts` `removeAll`) are deleted: they re-applied by hand the `'removeListener'`
