@@ -362,10 +362,12 @@ function formatObject(
 ): string {
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
-  const found = constructorOf(obj);
-  const name = found ?? '';
+  const name = constructorOf(obj) ?? '';
+  // Node's `[Object: null prototype]`: an object whose own prototype is `null` (a chain that ends
+  // without a constructor further up prints Node's `<Ctor> <[proto]>` form: not modelled).
+  const nullProto = getPrototypeOfPrimordial(obj) === null;
   // Node `formatRaw`: an object with no keys prints whole at any depth; past it, `getCtxName` names
-  // it (`[Object: null prototype]` with no constructor). Symbol keys are not counted, as rifty prints
+  // it (`[Object: null prototype]` for a null prototype). Symbol keys are not counted, as rifty prints
   // none (Node counts enumerable ones: declared, runtime-js/util-surface-completions). A Proxy's
   // `ownKeys` that throws past the depth names it too (Node reads its target, no trap; rifty cannot
   // see through a Proxy: declared, same owner).
@@ -375,7 +377,7 @@ function formatObject(
       keyless = objectKeys(obj).length === 0;
     } catch {}
     if (!keyless)
-      return found === null ? '[Object: null prototype]' : `[${name !== '' ? name : 'Object'}]`;
+      return nullProto ? '[Object: null prototype]' : `[${name !== '' ? name : 'Object'}]`;
   }
   const keys = objectKeys(obj);
   weakSetAdd(context.ancestors, obj);
@@ -392,7 +394,7 @@ function formatObject(
   if (keys.length > MAX_OBJECT_KEYS)
     arrayPush(items, `... ${keys.length - MAX_OBJECT_KEYS} more keys`);
   weakSetDelete(context.ancestors, obj);
-  const prefix = found === null ? '[Object: null prototype] ' : ctor ? `${ctor} ` : '';
+  const prefix = nullProto ? '[Object: null prototype] ' : ctor ? `${ctor} ` : '';
   const body = items.length === 0 ? '{}' : `{ ${arrayJoin(items, ', ')} }`;
   return `${referencePrefix(obj, context)}${prefix}${body}`;
 }

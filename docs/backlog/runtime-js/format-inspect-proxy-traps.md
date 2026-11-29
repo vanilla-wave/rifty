@@ -60,3 +60,9 @@ Carried from the `util.format('%s')` dispatch unit (PR #449; its backlog file de
 ## Challenge
 
 challenge: 2026-11-24 — finding capture; no premise critic (README §Challenge)
+
+2026-11-29, PR #482 (review round 1): rifty's inspect prints Node's `[Object: null prototype]` for an
+object whose prototype is `null`, read through `Object.getPrototypeOf` — so a Proxy whose
+`getPrototypeOf` trap returns `null` over `{ a: 1 }` prints `[Object: null prototype] { a: 1 }`
+(Node `{ a: 1 }`, its target): isolate corpus `util-format-percent-s-null-chain-end` is a ceiling.
+

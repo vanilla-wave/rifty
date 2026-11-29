@@ -190,6 +190,8 @@ export const CORPUS: readonly Row[] = [
     // A prototype walk ending in null (a getPrototypeOf trap) is inspected, as Node (the guest has no vm).
     label: 'util-format-percent-s-null-chain-end',
     code: "const p = (v) => new Proxy(v, { getPrototypeOf() { return null } }); console.log([p([1]), p([1, [2]]), p({ a: 1 })].map((v) => { try { return util.format('%s', v) } catch (e) { return 'throw ' + e.message } }).join(' | ')); try { http.validateHeaderName(p([])) } catch (e) { console.log(e.code, e.message) }",
+    ceiling:
+      'a Proxy whose getPrototypeOf trap returns null prints [Object: null prototype] (rifty sees no Proxy target; backlog/runtime-js/format-inspect-proxy-traps)',
   },
   {
     // Node reads a Proxy's target without traps: `{ a: 1 }` and its ERR_INVALID_HTTP_TOKEN.
