@@ -1,6 +1,8 @@
 context.cjs, Node v24.16.0, WSL2 Linux x64, ext4, 25 runs per cell, 2026-11-29. Counts per result.
+Driver: for ctx in main timer immediate poll; do for api in cb promise append; do
+  echo "$ctx $api: $(for i in $(seq 25); do node context.cjs $ctx $api; done | sort | uniq -c | tr '\n' ' ')"; done; done
 
-run 1 (load ~10; the probe before its lint rewrite, same statements):
+run 1 (load ~10; the probe before its lint rewrite: same calls, no `fs.rmSync` after the read):
 main cb:      20 1,2,3       5 9,9,9
 main promise:      20 1,2,3       5 9,9,9
 main append:      20 1,2,3       5 9,9,9
