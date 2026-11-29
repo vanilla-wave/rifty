@@ -29,8 +29,9 @@ compat ⚠️ `docs/public/compat/process.md` "Handler dispatch in no-COI
 in-process project commands").
 
 Done 2026-11-29 (PR #486 round 3): the command's natural exit is `exitNodeProcessNaturally(riftyProcess)`, never the
-guest-visible `exit()`; `tests/no-coi/no-coi-process-exit-status.spec.ts` rows `natural-exit-reassigned-exit` (Node 0;
-`main` 1) and `natural-exit-reassigned-exit-code` (Node 3; `main` `null`), RED on `main` `eedba8c99`, GREEN on the branch.
+guest-visible `exit()`; `tests/no-coi/no-coi-process-exit-status.spec.ts` rows `natural-exit-reassigned-exit` (Node 0)
+and `natural-exit-reassigned-exit-code` (Node 3), both RED on `main` `eedba8c99`, GREEN on the branch (`main`'s values per
+PR #486 review round 4: 1 and `null`).
 The manager deletes this item with the PR's done items.
 
 ## Next

@@ -20,9 +20,9 @@ a temporary copy with these cases), `L|` rows and status against live Node v24.1
 | `node -e "process.on('exit',()=>{process._exiting=false;process.nextTick(()=>console.log('L\|tick'))})"` | `L\|tick`, 0 | `L\|tick` 1 of 6 | 1 of 6 |
 | `node -e`, `delete process._exiting` then a tick that sets `exitCode = 3` and logs | `L\|tick`, 3 | 0 of 6 (exit 0) | 0 of 6 (exit 0) |
 | `node f.cjs`, `_exiting = false` then a tick | `L\|tick`, 0 | 0 of 6 | 0 of 6 |
-| `node f.cjs`, `delete process._exiting` then a tick | `L\|tick`, 0 | 0 of 4 | 2 of 4 |
+| `node f.cjs`, `delete process._exiting` then a tick | `L\|tick`, 0 | 0 of 4 | 0 of 4, then 2 of 4 |
 | `node -e "process.on('exit',()=>{queueMicrotask(()=>console.log('L\|mt'))})"` | `L\|mt`, 0 | 0 of 4 | 1 of 4 (two runs of 4, each 1) |
-| the same as `node f.cjs` | `L\|mt`, 0 | 0 of 4 | 0 of 4 |
+| the same as `node f.cjs` | `L\|mt`, 0 | 0 of 4 | 0 of 4, then 0 of 4 |
 
 The review measured the first row `main` 2 of 6, head 0 of 6, the second `main` 1 of 7, head 0 of 7,
 and saw head equal to Node for the file entry of the first; the 6 runs above did not: a race on both, with

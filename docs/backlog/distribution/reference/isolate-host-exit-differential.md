@@ -34,8 +34,8 @@ then `… compare main.jsonl head.jsonl`. Node v24.16.0, linux-x64; `main` = `or
 42 `readOnlyExit/*` — one behaviour, not 42: the TypeError of `exit(3)` under a read-only `_exiting`, Node's status and
 output, `#<NodeProcess>` where Node names `#<process>` (with the `*/exit` cells under a read-only property, pinned to
 head, `main` further from Node); 12 `swapTop:<I>/exit` (`Object.defineProperty`, `Map`/`WeakMap` `get`, `WeakMap` `set`,
-`Function.prototype.call` / `bind` replaced around `exit()`: rifty's exit path reaches them, or — `call`, `bind` — Node's
-does and rifty's does not; `main` the same or further; compat isolate-host.md «Guest code replacing JS intrinsics»);
+`Function.prototype.call` / `bind` replaced around `exit()`: rifty's exit path reaches the first four; under `call` / `bind`
+Node's own output changes and rifty's does not follow it; `main` the same or further; compat isolate-host.md «Guest code replacing JS intrinsics»);
 the rest the stream, fatal-queued and fs-in-listener classes of the owners in `exit-differential.test.ts`.
 Round 3: 452 cells; `main` 266, round-2 head 248 (184 per-sink blockers), head 350, 0 blockers, 102 pinned.
 
