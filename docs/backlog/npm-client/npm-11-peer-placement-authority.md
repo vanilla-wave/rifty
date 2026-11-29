@@ -35,6 +35,26 @@ lock-pinned `peerDependencies` — `installer-lockfile.test.ts`,
 `tests/e2e/npm-lock-replay.spec.ts`. This item keeps live resolution,
 placement, conflicts, and `peer: true` lock provenance.
 
+Observed repro (2026-11-29, CI-main red fix; Node 24.16, npm 11.13). Child-fs
+scenario (`tools/perf/child-fs/scenario.mjs`, uikit 7.48.1 graph): 22 `@uiw/*`
+lock entries declare peer `@babel/runtime >=7.19.0`; six packages
+(`@hello-pangea/dnd`, `dom-helpers`, `rc-slider`, `rc-util`,
+`react-transition-group`, `react-window`) depend on `^7.x`. npm installs the
+missing peer at latest, root `@babel/runtime@8.1.4` `peer: true`, and nests
+`7.29.16` under all six. rifty lock-less (`install`, Memory VFS): no peer
+resolution, one root `7.29.16`. Real Vite 7.3.6 under Node: npm tree 2192 modules
+(2195 with 7.29.15); same tree flattened to rifty's shape 2178 (2180) = rifty's own
+builds, so Vite is exact and the gap is this item's missing-peer resolution. Repro:
+the scenario files minus `/package-lock.json`, lock-less install, compare against
+`npm install`.
+
+Coverage this leaves unobserved: the child-fs lanes now replay the committed npm
+lock, so no test resolves this large peer graph lock-less, and no-COI build parity
+no longer shows that the COI and no-COI resolvers reach the same tree (both replay
+one lock). Lock-less resolve → `vite build` remains only in
+`tests/browser-unit/vite-at-root.spec.ts:123` (one tier, small graph, no
+comparison).
+
 ## Reference contract
 
 Node v24.16.0 / npm 11.17.0 runs the committed self-contained loopback-registry
