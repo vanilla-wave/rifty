@@ -749,3 +749,10 @@ primordials.SafeArrayPrototypePushApply = (arr, items) => {
 ObjectSetPrototypeOf(primordials, null);
 ObjectFreeze(primordials);
 }
+function build() {
+  const primordials = {};
+  nodePrimordials(undefined, primordials);
+  return primordials;
+}
+/** This realm's primordials: Node's file run once on a fresh object when this module evaluates. */
+export const primordials = /* @__PURE__ */ build();

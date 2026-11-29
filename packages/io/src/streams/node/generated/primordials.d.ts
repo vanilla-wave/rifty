@@ -5,3 +5,5 @@ export default function nodePrimordials(
   privateSymbols?: undefined,
   perIsolateSymbols?: undefined,
 ): void;
+/** This realm's primordials: Node's file run once on a fresh object when this module evaluates (frozen, null prototype). */
+export const primordials: Readonly<Record<string, unknown>>;

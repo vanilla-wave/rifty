@@ -2,6 +2,7 @@
 export const PRIMORDIALS: readonly string[];
 export const BINDINGS: readonly string[];
 export const INTERNAL_BINDINGS: readonly string[];
+export const PROCESS_MEMBERS: readonly string[];
 export default function createNodeStreamCore(
   primordials: Readonly<Record<string, unknown>>,
   internalBinding: (id: string) => unknown,

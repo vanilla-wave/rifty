@@ -210,6 +210,43 @@ describe('node-streams generator', () => {
     ).rejects.toThrow(/node-streams anchor drift: hostGlobals .*"queueMicrotask"/);
   });
 
+  it.each([
+    ['a call', 'ObjectSetPrototypeOf(unrelated, modifyStats(Stats));'],
+    [
+      'an assignment',
+      'ObjectSetPrototypeOf(unrelated, ((Stats.prototype.isFile = () => true), null));',
+    ],
+    [
+      'a call in a descriptor',
+      'ObjectDefineProperties(unrelated, { x: { value: modifyStats(Stats) } });',
+    ],
+  ])(
+    'a completer of another binding with %s touching a taken one in its arguments refuses',
+    async (_, line) => {
+      const dir = vendorWith(
+        'lib/internal/fs/streams.js',
+        (t) => `${t}\nrequire('internal/fs/utils').Stats;\n`,
+      );
+      const utils = 'lib/internal/fs/utils.js';
+      const text = `${readFileSync(join(dir, utils), 'utf8')}\nconst unrelated = {};\nfunction modifyStats(C) { C.prototype.isFile = () => true; return null; }\n${line}\n`;
+      writeFileSync(join(dir, utils), text);
+      const { createHash } = await import('node:crypto');
+      const pin = (path: string) =>
+        createHash('sha256')
+          .update(readFileSync(join(dir, path), 'utf8'))
+          .digest('hex');
+      await expect(
+        buildNodeStreams(dir, {
+          ...PINS,
+          'lib/internal/fs/streams.js': pin('lib/internal/fs/streams.js'),
+          [utils]: pin(utils),
+        }),
+      ).rejects.toThrow(
+        /node-streams: internal\/fs\/utils: a completer of unrelated changes taken Stats/,
+      );
+    },
+  );
+
   it('a call outside the known completers that passes a taken binding refuses, not drops', async () => {
     const dir = vendorWith(
       'lib/internal/fs/streams.js',
