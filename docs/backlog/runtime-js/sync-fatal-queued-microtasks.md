@@ -30,6 +30,10 @@ probe, scratch). Dedup (main + open PRs, 2026-11-18): `late-unhandled-rejection-
 owns a rejection vs an already-queued callback, not this. Fault: `observable-order`.
 Compat ⚠️ `process.md` "Handler dispatch … no-COI".
 
+Same class from a tick (2026-11-29, `runtime-js/next-tick-order-as-node` probes): no listener,
+`Promise.resolve().then(() => console.log('then-ran')); process.nextTick(() => { throw new Error('boom') })`
+— Node prints nothing on stdout, exit 1 (20/20); isolate `runCode` / `exec` `then-ran`, exit 1 (5/5).
+
 ## Question
 
 Can the CommonJS loader or eval runner reach the dispatch and the terminal
