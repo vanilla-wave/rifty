@@ -33,6 +33,7 @@ const PATCHED_THEN =
 const DEFAULT_MODE: Readonly<Record<string, Pin>> = {
   'top-tick-first': 'node',
   'top-then-first': 'p,q,t',
+  'top-microtask-first': 'q,a,t',
   'in-tick': 'node',
   'in-promise-job': 'p1,t,p2,p3',
   'in-queue-microtask': 'q1,t,q2,q3',
@@ -53,6 +54,7 @@ const DEFAULT_MODE: Readonly<Record<string, Pin>> = {
 const EVAL_MODE: Readonly<Record<string, Pin>> = {
   'top-tick-first': 'node',
   'top-then-first': 'node',
+  'top-microtask-first': 'q,a,t',
   'in-tick': 'node',
   'in-promise-job': 'p1,t,p2,p3',
   'in-queue-microtask': 'q1,t,q2,q3',

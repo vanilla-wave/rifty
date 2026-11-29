@@ -35,6 +35,11 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
     node: 't,p,q',
   },
   {
+    name: 'top-microtask-first',
+    body: "queueMicrotask(() => log('q'));\n(async () => {\n  await null;\n  log('a');\n})();\nprocess.nextTick(() => log('t'));\n",
+    node: 't,q,a',
+  },
+  {
     name: 'in-tick',
     body: "process.nextTick(() => { log('t1'); Promise.resolve().then(() => log('p')); process.nextTick(() => log('t2')); });\n",
     node: 't1,t2,p',

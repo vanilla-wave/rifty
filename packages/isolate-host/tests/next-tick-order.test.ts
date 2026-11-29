@@ -28,6 +28,8 @@ const PATCHED_THEN =
 const EXEC: Readonly<Record<string, Pin>> = {
   'top-tick-first': 'node',
   'top-then-first': 'node',
+  // The `then` patch drains ticks only ahead of then-callbacks.
+  'top-microtask-first': 'q,a,t',
   'in-tick': 'node',
   'in-promise-job': 'p1,t,p2,p3',
   'in-queue-microtask': 'q1,t,q2,q3',

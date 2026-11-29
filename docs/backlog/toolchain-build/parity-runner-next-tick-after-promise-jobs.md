@@ -49,12 +49,19 @@ Control showing the two columns order differently (`Readable.destroy()` then `th
 microtask, so Node's own `nextTick` there is not Node's after-main order; the title program through
 the harness's `require('process')` gives `tick, p`). So in-process no matrix row depends on this order (Chromium not run).
 
-Correction (2026-11-29, `runtime-js/next-tick-order-as-node`): «every product host equals Node»
-holds for this program only. A tick queued inside a microtask (promise job, after `await`, async
-iterator, the stream core) runs before later promise jobs on every host, the runner included —
-that item's table and carriers. This item keeps only the runner's own difference: its realm has no
-`Promise.prototype.then` patch, so a tick after a promise queued earlier in the same callback runs
-after it (that table's column D: 3 rows).
+Correction (2026-11-29, `runtime-js/next-tick-order-as-node`, its column D):
+- «every product host equals Node» holds for this program only: a tick queued inside a microtask
+  (promise job, after `await`, async iterator, the stream core) runs before later promise jobs on
+  every host, the runner included — that item's table and carriers.
+- The title program in a fresh runner process (one case, rifty's `process` required) gives Node's
+  `t,p` (5/5); the `p, tick` above came from the full suite, so state left by earlier cases (lead 1
+  or 2 above) fits it — not proven. The default mode calls no patch install: a tick after a microtask
+  queued earlier in the same callback runs after it (`then(p); queueMicrotask(q); nextTick(t)` →
+  `p,q,t`; the immediate and `fs.stat` rows the same).
+- Rows on this order now run in the runner's realm as a vitest carrier
+  (`tools/node-parity-runner/cases/process/next-tick-order.test.ts`, pinned, fresh worker per file);
+  a parity *case* still cannot carry them while they differ.
+This item keeps the runner's own part: the missing patch and the suite-order dependence.
 
 ## Question
 

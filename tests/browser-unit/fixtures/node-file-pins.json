@@ -405,6 +405,11 @@
       "stdout": "t,p\n",
       "stderr": "",
       "exitCode": 0
+    },
+    "next-tick-top-microtask-first": {
+      "stdout": "q,a,t\n",
+      "stderr": "",
+      "exitCode": 0
     }
   },
   "COI": {
@@ -814,6 +819,11 @@
     },
     "next-tick-in-child": {
       "stdout": "top-tick-first=t,p in-promise-job=p1,t,p2,p3 after-await=a1,t,a2,a3 timer=A,tA,pA,B,tB,pB\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "next-tick-top-microtask-first": {
+      "stdout": "q,a,t\n",
       "stderr": "",
       "exitCode": 0
     }

@@ -20,6 +20,8 @@ fixture's own form).
 | `chromium-hook-probe.mjs [chrome]` | a dedicated Worker, no rifty: from a promise job, every scheduling primitive beside a 20-link `await` chain, a timer already due, a port message posted before and a message from the page queued before; when `unhandledrejection` arrives; cost of one hop (10 000 sequential) |
 | `proto/proto.cjs`, `proto/run.cjs` | candidate B emulated in guest code over the browser hosts (`NT_PROTO=1` in both specs) |
 | `proto/isolate-reentry.cjs` | candidate B's isolate half on bare isolated-vm 7.0.2: callback scope + host re-entry, `applySync` vs `apply` |
+| `postTask-starve-probe.mjs [chrome]` | (from the fresh review) a 100 000-hop user-blocking `postTask` chain against a due timer, a port message and a page message |
+| `proto/gate-lose.cjs`, `proto/gate-prog.cjs` | the emulation's gate when it fires (`postTask` made to lose), under Node |
 | `rejection-fence-probe.mjs [chrome] [N] [fences]` | (from the fresh review) whether rifty-like turns (`MessageChannel` messages) behind a fence run after Chromium's `unhandledrejection` task; fresh Worker per trial |
 
 ## Node (both runs, same line)
@@ -71,3 +73,23 @@ but one cell: `mainReject` `p,imm-msg,ur:x,imm-cb`; `immReject` (two turns fence
 Warm isolate `runCode('1')`: median 31.9 ms (p10 28.6, p90 33.9; 30 runs, load 5).
 Bytes: `proto/proto.cjs` minified 711 B (with the fs wrappers it needs as guest code); the `then`
 patch it replaces 289 B.
+
+## Candidate B emulation, rows (`NT_PROTO=1`, 5 runs each, W and S alike)
+
+`top-tick-first` `t,p`, `top-then-first` `t,p,q`, `in-tick` `t1,t2,p`, `in-promise-job` `p1,p2,p3,t`,
+`in-queue-microtask` `q1,q2,q3,t`, `after-await` `a1,a2,a3,t`, `async-iterator`
+`ita,pa,itb,pb,end,ticka,tickb`, `timer` / `immediate` `A,tA,pA,B,tB,pB`, `fs-callback` `cb,t,p`,
+`fs-promise` `cb,p,t`, `nested` `t1,p0,p1,p1b,t2,p2`, `args` `3:x/2/:true` — every line Node's, 5/5.
+Gate firing (`node proto/gate-lose.cjs proto/gate-prog.cjs`, `postTask` made to lose): `t,imm,tp` 3/3,
+Node `t,tp,imm`. `postTask-starve-probe.mjs` (from the fresh review): a chain of 100 000 user-blocking
+hops let no due timer, port message or page message in, 108 and 148.
+
+## Later rows (after the review)
+
+- `top-microtask-first` (`queueMicrotask(q)`, an `await` continuation, then `nextTick(t)`): Node
+  `t,q,a` 20/20; isolate `runCode` / `exec` `q,a,t` 5/5; W, S, D, E pinned by the carriers.
+- Without listeners (Node 20/20, isolate `runCode` / `exec` 5/5): `fatal-tick-after-then` Node `""`
+  exit 1, rifty `then-ran` exit 1; `fatal-rejection-beside-callbacks` Node `""` exit 1, rifty
+  `imm,timer` exit 1.
+- `unhandled-rejection` under `node -e` (E): `t,p,imm,ur:x,tu,pu` 5/5 (06:48, load 4.5–5, beside the
+  Node oracle loop), `t,p,ur:x,tu,pu,imm` 10/10 (07:10, load 6) and in the carrier's batch run.
