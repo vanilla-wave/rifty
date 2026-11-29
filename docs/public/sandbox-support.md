@@ -44,6 +44,12 @@ Keep that file unchanged; never substitute the application's SW.
 before any probe starts. No new dependency is needed if the host already imports
 Workbench.
 
+Bundle `@riftydev/*` at ES2022 or newer (the shipped floor, ADR-0469). Do not let esbuild lower
+class fields below it: esbuild (0.21–0.28) then moves `super()` into the `get ["constructor"]()`
+of Node's `NodeError` (`node:events`, ADR-0580) and the module fails to parse
+(`SyntaxError: 'super' keyword unexpected here`). Vite's dev pre-bundler defaults to es2020: set
+`optimizeDeps.esbuildOptions.target` to `'es2022'`.
+
 ## Reading the report
 
 Checks are `passed`, `failed`, `incomplete` or `not-applicable`. Modes list their
