@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Node v24.16.0's own `test-event-emitter-*`/`test-events-*` (36 files) run as a carrier (`tests/node-events-suite.test.ts`): 28 of 34 run equal live Node, 6 declared, 2 not run; unit E's programs, Node's `EventTarget` statics and the error-event fatal block (`tests/node-events-rows.test.ts`). `abort-event-target.test.ts`: the `events.on`/`getEventListeners`/`setMaxListeners` rows are Node's now.
 - Guest `fs.readFile`/`writeFile`/`appendFile` and `fs.promises` forms check `signal` as Node (see `@riftydev/runtime-js`); `abort-event-target.test.ts` runs parity `fs/file-signal` in `exec` and `runCode`, its declared fs rows gone.
 - Guest `AbortController`/`AbortSignal`/`EventTarget`/`Event`/`CustomEvent` as Node v24.16.0's (ADR-0579; see `@riftydev/isolate-guest`): a `signal` option no longer stops at `isolate-host.AbortController`; `events.addAbortListener`/`events.once` resist an earlier `stopImmediatePropagation()` as Node's (`tests/abort-event-target.test.ts`, `tests/wpt-dom.test.ts`). Tests only: the shared WPT harness compares a file's process warnings (`{ stderr: true }`).
 - Guest fs callbacks and `fs.promises` complete in their own loop turn, as in Node: a loop of fs calls lets timers run (was 0 ticks), `setImmediate` is a host turn, not a 1 ms timer (`@riftydev/isolate-guest`, `@riftydev/runtime-js`). Tests: `tests/fs-io-turn.test.ts` against live Node.

@@ -1,20 +1,120 @@
 # ADR 0580: node:events is Node v24.16.0's lib/events.js, generated with keepNames, on every host
 
-Status: Proposed
+Status: Accepted
 Date: 2026-11
 
-> TL;DR: <the decision in one sentence — fill in>
+> TL;DR: `require('events')` and `@riftydev/io`'s `EventEmitter` are Node v24.16.0's `lib/events.js`
+> (with `internal/events/abort_listener`, `fixed_queue`, `events/symbols`, `assert` whole and the
+> statements read of `internal/{errors,validators,util,util/inspect}`), vendored, sha256-pinned and
+> printed by the pinned esbuild with `keepNames` into `packages/io/src/events/generated/`; rifty
+> writes only the bindings. The hand-written emitter is gone. The user's decision 2026-11-29 (goal
+> `node-streams-as-in-node` §Decisions); contract `backlog/runtime-js/events-static-surface`.
 
 ## Context
 
-<why are we here, what's the question>
+rifty's emitter (`event-emitter.ts`, a TS class) lacked 12 of Node's 20 exports, kept listeners in
+`_listenersMap`, threw/warned in its own words and ignored `captureRejections`; Node's stream core
+(ADR-0575, 8c) reads every one of those points (`_events` pre-shaped by its constructors, the
+unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `once` through live
+`bind`). `lib/events.js` is pure JS over `primordials`, `internal/*` and `process`.
 
 ## Decision
 
-<what we decided>
+1. **Vendored and generated** (`tools/publishing/generate-node-events.mjs`, `check:node-events-drift`
+   in CI and `pr:check`). The module-set step is PR #471's slicer, shared as
+   `tools/publishing/node-module-set.mjs` (whole modules; selected modules = upstream statements in
+   upstream order under a narrowed `primordials` header, a prelude and `module.exports` of the
+   names read; every other id a binding; bound ids, internalBinding ids and host globals checked).
+   Steps of `node-sources.mjs` as PR #472. Third-party manifest entry `packages/io/src/events/generated`.
+2. **Printed with `keepNames`, not minified** (the manager's decision on fork 1, recorded as the
+   manager's; (A) vs (B) is the user's). A consumer's minifier then renames identifiers but every
+   function keeps Node's `name` (`__name`): measured on the packed SDK consumer
+   (`node-events-names-browser-proof.mjs`) and the production Workbench (`tests/e2e-prod`).
+   Bytes are the same either way after a consumer's minify (28.2 KB / 9.5 KB gzip); unminified,
+   the generated file stays a print of Node's text (`node-events-generator.test.ts`: esbuild gets
+   the vendored text byte for byte; the print's renames are a pinned set). The loader's own
+   parameters are named apart from Node's wrapper (`setProcess`, …), and io binds its export under
+   `NodeEventEmitter`, so a bundle does not rename `function EventEmitter`.
+3. **Bindings** (`packages/io/src/events/bindings.ts`), nothing else hand-written:
+   - `primordials` (`events/primordials.ts`): Node's `per_context/primordials.js` rules
+     (`getNewKey`, the copy loops, `makeSafe`) over only the globals the 52 names start with;
+     `name`/`length` equal live Node's (test). `SymbolDispose` on an engine without
+     `Symbol.dispose` (Chromium 108): `Symbol.for('nodejs.dispose')`, Node v20's rule.
+   - `util` (the `internal/util/inspect` prelude): rifty's `inspect`/`format`, captured by
+     `bindNodeEventsUtil` when runtime-js registers builtins, before guest code.
+   - `process`: the active rifty process at call time (`nextTick`, `emitWarning` read live). A
+     realm where runtime-js registered no process runs no guest code: there a warning goes to the
+     host console in Node's text, `nextTick` to the microtask queue, never a throw from
+     `addListener`; unbound `util` names a value `[Ctor]`.
+   - `async_hooks`, `buffer`: rifty's modules via the builtin registry; `internal/v8/startup_snapshot`
+     `isBuildingSnapshot() → 0`; `internal/process/task_queues.queueMicrotask` captured.
+   - `internal/event_target`: the isolate binds Node's own (`bindNodeEventTarget`, ADR-0579; a bind
+     after the first read throws). Elsewhere the host's `EventTarget`: `isEventTarget` = its brand,
+     fresh `kEvents`/`kResistStopPropagation` (variant A of
+     `runtime-js/stream-core-abort-listeners-host-event-target`, the user's open question).
+   A binding swapped for a wrong one turns a test red (`packages/io/tests/node-events-bindings.test.ts`).
+4. **Internal consumers.** `NodeProcess#removeAllListeners` and `Worker#removeAllListeners` overrides
+   (and `worker-reference.ts` `removeAll`) are deleted: they re-applied by hand the `'removeListener'`
+   effect Node's file has (ADR-0446 §1, `events-remove-all-listeners-remove-listener-event` kill
+   condition), and forwarded one `undefined` argument (Node: removes nothing). rifty's own
+   retirements stay silent through `retireEventEmitterListeners` / `captureEventEmitterListenerScope`
+   over Node's store: no-COI invocation end, `FSWatcher` scope dispose, kernel process teardown,
+   a same-realm Worker port close, child stdio after the parent ended. `_maxListeners`
+   (`worker_threads-stdio.ts`) is Node's field. The fatal report applies Node's
+   `kEnhanceStackBeforeInspector` (`process-lifecycle-events.ts`, `beforeInspector`).
+5. `util.inspect` past `depth` names a collapsed object by its constructor and prints a key-less
+   one whole, as Node's `formatRaw` (the MaxListeners warning reads `inspect(target, {depth: -1})`).
+
+## Consumer inventory
+
+| consumer | relied on | Node's file | guard |
+|---|---|---|---|
+| `NodeProcess` (IPC `'message'` refs) | silent `removeAllListeners` + override | `'removeListener'` per listener; override gone | parity `events/remove-all-listeners`, process IPC tests |
+| `Worker` (`kPublicPort`) | override re-applying `'removeListener'` | same; override + `removeAll` gone | `worker_threads.test.ts` |
+| `FSWatcher` scope dispose, kernel teardown, port close, child stdio | silent clear | `retireEventEmitterListeners` | `no-coi-project-watches.test.ts`, `process-manager.test.ts` |
+| no-COI invocation scope | `_listenersMap` | `_events`/`_eventsCount` | `event-emitter-listener-scope.test.ts` |
+| `worker_threads-stdio` | `_maxListeners` | same field | `worker_threads` stdio tests |
+| io streams (`EventEmitter.call`, `legacy-stream.ts`) | callable constructor, prototype chain | Node's `init` | `event-emitter-construction.test.ts`, stream tests |
+| emit fast path (perf guard #2) | `slice` per emit | copy-on-write (`kEmitting`) | `event-emitter-emit-fastpath.test.ts` (behaviour), emit micro-benchmark |
+
+## Portability inventory
+
+| Binding | Class / authority | Drift guard | Kill condition |
+|---|---|---|---|
+| host `EventTarget` (`isEventTarget` brand, fresh symbols) | platform-gap; AL, the user's | browser specs' declared rows | AL decided |
+| `util` = rifty's inspect | substitution-environment | parity `util/inspect-depth-collapse-ctor`, carrier | Node's `internal/util/inspect` generated |
+| host-side realm `process`/`util` stand-ins | substitution-environment (no guest) | bindings test | none |
+| `SymbolDispose` = `Symbol.for('nodejs.dispose')` without `Symbol.dispose` | backport (Node v20 `internal/util.js:919`) | `check:es-floor` | floor ≥ Chromium 125 |
+
+## Alternatives rejected
+
+- Hand-written wrappers per feature (the item's old «Options or Next»): the user chose the file.
+- Verbatim in-bundle text, no `keepNames` (8a's choice): a consumer minifier renames Node's
+  functions (`EventEmitter.name` `t`, `emit.name` `''`) — a regression on production builds.
+- (A) evaluating the source text at run time (`//# sourceURL=node:events`): exact `String(fn)` and
+  Node's frames on any bundle; a new loading mechanism for every Node-sources unit — open at the
+  user (fork 1), with its numbers in PR #482.
 
 ## Consequences
 
-- <positive>
-- <negative>
-- <follow-ups>
+- Node's own `test-event-emitter-*`/`test-events-*` (36 files, `packages/isolate-host/tests/fixtures/node-events/`):
+  isolate 28 of 34 run equal live Node, Workbench and SDK 26 of 34; the rest declared with owners
+  (compat modules.md `node:events`); 2 not run (`--expose-internals`).
+- Declared, not Node's: on a bundled host `String(fn)` of Node's functions shows the bundler's
+  print and renames (`once22(type2, …)` in `guest.js`), and V8 names `EventEmitterAsyncResource2`
+  in its class-constructor message (`runtime-js/builtin-function-names`); the `stack` header of an
+  `ERR_*` whose message Node sets after `super()` is the bare class name on every guest realm
+  (`runtime-js/realm-default-prepare-stack-trace`) — so the fatal text of `emit('error', 'str')`
+  regresses from rifty's `Error: Unhandled 'error' event: str` to `Error` + frames +
+  `{ code, context }` until that unit lands; host-`EventTarget` reads (AL); `inspect.custom`
+  (`runtime-js/util-surface-completions`).
+- One more copy of Node's error classes beside url-legacy's, node-blob's, PR #472's (8a adds
+  another): a value check across them compares `code`, not class identity.
+- Re-pin of Node: rerun the generator, the carrier, the parity cases.
+- 8a would change: `generate-node-streams.mjs` takes `node-module-set.mjs` (its slicer, moved), and
+  its `events` binding becomes this module (already Node's).
+
+## Cost
+
+Measured 2026-11-29 (Node v24.16.0, esbuild 0.28.0, Linux; base = PR #472's head `6fc9ea3be`,
+change = this branch): see PR #482 «Cost» (bundle bytes, warm `runCode('1')`, emit benchmark).
