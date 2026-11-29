@@ -1,5 +1,5 @@
 # mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind
-# node v24.16.0, 2026-11-29, HEAD a4da682c4, 3 part(s)
+# node v24.16.0, 2026-11-29, HEAD 60da04442, 3 part(s)
 # generated 230, killed 230, declared 0, survived or stale 0
 killed    bind(async_hooks)~other-module  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~fresh-copy  by  bind(async_hooks): not the registry's module
