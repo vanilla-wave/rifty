@@ -151,6 +151,8 @@ if (concurrent > 0) {
   let lost = 0;
   const rerunsBefore = poolReruns();
   const elu = performance.eventLoopUtilization();
+  const cpu0 = process.threadCpuUsage();
+  const t0 = performance.now();
   const from = probe?.events.length ?? 0;
   let k = 0;
   for (let round = 0; round < rounds; round++)
@@ -167,9 +169,12 @@ if (concurrent > 0) {
     );
   clearInterval(sampler);
   const busy = performance.eventLoopUtilization(elu).utilization;
+  const took = performance.now() - t0;
+  const cpu = process.threadCpuUsage(cpu0);
+  const ownCpu = (cpu.user + cpu.system) / 1000;
   const reruns = poolReruns() - rerunsBefore;
   console.log(
-    `${concurrent} at once, ${file}, ${rounds} rounds: exec ${spread(lat)}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, workers' RSS peak ${peakRss.toFixed(0)} MiB, your RSS peak ${(peakOwn / MiB).toFixed(0)} MiB, your event loop busy ${(busy * 100).toFixed(0)} %`,
+    `${concurrent} at once, ${file}, ${rounds} rounds: exec ${spread(lat)}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, workers' RSS peak ${peakRss.toFixed(0)} MiB, your RSS peak ${(peakOwn / MiB).toFixed(0)} MiB, your event loop busy ${(busy * 100).toFixed(0)} %, rounds ${ms(took)}, your main thread's CPU ${ms(ownCpu / lat.length)} per exec`,
   );
   await Promise.all(boxes.map((b) => b.destroy()));
   if (phases) {
