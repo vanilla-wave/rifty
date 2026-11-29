@@ -38,6 +38,12 @@ export function codexArgs({ arm, fault, cwd, log, instructions, last }) {
     '-c', `model_reasoning_effort=${toml(SETTINGS.model_reasoning_effort)}`,
     '-c', 'approval_policy="never"',
     '-c', 'web_search="disabled"',
+    // Codex's own permission / environment text: its `sandbox: read-only` reads as OUR sandbox's
+    // state (smoke/1-read-only-leak: the model gave up without writing).
+    '-c', 'include_permissions_instructions=false',
+    '-c', 'include_environment_context=false',
+    '-c', 'include_apps_instructions=false',
+    '-c', 'project_doc_max_bytes=0',
     '-c', `model_instructions_file=${toml(instructions)}`,
     '-c', `mcp_servers.sandbox.command=${toml(process.execPath)}`,
     '-c', `mcp_servers.sandbox.args=${toml([server, arm, fault, template, log])}`,
