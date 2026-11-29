@@ -102,6 +102,9 @@ describe('node-streams generator', () => {
     expect(JSON.parse(r.stdout)).toEqual([]);
   });
 
+  // Its object against Node's own: `packages/io/tests/node-stream-bindings.test.ts` (with
+  // `--no-node-snapshot`: Node's snapshot-built object lacks 9 keys; a rebuild has one extra,
+  // `ErrorPrepareStackTrace`). The core receives that object: `bindings-vs-node.mts`.
   it("primordials: Node's per-context file whole, unedited, in its wrapper; a changed byte is drift", async () => {
     const text = vendored('internal/per_context/primordials');
     const out = readFileSync(join(OUT, 'primordials.js'), 'utf8');

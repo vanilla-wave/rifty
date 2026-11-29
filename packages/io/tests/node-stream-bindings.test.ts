@@ -59,8 +59,11 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
   it("the primordials are the object Node's file builds, with Node's keys", () => {
     expect(probe.built).toEqual({ frozen: true, proto: null, keys: true, shapes: [] });
     expect(probe.onlyNode).toEqual([]);
-    // Node runs the file before its bootstrap sets `Error.prepareStackTrace`; here the realm has it
-    // (Node's own; no browser has one). The core does not read it.
+    // Do not «fix» this comparison: Node's snapshot-built primordials lack 9 keys (`PromiseTry`,
+    // `ErrorIsError`, `RegExpEscape`, `MathF16round`, `AtomicsPause`, the Float16 `DataView` pair,
+    // `ErrorStackTraceLimit`, `ErrorPrepareStackTrace`), so the child runs `--no-node-snapshot`; and
+    // Node runs the file before its bootstrap sets `Error.prepareStackTrace`, while a rebuild sees it
+    // (Node's own; no browser has one): one extra key. The core does not read it.
     expect(probe.onlyRifty).toEqual(['ErrorPrepareStackTrace']);
   });
 

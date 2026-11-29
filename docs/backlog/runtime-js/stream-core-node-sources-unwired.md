@@ -94,8 +94,12 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    `per_context/primordials.js`, unedited) run once when the bindings module evaluates, before guest
    code (review round 3); the object is frozen with a null prototype, its keys and shapes are a fresh
    run's, Node's own key set has none it lacks (one extra, `ErrorPrepareStackTrace`: Node runs the file
-   before its bootstrap sets it; compared with `--no-node-snapshot`), and the core receives that very
-   object. The rest, by kind: 22 structural identities (7 rifty modules: the registry's; 8 captured
+   before its bootstrap sets it; compared with `--no-node-snapshot`: Node's snapshot-built object lacks
+   9 keys), and the core's modules receive that very object (identity asserted in
+   `bindings-vs-node.mts`). On Chromium 108 `PromiseWithResolvers`, `SymbolAsyncDispose`,
+   `SymbolDispose` are absent: creating the core throws by name; 8c's floor row, the two symbols by
+   PR #482's rule (Node v20's `Symbol.for('nodejs.dispose')`), not a second one here. The shared
+   primordials (`toolchain-build/node-source-generators-one-pipeline`) replace this copy when on main. The rest, by kind: 22 structural identities (7 rifty modules: the registry's; 8 captured
    host objects: the global as captured; `isArrayBufferView` = `primordials.ArrayBufferIsView`; 6 rifty
    members captured when the core is created: `util.inspect`/`format`/`debuglog`, `util/types`
    `isPromise`/`isNativeError`, `FastBuffer`); 7 data compared with Node's binding (the zlib table, key

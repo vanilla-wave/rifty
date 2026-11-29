@@ -25,7 +25,10 @@ Acceptance:
 - plain-stream rows of `m1`–`m3`, `m6`–`m8` and the hook matrix = Node in the isolate and Chromium;
 - parity `cases/stream` 66/66 and each absorbed draft's repro (map §Absorption, 21 drafts);
 - `check:es-floor` lists extended with `AbortSignal.any`, `Symbol.dispose`/`asyncDispose` and
-  `Promise.withResolvers`, and/or the Chromium 108 lane on those rows;
+  `Promise.withResolvers`, and/or the Chromium 108 lane on those rows (8a's primordials are Node's
+  file: on 108 `PromiseWithResolvers`, `SymbolAsyncDispose`, `SymbolDispose` are absent and creating
+  the core throws by name; the two symbols follow PR #482's rule, Node v20's
+  `Symbol.for('nodejs.dispose')`);
 - identifier renaming changes 1 of 105 parity cases run (5 more skipped on both builds:
   stdin/eval/esm kinds; `results/route-b-minify.txt`): `stream/from-web-options`, whose V8 `TypeError`
   text names Node's `signal` inside `abort_listener` (variant A). The Workbench consumer bundle renames,

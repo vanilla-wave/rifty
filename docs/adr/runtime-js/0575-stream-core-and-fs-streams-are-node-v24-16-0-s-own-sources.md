@@ -192,7 +192,15 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    `SymbolAsyncDispose`, `SymbolDispose` (as before: the floor is 8c's). Cost: 21 700 B raw / 5 141 B
    gzip (unminified), ~1–2 ms per realm build (isolate: 1.8 ms per fresh context against a 29 ms warm
    `runCode('1')`). The rifty-own bindings (`internalBinding` members, `processBinding`, bound
-   `require` ids) stay hand-written, probed and mutated.
+   `require` ids) stay hand-written, probed and mutated. The core's modules receive the very object
+   the file built (`bindings-vs-node.mts`). Comparing it with Node's own: run Node with
+   `--no-node-snapshot` (its snapshot-built object lacks 9 keys: `PromiseTry`, `ErrorIsError`,
+   `RegExpEscape`, `MathF16round`, `AtomicsPause`, the Float16 `DataView` pair,
+   `ErrorStackTraceLimit`, `ErrorPrepareStackTrace`); a rebuild has one key Node's lacks,
+   `ErrorPrepareStackTrace` (Node runs the file before its bootstrap sets it). Chromium 108's three
+   absent keys stay 8c's floor row; `SymbolDispose`/`SymbolAsyncDispose` there follow PR #482's rule
+   (Node v20's `Symbol.for('nodejs.dispose')`), no second rule here. When the shared primordials of
+   `toolchain-build/node-source-generators-one-pipeline` land, 8a imports them and drops its copy.
 3. `fs.ReadStream`/`fs.WriteStream` read and write through fds on every host. This replaces
    ADR-0020's «`createReadStream` rebuilds on `Vfs.openReadable`». The condition: positional fd I/O
    by range (map 4b/4c).
