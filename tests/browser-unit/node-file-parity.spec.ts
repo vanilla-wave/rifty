@@ -12,7 +12,11 @@ import {
   nodeFileVerdict,
   runNodeFileOracle,
 } from './fixtures/node-file-programs.ts';
-import { stackHookFatalPrograms, stackHookPrograms } from './fixtures/stack-hook-programs.ts';
+import {
+  stackHookFatalPrograms,
+  stackHookPrograms,
+  stackHookRealmPrograms,
+} from './fixtures/stack-hook-programs.ts';
 
 // ADR-0571 acceptance carrier, COI Workbench host (kernel
 // child): each program in its own project dir `nf/<name>`. The shell has no
@@ -28,6 +32,7 @@ const programs = [
   ...stackHookPrograms,
   ...fatalPrograms,
   ...stackHookFatalPrograms,
+  ...stackHookRealmPrograms,
 ];
 const RUNNER = `const { spawn } = require('node:child_process');
 const [dir, ...argv] = process.argv.slice(2);

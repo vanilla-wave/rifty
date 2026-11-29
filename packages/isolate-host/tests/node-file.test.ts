@@ -23,6 +23,7 @@ import {
 import {
   stackHookFatalPrograms,
   stackHookPrograms,
+  stackHookRealmPrograms,
 } from '../../../tests/browser-unit/fixtures/stack-hook-programs.ts';
 import { runCode } from '../src/index.ts';
 
@@ -35,7 +36,12 @@ const RIFTY_VERSION = 'v24.0.0';
  */
 const programs = [
   ...entryPrograms.filter((program) => program.name === 'first-line-html-close'),
-  ...[...stackHookPrograms, ...fatalPrograms, ...stackHookFatalPrograms].filter(
+  ...[
+    ...stackHookPrograms,
+    ...fatalPrograms,
+    ...stackHookFatalPrograms,
+    ...stackHookRealmPrograms,
+  ].filter(
     (program) =>
       !program.argv[0]?.endsWith('.mjs') && program.files[program.argv[0] ?? ''] !== undefined,
   ),

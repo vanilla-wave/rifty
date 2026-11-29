@@ -344,7 +344,7 @@
     "stack-guest-hooks": "node",
     "stack-hook-stackback": "node",
     "stack-hook-fallbacks": {
-      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
+      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -395,7 +395,7 @@
       "exitCode": 0
     },
     "stack-hook-after-offset-script": {
-      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\n",
+      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -403,7 +403,31 @@
       "stdout": "bound\t\"Error: x\"\nproxy\t\"Error: x\"\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "stack-hook-fallback-node-errors": {
+      "stdout": "deleted\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nnon-function\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nundefined\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nrestored\t[true,[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\"]]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-getter": {
+      "stdout": "reads\t1\nthrows-on-second-read\t\"Error: x\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "throw-message-getter-throws": {
+      "stdout": "",
+      "stderr": "node: getter\n",
+      "exitCode": 1
+    },
+    "reject-late-message": {
+      "stdout": "",
+      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "stack-hook-then-frozen-error": "node",
+    "stack-after-retired-realm": "node",
+    "stack-error-prevent-extensions": "node",
+    "stack-frozen-error": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -743,7 +767,7 @@
     "stack-guest-hooks": "node",
     "stack-hook-stackback": "node",
     "stack-hook-fallbacks": {
-      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
+      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -794,7 +818,7 @@
       "exitCode": 0
     },
     "stack-hook-after-offset-script": {
-      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\n",
+      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -802,7 +826,31 @@
       "stdout": "bound\t\"Error: x\"\nproxy\t\"Error: x\"\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "stack-hook-fallback-node-errors": {
+      "stdout": "deleted\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nnon-function\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nundefined\t[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: The encoding label provided ('nope') is invalid.\"]\nrestored\t[true,[\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"TypeError: Failed to construct 'Blob': Failed to read the 'endings' property from 'BlobPropertyBag': The provided value 'bad' is not a valid enum value of type EndingType.\",\"TypeError: Failed to construct 'TextDecoder': The provided value is not of type 'TextDecoderOptions'.\",\"RangeError: Failed to construct 'TextDecoder': The encoding label provided ('nope') is invalid.\"]]\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "stack-hook-getter": {
+      "stdout": "reads\t1\nthrows-on-second-read\t\"Error: x\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "throw-message-getter-throws": {
+      "stdout": "",
+      "stderr": "Error: getter\n    at Error.get (<root>/main.js:2:57)\n    at Error.toString (<anonymous>)\n    at defaultPrepareStackTrace (<runtime>/packages/runtime-js/src/internal/error-stack-hook.ts)\n    at Error.ErrorPrepareStackTrace (eval at createOwner (<runtime>/packages/runtime-js/src/internal/error-stack-hook.ts), <anonymous>:4:10)\n    at runEntryLifecycleInternal (<runtime>/packages/kernel/src/worker-entry.ts)\n    at async onMessage (<runtime>/packages/kernel/src/worker-entry.ts)\n",
+      "exitCode": 1
+    },
+    "reject-late-message": {
+      "stdout": "",
+      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:16)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n    at loadedNamespace (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.importCjs (<runtime>/packages/runtime-js/src/module-loader/cjs-interop-authority.ts)\n    at Object.loadAsyncResolved (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": 1
+    },
+    "stack-hook-then-frozen-error": "node",
+    "stack-after-retired-realm": "node",
+    "stack-error-prevent-extensions": "node",
+    "stack-frozen-error": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
@@ -1076,7 +1124,7 @@
     "stack-guest-hooks": "node",
     "stack-hook-stackback": "node",
     "stack-hook-fallbacks": {
-      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
+      "stdout": "non-function\t[\"Error\",1]\nundefined\t[\"Error\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",{\"kind\":\"data\",\"type\":\"undefined\",\"w\":true,\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"absent\"]\nrestored\t[true,\"Error: late\"]\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1118,7 +1166,7 @@
       "exitCode": 0
     },
     "stack-hook-after-offset-script": {
-      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\n",
+      "stdout": "desc\t{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}\ndefault-identity\ttrue\nlate-message\t\"Error: late\"\nassign-read-back\t[false,\"f\"]\nnull-read-back\t[false,\"function\",\"Error: late\"]\nchain-node-error\t\"W:TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\"\nrestore\t[true,{\"kind\":\"accessor\",\"type\":\"undefined\",\"e\":false,\"c\":true}]\ndeleted\t[\"Error\",\"TypeError [ERR_INVALID_ARG_TYPE]: The \\\"urlObject\\\" argument must be one of type object or string. Received type number (1)\",\"undefined\"]\ndeleted-then-offset-script\t[\"function\",\"Error: late\"]\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1126,6 +1174,22 @@
       "stdout": "bound\t\"Error: x\"\nproxy\t\"Error: x\"\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "stack-hook-fallback-node-errors": "node",
+    "stack-hook-getter": {
+      "stdout": "reads\t1\nthrows-on-second-read\t\"Error: x\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "throw-message-getter-throws": "node",
+    "reject-late-message": {
+      "stdout": "",
+      "stderr": "Error: late\n    at Object.<anonymous> (<root>/main.js:7:16)\n    at [eval]:1:291\n\nNode.js v24.0.0\n",
+      "exitCode": 1
+    },
+    "stack-hook-then-frozen-error": "node",
+    "stack-after-retired-realm": "node",
+    "stack-error-prevent-extensions": "node",
+    "stack-frozen-error": "node"
   }
 }

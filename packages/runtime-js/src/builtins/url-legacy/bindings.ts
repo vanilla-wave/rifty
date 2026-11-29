@@ -6,7 +6,7 @@
  * (`backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics`).
  */
 import { NotImplementedError } from '@riftydev/io';
-import { kIsNodeError } from '@riftydev/io/errors';
+import { kIsNodeError, settleNodeErrorStack } from '@riftydev/io/errors';
 import { invalidArgTypeMessage } from '../../internal/node-received.ts';
 import { URLConstructor } from '../../internal/posix-file-url.ts';
 import bufferModule from '../buffer.ts';
@@ -72,6 +72,7 @@ function nodeError<A extends unknown[]>(
         writable: true,
         configurable: true,
       });
+      settleNodeErrorStack(this);
     }
     // Node's NodeError: `constructor` reads the base. A class cannot name an accessor `constructor`.
     // biome-ignore lint/complexity/useLiteralKeys: see above

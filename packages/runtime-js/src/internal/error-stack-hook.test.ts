@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { kIsNodeError } from '@riftydev/io/errors';
+import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
 import { describe, expect, it } from 'vitest';
 import url from '../builtins/url.ts';
 import {
@@ -71,7 +71,7 @@ describe('a second module copy in the same realm', () => {
       readPrepareStackTrace: () => unknown;
     };
     try {
-      expect(installStackProjection((trace) => trace)).toBe(true);
+      expect(installStackProjection()).toBe(true);
       const hook = () => 'hook';
       Error.prepareStackTrace = hook;
       expect(Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')?.get).toBeTypeOf(
@@ -79,6 +79,32 @@ describe('a second module copy in the same realm', () => {
       );
       expect(copy.readPrepareStackTrace()).toBe(hook);
       expect(readPrepareStackTrace()).toBe(hook);
+    } finally {
+      if (before) Object.defineProperty(Error, 'prepareStackTrace', before);
+    }
+  });
+});
+
+// Fault (review round 1, N1): a guest holding the registry key gets only what `Error` and
+// `vm` already give it — the published owner is frozen and takes no caller-supplied code.
+describe('the published owner, as a guest reaches it', () => {
+  it('is frozen and ignores an injected projection', () => {
+    const before = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace');
+    const reached = Reflect.get(globalThis, STACK_HOOK_OWNER) as Record<string, unknown> & {
+      installProjection: (poison: unknown) => boolean;
+    };
+    try {
+      expect(Object.isFrozen(reached)).toBe(true);
+      expect(Reflect.set(reached, 'installProjection', () => true)).toBe(false);
+      expect(Reflect.set(reached, 'format', () => 'poison')).toBe(false);
+      expect(
+        reached.installProjection(() => {
+          throw new Error('poison');
+        }),
+      ).toBe(true);
+      Reflect.set(Error, 'prepareStackTrace', undefined);
+      expect(formatStackTrace(new Error('x'), [])).toBe('Error: x');
+      expect(typeof new Error('y').stack).toBe('string');
     } finally {
       if (before) Object.defineProperty(Error, 'prepareStackTrace', before);
     }

@@ -35,3 +35,27 @@ function realmNodeErrorSymbol(): symbol {
   });
   return created;
 }
+
+/** Registry slot of the realm's `Error.prepareStackTrace` owner (runtime-js `internal/error-stack-hook.ts`). */
+export const STACK_HOOK_OWNER = Symbol.for('rifty.runtime-js.error-stack-hook.v1');
+
+const ErrorCtor = Error;
+const getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
+
+/**
+ * Node's fallback for its own errors (ADR-0581): with no function in
+ * `Error.prepareStackTrace`, Node still formats `Name [CODE]: message`; V8
+ * without Node's callback keeps a header fixed at construction. Every copy of
+ * Node's error classes calls this where Node's code fixes an error's frames
+ * (the end of a constructor, after `Error.captureStackTrace`): with the slot
+ * empty it settles the stack through the realm default now (header right,
+ * fixed at that point); otherwise it does nothing and the stack stays lazy.
+ */
+export function settleNodeErrorStack(error: object): void {
+  const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
+  if (slot !== undefined && (typeof slot.value === 'function' || slot.get !== undefined)) return;
+  const owner = Reflect.get(globalThis, STACK_HOOK_OWNER) as
+    | { readonly settle?: (error: object) => void }
+    | undefined;
+  owner?.settle?.(error);
+}

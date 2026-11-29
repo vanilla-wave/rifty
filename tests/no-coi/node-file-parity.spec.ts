@@ -13,6 +13,7 @@ import {
 import {
   stackHookFatalPrograms,
   stackHookPrograms,
+  stackHookRealmPrograms,
 } from '../browser-unit/fixtures/stack-hook-programs.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -29,6 +30,7 @@ const programs = [
   ...stackHookPrograms,
   ...fatalPrograms,
   ...stackHookFatalPrograms,
+  ...stackHookRealmPrograms,
 ];
 
 test('node <file> matches Node (no-COI SDK)', async ({ page }) => {

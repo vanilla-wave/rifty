@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `TextDecoder` and `Blob`/`File` errors keep Node's `[CODE]` header when `Error.prepareStackTrace` is deleted or not a function (`settleNodeErrorStack`; main: Blob only, TextDecoder's had no `[CODE]`).
 - The guest realm starts with Node's default `Error.prepareStackTrace` (ADR-0581): `TextDecoder` and `Blob`/`File` errors read `RangeError [ERR_ENCODING_NOT_SUPPORTED]: …` / `TypeError [ERR_INVALID_ARG_VALUE]: …` on the stack's first read (`TextDecoder`'s were `RangeError: …`; Blob's header was fixed when built, so a changed `message` never showed); node-blob's eager `nodeStack` is removed, node-encoding builds its function-message errors as Node (`super()`, then `message`). `guest.js` 7 401 346 → 7 402 082 B (+736; gzip +66).
 - The bridge's `timerStart(id, 0, …)` arms the next host turn (host `setImmediate`; was a 1 ms timer) and the guest's `setImmediate` (the runtime's queue driver) uses it: an immediate, and each of an fs call's two turns, no longer costs a 1 ms timer.
 - `TextDecoder` (ADR-0577, PR #459 review): utf-8 drops a BOM after a completed stream prefix as Node (its binding reads `ignoreBOM`/`fatal` as Node's C++, `IsTrue()`); gb18030/gbk/utf-16 throw `ERR_ENCODING_INVALID_ENCODED_DATA` where Node's binding does (a non-flushing call past `2 × min_char_size × length` of output); `TextDecoder()` without `new` names its class as Node; the single-byte tables use `%TypedArray%.from` captured at load. Declared: a gb18030/gbk/utf-16 decoder reused after an error.

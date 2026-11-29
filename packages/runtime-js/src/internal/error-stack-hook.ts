@@ -13,28 +13,31 @@
  *
  * Realm-wide, not module-wide: a production realm can load two bundles with a
  * copy of this module each (kernel worker + node-entry); the first copy's owner
- * is published under a registry symbol and every later copy delegates to it.
+ * is published, frozen, under a registry symbol and every later copy delegates
+ * to it. A guest can reach that object too: it holds nothing a guest cannot do
+ * through `Error` and `vm` already (no caller-supplied projection, no setters).
  */
-import { kIsNodeError } from '@riftydev/io/errors';
+import { STACK_HOOK_OWNER, kIsNodeError } from '@riftydev/io/errors';
+import { projectTrace } from '../builtins/vm/callsite-projection.ts';
 
 type StackHook = (this: unknown, error: unknown, trace: unknown) => unknown;
-type Projection = (trace: unknown) => unknown;
 
 interface StackHookOwner {
   readonly install: () => void;
   readonly format: (error: object, trace: readonly unknown[]) => string;
+  readonly settle: (error: object) => void;
   readonly read: () => unknown;
   readonly write: (value: unknown) => void;
-  readonly installProjection: (projection: Projection) => boolean;
+  readonly installProjection: () => boolean;
 }
 
-const OWNER = Symbol.for('rifty.runtime-js.error-stack-hook.v1');
-
 const owner: StackHookOwner =
-  (Reflect.get(globalThis, OWNER) as StackHookOwner | undefined) ?? publish(createOwner());
+  (Reflect.get(globalThis, STACK_HOOK_OWNER) as StackHookOwner | undefined) ??
+  publish(createOwner());
 
 function publish(created: StackHookOwner): StackHookOwner {
-  Reflect.defineProperty(globalThis, OWNER, {
+  Object.freeze(created);
+  Reflect.defineProperty(globalThis, STACK_HOOK_OWNER, {
     value: created,
     configurable: false,
     enumerable: false,
@@ -67,24 +70,27 @@ export function writePrepareStackTrace(value: unknown): void {
  * (Re)install ADR-0450's accessor, keeping the hook the slot holds now; `false`
  * when `Error` refuses it (frozen). The realm default stays the value read back.
  */
-export function installStackProjection(projection: Projection): boolean {
-  return owner.installProjection(projection);
+export function installStackProjection(): boolean {
+  return owner.installProjection();
 }
 
 function createOwner(): StackHookOwner {
   const ErrorCtor = Error as unknown as { prepareStackTrace?: unknown };
   const apply = Reflect.apply;
   const defineProperty = Reflect.defineProperty;
-  const getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+  const deleteProperty = Reflect.deleteProperty;
+  const getOwnPropertyDescriptor = Reflect.getOwnPropertyDescriptor;
   const ErrorPrototypeToString = Error.prototype.toString;
   const ArrayPrototypeJoin = Array.prototype.join;
 
-  /** ADR-0450's CallSite projection, set by the first offset script. */
-  let project: Projection | undefined;
+  /** Set by the first offset script; only offset identities are projected. */
+  let projecting = false;
+  /** This realm's default is ours (not Node's own slot). */
+  let realmOwned = false;
 
   /** Node v24.16.0 `lib/internal/errors.js` `defaultPrepareStackTrace` over projected CallSites. */
   function defaultPrepareStackTrace(error: object, rawTrace: readonly unknown[]): string {
-    const trace = (project === undefined ? rawTrace : project(rawTrace)) as readonly unknown[];
+    const trace = (projecting ? projectTrace(rawTrace) : rawTrace) as readonly unknown[];
     let errorString: string;
     if (kIsNodeError in error) {
       const { name, code, message } = error as unknown as Record<string, unknown>;
@@ -104,6 +110,13 @@ function createOwner(): StackHookOwner {
     'internalPrepareStackTrace',
     "'use strict'; return function ErrorPrepareStackTrace(error, trace) {\n  return internalPrepareStackTrace(error, trace);\n}",
   )(defaultPrepareStackTrace) as StackHook;
+  const defaultSlot: PropertyDescriptor = {
+    __proto__: null,
+    writable: true,
+    enumerable: false,
+    configurable: true,
+    value: ErrorPrepareStackTrace,
+  } as PropertyDescriptor;
 
   // --- ADR-0450: the accessor an offset script installs ---
   /** Unwrapped value the guest last assigned (`undefined`: the default). */
@@ -129,7 +142,7 @@ function createOwner(): StackHookOwner {
     let wrapper = wrapperOf.get(hook);
     if (!wrapper) {
       wrapper = function prepareStackTrace(this: unknown, error: unknown, trace: unknown) {
-        return apply(hook, this, [error, project === undefined ? trace : project(trace)]);
+        return apply(hook, this, [error, projecting ? projectTrace(trace) : trace]);
       };
       wrapperOf.set(hook, wrapper);
       hookOf.set(wrapper, hook);
@@ -141,13 +154,28 @@ function createOwner(): StackHookOwner {
     format: defaultPrepareStackTrace,
     install() {
       if (getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace') !== undefined) return;
-      defineProperty(ErrorCtor, 'prepareStackTrace', {
-        __proto__: null,
-        writable: true,
-        enumerable: false,
-        configurable: true,
-        value: ErrorPrepareStackTrace,
-      } as PropertyDescriptor);
+      // Node's key order: `captureStackTrace, prepareStackTrace, isError, stackTraceLimit`.
+      const after = ['isError', 'stackTraceLimit']
+        .map((key) => [key, getOwnPropertyDescriptor(ErrorCtor, key)] as const)
+        .filter(([, d]) => d?.configurable === true);
+      for (const [key] of after) deleteProperty(ErrorCtor, key);
+      defineProperty(ErrorCtor, 'prepareStackTrace', defaultSlot);
+      for (const [key, d] of after) defineProperty(ErrorCtor, key, d as PropertyDescriptor);
+      realmOwned = true;
+    },
+    // Node formats a Node error with its default when the slot holds no function; here V8's
+    // header is fixed at construction, so the default formats it now (a copy calls this).
+    settle(error) {
+      if (!realmOwned) return;
+      const slot = getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace');
+      if (slot !== undefined && slot.configurable !== true) return;
+      if (!defineProperty(ErrorCtor, 'prepareStackTrace', defaultSlot)) return;
+      try {
+        void (error as { stack?: unknown }).stack;
+      } finally {
+        if (slot === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
+        else defineProperty(ErrorCtor, 'prepareStackTrace', slot);
+      }
     },
     read: () => (isAccessorInstalled() ? assigned : ErrorCtor.prepareStackTrace),
     write(value) {
@@ -155,10 +183,10 @@ function createOwner(): StackHookOwner {
         assigned = value;
         return;
       }
-      if (value === undefined) Reflect.deleteProperty(ErrorCtor, 'prepareStackTrace');
+      if (value === undefined) deleteProperty(ErrorCtor, 'prepareStackTrace');
       else ErrorCtor.prepareStackTrace = value;
     },
-    installProjection(projection) {
+    installProjection() {
       if (isAccessorInstalled()) return true;
       const current = unwrap(ErrorCtor.prepareStackTrace);
       const installed = defineProperty(ErrorCtor, 'prepareStackTrace', {
@@ -169,7 +197,7 @@ function createOwner(): StackHookOwner {
       });
       if (!installed) return false;
       assigned = current;
-      project = projection;
+      projecting = true;
       return true;
     },
   };

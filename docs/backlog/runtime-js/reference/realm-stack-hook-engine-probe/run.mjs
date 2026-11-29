@@ -1,8 +1,13 @@
 // usage (from the repo root): node docs/backlog/runtime-js/reference/realm-stack-hook-engine-probe/run.mjs <chromium-108 executable>
-// Prints one JSON row per browser (the given binary, then Playwright's own Chromium): page and worker.
+// Prints one JSON row for this Node (reference: Node's own callback, not bare V8), then one per
+// browser (the given binary, then Playwright's own Chromium): page and worker.
 import { readFileSync } from 'node:fs';
+import { runInThisContext } from 'node:vm';
 import { chromium } from '@playwright/test';
-const code = readFileSync(new URL('./probe.js', import.meta.url), 'utf8');
+const code = readFileSync(new URL('./probe.js', import.meta.url), 'utf8')
+  .trim()
+  .replace(/;$/u, '');
+console.log(JSON.stringify({ version: `node ${process.version}`, page: runInThisContext(code) }));
 for (const executablePath of [process.argv[2], undefined]) {
   const browser = await chromium.launch(executablePath ? { executablePath } : {});
   const page = await browser.newPage();

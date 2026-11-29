@@ -57,31 +57,58 @@ receiver `Error` (isolate rows `hook-at-construct`, `capture-hook`; Chromium
    `ErrorPrepareStackTrace` (writable, non-enumerable, configurable; strict;
    Node's source text, made by `Function` so no bundler renames it), which
    calls Node's `defaultPrepareStackTrace` over intrinsics captured at load. No
-   source-map branch (`internalPrepareStackTrace` is the default).
+   source-map branch (`internalPrepareStackTrace` is the default). `Error`'s
+   own keys keep Node's order (`captureStackTrace, prepareStackTrace, isError,
+   stackTraceLimit`: the two after it are re-defined behind it at install).
 2. **Seams.** Called before guest code in `installNodeRuntime` (every kernel
    Node worker: Workbench children, no-COI children, worker_threads), the
    no-COI toolchain owner (runs `node` in place), the REPL `worker-entry.ts`
    and the isolate guest `setUp`. A realm that already has the slot (Node's:
    the in-process host) keeps it. A realm reused for in-place `node` processes
-   restores `Error.prepareStackTrace` / `Error.stackTraceLimit` as each ends
-   (`captureNodeProcessGlobals`): Node starts each process with its default.
+   restores a changed `Error.prepareStackTrace` / `Error.stackTraceLimit` as
+   each ends (`captureNodeProcessGlobals`): Node starts each process with its
+   default. An unchanged slot is left (a frozen `Error` still exits 0); a
+   changed one that cannot go back never replaces the program's own result:
+   the command reports its status and exit code with `requiresTermination`,
+   and the host runs the next command in a new realm (review round 1, S2).
 3. **One `kIsNodeError` per realm**: `@riftydev/io/errors` (no imports, so a
    copy evaluated before the runtime can take it). Realm-wide: the owner and
    the symbol are published once per realm in non-enumerable `Symbol.for`
    slots on `globalThis` (`rifty.runtime-js.error-stack-hook.v1`,
    `rifty.io.kIsNodeError.v1`; precedent `sandbox-toolchain-realm.ts`); a later
-   module copy delegates. Every rifty copy of Node's
+   module copy delegates. The published owner is frozen and takes no
+   caller-supplied code (the projection is the module's own), so a guest
+   holding the key can do nothing `Error` and `vm` do not already allow
+   (review round 1, N1). `@riftydev/io/errors` is a declared `exports`
+   subpath, not the index: node-encoding is evaluated before the runtime at
+   guest-bundle load and io's index needs `TextEncoder` then (measured: the
+   guest failed `NodeTextEncoder is not a constructor`); `check:arch` resolves
+   cross-package imports through `exports` only. Every rifty copy of Node's
    error classes defines its `kIsNodeError` with it (url-legacy, node-encoding,
    node-blob; node-blob's `nodeStack` removed). A generated `errors.js` takes
    it through its bindings in place of its own `Symbol('kIsNodeError')` (one
    shared generator step once `node-sources.mjs` lands); its carrier rows red
-   otherwise.
+   otherwise. **Fallback** (review round 1, S1): with no function in the slot
+   Node still formats its errors with its default; V8 without Node's callback
+   keeps a header fixed at construction. Every copy calls
+   `settleNodeErrorStack(error)` (`@riftydev/io/errors`) where Node's code
+   fixes frames — a NodeError constructor's end, after `Error.captureStackTrace`
+   — which, only when the slot holds no function, borrows the slot for the
+   realm default for one `stack` read and restores it as found. The header is
+   Node's, fixed at that point (Node: on first read); main had it right for
+   Blob only. The same shared generator step adds the call to a generated
+   `errors.js` (its NodeError constructors; its `ErrorCaptureStackTrace`
+   primordial through the bindings).
 4. **One owner.** The module holds the default, the slot API
    (`readPrepareStackTrace` / `writePrepareStackTrace`, ADR-0136 window) and
-   ADR-0450's accessor (`installStackProjection(projectTrace)`). The
+   ADR-0450's accessor (`installStackProjection()`). The
    accessor's default read back is the realm default itself; the default
    projects offset CallSites once an offset script ran. The window's
    no-function fallback is the realm default (Node's), not a second formatter.
+   Two writers outside it restore by descriptor and compose with it: the `vm`
+   own-`sourceURL` probe (`builtins/vm/own-source-url.ts`: borrows the slot and
+   `stackTraceLimit` for one probe error, it needs V8's own rendering) and the
+   per-process restore (`internal/node-process-globals.ts`).
 5. **Proof**: ADR-0571's `node <file>` carrier, rows
    `tests/browser-unit/fixtures/stack-hook-programs.ts`, three hosts vs live
    Node; every non-Node row pinned in `node-file-pins.json`.

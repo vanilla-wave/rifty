@@ -1,4 +1,4 @@
-import { kIsNodeError } from '@riftydev/io/errors';
+import { kIsNodeError, settleNodeErrorStack } from '@riftydev/io/errors';
 import { setImmediate } from '@riftydev/runtime-js/builtins/timers';
 /**
  * Inputs of Node v24.16.0's generated `internal/webidl`/`blob`/`file` (ADR-0578 §2–§4):
@@ -130,6 +130,7 @@ function nodeError(Base: ErrorBase, key: string, message: Message, formatted: bo
           writable: true,
           configurable: true,
         });
+      settleNodeErrorStack(this);
     }
     // Node: «a workaround for wpt tests that expect that the error constructor has a `name`
     // property of the base class». A class cannot name an accessor `constructor`.
@@ -325,6 +326,7 @@ function validateDictionary(value: unknown, name: string): void {
     ) => Error;
     const error = new Err(name, 'a dictionary', value);
     captureStackTrace(error, validateDictionary);
+    settleNodeErrorStack(error);
     throw error;
   }
 }

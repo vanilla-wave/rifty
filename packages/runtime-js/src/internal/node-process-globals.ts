@@ -20,11 +20,18 @@ const ErrorPrimordial = Error;
  * guest code: rifty's console `require` mirror is hidden (a Node process has no
  * global `require`); an eval's bindings and the process's `Error.prepareStackTrace` /
  * `Error.stackTraceLimit` (ADR-0581: each Node process starts with the default) end
- * with the process. The restore puts
- * the realm back (a guest value survives) and names a binding it could not
- * return (a guest made it non-configurable), else null.
+ * with the process. The restore puts the realm back (a guest value survives):
+ * `unrestored` names a binding it could not return (a guest made it
+ * non-configurable); `retire` says an Error slot changed and could not be put
+ * back (a frozen `Error`): the program's own result stands, the realm must not
+ * serve the next process.
  */
-export function captureNodeProcessGlobals(evaluates: boolean): () => string | null {
+export interface NodeProcessGlobalsRestore {
+  readonly unrestored: string | null;
+  readonly retire: boolean;
+}
+
+export function captureNodeProcessGlobals(evaluates: boolean): () => NodeProcessGlobalsRestore {
   const consoleRequire = readRuntimeGlobal('require');
   const mirror = reflectGetOwnPropertyDescriptorPrimordial(globalThis, 'require');
   const hidden =
@@ -41,12 +48,15 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => string | nu
   );
   return () => {
     let unrestored: string | null = null;
+    let retire = false;
     for (const [key, descriptor] of errorSlots) {
+      const now = reflectGetOwnPropertyDescriptorPrimordial(ErrorPrimordial, key);
+      if (sameDescriptor(now, descriptor)) continue;
       const restored =
         descriptor === undefined
           ? reflectDeletePropertyPrimordial(ErrorPrimordial, key)
           : reflectDefinePropertyPrimordial(ErrorPrimordial, key, descriptor);
-      if (!restored) unrestored ??= `Error.${key}`;
+      if (!restored) retire = true;
     }
     for (const [key, descriptor] of prior) {
       const restored =
@@ -62,6 +72,12 @@ export function captureNodeProcessGlobals(evaluates: boolean): () => string | nu
       !reflectDefinePropertyPrimordial(globalThis, 'require', mirror)
     )
       unrestored ??= 'require';
-    return unrestored;
+    return { unrestored, retire };
   };
+}
+
+/** Same value (or accessors): a frozen but unchanged slot needs no restore. */
+function sameDescriptor(a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) {
+  if (a === undefined || b === undefined) return a === b;
+  return a.value === b.value && a.get === b.get && a.set === b.set;
 }

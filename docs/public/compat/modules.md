@@ -258,16 +258,18 @@ opt-in; supersedes ADR-0138, which had recorded the rewrite direct-eval leak as 
 
 #### `Error.prepareStackTrace` and `stack` text (ADR-0581)
 
-Every realm rifty creates (isolate guest, kernel Node workers incl. worker_threads, the REPL worker); the in-process host is Node's own realm. Carrier: `tests/browser-unit/fixtures/stack-hook-programs.ts` vs live Node v24.16.0 on the COI Workbench, the no-COI SDK and the isolate guest (pins: `node-file-pins.json`).
+Every realm rifty creates (isolate guest, kernel Node workers incl. worker_threads and no-COI children, the no-COI toolchain owner that runs `node` in place, the REPL worker); the in-process host is Node's own realm. Carrier: `tests/browser-unit/fixtures/stack-hook-programs.ts` vs live Node v24.16.0 on the COI Workbench, the no-COI SDK and the isolate guest (pins: `node-file-pins.json`).
 
 | Behavior | Status | Notes |
 |---|---|---|
-| Default `Error.prepareStackTrace` | ✅ | Node's `ErrorPrepareStackTrace`: data property (writable, non-enumerable, configurable), strict, length 2, Node's source text; `Error.prepareStackTrace(err, callSites)` = the stack with Node's header |
+| Default `Error.prepareStackTrace` | ✅ | Node's `ErrorPrepareStackTrace`: data property (writable, non-enumerable, configurable), strict, length 2, Node's source text, in Node's key order of `Error`; `Error.prepareStackTrace(err, callSites)` = the stack with Node's header. A reused no-COI realm gives each in-place `node` process Node's starting slot; a guest that changed it and froze `Error` keeps its exit status, the realm is replaced for the next command |
 | Stack header read on first `stack` read | ✅ | `name`/`message` set after `super()` or before the first read appear, fixed after it; `Error.captureStackTrace(obj)`; `Error.prototype.toString` / an own `toString` ignored |
 | `Name [CODE]: message` header of Node's errors | ✅ | Errors of rifty's copies of Node's sources (`url`, the isolate's `TextDecoder` / `Blob`) carry the realm's one `kIsNodeError`. Hand-written rifty errors keep `TypeError: …` (isolate-host.md "Node errors rifty throws") |
 | A guest hook: assign, chain to the default, restore | ✅ | Read back as assigned, receiver `Error`, CallSites, throws propagate; stackback@0.0.2 |
-| `delete Error.prepareStackTrace`, or a non-function in it | ❌ | Before any offset script: V8's own format until a function is assigned again, no `[CODE]`, header fixed at construction (Chromium 108 reads it late) (Node: its default keeps formatting). After one: Node's default formats; the read-back is the ADR-0450 row above |
+| `delete Error.prepareStackTrace`, or a non-function in it | ❌ | Node's default keeps formatting. rifty: errors of its copies of Node's sources keep Node's header (`TypeError [ERR_INVALID_ARG_TYPE]: …`), fixed when built (Node: on first read); every other error gets V8's own format until a function is assigned again, header fixed at construction (Chromium 108 reads it late). After an offset script a non-function formats with Node's default (read-back: the ADR-0450 row above), while `delete` removes the accessor (as before any offset script) until the next offset script re-installs it (`typeof Error.prepareStackTrace` then `'function'`, Node `'undefined'`) |
 | A bound function or a Proxy as `Error.prepareStackTrace` | ❌ | Not called before any offset script (V8 without Node's callback calls plain functions only): V8's own format |
+| A getter as `Error.prepareStackTrace` | ❌ | Read once per format (Node twice: creation realm, then main realm); a getter that throws on its second read does not throw |
+| Chromium 108: `Object.getOwnPropertyDescriptor(err, 'stack')` | ❌ | Formats the stack then (V8 10.8; Node and Chromium 148: on the read), so a message set afterwards is missing from the header |
 | `vm` contexts of the no-COI rewrite engine (ADR-0383) | ❌ | Share the host's `Error`: `typeof Error.prepareStackTrace` is `'function'` in a new context and a context's assignment is the host's (Node: `'undefined'`, local) |
 | Source-map branch of the default (`--enable-source-maps`, `process.setSourceMapsEnabled`, `module.setSourceMapsSupport`) | ❌ | The default never maps frames; the two functions are absent (`TypeError: … is not a function`), tracked in `backlog/runtime-js/process-module-loader-surface` |
 

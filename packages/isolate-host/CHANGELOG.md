@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Node's errors keep `Name [CODE]: message` after `delete Error.prepareStackTrace` (see `@riftydev/isolate-guest`); a fatal error whose `message` getter throws prints Node's `--trace-uncaught` hint only.
 - `err.stack` and the fatal report name an error as Node does (ADR-0581, see `@riftydev/isolate-guest`): a message set after `super()` (fatal report `E [Error]: late`, was `E [Error]`), one reassigned before the stack was read (`Error: new`, was `Error: old`), `TypeError [ERR_INVALID_ARG_TYPE]: …` for `url`/`TextDecoder`/`Blob` errors (was `TypeError`).
 - Guest fs callbacks and `fs.promises` complete in their own loop turn, as in Node: a loop of fs calls lets timers run (was 0 ticks), `setImmediate` is a host turn, not a 1 ms timer (`@riftydev/isolate-guest`, `@riftydev/runtime-js`). Tests: `tests/fs-io-turn.test.ts` against live Node.
 - Tests only: `protocol.test.ts` «accepted output is copied» judges by the live holders of bytes the pending call added (`Uint8Array` incl. `Buffer`, `DataView`, `ArrayBuffer`; `v8.queryObjects`; product 3, a consumer keeping one holder per frame ≥ 65538; bound 64), not a post-`gc()` heap-size delta: that delta also depends on heap state outside the property (V8 code, lazily freed backing stores), and its floor `≥ 0` red on CI twice (−0.37, −0.047 MiB; neither fully explained, −0.05 reproduced under CPU saturation).

@@ -9,7 +9,7 @@
  * runtime: everything here is captured at load; `inspect` and the
  * `ERR_INVALID_ARG_TYPE` message are the runtime's, bound by the entry.
  */
-import { kIsNodeError } from '@riftydev/io/errors';
+import { kIsNodeError, settleNodeErrorStack } from '@riftydev/io/errors';
 import loadExodusTextDecoder from './exodus-bytes/generated/text-decoder.js';
 import { notImplemented } from './loud.ts';
 import createNodeEncoding from './node-encoding/generated/encoding.js';
@@ -140,6 +140,7 @@ function nodeError(Base: ErrorConstructor, key: string, message: string) {
     code = key;
     constructor(arg: unknown) {
       super(`${pre}${arg}${post}`);
+      settleNodeErrorStack(this);
     }
     // biome-ignore lint/complexity/useLiteralKeys: a class cannot name an accessor `constructor` otherwise.
     override get ['constructor']() {
@@ -165,6 +166,7 @@ function nodeErrorFn(Base: ErrorConstructor, key: string, message: Message) {
         writable: true,
         configurable: true,
       });
+      settleNodeErrorStack(this);
     }
     // biome-ignore lint/complexity/useLiteralKeys: see nodeError
     override get ['constructor']() {

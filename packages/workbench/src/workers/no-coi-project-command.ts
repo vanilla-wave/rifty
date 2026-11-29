@@ -77,6 +77,7 @@ export async function runNoCoiProjectCommand(
   hooks: CommandHooks,
 ): Promise<ToolchainCommandResult> {
   let requiresTermination = false;
+  let retireRealm = false;
   let failed = false;
   let failure: unknown;
   let registryFailure: unknown;
@@ -210,7 +211,11 @@ export async function runNoCoiProjectCommand(
       (exitCode) => ({ ok: true as const, exitCode }),
       (error: unknown) => ({ ok: false as const, error }),
     );
-    const unrestored = requiresTermination ? null : restoreGlobals();
+    const restored = requiresTermination ? null : restoreGlobals();
+    // A changed Error slot that cannot go back (a frozen `Error`): the program's status
+    // stands; the realm is retired after this command (ADR-0581).
+    if (restored?.retire === true) retireRealm = true;
+    const unrestored = restored?.unrestored ?? null;
     if (unrestored !== null) {
       // A non-configurable binding or non-extensible globalThis: only a new realm returns it.
       requiresTermination = true;
@@ -372,5 +377,6 @@ export async function runNoCoiProjectCommand(
     exitCode,
     effects: { applied: hooks.effects(), persistence },
     ...(failed ? { error: serializeError(failure) } : {}),
+    ...(retireRealm ? { requiresTermination: true } : {}),
   };
 }

@@ -49,6 +49,7 @@ export const stackHookPrograms: readonly NodeFileProgram[] = [
   program(
     'stack-default-hook',
     `row('desc', desc);
+row('error-own-keys', () => Object.getOwnPropertyNames(Error));
 row('typeof', () => typeof Error.prepareStackTrace);
 row('proto', () => Object.getPrototypeOf(Error.prepareStackTrace) === Function.prototype);
 row('own-keys', () => Reflect.ownKeys(Error.prepareStackTrace).map(String));
@@ -147,6 +148,8 @@ row('assign-read-back', () => { const f = () => 'f'; Error.prepareStackTrace = f
 row('null-read-back', () => { Error.prepareStackTrace = null; try { return [Error.prepareStackTrace === null, typeof Error.prepareStackTrace, head(new Late().stack)]; } finally { Error.prepareStackTrace = P0; } });
 row('chain-node-error', () => { const prev = Error.prepareStackTrace; Error.prepareStackTrace = (e, s) => 'W:' + prev(e, s); try { try { require('url').format(1); } catch (e) { return head(e.stack); } } finally { Error.prepareStackTrace = prev; } });
 row('restore', () => [Error.prepareStackTrace === P0, desc()]);
+row('deleted', () => { delete Error.prepareStackTrace; let n; try { require('url').format(1); } catch (e) { n = head(e.stack); } return [head(new Late().stack), n, typeof Error.prepareStackTrace]; });
+row('deleted-then-offset-script', () => { require('vm').runInThisContext('0', { filename: '/offset2.js', lineOffset: 1 }); return [typeof Error.prepareStackTrace, head(new Late().stack)]; });
 `,
   ),
   program(
@@ -211,6 +214,26 @@ row('read-in-main', () => head(vm.runInNewContext('class E extends Error { const
 row('main-hook', () => { const e = vm.runInNewContext('new Error("x")'); Error.prepareStackTrace = () => 'main'; try { return e.stack; } finally { Error.prepareStackTrace = P0; } });
 `,
   ),
+  program(
+    // Node's errors when the slot holds no function: Node formats them with its default.
+    'stack-hook-fallback-node-errors',
+    `const headers = () => {
+  const caught = (fn) => { try { fn(); } catch (e) { return head(e.stack); } };
+  return [caught(() => require('url').format(1)), caught(() => new Blob([], { endings: 'bad' })), caught(() => new TextDecoder('utf8', 1)), caught(() => new TextDecoder('nope'))];
+};
+row('deleted', () => { delete Error.prepareStackTrace; try { return headers(); } finally { Object.defineProperty(Error, 'prepareStackTrace', { value: P0, writable: true, configurable: true, enumerable: false }); } });
+row('non-function', () => { Error.prepareStackTrace = 1; try { return headers(); } finally { Error.prepareStackTrace = P0; } });
+row('undefined', () => { Error.prepareStackTrace = undefined; try { return headers(); } finally { Error.prepareStackTrace = P0; } });
+row('restored', () => [Error.prepareStackTrace === P0, headers()]);
+`,
+  ),
+  program(
+    // A getter in the slot: Node's callback reads it twice per format, V8 once.
+    'stack-hook-getter',
+    `row('reads', () => { let n = 0; Object.defineProperty(Error, 'prepareStackTrace', { get() { n++; return P0; }, configurable: true }); try { new Error('x').stack; return n; } finally { Object.defineProperty(Error, 'prepareStackTrace', { value: P0, writable: true, configurable: true, enumerable: false }); } });
+row('throws-on-second-read', () => { let n = 0; Object.defineProperty(Error, 'prepareStackTrace', { get() { if (++n === 2) throw new RangeError('second'); return P0; }, configurable: true }); try { return head(new Error('x').stack); } catch (e) { return 'THROW ' + e.message; } finally { Object.defineProperty(Error, 'prepareStackTrace', { value: P0, writable: true, configurable: true, enumerable: false }); } });
+`,
+  ),
   {
     // ESM with an inline source map: rifty's ADR-0136 window holds the slot while it evaluates.
     name: 'stack-esm-source-map-window',
@@ -249,8 +272,58 @@ export const stackHookFatalPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
+    name: 'throw-message-getter-throws',
+    files: {
+      'main.js':
+        "const error = new Error('a');\nObject.defineProperty(error, 'message', { get() { throw new Error('getter'); } });\nthrow error;\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    name: 'reject-late-message',
+    files: {
+      'main.js':
+        "class E extends Error {\n  constructor() {\n    super();\n    this.message = 'late';\n  }\n}\nPromise.reject(new E());\n",
+    },
+    argv: ['main.js'],
+  },
+  {
     name: 'throw-node-error',
     files: { 'main.js': "require('url').format(1);\n" },
     argv: ['main.js'],
   },
+];
+
+/**
+ * Last in every carrier: on the no-COI SDK one reused realm runs the programs in turn
+ * (review round 1, S2). A frozen `Error` that changed retires the realm; the next
+ * process starts with Node's default; an unchanged frozen `Error` stays (as on main).
+ */
+export const stackHookRealmPrograms: readonly NodeFileProgram[] = [
+  program(
+    'stack-hook-then-frozen-error',
+    `Error.prepareStackTrace = (e, s) => 'guest:' + P0(e, s);
+Object.freeze(Error);
+row('frozen', () => [Object.isFrozen(Error), head(new Late().stack)]);
+`,
+  ),
+  program(
+    'stack-after-retired-realm',
+    `row('desc', desc);
+row('late-message', () => head(new Late().stack));
+row('frozen', () => Object.isFrozen(Error));
+`,
+  ),
+  program(
+    'stack-error-prevent-extensions',
+    `Object.preventExtensions(Error);
+row('extensible', () => [Object.isExtensible(Error), head(new Late().stack)]);
+`,
+  ),
+  program(
+    'stack-frozen-error',
+    `Object.freeze(Error);
+row('frozen', () => [Object.isFrozen(Error), head(new Late().stack)]);
+`,
+  ),
 ];

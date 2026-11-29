@@ -1,5 +1,6 @@
 # Changelog
 
+- A no-COI `node` command that changed `Error.prepareStackTrace` and froze `Error` reports its own status and exit code; the realm is replaced for the next command (`requiresTermination`). Freezing `Error` without changing the slot no longer needs a restore.
 - The no-COI toolchain owner realm, where `node` runs in place, starts with Node's default `Error.prepareStackTrace` (ADR-0581), and each in-place process ends with it restored.
 - The dependency snapshot tar reader moved to `@riftydev/npm-client` (internal), shared with `@riftydev/isolate-host`; same acceptance and messages.
 - `OwnerVfsAuthorityImpl`, `createNoCoiProjectFs`, `InstallClaimFs` and `ProjectTerminalFsSync` serve `readFileRangeSync` (ADR-0576): forwarded, the owner wrappers copy the range only (were whole-file `.slice()` per fd read). `SyncMirrorVfs.openReadable` reads only its window, one snapshot at open as before, with no copy of its own; it validates its window as `MemoryVfs`/`OpfsVfs` (`chunkSize: 0`, `start > end`, a negative or fractional `start`/`end` are `RangeError`s; were an empty stream or `TypeError`).
