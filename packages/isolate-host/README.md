@@ -97,8 +97,8 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
   sampled while idle (once more after the last isolate is disposed), never above
   the ceiling those calls ran under. A call's own request counts against its own
   allowance. A request line still arriving counts against no call until it is
-  whole: the worker holds it as the bytes read and leaves exactly those out (all
-  but the line's first 64 KiB read).
+  whole: the worker holds it as the bytes read and leaves exactly those out (it also
+  keeps, uncounted, at most 64 KiB of the previous line's last read). Exception: memory a finished call took past its ceiling within its last 25 ms sample is charged to the next call (the base is clamped to that ceiling: a computable bound, manager decision 2026-11-29, over a window not reached in real time).
 
 B is above 256 MiB only on a worker that has retired (idle above 256 MiB, judged on
 the same RSS read): it takes no new call, runs the calls already placed on it (at
@@ -109,8 +109,11 @@ ends. So one worker's RSS stays below
 
 - A: as above, for the busy period in which it retired, if it did.
 - R: 0, or for a retired worker the sum of `memoryLimitMb` of those up to 4 calls.
-- Q: the request line it is receiving, if any (a sandbox run's: its state as base64,
-  4/3 of the state's bytes).
+- Q: the request line it is receiving or parsing, up to 5 × its size (a sandbox run's
+  line: its state as base64, 4/3 of the state's bytes). While a line is parsed, its
+  bytes, their join, the decoded text and the parsed request are alive at once, in
+  one synchronous turn no sample sees. Measured here (linux-x64): 4.3–5.0 × for 64–256
+  MiB lines, over the worker's RSS before the line, its call's start included.
 - S: what a guest allocates within one 25 ms sample. Measured here (linux-x64): up to
   216 MiB over a 448 MiB ceiling (wasm growing 10 MiB per ms); `limits.test.ts` bounds
   the peak at 2 × the ceiling.
@@ -342,7 +345,7 @@ await sandbox.destroy();
   Pass a lower `memoryLimitMb` only with that in mind. The workers' RSS ceiling follows the limits
   (B + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB for one run at 503,
   6 292 MiB + Q + S for a full worker of four, a retired one 256 + 3 × (4 + 4) × 503 =
-  12 328 MiB + Q + S (Q at the cap: ~146 MB; §API); measured worker RSS 1.0–1.35 GiB per run,
+  12 328 MiB + Q + S (Q at the cap: up to 5 × a ~146 MB line; §API); measured worker RSS 1.0–1.35 GiB per run,
   ~2.0 GiB near the cap. A run's own request, its state included, counts against its own allowance.
 - **Not kept.** `snapshot()` of a sandbox over a template and `createSandbox({ template, snapshot })`
   throw `NotImplementedError('isolate-host.sandbox-template-snapshot')`: a turn's sandbox is
