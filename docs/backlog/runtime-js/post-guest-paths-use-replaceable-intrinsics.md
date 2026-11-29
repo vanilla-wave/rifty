@@ -104,3 +104,17 @@ Its label too (PR #459 review S2): it normalizes the label it is given with the 
 `packages/isolate-host/tests/text-decoder.test.ts` («intrinsics a guest replaces»). The guest's own
 single-byte path reads `%TypedArray%.from` captured at load (same test, equal to Node).
 
+rifty's `util.inspect` (`packages/runtime-js/src/repl/inspect.ts`, PR #482 review round 1, S3):
+the path Node's `events` reaches — `inspect(value, { depth: -1 })` of an emitter or listener (the
+MaxListeners warning, `ERR_INVALID_ARG_TYPE`) — reads intrinsics captured at load: the type
+dispatch, `formatObject`, the circular bookkeeping, and the active-process lookup
+(`process-bootstrap-identity.ts` `WeakMap` reads). Parity `events/inspect-intrinsics-replaced`. The
+rest reads live: `quoteString` (`String.prototype.{slice,includes,codePointAt,toString,padStart,
+toUpperCase}`, string iteration), `formatBuffer` (`Object.keys`, `Array.prototype.{filter,map,
+join}`, `RegExp.prototype.test`, `Math.min`), `formatArray` (`Object.keys`,
+`Object.getOwnPropertySymbols`, `Array.prototype.{push,join}`, `WeakSet` methods), `formatMap`/
+`formatSet` (`Map`/`Set` iteration, `size`, `Array.prototype.{push,join}`), `formatError` (`stack`,
+`name`, `message` read on the value), `formatArgs` and `formatNodeEvalRejectedReason`. Reached
+from `events` by `ERR_UNHANDLED_ERROR`'s full-depth `inspect(er)` (`emit('error', 'str')` and the
+like), and from `console.log` and `util.format`.
+

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tests only: unit E's isolate rows also replay `events/intrinsics-reached`, `process-util-replaced`, `inspect-intrinsics-replaced`, `emitter-constructor-names` and the `object-prototype-polluted` row (`fixtures/node-events-rows/`), and pin declared rows (`DECLARED_ROWS`); `egress-modules.test.ts`'s null-prototype rows are strict now (rifty's inspect prints Node's prefix).
 - Node v24.16.0's own `test-event-emitter-*`/`test-events-*` (36 files) run as a carrier (`tests/node-events-suite.test.ts`): 28 of 34 run equal live Node, 6 declared, 2 not run; unit E's programs, Node's `EventTarget` statics and the error-event fatal block (`tests/node-events-rows.test.ts`). `abort-event-target.test.ts`: the `events.on`/`getEventListeners`/`setMaxListeners` rows are Node's now.
 - Guest `fs.readFile`/`writeFile`/`appendFile` and `fs.promises` forms ignore `signal` (as on every host; compat `fs.md` ❌, Acceptance 5a: PR #492): `abort-event-target.test.ts` pins it, Node's line beside rifty's (`fs-signal-ignored-program.ts`).
 - Guest `AbortController`/`AbortSignal`/`EventTarget`/`Event`/`CustomEvent` as Node v24.16.0's (ADR-0579; see `@riftydev/isolate-guest`): a `signal` option no longer stops at `isolate-host.AbortController`; `events.addAbortListener`/`events.once` resist an earlier `stopImmediatePropagation()` as Node's (`tests/abort-event-target.test.ts`, `tests/wpt-dom.test.ts`). Tests only: the shared WPT harness compares a file's process warnings (`{ stderr: true }`).

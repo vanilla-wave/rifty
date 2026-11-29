@@ -33,3 +33,11 @@ formatter): `new StringDecoder(Object.create(null))` and `readable.setEncoding(O
 ## Challenge
 
 challenge: 2026-11-24 — none yet (factual capture, unit distribution/isolate-host-egress-modules-load)
+
+2026-11-29, PR #482 (review round 1): a plain null-prototype object (and one without a
+`constructor` anywhere on its chain) prints `[Object: null prototype] {…}`, and
+`[Object: null prototype]` past `depth`, as Node's: `http.validateHeaderName(Object.create(null))`
+and the nested form now equal Node (`egress-modules.test.ts` moved them to the strict rows), and so
+does `ERR_INVALID_ARG_TYPE` of a null-prototype listener (parity `events/process-util-replaced`).
+The boxed primitives, an `Error`'s own props and the long strings stay.
+

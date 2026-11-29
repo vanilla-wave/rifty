@@ -26,6 +26,11 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    upstream order under a narrowed `primordials` header, a prelude and `module.exports` of the
    names read; every other id a binding; bound ids, internalBinding ids and host globals checked).
    Steps of `node-sources.mjs` as PR #472. Third-party manifest entry `packages/io/src/events/generated`.
+   The loader is Node's `BuiltinModule.compileForInternalLoader`: a module `loading`/`loaded`
+   returns its exports; one whose evaluation threw is evaluated again on the next `require`.
+   esbuild's injected `__name` gets a null-prototype descriptor over the `defineProperty` captured
+   at io load (any other injected helper is drift); the slicer refuses a top-level statement that
+   completes a taken binding in a form it does not keep (`ObjectFreeze(x)`).
 2. **Printed with `keepNames`, not minified** (the manager's decision on fork 1, recorded as the
    manager's; (A) vs (B) is the user's). A consumer's minifier then renames identifiers but every
    function keeps Node's `name` (`__name`): measured on the packed SDK consumer
@@ -36,10 +41,18 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    parameters are named apart from Node's wrapper (`setProcess`, …), and io binds its export under
    `NodeEventEmitter`, so a bundle does not rename `function EventEmitter`.
 3. **Bindings** (`packages/io/src/events/bindings.ts`), nothing else hand-written:
-   - `primordials` (`events/primordials.ts`): Node's `per_context/primordials.js` rules
-     (`getNewKey`, the copy loops, `makeSafe`) over only the globals the 52 names start with;
-     `name`/`length` equal live Node's (test). `SymbolDispose` on an engine without
-     `Symbol.dispose` (Chromium 108): `Symbol.for('nodejs.dispose')`, Node v20's rule.
+   - `primordials`: Node's own `lib/internal/per_context/primordials.js`, vendored, pinned,
+     generated unedited in its per-context wrapper (`generate-node-primordials.mjs`,
+     `check:node-primordials-drift`; manifest entry `packages/io/src/primordials/generated`), run
+     once per realm when io evaluates, before guest code — io's shared module
+     (`primordials/node-primordials.ts`) for every Node-source set of io; PR #471's stream core
+     takes the same object (an import change; its wrapper is the same). The events set receives
+     that object (identity test) and its keys/`name`/`length` equal Node's own
+     (`--no-node-snapshot`; +`ErrorPrepareStackTrace`, which Node's bootstrap installs after its
+     build). The one addition: on an engine without `Symbol.dispose` (Chromium 108)
+     `SymbolDispose = Symbol.for('nodejs.dispose')` (Node v20's rule) is seeded before Node's file
+     runs, only when absent. Replaced the hand-built 52-name subset (review round 1, B1: plausible
+     but wrong primordials survived its mutants).
    - `util` (the `internal/util/inspect` prelude): rifty's `inspect`/`format`, captured by
      `bindNodeEventsUtil` when runtime-js registers builtins, before guest code.
    - `process`: the active rifty process at call time (`nextTick`, `emitWarning` read live). A
@@ -52,7 +65,12 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
      after the first read throws). Elsewhere the host's `EventTarget`: `isEventTarget` = its brand,
      fresh `kEvents`/`kResistStopPropagation` (variant A of
      `runtime-js/stream-core-abort-listeners-host-event-target`, the user's open question).
-   A binding swapped for a wrong one turns a test red (`packages/io/tests/node-events-bindings.test.ts`).
+   The table (`BINDING_TABLE`) names each entry's kind — `captured` host value, `registry`
+   module, hand-written `rifty` — and a committed mutation runner
+   (`packages/runtime-js/tests/node-events-binding-mutants.test.ts`, over rifty's real modules)
+   derives each binding's mutants from its kind and the `process` forwards and fails on a
+   survivor (25 killed, 0 survive); io's `node-events-bindings.test.ts` holds identity, the
+   loader and the host-side fallback.
 4. **Internal consumers.** `NodeProcess#removeAllListeners` and `Worker#removeAllListeners` overrides
    (and `worker-reference.ts` `removeAll`) are deleted: they re-applied by hand the `'removeListener'`
    effect Node's file has (ADR-0446 §1, `events-remove-all-listeners-remove-listener-event` kill
@@ -62,8 +80,14 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    a same-realm Worker port close, child stdio after the parent ended. `_maxListeners`
    (`worker_threads-stdio.ts`) is Node's field. The fatal report applies Node's
    `kEnhanceStackBeforeInspector` (`process-lifecycle-events.ts`, `beforeInspector`).
+   `process.constructor.name` is `process` and `http.Server`'s `Server` (the `<Ctor>` a
+   MaxListeners warning prints; `emitter-constructor-names`).
 5. `util.inspect` past `depth` names a collapsed object by its constructor and prints a key-less
-   one whole, as Node's `formatRaw` (the MaxListeners warning reads `inspect(target, {depth: -1})`).
+   one whole, as Node's `formatRaw` (the MaxListeners warning reads `inspect(target, {depth: -1})`);
+   a null-prototype object is `[Object: null prototype]`. That path — the type dispatch,
+   `formatObject`, the circular bookkeeping — reads intrinsics captured at load, so a guest's
+   `globalThis.Promise = …` makes no `addListener` throw; the rest of rifty's inspect reads live
+   (declared, `runtime-js/post-guest-paths-use-replaceable-intrinsics`).
 
 ## Consumer inventory
 
@@ -84,7 +108,8 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
 | host `EventTarget` (`isEventTarget` brand, fresh symbols) | platform-gap; AL, the user's | browser specs' declared rows | AL decided |
 | `util` = rifty's inspect | substitution-environment | parity `util/inspect-depth-collapse-ctor`, carrier | Node's `internal/util/inspect` generated |
 | host-side realm `process`/`util` stand-ins | substitution-environment (no guest) | bindings test | none |
-| `SymbolDispose` = `Symbol.for('nodejs.dispose')` without `Symbol.dispose` | backport (Node v20 `internal/util.js:919`) | `check:es-floor` | floor ≥ Chromium 125 |
+| `SymbolDispose` = `Symbol.for('nodejs.dispose')` seeded on Node's primordials without `Symbol.dispose` | backport (Node v20 `internal/util.js:919`) | `check:es-floor` | floor ≥ Chromium 125 |
+| `process` forwards, active-process lookup (`readBuiltinUncached`, bootstrap `WeakMap` read captured) | substitution-environment (rifty's process is the realm's) | mutation runner, parity `process-util-replaced` | none |
 
 ## Alternatives rejected
 
@@ -108,11 +133,16 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
   regresses from rifty's `Error: Unhandled 'error' event: str` to `Error` + frames +
   `{ code, context }` until that unit lands; host-`EventTarget` reads (AL); `inspect.custom`
   (`runtime-js/util-surface-completions`).
-- A bundler pass that lowers class fields below ES2022 with esbuild (0.21.5, 0.28.0 measured) moves
-  `super()` into Node's `NodeError` `get ["constructor"]()` — a SyntaxError. rifty's Vite configs
-  pre-bundle at es2022 (Vite 5's dev default is es2020); consumers must too
-  (`docs/public/sandbox-support.md`). Kill condition: an esbuild that keeps a computed
-  `"constructor"` key a method, or (A).
+- A bundler pass where esbuild (0.21.5, 0.28.0 measured) lowers class fields below ES2022 moves
+  `super()` into Node's `NodeError` `get ["constructor"]()`: the bundle builds, but loading it
+  throws `SyntaxError: 'super' keyword unexpected here` — at Vite 5.4's default dev pre-bundle
+  target `['es2020','edge88','firefox78','chrome87','safari14']` through Vite's own esbuild 0.21.5
+  and at bare `es2020`/`es2021` (main's io parses at all of these); `chrome87`/`90`/`108`,
+  `safari16`, `es2022` parse. Through esbuild 0.28.0, Vite's list or `safari14` already fails at
+  build on destructuring (56 errors; main 15). rifty's Vite configs pre-bundle at es2022 and
+  consumers must too (`docs/public/sandbox-support.md`;
+  `reference/events-node-source/esbuild-constructor-getter/targets-2026-11-29.txt`). Kill
+  condition: an esbuild that keeps a computed `"constructor"` key a method, or (A).
 - One more copy of Node's error classes beside url-legacy's, node-blob's, PR #472's (8a adds
   another): a value check across them compares `code`, not class identity.
 - Re-pin of Node: rerun the generator, the carrier, the parity cases.

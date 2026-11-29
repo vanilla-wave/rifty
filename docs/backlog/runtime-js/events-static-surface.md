@@ -112,19 +112,47 @@ resolved here:
    third-party manifest entry ships Node's notice. → I1
 2. **Bindings repeat Node's.** Every `require(id)`/`internalBinding(id)` outside the set is bound
    by exact id, an unknown one throws by name; the bound ids/members and the prelude names equal
-   the generator's `BINDINGS`/prelude (test). `primordials`: each name the set reads, built as
-   `per_context/primordials.js` builds it, `name`/`length` equal live Node's
-   (`--expose-internals`, test). `process` is the active rifty process at call time
-   (`nextTick`, `emitWarning` read live, as Node). `util.inspect`/`format` are captured when
-   runtime-js registers its builtins, before guest code (a later `util.inspect = …` changes no
-   message). A binding mutant (each binding swapped for a wrong one) turns a test red. → ADR-0580
-3. **Intrinsics captured at load.** A guest replacing `Array.prototype.{push,pop,slice,splice,
-   unshift,indexOf,join}`, `Reflect.{apply,ownKeys}`, `Object.defineProperty`, `Promise`,
-   `Symbol.for`, `Error.captureStackTrace` after start changes nothing Node's own `events`
-   changes: same outcome as live Node with the same replacements, on every host (parity in-process,
-   the same program on the isolate and both browser hosts); what Node's file reads live
-   (`push`/`unshift` on a listener array, `onceWrapper.bind`, `listener.apply`) behaves as Node's
-   (PR #471 `p1` bind). → I1
+   the generator's `BINDINGS`/prelude (test). `primordials` is the realm's one object built by
+   Node's own `lib/internal/per_context/primordials.js` — vendored, pinned, generated unedited
+   (`generate-node-primordials.mjs`, `check:node-primordials-drift`), run when io evaluates, before
+   guest code; io's shared module (`packages/io/src/primordials/`), for every Node-source set of io
+   (PR #471's stream core next): the object the events set receives *is* that object, and its keys
+   with each `name`/`length` equal Node's own (`--no-node-snapshot --expose-internals`, test). The
+   one rifty addition: `SymbolDispose` seeded where Node's file finds no `Symbol.dispose` (§Out of
+   scope). What stays rifty's, by kind (`BINDING_TABLE`): `captured` host values (identity, test);
+   `registry` modules (identity with the realm's, test); hand-written — `process` (the active
+   rifty process at call time, `nextTick`/`emitWarning` read and called per call with it as
+   receiver), `util.inspect`/`format` captured when runtime-js registers its builtins, before guest
+   code, the host `EventTarget` brand. A committed mutation runner
+   (`packages/runtime-js/tests/node-events-binding-mutants.test.ts`, over rifty's real `process`,
+   `util`, `async_hooks`, `buffer`) derives each binding's mutants from its kind — live read,
+   dropped receiver/arguments, a microtask of delay, a swallowed throw, a target or member cached
+   at first call, a brand by `instanceof`/a live global/never, a copy of a module — and fails on a
+   survivor (25 killed, 0 survive). → ADR-0580
+3. **Intrinsics captured at load.** A guest replacing an intrinsic after start changes nothing
+   Node's own `events` does not change: same outcome as live Node with the same replacement, on
+   every host (parity in-process, the same program on the isolate and both browser hosts). Proven
+   for: `Array.prototype.{slice,push,includes,indexOf,join,splice,pop,unshift,shift,fill}`,
+   `Function.prototype.{bind,call,apply}`, `Map.prototype.{get,set,has,delete,[Symbol.iterator]}`,
+   `Promise.{resolve,reject}`, `Promise.prototype.then`, `Reflect.apply`,
+   `Object.{defineProperty,setPrototypeOf}`, `String.prototype.slice`, `JSON.stringify`, each
+   replaced alone after the emitters are prepared (`intrinsics-reached`: the captured copies are
+   reached; what Node reads live — `push`/`pop`/`shift`/`unshift` on a listener array, `bind`/
+   `call`/`apply` of a listener — throws as Node's); `Reflect.ownKeys`, `Symbol.for`,
+   `Error.captureStackTrace`, `globalThis.Promise` (`intrinsics-replaced`); `process.emitWarning`/
+   `nextTick` replaced (called per call with `this` the process, a throw propagating as Node's),
+   `util.inspect`, `queueMicrotask`, `EventTarget`/its `Symbol.hasInstance`, an
+   `Error.stackTraceLimit` accessor (`process-util-replaced`); the inspect Node's events reaches
+   (`inspect(value, { depth: -1 })`: MaxListeners warning, `ERR_INVALID_ARG_TYPE`) with
+   `globalThis.Promise`/`String`, `Object.{keys,getOwnPropertySymbols,is}`, `Array.isArray`,
+   `Array.prototype.{slice,map,join}`, `WeakSet`/`WeakMap` methods, `isPrototypeOf`, a `Map`
+   `Symbol.hasInstance`, `Buffer.isBuffer` replaced (`inspect-intrinsics-replaced`); a polluted
+   `Object.prototype` (`get`/`set`/`value`/`writable`/`enumerable`/`configurable`) over
+   `on`/`once`/`addAbortListener`/`emit` and the `name` of functions made at call time
+   (`object-prototype-polluted`, isolate and browser rows; in-process: io's
+   `node-events-generated-guards.test.ts`, as the in-process parity host's tsx transform gives
+   every rifty module esbuild's `__name`). Beyond that path rifty's inspect reads intrinsics live
+   (declared: `runtime-js/post-guest-paths-use-replaceable-intrinsics`). → I1
 4. **Names and lengths.** Every function reachable from `require('events')` — the module, its
    statics, `EventEmitter.prototype` methods, `on`'s iterator methods,
    `EventEmitterAsyncResource` and its accessors, a `once` wrapper (`bound onceWrapper`) —
@@ -136,8 +164,10 @@ resolved here:
 5. **Node's own tests, every host.** Node v24.16.0's `test/parallel/test-event-emitter-*.js`,
    `test-events-*.{js,mjs}` (but `test-events-customevent.js`, an `EventTarget` test),
    `test-event-capture-rejections.js`, `test-eventemitter-asyncresource.js` — 36 files, vendored
-   with a `test/common` subset — run in live Node and on each host, each with its `// Flags:` as
-   Node's `common` applies them (re-spawn; a flag a host cannot take is a declared row); per file
+   with a `test/common` subset — run in live Node with each file's `// Flags:` on the command line
+   (`inNodeSuite`; the vendored `common` does not re-spawn) and on each host without them (the only
+   flag in the run files is `--no-warnings`: those 4 files' stderr is declared, `STDERR_DECLARED`,
+   `runtime-js/spawn-node-eval-arg`; the 2 `--expose-internals` files are not run, `NOT_RUN`); per file
    the outcome (exit code, stdout, stderr with pid/path/argv0 masked) equals Node's, but the
    declared rows (§Out of scope) whose reason a guard row re-checks. Counts per host in the PR.
    Every vendored file is run or listed with its reason. → ADR-0580
@@ -156,17 +186,24 @@ resolved here:
    - `removeAllListeners` emitting `'removeListener'` (LIFO, `'removeListener'` last) and
      `removeAllListeners(undefined)` removing nothing; → ADR-0580
    - prototype/instance own keys and enumerability, `for…in` mixin (connect's `utils-merge`),
-     `this.warned = false` in a subclass, `util.inspect(new EventEmitter())`. → I3
+     `this.warned = false` in a subclass. `util.inspect(new EventEmitter())` is declared
+     (§Out of scope: no symbol keys). → I3
 7. **Unhandled `'error'`, every host.** `emit('error', err)` without a listener throws `err`; the
    fatal report adds Node's `Emitted 'error' event[ on <Ctor> instance] at:` block (rifty's fatal
    report applies Node's `kEnhanceStackBeforeInspector`, the symbol of the generated
    `internal/errors`); a non-Error → `ERR_UNHANDLED_ERROR` `Unhandled error. (<inspect>)` with
-   `context` (`e1`, `e2`): `message`, `code`, `context` equal Node's on every host (hard row); the
+   `context` (`e1`, `e2`): `message`, `code`, `context` equal Node's on every host (hard row),
+   within rifty's inspect: symbol keys are not printed (`{ [Symbol('a')]: 1 }` → `({})`, Node
+   `({ Symbol(a): 1 })`) and `util.inspect.custom` is undefined — both declared, owner
+   `runtime-js/util-surface-completions` (`DECLARED_ROWS['unhandled-error-symbol-key']`, Node's
+   `test-event-emitter-errors.js` row); the
    `Emitted` block's guest frames equal Node's in the isolate; the `stack` header of the non-Error
    case is declared (§Out of scope, fork 2). → I1
 8. **MaxListeners warning, every host.** 11 listeners → `process.emitWarning` of a
    `MaxListenersExceededWarning` (`emitter`, `type`, `count`; `added to [<Ctor>]`), a
-   `'warning'` event, Node's stderr line; `setMaxListeners(-1)` → `ERR_OUT_OF_RANGE` (`e3`).
+   `'warning'` event, Node's stderr line; `setMaxListeners(-1)` → `ERR_OUT_OF_RANGE` (`e3`). The
+   `<Ctor>` of rifty's emitters is Node's (`process`, `Server`, …; `emitter-constructor-names`;
+   declared: `process.stdout`/`stderr`/`stdin`, `fs.ReadStream`/`WriteStream`, §Out of scope).
    → I1
 9. **`EventTarget` rows.** Isolate (Node's `EventTarget`, ADR-0579): `getEventListeners(signal,
    'abort')`, `listenerCount(et, t)`, `setMaxListeners(n, et)`/`getMaxListeners(et)`, the
@@ -221,6 +258,11 @@ resolved here:
    symbol and `null` event names. → I1
 7. `cases/events/intrinsics-replaced.case.ts` — §Acceptance 3. → I1
 8. `cases/events/remove-all-listeners.case.ts` — the absorbed draft's `ee-remove-all.cjs` rows. → ADR-0580
+9. `cases/events/intrinsics-reached.case.ts`, `process-util-replaced.case.ts`,
+   `inspect-intrinsics-replaced.case.ts` — §Acceptance 3 (review round 1, B1/S3); the last two
+   `node-cli-eval` (the guest's `process` is rifty's). → I1
+10. `cases/events/emitter-constructor-names.case.ts` — §Acceptance 8 `<Ctor>` (review round 1, S1).
+    → I1
 
 ## Fault matrix
 
@@ -228,18 +270,21 @@ Boundary «builtin prototype → guest subclass/patch (same realm)» (`fault-cla
 
 | axis × operation | honest outcome | artifact / fault target | trace |
 |---|---|---|---|
-| guest replaces intrinsics after start × emit/on/once/remove | Node's outcome for the same replacements | parity 7 | → I1 |
+| guest replaces intrinsics after start × emit/on/once/remove | Node's outcome for the same replacements | parity 7, 9 (`intrinsics-reached`) | → I1 |
+| guest pollutes `Object.prototype` × on/once/addAbortListener/emit | Node's outcome; no module left half-built | isolate/browser row `object-prototype-polluted`; io `node-events-generated-guards.test.ts`, `node-events-bindings.test.ts` (loader) | → I1 |
 | guest overrides `on`/`addListener`/`removeListener` on a subclass × `once`, `events.once`, `removeAllListeners` | Node's dispatch (through `this.on`, `this.removeListener`) | parity 1, Node test `test-event-emitter-subclass.js` | → I1 |
-| guest replaces `util.inspect` × warning/error text | no change (captured before guest code) | parity 6 | → I1 |
-| guest replaces `process.emitWarning`/`nextTick` × warning, captured rejection | the replacement is called, as in Node (read live) | parity 3, 6 | → I1 |
-| a realm with no rifty `process`/`util` bound (host-side, no guest runs there) × MaxListeners warning, captured rejection | the host console gets Node's warning text; `nextTick` → the host microtask queue; never a throw from `addListener` | binding test | → ADR-0580 |
-| same-realm child process × a warning on an emitter it adds to | the active process's `emitWarning` (the code adding the listener runs there) | binding test | → ADR-0580 |
+| guest replaces `util.inspect` or an intrinsic rifty's inspect read × warning/error text | no change (captured before guest code) | parity 9 (`process-util-replaced`, `inspect-intrinsics-replaced`) | → I1 |
+| guest replaces `process.emitWarning`/`nextTick` × warning, captured rejection | the replacement is called per call with `this` the process, its throw propagating, as in Node | parity 9 (`process-util-replaced`, `node-cli-eval`: in the default `cjs` kind the guest's `process` is the host Node's, so these rows are not expressible there); mutation runner | → I1 |
+| a realm with no rifty `process`/`util` bound (host-side, no guest runs there) × MaxListeners warning, captured rejection | the host console gets Node's warning text; `nextTick` → the host microtask queue; neither a throw from `addListener` nor a lost warning | io `node-events-bindings.test.ts` «host-side realm» | → ADR-0580 |
+| same-realm child process × a warning / captured rejection on an emitter it adds to | the active process's `emitWarning`/`nextTick`, read per call | mutation runner (two real `NodeProcess`es) | → ADR-0580 |
 
 ## Out of scope
 
 Declared rows, each with its owner and a guard row printing the gap while it holds:
 
-- Host `EventTarget` (Workbench, SDK, in-process): Node's file reads Node's internals of it —
+- Host `EventTarget` (Workbench, SDK, in-process): Node's file reads Node's internals of it; the
+  brand is the prototype chain where Node reads `constructor[kIsEventTarget]`
+  (`DECLARED_ROWS['host-event-target-brand']`) —
   `getEventListeners(t)`/`listenerCount(t)` read `t[kEvents]` (a host target has none: `TypeError`
   `Cannot read properties of undefined (reading 'get')`, pinned), `getMaxListeners(t)` before a
   `setMaxListeners(n, t)` → `ERR_INVALID_ARG_TYPE` (Node: `10`), no EventTarget MaxListeners
@@ -252,7 +297,9 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   `('…triggerAsyncId')` (made loud here; today absent) — owners `runtime-js/async-hooks-silent-stubs`,
   `runtime-js/async-local-storage-await-context`. Compat ⚠️.
 - An engine without `Symbol.dispose` (Chromium 108, ADR-0469 floor): `SymbolDispose` is
-  `Symbol.for('nodejs.dispose')`, Node v20's own rule (`lib/internal/util.js:919` at v20.19.0);
+  `Symbol.for('nodejs.dispose')`, Node v20's own rule (`lib/internal/util.js:919` at v20.19.0),
+  seeded on the primordials object before Node's file runs and only when `Symbol.dispose` is
+  absent (nothing Node's file builds is replaced; `events.js` reads no `SymbolAsyncDispose`);
   `addAbortListener`'s disposable and `on`'s iterator key on it. Compat note.
 - The `stack` header of a Node `ERR_*` whose `message` is set after `super()` (most codes): the bare
   class name on every guest realm (`e.stack.split('\n')[0]` `TypeError`; Node
@@ -277,9 +324,17 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   `test-events-static-geteventlisteners.js`: `internal/event_target` internals), `domain`
   (`test-event-emitter-no-error-provided-to-error-event.js`, `domain` ❌) — run where their
   public parts allow, else listed with the reason.
-- `util.inspect` of an emitter (the null-prototype store, symbol keys:
-  `runtime-js/inspect-null-prototype-prefix`, `runtime-js/util-surface-completions`) and the fatal
-  report's source header for a builtin frame (`node:events:<line>` + the `throw` line;
+- rifty's inspect on Node's events paths: `util.inspect` of an emitter prints no symbol keys
+  (`Symbol(shapeMode)`/`Symbol(kCapture)`), past `depth` a symbol-keyed object prints whole
+  (`{}`, Node `[Object]`) and a Proxy's `ownKeys` runs (Node inspects its target) — owner
+  `runtime-js/util-surface-completions` (`DECLARED_ROWS['inspect-past-depth-symbol-keys-proxy']`);
+  its intrinsic reads beyond `inspect(value, { depth: -1 })` (arrays, maps, sets, strings, errors)
+  are live (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
+- Constructor names a MaxListeners warning prints: `process.stdout`/`stderr` (`EventEmitter`) and
+  `process.stdin` (`NodeStdinEmitter`), Node's by fd type
+  (`runtime-js/process-stdio-writable-end-surface`); `fs.ReadStream`/`WriteStream`
+  (`FileReadStream`/`FileWriteStream`; Node's `internal/fs/streams` whole in 8c's set replaces them).
+- The fatal report's source header for a builtin frame (`node:events:<line>` + the `throw` line;
   `runtime-js/fatal-report-node-shape`).
 
 ## Decisions
@@ -293,6 +348,9 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   step), not minified.
 - 2026-11-29 — manager (fork 2, stack header of Node's `ERR_*` in guest realms): declared, one owner
   `runtime-js/realm-default-prepare-stack-trace` (its own unit, before 8c).
+- 2026-11-29 — manager (review round 1, B1): `primordials` = Node's own `per_context/primordials.js`
+  as io's shared module (one object per realm, before guest code), converted in this PR; #471
+  switches to it; the other Node-source units keep theirs (`toolchain-build/node-source-generators-one-pipeline`).
 - Browser-host `EventTarget` binding = variant A (fresh `kResistStopPropagation`, as 8a and
   PR #472); the choice of variant stays AL's (the user's).
 - Absorbed drafts (deleted by this PR when their rows are green): `events-listener-count-listener-arg`,
