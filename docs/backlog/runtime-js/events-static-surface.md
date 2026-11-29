@@ -6,6 +6,7 @@ created: 2026-06-20
 why: rifty's hand-written `EventEmitter` differs from Node's on its store, errors, warnings, `captureRejections`, statics and shape, and Node's stream core (8c) reads all of them; the user chose Node's file whole (2026-11-29)
 user_story: As an agent running model-written Node code in rifty, I want `require('events')` to be Node's — `events.on` for-await, `getEventListeners`, `errorMonitor`, `captureRejections`, Node's unhandled-`'error'` and MaxListeners warnings, the `_events` store libraries read — but today rifty's emitter lacks the statics (bare `undefined`), keeps listeners in `_listenersMap`, and throws or warns in its own words
 epic: node-streams-as-in-node
+blocked_by: [distribution/isolate-stream-core-abort-controller]
 sources: [docs/backlog/epics/node-streams-as-in-node/goal.md, docs/backlog/epics/node-streams-as-in-node/map.md, docs/backlog/runtime-js/reference/events-node-source/README.md, docs/adr/runtime-js/0574-generate-legacy-node-url-and-node-querystring-from-pinned-node-sources.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
 code: [packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/events.ts, packages/runtime-js/src/builtins/index.ts, packages/runtime-js/src/builtins/fatal-report.ts, packages/workbench/src/workers/no-coi-invocation-scope.ts]
 ---
@@ -20,7 +21,7 @@ The old «Options or Next» (hand-written wrappers per feature) is superseded.
 Today (main `7dca73539`, rifty in-process vs Node v24.16.0; `reference/events-node-source/`):
 exports are 8 of Node's 20 names (no `on`, `getEventListeners`, `get/setMaxListeners`,
 `listenerCount`, `errorMonitor`, `captureRejections`, `EventEmitterAsyncResource`, `init`,
-`usingDomains`); `EventEmitter.length` 0 (Node 1); prototype keys `[]` (Node 18 enumerable keys,
+`usingDomains`, `kMaxEventTargetListeners(Warned)`); `EventEmitter.length` 0 (Node 1); prototype keys `[]` (Node 18 enumerable keys,
 `_events` …); instance keys `_listenersMap,_warned` (Node `_events,_eventsCount,_maxListeners`);
 `listenerCount('x', f)` 2 (Node 1); the `errorMonitor` listener not called; `emit('error','str')`
 `Error: Unhandled 'error' event: str` (Node `ERR_UNHANDLED_ERROR` `Unhandled error. ('str')`);
@@ -46,59 +47,97 @@ What Node's stream core reads from `require('events')` (PR #471's table, rows `p
 `internal/validators` (7), `internal/events/abort_listener`; lazily `async_hooks`
 (`AsyncResource`), `internal/event_target` (`isEventTarget`, `kEvents`, `kResistStopPropagation`),
 `internal/fixed_queue`, `internal/events/symbols`; free `process` (`nextTick`, `emitWarning`).
-Generator prototype (this branch): 4 whole files (`events`, `internal/events/abort_listener`,
-`internal/fixed_queue`, `internal/events/symbols`) + statements read of `internal/{errors,validators,
-util,util/inspect}` (17 762 + 3 661 + 285 + 766 B), 58 primordials, bound ids `async_hooks`,
-`buffer`, `internal/assert`, `internal/event_target`, `internal/process/task_queues`,
-`internal/v8/startup_snapshot`, `util`.
+Generator (this branch): 5 whole files (`events`, `internal/events/abort_listener`,
+`internal/fixed_queue`, `internal/events/symbols`, `internal/assert`) + statements read of
+`internal/{errors,validators,util,util/inspect}` (17 762 + 3 661 + 285 + 766 B), 52 primordials,
+bound ids `async_hooks`, `buffer`, `internal/event_target`, `internal/process/task_queues`,
+`internal/v8/startup_snapshot`, `util`. The selected modules carry rifty-written frame text (a
+narrowed `primordials` header, a prelude, `module.exports` of the names read); the prelude
+`const { inspect, format } = require('util')` is a binding like the bound ids.
 
 Hosts: in-process (Node tests, parity runner), isolate guest (`dist/guest.js`), Workbench (COI
-browser), SDK (no-COI browser). The isolate's `EventTarget` is Node's (PR #472, ADR-0579); the
-browser hosts' and the in-process one are the host's.
+browser), SDK (no-COI browser). The isolate's `EventTarget` is Node's (unit 7, PR #472, ADR-0579,
+not yet on main: this unit merges it before the swap); the browser hosts' is the host's; in-process
+it is Node's own class, whose internals (`kEvents`, private symbols) rifty cannot reach.
+
+Internal consumers (inventory, ADR-0580): subclasses (`NodeProcess`, `Worker`, `FSWatcher`, net,
+child_process, streams via `EventEmitter.call`); private-field readers (`_listenersMap`:
+`captureEventEmitterListenerScope` → no-COI invocation retirement; `_maxListeners`:
+`worker_threads-stdio.ts`, Node's field name too); silent `removeAllListeners` reliance (`fs-watch.ts`
+retirement, `process-manager.ts` teardown, `NodeProcess`/`Worker` overrides re-applying Node's
+`'removeListener'` effect by hand, `worker-reference.ts`, port close, child stdio); subclass
+overrides forwarding `removeAllListeners(event)` (Node: one `undefined` argument removes nothing);
+realms that load io without runtime-js (no rifty `process`, no `util.inspect` bound).
 
 ## Challenge
 
-challenge: 2026-11-29 — pending (fresh reviewer before implementation; verdict recorded here).
+challenge: 2026-11-29 — 12 problems (1 blocker, 7 major, 3 minor, 1 nit). One fresh read-only
+critic over the contract, the brief, the drafts and the code; verdict «not ready». Each verified and
+resolved here:
+
+1. blocker — a minifying consumer bundle (Vite production, esbuild minify) renames Node's
+   functions (`EventEmitter.name` `t`, `emit.name` `''`); today's emitter keeps its names. A fork
+   for the user's manager (§Decisions); rows 4, 7, 8 hold on the bundles the host lanes run.
+2. major — hidden edge on unit 7 → `blocked_by`; the isolate rows come with PR #472's merge.
+3. major — consumers unnamed: `Worker#removeAllListeners(event)` forwards one `undefined`
+   (Node removes nothing), `worker-reference.ts`, `fs-watch.ts:117`, port close → Context inventory,
+   row 10.
+4. major — `process`/`inspect` in a realm without runtime-js must not throw from `addListener` →
+   fault matrix row: the host console, never a throw; same-realm children → the active process.
+5. major — `EventEmitterAsyncResource#asyncId` would be an accidental `TypeError` → rifty's
+   `AsyncResource` throws `NotImplementedError` for `asyncId`/`triggerAsyncId` (§Out of scope).
+6. major — host `EventTarget` over-declared: `setMaxListeners(n, signal)` is delivered (Node's
+   file writes one symbol); only `getEventListeners`/`listenerCount`/`getMaxListeners` before a set
+   stay declared; variant A's hang after `stopImmediatePropagation()` is today's outcome, pinned.
+7. major — carrier narrowed: `test-events-add-abort-listener.mjs` added (36 files); `// Flags:`
+   per host (row 5).
+8. major — «until node-source-generators-one-pipeline» named no item → dropped.
+9. minor — traces: the stream core's points keep I1/I3; the rest → ADR-0580.
+10. minor — prelude lines are bindings (Context, row 2).
+11. minor — row 3 on every host; the scope helper keeps `_eventsCount` consistent (row 10).
+12. nit — `internal/assert` whole; 12 missing exports.
 
 ## Acceptance
 
 1. **Node's files, unedited, generated, pinned.** `tools/publishing/node-events/vendor/` holds
    Node v24.16.0 `lib/events.js`, `lib/internal/events/abort_listener.js`,
    `lib/internal/fixed_queue.js`, `lib/internal/events/symbols.js`,
-   `lib/internal/{errors,validators,util,util/inspect,assert}.js` and `LICENSE`, each sha256-pinned
+   `lib/internal/{assert,errors,validators,util,util/inspect}.js` and `LICENSE`, each sha256-pinned
    and equal to live v24.16.0's `process.binding('natives')` text (test). `generate-node-events.mjs`
    (shared steps `node-sources.mjs`; module-set slicer of PR #471, shared as
    `node-module-set.mjs`) writes `packages/io/src/events/generated/`: whole files as Node's builtin
-   wrapper bodies byte-equal to the vendored text (test), the four `internal/*` modules as the
-   statements read, unedited; no minifier. `check:node-events-drift` runs in CI and `pr:check`; a
+   wrapper bodies byte-equal to the vendored text (test), the four selected `internal/*` modules
+   as the statements read, each statement byte-equal to its vendored text (test); no minifier. `check:node-events-drift` runs in CI and `pr:check`; a
    third-party manifest entry ships Node's notice. → I1
 2. **Bindings repeat Node's.** Every `require(id)`/`internalBinding(id)` outside the set is bound
-   by exact id, an unknown one throws by name; the bound ids/members equal the generator's
-   `BINDINGS` (test). `primordials`: each name the set reads, built as
+   by exact id, an unknown one throws by name; the bound ids/members and the prelude names equal
+   the generator's `BINDINGS`/prelude (test). `primordials`: each name the set reads, built as
    `per_context/primordials.js` builds it, `name`/`length` equal live Node's
    (`--expose-internals`, test). `process` is the active rifty process at call time
    (`nextTick`, `emitWarning` read live, as Node). `util.inspect`/`format` are captured when
    runtime-js registers its builtins, before guest code (a later `util.inspect = …` changes no
-   message). A binding mutant (each binding swapped for a wrong one) turns a test red. → I1
+   message). A binding mutant (each binding swapped for a wrong one) turns a test red. → ADR-0580
 3. **Intrinsics captured at load.** A guest replacing `Array.prototype.{push,pop,slice,splice,
    unshift,indexOf,join}`, `Reflect.{apply,ownKeys}`, `Object.defineProperty`, `Promise`,
    `Symbol.for`, `Error.captureStackTrace` after start changes nothing Node's own `events`
-   changes: same outcome as live Node with the same replacements (parity, every row of the
-   replacement table); `Function.prototype.bind` replaced → `once` behaves as Node's (it reads
-   `bind` live; PR #471 `p1` bind). → I1
+   changes: same outcome as live Node with the same replacements, on every host (parity in-process,
+   the same program on the isolate and both browser hosts); what Node's file reads live
+   (`push`/`unshift` on a listener array, `onceWrapper.bind`, `listener.apply`) behaves as Node's
+   (PR #471 `p1` bind). → I1
 4. **Names and lengths.** Every function reachable from `require('events')` — the module, its
    statics, `EventEmitter.prototype` methods, `on`'s iterator methods,
    `EventEmitterAsyncResource` and its accessors, a `once` wrapper (`bound onceWrapper`) —
    has Node's `name`, `length` and `String(EventEmitter)` head on each host's shipped bundle:
-   in-process, isolate `guest.js`, Workbench, SDK (one names row per host, against live Node).
-   → I8
+   in-process, isolate `guest.js`, and the bundles the Workbench and SDK lanes run (one names row per
+   host, against live Node). A minifying consumer bundle: §Decisions fork. → ADR-0580
 5. **Node's own tests, every host.** Node v24.16.0's `test/parallel/test-event-emitter-*.js`,
-   `test-events-*.js` (but `test-events-customevent.js`, an `EventTarget` test),
-   `test-event-capture-rejections.js`, `test-eventemitter-asyncresource.js` — 35 files, vendored
-   with a `test/common` subset — run in live Node and on each host; per file the outcome (exit
-   code, stdout, stderr with pid/path/argv0 masked) equals Node's, but the declared rows
-   (§Out of scope) whose reason a guard row re-checks. Counts per host in the PR. Every vendored
-   file is run or listed with its reason. → scenario
+   `test-events-*.{js,mjs}` (but `test-events-customevent.js`, an `EventTarget` test),
+   `test-event-capture-rejections.js`, `test-eventemitter-asyncresource.js` — 36 files, vendored
+   with a `test/common` subset — run in live Node and on each host, each with its `// Flags:` as
+   Node's `common` applies them (re-spawn; a flag a host cannot take is a declared row); per file
+   the outcome (exit code, stdout, stderr with pid/path/argv0 masked) equals Node's, but the
+   declared rows (§Out of scope) whose reason a guard row re-checks. Counts per host in the PR.
+   Every vendored file is run or listed with its reason. → ADR-0580
 6. **Store, chain, statics (the core's points).** Parity in-process and the same program on the
    isolate and both browser hosts, each equal to live Node:
    - a constructor pre-shaping `this._events ??= {…}` before `EE.call(this)` (`kShapeMode`):
@@ -110,9 +149,9 @@ challenge: 2026-11-29 — pending (fresh reviewer before implementation; verdict
    - `events.on(ee, name, {signal, close, highWaterMark, lowWaterMark})` for-await with
      `pause`/`resume`, `events.once(ee, name, {signal})`, `getEventListeners`,
      `get/setMaxListeners`, `listenerCount` statics on an `EventEmitter`; `init`,
-     `usingDomains`, `defaultMaxListeners` validation; → I1
+     `usingDomains`, `defaultMaxListeners` validation; → ADR-0580
    - `removeAllListeners` emitting `'removeListener'` (LIFO, `'removeListener'` last) and
-     `removeAllListeners(undefined)` removing nothing; → I1
+     `removeAllListeners(undefined)` removing nothing; → ADR-0580
    - prototype/instance own keys and enumerability, `for…in` mixin (connect's `utils-merge`),
      `this.warned = false` in a subclass, `util.inspect(new EventEmitter())`. → I3
 7. **Unhandled `'error'`, every host.** `emit('error', err)` without a listener throws `err`; the
@@ -124,29 +163,35 @@ challenge: 2026-11-29 — pending (fresh reviewer before implementation; verdict
 8. **MaxListeners warning, every host.** 11 listeners → `process.emitWarning` of a
    `MaxListenersExceededWarning` (`emitter`, `type`, `count`; `added to [<Ctor>]`), a
    `'warning'` event, Node's stderr line; `setMaxListeners(-1)` → `ERR_OUT_OF_RANGE` (`e3`).
-   → I6
+   → I1
 9. **`EventTarget` rows.** Isolate (Node's `EventTarget`, ADR-0579): `getEventListeners(signal,
    'abort')`, `listenerCount(et, t)`, `setMaxListeners(n, et)`/`getMaxListeners(et)`, the
    EventTarget MaxListeners warning, `events.on`/`once` over an `EventTarget`, `addAbortListener`
-   resisting `stopImmediatePropagation()` equal Node (`m10` counts). Browser hosts and in-process:
-   the host's `EventTarget` has no Node internals — §Out of scope row, owner AL. → I7
+   resisting `stopImmediatePropagation()` equal Node (`m10` counts). Every host:
+   `setMaxListeners(n, signal)` as Node's (its symbol written; `getMaxListeners` after it). Browser
+   hosts and in-process: the reads of Node's `EventTarget` internals — §Out of scope row, owner AL.
+   → I7
 10. **Internal consumers unchanged, every host.** An inventory (in the ADR) of each rifty module
     that subclasses the emitter, reads its private fields (`_listenersMap`, `_maxListeners`),
     relies on the emit fast path, the silent `removeAllListeners`, or the listener-scope helper
     (`captureEventEmitterListenerScope`, no-COI invocation retirement), with what Node's file
     keeps and the guard row protecting it. The guard rows go green before the swap and stay green
     after it; each `event-emitter-*.test.ts` either keeps its assertion or is replaced by one on
-    Node's behaviour with the reason in the PR. The process IPC `removeAllListeners` override
-    (`runtime-js/events-remove-all-listeners-remove-listener-event` kill condition) goes. No
-    hand-written emitter remains beside Node's file. → I8
+    Node's behaviour with the reason in the PR. The `NodeProcess` and `Worker` `removeAllListeners`
+    overrides (`runtime-js/events-remove-all-listeners-remove-listener-event` kill condition,
+    ADR-0446 §1) go: Node's file does what they re-applied by hand, and a no-argument call clears
+    all. rifty's own retirements (no-COI invocation end, `FSWatcher` scope dispose, kernel
+    teardown) stay silent through io helpers over Node's store, `_eventsCount` and `kShapeMode`
+    consistent (unit test against Node's `removeAllListeners()` end state). No hand-written
+    emitter remains beside Node's file. → ADR-0580
 11. **One `EventEmitter` per realm.** `require('events')`, `@riftydev/io`'s `EventEmitter`, the
     streams', process', net's and the isolate `EventTarget` binding's `events` are one object;
     `addAbortListener` is Node's `abort_listener.js` (replacing the hand copy of unit 3) and
-    `events.once` Node's (replacing PR #472's hand-taken copy). → I9
+    `events.once` Node's (replacing PR #472's hand-taken copy, once merged here). → I9
 12. **Cost, measured and reported (no budget):** bytes of `guest.js` and of the Workbench/SDK
     consumer bundles raw/gzip (`client-bundle-budget`), base vs change; warm isolate
     `runCode('1')` median with a bootstrap interval; an `emit` micro-benchmark old vs new
-    (1 listener, 3 listeners, `once`); `check:es-floor` (Chromium 108) green. → I8
+    (1 listener, 3 listeners, `once`); `check:es-floor` (Chromium 108) green. → ADR-0580
 
 ## Reference contract
 
@@ -159,18 +204,19 @@ challenge: 2026-11-29 — pending (fresh reviewer before implementation; verdict
 
 1. `cases/events/surface.case.ts` — the baseline probe's rows (exports, lengths, keys, names,
    errors, `removeAllListeners`, `once(1)`), expected = Node v24.16.0's
-   `surface-node-v24.16.0.txt`. RED on main. → I1
+   `surface-node-v24.16.0.txt`, but the host-`EventTarget` rows (§Out of scope). RED on main.
+   → ADR-0580
 2. `cases/events/shape-mode-store.case.ts` — §Acceptance 6 first item. → I3
 3. `cases/events/capture-rejections.case.ts` — `captureRejections` option, static, symbol
    handler, a throwing `then` getter. → I1
 4. `cases/events/on-iterator.case.ts` — `events.on` with `close`, watermarks, `signal` abort
-   (`AbortError` `cause`), `return()`, error event. → I1
+   (`AbortError` `cause`), `return()`, error event. → ADR-0580
 5. `cases/events/unhandled-error.case.ts` — stderr of an unhandled Error and non-Error, a subclass
    name, `errorMonitor`. → I1
 6. `cases/events/max-listeners-warning.case.ts` — the warning object and `'warning'` event,
-   symbol and `null` event names. → I6
+   symbol and `null` event names. → I1
 7. `cases/events/intrinsics-replaced.case.ts` — §Acceptance 3. → I1
-8. `cases/events/remove-all-listeners.case.ts` — the absorbed draft's `ee-remove-all.cjs` rows. → I1
+8. `cases/events/remove-all-listeners.case.ts` — the absorbed draft's `ee-remove-all.cjs` rows. → ADR-0580
 
 ## Fault matrix
 
@@ -182,19 +228,28 @@ Boundary «builtin prototype → guest subclass/patch (same realm)» (`fault-cla
 | guest overrides `on`/`addListener`/`removeListener` on a subclass × `once`, `events.once`, `removeAllListeners` | Node's dispatch (through `this.on`, `this.removeListener`) | parity 1, Node test `test-event-emitter-subclass.js` | → I1 |
 | guest replaces `util.inspect` × warning/error text | no change (captured before guest code) | parity 6 | → I1 |
 | guest replaces `process.emitWarning`/`nextTick` × warning, captured rejection | the replacement is called, as in Node (read live) | parity 3, 6 | → I1 |
-| no rifty process registered in the realm × a path reading `process` | `Error` naming the binding, never a silent drop | binding test | → I1 |
+| a realm with no rifty `process`/`util` bound (host-side, no guest runs there) × MaxListeners warning, captured rejection | the host console gets Node's warning text; `nextTick` → the host microtask queue; never a throw from `addListener` | binding test | → ADR-0580 |
+| same-realm child process × a warning on an emitter it adds to | the active process's `emitWarning` (the code adding the listener runs there) | binding test | → ADR-0580 |
 
 ## Out of scope
 
 Declared rows, each with its owner and a guard row printing the gap while it holds:
 
-- Host `EventTarget` (Workbench, SDK, in-process): `getEventListeners`/`listenerCount`/
-  `getMaxListeners`/`setMaxListeners` on it → `NotImplementedError('events.EventTarget')` (Node:
-  values); `kResistStopPropagation`/`kWeakHandler` ignored by the host (variant A) — owner **AL**
-  `runtime-js/stream-core-abort-listeners-host-event-target`, open at the user. Compat ⚠️.
-- `EventEmitterAsyncResource`: Node's class over rifty's `AsyncResource`, a sync-scope ceiling
-  (`asyncId`/`triggerAsyncId`/`emitDestroy` as rifty's `AsyncResource` gives them) — owners
-  `runtime-js/async-hooks-silent-stubs`, `runtime-js/async-local-storage-await-context`. Compat ⚠️.
+- Host `EventTarget` (Workbench, SDK, in-process): Node's file reads Node's internals of it —
+  `getEventListeners(t)`/`listenerCount(t)` read `t[kEvents]` (a host target has none: `TypeError`
+  `Cannot read properties of undefined (reading 'get')`, pinned), `getMaxListeners(t)` before a
+  `setMaxListeners(n, t)` → `ERR_INVALID_ARG_TYPE` (Node: `10`), no EventTarget MaxListeners
+  warning; `kResistStopPropagation`/`kWeakHandler` ignored by the host (variant A: an earlier
+  `stopImmediatePropagation()` hides the abort, `events.once(…, {signal})` then never settles —
+  today's outcome, pinned) — owner **AL** `runtime-js/stream-core-abort-listeners-host-event-target`,
+  open at the user. Compat ⚠️.
+- `EventEmitterAsyncResource`: Node's class over rifty's `AsyncResource`, a sync-scope ceiling;
+  `asyncId`/`triggerAsyncId` → `NotImplementedError('async_hooks.AsyncResource.asyncId')` /
+  `('…triggerAsyncId')` (made loud here; today absent) — owners `runtime-js/async-hooks-silent-stubs`,
+  `runtime-js/async-local-storage-await-context`. Compat ⚠️.
+- An engine without `Symbol.dispose` (Chromium 108, ADR-0469 floor): `SymbolDispose` is
+  `Symbol.for('nodejs.dispose')`, Node v20's own rule (`lib/internal/util.js:919` at v20.19.0);
+  `addAbortListener`'s disposable and `on`'s iterator key on it. Compat note.
 - Node tests needing `--expose-internals` (`test-events-on-async-iterator.js`,
   `test-events-static-geteventlisteners.js`: `internal/event_target` internals), `domain`
   (`test-event-emitter-no-error-provided-to-error-event.js`, `domain` ❌) — run where their
@@ -207,8 +262,11 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
 
 - 2026-11-29 — the user: Node's `lib/events.js` whole through the conveyor (goal §Decisions).
 - `internal/{errors,validators,util,util/inspect}` are Node's statements read (PR #471's slicer,
-  shared), not hand-written: one more copy of Node's error classes beside url-legacy's, node-blob's,
-  #472's and 8a's until `toolchain-build/node-source-generators-one-pipeline`.
+  shared as `node-module-set.mjs`), not hand-written: one more copy of Node's error classes beside
+  url-legacy's, node-blob's and #472's (8a would bring another).
+- Fork, reported to the manager 2026-11-29, open: names under a minifying consumer bundle
+  (blocker 1). Until answered the generated text ships verbatim (as 8a) and rows 4/7/8 hold on the
+  bundles the host lanes run; nothing irreversible.
 - Browser-host `EventTarget` binding = variant A (fresh `kResistStopPropagation`, as 8a and
   PR #472); the choice of variant stays AL's (the user's).
 - Absorbed drafts (deleted by this PR when their rows are green): `events-listener-count-listener-arg`,
