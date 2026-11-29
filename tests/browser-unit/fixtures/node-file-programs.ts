@@ -14,6 +14,10 @@ import {
 } from '../../../tools/node-parity-runner/cases/fs/file-signal-exit-program.ts';
 import { tooLate } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
 import fileSignalCase from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
+import {
+  hostSignalProxy,
+  hostSignalProxyNode,
+} from '../../../tools/node-parity-runner/cases/fs/host-signal-proxy-program.ts';
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
@@ -32,7 +36,7 @@ import {
 // writes to stderr with which status (fatal diagnostics), and builtin rows the
 // in-process parity runner cannot see on a browser host (`builtinPrograms`).
 
-export interface NodeFileProgram {
+interface NodeFileProgramBase {
   readonly name: string;
   /** Root-relative files, written to the oracle temp dir and to the rifty project root. */
   readonly files: Readonly<Record<string, string>>;
@@ -45,19 +49,31 @@ export interface NodeFileProgram {
    * appended to stdout as `witness=<content|absent>`: shows work that ran after the last print.
    */
   readonly witness?: string;
-  /** Live Node's stdout as recorded (with the witness line): the oracle must still give it. */
-  readonly nodeStdout?: string;
   /**
-   * Node's output races here (its measured distribution): nothing about Node is asserted for the row —
-   * no `nodeStdout`, no «differs from Node»; the rifty pin stays.
-   */
-  readonly nodeRaces?: string;
-  /**
-   * A declared race on a host: rifty's stdout is exactly one of these (stderr and status still the
-   * pin's); the pin's own stdout must be one of them.
+   * rifty's output races on a host (declares rifty, not Node): its stdout is exactly one of these
+   * (stderr and status still the pin's); the pin's own stdout must be one of them. `nodeFileRacy`
+   * declares the same of rifty in one form: an extra line after the pin.
    */
   readonly raceStdout?: Partial<Readonly<Record<NodeFileHost, readonly string[]>>>;
 }
+
+/** What a pinned row says of Node: its recorded line, that it races, or nothing (one at most). */
+type NodeSide =
+  | {
+      /** Live Node's stdout as recorded (with the witness line): the oracle must still give it. */
+      readonly nodeStdout?: string;
+      readonly nodeRaces?: never;
+    }
+  | {
+      /**
+       * Node's output races here (declares Node; its measured distribution): nothing about Node is
+       * asserted for the row — no `nodeStdout`, no «differs from Node»; the rifty pin stays.
+       */
+      readonly nodeRaces: string;
+      readonly nodeStdout?: never;
+    };
+
+export type NodeFileProgram = NodeFileProgramBase & NodeSide;
 
 /** stdout with the witness line a program with `witness` carries. */
 export function withWitness(stdout: string, witness: string | null | undefined): string {
@@ -296,6 +312,27 @@ console.log('done');
     name: 'fs-file-signal',
     files: { 'main.js': fileSignalCase.code },
     argv: ['main.js'],
+  },
+  {
+    // A directory read inside a spawned child (the child FS wire): `code` and `syscall`, without and
+    // with an aborted signal — main's `syscall`, Node's outcome. The no-COI harness spawns no child
+    // (no controlling Service Worker): pinned to that gap there.
+    name: 'fs-signal-child-directory',
+    files: {
+      'main.js':
+        "const { spawn } = require('node:child_process');\nconst child = spawn('node', ['child.js'], { stdio: ['ignore', 'pipe', 'pipe'] });\nlet out = '';\nchild.stdout.setEncoding('utf8').on('data', (c) => { out += c; });\nchild.stderr.resume();\nchild.on('close', (code) => console.log(out.trim() + ' | exit ' + code));\n",
+      'child.js':
+        "const fs = require('node:fs');\nfs.mkdirSync('d', { recursive: true });\nconst show = (e) => (e ? e.code + ' ' + e.syscall : 'ok');\nfs.readFile('d', (e) => {\n  const ac = new AbortController();\n  fs.readFile('d', { signal: ac.signal }, (e2) => {\n    fs.promises.readFile('d').then(() => 'ok', show).then((p) => console.log('child: ' + show(e) + ' | aborted ' + show(e2) + ' | promise ' + p));\n  });\n  ac.abort();\n});\n",
+    },
+    argv: ['main.js'],
+  },
+  {
+    // Declared: a Proxy over the host's native AbortSignal fails its brand check (rifty's line; Node's
+    // as `nodeStdout`) — backlog runtime-js/host-abort-signal-proxy-brand-check.
+    name: 'fs-signal-host-proxy',
+    files: { 'main.js': hostSignalProxy.code },
+    argv: ['main.js'],
+    nodeStdout: hostSignalProxyNode,
   },
   {
     // A call without a signal is main's, frame for frame (no-signal-stacks-program.ts).
@@ -972,8 +1009,9 @@ export const nodeFilePins = JSON.parse(
 type NodeFilePin = NodeFileOutcome | 'node';
 
 /**
- * Rows whose rifty outcome races (two timers due in one host turn): the pin
- * holds without stdout, which is the pin's or the declared residual.
+ * Rows whose rifty outcome races (declares rifty, not Node; two timers due in one host turn): the pin
+ * holds without stdout, which is the pin's or the pin's plus this line. A set of outcomes per host is
+ * `raceStdout`; Node racing is `nodeRaces`.
  */
 export const nodeFileRacy: Readonly<Record<string, string>> = {
   'fatal-with-queued-timer': 'queued\n',

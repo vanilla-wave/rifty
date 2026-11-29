@@ -6,12 +6,14 @@
  * the process end alike; the steps are the same with or without a signal, only the abort checks
  * depend on one. A write: before the write — aborted, the open alone, then `AbortError`; once
  * written it completes. A caller's fd read: before the read — aborted, no bytes and no error (Node's
- * user-fd close drops it); once read its bytes are delivered. A path read: its open first (its error
- * wins), then all after it, whose error waits for the checks at completion. `aborted` is read as
- * often as Node's. Declared (backlog runtime-js/fs-async-op-io-rounds; Node's open is its own round
- * trip): an abort after the operation's turn is too late for a write or an fd read; a write reads
- * `signal`/`aborted` before its open (Node after); a read uses the path after its open, not the file
- * it opened.
+ * user-fd close drops it); once read, delivered. A path read: main's one store call, then as Node
+ * after its open the late reads, the decoder and the abort checks — as many as Node's, on bytes
+ * already read (`readFailure`: which failures wait for them). Declared (backlog
+ * runtime-js/fs-async-op-io-rounds; Node's open is its own round trip): an abort after the
+ * operation's turn is too late for a write or an fd read; the operation runs whole (a write and an fd
+ * read check a fixed number of times); a write reads `signal`/`aborted` before its open; a read takes
+ * its bytes before Node's late reads; a store failure other than a directory's `EISDIR` is reported
+ * even when aborted.
  */
 import { AbortError } from '../internal/abort-error.ts';
 import { Buffer, type Encoding } from './buffer.ts';
@@ -31,11 +33,30 @@ type Read = { fd: boolean; promise: boolean; signal(): unknown; encoding(): unkn
 /** Node's read chunk (`kReadFileBufferLength`): both forms check `aborted` before each. */
 const READ_CHUNK = 512 * 1024;
 
-/** A path read's two phases, told by where it failed (the VFS marks a failure after the open). */
+/** A path read's outcome: its bytes, or a failure Node meets before its open's check or after it. */
 export type ReadPhases =
   | { readonly open: unknown }
   | { readonly read: unknown }
   | { readonly bytes: Uint8Array };
+
+/**
+ * A path read's failure, placed against Node's open. After it, held until the abort check, only
+ * what rifty knows is after it: a directory's `EISDIR` under a flag that does not write (Node opens a
+ * directory read-only, its read fails — main's own `read` mapping of the code; a writing flag's
+ * `EISDIR` is its open's) and a non-readable flag's `EBADF` (rifty's own check, after
+ * its open's preflight). Any other store failure is reported as it is, an aborted signal or not:
+ * rifty cannot tell whether it came before or after the open (declared, backlog
+ * runtime-js/fs-async-op-io-rounds).
+ */
+export function readFailure(
+  error: unknown,
+  flag: () => { readonly readable: boolean; readonly writable: boolean },
+): ReadPhases {
+  const code = (error as { code?: unknown } | null)?.code;
+  const afterOpen =
+    (code === 'EISDIR' && !flag().writable) || (code === 'EBADF' && !flag().readable);
+  return afterOpen ? { read: error } : { open: error };
+}
 
 /**
  * A read's steps around its operation, one body with or without a signal. A path read: the

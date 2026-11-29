@@ -16,7 +16,7 @@ import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver, optional } from './fs-callback.ts';
 import { Dir } from './fs-dir.ts';
-import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
+import { fsError, withSyscall } from './fs-errors.ts';
 import { type Turn, inTurn, ioTurn } from './fs-io-turn.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
 import {
@@ -26,7 +26,7 @@ import {
   checkedSliceBounds,
   readPositionOf,
 } from './fs-read-arguments.ts';
-import { type ReadPhases, calledBack, readChecks, unaborted, writeChecks } from './fs-signal.ts';
+import { calledBack, readChecks, readFailure, unaborted, writeChecks } from './fs-signal.ts';
 import { Dirent, type StatOptions, Stats } from './fs-stats.ts';
 import { closeStdin, readStdin, readStdinSync, statStdin, writeStdio } from './fs-stdio.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -422,19 +422,6 @@ export function readFileSync(
     syncMirror().readFileBytesSync(np),
   );
   return decodeResult(bytes, enc);
-}
-
-/** Async `readFile`'s one store call (a flag's preflight as `readFileSync`'s), by phase (`fs-signal.ts`). */
-function readByPhase(p: string, flag: string): ReadPhases {
-  try {
-    const parsed = flag === 'r' ? null : parseOpenFlags(flag);
-    if (parsed) openPreflight(p, parsed);
-    if (parsed && !parsed.readable) return { read: fsError('EBADF', p, 'read') };
-    return { bytes: syncMirror().readFileBytesSync(resolvePath(p)) };
-  } catch (e) {
-    const read = e instanceof VfsError && e.syscall === 'read';
-    return read ? { read: toNodeFsError(e, 'read', p) } : { open: toNodeFsError(e, 'open', p) };
-  }
 }
 
 export function writeFileSync(
@@ -1083,12 +1070,18 @@ function promised<A extends unknown[], R>(parse: (...args: A) => Turn<R>) {
 /** Each async API's operation over its call-time record (`fs-arguments.ts`). */
 const op = {
   readFile: (r: ReturnType<typeof at.readFile>) => {
-    const checks = readChecks(r, (bytes, e) => decodeResult(bytes, (e ?? null) as Encoding | null));
+    // A path: main's `readFileSync` without the encoding (its bytes, a fresh Buffer), decoded later.
+    const checks = readChecks(r, (b, e) => (e ? decodeResult(b, e as Encoding) : b));
     return [
-      () =>
-        r.fd
-          ? readFileSync(r.path as number, { encoding: checks.encoding() as Encoding })
-          : readByPhase(r.path as string, r.flag),
+      () => {
+        if (r.fd)
+          return readFileSync(r.path as number, { encoding: checks.encoding() as Encoding });
+        try {
+          return { bytes: readFileSync(r.path as string, { flag: r.flag }) as Uint8Array };
+        } catch (error) {
+          return readFailure(error, () => parseOpenFlags(r.flag));
+        }
+      },
       checks,
     ] as const;
   },

@@ -37,10 +37,7 @@ function namespaceError(layout: GuestLayout, error: unknown): unknown {
   }
   if (error instanceof VfsError) {
     const path = ownerToGuestPath(layout, error.path) ?? error.path;
-    return new VfsError(error.code, path, guestMessage(layout, error.message), {
-      cause: error,
-      ...(error.syscall !== undefined ? { syscall: error.syscall } : {}),
-    });
+    return new VfsError(error.code, path, guestMessage(layout, error.message), { cause: error });
   }
   if (error instanceof Error) {
     const translated = new Error(guestMessage(layout, error.message), { cause: error });
@@ -174,8 +171,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   /** Owner path of a readable guest file. */
   private readable(path: string): string {
     const resolved = this.resolve(path);
-    if (resolved.kind === 'virtual')
-      throw new VfsError('EISDIR', normalizePath(path), undefined, { syscall: 'read' });
+    if (resolved.kind === 'virtual') throw new VfsError('EISDIR', normalizePath(path));
     if (resolved.kind === 'absent') throw new VfsError('ENOENT', normalizePath(path));
     return resolved.owner;
   }

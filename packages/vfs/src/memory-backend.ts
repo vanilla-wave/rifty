@@ -109,7 +109,7 @@ export class MemoryBackend {
   readFile(path: string): Uint8Array {
     const node = this.resolveStrict(path);
     if (!node) throw new VfsError('ENOENT', path);
-    if (node.kind !== 'file') throw new VfsError('EISDIR', path, undefined, { syscall: 'read' });
+    if (node.kind !== 'file') throw new VfsError('EISDIR', path);
     return node.data;
   }
 

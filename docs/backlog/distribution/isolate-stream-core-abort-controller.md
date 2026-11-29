@@ -76,18 +76,18 @@ Node. Node's globals are data properties before and after the first read (measur
    result that contradicts what rifty did to the file or the fd: at the call; a write's before the
    write (its open done); a caller's-fd read's before the read; a path read's at completion. One body
    with or without a signal (a live, never-aborted signal is no signal: matrix
-   `fs/file-signal-live-equals-none`); a path read makes main's one store call, its phases told by
-   the store (`VfsError.syscall`): its open's failure wins, a failure after it waits for the check;
-   a signal adds no store call (`fs-signal-vfs-calls.test.ts`). One function runs a submitted call's
+   `fs/file-signal-live-equals-none`); a path read makes main's one store call; a directory's
+   `EISDIR` (non-writing flag) and a non-readable flag's `EBADF` wait for the check (after Node's
+   open), any other store failure is reported as it is; a signal adds no store call (`fs-signal-vfs-calls.test.ts`). One function runs a submitted call's
    checks, then its operation — its turn's, or the process end's (`exit()`). A call without a signal
    is main's, except, towards Node: a non-int32 number as a path and a caller's fd to a promise form
    are `ERR_INVALID_ARG_TYPE`; `promises.readFile(…, { encoding: 'buffer' })` of a directory, with
-   `w`/`a` or of a missing file with a creating flag is `ERR_UNKNOWN_ENCODING`; a path read's open
-   failure names `readByPhase` in its stack (`fs-no-signal-stacks`, re-derived). Equal to Node: a bad
+   `w`/`a` or of a missing file with a creating flag is `ERR_UNKNOWN_ENCODING` (stacks re-derived:
+   `fs-no-signal-stacks`). Equal to Node: a bad
    `signal` (`ERR_INVALID_ARG_TYPE`, `{}` included), aborted before the call (`AbortError`, nothing
    written), `abort()` in the same tick or a microtask (a write: only what its open made, `w` empty,
    `a` as it was), a path read aborted in an immediate, after completion (no effect), a directory, a
-   missing directory, a read failing after its open (`EIO`, fault row), `encoding: 'buffer'` per form,
+   missing directory, `encoding: 'buffer'` per form,
    `process.exit()` after aborting submitted writes, Node's read counts of `options.signal` and, for
    path reads, of `aborted` (counted on bytes already read) (Node 300/300 per row). Declared, one
    class (owner `runtime-js/fs-async-op-io-rounds`): an abort after the operation's first host turn —
@@ -96,7 +96,8 @@ Node. Node's globals are data properties before and after the first read (measur
    there (`ABORT_ERR`, the open alone); a path read sharing such a signal is `ABORT_ERR` where Node's
    has finished `ok`; Node checks before each 512 KiB chunk and can stop mid-way, rifty performs the
    operation whole (a write and an fd read check a fixed number of times); a write reads its signal
-   before its open; a read takes its bytes before Node's late reads. Proof: parity `fs/file-signal`
+   before its open; a read takes its bytes before Node's late reads; a store failure other than those
+   two is reported even when aborted (fault rows: `EIO`, a file unlinked mid-read). Proof: parity `fs/file-signal`
    over the in-process host, the isolate rows and Workbench/SDK `node-file-parity` row
    `fs-file-signal`; the declared rows (`file-signal-too-late-program.ts`, `node-file-parity`
    `fs-signal-too-late-*`) on the same four. On the SDK only the exit-listener row proves the

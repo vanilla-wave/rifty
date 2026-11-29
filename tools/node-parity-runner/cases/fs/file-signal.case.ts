@@ -180,7 +180,7 @@ const c: ParityCase = {
           reset('f.txt');
           let traps = 0;
           // A duck: a host's native AbortSignal behind a Proxy fails its brand check on browser hosts
-          // (backlog runtime-js/host-abort-signal-default-reason-message).
+          // (host-signal-proxy-program.ts, backlog runtime-js/host-abort-signal-proxy-brand-check).
           const proxied = new Proxy({ aborted: false }, { has: (t, k) => (traps++, Reflect.has(t, k)) });
           log(name + ' proxy signal: ' + (await call(run, 'f.txt', { signal: proxied })) + ' has=' + traps);
           reset('f.txt');

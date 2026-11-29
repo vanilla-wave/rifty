@@ -1,11 +1,14 @@
 /**
- * A path read that fails, with a signal aborted meanwhile. The store answers through the real
- * sync-RPC client and the owner's real `fs.*` handlers over a `MemoryFsSync`; only the read of
- * `x.txt` (`fs.readFileHead`) gets an `EIO`, as a disk would, in the shape the wire carries an owner
- * `VfsError` (`syscall` its failing step). After the open (`syscall: 'read'`, as OPFS marks content
- * it cannot read): the abort wins, as in Node — `/proc/self/mem` (open succeeds, read `EIO`), aborted
- * in the same tick → `ABORT_ERR`; not aborted → `EIO`. Unmarked, the open failed: its `EIO` wins
- * over the abort, as an open's `ENOENT` does in Node (`fs/file-signal`).
+ * Declared (backlog runtime-js/fs-async-op-io-rounds): a path read that fails in the store for a
+ * reason other than a directory's `EISDIR` reports that failure even if its signal was aborted —
+ * rifty cannot tell whether it came before or after the open; Node, which opens first, reports
+ * `ABORT_ERR` when the failure came after its open. Through the real sync-RPC client and the owner's
+ * real `fs.*` handlers over a `MemoryFsSync` (a disk's or another party's failure injected at the
+ * owner's reply):
+ * - an `EIO` on the read of `x.txt` — Node, `/proc/self/mem` (open succeeds, read `EIO`): `EIO`
+ *   live, `ABORT_ERR` aborted in the same tick;
+ * - the file unlinked by another party after its first chunk (a 3 MiB read) — Node, whose fd keeps
+ *   the file: `ok` live, `ABORT_ERR` aborted (100/100: `readFile` + `unlinkSync` in an immediate).
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -16,57 +19,66 @@ import { promises, readFile } from './fs.ts';
 
 afterEach(() => resetSyncMirror());
 
-function storeFailingReadOf(path: string, step?: 'read'): void {
-  const owner = new MemoryFsSync();
-  owner.writeFileSync(path, new TextEncoder().encode('abc'));
+function owner(
+  path: string,
+  bytes: Uint8Array,
+  fault: (method: string, store: MemoryFsSync) => void,
+) {
+  const store = new MemoryFsSync();
+  store.writeFileSync(path, bytes);
   const handlers = new Map<string, (payload: unknown) => unknown>();
   installRuntimeJsFsHandlers(
     { register: (method: string, h: (p: unknown) => unknown) => handlers.set(method, h) } as never,
-    () => owner,
+    () => store,
   );
   installTestSyncRpcFs((method, payload) => {
-    if (method === 'fs.readFileHead' && (payload as { path?: unknown }).path === path)
-      throw Object.assign(new Error(`EIO: ${path}`), {
-        name: 'VfsError',
-        code: 'EIO',
-        path,
-        ...(step ? { syscall: step } : {}),
-      });
+    if ((payload as { path?: unknown }).path === path) fault(method, store);
     const handler = handlers.get(method);
     if (handler === undefined) throw new Error(`missing handler: ${method}`);
     return handler(payload);
   });
 }
 
-const code = (e: unknown) => (e as { code?: unknown } | null)?.code ?? 'ok';
-const forms = {
-  callback: (signal: AbortSignal) =>
-    new Promise((resolve) => readFile('/x.txt', { signal }, (e: unknown) => resolve(code(e)))),
-  promise: (signal: AbortSignal) => promises.readFile('/x.txt', { signal }).then(code, code),
+const eio = (path: string) => (method: string) => {
+  if (method === 'fs.readFileHead')
+    throw Object.assign(new Error(`EIO: ${path}`), { name: 'VfsError', code: 'EIO', path });
+};
+const unlinkAfterFirstChunk = (path: string) => (method: string, store: MemoryFsSync) => {
+  if (method === 'fs.readChunk' && store.existsSync(path)) store.rmSync(path, { force: true });
 };
 
-describe('a read failing after its open: an abort wins, as in Node', () => {
-  for (const [form, read] of Object.entries(forms)) {
-    it(`${form}: aborted in the same tick → ABORT_ERR; not aborted → EIO`, async () => {
-      storeFailingReadOf('/x.txt', 'read');
-      const live = new AbortController();
-      expect(await read(live.signal)).toBe('EIO');
-      const ac = new AbortController();
-      const aborted = read(ac.signal);
-      ac.abort();
-      expect(await aborted).toBe('ABORT_ERR');
-    });
-  }
-});
+const code = (e: unknown, v?: { length: number }) =>
+  e ? ((e as { code?: unknown }).code ?? 'error') : `ok ${v?.length}`;
+const forms = {
+  callback: (signal: AbortSignal) =>
+    new Promise((resolve) =>
+      readFile('/x.bin', { signal }, (e: unknown, v?: { length: number }) => resolve(code(e, v))),
+    ),
+  promise: (signal: AbortSignal) =>
+    promises.readFile('/x.bin', { signal }).then(
+      (v) => code(null, v),
+      (e) => code(e),
+    ),
+};
+const run = async (read: (s: AbortSignal) => Promise<unknown>, abort: boolean) => {
+  const ac = new AbortController();
+  const out = read(ac.signal);
+  if (abort) ac.abort();
+  return out;
+};
 
-describe('a read whose open fails: its error wins over an abort, as in Node', () => {
+describe('declared: a store failure other than EISDIR is reported even when aborted', () => {
   for (const [form, read] of Object.entries(forms)) {
-    it(`${form}: aborted in the same tick → EIO`, async () => {
-      storeFailingReadOf('/x.txt');
-      const ac = new AbortController();
-      const aborted = read(ac.signal);
-      ac.abort();
-      expect(await aborted).toBe('EIO');
+    it(`${form}: EIO — Node EIO live, ABORT_ERR aborted; rifty EIO both`, async () => {
+      owner('/x.bin', new Uint8Array([1, 2, 3]), eio('/x.bin'));
+      expect([await run(read, false), await run(read, true)]).toEqual(['EIO', 'EIO']);
+    });
+    it(`${form}: unlinked after its first chunk — Node ok live, ABORT_ERR aborted; rifty ENOENT both`, async () => {
+      const big = new Uint8Array(3 * 1024 * 1024);
+      owner('/x.bin', big, unlinkAfterFirstChunk('/x.bin'));
+      const live = await run(read, false);
+      owner('/x.bin', big, unlinkAfterFirstChunk('/x.bin'));
+      expect([live, await run(read, true)]).toEqual(['ENOENT', 'ENOENT']);
     });
   }
 });

@@ -47,7 +47,14 @@ open alone) or has already finished. Node checks `aborted` before each 512 KiB c
 write and can stop mid-way; rifty performs the operation whole: a write and a caller's-fd read check
 a fixed number of times, a path read as often as Node's but on bytes already read (it stops nothing
 mid-way). Two more rows of the same round: a write reads `signal`/`aborted` before its open (Node
-after it), and a read takes its bytes in its one store call, before Node's late reads.
+after it), and a read takes its bytes in its one store call, before Node's late reads. And a read
+that fails in the store for a reason other than a directory's `EISDIR` (non-writing flag) or a
+non-readable flag's `EBADF` reports that failure even if the signal was aborted: rifty's one store
+call cannot tell whether it failed before or after the open; Node, which opens first, reports
+`ABORT_ERR` when the failure came after its open (fault rows, `fs-signal.fault.test.ts`, through the
+real sync-RPC seam: an `EIO` on the read — Node `/proc/self/mem`: `EIO` live, `ABORT_ERR` aborted;
+rifty `EIO` both — and the file unlinked by another party after its first chunk of 3 MiB — Node,
+its fd kept: `ok` live, `ABORT_ERR` aborted, 100/100; rifty `ENOENT` both).
 Rows (`tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts`; in-process, isolate
 `abort-event-target.test.ts`, Workbench and SDK `node-file-parity` rows `fs-signal-too-late-*`) pin
 rifty's line, red when rounds are modelled; of Node they assert only its line where it held in every

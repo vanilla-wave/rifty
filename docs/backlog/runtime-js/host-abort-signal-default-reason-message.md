@@ -30,10 +30,8 @@ PR CI run of the pin is the Workbench measurement): it goes red when the message
 host's); a hypothesis, unmeasured: its variant D (Node's classes as globals there) would close this
 too. Compat: `fs.md` row `signal` (⚠️). No owner decided.
 
-Same root, PR #494 CI (no-COI SDK and COI Workbench, Chromium): `new Proxy(new AbortController().signal, {})` passed as
-`fs.promises.writeFile`'s `signal` — reading its `aborted` through the Proxy throws `TypeError:
-Illegal invocation` (the host's native getter, brand-checked); Node's `AbortSignal` is JS, the same
-read works (`ok`).
+Same root, its own item: a `Proxy` over the host's `AbortSignal` fails its brand check
+(`runtime-js/host-abort-signal-proxy-brand-check`).
 
 ## Question
 
