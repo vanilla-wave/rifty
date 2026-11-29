@@ -73,6 +73,12 @@ gave 1 callback.
   order itself; every `fs.promises` result settles a task later. Unverified:
   Chromium's order between a posted message and its rejection task (different
   task sources).
+  Measured since (2026-11-29, `runtime-js/reference/next-tick-order/rejection-fence-probe.mjs`,
+  plain Chromium Worker, no rifty; 108 and 148, 5 trials, the fresh review 10–15): a callback fenced
+  behind one `MessageChannel` hop posted after the rejecting turn runs after `unhandledrejection`
+  (`mainReject` `p,imm-msg,ur:x,imm-cb`; one turn at a time `immSerial` `due-timer,A,ur:y,B,C`);
+  two turns fenced at once do not (`immReject` `A-msg,B-msg,A-cb,B-cb,ur:y`); a page message
+  queued during the turn preceded it 1/5 on 148. Chromium's queue policy, not a spec order.
 - Killed (ADR-0445 §Alternatives): synchronous tracking by patching `Promise`
   (native async-function rejections bypass it); a fixed delay (a timing
   guess, not an order).
