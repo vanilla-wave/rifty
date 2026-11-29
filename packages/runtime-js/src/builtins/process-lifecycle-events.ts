@@ -11,7 +11,10 @@
  */
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
-import { readActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
+import {
+  readActiveNodeProcess,
+  readActiveNodeProcessBootstrap,
+} from './process-bootstrap-identity.ts';
 
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
 const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
@@ -362,8 +365,8 @@ export function readNodeProcessFatalExitCode(process: unknown): number | undefin
 
 /** Node `nextTick`'s check: the active process's own `_exiting`, read through the property. */
 export function isActiveProcessNodeExiting(): boolean {
-  const process = readActiveNodeProcessBootstrap()?.process;
-  return process !== undefined && Boolean(Reflect.get(process as object, '_exiting'));
+  const process = readActiveNodeProcess();
+  return process !== null && Boolean(Reflect.get(process, '_exiting'));
 }
 
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */
