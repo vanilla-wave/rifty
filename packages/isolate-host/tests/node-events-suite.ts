@@ -299,7 +299,7 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
   // it before the later promise jobs, Node once the microtask queue is empty.
   'capture-rejection-order': {
     owner:
-      'runtime-js/next-tick-order-as-node (a tick queued in a promise job runs before later promise jobs; PR #491)',
+      'runtime-js/next-tick-order-as-node (a tick queued in a promise job runs before later promise jobs)',
     code: "const E = require('events');\nconst log = [];\nconst e = new E({ captureRejections: true });\ne.on('error', (err) => log.push('error:' + err));\ne.on('x', async () => { throw 'r'; });\ne.emit('x');\nlog.push('tick');\nlet p = Promise.resolve();\nfor (let i = 0; i < 4; i++) p = p.then(() => log.push('m' + i));\nsetTimeout(() => console.log(log.join(' ')), 5);\n",
     rifty: 'tick error:r m0 m1 m2 m3\n',
     node: 'tick m0 m1 m2 m3 error:r\n',
