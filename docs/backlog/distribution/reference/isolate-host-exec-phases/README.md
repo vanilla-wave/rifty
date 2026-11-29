@@ -204,7 +204,7 @@ Each row's runs (median ms; load1 before; the rest of the machine's CPU, cores):
 | pdf 8 at once | B probe 7 353 (2.84; 1.12), C 7 970 (2.93; 3.98), E2 8 602 (2.95; 3.43) | medians up to 1.25 s apart, inside each run's spread (4.7–11.9 s), in the order of the other work's CPU: the consumer's single thread is this row's bottleneck, so a core taken from it shows directly. Published as the range with that column, not one number |
 | xlsx 8 at once | B probe 7 883 (2.99; 1.34), C 8 697 (2.64; 2.55), F 8 638 (2.86; 1.96) | C and F agree; B quieter |
 | empty 8 at once | B probe 6 925 (2.74; 0.57), E2 8 115 (2.95; 4.37) | as pdf 8 |
-| table | D (2.97; 1.40), E (2.76; 3.74, after 11.8), H (5.59 ✗; 2.85) | D and E: every row within the other's spread but xlsx — E 2 692 with a 9.3 s outlier, run last as the machine's load climbed to 11.8: discarded. H started above the rule (its 10-min wait ran out), discarded; it reads 0–6 % under D (pptx 7 %: 1 669 / 1 981 / 1 980 / 1 902 / 2 348). The xlsx row stands on D alone |
+| table | D (2.97; 1.40), E (2.76; 3.74, after 11.8), H (5.59 ✗; 2.85) | D and E: every row within the other's spread but xlsx — E 2 692 with a 9.3 s outlier, run last as the machine's load climbed to 11.8: discarded. H started above the rule (its 10-min wait ran out), discarded; it reads 3–7 % under D (1 669 / 1 981 / 1 980 / 1 902 / 2 348). The xlsx row stands on D alone |
 
 The probe's own cost: pdf alone +4 % (2 244 vs 2 164); at 4 / 8 not separable from the other work's
 CPU (the probe runs were the quieter ones). Before #472 (`fcb7bbb31`, raw `runs/pre472-*`; not used):
