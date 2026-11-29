@@ -11,10 +11,7 @@
  */
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
-import {
-  readActiveNodeProcess,
-  readActiveNodeProcessBootstrap,
-} from './process-bootstrap-identity.ts';
+import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
 const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
@@ -24,6 +21,7 @@ const objectGetPrototypeOf = Object.getPrototypeOf;
 const objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const objectHasOwn = Object.hasOwn;
 const reflectApply = Reflect.apply;
+const mathTrunc = Math.trunc;
 const arrayIsArray = Array.isArray;
 const functionToString = Function.prototype.toString;
 const symbolToString = Symbol.prototype.toString;
@@ -63,7 +61,7 @@ export function isRiftyProcessExit(value: unknown): value is RiftyProcessExitSig
 
 /** Wrap an exit code to Node's unsigned 8-bit range (e.g. 257 → 1, -1 → 255). */
 export function toUint8ExitCode(n: number): number {
-  return ((Math.trunc(n) % 256) + 256) % 256;
+  return ((mathTrunc(n) % 256) + 256) % 256;
 }
 
 interface LifecycleEmitter {
@@ -116,7 +114,7 @@ export class NodeProcessExit {
   }
 
   set nodeExiting(value: unknown) {
-    this.#nodeExiting = Boolean(value);
+    this.#nodeExiting = !!value;
   }
 
   /** Node's `if (!process._exiting) { process._exiting = true; … }`, through the property. */
@@ -280,7 +278,8 @@ function exitStateOf(process: unknown): NodeProcessExitLike | null {
   if ((typeof process !== 'object' && typeof process !== 'function') || process === null) {
     return null;
   }
-  const exit = Reflect.get(process, NODE_PROCESS_LIFECYCLE) as NodeProcessExitLike | undefined;
+  // A non-configurable own slot (`attachNodeProcessExit`): read directly, no replaceable intrinsic.
+  const exit = (process as { [NODE_PROCESS_LIFECYCLE]?: NodeProcessExitLike })[NODE_PROCESS_LIFECYCLE];
   return exit === undefined ? null : exit;
 }
 
@@ -354,19 +353,26 @@ export function readActiveProcessFatalStatus(): number {
   const active = lifecycleTarget(undefined);
   if (active === null) return 1;
   const fatal = active.exit.fatalExitCode;
-  const code = fatal === null ? Reflect.get(active.process as object, 'exitCode') : fatal;
+  const code = fatal === null ? (active.process as { exitCode?: unknown }).exitCode : fatal;
   return typeof code === 'number' ? toUint8ExitCode(code) : 1;
 }
 
-/** A fatal's status as Node reads it (`exitCode` after its `'exit'`); null when none began. */
+/**
+ * A fatal's status as Node reads it (`exitCode` after its `'exit'`; `undefined`: the
+ * listeners left it unset, so 1); null when none began.
+ */
 export function readNodeProcessFatalExitCode(process: unknown): number | undefined | null {
-  return exitStateOf(process)?.fatalExitCode ?? null;
+  const exit = exitStateOf(process);
+  return exit === null ? null : exit.fatalExitCode;
 }
 
-/** Node `nextTick`'s check: the active process's own `_exiting`, read through the property. */
+/**
+ * Node `nextTick`'s check: the active process's own `_exiting`, read through the property
+ * as Node reads it — no intrinsic a guest can replace.
+ */
 export function isActiveProcessNodeExiting(): boolean {
-  const process = readActiveNodeProcess();
-  return process !== null && Boolean(Reflect.get(process, '_exiting'));
+  const process = readActiveNodeProcess() as { _exiting?: unknown } | null;
+  return process !== null && !!process._exiting;
 }
 
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */
@@ -380,7 +386,7 @@ export function resetNodeProcessExit(process: unknown): void {
 function lifecycleTarget(
   target: unknown,
 ): { readonly process: LifecycleEmitter; readonly exit: NodeProcessExitLike } | null {
-  const process = target ?? readActiveNodeProcessBootstrap()?.process;
+  const process = target ?? readActiveNodeProcess() ?? undefined;
   const exit = exitStateOf(process);
   return exit === null ? null : { process: process as LifecycleEmitter, exit };
 }

@@ -78,7 +78,37 @@ export const ACTIONS: Readonly<Record<string, readonly [setup: string, act: stri
   exitCode: ['', 'process.exitCode = 9'],
   exit: ['', 'process.exit(8)'],
   clearFlag: ['', 'process._exiting = false; process.exitCode = (process.exitCode ?? 0) + 1'],
+  // Round 4: `exitCode` changed in the listener, then by a microtask it queued — after a fatal
+  // Node's status is the listener's (`undefined` → 1), the microtask's never.
+  codeClearThenSet: ['', 'process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 0 })'],
+  codeSetThenSet: ['', 'process.exitCode = 4; queueMicrotask(() => { process.exitCode = 8 })'],
 };
+
+/**
+ * Round 4: an intrinsic a guest replaces around the action and restores right after
+ * (Node's own paths read primordials). The replacement throws: any call rifty makes to it
+ * while the action runs shows. Crossed with `SWAP_ACTIONS` only, at top level and in a
+ * natural exit's `'exit'` listener.
+ */
+export const SWAPPED: Readonly<Record<string, string>> = {
+  ReflectGet: 'Reflect, "get"',
+  ReflectApply: 'Reflect, "apply"',
+  Boolean: 'globalThis, "Boolean"',
+  ObjectDefineProperty: 'Object, "defineProperty"',
+  MapGet: 'Map.prototype, "get"',
+  MapSet: 'Map.prototype, "set"',
+  WeakMapGet: 'WeakMap.prototype, "get"',
+  WeakMapSet: 'WeakMap.prototype, "set"',
+  FunctionCall: 'Function.prototype, "call"',
+  FunctionApply: 'Function.prototype, "apply"',
+  FunctionBind: 'Function.prototype, "bind"',
+};
+export const SWAP_ACTIONS: readonly string[] = ['tick', 'microtask', 'exit'];
+
+/** `act` with `[object, key]` replaced by a throwing function while it runs. */
+function swapped(target: string, act: string): string {
+  return `{ const __dp = Object.defineProperty, __gd = Object.getOwnPropertyDescriptor; const [__o, __k] = [${target}]; const __d = __gd(__o, __k); __dp(__o, __k, { value() { throw new Error('swapped ' + __k) }, writable: true, configurable: true }); try { ${act} } finally { __dp(__o, __k, __d) } }`;
+}
 
 /** Every cell: `{ id, code }`, id `<place>/<action>`. */
 export interface Cell {
@@ -110,6 +140,16 @@ export function cells(): Cell[] {
     for (const [action, [setup, act]] of Object.entries(ACTIONS)) {
       const id = `${place}/${action}`;
       if (!RECURSIVE.has(id)) out.push({ id, code: `${PRELUDE} ${setup} ${at(act)}` });
+    }
+  for (const [name, target] of Object.entries(SWAPPED))
+    for (const action of SWAP_ACTIONS) {
+      const [setup, act] = ACTIONS[action] ?? ['', ''];
+      const inner = swapped(target, act);
+      out.push({ id: `swapTop:${name}/${action}`, code: `${PRELUDE} ${setup} ${inner}` });
+      out.push({
+        id: `swapInListener:${name}/${action}`,
+        code: `${PRELUDE} ${setup} ${PLACES.natural?.(inner) ?? ''}`,
+      });
     }
   return out;
 }

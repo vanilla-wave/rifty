@@ -224,7 +224,8 @@ export function setKernelFatalStatusHook(hook: KernelFatalStatusHook | null): vo
 function fatalStatus(hook: KernelFatalStatusHook | null | undefined): number {
   try {
     const code = hook?.();
-    return typeof code === 'number' && Number.isInteger(code) && code >= 0 && code <= 255
+    // No intrinsic a guest can replace: an integer 0..255 is its own `| 0`.
+    return typeof code === 'number' && (code | 0) === code && code >= 0 && code <= 255
       ? code
       : 1;
   } catch {

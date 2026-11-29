@@ -14,6 +14,9 @@ export type BuiltinFactory<T = unknown> = () => T;
 
 const cache: Map<string, Record<string, unknown>> = new Map();
 const factories: Record<string, BuiltinFactory<unknown>> = {};
+const reflectApply = Reflect.apply;
+const stringStartsWith = String.prototype.startsWith;
+const stringSlice = String.prototype.slice;
 
 /**
  * Plug a higher-layer package's Node-shape exports into the loader so user code
@@ -52,7 +55,11 @@ export function loadBuiltin(specifier: string): Record<string, unknown> | null {
  * inside a same-realm child would pin that child's process realm-wide.
  */
 export function readBuiltinUncached(specifier: string): Record<string, unknown> | null {
-  const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
+  // io's tick steps read `process` here while guest code runs: no `String.prototype` method.
+  const name =
+    reflectApply(stringStartsWith, specifier, ['node:']) === true
+      ? (reflectApply(stringSlice, specifier, [5]) as string)
+      : specifier;
   const factory = factories[name];
   return factory ? (factory() as Record<string, unknown>) : null;
 }

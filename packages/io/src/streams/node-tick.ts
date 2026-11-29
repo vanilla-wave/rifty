@@ -7,5 +7,5 @@ import { readBuiltinUncached } from '../builtin-registry.ts';
  * (`backlog/runtime-js/readable-steps-on-microtasks`).
  */
 export function nodeTickRefused(): boolean {
-  return Boolean(readBuiltinUncached('process')?._exiting);
+  return !!readBuiltinUncached('process')?._exiting;
 }

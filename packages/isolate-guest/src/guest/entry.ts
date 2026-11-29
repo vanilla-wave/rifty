@@ -240,7 +240,8 @@ function settle(caught: unknown): number {
   try {
     const fatalCode = readNodeProcessFatalExitCode(riftyProcess);
     const code = fatalCode === null ? riftyProcess.exitCode : fatalCode;
-    if (typeof code === 'number') return ((Math.trunc(code) % 256) + 256) % 256;
+    // `exitCode` holds an integer (its setter validates): no `Math` a guest can replace.
+    if (typeof code === 'number') return ((code % 256) + 256) % 256;
   } catch {
     // A broken read is a failed run.
   }
