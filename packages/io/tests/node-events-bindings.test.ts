@@ -200,8 +200,10 @@ describe('node:events bindings', () => {
       const savedQ = g.queueMicrotask;
       const then = Promise.prototype.then;
       let thens = 0;
+      // Only a `then` called from inside a `nextTick` counts (any other caller — vitest's own — is not
+      // the fallback's).
       Promise.prototype.then = function (this: Promise<unknown>, ...a: unknown[]) {
-        thens++;
+        if (/\bnextTick\b/.test(new Error().stack ?? '')) thens++;
         return Reflect.apply(then, this, a);
       } as typeof then;
       g.queueMicrotask = () => out.push('live queueMicrotask');
@@ -215,19 +217,17 @@ describe('node:events bindings', () => {
       g.queueMicrotask = savedQ;
       await new Promise((resolve) => setTimeout(resolve, 0));
       Promise.prototype.then = then;
-      out.push(`then calls ${thens}`);
+      out.push(`then from nextTick ${thens}`);
       return out;
     };
     const real = () => createNodeEventsSet();
     it('the real fallback', async () => {
-      const got = await rows(real);
-      if (process.env.PRINT_EXPECTED) console.log(`FALLBACK ${JSON.stringify(got)}`);
-      expect(got).toEqual([
+      expect(await rows(real)).toEqual([
         'captured warn MaxListenersExceededWarning',
         'host console throws',
         'sync end',
         'error r',
-        'then calls 1',
+        'then from nextTick 0',
       ]);
     });
     const fallback =

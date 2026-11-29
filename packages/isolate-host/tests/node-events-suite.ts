@@ -297,9 +297,18 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
   // but cannot see through a Proxy (Node inspects its target, no trap runs), unless the realm's
   // Proxy identity is installed.
   'inspect-past-depth-symbol-keys-proxy': {
+    hosts: ['isolate'],
     owner: 'runtime-js/format-inspect-proxy-traps (a Proxy past depth runs its ownKeys trap)',
     code: "const u = require('util');\nconsole.log(u.inspect({ [Symbol('a')]: 1 }, { depth: -1 }));\nlet ran = 0;\nconst p = new Proxy({}, { ownKeys() { ran++; throw new Error('trap'); } });\nconsole.log(u.inspect(p, { depth: -1 }), ran);\n",
     rifty: '[Object]\n[Object] 1\n',
+    node: '[Object]\n{} 0\n',
+  },
+  // The browser realms have the Proxy identity installed (fetch): no trap runs, still `[Object]`.
+  'inspect-past-depth-symbol-keys-proxy-browser': {
+    hosts: ['browser'],
+    owner: 'runtime-js/format-inspect-proxy-traps (a Proxy past depth runs its ownKeys trap)',
+    code: "const u = require('util');\nconsole.log(u.inspect({ [Symbol('a')]: 1 }, { depth: -1 }));\nlet ran = 0;\nconst p = new Proxy({}, { ownKeys() { ran++; throw new Error('trap'); } });\nconsole.log(u.inspect(p, { depth: -1 }), ran);\n",
+    rifty: '[Object]\n[Object] 0\n',
     node: '[Object]\n{} 0\n',
   },
   // A host `EventTarget`'s brand is its prototype chain (variant A); Node reads

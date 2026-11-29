@@ -50,13 +50,16 @@ export function check(files = FILES, root = ROOT) {
     strict: true,
     noEmit: true,
     skipLibCheck: true,
+    types: [],
   });
   const checker = program.getTypeChecker();
   const isLib = (decl) => program.isSourceFileDefaultLibrary(decl.getSourceFile());
   const fromLib = (sym) => {
     const s = sym && sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym;
     const decls = s?.declarations ?? [];
-    return decls.length > 0 && decls.every(isLib);
+    // Any declaration in the default library: `@types/node` augments some (`interface Array` in its
+    // `compatibility/indexable.d.ts`), and the value is still the builtin.
+    return decls.some(isLib);
   };
   const primitive = (node) => {
     const t = checker.getTypeAtLocation(node);

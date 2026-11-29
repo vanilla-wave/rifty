@@ -356,7 +356,29 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
  * The real bindings' rows (rifty's observations; their Node-visible parts are Node's: parity
  * `events/process-util-replaced`, `inspect-intrinsics-replaced`, `poison-all`).
  */
-const EXPECTED: Readonly<Record<string, string>> = {};
+const EXPECTED: Readonly<Record<string, string>> = {
+  'internal/event_target: the brand of the captured EventTarget':
+    'no throw; 3; no throw; no throw; throws The "eventTargets" argument must be an instance of EventEmitter or EventTarget. Received an instance of EventTarget',
+  'internal/process/task_queues: queueMicrotask captured, its turn':
+    'listener t=1; guest queueMicrotask calls 0',
+  'internal/v8/startup_snapshot: a validator error writes Error.stackTraceLimit as Node':
+    'throws The "listener" argument must be of type function. Received type number (1); writes 0,10',
+  'process.emitWarning: per call, receiver, arguments, its throw':
+    'A this=A MaxListenersExceededWarning args=1; throws guest emitWarning throws; B this=B MaxListenersExceededWarning args=1',
+  'process.nextTick: per call, receiver, arguments, turn':
+    'A this=A args=5 t=1; A replaced this=A args=5 t=1; sync error guest nextTick throws; B this=B args=5 t=1',
+  'process: read per call, not the registry cache a guest require fills': 'A this=A; B this=B',
+  'process: the forwards run with Reflect.apply and Function.prototype.call/apply replaced':
+    'warning this=true; throws replaced',
+  'registry: async_hooks and buffer are the realm modules':
+    "async_hooks true; buffer true; asyncResource is rifty's AsyncResource true",
+  "rifty/io-errors: an ERR_* carries the realm's kIsNodeError (ADR-0581)":
+    'realm kIsNodeError true',
+  'util: a primitive in ERR_INVALID_ARG_TYPE with globalThis.String replaced':
+    'throws The "listener" argument must be of type function. Received type number (1)',
+  'util: inspect captured at bind, not the public slot':
+    'throws The "listener" argument must be of type function. Received [Object: null prototype] {}; throws The "listener" argument must be of type function. Received [Object: null prototype] {}',
+};
 
 /** The process forwards' mutants: each changes one thing the real forward does per call. */
 function processMutants(): Record<string, Overrides> {
@@ -507,7 +529,6 @@ describe('node:events bindings: every mutant changes a row the real bindings fix
       return out;
     };
     const real = await run(createNodeEventsSet());
-    if (process.env.PRINT_EXPECTED) console.log(`EXPECTED ${JSON.stringify(real, null, 2)}`);
     expect(real).toEqual(EXPECTED);
     const killed: string[] = [];
     const survivors: string[] = [];
