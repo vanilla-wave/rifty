@@ -15,6 +15,10 @@ import { FRAME_CHANNEL_FD, FrameReader, KIND, rssCeilingBytes } from '../src/pro
 import { consumer, rssKb } from './support.ts';
 
 const WORKER_ENTRY = fileURLToPath(new URL('../dist/child.js', import.meta.url));
+/** Preload: the worker's watchdog samples only on SIGUSR2, once per signal. */
+const MANUAL_CLOCK = fileURLToPath(
+  new URL('./fixtures/watchdog-clock/manual.mjs', import.meta.url),
+);
 const MiB = 1 << 20;
 
 interface Frame {
@@ -29,8 +33,8 @@ class Wire {
   readonly child: ChildProcess;
   exit: { code: number | null; signal: string | null } | undefined;
   readonly #wake = new Set<() => void>();
-  constructor() {
-    this.child = spawn(process.execPath, ['--no-node-snapshot', WORKER_ENTRY], {
+  constructor(flags: readonly string[] = []) {
+    this.child = spawn(process.execPath, ['--no-node-snapshot', ...flags, WORKER_ENTRY], {
       env: {},
       stdio: ['pipe', 'ignore', 'ignore', 'pipe'],
     });
@@ -59,11 +63,15 @@ class Wire {
   }
   /** The call's `gone` frame (it left the worker), or the worker's end. */
   left(call: number): Promise<void> {
+    return this.until(KIND.gone, call);
+  }
+  /** A frame of `kind` for `call`, or the worker's end. */
+  until(kind: number, call: number): Promise<void> {
     return new Promise((resolve) => {
       const check = (): void => {
         if (
           this.exit !== undefined ||
-          this.frames.some((f) => f.kind === KIND.gone && f.call === call)
+          this.frames.some((f) => f.kind === kind && f.call === call)
         ) {
           this.#wake.delete(check);
           resolve();
@@ -203,6 +211,33 @@ describe('a call pays for its own request, and only for it (ADR-0563 §5)', () =
   }, 90_000);
 });
 
+describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
+  it('a call that starts and ends between two watchdog samples still raised it', async () => {
+    const wire = new Wire(['--import', MANUAL_CLOCK]);
+    wires.push(wire);
+    const sample = async (): Promise<void> => {
+      process.kill(wire.child.pid as number, 'SIGUSR2');
+      await sleep(200);
+    };
+    wire.run(1, "console.log('x'); setTimeout(() => console.log('end'), 30000)", 16);
+    await wire.until(KIND.output, 1);
+    await sample();
+    // Call 2 joins and leaves with no sample in between: its 96 MiB request stays as garbage.
+    wire.write('{"type":"run","call":2,"code":"console.log(2)//');
+    writeMiB(wire, 96);
+    wire.write(`","memoryLimitMb":1024,"maxOutputBytes":${MiB}}\n`);
+    await wire.left(2);
+    // Precondition: what call 2 left is over call 1's own ceiling (256 + 3 × 16 MiB).
+    expect(wire.exit).toBeUndefined();
+    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
+    await sample();
+    expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
+      trace: ['output:1=x\n', 'output:2=2\n', 'exit:2=0', 'gone:2'],
+      exit: undefined,
+    });
+  }, 60_000);
+});
+
 describe('through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5)', () => {
   it('runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends', async () => {
     // The pool places call 2 next to call 1; its request is held in this consumer's socket until
@@ -228,10 +263,18 @@ describe('through the pool: a call already on its way to a worker that goes idle
       const thirdElsewhere = children().some((p) => p !== worker);
       const wasHeld = held !== undefined;
       held();
+      await sleep(500);
+      const rssMb = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(worker)], { encoding: 'utf8' }).trim()) / 1024;
       const secondResult = await second;
       const ended = await waitFor(() => (children().includes(worker) ? undefined : true), 5000).catch(() => false);
-      out({ wasHeld, firstResult, third, thirdElsewhere, secondResult, ended, reruns: poolReruns() });`);
-    expect(value).toEqual({
+      out({ wasHeld, firstResult, third, thirdElsewhere, secondResult, ended, reruns: poolReruns(), rssMb });`);
+    // The README bound for a retired worker, 256 + 3 × (A + R): A is that of the busy period that
+    // ended with its retirement (call 1, 1024), R the call on its way (16) — not A of call 2's own
+    // busy period, which the leftover is over.
+    const { rssMb, ...rest } = value as { rssMb: number };
+    expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16));
+    expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16));
+    expect(rest).toEqual({
       wasHeld: true,
       firstResult: { stdout: 'first\n', stderr: '', exitCode: 0 },
       third: { stdout: 'third\n', stderr: '', exitCode: 0 },
