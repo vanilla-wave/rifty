@@ -63,7 +63,7 @@ README documents how to provide functions, what crosses, the limits and the not-
 
 <!-- Each false on main @ 56370d4d1 for one reason: there is no call. Probes rerun 2026-11-30 on the
 merge of that main, same output (`docs/backlog/distribution/reference/isolate-host-host-function-probes`,
-`main-today`): `exec('main.js', { hostFunctions })` rejects ERR_INVALID_ARG_VALUE, `runCode` ignores
+`main-today`, `webfetch`, `rerun`): `exec('main.js', { hostFunctions })` rejects ERR_INVALID_ARG_VALUE, `runCode` ignores
 the option, the consumer function is called 0 times, no guest module or global reaches one
 (`HostFunctions` is rifty's fixed bridge, isolate-guest `contract.ts`); no frame carries a call
 (`KIND` 1–8, isolate-host `protocol.ts`). I6's second half is false by behaviour: `Pool.rerun` reruns
@@ -71,10 +71,10 @@ every lost call (`pool.ts`; probe `rerun`: the guest ran again from its first li
 Preserved, true today and not an invariant: no guest network (`fetch`, `http`/`https` stay loud). -->
 
 - I1. Calls: in an `exec` or `runCode` given functions, guest code calls each by its name; the
-  function runs once for each call of a run that ends on its own, in the consumer's process with
-  the values the guest passed, and the
-  guest's promise settles with that call's own result or error — concurrent calls in any settlement
-  order. A run sees exactly the functions given to it: another name, an inherited one
+  function runs once, in the consumer's process with the values the guest passed, for each accepted
+  call (its name given, its values I2's, within I7's bounds) made before the run's end (I5) of a
+  run that ends on its own; in any other run at most once (I6); and while the run lives the guest's promise settles with that call's own result or error — concurrent
+  calls in any settlement order. A run sees exactly the functions given to it: another name, an inherited one
   (`constructor`, `__proto__`) included, is a loud guest error and calls nothing. An option that is
   not an object of functions rejects before any guest code runs, from both entries.
 - I2. Values: string, number (`NaN`, `±Infinity`, `-0` too), boolean, `null`, `undefined` as a whole
@@ -85,8 +85,11 @@ Preserved, true today and not an invariant: no guest network (`fetch`, `http`/`h
   that produced it: from the guest the function is not called, from the consumer the guest's
   promise rejects. Never a silent conversion.
 - I3. Host errors: a throw or rejection of the function, of any value, rejects the guest's promise
-  with an `Error` whose message and `code` are the function's own; rifty adds no stack, path or
-  other field of the host (what the message says is the consumer's). Uncaught, it ends the run as
+  with an `Error` carrying the function's own message and `code` (a string or number; another type,
+  or one that cannot be read, is left out); a value that is no `Error`, or whose message is not a
+  string or cannot be read, gives a fixed rifty
+  message and no `code`. Rifty adds no stack, path or other field of the host (what the message says
+  is the consumer's). Uncaught, it ends the run as
   that error thrown by a Node I/O callback's promise does, within the declared ⚠️ of the report.
 - I4. Order, against Node v24.16.0 (`node main.js`; `node -e` for `runCode`) with the host module an
   in-process stand-in answering the same values over an outstanding I/O request: what Node
@@ -97,8 +100,12 @@ Preserved, true today and not an invariant: no guest network (`fetch`, `http`/`h
 - I5. Every ending settles the calls in flight — `process.exit()`, an uncaught error, a natural end
   (a call made in an `'exit'` listener), `timeout`, `memory`, abort, `destroy()`, a lost worker, a
   protocol violation: each pending function's signal is aborted, and what it answers later reaches
-  no guest and no later run and is no unhandled rejection in the consumer. After the run's end — a
-  call made after `process.exit()` or a fatal error, or during the capture, included, whatever
+  no guest and no later run and is no unhandled rejection in the consumer. The run's end is
+  whichever comes first: its first `process.exit()` or fatal error, the return of its natural end's
+  last `'exit'` listener (a call made in one starts its function, aborted at once after), the kill,
+  abort or loss. After it — a
+  call in an `'exit'` listener that `process.exit()` or a fatal error ran, in work queued behind
+  them, or during the capture, included, whatever
   guest code the declared lifecycle ⚠️ still run — no function starts; a cancelled run's late call
   frame is judged for format and dropped, no violation. Except I6, the run ends as it does today
   (files: live-sandbox I1). A function that never settles holds no slot, worker or sandbox past
@@ -131,8 +138,17 @@ challenge: 2026-11-30 — 15 problems (two blockers: the not-repeated rule on a 
 live-sandbox I7 and the neighbour guarantee; an unkeepable promise about an escaped worker), all
 resolved in the text: I8 and the placement Decision, I7's split, I5/I6 wording, the reentrancy
 refusal dropped, direct routes rejected with evidence, live-sandbox I8 amended. Its one unasked
-fork is settled by I8 (no guarantee weakened), so nothing is left for the user. Its verdict:
-«Ценность из Outcome следует. На main инварианты ложны».
+fork is settled by I8 (no guarantee weakened), so nothing is left for the user. Verdict, verbatim:
+«Ценность из Outcome следует. На main инварианты ложны: вызова нет; вторая половина I6 подтверждена
+`Pool.rerun`. Инварианта, уже истинного целиком, не нашёл […] Непрошенная живая развилка одна —
+пункт 1, если агент не выберет 1(а). 15 problems» (1(а): own memory stays `memory`, a neighbour only
+delays, placement in the ADR — chosen).
+
+final-check: 2026-11-30 — PASS on the second pass (fresh read-only reviewer over the branch diff,
+the user's answers in the thread, probes rerun, PR #483/#488/#489/#500/#504 via gh): first pass 7
+should-fix + 7 nits, no blocker, resolved; second pass 2 should-fix (I1 over killed runs, the
+placement cost under concurrency) + 4 nits, resolved in the reviewer's wording. No implementation
+or end-to-end acceptance claimed.
 
 ## Decisions
 
@@ -210,9 +226,12 @@ fork is settled by I8 (no guarantee weakened), so nothing is left for the user. 
 - 2026-11-30 — agent (FIT critic): on a shared worker В2 alone would turn a run's own exhaustion and
   a neighbour's into «host already called» rejections (ADR-0563 §5 blames nobody there; only the
   rerun named `memory`). В2 does not ask for that, I8 forbids it. One honest placement exists
-  already: a run given functions alone on its worker from the start (`solo`), cost a process per
-  concurrent such run (a spawn and the bundle's cold compile, ~110 ms in PR #500, where every
-  template `exec` pays it today) — the ADR's choice, not the goal's.
+  already: a run given functions alone on its worker from the start (`solo`), its cost a process per
+  concurrent such run. PR #500 (not merged): 108–114 ms CPU of cold compile plus 18–19 ms of spawn,
+  which every serial template `exec` pays today; at 4–8 at once today's workers share it among up to
+  4 calls, a run with functions does not; a `runCode` with functions pays what it does not
+  today — ADR-0563 §Consequences, a process per call against a shared worker: 137 ms against 13 ms
+  warm, 1118 against 414 MiB for 8 cold concurrent calls (ADR-0563's machine, an M3 Pro). The ADR's choice, not the goal's.
 - 2026-11-30 — agent: no `abort` frame for the function's signal — every run ending is known in the
   consumer (its own cancel, a terminal frame, the worker's exit); the signal is aborted there.
 - rejected route: rerun with an idempotency key (`runId`, call number) — violates I6 (and the number
