@@ -1,7 +1,8 @@
 /**
  * A `Proxy` over a real `AbortSignal` as `signal`: reading its `aborted` goes through the Proxy. Node
  * (its JS `AbortSignal`), the in-process runner and the isolate (Node's classes): it works. Browser
- * hosts (the host's native `AbortSignal`, brand-checked getter): `TypeError: Illegal invocation` —
+ * hosts (the host's native `AbortSignal`, brand-checked getter): `TypeError: Illegal invocation`
+ * (promise: rejects; callback: thrown at the call's abort check) —
  * main never read `aborted`, so this is new with fs `signal` (declared, backlog
  * runtime-js/host-abort-signal-proxy-brand-check; pinned on Workbench and SDK).
  */
