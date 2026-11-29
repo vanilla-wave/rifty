@@ -51,14 +51,15 @@ becomes historical), or wait for the next corpus version
 (`docs/backlog/distribution/agent-bench-contract-first-corpus.md`) and drop the
 rows then? Owner: user.
 
-Answered 2026-11-29 — the user (manager thread 846de647), «ок, продолжай» to the manager's list
-introduced with «„ок" означает мою рекомендацию по всем трём»; the second: «Корпус бенча с адресами
-внутреннего зеркала (19 lock-файлов в исключениях проверки). Варианты: переписать адреса сейчас или
-дождаться следующей версии корпуса. Рекомендую ждать: файлы только для замеров, в поставку не
-идут.» So: wait for the next corpus version
-(`docs/backlog/distribution/agent-bench-contract-first-corpus.md`); the `EXEMPT` rows stay until
-then. The manager's line named only the 19 lock files; the 3 report archives and 2 prose lines
-above were not put before the user.
+Answered in part 2026-11-29 — the user (manager thread 846de647), «ок, продолжай» to the manager's
+list introduced with «Открыты три небольших вопроса; «ок» означает мою рекомендацию по всем трём.»;
+the second: «Корпус бенча с адресами внутреннего зеркала (19 lock-файлов в исключениях проверки).
+Варианты: переписать адреса сейчас или дождаться следующей версии корпуса. Рекомендую ждать: файлы
+только для замеров, в поставку не идут.» The manager's reading: the 14 corpus seeds wait for the
+next corpus version (`docs/backlog/distribution/agent-bench-contract-first-corpus.md`) and their
+`EXEMPT` rows stay until then; the 5 evidence archives keep their own rule above (exempt until
+deleted). Not put before the user, still open with them: the 3 report archives and the 2 prose
+lines that name the host.
 
 Whoever rewrites must measure, not assume:
 
