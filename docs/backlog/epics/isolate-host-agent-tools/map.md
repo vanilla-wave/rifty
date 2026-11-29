@@ -1,5 +1,9 @@
 # Map — isolate-host-agent-tools
 
+Not a priority (user 2026-11-29, goal Decisions): deferred behind the host-functions goal. What a
+tool set adds over the host API, as hypotheses with experiments and a ranking:
+`distribution/reference/isolate-host-agent-tools-hypotheses.md`.
+
 ## Items
 
 1. `distribution/isolate-host-rejection-in-exit-listener-exits-0` — a rejection in an `'exit'`

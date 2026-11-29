@@ -1,0 +1,334 @@
+---
+area: runtime-js
+status: draft
+title: "`process.nextTick` takes Node's place against promise jobs on every host — which mechanism per host, at what cost, and which rows the browser hosts cannot reach"
+created: 2026-11-29
+why: "Node's stream core (PR #471, wired by streams unit 8c) schedules through `process.nextTick`; rifty runs a tick as one more microtask, so a tick queued inside a promise job, after `await` or in an async iterator runs before later promise jobs where Node runs it once the microtask queue is empty, and a stream beside an `await` shows it (the three review programs below)"
+sources: [docs/backlog/runtime-js/reference/next-tick-order/README.md, docs/backlog/toolchain-build/parity-runner-next-tick-after-promise-jobs.md, docs/backlog/runtime-js/late-unhandled-rejection-drain.md, docs/backlog/runtime-js/node-eval-unhandled-rejection-timing.md, docs/backlog/epics/node-streams-as-in-node/map.md, "PR #471 outside review (manager-relayed, 2026-11-29)"]
+code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/ipc/install-process.ts, packages/runtime-js/src/builtins/child_process-exec.ts, packages/isolate-host/src/child/main.ts]
+---
+
+## Context
+
+### Node's rule (v24.16.0, `lib/internal/process/task_queues.js`, `src/api/callback.cc`)
+
+- R1 — a loop turn's callback (main CJS module, timer, immediate, I/O / fs callback, `beforeExit`)
+  returns → `InternalCallbackScope::Close`: ticks queued → `processTicksAndRejections`: every tick
+  (incl. ones queued meanwhile), then `runMicrotasks()` (whole queue), repeated while ticks or
+  rejections to process remain; no tick → checkpoint first, then the same loop if one was queued.
+  Between two timers / two immediates: `runNextTicks()`, the same.
+- R2 — a tick queued inside a microtask (promise job, `queueMicrotask`, code after `await`, an
+  async iterator step, ES module top level) runs once the microtask queue is empty, then its own
+  microtasks.
+- R3 — unhandled rejections are processed in that loop, after ticks and microtasks drain, before
+  the next turn.
+- R4 — a throwing tick goes to `'uncaughtException'`; a handled one makes Node queue
+  `setImmediate(noop)` — «If we handled an error, then make sure any ticks get processed by
+  ensuring that the next Immediate cycle isn't empty» (`lib/internal/process/execution.js:174-176`): the
+  ticks left run at the next scope close, the due timer's or that immediate's (a race: the
+  throwing-tick row).
+- R5 — `process.exit()` in a tick: nothing more runs (no later tick, promise or timer) but
+  `'exit'` listeners.
+- R6 — `nextTick` while `process._exiting` (inside an `'exit'` listener) queues nothing (rifty has
+  no `_exiting`: `runtime-js/process-exiting-flag`).
+
+### rifty today
+
+`nextTick` (`builtins/process.ts`): an array, drained by one `queueMicrotask` armed by the first
+entry (FIFO with promise jobs). `patchPromiseForNextTick` replaces `Promise.prototype.then` so
+every then-callback drains pending ticks first; installed by `installNodeRuntime`
+(`ipc/install-process.ts`: every Node kernel Worker — Workbench, SDK, in-process `node -e`), by
+`installProcessGlobals` (REPL, isolate guest) and by the in-realm `child_process` script path
+(`child_process-exec.ts:155`). The parity runner's default mode calls none.
+
+### Program × host (`=` equals Node)
+
+Node: 300/300 alone, 304/304 under load (16 parallel + 8 burners), unless noted; rows 6–8, 18, 19
+(round 2): 300/300 twice, at load 10 and 12 — the stress run was not done (the lock was not free
+within 15 minutes). rifty: in-process 5 runs per setup, isolate 30, Workbench / SDK 10; round-2 rows:
+in-process and isolate carriers 3 runs, isolate probe 5, Workbench / SDK carriers 3–4 runs plus 1
+probe run; every rifty cell one line in all its runs unless noted.
+Hosts: **D** parity runner default mode (in-process, Node's globals but rifty's `process` and timers
+required, no patch); **E** runner `node -e` (in-process kernel Worker, production install); **I**
+isolate `runCode` / sandbox `exec`; **W** Workbench (COI; the node-file carrier spawns `node main.js`
+from a `node` runner, so a `child_process.spawn` child — the probe from the shell gave the same
+stdout; round 2: rows 6, 18, 19, 1–3 runs; row 18's witness differs by path, see there); **S** SDK
+(no-COI). `w=` is `witness.txt` after the run (rows that write it; Node `before`).
+
+| # | program | Node | D | E | I | W | S |
+|---|---|---|---|---|---|---|---|
+| 1 | top level: `nextTick(t); then(p)` | `t,p` | = | = | = | = | = |
+| 2 | top level: `then(p); queueMicrotask(q); nextTick(t)` | `t,p,q` | `p,q,t` | = | = | = | = |
+| 3 | top level: `queueMicrotask(q); (async () => { await null; a })(); nextTick(t)` | `t,q,a` | `q,a,t` | same | same | same | same |
+| 4 | in a tick: tick + promise | `t1,t2,p` | = | = | = | = | = |
+| 5 | in a promise job: tick + 2-link chain | `p1,p2,p3,t` | `p1,t,p2,p3` | same | same | same | same |
+| 6 | in a promise job: a then queued, then a tick | `p1,p2,t` | = | `p1,t,p2` | as E | as E | as E |
+| 7 | `finally` callback queues a tick; a 3-link chain beside | `f,p1,p2,p3,after,t` | `f,p1,t,p2,p3,after` | `f,t,p1,p2,p3,after` | as E | as E | as E |
+| 8 | a thenable's `then` queues a tick; a 3-link chain beside | `then,p1,a,p2,p3,t` | `then,p1,t,a,p2,p3` | `then,t,p1,a,p2,p3` | as E | as E | as E |
+| 9 | in `queueMicrotask`: tick + nested | `q1,q2,q3,t` | `q1,t,q2,q3` | same | same | same | same |
+| 10 | after `await`: tick + 2 awaits | `a1,a2,a3,t` | `a1,t,a2,a3` | same | same | same | same |
+| 11 | async generator `for await` body: tick + promise | `ita,pa,itb,pb,end,ticka,tickb` | `ita,ticka,pa,itb,tickb,pb,end` | same | same | same | same |
+| 12 | two timers, each tick + promise | `A,tA,pA,B,tB,pB` | = | = | = | = | = |
+| 13 | two immediates, each promise + tick | `A,tA,pA,B,tB,pB` | `A,pA,tA,B,pB,tB` | = | = | = | = |
+| 14 | `fs.stat` callback: promise + tick | `cb,t,p` | `cb,p,t` | = | = | = | = |
+| 15 | `fs.promises.stat` continuation: tick + promise | `cb,p,t` | `cb,t,p` | same | same | same | same |
+| 16 | nested tick → job → tick → job | `t1,p0,p1,p1b,t2,p2` | `t1,p0,p1,t2,p1b,p2` | same | same | same | same |
+| 17 | `nextTick(fn, 'x', 2, undefined)` | `3:x/2/:true` | = | = | = | = | = |
+| 18 | `exit(0)` in a tick; a later tick, a promise queued before (each appends to `w`) | `t1,exit` w=`before` | — (harness: no exit) | `t1,exit,p`, writes `before,p` | `runCode` = (output after the status dropped); `exec` `t1,exit` w=`before,p` | `t1,exit,p`; w=`before` as a spawn child (carrier, 5/5 probe), `before,p` from the shell (3/3) | `t1,exit,p` w=`before,p` |
+| 19 | a tick queued in an `'exit'` listener; it stats `.` | `exit`, exit 0 | — | `exit,tick-in-exit` (the tick is cut off: no `stat-ok`, stderr empty, exit 0) | `exit,tick-in-exit,stat-ok` | `exit,tick-in-exit` (as E) | `exit`, `status: failed`, `exitCode: null`, `worker: replaced`, `error` `WORKER_CRASHED: Worker crashed: Uncaught Error: ENOENT: no such file or directory, stat '.'` |
+| 20 | ESM top level | `p,t` | — | — | ESM loud throw (ADR-0568) | `t,p` | `t,p` |
+| 21 | review: 12 awaits beside `Readable.from([1,2]).map(f).toArray()` | `c0,c1,m1,c2,…,c11,m2,done1,2` | `c0,c1,c2,c3,m1,c4,…,c7,m2,c8,…,c11,done1,2` | same | same | same | same |
+| 22 | review: 12 awaits beside `stream/promises.pipeline` | `got,c0,…,c11,done` | `c0,c1,got,c2,…,c5,done,c6,…` | same as D | `runCode` as D; `exec` `…,c4,done,c5,…` | as `exec` | as `exec` |
+| 23 | review: ticks in a `for await` body over `Readable.from` | `ita,paA,itb,pbA,tickaA,tickbA,end` | `ita,tickaA,paA,itb,tickbA,pbA,end` | same | same | same | same |
+| 24 | rows 1, 5, 10, 12 in a `worker_threads` Worker | Node's 4 lines | — | — | no Worker | rows 5, 10 as above, 1, 12 = | loud throw |
+| 25 | the same 4 rows, each in a child process (a grandchild on W) | Node's 4 lines | — | — | no children | as Worker | loud throw |
+| — | unhandled rejection (handled), handler queues tick + promise; an immediate | `t,p,ur:x,tu,pu,imm` | — | race | `t,p,imm,ur:x,tu,pu` | same | same |
+| — | `beforeExit`: tick + promise | `be,tb,pb` | `""` | `""` | `""` | `""` | `""` |
+| — | throwing tick (handled), then tick, promise, timer | race: `t1,ue:boom,t2,p,timer` 258/300 alone, 242/304 load; else `…,timer,t2,p` | Node's majority line | same | same | same | same |
+| — | a timer throws (handled); the handler queues tick + promise; a second timer | race: `A,ue,B,t-ue,p-ue` 288/300 (load 10), 292/300 (load 12), else `A,ue,t-ue,p-ue,B` | not run | not run | Node's minority line, 5/5 | not run | Node's minority line (probe, 1 run) |
+
+Row 18 also had a 0 ms timer at first: E ran it after `exit()` in 4 of 8 runs (load 20–29), the
+isolate `exec` 5/5; dropped from the program so the pin holds. Row 19: on S the tick is visible
+only through what it breaks — its output is dropped; an uncaught throw in it (a plain `throw`, or a
+relative fs path, which throws there; an absolute one resolves) fails the command without an exit
+code, the crash text in the completion's `error`, 5/5 each; why is not established
+(`distribution/no-coi-exit-listener-tick-crash`: ordinary guest code ends a command without an exit
+code, worse than an order difference). On E and W the late tick is cut off about 1 ms in, silently:
+the stat in a `try/catch` prints neither `stat-ok` nor `ERR` (E 5/5, W 5/5; review 11/11, 3/3); a
+0 ms spin then a log keeps the log, 1 ms or 20 ms loses it (E 5/5, W 5/5 each); a plain `throw` in
+it exits 0 on E (5/5), on W exits 0 3–4 of 5 and surfaces as `Uncaught Error`, exit 1, 1–2 of 5
+(`runtime-js/node-eval-work-queued-at-exit-runs`); whether the Worker is terminated or only its output
+dropped is not established. Its earlier
+version appended to `w` instead of the stat: under E that write landed 3 of 8 (load 9–16). Rows print at `'exit'` (one buffer) except 18 and 19, which print each
+value at once (18 also writes `w`): a buffered row sees nothing that runs after its `'exit'` print, which is
+safe only where the process ends naturally with the loop drained — every other row (no `exit()`, no
+uncaught error, no `'exit'` listener queueing work).
+
+Order rows (1–25, Worker and child counted apart), equal to Node of those each host runs: D 5 of 20,
+E 7 of 22, I 7 of 22, W 7 of 25, S 7 of 23. Differences by kind:
+
+1. a tick queued inside a microtask runs before the microtask queue is empty (R2) — promise job,
+   `finally`, a thenable's `then`, `queueMicrotask`, after `await`, async iterator,
+   `fs.promises`, nesting, ESM top level, Node's own and rifty's streams:
+   - D: at the drain microtask's FIFO place — after microtasks queued before the tick, before later
+     ones (so row 6 equals Node there);
+   - E, I, W, S (the `then` patch): also at the start of the next then-callback to run, even one
+     queued before the tick (rows 6–8), so these hosts differ where D does not (row 6);
+2. R1 broken: a tick after a microtask queued earlier in the same callback runs after it — on the
+   patched hosts when that microtask is not a then-callback (`queueMicrotask`, an `await`
+   continuation: row 3; likely part of the review rows), on D for every kind (no patch: rows 2, 13,
+   14; the D side is `toolchain-build/parity-runner-next-tick-after-promise-jobs`);
+3. `exit()` and `'exit'`: work queued before `exit()` still runs (row 18, E, I, W, S:
+   `runtime-js/node-eval-work-queued-at-exit-runs`), a tick queued in an `'exit'` listener runs
+   (row 19, R6: E, W this item; I `distribution/isolate-host-natural-exit-listener-queued-work`; S
+   fails without an exit code when the tick throws: `distribution/no-coi-exit-listener-tick-crash`);
+   files such late work writes, and writes Node itself makes from work an `'exit'` listener queues,
+   are lost as a W spawn child (a later shell read too); from the W shell row 18's write lands 3/3,
+   those from work an `'exit'` listener queues 2 of 3 (`runtime-js/kernel-child-exit-writes-data-loss`),
+   and the SDK drops a promise job queued in an `'exit'` listener, its output and its writes
+   (`distribution/no-coi-exit-microtask-dropped`) — data loss, not order.
+
+Not this item's (rows marked —): the rejection against a queued callback is
+`runtime-js/late-unhandled-rejection-drain` (browser hosts) and
+`runtime-js/node-eval-unhandled-rejection-timing` (isolate, `node -e`; E races: Node's order 10/10
+once, the immediate first 5/5 another time); `beforeExit` is never emitted
+(`runtime-js/process-before-exit-event`); the two handled-throw rows are Node races (declared, not
+pinned). Without listeners (isolate `runCode` / `exec` 5/5, S probe 1 run, Node 20/20; W not run): a fatal tick
+after a queued `then` — Node exit 1 without it, rifty prints `then-ran` first (S: status `null`)
+(`runtime-js/sync-fatal-queued-microtasks`); an unhandled rejection beside an immediate and a
+timer — Node exit 1 before either, rifty runs both, exit 1 (`runtime-js/node-eval-unhandled-rejection-timing`).
+
+### Who observes it today
+
+- code that awaits (or chains promises) beside a stream: the three review rows ran on today's
+  hand-written streams (`packages/io/src/streams`, the core is unwired) and differ (`m1`, `got`,
+  `done` land links earlier or later than in Node). Those streams schedule with `queueMicrotask`
+  (10 sites), promise reactions and async functions, and `process.nextTick` only for Writable
+  callbacks (`writable.ts:130`): a `nextTick` fix alone moves only the last; Node's core (8c) schedules through
+  `nextTick`, so after 8c every stream step follows this item;
+- `async` code, `for await` loops and `.then` chains that call `process.nextTick` (directly or
+  through a library: event emitters deferring an `'error'`, `queue-microtask`/`setImmediate`
+  shims, test runners) and log or branch on what ran first;
+- code mixing `queueMicrotask` or an `await` continuation with a `nextTick` in one callback;
+- ES module entries (`process.nextTick` at top level runs before the module's promise jobs);
+- code that inspects `Promise.prototype.then` (its name, `toString`, own `prototype`, `new`,
+  stack frames) or replaces `globalThis.queueMicrotask`;
+- code that calls `process.exit()` with work queued, or queues a tick in an `'exit'` listener
+  (rows 18–19: it runs and prints, cut off after about 1 ms on E and W; on S a tick from an `'exit'`
+  listener prints nothing and fails the command when it throws). Row 18's late write lands on E, I, S and from the W shell, not as a W
+  spawn child; writes of work an `'exit'` listener queues: below and in the three items named there.
+Unaffected: a tick against the then-callbacks of the same timer, immediate, fs callback or CJS main
+(a `queueMicrotask` or an `await` there differs: row 3), ticks queued from ticks, and anything that
+only awaits the tick's effect without comparing order.
+
+### Why, per host
+
+- rifty's tick is a microtask: there is nothing after "the queue is empty" in the realm. The `then`
+  patch moves ticks ahead of then-callbacks only: it fixes R1 when the tick comes after a promise in
+  the same callback (rows 2, 13, 14, D against the rest) and sees no `queueMicrotask`, native `await`, async iterator
+  step or host promise reaction. It runs ticks *earlier*, never later, so it cannot give R2 — and
+  it runs them ahead of a then-callback queued before the tick (rows 6–8).
+- In-process (a Node host realm): the host's own `process.nextTick` is R1+R2 exactly; rifty does
+  not use it.
+- Isolate: isolated-vm 7.0.2 runs a full checkpoint when each host→isolate call returns; a nested
+  call does not checkpoint; no microtask hook in its API (reference README). The host drives every
+  turn, so "after the checkpoint" is the moment the host's call returns.
+- Workbench / SDK (Chromium realms down to 108): the checkpoint is the browser's. HTML's microtask
+  checkpoint runs no page code after the queue empties (it then queues the rejection notification
+  as a task); what runs next is the browser's task selection. Measured: Chromium 108 and 148 only.
+
+### `Promise` as a guest sees it
+
+With the patch (E, I, W, S; not D): `Promise.prototype.then.name` `''` (Node `then`), its source
+not `[native code]`, an extra `wrapF` frame in a then-callback's stack (`cbFrame>wrapF`). Length 2,
+descriptor, `Symbol.species` subclassing and the receiver `TypeError` are Node's; the patched
+`then` has an own `prototype` and `new then()` throws `TypeError: Method Promise.prototype.then
+called on incompatible receiver [object Object]` (Node: `then is not a constructor`). A guest replacing
+`globalThis.queueMicrotask` sees rifty's nextTick call it (E, W, S: `guest-qm,t,p`; I = Node: the
+bundle binds its own). A guest replacing `globalThis.Promise` breaks the run after main on E
+(`node-program-lifecycle.ts:109`, exit 1, no stdout) and W, and every later command of an SDK
+sandbox — `runtime-js/post-guest-paths-use-replaceable-intrinsics`.
+
+## Candidates
+
+**A — keep today's.** Kind-1 rows stay different on every host; the stream core (8c) and every
+await-beside-stream program inherit them; the patch stays guest-visible.
+
+**B — Node's loop over rifty's own turns, the post-checkpoint step per host.** A callback scope
+around every turn rifty owns (not an ES module main: its evaluation is a promise job): at its
+return, ticks drain synchronously before its microtasks (R1); a tick queued with no scope open
+waits for the checkpoint (R2), then drains from:
+- in-process: the host's `process.nextTick` (Node's own R1+R2; not prototyped — the oracle is it);
+- isolate: the host re-entering after its call returns until no tick is left; deliveries
+  serialized behind that loop (a per-isolate FIFO: mechanism sweep first). Emulated on bare
+  isolated-vm (`proto/isolate-reentry.cjs`): `top-then-first`, `in-promise-job`, `after-await`,
+  `nested` Node's. One call per re-entry; the 1e4 await-on-tick loop (today 10–15 ms in the
+  isolate, Node 11) gains about the bare re-entry total: `applySync` 16–32 ms (≈ 1.6–3.2 µs per
+  re-entry), `apply` 0.56–1.42 s (≈ 56–142 µs), load 3.5–14 (review: 16.4 / 559 ms quieter, 18.3 /
+  940 ms at load 10). `applySync` holds the pool worker's event loop while the guest's ticks run:
+  a deadline's cancel (`pool.ts` `#cancel` → the worker's stdin `'data'` → `cancel()` →
+  `isolate.dispose()`, `child/main.ts`) and every other isolate's deliveries in that worker
+  wait behind it; a spinning tick (`await null; process.nextTick(() => { for (;;); })`) then ends
+  only by `applySync`'s own timeout or the pool killing the worker: 1 s after the stuck call's
+  deadline (`STUCK_GRACE_MS`, `protocol.ts:73`) `retireStuck` marks it retiring (`pool.ts` `checkLeft`,
+  `retireStuck`), and `settleWorker` kills it once every call on it has settled — each other isolate's
+  call in that worker, blocked behind the hold, ends at its own deadline, then all of them die.
+  Today guest timers enter by async `apply` (`child/main.ts` bridge `fire`) and that loop stays free.
+- Workbench / SDK: `scheduler.postTask({ priority: 'user-blocking' })` — Chromium ran it before a
+  due timer, a port message posted before and a message from the page queued before (6/6, 108 and
+  148; a 100 000-hop chain let none of them in: `postTask-starve-probe.mjs`), 4–11 µs per hop. Emulated in guest code
+  (`proto/`): Node's on W and S (5/5 each) for the 13 rows it covers — top level ×2, in a tick, in a
+  promise job, `queueMicrotask`, after `await`, async iterator, timers, immediates, `fs.stat`,
+  `fs.promises`, nested, arguments (rows 6–8 not emulated); 1e4 awaits on ticks 25–34 ms (today
+  5–10, Node 11: ≈ 1.7–2.9 µs per tick batch queued in a microtask), 1e5 ticks
+  and bare awaits not slower; 711 B minified as guest code. Not covered by the emulation: the
+  stream rows (rifty's internal `nextTick`), ESM, Worker / child, `exit()`; and it ran beside the
+  `then` patch. Its gate (a rifty turn drains waiting ticks first) is wrong when it fires: those
+  ticks' microtasks then run after the turn's callback (`proto/gate-lose.cjs proto/gate-prog.cjs` under Node: `t,imm,tp` 3/3, Node `t,tp,imm`), so a
+  turn that finds ticks waiting must hop instead (not designed).
+The `then` patch goes (−289 B), at its three install sites: `Promise` as Node's (not verified).
+Carries: a scope at every turn entry rifty owns (timers, immediates, fs completions, IPC/messages,
+CJS main, `beforeExit`, callbacks the stream bindings deliver), one post-checkpoint scheduler per
+host. Rows left on the browser hosts:
+- a callback entered by a browser task rifty does not wrap gets R2 instead of R1 (`then(p);
+  nextTick(t)` there → `p,t`); which guest entries are such turns is not swept;
+- the post-checkpoint step stands on Chromium's priority policy, not on a spec guarantee (measured
+  108 and 148 only; Firefox 150 has `scheduler.postTask` (review), the Firefox tier floor 114/115
+  (ADR-0469) and WebKit are not probed — a fallback may be needed there);
+- R3 against an earlier-queued task: the only signal is the `unhandledrejection` task. Turns rifty
+  owns can be fenced behind it — one at a time behind a `MessageChannel` hop, Chromium ran it first
+  (`reference/next-tick-order/rejection-fence-probe.mjs` `mainReject`, `immSerial` 5/5 on 108 and
+  148; that is `late-unhandled-rejection-drain`'s «Rejection fence»); a foreign message queued
+  during the turn ran before it 1/5 on 148 (`mainRejectBusy`).
+
+**C — keep a microtask drain, make it later (re-queue it N times, or until no patched `then` /
+`queueMicrotask` ran).** Rejected: native `await` and async iterator steps are invisible to it, so
+the place is approximate by construction (AGENTS §Fidelity).
+
+## Decisions
+
+- 2026-11-29 — manager (not the user): until the user answers the owner questions below, A stands
+  as the declared state — the rows stay pinned (carriers below), compat ⚠️ (`process.md` row
+  «`process.nextTick` order against promise jobs»); streams unit 8c is not blocked on this item:
+  its stream rows are pinned to this owner (PR #471's differential does the same in-process).
+- 2026-11-29 — manager's caution: switching only the parity runner / in-process side to the host's
+  `nextTick` would make the runner agree with Node while the product hosts do not — not ahead of
+  the hosts.
+- 2026-11-29 — the user (manager thread 846de647, recorded by the manager): «ок» on the manager's
+  «Рекомендую пока первый вариант и вернуться к вопросу с данными. Когда ядро потоков будет
+  подключено, приёмочные программы и офисные библиотеки покажут, задевает ли это реальный код.
+  Если задевает — чинить сначала isolate.», where the first variant was «Оставить как есть,
+  объявить и закрепить тестами. Ничего не стоит. Ядро потоков подключается на этом порядке,
+  зависящие от порядка программы ведут себя иначе, чем в Node.»
+  The manager's reading, not the user's words:
+  - candidate A stands until the question returns to the user with data and the user chooses
+    again; it does not lapse when unit 8c merges — wiring 8c is when the data starts to exist.
+    This replaces the condition of the first entry above («until the user answers the owner
+    questions below»);
+  - question 3 below is thereby answered «8c's stream rows pinned to this item meanwhile»;
+    questions 1 and 2 are deferred, not asked now: first what the goal's carrier programs (the
+    `c-*` programs of `node-streams-as-in-node`, as far as they run once the core is wired — two
+    of them wait for the fs-stream units) and the office libraries show; if real code observes
+    the difference, the isolate (question 1) first;
+  - whoever closes unit 8c (`runtime-js/stream-core-node-sources`) owes the user that data.
+  What was before the user when they answered (the manager's messages in that thread): rows equal
+  to Node per host as the table stood at the question — isolate 8/18, Workbench 8/21, SDK 8/19;
+  the table above is the later one (7 of 22, 7 of 25, 7 of 23: the review's rounds added rows and
+  corrected the two exit rows, 18–19), and those totals were not put before the user; two kinds of
+  code that observe the difference — code that awaits beside a stream, and code that mixes
+  `nextTick` and `await`; both isolate variants with their costs — as corrected in later messages before the
+  answer: synchronous re-entry lets a spinning tick block the pool's cancel for that run and for
+  the worker's other isolates, the way out being to kill the worker (stated as read from the code,
+  not probed), and asynchronous re-entry adds 0.56–1.42 s on the 1e4 loop; the browser variant's
+  reliance on Chromium's task priority (measured on 108 and 148 only), its unfinished design and
+  «two caveats that stay in any case», unnamed there. The three exit-time findings this work
+  filed (`distribution/no-coi-exit-listener-tick-crash`,
+  `runtime-js/kernel-child-exit-writes-data-loss`, `distribution/no-coi-exit-microtask-dropped`)
+  were reported to the user in the same thread as separate defects; they are not part of this
+  question or this answer.
+
+## Question
+
+B is the only candidate that reaches the kind-1 and kind-2 rows (in-process and isolate as measured;
+the browser half needs a gate that hops, not designed); its per-host halves differ in mechanism and cost.
+Owner-level choices before a `ready` contract (owner: user, each). **1 and 2 are deferred, not
+pending now** (Decisions, the user's answer of 2026-11-29): they return to the user with what the
+goal's carrier programs and the office libraries show once the core is wired.
+1. isolate: synchronous re-entry (adds ≈ 16–32 ms to the 1e4 await-on-tick loop; holds the
+   pool worker's event loop while the guest's ticks run, so a spinning tick blocks its own deadline
+   cancel and every other isolate in that worker; the pool kills the worker 1 s after that deadline
+   once the blocked calls reach theirs) or asynchronous (no hold; adds ≈ 0.56–1.42 s to that loop, ≈ 50–130× Node's 11 ms; a
+   stream not measured)?
+2. browser hosts: is Node's order there worth ≈ 1.7–2.9 µs per tick batch queued in a microtask
+   (1e4 await-on-tick 25–34 ms vs 5–10), with these residuals as compat ⚠️ — a guest turn the browser
+   enters directly (to be listed by a sweep first); the reliance on Chromium's task priority (a
+   fallback may be needed on Firefox 114/115 and WebKit, not probed); R3 against a foreign message
+   queued during the turn (rifty's own turns can be fenced: `late-unhandled-rejection-drain`); and a
+   gate that hops when a turn finds ticks waiting (not designed)?
+3. order against streams unit 8c: B before 8c, or 8c's stream rows pinned to this item meanwhile? — answered 2026-11-29 by the user's «ок»
+   as the manager reads it (Decisions): pinned meanwhile.
+
+Not verified: B in product code on any host; whether E's and W's cut-off late tick is the Worker
+terminated or only its output dropped; an absolute-path write in the late SDK tick; Chromium 108 for
+the exit rows; the spinning-tick consequence of synchronous re-entry
+(read from the code, not probed); the SDK crash's and the Workbench lost writes' causes (their own items); stream programs under B; `Promise` with the patch removed; R3 and R4 under B;
+the isolate's re-entry with the host's real bridge (timers, fs turns); Chromium other than 108 /
+148, Firefox, WebKit; the REPL (`riftyProcess`); which guest entries are foreign turns.
+
+## Carriers (pinned today, owner this item)
+
+- in-process: `tools/node-parity-runner/cases/process/next-tick-order.test.ts` (D and E);
+- isolate: `packages/isolate-host/tests/next-tick-order.test.ts` (`runCode`, `exec`);
+- Workbench / SDK: node-file rows `next-tick-*` (`tests/browser-unit/fixtures/next-tick-order-programs.ts`,
+  pins in `node-file-pins.json`; Worker / child rows COI only).
+
+Each prints Node's line beside rifty's; a row that becomes Node's turns red until its pin is `node`,
+and so does a live Node that no longer prints the recorded line (parity and isolate compare the
+fixture's `node`; the node-file rows carry it as `nodeStdout`). Row 18 reads `witness.txt` back
+after the run (node-file oracle and both browser hosts, isolate `exec`); under `node -e` the
+harness's VFS audit pins the guest's writes. The general gap — other pinned node-file rows do not
+check Node's side — is `toolchain-build/node-file-pinned-rows-unchecked-node-side`.
+
+## Challenge
+
+challenge: 2026-11-29 — finding capture; no premise critic (README §Challenge)
