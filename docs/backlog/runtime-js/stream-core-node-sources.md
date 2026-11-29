@@ -31,6 +31,9 @@ Acceptance:
   text names Node's `signal` inside `abort_listener` (variant A). The Workbench consumer bundle renames,
   so 8c either keeps identifiers in the module there or declares the row; a guard row runs
   `from-web-options` on that bundle. AL's variant can change this.
+- the core is created before guest code runs (bindings `coreBindings()` captures `util.inspect`/`format`/
+  `debuglog`, the `util/types` brands and `Buffer[Symbol.species]` then): a guest's `util.inspect = …` before
+  the first `require('stream')` reaches no `ERR_*` text, as in Node (PR #471 review N10).
 
 - the bundle caps: if `pnpm test:client-bundles` crosses a cap, the PR recomputes it by
   `tools/checks/client-bundle-budget.mjs`'s rule (cleaned size × 1.5, rounded up to 1000 B), with the new

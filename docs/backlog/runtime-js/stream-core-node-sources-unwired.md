@@ -91,13 +91,21 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    construction with Node's name and length; `internalBinding('constants').zlib` is Node's table (key
    order included) as data, no zlib module; `stream_wrap` indices and `UV_EOF` are Node's; the tables
    bind exactly the ids the generated core reads (`packages/io/tests/node-stream-bindings.test.ts`, a
-   Node child with `--expose-internals`). Behaviour: every primordial that is not Node's object and
-   every member of every `internalBinding`/internal module the bindings supply returns what Node's
-   does on the same inputs (`bindings-vs-node.mts`), declared: `internalBinding('types')`'s brand
-   tests (below). Intrinsics and host globals are captured at load, `util.inspect`/`format` when the
-   core is created; the bindings call no live intrinsic but io's builtin registry's `startsWith`
-   (`loadBuiltin`/`readBuiltinUncached`, every `nextTick`; `p1` row pinned, the registry's fix). Every binding mutant is killed by a
-   row or declared unreachable (the table in the PR). → ADR-0575, I1
+   Node child with `--expose-internals`). Behaviour (`bindings-vs-node.mts`, review round 2): the
+   probes are driven by the generated tables (`PRIMORDIALS`, the members bound for `BINDINGS` and
+   `INTERNAL_BINDINGS`, the `process` members): a binding without a probe fails. Each probe call
+   runs with every captured intrinsic and host global guest-patched by a delegating marker; result,
+   identity, arguments after the call, name/length and the marks equal Node's; rifty members
+   re-bound as Node internals equal the public member as it was before a guest replaced it; the
+   `process` members reach the active process. Declared: `internalBinding('types')`'s brand tests,
+   and io's builtin registry's live `startsWith` on every `process.*` call (`p1` row pinned, the
+   registry's fix). Intrinsics and host globals are captured at load; `util.inspect`/`format`/
+   `debuglog`, the `util/types` brands and `FastBuffer` when the core is created (capture at load:
+   8c's row in `runtime-js/stream-core-node-sources`). Mutants: `mutate-bindings.mts` (on demand,
+   not CI) derives every wrong form of each binding from that table and runs the probe for each;
+   its committed result `bindings-mutants.txt`: 502 generated, 501 killed, 1 declared
+   (`FunctionPrototypeSymbolHasInstance` live read: the intrinsic is non-writable), 0 survivors.
+   → ADR-0575, I1
 4. Differential (`tests/integration/node-streams-differential.test.ts`, CI `test:run`): every
    fixture program of the goal (`packages/isolate-host/tests/fixtures/streams-scenario/`), the hook
    matrix, the programs above and the parity cases, three ways — live Node, the core on Node's

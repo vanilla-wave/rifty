@@ -6,12 +6,15 @@
  *
  * - Intrinsics and host globals are captured when this module evaluates (before guest code, as
  *   Node's per-context primordials), so a guest's later `Array.prototype.push = …` or
- *   `globalThis.Promise = …` does not reach the core; nothing below reads a live intrinsic at
- *   call time but io's builtin registry (`startsWith` in `loadBuiltin`/`readBuiltinUncached`,
- *   reached by every `process.nextTick`; the registry's, see `rifty`).
+ *   `globalThis.Promise = …` does not reach the core. The rifty code behind the bindings does not
+ *   capture: io's builtin registry (`startsWith`, every `process.*` read), `buffer`, `events`, `fs`,
+ *   process' `nextTick`, vfs, … (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
  * - rifty modules (`buffer`, `events`, `fs`, `string_decoder`, `url`, `util`, `util/types`,
  *   `async_hooks`, `process`) through the builtin registry, when the core first reads them; one
- *   not registered throws by name.
+ *   not registered throws by name. The members re-bound as Node internals (`util.inspect`/`format`/
+ *   `debuglog`, `util/types` brands, `Buffer[Symbol.species]`) are captured when the core is
+ *   created, not at load: io's own test loads this module with no `util` registered; 8c's load
+ *   order closes it (`runtime-js/stream-core-node-sources`).
  * - Named gaps: `internal/event_target`'s `kResistStopPropagation`/`kWeakHandler` are fresh symbols a
  *   host `EventTarget` ignores (`runtime-js/stream-core-abort-listeners-host-event-target`);
  *   `FileHandle` (no rifty one: nothing is an instance); StreamBase handles (`stream_wrap`),
@@ -298,6 +301,8 @@ function branded(get: Uncurried | undefined, value: unknown): boolean {
     return false;
   }
 }
+/** `f` without the name a property key would give it (Node's C++ and returned arrows have none). */
+const anonymous = <T>(f: T): T => f;
 const gap = (feature: string) => () => {
   throw new NotImplementedError(feature);
 };
@@ -310,10 +315,9 @@ const gapClass = (feature: string) =>
   };
 
 /**
- * A rifty module by bare id through io's builtin registry, when the core first reads it (cached
- * below). The registry itself reads `String.prototype.startsWith` live (`builtin-registry.ts`,
- * `runtime-js/post-guest-paths-use-replaceable-intrinsics`); a new registry entry point would change
- * the bundles 8a must leave byte-equal, so that fix is the registry's.
+ * A rifty module by bare id through io's builtin registry (cached below). The registry reads
+ * `String.prototype.startsWith` live; a new registry entry point would change the bundles 8a must
+ * leave byte-equal, so that fix is the registry's (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
  */
 function rifty(id: string): Mod {
   const m = loadBuiltin(id);
@@ -327,14 +331,17 @@ function active(): Mod {
   return p;
 }
 /** `process` as the core reads it: `nextTick`, `emitWarning`, `platform`, `noDeprecation`, `stdout`, `stderr`. */
+// Node's arity (`nextTick` 1, `emitWarning` 4), the caller's argument list forwarded as given.
 const processBinding = {
-  nextTick(...args: unknown[]): unknown {
+  nextTick(_callback: unknown): unknown {
     const p = active();
-    return ReflectApply(p.nextTick as Fn, p, args);
+    // biome-ignore lint/style/noArguments: the exact list, without a live array iterator.
+    return ReflectApply(p.nextTick as Fn, p, arguments);
   },
-  emitWarning(...args: unknown[]): unknown {
+  emitWarning(_warning: unknown, _type: unknown, _code: unknown, _ctor: unknown): unknown {
     const p = active();
-    return ReflectApply(p.emitWarning as Fn, p, args);
+    // biome-ignore lint/style/noArguments: the exact list, without a live array iterator.
+    return ReflectApply(p.emitWarning as Fn, p, arguments);
   },
   get platform(): unknown {
     return active().platform;
@@ -367,10 +374,7 @@ const MODULES = {
   // Node: `object?.[kHandle] !== undefined`, the brand of its own Blob; here the host's (or the
   // isolate's Node) Blob brand.
   'internal/blob': () => ({ isBlob: (object: unknown) => branded(host.blobSize, object) }),
-  // Node: `Buffer[SymbolSpecies] === FastBuffer` (readable.js:94 reads it so).
-  'internal/buffer': () => ({
-    FastBuffer: (rifty('buffer').Buffer as Record<symbol, unknown>)[SymbolSpecies],
-  }),
+  'internal/buffer': () => ({ FastBuffer: atCreation().FastBuffer }),
   'internal/encoding': () => ({ TextEncoder: host.TextEncoder }),
   'internal/event_target': () => ({
     kResistStopPropagation: SymbolCtor('kResistStopPropagation'),
@@ -391,16 +395,19 @@ const MODULES = {
   'internal/process/task_queues': () => ({ queueMicrotask: host.queueMicrotask }),
   'internal/process/warning': () => ({ emitWarningSync: gap('process.emitWarningSync') }),
   // Node's public `util.debuglog` is this function; rifty's `util.debuglog`.
-  'internal/util/debuglog': () => ({ debuglog: rifty('util').debuglog }),
+  'internal/util/debuglog': () => ({ debuglog: atCreation().debuglog }),
   // Node's errors read `internal/util/inspect`, not the public `util` object: a guest's later
-  // `util.inspect = …` does not reach an `ERR_*` text. Captured when the core is created.
-  'internal/util/inspect': () => utilAtCreation,
+  // `util.inspect = …` does not reach an `ERR_*` text.
+  'internal/util/inspect': () => ({ inspect: atCreation().inspect, format: atCreation().format }),
   // Node's internal/util/types.js: `isUint8Array` by the TypedArray tag getter,
   // `isArrayBufferView` = `ArrayBufferIsView`; `isAnyArrayBuffer` (C++) by the byteLength brands.
   'internal/util/types': () => ({
-    isAnyArrayBuffer: (value: unknown) =>
-      branded(host.arrayBufferByteLength, value) ||
-      branded(host.sharedArrayBufferByteLength, value),
+    // C++: no name, length 0.
+    isAnyArrayBuffer: anonymous(
+      (...args: unknown[]) =>
+        branded(host.arrayBufferByteLength, args[0]) ||
+        branded(host.sharedArrayBufferByteLength, args[0]),
+    ),
     isArrayBufferView: host.arrayBufferIsView,
     isUint8Array: (value: unknown) => toStringTag(value) === 'Uint8Array',
   }),
@@ -412,11 +419,12 @@ const MODULES = {
   }),
   'internal/webstreams/readablestream': () => ({
     ReadableStream: host.ReadableStream,
-    isReadableStream: (value: unknown) => branded(host.readableLocked, value),
+    // Node's: the arrow `isBrandCheck` returns (no name).
+    isReadableStream: anonymous((value: unknown) => branded(host.readableLocked, value)),
   }),
   'internal/webstreams/writablestream': () => ({
     WritableStream: host.WritableStream,
-    isWritableStream: (value: unknown) => branded(host.writableLocked, value),
+    isWritableStream: anonymous((value: unknown) => branded(host.writableLocked, value)),
   }),
 } as unknown as Table;
 /** `internalBinding(id)` (the generator's `EXPECTED.internalBindings`). */
@@ -435,10 +443,7 @@ const INTERNAL = {
     streamBaseState: new host.Int32Array(4),
   }),
   // C++ IsNativeError/IsPromise: rifty's `util.types` (its declared brand approximation).
-  types: () => {
-    const t = rifty('util/types');
-    return { isNativeError: t.isNativeError, isPromise: t.isPromise };
-  },
+  types: () => ({ isNativeError: atCreation().isNativeError, isPromise: atCreation().isPromise }),
   uv: () => ({ UV_EOF: -4095, errname: gap('uv.errname'), getErrorMap: gap('uv.getErrorMap') }),
 } as unknown as Table;
 
@@ -468,12 +473,23 @@ let bindings:
     }
   | undefined;
 let load: ((id: string) => unknown) | undefined;
-let utilAtCreation: { readonly inspect: unknown; readonly format: unknown } | undefined;
-/** What the core is created over (also for the bindings-vs-Node test); `util` captured now. */
+let captured: Readonly<Record<string, unknown>> | undefined;
+/** The rifty members re-bound as Node internals, as they were when the core was created. */
+const atCreation = (): Readonly<Record<string, unknown>> => captured as Readonly<Mod>;
+/** What the core is created over (also for the bindings-vs-Node test); rifty members captured now. */
 export function coreBindings() {
   if (bindings === undefined) {
     const u = rifty('util');
-    utilAtCreation = { inspect: u.inspect, format: u.format };
+    const t = rifty('util/types');
+    captured = {
+      inspect: u.inspect,
+      format: u.format,
+      debuglog: u.debuglog,
+      isNativeError: t.isNativeError,
+      isPromise: t.isPromise,
+      // Node: `Buffer[SymbolSpecies] === FastBuffer` (readable.js:94 reads it so).
+      FastBuffer: (rifty('buffer').Buffer as Record<symbol, unknown>)[SymbolSpecies],
+    };
     bindings = {
       internalBinding: cached(INTERNAL, 'internalBinding'),
       bind: cached(MODULES, 'binding'),
