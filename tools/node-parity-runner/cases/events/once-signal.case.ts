@@ -2,7 +2,7 @@
  * `events.once(emitter, name, options)` (Node v24.16.0 `lib/events.js`): argument checks (an
  * async function: every throw is a rejection), `options.signal` aborted before / in the same tick /
  * in a microtask / after the event / never, the `'error'` listener, an EventTarget emitter, and no
- * listener left behind after any outcome. Not here: an earlier abort listener's
+ * listener left behind after any outcome; `Array.isArray`/`Promise` replaced around the call. Not here: an earlier abort listener's
  * `stopImmediatePropagation()` — the host's `EventTarget` decides it (isolate: Node's, pinned in
  * `packages/isolate-host/tests/abort-event-target.test.ts`; browser hosts:
  * backlog runtime-js/stream-core-abort-listeners-host-event-target).
@@ -118,6 +118,38 @@ const c: ParityCase = {
         const q = settle(once(et, 'y', { signal: ac.signal }));
         ac.abort('stop');
         log('EventTarget aborted: ' + (await q));
+      }
+      // Node's primordials: \`Array.isArray\` and \`Promise\` replaced around the call change nothing.
+      {
+        const ee = new EventEmitter();
+        const isArray = Array.isArray;
+        Array.isArray = () => true;
+        let p;
+        try {
+          p = settle(once(ee, 'y', {}));
+        } finally {
+          Array.isArray = isArray;
+        }
+        ee.emit('y', 1);
+        log('Array.isArray replaced: ' + (await p));
+        const P = globalThis.Promise;
+        let made = 0;
+        class Sub extends P {
+          constructor(f) {
+            made++;
+            super(f);
+          }
+        }
+        globalThis.Promise = Sub;
+        let q;
+        try {
+          q = once(ee, 'z');
+        } finally {
+          globalThis.Promise = P;
+        }
+        ee.emit('z');
+        await q;
+        log('Promise subclass constructed: ' + made);
       }
       log('end');
     })();

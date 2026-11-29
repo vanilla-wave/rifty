@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { tooLate } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
 import fileSignal from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { burnedAfter } from './support.ts';
@@ -137,37 +138,14 @@ describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
   it('as runCode', { timeout: 120_000 }, async () => {
     expect(await runCode(fileSignal.code)).toMatchObject(node);
   });
-  // Declared (backlog runtime-js/signal-apis-as-node): a write aborted in an immediate after its
-  // call made from an fs completion. Node: `ABORT_ERR`, nothing past its open (its open round trip
-  // comes first; 300/300 at 16 parallel); rifty's write ran in the first turn after the call:
-  // `ABORT_ERR`, the data written.
-  it('declared: a write aborted in an immediate after its call', { timeout: 60_000 }, async () => {
-    const code = `const fs = require('node:fs');
-const { setImmediate } = require('node:timers');
-const rows = [
-  ['writeFile', (d) => fs.writeFile('f.txt', 'new', { signal: d.signal }, d.cb)],
-  ['appendFile', (d) => fs.appendFile('f.txt', '+', { signal: d.signal }, d.cb)],
-  ['promises.writeFile', (d) => fs.promises.writeFile('f.txt', 'new', { signal: d.signal }).then(() => d.cb(null), d.cb)],
-  ['promises.appendFile', (d) => fs.promises.appendFile('f.txt', '+', { signal: d.signal }).then(() => d.cb(null), d.cb)],
-];
-(async () => {
-  // Called from an fs completion, as measured: from the main module Node's open can win the race.
-  await fs.promises.stat('.');
-  for (const [name, run] of rows) {
-    fs.writeFileSync('f.txt', 'old');
-    const ac = new AbortController();
-    const code = await new Promise((cb) => { run({ signal: ac.signal, cb: (e) => cb(e ? e.code : 'ok') }); setImmediate(() => ac.abort()); });
-    console.log(name + ' ' + code + ' ' + JSON.stringify(fs.readFileSync('f.txt', 'utf8')));
+  // Declared (backlog runtime-js/fs-async-op-io-rounds): an abort after the operation's turn is too
+  // late in rifty (`file-signal-too-late-program.ts`: Node's line and rifty's).
+  for (const row of tooLate) {
+    it(`declared: too late, ${row.name}`, { timeout: 60_000 }, async () => {
+      expect(inNode(`${row.name}.cjs`, row.case.code).stdout).toBe(row.node);
+      expect((await runCode(row.case.code)).stdout).toBe(row.rifty);
+    });
   }
-})();
-`;
-    const rows = (w: string, a: string) =>
-      ['writeFile', 'appendFile', 'promises.writeFile', 'promises.appendFile']
-        .map((name) => `${name} ABORT_ERR ${JSON.stringify(name.endsWith('writeFile') ? w : a)}\n`)
-        .join('');
-    expect(inNode('immediate.cjs', code).stdout).toBe(rows('', 'old'));
-    expect((await runCode(code)).stdout).toBe(rows('new', 'old+'));
-  });
 });
 
 describe('lifecycle', () => {

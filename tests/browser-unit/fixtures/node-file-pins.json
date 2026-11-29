@@ -17,6 +17,31 @@
     },
     "events-once-signal": "node",
     "fs-file-signal": "node",
+    "fs-signal-too-late-sibling-rejection": {
+      "stdout": "A ENOENT ok \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-sibling-callback": {
+      "stdout": "B w=ok r1=ok r2=ABORT_ERR \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-immediate": {
+      "stdout": "S2 ok \"abcdef\" next=0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-immediate": {
+      "stdout": "writeFile ok \"new\"\nappendFile ok \"old+\"\npromises.writeFile ok \"new\"\npromises.appendFile ok \"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-default-reason": {
+      "stdout": "signal is aborted without reason | signal is aborted without reason\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "events-once-signal-stop-propagation": {
       "stdout": "resolved [\"late\"]\n",
       "stderr": "",
@@ -364,6 +389,31 @@
     },
     "events-once-signal": "node",
     "fs-file-signal": "node",
+    "fs-signal-too-late-sibling-rejection": {
+      "stdout": "A ENOENT ok \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-sibling-callback": {
+      "stdout": "B w=ok r1=ok r2=ABORT_ERR \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-immediate": {
+      "stdout": "S2 ok \"abcdef\" next=0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-immediate": {
+      "stdout": "writeFile ok \"new\"\nappendFile ok \"old+\"\npromises.writeFile ok \"new\"\npromises.appendFile ok \"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "abort-signal-default-reason": {
+      "stdout": "signal is aborted without reason | signal is aborted without reason\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "events-once-signal-stop-propagation": {
       "stdout": "resolved [\"late\"]\n",
       "stderr": "",

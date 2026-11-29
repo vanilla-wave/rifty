@@ -1,10 +1,10 @@
 ---
 area: runtime-js
 status: draft
-title: fs.read and fs.readSync reject bad offset, length and buffer bounds with other errors, at another moment, than Node
+title: fs.read and fs.readSync reject bad offset, length and buffer bounds, and readFile a bad fd, with other errors, at another moment, than Node
 created: 2026-11-25
 why: A program that catches `ERR_OUT_OF_RANGE`/`ERR_INVALID_ARG_TYPE` from `fs.read*`, or relies on Node's synchronous throw, sees code-less `RangeError`s, a callback error, `EBADF` or `ESPIPE` instead; a string offset is read where Node throws, a fractional length throws where Node truncates
-sources: [docs/backlog/runtime-js/reference/fs-read-argument-errors/parity-diff.txt, docs/backlog/runtime-js/reference/fs-read-argument-errors/probe.cjs, PR-457]
+sources: [docs/backlog/runtime-js/reference/fs-read-argument-errors/parity-diff.txt, docs/backlog/runtime-js/reference/fs-read-argument-errors/probe.cjs, PR-457, PR-472]
 code: [packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-read-arguments.ts, packages/runtime-js/src/builtins/fs-stdio.ts]
 ---
 
@@ -36,6 +36,11 @@ shows these differences:
      `checkedSliceBounds` in `readStdin`, `fs-stdio.ts`); Node gives `cb(null, 0)`.
 7. `readSync` on a write-only or closed fd, with a length past the buffer, gives `EBADF`. Node gives
    `ERR_OUT_OF_RANGE`: it checks the buffer bounds before the fd.
+8. `fs.readFile(999999, cb)` (no such fd; PR #472 review, 2026-11-29, in-process vs Node v24.16.0):
+   Node calls back `ERR_INVALID_ARG_TYPE` `The "list" argument must be an instance of Array. Received
+   null` (its user-fd close drops the `fstat` error, then `Buffer.concat(null)`); rifty `EBADF`.
+9. The same with `{ signal: AbortSignal.abort() }`: Node the same `ERR_INVALID_ARG_TYPE`; rifty `ok`
+   with no bytes (checked before the read, which never runs: `fs-signal.ts`).
 
 Not decided: whether these are fixed as one validation pass (`fs-read-arguments.ts`, Node's
 `validateOffsetLengthRead`/`validateInteger`) or row by row.

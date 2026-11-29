@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
+import { tooLate } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
 import fileSignalCase from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
@@ -260,6 +261,24 @@ console.log('done');
   {
     name: 'fs-file-signal',
     files: { 'main.js': fileSignalCase.code },
+    argv: ['main.js'],
+  },
+  // Declared: an fs abort after the operation turn is too late (each pinned to rifty's line).
+  ...tooLate.map((row) => ({
+    name: `fs-signal-too-late-${row.name}`,
+    files: { 'main.js': row.case.code },
+    argv: ['main.js'],
+  })),
+  {
+    // Declared: a browser host's `AbortSignal` default reason has the browser's message
+    // (backlog runtime-js/host-abort-signal-default-reason-message).
+    name: 'abort-signal-default-reason',
+    files: {
+      'main.js': `const ac = new AbortController();
+ac.abort();
+console.log(AbortSignal.abort().reason.message + ' | ' + ac.signal.reason.message);
+`,
+    },
     argv: ['main.js'],
   },
   {

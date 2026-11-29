@@ -27,6 +27,10 @@ it. Summary (Node → rifty at PR #469):
 | `new Proxy(new Uint8Array([1,2]), {})` | throw `ERR_INVALID_ARG_TYPE` `Received an instance of Uint8Array` → `TypeError: Method get TypedArray.prototype.length called on incompatible receiver [object Uint8Array]`, no code (`writeFileSync`; other entries not run) | | | |
 | `ArrayBuffer`, `SharedArrayBuffer` | throw (= Node since #469) | as `123` | sync throw → the error in the callback | reject (= Node since #469) |
 
+With an aborted `signal` (PR #472, 2026-11-29, in-process): `writeFile('f', 5, { signal:
+AbortSignal.abort() }, cb)` and its promise form — Node `ERR_INVALID_ARG_TYPE` `"data"` (data checked
+before the signal), rifty `AbortError` (it checks no data). Closed by (a).
+
 Callback `fs.appendFile` exists since PR #468. On main the
 store kept the object itself (`writeFileSync(p, arr); arr[0] = 9` changed the file; `stat.size` 0
 while `readFileSync` gave 1,2,3); PR #469 removed that.

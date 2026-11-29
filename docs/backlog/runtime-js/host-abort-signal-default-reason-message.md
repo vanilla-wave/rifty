@@ -5,7 +5,7 @@ title: On browser hosts an AbortSignal aborted without a reason carries the brow
 created: 2026-11-29
 why: a guest reading `signal.reason.message` (or an `AbortError`'s `cause.message`) after `abort()`/`AbortSignal.abort()` sees the browser's text
 sources: [PR-472, docs/backlog/runtime-js/stream-core-abort-listeners-host-event-target.md, docs/adr/distribution/0579-isolate-guest-eventtarget-event-customevent-abortcontroller-and-abortsignal-are-node-v24-16-0-s-event-target-js-and-abort-controller-js.md]
-code: [tools/node-parity-runner/cases/fs/file-signal.case.ts, tests/no-coi/node-file-parity.spec.ts]
+code: [tools/node-parity-runner/cases/fs/file-signal.case.ts, tests/browser-unit/fixtures/node-file-programs.ts, tests/browser-unit/fixtures/node-file-pins.json]
 ---
 
 ## Context
@@ -22,8 +22,10 @@ AbortSignal.abort() }, cb)`, the error's `cause.message`):
 
 `name` `AbortError` and the `AbortError` wrapping it equal Node's. Browser hosts use the browser's
 own `AbortController`/`AbortSignal`/`DOMException`; the isolate guest has Node's (ADR-0579, equal)
-and the in-process runner Node's. COI Workbench: not measured (its first run on PR #472 failed for
-another cause). `fs/file-signal` now prints a cause by its name (its header names this item). Same root as
+and the in-process runner Node's. `fs/file-signal` prints a cause by its name (its header names this
+item); the guard is the `node-file-parity` row `abort-signal-default-reason` (`AbortSignal.abort()`
+and `abort()`'s reason message), pinned to the browser's text on no-COI SDK and COI Workbench (the
+PR CI run of the pin is the Workbench measurement): it goes red when the message is Node's. Same root as
 `runtime-js/stream-core-abort-listeners-host-event-target` (browser hosts' signal classes are the
 host's); a hypothesis, unmeasured: its variant D (Node's classes as globals there) would close this
 too. Compat: `fs.md` row `signal` (⚠️). No owner decided.

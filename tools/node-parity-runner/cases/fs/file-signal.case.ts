@@ -2,18 +2,21 @@
  * `options.signal` of `fs.readFile`/`writeFile`/`appendFile` and their `fs.promises` forms (Node
  * v24.16.0: `getOptions` → `validateAbortSignal`; `lib/fs.js` `checkAborted` at the call — the
  * callback runs synchronously — then `ReadFileContext.read()`/`writeAll` before each read/write;
- * `lib/internal/fs/promises.js` `checkAborted` before the open, then before each read/write): a bad
- * signal (Node's duck test: an object with `aborted`), aborted before the call (by path and by fd:
- * Node's user-fd read yields no bytes and no error), `abort()` in the same tick, in a microtask, in
- * an immediate, after completion; an open's error wins over an abort. A write aborted after its call
- * leaves what its open made (`w` empty, `a` as it was). Per row: the outcome, whether the callback ran
- * inside the call, the file after; a cause by its name (a default reason's message is the host's
- * `DOMException`'s on browser hosts: backlog runtime-js/host-abort-signal-default-reason-message).
- * Node v24.16.0: every row 300/300 at 16 parallel. Not printed:
- * an abort in a 0 ms timer (Node races its round trips: ok 260–292/300), the file of a write aborted
- * in an immediate (declared: Node's open round trip comes first, nothing written; rifty writes it —
- * backlog runtime-js/signal-apis-as-node). `process`/timers required explicitly (trap
- * parity-runner-in-process).
+ * `lib/internal/fs/promises.js` `checkAborted` before the open, then after it, after its fstat and
+ * before each read/write). Rows per API: a bad signal (Node's duck test: an object with `aborted`);
+ * aborted before the call (by path, by fd — Node's user-fd read yields no bytes and no error — and
+ * with a reason); `abort()` in the same tick, in a microtask (a write leaves what its open made: `w`
+ * empty, `a` as it was), in an immediate (reads); after completion; a missing directory (an open's
+ * error wins); a directory (a read's EISDIR comes after an abort, a write's at its open); a non-int32
+ * number as a path; Node's read counts of `options.signal` and `aborted`; a view whose `buffer`
+ * getter aborts (fs/promises checks again); a duck signal aborted in a microtask on an fd read.
+ * Printed: the outcome, whether the callback ran inside the call, the file after; a cause by its
+ * name (a default reason's message is the host's `DOMException`'s on browser hosts: backlog
+ * runtime-js/host-abort-signal-default-reason-message). Node v24.16.0: one output in 300/300 runs
+ * (sequential; the rows before the directory ones also at 16 parallel). Not here: an abort after the operation's turn, too late in rifty
+ * (`file-signal-too-late-program.ts`, declared: backlog runtime-js/fs-async-op-io-rounds); an abort
+ * in a 0 ms timer (Node races its round trips: ok 260–292/300). `process`/timers required explicitly
+ * (trap parity-runner-in-process).
  */
 import type { ParityCase } from '../../src/types.ts';
 
@@ -21,6 +24,7 @@ const c: ParityCase = {
   code: `
     const fs = require('node:fs');
     const { setImmediate } = require('node:timers');
+    const { Buffer } = require('node:buffer');
     const log = (s) => console.log(s);
     const label = (e) =>
       e === null || e === undefined
@@ -85,24 +89,71 @@ const c: ParityCase = {
           log(name + ' fd aborted before: ' + (await call(run, fd, { encoding: 'utf8', signal: AbortSignal.abort() })) + ' file=' + file('f.txt'));
           fs.closeSync(fd);
         }
+        if (name === 'readFile') {
+          // A duck signal aborted in a microtask: checked before the read, nothing consumed.
+          reset('f.txt');
+          const fd = fs.openSync('f.txt', 'r');
+          const duck = { aborted: false };
+          const row = await call(run, fd, { encoding: 'utf8', signal: duck }, () => queueMicrotask(() => { duck.aborted = true; }));
+          const next = fs.readSync(fd, Buffer.alloc(16));
+          fs.closeSync(fd);
+          log(name + ' fd, duck aborted in a microtask: ' + row + ' next=' + next);
+        }
 
         for (const [when, schedule] of [
           ['same tick', (ac) => ac.abort()],
           ['microtask', (ac) => queueMicrotask(() => ac.abort())],
-          ['immediate', (ac) => setImmediate(() => ac.abort())],
+          // A write aborted in an immediate is too late in rifty: declared (file-signal-too-late).
+          ...(read ? [['immediate', (ac) => setImmediate(() => ac.abort())]] : []),
         ]) {
           for (const flag of read ? ['r'] : ['w', 'a']) {
             reset('f.txt');
             const ac = new AbortController();
             const row = await call(run, 'f.txt', { encoding: 'utf8', flag, signal: ac.signal }, () => schedule(ac));
-            // A write aborted in an immediate: its file is declared (rifty writes it), not printed.
-            const shownFile = read || when !== 'immediate';
-            log(name + ' ' + when + ' flag ' + flag + ': ' + row + (shownFile ? ' file=' + file('f.txt') : ''));
+            log(name + ' ' + when + ' flag ' + flag + ': ' + row + ' file=' + file('f.txt'));
           }
         }
         fs.rmSync('n.txt', { force: true });
         const missing = new AbortController();
         log(name + ' same tick, no such dir: ' + (await call(run, 'no/n.txt', { signal: missing.signal }, () => missing.abort())));
+        // A directory: a read's EISDIR comes after its open, an abort before it; a write's at its open.
+        fs.mkdirSync('d', { recursive: true });
+        log(name + ' directory: ' + (await call(run, 'd', {})));
+        for (const [when, schedule] of [
+          ['same tick', (ac) => ac.abort()],
+          ['immediate', (ac) => setImmediate(() => ac.abort())],
+        ]) {
+          const ac = new AbortController();
+          log(name + ' directory, abort ' + when + ': ' + (await call(run, 'd', { signal: ac.signal }, () => schedule(ac))));
+        }
+        // Node's isFd is an int32: any other number is a path.
+        for (const n of [1.5, 2 ** 31]) {
+          log(name + ' path ' + n + ': ' + (await call(run, n, {})));
+          log(name + ' path ' + n + ', aborted before: ' + (await call(run, n, { signal: AbortSignal.abort() })));
+        }
+        // How often Node reads \`options.signal\` and \`signal.aborted\` (a live signal).
+        // By fd: readFile only (a write to an fd: backlog runtime-js/fs-write-file-family-fd-target).
+        for (const target of name === 'readFile' ? ['path', 'fd'] : ['path']) {
+          reset('f.txt');
+          const n = { signal: 0, aborted: 0 };
+          const signal = { get aborted() { n.aborted++; return false; } };
+          const options = { encoding: 'utf8', get signal() { n.signal++; return signal; } };
+          const fd = target === 'fd' ? fs.openSync('f.txt', 'r+') : undefined;
+          const row = await call(run, fd ?? 'f.txt', options);
+          if (fd !== undefined) fs.closeSync(fd);
+          log(name + ' reads by ' + target + ': ' + row + ' signal=' + n.signal + ' aborted=' + n.aborted);
+        }
+        // fs/promises checks again after reading its handle's view of the bytes.
+        if (!read && name.startsWith('promises.')) {
+          reset('f.txt');
+          const ac = new AbortController();
+          const bytes = new Uint8Array([65]);
+          const buffer = bytes.buffer;
+          Object.defineProperty(bytes, 'buffer', { get() { ac.abort(); return buffer; } });
+          const done = (e) => e;
+          const r = await (name === 'promises.writeFile' ? fs.promises.writeFile : fs.promises.appendFile)('f.txt', bytes, { signal: ac.signal }).then(() => null, done);
+          log(name + ' aborted reading its view: ' + label(r) + ' file=' + file('f.txt'));
+        }
 
         reset('f.txt');
         const ac = new AbortController();

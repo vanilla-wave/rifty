@@ -71,16 +71,22 @@ Node. Node's globals are data properties before and after the first read (measur
    and `timers/promises` are pinned as today with their owners (`runtime-js/events-static-surface`,
    `runtime-js/signal-apis-as-node`). `child_process` signals: the module is a gap in the isolate
    (no row). → I3
-5a. On top of #468, every host: `validateAbortSignal` + Node's `checkAborted` at call and before the
-   result is delivered, in `fs.readFile`/`writeFile`/`appendFile` and `fs.promises.readFile`/
-   `writeFile`/`appendFile`. Reads equal Node for a signal aborted before the call, `abort()` in the
-   same tick, in a microtask, after completion (no effect), a bad `signal` (`ERR_INVALID_ARG_TYPE`);
-   writes for aborted before the call (`AbortError`, nothing written), after completion and a bad
-   `signal`. A write aborted after the call, same tick or microtask: `ABORT_ERR`, only what its open
-   made (`w` empty, `a` as it was) — as Node (measured 300/300). Declared remainder (owner
-   `runtime-js/signal-apis-as-node`): a write aborted in an immediate after the call — Node `ABORT_ERR`,
-   nothing written (300/300), rifty `ABORT_ERR` with the data written. Proof: parity case over the
-   in-process host + the isolate rows + Workbench/SDK `node-file-parity` row `fs-file-signal`. → I3
+5a. On top of #468, every host: `validateAbortSignal` + Node's `checkAborted` in `fs.readFile`/
+   `writeFile`/`appendFile` and `fs.promises.readFile`/`writeFile`/`appendFile`, never reporting a
+   result that contradicts what rifty did to the file or the fd: at the call; a write's before the
+   write (its open done); a caller's-fd read's before the read; a path read's also at completion,
+   before the result is delivered (a read's error after its open waits for it). Equal to Node: a bad
+   `signal` (`ERR_INVALID_ARG_TYPE`), aborted before the call (`AbortError`, nothing written), `abort()`
+   in the same tick or a microtask (a write: only what its open made, `w` empty, `a` as it was), a
+   path read aborted in an immediate, after completion (no effect), a directory, a missing
+   directory, Node's read counts of `options.signal`/`aborted` (Node 300/300 per row). Declared, one
+   class (owner `runtime-js/fs-async-op-io-rounds`): an abort after the operation's first host turn —
+   an immediate, a timer, a sibling fs completion — is too late in rifty: the write completes `ok`
+   with its data, a caller's-fd read delivers its bytes; Node, whose open is its own round trip, stops
+   there (`ABORT_ERR`, the open alone); a path read sharing such a signal is `ABORT_ERR` where Node's
+   has finished `ok`. Proof: parity `fs/file-signal` over the in-process host, the isolate rows and
+   Workbench/SDK `node-file-parity` row `fs-file-signal`; the declared rows
+   (`file-signal-too-late-program.ts`) on the same four. → I3
 6. Replaced intrinsics after load (`Array.prototype.*`, its iterator, `Function.prototype.call/apply/
    bind`, `Promise.prototype.*`, `Map`/`Set`/`WeakMap`/`WeakSet`/`WeakRef`/`FinalizationRegistry`
    prototypes, `Object.*`, `Reflect.apply`) change the classes' results as they change Node's
@@ -121,7 +127,8 @@ Node. Node's globals are data properties before and after the first read (measur
   `runtime-js/util-surface-completions`).
 - `DOMException`'s shape (`distribution/isolate-guest-domexception-node-shape`).
 - `events.on`, `getEventListeners`, `get/setMaxListeners` (`runtime-js/events-static-surface`);
-  `timers/promises` `signal` and a write aborted after its call (`runtime-js/signal-apis-as-node`).
+  `timers/promises` `signal` (`runtime-js/signal-apis-as-node`); an fs abort after the operation's
+  first host turn (`runtime-js/fs-async-op-io-rounds`).
 - Browser hosts' `EventTarget` and `kResistStopPropagation` there
   (`runtime-js/stream-core-abort-listeners-host-event-target`).
 - GC-proven cleanup of weak listeners and `AbortSignal.any` (no `gc()` in the guest).
@@ -139,6 +146,10 @@ Node. Node's globals are data properties before and after the first read (measur
 - 2026-11-29 — agent: a write checks `signal` when its operation runs (Node's check after its open):
   aborted, the open alone, so same tick and microtask equal Node; the remainder shrinks to an abort
   in an immediate (live Node 300/300 per row, PR #472).
+- 2026-11-29 — manager (review round 1, reversible): rifty never reports a result that contradicts
+  what it did to the file or the fd — no check after a write or an fd read has run; the difference
+  from Node is one declared class owned by `runtime-js/fs-async-op-io-rounds` (rounds per operation
+  go to the user as a question).
 
 ## Challenge
 

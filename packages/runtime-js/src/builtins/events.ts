@@ -13,6 +13,9 @@ export default EventEmitter;
 
 // Node queues through its internal `queueMicrotask`: a guest replacing the global changes nothing.
 const enqueueMicrotask = queueMicrotask;
+// `once`'s primordials (Node's `lib/events.js`): a guest's replacement after load changes nothing.
+const ArrayIsArray = Array.isArray;
+const PromisePrimordial = Promise;
 
 /**
  * Node v24.16.0 `lib/internal/events/abort_listener.js` over the realm's `AbortSignal`, with Node's
@@ -80,7 +83,7 @@ export async function once(
   name: unknown,
   options: { signal?: AbortSignal } = kEmptyObject,
 ): Promise<unknown[]> {
-  if (options === null || typeof options !== 'object' || Array.isArray(options))
+  if (options === null || typeof options !== 'object' || ArrayIsArray(options))
     throw invalidArgType('"options" argument', 'of type object', options);
   const { signal } = options;
   if (
@@ -90,7 +93,7 @@ export async function once(
     throw invalidArgType('"options.signal" property', 'an instance of AbortSignal', signal);
   if (signal?.aborted) throw new AbortError(undefined, { cause: signal.reason });
   const target = emitter as Agnostic;
-  return new Promise((resolve, reject) => {
+  return new PromisePrimordial((resolve, reject) => {
     const errorListener = (err: unknown): void => {
       (target as Required<Pick<Agnostic, 'removeListener'>>).removeListener(name, resolver);
       if (signal != null) agnosticRemove(signal as unknown as Agnostic, 'abort', abortListener);

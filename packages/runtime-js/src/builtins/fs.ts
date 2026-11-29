@@ -1098,11 +1098,9 @@ const op = {
     ),
   writeFile: (r: ReturnType<typeof at.writeFile>) =>
     checkedWrite(
-      r.signal,
-      () => {
-        const bytes = r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes;
-        writeFileSync(r.path as string, bytes, { flag: r.flag, mode: r.mode });
-      },
+      r,
+      () => (r.promise && isView(r.bytes) ? jsViewBytes(r.bytes) : r.bytes),
+      (bytes) => writeFileSync(r.path as string, bytes, { flag: r.flag, mode: r.mode }),
       () => closeSync(openSync(r.path as string, r.flag, r.mode)),
     ),
   readdir: (r: ReturnType<typeof at.readdir>) => () => readdirSync(r.path, r),
@@ -1355,14 +1353,14 @@ export function writeFile(p: unknown, data: unknown, options: unknown, cb?: unkn
   const done = cbOf(cb || options);
   const r = at.writeFile(p, data, options, false);
   if (calledBack(r, done)) return;
-  deliver(done, ioTurn(...op.writeFile(r)), true);
+  deliver(done, ioTurn(op.writeFile(r)), true);
 }
 
 export function appendFile(p: unknown, data: unknown, options: unknown, cb?: unknown) {
   const done = cbOf(cb || options);
   const r = at.appendFile(p, data, options, false);
   if (calledBack(r, done)) return;
-  deliver(done, ioTurn(...op.writeFile(r)), true);
+  deliver(done, ioTurn(op.writeFile(r)), true);
 }
 
 export function rm(p: unknown, options: unknown, cb?: unknown): void {

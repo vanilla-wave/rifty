@@ -1,20 +1,23 @@
 /**
  * `options.signal` of `readFile`/`writeFile`/`appendFile`, callback and `fs.promises` (Node
  * v24.16.0 `checkAborted`: `lib/fs.js`, `internal/fs/read/context.js`, `internal/fs/promises.js`).
- * The call-time check is the caller's (`fs-arguments.ts`); here Node's later ones, mapped onto the
- * two turns of `fs-io-turn.ts`. A write: before its first write, its open done — so when the
- * operation runs, aborted: the open alone (the file it made stays), then `AbortError`. A read: before
- * its last read — so at completion, before the result is delivered. An open's error wins (Node
- * checks after it). A caller's fd read aborted: no bytes, no error (Node's user-fd close drops it).
- * Declared: a write aborted between its operation and completion is `ABORT_ERR` with the data
- * written (Node: its open round trip first, nothing written; backlog runtime-js/signal-apis-as-node).
+ * The call-time check is the caller's (`fs-arguments.ts`); here Node's later ones, on the two turns
+ * of `fs-io-turn.ts`, never contradicting what the operation did. A write: before the write (its
+ * open done) — aborted, the open alone, then `AbortError`; once written it completes. A caller's fd
+ * read: before the read — aborted, no bytes and no error (Node's user-fd close drops it); once read
+ * its bytes are delivered. A path read (no effect on the file): also at completion, before the
+ * result is delivered; an error of the read after its open (`syscall: 'read'`) waits for that check,
+ * as Node's comes after it; an open's error does not. Each check reads `aborted` as often as Node's.
+ * Declared: an abort after the operation's turn is too late for a write or an fd read (Node's open
+ * is its own round trip; backlog runtime-js/fs-async-op-io-rounds).
  */
 import { AbortError } from '../internal/abort-error.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 
 type Signal = { aborted?: unknown; reason?: unknown } | null | undefined;
-/** An operation and its completion check (`ioTurn`'s arguments). */
-export type Checked<T> = readonly [() => T, (value: T) => T];
+type Outcome<T> = { readonly value: T } | { readonly error: unknown };
+/** An operation and its completion (`ioTurn`'s arguments). */
+export type Checked<T> = readonly [() => Outcome<T>, (outcome: Outcome<T>) => T];
 
 /** Node's `checkAborted`: an aborted signal's `AbortError`, its `reason` the cause; else null. */
 export function abortErrorOf(signal: unknown): AbortError | null {
@@ -22,48 +25,61 @@ export function abortErrorOf(signal: unknown): AbortError | null {
   return s?.aborted ? new AbortError(undefined, { cause: s.reason }) : null;
 }
 
-type Read = { fd: boolean; signal(): unknown; encoding(): unknown };
+type Read = { fd: boolean; promise: boolean; signal(): unknown; encoding(): unknown };
 
-/** A read over `r.signal()` (read when it runs): a caller's fd checked before the read too. */
+/** A read over `r.signal()` (read when it runs). */
 export function checkedRead<T>(r: Read, read: () => T): Checked<T | string | Buffer> {
   let s: unknown;
-  const checked = (value: () => T): T | string | Buffer => {
-    const error = abortErrorOf(s);
-    if (!error) return value();
-    if (!r.fd) throw error;
-    const encoding = r.encoding() as Encoding | undefined;
-    return encoding ? Buffer.alloc(0).toString(encoding) : Buffer.alloc(0);
-  };
   return [
     () => {
       s = r.signal();
-      return r.fd ? checked(read) : read();
+      if (r.fd) {
+        if (!abortErrorOf(s)) return { value: read() };
+        const encoding = r.encoding() as Encoding | undefined;
+        return { value: encoding ? Buffer.alloc(0).toString(encoding) : Buffer.alloc(0) };
+      }
+      try {
+        return { value: read() };
+      } catch (error) {
+        if ((error as { syscall?: unknown } | null)?.syscall !== 'read') throw error;
+        return { error };
+      }
     },
-    (value) => checked(() => value as T),
+    (outcome) => {
+      // fs/promises checks after its open, after its fstat and before its read; lib/fs before its read.
+      for (let i = r.fd ? 0 : r.promise ? 3 : 1; i > 0; i--) {
+        const error = abortErrorOf(s);
+        if (error) throw error;
+      }
+      if ('error' in outcome) throw outcome.error;
+      return outcome.value;
+    },
   ];
 }
 
-/** A write over `signal()` (read when it runs); aborted then: `open()` alone. */
-export function checkedWrite<T>(
-  signal: () => unknown,
-  write: () => T,
+/**
+ * A write over `r.signal()` (read when it runs): aborted, `open()` alone. fs/promises checks again
+ * before its first write, its handle's view of the bytes read in between.
+ */
+export function checkedWrite<B extends { byteLength: number }>(
+  r: { promise: boolean; signal(): unknown },
+  prepare: () => B,
+  write: (bytes: B) => void,
   open: () => void,
-): Checked<T> {
-  let s: unknown;
-  return [
-    () => {
-      s = signal();
+): () => void {
+  return () => {
+    const s = r.signal();
+    const stop = (): void => {
       const error = abortErrorOf(s);
-      if (!error) return write();
+      if (!error) return;
       open();
       throw error;
-    },
-    (value) => {
-      const error = abortErrorOf(s);
-      if (error) throw error;
-      return value;
-    },
-  ];
+    };
+    stop();
+    const bytes = prepare();
+    if (r.promise && bytes.byteLength > 0) stop();
+    write(bytes);
+  };
 }
 
 /** The callback form's call-time `checkAborted`: aborted, it calls back inside the call, as Node. */
