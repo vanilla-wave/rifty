@@ -82,9 +82,14 @@ export async function buildNodeEvents(vendor = VENDOR, pins = PINS) {
     keepNames: true,
     legalComments: 'none',
   });
+  // The loader's own `__name` is the module's one top-level statement with a side effect: without
+  // it a bundle that never creates the set drops all of it (trap io-treeshake-side-effect).
+  const own = '__name(createNodeEvents, "createNodeEvents");\n';
+  if (printed.code.split(own).length !== 2)
+    throw new Error('node-events anchor drift: loader __name');
   return {
     ...set,
-    src: printed.code,
+    src: printed.code.replace(own, ''),
     sha: digest(),
     sources,
     license: `${nodeLicensePart(license).trimEnd()}\n`,

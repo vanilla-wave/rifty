@@ -1846,7 +1846,6 @@ ${suffix}`;
   __name(load, "load");
   return load;
 }
-__name(createNodeEvents, "createNodeEvents");
 export {
   BINDINGS,
   INTERNAL_BINDINGS,

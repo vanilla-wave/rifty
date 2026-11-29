@@ -63,9 +63,11 @@ type NodeEventEmitter = EventEmitterInstance;
 export { NodeEventEmitter as EventEmitter };
 
 /** Node's `kEnhanceStackBeforeInspector` (generated `internal/errors`), read by the fatal report. */
-export const kEnhanceStackBeforeInspector = /* @__PURE__ */ (
-  nodeEventsModule('internal/errors') as { kEnhanceStackBeforeInspector: symbol }
-).kEnhanceStackBeforeInspector;
+export const kEnhanceStackBeforeInspector: symbol = /* @__PURE__ */ enhanceSymbol();
+function enhanceSymbol(): symbol {
+  return (nodeEventsModule('internal/errors') as { kEnhanceStackBeforeInspector: symbol })
+    .kEnhanceStackBeforeInspector;
+}
 
 type Store = Record<string | symbol, Listener | Listener[] | undefined>;
 interface Stored {

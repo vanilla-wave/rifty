@@ -29,12 +29,32 @@ import { nodePrimordials } from './primordials.ts';
 type Fn = (...args: unknown[]) => unknown;
 type Mod = Record<string, unknown>;
 
-const ReflectApply = Reflect.apply;
-const isPrototypeOf = Function.prototype.call.bind(Object.prototype.isPrototypeOf) as (
-  proto: object,
-  value: unknown,
-) => boolean;
-const SymbolCtor = Symbol;
+/** Host intrinsics and globals, captured when the set is created (io load, before guest code). */
+interface Host {
+  readonly ReflectApply: typeof Reflect.apply;
+  readonly isPrototypeOf: (proto: object, value: unknown) => boolean;
+  readonly Symbol: SymbolConstructor;
+  readonly queueMicrotask: (callback: () => void) => void;
+  readonly console: Console;
+  readonly warn: Console['warn'];
+  readonly EventTarget: { prototype: object } | undefined;
+}
+let host: Host | undefined;
+function captureHost(): Host {
+  host ??= {
+    ReflectApply: Reflect.apply,
+    isPrototypeOf: Function.prototype.call.bind(
+      Object.prototype.isPrototypeOf,
+    ) as Host['isPrototypeOf'],
+    Symbol,
+    queueMicrotask: globalThis.queueMicrotask,
+    console: globalThis.console,
+    warn: globalThis.console.warn,
+    EventTarget: (globalThis as { EventTarget?: { prototype: object } }).EventTarget,
+  };
+  return host;
+}
+const h = (): Host => host ?? captureHost();
 
 /** A rifty module by bare id through io's builtin registry; one not registered throws by name. */
 function rifty(id: string): Mod {
@@ -43,24 +63,20 @@ function rifty(id: string): Mod {
   return m;
 }
 
-const hostQueueMicrotask = globalThis.queueMicrotask;
-const hostConsole = globalThis.console;
-const hostWarn = hostConsole.warn;
-
 /** The active process at call time (ADR-0458: the registry factory, uncached); `null` in a host-side realm. */
 const active = (): Mod | null => readBuiltinUncached('process');
 /** `process` as Node's events reads it (`nextTick`, `emitWarning`). */
 const processBinding = {
   nextTick(callback: Fn, ...args: unknown[]): unknown {
     const p = active();
-    if (p !== null) return ReflectApply(p.nextTick as Fn, p, [callback, ...args]);
-    return hostQueueMicrotask(() => ReflectApply(callback, undefined, args));
+    if (p !== null) return h().ReflectApply(p.nextTick as Fn, p, [callback, ...args]);
+    return h().queueMicrotask(() => h().ReflectApply(callback, undefined, args));
   },
   emitWarning(...args: unknown[]): unknown {
     const p = active();
-    if (p !== null) return ReflectApply(p.emitWarning as Fn, p, args);
+    if (p !== null) return h().ReflectApply(p.emitWarning as Fn, p, args);
     const warning = args[0] as { name?: unknown; message?: unknown };
-    return ReflectApply(hostWarn, hostConsole, [
+    return h().ReflectApply(h().warn, h().console, [
       `${String(warning.name)}: ${String(warning.message)}`,
     ]);
   },
@@ -87,8 +103,8 @@ const hostSide = {
 const boundUtil = (): { readonly inspect: Fn; readonly format: Fn } =>
   util ?? (hostSide as { inspect: Fn; format: Fn });
 const utilBinding = {
-  inspect: (...args: unknown[]): unknown => ReflectApply(boundUtil().inspect, undefined, args),
-  format: (...args: unknown[]): unknown => ReflectApply(boundUtil().format, undefined, args),
+  inspect: (...args: unknown[]): unknown => h().ReflectApply(boundUtil().inspect, undefined, args),
+  format: (...args: unknown[]): unknown => h().ReflectApply(boundUtil().format, undefined, args),
 };
 
 interface NodeEventTarget {
@@ -108,13 +124,13 @@ export function bindNodeEventTarget(module: NodeEventTarget): void {
     throw new Error('node-events: internal/event_target bound after its first read');
   eventTarget = module;
 }
-const HostEventTarget = (globalThis as { EventTarget?: { prototype: object } }).EventTarget;
 /** A host `EventTarget`: its brand; none of Node's internals (`kEvents`, `kResistStopPropagation`). */
 const hostEventTarget = (): NodeEventTarget => ({
   isEventTarget: (value: unknown): boolean =>
-    HostEventTarget !== undefined && isPrototypeOf(HostEventTarget.prototype, value),
-  kEvents: SymbolCtor('kEvents'),
-  kResistStopPropagation: SymbolCtor('kResistStopPropagation'),
+    h().EventTarget !== undefined &&
+    h().isPrototypeOf((h().EventTarget as { prototype: object }).prototype, value),
+  kEvents: h().Symbol('kEvents'),
+  kResistStopPropagation: h().Symbol('kResistStopPropagation'),
 });
 
 /** `require(id)` of an id outside the generated set (the generator's `BINDINGS`). */
@@ -127,7 +143,7 @@ const MODULES: Readonly<Record<string, () => unknown>> = {
     eventTarget ??= hostEventTarget();
     return eventTarget;
   },
-  'internal/process/task_queues': () => ({ queueMicrotask: hostQueueMicrotask }),
+  'internal/process/task_queues': () => ({ queueMicrotask: h().queueMicrotask }),
   // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
   'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
   util: () => utilBinding,
@@ -148,6 +164,7 @@ function internalBinding(id: string): never {
 export function createNodeEventsSet(
   overrides: { readonly modules?: Table; readonly process?: object } = {},
 ): (id: string) => unknown {
+  captureHost();
   const table = { ...MODULES, ...overrides.modules } as Table;
   const bind = (id: string): unknown => {
     const make = Object.hasOwn(table, id) ? table[id] : undefined;
