@@ -69,8 +69,12 @@ const OUTSIDE: Readonly<Record<string, Declared>> = {
   },
 };
 /** Both browser hosts (Workbench, SDK). */
+const AL =
+  "runtime-js/stream-core-abort-listeners-host-event-target (AL, the user's: a host EventTarget has none of Node's internals)";
 const BROWSER: Readonly<Record<string, Declared>> = {
   ...OUTSIDE,
+  'test-events-getmaxlisteners.js': { owner: AL, stderr: 'at getMaxListeners' },
+  'test-events-once.js': { owner: AL, stderr: 'at catchesErrorsWithAbortSignal' },
   'test-event-capture-rejections.js': {
     owner:
       'runtime-js/browser-unhandled-rejection-lost-after-handler (a rejection after the test’s listener churn is lost)',
@@ -200,3 +204,32 @@ export function inNodeProgram(name: string, code: string): SuiteOutcome {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+/**
+ * Stack-header guard (ADR-0580; owner runtime-js/realm-default-prepare-stack-trace): Node's
+ * `ERR_*` set `message` after `super()`; a rifty guest realm fixes the `stack` header before that,
+ * so it reads the bare class name where Node formats lazily. Each row: header, then `message`,
+ * `code` (and `context`) — the latter must equal Node's on every host; the header is pinned.
+ */
+export const STACK_HEADER_PROGRAM = `const events = require('events');
+const rows = [
+  () => events.getMaxListeners({}),
+  () => new events().on('x', 1),
+  () => new events().setMaxListeners(-1),
+  () => new events().emit('error', 'str'),
+];
+for (const f of rows) {
+  try { f(); } catch (e) {
+    console.log(JSON.stringify([e.stack.split('\\n')[0], e.message, e.code, e.context]));
+  }
+}
+`;
+/** Today's headers on a rifty guest realm (isolate, Workbench, SDK); Node's are `<Class> [<code>]: <message>`. */
+export const BARE_HEADERS = ['TypeError', 'TypeError', 'RangeError', 'Error'];
+
+/** Rows of the program's stdout: [header, message, code, context]. */
+export const stackHeaderRows = (stdout: string): unknown[][] =>
+  stdout
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as unknown[]);

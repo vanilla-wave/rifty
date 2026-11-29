@@ -7,7 +7,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
-import { ROW_PROGRAMS, rowProgram } from './node-events-suite.ts';
+import {
+  BARE_HEADERS,
+  ROW_PROGRAMS,
+  STACK_HEADER_PROGRAM,
+  rowProgram,
+  stackHeaderRows,
+} from './node-events-suite.ts';
 import { nodeEval } from './support.ts';
 
 describe('unit E programs: the isolate equals node -e', () => {
@@ -71,5 +77,26 @@ describe('isolate: an unhandled error event', () => {
         .filter((l) => /^\s+at (f \(|\[eval\]:)/.test(l) || l.startsWith('Emitted'));
     expect(guest.stderr).toContain("Emitted 'error' event on Thing instance at:");
     expect(guestFrames(guest.stderr)).toEqual(guestFrames(node.stderr));
+  });
+});
+
+describe('isolate: the stack header of Node errors (declared, ADR-0580)', () => {
+  it("message, code and context are Node's; the header is pinned bare until realm-default-prepare-stack-trace", async () => {
+    const node = stackHeaderRows(nodeEval(STACK_HEADER_PROGRAM).stdout);
+    const guest = stackHeaderRows((await runCode(STACK_HEADER_PROGRAM)).stdout);
+    expect(guest.map((r) => r.slice(1))).toEqual(node.map((r) => r.slice(1)));
+    expect(guest.map((r) => r[0])).toEqual(BARE_HEADERS);
+    expect(node.map((r) => r[0])).not.toEqual(BARE_HEADERS);
+  });
+
+  it("an unhandled non-Error 'error': Node's code and context, the header pinned bare", async () => {
+    const code = "const E = require('events'); new E().emit('error', 'str');";
+    const guest = await runCode(code);
+    expect(guest.exitCode).toBe(1);
+    // Node: `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`; rifty main before unit E:
+    // `Error: Unhandled 'error' event: str`. Today: the bare header, then Node's props.
+    expect(guest.stderr.split('\n')[0]).toBe('Error');
+    expect(guest.stderr).toContain("code: 'ERR_UNHANDLED_ERROR'");
+    expect(guest.stderr).toContain("context: 'str'");
   });
 });

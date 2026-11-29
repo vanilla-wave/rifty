@@ -1,16 +1,19 @@
 import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import {
+  BARE_HEADERS,
   DECLARED,
   NOT_RUN,
   ROW_PROGRAMS,
   RUN,
+  STACK_HEADER_PROGRAM,
   SUITE_DIR,
   type SuiteOutcome,
   inNodeProgram,
   inNodeSuite,
   masked,
   rowProgram,
+  stackHeaderRows,
   suiteFiles,
 } from '../../packages/isolate-host/tests/node-events-suite.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
@@ -20,6 +23,7 @@ import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './
 // events parity programs, each spawned as `node <file>` with piped stdio by a rifty `node` runner,
 // against live Node over the same files. no-COI twin: tests/no-coi/node-events.spec.ts.
 
+const ROOT = '/home/project/ev/suite/';
 const RUNNER = `const { spawn } = require('node:child_process');
 const [dir, ...argv] = process.argv.slice(2);
 const cwd = require('node:path').resolve(dir);
@@ -60,10 +64,17 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
       await writeOwnerFile(page, `/scratch/ev/rows/${name}.cjs`, await rowProgram(name));
       observed[`row:${name}`] = await run('ev/rows', `${name}.cjs`);
     }
+    await writeOwnerFile(page, '/scratch/ev/rows/stack-header.cjs', STACK_HEADER_PROGRAM);
+    observed['row:stack-header'] = await run('ev/rows', 'stack-header.cjs');
   } finally {
     await closeOwner(page);
   }
-  const summary = { equal: 0, declared: 0, notRun: Object.keys(NOT_RUN).length };
+  const summary = {
+    equal: 0,
+    declared: 0,
+    notRun: Object.keys(NOT_RUN).length,
+    differs: [] as string[],
+  };
   for (const file of RUN) {
     const guest = observed[`suite:${file}`] as SuiteOutcome;
     const declared = DECLARED.workbench[file];
@@ -76,9 +87,11 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
       continue;
     }
     expect
-      .soft(masked(guest, file, '/home/project/ev/suite/'), file)
+      .soft(masked(guest, file, ROOT), file)
       .toEqual(masked(inNodeSuite(file), file, SUITE_DIR));
-    summary.equal += 1;
+    const node = masked(inNodeSuite(file), file, SUITE_DIR);
+    if (JSON.stringify(masked(guest, file, ROOT)) === JSON.stringify(node)) summary.equal += 1;
+    else summary.differs.push(file);
   }
   for (const name of ROW_PROGRAMS) {
     const guest = observed[`row:${name}`] as SuiteOutcome;
@@ -87,6 +100,23 @@ test("node:events: Node's own tests and the unit's programs (COI Workbench)", as
       stdout: node.stdout,
       exitCode: node.exitCode,
     });
+  }
+  // Stack-header guard (declared; owner runtime-js/realm-default-prepare-stack-trace).
+  {
+    const guest = stackHeaderRows(observed['row:stack-header']?.stdout ?? '');
+    const node = stackHeaderRows(inNodeProgram('stack-header', STACK_HEADER_PROGRAM).stdout);
+    expect
+      .soft(
+        guest.map((r) => r.slice(1)),
+        'stack-header: message, code, context',
+      )
+      .toEqual(node.map((r) => r.slice(1)));
+    expect
+      .soft(
+        guest.map((r) => r[0]),
+        'stack-header: pinned bare header',
+      )
+      .toEqual(BARE_HEADERS);
   }
   const report = JSON.stringify({ summary, observed }, null, 2);
   writeFileSync(test.info().outputPath('node-events.json'), report);
