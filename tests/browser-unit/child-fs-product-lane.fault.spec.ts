@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { childFsScenario } from '../../tools/perf/child-fs/scenario.mjs';
+import {
+  childFsNativeTransformedModules,
+  childFsScenario,
+} from '../../tools/perf/child-fs/scenario.mjs';
 import { gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 
 const workspacePath = process.cwd().replaceAll('\\', '/');
@@ -8,7 +11,7 @@ const laneFixtureUrl = `/@fs${workspacePath}/tests/browser-unit/fixtures/child-f
 test('non-COI rejects before open; every post-open failure closes once', async ({ page }) => {
   await gotoHarness(page);
   const result = await page.evaluate(
-    async ({ dependencies, laneUrl, sealedUrl }) => {
+    async ({ dependencies, laneUrl, modules, sealedUrl }) => {
       const [lane, sealed] = await Promise.all([
         import(/* @vite-ignore */ laneUrl),
         import(/* @vite-ignore */ sealedUrl),
@@ -95,7 +98,7 @@ test('non-COI rejects before open; every post-open failure closes once', async (
             execute: async (line: string) => {
               failAtBoundary();
               if (line === 'vite build') {
-                return successfulOutcome('✓ 2180 modules transformed.\n✓ built in 1s\n');
+                return successfulOutcome(`✓ ${modules} modules transformed.\n✓ built in 1s\n`);
               }
               if (line.startsWith('node express-anchor.cjs ')) {
                 return successfulOutcome(
@@ -148,6 +151,7 @@ test('non-COI rejects before open; every post-open failure closes once', async (
     {
       dependencies: childFsScenario().dependencies,
       laneUrl: laneFixtureUrl,
+      modules: childFsNativeTransformedModules(),
       sealedUrl: sealedWorkbenchFixtureUrl,
     },
   );
