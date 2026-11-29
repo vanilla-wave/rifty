@@ -14,6 +14,7 @@
  */
 
 import { setKernelDrainHook } from '@riftydev/kernel';
+import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
   dispatchUncaughtException,
   dispatchUnhandledRejection,
@@ -24,7 +25,6 @@ import {
   takeUndispatchedRethrow,
   terminateFatal,
 } from '../builtins/process-lifecycle-events.ts';
-import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 
 const PromiseConstructorPrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
