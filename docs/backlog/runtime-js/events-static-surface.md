@@ -217,7 +217,10 @@ resolved here:
    `kIsNodeError`, which the generated `internal/errors` takes through its prelude), so an unhandled
    `emit('error', 'str')` prints Node's `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`
    (isolate: `node-events-rows.test.ts`; Workbench/SDK: the specs' `stack-header` row); in-process
-   (Node's realm, Node's own `kIsNodeError`) the header stays bare, ADR-0581's declared row. → I1
+   (Node's realm, Node's own `kIsNodeError`) the header stays bare, ADR-0581's declared row. With no
+   function in the stack slot, the bare class name (Node's own order defines `message` after
+   `super()`; ADR-0581's adapted copies pass it to `super()`): declared, pinned in
+   `node-file-pins.json` (`stack-node-errors-slot-states` and siblings). → I1
 8. **MaxListeners warning, every host.** 11 listeners → `process.emitWarning` of a
    `MaxListenersExceededWarning` (`emitter`, `type`, `count`; `added to [<Ctor>]`), a
    `'warning'` event, Node's stderr line; `setMaxListeners(-1)` → `ERR_OUT_OF_RANGE` (`e3`). The

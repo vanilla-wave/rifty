@@ -133,8 +133,13 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
   §3) through its prelude (`const { kIsNodeError } = require('rifty/io-errors')`, a bound id): the
   slicer then takes no upstream declaration of it, Node's statements stay unedited. Node's own
   order — `super()`, then `message` defined — gives Node's `Name [CODE]: message` header under
-  ADR-0581's lazy realm hook on the guest realms (isolate, Workbench, SDK); with no function in the
-  slot, ADR-0581's declared `Name: message`; in-process (Node's realm, Node's own `kIsNodeError`)
+  ADR-0581's lazy realm hook on the guest realms (isolate, Workbench, SDK). With no function in the
+  slot (a guest deleted or replaced `Error.prepareStackTrace`), an `ERR_*` whose message Node
+  defines after `super()` (`ERR_INVALID_ARG_TYPE`, `ERR_OUT_OF_RANGE`, `ERR_UNHANDLED_ERROR`, …)
+  prints the bare class name (`TypeError`), where ADR-0581's adapted copies (url-legacy,
+  node-encoding, node-blob) print `Name: message`: they pass the message to `super()`, Node's
+  unedited text does not. Pinned: `stack-node-errors-slot-states` and its siblings
+  (`node-file-pins.json`). In-process (Node's realm, Node's own `kIsNodeError`)
   bare, as ADR-0581 declares for every rifty copy.
 - A bundler pass where esbuild (0.21.5, 0.28.0 measured) lowers class fields below ES2022 moves
   `super()` into Node's `NodeError` `get ["constructor"]()`: the bundle builds, but loading it
