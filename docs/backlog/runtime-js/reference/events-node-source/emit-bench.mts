@@ -41,4 +41,10 @@ for (const [name, run] of Object.entries(cases)) {
   samples.sort((a, b) => a - b);
   out[name] = Math.round((samples[5] as number) * 10) / 10;
 }
-console.log(JSON.stringify({ target: target === 'node' ? 'node' : 'rifty', node: process.version, nsPerOp: out }));
+console.log(
+  JSON.stringify({
+    target: target === 'node' ? 'node' : 'rifty',
+    node: process.version,
+    nsPerOp: out,
+  }),
+);

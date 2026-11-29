@@ -32,7 +32,7 @@ type Mod = Record<string, unknown>;
 /** Host intrinsics and globals, captured when the set is created (io load, before guest code). */
 interface Host {
   readonly ReflectApply: typeof Reflect.apply;
-  readonly isPrototypeOf: (proto: object, value: unknown) => boolean;
+  readonly protoOf: (proto: object, value: unknown) => boolean;
   readonly Symbol: SymbolConstructor;
   readonly queueMicrotask: (callback: () => void) => void;
   readonly console: Console;
@@ -43,9 +43,7 @@ let host: Host | undefined;
 function captureHost(): Host {
   host ??= {
     ReflectApply: Reflect.apply,
-    isPrototypeOf: Function.prototype.call.bind(
-      Object.prototype.isPrototypeOf,
-    ) as Host['isPrototypeOf'],
+    protoOf: Function.prototype.call.bind(Object.prototype.isPrototypeOf) as Host['protoOf'],
     Symbol,
     queueMicrotask: globalThis.queueMicrotask,
     console: globalThis.console,
@@ -128,7 +126,7 @@ export function bindNodeEventTarget(module: NodeEventTarget): void {
 const hostEventTarget = (): NodeEventTarget => ({
   isEventTarget: (value: unknown): boolean =>
     h().EventTarget !== undefined &&
-    h().isPrototypeOf((h().EventTarget as { prototype: object }).prototype, value),
+    h().protoOf((h().EventTarget as { prototype: object }).prototype, value),
   kEvents: h().Symbol('kEvents'),
   kResistStopPropagation: h().Symbol('kResistStopPropagation'),
 });

@@ -1,12 +1,16 @@
 'use strict';
 // Every function reachable from require('events'): name/length (Node's on any bundle, keepNames).
 // String(fn) is not printed: a bundler's print differs (declared, ADR-0580).
-const events = require('events');
+const events = require('node:events');
 const rows = [];
 const describe = (label, obj) => {
   for (const key of Reflect.ownKeys(obj)) {
     const d = Object.getOwnPropertyDescriptor(obj, key);
-    for (const [kind, f] of [['value', d.value], ['get', d.get], ['set', d.set]]) {
+    for (const [kind, f] of [
+      ['value', d.value],
+      ['get', d.get],
+      ['set', d.set],
+    ]) {
       if (typeof f === 'function' && f !== Function.prototype)
         rows.push(`${label}.${String(key)}.${kind} ${JSON.stringify(f.name)}/${f.length}`);
     }
