@@ -11,7 +11,7 @@ records.
 ## Threads
 
 - One PR, one T3 thread (Claude Opus 5.5, effort high, unless the user names a model). It
-  stops at a ready PR and green CI.
+  stops at a pushed ready PR and reports its head SHA, without waiting for CI.
 - Subagents take research and wide checks.
 - Verify a thread's key claim yourself before you merge on it or relay it.
 - Settle a thread with everything it spawned: a PR's thread when the PR merges, any other
@@ -21,12 +21,20 @@ records.
 ## Review and merge
 
 - Every PR gets an outside review: a separate `cross-review` thread that only reports,
-  briefed with the boundary and the surfaces to attack, not the author's conclusions.
-- Findings return to the author thread; repeat until the review is clean.
+  briefed with the head SHA, the boundary and the surfaces to attack, not the author's
+  conclusions.
+- The review of a head starts the moment the author reports it, beside that head's CI.
+- CI is yours to read, on the PR's current head only: its ready run's `CI gate`, by state
+  (`docs/process/traps.md` ci-draft-light-run, ci-cancelled-vs-timeout).
+- What is wrong with a head goes back to the author as one batch for its next head: the
+  review's findings and any CI red on the code so far; a red that lands before the
+  author's next push joins it.
 - A class that returns is a design problem: one chokepoint
   (`docs/process/rules/fault-classes.md` §Class-kill), not another patch.
-- You merge on a clean outside review. Finished goal/item docs are deleted last, in that
-  PR, after the review.
+- A clean review with no open red sends the author to push the deletion: the finished
+  goal/item docs, with the referrer edits `pnpm docs:check` asks for (traps
+  refs-check-docs-prefix). You merge a head whose `CI gate` is green and that is a
+  clean-reviewed head plus, at most, the deletion. Any other new head gets a new review.
 
 ## Forks
 
