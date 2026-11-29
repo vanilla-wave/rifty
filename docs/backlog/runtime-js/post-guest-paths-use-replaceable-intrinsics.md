@@ -123,9 +123,8 @@ in-process vs the same core on Node's bindings, Node v24.16.0):
 - fs's I/O turn (PR #468, re-measured 2026-11-29 on main `7dca73539`): `inTurn` copies the arguments
   with a live `Array.prototype.map` (`fs-io-turn.ts`), the in-flight set's realm slot is made on the
   first async call with a live `Object.defineProperty` (`fs-io-submitted.ts`): `fs.open` throws the
-  guest's error, Node reads the file. `Function.prototype.bind` throwing: `setImmediate` →
-  `keepaliveState` (`event-loop-keepalive.ts`, first creation: `setTimeout.bind` live) throws; the
-  process end's `ReferenceError` that follows is its own bug, `runtime-js/fs-io-turn-failed-submit-end-step`.
+  guest's error, Node reads the file. `Function.prototype.bind` throwing: the keepalive's first
+  creation (below, PR #472).
 - `String.prototype.slice/includes/startsWith/endsWith/split` throwing: the vfs path layer
   (`vfs/src/path.ts` `normalizePath`/`isAbsolute`, `builtins/fs-path.ts` `pathToString`/`resolvePath`)
   reads them live, so `fs.createReadStream` throws where Node reads; `Number.isInteger` likewise in
@@ -136,6 +135,15 @@ in-process vs the same core on Node's bindings, Node v24.16.0):
 - `Map.prototype.get/set` throwing: io's `EventEmitter` (`on`, `emitNewListener`) reads them live,
   the pipeline throws; `Map.prototype.delete`: `removeListener` throws inside the core's unpipe and
   the run dies (exit 1). Node completes each.
+
+fs's I/O turn (PR #472, 2026-11-29; found by PR #471's differential row `p1` `bind`): a guest's
+throwing `Function.prototype.bind` around `fs.readFile(…, cb)` reaches `setImmediate`'s keepalive,
+whose state is made lazily on the first `ref()` (`event-loop-keepalive.ts` `keepaliveState`,
+`globalThis.setTimeout.bind`): the callback gets the guest's error; Node reads the file (`cb abc`).
+Pinned: `tools/node-parity-runner/cases/fs/io-turn-replaced-bind-program.ts` (in-process
+`io-turn-replaced-bind.test.ts`, isolate `fs-io-turn.test.ts`). The exit-time `ReferenceError` the
+same row gave (`ioTurn` registering its end step before its turn existed) was a separate bug, fixed
+there: exit 0 as Node.
 
 ## Challenge
 

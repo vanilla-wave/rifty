@@ -191,6 +191,7 @@ export const TASKS = [
   'check:node-encoding-drift',
   'check:node-blob-drift',
   'check:node-streams-drift',
+  'check:node-event-target-drift',
   'check:shadow-catalog-drift',
   'check:install-artifact-drift',
   'check:snapshot-artifact-drift',
