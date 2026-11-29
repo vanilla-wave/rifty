@@ -36,7 +36,10 @@ and a `Reflect.get` that forges the lifecycle slot makes a throwing run exit 0.
 → exit 1, `Error: boom … at process.emit (rifty-isolate-guest.js:…)`, Node 0
 (the `undefined`-returning variant hung in the host's own timer table, since
 captured); `Function.prototype.bind = function () { throw new Error('b') }; console.log(1)`
-→ exit 1 at `keepaliveState`, Node 0; `setTimeout((a) => { process.stdout.write(String(a) + '\n') }, 5, 'arg'); Array.prototype[Symbol.iterator] = function* () {}`
+→ exit 1 at `keepaliveState`, Node 0 (fixed by PR #485, the state made at load: with
+`process.stdout.write`, `1`/exit 0 and a timer's `2`/exit 0 as Node — corpus rows
+`bind-thrower-then-log`, `bind-thrower-then-timer`; through `console.log` Node prints nothing,
+its console dropping the line with `bind` replaced, while rifty's prints `1`); `setTimeout((a) => { process.stdout.write(String(a) + '\n') }, 5, 'arg'); Array.prototype[Symbol.iterator] = function* () {}`
 → prints `undefined`, Node `arg` (the runtime timer wrapper spreads its
 arguments). The isolate host's own tail keeps only the captures that hold
 measured cases (ADR-0557 §6); these are the runtime's paths,
@@ -93,6 +96,12 @@ review, Node here): a `Promise[Symbol.species]` getter that throws is swallowed 
 `Blob#text`/`bytes` (`hold`'s `catch`: the call returns normally, no ref) where Node throws it
 synchronously (`blob.text threw species getter`); `subtle.digest` reads `Promise.prototype.constructor`
 twice in Node, 0 times with PR #485, once on `main`.
+
+The `globalThis` binding itself (PR #485 review round 5, N2; not fixed): `delete globalThis.globalThis`,
+or a throwing `globalThis` getter, then any work → exit 1 `ReferenceError: globalThis is not defined`,
+Node exit 0 (`delete globalThis.globalThis; setTimeout(() => process.stdout.write('t\n'), 1)`: `t`
+then the error, measured on PR #485's head; `main` the same per the review) — runtime paths still read
+the binding (the keepalive's own reads go through the realm captured at load since PR #485).
 
 Store transport on the browser hosts (PR #469, measured 2026-11-26 with
 `tools/node-parity-runner/cases/fs/write-view-bytes-patched-intrinsics.case.ts` as a `node <file>`

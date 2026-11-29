@@ -24,6 +24,9 @@ import dirReadTurns from '../../../tools/node-parity-runner/cases/fs/dir-read-tu
 import {
   replacedBind,
   replacedBindNode,
+  replacedMapSet,
+  replacedMapSetNode,
+  replacedMapSetRifty,
 } from '../../../tools/node-parity-runner/cases/fs/io-turn-replaced-bind-program.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { inSandbox } from './package-closure.ts';
@@ -93,6 +96,22 @@ describe('fs completions take their own loop turn, as in Node (isolate guest)', 
     const result = await runCode(replacedBind.code);
     expect({ stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode }).toEqual({
       stdout: replacedBindNode,
+      stderr: '',
+      exitCode: 0,
+    });
+  }, 60_000);
+
+  // The fault row of `ioTurn`'s fix: `setImmediate` throws (a guest `Map.prototype.set`) while the
+  // turn is scheduled; exit 0 as Node, the callback's error declared.
+  it('a throwing Map.prototype.set while an fs call schedules its turn: exit 0 as Node', async () => {
+    const node = nodeEval(replacedMapSet.code);
+    expect({ stdout: node.stdout, code: node.code }).toEqual({
+      stdout: replacedMapSetNode,
+      code: 0,
+    });
+    const result = await runCode(replacedMapSet.code);
+    expect({ stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode }).toEqual({
+      stdout: replacedMapSetRifty,
       stderr: '',
       exitCode: 0,
     });
