@@ -374,7 +374,11 @@ interface SerializedWorkerError {
   readonly name: string;
   readonly message: string;
   readonly stack?: string;
+  readonly stdout?: string;
 }
+
+/** A failed run's error carries the stdout printed before the failure under this key. */
+export const RUN_STDOUT = 'riftyStdout';
 
 type RiftyWorkerResponse =
   | { readonly ok: true; readonly stdout: string }
@@ -1630,6 +1634,8 @@ export async function runInRiftyInCurrentRealm(
   if (cwd !== '/') fsMirror.mkdirSync(cwd, { recursive: true });
   const cleanups = new CleanupStack();
   let failure: unknown | typeof NO_FAILURE = NO_FAILURE;
+  // The run's stdout so far, for a failure's error (`RUN_STDOUT`); undefined when it cannot be read.
+  let printed = async (): Promise<string | undefined> => undefined;
   try {
     // One outer ownership scope begins BEFORE the first process-global mutation.
     // Every subsequently acquired mode pushes its teardown immediately; unwind
@@ -1828,6 +1834,15 @@ export async function runInRiftyInCurrentRealm(
     cleanups.defer(restoreTimerGlobals);
 
     const captured: string[] = [];
+    printed = async () => {
+      if (!seededProcess) return captured.join('');
+      try {
+        await seededProcess.drainStdio();
+        return seededProcess.stdoutText();
+      } catch {
+        return undefined;
+      }
+    };
     const writeStdout = (...args: unknown[]) => {
       const text = `${formatArgs(args)}\n`;
       if (seededProcess) seededProcess.writeConsoleStdout(text);
@@ -1910,6 +1925,11 @@ export async function runInRiftyInCurrentRealm(
     return seededProcess?.stdoutText() ?? captured.join('');
   } catch (error) {
     failure = error;
+    // What the run printed before it failed (a drain cap, a rejected entry) rides the error.
+    if (error instanceof Error && !(RUN_STDOUT in error)) {
+      const stdout = await printed();
+      if (stdout !== undefined) Object.defineProperty(error, RUN_STDOUT, { value: stdout });
+    }
     throw error;
   } finally {
     disposePreservingFailure(cleanups, failure);
@@ -1920,6 +1940,8 @@ function workerError(serialized: SerializedWorkerError): Error {
   const error = new Error(serialized.message);
   error.name = serialized.name;
   if (serialized.stack !== undefined) error.stack = serialized.stack;
+  if (serialized.stdout !== undefined)
+    Object.defineProperty(error, RUN_STDOUT, { value: serialized.stdout });
   return error;
 }
 

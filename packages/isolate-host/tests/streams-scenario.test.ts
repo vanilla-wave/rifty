@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { inSandboxWritten } from './package-closure.ts';
+import { CONSUMERS, type ConsumerPin, differingRows, nodePin } from './stream-consumers.ts';
 import {
   CARRIER,
   type Program,
@@ -178,6 +179,24 @@ describe('node-streams goal scenario vs Node (isolate host)', () => {
       if (pin === undefined) return expect(rifty).toEqual(node);
       expect(rifty).toEqual(pin);
       expect(rifty, 'the pin is a gap against live Node').not.toEqual(node);
+    });
+  }
+});
+
+/** Unit 8b's consumer rows on this host (`stream-consumers.ts`); measured on `d57f31f18`. */
+const CONSUMER_PINS: Readonly<Record<string, ConsumerPin<Pin>>> = {};
+
+describe('unit 8b consumer rows vs Node (isolate host)', () => {
+  for (const p of CONSUMERS) {
+    it(`${p.id} ${p.title}`, { timeout: 240_000 }, async () => {
+      const node = pinOf(await inNode(p));
+      const rifty = pinOf(await inIsolate(p));
+      expect(node, "Node's side").toEqual(nodePin(p.id, 'pipe'));
+      const pin = CONSUMER_PINS[p.id];
+      expect(rifty).toEqual(pin?.outcome ?? node);
+      expect(differingRows(node, rifty), 'differing rows = the pin’s owned rows').toEqual(
+        Object.keys(pin?.rows ?? {}).sort(),
+      );
     });
   }
 });

@@ -31,6 +31,15 @@ repair belongs with the same-realm lifecycle owner (one error boundary around
 every guest callback that also routes the failure into the child's exit), not
 bolted onto individual wrappers.
 
+Unit 8b discovery (2026-11-29, program `packages/isolate-host/tests/fixtures/streams-scenario/g-child-stdio.cjs`,
+in-process, main `d57f31f18`), same lifecycle loop: the child's stdin listener does not keep a
+same-realm child alive — `process.stdin.on('end', () => { process.exitCode = 3 })` and the parent's
+`child.stdin.end()` give `exit 0` (Node `exit 3`); `process.exit(3)` there throws `RIFTY_PROCESS_EXIT`
+out of the parent's `end()` call; `exec` of a failing child reports `code=null killed=null` (Node
+`code=2 killed=false`); `spawn('no-such-command')` closes `127` with no `'error'` and no stdout
+`'close'` (Node `error ENOENT`, `close -2`; the same-realm route serves every non-`node` command on the
+browser hosts too, `child_process.ts:383-388`). Owner of those 8b pins: this item.
+
 ## Fork to settle
 
 Whether the same-realm path keeps its own boundary or the fallback is retired

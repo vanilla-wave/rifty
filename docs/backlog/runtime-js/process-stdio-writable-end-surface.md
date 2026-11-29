@@ -33,6 +33,12 @@ resolves names by its own `^utf-?8$` test, a third name point beside `normalizeE
 `unknownEncodingError` (`@riftydev/io`); other valid encodings stay the declared loud gap (compat
 `process.md` «Flowing stdin»).
 
+Unit 8b discovery (2026-11-29, programs `g-process-stdio.cjs`, `g-process-stderr-pipeline.cjs` in
+`packages/isolate-host/tests/fixtures/streams-scenario/`): on every host `process.stdout`/`stderr`/`stdin`
+are not `Stream`s (`isWritable` null, `Readable.from`/`compose` refuse them, `writableEnded`
+undefined); `pipeline(src, process.stderr, cb)` throws `TypeError: dst.end is not a function` from
+inside the pipeline (an uncaught error; in-process it ends the run). Owner of those 8b pins: this item.
+
 ## Next
 
 Owner runtime-js; trigger: a claimed program calling `process.stdout.end()` or

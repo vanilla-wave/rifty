@@ -1,5 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { runInRiftyInCurrentRealm } from './run-in-rifty.ts';
+import { RUN_STDOUT, runInRiftyInCurrentRealm } from './run-in-rifty.ts';
 import type {
   NodeCliEvalBootstrapFault,
   NodeCliEvalPreEntryFault,
@@ -23,12 +23,15 @@ function serializeError(error: unknown): {
   name: string;
   message: string;
   stack?: string;
+  stdout?: string;
 } {
   if (error instanceof Error) {
+    const stdout = (error as { [RUN_STDOUT]?: unknown })[RUN_STDOUT];
     return {
       name: error.name,
       message: error.message,
       ...(error.stack === undefined ? {} : { stack: error.stack }),
+      ...(typeof stdout === 'string' ? { stdout } : {}),
     };
   }
   return { name: 'Error', message: String(error) };
