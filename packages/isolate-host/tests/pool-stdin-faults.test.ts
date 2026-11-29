@@ -206,9 +206,19 @@ describe('a worker that died meanwhile surfaces through its exit (no rejection)'
     worker.stdin?.on('error', (e: NodeJS.ErrnoException) => errors.push(String(e.code)));
     worker.kill('SIGKILL');
     await expect(started).resolves.toMatchObject(BIG_RUN);
-    // Its stdin did fail: EPIPE, or ECANCELED once its exit closed our end first (a race).
-    expect(errors).toHaveLength(1);
-    expect(['EPIPE', 'ECANCELED']).toContain(errors[0]);
+    // A race decides how its stdin ends: EPIPE (its end closed first), ECANCELED (its exit
+    // closed ours under a pending write) or no error (ours closed with nothing in flight);
+    // each is pinned below.
+    expect(errors.filter((e) => e !== 'EPIPE' && e !== 'ECANCELED')).toEqual([]);
+    expect(errors.length).toBeLessThanOrEqual(1);
+  });
+
+  it('our end closed with no error (as at its exit): the call reruns and resolves', async () => {
+    const { run } = await bigState();
+    const pool = new Pool();
+    const { started, child } = onNextWorker(() => pool.run(run));
+    child.stdin?.destroy();
+    await expect(started).resolves.toMatchObject(BIG_RUN);
   });
 
   // Each code a gone worker's stdin fails with, refused at the handle (the worker then
