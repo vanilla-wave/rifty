@@ -197,7 +197,8 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    `--no-node-snapshot` (its snapshot-built object lacks 9 keys: `PromiseTry`, `ErrorIsError`,
    `RegExpEscape`, `MathF16round`, `AtomicsPause`, the Float16 `DataView` pair,
    `ErrorStackTraceLimit`, `ErrorPrepareStackTrace`); a rebuild has one key Node's lacks,
-   `ErrorPrepareStackTrace` (Node runs the file before its bootstrap sets it). Chromium 108's three
+   `ErrorPrepareStackTrace` (Node runs the file before its bootstrap sets it; every rifty realm sets the
+   slot before guest code since PR #487, ADR-0581, so the key exists on every host). Chromium 108's three
    absent keys stay 8c's floor row; `SymbolDispose`/`SymbolAsyncDispose` there follow PR #482's rule
    (Node v20's `Symbol.for('nodejs.dispose')`), no second rule here. When the shared primordials of
    `toolchain-build/node-source-generators-one-pipeline` land, 8a imports them and drops its copy.

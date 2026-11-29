@@ -94,7 +94,8 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    `per_context/primordials.js`, unedited) run once when the bindings module evaluates, before guest
    code (review round 3); the object is frozen with a null prototype, its keys and shapes are a fresh
    run's, Node's own key set has none it lacks (one extra, `ErrorPrepareStackTrace`: Node runs the file
-   before its bootstrap sets it; compared with `--no-node-snapshot`: Node's snapshot-built object lacks
+   before its bootstrap sets it, every rifty realm has the slot before guest code since PR #487, so
+   the key exists on every host; compared with `--no-node-snapshot`: Node's snapshot-built object lacks
    9 keys), and the core's modules receive that very object (identity asserted in
    `bindings-vs-node.mts`). On Chromium 108 `PromiseWithResolvers`, `SymbolAsyncDispose`,
    `SymbolDispose` are absent: creating the core throws by name; 8c's floor row, the two symbols by

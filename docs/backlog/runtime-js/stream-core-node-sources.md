@@ -45,10 +45,15 @@ Acceptance:
   pre-entry hook (`installNodeRuntime`) then replaces `fetch`, `global`, and (COI) `TextDecoder` — none
   captured. So creation goes after `setUp()`/the pre-entry hook and before the guest entry; a guest's
   `util.inspect = …` or `globalThis.Blob = …` before the first `require('stream')` reaches nothing;
-- the primordials' key set per host: in-process it is compared with Node's own (`--no-node-snapshot`;
-  one declared extra, `ErrorPrepareStackTrace`, the host having set it before the file runs); in the
-  isolate and the browser realms it is not compared with any oracle yet. Once PR #487 gives every rifty
-  realm that slot before guest code, the extra key exists on every host: 8c's rows say so per host.
+- the primordials' key set per host: every rifty realm has `Error.prepareStackTrace` before the file
+  runs (PR #487, ADR-0581), so the built object has one key Node's own lacks, `ErrorPrepareStackTrace`,
+  on every host; in-process it is compared with Node's own (`--no-node-snapshot`), in the isolate and
+  the browser realms with a fresh run of the same file there (8c's rows, per host);
+- the core's `internal/errors` copy (generated, Node's `const kIsNodeError = Symbol('kIsNodeError')`)
+  binds `kIsNodeError` to `@riftydev/io/errors` (ADR-0581 Consequences), per host: a function in the
+  `Error.prepareStackTrace` slot → an uncaught core `ERR_*` error's header is Node's `Name [CODE]: message`;
+  no function there → the declared `Name: message`. Not done in 8a: the core is unwired, and the
+  in-process differential cannot show it (Node's realm hook keys on Node's own symbol, ADR-0581);
 
 - the bundle caps: if `pnpm test:client-bundles` crosses a cap, the PR recomputes it by
   `tools/checks/client-bundle-budget.mjs`'s rule (cleaned size × 1.5, rounded up to 1000 B), with the new
