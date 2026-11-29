@@ -67,7 +67,7 @@ interface Live {
   stateWork: 0 | 1 | undefined;
   /**
    * A sandbox run before its guest code: this worker holds its state (the
-   * request and its decoded bytes), so an exhaustion of the process is the
+   * request and its bytes), so an exhaustion of the process is the
    * state's — a refused restore. Its isolate's own heap limit in the bundle's
    * boot stays `memory`, as for `runCode`.
    */

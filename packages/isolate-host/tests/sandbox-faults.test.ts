@@ -4,6 +4,7 @@
  * package, so its child pids are its workers.
  */
 import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -1101,11 +1102,20 @@ describe('external review round 2 (manager 2026-11-23)', () => {
       // (the pool reads them only to write them).
       const pool = new Pool();
       const bytes = new Uint8Array(7 << 20);
+      // Half-written means its line was written: every write to a worker's stdin, as text.
+      const written: string[] = [];
+      const write = Socket.prototype.write;
+      let linesAtThrow: number | undefined;
       Object.defineProperty(bytes, 'buffer', {
         get: () => {
+          linesAtThrow ??= written.length;
           throw new RangeError('piece unreadable');
         },
       });
+      Socket.prototype.write = function (this: Socket, chunk: unknown, ...rest: unknown[]) {
+        if (Buffer.isBuffer(chunk)) written.push(chunk.toString('latin1', 0, 64));
+        return (write as (...a: unknown[]) => boolean).call(this, chunk, ...rest);
+      } as typeof write;
       const spec = {
         allowSharedArrayBuffer: false,
         code: '',
@@ -1119,7 +1129,15 @@ describe('external review round 2 (manager 2026-11-23)', () => {
           ...spec,
           sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: 8 << 20, state: () => bytes },
         }),
-      ).rejects.toThrow('piece unreadable');
+      )
+        .rejects.toThrow('piece unreadable')
+        .finally(() => {
+          Socket.prototype.write = write;
+        });
+      expect({ lines: linesAtThrow, first: written[0] }).toEqual({
+        lines: 1,
+        first: expect.stringContaining('{"type":"run"'),
+      });
       // Its worker was killed (a line without its bytes on its stdin); no solo rerun was spawned.
       await new Promise((r) => setTimeout(r, 300));
       expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
