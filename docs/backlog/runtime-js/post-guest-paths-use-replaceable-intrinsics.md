@@ -121,6 +121,14 @@ branch `t3/parity-drain-cap-reds`): the drain tick polls through rifty's own ref
 three: the state made at realm install from captured intrinsics (a null-prototype descriptor, the
 host timer captured before guest code). Probes: `node-events-rows/object-prototype-polluted.cjs`
 keeps its polluted window synchronous because of it.
+2026-11-29 (PR #487 review round 3, N2): the same class for a guest's frozen
+`Error.prototype`: an error class that assigns `this.name = …` throws `Cannot
+assign to read only property 'name'` instead of being built. Fixed for
+`@riftydev/io` `NotImplementedError`; the guest-realm sites still assigning
+(code read): runtime-js `internal/abort-error.ts`, `builtins/assert.ts`
+(`AssertionError`), `builtins/fs-stats.ts`, `builtins/diagnostics_channel.ts`,
+vfs `errors.ts` (`VfsError`, its `NotImplementedError`), runtime-wasi
+`syscalls/shared.ts` (`WasiExit`), kernel `ipc/sab-ring.ts`, `ipc/sync-rpc.ts`.
 
 ## Challenge
 

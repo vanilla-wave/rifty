@@ -38,6 +38,12 @@ live Node (a printed header equals Node's; programs that read `.stack`,
 rewrite their file, carry a BOM or frame-like messages), and the corpus
 `NODE_HEADER` assertion replaced by per-row equality.
 
+2026-11-29 (ADR-0581): with Node's `-e`, a decorated error's stack prints raw
+(`Error: late`), so the isolate's inspect class prefix (`E [Error]: late`) is
+part of this header's work (isolate row `throw-late-message`). The realm stack
+hook's owner (`internal/error-stack-hook.ts`) is where a «stack already
+serialized» mark would live.
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)
