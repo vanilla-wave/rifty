@@ -84,6 +84,8 @@ interface Live {
 const live = new Map<number, Live>();
 /** Largest sum of live calls' `memoryLimitMb` since the worker was last idle. */
 let busyAllowanceMb = 0;
+/** RSS when the worker last went from idle to busy, at least the watermark: its ceiling's base. */
+let busyBaseBytes = RECYCLE_RSS_BYTES;
 let retiring = false;
 const retire = (): void => {
   if (retiring) return;
@@ -101,7 +103,6 @@ setInterval(() => {
   const rss = process.memoryUsage.rss();
   // Idle above the watermark: retire, never die under a call the consumer may be placing.
   if (live.size === 0) {
-    busyAllowanceMb = 0;
     if (rss > RECYCLE_RSS_BYTES) retire();
     return;
   }
@@ -110,7 +111,7 @@ setInterval(() => {
   let liveMb = 0;
   for (const call of live.values()) liveMb += call.limitMb;
   busyAllowanceMb = Math.max(busyAllowanceMb, liveMb);
-  if (rss > rssCeilingBytes([busyAllowanceMb])) {
+  if (rss > rssCeilingBytes([busyAllowanceMb], busyBaseBytes)) {
     // A solo worker's only call: the crossing is its own (ADR-0563 §6). Anywhere
     // else nobody is blamed: the consumer reruns each call alone.
     for (const call of live.values()) {
@@ -255,8 +256,13 @@ async function run(request: RunRequest): Promise<void> {
       }
     },
   };
-  // Idle → busy: the allowance starts from this call, not from what came before.
-  if (live.size === 0) busyAllowanceMb = 0;
+  // Idle → busy: the allowance starts from this call, the ceiling from what the worker holds
+  // now — RSS a finished call left resident is not this one's (its request may have been on
+  // the way while that call ran: the consumer placed it on a busy worker).
+  if (live.size === 0) {
+    busyAllowanceMb = 0;
+    busyBaseBytes = Math.max(RECYCLE_RSS_BYTES, process.memoryUsage.rss());
+  }
   live.set(id, state);
   try {
     const context = await isolate.createContext();

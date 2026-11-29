@@ -43,7 +43,7 @@ workers.
 |---|---|---|
 | `allowSharedArrayBuffer` | true | false removes the global (`typeof SharedArrayBuffer === 'undefined'`), matching Node with `--enable-sharedarraybuffer-per-context`. Access to a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')` for this call. Ordinary buffers, wasm and Atomics keep their semantics. |
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
-| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (256 MiB + 3 × the sum over the worker's calls). Below ~16 the rifty runtime itself does not fit and every run ends as `termination: 'memory'` (measured: 12 fails, 15 runs `console.log`). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
+| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (256 MiB, or what the worker held when it went busy, + 3 × the sum over the worker's calls: below). Below ~16 the rifty runtime itself does not fit and every run ends as `termination: 'memory'` (measured: 12 fails, 15 runs `console.log`). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
 
 Result:
@@ -76,6 +76,10 @@ rerun does not finish before its deadline, rejects with an `Error` whose
 `isolate-host child exited unexpectedly (code …, signal …)`, contains no guest
 text.
 
+A rerun result looks like any other. `poolReruns() → number` counts the calls
+of your process that reran (0 before the first call): read it before and after
+a batch.
+
 `ERR_ISOLATE_HOST_WORKER_LOST` can be the call's own doing: a guest that
 exhausts its worker only on its first attempt, or only late, is not caught by
 its rerun and may run out of its deadline. Each retry also reruns the calls
@@ -83,17 +87,24 @@ that share its worker, at up to four processes. Retry such a call at most once,
 and count the retry against the rate limit of its source.
 
 How far RSS can go, for your RSS cgroup. A worker's ceiling is
-256 MiB + 3 × A, where A is the largest sum of `memoryLimitMb` over the calls
-it ran at the same time since it last went from idle to busy; A does not fall
-while the worker stays busy. A worker may pass its ceiling by one allocation
-step before it is caught. Example: a call at 1024 and a call at 64 run together
+B + 3 × A. B is 256 MiB, or the RSS the worker held when it last went from idle
+to busy if that was more. A is the largest sum of `memoryLimitMb` over the calls
+it ran at the same time since then; A does not fall while the worker stays busy.
+B is above 256 MiB in two cases. A call's request reached the worker after its
+earlier calls had ended (placed while they ran, a large state still on its way):
+the memory they left resident does not count against it, and the worker has
+already retired (idle above 256 MiB), so it takes no new call and ends once those
+calls settle. Or the call's own request (a large `code` or state) lifted the
+worker past 256 MiB. A worker may pass its ceiling by one allocation step before
+it is caught. Example: a call at 1024 and a call at 64 run together
 (A = 1088); the 1024 one ends and the 64 one goes on alone — that worker may
 still reach 256 + 3 × 1088 = 3520 MiB, not 448. With the defaults (256) a full
-worker can reach 3328 MiB; a call rerun alone, 256 MiB + 3 × its own limit.
+worker can reach 3328 MiB; a call rerun alone, B + 3 × its own limit.
 The pool runs at most (calls in flight + 1) workers at once: every worker but
 one warm idle one holds a call. A call that timed out counts as in flight until
 its isolate stops (at most ~1 s more for a guest that ignores termination). Size the cgroup for your peak of concurrent
-calls times their workers' ceilings.
+calls times their workers' ceilings. A retired worker running calls that were
+already on their way can hold up to its previous ceiling + 3 × their limits.
 
 ## Sandbox: files and `node <path>` runs (ADR-0568)
 
@@ -310,9 +321,10 @@ await sandbox.destroy();
   refused up front: at 256 MiB pdf's generator lost them in 5 of 200 runs (`stateRefused:
   ERR_ISOLATE_HOST_SANDBOX_CAPTURE`, `exitCode: 0`), while one bisection run passes at 216–224.
   Pass a lower `memoryLimitMb` only with that in mind. The workers' RSS ceiling follows the limits
-  (256 MiB + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB for one run at 503,
+  (256 MiB, or what the worker held when it went busy, + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB for one run at 503,
   6 292 MiB for a full worker of four; measured worker RSS 1.0–1.35 GiB per run, ~2.0 GiB near the
-  cap.
+  cap. A run's own request can lift an idle worker past 256 MiB as it arrives (~550 MiB measured on
+  linux-x64): its ceiling then counts from there.
 - **Not kept.** `snapshot()` of a sandbox over a template and `createSandbox({ template, snapshot })`
   throw `NotImplementedError('isolate-host.sandbox-template-snapshot')`: a turn's sandbox is
   destroyed, the host keeps the files it took.
@@ -481,7 +493,7 @@ What a worker shares between its calls, and what bounds each part
 
 | Shared | Bound |
 |---|---|
-| Process memory, in or out of the isolate heaps (wasm, resizable buffers, ICU, timers) | each call's isolate heap limit; the worker's RSS ceiling (256 MiB + 3 × the calls' limits, never lowered while it is busy) kills it, and each call reruns alone, where an exhaustion is its own `memory`; an idle worker above 256 MiB is replaced |
+| Process memory, in or out of the isolate heaps (wasm, resizable buffers, ICU, timers) | each call's isolate heap limit; the worker's RSS ceiling (256 MiB, or what it held when it went busy, + 3 × the calls' limits, never lowered while it is busy) kills it, and each call reruns alone, where an exhaustion is its own `memory`; an idle worker above 256 MiB is replaced |
 | isolated-vm's thread pool (cores + 1 threads) | 4 calls per worker; an isolate still running 1 s after termination retires its worker, whose other calls finish there |
 | The worker's event loop (guest writes, timers) | output capped per call; an interval re-arms only after its callback ran; requests are read linearly |
 | CPU | the OS scheduler: delay only. On a 1–2 core machine the pool has fewer threads than a worker's 4 calls, so busy neighbours wait their turn |
