@@ -108,6 +108,9 @@ Precedents add one class each on the same seam: ADR-0158 (fetch), ADR-0446
 - 2026-11-29 — The isolate guest (ADR-0557) installs it too, over `{ Function, WebAssembly }` only:
   its other §2 classes are guest JS or ceilings there, so a hold would only shift their settle by a
   microtask. Its streaming pair, absent in bare V8, is a rejecting `isolate-host.*` ceiling.
+  Every host: a `WebAssembly.compile`/`instantiate` call V8 settles inside itself (no non-empty
+  TypedArray/ArrayBuffer source, a `Module`, non-object imports) is not held — no host task to
+  count, and the copy put its settle one microtask past Node's (§1 (−) now only for held calls).
 
 - 2026-11-26 — `fs.promises` and the fs callbacks leave §3: they settle in their own host
   turns now, as Node's threadpool round trip (`runtime-js/fs-callbacks-io-turn`, PR #468), each
