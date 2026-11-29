@@ -1,3 +1,6 @@
+import LOCKFILE from './scenario-lock.json' with { type: 'json' };
+import NATIVE_GOLDEN from './vite-7.3.6-node-golden-v3.json' with { type: 'json' };
+
 const DEPENDENCIES = Object.freeze({
   '@gravity-ui/icons': '2.22.0',
   '@gravity-ui/uikit': '7.48.1',
@@ -15,15 +18,23 @@ const PACKAGE_JSON = `${JSON.stringify(
     version: '0.0.0',
     type: 'module',
     dependencies: DEPENDENCIES,
-    // Match the pinned root icons throughout this measured workload.
-    overrides: { '@gravity-ui/icons': DEPENDENCIES['@gravity-ui/icons'] },
+    // Match the pinned root icons throughout this measured workload; esbuild = the no-COI
+    // recipe trigger, so both tiers build the same bytes (ADR-0375).
+    overrides: { '@gravity-ui/icons': DEPENDENCIES['@gravity-ui/icons'], esbuild: '0.28.0' },
   },
   null,
   2,
 )}\n`;
 
+// Real npm lock for PACKAGE_JSON: transitives fixed, so the build's module count is
+// canonical, not a live-registry snapshot. Regenerate (npm 11.13): write these files
+// without /package-lock.json, `npm install --package-lock-only`, copy the lock here
+// byte-exact, then re-record the native golden (`npm ci` + its command) — never rifty output.
+const PACKAGE_LOCK_JSON = `${JSON.stringify(LOCKFILE, null, 2)}\n`;
+
 const FILES = Object.freeze({
   '/package.json': PACKAGE_JSON,
+  '/package-lock.json': PACKAGE_LOCK_JSON,
   '/index.html':
     '<!doctype html><div id="root"></div><script type="module" src="/src/main.jsx"></script>\n',
   '/vite.config.js':
@@ -39,14 +50,14 @@ const FILES = Object.freeze({
 });
 
 const SCENARIO = Object.freeze({
-  id: 'child-fs-hot-path-v2',
+  id: 'child-fs-hot-path-v3',
   root: '/bench',
   dependencies: DEPENDENCIES,
   files: FILES,
 });
 
 const IDENTITY = Object.freeze({
-  scenarioDigest: '986ced6098591b0ca80e3b47a9125fd12a8055f4f29d998b09302ca8af89226a',
+  scenarioDigest: '85f79b639bdd6dfa113e4ae2c8f59fe7ab442a80a5afd81b6afbcee31c2938ad',
   dependencyDigest: 'de9e65b1ca98200f8be9b40080b3d5ac871c962786b33665d564b3da68d4b0bc',
 });
 
@@ -56,4 +67,16 @@ export function childFsScenario() {
 
 export function childFsScenarioIdentity() {
   return IDENTITY;
+}
+
+// Native Node oracle for the locked scenario; every real-build lane anchors to it.
+const NATIVE_TRANSFORMED_MODULES = Number(
+  /^✓ (\d+) modules transformed\.$/mu.exec(NATIVE_GOLDEN.rawOutput)?.[1],
+);
+if (!Number.isSafeInteger(NATIVE_TRANSFORMED_MODULES) || NATIVE_TRANSFORMED_MODULES <= 0) {
+  throw new TypeError('child-fs native golden has no transformed-module count');
+}
+
+export function childFsNativeTransformedModules() {
+  return NATIVE_TRANSFORMED_MODULES;
 }
