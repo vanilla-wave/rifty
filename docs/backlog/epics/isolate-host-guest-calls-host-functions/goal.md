@@ -48,7 +48,9 @@ README documents how to provide functions, what crosses, the limits and the reru
    run at once with status 2 and the pending call is aborted.
 7. The run's worker is lost after `main.js` called a function: the run follows the rerun rule
    (map.md, `owner: user`).
-8. The same functions given to `runCode(code, …)` behave as in `exec` (one pool call, steps 2–7).
+8. The same functions given to `runCode(code, …)` behave as in `exec` for what `runCode` has —
+   the calls, the host error, the refusals, a timeout with a call pending, the ending rule, the
+   rerun rule; its result carries no files (it has no `signal` and no sandbox to destroy).
 9. The service owner reads the README: how to provide functions, the values that cross, the
    limits, the rerun rule, and that there is no network.
 
@@ -91,8 +93,10 @@ challenge: 2026-11-29 — the user's decisions recorded (draft); premise critic 
   number, boolean, `null`, plain object/array of them, `Uint8Array` (bytes exact) — plus
   `undefined` as a whole result (a function that returns nothing); anything else is a loud
   `TypeError` at the side that produced it, never a silent conversion (JSON would turn a `Date`
-  into a string). How functions are given to a run (a function-valued option vs plain-data call
-  events, i.e. whether I8 is extended): map.md `owner: user`.
+  into a string). Functions are given to a run as a function-valued option, which extends
+  live-sandbox I8's wording: map.md `owner: user` (confirmation). Over a later RPC either form
+  (option or plain-data call events answered by a method) needs a server → client path; only
+  the ergonomics differ, which are the ADR's.
 - 2026-11-29 — agent (§Simplicity): a call is a promise only. A blocking form exists in
   isolated-vm (`applySyncPromise`, probe A4: the guest's whole loop frozen for the call) but the
   scenario is deliverable without it; it can be added later without breaking the contract.

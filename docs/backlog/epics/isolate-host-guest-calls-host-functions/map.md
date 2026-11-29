@@ -19,10 +19,10 @@ consumer dispatch with the function's signal; README + compat rows.
 
 ## Open questions
 
-- How a run is given the consumer's functions: a function-valued option (extends live-sandbox
-  I8 «every argument and result of the sandbox API is a string, number, boolean, plain
-  object/array or `Uint8Array`», as `signal` did) or plain-data call events the consumer answers
-  by a method (I8 literal) — owner: user — frontier 2026-11-29.
+- Extending live-sandbox I8 «every argument and result of the sandbox API is a string, number,
+  boolean, plain object/array or `Uint8Array`» to a function-valued run option, values staying
+  plain (`signal` came in from the user's requirements 2026-11-24 §5, ADR-0568 Corrections) —
+  owner: user (confirmation) — frontier 2026-11-29.
 - A lost worker's rerun once a run has called the host (probe `rerun`, ADR-0563 §6) — owner: user —
   frontier 2026-11-29. Either answer corrects ADR-0563's «Its input is bytes, so §6's rerun stays
   idempotent» (Corrections 2026-11-22).

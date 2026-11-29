@@ -16,9 +16,9 @@ A2 guest→host Symbol("x")                                      → THROWS Symb
 A2 guest→host 10n                                              → ok, host saw [object BigInt]:10 | back in guest bigint
    HOST unhandledRejection: db down
 A3 host throw → {"ctor":"Error","msg":"db down","stackHasHostFrame":true}
-A4 applySyncPromise: value | order: host fn start → host timer due → host fn end → guest got value → eval returned after 200ms → guest ping ran → ping settled
-A5 dispose during blocking call → rejected: Isolate was disposed during execution (101 ms)
+A4 applySyncPromise: value | order: host fn start → host timer due → host fn end → guest got value → eval returned after 202ms → guest ping ran → ping settled
+A5 dispose during blocking call → rejected: Isolate was disposed during execution (102 ms)
 A5 next isolate in the same process: 2
 A6 dispose with an async call pending → rejected: Promise was abandoned
 A6 host settled after dispose: process alive
-A7 after a 300 ms blocking call: isolate cpuTime 1.182943 ms, wallTime 301.970749 ms
+A7 after a 300 ms blocking call: isolate cpuTime 1.165696 ms, wallTime 302.054948 ms

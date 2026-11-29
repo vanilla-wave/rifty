@@ -1,4 +1,4 @@
-runCode: killed 1 worker(s) at + 704 ms
-runCode result: exitCode 0 | "attempt started" lines: 1 | that attempt started AFTER the kill (a rerun from line 1) (+965 ms) | total 2471 ms
+runCode: killed 1 worker(s) at + 708 ms
+runCode result: exitCode 0 | "attempt started" lines: 1 | that attempt started AFTER the kill (a rerun from line 1) (+1138 ms) | total 2655 ms
 exec: killed 1 worker(s) at + 700 ms
-exec result: exitCode 0  | log.txt: "attempt 1795918733905\n" | rerun started after the kill: true
+exec result: exitCode 0  | log.txt: "attempt 1795919410781\n" | rerun started after the kill: true
