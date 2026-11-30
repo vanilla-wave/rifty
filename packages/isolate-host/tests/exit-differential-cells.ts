@@ -217,6 +217,31 @@ const TERMINAL_SHAPES: Readonly<Record<string, string>> = {
   ),
 };
 
+/**
+ * A promise a host task settles before the exit begins: what its continuation throws or rejects
+ * is reported (PR #485's final review: lost on `main`). `held`: a timer keeps the loop alive
+ * past it; `bare`: only the compile does.
+ */
+const SETTLED_BY: Readonly<Record<string, string>> = {
+  compile: `WebAssembly.compile(${WASM})`,
+  instantiate: `WebAssembly.instantiate(${WASM})`,
+};
+const THROWS = "throw new Error('boom')";
+const CONTINUATIONS: Readonly<Record<string, (p: string) => string>> = {
+  throws: (p) => `${p}.then(() => { ${THROWS} });`,
+  throwsLater: (p) => `${p}.then((m) => m).then(() => { ${THROWS} });`,
+  finally: (p) => `${p}.finally(() => { ${THROWS} });`,
+  async: (p) => `${p}.then(async () => { ${THROWS} });`,
+  asyncAwait: (p) => `${p}.then(async () => { await 0; ${THROWS} });`,
+  await: (p) => `(async () => { await ${p}; ${THROWS} })();`,
+  rejects: (p) => `${p}.then(() => { Promise.reject(new Error('boom')) });`,
+  microtask: (p) => `${p}.then(() => { queueMicrotask(() => { ${THROWS} }) });`,
+  listener: (p) =>
+    `process.on('unhandledRejection', (e) => { console.log('UR', e.message); process.exitCode = 7 }); ${p}.then(() => { ${THROWS} });`,
+  caught: (p) => `${p}.then(() => { ${THROWS} }).catch(() => { process.exitCode = 5 });`,
+};
+const HELD: Readonly<Record<string, string>> = { held: 'setTimeout(() => {}, 100);', bare: '' };
+
 /** Every cell: `{ id, code }`, id `<place>/<action>`; `fullStderr` compares all of it. */
 export interface Cell {
   readonly id: string;
@@ -268,6 +293,10 @@ export function cells(): Cell[] {
           code: `${PRELUDE} ${at(call.replaceAll('%', callback))}`,
         });
       }
+  for (const [held, prefix] of Object.entries(HELD))
+    for (const [api, promise] of Object.entries(SETTLED_BY))
+      for (const [name, at] of Object.entries(CONTINUATIONS))
+        out.push({ id: `settled:${held}:${api}/${name}`, code: `${prefix} ${at(promise)}` });
   const requires = "const stream = require('stream');";
   for (const [shape, at] of Object.entries(POISONED))
     for (const [name, poison] of Object.entries(POISONS))

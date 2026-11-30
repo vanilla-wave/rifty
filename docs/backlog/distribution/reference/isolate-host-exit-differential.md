@@ -1,6 +1,6 @@
 # isolate host — the exit differential (2026-11-29)
 
-PR #486 review rounds 2–4: a generated matrix — where an action runs (`natural`: an `'exit'` listener at a natural
+PR #486 review rounds 2–5: a generated matrix — where an action runs (`natural`: an `'exit'` listener at a natural
 exit; `explicit`: one at `process.exit(0)`; `fatal`: one at an uncaught throw from a timer; `beforeExit`; `flagged`:
 top level after `process._exiting = true`; `deleted` / `readOnly` / `getter` / `setter`: `_exiting` deleted, made
 read-only `false`, a getter returning `false`, or a logging setter, before a natural exit; `readOnlyExit`: read-only
@@ -23,252 +23,106 @@ sandbox's `exec` vs `node <file>`, each in a fresh directory. Not compared: `get
 Command (repo root; each build its own `…/dist` under `packages/isolate-host/`, one per process — the pool is a
 process-wide singleton and `index.js` starts its worker from `../dist/child.js`):
 `node --no-node-snapshot docs/backlog/distribution/reference/isolate-host-exit-differential-probe.mjs run <dist> > <out.jsonl>`,
-then `… compare main.jsonl head.jsonl`. Node v24.16.0, linux-x64; `main` = `origin/main` `eedba8c99`, round-4 head
-`438929209`, head = this branch after review round 4 (round 3's numbers: `main` `d57f31f18`, round-2 head `cc9b06a4d`).
+then `… compare main.jsonl head.jsonl`. Node v24.16.0, linux-x64; `main` = `origin/main` `9a49aba1c`, previous head
+`cac356d64`, head = this branch after review round 5 (round 3's numbers: `main` `d57f31f18`, round-2 head `cc9b06a4d`).
 
-**Summary (round 4):** 632 cells (316 programs × 2 lanes). Node's in 364 on `main`, 499 on the round-4 head `438929209`
-(29 per-sink blockers, all in the new cells: `fatal/codeClearThenSet [e]` exit code — a fatal whose listener left
-`exitCode` unset read as no fatal — and `swapTop` / `swapInListener` × `ReflectGet` / `Boolean` × `tick` / `exit` —
-`nextTick`'s `_exiting` read reached the replaced intrinsic), **512 on head, 0 blockers**; 148 fixed against `main`;
-120 where head ≠ Node, every one pinned to its exact output with an owner: 39 `beforeExit` (never emitted, process.md ❌);
-42 `readOnlyExit/*` — one behaviour, not 42: the TypeError of `exit(3)` under a read-only `_exiting`, Node's status and
-output, `#<NodeProcess>` where Node names `#<process>` (with the `*/exit` cells under a read-only property, pinned to
-head, `main` further from Node); 12 `swapTop:<I>/exit` (`Object.defineProperty`, `Map`/`WeakMap` `get`, `WeakMap` `set`,
-`Function.prototype.call` / `bind` replaced around `exit()`: rifty's exit path reaches the first four; under `call` / `bind`
-Node's own output changes and rifty's does not follow it; `main` the same or further; compat isolate-host.md «Guest code replacing JS intrinsics»);
-the rest the stream, fatal-queued and fs-in-listener classes of the owners in `exit-differential.test.ts`.
-Round 3: 452 cells; `main` 266, round-2 head 248 (184 per-sink blockers), head 350, 0 blockers, 102 pinned.
+**Round 5** added two families. `task:<api>:<set|rej>` in every place: an API whose callback Node runs from a task (async
+`crypto` ×3, `callbackify` ×2, `Readable` `'data'` ×3 / `'end'`, `Duplex`, pipes ×2, an async generator, a read and a write
+stream's error, `fs.watch` `'close'`, WebAssembly compile / instantiate / invalid — WebAssembly not at top level, PR #485's), the
+callback setting `exitCode` or rejecting. `poison:<shape>/<intrinsic>` and `terminal/*`: a fatal or an end meeting a
+replaced intrinsic (10 shapes × 19), a caught `exit()`, `nextTick`'s argument error, `destroy()` under a throwing `_exiting`;
+stderr compared in full but for the location header, the frames and Node's version. A file stream *written* in an `'exit'`
+listener is no cell: Node's own write races its end (`f` was `x` in one run and empty in the next); a test beside the
+differential pins that rifty keeps the bytes.
 
-Cells where `main` or head is not Node's (`= Node`: that build equals Node; values `exit code` `stdout` `stderr line` `files`), `beforeExit` omitted:
+**Summary (round 5):** per-sink blockers — a sink `main` has as Node and the build does not.
+
+| family | cells | `main` = Node | `cac356d64` = Node | head = Node | blockers `cac356d64` | blockers head |
+|---|---|---|---|---|---|---|
+| place × action | 500 | 292 | 392 | 404 | 0 | 0 |
+| swap | 132 | 72 | 120 | 121 | 0 | 0 |
+| task | 900 | 430 | 487 | 756 | 395 | 0 |
+| poison/terminal | 394 | 284 | 230 | 354 | 136 | 0 |
+| all | 1926 | 1078 | 1229 | 1635 | 531 | 0 |
+
+Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
+`#<process>`), and a `task` cell repeats one API across 12 places. 291 cells differ from Node at head, each pinned exactly
+with an owner (`exit-differential.test.ts`); 221 of them, `beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*`, are left out below.
+
+Earlier rounds: 452 cells `main` 266, head 350 (round 3); 632 cells `main` 364, head 512 (round 4) — 0 blockers each, inside
+what those cells looked at.
+
+Cells where head is not Node's (values `exit code` `stdout` `stderr` `files`; ⏎ a line break):
 
 | cell | Node | main | head |
 |---|---|---|---|
-| `natural/pipe [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\nw Q\n" | 0 "exit#1 0\nw Q\n" |
-| `natural/pipe [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\nw Q\n" files {} | 0 "exit#1 0\nw Q\n" files {} |
-| `natural/iterate [e]` | 6 "exit#1 0\nit a\n" | 0 "exit#1 0\n" | = Node |
-| `natural/iterate [file]` | 6 "exit#1 0\nit a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `natural/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `natural/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `natural/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `natural/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `natural/fsDirect [file]` | 0 "exit#1 0\n" files {"f":""} | 0 "exit#1 0\n" files {"f":"x"} | 0 "exit#1 0\n" files {"f":"x"} |
-| `natural/reject [e]` | 1 "exit#1 0\n" Error: rj | 0 "exit#1 0\n" | = Node |
-| `natural/reject [file]` | 1 "exit#1 0\n" Error: rj files {} | 0 "exit#1 0\n" files {} | = Node |
-| `natural/codeSetThenSet [e]` | 8 "exit#1 0\n" | 4 "exit#1 0\n" | = Node |
-| `natural/codeSetThenSet [file]` | 8 "exit#1 0\n" files {} | 4 "exit#1 0\n" files {} | = Node |
-| `explicit/write [e]` | 0 "exit#1 0\nW\n" | 0 "exit#1 0\n" | 0 "exit#1 0\n" |
-| `explicit/write [file]` | 0 "exit#1 0\nW\n" files {} | 0 "exit#1 0\n" files {} | 0 "exit#1 0\n" files {} |
-| `explicit/end [e]` | 0 "exit#1 0\nE\n" | 0 "exit#1 0\n" | 0 "exit#1 0\n" |
-| `explicit/end [file]` | 0 "exit#1 0\nE\n" files {} | 0 "exit#1 0\n" files {} | 0 "exit#1 0\n" files {} |
-| `explicit/fsDirect [file]` | 0 "exit#1 0\n" files {"f":""} | 0 "exit#1 0\n" files {"f":"x"} | 0 "exit#1 0\n" files {"f":"x"} |
-| `fatal/write [file]` | 1 "exit#1 1\nW\n" Error: boom files {} | 1 "exit#1 1\n" Error: boom files {} | 1 "exit#1 1\n" Error: boom files {} |
-| `fatal/end [file]` | 1 "exit#1 1\nE\n" Error: boom files {} | 1 "exit#1 1\n" Error: boom files {} | 1 "exit#1 1\n" Error: boom files {} |
-| `fatal/push [file]` | 1 "exit#1 1\nd P\n" Error: boom files {} | 1 "exit#1 1\n" Error: boom files {} | 1 "exit#1 1\n" Error: boom files {} |
-| `fatal/pipe [e]` | 1 "exit#1 1\n" Error: boom | 1 "exit#1 1\nw Q\n" Error: boom | 1 "exit#1 1\nw Q\n" Error: boom |
-| `fatal/iterate [e]` | 1 "exit#1 1\n" Error: boom | 1 "exit#1 1\nit a\n" Error: boom | 1 "exit#1 1\nit a\n" Error: boom |
-| `fatal/fromData [e]` | 1 "exit#1 1\n" Error: boom | 1 "exit#1 1\nfd a\n" Error: boom | = Node |
-| `fatal/tick [e]` | 1 "exit#1 1\n" Error: boom | 1 "exit#1 1\ntick\n" Error: boom | = Node |
-| `fatal/microtask [e]` | 1 "exit#1 1\n" Error: boom | 1 "exit#1 1\nmt\n" Error: boom | 1 "exit#1 1\nmt\n" Error: boom |
-| `fatal/fsDirect [file]` | 1 "exit#1 1\n" Error: boom files {"f":""} | 1 "exit#1 1\n" Error: boom files {"f":"x"} | 1 "exit#1 1\n" Error: boom files {"f":"x"} |
-| `fatal/exitCode [e]` | 9 "exit#1 1\n" Error: boom | 1 "exit#1 1\n" Error: boom | = Node |
-| `fatal/clearFlag [e]` | 2 "exit#1 1\n" Error: boom | 1 "exit#1 1\n" Error: boom | = Node |
-| `fatal/codeClearThenSet [file]` | 1 "exit#1 1\n" Error: boom files {} | 0 "exit#1 1\n" Error: boom files {} | = Node |
-| `fatal/codeSetThenSet [e]` | 4 "exit#1 1\n" Error: boom | 1 "exit#1 1\n" Error: boom | = Node |
-| `flagged/pipe [e]` | 0 "exit#1 0\n" | 0 "w Q\nexit#1 0\n" | 0 "w Q\nexit#1 0\n" |
-| `flagged/pipe [file]` | 0 "exit#1 0\n" files {} | 0 "w Q\nexit#1 0\n" files {} | 0 "w Q\nexit#1 0\n" files {} |
-| `flagged/fromData [e]` | 0 "exit#1 0\n" | 4 "fd a\nexit#1 4\n" | = Node |
-| `flagged/fromData [file]` | 0 "exit#1 0\n" files {} | 4 "fd a\nexit#1 4\n" files {} | = Node |
-| `flagged/tick [e]` | 0 "exit#1 0\n" | 5 "tick\nexit#1 5\n" | = Node |
-| `flagged/tick [file]` | 0 "exit#1 0\n" files {} | 5 "tick\nexit#1 5\n" files {} | = Node |
-| `flagged/reject [e]` | 1 "" Error: rj | 1 "exit#1 1\n" Error: rj | = Node |
-| `flagged/reject [file]` | 1 "" Error: rj files {} | 1 "exit#1 1\n" Error: rj files {} | = Node |
-| `flagged/exit [e]` | 8 "" | 8 "exit#1 8\n" | = Node |
-| `flagged/exit [file]` | 8 "" files {} | 8 "exit#1 8\n" files {} | = Node |
-| `deleted/iterate [e]` | 6 "exit#1 0\nit a\n" | 0 "exit#1 0\n" | = Node |
-| `deleted/iterate [file]` | 6 "exit#1 0\nit a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `deleted/fromData [e]` | 4 "exit#1 0\nfd a\n" | 0 "exit#1 0\n" | = Node |
-| `deleted/fromData [file]` | 4 "exit#1 0\nfd a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `deleted/tick [e]` | 5 "exit#1 0\ntick\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `deleted/tick [file]` | 5 "exit#1 0\ntick\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `deleted/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `deleted/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `deleted/fsDirect [file]` | 0 "exit#1 0\n" files {"f":""} | 0 "exit#1 0\n" files {"f":"x"} | 0 "exit#1 0\n" files {"f":"x"} |
-| `deleted/reject [e]` | 1 "exit#1 0\nexit#2 1\n" Error: rj | 0 "exit#1 0\n" | = Node |
-| `deleted/reject [file]` | 1 "exit#1 0\nexit#2 1\n" Error: rj files {} | 0 "exit#1 0\n" files {} | = Node |
-| `deleted/exit [e]` | 8 "exit#1 0\nexit#2 8\n" | 8 "exit#1 0\n" | = Node |
-| `deleted/exit [file]` | 8 "exit#1 0\nexit#2 8\n" files {} | 8 "exit#1 0\n" files {} | = Node |
-| `deleted/codeSetThenSet [e]` | 8 "exit#1 0\n" | 4 "exit#1 0\n" | = Node |
-| `deleted/codeSetThenSet [file]` | 8 "exit#1 0\n" files {} | 4 "exit#1 0\n" files {} | = Node |
-| `readOnly/iterate [e]` | 6 "exit#1 0\nit a\n" | 0 "exit#1 0\n" | = Node |
-| `readOnly/iterate [file]` | 6 "exit#1 0\nit a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `readOnly/fromData [e]` | 4 "exit#1 0\nfd a\n" | 0 "exit#1 0\n" | = Node |
-| `readOnly/fromData [file]` | 4 "exit#1 0\nfd a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `readOnly/tick [e]` | 5 "exit#1 0\ntick\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `readOnly/tick [file]` | 5 "exit#1 0\ntick\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `readOnly/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `readOnly/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `readOnly/fsDirect [file]` | 0 "exit#1 0\n" files {"f":""} | 0 "exit#1 0\n" files {"f":"x"} | 0 "exit#1 0\n" files {"f":"x"} |
-| `readOnly/reject [e]` | 1 "exit#1 0\n" Error: rj | 0 "exit#1 0\n" | = Node |
-| `readOnly/reject [file]` | 1 "exit#1 0\n" Error: rj files {} | 0 "exit#1 0\n" files {} | = Node |
+| `natural/fsDirect [file]` | 0 "exit#1 0\n" files {"f": ""} | = head | 0 "exit#1 0\n" files {"f": "x"} |
+| `explicit/fsDirect [file]` | 0 "exit#1 0\n" files {"f": ""} | = head | 0 "exit#1 0\n" files {"f": "x"} |
+| `fatal/iterate [e]` | 1 "exit#1 1\n" Error: boom | = head | 1 "exit#1 1\nit a\n" Error: boom |
+| `fatal/microtask [e]` | 1 "exit#1 1\n" Error: boom | = head | 1 "exit#1 1\nmt\n" Error: boom |
+| `fatal/fsDirect [file]` | 1 "exit#1 1\n" Error: boom files {"f": ""} | = head | 1 "exit#1 1\n" Error: boom files {"f": "x"} |
+| `deleted/fsDirect [file]` | 0 "exit#1 0\n" files {"f": ""} | = head | 0 "exit#1 0\n" files {"f": "x"} |
+| `readOnly/fsDirect [file]` | 0 "exit#1 0\n" files {"f": ""} | = head | 0 "exit#1 0\n" files {"f": "x"} |
 | `readOnly/exit [e]` | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 8 "exit#1 0\n" | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnly/exit [file]` | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 8 "exit#1 0\n" files {} | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnly/codeSetThenSet [e]` | 8 "exit#1 0\n" | 4 "exit#1 0\n" | = Node |
-| `readOnly/codeSetThenSet [file]` | 8 "exit#1 0\n" files {} | 4 "exit#1 0\n" files {} | = Node |
-| `readOnlyExit/write [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/write [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/end [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/end [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/push [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/push [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/pipe [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/pipe [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/iterate [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/iterate [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/fromData [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/fromData [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/tick [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/tick [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/microtask [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/microtask [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/immediate [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/immediate [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/fsCallback [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/fsCallback [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/fsDirect [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/fsDirect [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {"f":""} | 3 "exit#1 3\n" files {"f":"x"} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {"f":""} |
-| `readOnlyExit/fsQueued [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/fsQueued [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {"f":""} | 3 "exit#1 3\n" files {"f":""} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {"f":""} |
-| `readOnlyExit/fsAwait [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/fsAwait [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {"f":""} | 3 "exit#1 3\n" files {"f":""} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {"f":""} |
-| `readOnlyExit/fsPromises [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/fsPromises [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {"f":""} | 3 "exit#1 3\n" files {"f":""} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {"f":""} |
-| `readOnlyExit/fsAppend [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/fsAppend [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {"f":""} | 3 "exit#1 3\n" files {"f":""} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {"f":""} |
-| `readOnlyExit/reject [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 3 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/reject [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 3 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/exitCode [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 9 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/exitCode [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 9 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/exit [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 8 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/exit [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 8 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/clearFlag [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 4 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/clearFlag [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 4 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/codeClearThenSet [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 0 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/codeClearThenSet [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 0 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyExit/codeSetThenSet [e]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 4 "exit#1 3\n" | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyExit/codeSetThenSet [file]` | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 4 "exit#1 3\n" files {} | 3 "" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `getter/iterate [e]` | 6 "exit#1 0\nit a\n" | 0 "exit#1 0\n" | = Node |
-| `getter/iterate [file]` | 6 "exit#1 0\nit a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `getter/fromData [e]` | 4 "exit#1 0\nfd a\n" | 0 "exit#1 0\n" | = Node |
-| `getter/fromData [file]` | 4 "exit#1 0\nfd a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `getter/tick [e]` | 5 "exit#1 0\ntick\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `getter/tick [file]` | 5 "exit#1 0\ntick\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `getter/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `getter/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `getter/fsDirect [file]` | 0 "exit#1 0\n" files {"f":""} | 0 "exit#1 0\n" files {"f":"x"} | 0 "exit#1 0\n" files {"f":"x"} |
-| `getter/reject [e]` | 1 "exit#1 0\nexit#2 1\n" Error: rj | 0 "exit#1 0\n" | = Node |
-| `getter/reject [file]` | 1 "exit#1 0\nexit#2 1\n" Error: rj files {} | 0 "exit#1 0\n" files {} | = Node |
-| `getter/codeSetThenSet [e]` | 8 "exit#1 0\n" | 4 "exit#1 0\n" | = Node |
-| `getter/codeSetThenSet [file]` | 8 "exit#1 0\n" files {} | 4 "exit#1 0\n" files {} | = Node |
-| `setter/iterate [e]` | 6 "exit#1 0\nit a\n" | 0 "exit#1 0\n" | = Node |
-| `setter/iterate [file]` | 6 "exit#1 0\nit a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `setter/fromData [e]` | 4 "exit#1 0\nfd a\n" | 0 "exit#1 0\n" | = Node |
-| `setter/fromData [file]` | 4 "exit#1 0\nfd a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `setter/tick [e]` | 5 "exit#1 0\ntick\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `setter/tick [file]` | 5 "exit#1 0\ntick\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `setter/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `setter/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `setter/fsDirect [file]` | 0 "exit#1 0\n" files {"f":""} | 0 "exit#1 0\n" files {"f":"x"} | 0 "exit#1 0\n" files {"f":"x"} |
-| `setter/reject [e]` | 1 "exit#1 0\nset true\nexit#2 1\n" Error: rj | 0 "exit#1 0\n" | = Node |
-| `setter/reject [file]` | 1 "exit#1 0\nset true\nexit#2 1\n" Error: rj files {} | 0 "exit#1 0\n" files {} | = Node |
-| `setter/exit [e]` | 8 "exit#1 0\nset true\nexit#2 8\n" | 8 "exit#1 0\n" | = Node |
-| `setter/exit [file]` | 8 "exit#1 0\nset true\nexit#2 8\n" files {} | 8 "exit#1 0\n" files {} | = Node |
-| `setter/codeSetThenSet [e]` | 8 "exit#1 0\n" | 4 "exit#1 0\n" | = Node |
-| `setter/codeSetThenSet [file]` | 8 "exit#1 0\n" files {} | 4 "exit#1 0\n" files {} | = Node |
-| `deletedInListener/iterate [e]` | 6 "exit#1 0\nit a\n" | 0 "exit#1 0\n" | = Node |
-| `deletedInListener/iterate [file]` | 6 "exit#1 0\nit a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `deletedInListener/fromData [e]` | 4 "exit#1 0\nfd a\n" | 0 "exit#1 0\n" | = Node |
-| `deletedInListener/fromData [file]` | 4 "exit#1 0\nfd a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `deletedInListener/tick [e]` | 5 "exit#1 0\ntick\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `deletedInListener/tick [file]` | 5 "exit#1 0\ntick\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `deletedInListener/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `deletedInListener/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `deletedInListener/fsDirect [file]` | 0 "exit#1 0\n" files {"f":""} | 0 "exit#1 0\n" files {"f":"x"} | 0 "exit#1 0\n" files {"f":"x"} |
-| `deletedInListener/reject [e]` | 1 "exit#1 0\nexit#2 1\n" Error: rj | 0 "exit#1 0\n" | = Node |
-| `deletedInListener/reject [file]` | 1 "exit#1 0\nexit#2 1\n" Error: rj files {} | 0 "exit#1 0\n" files {} | = Node |
-| `deletedInListener/codeSetThenSet [e]` | 8 "exit#1 0\n" | 4 "exit#1 0\n" | = Node |
-| `deletedInListener/codeSetThenSet [file]` | 8 "exit#1 0\n" files {} | 4 "exit#1 0\n" files {} | = Node |
-| `readOnlyInListener/iterate [e]` | 6 "exit#1 0\nit a\n" | 0 "exit#1 0\n" | = Node |
-| `readOnlyInListener/iterate [file]` | 6 "exit#1 0\nit a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `readOnlyInListener/fromData [e]` | 4 "exit#1 0\nfd a\n" | 0 "exit#1 0\n" | = Node |
-| `readOnlyInListener/fromData [file]` | 4 "exit#1 0\nfd a\n" files {} | 0 "exit#1 0\n" files {} | = Node |
-| `readOnlyInListener/tick [e]` | 5 "exit#1 0\ntick\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `readOnlyInListener/tick [file]` | 5 "exit#1 0\ntick\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `readOnlyInListener/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `readOnlyInListener/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `readOnlyInListener/fsDirect [file]` | 0 "exit#1 0\n" files {"f":""} | 0 "exit#1 0\n" files {"f":"x"} | 0 "exit#1 0\n" files {"f":"x"} |
-| `readOnlyInListener/reject [e]` | 1 "exit#1 0\n" Error: rj | 0 "exit#1 0\n" | = Node |
-| `readOnlyInListener/reject [file]` | 1 "exit#1 0\n" Error: rj files {} | 0 "exit#1 0\n" files {} | = Node |
+| `readOnly/exit [file]` | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 8 "exit#1 0\n" | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
+| `getter/fsDirect [file]` | 0 "exit#1 0\n" files {"f": ""} | = head | 0 "exit#1 0\n" files {"f": "x"} |
+| `setter/fsDirect [file]` | 0 "exit#1 0\n" files {"f": ""} | = head | 0 "exit#1 0\n" files {"f": "x"} |
+| `deletedInListener/fsDirect [file]` | 0 "exit#1 0\n" files {"f": ""} | = head | 0 "exit#1 0\n" files {"f": "x"} |
+| `readOnlyInListener/fsDirect [file]` | 0 "exit#1 0\n" files {"f": ""} | = head | 0 "exit#1 0\n" files {"f": "x"} |
 | `readOnlyInListener/exit [e]` | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 8 "exit#1 0\n" | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `readOnlyInListener/exit [file]` | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' files {} | 8 "exit#1 0\n" files {} | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' files {} |
-| `readOnlyInListener/codeSetThenSet [e]` | 8 "exit#1 0\n" | 4 "exit#1 0\n" | = Node |
-| `readOnlyInListener/codeSetThenSet [file]` | 8 "exit#1 0\n" files {} | 4 "exit#1 0\n" files {} | = Node |
-| `swapInListener:ReflectGet/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:ReflectGet/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:ReflectGet/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:ReflectGet/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `swapTop:ReflectGet/exit [e]` | 8 "exit#1 8\n" | 8 "" | = Node |
-| `swapTop:ReflectGet/exit [file]` | 8 "exit#1 8\n" files {} | 8 "" files {} | = Node |
-| `swapInListener:ReflectApply/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:ReflectApply/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:ReflectApply/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:ReflectApply/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `swapInListener:Boolean/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:Boolean/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:Boolean/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:Boolean/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `swapInListener:ObjectDefineProperty/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:ObjectDefineProperty/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:ObjectDefineProperty/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:ObjectDefineProperty/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `swapTop:ObjectDefineProperty/exit [e]` | 8 "exit#1 8\n" | 1 "" Error: swapped defineProperty | 8 "" Error: swapped defineProperty |
-| `swapTop:ObjectDefineProperty/exit [file]` | 8 "exit#1 8\n" files {} | 1 "" Error: swapped defineProperty files {} | 8 "" Error: swapped defineProperty files {} |
-| `swapInListener:MapGet/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:MapGet/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:MapGet/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:MapGet/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
+| `readOnlyInListener/exit [file]` | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 8 "exit#1 0\n" | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
+| `swapTop:ObjectDefineProperty/exit [e]` | 8 "exit#1 8\n" | 1 "" Error: swapped defineProperty | 8 "exit#1 8\n" Error: swapped defineProperty |
 | `swapTop:MapGet/exit [e]` | 8 "exit#1 8\n" | 1 "" Error: swapped get | 8 "" Error: swapped get |
-| `swapTop:MapGet/exit [file]` | 8 "exit#1 8\n" files {} | 1 "" Error: swapped get files {} | 8 "" Error: swapped get files {} |
-| `swapInListener:MapSet/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:MapSet/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:MapSet/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:MapSet/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `swapInListener:WeakMapGet/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:WeakMapGet/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:WeakMapGet/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:WeakMapGet/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
+| `swapTop:MapGet/exit [file]` | 8 "exit#1 8\n" | 1 "" Error: swapped get | 8 "" Error: swapped get |
 | `swapTop:WeakMapGet/exit [e]` | 8 "exit#1 8\n" | 1 "" Error: swapped get | 8 "" Error: swapped get |
-| `swapTop:WeakMapGet/exit [file]` | 8 "exit#1 8\n" files {} | 1 "" Error: swapped get files {} | 8 "" Error: swapped get files {} |
-| `swapInListener:WeakMapSet/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:WeakMapSet/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:WeakMapSet/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:WeakMapSet/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
+| `swapTop:WeakMapGet/exit [file]` | 8 "exit#1 8\n" | 1 "" Error: swapped get | 8 "" Error: swapped get |
 | `swapTop:WeakMapSet/exit [e]` | 8 "exit#1 8\n" | 1 "" Error: swapped set | 8 "" Error: swapped set |
-| `swapTop:WeakMapSet/exit [file]` | 8 "exit#1 8\n" files {} | 1 "" Error: swapped set files {} | 8 "" Error: swapped set files {} |
-| `swapInListener:FunctionCall/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:FunctionCall/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:FunctionCall/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:FunctionCall/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `swapTop:FunctionCall/exit [e]` | 8 "" Error: swapped call | 8 "exit#1 8\n" | 8 "exit#1 8\n" |
-| `swapTop:FunctionCall/exit [file]` | 8 "" Error: swapped call files {} | 8 "exit#1 8\n" files {} | 8 "exit#1 8\n" files {} |
-| `swapInListener:FunctionApply/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:FunctionApply/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:FunctionApply/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:FunctionApply/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
-| `swapTop:FunctionApply/exit [e]` | 8 "" Error: swapped apply | 1 "" Error: swapped apply | = Node |
-| `swapTop:FunctionApply/exit [file]` | 8 "" Error: swapped apply files {} | 1 "" Error: swapped apply files {} | = Node |
-| `swapInListener:FunctionBind/tick [e]` | 0 "exit#1 0\n" | 0 "exit#1 0\ntick\n" | = Node |
-| `swapInListener:FunctionBind/tick [file]` | 0 "exit#1 0\n" files {} | 0 "exit#1 0\ntick\n" files {} | = Node |
-| `swapInListener:FunctionBind/microtask [e]` | 3 "exit#1 0\nmt\n" | 0 "exit#1 0\nmt\n" | = Node |
-| `swapInListener:FunctionBind/microtask [file]` | 3 "exit#1 0\nmt\n" files {} | 0 "exit#1 0\nmt\n" files {} | = Node |
+| `swapTop:WeakMapSet/exit [file]` | 8 "exit#1 8\n" | 1 "" Error: swapped set | 8 "" Error: swapped set |
+| `swapTop:FunctionCall/exit [e]` | 8 "" Error: swapped call | = head | 8 "exit#1 8\n" |
+| `swapTop:FunctionCall/exit [file]` | 8 "" Error: swapped call | = head | 8 "exit#1 8\n" |
 | `swapTop:FunctionBind/exit [e]` | 8 "" | 1 "exit#1 8\n" Error: swapped bind | 8 "exit#1 8\n" Error: swapped bind |
-| `swapTop:FunctionBind/exit [file]` | 8 "" files {} | 8 "exit#1 8\n" files {} | 8 "exit#1 8\n" files {} |
+| `swapTop:FunctionBind/exit [file]` | 8 "" | = head | 8 "exit#1 8\n" |
+| `flagged/task:writeStreamFinish:set [e]` | 0 "exit#1 0\n" | = head | 9 "exit#1 9\n" |
+| `flagged/task:writeStreamFinish:set [file]` | 0 "exit#1 0\n" | = head | 9 "exit#1 9\n" |
+| `flagged/task:writeStreamFinish:rej [e]` | 0 "exit#1 0\n" | 1 "exit#1 1\n" Error: rj | 1 "" Error: rj |
+| `flagged/task:writeStreamFinish:rej [file]` | 0 "exit#1 0\n" | 1 "exit#1 1\n" Error: rj | 1 "" Error: rj |
+| `poison:crash/arrayIterator [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: ai⏎⏎Node.js v⏎ |
+| `poison:crash/defineProperty [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: dp⏎⏎Node.js v⏎ |
+| `poison:crash/push [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:crash/push [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:crash/functionCall [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: fc⏎⏎Node.js v⏎ |
+| `poison:crashZero/arrayIterator [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: ai⏎⏎Node.js v⏎ |
+| `poison:crashZero/defineProperty [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: dp⏎⏎Node.js v⏎ |
+| `poison:crashZero/push [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:crashZero/push [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:crashZero/functionCall [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: fc⏎⏎Node.js v⏎ |
+| `poison:crashTimer/setIterator [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: si⏎⏎Node.js v⏎ |
+| `poison:crashTimer/arrayIterator [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: ai⏎⏎Node.js v⏎ |
+| `poison:crashTimer/arrayIterator [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: ai⏎⏎Node.js v⏎ |
+| `poison:crashTimer/defineProperty [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: dp⏎⏎Node.js v⏎ |
+| `poison:crashTimer/defineProperty [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: dp⏎⏎Node.js v⏎ |
+| `poison:crashTimer/push [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:crashTimer/push [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:crashTimer/functionCall [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: fc⏎⏎Node.js v⏎ |
+| `poison:crashTimerZero/setIterator [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: si⏎⏎Node.js v⏎ |
+| `poison:crashTimerZero/arrayIterator [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: ai⏎⏎Node.js v⏎ |
+| `poison:crashTimerZero/arrayIterator [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: ai⏎⏎Node.js v⏎ |
+| `poison:crashTimerZero/defineProperty [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: dp⏎⏎Node.js v⏎ |
+| `poison:crashTimerZero/defineProperty [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: dp⏎⏎Node.js v⏎ |
+| `poison:crashTimerZero/push [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:crashTimerZero/push [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:crashTimerZero/functionCall [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: fc⏎⏎Node.js v⏎ |
+| `poison:crashInTimer/arrayIterator [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | timeout |
+| `poison:crashInTimer/arrayIterator [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | timeout |
+| `poison:crashInTimer/push [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:crashInTimer/push [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:rejection/setIterator [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: si⏎⏎Node.js v⏎ |
+| `poison:rejection/arrayIterator [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: ai⏎⏎Node.js v⏎ |
+| `poison:rejection/arrayIterator [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: ai⏎⏎Node.js v⏎ |
+| `poison:rejection/defineProperty [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: dp⏎⏎Node.js v⏎ |
+| `poison:rejection/defineProperty [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: dp⏎⏎Node.js v⏎ |
+| `poison:rejection/errorObject [e]` | 1 "" UnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason "#<Object>".⏎  code: 'ERR_UNHANDLED_REJECTION'⏎}⏎⏎Node.js v⏎ | = head | 1 "" UnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason "#<Object>". {⏎  code: 'ERR_UNHANDLED_REJECTION'⏎}⏎⏎Node.js v⏎ |
+| `poison:rejection/errorObject [file]` | 1 "" UnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason "#<Object>".⏎  code: 'ERR_UNHANDLED_REJECTION'⏎}⏎⏎Node.js v⏎ | = head | 1 "" UnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason "#<Object>". {⏎  code: 'ERR_UNHANDLED_REJECTION'⏎}⏎⏎Node.js v⏎ |
+| `poison:rejection/push [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:rejection/push [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
+| `poison:rejection/functionCall [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: fc⏎⏎Node.js v⏎ |
