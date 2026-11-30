@@ -363,7 +363,7 @@ WSL2 on an i5-13600KF (20 threads), 27 GB, shared with other work; main `d57f31f
 #485/#486, nor main merged later (#483, #487, …)), isolated-vm 7.0.2; a run is kept only if it started at load1 ≤ 3 under a machine lock
 and the rest of the machine used ≤ 2.0 cores meanwhile** (method, raw outputs, the probe and the
 split below: `docs/backlog/distribution/reference/isolate-host-exec-phases/`). x64 timed rows:
-median [min–p95–max] over n samples. macOS and arm64 rows: medians of 3–7, not re-measured since;
+median [min–p95–max] over n samples (an even n: the upper of the two middle values). macOS and arm64 rows: medians of 3–7, not re-measured since;
 their concurrent rows were taken with the script's old `ps` sampler, which forked from the measured
 process every ≥ 50 ms (PR #500 review: on x64 it added ~2 s at 8 at once) — read them as upper
 bounds:
@@ -379,11 +379,11 @@ bounds:
 | warm `exec`: empty file / pdf / docx / pptx / xlsx generator | 596 / 763 / 757 / 880 / 1 007 ms | 1 405 / 1 201 / 2 041 / 1 224 / 1 403 ms | 1 646 / 1 967 / 1 927 / 1 923 / 2 345 and 1 729 / 2 086 / 2 069 / 2 044 / 2 500 ms, n 15 each, two processes (rest of the machine 0.6 / 1.4 cores), p95 1 740 / 2 008 / 1 962 / 2 071 / 2 474 in the first; other passes discarded by the rule (rest 2.1–3.7, load rose to 11.8) |
 | your process during one `exec` (pdf): peak over idle / longest event-loop stall | 406 MiB / 80 ms | 157 MiB / 122 ms | 129–196 MiB / 214–271 ms (two processes) |
 | 4 sandboxes running pdf at once, 10 rounds: `exec` median / max, workers' RSS peak | 1 657 / 1 999 ms, 2.4 GiB | 2 638 / 3 235 ms, 2.3 GiB | 3 789 [3 072–4 559–5 056] ms, n 40; workers 2.4 GiB, your process 1.4 GiB |
-| 8 at once: the same | 2 931 / 3 551 ms, 4.3 GiB | 6 000 / 8 039 ms, 2.9 GiB | 5 972 [4 520–7 065–7 436] ms, n 80; workers 4.5 GiB, your process 2.2 GiB. Without RSS sampling (paired, 5 rounds): 5 635 and 5 528 ms, n 40 each |
-| pdf alone, the same script (15 rounds) | | | 2 148 [1 959–2 324–2 324] ms; paired without / with RSS sampling: 1 989, 1 948 / 1 962, 1 958 |
+| 8 at once: the same | 2 931 / 3 551 ms, 4.3 GiB | 6 000 / 8 039 ms, 2.9 GiB | 5 972 [4 520–7 065–7 436] ms, n 80; workers 4.5 GiB, your process 2.2 GiB. Other kept runs, n 40: 6 167, 5 689, 6 086, 6 284; without RSS sampling 5 635, 5 528 |
+| pdf alone, the same script (15 rounds), the seven kept runs | | | 1 948–2 148 ms: without RSS sampling 1 989, 1 948; with it 1 962, 1 958, 2 069, 2 015 and 2 148 [1 959–2 324–2 324] |
 | 4 / 8 at once running xlsx | | | 4 490 [3 671–5 043–5 172] ms, n 40 / 6 827 [5 067–8 089–8 398] ms, n 80; workers 2.1 / 4.2 GiB, your process 1.3 / 2.2 GiB |
 | reruns (`poolReruns()`) / lost, every concurrent run of this column | | | 0 / 0 |
-| your process's main thread: CPU per `exec` / event loop busy, alone; 4 at once; 8 at once | | | 0.65–0.74 s / 33–35 %; 0.59–0.60 s / 49–56 %; 0.57–0.62 s / 64–71 % |
+| your process's main thread: CPU per `exec` / event loop busy, alone; 4 at once; 8 at once | | | 0.65–0.74 s / 33–35 %; 0.59–0.60 s / 49–56 %; 0.57–0.63 s / 64–71 % |
 | smallest `memoryLimitMb` one run passes with (4 MiB steps): empty / pdf / docx / pptx / xlsx | 212 / 216 / 224 / 220 / 220 | 188 / 196 / 196 / 200 / 200 | 188 / 196 / 196 / 196 / 200 (one bisection) |
 | runs that lost their files, 100 each: at the default `memoryLimitMb`, empty / pdf / docx / pptx / xlsx | 0 / 0 / 0 / 0 / 0 | not run | not run (none lost in any concurrent run above) |
 | the same, empty / pdf / xlsx, at 224 / 256 (two series) / 320 / 384 | 0 / pdf 5, then 0 / 0 / 0 | not run | not run |
@@ -391,8 +391,8 @@ bounds:
 On Linux x64 each `exec` costs your process's thread ~0.6–0.7 s of CPU (encoding the 87.5 MB
 state, writing it as base64, reading the end state back off the pipe, decoding it). The same 8 pdf
 runs at once from 1 / 2 / 4 / 8 consumer processes: 5 860–6 114 / 4 319–4 431 / 3 241–3 390 /
-3 159–3 239 ms (two runs each; alone ~2.0 s) — of the ~4 s that 8 at once add, at least ~1.6 s is sharing
-your process's one thread (1 → 2 processes), ~1.2 s remains with nothing shared but the machine, and
+3 159–3 239 ms (two runs each; alone ~2.0 s) — of the ~4 s that 8 at once add, ~1.6 s (1.4–1.8) goes with
+splitting your process in two (its thread's work, and its heap, GC and spawn cost), ~1.2 s remains with nothing shared but the machine, and
 ~1.1 s (2 → 4) changes the calls per process and per worker together: not separated. Every `exec` lands on a newly spawned worker, which compiles the guest bundle cold
 (~110 ms; backlog `distribution/isolate-host-worker-retires-after-each-template-run`).
 

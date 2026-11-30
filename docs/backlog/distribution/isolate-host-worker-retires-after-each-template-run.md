@@ -35,18 +35,19 @@ So any sample retires it; the check has existed since the pool was introduced (`
 2026-11-19) — not a regression of #488.
 
 Cost per serial `exec` (medians, the probe, kept runs): the consumer's `spawn()` 18–22 ms alone
-(24–36 ms at 4, 47–49 at 8; round 2), on its thread; the bundle's compile 108–114 ms CPU (a new process has no code
-cache) against 2.7–3.7 ms for the other calls of a worker in a round. Not measured: macOS or
+(24–36 ms at 4, 47–49 at 8; round 2), on its thread; the bundle's compile 109–114 ms CPU (a new process has no code
+cache) against 2.7–4 ms for the other calls of a worker in a round. Not measured: macOS or
 Linux arm64; where the retained ~700 MiB lives (allocator retention vs live memory) and whether it
 returns (`malloc_trim`).
 
 Related: ADR-0563 (the watermark, an idle worker kept warm); ADR-0572 §1 (a worker holding a
-template counts it in its RSS ceiling and idle watermark): a worker that keeps an ~88 MB template
-resident stays above 256 MiB for good, so the layer has to change the watermark in any case.
+template counts it in its RSS ceiling and idle watermark). What keeps the worker above the line today is
+what the 117 MB JSON / base64 path leaves; the layer removes that path, so whether a worker would still
+retire under it is open (~320 ms of a projected pdf `exec` hangs on it, the reference README §Projections).
 
 ## Question
 
 Owner: distribution (isolate host). Is a fresh worker per template `exec` the price the 256 MiB
 watermark should keep (a worker's resident memory bounded between turns), or should a worker that
 served a template stay warm — bounded how? Trigger: the consumer's serial `exec` latency over a
-template, or the template layer's pickup (its watermark is decided there anyway).
+template, or the template layer's pickup (ADR-0572 counts held templates in the watermark; the retire is re-measured there).

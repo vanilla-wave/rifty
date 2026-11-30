@@ -23,16 +23,17 @@ pinned to each vCPU in turn: 878–932 ms, even, but the host's placement is not
 waits ≤ 240 s for load1 ≤ 3 and is refused otherwise (round 2; round 1's runner ran anyway after
 its wait, run H). One verdict for every run (round 2): **kept iff load1 ≤ 3 at its start and the
 rest of the machine averaged ≤ 2.0 cores during it** (Δ busy jiffies of `/proc/stat` − the run's
-own CPU; from W1 on all descendants counted through a subreaper, `tools/sub.py` — W2 and round 1 ran
-before it: orphaned workers' CPU counted there as foreign, so their «rest of machine» is an upper
-bound and round 1's reading of it as other work's CPU is withdrawn); `uptime` before / after
+own CPU; from W1 on all descendants counted through a subreaper, `tools/sub.py` — without it
+`multi.mjs`'s forked consumers were missed (own CPU 0.00); `measure-template.mjs` runs read the same
+before and after it, pdf alone 1.43–1.44, pdf 8 3.82–3.94 / 3.69–3.87); `uptime` before / after
 and the verdict in each raw output. A difference (the sampler's cost, the probe's) is measured
 paired: alternating in one hold.
 
 Round 2's discards: one run (W8's second table pass, the rest of the machine 2.08 cores); one split
-run `dropped-*` (6 394 ms, 1 × 8: a runner that missed forked consumers' CPU; a second was cut off unfinished). Refusals for load (no run; re-run
+run `dropped-*` (6 394 ms, 1 × 8: judged without the forked consumers' CPU; with the ~3.85 cores its two kept
+twins used, the rest is ~1.6 and the rule would probably keep it; a second was cut off unfinished). Refusals for load (no run; re-run
 later and kept): W4.16 pdf / W4.17 xlsx alone in the hold that began 22:53 (load 17.8 / 6.2), W4.1 pdf alone at
-23:36 (load 4.49) — `runs/r2/refused.log`, with `ps` at the last one. One run was interrupted at
+23:36 (load 4.49) — `runs/r2/refused.txt`, with `ps` at the last one. One run was interrupted at
 23:01 (I stopped the chain because of the load, taking the window for over; it was not). Foreign load 23:02–23:17
 (another thread's install / vitest / tsc, its own report): no run of ours started in that window.
 
@@ -41,7 +42,8 @@ workers' RSS by forking `ps -A` every ≥ 50 ms from the measuring process (alre
 PR #488), and each fork took the consumer's thread in proportion to its RSS (PR #500 review, round
 1): pdf at 8 at once 7 971 ms with that sampler against 5 860–6 114 without (split K = 1 below),
 the consumer's CPU per `exec` 925 against 566–602 ms, its event loop 93 against 68–69 %. Round 2
-reads `/proc/<pid>/status` instead (~15 µs a sample, no process spawned). The serial table rows
+reads `/proc/<pid>/status` instead (no process spawned). Round 1 also read its 8-at-once medians as
+following the other work's CPU: three runs, the sampler in each — not supported, not refuted. The serial table rows
 (no sampler there) stand, and alone the worker-side spans differ ≤ 12 % (§Phases); raw outputs of both rounds: `runs/r1/`,
 `runs/r2/`.
 
@@ -73,8 +75,10 @@ The probe is test-only, product code untouched (`scripts/exec-phases/`):
 - `breakdown.mjs`: per call, 17 consecutive spans between those events (`CLOCK_MONOTONIC`, the same
   clock in both processes), so they add up to the call's wall by construction: per call |Σ phases −
   wall| ≤ 0.000 ms in every run; a call with a missing or out-of-order event or a rerun is dropped
-  (none were). Σ of the phases' **medians** differs from the median wall by up to 10 % (empty 4; ≤ 4.2 % elsewhere) (the
-  medians of different calls). The probe's own cost, paired (W6, alternating in one hold, pdf): alone 2 050 / 2 029 ms with it,
+  (none were). Σ of the phases' **medians** differs from the median wall (empty 4 −15 %, pdf 4 −5 %, xlsx 4 −6 %, elsewhere ≤ 1.4 %: the medians of
+  different calls). Medians here are true ones (`tools/table.mjs`); the raw outputs of round 2 print the upper
+  of the two middle values for an even n, and the runs without the probe keep no per-call list, so
+  their n 40 / 80 medians stay as printed (the scripts are fixed since). The probe's own cost, paired (W6, alternating in one hold, pdf): alone 2 050 / 2 029 ms with it,
   2 069 / 2 015 without; 8 at once (5 rounds) 5 913 / 6 118 with, 6 086 / 6 284 without — none
   measurable (−3 % in both pairs at 8). `rss=1` (W7 only): the
   worker's RSS at each exit frame, 200 ms later and after `gc()` (`--expose-gc` added), its
@@ -103,17 +107,17 @@ hold; every run kept (load1 1.06–2.98 at start, the rest of the machine 0.23�
 
 pdf alone (W2, paired below): 1 948–1 989 ms. The ~4.0 s that 8 at once add (6.0 vs 2.0):
 
-- **1 → 2 consumers, ~1.6 s: the consumer's one thread.** The only step that changes one thing (the
-  worker count is 2 in both — from the pool's 4 calls per worker; the split did not count workers).
+- **1 → 2 consumers, ~1.6 s (1.4–1.8 over the four kept 1 × 8 / 2 × 4 differences; 2.0–2.1 with the
+  dropped 1 × 8): splitting the process.** The worker count is 2 in both (from the pool's 4 calls per
+  worker; the split did not count workers), but the step halves the thread's work and also the heap, GC
+  and spawn cost per process.
 - **2 → 4 consumers, ~1.1 s: not separated.** Each consumer has 2 calls instead of 4 AND each worker
   2 instead of 4 — the consumer's thread and the worker's stdin / main thread change together.
 - **4 → 8 consumers, ~0.1 s**, the same two changes again.
 - **8 × 1 is still ~1.2 s over alone**, with no consumer and no worker shared: the machine (11 cores
-  of own CPU on 20 vCPUs; a consumer's CPU per `exec` 0.99–1.08 s against 0.65–0.74 alone). Memory
-  traffic is consistent with the calibration (88 MiB copies 153 → 382 ms at 8 processes, a compute
-  loop +3 %; `runs/r1/calib2.out.txt`), not shown by it.
+  of own CPU on 20 vCPUs; a consumer's CPU per `exec` 0.99–1.08 s against 0.65–0.74 alone); the cause is not shown.
 
-So sharing one consumer thread costs at least ~1.6 s of the ~4.0 s; «the consumer's thread alone» is
+So splitting the process takes ~1.6 s off the ~4.0 s; «the consumer's thread alone» is
 refuted (8 × 1), and how much of the 2 → 4 step is the worker is not measured (it needs consumers
 fixed and the calls per worker varied).
 
@@ -131,8 +135,9 @@ pairs, ≤ ~0.5 s. The README's concurrent rows carry it (they report the RSS pe
 
 ## Absolute public-API rows (round 2, W3)
 
-In the README §Sandbox template, Linux x64 column: pdf alone 2 148, 4 at once 3 789, 8 at once
-5 972 ms; xlsx 4 / 8: 4 490 / 6 827 ms; 0 reruns, 0 lost; every run kept (load1 1.96–2.97, rest
+In the README §Sandbox template, Linux x64 column: pdf alone 1 948–2 148 over the seven kept unprobed
+runs (W2 1 948–1 989, W6 2 015 and 2 069, W3 2 148 the highest; the three probed 1 990–2 050), 4 at once 3 789, 8 at once
+5 972 ms in W3, 5 528–6 284 over the seven kept unprobed runs; xlsx 4 / 8: 4 490 / 6 827 ms; 0 reruns, 0 lost; every run kept (load1 1.96–2.97, rest
 0.19–0.36 cores). Round 1 had 4.7–5.1 / 7.4–8.6 / 8.6–8.7 s for pdf 4 / pdf 8 / xlsx 8.
 
 ## The worker retires after every template `exec`
@@ -146,133 +151,133 @@ rest 0.29–0.79; the `retire` frame held back so the worker can be sampled): pd
 retire, 710 MiB 200 ms after the exit frame (isolate disposed), 705 after a full `gc()`; xlsx 879 /
 690 / 685 — and it grows by 87–137 MiB per further `exec` if kept alive (pdf 705 → 1 274 after six,
 xlsx 685 → 1 227); where that memory sits (allocator retention or live) is not measured. Its cost per `exec`: a `spawn()` on the consumer's thread (18–22 ms alone, 24–36 at 4, 47–49 at 8)
-and the bundle's cold compile (108–114 ms CPU; 2.7–3.7 from the code cache).
+and the bundle's cold compile (109–114 ms CPU; 2.7–4 from the code cache).
 
-## Phases (round 2, W4 / W5; medians, ms; pdf alone from W6's first probed run)
+## Phases (round 2; true medians, ms — `tools/table.mjs`)
+
+pdf alone pools the calls of its three kept probed runs (W4.21 1 990, W6.9 2 050, W6.11 2 029 ms), pdf 8
+of its three (W5.7 6 241, W6.13 5 862, W6.15 6 083); the other columns are one run each.
 
 | phase | empty alone | 4 | 8 | pdf alone | 4 | 8 | xlsx alone | 4 | 8 |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 consumer: waits for its thread (other sandboxes encoding / writing) | 19 | 497 | 1 028 | 23 | 501 | 1 027 | 23 | 472 | 1 085 |
-| 2 consumer: encodes the state (`snapshotFs`, 87.5 MB) | 170 | 145 | 163 | 163 | 169 | 168 | 165 | 145 | 170 |
-| 3 consumer: writes the request (JSON, base64 117 MB, into the stream) | 84 | 85 | 84 | 85 | 88 | 85 | 85 | 83 | 89 |
-| 5 queued + transferred to the worker (behind other lines on its stdin) | 104 | 1 072 | 1 819 | 99 | 1 093 | 1 899 | 100 | 1 067 | 1 935 |
-| 6 worker: joins + parses the line (`toString`, `JSON.parse` 75 of it) | 187 | 193 | 188 | 189 | 186 | 198 | 192 | 186 | 204 |
-| 7 worker: isolate + context | 3.3 | 8.0 | 3.7 | 3.1 | 3.1 | 3.6 | 2.9 | 3.8 | 3.5 |
-| 8 worker: bridge + compile + bundle boot | 142 | 42 | 70 | 136 | 133 | 129 | 137 | 131 | 55 |
-| 9 worker: decodes the base64 state | 81 | 83 | 84 | 80 | 84 | 89 | 84 | 82 | 92 |
-| 10 isolate: restore (copy in + the guest's `restoreFs`) | 266 | 382 | 342 | 258 | 298 | 439 | 257 | 297 | 412 |
-| 11 isolate: the guest run | 13 | 15 | 16 | 348 | 414 | 527 | 731 | 882 | 1 216 |
-| 12 isolate: capture (the guest's `snapshotFs` + copy out) | 260 | 409 | 285 | 260 | 275 | 380 | 247 | 267 | 370 |
-| 13 worker: frames the state (a copy) | 40 | 41 | 41 | 37 | 48 | 54 | 38 | 48 | 53 |
-| 14 queued + transferred to the consumer (behind other states on fd 3) | 215 | 541 | 1 370 | 202 | 541 | 1 318 | 206 | 474 | 1 320 |
-| 15 consumer: waits for its thread | 0.8 | 13 | 13 | 0.8 | 39 | 13 | 0.7 | 12 | 13 |
-| 16 consumer: decodes the end state (`restoreFs`) | 177 | 164 | 178 | 171 | 168 | 175 | 167 | 170 | 175 |
+| 1 consumer: waits for its thread (other sandboxes encoding / writing; the spawn) | 19 | 398 | 1 026 | 23 | 398 | 905 | 23 | 381 | 981 |
+| 2 consumer: encodes the state (`snapshotFs`, 87.5 MB) | 170 | 145 | 163 | 163 | 169 | 164 | 165 | 145 | 170 |
+| 3 consumer: writes the request (JSON, base64 117 MB, into the stream) | 84 | 85 | 84 | 85 | 87 | 84 | 85 | 83 | 89 |
+| 5 queued + transferred to the worker (behind other lines on its stdin) | 104 | 978 | 1 798 | 99 | 1 016 | 1 792 | 100 | 958 | 1 863 |
+| 6 worker: joins + parses the line (`toString`, `JSON.parse` 75 of it) | 187 | 192 | 188 | 186 | 186 | 192 | 192 | 186 | 203 |
+| 7 worker: isolate + context | 3.3 | 5.7 | 3.7 | 3.0 | 3.1 | 3.4 | 2.9 | 3.5 | 3.5 |
+| 8 worker: bridge + compile + bundle boot | 142 | 41 | 61 | 136 | 85 | 58 | 137 | 95 | 52 |
+| 9 worker: decodes the base64 state | 81 | 83 | 84 | 79 | 83 | 87 | 84 | 82 | 92 |
+| 10 isolate: restore (copy in + the guest's `restoreFs`) | 266 | 379 | 341 | 255 | 297 | 418 | 257 | 295 | 410 |
+| 11 isolate: the guest run | 13 | 15 | 16 | 340 | 414 | 505 | 731 | 876 | 1 215 |
+| 12 isolate: capture (the guest's `snapshotFs` + copy out) | 260 | 369 | 282 | 253 | 273 | 351 | 247 | 267 | 369 |
+| 13 worker: frames the state (a copy) | 40 | 41 | 41 | 38 | 47 | 51 | 38 | 48 | 53 |
+| 14 queued + transferred to the consumer (behind other states on fd 3) | 215 | 541 | 1 366 | 199 | 540 | 1 267 | 206 | 467 | 1 317 |
+| 15 consumer: waits for its thread | 0.8 | 13 | 13 | 0.7 | 39 | 13 | 0.7 | 12 | 13 |
+| 16 consumer: decodes the end state (`restoreFs`) | 177 | 164 | 178 | 170 | 168 | 172 | 167 | 169 | 175 |
 | 17 consumer: applies it, `exec` settles | 0.2 | 0.2 | 0.1 | 0.2 | 0.1 | 0.1 | 0.1 | 0.2 | 0.1 |
-| **wall** | **1 787** | **4 093** | **5 711** | **2 050** | **4 019** | **6 246** | **2 442** | **4 357** | **7 028** |
-| Σ of medians / calls | 1 763 / 15 | 3 692 / 40 | 5 684 / 80 | 2 057 / 15 | 4 040 / 40 | 6 506 / 80 | 2 438 / 15 | 4 318 / 40 | 7 193 / 80 |
+| **wall** | **1 787** | **4 072** | **5 707** | **2 044** | **4 017** | **6 114** | **2 442** | **4 330** | **7 027** |
+| Σ of medians / calls | 1 763 / 15 | 3 449 / 40 | 5 645 / 80 | 2 032 / 45 | 3 806 / 40 | 6 063 / 160 | 2 438 / 15 | 4 067 / 40 | 7 008 / 80 |
 
-(Phase 4, «a fresh worker starting», was 0 in every call: it overlaps phase 2.)
+(Phase 4, «a fresh worker starting», was 0 in every call: it overlaps phases 2 and 3. From a worker's
+process start to its stdin listener: medians 107–114 ms, `runs/r2/*.start.jsonl`, the probe's preload
+included.)
 
-Every run kept; load1 at start 1.91–3.00, the rest of the machine 0.5–1.8 cores (empty 8 at 1.84).
-Event loop busy of the consumer, with the probe: alone 33 %, 4 at once 46–56 %, 8 at once 68–77 %.
-CPU of the span's own thread, medians ms (alone / 4 / 8): consumer encode 143–168 / decode 160–175
-at every N; worker `JSON.parse` 73–83, base64 34–42; compile 109–114 alone (a cold worker),
-2.7–4 at 4 / 8 (its code cache; phase 8 at 4 / 8 is mostly calls waiting on the first one's cold
-compile, `child/main.ts:323`). Isolate CPU: restore 218–229 / 232–255 / 255–320 (pdf 220 / 239 /
-318, xlsx 218 / 243 / 320); capture 210–223 / 214–237 / 229–314; the guest run pdf 343 / 366 / 483,
-xlsx 719 / 824 / 1 150 — at 8 the isolate spans' CPU is 40–44 % (pdf), 46–60 % (xlsx), 6–11 % (empty) more than alone. Restore and
-capture: CPU = wall in every call (0 of 80 more than 3 % off). The guest run: median CPU / wall 0.88
-at pdf-4 (29 of 40 calls more than 3 % under; wall − CPU median 49 ms), 0.96 at pdf-8 (43 of 80;
-20 ms), 0.98 at xlsx-8 (35 of 80; 25 ms) — its isolate waits and its own thread's time (GC, timer
-deliveries) sit inside it; alone 0.997.
+Every run kept; load1 at start 1.81–3.00, the rest of the machine 0.5–1.8 cores. Consumer's event loop
+busy, with the probe: alone 29–40 %, 4 at once 46–56 %, 8 at once 68–77 %. CPU of the span's own thread:
+consumer encode 143–168, decode 160–175; worker `JSON.parse` 73–83, base64 34–42; compile 109–114 alone
+(a cold worker), 2.7–4 at 4 / 8 (its code cache; phase 8 there mixes calls that wait on the first one's
+cold compile, `child/main.ts:323`, with calls that arrive after it: bimodal).
 
-### What stretches from alone to 8 at once (pdf: 2.05 → 6.25 s, +4.2 s)
+Isolate CPU (isolated-vm's `cpuTime`), medians per run, alone → 8: pdf restore 211–220 → 276–316, run
+333–343 → 453–483, capture 206–223 → 274–311: +27…+46 % over the three kept 8-at-once runs; xlsx (one run)
+218 → 318, 719 → 1 145, 211 → 311; empty 229 → 255, 8 → 9, 210 → 228. Against the phase it sits in (the
+phase also holds the copy across the isolate's boundary and the wait for the main thread): pdf restore
+CPU is 0.85 of phase 10 alone and 0.72–0.78 at 8, capture 0.85–0.86 of phase 12 at both. Restore's and
+capture's own two isolated-vm clocks (CPU, wall) agree; that says nothing about the phase. The guest
+run's CPU / isolate wall (median gap): 1.00 alone, 0.88 (48 ms) at pdf-4, 0.96 / 0.94 / 0.81 (19 / 30 /
+122 ms) at pdf-8, 0.98 (24 ms) at xlsx-8 — so at 8 up to ~0.2 of a run is not its thread's CPU; why is
+not measured.
 
-Phases 1, 5 and 14 — waiting for the consumer's thread, and queue + transfer through one worker
-stdin and its fd 3 — take +3.9 s (23 → 1 027, 99 → 1 899, 202 → 1 318). The isolate's restore, run
-and capture take +0.5 s (their CPU +40–44 %: the same work costs more). The rest: +0.1 s.
+### What stretches from alone to 8 at once (pdf: 2.04 → 6.11 s, +4.07 s)
 
-- **Why those three stretch: the split above.** They grow because the threads at both ends are
-  shared — the consumer's one thread (≥ 1.6 s of the excess), that thread and a worker's one stdin and
-  main thread together (1.1 s, not separated) — and everything costs more at once (1.2 s).
-- **The isolate spans' extra CPU** (+40–60 % at 8, pdf and xlsx): not descheduling, consistent with memory traffic
-  (restore / capture CPU = wall). Calibration: 88 MiB × 20 copies 153 ms alone, 382 at 8 processes;
-  a compute loop +3 %.
-- **The pipe itself is not the limit** (calibration, round 1 `calib2`, idle threads): 117 MiB in
-  105–109 ms, 88 MiB back 46–55 ms; the sender's thread 75 % busy: 397 / 200 ms. Phases 5 and 14
-  mix the pipe's share with the queue's.
-- `#488`'s 7.6–7.8 s here was with the `ps` sampler; without it 8 at once is 5.5–6.2 s (W2 / W3 /
-  W6). macOS 2.9 s and arm64-VM 6.0 s (README) were also taken with a `ps` sampler; not re-measured.
+Phases 1, 5 and 14 — waiting for the consumer's thread, and queue + transfer through one worker stdin
+and its fd 3 — take +3.64 s (23 → 905, 99 → 1 792, 199 → 1 267); restore, run and capture +0.43 s; the
+rest ~0. Why those three stretch: the split above (splitting the process ~1.6 s, 2 → 4 not separated
+~1.1 s, the machine ~1.2 s).
 
-## Projections for the three candidates (arithmetic on the phases above — **projection, not measured**)
+Indication only — `runs/r1/calib2.out.txt` fails the rule (rest of the machine 2.23 cores): 117 MiB
+parent → child 105–109 ms, 88 MiB child → parent 46–55 ms, both threads idle; with the parent's thread
+75 % busy 397 / 200 ms; 88 MiB × 20 copies 153 ms alone, 382 at 8 processes; a compute loop +3 %.
+`#488`'s 7.6–7.8 s here was with the `ps` sampler; macOS 2.9 s and arm64-VM 6.0 s (README) too; not
+re-measured.
 
-Baseline: today's pdf alone 2 050, pdf 8 at once 6 246 ms (the phase table; API rows without the
-probe: 1 962–2 069 and 5 972–6 284). «Removed» = the candidate's item / ADR says the phase goes;
-«substituted» = the candidate's own measured cost for it, as quoted (M3 Pro) and scaled ×2.8 (this
-box / that Mac on a warm empty-file `exec`, 1 646–1 729 vs 596 ms: a whole-`exec` ratio, not a
-per-span one). The difference on the wire and the decode of changed files are taken as ≈ 0. Two
-worker lifetimes: **(a)** today's retire stays, so every `exec` (alone) / every worker per round (at
-8) pays a new worker, its cold compile, and the template's admission (one ~88 MB frame: raw pipe
-46–55 ms here, both threads idle — a lower bound: no framing, no worker-side index, no busy thread); **(b)** the watermark changes and the worker stays warm. A worker
-holding the template stays above 256 MiB for good (backlog
-`distribution/isolate-host-worker-retires-after-each-template-run`), so ADR-0572 §1 has to change the
-watermark in any case — (b) is what that change would give, (a) the layer without it. Both at-8 rows keep the run's 527 ms
-measured under today's contention.
+## Projections for the three candidates (arithmetic — **projection, not measured**)
+
+Baseline: the phase table's pdf alone 2 044 and pdf 8 6 114 ms. Every Mac (M3 Pro) value is taken once
+as quoted (×1) and once ×2.8 — this box / that Mac on a warm empty-file `exec` (1 646–1 729 vs 596 ms), a
+whole-`exec` ratio, not a per-span one. The difference on the wire, its decode and the result's way back
+are taken as ≈ 0. Worker-side receiving / indexing of the template is not measured by anyone and is not
+in any number: **every low end below is optimistic, none is a floor**.
+
+Two worker lifetimes, both **conditions, neither measured**: **(a)** the worker retires after each run
+as today; **(b)** it stays warm. Today's retire comes from what the 117 MB JSON / base64 path leaves
+(586–710 MiB after the dispose); the layer removes that path, and ADR-0572 already counts held templates
+in the idle watermark — which of (a) / (b) holds under the layer is not known. Between them lie **~320
+ms of a pdf `exec` alone**: spawn 18–22 + start ~108 + admission ~80 + cold compile ~110–116.
+
+Terms, each with its source:
+
+| term | alone | 8 at once | source |
+|---|---|---|---|
+| consumer before the worker (spawn 18–22 in it) | 23 | 48–96 (two spawns of 47–49 on one thread) | phase 1; `spawn()` in the probe's outputs. (b): 1–3 |
+| worker start → listening | 108 | 110 | `*.start.jsonl`, the probe's preload included; today hidden under encode + write, which the layer removes. (b): 0 |
+| template admission, parent → child, 88 MiB | 79–82 | 79–82 (two workers in parallel, a free thread) – 160 (one after the other) | 105–109 ms for 117 MiB (the calibration above, an indication), idle threads, no framing. (b): 0 |
+| isolate + context | 3 | 3 | phase 7 |
+| compile + boot | 136 cold | 136 cold (requests now arrive together: every call waits for the first one's) | phase 8 alone; (b): 20–26 = the CPU of compile + boot on a cached worker (2.7–4 + 17–22), not a measured warm worker |
+| guest run | 340 | 487–598 (per run; under today's contention) | phase 11 |
+| the layer's own work in the isolate, net | 19–22 → 53–62 | 29–32 → 81–90 (four at once) | probe F, the four-library template, pdf: copy + index + run + capture over the run alone — **it contains restore and capture**; earlier versions of this page added ADR-0572's T95 restore 39–40 and capture 0.5–8 on top (counted twice, and for another template) |
 
 ### Template layer (ADR-0572)
 
-Removed, pdf alone / 8: 2 encode 163 / 168, 3 write 85 / 85, 5 queue to worker 99 / 1 899, 6 parse
-189 / 198, 9 base64 80 / 89, 13 frame 37 / 54, 14 queue to consumer 202 / 1 318, 16 decode 171 / 175,
-1 wait for other encodes — / 1 027 (alone its 23 is mostly the worker's spawn and stays in (a)) —
-Σ 1 026 / 5 013 ms. Substituted: 10 restore 258 / 439 → 39–40
-ms (template copy + index, ADR-0572 §3) ×1…2.8 = 39–112; 12 capture 260 / 380 → 0.5–8 ms ×1…2.8;
-11 the run +16…+39 ms (probe F) ×1…2.8 = +16…+109. Kept: 7 isolate 3–4, 11 the run 348 / 527.
+Removed, pdf alone / 8 at once: 2 encode 163 / 164, 3 write 85 / 84, 5 queue to worker 99 / 1 792, 6 parse 186
+/ 192, 9 base64 79 / 87, 10 restore 255 / 418, 12 capture 253 / 351, 13 frame 38 / 51, 14 queue to consumer
+199 / 1 267, 16 decode 170 / 172, at 8 also 1's wait (905).
 
-| pdf | (a) retire as today | (b) warm worker |
+| pdf | (a) the worker retires | (b) the worker stays warm |
 |---|---|---|
-| alone | 23 + 3 + cold boot 136 + admission ~55 + restore 39–112 + run 348 + 16–109 + capture 0.5–22 ≈ **620–810** | 3 + warm boot ~20 + restore 39–112 + run 348 + 16–109 + capture 0.5–22 ≈ **430–615** |
-| 8 at once | 4 + boot 129 (the shared cold compile) + admission ~55 per worker (4 calls wait for one) + restore ×1.7 (its wall at 8) 66–190 + run 527 + 16–109 + capture ×1.5 1–33 ≈ **800–1 050** | 4 + ~25 + 66–190 + 527 + 16–109 + 1–33 ≈ **640–890** |
+| alone (today 2 044) | 23 + 108 + 79–82 + 3 + 136 + 340 + 19–62 ≈ **710–755** | 1–3 + 3 + 20–26 + 340 + 19–62 ≈ **380–435** |
+| 8 at once (today 6 114) | 48–96 + 110 + 79–160 + 3 + 136 + 487–598 + 29–90 ≈ **890–1 190** | 3 + 20–26 + 487–598 + 29–90 ≈ **540–720** |
 
-Today 2 050 / 6 246: the sharing parts of the excess (split: 1.6 s + the unseparated 1.1 s) go
-with the state; whether the machine's own part (1.2 s) shrinks is not measured. Empty file alone
-(a) ≈ 19 + 3 + 142 + 55 + 39–112 + 14 + 16–109 + 0.5–22 ≈ 290–480 ms (today 1 787). Idle sandbox in
-the consumer: 86 MiB → 3 KiB (after a run boundary) … 4 290 KiB (a whole walk; layer item, probe W,
-macOS). `writeFile` 10 KiB: 162–188 ms → O(the difference) (absorbs `…-sandbox-write-cost-per-state`).
-Its own measured numbers: the lifecycle probes' 2 × 2 (v1, worker side, `memoryLimit` 256), macOS
-33 / 218 / 192 / 312 / 477 ms empty / pdf / docx / pptx / xlsx; Linux arm64 VM 41 / 273 / 219 / 382 /
-573 — the worker side only.
+Empty file alone: (a) 19 + 114 + 79–82 + 3 + 142 + 13 + 15–45 ≈ 385–420, (b) 1–3 + 3 + 20–26 + 13 + 15–45 ≈ 50–90
+ms (today 1 787). The sharing parts of the split go with the state; whether the machine's own ~1.2 s
+shrinks is not measured. Idle sandbox in the consumer: 86 MiB → 3 KiB (after a run boundary) … 4 290 KiB
+(a whole walk; layer item, probe W, macOS). `writeFile` 10 KiB: 162–188 ms → O(the difference). Its own
+measured numbers (2 × 2, v1, worker side, `memoryLimit` 256): macOS 33 / 218 / 192 / 312 / 477 ms empty /
+pdf / docx / pptx / xlsx; Linux arm64 VM 41 / 273 / 219 / 382 / 573.
 
 ### Live isolate per turn (`…-live-isolate-per-turn`)
 
-A new context per `exec` over the same files; correctness needs a restore point (its item, the probes'
-§haunt).
-
-- **v2f** (files in the isolate, the product's form; the point = the whole FS copied out, held by the
-  consumer). Removed: 1 (wait for encodes), 2, 3, 5 (the request's state), 6, 7, 8, 9, 10. Kept: run
-  348, the point's copy ≈ phase 12 (260 / 380) + 13 + 14 + 16 (frame, transfer, validate: 37 + 202 +
-  171 alone). **pdf alone ≈ 2 057 − 1 036 (1, 2, 3, 5–10) ≈ 1 020; minus its faster repeated run
-  (0–26 % of phase 11) ≈ 930–1 020 ms**; at 8 the consumer's share of phases 13, 14, 16 stays (88 MB back per call), the
-  request's (2, 3, 5) goes; what that leaves at 8 is not projected. Idle: the isolate in the
-  worker (RSS +247–268 MiB per sandbox, macOS) and the point in the consumer (87.8 MB).
-- **v2bs** (over the layer, lazy; the point 0.2–0.3 ms, 3 KB): per `exec` ≈ phase 11 × (0.74…1) plus a
-  small call: pdf alone ≈ **260–350 ms**, at 8 ≈ **390–530**. Idle 22–74 MiB per sandbox in the worker
-  (macOS); `memoryLimitMb` bounds the whole turn. Its own measured numbers (2 × 2, worker side,
-  macOS): v2f 8.8 / 157 / 138 / 276 / 354 ms (with a point 94 / 250 / — / — / 450 empty / pdf / — / — /
-  xlsx); v2bs 8.7 / 168 / 146 / 276 / 371.
+- **v2f** (files in the isolate; the restore point = the whole FS copied out, held by the consumer). Kept:
+  run 340, the point ≈ 12 + 13 + 14 + 16: 253 + 38 + 199 + 170. **pdf alone ≈ 1 000; minus the probes' 0–26 %
+  faster repeated run ≈ 910–1 000 ms**; at 8 not projected. Idle: the isolate in the worker (RSS +247–268 MiB per
+  sandbox, macOS) and the point in the consumer (87.8 MB).
+- **v2bs** (over the layer, lazy; the point 0.2–0.3 ms, 3 KB): the run × (0.74…1, the probes' ratio on the
+  Mac): pdf alone ≈ **250–340 ms**, at 8 ≈ **360–600**; its sandbox's creation and first `exec` are not in it.
+  Idle 22–74 MiB per sandbox in the worker (macOS); `memoryLimitMb` bounds the whole turn. Own numbers (2 × 2,
+  worker side, macOS): v2f 8.8 / 157 / 138 / 276 / 354 ms (with a point 94 / 250 / — / — / 450); v2bs 8.7 / 168 / 146
+  / 276 / 371.
 
 ### Lazy template reads (`…-template-lazy-read`, on the layer)
 
-The layer's restore (39–112 ms, scaled as above) goes; three host functions per stat / read / readdir
-come: its item's estimate without a guest cache, pdf-lib's `require` ≈ 6 200 stats + 915 reads × ~14 µs
-≈ +100 ms (probe L, T95: 406 vs 454 ms, measured on the Mac). pdf alone ≈ (a) 510–870, (b) 320–680
-ms — the layer's latency. Its gain is memory: the isolate floor 103 → 19–23 MiB (probe L), so the
-default `memoryLimitMb` (503) and the workers' RSS ceiling could fall.
+Against the layer's own numbers: minus its fixed per-run part (the empty file's 15–16 ms of probe F), plus
+0…+100 ms of host reads (its item's estimate for pdf-lib: ~7 100 calls × ~14 µs; a Mac value). One scale for
+both ends: ×1 (a) 693–797, (b) 367–479; ×2.8 (a) 698–990, (b) 372–672. pdf alone ≈ **(a) 690–990, (b)
+370–670** — the layer's latency or worse. Its gain is memory: the isolate floor 103 → 19–23 MiB (probe L).
 
-**«Which candidate first» does not change**: the layer removes the state from the wire and the shared
-threads, which is most of what 8 at once adds; a live isolate with a restore point removes the
-request side but keeps the state's way back; lazy reads change memory, not latency. The worker's
-retire (backlog) has to be decided with whichever is picked: it is ~130 ms of every `exec` alone
-(the spawn 18–22 ms + the cold compile ~110) and the layer raises the worker's resident set further.
+**«Which candidate first» does not change, because v2bs and lazy reads are built ON the layer** — not because
+they are slower: v2bs is below layer (b) alone and at 8. v2f is the one candidate that needs no layer; alone
+it is above both layer rows, at 8 it has no number. The worker's lifetime has to be settled with the layer.
 
 ## Not measured
 
@@ -281,9 +286,9 @@ macOS and Linux arm64 at this commit; the breakdown of a host write; docx / pptx
 themselves on this machine; 16 at once; a cgroup-limited consumer.
 
 Raw outputs: `runs/r2/` (round 2: every run, kept, discarded or `dropped-*` — one split run judged
-with a runner that missed forked consumers' CPU — with its load lines and verdict; `refused.log`
-with `ps` at each refusal), `runs/r1/` (round 1, withdrawn as above; `calib2.out.txt` there is the
-kept calibration), `*.calls.json.gz` (each probed call's phases). `tools/`: `holds.sh` / `series.sh`
+with a runner that missed forked consumers' CPU — with its load lines and verdict; `refused.txt`
+with `ps` at the last refusal; `*.start.jsonl`: worker start / listening events), `runs/r1/` (round 1, withdrawn as above; `calib2.out.txt` there is the
+calibration, outside the rule), `*.calls.json.gz` (each probed call's phases). `tools/`: `holds.sh` / `series.sh`
 / `run.sh` / `sub.py` (lock first, wait inside, the verdict; `SCRATCH`, `REPO`, `NODE24_BIN`),
-`multi.mjs` (the split), `agg.mjs` (the breakdown table from `calls.json`), `calib.sh` and its
+`multi.mjs` (the split), `table.mjs` (this page's phase table and projection inputs), `agg.mjs` (the same per run dir), `calib.sh` and its
 probes, `review-spawncost.mjs` (the review's fork-cost probe).

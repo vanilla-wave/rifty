@@ -7,7 +7,11 @@ const { PHASES } = await import(
   ).href
 );
 const PHASE_LABELS = PHASES.map((p) => p[0]);
-const med = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+const med = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
 const f = (x) => (x === undefined ? '' : x < 10 ? x.toFixed(1) : x.toFixed(0));
 const runs = process.argv
   .slice(2)

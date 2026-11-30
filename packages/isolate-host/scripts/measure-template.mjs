@@ -10,7 +10,7 @@
  * libraries' generators). Each timed row: median, then [min–p95–max] over `--n` samples (default
  * 5); the smallest `memoryLimitMb` by 4 MiB bisection (`--no-least` skips it).
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,7 +52,11 @@ if (typeof gc !== 'function') throw new Error('run with node --expose-gc');
 const { createSandbox, poolReruns, registerTemplate } = await import('../dist/index.js');
 const MiB = 2 ** 20;
 const sorted = (xs) => [...xs].sort((a, b) => a - b);
-const median = (xs) => sorted(xs)[xs.length >> 1];
+const median = (xs) => {
+  const s = sorted(xs);
+  const mid = s.length >> 1;
+  return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
 /** Nearest-rank p95. */
 const p95 = (xs) => sorted(xs)[Math.ceil(0.95 * xs.length) - 1];
 const spread = (xs) =>
@@ -115,12 +119,14 @@ row('idle sandbox, your process', `${((mem() - base) / 4 / MiB).toFixed(1)} MiB`
 await Promise.all(idle.map((s) => s.destroy()));
 
 if (concurrent > 0) {
-  // Read from /proc, synchronously (~15 µs a sample): the earlier `ps -A` every 50 ms forked from
+  // Read from /proc, synchronously: the earlier `ps -A` every 50 ms forked from
   // this process, each fork taking its thread in proportion to its RSS (PR #500 review) — the
-  // thread the concurrent runs measure. Elsewhere: `--no-sampler` (no workers' RSS).
+  // thread the concurrent runs measure. No `children` file (not Linux): RSS is not sampled.
+  const childrenFile = `/proc/${process.pid}/task/${process.pid}/children`;
+  const sampled = !noSampler && existsSync(childrenFile);
   const workersRss = () => {
     let kb = 0;
-    const children = readFileSync(`/proc/${process.pid}/task/${process.pid}/children`, 'utf8');
+    const children = readFileSync(childrenFile, 'utf8');
     for (const pid of children.split(' ').filter(Boolean)) {
       try {
         if (!readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('child.js')) continue;
@@ -140,7 +146,7 @@ if (concurrent > 0) {
   await Promise.all(boxes.map((b) => b.exec(file, { args })));
   let peakRss = 0;
   let peakOwn = 0;
-  const sampler = noSampler
+  const sampler = !sampled
     ? undefined
     : setInterval(() => {
         peakOwn = Math.max(peakOwn, process.memoryUsage.rss());
@@ -173,7 +179,7 @@ if (concurrent > 0) {
   const ownCpu = (cpu.user + cpu.system) / 1000;
   const reruns = poolReruns() - rerunsBefore;
   console.log(
-    `${concurrent} at once, ${file}, ${rounds} rounds: exec ${spread(lat)}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, ${noSampler ? 'RSS not sampled' : `workers' RSS peak ${peakRss.toFixed(0)} MiB, your RSS peak ${(peakOwn / MiB).toFixed(0)} MiB`}, your event loop busy ${(busy * 100).toFixed(0)} %, rounds ${ms(took)}, your main thread's CPU ${ms(ownCpu / lat.length)} per exec`,
+    `${concurrent} at once, ${file}, ${rounds} rounds: exec ${spread(lat)}, lost ${lost}/${lat.length}, reruns ${reruns}/${lat.length}, ${!sampled ? 'RSS not sampled' : `workers' RSS peak ${peakRss.toFixed(0)} MiB, your RSS peak ${(peakOwn / MiB).toFixed(0)} MiB`}, your event loop busy ${(busy * 100).toFixed(0)} %, rounds ${ms(took)}, your main thread's CPU ${ms(ownCpu / lat.length)} per exec`,
   );
   await Promise.all(boxes.map((b) => b.destroy()));
   if (phases) {

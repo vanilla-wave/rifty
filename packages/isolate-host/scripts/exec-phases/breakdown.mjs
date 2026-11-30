@@ -56,7 +56,11 @@ const at = (rec, point) => {
   return start === 't0' ? e.t0 : e.t;
 };
 const sortedOf = (xs) => [...xs].sort((a, b) => a - b);
-const med = (xs) => sortedOf(xs)[xs.length >> 1];
+const med = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
 const p95 = (xs) => sortedOf(xs)[Math.ceil(0.95 * xs.length) - 1];
 const f = (x) => (x === undefined ? '' : x < 10 ? x.toFixed(1) : x.toFixed(0));
 
