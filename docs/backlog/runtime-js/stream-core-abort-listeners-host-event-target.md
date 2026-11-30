@@ -130,9 +130,9 @@ not measured separately (`m9`/`m10`/events above are measured).
 | resisting R1; L0 adds resisting R2; L1 stops | R1, stop, R2 | R1, stop | R1, stop | R1, stop | R1, stop | = |
 | a stopper that throws, then resisting R: order with the error report | L1's rest, R, after dispatch, error | L1's rest, error, after dispatch | L1's rest, R, error, after dispatch | R, L1's rest, error, after dispatch | as today | = |
 | a function passed as options, then `removeEventListener(type, f)`; a `capture` getter on remove | removed; read once | = | = | = | = | = |
-| a plain listener added during dispatch (pinned, below) | called in the same dispatch when added before a listener not yet called | next dispatch only | next | next | next | = |
-| dispatching the event being dispatched (pinned) | `ERR_EVENT_RECURSION` | `InvalidStateError` 11 | 11 | 11 | 11 | = |
-| `structuredClone(signal)` / `postMessage(signal)` (pinned) | plain object | `DataCloneError` 25 | 25 | 25 | 25 | = |
+| a plain listener added during dispatch (record below) | called in the same dispatch when added before a listener not yet called | next dispatch only | next | next | next | = |
+| dispatching the event being dispatched (record below) | `ERR_EVENT_RECURSION` | `InvalidStateError` 11 | 11 | 11 | 11 | = |
+| `structuredClone(signal)` / `postMessage(signal)` (record below) | plain object | `DataCloneError` 25 | 25 | 25 | 25 | = |
 | option getters read | `once`, `capture`, `passive`, `signal` | `capture` first | capture first | capture first | capture first | = |
 | order, stopPropagation, removal during dispatch, capture-after-plain, abort event fields | Node's | = | = | = | = | = |
 
@@ -580,20 +580,24 @@ the core rows Node's, D and Df alone carry no hand-written listener bookkeeping.
   order, and the Workbench/SDK hosts themselves are 8c's to prove;
 - 108 (whatever is chosen): `map` needs an `AbortSignal.any` for host signals and the core needs 8c's
   ES floor; rifty's runtime does not load in a 108 page realm at all (no shipped guest runs there);
-- the guest-visible EventTarget differences pinned below stay (only D closes them, at D's cost).
+- the guest-visible EventTarget differences recorded below stay (only D closes them, at D's cost).
 
 Open fork — owner: user, for browser hosts only (map §Open questions): the candidates above and what
 each row means for a program. The isolate globals question is answered (unit 7: Node's classes as
 isolate globals); it does not decide (D) on browser hosts.
 
-## Pinned today on browser hosts
+## Rows on the browser hosts
 
-Node-file rows, Workbench and SDK (`tests/browser-unit/fixtures/node-file-programs.ts`, owner this
-item; D changes each to Node's; each records Node's line in `nodeStdout`, asserted against live
-Node, and its rifty pin must still differ from it): `event-target-listener-added-during-dispatch`,
-`event-target-dispatch-recursion`, `abort-signal-structured-clone`. Already pinned: `m9`/`m10` whole
-(`streams-scenario` specs, owners 8c and AL), `events-add-abort-listener-stop-propagation`,
-`events-once-signal-stop-propagation`, `events-add-abort-listener-throw`.
+Three rows of guest-visible differences that (D) would make Node's, measured on Workbench and SDK
+(Chromium 148) as node-file programs: `event-target-listener-added-during-dispatch`,
+`event-target-dispatch-recursion`, `abort-signal-structured-clone`. Pinned in the spec until 2026-11-30,
+withdrawn: the COI page is at its Wasm memory limit (owner item filed with PR #494); programs, rifty's
+and Node's lines in `epics/node-streams-as-in-node/reference/abort-listeners/results/withdrawn-pins.json`.
+No test guards them now; the unit that implements the user's choice brings its own.
+
+Still pinned, on main: `m9`/`m10` whole (`streams-scenario` specs, owners 8c and AL),
+`events-add-abort-listener-stop-propagation`, `events-once-signal-stop-propagation`,
+`events-add-abort-listener-throw`.
 
 ## Not verified
 
