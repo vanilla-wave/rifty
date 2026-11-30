@@ -68,6 +68,8 @@ describe('inspect', () => {
     expect(at(keyed(/x/))).toBe('/x/');
     expect(at(Buffer.from('ab'))).toBe('<Buffer 61 62>');
     expect(at([1])).toBe('[Array]');
+    // No constructor on its chain (a vm context's array): by type.
+    expect(at(Object.setPrototypeOf([1], null))).toBe('[Array]');
     expect(at(new Map())).toBe('[Map]');
     expect(at({})).toBe('{}');
     // Main's print where rifty's whole print is not Node's.

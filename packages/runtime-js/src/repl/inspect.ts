@@ -235,7 +235,8 @@ function collapsed(value: object, context: InspectContext): string | boolean {
   try {
     const keys = hasKeys(value);
     const name = constructorOf(value);
-    return keys ? `[${name || 'Object'}]` : readable === 'plain' && name !== null && name !== '';
+    if (name === null || name === '') return false;
+    return keys ? `[${name}]` : readable === 'plain';
   } catch {
     return false;
   }
