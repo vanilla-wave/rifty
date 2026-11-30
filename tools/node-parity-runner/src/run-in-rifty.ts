@@ -47,12 +47,9 @@ import {
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { formatArgs } from '../../../packages/runtime-js/src/repl/inspect.ts';
 import {
+  CaseDeadline,
   PhysicalWorkerClock,
   type PhysicalWorkerProgress,
-  defaultCaseTimeoutMs,
-  describeProgress,
-  drainCapMs,
-  isPhysicalWorkerCase,
   isPhysicalWorkerProgress,
 } from './case-bounds.ts';
 import {
@@ -367,6 +364,7 @@ function childLocalVfsAudit(value: unknown): NodeCliEvalVfsAudit {
 }
 
 const DEFAULT_STDIN_TIMEOUT_MS = 2_000;
+const DEFAULT_CASE_TIMEOUT_MS = 30_000;
 const NODE_CLI_EVAL_PREVIEW_TIMEOUT_MS = 5_000;
 const HOST_SET_TIMEOUT = globalThis.setTimeout.bind(globalThis);
 const HOST_CLEAR_TIMEOUT = globalThis.clearTimeout.bind(globalThis);
@@ -393,6 +391,14 @@ function timeoutMs(value: number, label: string): number {
     throw new RangeError(`${label} must be a positive safe integer; received ${value}`);
   }
   return value;
+}
+
+function isPhysicalWorkerCase(testCase: ParityCase): boolean {
+  return (
+    testCase.kind === 'worker-env' ||
+    testCase.kind === 'child-worker' ||
+    testCase.kind === 'node-cli-eval'
+  );
 }
 
 function expectedPhysicalWorkerCount(testCase: ParityCase): number {
@@ -1581,7 +1587,12 @@ export async function runInRiftyInCurrentRealm(
       'RunInRiftyOptions.physicalStdioDeliveryFault requires exactly one physical Worker',
     );
   }
-  const capMs = drainCapMs(testCase);
+  if (options.createMessageChannel !== undefined && isPhysicalWorkerCase(testCase)) {
+    // In-realm, no deadline: a child that never exits would stop the drain clock for good.
+    throw new TypeError(
+      'RunInRiftyOptions.createMessageChannel is refused on a physical Worker case',
+    );
+  }
   const previewExpectations = nodeCliEvalPreviewExpectations(
     testCase,
     options.nodeCliEvalPreviewProbe,
@@ -1903,7 +1914,10 @@ export async function runInRiftyInCurrentRealm(
     // Mirror the real Worker lifecycle: global timers installed by bootstrap
     // hold the keepalive refcount until every scheduled callback has fired.
     // A physical child's run is the case's work: the cap reads parent-only time.
-    await awaitDrain({ capMs, now: physicalWorkerMode?.parentClock });
+    await awaitDrain({
+      capMs: isPhysicalWorkerCase(testCase) ? 10_000 : 1_000,
+      now: physicalWorkerMode?.parentClock,
+    });
     await seededProcess?.drainStdio();
     if (testCase.kind === 'http') {
       // The http case drives its own server inside `listen`'s callback (a
@@ -1970,7 +1984,7 @@ function runInDisposableWorker(
     ): void => {
       if (settling) return;
       settling = true;
-      HOST_CLEAR_TIMEOUT(caseTimer);
+      deadline.clear();
       void worker.terminate().then(
         () => {
           if (outcome.ok) resolve(outcome.stdout);
@@ -1985,13 +1999,10 @@ function runInDisposableWorker(
       );
     };
 
-    let progress: PhysicalWorkerProgress | null = null;
     worker.on('message', (message: unknown) => {
       const response = message as Partial<RiftyWorkerResponse> | null;
       if (!settling && isPhysicalWorkerProgress(response)) {
-        progress = response;
-        HOST_CLEAR_TIMEOUT(caseTimer);
-        caseTimer = armCaseTimer();
+        deadline.progress(response);
         return;
       }
       if (response?.ok === true && typeof response.stdout === 'string') {
@@ -2017,18 +2028,15 @@ function runInDisposableWorker(
     worker.once('exit', (code) => {
       if (settling) return;
       settling = true;
-      HOST_CLEAR_TIMEOUT(caseTimer);
+      deadline.clear();
       reject(new Error(`rifty parity Worker exited ${code} before returning a result`));
     });
-    const armCaseTimer = () =>
-      HOST_SET_TIMEOUT(() => {
-        const without = progress === null ? '' : ` ${describeProgress(progress)}`;
-        terminateThen({
-          ok: false,
-          error: new Error(`rifty parity case timed out after ${caseTimeoutMs}ms${without}`),
-        });
-      }, caseTimeoutMs);
-    let caseTimer = armCaseTimer();
+    const deadline = new CaseDeadline(
+      caseTimeoutMs,
+      (error) => terminateThen({ ok: false, error }),
+      HOST_SET_TIMEOUT,
+      HOST_CLEAR_TIMEOUT,
+    );
   });
 }
 
@@ -2041,7 +2049,7 @@ export async function runInRifty(
     'RunInRiftyOptions.stdinTimeoutMs',
   );
   const caseTimeoutMs = timeoutMs(
-    options.caseTimeoutMs ?? defaultCaseTimeoutMs(testCase),
+    options.caseTimeoutMs ?? DEFAULT_CASE_TIMEOUT_MS,
     'RunInRiftyOptions.caseTimeoutMs',
   );
   if (isSeededProcessCase(testCase) && options.createMessageChannel === undefined) {

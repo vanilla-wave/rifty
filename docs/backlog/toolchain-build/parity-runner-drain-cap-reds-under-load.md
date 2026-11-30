@@ -66,7 +66,7 @@ Low load, 2026-11-26 (PR #468 author, macOS arm64; interleaved pairs, main `c225
   day 3/3 on main `c2250727d` and 3/3 on the PR at load 21–27, and `exit-lifecycle-child` 1/1 each.
 
 So the case's drain ends just under the 10 s cap even when green. Not established (answered:
-§Diagnosis — real work, ≈90% harness Worker startup) which it is: ~10 s of real work (12 sequential forks), or a drain that waits on something until near the
+§Diagnosis — real work, mostly harness Worker startup: ≈90% in `exit-lifecycle-child`, ≈70% in `exec-argv-startup`) which it is: ~10 s of real work (12 sequential forks), or a drain that waits on something until near the
 cap.
 
 ## Diagnosis (2026-11-29)
@@ -90,11 +90,7 @@ terminate), removed after.
   the runner (`case-bounds.ts`): the drain cap reads a clock that stands still while
   any constructed physical child is alive; the case deadline is re-armed by the first
   `expectedPhysicalWorkers` constructions and exits only (whole case ≤ 2·N + 1 deadlines).
-  REDs: `case-bounds.test.ts`. Same defect in the in-realm 1 s cap (PR #496's `g-child-stdio`,
-  `g-http`, `g-net-server`: red at ~1.9 s while their own row timers run): such a case declares
-  `longRunning` and gets one fixed 120 s hang bound. The drain tick stays as the product makes
-  it (`runtime-js/drain-tick-on-guest-visible-timer`): capturing the keepalive state early in the
-  harness hid the declared row `cases/fs/io-turn-replaced-bind.test.ts`.
+  REDs: `case-bounds.test.ts`. In-realm 1 s cap: `parity-in-realm-drain-cap-no-declared-bound`.
 - Status: fixed by this item's PR (branch `t3/parity-drain-cap-reds`); delete on the manager's word after review.
 - Not this item: drain tick on a guest-visible timer (`runtime-js/drain-tick-on-guest-visible-timer`),
   product cap timing progressing work (`runtime-js/drain-cap-times-progressing-work`), per-child

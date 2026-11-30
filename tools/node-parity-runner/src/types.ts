@@ -40,13 +40,6 @@ export interface ParityCase {
   /** Exact native Worker constructions required by a physical Worker case. */
   readonly expectedPhysicalWorkers?: number;
   /**
-   * In-realm kinds only: the program's own finite timed work (row deadlines, waits of
-   * seconds) outlasts the 1 s drain cap. The cap becomes the runner's one fixed hang
-   * bound (`LONG_RUNNING_HANG_BOUND_MS`). Not a fix for a red: a leaked handle still
-   * reds, only later. Refused on physical-worker kinds (judged by child events).
-   */
-  readonly longRunning?: true;
-  /**
    * Exact native-Node argv for each eval launch. Present only for
    * `kind: 'node-cli-eval'`; the harness derives rifty's source, print mode,
    * execArgv, and script args from this one CLI carrier before either side runs.

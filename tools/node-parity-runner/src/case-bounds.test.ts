@@ -1,18 +1,12 @@
-import { readFileSync } from 'node:fs';
 import { clearInterval as riftyClearInterval } from '@riftydev/runtime-js/builtins/timers';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  LONG_RUNNING_HANG_BOUND_MS,
-  PhysicalWorkerClock,
-  type PhysicalWorkerProgress,
-  drainCapMs,
-} from './case-bounds.ts';
+import { CaseDeadline, PhysicalWorkerClock, type PhysicalWorkerProgress } from './case-bounds.ts';
 import { runInRifty } from './run-in-rifty.ts';
 import type { ParityCase } from './types.ts';
 
-// The verdicts below are events; a run that is slow is slow and green. This
-// test bound is only a hang guard no row reaches (traps.md
-// wall-clock-assertion-under-load).
+// A hang guard no row reaches (traps.md wall-clock-assertion-under-load). Real-child rows
+// take the runner's default 30 s deadline: Worker start-up under load cannot reach it, so
+// the awaited event comes first. Deadline arithmetic is `CaseDeadline`'s rows.
 const HANG_GUARD_MS = 180_000;
 
 function spawnCase(
@@ -41,8 +35,7 @@ function spawnCase(
   };
 }
 
-// Six children of 2 s each: the case's run is ≥ 12 s, past the 10 s drain cap
-// and the 10 s deadline below; every child makes its progress well inside both.
+// Six children of 2 s each: the case's run is ≥ 12 s, past the 10 s drain cap.
 const SLOW_CHILDREN = 6;
 const SLOW_CASE = spawnCase(
   { 'slow.js': "setTimeout(() => process.stdout.write('slept'), 2000);" },
@@ -112,13 +105,51 @@ describe('PhysicalWorkerClock', () => {
   });
 });
 
+describe('CaseDeadline', () => {
+  it('expires only after its length without a declared child event, naming the last one', () => {
+    vi.useFakeTimers();
+    try {
+      const expired: string[] = [];
+      const deadline = new CaseDeadline(
+        1_000,
+        (e) => expired.push(e.message),
+        setTimeout,
+        clearTimeout,
+      );
+      for (let exited = 0; exited < 5; exited++) {
+        vi.advanceTimersByTime(999);
+        deadline.progress({ constructed: exited + 1, exited, expected: 5 });
+      }
+      vi.advanceTimersByTime(999);
+      expect(expired).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(expired).toEqual([
+        'rifty parity case timed out after 1000ms; last declared physical Worker progress: constructed 5, exited 4, expected 5',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('expires without any event, and not once cleared', () => {
+    vi.useFakeTimers();
+    try {
+      const expired: string[] = [];
+      new CaseDeadline(1_000, (e) => expired.push(e.message), setTimeout, clearTimeout);
+      new CaseDeadline(500, (e) => expired.push(e.message), setTimeout, clearTimeout).clear();
+      vi.advanceTimersByTime(5_000);
+      expect(expired).toEqual(['rifty parity case timed out after 1000ms']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('physical-worker case: children are the work, the drain is the parent', () => {
   it(
-    'stays green when its children together outlast the drain cap and the case deadline',
+    'stays green when its children together outlast the drain cap',
     async () => {
-      await expect(runInRifty(SLOW_CASE, { caseTimeoutMs: 10_000 })).resolves.toBe(
-        'slept:0\n'.repeat(SLOW_CHILDREN),
-      );
+      await expect(runInRifty(SLOW_CASE)).resolves.toBe('slept:0\n'.repeat(SLOW_CHILDREN));
     },
     HANG_GUARD_MS,
   );
@@ -159,6 +190,14 @@ describe('physical-worker case: children are the work, the drain is the parent',
     HANG_GUARD_MS,
   );
 
+  it('refuses createMessageChannel (in-realm, no deadline) before running the case', async () => {
+    await expect(
+      runInRifty(spawnCase({ 'hang.js': 'setInterval(() => {}, 1000);' }, 1, "run('hang.js');"), {
+        createMessageChannel: () => new MessageChannel(),
+      }),
+    ).rejects.toThrow('createMessageChannel is refused on a physical Worker case');
+  });
+
   // Stall-injected REDs: each bound still catches its hang.
   it(
     'reds at the drain cap on a handle the parent leaks after its last child exited',
@@ -176,7 +215,7 @@ describe('physical-worker case: children are the work, the drain is the parent',
     HANG_GUARD_MS,
   );
 
-  it(
+  it.concurrent(
     'reds at the case deadline on a child that never exits',
     async () => {
       await expect(
@@ -186,16 +225,15 @@ describe('physical-worker case: children are the work, the drain is the parent',
             1,
             "run('hang.js').then(console.log);",
           ),
-          { caseTimeoutMs: 3_000 },
         ),
       ).rejects.toThrow(
-        'rifty parity case timed out after 3000ms without physical Worker progress (constructed 1, exited 0, expected 1)',
+        'rifty parity case timed out after 30000ms; last declared physical Worker progress: constructed 1, exited 0, expected 1',
       );
     },
     HANG_GUARD_MS,
   );
 
-  it(
+  it.concurrent(
     'reds at the case deadline on a guest that forks without end: only declared children are progress',
     async () => {
       await expect(
@@ -205,97 +243,29 @@ describe('physical-worker case: children are the work, the drain is the parent',
             1,
             "const loop = () => run('quick.js').then(loop); loop();",
           ),
-          { caseTimeoutMs: 3_000 },
         ),
       ).rejects.toThrow(
-        /^rifty parity case timed out after 3000ms without physical Worker progress \(constructed (?:[2-9]|[1-9]\d+), exited [1-9]\d*, expected 1\)$/,
+        /^rifty parity case timed out after 30000ms; last declared physical Worker progress: constructed \d+, exited 1, expected 1$/,
       );
     },
     HANG_GUARD_MS,
   );
 });
 
-// PR #496's programs (fixtures/long-running/README.md): seconds of their own timed rows.
-const LONG_RUNNING = new URL('../fixtures/long-running/', import.meta.url);
-const PROGRAMS = [
-  ['g-child-stdio', 'cjs'],
-  ['g-http', 'http'],
-  ['g-net-server', 'http'],
-] as const;
-function program(id: string, kind: 'cjs' | 'http', longRunning?: true): ParityCase {
-  const code = readFileSync(new URL(`${id}.cjs`, LONG_RUNNING), 'utf8');
-  return { kind, cwd: '/app', stdin: [], code, ...(longRunning ? { longRunning } : {}) };
-}
-
-describe('in-realm case: a program that runs its own timed work declares longRunning', () => {
-  it('refuses the mark on a physical-worker kind before running it', async () => {
-    const physical: ParityCase = {
-      kind: 'child-worker',
-      expectedPhysicalWorkers: 1,
-      longRunning: true,
-      code: "throw new Error('ran');",
-    };
-    expect(() => drainCapMs(physical)).toThrow(
-      'ParityCase.longRunning is for in-realm kinds; a physical-worker case is judged by its children',
-    );
-    await expect(runInRifty(physical)).rejects.toThrow('ParityCase.longRunning is for in-realm');
-  });
-
-  for (const [id, kind] of PROGRAMS) {
-    it(
-      `${id}: unmarked, its own timed rows red at the 1 s cap`,
-      async () => {
-        await expect(runInRifty(program(id, kind))).rejects.toThrow(
-          /^child realm exceeded keepalive drain cap \(1000ms\)/,
-        );
-      },
-      HANG_GUARD_MS,
-    );
-    it(
-      `${id}: longRunning, runs to its own tail`,
-      async () => {
-        const stdout = await runInRifty(program(id, kind, true));
-        expect(stdout.trimEnd().split('\n').at(-1)).toBe('tail => done');
-      },
-      HANG_GUARD_MS,
-    );
-  }
-
-  // Stall-injected REDs: a leaked do-nothing interval never ends; each bound still catches it.
-  const LEAK =
-    "globalThis.__riftyCaseBoundsLeak = setInterval(() => {}, 1000); console.log('leaked');";
-  async function leakRejection(c: ParityCase): Promise<unknown> {
-    const g = globalThis as { __riftyCaseBoundsLeak?: unknown };
-    try {
-      return await runInRifty(c).then(
-        () => null,
-        (error: unknown) => error,
-      );
-    } finally {
-      riftyClearInterval(g.__riftyCaseBoundsLeak);
-      Reflect.deleteProperty(g, '__riftyCaseBoundsLeak');
-    }
-  }
-
-  it('a default case reds at the 1 s cap on a leaked interval', async () => {
-    expect(String(await leakRejection({ code: LEAK }))).toBe(
-      'Error: child realm exceeded keepalive drain cap (1000ms) — suspected hang or leaked handle (1 active ref(s))',
-    );
-  });
-
-  it('a longRunning case reds at the fixed bound on a leaked interval (injected clock)', async () => {
-    // `performance.now` is `awaitDrain`'s clock; each read here advances it 1 s.
-    let t = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => {
-      t += 1_000;
-      return t;
-    });
-    try {
-      expect(String(await leakRejection({ code: LEAK, longRunning: true }))).toBe(
-        `Error: child realm exceeded keepalive drain cap (${LONG_RUNNING_HANG_BOUND_MS}ms) — suspected hang or leaked handle (1 active ref(s))`,
-      );
-    } finally {
-      clock.mockRestore();
-    }
-  });
+describe('in-realm case', () => {
+  it(
+    'reds at the 1 s drain cap on a leaked interval',
+    async () => {
+      const g = globalThis as { __riftyCaseBoundsLeak?: unknown };
+      try {
+        await expect(
+          runInRifty({ code: 'globalThis.__riftyCaseBoundsLeak = setInterval(() => {}, 1000);' }),
+        ).rejects.toThrow(/keepalive drain cap \(1000ms\).*\(1 active ref\(s\)\)/);
+      } finally {
+        riftyClearInterval(g.__riftyCaseBoundsLeak);
+        Reflect.deleteProperty(g, '__riftyCaseBoundsLeak');
+      }
+    },
+    HANG_GUARD_MS,
+  );
 });
