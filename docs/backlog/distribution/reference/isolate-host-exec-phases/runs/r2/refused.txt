@@ -1,0 +1,15 @@
+W4.16.1-ph-pdf-1 REFUSED: load 17.84 12.16 9.49 7/874 2195470
+W4.17.1-ph-xlsx-1 REFUSED: load 6.17 9.26 8.91 4/804 2226847
+W4.1.1-ph-pdf-1 REFUSED 23:36:09: load 4.49 14.19 21.88 4/1223 2414454
+    PID %CPU     ELAPSED COMMAND
+2414415  148       00:02 <path> --type=renderer --head
+2414151 81.4       00:09 <path> --type=renderer --head
+2414332 58.2       00:02 <path> <path>
+2414366 52.8       00:02 <path> --type=utility --utili
+2414345 50.2       00:02 <path> --disable-field-trial-
+2412867 41.4       01:11 <path> --type=renderer --head
+2412785 10.0       01:12 <path> <path>
+2412819  9.1       01:11 <path> --type=utility --utili
+2412799  7.9       01:11 <path> --disable-field-trial-
+  16552  6.9    20:01:32 <path> --bootstrap-fd 0
+2254227  4.4       29:44 node <path>

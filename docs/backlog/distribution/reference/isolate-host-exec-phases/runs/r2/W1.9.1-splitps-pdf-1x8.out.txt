@@ -1,0 +1,6 @@
+K 1 × B 8, pdf.cjs, R 5, ps sampler, dist index.js: exec median 7971 [4859–10061–10730, n 40], lost 0, reruns 0, wall 49733 ms, consumer main-thread CPU/exec 925 ms, ELU 93 %, ps forks 382
+label W1.9.1-splitps-pdf-1x8
+before:  22:12:42 up 22:26,  1 user,  load average: 2.62, 12.17, 10.05
+after:   22:13:45 up 22:27,  1 user,  load average: 3.13, 10.59, 9.63
+wall 62.6872 s; own CPU 3.32 cores avg; rest of machine 0.23 cores avg
+verdict: kept (load1 at start ≤ 3 and rest of machine ≤ 2.0 cores)

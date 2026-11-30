@@ -1,0 +1,11 @@
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 752 ms
+`registerTemplate` again (same bytes): 12 ms
+`createSandbox({ template })`: 154 ms [144 ms–168 ms–168 ms, n 5]
+idle sandbox, your process: 86.3 MiB
+1 at once, pdf.cjs, 15 rounds: exec 2148 ms [1959 ms–2324 ms–2324 ms, n 15], lost 0/15, reruns 0/15, workers' RSS peak 983 MiB, your RSS peak 901 MiB, your event loop busy 33 %, rounds 32138 ms, your main thread's CPU 694 ms per exec
+label W3.10.1-api-pdf-1
+before:  22:13:55 up 22:27,  1 user,  load average: 2.64, 10.24, 9.53
+after:   22:14:33 up 22:28,  1 user,  load average: 1.96, 9.11, 9.18
+wall 37.4614 s; own CPU 1.43 cores avg; rest of machine 0.22 cores avg
+verdict: kept (load1 at start ≤ 3 and rest of machine ≤ 2.0 cores)
