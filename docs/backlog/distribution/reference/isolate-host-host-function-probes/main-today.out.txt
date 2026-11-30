@@ -1,0 +1,2 @@
+runCode({ hostFunctions }): 0 rifty:host → MODULE_NOT_FOUND | node:rifty → MODULE_NOT_FOUND | @riftydev/host → MODULE_NOT_FOUND | globals with host/rifty in the name: __rifty 
+exec({ hostFunctions }): rejects ERR_INVALID_ARG_VALUE The option 'hostFunctions' is not an option of exec | consumer function called 0 times
