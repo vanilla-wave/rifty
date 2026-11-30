@@ -235,8 +235,8 @@ resolved here:
 8. **MaxListeners warning, every host.** 11 listeners → `process.emitWarning` of a
    `MaxListenersExceededWarning` (`emitter`, `type`, `count`; `added to [<Ctor>]`), a
    `'warning'` event, Node's stderr line; `setMaxListeners(-1)` → `ERR_OUT_OF_RANGE` (`e3`). The
-   `<Ctor>` is Node's by its `getConstructorName` rule (`max-listeners-emitter-types` lists the forms, the
-   rest declared) and rifty's emitters have Node's (`process`, `Server`, …; `emitter-constructor-names`;
+   `<Ctor>` is Node's `getConstructorName` rule without `wellKnownPrototypes` (`max-listeners-emitter-types`
+   lists the forms equal to Node, the rest declared) and rifty's emitters have Node's (`process`, `Server`, …; `emitter-constructor-names`;
    declared: `process.stdout`/`stderr`/`stdin`, `fs.ReadStream`/`WriteStream`, §Out of scope).
    → I1
 9. **`EventTarget` rows.** Isolate (Node's `EventTarget`, ADR-0579): `getEventListeners(signal,
@@ -365,6 +365,8 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   value reads `[Object: null prototype]` in a message (Node adds ` {}` to a key-less one); the emitter
   forms Node prints by type, tag or through a Proxy — `DECLARED_ROWS['max-listeners-emitter-forms']`,
   `runtime-js/inspect-default-format-gaps`.
+- An unhandled non-Error holding a typed array of 8 MiB or more ends an isolate run by memory
+  (`runtime-js/inspect-enumerates-typed-array-index-keys`).
 - Constructor names a MaxListeners warning prints: `process.stdout`/`stderr` (`EventEmitter`) and
   `process.stdin` (`NodeStdinEmitter`), Node's by fd type
   (`runtime-js/process-stdio-writable-end-surface`); `fs.ReadStream`/`WriteStream`

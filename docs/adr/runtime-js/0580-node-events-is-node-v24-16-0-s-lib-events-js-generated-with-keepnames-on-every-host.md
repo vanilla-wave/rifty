@@ -88,9 +88,12 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    `inspect-rows.test.ts` holds 274 rows). The manager's decision, review round 4, 2026-11-30, reversing
    his «past depth: Node's names and key-less output» of the same day. What the unit needs stays in the
    `util` binding: `inspect(value, { depth: -1 })` (the MaxListeners warning's emitter; an
-   `ERR_INVALID_ARG_TYPE` value without a constructor name) is `emitterName`, Node's
-   `getConstructorName` rule — the first own data `constructor` up the chain that is a named function
-   the value is an instance of; no keys read; a throwing trap or `name` getter prints `[Object]`. Every
+   `ERR_INVALID_ARG_TYPE` value without a constructor name) is `emitterName`: Node's
+   `getConstructorName` rule without its `wellKnownPrototypes` shortcut — the first own data
+   `constructor` up the chain that is a named function the value is an instance of; no keys read; at
+   most 1000 prototypes; a throwing trap or `name` getter prints `[Object]`. A guest that altered a
+   built-in prototype's `constructor` or `Symbol.hasInstance` sees another name than Node's and one call
+   of its `hasInstance` (declared, `DECLARED_ROWS['max-listeners-well-known-prototypes']`). Every
    other call (`inspect(er)` of `ERR_UNHANDLED_ERROR`) is rifty's public inspect. Parity
    `events/max-listeners-emitter-types` has the forms equal to Node; the forms Node prints by type,
    `Symbol.toStringTag` or through a Proxy are declared (`DECLARED_ROWS['max-listeners-emitter-forms']`,
@@ -199,6 +202,13 @@ the manager's, not the user's.
   Owner: `runtime-js/node-source-error-text-lost-without-stack-hook`, decided before 8c wires the core.
   Workbench/SDK print no `{ code }` with a function in the slot either (pin `error-with-props`). In-process (Node's realm, Node's own `kIsNodeError`)
   bare, as ADR-0581 declares for every rifty copy.
+- An unhandled `'error'` whose value is a non-Error object holding a buffer of 8 MiB or more ends an
+  isolate run by memory, even inside `try/catch`: `ERR_UNHANDLED_ERROR`'s message is `util.inspect` of the
+  value, and rifty's inspect enumerates a typed array's index keys (1 MiB ≈ 0.1 s, 4 MiB ≈ 0.7 s; `main`'s
+  emitter printed `[object Object]` at once; Node prints 50 bytes and a count). A product defect of
+  `main`'s inspect (`console.log` of such an object ends the run there too), owner and kill condition
+  `runtime-js/inspect-enumerates-typed-array-index-keys`; the manager's decision (2026-11-30): declared,
+  no guard in the binding. Pinned: `node-events-rows.test.ts`.
 - A bundler pass where esbuild (0.21.5, 0.28.0 measured) lowers class fields below ES2022 moves
   `super()` into Node's `NodeError` `get ["constructor"]()`: the bundle builds, but loading it
   throws `SyntaxError: 'super' keyword unexpected here` — at Vite 5.4's default dev pre-bundle
@@ -229,7 +239,7 @@ files in `backlog/runtime-js/reference/events-node-source/`. No budget (goal Dec
 | generic min / gzip | 975 140 / 294 735 | 1 009 161 / 305 670 | +34 021 / +10 935 (cap 332 000) |
 | toolchain min / gzip | 1 105 045 / 338 966 | 1 138 723 / 349 969 | +33 678 / +11 003 (cap 386 000) |
 | warm `runCode('1')` median (p10–p90), n = 300 | 29.46 (28.26–31.19) ms | 34.55 (32.88–36.44) ms | +5.09 ms (95 % 4.83–5.37) |
-| isolate run floor (`runCode('1')`) | 16 MiB | 17 MiB | +1 MiB (2026-11-30, over #485 and #509's one-byte bundle, `guest.js` 7 562 214 B, `main` `27e026bac` 7 470 078 B, 60 runs a limit, both sides alike: `runCode` 8 0/60, 9 60/60; `exec` 10 0/60, 11 60/60) |
+| isolate run floor (2026-11-30, `main` `27e026bac`, `guest.js` 7 470 078 / 7 562 214 B, 60 runs a limit) | `runCode` 9 MiB (8: 0/60, 9: 60/60), `exec` 11 (10: 0/60, 11: 60/60) | the same | none |
 | `emit`, 1 / 3 listeners, ns/op (median of 3 rounds) | 12.2 / 37.3 | 13.1 / 20.1 | Node native 12.5 / 19.3 |
 | `once` + `emit`, ns/op | 515 | 408 | Node native 103 |
 

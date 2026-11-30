@@ -32,11 +32,12 @@ export interface SafeMapLike<K, V> {
 
 /** The members rifty's own code reads (Node's object has ≈ 814; each typed as Node builds it). */
 export interface Primordials {
+  readonly ArrayPrototypePush: Uncurried<number, unknown[]>;
   readonly ArrayPrototypeSlice: <T>(self: readonly T[], start?: number, end?: number) => T[];
   readonly ArrayPrototypeSort: <T>(self: T[]) => T[];
   readonly Boolean: (value: unknown) => boolean;
   readonly Error: ErrorConstructor;
-  readonly FunctionPrototypeSymbolHasInstance: (ctor: object, value: unknown) => boolean;
+  readonly FunctionPrototype: object;
   readonly ObjectFreeze: <T>(value: T) => Readonly<T>;
   readonly ObjectGetOwnPropertyDescriptor: (
     value: object,

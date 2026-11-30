@@ -114,3 +114,23 @@ describe('isolate: declared rows (owner outside node:events)', () => {
     });
   }
 });
+
+describe('isolate: an unhandled non-Error holding a Buffer', () => {
+  const program = (body: string) =>
+    `try { new (require('events'))().emit('error', { code: 1, body: ${body} }); } catch (e) { console.log(e.message); }`;
+
+  it('a small one: Node’s message', async () => {
+    const code = program("Buffer.from('ab')");
+    expect((await runCode(code)).stdout).toBe(nodeEval(code).stdout);
+  });
+
+  // Declared, kill condition `runtime-js/inspect-enumerates-typed-array-index-keys`: the message is
+  // `util.inspect`'s, which enumerates the index keys. Main's emitter printed `[object Object]`.
+  it('16 MiB: the run ends by memory, inside try/catch too', { timeout: 60_000 }, async () => {
+    const code = program('Buffer.alloc(16 << 20)');
+    expect(nodeEval(code).stdout).toMatch(
+      /^Unhandled error\. \(\{\n {2}code: 1,\n {2}body: <Buffer 00 /,
+    );
+    expect(await runCode(code)).toMatchObject({ stdout: '', termination: 'memory' });
+  });
+});

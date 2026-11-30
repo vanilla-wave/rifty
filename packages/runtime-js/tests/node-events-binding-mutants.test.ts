@@ -551,7 +551,7 @@ function tableMutants(): Record<string, Overrides> {
         format: (...args: unknown[]) => ReflectApply(util().format as Fn, undefined, args),
       }));
       add("a host-side realm's stand-in", () => hostSideUtil);
-      // The namer's mutants: each changes one clause of Node's `getConstructorName` rule.
+      // The namer's mutants: each changes one clause of the rule.
       const name = (change: {
         empty?: boolean;
         instance?: 'none' | 'ordinary';
