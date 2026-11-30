@@ -131,14 +131,11 @@ export function pipeline(...streams: unknown[]): Promise<void> {
   return p;
 }
 
-/** Node's `isNodeStream`, with the web streams its `eos` takes too. */
+/** Anything with `on` (rifty's sockets are streams with no more), or a web stream. */
 function isStream(value: unknown): boolean {
   const v = value as Record<string, unknown> | null | undefined;
   if (v === null || v === undefined) return false;
-  if (v._readableState || v._writableState) return true;
-  if (typeof v.on === 'function')
-    return typeof v.write === 'function' || typeof v.pipe === 'function';
-  return typeof v.getReader === 'function' || typeof v.getWriter === 'function';
+  return [v.on, v.getReader, v.getWriter].some((member) => typeof member === 'function');
 }
 
 export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void): Promise<void> {

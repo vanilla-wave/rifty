@@ -1272,7 +1272,8 @@ export const Readable: ReadableConstructor = /* @__PURE__ */ makeCallableStreamC
     EventEmitter.call(receiver);
     initializeReadable(receiver, options);
   },
-  nodeFlow.listenerMethods,
+  // A thunk: a member read in a pure call's arguments would keep an unused Readable.
+  () => nodeFlow.listenerMethods(),
 );
 
 export interface ReadableFromWebOptions {
