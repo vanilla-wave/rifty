@@ -259,8 +259,13 @@ function settle(caught: unknown): number {
  */
 function esmGapOf(caught: unknown): Error | null {
   try {
-    // V8's own data property; a guest's accessor is not run.
-    const message = primordials.ObjectGetOwnPropertyDescriptor(caught as object, 'message')?.value;
+    // A guest's accessor is not run (its effects would be the status's); V8's `message` is data.
+    for (let at: object | null = caught as object; at !== null; ) {
+      const own = primordials.ObjectGetOwnPropertyDescriptor(at, 'message');
+      if (own?.get !== undefined) return null;
+      at = own === undefined ? primordials.ObjectGetPrototypeOf(at) : null;
+    }
+    const message = (caught as SyntaxError).message;
     if (typeof message !== 'string') return null;
     if (!ESM_SYNTAX.some((m) => message.includes(m))) return null;
     return new NotImplementedError(
