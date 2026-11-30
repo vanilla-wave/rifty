@@ -170,7 +170,11 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     const util = loadBuiltin('util') as Mod;
     const { inspect, format } = util;
     // `format` is bound for `internal/errors`' printf messages, none of which node:events throws.
-    const rows = () => [message(() => new EE().on('x', Object.create(null)))];
+    const rows = () => [
+      message(() =>
+        new EE().on('x', Object.assign(new (class Foo {})(), { constructor: undefined })),
+      ),
+    ];
     const real = rows();
     util.inspect = () => 'GUEST inspect';
     util.format = () => 'GUEST format';
@@ -380,7 +384,7 @@ const EXPECTED: Readonly<Record<string, string>> = {
   'util: a primitive in ERR_INVALID_ARG_TYPE with globalThis.String replaced':
     'throws The "listener" argument must be of type function. Received type number (1)',
   'util: inspect captured at bind, not the public slot':
-    'throws The "listener" argument must be of type function. Received [Object: null prototype] {}; throws The "listener" argument must be of type function. Received [Object: null prototype] {}',
+    'throws The "listener" argument must be of type function. Received [Foo]; throws The "listener" argument must be of type function. Received [Foo]',
 };
 
 /** The process forwards' mutants: each changes one thing the real forward does per call. */

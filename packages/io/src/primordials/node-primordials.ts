@@ -1,5 +1,5 @@
 /**
- * The realm's one `primordials` object: Node v24.16.0's own `lib/internal/per_context/primordials.js`
+ * This io copy's one `primordials` object: Node v24.16.0's own `lib/internal/per_context/primordials.js`
  * (`generated/primordials.js`, unedited, ADR-0580) run on a fresh object when io evaluates — before
  * guest code, so a guest's later `Array.prototype.push = …` reaches none of it. Every Node-source
  * module set of io takes this object (`events/bindings.ts`; PR #471's stream core next), and so does
@@ -9,18 +9,7 @@ import nodePrimordials from './generated/primordials.js';
 
 type Bag = Record<string, unknown>;
 
-/**
- * Realm-wide (ADR-0581 §3's mechanism): the first io copy in a realm builds the object and publishes
- * it in a non-enumerable, non-writable, non-configurable `Symbol.for` slot on `globalThis`; a later
- * copy (a second bundle in the same realm: the production Workbench's kernel-worker realm, PR #482
- * review round 2) takes it, so it never builds its own from intrinsics a guest may have replaced.
- */
-const SLOT = 'rifty.io.primordials.v1';
-
 function build(): Readonly<Bag> {
-  const slot = Symbol.for(SLOT);
-  const published: unknown = Reflect.get(globalThis, slot);
-  if (typeof published === 'object' && published !== null) return published as Readonly<Bag>;
   const p: Bag = {};
   // The one rifty addition (declared, ADR-0580 portability): an engine without `Symbol.dispose`
   // (Chromium < 125; the ADR-0469 floor is 108) gets Node v20's own rule for it
@@ -29,12 +18,6 @@ function build(): Readonly<Bag> {
   if ((Symbol as { dispose?: symbol }).dispose === undefined)
     p.SymbolDispose = Symbol.for('nodejs.dispose');
   nodePrimordials(undefined, p);
-  Reflect.defineProperty(globalThis, slot, {
-    value: p,
-    configurable: false,
-    enumerable: false,
-    writable: false,
-  });
   return p;
 }
 
@@ -59,6 +42,7 @@ export interface Primordials {
   readonly ArrayPrototypePush: Uncurried<number, unknown[]>;
   readonly ArrayPrototypeSlice: <T>(self: readonly T[], start?: number, end?: number) => T[];
   readonly ArrayPrototypeSort: <T>(self: T[]) => T[];
+  readonly BooleanPrototype: object;
   readonly DatePrototype: object;
   readonly DatePrototypeToISOString: Uncurried<string>;
   readonly Error: ErrorConstructor;
@@ -71,6 +55,7 @@ export interface Primordials {
   readonly MapPrototypeGetSize: Uncurried<number>;
   readonly MathMin: (...values: number[]) => number;
   readonly NumberPOSITIVE_INFINITY: number;
+  readonly NumberPrototype: object;
   readonly NumberPrototypeToString: Uncurried<string, [radix?: number]>;
   readonly ObjectFreeze: <T>(value: T) => Readonly<T>;
   readonly ObjectGetOwnPropertyDescriptor: (
@@ -95,12 +80,6 @@ export interface Primordials {
     self: unknown,
     args: ArrayLike<unknown>,
   ) => unknown;
-  readonly ReflectDefineProperty: (
-    target: object,
-    key: PropertyKey,
-    descriptor: PropertyDescriptor,
-  ) => boolean;
-  readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
   readonly RegExpPrototype: object;
   readonly RegExpPrototypeExec: (re: RegExp, s: string) => RegExpExecArray | null;
   readonly RegExpPrototypeToString: Uncurried<string>;
@@ -111,6 +90,7 @@ export interface Primordials {
   readonly SetPrototypeForEach: (self: unknown, callback: (value: unknown) => void) => void;
   readonly SetPrototypeGetSize: Uncurried<number>;
   readonly String: (value: unknown) => string;
+  readonly StringPrototype: object;
   readonly StringPrototypeCodePointAt: Uncurried<number | undefined, [index: number]>;
   readonly StringPrototypeIncludes: Uncurried<boolean, [search: string]>;
   readonly StringPrototypePadStart: Uncurried<string, [length: number, fill: string]>;
@@ -120,11 +100,12 @@ export interface Primordials {
   readonly StringPrototypeStartsWith: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeToUpperCase: Uncurried<string>;
   readonly SymbolFor: (key: string) => symbol;
+  readonly SymbolToStringTag: symbol;
   readonly Symbol: SymbolConstructor;
   readonly TypeError: TypeErrorConstructor;
   readonly Uint8ArrayPrototype: object;
 }
 
-/** Node's primordials of this realm: null prototype, frozen (by Node's file). */
+/** Node's primordials: null prototype, frozen (by Node's file). */
 export const primordials: Primordials & Readonly<Bag> = /* @__PURE__ */ build() as Primordials &
   Readonly<Bag>;

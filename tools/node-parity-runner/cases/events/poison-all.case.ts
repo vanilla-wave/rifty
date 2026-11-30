@@ -1,6 +1,6 @@
 /**
  * node:events unit E (ADR-0580; PR #482 review round 1), parity poison-all: Node v24.16.0's stdout, stable
- * over 300 runs. After load, every own method and accessor of every ECMAScript constructor, prototype and namespace (enumerated by reflection) and every writable such global throws; the events surface is driven (each first lazy access included), first with all of it poisoned, then with all but what Node's events reads live (`Function.prototype.{call,apply,bind}`, `Array.prototype.{push,pop,shift,unshift}` of a listener array). Whatever Node does is the oracle. `node-cli-eval`: the guest's `process` is rifty's.
+ * over 300 runs. After load, every own method and accessor of every ECMAScript constructor, prototype and namespace (enumerated by reflection) and every writable such global throws; the events surface is driven (each first lazy access included), first with all of it poisoned, then with all but what Node's events reads live (`Function.prototype.{call,apply,bind}`, `Array.prototype.{push,pop,shift,unshift}` of a listener array). Whatever Node does is the oracle. The captured-rejection line is the synchronous part (a poisoned `then`): the replacements are gone before the tick, delivery under them is not tested. Isolate: a declared row (`node-events-suite.ts`); not run on the browser hosts. `node-cli-eval`: the guest's `process` is rifty's.
  */
 import type { NodeCliEvalInvocation, ParityCase } from '../../src/types.ts';
 

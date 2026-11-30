@@ -112,7 +112,7 @@ resolved here:
    third-party manifest entry ships Node's notice. → I1
 2. **Bindings repeat Node's.** Every `require(id)`/`internalBinding(id)` outside the set is bound
    by exact id, an unknown one throws by name; the bound ids/members and the prelude names equal
-   the generator's `BINDINGS`/prelude (test). `primordials` is the realm's one object built by
+   the generator's `BINDINGS`/prelude (test). `primordials` is io's one object (per io copy) built by
    Node's own `lib/internal/per_context/primordials.js` — vendored, pinned, generated unedited
    (`generate-node-primordials.mjs`, `check:node-primordials-drift`), run when io evaluates, before
    guest code; io's shared module (`packages/io/src/primordials/`), for every Node-source set of io
@@ -139,9 +139,18 @@ resolved here:
    hand-written entry its own per-id list — a new entry with none makes the runner throw
    (fail-closed). The host-side fallback's mutants (live `console.warn`, a swallowed throw, a
    synchronous / `Promise.then` / live-`queueMicrotask` tick) are io's bindings test. → ADR-0580
-3. **Intrinsics captured at load.** A guest replacing an intrinsic after start changes nothing
-   Node's own `events` does not change: same outcome as live Node with the same replacement, on
-   every host (parity in-process, the same program on the isolate and both browser hosts). Proven
+3. **Intrinsics captured at load: the generated text and the five gated files.** A guest replacing an
+   intrinsic after start changes nothing in Node's generated text that Node's own `events` does not
+   change, and nothing in rifty's five files of `pnpm check:primordials-only` (a lint; its known
+   bypasses are in its header): same outcome as live Node with the same replacement, on every host
+   (parity in-process, the same program on the isolate and both browser hosts; `poison-all` in-process
+   and, with its last line declared, on the isolate). What those files call reads live and is declared
+   with pinned rows (`DECLARED_ROWS`, owner `runtime-js/post-guest-paths-use-replaceable-intrinsics`):
+   `EventEmitterAsyncResource#emit` with `Function.prototype.apply` replaced (Node `false`, rifty
+   throws), the MaxListeners warning with `Array.prototype.push` replaced (Node warns, `on()` throws
+   from `process.emitWarning`/`nextTick`), a captured rejection with `push` replaced through the tick
+   (Node delivers, rifty loses it), the warning with `Array.prototype.includes` replaced (Node's
+   inspect reads it live and throws, rifty warns). Proven
    for: `Array.prototype.{slice,push,includes,indexOf,join,splice,pop,unshift,shift,fill}`,
    `Function.prototype.{bind,call,apply}`, `Map.prototype.{get,set,has,delete,[Symbol.iterator]}`,
    `Promise.{resolve,reject}`, `Promise.prototype.then`, `Reflect.apply`,
@@ -152,7 +161,7 @@ resolved here:
    `Error.captureStackTrace`, `globalThis.Promise` (`intrinsics-replaced`); every own method and
    accessor of every ECMAScript constructor, prototype and namespace (enumerated by reflection)
    and every writable such global at once, then all but what Node's events reads live
-   (`poison-all`, every first lazy access driven; the MaxListeners warning's text is inspect's —
+   (`poison-all`, every first lazy access driven, the captured rejection's synchronous part only; the MaxListeners warning's text is inspect's —
    Node's internal inspect reads intrinsics live, rifty's is the declared `util` binding — so it
    is `inspect-intrinsics-replaced`'s); `process.emitWarning`/
    `nextTick` replaced (called per call with `this` the process, a throw propagating as Node's),
@@ -166,8 +175,7 @@ resolved here:
    `on`/`once`/`addAbortListener`/`emit` and the `name` of functions made at call time
    (`object-prototype-polluted`, isolate and browser rows; in-process: io's
    `node-events-generated-guards.test.ts`, as the in-process parity host's tsx transform gives
-   every rifty module esbuild's `__name`). Beyond that path rifty's inspect reads intrinsics live
-   (declared: `runtime-js/post-guest-paths-use-replaceable-intrinsics`). → I1
+   every rifty module esbuild's `__name`). → I1
 4. **Names and lengths.** Every function reachable from `require('events')` — the module, its
    statics, `EventEmitter.prototype` methods, `on`'s iterator methods,
    `EventEmitterAsyncResource` and its accessors, a `once` wrapper (`bound onceWrapper`) —
@@ -218,7 +226,7 @@ resolved here:
    `emit('error', 'str')` prints Node's `Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')`
    (isolate: `node-events-rows.test.ts`; Workbench/SDK: the specs' `stack-header` row); in-process
    (Node's realm, Node's own `kIsNodeError`) the header stays bare, ADR-0581's declared row. With no
-   function in the stack slot, the bare class name (Node's own order defines `message` after
+   function in the stack slot the message is lost: the stack is the bare class name (Node's own order defines `message` after
    `super()`; ADR-0581's adapted copies pass it to `super()`): declared, pinned in
    `node-file-pins.json` (`stack-node-errors-slot-states` and siblings); the six codes
    with a function message (ADR-0580); `message`/`code`/`String(err)` stay Node's, `console.log(err)`/`inspect` and the
@@ -299,8 +307,8 @@ resolved here:
 9. `cases/events/intrinsics-reached.case.ts`, `process-util-replaced.case.ts`,
    `inspect-intrinsics-replaced.case.ts` — §Acceptance 3 (review round 1, B1/S3); the last two
    `node-cli-eval` (the guest's `process` is rifty's). → I1
-10. `cases/events/emitter-constructor-names.case.ts` — §Acceptance 8 `<Ctor>` (review round 1, S1).
-    → I1
+10. `cases/events/emitter-constructor-names.case.ts`, `max-listeners-emitter-types.case.ts` —
+    §Acceptance 8 `<Ctor>` (review rounds 1 S1, 3 S6). → I1
 
 ## Fault matrix
 
@@ -311,11 +319,11 @@ Boundary «builtin prototype → guest subclass/patch (same realm)» (`fault-cla
 | guest replaces intrinsics after start × emit/on/once/remove | Node's outcome for the same replacements | parity 7, 9 (`intrinsics-reached`) | → I1 |
 | guest pollutes `Object.prototype` × on/once/addAbortListener/emit | Node's outcome; no module left half-built | isolate/browser row `object-prototype-polluted`; io `node-events-generated-guards.test.ts`, `node-events-bindings.test.ts` (loader) | → I1 |
 | guest overrides `on`/`addListener`/`removeListener` on a subclass × `once`, `events.once`, `removeAllListeners` | Node's dispatch (through `this.on`, `this.removeListener`) | parity 1, Node test `test-event-emitter-subclass.js` | → I1 |
-| guest replaces `util.inspect` or an intrinsic rifty's inspect read × warning/error text | no change (captured before guest code) | parity 9 (`process-util-replaced`, `inspect-intrinsics-replaced`) | → I1 |
+| guest replaces `util.inspect` or an intrinsic rifty's inspect reads × warning/error text | no change (captured before guest code) — Node's too, but where Node's internal inspect reads one live (`Array.prototype.includes`: Node throws, rifty warns; declared) | parity 9 (`process-util-replaced`, `inspect-intrinsics-replaced`), `DECLARED_ROWS['max-listeners-includes-replaced']` | → I1 |
 | guest replaces `process.emitWarning`/`nextTick` × warning, captured rejection | the replacement is called per call with `this` the process, its throw propagating, as in Node | parity 9 (`process-util-replaced`, `node-cli-eval`: in the default `cjs` kind the guest's `process` is the host Node's, so these rows are not expressible there); mutation runner | → I1 |
 | a realm with no rifty `process`/`util` bound (host-side, no guest runs there) × MaxListeners warning, captured rejection | the console captured at set creation gets Node's warning text synchronously (a throwing one propagates from `addListener`: no guest realm; Node's own `emitWarning` defers its output to a tick); `nextTick` → one microtask of the captured `queueMicrotask` | io `node-events-bindings.test.ts` «host-side fallback» rows and mutants | → ADR-0580 |
 | same-realm child process × a warning / captured rejection on an emitter it adds to, the registry cache filled by a guest `require('process')` | the active process's `emitWarning`/`nextTick`, read per call, never the cached entry | mutation runner rows (two real `NodeProcess`es) | → ADR-0580 |
-| guest replaces any intrinsic rifty's own code on events' paths could read | Node's outcome | `pnpm check:primordials-only`; parity `poison-all` (`node-cli-eval`, isolate, browser hosts) | → ADR-0580 |
+| guest replaces any intrinsic the five gated files could read | Node's outcome; beyond them live reads, declared | `pnpm check:primordials-only`; parity `poison-all` (`node-cli-eval`; isolate with its last line declared; not on the browser hosts); `DECLARED_ROWS` `*-replaced` | → ADR-0580 |
 
 ## Out of scope
 
@@ -356,11 +364,11 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   (`test-event-emitter-no-error-provided-to-error-event.js`, `domain` ❌) — run where their
   public parts allow, else listed with the reason.
 - rifty's inspect on Node's events paths: `util.inspect` of an emitter prints no symbol keys
-  (`Symbol(shapeMode)`/`Symbol(kCapture)`), past `depth` a symbol-keyed object prints whole
-  (`{}`, Node `[Object]`) and a Proxy's `ownKeys` runs (Node inspects its target) — owner
-  `runtime-js/util-surface-completions` (`DECLARED_ROWS['inspect-past-depth-symbol-keys-proxy']`);
-  its intrinsic reads beyond `inspect(value, { depth: -1 })` (arrays, maps, sets, strings, errors)
-  are live (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
+  (`Symbol(shapeMode)`/`Symbol(kCapture)`; `runtime-js/util-surface-completions`); a null-prototype
+  value reads `[Object]` in a message (Node `[Object: null prototype] {}`;
+  `runtime-js/inspect-null-prototype-prefix`); past `depth` a Proxy's traps run (Node inspects its
+  target; `ownKeys` on the isolate only) — `runtime-js/format-inspect-proxy-traps`
+  (`DECLARED_ROWS['inspect-past-depth-symbol-keys-proxy']` and its `-browser` twin).
 - Constructor names a MaxListeners warning prints: `process.stdout`/`stderr` (`EventEmitter`) and
   `process.stdin` (`NodeStdinEmitter`), Node's by fd type
   (`runtime-js/process-stdio-writable-end-surface`); `fs.ReadStream`/`WriteStream`

@@ -235,63 +235,18 @@ export function createNodeEventsSet(
 }
 
 let realm: ReturnType<typeof createNodeEventsSet> | undefined;
-/** This io copy's own generated set (created on first read: io load), the realm's first copy's. */
+let shapeMode: symbol | undefined;
+/** This io copy's one generated set (created on first read: io load). */
 export function nodeEventsSet(): ReturnType<typeof createNodeEventsSet> {
-  realm ??= createNodeEventsSet();
+  if (realm === undefined) {
+    realm = createNodeEventsSet();
+    shapeMode = realm.load.moduleOf('events').internals?.kShapeMode as symbol | undefined;
+  }
   return realm;
 }
-
-/** What a later io copy in the realm takes from the first one (frozen; nothing else is reachable). */
-export interface RealmNodeEvents {
-  readonly EventEmitter: unknown;
-  readonly kEnhanceStackBeforeInspector: symbol;
-  /** Node's module-local `kShapeMode` (the generator's `events` epilogue), by identity. */
-  readonly kShapeMode: symbol;
-}
-const EVENTS_SLOT = 'rifty.io.node-events.v1';
-const realmGlobal = globalThis as object;
-let realmEvents: RealmNodeEvents | undefined;
 /**
- * The realm's one node:events (PR #482 review round 2, S5): the production Workbench evaluates two
- * bundles' io copies in its kernel-worker realm (`toolchain-build/worker-bundle-shared-runtime-dedup`).
- * The first copy creates its set and publishes these three values in a non-enumerable,
- * non-writable, non-configurable `Symbol.for` slot on `globalThis` (ADR-0581 §3's mechanism); a
- * later copy takes them, so `process instanceof require('events')` and `defaultMaxListeners` hold
- * across bundles. Not the set's loader: a guest reaching the slot gets nothing `require('events')`
- * does not give, but `kShapeMode` (declared).
+ * Node's module-local `kShapeMode` of the set, by identity (the generator's `events` epilogue);
+ * `undefined` while no set exists — then no emitter of Node's does either. Reading it keeps no set
+ * in a bundle (`retireEventEmitterListeners` is in the SDK document entry).
  */
-export function realmNodeEvents(): RealmNodeEvents {
-  if (realmEvents !== undefined) return realmEvents;
-  const slot = P().SymbolFor(EVENTS_SLOT);
-  const published = P().ReflectGet(realmGlobal, slot) as RealmNodeEvents | undefined;
-  if (published !== undefined) {
-    realmEvents = published;
-    return realmEvents;
-  }
-  const set = nodeEventsSet();
-  const errors = set.load('internal/errors') as { kEnhanceStackBeforeInspector: symbol };
-  realmEvents = P().ObjectFreeze({
-    __proto__: null,
-    EventEmitter: set.load('events'),
-    kEnhanceStackBeforeInspector: errors.kEnhanceStackBeforeInspector,
-    kShapeMode: set.load.moduleOf('events').internals?.kShapeMode as symbol,
-  }) as RealmNodeEvents;
-  P().ReflectDefineProperty(realmGlobal, slot, {
-    __proto__: null,
-    value: realmEvents,
-    configurable: false,
-    enumerable: false,
-    writable: false,
-  } as PropertyDescriptor);
-  return realmEvents;
-}
-/**
- * Node's `kShapeMode` of the realm, by identity; `undefined` while the realm has no set — then no
- * emitter of Node's exists either. Reading it keeps no set in a bundle
- * (`retireEventEmitterListeners` is in the SDK document entry).
- */
-export const realmShapeMode = (): symbol | undefined =>
-  (
-    realmEvents ??
-    (P().ReflectGet(realmGlobal, P().SymbolFor(EVENTS_SLOT)) as RealmNodeEvents | undefined)
-  )?.kShapeMode;
+export const nodeShapeMode = (): symbol | undefined => shapeMode;

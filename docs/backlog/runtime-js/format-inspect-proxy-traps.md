@@ -62,15 +62,11 @@ Carried from the `util.format('%s')` dispatch unit (PR #449; its backlog file de
 
 challenge: 2026-11-24 — finding capture; no premise critic (README §Challenge)
 
-2026-11-29, PR #482 (review round 1): rifty's inspect prints Node's `[Object: null prototype]` for an
-object whose prototype is `null`, read through `Object.getPrototypeOf` — so a Proxy whose
-`getPrototypeOf` trap returns `null` over `{ a: 1 }` prints `[Object: null prototype] { a: 1 }`
-(Node `{ a: 1 }`, its target): isolate corpus `util-format-percent-s-null-chain-end` is a ceiling.
-
 2026-11-30, PR #482 (manager's decision, reversible): past `depth` rifty's inspect reads the value's
 keys to print a key-less object whole, as Node. On the isolate that runs a Proxy's `ownKeys` trap
 once (no proxy identity installed there; Node and the browser realms: none) — declared rows
-`inspect-past-depth-symbol-keys-proxy` and its `-browser` twin. A trap throwing there prints `[Object]`
-(`inspect-proxy-past-depth`). Still not Node's, as on main: a throwing `getPrototypeOf` trap throws at
-any depth; a throwing `ownKeys` throws within `depth` (Node `{ x: 1 }`); over `{}` past `depth` it
-prints `[Object]` (Node `{}`).
+`inspect-past-depth-symbol-keys-proxy` and its `-browser` twin. A trap throwing past `depth`
+reaches no caller (`[Object]`, an array `[Array]`; `inspect-proxy-past-depth`, parity
+`events/max-listeners-emitter-types`). Still not Node's, as on main: within `depth` a throwing
+`getPrototypeOf` or `ownKeys` throws (Node `{ x: 1 }`); a throwing `ownKeys` over `{}` past `depth`
+prints `[Object]` (Node `{}`); past `depth` the `getPrototypeOf`/`getOwnPropertyDescriptor` traps run.

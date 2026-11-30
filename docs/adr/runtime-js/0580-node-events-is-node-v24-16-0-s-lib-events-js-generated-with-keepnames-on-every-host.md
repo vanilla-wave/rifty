@@ -44,7 +44,7 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    - `primordials`: Node's own `lib/internal/per_context/primordials.js`, vendored, pinned,
      generated unedited in its per-context wrapper (`generate-node-primordials.mjs`,
      `check:node-primordials-drift`; manifest entry `packages/io/src/primordials/generated`), run
-     once per realm when io evaluates, before guest code — io's shared module
+     once per io copy when io evaluates, before guest code — io's shared module
      (`primordials/node-primordials.ts`) for every Node-source set of io; PR #471's stream core
      takes the same object (an import change; its wrapper is the same). The events set receives
      that object (identity test) and its keys/`name`/`length` equal Node's own
@@ -84,17 +84,19 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    `kEnhanceStackBeforeInspector` (`process-lifecycle-events.ts`, `beforeInspector`).
    `process.constructor.name` is `process` and `http.Server`'s `Server` (the `<Ctor>` a
    MaxListeners warning prints; `emitter-constructor-names`).
-5. `util.inspect` past `depth` names a collapsed object by its constructor and prints a key-less
-   one whole, as Node's `formatRaw` (the MaxListeners warning reads `inspect(target, {depth: -1})`);
-   a null-prototype object is `[Object: null prototype]`. Telling key-less apart reads the value's
-   keys: past `depth` a Proxy's `ownKeys` trap runs once on the isolate (no proxy identity there;
-   Node and the browser realms run none) — declared, owner `runtime-js/format-inspect-proxy-traps`;
-   Node's output for ordinary objects over no trap is the manager's decision (2026-11-30,
-   reversible). A trap throwing there prints `[Object]`, a revoked Proxy `<Revoked Proxy>` at
-   every depth (Node's text): `inspect-proxy-past-depth`. That path — the type dispatch,
-   `formatObject`, the circular bookkeeping — reads intrinsics captured at load, so a guest's
-   `globalThis.Promise = …` makes no `addListener` throw; the rest of rifty's inspect reads live
-   (declared, `runtime-js/post-guest-paths-use-replaceable-intrinsics`).
+5. `util.inspect` past `depth` names a value with own enumerable keys by its constructor whatever its
+   type (Node's `formatRaw`: the MaxListeners warning reads `inspect(emitter, { depth: -1 })`) and
+   prints a key-less plain object whole; a RegExp, a Buffer, a boxed primitive and the other key-less
+   values print as on main. Telling key-less apart reads the keys: past `depth` a Proxy's `ownKeys`
+   trap runs once on the isolate (no proxy identity there; Node and the browser realms run none) —
+   declared, owner `runtime-js/format-inspect-proxy-traps`; the manager's decision (2026-11-30,
+   reversible). A throwing trap there reaches no caller, a revoked Proxy is `<Revoked Proxy>` at
+   every depth (Node's text): `inspect-proxy-past-depth`, parity `events/max-listeners-emitter-types`.
+   `repl/inspect.ts` reads intrinsics only through the shared primordials (a lint's reach, below).
+6. **What the primordials-only check covers** (the manager's decision, review round 3): the generated
+   text and five files of rifty (`tools/checks/primordials-only.mjs`, a lint with known bypasses in its
+   header). `AsyncResource`, `process.emitWarning`/`nextTick` behind them read live: declared rows, owner
+   `runtime-js/post-guest-paths-use-replaceable-intrinsics`.
 
 ## Consumer inventory
 

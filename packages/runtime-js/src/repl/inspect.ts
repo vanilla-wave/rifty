@@ -15,6 +15,7 @@ const {
   ArrayIsArray,
   ArrayPrototypeJoin,
   ArrayPrototypePush,
+  BooleanPrototype,
   DatePrototype,
   DatePrototypeToISOString,
   ErrorPrototype,
@@ -23,6 +24,7 @@ const {
   MapPrototypeGetSize,
   MathMin,
   NumberPOSITIVE_INFINITY,
+  NumberPrototype,
   NumberPrototypeToString,
   ObjectGetOwnPropertyDescriptor,
   ObjectGetOwnPropertySymbols,
@@ -42,12 +44,14 @@ const {
   SetPrototypeForEach,
   SetPrototypeGetSize,
   String: StringCtor,
+  StringPrototype,
   StringPrototypeCodePointAt,
   StringPrototypeIncludes,
   StringPrototypePadStart,
   StringPrototypeSlice,
   StringPrototypeToUpperCase,
   SymbolFor,
+  SymbolToStringTag,
   Uint8ArrayPrototype,
 } = primordials;
 
@@ -188,6 +192,12 @@ function inspectValue(
   if (type === 'bigint') return `${StringCtor(value)}n`;
   if (type === 'symbol') return StringCtor(value);
   if (isRevokedProxy(value)) return '<Revoked Proxy>';
+  let whole = true;
+  if (depth > maxDepth) {
+    const text = collapsed(value as object, context);
+    if (typeof text === 'string') return text;
+    whole = text;
+  }
   if (type === 'function') return formatFunction(value as (...args: unknown[]) => unknown);
   if (ObjectPrototypeIsPrototypeOf(ErrorPrototype, value)) return formatError(value as Error);
   if (ObjectPrototypeIsPrototypeOf(DatePrototype, value)) return DatePrototypeToISOString(value);
@@ -202,8 +212,54 @@ function inspectValue(
   if (ObjectPrototypeIsPrototypeOf(SetPrototype, value))
     return formatSet(value as Set<unknown>, depth, context, maxDepth);
   if (ArrayIsArray(value)) return formatArray(value, depth, context, maxDepth);
-  if (type === 'object') return formatObject(value as object, depth, context, maxDepth);
+  if (type === 'object')
+    return whole ? formatObject(value as object, depth, context, maxDepth) : '[Object]';
   return StringCtor(value);
+}
+
+/**
+ * A value past `depth`, before the branches by type: its circular mark; with own keys, Node's
+ * `[Ctor]` whatever its type (the MaxListeners warning's `inspect(emitter, { depth: -1 })`), but a
+ * RegExp, a Buffer and a boxed primitive (main's print). Otherwise the branches decide; for an object, `true` (no
+ * keys, a named constructor, no `Symbol.toStringTag`) is Node's whole print, `false` main's
+ * `[Object]`. A Proxy trap that throws reaches no caller (Node runs none:
+ * runtime-js/format-inspect-proxy-traps); where the realm's Proxy identity is installed no `ownKeys` runs.
+ */
+function collapsed(value: object, context: InspectContext): string | boolean {
+  const circular = circularReference(value, context);
+  if (circular !== null) return circular;
+  const readable = prototypes(value);
+  if (readable === 'throws' && typeof value === 'object')
+    return ArrayIsArray(value) ? '[Array]' : '[Object]';
+  if (readable === 'byType' || realm[PROXY_IDENTITY]?.isProxy(value) === true) return false;
+  try {
+    const keys = hasKeys(value);
+    const name = constructorOf(value);
+    return keys ? `[${name || 'Object'}]` : readable === 'plain' && name !== null && name !== '';
+  } catch {
+    return false;
+  }
+}
+
+/** What the branches by type find walking `value`'s prototypes; a Proxy's `getPrototypeOf` may throw. */
+function prototypes(value: object): 'throws' | 'byType' | 'tagged' | 'plain' {
+  let tagged = false;
+  try {
+    for (let o: object | null = value; o !== null; o = ObjectGetPrototypeOf(o)) {
+      if (
+        o === RegExpPrototype ||
+        o === NumberPrototype ||
+        o === StringPrototype ||
+        o === BooleanPrototype ||
+        ObjectGetOwnPropertyDescriptor(o, BUFFER_BRAND) !== undefined
+      )
+        return 'byType';
+      if (ObjectGetOwnPropertyDescriptor(o, SymbolToStringTag) !== undefined) tagged = true;
+    }
+  } catch {
+    return 'throws';
+  }
+  return tagged ? 'tagged' : 'plain';
 }
 
 function circularReference(value: object, context: InspectContext): string | null {
@@ -303,14 +359,12 @@ function formatBuffer(
 }
 
 function formatFunction(fn: (...args: unknown[]) => unknown): string {
-  const name = ObjectGetOwnPropertyDescriptor(fn, 'name')?.value;
-  return `[Function: ${typeof name === 'string' && name !== '' ? name : '(anonymous)'}]`;
+  const name = fn.name || '(anonymous)';
+  return `[Function: ${name}]`;
 }
 
 function formatError(err: Error): string {
-  const stack = (err as { stack?: unknown }).stack;
-  if (typeof stack === 'string') return stack;
-  return `${StringCtor((err as { name?: unknown }).name)}: ${StringCtor((err as { message?: unknown }).message)}`;
+  return err.stack ?? `${err.name}: ${err.message}`;
 }
 
 function formatArray(
@@ -408,30 +462,9 @@ function formatObject(
 ): string {
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
-  // Node reads a Proxy's target and runs no trap; rifty sees no target. Where the realm's Proxy
-  // identity is installed, a Proxy past the depth runs no trap here either (main's `[Object]`);
-  // elsewhere its traps run (declared: runtime-js/format-inspect-proxy-traps).
-  if (depth > maxDepth && realm[PROXY_IDENTITY]?.isProxy(obj) === true) return '[Object]';
-  // Node `formatRaw`: an object with no keys (own enumerable string keys and symbols) prints whole at
-  // any depth; past it, `getCtxName` names it (`[Object: null prototype]` for a null prototype). A
-  // Proxy trap that throws there never reaches the caller (Node runs none): `[Object]`.
-  if (depth > maxDepth) {
-    try {
-      if (hasKeys(obj)) {
-        if (ObjectGetPrototypeOf(obj) === null) return '[Object: null prototype]';
-        return `[${constructorOf(obj) || 'Object'}]`;
-      }
-      constructorOf(obj);
-    } catch {
-      return '[Object]';
-    }
-  }
-  const name = constructorOf(obj) ?? '';
-  // Node's `[Object: null prototype]`: an object whose own prototype is `null` (a chain that ends
-  // without a constructor further up prints Node's `<Ctor> <[proto]>` form: not modelled).
-  const nullProto = ObjectGetPrototypeOf(obj) === null;
-  const keys = ObjectKeys(obj);
   context.ancestors.add(obj);
+  const keys = ObjectKeys(obj);
+  const name = constructorOf(obj);
   const ctor = name !== 'Object' ? name : '';
   const items: string[] = [];
   const shown = MathMin(keys.length, MAX_OBJECT_KEYS);
@@ -447,7 +480,7 @@ function formatObject(
   }
   if (keys.length > MAX_OBJECT_KEYS) push(items, `... ${keys.length - MAX_OBJECT_KEYS} more keys`);
   context.ancestors.delete(obj);
-  const prefix = nullProto ? '[Object: null prototype] ' : ctor ? `${ctor} ` : '';
+  const prefix = ctor ? `${ctor} ` : '';
   const body = items.length === 0 ? '{}' : `{ ${join(items, ', ')} }`;
   return `${referencePrefix(obj, context)}${prefix}${body}`;
 }

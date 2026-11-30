@@ -5,7 +5,7 @@
  * `_eventsCount`): no-COI invocation retirement and silent teardown — both rifty actions with no
  * Node counterpart, so they emit no `'removeListener'`.
  */
-import { realmNodeEvents, realmShapeMode } from './events/bindings.ts';
+import { nodeEventsSet, nodeShapeMode } from './events/bindings.ts';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -57,9 +57,9 @@ interface EventEmitterConstructor {
  * local name: a bundle's top-level `EventEmitter` would make the bundler rename Node's own
  * `function EventEmitter` (`String(EventEmitter)` would read `function EventEmitter2`).
  */
-const NodeEventEmitter = /* @__PURE__ */ realmEmitter();
-function realmEmitter(): EventEmitterConstructor {
-  return realmNodeEvents().EventEmitter as EventEmitterConstructor;
+const NodeEventEmitter = /* @__PURE__ */ nodeEmitter();
+function nodeEmitter(): EventEmitterConstructor {
+  return nodeEventsSet().load('events') as EventEmitterConstructor;
 }
 /** An emitter instance (the type of `EventEmitter`, merged with the value under one local name). */
 type NodeEventEmitter = EventEmitterInstance;
@@ -68,7 +68,8 @@ export { NodeEventEmitter as EventEmitter };
 /** Node's `kEnhanceStackBeforeInspector` (generated `internal/errors`), read by the fatal report. */
 export const kEnhanceStackBeforeInspector: symbol = /* @__PURE__ */ enhanceSymbol();
 function enhanceSymbol(): symbol {
-  return realmNodeEvents().kEnhanceStackBeforeInspector;
+  return (nodeEventsSet().load('internal/errors') as { kEnhanceStackBeforeInspector: symbol })
+    .kEnhanceStackBeforeInspector;
 }
 
 type Store = Record<string | symbol, Listener | Listener[] | undefined>;
@@ -134,7 +135,7 @@ export function retireEventEmitterListeners(emitter: EventEmitterInstance): void
   state._events = { __proto__: null } as unknown as Store;
   state._eventsCount = 0;
   // Node's `this[kShapeMode] = false` (events.js `removeAllListeners`), the symbol by identity.
-  const key = realmShapeMode();
+  const key = nodeShapeMode();
   if (key !== undefined) (emitter as unknown as Record<symbol, boolean>)[key] = false;
 }
 

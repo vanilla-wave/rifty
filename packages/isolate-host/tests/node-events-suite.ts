@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import poisonAll from '../../../tools/node-parity-runner/cases/events/poison-all.case.ts';
 
 export const SUITE_DIR = fileURLToPath(new URL('./fixtures/node-events/', import.meta.url));
 
@@ -177,6 +178,7 @@ export const ROW_PROGRAMS = [
   'intrinsics-reached',
   'process-util-replaced',
   'inspect-intrinsics-replaced',
+  'max-listeners-emitter-types',
   'object-prototype-polluted',
   'inspect-proxy-past-depth',
 ] as const;
@@ -268,6 +270,9 @@ export interface DeclaredRow {
   /** The hosts it is declared on (default: every guest host; elsewhere it is not run). */
   readonly hosts?: readonly ('isolate' | 'browser')[];
 }
+/** Node v24.16.0's stdout of parity `events/poison-all`. */
+const POISON_ALL_NODE =
+  "all: new + on + emit: throws poisoned call\nall: once + removeListener: throws poisoned call\nall: EventEmitterAsyncResource: throws poisoned call\nall: addAbortListener: object\nall: setMaxListeners(n, EventTarget): 3\nall: getEventListeners: throws poisoned call\nall: events.on: throws poisoned call\nall: events.once: throws poisoned call\nall: unhandled error: throws poisoned call\nall: unhandled non-Error: throws poisoned call\nall: captured rejection: throws poisoned call\nall: invalid listener: throws poisoned call\nbut Node’s live reads: new + on + emit: 2\nbut Node’s live reads: once + removeListener: 0\nbut Node’s live reads: EventEmitterAsyncResource: function\nbut Node’s live reads: addAbortListener: object\nbut Node’s live reads: setMaxListeners(n, EventTarget): 3\nbut Node’s live reads: getEventListeners: 1\nbut Node’s live reads: events.on: function\nbut Node’s live reads: events.once: function\nbut Node’s live reads: unhandled error: throws boom\nbut Node’s live reads: unhandled non-Error: throws Unhandled error. ('str')\nbut Node’s live reads: captured rejection: poisoned then\nbut Node’s live reads: invalid listener: throws poisoned symbol\nwarnings \nunhandled rejections r,poisoned then\n";
 export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
   // The constructor names a MaxListeners warning prints (`[<Ctor>]`) of rifty's fs streams and
   // stdio (PR #482 review round 2, nit 4). Node's stdio class depends on the fd: the isolate's
@@ -333,5 +338,45 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     code: "const E = require('events');\nconst log = [];\nconst e = new E({ captureRejections: true });\ne.on('error', (err) => log.push('error:' + err));\ne.on('x', async () => { throw 'r'; });\ne.emit('x');\nlog.push('tick');\nlet p = Promise.resolve();\nfor (let i = 0; i < 4; i++) p = p.then(() => log.push('m' + i));\nsetTimeout(() => console.log(log.join(' ')), 5);\n",
     rifty: 'tick error:r m0 m1 m2 m3\n',
     node: 'tick m0 m1 m2 m3 error:r\n',
+  },
+  // What the five gated files (`pnpm check:primordials-only`) do not cover (PR #482 review round 3, S2):
+  // rifty's `AsyncResource#runInAsyncScope` and `process.nextTick`/`emitWarning` read intrinsics live.
+  'async-resource-emit-apply-replaced': {
+    owner: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (AsyncResource)',
+    code: "const { EventEmitterAsyncResource: R } = require('events');\nconst r = new R({ name: 'r' });\nconst saved = Function.prototype.apply;\nFunction.prototype.apply = function () { throw new Error('guest apply'); };\nlet out;\ntry { out = r.emit('x'); } catch (e) { out = 'throws ' + e.message; }\nFunction.prototype.apply = saved;\nconsole.log(out);\n",
+    rifty: 'throws guest apply\n',
+    node: 'false\n',
+  },
+  'max-listeners-push-replaced': {
+    owner: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (process.emitWarning, nextTick)',
+    code: "const EE = require('events');\nconst e = new EE().setMaxListeners(1);\ne.on('x', () => {});\nprocess.removeAllListeners('warning');\nprocess.on('warning', () => {});\nconst saved = Array.prototype.push;\nArray.prototype.push = () => { throw new Error('guest push'); };\nlet out = 'ok';\ntry { e.on('x', () => {}); } catch (x) { out = 'throws ' + x.message; }\nArray.prototype.push = saved;\nconsole.log(out);\n",
+    rifty: 'throws guest push\n',
+    node: 'ok\n',
+  },
+  // Isolate only: the SDK's outcome is the same (measured), the Workbench program exits 1, no output.
+  'captured-rejection-push-replaced': {
+    hosts: ['isolate'],
+    owner: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (process.nextTick)',
+    code: "const EE = require('events');\nconst e = new EE({ captureRejections: true });\nconst out = [];\nlet n = 0;\ne.on('error', (err) => { out[n++] = 'error ' + err.message; });\nprocess.on('uncaughtException', (err) => { out[n++] = 'uncaught ' + err.message; });\nprocess.on('unhandledRejection', (err) => { out[n++] = 'unhandled ' + err.message; });\ne.on('x', async () => { throw new Error('r'); });\nconst saved = Array.prototype.push;\ne.emit('x');\nArray.prototype.push = () => { throw new Error('guest push'); };\nsetTimeout(() => {}, 5);\nPromise.resolve().then(() => Promise.resolve()).then(() => {}).then(() => {}).then(() => { Array.prototype.push = saved; });\nsetTimeout(() => console.log(out.join('; ')), 20);\n",
+    rifty: 'unhandled guest push\n',
+    node: 'error r\n',
+  },
+  // The other way: Node's internal inspect reads `Array.prototype.includes` live, rifty's does not.
+  'max-listeners-includes-replaced': {
+    owner:
+      'runtime-js/post-guest-paths-use-replaceable-intrinsics (the util binding: rifty’s inspect)',
+    code: "const EE = require('events');\nconst e = new EE().setMaxListeners(1);\ne.on('x', () => {});\nprocess.emitWarning = () => {};\nconst saved = Array.prototype.includes;\nArray.prototype.includes = () => { throw new Error('guest includes'); };\nlet out = 'ok';\ntry { e.on('x', () => {}); } catch (x) { out = 'throws ' + x.message; }\nArray.prototype.includes = saved;\nconsole.log(out);\n",
+    rifty: 'ok\n',
+    node: 'throws guest includes\n',
+  },
+  // Parity `events/poison-all` on the isolate: every line Node's but the last (rejections made while
+  // every intrinsic throws reach no `unhandledRejection` there). Not run on the browser hosts.
+  'poison-all': {
+    hosts: ['isolate'],
+    owner:
+      'runtime-js/post-guest-paths-use-replaceable-intrinsics (the isolate’s unhandled-rejection tracking)',
+    code: poisonAll.nodeCliEval?.sequential[0]?.nodeArgv[1] as string,
+    rifty: POISON_ALL_NODE.replace('r,poisoned then', ''),
+    node: POISON_ALL_NODE,
   },
 };

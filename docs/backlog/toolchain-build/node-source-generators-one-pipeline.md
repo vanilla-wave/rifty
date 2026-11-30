@@ -44,7 +44,7 @@ challenge: 2026-11-26 — finding capture; no premise critic (README §Challenge
 Manager decision, 2026-11-29 (PR #482 review round 1, B1): unit E builds Node's own
 `lib/internal/per_context/primordials.js` (v24.16.0, sha256
 `6c9fc969aabdb7403f89eb44545a5aa0e90bec8385c71d4b2f70f54a0a8591f8`) as io's shared module
-`packages/io/src/primordials/`, one object per realm, evaluated before guest code; `node:events`'
+`packages/io/src/primordials/`, one object per io copy, evaluated before guest code; `node:events`'
 bindings take it, its hand-built `primordials.ts` goes; PR #471's stream core switches to it after
 #482 lands (an import change: same per-context wrapper shape). url-legacy, node-blob, node-encoding
 and the event-target unit keep their own primordials for now — one shared object per realm for all
