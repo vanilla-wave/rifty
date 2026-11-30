@@ -403,6 +403,15 @@ function lifecycleTarget(
 }
 
 /**
+ * The first fatal has ended the process for Node, and a drain-only host ends it with its drain. One
+ * with a control port ends it with a terminal alone, so a throw inside the first report (a throwing
+ * `stack` getter) is delivered there.
+ */
+function alreadyDead(exit: NodeProcessExitLike): boolean {
+  return exit.fatalStatus !== null && !exit.hasExitControl;
+}
+
+/**
  * Deliver an uncaught error: `uncaughtExceptionMonitor`, then `uncaughtException`
  * listeners. No listener → the fatal `'exit'` 1 and `unhandled` (the caller's
  * terminal path runs). A throwing listener → exit 7 without `'exit'`.
@@ -415,7 +424,7 @@ export function dispatchUncaughtException(
   if (isRiftyProcessExit(error)) return { kind: 'exited', signal: error };
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
-  if (active.exit.fatalStatus !== null) return HANDLED;
+  if (alreadyDead(active.exit)) return HANDLED;
   try {
     active.process.emit('uncaughtExceptionMonitor', error, origin);
     if (active.process.emit('uncaughtException', error, origin)) return HANDLED;
@@ -445,7 +454,7 @@ export function dispatchUnhandledRejection(
   if (isRiftyProcessExit(reason)) return { kind: 'exited', signal: reason };
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
-  if (active.exit.fatalStatus !== null) return HANDLED;
+  if (alreadyDead(active.exit)) return HANDLED;
   try {
     if (active.process.emit('unhandledRejection', reason, promise)) return HANDLED;
   } catch (thrown) {
