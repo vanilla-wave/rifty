@@ -204,7 +204,9 @@ controllers dropped, GC, then removed or (`once`) fired, GC; callbacks alive on 
 On 148 every cell is 0–1: the host keeps the signal, which masks the path. 109–147 not run. Reach: in
 C any guest `{signal}` listener on a long-lived target. In Cl and Cs only resist + `{signal}` on one
 registration; the reviewer read the core and every `resistingOnceOptions()` caller and found none that
-passes `signal`, so shipped code does not reach it there (by reading); a guest that copies the symbols can.
+passes `signal`, so shipped code does not reach it there (by reading; the callers: `events.ts:37,108,117`,
+`io/src/streams/readable.ts:1391,1501`, the options object `io/src/node-event-target-symbols.ts`, which has
+no `signal`); a guest that copies the symbols can.
 
 (b) **Empty per-type buckets are never deleted.** `drop()` splices the type's array and leaves it and
 its key on the target's map; Node deletes the type on `removeEventListener` (its source). 100 types
@@ -219,10 +221,13 @@ Cs, 148 and 108 (`signal-target148`, `signal-target108`; the counter sees the pa
 | rifty's `events.once(target, name)`, fired | +2490 | +82 | **+1512** | **+1501** | +82 | `rv4` |
 | the same with `{signal}`, aborted | +182 | +18 | **+1044** | **+1046** | **+574** | `rv4` |
 
-About 50–77 B per event name for the target's life (108, plain add + remove: C +1401, today +134).
+53–77 B per event name for the target's life, from the rows that isolate this path (the first three;
+108, plain add + remove: C +1401, today +134).
 **Cl reaches this through shipped code**: `runtime-js/src/builtins/events.ts:108` passes the symbols for
 any event name on an `EventTarget`. In fairness, Node itself keeps more in the two fired rows (+2490,
-+2503). Cs's +574 in the last row: cause not isolated.
++2503). The last row does not isolate the path: Cs, which does not patch that target, reads +574 there
+from a cause not isolated, and Cl and C patch the signals too, so part of their +1046 and +1044 may be
+that same cause.
 
 ## (C): what the patch must do, what it costs
 
@@ -371,7 +376,8 @@ unless named). Every row here is `today` = host behaviour; D's line (Df's where 
   `toString` tag, ctor name, `throwIfAborted`, `srcElement`, `returnValue`.
 - unchanged by D (rifty gaps, not this unit's): `util.inspect(signal)` `AbortSignal {}` (rifty's
   inspect reads no `inspect.custom`, ADR-0579), `timers/promises` rejecting with the reason
-  (`runtime-js/signal-apis-as-node`), `Readable.fromWeb` `signal` a NotImplementedError.
+  (`runtime-js/signal-apis-as-node`). Not this list: `Readable.fromWeb`'s `signal` is a
+  `NotImplementedError` today and Node's (`ABORT_ERR`) under every variant, it is the core's.
 - not measured: `navigator.locks`/`IndexedDB`/`WebTransport`/`EventSource` with `{signal}`; Node
   classes installed after rifty modules captured host ones; a library's `instanceof AbortSignal`
   against a host signal it gets from a host API; D's other boundaries were read, not re-run, by the
@@ -404,9 +410,10 @@ not a product cost.
 
 The ranges below are an **earlier prototype's** (before outside round 2's fixes), three repetitions. The
 final one was not re-timed under the lock (no quiet window). Its records do hold one unlocked run
-(`results/runs.jsonl`, 148 COI, 1-min load 3.5–6): over A, plain add + remove, page / worker, C ×3.5 /
+(`results/runs.jsonl`, 148 COI, 1-min load 3.5–8.3; A, the denominator, ran at the higher load, 8.25
+page and 7.51 worker, which pulls every ratio down): over A, plain add + remove, page / worker, C ×3.5 /
 ×2.3, Cl ×1.7 / ×1.0, Cs ×1.5 / ×1.1; page DOM C ×4.1, Cl ×1.8, Cs ×1.1. They are not used for the
-ranges because they are a single run each; note that C's are below the ranges stated. Time per
+ranges because they are a single run each; C's are below the ranges stated, for which A's load is a possible reason. Time per
 operation on the earlier one (`bench.cjs`, median of 5 × 20000, ns; `results/bench-{1,2,3}.jsonl`: three
 repetitions, Chromium 148 COI, under `flock -w 900` — whether each held the lock was not recorded —
 at load average 13.9–25.3 from other work). As a ratio to A, the range over the three runs; A itself
@@ -444,7 +451,7 @@ JS `EventTarget` is faster than the host's for guest-made targets and leaves DOM
   shutdown signal passed to every `reduce` — grows ~1.5 KiB per call that is never returned (A, B:
   +15 MiB per 10000, after GC); a long-running process runs out of memory. Node, C, Cl, Cs, D: flat.
 - the open holding paths: a long-lived emitter-like `EventTarget` that sees a new event name per
-  request (`events.once(target, 'reply-' + id)`) keeps about 50–77 B per name under C and Cl; under C a
+  request (`events.once(target, 'reply-' + id)`) keeps 53–77 B per name under C and Cl; under C a
   long-lived target whose `{signal}` listeners outlive their signals keeps those listeners (108).
 - `m10` `finished`: no retention after GC in any variant.
 - rifty's `events.addAbortListener`/`once`: same program kind as `m9`: the cleanup registered
@@ -453,9 +460,12 @@ JS `EventTarget` is faster than the host's for guest-made targets and leaves DOM
   `events.addAbortListener` (rare) runs it twice.
 - D's boundaries: without Df's bridge, any program that calls `fetch` (every HTTP client, npm-style
   tooling) fails on every request; with it, `fetch` works. Either way, code that passes a signal or
-  an `Event` to a browser API (a `MessagePort`/`BroadcastChannel`/`WebSocket` listener with
-  `{signal}`, `pipeTo({signal})`, `dispatchEvent` on a host target) gets a `TypeError` where Node
-  and today work.
+  an `Event` to a browser API gets a `TypeError` where Node and today work: a `MessagePort` or
+  `BroadcastChannel` listener with `{signal}`, `dispatchEvent(new Event)` on a `MessagePort`,
+  `pipeTo({signal})` (Node and today: `AbortError`). On the global both throw only against today (Node
+  has neither method there); a `WebSocket` listener with `{signal}` has no row: not measured. And,
+  silently, code that asks `x instanceof EventTarget` of a port, channel or `Worker`, or `e instanceof
+  Event` of an event they or a `WebSocket` deliver, gets `false`.
 
 ## Candidates as trade-offs
 
@@ -483,19 +493,31 @@ JS `EventTarget` is faster than the host's for guest-made targets and leaves DOM
   classes as the isolate. Programs: every core row = Node, `map` on 108 included, and Node's
   EventTarget semantics for guest-made targets; but every `fetch` fails, and every browser API taking
   a signal or an event breaks (boundaries above), including Node-working code on `MessagePort`/
-  `BroadcastChannel`. Upkeep: a bridge per boundary.
+  `BroadcastChannel`; and silently, host targets stop being `instanceof EventTarget` and host events
+  `instanceof Event` (ports, channels, `Worker`, `WebSocket`). Upkeep: a bridge per boundary.
 - (Df): D + 357 B at rifty's `fetch`: `fetch` = Node on 148, its abort reason included; on 108 the
   in-flight abort reason is the host's, not the given one (as in every variant that keeps the host's
-  signals). The direct browser-API boundaries stay broken (`TypeError` where Node and today work)
-  until each gets a host-prototype bridge — C's kind of patch, on more prototypes.
+  signals). D's other boundaries stay: the `TypeError`s on `MessagePort`/`BroadcastChannel`
+  `addEventListener({signal})`, on a port's `dispatchEvent(new Event)` and on `pipeTo({signal})` (Node
+  and today work, `pipeTo` by rejecting `AbortError`), and the silent `instanceof` differences — until
+  each gets a host-prototype bridge, C's kind of patch, on more prototypes.
 
 What the user chooses between, now:
-1. **A patch family (C, Cl, Cs)**: every measured core and events row is Node's (`map` on 108 aside), no
-   browser API breaks. Its retention never came to hold: ten defects in five rounds, two open. It is
+1. **A patch family (C, Cl, Cs)**: every measured core row (`m9`, `m10`) is Node's (`map` on 108 aside)
+   and every events row but the double call under Cl and Cs; no `bound.cjs` row moves from today's
+   except `Readable.fromWeb`'s `signal`, which becomes Node's (the core's). Its retention never came to hold: ten defects in five rounds, two open. It is
    also four engine facts as CI rows for good, and code written by hand against Chromium's dispatch.
 2. **Node's own classes with declared boundaries (D, Df)**: every core row is Node's, `map` on 108
    included, no prototype patch and none of those defects; +45 KB raw / +15.7 KB gzip, and calls that
-   work today throw. Per call, from the records (`bound.cjs`, D and Df alike unless said):
+   work today throw or, silently, answer differently.
+   Silent (`bound.cjs`, D and Df, 148 and 108; Node and today `true` unless said) — these weigh more than
+   the throws: nothing reports them, a program takes the wrong branch:
+   - `port instanceof EventTarget` and `bc instanceof EventTarget` → `false`;
+   - `worker instanceof EventTarget` → `false` (today `true`; Node has no global `Worker`); the global
+     (today `true`; Node `false` too); a page's `document.body` and `XMLHttpRequest` (148 page) → `false`;
+   - `event instanceof Event` → `false` for a port's `MessageEvent`, a `WebSocket` `error` event and a
+     `Worker`'s message (the last: Node has no global `Worker`).
+   Throwing, per call, from the records (`bound.cjs`, D and Df alike unless said):
    - `MessagePort` and `BroadcastChannel` `addEventListener(…, {signal})`: Node and today `ok`; `TypeError`;
    - `dispatchEvent(new Event)` on a `MessagePort`: Node and today dispatch; `TypeError`. On the global:
      today dispatches, Node throws (its global has no `dispatchEvent`);
@@ -504,16 +526,24 @@ What the user chooses between, now:
    - a host `MessageEvent` dispatched on a guest `EventTarget`: Node and today deliver it;
      `ERR_INVALID_ARG_TYPE`;
    - `fetch`: fails on every call under D; works under Df (on 108 an in-flight reason is lost, as today).
-     Df's bridge adds an `abort` listener to the guest's signal per `fetch` and never removes it: by
-     reading it keeps one host controller per request for the signal's life; not measured.
-   Except on the global, these are calls Node performs and rifty delivers today; replacing them with a
-   throw is what `AGENTS.md` §Fidelity («no throw for working behavior») rules out, so
-   declaring them needs the user. Bridging them instead means a host-prototype patch again.
+     Retention of Df's bridge: one `abort` listener per `fetch`, on the request's own signal, not on the
+     guest's (`network.ts:152-155` takes `requestObject.signal`; undici's `Request` makes its own
+     controller, held from the guest's signal by `WeakRef` and cleared by a `FinalizationRegistry`,
+     `fetch/generated/classes.js`), so it can go with the request. The outside reviewer's check, theirs
+     (round 4): Node v24.16.0, real `Request`, the bridge's listener verbatim, 1000 requests on one kept
+     guest signal, 5 forced GCs, 3 runs — listeners on the guest's signal 1000 before GC, 0 after;
+     bridge controllers alive 0. Not measured in a browser. (An earlier version of this item said the
+     opposite, read from the bridge alone and wrong.)
+   Except on the global, the throwing calls are ones Node performs and rifty delivers today; replacing
+   them with a throw is what `AGENTS.md` §Fidelity («No throw for working behavior») rules out, so
+   declaring them — and the silent ones — needs the user. Bridging them instead means a host-prototype patch again.
 3. **No patch and no new classes (A, B, or no Node core on browser hosts)**: no mechanism to keep, and
-   A hangs `pipeline`/`finished`/`addAbortSignal` after a stopping listener (a hang is not a declarable
-   outcome) and keeps 10000 `reduce` listeners; B fixes the hangs on 148 only, reorders `m10`, leaks as
+   A, after a stopping listener, hangs `pipeline` and `finished` (a hang is not a declarable outcome) and
+   leaves the stream not destroyed in `addAbortSignal`, and keeps 10000 `reduce` listeners; B fixes these
+   three on 148 only, reorders `m10`, leaks as
    A, and is A on 108. Leaving today's hand-written streams keeps today's rows: `promises.pipeline` with
-   a signal throws on every call, `finished` and `map` hang after a stopping listener.
+   a signal throws on every call, and after a stopping listener `finished` and `map({signal})` hang and
+   `addAbortSignal` leaves the stream not destroyed.
 
 Recommendation (agent's, not a decision), **moved from (Cl) to (Cs) within the patch family**, with low
 confidence in the family itself. Cs and Cl give the same measured core and events rows. Cs patches the
@@ -526,13 +556,14 @@ is reached only on signal targets. What Cs gives up: code that patches
 or wraps `EventTarget.prototype.addEventListener` (instrumentation, zone.js style) no longer sees
 signal registrations (1 of 2 adds), a replacement there no longer reaches them,
 `EventTarget.prototype.addEventListener.call(signal, …)` loses the resist, `AbortSignal.prototype` grows
-own methods, and Node's symbols do nothing on a plain `EventTarget` (so `events.once` there resists
-under Cl and not under Cs: by reading, not measured). Both call a function twice that was registered
-plainly and through `events.addAbortListener` (today and Node: once). Cs's lifetime evidence is also the
+own methods, and Node's symbols do nothing on a plain `EventTarget` (`et.cjs`); so `events.once` on one
+would resist under Cl and not under Cs: by reading (`events.ts:108` passes the symbols to the target;
+`c-patch.ts:322-324` patches `AbortSignal.prototype` only), not measured. Both call a function twice that was registered
+plainly and through `events.addAbortListener` (today and Node: once; `events.cjs`). Cs's lifetime evidence is also the
 thinner one (mutants 2 of 6). It would move: to Cl if guest instrumentation of `EventTarget.prototype`
 matters; to C if the double call or the stopping listener's rest does; to Df if the user accepts the
-declared `TypeError`s above and 45 KB: of the choices that make the core rows Node's, D and Df alone
-carry no hand-written listener bookkeeping (Df's bridge listener aside). Weak where:
+declared `TypeError`s **and the `instanceof` differences** above and 45 KB: of the choices that make
+the core rows Node's, D and Df alone carry no hand-written listener bookkeeping. Weak where:
 - two rows differ from Node by construction: the stopping listener's rest after the rescue (B3's
   class, narrower), and the double registration of one function added plainly and with the symbols;
   C closes both at the price of wrapping every listener in the realm;
