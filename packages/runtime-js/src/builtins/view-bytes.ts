@@ -74,6 +74,9 @@ export function jsViewBytes(view: ArrayBufferView): Uint8Array {
   return new U8(view.buffer, view.byteOffset, view.byteLength);
 }
 
+/** A `Uint8Array`'s byte length (a replaced prototype getter unseen). */
+export const byteLengthOf = (bytes: Uint8Array): number => read(taByteLength, bytes) as number;
+
 /** A copy the caller owns (the constructor as at load: no species, no patched `slice`). */
 export function copyBytes(bytes: Uint8Array): Uint8Array {
   return new U8(bytes);
