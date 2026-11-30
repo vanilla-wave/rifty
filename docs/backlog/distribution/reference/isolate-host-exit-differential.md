@@ -38,23 +38,36 @@ differential pins that rifty keeps the bytes.
 `settled:<held|bare>:<compile|instantiate>/<continuation>`: a promise a host task settles before the exit, its continuation
 throwing, rejecting, or caught by an `unhandledRejection` listener (10 continuations).
 
-**Summary (round 5):** per-sink blockers — a sink `main` has as Node and the build does not.
+**Round 6** added three generated families, `[e]` only where a lane adds nothing. `site:<place>/<file>:<class>`: every gated
+site of `tools/checks/deferral-sites.mjs` × its argument classes (valid; invalid in a `try` that sets `exitCode`; a synchronous
+answer; options with getters) in an `'exit'` listener (both lanes), one that cleared `_exiting`, after an `await` in one, and at
+`exit()`; a site without cells or a reason is red in `check:deferrals`. `stream:<exit|cleared>:<state>/<action>`: 20 states of a
+`Readable` × 21 actions in the listener. `late:*`: a second uncaught error after a first (throw, tick, timer, microtask, stream
+data; `exitCode` 0 / 7), and `Error.prepareStackTrace` hooks that set, exit or throw.
 
-| family | cells | `main` = Node | head = Node | blockers |
-|---|---|---|---|---|
-| place × action | 500 | 292 | 404 | 0 |
-| swap | 132 | 72 | 122 | 0 |
-| task | 900 | 430 | 756 | 0 |
-| settled | 80 | 56 | 80 | 0 |
-| poison / terminal | 394 | 284 | 357 | 0 |
-| all | 2006 | 1134 | 1719 | 0 |
+**Summary (round 6):** per-sink blockers — a sink `main` has as Node and the build does not. RED = the same cells on the
+head before the round (`94457ab44`). `main` `769fb0d08` (PR #496 and the docs PRs after it change no source).
+
+| family | cells | `main` = Node | RED head = Node | RED blocker cells | head = Node | blockers | pins |
+|---|---|---|---|---|---|---|---|
+| place × action | 500 | 292 | 404 | 0 | 404 | 0 | 96 |
+| swap | 132 | 72 | 122 | 0 | 122 | 0 | 10 |
+| task | 900 | 430 | 756 | 0 | 756 | 0 | 144 |
+| settled | 80 | 56 | 80 | 0 | 80 | 0 | 0 |
+| site | 430 | 207 | 294 of 415 | 64 | 425 | 0 | 5 |
+| stream | 840 | 443 | 593 | 40 | 669 | 0 | 171 |
+| late | 340 | 290 | 282 | 20 | 314 | 0 | 26 |
+| poison / terminal | 394 | 284 | 357 | 0 | 357 | 0 | 37 |
+| all | 3616 | 2074 | 2888 of 3601 | 124 | 3127 | 0 | 489 |
 
 Before the round the guard saw nothing of this: on `cac356d64`, against `main` `9a49aba1c` and the 1926 cells without
 `settled`, 1229 = Node and 531 per-sink blockers (395 `task`, 136 `poison / terminal`).
 
 Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
-`#<process>`), and a `task` cell repeats one API across 12 places. 287 cells differ from Node at head, each pinned exactly
-with an owner (`exit-differential.test.ts`); 221 of them, `beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*`, are left out below.
+`#<process>`), and a `task` cell repeats one API across 12 places. 489 cells differ from Node at head, each pinned exactly
+with an owner (`exit-differential.test.ts`); 392 of them are left out below (`exit-differential-pins.json` has them): `beforeExit/*` (never
+emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 171 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
+`read()` emits no `'data'`, no `'close'` after `'end'`, …).
 
 Earlier rounds: 452 cells `main` 266, head 350 (round 3); 632 cells `main` 364, head 512 (round 4) — 0 blockers each, inside
 what those cells looked at.
@@ -129,3 +142,34 @@ Cells where head is not Node's (values `exit code` `stdout` `stderr` `files`; �
 | `poison:rejection/push [e]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
 | `poison:rejection/push [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Uncaught exception⏎⏎Node.js v⏎ |
 | `poison:rejection/functionCall [file]` | 1 "" Error: boom⏎⏎Node.js v⏎ | = head | 1 "" Error: fc⏎⏎Node.js v⏎ |
+| `site:exit/null-net-stubs:lookupUncaught [e]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The "callback" argument must be of type function. Received undefined | 1 "" TypeError: callback is not a function | 1 "" TypeError: The "callback" argument must be of type function. Received undefined |
+| `site:exit/null-net-stubs:lookupUncaught [file]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The "callback" argument must be of type function. Received undefined files {"q": "q"} | 1 "" TypeError: callback is not a function files {"q": "q"} | 1 "" TypeError: The "callback" argument must be of type function. Received undefined files {"q": "q"} |
+| `site:cleared/null-net-stubs:lookupUncaught [e]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The "callback" argument must be of type function. Received undefined | 1 "" TypeError: callback is not a function | 1 "" TypeError: The "callback" argument must be of type function. Received undefined |
+| `site:awaited/null-net-stubs:lookupUncaught [e]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The "callback" argument must be of type function. Received undefined | 0 "" | 1 "" TypeError: The "callback" argument must be of type function. Received undefined |
+| `site:explicit/null-net-stubs:lookupUncaught [e]` | 0 "" TypeError [ERR_INVALID_ARG_TYPE]: The "callback" argument must be of type function. Received undefined | 1 "" TypeError: callback is not a function | 0 "" TypeError: The "callback" argument must be of type function. Received undefined |
+| `late:throws/tick:throw:0 [file]` | 1 "" Error: boom | = head | 1 "" Error: late |
+| `late:throws/tick:throw:7 [file]` | 1 "" Error: boom | = head | 1 "" Error: late |
+| `late:throws/microtask:throw:0 [file]` | 1 "" Error: boom | = head | 1 "" Error: late |
+| `late:throws/microtask:throw:7 [file]` | 1 "" Error: boom | = head | 1 "" Error: late |
+| `late:throws/data:throw:0 [file]` | 1 "" Error: boom | = head | 1 "" Error: late |
+| `late:throws/data:throw:7 [file]` | 1 "" Error: boom | = head | 1 "" Error: late |
+| `late:throws/tickData:throw:0 [file]` | 1 "" Error: boom | = head | 1 "" Error: late |
+| `late:throws/tickData:throw:7 [file]` | 1 "" Error: boom | = head | 1 "" Error: late |
+| `late:hook:sets/throws [e]` | 1 "" Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets/timer [e]` | 0 "" [Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets/rejects [e]` | 0 "" [Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets/rejects [file]` | 0 "" [Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets/tick [e]` | 0 "" [Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets/listener [e]` | 1 "" Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets7/throws [e]` | 1 "" Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets7/timer [e]` | 7 "" [Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets7/rejects [e]` | 7 "" [Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets7/rejects [file]` | 7 "" [Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets7/tick [e]` | 7 "" [Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:sets7/listener [e]` | 1 "" Error: boom]⏎⏎Node.js v⏎ | = head | 1 "" [Error: boom]⏎⏎Node.js v⏎ |
+| `late:hook:exits/throws [file]` | 6 "" | 1 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ | 6 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ |
+| `late:hook:exits/timer [file]` | 6 "" | = head | 6 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ |
+| `late:hook:exits/tick [file]` | 6 "" | = head | 6 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ |
+| `late:hook:exits/listener [file]` | 6 "" | 1 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ | 6 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ |
+| `late:hook:throws/rejects [e]` | 1 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ | = head | 1 "" Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ |
+| `late:hook:throws/rejects [file]` | 1 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ | = head | 1 "" Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ |

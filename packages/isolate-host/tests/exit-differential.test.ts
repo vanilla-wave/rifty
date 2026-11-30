@@ -1,5 +1,5 @@
 /**
- * The exit differential (PR #486 review rounds 2–4): every cell of `exit-differential-cells.ts`
+ * The exit differential (PR #486 review rounds 2–6): every cell of `exit-differential-cells.ts`
  * in both lanes — `runCode` against `node -e`, a sandbox's `exec` (and the files it leaves)
  * against `node <file>` — equals live Node, or equals its pin exactly
  * (`exit-differential-pins.json`: `main`'s output, or — `main: 'differs'` — this host's,
@@ -28,10 +28,21 @@ const POISONED_REPORT =
 const OPEN_TIMER =
   "a write stream's open is a host timer, Node's a tick: at top level after process._exiting = true Node never opens it (main the same)";
 
+const STREAM_CORE =
+  "io's hand-written Readable is not Node's: no unshift, read() emits no 'data', no autoDestroy 'close' after 'end', a push after EOF is no destroy, … (backlog/runtime-js/stream-core-node-sources)";
+const LABEL =
+  "rifty's Node error has no `[ERR_X]` label in its report (backlog/runtime-js/node-error-code-label)";
+const HOOK =
+  "a guest Error.prepareStackTrace runs at a fatal's report where Node does not run it, or not where Node does (backlog/runtime-js/fatal-report-prepare-stack-trace-moment)";
+
 /** Why a pinned cell is not Node's. */
 function owner(key: string): string | undefined {
   const [cell = '', lane = ''] = key.split(' ');
   const [place = '', action = ''] = cell.split('/');
+  if (place.startsWith('stream:')) return STREAM_CORE;
+  if (action === 'null-net-stubs:lookupUncaught') return LABEL;
+  if (place.startsWith('late:hook:')) return HOOK;
+  if (place.startsWith('late:')) return QUEUED_AT_FATAL;
   if (place.startsWith('swap') && action === 'exit') return INTRINSICS;
   if (place.startsWith('poison:')) return POISONED_REPORT;
   if (place === 'flagged' && action.startsWith('task:writeStreamFinish')) return OPEN_TIMER;

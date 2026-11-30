@@ -12,6 +12,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { Socket } from 'node:net';
+import { setFlagsFromString } from 'node:v8';
 import {
   IMPORT_GAP,
   NATURAL_EXIT,
@@ -33,6 +34,11 @@ import {
   rssCeilingBytes,
 } from '../protocol.ts';
 import { OutputBudget, importGapError } from './bridge.ts';
+
+// A young GC V8 posts as a task runs before isolated-vm reads its weak rejection records, taking a
+// promise nobody holds (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`). One an
+// allocation triggers still may; not a spawn argument, which a Node without the flag would die on.
+setFlagsFromString('--no-minor-gc-task');
 
 const channel = new Socket({ fd: FRAME_CHANNEL_FD, readable: false, writable: true });
 const die = (): never => process.kill(process.pid, 'SIGKILL') as never;

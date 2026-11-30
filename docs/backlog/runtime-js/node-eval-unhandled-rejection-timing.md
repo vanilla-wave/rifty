@@ -40,6 +40,12 @@ callbacks, 1 immediate (`runCode` 10/10, sandbox 8/8): the late report lets one 
 `Promise.reject(new Error('x')); setImmediate(() => console.log('imm')); setTimeout(() => console.log('timer'), 0)`
 — Node stdout `""`, exit 1 (20/20); isolate `runCode` / `exec` `imm`, `timer`, exit 1 (5/5).
 
+2026-11-30 (PR #486 round 6 review, linux-x64, isolate): a report that comes after the drain ended has Node's text but not
+Node's status once `exitCode` is in play, as on `main`: `process.exitCode = 0` before `WebAssembly.compile(<invalid>)`
+exits 0 in 125 of 482 runs under load (`main` 124 of 514; the one miss on an idle machine, in 80 runs, was
+`WebAssembly.instantiate(<invalid>)`), before `compile(bytes).then(() => { throw … })` in 20 of 20 per lane, and an `'exit'` listener `(c) => { process.exitCode = c }`
+or `(c) => process.exit(c)` in 10 of 10 per lane (Node 1). Reason: the drain's `'exit'` ran first, with 0. Compat isolate-host.md «Async WebAssembly» ⚠️.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
