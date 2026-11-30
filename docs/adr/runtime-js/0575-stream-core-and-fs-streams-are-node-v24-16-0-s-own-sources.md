@@ -213,8 +213,10 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    core for an open-ended time. 8a and 8b merge only once 8c's PR is open and its CI differential is
    green.
    Correction 2026-11-30 (the manager): 8b merged ahead, as PR #496 — it is tests only and adds no
-   core, so both sentences above still hold for the core (8a and 8c stay adjacent, 8a waits for 8c's
-   PR); reason and what it means for the rows: the goal's map, §Units «Merge order».
+   core. «Three adjacent PRs» and «8a and 8b merge only once…» no longer hold for 8b; «no `main`
+   ever runs two cores, and none holds an unwired core for an open-ended time» stands (8a and 8c stay
+   adjacent, 8a waits for 8c's PR). Reason and what it means for the rows: the goal's map, §Items,
+   the paragraph «Merge order».
    - 8a: generator, vendored sources and bindings, not wired. `check:arch` has no product importer,
      every bundle artifact gains 0 B, and a CI differential checks Node's bindings = rifty's over the
      rows `results/ownership.txt` gives to the core. Rows of later units stay pinned RED with their

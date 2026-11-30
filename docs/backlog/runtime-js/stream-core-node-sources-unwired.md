@@ -27,7 +27,7 @@ Acceptance: a CI test runs the verbatim core on Node's bindings and on rifty's o
 RED with their owner. `zlib-diff` is not here: it is zlib unit 3's entry criterion, after 8c.
 
 Merge order: 8a merges once 8c's PR is open with its differential green. 8b is on main already
-(PR #496, 2026-11-30; the manager's change, map §Units and ADR-0575 §7's correction).
+(PR #496, 2026-11-30; the manager's change, the goal's map §Items «Merge order» and ADR-0575 §7's correction).
 
 ## Open findings (review round 4)
 
