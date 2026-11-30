@@ -45,6 +45,42 @@ routes the option through `setEncoding`. Node's `ReadableState` sets `encoding =
 
 nextTick order (2026-11-29): the core schedules through `process.nextTick`, whose order against promise jobs differs from Node's on every host; this unit is not blocked — its stream rows that show it are pinned to `runtime-js/next-tick-order-as-node`. Owed at this unit's close (that item's Decisions, the user's answer of 2026-11-29): whether the goal's carrier programs (as far as they run at this unit's close; the rest with 9r/9w) and the office libraries observe the difference once the core is wired — reported to the user, who then takes that item's questions 1–2.
 
+## What 8b leaves this unit (PR #496; rows: `reference/stream-core-consumer-guard-rows/README.md`)
+
+- **Guards.** A row with no key in `CONSUMER_PINS.<host>` (`packages/isolate-host/tests/stream-consumer-pins.ts`)
+  equals Node today: this unit changes no guard. A guard may not become a pin without an owner line in review.
+- **Pins that flip here.** Every pin owned by `runtime-js/stream-core-node-sources` (21 in-process, 9 isolate,
+  34 Workbench, 32 SDK keys): Node's value is beside them in `CONSUMER_NODE`. They are: the callback
+  arguments of `pipeline`/`finished` (`args=1 null` → `args=2 …`, `args=0`); no `'close'` after
+  `'end'`/`'finish'` (`autoDestroy`); `instanceof Stream` false; error codes of a write after end or destroy;
+  `pipeline`/`finished` refusing web streams; `finished(s, cb)` whose Promise also rejects — the call shapes
+  that hit it: `finished(webReadable, cb)` (`TypeError: stream.on is not a function`, unhandled) and
+  `finished(stream, cb)` followed by `stream.destroy(err)`.
+- **Pins that stay**, each with its owner beside it: the items named there, and the declared ones — how far a
+  sender runs ahead of a paused reader (Node's kernel socket buffers; `count` is masked on Node's side),
+  `process.stdin`'s pull APIs, no-COI `worker_threads.Worker` and `execSync`, the isolate's ceilings
+  (ADR-0557), and in-process the missing `'exit'` event (`toolchain-build/parity-seeded-process-emits-no-exit`).
+- **In-process skips** (`tools/node-parity-runner/cases/stream/consumer-guards.test.ts`): `g-child-stdio`,
+  `g-http`, `g-net-server` (`toolchain-build/parity-in-realm-drain-cap-no-declared-bound`), `g-gzip-alone`
+  (`runtime-js/zlib-gzip-stream-lost-output-at-exit`). C1's same-realm `node` child has no stdio row anywhere.
+- **The rows' mutation table** (`reference/stream-core-consumer-guard-rows/`) swaps today's `packages/io/src/streams`:
+  with that directory gone those swaps no longer apply.
+
+Route B measured (`route-b-s5-consumers.txt`): `finished(req.socket)` throws `ERR_INVALID_ARG_TYPE`
+where today and Node accept; a source piped into an unread `ServerResponse` reads 2001 chunks (Node
+56–96, today 8); the `pipeline(src, res)` callback gets `args=1` today, Node's `args=2`, and route B
+once ordered it after the response. Node's core accepts a plain `EventEmitter` with `write`/`on`
+(`ClientRequest`, `ServerResponse`, `process.stdout`, the upgrade sockets) and throws only without
+`write`/`pipe` (`PortRegistrySocket`); there a regression is a callback that never fires (`TIMEOUT`),
+fires early, or a warning (review probe: more than 10 `'close'` listeners, `MaxListenersExceededWarning`).
+
+Which row goes red for each (by mutant): `finished(req.socket)` throwing → `g-http` `req.socket` `finished`;
+2001 reads → `g-http` unread-response row (`1<=reads<=700`); the `pipeline(src, res)` callback after the
+response or with other arguments → its `g-http` row; `ClientRequest`, `ServerResponse`, upgrade/`net` sockets
+accepted but never finishing → their `finished` rows (`TIMEOUT`); `process.stdout`/`stderr` called back while
+open, or not on 'finish' → their `finished` rows; a readline interface that keeps its input listeners → its
+listener counts. A `warning:` key (more than 10 listeners of one event) has no mutant.
+
 ## Open findings (review round 4)
 
 Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); owner = this unit. They close when the unit is taken into work, by its own contract and review.

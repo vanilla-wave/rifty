@@ -78,6 +78,7 @@ import type {
   PhysicalStdioDeliveryFault,
   RunInRiftyOptions,
 } from './run-in-rifty-options.ts';
+import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
 import { type ParityCase, type ResolvedNodeCliEvalInvocation, caseCwd } from './types.ts';
 
 export type {
@@ -484,7 +485,7 @@ function installSeededProcessMode(
       cwd,
       stdio: {
         stdout: {
-          write: (bytes) => stdout.port1.postMessage(bytes),
+          write: (bytes) => stdout.port1.postMessage(tapStdout(bytes)),
         },
         stderr: {
           write: (bytes) => stderr.port1.postMessage(bytes),
@@ -1851,12 +1852,12 @@ export async function runInRiftyInCurrentRealm(
     const writeStdout = (...args: unknown[]) => {
       const text = `${formatArgs(args)}\n`;
       if (seededProcess) seededProcess.writeConsoleStdout(text);
-      else captured.push(text);
+      else captured.push(tapStdoutText(text));
     };
     const writeStderr = (...args: unknown[]) => {
       const text = `${formatArgs(args)}\n`;
       if (seededProcess) seededProcess.writeConsoleStderr(text);
-      else captured.push(text);
+      else captured.push(tapStdoutText(text));
     };
     const original = {
       log: console.log,
@@ -1963,8 +1964,7 @@ function runInDisposableWorker(
   physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault,
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
-    const worker = new Worker(new URL('./run-in-rifty-worker.ts', import.meta.url), {
-      execArgv: ['--import', 'tsx'],
+    const worker = runInRiftyWorker(new URL('./run-in-rifty-worker.ts', import.meta.url), {
       workerData: {
         testCase,
         stdinTimeoutMs,
