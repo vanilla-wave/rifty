@@ -2,7 +2,9 @@
  * node:events unit E (ADR-0580; PR #482 review rounds 3–4), parity max-listeners-emitter-types: the
  * MaxListeners warning names an emitter as Node for the forms listed here (Node's `getConstructorName`
  * rule without its `wellKnownPrototypes` shortcut, `emitterName` in io's `events/bindings.ts`); adding a listener throws only where Node does. The
- * forms Node prints otherwise are declared (`node-events-suite.ts` `max-listeners-emitter-forms`).
+ * forms Node prints otherwise are declared (`node-events-suite.ts` `max-listeners-emitter-forms`; among them a bound function
+ * as a `constructor`: the instance check reads `ctor.prototype`, so a bound plain function never matches and
+ * a bound class can match falsely).
  * `node-cli-eval`: the guest's `process` is rifty's. Node v24.16.0's stdout.
  */
 import type { NodeCliEvalInvocation, ParityCase } from '../../src/types.ts';

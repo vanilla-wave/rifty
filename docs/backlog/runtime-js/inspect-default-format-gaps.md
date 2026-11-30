@@ -65,7 +65,9 @@ RegExp `/x/` / `[RegExp]`; Map, Set, Promise subclasses `[M2 [Map]]` / `[M2]`; B
 `[Object: null prototype]`; RegExp subclass `R2 /x/` / `[R2]`; `EventTarget`, `Event` instances (isolate,
 Node's `inspect.custom`) / `[EventTarget]`, `[Event]`; an emitter whose chain ends without a constructor
 `[EventEmitter <Complex prototype>]` (V8's name) / `[Object <Complex prototype>]`; a bound
-function as the emitter's own `constructor` `[bound EventEmitter]` / `[EventEmitter]`; a Proxy that is its own
+function as own `constructor` `[bound EventEmitter]` / `[EventEmitter]`, as `F.prototype.constructor`
+`[bound F]` / `[EventEmitter]`, another class bound as own `constructor` `[L]` / `[bound K]` (a bound class
+as its own `K.prototype.constructor`: both `[bound K]`); a Proxy that is its own
 prototype or never ends `[K]` / `[Object]` (after 1000 prototypes); a throwing `name.toString()` or
 throwing `static get name`: `on()` throws / `[Object]`; a Proxy with a throwing `getPrototypeOf` or
 `constructor` descriptor trap `[K]`, no trap / `[Object]`; a key-less null-prototype argument
