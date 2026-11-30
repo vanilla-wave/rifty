@@ -106,7 +106,7 @@ Precedents add one class each on the same seam: ADR-0158 (fetch), ADR-0446
 ## Corrections
 
 - 2026-11-29 — The isolate guest (ADR-0557) installs its core only (`host-async-hold.ts`
-  `installWebAssemblyHold`, 2026-11-30: the whole module cost the guest ~1 MiB of its 16 MiB floor), over `{ Function, WebAssembly }`:
+  `installWebAssemblyHold`, 2026-11-30: it carries none of the browser holds, +3.6 KB instead of +9.4 KB), over `{ Function, WebAssembly }`:
   its other §2 classes are guest JS or ceilings there. Its streaming pair, absent in bare V8, is a
   rejecting `isolate-host.*` ceiling. Every host:
   - A `WebAssembly.compile`/`instantiate` call V8 settles inside itself (no non-empty
