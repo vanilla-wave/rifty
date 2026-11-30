@@ -583,6 +583,13 @@ describe('boot memory and buffer ownership (PR #419 review)', () => {
   });
 });
 
+/**
+ * Between «the restore does not fit» and «it ran» is a window of about 1 MiB where the restore and
+ * the run fit and the end state's capture does not: the run saw all its files, the refusal is loud
+ * (README `stateRefused`, ADR-0568). It moves with the guest bundle's size (63 MiB before PR #509,
+ * 56 after), so any sweep meets it sooner or later: do not move the sweep off it. Refused at 56,
+ * 2026-11-30, linux-x64: 12 of 80 runs at `4d8a8c1c0`, 73 of 80 with PR #485's +3.6 KB.
+ */
 describe('restore at the memory boundary (codec review, manager 2026-11-22)', () => {
   carrier(
     'a run either sees all of its files or none: a failed restore never runs guest code',
@@ -594,7 +601,15 @@ describe('restore at the memory boundary (codec review, manager 2026-11-22)', ()
         const seen = new Set<string>();
         for (let mb = 24; mb <= 96; mb += 8) {
           const r = await sb.exec('count.js', { memoryLimitMb: mb });
-          if (r.stateRefused !== undefined) {
+          if (r.stateRefused === 'ERR_ISOLATE_HOST_SANDBOX_CAPTURE') {
+            expect(r).toEqual({
+              stdout: '25\n',
+              stderr: '',
+              exitCode: 0,
+              stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_CAPTURE',
+            });
+            seen.add('captureRefused');
+          } else if (r.stateRefused !== undefined) {
             expect(r).toEqual({
               stdout: '',
               stderr: '',
