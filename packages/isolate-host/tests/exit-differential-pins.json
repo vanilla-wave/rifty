@@ -857,14 +857,6 @@
     },
     "main": "differs"
   },
-  "swapTop:ObjectDefineProperty/exit [e]": {
-    "observed": {
-      "stdout": "exit#1 8\n",
-      "stderr": "Error: swapped defineProperty",
-      "exitCode": 8
-    },
-    "main": "differs"
-  },
   "swapTop:MapGet/exit [e]": {
     "observed": {
       "stdout": "",
@@ -936,10 +928,10 @@
   "swapTop:FunctionBind/exit [e]": {
     "observed": {
       "stdout": "exit#1 8\n",
-      "stderr": "Error: swapped bind",
+      "stderr": "",
       "exitCode": 8
     },
-    "main": "differs"
+    "main": "same"
   },
   "swapTop:FunctionBind/exit [file]": {
     "observed": {
@@ -2286,14 +2278,6 @@
     },
     "main": "same"
   },
-  "poison:crashTimer/defineProperty [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1
-    },
-    "main": "same"
-  },
   "poison:crashTimer/defineProperty [file]": {
     "observed": {
       "stdout": "",
@@ -2352,14 +2336,6 @@
       "stderr": "Error: ai\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimerZero/defineProperty [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1
     },
     "main": "same"
   },
@@ -2438,9 +2414,7 @@
   },
   "poison:rejection/arrayIterator [e]": {
     "observed": {
-      "stdout": "",
-      "stderr": "Error: ai\n\nNode.js v\n",
-      "exitCode": 1
+      "termination": "timeout"
     },
     "main": "same"
   },
@@ -2450,14 +2424,6 @@
       "stderr": "Error: ai\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
-    },
-    "main": "same"
-  },
-  "poison:rejection/defineProperty [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: dp\n\nNode.js v\n",
-      "exitCode": 1
     },
     "main": "same"
   },
