@@ -61,6 +61,10 @@ export const SITES = [
       callbackify: "require('util').callbackify(async () => 1)(cb)",
       callbackifyRejects: "require('util').callbackify(async () => { throw new Error('x') })(cb)",
       callbackifyRejectsNull: "require('util').callbackify(() => Promise.reject(null))(cb)",
+      callbackifyNull: "attempt(() => require('util').callbackify(async () => 1)(null))",
+      callbackifyNumber: "attempt(() => require('util').callbackify(async () => 1)(5))",
+      callbackifyNoCallback: "attempt(() => require('util').callbackify(async () => 1)())",
+      callbackifyNullUncaught: "require('util').callbackify(async () => 1)(null)",
       callbackifyThrows:
         "attempt(() => require('util').callbackify(() => { throw new Error('x') })(cb))",
     },
@@ -111,6 +115,8 @@ export const SITES = [
       ].flatMap(([name, args]) => [
         [name, `${RL}.${name}(process.stdout, ${args}cb)`],
         [`${name}Bad`, `attempt(() => ${RL}.${name}(process.stdout, ${args}5))`],
+        [`${name}Null`, `attempt(() => ${RL}.${name}(null, ${args}cb))`],
+        [`${name}Undefined`, `attempt(() => ${RL}.${name}(undefined, ${args}cb))`],
       ]),
     ),
   },

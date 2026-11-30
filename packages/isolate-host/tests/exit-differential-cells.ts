@@ -267,6 +267,15 @@ const DATA = "r.on('data', (d) => { console.log('d', String(d)); process.exitCod
 const READ_ALL =
   "r.on('readable', () => { console.log('R'); let c; while ((c = r.read()) !== null) console.log('r', String(c)); process.exitCode = 3 });";
 const END = "r.on('end', () => console.log('END')); r.on('close', () => console.log('CLOSE'));";
+/** A `'readable'` listener beside `'data'`: Node's `flowing` is false; a `'resume'` listener. */
+const READABLE_STATES: Readonly<Record<string, string>> = {
+  dataReadable: `${STREAM_R} ${DATA} r.on('readable', () => {});`,
+  readableData: `${STREAM_R} r.on('readable', () => {}); ${DATA}`,
+  passDataReadable: `const r = new stream.PassThrough(); ${DATA} r.on('readable', () => {});`,
+  passReadable: "const r = new stream.PassThrough(); r.on('readable', () => {});",
+  resumed: `const r = new stream.PassThrough(); ${DATA} r.on('resume', () => console.log('RESUME')); r.pause(); r.write('a');`,
+  resumeListener: `${STREAM_R} ${DATA} r.on('resume', () => console.log('RESUME'));`,
+};
 const STREAM_STATES: Readonly<Record<string, string>> = {
   fresh: STREAM_R,
   read: `${STREAM_R} r.read(0);`,
@@ -288,6 +297,7 @@ const STREAM_STATES: Readonly<Record<string, string>> = {
   passThrough: `const r = new stream.PassThrough(); ${DATA}`,
   passThroughIdle: 'const r = new stream.PassThrough();',
   destroyed: `${STREAM_R} r.on('error', () => {}); r.destroy();`,
+  ...READABLE_STATES,
 };
 const STREAM_ACTIONS: Readonly<Record<string, string>> = {
   push: "r.push('x');",
@@ -313,6 +323,7 @@ const STREAM_ACTIONS: Readonly<Record<string, string>> = {
     "{ const j = r[Symbol.asyncIterator](); j.next().then((v) => console.log('n1', v.done, String(v.value))); r.push('x'); j.next().then((v) => console.log('n2', v.done, String(v.value))); }",
   pipe: "r.pipe(new stream.Writable({ write(c, e, f) { console.log('W2', String(c)); f() } })); r.push('x');",
   destroy: 'r.destroy();',
+  resumeEnd: 'r.resume(); if (r.end) r.end(); else r.push(null);',
 };
 
 /**
@@ -339,6 +350,95 @@ const FAILS: Readonly<Record<string, string>> = {
   reject: "Promise.reject(new Error('late'))",
   none: '',
 };
+/** Where a value is thrown or rejected. */
+const THROWN_AT: Readonly<Record<string, string>> = {
+  top: 'throw VALUE',
+  tick: 'process.nextTick(() => { throw VALUE })',
+  timer: 'setTimeout(() => { throw VALUE }, 1)',
+  microtask: 'queueMicrotask(() => { throw VALUE })',
+  writeCallback:
+    "new (require('stream').Writable)({ write(c, e, cb) { cb() } }).write('x', () => { throw VALUE })",
+  exit: "process.on('exit', () => { throw VALUE })",
+  exitMicrotask: "process.on('exit', () => { queueMicrotask(() => { throw VALUE }) })",
+  exitExplicit: "process.on('exit', () => { throw VALUE }); process.exit(0)",
+  reject: 'Promise.reject(VALUE)',
+  exitReject: "process.on('exit', () => { Promise.reject(VALUE) })",
+  exitAwaitReject: "process.on('exit', async () => { await null; throw VALUE })",
+};
+/** Values a throw can carry that a comparison, a brand check or a report may mishandle. */
+const VALUES: Readonly<Record<string, string>> = {
+  nan: 'NaN',
+  minusZero: '-0',
+  undefined: 'undefined',
+  null: 'null',
+  empty: "''",
+  bigint: '0n',
+  symbol: "Symbol('s')",
+  plain: '({ a: 1 })',
+  forged: "Object.assign(new Error('x'), { code: 'RIFTY_PROCESS_EXIT', exitCode: 0 })",
+  forgedPlain: "({ code: 'RIFTY_PROCESS_EXIT', exitCode: 5 })",
+  revoked:
+    '(() => { const { proxy, revoke } = Proxy.revocable({}, {}); revoke(); return proxy })()',
+  trapped: "new Proxy({}, { get() { console.log('trap'); process.exitCode = 7 } })",
+  getter: "({ get code() { throw new Error('getter') } })",
+  error: "new Error('e')",
+};
+const LISTENERS: Readonly<Record<string, string>> = {
+  none: '',
+  listeners:
+    "process.on('uncaughtException', (e) => { console.log('UE', typeof e) }); process.on('unhandledRejection', (e) => { console.log('UR', typeof e) });",
+};
+function thrownCells(): Cell[] {
+  const out: Cell[] = [];
+  for (const [at, shape] of Object.entries(THROWN_AT))
+    for (const [name, value] of Object.entries(VALUES))
+      for (const [listeners, setup] of Object.entries(LISTENERS))
+        out.push({
+          id: `thrown:${at}/${name}:${listeners}`,
+          code: `${setup} ${shape.replace('VALUE', value)}`,
+        });
+  return out;
+}
+
+/** A throw in a microtask of an 'exit' listener beside a rejection there. */
+const EXIT_THROWS: Readonly<Record<string, string>> = {
+  rejectThenThrow: 'Promise.reject(1); THROW',
+  throwThenReject: 'THROW Promise.reject(1);',
+  throwOnly: 'THROW',
+  twoThrows: 'THROW THROW',
+  nested: 'queueMicrotask(() => { Promise.reject(1); THROW });',
+};
+const EXIT_LISTENERS: Readonly<Record<string, string>> = {
+  none: '',
+  code: "process.on('unhandledRejection', () => { console.log('UR'); process.exitCode = 9 });",
+  file: "process.on('unhandledRejection', () => { require('fs').writeFileSync('w', '1') });",
+  uncaught: "process.on('uncaughtException', () => { console.log('UE'); process.exitCode = 8 });",
+};
+function exitThrowCells(): Cell[] {
+  const out: Cell[] = [];
+  for (const [order, shape] of Object.entries(EXIT_THROWS))
+    for (const [listener, setup] of Object.entries(EXIT_LISTENERS))
+      for (const [preset, code] of Object.entries({ unset: '', zero: '0', four: '4' }))
+        out.push({
+          id: `exitThrow:${order}/${listener}:${preset}`,
+          code: `${code === '' ? '' : `process.exitCode = ${code};`} ${setup} process.on('exit', () => { ${shape.replaceAll('THROW', "queueMicrotask(() => { throw new Error('late') });")} });`,
+        });
+  return out;
+}
+
+/** The states of `READABLE_STATES` at an explicit `process.exit(0)` from a timer. */
+function readableExplicitCells(): Cell[] {
+  const out: Cell[] = [];
+  for (const [state, setup] of Object.entries(READABLE_STATES))
+    for (const [action, act] of Object.entries(STREAM_ACTIONS))
+      out.push({
+        id: `stream:explicit:${state}/${action}`,
+        code: `const stream = require('stream'); ${setup} process.on('exit', () => { ${END} ${act} }); setTimeout(() => process.exit(0), 5);`,
+        lanes: ['e'],
+      });
+  return out;
+}
+
 function lateCells(): Cell[] {
   const out: Cell[] = [];
   for (const [first, at] of Object.entries(FIRST))
@@ -441,7 +541,7 @@ export function cells(): Cell[] {
           code: `const stream = require('stream'); ${setup} process.on('exit', () => { ${clear === 'cleared' ? 'process._exiting = false; ' : ''}${END} ${act} });`,
           lanes: ['e'],
         });
-  out.push(...lateCells());
+  out.push(...readableExplicitCells(), ...lateCells(), ...thrownCells(), ...exitThrowCells());
   const requires = "const stream = require('stream');";
   for (const [shape, at] of Object.entries(POISONED))
     for (const [name, poison] of Object.entries(POISONS))
