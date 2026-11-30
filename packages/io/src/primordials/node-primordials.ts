@@ -38,6 +38,15 @@ export interface Primordials {
   readonly Boolean: (value: unknown) => boolean;
   readonly Error: ErrorConstructor;
   readonly FunctionPrototype: object;
+  readonly JSONStringify: (value: unknown) => string;
+  readonly MathTrunc: (n: number) => number;
+  readonly Number: (value: unknown) => number;
+  readonly NumberIsInteger: (n: number) => boolean;
+  readonly ObjectDefineProperty: <T extends object>(
+    target: T,
+    key: PropertyKey,
+    descriptor: PropertyDescriptor,
+  ) => T;
   readonly ObjectFreeze: <T>(value: T) => Readonly<T>;
   readonly ObjectGetOwnPropertyDescriptor: (
     value: object,
@@ -51,14 +60,25 @@ export interface Primordials {
     self: unknown,
     args: ArrayLike<unknown>,
   ) => unknown;
+  readonly Promise: PromiseConstructor;
+  readonly PromisePrototypeThen: Uncurried<unknown, [onFulfilled: (value: unknown) => void]>;
+  readonly RangeError: RangeErrorConstructor;
+  readonly ReflectConstruct: (
+    target: new (...args: never[]) => unknown,
+    args: ArrayLike<unknown>,
+    newTarget: unknown,
+  ) => object;
   readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
   readonly SafeMap: new <K, V>() => SafeMapLike<K, V>;
   readonly SafeWeakMap: new <K extends object, V>() => SafeMapLike<K, V>;
   readonly String: (value: unknown) => string;
+  readonly StringPrototypeIncludes: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeSlice: Uncurried<string, [start: number, end?: number]>;
   readonly StringPrototypeStartsWith: Uncurried<boolean, [search: string]>;
+  readonly StringPrototypeTrim: Uncurried<string, []>;
   readonly Symbol: SymbolConstructor;
   readonly SymbolHasInstance: symbol;
+  readonly TypeError: TypeErrorConstructor;
 }
 
 /** Node's primordials: null prototype, frozen (by Node's file). */

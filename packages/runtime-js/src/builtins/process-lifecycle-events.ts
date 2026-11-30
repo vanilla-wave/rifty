@@ -9,7 +9,7 @@
  * another bundle than the process: they reach its state through the
  * `Symbol.for` slot, never a module-local import.
  */
-import { kEnhanceStackBeforeInspector, setProcessEndingProbe } from '@riftydev/io';
+import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
 import { defineData } from '../internal/primordial-error.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
@@ -24,7 +24,6 @@ const objectGetPrototypeOf = Object.getPrototypeOf;
 const objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const objectHasOwn = Object.hasOwn;
 const reflectApply = Reflect.apply;
-const ErrorPrimordial = Error;
 const arrayIsArray = Array.isArray;
 const functionToString = Function.prototype.toString;
 const symbolToString = Symbol.prototype.toString;
@@ -237,8 +236,8 @@ export class NodeProcessExit {
     if (joinPool) completeSubmittedIo();
     const signal = (
       died === undefined
-        ? new ErrorPrimordial(`process.exit(${status})`)
-        : new ErrorPrimordial(`process.exit(${status})`, died)
+        ? new primordials.Error(`process.exit(${status})`)
+        : new primordials.Error(`process.exit(${status})`, died)
     ) as RiftyProcessExitSignal;
     defineData(signal, 'code', RIFTY_PROCESS_EXIT);
     defineData(signal, 'exitCode', status);

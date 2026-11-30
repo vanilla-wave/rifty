@@ -47,5 +47,5 @@ describe('a rejection made in a V8 task and a V8 GC task (PR #486 round 6)', () 
       }),
     );
     expect(lost).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 });

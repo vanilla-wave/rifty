@@ -4,45 +4,47 @@
  * runs whatever V8 posted beside each task the host hands the isolate, so the calls that decide a
  * natural exit's status (`status`, and `rejection` for the reports V8 recorded) would let them in.
  */
+import { primordials } from '@riftydev/io';
 import { isNodeProcessExiting, wrapFunction, wrapMethod } from '@riftydev/runtime-js/internal';
-
-const PromisePrimordial = Promise;
-const promiseThen = Promise.prototype.then;
-const { apply, construct, defineProperty } = Reflect;
-// Null prototype: defining it reads nothing the guest can poison.
-const OWN_UNDEFINED = { __proto__: null, value: undefined } as PropertyDescriptor;
 
 export function gatePlatformTasks(process: object): void {
   const gated = (run: (value: unknown) => unknown) => (value: unknown) => {
     if (!isNodeProcessExiting(process)) return run(value);
   };
   wrapMethod(Atomics, 'waitAsync', (native, self, args) => {
-    const result = apply(native, self, args) as { async: boolean; value: unknown };
+    const result = primordials.ReflectApply(native, self, args) as {
+      async: boolean;
+      value: unknown;
+    };
     if (!result.async) return result;
     const pending = result.value as Promise<unknown>;
-    // No species lookup: `then` takes `%Promise%`.
-    defineProperty(pending, 'constructor', OWN_UNDEFINED);
-    result.value = new PromisePrimordial((resolve) => {
-      apply(promiseThen, pending, [gated(resolve)]);
+    // No species lookup: `then` takes `%Promise%`; the descriptor's null prototype reads nothing a guest put.
+    primordials.ObjectDefineProperty(pending, 'constructor', {
+      __proto__: null,
+      value: undefined,
+    } as PropertyDescriptor);
+    result.value = new primordials.Promise((resolve) => {
+      primordials.PromisePrototypeThen(pending, gated(resolve));
     });
     return result;
   });
   const Native = FinalizationRegistry;
   const Wrapped = wrapFunction(Native, {
     construct(target, args: unknown[], newTarget) {
-      const cleanup = args.length > 0 ? args[0] : undefined;
-      if (typeof cleanup !== 'function') return construct(target, args, newTarget) as object;
-      const run = gated((held) => apply(cleanup, undefined, [held]));
-      return construct(target, [run], newTarget) as object;
+      const cleanup = args.length > 0 ? (args[0] as (held: unknown) => void) : undefined;
+      if (typeof cleanup !== 'function')
+        return primordials.ReflectConstruct(target, args, newTarget);
+      const run = gated((held) => primordials.ReflectApply(cleanup, undefined, [held]));
+      return primordials.ReflectConstruct(target, [run], newTarget);
     },
   });
-  defineProperty(globalThis, 'FinalizationRegistry', {
+  primordials.ObjectDefineProperty(globalThis, 'FinalizationRegistry', {
     value: Wrapped,
     writable: true,
     enumerable: false,
     configurable: true,
   });
-  defineProperty(Native.prototype, 'constructor', {
+  primordials.ObjectDefineProperty(Native.prototype, 'constructor', {
     value: Wrapped,
     writable: true,
     enumerable: false,
