@@ -236,6 +236,9 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
     devDependencies:
+      '@hyzyla/pdfium':
+        specifier: 3.0.0
+        version: 3.0.0
       '@riftydev/isolate-guest':
         specifier: workspace:*
         version: link:../isolate-guest
@@ -1378,6 +1381,10 @@ packages:
     peerDependenciesMeta:
       '@modelcontextprotocol/sdk':
         optional: true
+
+  '@hyzyla/pdfium@3.0.0':
+    resolution: {integrity: sha512-Hw7/Pc/y2f8ZYVNXxAvDiLAV0qJT4+e5HMwbMghra/s2RKXuuWYdR/8ohoD4YwQfTL5UzSNlTtP1LJHip7LiEQ==}
+    engines: {node: '>=22'}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
@@ -4202,6 +4209,8 @@ snapshots:
       - bufferutil
       - supports-color
       - utf-8-validate
+
+  '@hyzyla/pdfium@3.0.0': {}
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 

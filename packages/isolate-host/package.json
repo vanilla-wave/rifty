@@ -51,6 +51,7 @@
     "isolated-vm": "7.0.2"
   },
   "devDependencies": {
+    "@hyzyla/pdfium": "3.0.0",
     "@riftydev/isolate-guest": "workspace:*",
     "@riftydev/npm-client": "workspace:*",
     "@riftydev/runtime-js": "workspace:*",

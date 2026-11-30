@@ -202,7 +202,8 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   the pool defects at template scale (`distribution/isolate-host-pool-rerun-at-template-scale`,
   `distribution/isolate-host-pool-stdin-write-error-swallowed`, done in PR #489), two false successes
   (`distribution/isolate-host-rejection-in-exit-listener-exits-0`,
-  `distribution/isolate-host-async-wasm-compile-run-ends-early`); then the template layer
+  `distribution/isolate-host-async-wasm-compile-run-ends-early`, whose hold landed in PR #485; its lost
+  error reports remain); then the template layer
   (`distribution/isolate-host-sandbox-template-layer`, its fork answered 2026-11-29 below). Host function
   calls from the guest — «ок», fitted 2026-11-30
   (`epics/isolate-host-guest-calls-host-functions`). Whether an isolate lives a turn or one
