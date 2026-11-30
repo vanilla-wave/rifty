@@ -269,6 +269,17 @@ export const CORPUS: readonly Row[] = [
     'reject-in-exit-listener-after-exit-in-then':
       "process.on('exit', () => { Promise.reject(new Error('rej')) }); Promise.resolve().then(() => process.exit(3))",
   }).map(([label, code]): Row => ({ label, code })),
+  // A guest's throwing `Function.prototype.bind`: the keepalive state is made at load (PR #485),
+  // so neither the eval's own ref nor a timer's reads it (was exit 1 at `keepaliveState`). Through
+  // `process.stdout.write`: Node's `console.log` drops its line with `bind` replaced, rifty's prints it.
+  {
+    label: 'bind-thrower-then-log',
+    code: "Function.prototype.bind = function () { throw new Error('b') }; process.stdout.write('1\\n')",
+  },
+  {
+    label: 'bind-thrower-then-timer',
+    code: "Function.prototype.bind = function () { throw new Error('b') }; setTimeout(() => process.stdout.write('2\\n'), 1)",
+  },
   // A terminal from work the synchronous run queued, before any later task.
   { label: 'exit-in-then', code: 'Promise.resolve().then(() => process.exit(3))' },
   {

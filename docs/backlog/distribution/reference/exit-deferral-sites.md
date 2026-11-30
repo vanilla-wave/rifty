@@ -30,7 +30,7 @@ Node's mechanism is read from its own sources (v24.16.0, `node --expose-internal
 | `readable.ts` | a push's flow* | none: `addChunk` / `onEofChunk` emit at once, or not (`kSync`) | `once-exiting.ts` |
 | `readable.ts` | the async iterator* | `read()`, then a `'readable'` tick | `next()` reads, then waits |
 | `duplex.ts` | a late `end()` callback | `process.nextTick` | tick |
-| `wasm-exit.ts` (guest) | `WebAssembly.compile` / `instantiate` of bytes* | a platform task | never settles once ending |
+| `host-async-hold.ts` | `WebAssembly.compile` / `instantiate` of bytes* | a platform task | begun once ending, never settles |
 
 Left raw (`ALLOWED` in `tools/checks/deferrals.mjs` carries the reason): the helper; `pipeline.ts`
 (detaches rifty's own absorbers); four latched steps of `readable.ts`; `writable.ts`'s no-process

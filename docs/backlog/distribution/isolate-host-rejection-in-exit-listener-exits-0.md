@@ -26,6 +26,14 @@ rejections from `'exit'` listeners vs rifty's eval lifecycle ending at `exit()`)
 under CPU load — the run's status is fixed before the report arrives; ceiling row `reject-in-exit-listener`
 (`packages/isolate-host/tests/corpus.ts`, both lanes). Owner: `epics/isolate-host-agent-tools` (map item 1; the user agreed 2026-11-25 to fix it, F5). Trigger: now — independent of that goal's FIT; the manager may launch it on its own.
 
+Closed by PR #486, its member below included (`async-wasm.test.ts`, strict rows).
+
+Member, lost in 2199 of 2200 measured runs (PR #485, 2026-11-30): an error or rejection in the continuation of an async
+WebAssembly compile, in the turn it settles — `WebAssembly.compile(bytes).then(() => { throw new Error('boom') })`
+→ Node exit 1 + report, here exit 0, empty stderr, `main` the same for small modules.
+Shapes, races and pins: `distribution/isolate-host-async-wasm-compile-run-ends-early`; its rows in
+`packages/isolate-host/tests/async-wasm.test.ts` become Node's outcome when this lands.
+
 ## Challenge
 
 challenge: 2026-11-19 — finding capture; no premise critic (README §Challenge)
