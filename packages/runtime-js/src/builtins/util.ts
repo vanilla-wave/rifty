@@ -3,6 +3,8 @@
  * inspector; `format` shims the printf-style %s/%d/%j specifiers.
  */
 import { admitTick } from '@riftydev/io';
+import { invalidArgTypeMessage } from '../internal/node-received.ts';
+import { withCode } from '../internal/primordial-error.ts';
 import { type InspectOptions, inspect as inspectImpl } from '../repl/inspect.ts';
 import { deepStrictEqual } from './assert.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
@@ -637,11 +639,16 @@ function falsyRejection(reason: unknown): Error {
   return Object.assign(error, { code: 'ERR_FALSY_VALUE_REJECTION', reason });
 }
 
+const notFunction = (name: string, value: unknown): TypeError =>
+  withCode(new TypeError(invalidArgTypeMessage(name, 'function', value)), 'ERR_INVALID_ARG_TYPE');
+
 export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
   fn: T,
 ): (...args: unknown[]) => void {
+  if (typeof fn !== 'function') throw notFunction('original', fn);
   return (...args: unknown[]) => {
     const cb = args.pop() as (err: unknown, value?: unknown) => void;
+    if (typeof cb !== 'function') throw notFunction('last argument', cb);
     // Node calls back on a tick.
     fn(...args).then(
       (v) => admitTick(() => runNodeCallback(cb, null, v)),

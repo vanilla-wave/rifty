@@ -53,6 +53,7 @@ export interface Primordials {
     key: PropertyKey,
   ) => PropertyDescriptor | undefined;
   readonly ObjectGetPrototypeOf: (value: object) => object | null;
+  readonly ObjectIs: (a: unknown, b: unknown) => boolean;
   readonly ObjectKeys: (value: object) => string[];
   readonly ObjectPrototypeIsPrototypeOf: (proto: object, value: unknown) => boolean;
   readonly ReflectApply: (

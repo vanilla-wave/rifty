@@ -38,7 +38,8 @@ type CreateInterfaceArgs = ReadlineReadable | ReadlineOptions;
 
 function writeControl(stream: ReadlineWritable, sequence: string, cb?: ReadlineCallback): boolean {
   if (cb !== undefined && typeof cb !== 'function') throw invalidCallback(cb);
-  const ok = stream.write(sequence);
+  // Node: no stream, nothing to write; the callback comes all the same.
+  const ok = stream === null || stream === undefined || stream.write(sequence);
   if (cb) deferTick(() => cb(null));
   return ok;
 }

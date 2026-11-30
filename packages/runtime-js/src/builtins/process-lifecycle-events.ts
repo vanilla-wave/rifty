@@ -53,12 +53,17 @@ export interface RiftyProcessExitSignal extends Error {
 }
 
 export function isRiftyProcessExit(value: unknown): value is RiftyProcessExitSignal {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { readonly code?: unknown }).code === RIFTY_PROCESS_EXIT &&
-    typeof (value as { readonly exitCode?: unknown }).exitCode === 'number'
-  );
+  try {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      (value as { readonly code?: unknown }).code === RIFTY_PROCESS_EXIT &&
+      typeof (value as { readonly exitCode?: unknown }).exitCode === 'number'
+    );
+  } catch {
+    // A guest's value that cannot be read (a revoked Proxy, a throwing getter) is none of ours.
+    return false;
+  }
 }
 
 interface LifecycleEmitter {
@@ -544,7 +549,7 @@ export function rethrowUndispatched(error: unknown): void {
 /** True once for the error `rethrowUndispatched` handed over. */
 export function takeUndispatchedRethrow(error: unknown): boolean {
   const slot = undispatchedRethrowSlot();
-  if (slot.pending === null || slot.pending.error !== error) return false;
+  if (slot.pending === null || !primordials.ObjectIs(slot.pending.error, error)) return false;
   slot.pending = null;
   return true;
 }

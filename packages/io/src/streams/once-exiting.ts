@@ -26,13 +26,15 @@ export function touch(state: ReadableState): void {
   });
 }
 
-/** `addChunk`: `'data'` at once for a chunk alone in a flowing stream that was read before. */
+/** `addChunk`: `'data'` at once for a chunk alone in a flowing stream that was read before
+ * (with a `'readable'` listener Node's is not flowing). */
 export function pushEmitsData(stream: Readable): boolean {
   const state = stream._readableState;
   return (
     !state.sync &&
     state.iterators === 0 &&
     state.buffer.length === 1 &&
+    stream.listenerCount('readable') === 0 &&
     stream.listenerCount('data') > 0 &&
     !onlyIdleIterators(stream)
   );

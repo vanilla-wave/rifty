@@ -28,6 +28,7 @@ import {
   installWebAssemblyHold,
   invalidArgTypeMessage,
   isNodeProcessExiting,
+  isRiftyProcessExit,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
   setFileBackedBlobScope,
@@ -343,7 +344,10 @@ function runToExit(launch: () => Promise<void>): Promise<number | typeof NATURAL
                 resolve(NATURAL_EXIT);
               } catch (caught) {
                 // Node: an uncaught exception; a handled one ends the process with no drain.
-                const signal = claimedUncaught(caught) ? endNaturally() : caught;
+                // An exit-shaped value with no terminal is the guest's own.
+                const forged =
+                  readNodeProcessTerminal(riftyProcess) === null && isRiftyProcessExit(caught);
+                const signal = !forged && claimedUncaught(caught) ? endNaturally() : caught;
                 phase = 'ended';
                 resolve(settle(signal));
               }
@@ -438,13 +442,12 @@ function setUp(): void {
   // Node's global console is `require('console')`: util.format over process.stdout/stderr.
   (globalThis as { console?: unknown }).console = nodeConsole;
   setUncaughtHandler((error) => {
-    // Work a natural exit's 'exit' listeners queued: its throw is reported, the status
-    // stays (Node: `[eval]:1` header, exit 1; backlog
+    // Work a natural exit's 'exit' listeners queued: Node's fatal ends the process there too
+    // (`exitCode ?? 1`, no `[eval]:1` header here; backlog
     // distribution/isolate-host-natural-exit-listener-queued-work); after a terminal
     // (an `exit()` there throws its signal) nothing.
-    if (phase === 'natural') {
-      if (readNodeProcessTerminal(riftyProcess) === null) writeDiagnostic(error);
-    } else if (!claimedUncaught(error)) fatal(error);
+    if (phase === 'natural' && readNodeProcessTerminal(riftyProcess) !== null) return;
+    if (!claimedUncaught(error)) fatal(error);
   });
   for (const name of EGRESS_MODULES) registerBuiltin(name, () => egressModule(name));
   for (const name of Object.keys(HOST_GAP_MODULES) as (keyof typeof HOST_GAP_MODULES)[])

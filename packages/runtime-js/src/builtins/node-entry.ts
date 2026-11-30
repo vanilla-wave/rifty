@@ -38,6 +38,7 @@ import {
   dispatchUncaughtException,
   fatalReportText,
   forgetNodeProcessFatal,
+  isRiftyProcessExit,
   nodeFatalReportInstalled,
 } from './process-lifecycle-events.ts';
 
@@ -62,20 +63,6 @@ interface NodeEvalTerminalProcess {
   writeStdout(chunk: string): void;
   writeStderr(chunk: string): void;
   exit(code: number): unknown;
-}
-
-interface RiftyProcessExit {
-  readonly code: 'RIFTY_PROCESS_EXIT';
-  readonly exitCode: number;
-}
-
-function isRiftyProcessExit(reason: unknown): reason is RiftyProcessExit {
-  return (
-    typeof reason === 'object' &&
-    reason !== null &&
-    (reason as { readonly code?: unknown }).code === 'RIFTY_PROCESS_EXIT' &&
-    typeof (reason as { readonly exitCode?: unknown }).exitCode === 'number'
-  );
 }
 
 function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {

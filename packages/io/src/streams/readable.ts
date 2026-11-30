@@ -477,7 +477,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       if (emitted) {
         // Node's `emittedReadable`: the one a listener scheduled is this.
         this.readableScheduled = false;
-        this.emitBuffered();
+        if (this.listenerCount('readable') === 0) this.emitBuffered();
       }
       if (state.flowing) this.scheduleFlow();
       else if (!emitted && this.listenerCount('readable') > 0) this.scheduleReadable();
@@ -723,7 +723,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     const state = this._readableState;
     if (state.flowing === true) return this;
     state.flowing = true;
-    if (!tickRefused()) this.emit('resume');
+    this.emit('resume');
     this.scheduleFlow(true);
     return this;
   }

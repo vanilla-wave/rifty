@@ -61,6 +61,7 @@ export const SITES = [
       callbackify: "require('util').callbackify(async () => 1)(cb)",
       callbackifyRejects: "require('util').callbackify(async () => { throw new Error('x') })(cb)",
       callbackifyRejectsNull: "require('util').callbackify(() => Promise.reject(null))(cb)",
+      callbackifyNotFunction: "attempt(() => require('util').callbackify(5))",
       callbackifyNull: "attempt(() => require('util').callbackify(async () => 1)(null))",
       callbackifyNumber: "attempt(() => require('util').callbackify(async () => 1)(5))",
       callbackifyNoCallback: "attempt(() => require('util').callbackify(async () => 1)())",
@@ -201,7 +202,7 @@ export const SITES = [
     file: 'packages/io/src/streams/readable.ts',
     site: 'Readable steps',
     node: 'process.nextTick; a push, an end and read() act inside the call',
-    gates: 9,
+    gates: 8,
     family: 'stream',
   },
   {
