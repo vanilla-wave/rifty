@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `guest.js` no longer carries esbuild's `// <module path>` lines (emptied, no line moves): 16 KB less text per isolate, which keeps `runCode`'s 9 MiB floor (PR #486 round 8).
 - The ESM-syntax hint does not run a thrown value's `message` accessor (an `exitCode` it set became the status) (PR #486 round 8).
 - A throw in a microtask of a natural exit's `'exit'` listener ends the run with Node's status (`exitCode ?? 1`) and its `'uncaughtException'` listeners; a rejection there after it is not delivered (it set the status: exit 9 where Node 0). An exit-shaped value thrown from an `'exit'` listener is an error, not an exit 0 (PR #486 round 7).
 - Guest code V8 runs from a platform task does not run once the process is ending, as Node's stopped loop: `Atomics.waitAsync` and `FinalizationRegistry` are gated (async WebAssembly was), and a `fs.openAsBlob` Blob's reads settle as a pool completion. A `waitAsync` promise is a copy: one microtask later than V8's. An `Error.prepareStackTrace` that sets `exitCode` while the report is formatted decides the status (PR #486 round 6).
