@@ -84,7 +84,7 @@ against Node:
 
 - **E** ~~events-static-surface~~ **done** (PR #482; item file deleted; ADR-0580 holds its declared rows with their owners, decisions and proof) — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings. 8c also waits on `runtime-js/node-source-error-text-lost-without-stack-hook` (decided before the core is wired) and, on browser hosts, `toolchain-build/worker-bundle-shared-runtime-dedup`.
 
-Core, three adjacent PRs (ADR-0575 §7):
+Core, three PRs (ADR-0575 §7 and its correction of 2026-11-30):
 
 - **8a** `runtime-js/stream-core-node-sources-unwired`:
   - vendored sources, license manifest entry, generator, bindings, zlib constants without the zlib
@@ -112,8 +112,14 @@ Core, three adjacent PRs (ADR-0575 §7):
   Stands on 8a, 8b, 1, 2, E, AL and, in the isolate, 7. Absorbs 21 drafts. → I1–I3, I6, I7.
   nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker: the user's answer of 2026-11-29, that item's Decisions; 8c's close owes the user the data).
 
-  Merge order: 8a and 8b merge only once 8c's PR is open and its CI differential is green, so the
-  arrow 8a → 8b → 8c is the build order and the three merges are adjacent.
+  Merge order: 8a merges only once 8c's PR is open and its CI differential is green, so 8a and 8c
+  merge adjacent; the arrow 8a → 8b → 8c is the build order. 8b was merged ahead of them (PR #496,
+  2026-11-30; the manager's change of the earlier «8a and 8b merge only with 8c»): it is tests only,
+  green on today's core, it guards main against consumer regressions from then on, and a long-lived test branch had to be
+  re-merged with every main change. This departs from ADR-0575 §7 as first written (corrected there).
+  What 8c may do with these rows is unchanged: it moves a pin to Node's value, it changes no guard
+  (README §Mechanism, §Decisions); a row or pin found faulty is corrected in review with its
+  mutant, never changed to match the core's output.
 
 fs streams, split by side:
 
@@ -247,7 +253,7 @@ So the graph is:
   unit E's statics are Node's, ADR-0580); AL does not apply in the isolate;
 - 3 has no edge; P owns no row (review S4, open there).
 
-8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned.
+8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned (8b: on main since PR #496).
 
 ## Absorption
 
