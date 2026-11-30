@@ -29,7 +29,7 @@ it at every one of those samples:
 - the probe's `rss=1` mode (the `retire` frame held back so the worker can be sampled; reference
   README §The worker retires, W7, kept runs): pdf 979 MiB at the `retire`, 710 MiB 200 ms after the
   exit frame (isolate disposed), 705 MiB after a full `gc()` of the worker's heap; xlsx 879 / 690 /
-  685; kept alive, the worker grows by 95–130 MiB per further `exec` (pdf 705 → 1 274 MiB after six).
+  685; kept alive, the worker grows by 87–137 MiB per further `exec` (pdf 705 → 1 274 MiB after six).
 
 So any sample retires it; the check has existed since the pool was introduced (`641a3b4ed`,
 2026-11-19) — not a regression of #488.

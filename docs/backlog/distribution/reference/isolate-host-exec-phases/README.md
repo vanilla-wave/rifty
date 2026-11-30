@@ -23,15 +23,17 @@ pinned to each vCPU in turn: 878–932 ms, even, but the host's placement is not
 waits ≤ 240 s for load1 ≤ 3 and is refused otherwise (round 2; round 1's runner ran anyway after
 its wait, run H). One verdict for every run (round 2): **kept iff load1 ≤ 3 at its start and the
 rest of the machine averaged ≤ 2.0 cores during it** (Δ busy jiffies of `/proc/stat` − the run's
-own CPU, all its descendants counted through a subreaper, `tools/sub.py`); `uptime` before / after
+own CPU; from W1 on all descendants counted through a subreaper, `tools/sub.py` — W2 and round 1 ran
+before it: orphaned workers' CPU counted there as foreign, so their «rest of machine» is an upper
+bound and round 1's reading of it as other work's CPU is withdrawn); `uptime` before / after
 and the verdict in each raw output. A difference (the sampler's cost, the probe's) is measured
 paired: alternating in one hold.
 
-Round 2's discards: one run (W8's second table pass, the rest of the machine 2.08 cores); two split
-runs `dropped-*` (a runner that missed forked consumers' CPU). Refusals for load (no run; re-run
-later and kept): W4.16 pdf / W4.17 xlsx alone at 22:57 / 23:00 (load 17.8 / 6.2), W4.1 pdf alone at
+Round 2's discards: one run (W8's second table pass, the rest of the machine 2.08 cores); one split
+run `dropped-*` (6 394 ms, 1 × 8: a runner that missed forked consumers' CPU; a second was cut off unfinished). Refusals for load (no run; re-run
+later and kept): W4.16 pdf / W4.17 xlsx alone in the hold that began 22:53 (load 17.8 / 6.2), W4.1 pdf alone at
 23:36 (load 4.49) — `runs/r2/refused.log`, with `ps` at the last one. One run was interrupted at
-23:01 (the chain stopped for the window to end; its folder is empty). Foreign load 23:02–23:17
+23:01 (I stopped the chain because of the load, taking the window for over; it was not). Foreign load 23:02–23:17
 (another thread's install / vitest / tsc, its own report): no run of ours started in that window.
 
 **Round 1 is withdrawn for every concurrent row and every consumer phase.** Its script sampled the
@@ -71,7 +73,7 @@ The probe is test-only, product code untouched (`scripts/exec-phases/`):
 - `breakdown.mjs`: per call, 17 consecutive spans between those events (`CLOCK_MONOTONIC`, the same
   clock in both processes), so they add up to the call's wall by construction: per call |Σ phases −
   wall| ≤ 0.000 ms in every run; a call with a missing or out-of-order event or a rerun is dropped
-  (none were). Σ of the phases' **medians** differs from the median wall by up to 7 % (the
+  (none were). Σ of the phases' **medians** differs from the median wall by up to 10 % (empty 4; ≤ 4.2 % elsewhere) (the
   medians of different calls). The probe's own cost, paired (W6, alternating in one hold, pdf): alone 2 050 / 2 029 ms with it,
   2 069 / 2 015 without; 8 at once (5 rounds) 5 913 / 6 118 with, 6 086 / 6 284 without — none
   measurable (−3 % in both pairs at 8). `rss=1` (W7 only): the
@@ -101,16 +103,19 @@ hold; every run kept (load1 1.06–2.98 at start, the rest of the machine 0.23�
 
 pdf alone (W2, paired below): 1 948–1 989 ms. The ~4.0 s that 8 at once add (6.0 vs 2.0):
 
-- **~1.6 s the consumer's one thread**: 1 → 2 consumers over the same 2 workers.
-- **~1.1 s sharing a worker** — one stdin and one main thread carrying 4 calls' 117 MB request lines
-  and 88 MB states (§Phases: per call ~370 ms of that thread): 2 → 4 workers, 4 → 2 calls each.
-  (4 → 8 workers: −0.1 s.)
-- **~1.2 s the machine itself**: at 8 × 1 nothing is shared but the machine, 11 cores of own CPU on
-  20 vCPUs, and the same per-call work costs each consumer 0.99–1.08 s of CPU instead of 0.57–0.6 —
-  memory traffic and shared cores (memcpy of 88 MiB × 20: 153 ms alone, 382 at 8 processes;
-  compute +3 %; `runs/r1/calib2.out.txt`), not waiting.
+- **1 → 2 consumers, ~1.6 s: the consumer's one thread.** The only step that changes one thing (the
+  worker count is 2 in both — from the pool's 4 calls per worker; the split did not count workers).
+- **2 → 4 consumers, ~1.1 s: not separated.** Each consumer has 2 calls instead of 4 AND each worker
+  2 instead of 4 — the consumer's thread and the worker's stdin / main thread change together.
+- **4 → 8 consumers, ~0.1 s**, the same two changes again.
+- **8 × 1 is still ~1.2 s over alone**, with no consumer and no worker shared: the machine (11 cores
+  of own CPU on 20 vCPUs; a consumer's CPU per `exec` 0.99–1.08 s against 0.65–0.74 alone). Memory
+  traffic is consistent with the calibration (88 MiB copies 153 → 382 ms at 8 processes, a compute
+  loop +3 %; `runs/r1/calib2.out.txt`), not shown by it.
 
-So the consumer's single thread is the largest part (~40 %), not the cause alone.
+So sharing one consumer thread costs at least ~1.6 s of the ~4.0 s; «the consumer's thread alone» is
+refuted (8 × 1), and how much of the 2 → 4 step is the worker is not measured (it needs consumers
+fixed and the calls per worker varied).
 
 ## The sampler's own cost, paired (round 2, W2)
 
@@ -139,7 +144,7 @@ an 87.5 MB state — PR #500 review: RSS 768–853 MiB at the `report()` check (
 586–670 MiB after it, the same before #488; the probe's `rss=1` mode (W7, kept: load1 2.48–2.80,
 rest 0.29–0.79; the `retire` frame held back so the worker can be sampled): pdf 979 MiB at the
 retire, 710 MiB 200 ms after the exit frame (isolate disposed), 705 after a full `gc()`; xlsx 879 /
-690 / 685 — and it grows by 95–130 MiB per further `exec` if kept alive (pdf 705 → 1 274 after six,
+690 / 685 — and it grows by 87–137 MiB per further `exec` if kept alive (pdf 705 → 1 274 after six,
 xlsx 685 → 1 227); where that memory sits (allocator retention or live) is not measured. Its cost per `exec`: a `spawn()` on the consumer's thread (18–22 ms alone, 24–36 at 4, 47–49 at 8)
 and the bundle's cold compile (108–114 ms CPU; 2.7–3.7 from the code cache).
 
@@ -175,7 +180,7 @@ at every N; worker `JSON.parse` 73–83, base64 34–42; compile 109–114 alone
 2.7–4 at 4 / 8 (its code cache; phase 8 at 4 / 8 is mostly calls waiting on the first one's cold
 compile, `child/main.ts:323`). Isolate CPU: restore 218–229 / 232–255 / 255–320 (pdf 220 / 239 /
 318, xlsx 218 / 243 / 320); capture 210–223 / 214–237 / 229–314; the guest run pdf 343 / 366 / 483,
-xlsx 719 / 824 / 1 150 — at 8 the isolate spans' CPU itself is 31–46 % more than alone. Restore and
+xlsx 719 / 824 / 1 150 — at 8 the isolate spans' CPU is 40–44 % (pdf), 46–60 % (xlsx), 6–11 % (empty) more than alone. Restore and
 capture: CPU = wall in every call (0 of 80 more than 3 % off). The guest run: median CPU / wall 0.88
 at pdf-4 (29 of 40 calls more than 3 % under; wall − CPU median 49 ms), 0.96 at pdf-8 (43 of 80;
 20 ms), 0.98 at xlsx-8 (35 of 80; 25 ms) — its isolate waits and its own thread's time (GC, timer
@@ -185,12 +190,12 @@ deliveries) sit inside it; alone 0.997.
 
 Phases 1, 5 and 14 — waiting for the consumer's thread, and queue + transfer through one worker
 stdin and its fd 3 — take +3.9 s (23 → 1 027, 99 → 1 899, 202 → 1 318). The isolate's restore, run
-and capture take +0.5 s (their CPU +31–46 %: the same work costs more). The rest: +0.1 s.
+and capture take +0.5 s (their CPU +40–44 %: the same work costs more). The rest: +0.1 s.
 
 - **Why those three stretch: the split above.** They grow because the threads at both ends are
-  shared — the consumer's one thread (1.6 s of the excess), a worker's one stdin and main thread for
-  4 calls (1.1 s) — and because everything costs more at once (1.2 s).
-- **The isolate spans' extra CPU** (+31–46 % at 8): memory traffic and shared cores, not descheduling
+  shared — the consumer's one thread (≥ 1.6 s of the excess), that thread and a worker's one stdin and
+  main thread together (1.1 s, not separated) — and everything costs more at once (1.2 s).
+- **The isolate spans' extra CPU** (+40–60 % at 8, pdf and xlsx): not descheduling, consistent with memory traffic
   (restore / capture CPU = wall). Calibration: 88 MiB × 20 copies 153 ms alone, 382 at 8 processes;
   a compute loop +3 %.
 - **The pipe itself is not the limit** (calibration, round 1 `calib2`, idle threads): 117 MiB in
@@ -208,7 +213,7 @@ box / that Mac on a warm empty-file `exec`, 1 646–1 729 vs 596 ms: a whole-`ex
 per-span one). The difference on the wire and the decode of changed files are taken as ≈ 0. Two
 worker lifetimes: **(a)** today's retire stays, so every `exec` (alone) / every worker per round (at
 8) pays a new worker, its cold compile, and the template's admission (one ~88 MB frame: raw pipe
-46–55 ms here, both threads idle); **(b)** the watermark changes and the worker stays warm. A worker
+46–55 ms here, both threads idle — a lower bound: no framing, no worker-side index, no busy thread); **(b)** the watermark changes and the worker stays warm. A worker
 holding the template stays above 256 MiB for good (backlog
 `distribution/isolate-host-worker-retires-after-each-template-run`), so ADR-0572 §1 has to change the
 watermark in any case — (b) is what the layer delivers, (a) its floor.
@@ -224,10 +229,10 @@ ms (template copy + index, ADR-0572 §3) ×1…2.8 = 39–112; 12 capture 260 / 
 | pdf | (a) retire as today | (b) warm worker |
 |---|---|---|
 | alone | 23 + 3 + cold boot 136 + admission ~55 + restore 39–112 + run 348 + 16–109 + capture 0.5–22 ≈ **620–810** | 3 + warm boot ~20 + restore 39–112 + run 348 + 16–109 + capture 0.5–22 ≈ **430–615** |
-| 8 at once | 4 + boot 129 (the shared cold compile) + admission ~55 per worker (4 calls wait for one) + restore ×1.7 (its CPU at 8) 66–190 + run 527 + 16–109 + capture ×1.5 1–33 ≈ **800–1 050** | 4 + ~25 + 66–190 + 527 + 16–109 + 1–33 ≈ **640–890** |
+| 8 at once | 4 + boot 129 (the shared cold compile) + admission ~55 per worker (4 calls wait for one) + restore ×1.7 (its wall at 8) 66–190 + run 527 + 16–109 + capture ×1.5 1–33 ≈ **800–1 050** | 4 + ~25 + 66–190 + 527 + 16–109 + 1–33 ≈ **640–890** |
 
-Today 2 050 / 6 246: the consumer- and worker-sharing parts of the excess (split: 1.6 + 1.1 s) go
-with the state; the machine's own part (memory traffic, 1.2 s) shrinks with it. Empty file alone
+Today 2 050 / 6 246: the sharing parts of the excess (split: 1.6 s + the unseparated 1.1 s) go
+with the state; whether the machine's own part (1.2 s) shrinks is not measured. Empty file alone
 (a) ≈ 19 + 3 + 142 + 55 + 39–112 + 14 + 16–109 + 0.5–22 ≈ 290–480 ms (today 1 787). Idle sandbox in
 the consumer: 86 MiB → 3 KiB (after a run boundary) … 4 290 KiB (a whole walk; layer item, probe W,
 macOS). `writeFile` 10 KiB: 162–188 ms → O(the difference) (absorbs `…-sandbox-write-cost-per-state`).
@@ -273,7 +278,7 @@ macOS and Linux arm64 at this commit; the breakdown of a host write; docx / pptx
 `exec` of a sandbox (every number is a warm one, after one uncounted round); the candidates
 themselves on this machine; 16 at once; a cgroup-limited consumer.
 
-Raw outputs: `runs/r2/` (round 2: every run, kept, discarded or `dropped-*` — two split runs judged
+Raw outputs: `runs/r2/` (round 2: every run, kept, discarded or `dropped-*` — one split run judged
 with a runner that missed forked consumers' CPU — with its load lines and verdict; `refused.log`
 with `ps` at each refusal), `runs/r1/` (round 1, withdrawn as above; `calib2.out.txt` there is the
 kept calibration), `*.calls.json.gz` (each probed call's phases). `tools/`: `holds.sh` / `series.sh`

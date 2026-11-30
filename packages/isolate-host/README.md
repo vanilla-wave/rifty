@@ -371,7 +371,7 @@ bounds:
 | | macOS | Linux (arm64 VM) | Linux x64 (WSL2) |
 |---|---|---|---|
 | artifact | 18.9 MiB | | 18.9 MiB |
-| `registerTemplate`, first / the same bytes again | 377 / 7 ms | 970 / 9 ms | 734–791 / 12–13 ms (3 processes) |
+| `registerTemplate`, first / the same bytes again | 377 / 7 ms | 970 / 9 ms | 788 and 791 / 12 ms (2 processes) |
 | the template's budget (on top of `maxFsBytes`) | 97 433 506 (92.9 MiB) | | |
 | `createSandbox({ template })` | 91 ms | 147 ms | 154 [146–178–178] / 154 [144–179–179] ms, n 15 each, two processes |
 | an idle sandbox in your process (heap + ArrayBuffers) | 86 MiB | 86 MiB | 86.3 MiB |
@@ -391,10 +391,9 @@ bounds:
 On Linux x64 each `exec` costs your process's thread ~0.6–0.7 s of CPU (encoding the 87.5 MB
 state, writing it as base64, reading the end state back off the pipe, decoding it). The same 8 pdf
 runs at once from 1 / 2 / 4 / 8 consumer processes: 5 860–6 114 / 4 319–4 431 / 3 241–3 390 /
-3 159–3 239 ms (two runs each; alone ~2.0 s) — of the ~4 s that 8 at once add, ~1.6 s is sharing
-your process's one thread, ~1.1 s sharing a worker (its one stdin and main thread for 4 calls'
-states), ~1.2 s the machine itself (the same per-call work costs each consumer ~1.0 s of CPU there,
-not 0.6). Every `exec` lands on a newly spawned worker, which compiles the guest bundle cold
+3 159–3 239 ms (two runs each; alone ~2.0 s) — of the ~4 s that 8 at once add, at least ~1.6 s is sharing
+your process's one thread (1 → 2 processes), ~1.2 s remains with nothing shared but the machine, and
+~1.1 s (2 → 4) changes the calls per process and per worker together: not separated. Every `exec` lands on a newly spawned worker, which compiles the guest bundle cold
 (~110 ms; backlog `distribution/isolate-host-worker-retires-after-each-template-run`).
 
 Under concurrency some runs ran twice (all complete; `poolReruns()` counts them): the external
