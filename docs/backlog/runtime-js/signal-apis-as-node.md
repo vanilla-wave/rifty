@@ -5,7 +5,6 @@ title: Node's `timers/promises` APIs taking a `signal` behave as Node's on every
 created: 2026-11-26
 why: rifty's `timers/promises` rejects with the abort reason itself and checks no options
 epic: isolate-guest-web-api
-blocked_by: [distribution/isolate-stream-core-abort-controller]
 sources: [docs/adr/distribution/0579-isolate-guest-eventtarget-event-customevent-abortcontroller-and-abortsignal-are-node-v24-16-0-s-event-target-js-and-abort-controller-js.md, PR-472, PR-468]
 code: [packages/runtime-js/src/builtins/timers.ts, packages/isolate-host/tests/abort-event-target.test.ts, docs/backlog/runtime-js/reference/signal-apis-probe.cjs]
 ---
