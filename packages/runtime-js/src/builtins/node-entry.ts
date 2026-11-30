@@ -37,6 +37,7 @@ import {
   type UncaughtOrigin,
   dispatchUncaughtException,
   fatalReportText,
+  forgetNodeProcessFatal,
   nodeFatalReportInstalled,
 } from './process-lifecycle-events.ts';
 
@@ -221,6 +222,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   const process = (globalThis as { process?: object }).process;
   if (process !== undefined) reflectDeletePropertyPrimordial(process, 'mainModule');
   setFatalEvalSource(null);
+  forgetNodeProcessFatal();
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
     // `process`, its streams, or their methods. Late eval terminals are runtime

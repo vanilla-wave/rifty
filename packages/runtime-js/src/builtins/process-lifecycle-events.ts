@@ -95,6 +95,7 @@ export interface NodeProcessExitHost {
  *   status; `fatalStatus` is `exitCode ?? 1` as its `'exit'` listeners left it, null before one.
  *   It joins the pool itself: hosts that print the report never reach `#terminate`.
  *   The first fatal's stays: a second uncaught error finds Node's process gone (`dispatch*`).
+ * - `forgetFatal`: a new entry on a reused process is another program; its fatal is its first.
  * - `afterReport`: Node reads the status after its report, whose own guest code (a
  *   `prepareStackTrace` hook) may set it; what ran since the `'exit'` listeners may not.
  */
@@ -203,6 +204,10 @@ export class NodeProcessExit {
     return this.#terminate(status, { cause: error });
   }
 
+  forgetFatal(): void {
+    this.#fatalExitCode = null;
+  }
+
   afterReport(report: () => void): number {
     const begun = this.#fatalExitCode !== null;
     if (begun) this.#host.writeExitCode(this.#fatalExitCode?.value);
@@ -255,6 +260,7 @@ type NodeProcessExitLike = Pick<
   | 'nodeExiting'
   | 'fatalStatus'
   | 'afterReport'
+  | 'forgetFatal'
   | 'beginNatural'
   | 'terminateAsIs'
   | 'beginFatal'
@@ -367,6 +373,11 @@ export function readActiveProcessFatalStatus(): number {
   if (active === null) return 1;
   const code = active.exit.fatalStatus ?? (active.process as { exitCode?: unknown }).exitCode;
   return typeof code === 'number' ? toUint8ExitCode(code) : 1;
+}
+
+/** A new entry begins: a previous program's fatal is not this one's. */
+export function forgetNodeProcessFatal(): void {
+  lifecycleTarget(undefined)?.exit.forgetFatal();
 }
 
 /** The active process's fatal status once `report` wrote its report (Node's order). */

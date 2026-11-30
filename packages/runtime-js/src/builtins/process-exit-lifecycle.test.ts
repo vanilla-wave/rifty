@@ -12,7 +12,7 @@ import {
 } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
-import { dispatchUncaughtException } from './process-lifecycle-events.ts';
+import { dispatchUncaughtException, forgetNodeProcessFatal } from './process-lifecycle-events.ts';
 import { NodeProcess, resetNodeProcessExit } from './process.ts';
 
 // ADR-0445 fault rows (observable-order): `exit()` re-entered from an `'exit'`
@@ -390,6 +390,11 @@ describe('a second uncaught error after a fatal began (PR #486 round 6)', () => 
       dispatchUncaughtException(new Error('first'), 'uncaughtException');
       expect(dispatchUncaughtException(new Error('second'), 'uncaughtException').kind).toBe(
         'handled',
+      );
+      // A new program on the same process (a consumer's second `runNodeEntry`): its own first.
+      forgetNodeProcessFatal();
+      expect(dispatchUncaughtException(new Error('next'), 'uncaughtException').kind).toBe(
+        'unhandled',
       );
     } finally {
       setActiveNodeProcessBootstrap(null);
