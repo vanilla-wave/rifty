@@ -3915,73 +3915,241 @@
     },
     "main": "same"
   },
-  "stream:cleared:resumed/resumePushEnd [e]": {
+  "stream:exit:resumed/push [e]": {
     "observed": {
-      "stdout": "RESUME\nRESUME\nd a\nd x\nEND\n",
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumed/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumed/end [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/end [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumed/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/resume [e]": {
+    "observed": {
+      "stdout": "RESUME\nd a\n",
       "stderr": "",
       "exitCode": 3
     },
     "main": "differs"
   },
-  "stream:cleared:resumed/readableEnd [e]": {
+  "stream:cleared:resumed/resumePush [e]": {
     "observed": {
-      "stdout": "RESUME\nR2\n",
+      "stdout": "RESUME\nd a\nd x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:cleared:resumed/resumePushEnd [e]": {
+    "observed": {
+      "stdout": "RESUME\nd a\nd x\nEND\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumed/pausePush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/pausePush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumed/data [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/data [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumed/dataPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/dataPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumed/dataEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/dataEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumed/readable [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/readable [e]": {
+    "observed": {
+      "stdout": "R2\n",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
+  },
+  "stream:exit:resumed/readableEnd [e]": {
+    "observed": {
+      "stdout": "R2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumed/readableEnd [e]": {
+    "observed": {
+      "stdout": "R2\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
   },
   "stream:exit:resumed/read [e]": {
     "observed": {
-      "stdout": "RESUME\nread a\n",
+      "stdout": "read a\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "differs"
+    "main": "same"
   },
   "stream:cleared:resumed/read [e]": {
     "observed": {
-      "stdout": "RESUME\nread a\n",
+      "stdout": "read a\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "differs"
+    "main": "same"
   },
   "stream:exit:resumed/pushRead [e]": {
     "observed": {
-      "stdout": "RESUME\nread ax\n",
+      "stdout": "read ax\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "differs"
+    "main": "same"
   },
   "stream:cleared:resumed/pushRead [e]": {
     "observed": {
-      "stdout": "RESUME\nread ax\n",
+      "stdout": "read ax\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "differs"
+    "main": "same"
   },
   "stream:exit:resumed/unshift [e]": {
     "observed": {
-      "stdout": "RESUME\n",
+      "stdout": "",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 1
     },
-    "main": "differs"
+    "main": "same"
   },
   "stream:cleared:resumed/unshift [e]": {
     "observed": {
-      "stdout": "RESUME\n",
+      "stdout": "",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 1
     },
-    "main": "differs"
+    "main": "same"
   },
   "stream:exit:resumed/next [e]": {
     "observed": {
-      "stdout": "RESUME\nn false a\n",
+      "stdout": "n false a\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -3989,7 +4157,7 @@
   },
   "stream:cleared:resumed/next [e]": {
     "observed": {
-      "stdout": "RESUME\nn false a\n",
+      "stdout": "n false a\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -3997,7 +4165,7 @@
   },
   "stream:exit:resumed/pushNext [e]": {
     "observed": {
-      "stdout": "RESUME\nn false ax\n",
+      "stdout": "n false ax\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4005,7 +4173,7 @@
   },
   "stream:cleared:resumed/pushNext [e]": {
     "observed": {
-      "stdout": "RESUME\nn false ax\n",
+      "stdout": "n false ax\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4013,7 +4181,7 @@
   },
   "stream:exit:resumed/nextPushNext [e]": {
     "observed": {
-      "stdout": "RESUME\nn1 false a\nn2 false x\n",
+      "stdout": "n1 false a\nn2 false x\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4021,39 +4189,151 @@
   },
   "stream:cleared:resumed/nextPushNext [e]": {
     "observed": {
-      "stdout": "RESUME\nn1 false a\nn2 false x\n",
+      "stdout": "n1 false a\nn2 false x\n",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
+  },
+  "stream:exit:resumed/pipe [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
   },
   "stream:cleared:resumed/pipe [e]": {
     "observed": {
-      "stdout": "RESUME\n",
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumed/destroy [e]": {
+    "observed": {
+      "stdout": "",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
   },
+  "stream:cleared:resumed/destroy [e]": {
+    "observed": {
+      "stdout": "CLOSE\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
   "stream:cleared:resumed/resumeEnd [e]": {
     "observed": {
-      "stdout": "RESUME\nRESUME\nd a\nEND\n",
+      "stdout": "RESUME\nd a\nEND\n",
       "stderr": "",
       "exitCode": 3
     },
     "main": "differs"
   },
+  "stream:exit:resumeListener/push [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:cleared:resumeListener/push [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumeListener/pushTwice [e]": {
+    "observed": {
+      "stdout": "d x\nd y\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:cleared:resumeListener/pushTwice [e]": {
+    "observed": {
+      "stdout": "d x\nd y\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumeListener/end [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
   "stream:cleared:resumeListener/end [e]": {
     "observed": {
-      "stdout": "RESUME\nEND\n",
+      "stdout": "END\n",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
   },
+  "stream:exit:resumeListener/pushEnd [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
   "stream:cleared:resumeListener/pushEnd [e]": {
     "observed": {
-      "stdout": "RESUME\nd x\nEND\n",
+      "stdout": "d x\nEND\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumeListener/resume [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumeListener/resume [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumeListener/resumePush [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:cleared:resumeListener/resumePush [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumeListener/resumePushEnd [e]": {
+    "observed": {
+      "stdout": "d x\n",
       "stderr": "",
       "exitCode": 3
     },
@@ -4061,47 +4341,247 @@
   },
   "stream:cleared:resumeListener/resumePushEnd [e]": {
     "observed": {
-      "stdout": "RESUME\nd x\nEND\n",
+      "stdout": "d x\nEND\n",
       "stderr": "",
       "exitCode": 3
     },
     "main": "differs"
   },
+  "stream:exit:resumeListener/pausePush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumeListener/pausePush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumeListener/data [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumeListener/data [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumeListener/dataPush [e]": {
+    "observed": {
+      "stdout": "d x\nD2 x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:cleared:resumeListener/dataPush [e]": {
+    "observed": {
+      "stdout": "d x\nD2 x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumeListener/dataEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
   "stream:cleared:resumeListener/dataEnd [e]": {
     "observed": {
-      "stdout": "RESUME\nEND\n",
+      "stdout": "END\n",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
   },
-  "stream:exit:resumeListener/unshift [e]": {
+  "stream:exit:resumeListener/readable [e]": {
     "observed": {
-      "stdout": "RESUME\n",
-      "stderr": "TypeError: r.unshift is not a function",
-      "exitCode": 1
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumeListener/readable [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumeListener/readableEnd [e]": {
+    "observed": {
+      "stdout": "R2\n",
+      "stderr": "",
+      "exitCode": 0
     },
     "main": "differs"
   },
-  "stream:cleared:resumeListener/unshift [e]": {
+  "stream:cleared:resumeListener/readableEnd [e]": {
     "observed": {
-      "stdout": "RESUME\n",
-      "stderr": "TypeError: r.unshift is not a function",
-      "exitCode": 1
+      "stdout": "R2\n",
+      "stderr": "",
+      "exitCode": 0
     },
     "main": "differs"
   },
-  "stream:cleared:resumeListener/nextPushNext [e]": {
+  "stream:exit:resumeListener/read [e]": {
     "observed": {
-      "stdout": "RESUME\nd x\n",
+      "stdout": "read null\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumeListener/read [e]": {
+    "observed": {
+      "stdout": "read null\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumeListener/pushRead [e]": {
+    "observed": {
+      "stdout": "d x\nread null\n",
       "stderr": "",
       "exitCode": 3
     },
     "main": "differs"
   },
+  "stream:cleared:resumeListener/pushRead [e]": {
+    "observed": {
+      "stdout": "d x\nread null\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumeListener/unshift [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: r.unshift is not a function",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumeListener/unshift [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: r.unshift is not a function",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "stream:exit:resumeListener/next [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:cleared:resumeListener/next [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumeListener/pushNext [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:cleared:resumeListener/pushNext [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumeListener/nextPushNext [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "differs"
+  },
+  "stream:cleared:resumeListener/nextPushNext [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumeListener/pipe [e]": {
+    "observed": {
+      "stdout": "d x\nW2 x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:cleared:resumeListener/pipe [e]": {
+    "observed": {
+      "stdout": "d x\nW2 x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:exit:resumeListener/destroy [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "differs"
+  },
+  "stream:cleared:resumeListener/destroy [e]": {
+    "observed": {
+      "stdout": "CLOSE\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:exit:resumeListener/resumeEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
   "stream:cleared:resumeListener/resumeEnd [e]": {
     "observed": {
-      "stdout": "RESUME\nEND\n",
+      "stdout": "END\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4187,25 +4667,105 @@
     },
     "main": "differs"
   },
-  "stream:explicit:resumed/read [e]": {
+  "stream:explicit:resumed/push [e]": {
     "observed": {
-      "stdout": "RESUME\nread a\n",
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/end [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/pausePush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/data [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/dataPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/dataEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/readable [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/readableEnd [e]": {
+    "observed": {
+      "stdout": "R2\n",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
+  },
+  "stream:explicit:resumed/read [e]": {
+    "observed": {
+      "stdout": "read a\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
   },
   "stream:explicit:resumed/pushRead [e]": {
     "observed": {
-      "stdout": "RESUME\nread ax\n",
+      "stdout": "read ax\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "differs"
+    "main": "same"
   },
   "stream:explicit:resumed/unshift [e]": {
     "observed": {
-      "stdout": "RESUME\n",
+      "stdout": "",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 0
     },
@@ -4213,35 +4773,219 @@
   },
   "stream:explicit:resumed/next [e]": {
     "observed": {
-      "stdout": "RESUME\n",
+      "stdout": "",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "differs"
+    "main": "same"
   },
   "stream:explicit:resumed/pushNext [e]": {
     "observed": {
-      "stdout": "RESUME\n",
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/nextPushNext [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/pipe [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumed/destroy [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/push [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:explicit:resumeListener/pushTwice [e]": {
+    "observed": {
+      "stdout": "d x\nd y\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:explicit:resumeListener/end [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/pushEnd [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:explicit:resumeListener/resume [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/resumePush [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:explicit:resumeListener/resumePushEnd [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:explicit:resumeListener/pausePush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/data [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/dataPush [e]": {
+    "observed": {
+      "stdout": "d x\nD2 x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:explicit:resumeListener/dataEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/readable [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/readableEnd [e]": {
+    "observed": {
+      "stdout": "R2\n",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
   },
-  "stream:explicit:resumed/nextPushNext [e]": {
+  "stream:explicit:resumeListener/read [e]": {
     "observed": {
-      "stdout": "RESUME\n",
+      "stdout": "read null\n",
       "stderr": "",
       "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/pushRead [e]": {
+    "observed": {
+      "stdout": "d x\nread null\n",
+      "stderr": "",
+      "exitCode": 3
     },
     "main": "differs"
   },
   "stream:explicit:resumeListener/unshift [e]": {
     "observed": {
-      "stdout": "RESUME\n",
+      "stdout": "",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 0
     },
     "main": "differs"
+  },
+  "stream:explicit:resumeListener/next [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/pushNext [e]": {
+    "observed": {
+      "stdout": "d x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:explicit:resumeListener/nextPushNext [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/pipe [e]": {
+    "observed": {
+      "stdout": "d x\nW2 x\n",
+      "stderr": "",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "stream:explicit:resumeListener/destroy [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "stream:explicit:resumeListener/resumeEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
   },
   "late:throws/tick:throw:0 [file]": {
     "observed": {
@@ -6838,6 +7582,64 @@
       "files": {}
     },
     "main": "differs"
+  },
+  "attached:natural:sync:iteratorReturned/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorReturned/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorReturned/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "resumed:explicit:microtask/listenedBefore [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "resumed:explicit:microtask/listenedBefore [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "resumed:explicit:await/listenedBefore [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "resumed:explicit:await/listenedBefore [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
   },
   "finished:sync:argument/emitter [e]": {
     "observed": {

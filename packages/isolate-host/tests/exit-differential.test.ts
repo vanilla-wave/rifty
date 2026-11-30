@@ -53,7 +53,7 @@ function owner(key: string): string | undefined {
   if (place.startsWith('thrown:') && action.startsWith('forged')) return FORGED;
   if (place === 'thrown:exitExplicit' && action.endsWith(':listeners')) return LISTENER_TWICE;
   if (place.startsWith('thrown:')) return READ;
-  if (/^(stream|finished):/.test(place)) return STREAM_CORE;
+  if (/^(stream|finished|attached|resumed):/.test(place)) return STREAM_CORE;
   if (action === 'null-net-stubs:lookupEmpty') return NO_NAME;
   if (action === 'null-net-stubs:lookupUncaught' || action === 'util:callbackifyNullUncaught')
     return LABEL;

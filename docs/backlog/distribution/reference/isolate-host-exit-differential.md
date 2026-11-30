@@ -84,6 +84,23 @@ iterator — × 9 acts × sync / microtask / `await` × natural / explicit exit)
 The 32 are isolated-vm's copy of a rejection's reason running a guest's getter at exit (`thrown:exitReject/*`, `thrown:exitAwaitReject/*` ×
 `trapped`, `accessor`, `classGetter`, `messageToString`; `distribution/isolate-host-rejection-reason-copy`), declared.
 
+**Round 9**: before the exit a stream behaves as on `main`. `tests/streams-before-exit.ts` (2610 generated programs: 6 sources × 8
+listener sets × 18 acts × 3 times, and single shapes; names, lengths, enumerable state among them) against the column recorded
+from `main` `1368f9c92`; RED on `b1d63a2c6` 1676 of 2610, then 0; the column is equal in four runs, one under 24 busy processes. The exit differential lost
+round 8's `'resume'` on a tick (93 `stream` pins and 4 `resumed` back, `main`'s) and gained 3 ways a listener gets there and 2 acts. RED = `b1d63a2c6`:
+
+| family | cells | `main` = Node | RED head = Node | RED blocker cells | head = Node | blocker cells | pins |
+|---|---|---|---|---|---|---|---|
+| place × action, swap, task, settled, late, poison | 2346 | 1426 | 2035 | 0 | 2035 | 0 | 311 |
+| site | 500 | 207 | 489 | 0 | 489 | 0 | 11 |
+| stream | 1276 | 625 | 1026 | 0 | 933 | 0 | 343 |
+| attached | 1296 | 857 | 1230 | 45 | 1293 | 0 | 3 |
+| resumed | 72 | 28 | 72 | 0 | 68 | 0 | 4 |
+| finished | 120 | 42 | 98 | 0 | 98 | 0 | 22 |
+| thrown | 968 | 383 | 689 | 32 | 689 | 32 | 279 |
+| exitThrow | 120 | 48 | 120 | 0 | 120 | 0 | 0 |
+| all | 6698 | 3616 | 5759 | 77 | 5725 | 32 | 973 |
+
 **Summary (round 6):** per-sink blockers — a sink `main` has as Node and the build does not. RED = the same cells on the
 head before the round (`94457ab44`, before PR #482 was merged). `main` `1368f9c92` (with PR #482), head merged with it.
 
@@ -103,9 +120,9 @@ Before the round the guard saw nothing of this: on `cac356d64`, against `main` `
 `settled`, 1229 = Node and 531 per-sink blockers (395 `task`, 136 `poison / terminal`).
 
 Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
-`#<process>`), and a `task` cell repeats one API across 12 places. 873 cells differ from Node at head, each pinned exactly
-with an owner (`exit-differential.test.ts`); 772 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 279,
-`beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 250, `finished:*` 22 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
+`#<process>`), and a `task` cell repeats one API across 12 places. 973 cells differ from Node at head, each pinned exactly
+with an owner (`exit-differential.test.ts`); 872 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 279,
+`beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 343, `finished:*` 22, `attached:*` 3, `resumed:*` 4 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
 `read()` emits no `'data'`, no `'close'` after `'end'`, …).
 
 Earlier rounds: 452 cells `main` 266, head 350 (round 3); 632 cells `main` 364, head 512 (round 4) — 0 blockers each, inside

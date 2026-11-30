@@ -38,7 +38,8 @@ Acceptance:
   stop condition (map §Open questions, the caps).
 
 Rows found by PR #486 rounds 7 and 8 (2026-11-30, Node v24.16.0, isolate, `main` the same): `stream.finished(stream, 5)` and `stream.finished(new EventEmitter(), cb)` are accepted
-(Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Emulation to drop with
+(Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Node's `'resume'` on `on('data')`'s tick is missing (93 + 4 exit
+differential pins). `isolate-host/tests/streams-before-exit-main.json` is `main`'s column: record it again here. Emulation to drop with
 this unit: `packages/io/src/streams/node-flowing.ts`, `once-exiting.ts`.
 
 zlib unit 3 starts after this unit.

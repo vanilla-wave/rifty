@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tests only: `streams-before-exit.test.ts` holds 2610 stream programs before the exit to `main`'s recorded column; the exit differential is 6698 cell-lanes, 32 (a rejection reason's getter, isolated-vm's copy) worse than `main`, declared (PR #486 round 9).
 - PR #486 review round 8: the exit differential adds `attached`, `resumed`, `finished` and values in `thrown`: 6302 cell-lanes, 32 (isolated-vm's copy of a rejection reason running a guest's getter, declared) where `main` is Node's and this host is not.
 - PR #486 review round 7: the exit differential adds `thrown` (places × values), `exitThrow`, `'readable'` / `'resume'` stream states: 4858 cell-lanes, 8 (one shape: a Proxy rejection reason's trap, isolated-vm's copy) where `main` is Node's and this host is not, declared.
 - A rejection made in V8's async WebAssembly continuation is no longer lost to the young-generation GC V8 posts as a task (`exec`, 4 concurrent: 1.10 % of runs on `main`, 0 of 24 070 now): the worker runs with `--no-minor-gc-task`. A GC an allocation triggers may still take one (isolated-vm #589) (PR #486 round 6, `tests/rejection-gc-task.test.ts`).
