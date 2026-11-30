@@ -236,6 +236,7 @@ Each with its owner; a guard row prints the gap while it holds (`packages/isolat
 | row | hosts | owner |
 |---|---|---|
 | Host `EventTarget`: `getEventListeners(t)`/`listenerCount(t)` throw `TypeError` (`reading 'get'`), `getMaxListeners(t)` before a set `ERR_INVALID_ARG_TYPE` (Node `10`), no EventTarget MaxListeners warning, the brand is the prototype chain, an earlier `stopImmediatePropagation()` hides the abort (`events.once(…, {signal})` then never settles) | Workbench, SDK, in-process | AL `runtime-js/stream-core-abort-listeners-host-event-target`, the user's question |
+| the MaxListeners warning of Node's own `EventTarget` reads `added to [Object].` (Node `added to EventTarget.`, its `inspect.custom`; that unit's `inspect` is rifty's public one, not `emitterName`); pinned in `abort-event-target.test.ts` | isolate | `runtime-js/util-surface-completions` |
 | `EventEmitterAsyncResource#asyncId`/`triggerAsyncId` → `NotImplementedError`; sync-scope `AsyncResource` | all | `runtime-js/async-hooks-silent-stubs`, `runtime-js/async-local-storage-await-context` |
 | `SymbolDispose` without `Symbol.dispose` (Chromium 108) = `Symbol.for('nodejs.dispose')` | Chromium < 125 | §Portability inventory |
 | `String(fn)` is the bundle's print; V8 names `EventEmitterAsyncResource2` | bundled hosts | `runtime-js/builtin-function-names` |
@@ -274,7 +275,7 @@ minifier, is fork 1. Nothing of it stays open but AL's variant.
 ## Proof
 
 Node's 36 own tests and the unit's programs on every host (`node-events-suite.ts`, `node-events-{suite,rows}.test.ts`,
-`tests/{no-coi,browser-unit}/node-events.spec.ts`); parity `events/*`; names on the minified builds
+`tests/{no-coi,browser-unit}/node-events.spec.ts`); parity `events/*` (`poison-all` in-process and on the isolate; it does not run on the browser hosts); names on the minified builds
 (`tests/e2e-prod/node-events-names.spec.ts`, `node-events-names-browser-proof.mjs`); copies
 (`tests/e2e-prod/node-events-copies.spec.ts`); generator, bindings, loader and mutation runner tests; inspect's rows
 (`packages/runtime-js/src/repl/inspect-rows.test.ts`).
