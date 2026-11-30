@@ -6,8 +6,22 @@ import { dirname, join } from 'node:path';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
-import { fsSignalIgnored } from '../../../tools/node-parity-runner/cases/fs/fs-signal-ignored-program.ts';
+import {
+  FILE_SIGNAL_EXIT_CHILD,
+  FILE_SIGNAL_EXIT_LISTENER,
+  FILE_SIGNAL_EXIT_NODE,
+  FILE_SIGNAL_EXIT_PARENT,
+} from '../../../tools/node-parity-runner/cases/fs/file-signal-exit-program.ts';
+import { tooLate } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
+import fileSignalCase from '../../../tools/node-parity-runner/cases/fs/file-signal.case.ts';
+import {
+  hostSignalProxy,
+  hostSignalProxyNode,
+} from '../../../tools/node-parity-runner/cases/fs/host-signal-proxy-program.ts';
+import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/fs/no-signal-altered-globals-program.ts';
+import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
+import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
@@ -24,7 +38,7 @@ import {
 // writes to stderr with which status (fatal diagnostics), and builtin rows the
 // in-process parity runner cannot see on a browser host (`builtinPrograms`).
 
-export interface NodeFileProgram {
+interface NodeFileProgramBase {
   readonly name: string;
   /** Root-relative files, written to the oracle temp dir and to the rifty project root. */
   readonly files: Readonly<Record<string, string>>;
@@ -37,14 +51,31 @@ export interface NodeFileProgram {
    * appended to stdout as `witness=<content|absent>`: shows work that ran after the last print.
    */
   readonly witness?: string;
-  /** Live Node's stdout as recorded (with the witness line): the oracle must still give it. */
-  readonly nodeStdout?: string;
   /**
-   * A declared race on a host: rifty's stdout is exactly one of these (stderr and status still the
-   * pin's); the pin's own stdout must be one of them.
+   * rifty's output races on a host (declares rifty, not Node): its stdout is exactly one of these
+   * (stderr and status still the pin's); the pin's own stdout must be one of them. `nodeFileRacy`
+   * declares the same of rifty in one form: an extra line after the pin.
    */
   readonly raceStdout?: Partial<Readonly<Record<NodeFileHost, readonly string[]>>>;
 }
+
+/** What a pinned row says of Node: its recorded line, that it races, or nothing (one at most). */
+type NodeSide =
+  | {
+      /** Live Node's stdout as recorded (with the witness line): the oracle must still give it. */
+      readonly nodeStdout?: string;
+      readonly nodeRaces?: never;
+    }
+  | {
+      /**
+       * Node's output races here (declares Node; its measured distribution): nothing about Node is
+       * asserted for the row — no `nodeStdout`, no «differs from Node»; the rifty pin stays.
+       */
+      readonly nodeRaces: string;
+      readonly nodeStdout?: never;
+    };
+
+export type NodeFileProgram = NodeFileProgramBase & NodeSide;
 
 /** stdout with the witness line a program with `witness` carries. */
 export function withWitness(stdout: string, witness: string | null | undefined): string {
@@ -280,13 +311,62 @@ console.log('done');
     argv: ['main.js'],
   },
   {
-    // Guard, declared: fs ignores `signal` until Acceptance 5a lands (PR #492). Pinned to rifty's line;
-    // Node's is asserted in-process and on the isolate (`fsSignalIgnoredNode`); a `nodeStdout` pin
-    // here is PR #492's, after PR #491's field lands.
-    name: 'fs-signal-ignored',
-    files: { 'main.js': fsSignalIgnored.code },
+    name: 'fs-file-signal',
+    files: { 'main.js': fileSignalCase.code },
     argv: ['main.js'],
   },
+  {
+    // A call without a signal is main's under globals a program altered.
+    name: 'fs-no-signal-altered-globals',
+    files: { 'main.js': noSignalAlteredGlobals.code },
+    argv: ['main.js'],
+  },
+  {
+    // A directory read inside a spawned child (the child FS wire): `code` and `syscall`, without and
+    // with an aborted signal — main's `syscall`, Node's outcome. The no-COI harness spawns no child
+    // (no controlling Service Worker): pinned to that gap there, run in `no-coi-child-processes.spec.ts`.
+    name: 'fs-signal-child-directory',
+    files: {
+      'main.js':
+        "const { spawn } = require('node:child_process');\nconst child = spawn('node', ['child.js'], { stdio: ['ignore', 'pipe', 'pipe'] });\nlet out = '';\nchild.stdout.setEncoding('utf8').on('data', (c) => { out += c; });\nchild.stderr.resume();\nchild.on('close', (code) => console.log(out.trim() + ' | exit ' + code));\n",
+      'child.js': signalChildDirectory,
+    },
+    argv: ['main.js'],
+  },
+  {
+    // Declared: a Proxy over the host's native AbortSignal fails its brand check (rifty's line; Node's
+    // as `nodeStdout`) — backlog runtime-js/host-abort-signal-proxy-brand-check.
+    name: 'fs-signal-host-proxy',
+    files: { 'main.js': hostSignalProxy.code },
+    argv: ['main.js'],
+    nodeStdout: hostSignalProxyNode,
+  },
+  {
+    // A call without a signal is main's, frame for frame (no-signal-stacks-program.ts).
+    name: 'fs-no-signal-stacks',
+    files: { 'main.js': NO_SIGNAL_STACKS_PROGRAM },
+    argv: ['main.js'],
+  },
+  {
+    // The process end runs each submitted call's abort check (file-signal-exit-program.ts).
+    name: 'fs-signal-exit',
+    files: { 'main.js': FILE_SIGNAL_EXIT_PARENT, 'child.js': FILE_SIGNAL_EXIT_CHILD },
+    argv: ['main.js'],
+    nodeStdout: FILE_SIGNAL_EXIT_NODE.parent,
+  },
+  {
+    name: 'fs-signal-exit-listener',
+    files: { 'main.js': FILE_SIGNAL_EXIT_LISTENER },
+    argv: ['main.js'],
+  },
+  // Declared: an fs abort after the operation turn is too late (each pinned to rifty's line; Node's
+  // line, where it holds in every measured run, as `nodeStdout`).
+  ...tooLate.map((row) => ({
+    name: `fs-signal-too-late-${row.name}`,
+    files: { 'main.js': row.case.code },
+    argv: ['main.js'],
+    ...('line' in row.node ? { nodeStdout: row.node.line } : { nodeRaces: row.node.races }),
+  })),
   {
     // Declared: a browser host's `AbortSignal` default reason has the browser's message
     // (backlog runtime-js/host-abort-signal-default-reason-message).
@@ -936,8 +1016,9 @@ export const nodeFilePins = JSON.parse(
 type NodeFilePin = NodeFileOutcome | 'node';
 
 /**
- * Rows whose rifty outcome races (two timers due in one host turn): the pin
- * holds without stdout, which is the pin's or the declared residual.
+ * Rows whose rifty outcome races (declares rifty, not Node; two timers due in one host turn): the pin
+ * holds without stdout, which is the pin's or the pin's plus this line. A set of outcomes per host is
+ * `raceStdout`; Node racing is `nodeRaces`.
  */
 export const nodeFileRacy: Readonly<Record<string, string>> = {
   'fatal-with-queued-timer': 'queued\n',
@@ -978,6 +1059,8 @@ export function nodeFileVerdict(
       row.program.nodeStdout,
     );
   if (pin === 'node') {
+    if (row.program.nodeRaces !== undefined)
+      throw new Error(`${label}: Node races, it cannot be pinned "node"`);
     assert(row.actual, `${label} vs Node`).toEqual(row.expected);
     return;
   }
@@ -997,6 +1080,7 @@ export function nodeFileVerdict(
   assert(row.actual, `${label} vs its pin (a change: read the diff, then move the pin)`).toEqual(
     pin,
   );
+  if (row.program.nodeRaces !== undefined) return;
   assert(row.actual, `${label}: pinned row equals Node — pin it "node"`).not.toEqual(row.expected);
 }
 

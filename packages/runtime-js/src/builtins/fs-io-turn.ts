@@ -11,50 +11,100 @@
  * behind `operation` is over before the settling turn is queued: two requests never overlap
  * on a sync-RPC ring. The caller parses its arguments at the call as Node's JS layer does
  * (`fs-arguments.ts`); `operation` reads a view's data bytes when it runs (`view-bytes.ts`).
- * A process end (`exit()`, a fatal error) runs the submitted operations, no callback
- * (`fs-io-submitted.ts`; Node joins its pool); `worker.terminate()` and a sandbox stop do not.
+ * A process end (`exit()`, a fatal error) runs the submitted calls — checks, then operation, as
+ * their turn would — no callback (`fs-io-submitted.ts`; Node joins its pool); `worker.terminate()`
+ * and a sandbox stop do not.
  * Cost (PR #468): one extra host turn per call, accepted.
  */
 import { inFlightIo } from './fs-io-submitted.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
 import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
 
+// Load-time intrinsics: a program's replacement reaches no call (`fs/no-signal-altered-globals`).
 const PromisePrimordial = Promise;
+export const { apply } = Reflect;
+const { add: setAdd, delete: setDelete } = Set.prototype;
 
-export function ioTurn<T>(operation: () => T): Promise<T> {
-  return new PromisePrimordial<T>((resolve, reject) => {
+/** What an operation did, told apart by its own `kind`, never by a property's presence. */
+export type Outcome<T> =
+  | { readonly kind: 'value'; readonly value: T }
+  | { readonly kind: 'error'; readonly error: unknown };
+/**
+ * Checks around an operation (`fs-signal.ts`), so the operation itself is the caller's function:
+ * `before` runs first, in the operation's turn (a settling step skips the operation; a throw is the
+ * call's error), then the operation, then — not at the process end — `after` over its outcome, in
+ * the same turn; the step it returns gives the call's result in the settling turn.
+ */
+export type Checks<T, R = T> = {
+  readonly before: () => (() => R) | null;
+  readonly after: (outcome: Outcome<T>) => () => R;
+};
+
+/** The outcome's value, its error thrown. */
+export function valueOf<T>(outcome: Outcome<T>): T {
+  if (outcome.kind === 'error') throw outcome.error;
+  return outcome.value;
+}
+
+/** `f` without an inferred name: an operation's stack shows `<anonymous>`. */
+const anonymous = <F>(f: F): F => f;
+
+/** A promise rejected with `error` (a throw at the call). */
+export function rejected<R>(error: unknown): Promise<R> {
+  return new PromisePrimordial<R>((_, reject) => reject(error));
+}
+
+export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Promise<R> {
+  return new PromisePrimordial<R>((resolve, reject) => {
     const inFlight = inFlightIo();
     let submitted = true;
     let cancelCompletion: (() => void) | null = null;
-    // The process ends first: a submitted operation still runs, nothing settles, no turn is left.
-    const end = (): void => {
-      inFlight.delete(end);
-      clearImmediate(turn);
-      cancelCompletion?.();
-      if (!submitted) return;
+    // The one way to the operation: the submitted call, once — its checks, then its operation — as
+    // its turn, or at the process end (`atEnd`: nothing settles).
+    const run = anonymous((atEnd?: unknown): void => {
       submitted = false;
+      let settle: () => R;
       try {
-        operation();
-      } catch {
-        // Its callback would have had it; there is none now.
-      }
-    };
-    const turn = setImmediate(() => {
-      submitted = false;
-      let settle: () => void;
-      try {
-        const value = operation();
-        settle = () => resolve(value);
+        const early = checks === undefined ? null : checks.before();
+        if (early !== null) settle = early;
+        else {
+          let outcome: Outcome<T>;
+          try {
+            outcome = { kind: 'value', value: operation() };
+          } catch (error) {
+            outcome = { kind: 'error', error };
+          }
+          if (atEnd === true) return;
+          settle =
+            checks === undefined
+              ? () => valueOf(outcome as unknown as Outcome<R>)
+              : checks.after(outcome);
+        }
       } catch (error) {
-        settle = () => reject(error);
+        settle = () => {
+          throw error;
+        };
       }
+      if (atEnd === true) return;
       cancelCompletion = queueIoCompletion(() => {
-        inFlight.delete(end);
-        settle();
+        apply(setDelete, inFlight, [end]);
+        try {
+          resolve(settle());
+        } catch (error) {
+          reject(error);
+        }
       });
     });
+    // The process ends first: the submitted call still runs, nothing settles, no turn is left.
+    const end = (): void => {
+      apply(setDelete, inFlight, [end]);
+      clearImmediate(turn);
+      cancelCompletion?.();
+      if (submitted) run(true);
+    };
+    const turn = setImmediate(run);
     // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.
-    inFlight.add(end);
+    apply(setAdd, inFlight, [end]);
   });
 }
 
@@ -65,16 +115,14 @@ export function ioTurn<T>(operation: () => T): Promise<T> {
  */
 export function inTurn<A extends unknown[], R>(sync: (...args: A) => R, paths = 1) {
   return (...args: A): Promise<R> => {
-    let captured: A;
     try {
-      captured = args.map((value, index) =>
-        index < paths && typeof value === 'object' && value !== null
-          ? pathToString(value as PathLike)
-          : value,
-      ) as A;
+      for (let i = 0; i < paths && i < args.length; i++) {
+        const value = args[i];
+        if (typeof value === 'object' && value !== null) args[i] = pathToString(value as PathLike);
+      }
     } catch (error) {
-      return PromisePrimordial.reject(error);
+      return rejected(error);
     }
-    return ioTurn(() => sync(...captured));
+    return ioTurn(() => apply(sync, undefined, args) as R);
   };
 }

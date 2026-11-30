@@ -31,7 +31,7 @@ globals (`AbortController`, `AbortSignal`, `EventTarget`, `Event`, `CustomEvent`
 includes this goal's I3 (`docs/backlog/distribution/isolate-stream-core-abort-controller.md`) through
 the shared WPT harness of unit 2. I3 is carried by three (manager's decision 2026-11-26; goal Decisions 2026-11-29): unit 7
 (the classes, statics, `DOMException`, `events.once`, `events.addAbortListener`, WPT `dom`: PR #472; fs `signal`
-on top of #468: its second PR, #492 — manager 2026-11-29), `runtime-js/events-static-surface` (`events.on` with `signal`, the
+on top of #468: its second PR, #494 — manager 2026-11-29), `runtime-js/events-static-surface` (`events.on` with `signal`, the
 statics) and `runtime-js/signal-apis-as-node` (`timers/promises`). I3 is not done
 until all three have landed. **This goal closes when units 1–3 and those three have landed, green.**
 

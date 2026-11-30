@@ -59,6 +59,15 @@ throw; a `-1` getter gives `-1` and `os.cpus().length` 0 (Node `12 12`, its
 `os` reads the binding); `5e6` ends the run `termination: 'memory'`. On the
 browser hosts the same read hits the browser's `WorkerNavigator`.
 
+fs async calls (PR #494 review round 3, 2026-11-30, program
+`fs/no-signal-altered-globals-program.ts`; also on main `0e6fe48a7`, Node `ok`): `fs.stat(path, cb)`
+throws under a replaced `Array.prototype[Symbol.iterator]` (`optional()`'s destructuring), `fs.stat` and
+`fs.promises.stat` fail under a replaced `Math.ceil`, every isolate call throws under a replaced
+`Function.prototype.call` (the runtime's `Promise.prototype.then`). COI Workbench: with `Math.max`
+replaced by a throwing function until an fs call completes, the sync-RPC ring stops (`SabRing: cannot
+writeRequest while a previous request is being handled`) and the run exits 1; seen on PR #494, whose diff
+with main over `kernel`, `workbench` and `runtime-js/src/ipc` is empty (not run on main).
+
 Decode path (PR #462 review n3, 2026-11-26): `string_decoder` captures its own intrinsics
 (PR #462: view getters, `Reflect.apply`, the encoding table, `toLowerCase` in `normalizeEncoding`),
 but the strings come from `@riftydev/io`'s codec through live ones (on `main` too): a guest's

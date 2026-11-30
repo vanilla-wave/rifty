@@ -16,8 +16,76 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
-    "fs-signal-ignored": {
-      "stdout": "readFile aborted signal: ok \"old\" file=\"old\"\nwriteFile aborted signal: ok file=\"new\"\nappendFile aborted signal: ok file=\"old+\"\npromises.readFile aborted signal: ok \"old\" file=\"old\"\npromises.writeFile aborted signal: ok file=\"new\"\npromises.appendFile aborted signal: ok file=\"old+\"\nreadFile signal {}: ok \"old\" file=\"old\"\nwriteFile signal {}: ok file=\"new\"\nappendFile signal {}: ok file=\"old+\"\npromises.readFile signal {}: ok \"old\" file=\"old\"\npromises.writeFile signal {}: ok file=\"new\"\npromises.appendFile signal {}: ok file=\"old+\"\n",
+    "fs-file-signal": "node",
+    "fs-signal-child-directory": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:2:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": null
+    },
+    "fs-no-signal-altered-globals": "node",
+    "fs-signal-host-proxy": {
+      "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
+      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:8:19)\n",
+      "exitCode": 1
+    },
+    "fs-no-signal-stacks": {
+      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs.ts | readSync fs.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd undefined: pathText fs-path.ts | pathToString fs-path.ts | resolvePath fs-path.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-exit": {
+      "stdout": "",
+      "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:3:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
+      "exitCode": null
+    },
+    "fs-signal-exit-listener": "node",
+    "fs-signal-too-late-sibling-rejection": {
+      "stdout": "A ENOENT ok \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-sibling-callback": {
+      "stdout": "B w=ok r1=ok r2=ABORT_ERR \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-immediate": {
+      "stdout": "S2 ok \"abcdef\" next=0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-immediate": {
+      "stdout": "writeFile ok \"new\"\nappendFile ok \"old+\"\npromises.writeFile ok \"new\"\npromises.appendFile ok \"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-getter-order": {
+      "stdout": "G getter reads=2 \"old\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-read-before-late-reads": {
+      "stdout": "I \"old\" reads=3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-getter-order-callback": {
+      "stdout": "cb getter\nC reads=2 \"old\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-chunks": {
+      "stdout": "W ok size=614400 checks=3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-chunks": {
+      "stdout": "F ok 614400 rest=0 checks=1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-grows": {
+      "stdout": "G ok 614400 checks=1\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -604,8 +672,68 @@
       "exitCode": 0
     },
     "events-once-signal": "node",
-    "fs-signal-ignored": {
-      "stdout": "readFile aborted signal: ok \"old\" file=\"old\"\nwriteFile aborted signal: ok file=\"new\"\nappendFile aborted signal: ok file=\"old+\"\npromises.readFile aborted signal: ok \"old\" file=\"old\"\npromises.writeFile aborted signal: ok file=\"new\"\npromises.appendFile aborted signal: ok file=\"old+\"\nreadFile signal {}: ok \"old\" file=\"old\"\nwriteFile signal {}: ok file=\"new\"\nappendFile signal {}: ok file=\"old+\"\npromises.readFile signal {}: ok \"old\" file=\"old\"\npromises.writeFile signal {}: ok file=\"new\"\npromises.appendFile signal {}: ok file=\"old+\"\n",
+    "fs-file-signal": "node",
+    "fs-signal-child-directory": "node",
+    "fs-no-signal-altered-globals": "node",
+    "fs-signal-host-proxy": {
+      "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
+      "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:8:19)\n",
+      "exitCode": 1
+    },
+    "fs-no-signal-stacks": {
+      "stdout": "readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nreadFile fd EBADF: fsError fs-errors.ts | getFd fs.ts | readSync fs.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nwriteFile fd undefined: pathText fs-path.ts | pathToString fs-path.ts | resolvePath fs-path.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\nappendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | readFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.writeFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts | channel.port1.onmessage timers.ts\npromises.appendFile ENOENT: fsError fs-errors.ts | toNodeFsError fs-errors.ts | withSyscall fs-errors.ts | openPreflight fs.ts | writeFileImpl fs.ts | writeFileSync fs.ts | <anon> fs.ts | Immediate.<anonymous> fs-io-turn.ts | runImmediate timers.ts | runImmediateTurn timers.ts\npromises.readFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.readFile fs-arguments.ts | <anon> fs.ts | Object.readFile fs.ts | new Promise <anonymous>\npromises.writeFile fd ERR_INVALID_ARG_TYPE: invalidArgType node-received.ts | validatedPath fs-arguments.ts | Object.writeFile fs-arguments.ts | <anon> fs.ts | Object.writeFile fs.ts | new Promise <anonymous>\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-exit": "node",
+    "fs-signal-exit-listener": "node",
+    "fs-signal-too-late-sibling-rejection": {
+      "stdout": "A ENOENT ok \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-sibling-callback": {
+      "stdout": "B w=ok r1=ok r2=ABORT_ERR \"new\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-immediate": {
+      "stdout": "S2 ok \"abcdef\" next=0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-immediate": {
+      "stdout": "writeFile ok \"new\"\nappendFile ok \"old+\"\npromises.writeFile ok \"new\"\npromises.appendFile ok \"old+\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-getter-order": {
+      "stdout": "G getter reads=2 \"old\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-read-before-late-reads": {
+      "stdout": "I \"old\" reads=3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-getter-order-callback": {
+      "stdout": "cb getter\nC reads=2 \"old\"\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-write-chunks": {
+      "stdout": "W ok size=614400 checks=3\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-chunks": {
+      "stdout": "F ok 614400 rest=0 checks=1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "fs-signal-too-late-fd-read-grows": {
+      "stdout": "G ok 614400 checks=1\n",
       "stderr": "",
       "exitCode": 0
     },

@@ -1,11 +1,11 @@
 ---
 area: runtime-js
 status: draft
-title: A multi-round async fs operation reads the caller's buffer as late as Node's last round before the write
+title: A multi-round async fs operation reads the caller's buffer, and its abort signal, as late as Node's rounds do
 created: 2026-11-26
-why: Node's writeFile is open + write + close, each a threadpool round, so a buffer mutation in a setImmediate after the call can still land in the file (a race in Node by calling context, Correction in Context); a single I/O turn per operation (fs-callbacks-io-turn) does not reach it
-sources: [docs/backlog/runtime-js/reference/fs-async-op-io-rounds/moment.cjs, docs/backlog/runtime-js/reference/fs-async-op-io-rounds/context.cjs, docs/backlog/runtime-js/reference/fs-async-op-io-rounds/context-runs-2026-11-29.txt, packages/runtime-js/src/builtins/fs-io-turn.ts, tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts]
-code: [packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-streams.ts]
+why: Node's writeFile is open + write + close, each a threadpool round, so a buffer mutation in a setImmediate after the call can still land in the file (a race in Node by calling context, Correction in Context), and an abort in a setImmediate (or a sibling fs completion) after the call still reaches it; a single I/O turn per operation (fs-callbacks-io-turn) does not reach either
+sources: [docs/backlog/runtime-js/reference/fs-async-op-io-rounds/moment.cjs, docs/backlog/runtime-js/reference/fs-async-op-io-rounds/context.cjs, docs/backlog/runtime-js/reference/fs-async-op-io-rounds/context-runs-2026-11-29.txt, packages/runtime-js/src/builtins/fs-io-turn.ts, tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts, tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts, docs/backlog/runtime-js/reference/fs-signal-abort-after-call-probe.cjs, PR-472]
+code: [packages/runtime-js/src/builtins/fs.ts, packages/runtime-js/src/builtins/fs-streams.ts, packages/runtime-js/src/builtins/fs-signal.ts]
 ---
 
 ## Context
@@ -68,6 +68,77 @@ points here):
   write is submitted from the loop thread afterwards and reads the caller's memory on a pool
   thread, before or after the immediate.
 - `context.cjs` was not run on macOS or Linux CI.
+
+### `signal` (PR #494, unit `distribution/isolate-stream-core-abort-controller` Acceptance 5a)
+
+The same root for `readFile`/`writeFile`/`appendFile` `signal`, under the rule that rifty never
+reports a result that contradicts what it did to the file or the fd (unit 7's contract, Decisions).
+An abort that arrives after the operation's first host turn — an immediate, a timer, a sibling fs
+completion — is too late in rifty: the write completes `ok` with its data, a caller's-fd read
+delivers its bytes (the fd's position moved), a path read (no effect on the file) is still checked
+at completion, `ABORT_ERR`. Node, whose open is its own round trip, depends on where the call is made
+(the table «By calling context» below). Node checks `aborted` before each 512 KiB chunk of a read or a
+write and can stop mid-way; rifty performs the operation whole: a write and a caller's-fd read check
+a fixed number of times, a path read as often as Node's but on bytes already read (it stops nothing
+mid-way). Two more rows of the same round: a write reads `signal`/`aborted` before its open (Node
+after it), and a read takes its bytes in its one store call, before Node's late reads. And a read
+that fails in the store for a reason other than a directory's `EISDIR` (non-writing flag) or a
+non-readable flag's `EBADF` reports that failure even if the signal was aborted: rifty's one store
+call cannot tell whether it failed before or after the open; Node, which opens first, reports
+`ABORT_ERR` when the failure came after its open (fault rows, `fs-signal.fault.test.ts`, through the
+real sync-RPC seam: an `EIO` on the read, rifty `EIO` both; the file unlinked by another party after
+its first chunk of 3 MiB, rifty `ENOENT` both; Node `EIO` / `ok` live, `ABORT_ERR` aborted, the file
+unlinked inside the `aborted` getter once a chunk was read: program, contexts and counts in
+`fs-signal.fault.test-helper.ts`, run in real Node by that test).
+Rows (`tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts`; in-process, isolate
+`abort-event-target.test.ts`, Workbench and SDK `node-file-parity` rows `fs-signal-too-late-*`) pin
+rifty's line, red when rounds are modelled; of Node they assert only its line where it held in every
+run below; where Node races (`node.races`, one declaration for every carrier) nothing. Node v24.16.0,
+900 runs at 16 parallel (load 6→15) + 300 sequential (load 15→7), 2026-11-29; the rows added in
+review round 1 of #494: 900 at 16 parallel (load 9→16) and 300 sequential (load 14→10; the
+callback getter row 300 sequential):
+
+| program | Node (parallel / sequential) | asserted of Node | rifty |
+|---|---|---|---|
+| A: `Promise.allSettled([promises.readFile('missing', {signal}).catch(abort), promises.writeFile('h.txt', 'new', {signal})])` (main module) | `ENOENT ABORT_ERR ""` 894 / 299; `ENOENT ok "new"` 6 / 1 | — | `ENOENT ok "new"` |
+| B: `readFile` r1, `writeFile` w, `readFile` r2 share a signal; r1's callback aborts | `w=ok r1=ok r2=ok "new"` 896 / 300; `w=ABORT_ERR r1=ok r2=ok ""` 3 / 0; `w=ok r1=ok r2=ABORT_ERR "new"` 1 / 0 (review: 895/4/1, 295/3/2 at load ≈30) | — | `w=ok r1=ok r2=ABORT_ERR "new"` |
+| S2: `readFile(fd, {signal})`, abort in an immediate, then `readSync(fd)` (after an fs turn) | `ok "" next=6` 900 / 300 | the fd is not read (`next=6`) | `ok "abcdef" next=0` |
+| `writeFile` (`w`) / `appendFile` (`a`), callback and promise, abort in an immediate (after an fs turn) | `ABORT_ERR`; `w` "", `a` "old" 900 / 300 | no data written | `ok`; `new`, `old+` |
+| `fs.promises.writeFile` whose signal's `aborted` throws on its 2nd read | `G getter reads=2 ""` 900 / 300 | throws after the open (file opened) | `G getter reads=2 "old"` |
+| callback `fs.writeFile` whose signal's `aborted` throws on its 2nd read | no stdout, exit 1 (uncaught) 300 sequential | its line and exit code | `cb getter`, file `"old"` |
+| `fs.promises.readFile` whose 3rd `encoding` read rewrites the file | `I "new" reads=3` 900 / 300 | its line | `I "old" reads=3` |
+| `fs.promises.writeFile` of 600 KiB, `aborted` true on its 4th read | `W ABORT_ERR size=524288 checks=4` 900 / 300 | its line | `W ok size=614400 checks=3` |
+| `fs.readFile(fd)` of 600 KiB, `aborted` true on its 2nd read | `F ok 524288 rest=90112 checks=2` 900 / 300 | its line | `F ok 614400 rest=0 checks=1` |
+| `fs.readFile(fd)` of an empty file the first `aborted` read grows by 600 KiB | `G ok 614400 checks=11` 900 / 300 | its line | `G ok 614400 checks=1` |
+
+The late option reads (`signal`, `encoding`; promise form) run in the operation's turn: a `signal` put
+into `options` by a `setImmediate` after `fs.promises.readFile('a', o)` is missed (Node `ABORT_ERR`,
+rifty `ok`; main ignores signals), an `encoding` changed to `'hex'` there too (Node `616263`, rifty and
+main `abc`). Review round 4 of PR #494: the call made from an fs completion, one run per cell.
+
+By calling context (the one place this is stated): `abort()` in a `setImmediate` queued right after
+the call, Node v24.16.0, WSL2 Linux x64, writes that ended `ok` with their data of 300 (the rest
+`ABORT_ERR`, no data):
+
+| call made from | `fs.writeFile(cb)` | `fs.promises.writeFile` | path reads, both forms |
+|---|---|---|---|
+| an fs completion (`fs.stat` callback) | 0, 0; review 0 | 0, 0; review 0 | `ABORT_ERR` 300 |
+| a timer | 3, 3; review 38 | 1, 1; review 89 | `ABORT_ERR` 300 |
+| an immediate | 0, 2; review 16 | 0, 1; review 71 | `ABORT_ERR` 300 |
+
+Two runs of `reference/fs-signal-abort-context-probe.cjs` (sequential, 1-minute load 6.8, 7.1);
+«review»: round 3 of PR #494, its own program (load 15.9→21.7), not kept here. Called from an fs
+completion Node stops in every measured run; from a timer or an immediate it races and the share
+moves with load and program. Other contexts were not measured with this program.
+
+Not pinned, races in Node: the write row called from the main module (callback `writeFile` `ok`,
+written, 115/300); an abort in a 0 ms timer (`ok` 260–292/300,
+`reference/fs-signal-abort-after-call-probe.cjs`). At the process end (`file-signal-exit-program.ts`)
+Node's files race its pool, its data never lands (`written=false` 900/900, 300/300); an abort
+inside an `'exit'` listener is too late in rifty (it ran the writes before the listeners).
+
+Workbench per-call cost of the no-signal path after this unit: not established, no equal-load pair
+(numbers in PR #494); SDK: no difference in two pairs.
 
 ## Question
 
