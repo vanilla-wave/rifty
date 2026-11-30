@@ -3,20 +3,18 @@
  * (`installHostAsyncKeepalive`) builds on it; the isolate guest loads this alone, so its heap
  * carries no Blob/WebSocket/BroadcastChannel code.
  */
+import { primordials } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 
 export type AnyFunction = (...args: unknown[]) => unknown;
 
-const PromisePrimordial = Promise;
 const enqueueMicrotask = queueMicrotask;
 const promiseThen = Promise.prototype.then;
 const reflectApply = Reflect.apply;
 const defineProperty = Object.defineProperty;
 // Null prototype: defining it reads nothing the guest can poison.
 const OWN_UNDEFINED = { __proto__: null, value: undefined } as PropertyDescriptor;
-
-const never = (): boolean => false;
 
 /** The targets of the WebAssembly hold. */
 export interface WebAssemblyHoldTarget {
@@ -65,7 +63,7 @@ export function hold<T>(value: T, plain: boolean): T {
  */
 function settledInCall(result: Promise<unknown>): Promise<unknown> {
   defineProperty(result, 'constructor', OWN_UNDEFINED);
-  return new PromisePrimordial((resolve, reject) => {
+  return new primordials.Promise((resolve, reject) => {
     let late = false;
     reflectApply(promiseThen, result, [
       (value: unknown) => {
@@ -106,7 +104,7 @@ export function holdMethod(
   name: PropertyKey,
   counts: (self: unknown, args: unknown[]) => boolean,
   plain = false,
-  ended = never,
+  ended = (): boolean => false,
 ): void {
   wrapMethod(owner, name, (original, self, args) => {
     // Before the call: inside it guest code can run (a compile's `options.builtins` getter)
@@ -161,7 +159,10 @@ export function installToStringMask(target: WebAssemblyHoldTarget): void {
  * `ended`: calls begun then never settle. Only for a realm whose every call is the guest's: a
  * shared one (no-COI) also runs rifty's own after a command's `exit()`.
  */
-export function installWebAssemblyHold(target: WebAssemblyHoldTarget, ended = never): void {
+export function installWebAssemblyHold(
+  target: WebAssemblyHoldTarget,
+  ended = (): boolean => false,
+): void {
   installToStringMask(target);
   const wasm = target.WebAssembly;
   if (wasm === undefined) return;

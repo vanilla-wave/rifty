@@ -71,6 +71,8 @@ export interface Primordials {
   readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
   readonly SafeMap: new <K, V>() => SafeMapLike<K, V>;
   readonly SafeWeakMap: new <K extends object, V>() => SafeMapLike<K, V>;
+  readonly Set: SetConstructor;
+  readonly SetPrototypeForEach: <T>(self: Set<T>, each: (value: T) => void) => void;
   readonly String: (value: unknown) => string;
   readonly StringPrototypeIncludes: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeSlice: Uncurried<string, [start: number, end?: number]>;
