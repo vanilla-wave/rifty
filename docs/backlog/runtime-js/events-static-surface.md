@@ -220,7 +220,9 @@ resolved here:
    (Node's realm, Node's own `kIsNodeError`) the header stays bare, ADR-0581's declared row. With no
    function in the stack slot, the bare class name (Node's own order defines `message` after
    `super()`; ADR-0581's adapted copies pass it to `super()`): declared, pinned in
-   `node-file-pins.json` (`stack-node-errors-slot-states` and siblings). → I1
+   `node-file-pins.json` (`stack-node-errors-slot-states` and siblings); the six codes
+   with a function message (ADR-0580); `message`/`code`/`String(err)` stay Node's, `console.log(err)`/`inspect` and the
+   fatal print lose the message text (measured on the three guest hosts, table in ADR-0580). → I1
 8. **MaxListeners warning, every host.** 11 listeners → `process.emitWarning` of a
    `MaxListenersExceededWarning` (`emitter`, `type`, `count`; `added to [<Ctor>]`), a
    `'warning'` event, Node's stderr line; `setMaxListeners(-1)` → `ERR_OUT_OF_RANGE` (`e3`). The
@@ -381,6 +383,12 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
 - 2026-11-29 — manager (review round 1, B1): `primordials` = Node's own `per_context/primordials.js`
   as io's shared module (one object per realm, before guest code), converted in this PR; #471
   switches to it; the other Node-source units keep theirs (`toolchain-build/node-source-generators-one-pipeline`).
+- 2026-11-30 — manager (past `depth`: Node's output vs no Proxy trap; recorded as the manager's,
+  reversible): Node's names and key-less output; the isolate pays one `ownKeys` call on a Proxy,
+  declared, owner `runtime-js/format-inspect-proxy-traps`; a throwing trap or a revoked Proxy must
+  not throw there.
+- 2026-11-30 — manager (no function in the stack slot; recorded as the manager's, reversible): the
+  bare class name is accepted as declared, its facts in ADR-0580; no wrapper re-captures the stack.
 - Browser-host `EventTarget` binding = variant A (fresh `kResistStopPropagation`, as 8a and
   PR #472); the choice of variant stays AL's (the user's).
 - Absorbed drafts (deleted by this PR when their rows are green): `events-listener-count-listener-arg`,

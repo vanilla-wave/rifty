@@ -178,16 +178,19 @@ export const ROW_PROGRAMS = [
   'process-util-replaced',
   'inspect-intrinsics-replaced',
   'object-prototype-polluted',
+  'inspect-proxy-past-depth',
 ] as const;
 
 /**
  * Row programs that are no parity case: the in-process parity host cannot run them (its tsx
  * transform gives every rifty module esbuild's `__name`, whose descriptor inherits
  * `Object.prototype`; shipped bundles carry none but the generated file's, which io's
- * `node-events-bindings.test.ts` holds in-process).
+ * `node-events-bindings.test.ts` holds in-process); or the row is about a guest realm's inspect
+ * (`inspect-proxy-past-depth`).
  */
 const HOST_ROW_PROGRAMS: Readonly<Record<string, string>> = {
   'object-prototype-polluted': 'fixtures/node-events-rows/object-prototype-polluted.cjs',
+  'inspect-proxy-past-depth': 'fixtures/node-events-rows/inspect-proxy-past-depth.cjs',
 };
 
 /** A case's program: its `code`, or a `node-cli-eval` case's `-e` source. */

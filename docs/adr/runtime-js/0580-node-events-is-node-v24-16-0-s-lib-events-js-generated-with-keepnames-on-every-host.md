@@ -86,7 +86,12 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    MaxListeners warning prints; `emitter-constructor-names`).
 5. `util.inspect` past `depth` names a collapsed object by its constructor and prints a key-less
    one whole, as Node's `formatRaw` (the MaxListeners warning reads `inspect(target, {depth: -1})`);
-   a null-prototype object is `[Object: null prototype]`. That path — the type dispatch,
+   a null-prototype object is `[Object: null prototype]`. Telling key-less apart reads the value's
+   keys: past `depth` a Proxy's `ownKeys` trap runs once on the isolate (no proxy identity there;
+   Node and the browser realms run none) — declared, owner `runtime-js/format-inspect-proxy-traps`;
+   Node's output for ordinary objects over no trap is the manager's decision (2026-11-30,
+   reversible). A trap throwing there prints `[Object]`, a revoked Proxy `<Revoked Proxy>` at
+   every depth (Node's text): `inspect-proxy-past-depth`. That path — the type dispatch,
    `formatObject`, the circular bookkeeping — reads intrinsics captured at load, so a guest's
    `globalThis.Promise = …` makes no `addListener` throw; the rest of rifty's inspect reads live
    (declared, `runtime-js/post-guest-paths-use-replaceable-intrinsics`).
@@ -141,7 +146,21 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
   prints the bare class name (`TypeError`), where ADR-0581's adapted copies (url-legacy,
   node-encoding, node-blob) print `Name: message`: they pass the message to `super()`, Node's
   unedited text does not. Pinned: `stack-node-errors-slot-states` and its siblings
-  (`node-file-pins.json`). In-process (Node's realm, Node's own `kIsNodeError`)
+  (`node-file-pins.json`). Affected: the codes whose message is a function (Node
+  calls `super()` bare): `ERR_INTERNAL_ASSERTION`, `ERR_INVALID_ARG_TYPE`, `ERR_INVALID_ARG_VALUE`,
+  `ERR_OUT_OF_RANGE`, `ERR_SOCKET_BAD_PORT`, `ERR_UNHANDLED_ERROR`; a string message
+  (`ERR_INVALID_THIS`, `ERR_UNKNOWN_SIGNAL`) goes to `super()` (by code reading: kept). Measured 2026-11-30, `delete Error.prepareStackTrace`,
+  `on('x', 1)` / `setMaxListeners(-1)` / `emit('error', 'str')`; isolate, Workbench and SDK alike:
+
+  | | Node v24.16.0 | this ADR | `main` `0e6fe48a7` |
+  |---|---|---|---|
+  | `err.message`, `err.code`, `String(err)` | full, `Name [CODE]: message` | equal Node | the first two do not throw; `emit`: `Error: Unhandled 'error' event: str`, no `code` |
+  | `err.stack` head | `Name [CODE]: message` | `TypeError` / `RangeError` / `Error` | `Error: Unhandled 'error' event: str` |
+  | `util.inspect(err)`, `console.log(err)` | stack, `{ code, … }` | bare name + frames: no message, no `code` | `emit`: message + frames |
+  | fatal print of an uncaught one | stack, `{ code, … }` | bare name + frames: no message (`{ code, … }` printed on the isolate only) | first two exit 0; `emit`: message + frames |
+
+  So `console.log(err)` and the fatal print lose the message text there. Accepted as declared for
+  PR #482: the manager's decision (2026-11-30, reversible); no wrapper re-captures the stack. In-process (Node's realm, Node's own `kIsNodeError`)
   bare, as ADR-0581 declares for every rifty copy.
 - A bundler pass where esbuild (0.21.5, 0.28.0 measured) lowers class fields below ES2022 moves
   `super()` into Node's `NodeError` `get ["constructor"]()`: the bundle builds, but loading it

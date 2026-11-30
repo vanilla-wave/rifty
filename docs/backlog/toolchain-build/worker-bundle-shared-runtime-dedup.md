@@ -54,7 +54,8 @@ are each alone in their realm. A guest saw it: `process instanceof require('even
 `tests/integration/fixtures/node-events-copies.cjs`). PR #482 makes node:events and the primordials
 one per realm through a realm-wide authority (`Symbol.for` slots, ADR-0581 §3's mechanism); every
 other io module (`Buffer`, the builtin registry, streams' own state) stays two per realm until this
-item lands. The isolate guest is one bundle; the SDK, by code reading, one copy per realm.
+item lands. The shared set's `async_hooks`/`buffer` bindings resolve through the first copy's
+builtin registry, also for a program of the second copy (code reading, not measured). The isolate guest is one bundle; the SDK, by code reading, one copy per realm.
 
 ## Reversibility
 

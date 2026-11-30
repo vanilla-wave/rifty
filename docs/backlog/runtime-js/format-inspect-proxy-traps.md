@@ -34,8 +34,9 @@ Probe 2026-11-24/25, live `node -e` v24.16.0 vs rifty parity-runner (in-process)
   `Map(1) { 1 => 2 }`, rifty `TypeError: Method Map.prototype.entries called on incompatible
   receiver` (on main too). A `{}`-handler Proxy of a plain object or array prints as Node
   (parity `util/format-percent-s`).
-- A revoked Proxy → Node `<Revoked Proxy>`, rifty `TypeError: Cannot perform 'get' on a proxy
-  that has been revoked`.
+- A revoked Proxy → Node `<Revoked Proxy>`; rifty `%s`: `TypeError: Cannot perform 'get' on a proxy
+  that has been revoked`; `inspect` prints Node's text since PR #482 (`Array.isArray` throws for
+  nothing else).
 
 Mechanism gap: rifty cannot reach a Proxy's target. `internal/proxy-identity.ts` wraps
 `globalThis.Proxy` but records identity only (no target) and is installed only where a host
@@ -66,3 +67,10 @@ object whose prototype is `null`, read through `Object.getPrototypeOf` — so a 
 `getPrototypeOf` trap returns `null` over `{ a: 1 }` prints `[Object: null prototype] { a: 1 }`
 (Node `{ a: 1 }`, its target): isolate corpus `util-format-percent-s-null-chain-end` is a ceiling.
 
+2026-11-30, PR #482 (manager's decision, reversible): past `depth` rifty's inspect reads the value's
+keys to print a key-less object whole, as Node. On the isolate that runs a Proxy's `ownKeys` trap
+once (no proxy identity installed there; Node and the browser realms: none) — declared rows
+`inspect-past-depth-symbol-keys-proxy` and its `-browser` twin. A trap throwing there prints `[Object]`
+(`inspect-proxy-past-depth`). Still not Node's, as on main: a throwing `getPrototypeOf` trap throws at
+any depth; a throwing `ownKeys` throws within `depth` (Node `{ x: 1 }`); over `{}` past `depth` it
+prints `[Object]` (Node `{}`).

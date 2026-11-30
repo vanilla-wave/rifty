@@ -76,6 +76,16 @@ const isBuffer = (value: unknown): boolean =>
   ObjectPrototypeIsPrototypeOf(Uint8ArrayPrototype, value) &&
   (value as Record<symbol, unknown>)[BUFFER_BRAND] === true;
 
+/** A revoked Proxy: the one value `Array.isArray` throws for (no trap runs). */
+function isRevokedProxy(value: unknown): boolean {
+  try {
+    ArrayIsArray(value);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * An accessor as Node's `formatProperty`: `[Getter]`/`[Setter]`/`[Getter/Setter]`,
  * never run — unless the `getters` option asks (`[Getter: <value>]`).
@@ -177,6 +187,7 @@ function inspectValue(
   // Node renders bigints with a trailing `n` at every depth (`3n`, `{ a: 3n }`).
   if (type === 'bigint') return `${StringCtor(value)}n`;
   if (type === 'symbol') return StringCtor(value);
+  if (isRevokedProxy(value)) return '<Revoked Proxy>';
   if (type === 'function') return formatFunction(value as (...args: unknown[]) => unknown);
   if (ObjectPrototypeIsPrototypeOf(ErrorPrototype, value)) return formatError(value as Error);
   if (ObjectPrototypeIsPrototypeOf(DatePrototype, value)) return DatePrototypeToISOString(value);
@@ -401,21 +412,24 @@ function formatObject(
   // identity is installed, a Proxy past the depth runs no trap here either (main's `[Object]`);
   // elsewhere its traps run (declared: runtime-js/format-inspect-proxy-traps).
   if (depth > maxDepth && realm[PROXY_IDENTITY]?.isProxy(obj) === true) return '[Object]';
+  // Node `formatRaw`: an object with no keys (own enumerable string keys and symbols) prints whole at
+  // any depth; past it, `getCtxName` names it (`[Object: null prototype]` for a null prototype). A
+  // Proxy trap that throws there never reaches the caller (Node runs none): `[Object]`.
+  if (depth > maxDepth) {
+    try {
+      if (hasKeys(obj)) {
+        if (ObjectGetPrototypeOf(obj) === null) return '[Object: null prototype]';
+        return `[${constructorOf(obj) || 'Object'}]`;
+      }
+      constructorOf(obj);
+    } catch {
+      return '[Object]';
+    }
+  }
   const name = constructorOf(obj) ?? '';
   // Node's `[Object: null prototype]`: an object whose own prototype is `null` (a chain that ends
   // without a constructor further up prints Node's `<Ctor> <[proto]>` form: not modelled).
   const nullProto = ObjectGetPrototypeOf(obj) === null;
-  // Node `formatRaw`: an object with no keys (own enumerable string keys and symbols) prints whole at
-  // any depth; past it, `getCtxName` names it (`[Object: null prototype]` for a null prototype). An
-  // `ownKeys` trap that throws names it too.
-  if (depth > maxDepth) {
-    let keyless = false;
-    try {
-      keyless = !hasKeys(obj);
-    } catch {}
-    if (!keyless)
-      return nullProto ? '[Object: null prototype]' : `[${name !== '' ? name : 'Object'}]`;
-  }
   const keys = ObjectKeys(obj);
   context.ancestors.add(obj);
   const ctor = name !== 'Object' ? name : '';
