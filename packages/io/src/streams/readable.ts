@@ -678,7 +678,8 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (exiting()) {
       const stream = this as unknown as Readable;
       if (!resumed && !state.ended && pushEmitsData(stream)) this.emitBuffered();
-      if (tickRefused() || onlyIdleIterators(stream) || readableListening(stream)) return;
+      if (tickRefused() || onlyIdleIterators(stream)) return;
+      if (state.iterators === 0 && readableListening(stream)) return;
     }
     if (state.flowScheduled) return;
     state.flowScheduled = true;
