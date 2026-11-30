@@ -64,3 +64,6 @@ bundles' `@riftydev/io` copies (host and program entry; root cause and owner
 realm-wide authority (ADR-0580). 8c on the browser hosts must not ship two copies of the stream core per
 realm: that item is a prerequisite there (or the same authority).
 
+2026-11-30 (manager): `runtime-js/node-source-error-text-lost-without-stack-hook` (with no function in
+`Error.prepareStackTrace`, `console.log` and the fatal print lose these errors' text; measured on
+`node:events`, PR #482) is decided before this unit wires the core.

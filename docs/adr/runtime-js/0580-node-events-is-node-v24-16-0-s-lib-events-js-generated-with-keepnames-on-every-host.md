@@ -160,7 +160,9 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
   | fatal print of an uncaught one | stack, `{ code, … }` | bare name + frames: no message (`{ code, … }` printed on the isolate only) | first two exit 0; `emit`: message + frames |
 
   So `console.log(err)` and the fatal print lose the message text there. Accepted as declared for
-  PR #482: the manager's decision (2026-11-30, reversible); no wrapper re-captures the stack. In-process (Node's realm, Node's own `kIsNodeError`)
+  PR #482: the manager's decision (2026-11-30, reversible); no wrapper re-captures the stack.
+  Owner: `runtime-js/node-source-error-text-lost-without-stack-hook`, decided before 8c wires the core.
+  Workbench/SDK print no `{ code }` with a function in the slot either (pin `error-with-props`). In-process (Node's realm, Node's own `kIsNodeError`)
   bare, as ADR-0581 declares for every rifty copy.
 - A bundler pass where esbuild (0.21.5, 0.28.0 measured) lowers class fields below ES2022 moves
   `super()` into Node's `NodeError` `get ["constructor"]()`: the bundle builds, but loading it
