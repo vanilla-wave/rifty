@@ -37,6 +37,9 @@ Acceptance:
   measurement and its cause in that file, and publishes the breakdown of the growth; the cap is not a
   stop condition (map §Open questions, the caps).
 
+Row found by PR #486 round 7 (2026-11-30, Node v24.16.0, isolate, `main` the same): `stream.finished(5, cb)` throws
+`TypeError: stream2.on is not a function`; Node `ERR_INVALID_ARG_TYPE`.
+
 zlib unit 3 starts after this unit.
 
 Row to close (PR #462 review N4): `new Readable({ encoding: 'UTF-8' }).readableEncoding` — Node keeps the option
