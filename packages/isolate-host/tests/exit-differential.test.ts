@@ -51,13 +51,13 @@ const PINS = pins as Readonly<
 const api = { runCode, createSandbox } as unknown as Parameters<typeof runRifty>[0];
 
 describe('the exit differential: each place × action equals Node, or its pin (PR #486)', () => {
-  for (const { id, code } of cells()) {
+  for (const { id, code, fullStderr } of cells()) {
     for (const lane of ['e', 'file'] as const satisfies readonly Lane[]) {
       const key = `${id} [${lane}]`;
       const pin = PINS[key];
       it(pin === undefined ? key : `${key} — pinned: ${owner(key) ?? 'NO OWNER'}`, async () => {
-        const node = runNode(code, lane);
-        const here = await runRifty(api, code, lane);
+        const node = runNode(code, lane, fullStderr);
+        const here = await runRifty(api, code, lane, fullStderr);
         if (pin === undefined) {
           expect(here).toEqual(node);
           return;
@@ -68,4 +68,26 @@ describe('the exit differential: each place × action equals Node, or its pin (P
       });
     }
   }
+});
+
+describe("a file stream written in an 'exit' listener (PR #486 review round 5)", () => {
+  // Not a cell: Node's own write races its process end (`f` is 'x' or ''). Ours never loses it.
+  const open = "const fs = require('fs'); const ws = fs.createWriteStream('f');";
+  for (const [name, code, files] of [
+    ['write', `${open} process.on('exit', () => { ws.write('x') });`, { f: 'x' }],
+    ['end', `${open} process.on('exit', () => { ws.end('x') });`, { f: 'x' }],
+    [
+      'a new stream opens nothing, as in Node',
+      "process.on('exit', () => { require('fs').createWriteStream('f').end('x') });",
+      {},
+    ],
+  ] as const)
+    it(name, async () => {
+      expect(await runRifty(api, code, 'file')).toEqual({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+        files,
+      });
+    });
 });

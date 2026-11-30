@@ -161,7 +161,7 @@ const WASM_AT_TOP = (place: string, api: string): boolean =>
 
 /**
  * Review round 5, classes 2–4: a fatal, or an end, whose own path meets a replaced intrinsic.
- * stderr is compared in full (stack frames and Node's version aside).
+ * stderr is compared in full (location header, stack frames and Node's version aside).
  */
 const POISONS: Readonly<Record<string, string>> = {
   assignThrows: "Object.assign = () => { throw new Error('poison') }",
@@ -282,7 +282,8 @@ export const SINKS = ['stdout', 'stderr', 'exitCode', 'files', 'termination'] as
 
 /**
  * What a cell observes: stdout, the exit code, and of stderr the first `…Error…` line (or
- * '') — with `full`, all of it but the stack frames, the version and the run's directory.
+ * '') — with `full`, all of it but the location header, the stack frames, the version and the
+ * run's directory.
  */
 export function observe(
   r: { stdout: string; stderr: string; exitCode: number | null },
@@ -293,6 +294,8 @@ export function observe(
     ? r.stderr
         .replaceAll(full.dir, '<dir>')
         .replace(/Node\.js v[\d.]+/g, 'Node.js v')
+        // V8's message location: the isolate prints none for a file (compat process.md).
+        .replace(/^\n?[^\n]*:\d+\n[^\n]*\n *\^+\n\n?/, '')
         .split('\n')
         .filter((l) => !/^\s+at /.test(l))
         .join('\n')

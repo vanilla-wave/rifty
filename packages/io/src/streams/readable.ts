@@ -701,7 +701,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     const state = this._readableState;
     if (state.flowing === true) return this;
     state.flowing = true;
-    this.emit('resume');
+    if (!tickRefused()) this.emit('resume');
     this.scheduleFlow(true);
     return this;
   }

@@ -1,15 +1,14 @@
 /** Own properties of an error the runtime builds while guest code may have replaced `Object.assign`. */
 const defineProperty = Object.defineProperty;
 
-/** Define an own data property whatever sits on the prototypes. */
-export function defineData(target: object, key: string, value: unknown): void {
+/** Define an own data property; a null-prototype descriptor reads nothing a guest put on `Object.prototype`. */
+export function defineData(target: object, key: PropertyKey, value: unknown, open = true): void {
   defineProperty(target, key, {
-    // Null prototype: no descriptor field a guest put on `Object.prototype`.
     __proto__: null,
     value,
-    writable: true,
-    enumerable: true,
-    configurable: true,
+    writable: open,
+    enumerable: open,
+    configurable: open,
   } as PropertyDescriptor);
 }
 

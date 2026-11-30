@@ -1,4 +1,4 @@
-import { NotImplementedError, bytesToString, deferPool } from '@riftydev/io';
+import { NotImplementedError, bytesToString, deferPool, deferTickThenPool } from '@riftydev/io';
 /** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
 import { Buffer } from './buffer.ts';
 
@@ -366,7 +366,7 @@ export function randomInt(
   if (callback === undefined) return min + sampleBelow(range);
   const fn = callback;
   const base = min;
-  deferPool(() => fn(undefined, base + sampleBelow(range)));
+  deferTickThenPool(() => fn(undefined, base + sampleBelow(range)));
 }
 
 export function randomUUID(): string {

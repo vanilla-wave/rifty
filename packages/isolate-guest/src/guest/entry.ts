@@ -25,7 +25,7 @@ import {
   installNodeFatalReport,
   installRealmStackHook,
   invalidArgTypeMessage,
-  readNodeProcessFatalExitCode,
+  readActiveProcessFatalStatus,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
   terminateNodeProcess,
@@ -237,17 +237,11 @@ function settle(caught: unknown): number {
     // A broken lifecycle read is a failed run, not an exit.
   }
   writeDiagnostic(esmGapOf(caught) ?? caught);
-  // Node's fatal status (`TriggerUncaughtException`): `exitCode ?? 1` as the fatal's
-  // 'exit' listeners left it, else as it stands (a throw no fatal handled).
   try {
-    const fatalCode = readNodeProcessFatalExitCode(riftyProcess);
-    const code = fatalCode === null ? riftyProcess.exitCode : fatalCode;
-    // `exitCode` holds an integer (its setter validates): no `Math` a guest can replace.
-    if (typeof code === 'number') return ((code % 256) + 256) % 256;
+    return readActiveProcessFatalStatus();
   } catch {
-    // A broken read is a failed run.
+    return 1;
   }
-  return 1;
 }
 
 /**
@@ -289,6 +283,15 @@ function writeDiagnostic(error: unknown): void {
 let phase: 'running' | 'natural' | 'ended' = 'running';
 /** No rejection was delivered since the last `status` call at a natural exit. */
 let quiet = false;
+
+/** Whether the runtime took an uncaught error; its own throw there is no claim: the run still fails. */
+function claimedUncaught(error: unknown): boolean {
+  try {
+    return handleRealmUncaughtError(error);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * An uncaught error the runtime did not claim (no eval lifecycle): Node's fatal
@@ -335,6 +338,9 @@ function runToExit(launch: () => Promise<void>): Promise<number | typeof NATURAL
                 beginNodeProcessNaturalExit(riftyProcess);
                 resolve(NATURAL_EXIT);
               } catch (caught) {
+                // Node: an uncaught exception; a handled one leaves the exit under way.
+                if (claimedUncaught(caught) && readNodeProcessTerminal(riftyProcess) === null)
+                  return resolve(NATURAL_EXIT);
                 phase = 'ended';
                 resolve(settle(caught));
               }
@@ -433,7 +439,7 @@ function setUp(): void {
     // (an `exit()` there throws its signal) nothing.
     if (phase === 'natural') {
       if (readNodeProcessTerminal(riftyProcess) === null) writeDiagnostic(error);
-    } else if (!handleRealmUncaughtError(error)) fatal(error);
+    } else if (!claimedUncaught(error)) fatal(error);
   });
   for (const name of EGRESS_MODULES) registerBuiltin(name, () => egressModule(name));
   for (const name of Object.keys(HOST_GAP_MODULES) as (keyof typeof HOST_GAP_MODULES)[])

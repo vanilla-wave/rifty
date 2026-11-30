@@ -82,6 +82,19 @@ export interface NodeProcessExitHost {
  * One process's exit state. `exiting` is rifty's own (the process is ending: no queue
  * of its runs); `_exiting` is Node's guest-visible flag, read where Node reads it
  * (`exit()`, the fatal handler, `nextTick`) — a guest may write it, as in Node.
+ *
+ * Member notes sit here: a comment inside a class ships in the isolate guest's bundle.
+ * - `exiting`: an `exit()`, a fatal or a natural exit has begun — rifty's own state.
+ * - `nodeExiting`: the slot behind `process._exiting` (its setter coerces); `#claimNodeExiting`
+ *   is Node's `if (!process._exiting) { process._exiting = true; … }`, through the property.
+ * - `beginNatural` (Node `EmitProcessExitInternal`): the field set directly, `'exit'` emitted
+ *   unless the end already began, no terminal; the pool is joined before and after the
+ *   listeners, where `exit()` joins it — an fs call queued after them is not completed.
+ * - `terminateAsIs`: the status as it stands with no `'exit'`, `exitCode ?? fallback` (0 after a
+ *   natural exit's drain, 1 in a fatal handler); once a fatal began, always its status.
+ * - `beginFatal` writes 1 before anything that can throw, so no code set earlier is the fatal's
+ *   status; `fatalStatus` is `exitCode ?? 1` as its `'exit'` listeners left it, null before one.
+ *   It joins the pool itself: hosts that print the report never reach `#terminate`.
  */
 export class NodeProcessExit {
   readonly #host: NodeProcessExitHost;
@@ -96,17 +109,14 @@ export class NodeProcessExit {
     this.#host = host;
   }
 
-  /** The process is ending: an `exit()`, a fatal or a natural exit has begun. */
   get exiting(): boolean {
     return this.#exiting;
   }
 
-  /** `exitCode` as a fatal's `'exit'` listeners left it (Node's status there); null: no fatal began. */
-  get fatalExitCode(): number | undefined | null {
-    return this.#fatalExitCode === null ? null : this.#fatalExitCode.value;
+  get fatalStatus(): number | null {
+    return this.#fatalExitCode === null ? null : (this.#fatalExitCode.value ?? 1);
   }
 
-  /** The slot behind `process._exiting` (Node's accessor; its setter coerces). */
   get nodeExiting(): boolean {
     return this.#nodeExiting;
   }
@@ -115,7 +125,6 @@ export class NodeProcessExit {
     this.#nodeExiting = !!value;
   }
 
-  /** Node's `if (!process._exiting) { process._exiting = true; … }`, through the property. */
   #claimNodeExiting(): boolean {
     const process = this.#host.process as unknown as Record<string, unknown>;
     if (process._exiting) return false;
@@ -144,13 +153,6 @@ export class NodeProcessExit {
     return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0));
   }
 
-  /**
-   * A natural exit (Node `EmitProcessExitInternal`): the `_exiting` field set directly,
-   * never through the guest's property, and `'exit'` emitted unless rifty's own process
-   * end already began; no terminal (`terminateAsIs` reads the status after the drain).
-   * The pool is joined before and after the listeners, where `exit()` joins it — an fs
-   * call queued after them is not completed, as Node's is not.
-   */
   beginNatural(): void {
     this.#nodeExiting = true;
     if (this.#exiting) return;
@@ -160,17 +162,10 @@ export class NodeProcessExit {
     completeSubmittedIo();
   }
 
-  /**
-   * The status as it stands, `exitCode ?? fallback`, with no `'exit'` (Node reads it
-   * after a natural exit's drain, fallback 0, or in its fatal handler, fallback 1).
-   */
   terminateAsIs(fallback: number, joinPool: boolean): never {
     if (this.#terminal !== null) throw this.#terminal;
-    return this.#terminate(
-      toUint8ExitCode(this.#host.readExitCode() ?? fallback),
-      undefined,
-      joinPool,
-    );
+    const code = this.fatalStatus ?? this.#host.readExitCode() ?? fallback;
+    return this.#terminate(toUint8ExitCode(code), undefined, joinPool);
   }
 
   /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
@@ -180,7 +175,6 @@ export class NodeProcessExit {
     try {
       claimed = this.#claimNodeExiting();
       if (claimed) {
-        // Before anything that can throw: no exit code set earlier is this fatal's status.
         this.#host.writeExitCode(1);
         completeSubmittedIo();
         this.#host.process.emit('exit', 1);
@@ -188,7 +182,6 @@ export class NodeProcessExit {
     } catch {
       // Node: "Nothing to be done about it at this point."
     }
-    // The process is dying: hosts that print the report themselves never reach `#terminate`.
     if (claimed) completeSubmittedIo();
     this.#fatalExitCode = { value: this.#host.readExitCode() };
   }
@@ -248,7 +241,7 @@ type NodeProcessExitLike = Pick<
   | 'terminal'
   | 'hasExitControl'
   | 'nodeExiting'
-  | 'fatalExitCode'
+  | 'fatalStatus'
   | 'beginNatural'
   | 'terminateAsIs'
   | 'beginFatal'
@@ -359,18 +352,8 @@ function naturalExitState(process: unknown): NodeProcessExitLike {
 export function readActiveProcessFatalStatus(): number {
   const active = lifecycleTarget(undefined);
   if (active === null) return 1;
-  const fatal = active.exit.fatalExitCode;
-  const code = fatal === null ? (active.process as { exitCode?: unknown }).exitCode : fatal;
+  const code = active.exit.fatalStatus ?? (active.process as { exitCode?: unknown }).exitCode;
   return typeof code === 'number' ? toUint8ExitCode(code) : 1;
-}
-
-/**
- * A fatal's status as Node reads it (`exitCode` after its `'exit'`; `undefined`: the
- * listeners left it unset, so 1); null when none began.
- */
-export function readNodeProcessFatalExitCode(process: unknown): number | undefined | null {
-  const exit = exitStateOf(process);
-  return exit === null ? null : exit.fatalExitCode;
 }
 
 /**
@@ -492,12 +475,14 @@ function undispatchedRethrowSlot(): UndispatchedRethrowSlot {
     [UNDISPATCHED_RETHROW]?: UndispatchedRethrowSlot;
   };
   if (realm[UNDISPATCHED_RETHROW] === undefined) {
-    Object.defineProperty(realm, UNDISPATCHED_RETHROW, {
-      value: { pending: null } satisfies UndispatchedRethrowSlot,
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
+    defineData(
+      realm,
+      UNDISPATCHED_RETHROW,
+      {
+        pending: null,
+      } satisfies UndispatchedRethrowSlot,
+      false,
+    );
   }
   return realm[UNDISPATCHED_RETHROW] as UndispatchedRethrowSlot;
 }

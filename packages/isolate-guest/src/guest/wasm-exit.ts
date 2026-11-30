@@ -3,7 +3,8 @@
  * and settles from a platform task, which isolated-vm runs between the host's calls: after
  * `'exit'` began that is a completion Node's stopped loop never delivers, and it would race the
  * status. One begun then, or still pending then, never settles; every other source (a `Module`,
- * empty bytes, a non-buffer) settles inside the call, as promise jobs, and is left alone.
+ * empty bytes, a non-buffer, a non-object `imports`) settles inside the call, as promise jobs,
+ * and is left alone. Read before the call: in it guest code can detach bytes V8 already copied.
  */
 import { isNodeProcessExiting, runtimeProxy } from '@riftydev/runtime-js/internal';
 
@@ -39,12 +40,10 @@ export function installWasmExit(process: object): void {
     const native = WebAssembly[name] as unknown as AnyFunction;
     const value = runtimeProxy(native, {
       apply(target, self, args: unknown[]): unknown {
-        // Before the call: in it guest code can run and detach the bytes V8 already copied.
         const imports = name === 'instantiate' && args.length > 1 ? args[1] : undefined;
         const onHost =
           args.length > 0 &&
           compilesOnHost(args[0]) &&
-          // V8 rejects a non-object `imports` inside the call.
           (imports === undefined ||
             typeof imports === 'function' ||
             (typeof imports === 'object' && imports !== null));

@@ -7,7 +7,7 @@
  * over the page fetch; TLS server/socket surface still throws — ADR-0010);
  * `node:zlib` is a real web-compression-backed subset in `./zlib.ts` (ADR-0159).
  */
-import { NotImplementedError, bytesToString, deferTick } from '@riftydev/io';
+import { NotImplementedError, bytesToString, deferTick, loopStopped } from '@riftydev/io';
 import { EventEmitter } from './events.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
 
@@ -218,6 +218,7 @@ type DnsLookupCallback = (err: Error | null, address?: string, family?: number) 
 export const dns = {
   lookup(hostname: string, options?: unknown, cb?: DnsLookupCallback): void {
     const callback = (typeof options === 'function' ? options : cb) as DnsLookupCallback;
+    if (loopStopped()) return; // Node's lookup is a pool request
     try {
       const { address, family } = lookupLocal(hostname);
       callback(null, address, family);
@@ -233,7 +234,7 @@ export const dns = {
       hostname: string,
       _options?: unknown,
     ): Promise<{ address: string; family: number }> {
-      return lookupLocal(hostname);
+      return loopStopped() ? new Promise(() => {}) : lookupLocal(hostname);
     },
     resolve: notImpl('dns.promises.resolve'),
     resolve4: notImpl('dns.promises.resolve4'),
