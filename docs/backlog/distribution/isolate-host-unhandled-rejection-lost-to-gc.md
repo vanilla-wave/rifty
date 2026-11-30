@@ -11,6 +11,13 @@ code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/README.md
 
 ## Context
 
+Open, cause not established (PR #486 round 5, 2026-11-30, linux-x64, #485 + #509 merged locally, load 33–65): one report lost
+in the family «a promise a host task settles, its continuation throws» — `setTimeout(() => {}, 100); (async () => { await
+WebAssembly.instantiate(<8 bytes>); throw new Error('boom') })()`, `exec`: exit 0, stderr `''` (Node 1). 1 of 3522 runs over
+80 cells at load 62 (Node 0 of 1761), 0 of 480 at load 11–33, then 0 of 14 976 in four focused shapes at load 59–65 (3744 of
+them this one). An earlier 79 of 80 (load 30) did not record its cell. GC is not shown: allocation after the settle, kept
+and unkept, lost 0 of 360; nor is a drain race excluded.
+
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: distribution (isolate host). Trigger: an isolated-vm release fixing laverdet/isolated-vm#589, or a sandbox consumer reading exit 0 for it.
 
 Found in cross-review round 2 of PR #412 (2026-11-19, macOS arm64, Node v24.16.0, isolated-vm 7.0.2):
