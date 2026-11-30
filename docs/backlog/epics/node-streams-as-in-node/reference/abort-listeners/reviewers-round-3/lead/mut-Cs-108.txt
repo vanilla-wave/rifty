@@ -1,0 +1,9 @@
+life mutants, C, worker, Chromium 108.0.5359.29
+CAUGHT states (dispatch state holds entries strongly)
+    saved abort Events, streams dropped (addAbortSignal, a guest listener keeps the event): streams alive=1,events kept=100 -> streams alive=100,events kept=100
+NOT CAUGHT entry's signal held strongly
+NOT CAUGHT finalizer holds the entry strongly, never unregistered
+NOT CAUGHT manyOwners never pruned
+NOT CAUGHT owners keep every listener
+CAUGHT registry held by a realm-wide set
+    saved abort Events, streams dropped (addAbortSignal, a guest listener keeps the event): streams alive=1,events kept=100 -> streams alive=100,events kept=100

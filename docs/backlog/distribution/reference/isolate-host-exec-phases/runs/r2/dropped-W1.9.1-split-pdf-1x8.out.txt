@@ -1,0 +1,6 @@
+K 1 × B 8, pdf.cjs, R 5, dist index.js: exec median 6394 [5125–7297–7709, n 40], lost 0, reruns 0, wall 36760 ms, consumer main-thread CPU/exec 642 ms, ELU 70 %, ps forks 0
+label W1.9.1-split-pdf-1x8
+before:  21:12:51 up 21:27,  1 user,  load average: 2.90, 11.38, 11.87
+after:   21:13:40 up 21:27,  1 user,  load average: 4.39, 10.46, 11.53
+wall 48.7947 s; own CPU 0.00 cores avg; rest of machine 5.44 cores avg
+verdict: discarded (load1 at start ≤ 3 and rest of machine ≤ 2.0 cores)
