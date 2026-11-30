@@ -25,14 +25,15 @@ of one parent) was cancelled before it ran.
 
 Another thread's measurements, added 2026-11-30 (passed on by the manager; not rerun here):
 
-- CI, PR #497's run at `efca2e5e4`, the same test: the last three of 122 programs
-  (`module-not-found-package`, `esm-throw`, `esm-syntax-error`) failed with the same error (403 passed,
-  1 failed). That PR added three programs to main's list, so main's comment that CI had not run out no
-  longer holds at main's list + 3 (the comment is gone from the spec, PR #494).
+- CI, PR #497, head `efca2e5e4`, run 46337539866, job 141581509476 (`browser-unit-chromium (suite)`,
+  ubuntu-24.04), the same test: programs 120–122 of 122 (`module-not-found-package`, `esm-throw`,
+  `esm-syntax-error`) failed with the same error at `initSync` from `cjs-static-exports.ts` (403 passed,
+  1 failed). That PR had added three programs to main's list, so main's comment that CI had not run out
+  no longer held (the comment is gone from the spec, PR #494).
 - This machine (27 GB), that one test, that PR merged with main `59b6399e6`, 2 runs each, alternating:
   with the three programs 0 and 0 errors (load at start 2.2, 7.2); without them, main's list, 11 and 7
-  (load 7.1, 30.0). Loads differ and 2 + 2 runs prove no rate; it shows main's own list running out
-  here, and that the program count alone does not decide it.
+  (load 7.1, 30.0). The loads differ between cells: this shows main's list running out on this machine
+  without the extra programs; it is not a rate and not a comparison of the two lists.
 - The same thread saw 8 such rows twice locally on 2026-11-29 and did not report it then.
 
 Cause: not established. PR #494 split the test into pages; that is not a fix. Trap
