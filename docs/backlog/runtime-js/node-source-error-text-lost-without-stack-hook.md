@@ -31,7 +31,9 @@ Workbench (dev server, kernel child), no-COI SDK (dev server):
 | `console.log(err)` | as `inspect` | as its `inspect`, all three errors | as its `inspect`, the `emit` error | as its `inspect`, the `emit` error |
 | fatal print, uncaught | stack, `{ code, … }` | bare name + frames + `{ code, … }`: no message | bare name + frames: no message, no `code` | first two: exit 0; `emit`: message + frames |
 
-- Loss against main: `emit('error', 'str')` printed its text in the log and the fatal print there.
+- Loss against main: `emit('error', 'str')` printed its text in the log and the fatal print there; so did
+  `addAbortListener(null, f)` (isolate): `.stack`, `inspect`, fatal print `TypeError: The "signal" argument
+  must be an instance of AbortSignal. Received null` on main, bare `TypeError` here (`String(err)` is Node's).
 - Workbench/SDK print no `{ code }` in the fatal print with a function in the slot either (pin
   `error-with-props`, `tests/browser-unit/fixtures/node-file-pins.json`; owner
   `runtime-js/fatal-report-node-shape`): not part of this loss.

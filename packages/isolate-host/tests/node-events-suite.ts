@@ -179,19 +179,16 @@ export const ROW_PROGRAMS = [
   'inspect-intrinsics-replaced',
   'max-listeners-emitter-types',
   'object-prototype-polluted',
-  'inspect-proxy-past-depth',
 ] as const;
 
 /**
  * Row programs that are no parity case: the in-process parity host cannot run them (its tsx
  * transform gives every rifty module esbuild's `__name`, whose descriptor inherits
  * `Object.prototype`; shipped bundles carry none but the generated file's, which io's
- * `node-events-bindings.test.ts` holds in-process); or the row is about a guest realm's inspect
- * (`inspect-proxy-past-depth`).
+ * `node-events-bindings.test.ts` holds in-process).
  */
 const HOST_ROW_PROGRAMS: Readonly<Record<string, string>> = {
   'object-prototype-polluted': 'fixtures/node-events-rows/object-prototype-polluted.cjs',
-  'inspect-proxy-past-depth': 'fixtures/node-events-rows/inspect-proxy-past-depth.cjs',
 };
 
 /** A case's program: its `code`, or a `node-cli-eval` case's `-e` source. */
@@ -267,8 +264,20 @@ export interface DeclaredRow {
   readonly rifty: string;
   readonly node: string;
   /** The hosts it is declared on (default: every guest host; elsewhere it is not run). */
-  readonly hosts?: readonly ('isolate' | 'browser')[];
+  readonly hosts?: readonly ('isolate' | 'browser' | 'sdk' | 'workbench')[];
+  /** rifty's exit code (default 0; Node's is 0). */
+  readonly exitCode?: number;
+  /** A text rifty's stderr holds. */
+  readonly stderr?: string;
 }
+/** The rows declared on `host` (`browser` = the SDK and Workbench). */
+export const declaredRows = (host: 'isolate' | 'sdk' | 'workbench'): [string, DeclaredRow][] =>
+  Object.entries(DECLARED_ROWS).filter(
+    ([, r]) =>
+      r.hosts === undefined ||
+      r.hosts.includes(host) ||
+      (host !== 'isolate' && r.hosts.includes('browser')),
+  );
 export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
   // The constructor names a MaxListeners warning prints (`[<Ctor>]`) of rifty's fs streams and
   // stdio (PR #482 review round 2, nit 4). Node's stdio class depends on the fd: the isolate's
@@ -296,25 +305,6 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     rifty: 'Unhandled error. ({})\n',
     node: 'Unhandled error. ({ Symbol(a): 1 })\n',
   },
-  // Node's events names a value by `inspect(value, { depth: -1 })` (MaxListeners warning,
-  // ERR_INVALID_ARG_TYPE): rifty's inspect counts enumerable symbol keys as Node (first line equal)
-  // but cannot see through a Proxy (Node inspects its target, no trap runs), unless the realm's
-  // Proxy identity is installed.
-  'inspect-past-depth-symbol-keys-proxy': {
-    hosts: ['isolate'],
-    owner: 'runtime-js/format-inspect-proxy-traps (a Proxy past depth runs its ownKeys trap)',
-    code: "const u = require('util');\nconsole.log(u.inspect({ [Symbol('a')]: 1 }, { depth: -1 }));\nlet ran = 0;\nconst p = new Proxy({}, { ownKeys() { ran++; throw new Error('trap'); } });\nconsole.log(u.inspect(p, { depth: -1 }), ran);\n",
-    rifty: '[Object]\n[Object] 1\n',
-    node: '[Object]\n{} 0\n',
-  },
-  // The browser realms have the Proxy identity installed (fetch): no trap runs, still `[Object]`.
-  'inspect-past-depth-symbol-keys-proxy-browser': {
-    hosts: ['browser'],
-    owner: 'runtime-js/format-inspect-proxy-traps (a Proxy past depth runs its ownKeys trap)',
-    code: "const u = require('util');\nconsole.log(u.inspect({ [Symbol('a')]: 1 }, { depth: -1 }));\nlet ran = 0;\nconst p = new Proxy({}, { ownKeys() { ran++; throw new Error('trap'); } });\nconsole.log(u.inspect(p, { depth: -1 }), ran);\n",
-    rifty: '[Object]\n[Object] 0\n',
-    node: '[Object]\n{} 0\n',
-  },
   // A host `EventTarget`'s brand is its prototype chain (variant A); Node reads
   // `constructor[kIsEventTarget]` of its own class (the isolate binds Node's: equal there). Same
   // in-process (parity runner, PR #482 review round 1 nit 4).
@@ -335,7 +325,7 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     rifty: 'tick error:r m0 m1 m2 m3\n',
     node: 'tick m0 m1 m2 m3 error:r\n',
   },
-  // What the five gated files (`pnpm check:primordials-only`) do not cover (PR #482 review round 3, S2):
+  // What the four gated files (`pnpm check:primordials-only`) do not cover (PR #482 review round 3, S2):
   // rifty's `AsyncResource#runInAsyncScope` and `process.nextTick`/`emitWarning` read intrinsics live.
   'async-resource-emit-apply-replaced': {
     owner: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (AsyncResource)',
@@ -349,12 +339,22 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     rifty: 'throws guest push\n',
     node: 'ok\n',
   },
-  // Isolate only: the SDK's outcome is the same (measured), the Workbench program exits 1, no output.
   'captured-rejection-push-replaced': {
-    hosts: ['isolate'],
+    hosts: ['isolate', 'sdk'],
     owner: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (process.nextTick)',
     code: "const EE = require('events');\nconst e = new EE({ captureRejections: true });\nconst out = [];\nlet n = 0;\ne.on('error', (err) => { out[n++] = 'error ' + err.message; });\nprocess.on('uncaughtException', (err) => { out[n++] = 'uncaught ' + err.message; });\nprocess.on('unhandledRejection', (err) => { out[n++] = 'unhandled ' + err.message; });\ne.on('x', async () => { throw new Error('r'); });\nconst saved = Array.prototype.push;\ne.emit('x');\nArray.prototype.push = () => { throw new Error('guest push'); };\nsetTimeout(() => {}, 5);\nPromise.resolve().then(() => Promise.resolve()).then(() => {}).then(() => {}).then(() => { Array.prototype.push = saved; });\nsetTimeout(() => console.log(out.join('; ')), 20);\n",
     rifty: 'unhandled guest push\n',
+    node: 'error r\n',
+  },
+  // The Workbench's process lifecycle reads `push` itself: a fatal, no stdout.
+  'captured-rejection-push-replaced-workbench': {
+    hosts: ['workbench'],
+    owner:
+      'runtime-js/post-guest-paths-use-replaceable-intrinsics (process.nextTick, node-program-lifecycle)',
+    code: "const EE = require('events');\nconst e = new EE({ captureRejections: true });\nconst out = [];\nlet n = 0;\ne.on('error', (err) => { out[n++] = 'error ' + err.message; });\nprocess.on('uncaughtException', (err) => { out[n++] = 'uncaught ' + err.message; });\nprocess.on('unhandledRejection', (err) => { out[n++] = 'unhandled ' + err.message; });\ne.on('x', async () => { throw new Error('r'); });\nconst saved = Array.prototype.push;\ne.emit('x');\nArray.prototype.push = () => { throw new Error('guest push'); };\nsetTimeout(() => {}, 5);\nPromise.resolve().then(() => Promise.resolve()).then(() => {}).then(() => {}).then(() => { Array.prototype.push = saved; });\nsetTimeout(() => console.log(out.join('; ')), 20);\n",
+    rifty: '',
+    exitCode: 1,
+    stderr: 'guest push',
     node: 'error r\n',
   },
   // The other way: Node's internal inspect reads `Array.prototype.includes` live, rifty's does not.
@@ -364,5 +364,22 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     code: "const EE = require('events');\nconst e = new EE().setMaxListeners(1);\ne.on('x', () => {});\nprocess.emitWarning = () => {};\nconst saved = Array.prototype.includes;\nArray.prototype.includes = () => { throw new Error('guest includes'); };\nlet out = 'ok';\ntry { e.on('x', () => {}); } catch (x) { out = 'throws ' + x.message; }\nArray.prototype.includes = saved;\nconsole.log(out);\n",
     rifty: 'ok\n',
     node: 'throws guest includes\n',
+  },
+  // rifty's inspect (the util binding) reads intrinsics live: Node's events then prints the bare value.
+  'unhandled-error-includes-replaced': {
+    owner:
+      'runtime-js/post-guest-paths-use-replaceable-intrinsics (the util binding: rifty’s inspect)',
+    code: "const EE = require('events');\nconst saved = String.prototype.includes;\nString.prototype.includes = () => { throw new Error('guest includes'); };\nlet out;\ntry { new EE().emit('error', 'str'); } catch (e) { out = e.message; }\nString.prototype.includes = saved;\nconsole.log(out);\n",
+    rifty: 'Unhandled error. (str)\n',
+    node: "Unhandled error. ('str')\n",
+  },
+  // The emitter forms Node's inspect prints by type, tag or through a Proxy (rifty: the constructor's
+  // name; parity `max-listeners-emitter-types` has the forms that equal Node).
+  'max-listeners-emitter-forms': {
+    owner: 'runtime-js/inspect-default-format-gaps (MaxListeners emitter names)',
+    code: "const EE = require('events');\nconst lines = [];\nprocess.emitWarning = (w) => lines.push(/added to (.*?)\\. MaxListeners/s.exec(w.message)[1].split('\\n')[0]);\nconst mix = (o) => {\n  for (const k of Reflect.ownKeys(EE.prototype)) {\n    const d = Object.getOwnPropertyDescriptor(EE.prototype, k);\n    if (k !== 'constructor') Object.defineProperty(o, k, { ...d, configurable: true, enumerable: false });\n  }\n  EE.call(o);\n  return o;\n};\nconst row = (name, f) => {\n  lines.length = 0;\n  let out = 'ok';\n  try {\n    const e = f();\n    e.setMaxListeners(1);\n    e.on('x', () => {});\n    e.on('x', () => {});\n  } catch (x) { out = 'throws ' + x.message; }\n  console.log(name + ':', out, lines.join());\n};\nrow('static name throws', () => new (class A extends EE { static get name() { throw new Error('nm'); } })());\nrow('toStringTag', () => new (class A extends EE { get [Symbol.toStringTag]() { return 'Tag'; } })());\nrow('RegExp', () => mix(/x/));\nrow('Map subclass', () => mix(new (class M2 extends Map {})()));\nrow('Set subclass', () => mix(new (class S2 extends Set {})()));\nrow('Promise subclass', () => mix(new (class P2 extends Promise {})(() => {})));\nrow('Buffer', () => mix(Buffer.from('ab')));\nrow('generator', () => mix((function* () {})()));\nrow('Math', () => mix(Object.create(Math)));\nlet traps = 0;\nrow('Proxy, throwing getPrototypeOf', () => new Proxy(new (class K extends EE {})(), { getPrototypeOf() { traps++; throw new Error('t'); } }));\nrow('Proxy, throwing constructor descriptor', () => new Proxy(new (class K extends EE {})(), { getOwnPropertyDescriptor(t, k) { if (k === 'constructor') { traps++; throw new Error('t'); } return Reflect.getOwnPropertyDescriptor(t, k); } }));\nconsole.log('traps', traps);\ntry { new EE().on('x', Object.create(null)); } catch (e) { console.log(e.message.slice(60)); }\n",
+    rifty:
+      'static name throws: ok [Object]\ntoStringTag: ok [A]\nRegExp: ok [RegExp]\nMap subclass: ok [M2]\nSet subclass: ok [S2]\nPromise subclass: ok [P2]\nBuffer: ok [Buffer]\ngenerator: ok [Object]\nMath: ok [Object]\nProxy, throwing getPrototypeOf: ok [Object]\nProxy, throwing constructor descriptor: ok [Object]\ntraps 2\nObject: null prototype]\n',
+    node: 'static name throws: throws nm \ntoStringTag: ok [A [Tag]]\nRegExp: ok /x/\nMap subclass: ok [M2 [Map]]\nSet subclass: ok [S2 [Set]]\nPromise subclass: ok [P2 [Promise]]\nBuffer: ok <Buffer 61 62, >\ngenerator: ok [Object [Generator]]\nMath: ok [Object [Math]]\nProxy, throwing getPrototypeOf: ok [K]\nProxy, throwing constructor descriptor: ok [K]\ntraps 0\nObject: null prototype] {}\n',
   },
 };

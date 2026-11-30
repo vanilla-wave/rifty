@@ -34,9 +34,8 @@ Probe 2026-11-24/25, live `node -e` v24.16.0 vs rifty parity-runner (in-process)
   `Map(1) { 1 => 2 }`, rifty `TypeError: Method Map.prototype.entries called on incompatible
   receiver` (on main too). A `{}`-handler Proxy of a plain object or array prints as Node
   (parity `util/format-percent-s`).
-- A revoked Proxy → Node `<Revoked Proxy>`; rifty `%s`: `TypeError: Cannot perform 'get' on a proxy
-  that has been revoked`; `inspect` prints Node's text since PR #482 (`Array.isArray` throws for
-  nothing else).
+- A revoked Proxy → Node `<Revoked Proxy>`, rifty `TypeError: Cannot perform 'get' on a proxy
+  that has been revoked`.
 
 Mechanism gap: rifty cannot reach a Proxy's target. `internal/proxy-identity.ts` wraps
 `globalThis.Proxy` but records identity only (no target) and is installed only where a host
@@ -62,11 +61,11 @@ Carried from the `util.format('%s')` dispatch unit (PR #449; its backlog file de
 
 challenge: 2026-11-24 — finding capture; no premise critic (README §Challenge)
 
-2026-11-30, PR #482 (manager's decision, reversible): past `depth` rifty's inspect reads the value's
-keys to print a key-less object whole, as Node. On the isolate that runs a Proxy's `ownKeys` trap
-once (no proxy identity installed there; Node and the browser realms: none) — declared rows
-`inspect-past-depth-symbol-keys-proxy` and its `-browser` twin. A trap throwing past `depth`
-reaches no caller (`[Object]`, an array `[Array]`; `inspect-proxy-past-depth`, parity
-`events/max-listeners-emitter-types`). Still not Node's, as on main: within `depth` a throwing
-`getPrototypeOf` or `ownKeys` throws (Node `{ x: 1 }`); a throwing `ownKeys` over `{}` past `depth`
-prints `[Object]` (Node `{}`); past `depth` the `getPrototypeOf`/`getOwnPropertyDescriptor` traps run.
+Tried and withdrawn, PR #482 (rounds 1–4): naming a value past `depth` by its constructor and printing a
+key-less one whole, as Node, in the public inspect. Telling key-less apart enumerates keys: on a Proxy
+`ownKeys`/`getOwnPropertyDescriptor` traps ran that Node and main do not run (a third-call throw reached
+`console.log`), a 16 MiB typed array ended the isolate run (`termination: memory`), and iterating a Map
+through primordials threw on `reactive(new Map())`. `<Revoked Proxy>` (`Array.isArray` throws for nothing
+else) went with it. `node:events`' emitter namer runs `getPrototypeOf` and one
+`getOwnPropertyDescriptor('constructor')` per level of a Proxy emitter (Node none): declared row
+`max-listeners-emitter-forms`.

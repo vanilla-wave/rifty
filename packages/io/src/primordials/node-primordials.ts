@@ -22,88 +22,42 @@ function build(): Readonly<Bag> {
 }
 
 type Uncurried<R, A extends unknown[] = unknown[]> = (self: unknown, ...args: A) => R;
-/** Node's `SafeMap`/`SafeWeakMap`/`SafeWeakSet` instances: own frozen method copies, no live lookups. */
+/** Node's `SafeMap`/`SafeWeakMap` instances: own frozen method copies, no live lookups. */
 export interface SafeMapLike<K, V> {
   get(key: K): V | undefined;
   set(key: K, value: V): unknown;
   has(key: K): boolean;
   delete(key: K): boolean;
 }
-export interface SafeWeakSetLike {
-  has(value: object): boolean;
-  add(value: object): unknown;
-  delete(value: object): boolean;
-}
 
 /** The members rifty's own code reads (Node's object has ≈ 814; each typed as Node builds it). */
 export interface Primordials {
-  readonly ArrayIsArray: (value: unknown) => value is unknown[];
-  readonly ArrayPrototypeJoin: Uncurried<string, [separator: string]>;
-  readonly ArrayPrototypePush: Uncurried<number, unknown[]>;
   readonly ArrayPrototypeSlice: <T>(self: readonly T[], start?: number, end?: number) => T[];
   readonly ArrayPrototypeSort: <T>(self: T[]) => T[];
-  readonly BooleanPrototype: object;
-  readonly DatePrototype: object;
-  readonly DatePrototypeToISOString: Uncurried<string>;
+  readonly Boolean: (value: unknown) => boolean;
   readonly Error: ErrorConstructor;
-  readonly ErrorPrototype: object;
-  readonly MapPrototype: object;
-  readonly MapPrototypeForEach: (
-    self: unknown,
-    callback: (value: unknown, key: unknown) => void,
-  ) => void;
-  readonly MapPrototypeGetSize: Uncurried<number>;
-  readonly MathMin: (...values: number[]) => number;
-  readonly NumberPOSITIVE_INFINITY: number;
-  readonly NumberPrototype: object;
-  readonly NumberPrototypeToString: Uncurried<string, [radix?: number]>;
+  readonly FunctionPrototypeSymbolHasInstance: (ctor: object, value: unknown) => boolean;
   readonly ObjectFreeze: <T>(value: T) => Readonly<T>;
   readonly ObjectGetOwnPropertyDescriptor: (
     value: object,
     key: PropertyKey,
   ) => PropertyDescriptor | undefined;
-  readonly ObjectGetOwnPropertySymbols: (value: object) => symbol[];
   readonly ObjectGetPrototypeOf: (value: object) => object | null;
-  readonly ObjectIs: (a: unknown, b: unknown) => boolean;
   readonly ObjectKeys: (value: object) => string[];
   readonly ObjectPrototypeIsPrototypeOf: (proto: object, value: unknown) => boolean;
-  readonly ObjectPrototypePropertyIsEnumerable: (value: object, key: PropertyKey) => boolean;
-  readonly PromisePrototype: object;
-  readonly PromisePrototypeThen: (
-    promise: Promise<unknown>,
-    onFulfilled?: (value: unknown) => unknown,
-    onRejected?: (reason: unknown) => unknown,
-  ) => Promise<unknown>;
-  readonly PromiseResolve: (value?: unknown) => Promise<unknown>;
   readonly ReflectApply: (
     fn: (...args: never[]) => unknown,
     self: unknown,
     args: ArrayLike<unknown>,
   ) => unknown;
-  readonly RegExpPrototype: object;
-  readonly RegExpPrototypeExec: (re: RegExp, s: string) => RegExpExecArray | null;
-  readonly RegExpPrototypeToString: Uncurried<string>;
+  readonly ReflectGet: (target: object, key: PropertyKey) => unknown;
   readonly SafeMap: new <K, V>() => SafeMapLike<K, V>;
   readonly SafeWeakMap: new <K extends object, V>() => SafeMapLike<K, V>;
-  readonly SafeWeakSet: new () => SafeWeakSetLike;
-  readonly SetPrototype: object;
-  readonly SetPrototypeForEach: (self: unknown, callback: (value: unknown) => void) => void;
-  readonly SetPrototypeGetSize: Uncurried<number>;
   readonly String: (value: unknown) => string;
-  readonly StringPrototype: object;
-  readonly StringPrototypeCodePointAt: Uncurried<number | undefined, [index: number]>;
-  readonly StringPrototypeIncludes: Uncurried<boolean, [search: string]>;
-  readonly StringPrototypePadStart: Uncurried<string, [length: number, fill: string]>;
-  readonly StringPrototypeReplaceAll: Uncurried<string, [search: string, replace: string]>;
   readonly StringPrototypeSlice: Uncurried<string, [start: number, end?: number]>;
-  readonly StringPrototypeSplit: Uncurried<string[], [separator: string, limit?: number]>;
   readonly StringPrototypeStartsWith: Uncurried<boolean, [search: string]>;
-  readonly StringPrototypeToUpperCase: Uncurried<string>;
-  readonly SymbolFor: (key: string) => symbol;
-  readonly SymbolToStringTag: symbol;
   readonly Symbol: SymbolConstructor;
-  readonly TypeError: TypeErrorConstructor;
-  readonly Uint8ArrayPrototype: object;
+  readonly SymbolHasInstance: symbol;
 }
 
 /** Node's primordials: null prototype, frozen (by Node's file). */

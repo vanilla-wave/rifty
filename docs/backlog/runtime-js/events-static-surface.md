@@ -125,7 +125,7 @@ resolved here:
    receiver), `util.inspect`/`format` captured when runtime-js registers its builtins, before guest
    code, the host `EventTarget` brand, the realm's `kIsNodeError` (`rifty/io-errors`, ADR-0581).
    rifty's own code on those paths — `events/bindings.ts`, the registry lookup, the active-process
-   lookup, the host-console fallback, `repl/inspect.ts` — reads intrinsics only through the shared
+   lookup, the host-console fallback — reads intrinsics only through the shared
    primordials object, enforced by `pnpm check:primordials-only` (TypeScript checker; CI,
    `pr:check`): no global builtin read, no method reached through a prototype, no prototype
    accessor, no `instanceof`, spread, `for…of`, array destructuring or non-primitive coercion
@@ -139,9 +139,9 @@ resolved here:
    hand-written entry its own per-id list — a new entry with none makes the runner throw
    (fail-closed). The host-side fallback's mutants (live `console.warn`, a swallowed throw, a
    synchronous / `Promise.then` / live-`queueMicrotask` tick) are io's bindings test. → ADR-0580
-3. **Intrinsics captured at load: the generated text and the five gated files.** A guest replacing an
+3. **Intrinsics captured at load: the generated text and the four gated files.** A guest replacing an
    intrinsic after start changes nothing in Node's generated text that Node's own `events` does not
-   change, and nothing in rifty's five files of `pnpm check:primordials-only` (a lint; its known
+   change, and nothing in rifty's four files of `pnpm check:primordials-only` (a lint; its known
    bypasses are in its header): same outcome as live Node with the same replacement, on every host
    (parity in-process, the same program on the isolate and both browser hosts; `poison-all` in-process
    and on the isolate). What those files call reads live and is declared
@@ -150,7 +150,8 @@ resolved here:
    throws), the MaxListeners warning with `Array.prototype.push` replaced (Node warns, `on()` throws
    from `process.emitWarning`/`nextTick`), a captured rejection with `push` replaced through the tick
    (Node delivers, rifty loses it), the warning with `Array.prototype.includes` replaced (Node's
-   inspect reads it live and throws, rifty warns). Proven
+   inspect reads it live and throws, rifty warns), an unhandled non-Error with
+   `String.prototype.includes` replaced (Node `('str')`, rifty `(str)`: its inspect reads live). Proven
    for: `Array.prototype.{slice,push,includes,indexOf,join,splice,pop,unshift,shift,fill}`,
    `Function.prototype.{bind,call,apply}`, `Map.prototype.{get,set,has,delete,[Symbol.iterator]}`,
    `Promise.{resolve,reject}`, `Promise.prototype.then`, `Reflect.apply`,
@@ -161,9 +162,9 @@ resolved here:
    `Error.captureStackTrace`, `globalThis.Promise` (`intrinsics-replaced`); every own method and
    accessor of every ECMAScript constructor, prototype and namespace (enumerated by reflection)
    and every writable such global at once, then all but what Node's events reads live
-   (`poison-all`, every first lazy access driven, the captured rejection's synchronous part only; the MaxListeners warning's text is inspect's —
-   Node's internal inspect reads intrinsics live, rifty's is the declared `util` binding — so it
-   is `inspect-intrinsics-replaced`'s); `process.emitWarning`/
+   (`poison-all`, every first lazy access driven, the captured rejection's synchronous part only; the MaxListeners warning's text is Node's
+   internal inspect's, which reads intrinsics live, so it is `inspect-intrinsics-replaced`'s; an unhandled
+   non-Error is declared, above); `process.emitWarning`/
    `nextTick` replaced (called per call with `this` the process, a throw propagating as Node's),
    `util.inspect`, `queueMicrotask`, `EventTarget`/its `Symbol.hasInstance`, an
    `Error.stackTraceLimit` accessor (`process-util-replaced`); the inspect Node's events reaches
@@ -234,7 +235,8 @@ resolved here:
 8. **MaxListeners warning, every host.** 11 listeners → `process.emitWarning` of a
    `MaxListenersExceededWarning` (`emitter`, `type`, `count`; `added to [<Ctor>]`), a
    `'warning'` event, Node's stderr line; `setMaxListeners(-1)` → `ERR_OUT_OF_RANGE` (`e3`). The
-   `<Ctor>` of rifty's emitters is Node's (`process`, `Server`, …; `emitter-constructor-names`;
+   `<Ctor>` is Node's by its `getConstructorName` rule (`max-listeners-emitter-types` lists the forms, the
+   rest declared) and rifty's emitters have Node's (`process`, `Server`, …; `emitter-constructor-names`;
    declared: `process.stdout`/`stderr`/`stdin`, `fs.ReadStream`/`WriteStream`, §Out of scope).
    → I1
 9. **`EventTarget` rows.** Isolate (Node's `EventTarget`, ADR-0579): `getEventListeners(signal,
@@ -314,11 +316,11 @@ Boundary «builtin prototype → guest subclass/patch (same realm)» (`fault-cla
 | guest replaces intrinsics after start × emit/on/once/remove | Node's outcome for the same replacements | parity 7, 9 (`intrinsics-reached`) | → I1 |
 | guest pollutes `Object.prototype` × on/once/addAbortListener/emit | Node's outcome; no module left half-built | isolate/browser row `object-prototype-polluted`; io `node-events-generated-guards.test.ts`, `node-events-bindings.test.ts` (loader) | → I1 |
 | guest overrides `on`/`addListener`/`removeListener` on a subclass × `once`, `events.once`, `removeAllListeners` | Node's dispatch (through `this.on`, `this.removeListener`) | parity 1, Node test `test-event-emitter-subclass.js` | → I1 |
-| guest replaces `util.inspect` or an intrinsic rifty's inspect reads × warning/error text | no change (captured before guest code) — Node's too, but where Node's internal inspect reads one live (`Array.prototype.includes`: Node throws, rifty warns; declared) | parity 9 (`process-util-replaced`, `inspect-intrinsics-replaced`), `DECLARED_ROWS['max-listeners-includes-replaced']` | → I1 |
+| guest replaces `util.inspect` or an intrinsic rifty's inspect reads × warning/error text | captured before guest code; the namer (`depth: -1`) and the slot: no change — Node's too, but where Node's internal inspect reads one live (`Array.prototype.includes`: Node throws, rifty warns) or rifty's reads live (an unhandled non-Error); declared | parity 9 (`process-util-replaced`, `inspect-intrinsics-replaced`), `DECLARED_ROWS['max-listeners-includes-replaced']` | → I1 |
 | guest replaces `process.emitWarning`/`nextTick` × warning, captured rejection | the replacement is called per call with `this` the process, its throw propagating, as in Node | parity 9 (`process-util-replaced`, `node-cli-eval`: in the default `cjs` kind the guest's `process` is the host Node's, so these rows are not expressible there); mutation runner | → I1 |
 | a realm with no rifty `process`/`util` bound (host-side, no guest runs there) × MaxListeners warning, captured rejection | the console captured at set creation gets Node's warning text synchronously (a throwing one propagates from `addListener`: no guest realm; Node's own `emitWarning` defers its output to a tick); `nextTick` → one microtask of the captured `queueMicrotask` | io `node-events-bindings.test.ts` «host-side fallback» rows and mutants | → ADR-0580 |
 | same-realm child process × a warning / captured rejection on an emitter it adds to, the registry cache filled by a guest `require('process')` | the active process's `emitWarning`/`nextTick`, read per call, never the cached entry | mutation runner rows (two real `NodeProcess`es) | → ADR-0580 |
-| guest replaces any intrinsic the five gated files could read | Node's outcome; beyond them live reads, declared | `pnpm check:primordials-only`; parity `poison-all` (`node-cli-eval`; isolate; not on the browser hosts); `DECLARED_ROWS` `*-replaced` | → ADR-0580 |
+| guest replaces any intrinsic the four gated files could read | Node's outcome; beyond them live reads, declared | `pnpm check:primordials-only`; parity `poison-all` (`node-cli-eval`; isolate; not on the browser hosts); `DECLARED_ROWS` `*-replaced` | → ADR-0580 |
 
 ## Out of scope
 
@@ -360,10 +362,9 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   public parts allow, else listed with the reason.
 - rifty's inspect on Node's events paths: `util.inspect` of an emitter prints no symbol keys
   (`Symbol(shapeMode)`/`Symbol(kCapture)`; `runtime-js/util-surface-completions`); a null-prototype
-  value reads `[Object]` in a message (Node `[Object: null prototype] {}`;
-  `runtime-js/inspect-null-prototype-prefix`); past `depth` a Proxy's traps run (Node inspects its
-  target; `ownKeys` on the isolate only) — `runtime-js/format-inspect-proxy-traps`
-  (`DECLARED_ROWS['inspect-past-depth-symbol-keys-proxy']` and its `-browser` twin).
+  value reads `[Object: null prototype]` in a message (Node adds ` {}` to a key-less one); the emitter
+  forms Node prints by type, tag or through a Proxy — `DECLARED_ROWS['max-listeners-emitter-forms']`,
+  `runtime-js/inspect-default-format-gaps`.
 - Constructor names a MaxListeners warning prints: `process.stdout`/`stderr` (`EventEmitter`) and
   `process.stdin` (`NodeStdinEmitter`), Node's by fd type
   (`runtime-js/process-stdio-writable-end-surface`); `fs.ReadStream`/`WriteStream`
@@ -387,12 +388,11 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   `runtime-js/realm-default-prepare-stack-trace`; PR #487 (ADR-0581) landed it: this unit binds its
   generated `internal/errors` to the realm's `kIsNodeError` and its guard rows equal Node.
 - 2026-11-29 — manager (review round 1, B1): `primordials` = Node's own `per_context/primordials.js`
-  as io's shared module (one object per realm, before guest code), converted in this PR; #471
+  as io's shared module (one object per io copy, before guest code), converted in this PR; #471
   switches to it; the other Node-source units keep theirs (`toolchain-build/node-source-generators-one-pipeline`).
-- 2026-11-30 — manager (past `depth`: Node's output vs no Proxy trap; recorded as the manager's,
-  reversible): Node's names and key-less output; the isolate pays one `ownKeys` call on a Proxy,
-  declared, owner `runtime-js/format-inspect-proxy-traps`; a throwing trap or a revoked Proxy must
-  not throw there.
+- 2026-11-30 — manager (review round 4; recorded as the manager's, reversible): the public inspect is
+  main's; his «past `depth`: Node's names and key-less output» of the same day is withdrawn. The unit's
+  namer is private to the `util` binding (`emitterName`).
 - 2026-11-30 — manager (no function in the stack slot; recorded as the manager's, reversible): the
   bare class name is accepted as declared, its facts in ADR-0580; no wrapper re-captures the stack.
 - 2026-11-30 — manager (review round 3; recorded as the manager's, reversible): the PR shrinks to the
@@ -400,7 +400,7 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   (`runtime-js/process-env-node-prototype`), inspect's null-prototype prefix
   (`runtime-js/inspect-null-prototype-prefix`), the realm-wide authority (his round-2 approval
   reversed; `toolchain-build/worker-bundle-shared-runtime-dedup`). Acceptance 3 narrowed to the
-  generated text and the five gated files; no more point captures.
+  generated text and the gated files (four since round 4); no more point captures.
 - Browser-host `EventTarget` binding = variant A (fresh `kResistStopPropagation`, as 8a and
   PR #472); the choice of variant stays AL's (the user's).
 - Absorbed drafts (deleted by this PR when their rows are green): `events-listener-count-listener-arg`,

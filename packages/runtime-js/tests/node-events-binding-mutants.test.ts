@@ -50,6 +50,9 @@ interface Events {
 
 ensureRuntimeJsBuiltinsRegistered();
 const ReflectApply = Reflect.apply;
+const { getOwnPropertyDescriptor: Gopd, getPrototypeOf: Gpo } = Object;
+const Str = String;
+const HasInstance = Function.prototype[Symbol.hasInstance];
 const events = (set: Set) => set.load('events') as Events;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const message = (f: () => unknown): string => {
@@ -170,20 +173,88 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     const util = loadBuiltin('util') as Mod;
     const { inspect, format } = util;
     // `format` is bound for `internal/errors`' printf messages, none of which node:events throws.
-    const rows = () => [
-      message(() =>
-        new EE().on('x', Object.assign(new (class Foo {})(), { constructor: undefined })),
-      ),
-    ];
-    const real = rows();
+    const row = () => message(() => new EE().emit('error', { a: 1 }));
+    const real = row();
     util.inspect = () => 'GUEST inspect';
     util.format = () => 'GUEST format';
     try {
-      return [...real, ...rows()].join('; ');
+      return [real, row()].join('; ');
     } finally {
       util.inspect = inspect;
       util.format = format;
     }
+  },
+
+  async 'util: inspect(emitter, { depth: -1 }) by Node’s constructor-name rule'(set) {
+    const EE = events(set);
+    const process = new NodeProcess();
+    const seen: string[] = [];
+    (process as unknown as Mod).emitWarning = (w: Error) =>
+      seen.push(/added to (.*?)\. Max/s.exec(w.message)?.[1] ?? w.message);
+    const past = (
+      label: string,
+      e: Emitter,
+      around: (add: () => void) => void = (add) => add(),
+    ) => {
+      e.setMaxListeners(1).on('x', () => {});
+      const thrown = message(() => around(() => e.on('x', () => {})));
+      if (thrown !== 'no throw') seen.push(thrown);
+      seen.push(label);
+    };
+    const bare = (proto: object | null) => {
+      const o = Object.create(proto);
+      for (const k of ['on', 'emit', 'setMaxListeners', 'addListener'] as const)
+        Object.defineProperty(o, k, { value: (EE.prototype as unknown as Mod)[k] });
+      ReflectApply(EE as unknown as Fn, o, []);
+      return o as Emitter;
+    };
+    const replaced = (obj: object, key: string, value: unknown) => (add: () => void) => {
+      const saved = Object.getOwnPropertyDescriptor(obj, key) as PropertyDescriptor;
+      Object.defineProperty(obj, key, { ...saved, value });
+      try {
+        add();
+      } finally {
+        Object.defineProperty(obj, key, saved);
+      }
+    };
+    const boom = () => {
+      throw new Error('replaced');
+    };
+    await asActive(process, () => {
+      class Named extends EE {}
+      past('named', new Named());
+      past('anonymous', new (class extends EE {})());
+      past('own constructor', Object.assign(new Named(), { constructor: function Custom() {} }));
+      past(
+        'own accessor',
+        Object.defineProperty(new Named(), 'constructor', { get: () => EE }),
+      );
+      class Never extends EE {
+        static override [Symbol.hasInstance](): boolean {
+          return false;
+        }
+      }
+      past('hasInstance false', new Never());
+      past('null prototype', bare(null));
+      past('complex prototype', bare(Object.create(null)));
+      past('throwing trap', new Proxy(new Named(), { getPrototypeOf: boom }));
+      let reads = 0;
+      const ownKeys = (t: object) => {
+        reads++;
+        return Reflect.ownKeys(t);
+      };
+      past('no keys read', new Proxy(new Named(), { ownKeys }));
+      seen.push(String(reads));
+      past('getPrototypeOf', new (class extends EE {})(), replaced(Object, 'getPrototypeOf', boom));
+      past(
+        'getOwnPropertyDescriptor',
+        new Named(),
+        replaced(Object, 'getOwnPropertyDescriptor', boom),
+      );
+      past('String', new Named(), replaced(globalThis, 'String', boom));
+      past('Reflect.get', new Named(), replaced(Reflect, 'get', boom));
+    });
+    return seen.join(' ');
   },
 
   async 'internal/event_target: the brand of the captured EventTarget'(set) {
@@ -324,18 +395,6 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
     return seen.join('; ');
   },
 
-  async 'util: a primitive in ERR_INVALID_ARG_TYPE with globalThis.String replaced'(set) {
-    const EE = events(set);
-    const g = globalThis as unknown as Mod;
-    const saved = g.String;
-    g.String = () => 'GUEST';
-    try {
-      return message(() => new EE().on('x', 1));
-    } finally {
-      g.String = saved;
-    }
-  },
-
   async 'internal/v8/startup_snapshot: a validator error writes Error.stackTraceLimit as Node'(
     set,
   ) {
@@ -381,10 +440,10 @@ const EXPECTED: Readonly<Record<string, string>> = {
     "async_hooks true; buffer true; asyncResource is rifty's AsyncResource true",
   "rifty/io-errors: an ERR_* carries the realm's kIsNodeError (ADR-0581)":
     'realm kIsNodeError true',
-  'util: a primitive in ERR_INVALID_ARG_TYPE with globalThis.String replaced':
-    'throws The "listener" argument must be of type function. Received type number (1)',
   'util: inspect captured at bind, not the public slot':
-    'throws The "listener" argument must be of type function. Received [Foo]; throws The "listener" argument must be of type function. Received [Foo]',
+    'throws Unhandled error. ({ a: 1 }); throws Unhandled error. ({ a: 1 })',
+  'util: inspect(emitter, { depth: -1 }) by Node’s constructor-name rule':
+    '[Named] named [EventEmitter] anonymous [Named] own constructor [Named] own accessor [EventEmitter] hasInstance false [Object: null prototype] null prototype [Object <Complex prototype>] complex prototype [Object] throwing trap [Named] no keys read 0 [EventEmitter] getPrototypeOf [Named] getOwnPropertyDescriptor [Named] String [Named] Reflect.get',
 };
 
 /** The process forwards' mutants: each changes one thing the real forward does per call. */
@@ -495,6 +554,71 @@ function tableMutants(): Record<string, Overrides> {
         format: (...args: unknown[]) => ReflectApply(util().format as Fn, undefined, args),
       }));
       add("a host-side realm's stand-in", () => hostSideUtil);
+      // The namer's mutants: each changes one clause of Node's `getConstructorName` rule.
+      const name = (change: {
+        empty?: boolean;
+        instance?: 'none' | 'ordinary';
+        read?: (o: object) => unknown;
+        up?: (o: object) => object | null;
+        str?: (v: unknown) => string;
+        nullName?: string;
+        complex?: string;
+        throws?: boolean;
+        keys?: boolean;
+      }): Fn => {
+        const read = change.read ?? ((o: object) => Gopd(o, 'constructor')?.value as unknown);
+        const rule = (value: object): string => {
+          if (change.keys) Reflect.ownKeys(value);
+          let first: object | null | undefined;
+          try {
+            for (let o: object | null = value; o !== null; ) {
+              const c = read(o) as (Fn & { [Symbol.hasInstance](v: unknown): boolean }) | undefined;
+              const is = (): boolean =>
+                change.instance === 'none' ||
+                (change.instance === 'ordinary'
+                  ? HasInstance.call(c as Fn, value)
+                  : value instanceof (c as Fn));
+              if (typeof c === 'function' && (change.empty || c.name !== '') && is())
+                return `[${(change.str ?? Str)(c.name)}]`;
+              o = (change.up ?? Gpo)(o) as object | null;
+              if (first === undefined) first = o;
+            }
+          } catch (error) {
+            if (change.throws) throw error;
+            return '[Object]';
+          }
+          return first === null
+            ? (change.nullName ?? '[Object: null prototype]')
+            : (change.complex ?? '[Object <Complex prototype>]');
+        };
+        return (v, o) =>
+          (o as { depth?: unknown } | undefined)?.depth === -1
+            ? rule(v as object)
+            : ReflectApply((real({} as Host) as Record<string, Fn>).inspect as Fn, undefined, [
+                v,
+                o,
+              ]);
+      };
+      const namer = (op: string, inspect: Fn) =>
+        add(`namer ${op}`, (host) => ({ ...(real(host) as Mod), inspect }));
+      namer('takes an empty name', name({ empty: true }));
+      namer('checks no instance', name({ instance: 'none' }));
+      namer('ignores Symbol.hasInstance', name({ instance: 'ordinary' }));
+      namer('runs a constructor accessor', name({ read: (o) => (o as Mod).constructor }));
+      namer('prints a null prototype as [Object]', name({ nullName: '[Object]' }));
+      namer(
+        'prints a complex prototype as a null one',
+        name({ complex: '[Object: null prototype]' }),
+      );
+      namer('lets a trap throw', name({ throws: true }));
+      namer('reads the keys', name({ keys: true }));
+      namer('reads Object.getPrototypeOf live', name({ up: (o) => Object.getPrototypeOf(o) }));
+      namer(
+        'reads Object.getOwnPropertyDescriptor live',
+        name({ read: (o) => Object.getOwnPropertyDescriptor(o, 'constructor')?.value }),
+      );
+      namer('reads String live', name({ str: (v) => String(v) }));
+      namer('is rifty’s public inspect', (v, o) => (util().inspect as Fn)(v, o));
     } else if (id === 'internal/event_target') {
       const symbols = (host: Host) => {
         const r = real(host) as Mod;

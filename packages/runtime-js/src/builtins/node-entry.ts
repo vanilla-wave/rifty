@@ -29,7 +29,7 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
-import { formatNodeEvalPrintValue } from '../repl/node-eval-print.ts';
+import { formatNodeEvalPrintValue } from '../repl/inspect.ts';
 import { setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';

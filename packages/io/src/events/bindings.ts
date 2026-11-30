@@ -2,7 +2,7 @@
  * Bindings of Node v24.16.0's generated `events` (`generated/node-events.js`, ADR-0580): what its
  * modules read outside the generated set. An id outside {@link BINDING_TABLE} throws by name.
  *
- * - `primordials`: the realm's one object, Node's own `per_context/primordials.js`
+ * - `primordials`: this io copy's one object, Node's own `per_context/primordials.js`
  *   (`../primordials/node-primordials.ts`), passed as is.
  * - Each table entry is one of three kinds (the binding mutation runner derives its mutants from
  *   them, `packages/runtime-js/tests/node-events-binding-mutants.test.ts`):
@@ -17,6 +17,8 @@
  * - `util` (`inspect`, `format`, read by `internal/util/inspect`'s prelude): rifty's, captured by
  *   {@link bindNodeEventsUtil} when runtime-js registers its builtins, before guest code; a guest's
  *   later `util.inspect = …` reaches no message (Node's internal inspect is not the public slot).
+ *   `inspect(value, { depth: -1 })` (the MaxListeners warning's emitter, `ERR_INVALID_ARG_TYPE`'s
+ *   object without a constructor name) is {@link emitterName}, not rifty's public inspect.
  *   Unbound (a host-side realm), a message names the value by its constructor.
  * - `internal/event_target`: Node's own where the realm's `EventTarget` is Node's (the isolate,
  *   {@link bindNodeEventTarget}); elsewhere the host's: `isEventTarget` its brand (prototype
@@ -127,8 +129,48 @@ export const hostSideUtil: UtilFns = {
     return out;
   },
 };
+/** Node's `isInstanceof`: `value instanceof ctor` (its `Symbol.hasInstance` read live, as Node), no throw. */
+function isInstance(value: object, ctor: object): boolean {
+  try {
+    const has = P().ReflectGet(ctor, P().SymbolHasInstance) as Fn | null | undefined;
+    return has === undefined || has === null
+      ? P().FunctionPrototypeSymbolHasInstance(ctor, value)
+      : P().Boolean(ReflectApply(has, ctor, [value]));
+  } catch {
+    return false;
+  }
+}
+/**
+ * `[Name]` of an object by Node's `getConstructorName` (v24.16.0 `internal/util/inspect`): the first
+ * own data `constructor` up the chain that is a named function `value` is an instance of. Reads no
+ * keys. A trap (or a `name` getter) that throws reaches no caller: `[Object]`.
+ * Node's type-specific prints past `depth` are declared (ADR-0580).
+ */
+export function emitterName(value: object): string {
+  let first: object | null | undefined;
+  try {
+    for (let o: object | null = value; o !== null; ) {
+      const ctor: unknown = P().ObjectGetOwnPropertyDescriptor(o, 'constructor')?.value;
+      if (typeof ctor === 'function' && ctor.name !== '' && isInstance(value, ctor))
+        return `[${P().String(ctor.name)}]`;
+      o = P().ObjectGetPrototypeOf(o);
+      if (first === undefined) first = o;
+    }
+  } catch {
+    return '[Object]';
+  }
+  return first === null ? '[Object: null prototype]' : '[Object <Complex prototype>]';
+}
 const utilBinding: UtilFns = {
-  inspect: (...args) => ReflectApply((util ?? hostSideUtil).inspect, undefined, args),
+  inspect: (...args) => {
+    const value = args[0];
+    if (
+      (args[1] as { depth?: unknown } | undefined)?.depth === -1 &&
+      (typeof value === 'function' || (typeof value === 'object' && value !== null))
+    )
+      return emitterName(value);
+    return ReflectApply((util ?? hostSideUtil).inspect, undefined, args);
+  },
   format: (...args) => ReflectApply((util ?? hostSideUtil).format, undefined, args),
 };
 
@@ -197,7 +239,7 @@ function internalBinding(id: string): never {
   return fail(`node-events: no internalBinding ${id}`);
 }
 
-/** What a set was created with (the bindings test holds `primordials` to the realm's one). */
+/** What a set was created with (the bindings test holds `primordials` to io's one). */
 export interface SetInputs {
   readonly primordials: Readonly<Mod>;
   readonly host: Host;

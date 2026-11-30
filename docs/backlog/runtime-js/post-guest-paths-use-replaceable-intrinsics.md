@@ -147,9 +147,9 @@ Its label too (PR #459 review S2): it normalizes the label it is given with the 
 `packages/isolate-host/tests/text-decoder.test.ts` («intrinsics a guest replaces»). The guest's own
 single-byte path reads `%TypedArray%.from` captured at load (same test, equal to Node).
 
-`node:events`' paths in rifty's own code (PR #482, ADR-0580): the generated text and the five files of
+`node:events`' paths in rifty's own code (PR #482, ADR-0580): the generated text and the four files of
 `pnpm check:primordials-only` (`events/bindings.ts`, `builtin-registry.ts`,
-`process-bootstrap-identity.ts`, `process-public.ts`, `repl/inspect.ts`) read intrinsics captured at
+`process-bootstrap-identity.ts`, `process-public.ts`) read intrinsics captured at
 load. What they call reads live; isolate `runCode` vs `node -e` v24.16.0, each replacement a throwing
 one, pinned in `packages/isolate-host/tests/node-events-suite.ts` `DECLARED_ROWS` (review round 3, S2;
 the class came back four rounds running, so no more point captures there):
@@ -158,6 +158,7 @@ the class came back four rounds running, so no more point captures there):
 |---|---|---|---|
 | `new EventEmitterAsyncResource({ name }).emit('x')`, `Function.prototype.apply` replaced | `false` | throws (`AsyncResource#runInAsyncScope`, live `fn.apply`) | no such class |
 | the listener past the limit, `Array.prototype.push` replaced | warns | `on()` throws (`process.emitWarning` → `nextTick`) | throws |
-| a captured rejection, `push` replaced from `emit` through the tick | `'error'` delivered | lost; `unhandledRejection` of the replacement's throw (SDK the same; Workbench: exit 1, no output, 2026-11-30) | no `captureRejections` |
+| a captured rejection, `push` replaced from `emit` through the tick | `'error'` delivered | lost; `unhandledRejection` of the replacement's throw (SDK the same; Workbench: exit 1, no stdout, a fatal `guest push` from `node-program-lifecycle.ts`) | no `captureRejections` |
 | the listener past the limit, `Array.prototype.includes` replaced | throws (its inspect reads it live) | warns | warns |
+| `emit('error', 'str')`, `String.prototype.includes` replaced | `Unhandled error. ('str')` | `(str)`: rifty's inspect throws, Node's events falls back to the value | `Unhandled 'error' event: str` |
 

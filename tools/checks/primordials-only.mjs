@@ -12,11 +12,11 @@
 //   array iterator); a template substitution or `+` operand that is not a primitive (coercion).
 // Allowed: inside the top-level declarations a file lists in `CAPTURES` (its load-time captures),
 // and type-only positions. `node tools/checks/primordials-only.mjs` exits 1 on a violation.
-// Limits: a lint over these five files, no proof. Known bypasses (PR #482 review round 3, S2): a late
+// Limits: a lint over these four files, no proof. Known bypasses (PR #482 review round 3, S2): a late
 // destructuring (`const { slice } = s`), a computed member (`m['size']`), a method handed on
 // (`R(s.slice, s)`), `any`-typed access (`(realm as any).Object.keys`), coercions by `+=`/`<`/`==`,
-// `yield*`, and every file not listed (what the five call: `process.nextTick`/`emitWarning`,
-// `AsyncResource` — declared, runtime-js/post-guest-paths-use-replaceable-intrinsics).
+// `yield*`, and every file not listed (what the four call: `process.nextTick`/`emitWarning`,
+// `AsyncResource`, rifty's `util.inspect` — declared, runtime-js/post-guest-paths-use-replaceable-intrinsics).
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -29,7 +29,6 @@ export const FILES = {
   'packages/io/src/builtin-registry.ts': [],
   'packages/runtime-js/src/builtins/process-bootstrap-identity.ts': [],
   'packages/runtime-js/src/builtins/process-public.ts': ['realm'],
-  'packages/runtime-js/src/repl/inspect.ts': ['realm'],
 };
 
 const ACCESSORS = new Set([

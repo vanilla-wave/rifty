@@ -38,7 +38,7 @@ Tried and withdrawn, PR #482 (rounds 1–3): printing `[Object: null prototype]`
 prototype. It also prefixed `process.env` (rifty's default-realm env has a null prototype, Node's does
 not: `runtime-js/process-env-node-prototype`) and a Proxy whose `getPrototypeOf` trap returns `null`
 (Node inspects the target). Both first, then the prefix. In `node:events` a null-prototype listener or
-signal reads `Received [Object]` (Node `[Object: null prototype] {}`).
+signal reads `Received [Object: null prototype]` (its own namer; Node adds ` {}` to a key-less one).
 
 Sweep 2026-11-29 (PR #482 review round 2; `-e` in-process vs live Node v24.16.0, prototype of each
 guest-visible value): equal — `require.cache`, `require.extensions`, `querystring.parse`,

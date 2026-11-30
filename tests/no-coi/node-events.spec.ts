@@ -1,12 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import {
   DECLARED,
-  DECLARED_ROWS,
   NOT_RUN,
   ROW_PROGRAMS,
   RUN,
   STACK_HEADER_PROGRAM,
   SUITE_DIR,
+  declaredRows,
   inNodeProgram,
   inNodeSuite,
   masked,
@@ -33,9 +33,7 @@ test("node:events: Node's own tests and the unit's programs (no-COI SDK)", async
   );
   const extra = [
     ['stack-header', STACK_HEADER_PROGRAM],
-    ...Object.entries(DECLARED_ROWS)
-      .filter(([, r]) => r.hosts?.includes('browser') ?? true)
-      .map(([name, row]) => [`declared-${name}`, row.code]),
+    ...declaredRows('sdk').map(([name, row]) => [`declared-${name}`, row.code]),
   ] as const;
   await page.goto('/no-coi-harness.html');
   const observed = await page.evaluate(
@@ -120,14 +118,14 @@ test("node:events: Node's own tests and the unit's programs (no-COI SDK)", async
     expect.soft(guest, 'stack-header: Node errors').toEqual(node);
   }
   // Declared rows (owner outside node:events): rifty's stdout pinned, Node's checked live.
-  for (const [name, row] of Object.entries(DECLARED_ROWS).filter(
-    ([, r]) => r.hosts?.includes('browser') ?? true,
-  )) {
+  for (const [name, row] of declaredRows('sdk')) {
     const guest = observed[`row:declared-${name}`];
     expect.soft(inNodeProgram(name, row.code).stdout, `${name}: Node`).toBe(row.node);
     expect
       .soft({ stdout: guest?.stdout, exitCode: guest?.exitCode }, `${name}: ${row.owner}`)
-      .toEqual({ stdout: row.rifty, exitCode: 0 });
+      .toEqual({ stdout: row.rifty, exitCode: row.exitCode ?? 0 });
+    if (row.stderr !== undefined)
+      expect.soft(guest?.stderr, `${name}: stderr`).toContain(row.stderr);
   }
   const report = JSON.stringify({ summary, observed }, null, 2);
   writeFileSync(test.info().outputPath('node-events.json'), report);

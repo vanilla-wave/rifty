@@ -1,7 +1,5 @@
-import { Buffer } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
-import { formatArgs, inspect } from './inspect.ts';
-import { formatNodeEvalPrintValue } from './node-eval-print.ts';
+import { formatArgs, formatNodeEvalPrintValue, inspect } from './inspect.ts';
 
 describe('inspect', () => {
   it('formats primitives', () => {
@@ -43,42 +41,6 @@ describe('inspect', () => {
   it('formats functions with name', () => {
     function foo() {}
     expect(inspect(foo)).toBe('[Function: foo]');
-  });
-
-  it('reads an accessor `name` (PR #482 review round 3, S5)', () => {
-    class A {
-      static get name() {
-        return 'dyn';
-      }
-      readonly field = 1;
-    }
-    // Node: `[class dyn]` (runtime-js/inspect-default-format-gaps).
-    expect(inspect(A)).toBe('[Function: dyn]');
-  });
-
-  it('past depth: own keys name a value of any type, the rest prints by type as before', () => {
-    const at = (value: unknown) => inspect(value, { depth: -1 });
-    const keyed = <T extends object>(value: T): T => Object.assign(value, { k: 1 });
-    expect(at(keyed(function app() {}))).toBe('[Function]');
-    expect(at(keyed(Promise.resolve()))).toBe('[Promise]');
-    expect(at(keyed(new Date(Number.NaN)))).toBe('[Date]');
-    expect(at(keyed(new Error('m')))).toBe('[Error]');
-    expect(at(new Uint8Array(1))).toBe('[Uint8Array]');
-    expect(at(function app() {})).toBe('[Function: app]');
-    expect(at(keyed(/x/))).toBe('/x/');
-    expect(at(Buffer.from('ab'))).toBe('<Buffer 61 62>');
-    expect(at([1])).toBe('[Array]');
-    // No constructor on its chain (a vm context's array): by type.
-    expect(at(Object.setPrototypeOf([1], null))).toBe('[Array]');
-    expect(at(new Map())).toBe('[Map]');
-    expect(at({})).toBe('{}');
-    // Main's print where rifty's whole print is not Node's.
-    for (const v of [new Number(5), new String('ab'), new WeakMap(), Math, Object.create(null)])
-      expect(at(v)).toBe('[Object]');
-  });
-
-  it('a null-prototype object prints as before (runtime-js/inspect-null-prototype-prefix)', () => {
-    expect(inspect(Object.assign(Object.create(null), { FOO: 'bar' }))).toBe("{ FOO: 'bar' }");
   });
 
   it('formats Error with stack', () => {

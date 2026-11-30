@@ -29,7 +29,6 @@ export { bindNodeEventTarget, bindNodeEventsUtil } from './events/bindings.ts';
 export {
   type Primordials,
   type SafeMapLike,
-  type SafeWeakSetLike,
   primordials,
 } from './primordials/node-primordials.ts';
 export { bindNodeEventTargetSymbols, resistingOnceOptions } from './node-event-target-symbols.ts';

@@ -8,9 +8,9 @@
 import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
 import {
-  DECLARED_ROWS,
   ROW_PROGRAMS,
   STACK_HEADER_PROGRAM,
+  declaredRows,
   rowProgram,
   stackHeaderRows,
 } from './node-events-suite.ts';
@@ -103,9 +103,7 @@ describe("isolate: the stack header of Node errors (ADR-0581's realm hook, the r
 });
 
 describe('isolate: declared rows (owner outside node:events)', () => {
-  for (const [name, row] of Object.entries(DECLARED_ROWS).filter(
-    ([, r]) => r.hosts?.includes('isolate') ?? true,
-  )) {
+  for (const [name, row] of declaredRows('isolate')) {
     it(`${name}: pinned while ${row.owner} holds`, { timeout: 60_000 }, async () => {
       expect(nodeEval(row.code).stdout, 'Node').toBe(row.node);
       const guest = await runCode(row.code);

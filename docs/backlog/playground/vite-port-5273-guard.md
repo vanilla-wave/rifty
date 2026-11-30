@@ -13,3 +13,8 @@ During M1–M9 verification the Vite dev server port 5173 collided with an unrel
 Next: add a guard that asserts the dev server config pins `port: 5273` + `strictPort: true` (a small config/unit assertion, or a Playwright base-URL check). Ensures `strictPort` fails loud on a busy port instead of silently bumping to 5274 and confusing the e2e suite.
 ## Reversibility
 Reversible — adds a tiny assertion, no production-API change.
+
+2026-11-30 (PR #482 review rounds 3–4): `playwright.prod.config.ts` and `playwright.config.ts` reuse a server on
+5273 unless `CI` is set (`reuseExistingServer: !process.env.CI`): a local run attaches to another checkout's
+server; one reviewer's run did, on another port. `docs/process/traps.md` §stale-foreign-server-port has the
+workaround (`RIFTY_PLAYGROUND_PORT`, with `CI=1`).

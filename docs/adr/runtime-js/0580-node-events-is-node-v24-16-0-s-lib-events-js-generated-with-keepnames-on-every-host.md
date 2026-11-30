@@ -70,7 +70,7 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    (`packages/runtime-js/tests/node-events-binding-mutants.test.ts`, over rifty's real modules)
    mutates every binding — a `registry` entry by its kind (derived from the table), the `process`
    forwards and every `captured`/hand-written entry by its own list (a new one without a list makes
-   the runner throw) — over rows held to expected values, and fails on a survivor (30 killed,
+   the runner throw) — over rows held to expected values, and fails on a survivor (42 killed,
    0 survive); io's `node-events-bindings.test.ts` holds identity, the loader and the host-side
    fallback's rows and mutants.
 4. **Internal consumers.** `NodeProcess#removeAllListeners` and `Worker#removeAllListeners` overrides
@@ -84,18 +84,20 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    `kEnhanceStackBeforeInspector` (`process-lifecycle-events.ts`, `beforeInspector`).
    `process.constructor.name` is `process` and `http.Server`'s `Server` (the `<Ctor>` a
    MaxListeners warning prints; `emitter-constructor-names`).
-5. `util.inspect` past `depth` names a value with own enumerable keys by its constructor whatever its
-   type (Node's `formatRaw`: the MaxListeners warning reads `inspect(emitter, { depth: -1 })`) and
-   prints a key-less plain object whole; a RegExp, a Buffer, a boxed primitive and the other key-less
-   values print as on main. Telling key-less apart reads the keys: past `depth` a Proxy's `ownKeys`
-   trap runs once on the isolate (no proxy identity there; Node and the browser realms run none) —
-   declared, owner `runtime-js/format-inspect-proxy-traps`; the manager's decision (2026-11-30,
-   reversible). A throwing trap there reaches no caller, a revoked Proxy is `<Revoked Proxy>` at
-   every depth (Node's text): `inspect-proxy-past-depth`, parity `events/max-listeners-emitter-types`.
-   `repl/inspect.ts` reads intrinsics only through the shared primordials (a lint's reach, below).
+5. **The public inspect is main's** (`packages/runtime-js/src/repl/inspect.ts` byte for byte;
+   `inspect-rows.test.ts` holds 274 rows). The manager's decision, review round 4, 2026-11-30, reversing
+   his «past depth: Node's names and key-less output» of the same day. What the unit needs stays in the
+   `util` binding: `inspect(value, { depth: -1 })` (the MaxListeners warning's emitter; an
+   `ERR_INVALID_ARG_TYPE` value without a constructor name) is `emitterName`, Node's
+   `getConstructorName` rule — the first own data `constructor` up the chain that is a named function
+   the value is an instance of; no keys read; a throwing trap or `name` getter prints `[Object]`. Every
+   other call (`inspect(er)` of `ERR_UNHANDLED_ERROR`) is rifty's public inspect. Parity
+   `events/max-listeners-emitter-types` has the forms equal to Node; the forms Node prints by type,
+   `Symbol.toStringTag` or through a Proxy are declared (`DECLARED_ROWS['max-listeners-emitter-forms']`,
+   owner `runtime-js/inspect-default-format-gaps`).
 6. **What the primordials-only check covers** (the manager's decision, review round 3): the generated
-   text and five files of rifty (`tools/checks/primordials-only.mjs`, a lint with known bypasses in its
-   header). `AsyncResource`, `process.emitWarning`/`nextTick` behind them read live: declared rows, owner
+   text and four files of rifty (`tools/checks/primordials-only.mjs`, a lint with known bypasses in its
+   header). `AsyncResource`, `process.emitWarning`/`nextTick` and rifty's inspect behind them read live: declared rows, owner
    `runtime-js/post-guest-paths-use-replaceable-intrinsics`.
 
 7. **One set per io copy, no realm-wide authority** (the manager's decision, review round 3, reversing
@@ -123,7 +125,7 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
 | Binding | Class / authority | Drift guard | Kill condition |
 |---|---|---|---|
 | host `EventTarget` (`isEventTarget` brand, fresh symbols) | platform-gap; AL, the user's | browser specs' declared rows | AL decided |
-| `util` = rifty's inspect | substitution-environment | parity `util/inspect-depth-collapse-ctor`, carrier | Node's `internal/util/inspect` generated |
+| `util` = rifty's inspect, `emitterName` at `depth: -1` | substitution-environment | parity `events/max-listeners-emitter-types`, mutation runner, carrier | Node's `internal/util/inspect` generated |
 | host-side realm `process`/`util` stand-ins | substitution-environment (no guest) | bindings test | none |
 | `SymbolDispose` = `Symbol.for('nodejs.dispose')` seeded on Node's primordials without `Symbol.dispose` | backport (Node v20 `internal/util.js:919`) | `check:es-floor` | floor ≥ Chromium 125 |
 | `process` forwards, active-process lookup (`readBuiltinUncached`, bootstrap `WeakMap` read captured) | substitution-environment (rifty's process is the realm's) | mutation runner, parity `process-util-replaced` | none |
