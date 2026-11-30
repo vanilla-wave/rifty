@@ -50,10 +50,6 @@ function reference(ref, iso, name) {
       };
     if (key === 'apply' && TIMED.has(name))
       return (...args) => {
-        // The base64 decode of this run's state ran just before its restore, on the same thread.
-        const decode = name === 'restore' ? globalThis.__riftyPhaseDecode : undefined;
-        globalThis.__riftyPhaseDecode = undefined;
-        if (decode !== undefined) emit(callOf.get(iso), 'b64', decode);
         return span(iso, name, () => t.apply(...args));
       };
     return undefined;

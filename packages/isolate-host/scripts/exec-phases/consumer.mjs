@@ -46,13 +46,14 @@ export function restoreFs(...a) { return span('dec', () => real.restoreFs(...a))
   },
 });
 
-const TAIL = '"}}\n';
 const NAMES = { 2: 'x', 3: 'memory', 4: 'error', 5: 'retire', 7: 'refused', 8: 'g' };
 
 function instrument(child) {
   const stdin = child.stdin;
   const write = stdin.write;
   let current;
+  /** Bytes of the current request's state still to be written (its `bytes`). */
+  let body = 0;
   stdin.write = function (chunk, encoding, cb) {
     if (chunk instanceof Uint8Array && chunk[0] === 0x7b) {
       const m = /^\{"type":"run"[^}]*?"call":(\d+)/.exec(
@@ -63,17 +64,20 @@ function instrument(child) {
       if (m) {
         current = Number(m[1]);
         emit(current, 'h', { pid: child.pid });
+        body = Number(
+          /"bytes":(\d+)/.exec(Buffer.from(chunk.subarray(-64)).toString('latin1'))?.[1] ?? 0,
+        );
       }
-    } else if (chunk instanceof Uint8Array && chunk.byteLength === 4 && current !== undefined) {
-      if (Buffer.from(chunk).toString() === TAIL) {
-        const call = current;
-        emit(call, 'tw', { buffered: stdin.writableLength, tcpu: tcpu() });
-        const done = typeof encoding === 'function' ? encoding : cb;
-        return write.call(this, chunk, (error) => {
-          emit(call, 'tf');
-          done?.(error);
-        });
-      }
+    } else if (body > 0 && chunk instanceof Uint8Array && chunk.byteLength === body) {
+      // The state's bytes: the request's last write.
+      const call = current;
+      body = 0;
+      emit(call, 'tw', { buffered: stdin.writableLength, tcpu: tcpu() });
+      const done = typeof encoding === 'function' ? encoding : cb;
+      return write.call(this, chunk, (error) => {
+        emit(call, 'tf');
+        done?.(error);
+      });
     }
     return write.call(this, chunk, encoding, cb);
   };

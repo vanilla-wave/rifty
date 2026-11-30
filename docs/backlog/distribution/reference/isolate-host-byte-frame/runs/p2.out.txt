@@ -1,0 +1,31 @@
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 816 ms
+`registerTemplate` again (same bytes): 13 ms
+`createSandbox({ template })`: 165 ms [158 ms–177 ms–177 ms, n 5]
+idle sandbox, your process: 86.3 MiB
+1 at once, pdf.cjs, 5 rounds: exec 1828 ms [1782 ms–1908 ms–1908 ms, n 5], lost 0/5, reruns 0/5, workers' RSS peak 737 MiB, your RSS peak 892 MiB, your event loop busy 34 %, rounds 9193 ms, your main thread's CPU 636 ms per exec
+| phase | median ms | p95 | max |
+|---|---|---|---|
+| consumer: waits for its thread (other sandboxes encoding / writing) | 22 | 23 | 23 |
+| consumer: encodes the state (`snapshotFs`) | 179 | 198 | 198 |
+| consumer: writes the request (its line and its bytes, into the stream) | 1.1 | 1.1 | 1.1 |
+| worker process starting (a fresh worker: until it listens on stdin) | 0.0 | 0.0 | 0.0 |
+| queued + transferred to the worker (behind other requests on its stdin), until it has the whole request | 109 | 114 | 114 |
+| worker: isolate + context | 4.5 | 5.4 | 5.4 |
+| worker: bridge + compile + bundle boot | 143 | 152 | 152 |
+| worker: until the restore | 0.7 | 1.0 | 1.0 |
+| isolate: restore | 273 | 285 | 285 |
+| isolate: the guest run | 389 | 395 | 395 |
+| isolate: capture (copy out included) | 256 | 301 | 301 |
+| worker: frames the state | 40 | 42 | 42 |
+| queued + transferred to the consumer (behind other states on fd 3), until it read the exit frame | 237 | 249 | 249 |
+| consumer: waits for its thread | 0.7 | 1.0 | 1.0 |
+| consumer: decodes the end state (`restoreFs`) | 173 | 180 | 180 |
+| consumer: applies it, `exec` settles | 0.2 | 0.2 | 0.2 |
+| **wall (exec called → settled)** | **1828** | 1908 | 1908 |
+
+5 calls (0 dropped); Σ phase medians 1829 vs median wall 1828; per call |Σ phases − wall| ≤ 0.000 ms
+workers spawned during the rounds 5 (spawn() 21 ms), retire frames 5, calls on a worker spawned for them 5
+CPU of the span's own thread, median ms: enc 183, dec 175, ctx 0.5, compile 118, boot 19, restore 232, runFile 384, snapshot 217
+isolate wall (isolated-vm wallTime), median ms: boot 19, restore 232, runFile 385, snapshot 217
+state 87548650 B, state frame on the pipe 200, request's first byte read after its tail write 0.3, stdin buffered at tail 0.0 B, the pool's frame handling 147 ms

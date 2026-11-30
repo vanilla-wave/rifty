@@ -397,6 +397,13 @@ splitting your process in two (its thread's work, and its heap, GC and spawn cos
 ~1.1 s (2 → 4) changes the calls per process and per worker together: not separated. Every `exec` lands on a newly spawned worker, which compiles the guest bundle cold
 (~110 ms; backlog `distribution/isolate-host-worker-retires-after-each-template-run`).
 
+That column is main `d57f31f18`, whose requests carried the state as base64. Since PR #504 they carry its bytes.
+Paired on this machine, two builds alternating (13 of 14 / 13 of 14 / 6 of 6 pairs kept; a difference is before − after,
+median [min…max]): an empty `exec` 426 [−5…712] ms, pdf alone 407 [152…610], pdf 8 at once 1 502 [1 113…2 024] per `exec`;
+consumer CPU per `exec` 330 / 305 / 350 ms; consumer peak RSS 8 at once 222 [185…273] MiB (alone: no difference). Method,
+raw runs and the removed phases: `docs/backlog/distribution/reference/isolate-host-byte-frame/`. The table's
+absolute rows are re-taken with the template layer.
+
 Under concurrency some runs ran twice (all complete; `poolReruns()` counts them): the external
 review of PR #460 counted ~12 % reruns at 4–8 runs at once on macOS, from two causes, so `exec`
 latency there was up to twice a lone one's (compat Sandbox row «Concurrent runs over a template»):

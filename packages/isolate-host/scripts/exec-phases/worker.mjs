@@ -32,31 +32,46 @@ registerHooks({
   },
 });
 
-// The call whose request line is arriving / was parsed last (the worker parses lines in order).
+// A request on stdin: its line, then the raw bytes it declares (`RequestReader`). `in0`: the first
+// chunk of a run's line; `in1`: the chunk that made the request whole, its bytes included.
 let arriving;
+/** Bytes of the arriving request's state still to come. */
+let body = 0;
+/** The line so far, its last 64 characters. */
+let tail = '';
 let lineStart = true;
-const LARGE = 1 << 20;
 const stdinOn = process.stdin.on.bind(process.stdin);
 process.stdin.on = (event, listener) => {
   if (event === 'data') emit(undefined, 'ready');
   if (event === 'data')
     stdinOn('data', (chunk) => {
       const t = now();
-      let from = 0;
-      for (;;) {
+      for (let from = 0; from < chunk.length; ) {
+        if (body > 0) {
+          const n = Math.min(body, chunk.length - from);
+          body -= n;
+          from += n;
+          if (body === 0 && arriving !== undefined) emit(arriving, 'in1', { t, tcpu: tcpu() });
+          continue;
+        }
         if (lineStart) {
-          const head = chunk.subarray(from, from + 256).toString('latin1');
-          const m = /^\{"type":"(run|cancel)"[^}]*?"call":(\d+)/.exec(head);
-          arriving = m && m[1] === 'run' ? Number(m[2]) : undefined;
+          const m = /^\{"type":"run"[^}]*?"call":(\d+)/.exec(
+            chunk.subarray(from, from + 256).toString('latin1'),
+          );
+          arriving = m ? Number(m[1]) : undefined;
           if (arriving !== undefined) emit(arriving, 'in0', { t });
           lineStart = false;
+          tail = '';
         }
         const nl = chunk.indexOf(10, from);
+        const end = nl < 0 ? chunk.length : nl;
+        tail = (tail + chunk.subarray(Math.max(from, end - 64), end).toString('latin1')).slice(-64);
+        from = end;
         if (nl < 0) break;
-        if (arriving !== undefined) emit(arriving, 'in1', { t, tcpu: tcpu() });
-        lineStart = true;
         from = nl + 1;
-        if (from >= chunk.length) break;
+        lineStart = true;
+        body = arriving === undefined ? 0 : Number(/"bytes":(\d+)/.exec(tail)?.[1] ?? 0);
+        if (body === 0 && arriving !== undefined) emit(arriving, 'in1', { t, tcpu: tcpu() });
       }
     });
   return stdinOn(event, listener);
@@ -64,25 +79,10 @@ process.stdin.on = (event, listener) => {
 
 const parse = JSON.parse;
 JSON.parse = (text, reviver) => {
-  if (typeof text !== 'string' || text.length < LARGE) return parse(text, reviver);
-  const t0 = now();
-  const c0 = tcpu();
   const value = parse(text, reviver);
-  emit(value?.call, 'parse', { t0, tcpu: tcpu() - c0 });
-  // `run(request)` creates its isolate synchronously after this (`ivm.mjs` tags it).
-  globalThis.__riftyPhaseCall = value?.call;
+  // `run(request)` creates its isolate synchronously once the request is whole (`ivm.mjs` tags it).
+  if (value?.type === 'run') globalThis.__riftyPhaseCall = value.call;
   return value;
-};
-// `decodeState`: the base64 of a request's state, right before its restore (`ivm.mjs` attributes it).
-const from = Buffer.from;
-Buffer.from = function (value, encoding, length) {
-  if (encoding !== 'base64' || typeof value !== 'string' || value.length < LARGE)
-    return from.call(this, value, encoding, length);
-  const t0 = now();
-  const c0 = tcpu();
-  const out = from.call(this, value, encoding);
-  globalThis.__riftyPhaseDecode = { t0, t1: now(), tcpu: tcpu() - c0 };
-  return out;
 };
 
 // Frames out on fd 3: `[u32 length][u8 kind][u32 call]` at the head of each write.
