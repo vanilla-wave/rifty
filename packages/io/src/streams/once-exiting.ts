@@ -26,21 +26,15 @@ export function touch(state: ReadableState): void {
   });
 }
 
-/** Node's `readableListening`: a stream with a `'readable'` listener does not flow. */
-export const readableListening = (stream: Readable): boolean =>
-  stream.listenerCount('readable') > 0;
-
 /** `addChunk`: `'data'` at once for a chunk alone in a flowing stream that was read before
- * (with a `'readable'` listener Node's is not flowing). */
+ * (Node's `flowing`: `node-flowing.ts`). */
 export function pushEmitsData(stream: Readable): boolean {
   const state = stream._readableState;
   return (
+    state.node.flowing === true &&
     !state.sync &&
-    state.iterators === 0 &&
     state.buffer.length === 1 &&
-    !readableListening(stream) &&
-    stream.listenerCount('data') > 0 &&
-    !onlyIdleIterators(stream)
+    stream.listenerCount('data') > state.idleIterators + state.iterators
   );
 }
 

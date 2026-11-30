@@ -1,5 +1,6 @@
 import { deferTick } from '../deferral.ts';
 import { getDefaultHighWaterMark } from './default-highwatermark.ts';
+import { createNodeFlow } from './node-flowing.ts';
 import { touch } from './once-exiting.ts';
 import type { Readable, ReadableOptions, ReadableState } from './readable.ts';
 import type { Writable, WritableOptions, WritableState, WriteChunk } from './writable.ts';
@@ -128,6 +129,7 @@ export function initializeReadable(receiver: Readable, options: ReadableOptions 
     iterators: 0,
     idleIterators: 0,
     eofTold: false,
+    node: createNodeFlow(),
   };
   target.readMoreScheduled = false;
   target.readableScheduled = false;

@@ -14,6 +14,7 @@
  * Mirrors Node's `eos()` holding an error-listener until all streams close.
  */
 
+import { invalidArgType } from '../buffer-codec.ts';
 import type { EventEmitter } from '../event-emitter.ts';
 import type { Readable } from './readable.ts';
 import type { Writable } from './writable.ts';
@@ -130,8 +131,24 @@ export function pipeline(...streams: unknown[]): Promise<void> {
   return p;
 }
 
+/** Node's `isNodeStream`, with the web streams its `eos` takes too. */
+function isStream(value: unknown): boolean {
+  const v = value as Record<string, unknown> | null | undefined;
+  if (v === null || v === undefined) return false;
+  if (v._readableState || v._writableState) return true;
+  if (typeof v.on === 'function')
+    return typeof v.write === 'function' || typeof v.pipe === 'function';
+  return typeof v.getReader === 'function' || typeof v.getWriter === 'function';
+}
+
 export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void): Promise<void> {
-  return new Promise((resolve, reject) => {
+  const invalid = isStream(stream)
+    ? null
+    : invalidArgType('stream', 'an instance of ReadableStream, WritableStream, or Stream', stream);
+  // Node's callback form throws at the call; its promise rejects.
+  if (invalid !== null && cb !== undefined) throw invalid;
+  const p = new Promise<void>((resolve, reject) => {
+    if (invalid !== null) throw invalid;
     let done = false;
     const finish = (err?: Error | null): void => {
       if (done) return;
@@ -149,4 +166,7 @@ export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void
     stream.on('close', () => finish());
     stream.on('error', (e) => finish(e as Error));
   });
+  // As `pipeline`: the callback is the error path.
+  if (cb) p.catch(() => {});
+  return p;
 }
