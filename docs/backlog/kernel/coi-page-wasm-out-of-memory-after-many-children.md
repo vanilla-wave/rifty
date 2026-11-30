@@ -29,6 +29,13 @@ programs), in order: pages of 60, 60, 33 — green twice, 0 errors (1-minute loa
 all 153 on one page (`PAGE_PROGRAMS` 1000) — programs 140–150 failed with the first error
 (`WebAssembly.Instance()`), 151–153 ran (load at start 65, so not a comparison of the two).
 
+The isolate manager's count, 2026-11-30 (passed on by the manager, not re-read here): of 16
+`browser-unit-chromium (suite)` runs read at their first attempt (01:13–04:52 UTC, several branches and
+main) 6 were red. In 5 the red was this spec (heads `f1a37e280`, `4d8a8c1c0`, `59b6399e6`, `efca2e5e4`,
+`a4b46078d`), 4 of those with `Cannot allocate Wasm memory` (`59b6399e6` differs: the table above); the
+sixth, `f0d2b8eb8`, was `vite-build-failure-containment.fault.spec.ts:77`, unrelated. `efca2e5e4` and
+main `59b6399e6` contain neither PR #504 nor PR #509.
+
 Heads are not a series: 132 was green while 119 was red on main, so the program count alone does not
 decide it, and red or green flips on one head (PR #509). Other machines' counts:
 
