@@ -49,6 +49,7 @@ for (const [p] of FILES) {
 }
 const SUBDIRS = [...DIRS].filter((d) => d !== '/').sort();
 const OPTS = { maxBytes: 1 << 30 };
+const CLASSES = { LayeredFsSync, MemoryFsSync };
 
 /** The product's template: one pack (index + bytes), its index built once and shared. */
 const PACK = packTemplate([
@@ -274,12 +275,13 @@ const PRODUCT: Construction = {
     fs.mkdirSync('/workspace', {});
     return fs;
   },
-  rebuild: (fs) => decodeLayeredState(INDEX, writeLayeredState(fs as LayeredFsSync, OPTS), OPTS),
+  rebuild: (fs) =>
+    decodeLayeredState(CLASSES, INDEX, writeLayeredState(fs as LayeredFsSync, OPTS), OPTS),
   wire: (fs) => Buffer.from(writeLayeredState(fs as LayeredFsSync, OPTS)).toString('base64'),
   budgets(fs) {
     // ADR-0567 §7 over the wire: its bytes + a charge per explicit node (`/` included) and row.
     const bytes = writeLayeredState(fs as LayeredFsSync, OPTS);
-    const { entries, rows } = readLayeredState(bytes, OPTS);
+    const { entries, rows } = readLayeredState(CLASSES, bytes, OPTS);
     let n = bytes.byteLength;
     for (const r of rows) n += charge(r.path);
     const walk = (q: string): void => {
@@ -293,7 +295,7 @@ const PRODUCT: Construction = {
   audit(fs) {
     // Each row stands for its template entry: under a `lazy` row the FS holds exactly that
     // template subtree (names, kinds, bytes, times), a `ref` row's file is that template file.
-    const { rows } = readLayeredState(writeLayeredState(fs as LayeredFsSync, OPTS), OPTS);
+    const { rows } = readLayeredState(CLASSES, writeLayeredState(fs as LayeredFsSync, OPTS), OPTS);
     const bad: string[] = [];
     const same = (p: string, origin: string): void => {
       const st = fs.statSync(p);

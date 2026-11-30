@@ -118,7 +118,11 @@ describe('a template on a worker', () => {
     const pool = new Pool();
     const w = watch();
     try {
-      for (const [t, value] of [[one, 'one'], [two, 'two'], [one, 'one']] as const)
+      for (const [t, value] of [
+        [one, 'one'],
+        [two, 'two'],
+        [one, 'one'],
+      ] as const)
         expect(await pool.run(t.spec)).toMatchObject(ok(value));
       expect(w.spawned.map((s) => s.types)).toEqual([
         ['template', 'run', 'template', 'run', 'run'],
@@ -189,10 +193,10 @@ describe('a template is no call’s memory (ADR-0563 §5, ADR-0572 §1)', () => 
     const stdin = child.stdin as Writable;
     stdin.on('error', () => {});
     stdin.write(
-      `${JSON.stringify({ type: 'run', call: 1, code: "setTimeout(() => console.log('x'), 3000)", memoryLimitMb: 16, maxOutputBytes: MiB })}\n`,
+      `${JSON.stringify({ type: 'run', call: 1, code: "setTimeout(() => console.log('x'), 3000)", memoryLimitMb: 32, maxOutputBytes: MiB })}\n`,
     );
     await sleep(500);
-    // A pack larger than call 1's whole ceiling (256 + 3 × 16 MiB), whole on the worker.
+    // A pack larger than call 1's whole ceiling (256 + 3 × 32 MiB), whole on the worker.
     const size = 400;
     stdin.write(`${JSON.stringify({ type: 'template', key: 'big@1', bytes: size * MiB })}\n`);
     const piece = new Uint8Array(MiB).fill(7);
@@ -204,7 +208,7 @@ describe('a template is no call’s memory (ADR-0563 §5, ADR-0572 §1)', () => 
       await sleep(20);
     }
     // Precondition: the pack alone put the worker over call 1's ceiling while call 1 ran.
-    expect(peak).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
+    expect(peak).toBeGreaterThan(rssCeilingBytes([32]) + 32 * MiB);
     expect({ kinds, exit }).toEqual({
       kinds: [`${KIND.output}:1`, `${KIND.exit}:1`, `${KIND.gone}:1`],
       exit: undefined,

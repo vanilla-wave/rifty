@@ -7,18 +7,10 @@
  * The reader trusts no state: one taken after guest code ran comes from the guest's realm.
  */
 import {
-  type DescribedNode,
-  type EntryTimes,
-  type LayerRow,
-  LayeredFsSync,
-  MemoryFsSync,
-  type TemplateEntry,
-  type TemplateIndex,
-} from '@riftydev/vfs/internal';
-import {
   BLOB_FRAME,
   FsSnapshotError,
   type SnapshotFs,
+  type SnapshotStat,
   entryCost,
   isCanonical,
   recordSize,
@@ -26,6 +18,47 @@ import {
   snapshotFs,
   validTime,
 } from './snapshot.ts';
+
+/**
+ * vfs's `TemplateIndex` / `LayerRow` / `DescribedNode` / `LayeredFsSync`, structurally (as
+ * `SnapshotFs` is `MemoryFsSync`'s): the published entry carries no `@riftydev/vfs` import; the
+ * caller hands in the class ({@link LayeredClasses}).
+ */
+type EntryTimes = SnapshotStat;
+export interface TemplateEntry extends EntryTimes {
+  readonly dir: boolean;
+  readonly bytes: Uint8Array;
+}
+export interface TemplateIndex {
+  get(path: string): TemplateEntry | undefined;
+  children(path: string): readonly string[];
+}
+export interface LayerRow {
+  readonly kind: 'lazy' | 'ref';
+  readonly path: string;
+  readonly origin: string;
+  readonly times: EntryTimes;
+}
+export type DescribedNode =
+  | { readonly kind: 'dir'; readonly path: string; readonly times: EntryTimes }
+  | {
+      readonly kind: 'file';
+      readonly path: string;
+      readonly times: EntryTimes;
+      readonly bytes: Uint8Array;
+    }
+  | LayerRow;
+/** What the state is read from. */
+export interface DescribableFs {
+  describe(visit: (node: DescribedNode) => void): void;
+}
+/** `LayeredFsSync`'s rebuild and the empty FS its explicit nodes are restored into. */
+export interface LayeredClasses<L> {
+  readonly MemoryFsSync: new () => SnapshotFs;
+  readonly LayeredFsSync: {
+    fromWire(index: TemplateIndex, explicit: SnapshotFs, rows: readonly LayerRow[]): L;
+  };
+}
 
 const PACK_MAGIC = [0x52, 0x49, 0x46, 0x54, 0x59, 0x54, 0x50, 0x4c]; // RIFTYTPL
 const STATE_MAGIC = [0x52, 0x49, 0x46, 0x54, 0x59, 0x4c, 0x59, 0x52]; // RIFTYLYR
@@ -167,7 +200,7 @@ const tooLarge = (maxBytes: number): FsSnapshotError =>
   );
 
 /** The state in describe order, its wire size and its charges. */
-function collect(fs: LayeredFsSync): { nodes: DescribedNode[]; size: number; charges: number } {
+function collect(fs: DescribableFs): { nodes: DescribedNode[]; size: number; charges: number } {
   const nodes: DescribedNode[] = [];
   let size = STATE_HEAD + BLOB_FRAME + 4;
   let charges = 0;
@@ -185,7 +218,7 @@ function collect(fs: LayeredFsSync): { nodes: DescribedNode[]; size: number; cha
  * The state cap's count of `fs` (ADR-0567 §7 units, ADR-0572 §6): its wire bytes + the charge of
  * each explicit node and row. Never an encode: file bytes are counted by length.
  */
-export function layeredStateBudget(fs: LayeredFsSync): number {
+export function layeredStateBudget(fs: DescribableFs): number {
   const { size, charges } = collect(fs);
   return size + charges;
 }
@@ -233,7 +266,7 @@ function explicitView(nodes: readonly DescribedNode[]): SnapshotFs {
 }
 
 /** `fs`'s state as wire bytes; over `maxBytes` (counted as {@link layeredStateBudget}) refused first. */
-export function writeLayeredState(fs: LayeredFsSync, options: { maxBytes: number }): Uint8Array {
+export function writeLayeredState(fs: DescribableFs, options: { maxBytes: number }): Uint8Array {
   const { nodes, size, charges } = collect(fs);
   if (size + charges > options.maxBytes) throw tooLarge(options.maxBytes);
   const blob = snapshotFs(explicitView(nodes), {
@@ -276,9 +309,10 @@ const corrupt = (what: string, at: number): FsSnapshotError =>
  * times in Date range; the whole — bytes + every node's and row's charge — within `maxBytes`.
  */
 export function readLayeredState(
+  { MemoryFsSync }: Pick<LayeredClasses<unknown>, 'MemoryFsSync'>,
   bytes: Uint8Array,
   options: { maxBytes: number },
-): { entries: MemoryFsSync; rows: LayerRow[] } {
+): { entries: SnapshotFs; rows: LayerRow[] } {
   const { maxBytes } = options;
   if (!ArrayBuffer.isView(bytes) || Object.prototype.toString.call(bytes) !== '[object Uint8Array]')
     throw new TypeError('the state must be a Uint8Array');
@@ -300,13 +334,17 @@ export function readLayeredState(
   let charges = 0;
   // Collected once: a stat of a row's parent counts its children, quadratic in a wide state.
   const dirs = new Set<string>();
+  const files = new Set<string>();
   const walk = (dir: string): void => {
     dirs.add(dir);
     charges += entryCost(dir.length, depthOf(dir));
     for (const d of entries.readdirSync(dir)) {
       const p = dir === '/' ? `/${d.name}` : `${dir}/${d.name}`;
       if (d.isDirectory) walk(p);
-      else charges += entryCost(p.length, depthOf(p));
+      else {
+        files.add(p);
+        charges += entryCost(p.length, depthOf(p));
+      }
     }
   };
   walk('/');
@@ -337,7 +375,7 @@ export function readLayeredState(
     if (!isCanonical(path) || !isCanonical(origin)) throw corrupt('non-canonical row path', at);
     charges += entryCost(path.length, depthOf(path));
     if (length + charges > maxBytes) throw tooLarge(maxBytes);
-    if (seen.has(path) || entries.existsSync(path)) throw corrupt('duplicate path', at);
+    if (seen.has(path) || dirs.has(path) || files.has(path)) throw corrupt('duplicate path', at);
     if (!dirs.has(parentOf(path))) throw corrupt('row outside an explicit directory', at);
     seen.add(path);
     need(32);
@@ -364,12 +402,13 @@ export function readLayeredState(
  * Untrusted state bytes as a sandbox over `index` (validated: {@link readLayeredState}; a `lazy`
  * row names a template directory, a `ref` row a template file, each with that entry's times).
  */
-export function decodeLayeredState(
+export function decodeLayeredState<L>(
+  classes: LayeredClasses<L>,
   index: TemplateIndex,
   bytes: Uint8Array,
   options: { maxBytes: number },
-): LayeredFsSync {
-  const { entries, rows } = readLayeredState(bytes, options);
+): L {
+  const { entries, rows } = readLayeredState(classes, bytes, options);
   for (const r of rows) {
     const e = index.get(r.origin);
     const same =
@@ -381,5 +420,5 @@ export function decodeLayeredState(
       e.birthtimeMs === r.times.birthtimeMs;
     if (!same) throw corrupt(`a row that names no template entry of its kind (${r.path})`, 0);
   }
-  return LayeredFsSync.fromWire(index, entries, rows);
+  return classes.LayeredFsSync.fromWire(index, entries, rows);
 }

@@ -41,8 +41,8 @@ import {
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { syncMirror } from '@riftydev/vfs';
 import {
-  type LayeredFsSync,
-  type MemoryFsSync,
+  LayeredFsSync,
+  MemoryFsSync,
   installMemoryFs,
   setSyncMirror,
 } from '@riftydev/vfs/internal';
@@ -591,7 +591,12 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
   refuseIfBroken();
   if (started)
     throw new FsSnapshotError('ERR_FS_SNAPSHOT_NOT_FRESH', 'restore runs only before guest code');
-  const fs = decodeLayeredState(templateIndex(new Uint8Array(pack)), bytes, options);
+  const fs = decodeLayeredState(
+    { LayeredFsSync, MemoryFsSync },
+    templateIndex(new Uint8Array(pack)),
+    bytes,
+    options,
+  );
   // Sync only: `fs` promise and stream forms go through it, no async Vfs beside it.
   setSyncMirror(fs);
   layeredFs = fs;

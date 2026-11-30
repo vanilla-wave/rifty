@@ -343,7 +343,7 @@ export class LayeredFsSync implements FsSync {
    */
   static fromWire(
     lower: TemplateIndex,
-    explicit: FsSync & { restoreStatSync?: unknown },
+    explicit: Pick<FsSync, 'readdirSync' | 'statSync' | 'readFileBytesSync'>,
     rows: readonly LayerRow[],
   ): LayeredFsSync {
     const L = new LayeredFsSync(lower, false);

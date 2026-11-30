@@ -467,12 +467,13 @@ const requests = new RequestReader((request, bytes) => {
   if (request.type === 'run') void run(request, bytes);
   else if (request.type === 'cancel') cancel(request.call);
   else if (bytes !== undefined && !templates.has(request.key)) {
+    // Counted first: the move below detaches the buffer.
+    heldBytes += bytes.byteLength;
     // Its bytes move into the copy (no second copy); they stay this worker's.
     templates.set(
       request.key,
       new ivm.ExternalCopy(bytes.buffer as ArrayBuffer, { transferOut: true }),
     );
-    heldBytes += bytes.byteLength;
   }
 });
 /** Bytes of a request still arriving (held as read): no call's yet, so no ceiling counts them. */

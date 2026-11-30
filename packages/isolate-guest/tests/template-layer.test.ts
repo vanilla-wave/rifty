@@ -3,7 +3,7 @@
  * guest's, so nothing a writer promises is assumed. Each refusal is the codec's named code, and
  * a refused state builds nothing.
  */
-import { LayeredFsSync } from '@riftydev/vfs/internal';
+import { LayeredFsSync, MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import {
   decodeLayeredState,
@@ -26,6 +26,7 @@ const PACK = packTemplate([
 ]);
 const INDEX = templateIndex(PACK);
 const BIG = { maxBytes: 1 << 30 };
+const CLASSES = { LayeredFsSync, MemoryFsSync };
 
 /** A state with the rows `edit` gives it: rewritten from a real one's rows over its blob. */
 function withRows(
@@ -36,7 +37,7 @@ function withRows(
   const bytes = writeLayeredState(fs, BIG);
   const view = new DataView(bytes.buffer);
   const blob = view.getUint32(12, true);
-  const { rows } = readLayeredState(bytes, BIG);
+  const { rows } = readLayeredState(CLASSES, bytes, BIG);
   const plain = rows.map((r) => ({
     kind: r.kind === 'lazy' ? 1 : 2,
     path: r.path,
@@ -68,7 +69,7 @@ function withRows(
 }
 const refused = (bytes: Uint8Array, options = BIG) => {
   try {
-    decodeLayeredState(INDEX, bytes, options);
+    decodeLayeredState(CLASSES, INDEX, bytes, options);
   } catch (e) {
     return (e as { code?: string }).code;
   }
@@ -79,11 +80,11 @@ describe('the layered state reader (ADR-0572 §5)', () => {
   it('round-trips a sandbox: rows for untouched template nodes, the rest explicit', () => {
     const fs = new LayeredFsSync(INDEX);
     fs.writeFileSync('/workspace/w.js', enc.encode('w'));
-    const { rows } = readLayeredState(writeLayeredState(fs, BIG), BIG);
+    const { rows } = readLayeredState(CLASSES, writeLayeredState(fs, BIG), BIG);
     expect(rows.map((r) => [r.kind, r.path, r.origin])).toEqual([
       ['lazy', '/node_modules', '/node_modules'],
     ]);
-    const back = decodeLayeredState(INDEX, writeLayeredState(fs, BIG), BIG);
+    const back = decodeLayeredState(CLASSES, INDEX, writeLayeredState(fs, BIG), BIG);
     expect(new TextDecoder().decode(back.readFileBytesSync('/node_modules/a/index.js'))).toBe('a');
     expect(writeLayeredState(back, BIG)).toEqual(writeLayeredState(fs, BIG));
   });
@@ -92,36 +93,31 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     expect(refused(withRows(() => {}))).toBe('accepted');
   });
 
-  const cases: [
-    string,
-    (rows: { kind: number; path: string; origin: string; times: number[] }[]) => void,
-  ][] = [
-    ['a non-canonical path', (r) => void ((r[0] as { path: string }).path = '/node_modules/../x')],
-    ['a row twice', (r) => void r.push({ ...(r[0] as (typeof r)[number]) })],
+  type Row = { kind: number; path: string; origin: string; times: number[] };
+  /** The one row of the state above (`/node_modules`) with `fields` in place of its own. */
+  const first =
+    (fields: (r: Row) => Partial<Row>) =>
+    (rows: Row[]): void => {
+      Object.assign(rows[0] as Row, fields(rows[0] as Row));
+    };
+  const cases: [string, (rows: Row[]) => void][] = [
+    ['a non-canonical path', first(() => ({ path: '/node_modules/../x' }))],
+    ['a row twice', (rows) => rows.push({ ...(rows[0] as Row) })],
+    ['a row at a path the blob holds', first(() => ({ path: '/workspace' }))],
+    ['a row outside an explicit directory', first(() => ({ path: '/nope/x' }))],
     [
-      'a row at a path the blob holds',
-      (r) => void ((r[0] as { path: string }).path = '/workspace'),
+      'a row under another row',
+      (rows) => rows.push({ ...(rows[0] as Row), path: '/node_modules/q' }),
     ],
-    [
-      'a row outside an explicit directory',
-      (r) => void ((r[0] as { path: string }).path = '/nope/x'),
-    ],
-    ['a row under another row', (r) => void ((r[0] as { path: string }).path = '/node_modules/a')],
-    [
-      'a lazy row naming no template entry',
-      (r) => void ((r[0] as { origin: string }).origin = '/node_modules/zz'),
-    ],
-    [
-      'a lazy row naming a template file',
-      (r) => void ((r[0] as { origin: string }).origin = '/node_modules/a/index.js'),
-    ],
-    ['a ref row naming a template directory', (r) => void ((r[0] as { kind: number }).kind = 2)],
+    ['a lazy row naming no template entry', first(() => ({ origin: '/node_modules/zz' }))],
+    ['a lazy row naming a template file', first(() => ({ origin: '/node_modules/a/index.js' }))],
+    ['a ref row naming a template directory', first(() => ({ kind: 2 }))],
     [
       'a row with other times than its entry',
-      (r) => void ((r[0] as { times: number[] }).times[0] = T0 + 1),
+      first((r) => ({ times: [T0 + 1, ...r.times.slice(1)] })),
     ],
-    ['a time outside the Date range', (r) => void ((r[0] as { times: number[] }).times[1] = 9e15)],
-    ['an unknown row kind', (r) => void ((r[0] as { kind: number }).kind = 3)],
+    ['a time outside the Date range', first((r) => ({ times: [T0, 9e15, ...r.times.slice(2)] }))],
+    ['an unknown row kind', first(() => ({ kind: 3 }))],
   ];
   for (const [name, edit] of cases)
     it(`refuses ${name}: ERR_FS_SNAPSHOT_CORRUPT`, () => {
@@ -170,7 +166,7 @@ describe('the layered state reader (ADR-0572 §5)', () => {
     bytes.set(base.subarray(0, 16 + blob));
     bytes.set(Uint8Array.from(parts), 16 + blob);
     const started = performance.now();
-    expect(readLayeredState(bytes, BIG).rows).toHaveLength(20_000);
+    expect(readLayeredState(CLASSES, bytes, BIG).rows).toHaveLength(20_000);
     // Linear: tens of ms; a stat of the parent per row (20 000 children counted each) takes seconds.
     expect(performance.now() - started).toBeLessThan(1500);
   });
@@ -178,7 +174,8 @@ describe('the layered state reader (ADR-0572 §5)', () => {
   it('removes and renames a directory of 200 000 entries (no argument-count limit)', () => {
     const fs = new LayeredFsSync(INDEX);
     fs.mkdirSync('/workspace/wide/sub', { recursive: true });
-    for (let i = 0; i < 200_000; i++) fs.writeFileSync(`/workspace/wide/sub/f${i}`, new Uint8Array(0));
+    for (let i = 0; i < 200_000; i++)
+      fs.writeFileSync(`/workspace/wide/sub/f${i}`, new Uint8Array(0));
     fs.renameSync('/workspace/wide', '/workspace/moved');
     fs.rmSync('/workspace/moved', { recursive: true });
     expect(fs.existsSync('/workspace/moved')).toBe(false);
