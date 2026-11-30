@@ -76,8 +76,10 @@ against Node:
   **No default candidate; the choice is open.** (A) is worse than today on two rows (a hang where today
   throws `TypeError`; strong listeners where Node's are weak), and a hang is not a declarable outcome
   (`docs/process/rules/fault-classes.md`). The probe runs (A) only as the measurement base. Rows `m9`,
-  `m10` (`results/abort-variants/`). On browser hosts 8c stands on AL (edge 8c ← AL). The whole
-  variants table is the user's question for browser hosts (§Open questions). → I1, I3.
+  `m10` (`results/abort-variants/`); in Chromium 148 and 108, page and worker, with (C) and (D)
+  prototyped: `reference/abort-listeners/` (2026-11-29; the item carries the table, D's boundaries,
+  costs). On browser hosts 8c stands on AL (edge 8c ← AL). The whole variants table is the user's
+  question for browser hosts (§Open questions). → I1, I3.
 
 - **E** `runtime-js/events-static-surface` — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings (dependency table in that item, PR #471). Draft; not started.
 
@@ -468,7 +470,9 @@ Each outcome must still be honest, never a silent truncation. Durability after `
   - the abort-listener variants table of
     `runtime-js/stream-core-abort-listeners-host-event-target` (today / A / B / C / D, with what each
     row means for a program), D being Node's `AbortController`/`AbortSignal`/`EventTarget`/`Event` as
-    guest globals on browser hosts too.
+    guest globals on browser hosts too. Measured in Chromium 148 and 108 on 2026-11-29
+    (`reference/abort-listeners/`); the item states the candidates as trade-offs and the agent's
+    recommendation.
   - Browser hosts bind the host globals today. On the SDK, route B equals Node; on Workbench, the 7 programs run equal Node. None calls
     `AbortSignal`/`EventTarget` directly.
 - Web adapters — settled: Node's `internal/webstreams/adapters` verbatim over the host globals

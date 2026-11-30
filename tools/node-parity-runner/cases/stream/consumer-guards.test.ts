@@ -26,8 +26,7 @@ const PROGRAMS = new URL(
 
 /**
  * Not run in-process; their rows run on the other three hosts. Three need more than the runner's 1 s
- * drain cap, and an in-realm case has no declared bound above it (toolchain-build draft: «an in-realm
- * parity case that needs more than the 1 s drain cap has no declared bound»): what makes them slow is
+ * drain cap, and an in-realm case has no declared bound above it (`toolchain-build/parity-in-realm-drain-cap-no-declared-bound`): what makes them slow is
  * rifty waiting out its own TIMEOUT rows for events Node delivers at once — product gaps with the
  * owners named here, not limits of the runner. `g-gzip-alone`'s outcome races.
  */

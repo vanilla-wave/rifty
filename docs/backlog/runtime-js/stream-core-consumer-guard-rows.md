@@ -144,8 +144,8 @@ Mechanism — the carrier's (PR #467), not a new harness:
    `g-web-streams`, `g-worker-stdio` (one outcome in 50 of 50 runs each). Not pinned, with the reason
    beside the skip: `g-child-stdio`, `g-http`, `g-net-server` — slow because rifty waits out its own
    TIMEOUT rows (10 s / 3 s for events Node delivers at once: product gaps with owners, not a runner
-   limit; an in-realm case that needs more than the 1 s cap has no declared bound, toolchain-build
-   draft) — and `g-gzip-alone`, whose outcome races in-process (item 16). C1's same-realm `node` child
+   limit; an in-realm case that needs more than the 1 s cap has no declared bound,
+   `toolchain-build/parity-in-realm-drain-cap-no-declared-bound`) — and `g-gzip-alone`, whose outcome races in-process (item 16). C1's same-realm `node` child
    has in-process rows only, so it is guarded by none of these programs today. ISO
    `packages/isolate-host/tests/streams-scenario.test.ts`; WB/SDK the carrier specs
    `tests/{browser-unit,no-coi}/streams-scenario.spec.ts`; C6 rows in

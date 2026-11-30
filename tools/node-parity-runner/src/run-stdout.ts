@@ -36,12 +36,13 @@ export function tapStdoutText(text: string): string {
 }
 
 /** The disposable Worker, its stdout streamed to the caller of `withRunStdout`, if there is one. */
-export function runInRiftyWorker(url: URL, options: WorkerOptions): Worker {
+export function runInRiftyWorker(url: URL, options: Pick<WorkerOptions, 'workerData'>): Worker {
+  const execArgv = ['--import', 'tsx'];
   const onStdout = taps.getStore();
-  if (onStdout === undefined) return new Worker(url, options);
+  if (onStdout === undefined) return new Worker(url, { ...options, execArgv });
   const { port1, port2 } = new MessageChannel();
   const worker = new Worker(url, {
-    ...options,
+    execArgv,
     workerData: { ...(options.workerData as object), stdoutPort: port2 },
     transferList: [port2],
   });

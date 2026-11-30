@@ -1,0 +1,13 @@
+const events = require('node:events'); const keep = [];
+module.exports = async (al) => {
+  const run = async (name, fn) => { const t = new EventTarget(); keep.push(t); const a = await al.heap(); await fn(t); const b = await al.heap(); al.out(`${name} => +${Math.round((b - a) / 1024)}`); };
+  await run('warm', async (t) => { for (let i = 0; i < 100; i++) { const p = events.once(t, 'w' + i); t.dispatchEvent(new Event('w' + i)); await p; } });
+  await run('events.once(target, unique) fired x20000 KiB', async (t) => { for (let i = 0; i < 20000; i++) { const p = events.once(t, 'reply-' + i); t.dispatchEvent(new Event('reply-' + i)); await p; } });
+  await run('events.once(target, unique, {signal}) aborted x20000 KiB', async (t) => { for (let i = 0; i < 20000; i++) { const ac = new AbortController(); const p = events.once(t, 'reply-' + i, { signal: ac.signal }).catch(() => {}); ac.abort(); await p; } });
+  const t = new EventTarget(), refs = []; keep.push(t); const N = 100;
+  const ac2 = [];
+  (() => { for (let i = 0; i < N; i++) { const f = () => {}; const ac = new AbortController(); t.addEventListener('x', f, { signal: ac.signal }); ac2.push([f, ac]); } })();
+  for (const [f] of ac2) { t.removeEventListener('x', f); refs.push(new WeakRef(f)); }
+  ac2.length = 0; await al.gc();
+  al.out(`control: {signal} kept until removal, then dropped: alive => ${refs.filter((r) => r.deref()).length}`);
+};

@@ -1,0 +1,10 @@
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 755 ms
+`registerTemplate` again (same bytes): 12 ms
+`createSandbox({ template })`: 155 ms [152 ms–168 ms–168 ms, n 5]
+idle sandbox, your process: 86.3 MiB
+8 at once, xlsx.cjs, 10 rounds: exec 8638 ms [6134 ms–10392 ms–11093 ms, n 80], lost 0/80, reruns 0/80, workers' RSS peak 4242 MiB, your RSS peak 2240 MiB, your event loop busy 89 %, rounds 103186 ms, your main thread's CPU 908 ms per exec
+label F-api-xlsx-8
+before:  16:36:54 up 17:00,  1 user,  load average: 2.86, 3.95, 4.56
+after:   16:38:54 up 17:01,  1 user,  load average: 6.87, 5.02, 4.87
+wall 119.28 s; own CPU 4.22 cores avg; rest of machine 1.96 cores avg

@@ -1,0 +1,59 @@
+{
+  "about": "Three node-file rows pinned by this PR until 2026-11-30 and withdrawn (README). Copied from commit efca2e5e4. Each row: the program, live Node v24.16.0 stdout (exit 0, no stderr), rifty pinned outcome per browser host (COI = Workbench, no-COI = SDK, Chromium 148).",
+  "rows": [
+    {
+      "name": "event-target-listener-added-during-dispatch",
+      "program": "const t = new EventTarget();\nconst seen = [];\nt.addEventListener('x', () => {\n  seen.push('L1');\n  t.addEventListener('x', () => seen.push('added'));\n});\nt.dispatchEvent(new Event('x'));\nseen.push('|');\nt.dispatchEvent(new Event('x'));\nconsole.log(seen.join(','));\n",
+      "argv": ["main.js"],
+      "node": "L1,|,L1,added,added\n",
+      "rifty": {
+        "COI": {
+          "stdout": "L1,|,L1,added\n",
+          "stderr": "",
+          "exitCode": 0
+        },
+        "no-COI": {
+          "stdout": "L1,|,L1,added\n",
+          "stderr": "",
+          "exitCode": 0
+        }
+      }
+    },
+    {
+      "name": "event-target-dispatch-recursion",
+      "program": "const t = new EventTarget();\nt.addEventListener('x', (event) => {\n  try {\n    t.dispatchEvent(event);\n    console.log('reentered');\n  } catch (error) {\n    console.log(error.name + ' ' + error.code);\n  }\n});\nt.dispatchEvent(new Event('x'));\n",
+      "argv": ["main.js"],
+      "node": "Error ERR_EVENT_RECURSION\n",
+      "rifty": {
+        "COI": {
+          "stdout": "InvalidStateError 11\n",
+          "stderr": "",
+          "exitCode": 0
+        },
+        "no-COI": {
+          "stdout": "InvalidStateError 11\n",
+          "stderr": "",
+          "exitCode": 0
+        }
+      }
+    },
+    {
+      "name": "abort-signal-structured-clone",
+      "program": "try {\n  console.log(Object.prototype.toString.call(structuredClone(new AbortController().signal)));\n} catch (error) {\n  console.log(error.name + ' ' + error.code);\n}\n",
+      "argv": ["main.js"],
+      "node": "[object Object]\n",
+      "rifty": {
+        "COI": {
+          "stdout": "DataCloneError 25\n",
+          "stderr": "",
+          "exitCode": 0
+        },
+        "no-COI": {
+          "stdout": "DataCloneError 25\n",
+          "stderr": "",
+          "exitCode": 0
+        }
+      }
+    }
+  ]
+}
