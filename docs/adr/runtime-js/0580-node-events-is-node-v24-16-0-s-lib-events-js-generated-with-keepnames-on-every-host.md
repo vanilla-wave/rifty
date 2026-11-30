@@ -31,8 +31,8 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    esbuild's injected `__name` gets a null-prototype descriptor over the `defineProperty` captured
    at io load (any other injected helper is drift); the slicer refuses a top-level statement that
    completes a taken binding in a form it does not keep (`ObjectFreeze(x)`).
-2. **Printed with `keepNames`, not minified** (the manager's decision on fork 1, recorded as the
-   manager's; (A) vs (B) is the user's). A consumer's minifier then renames identifiers but every
+2. **Printed with `keepNames`, not minified** (fork 1: the manager's decision, kept by the
+   user 2026-11-29 — §The user's words). A consumer's minifier then renames identifiers but every
    function keeps Node's `name` (`__name`): measured on the packed SDK consumer
    (`node-events-names-browser-proof.mjs`) and the production Workbench (`tests/e2e-prod`).
    Bytes are the same either way after a consumer's minify (28.2 KB / 9.5 KB gzip); unminified,
@@ -118,14 +118,37 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
 | `SymbolDispose` = `Symbol.for('nodejs.dispose')` seeded on Node's primordials without `Symbol.dispose` | backport (Node v20 `internal/util.js:919`) | `check:es-floor` | floor ≥ Chromium 125 |
 | `process` forwards, active-process lookup (`readBuiltinUncached`, bootstrap `WeakMap` read captured) | substitution-environment (rifty's process is the realm's) | mutation runner, parity `process-util-replaced` | none |
 
+## The user's words
+
+2026-11-29, manager thread 846de647. Written here by the manager; the reading under each quote is
+the manager's, not the user's.
+
+- Fork 1. The user: «с рекомендациями согласен», on a message of two blocks; this unit's block, whole
+  (the other block, on fs turns, is recorded in `backlog/runtime-js/fs-async-op-io-rounds`):
+
+  > Как код Node попадает в браузерную сборку. Сейчас условие такое: кто собирает пакеты
+  > `@riftydev/*` для браузера, ставит цель не ниже ES2022. Альтернативы — грузить исходник строкой
+  > (странице Workbench понадобится `unsafe-eval`) или понижать синтаксис самим при генерации.
+  > Рекомендую оставить как есть.
+
+  Reading: (B) stays — the `keepNames` print at generation, and consumers bundle `@riftydev/*` at
+  ES2022 or above (Consequences, the esbuild bullet). «Грузить исходник строкой» is (A). The block
+  did not name `keepNames`, function names under a minifier or `String(fn)`; those were in the
+  manager's earlier report of the fork, not in the block the answer was given on.
+- The esbuild defect (`reference/events-node-source/esbuild-constructor-getter/`). The user: «не
+  надо», on the manager's «Нужно ваше слово, не срочно: сообщить об ошибке разработчикам esbuild?».
+  Reading: nothing is filed with esbuild; the repro stays in the repo.
+
 ## Alternatives rejected
 
 - Hand-written wrappers per feature (the item's old «Options or Next»): the user chose the file.
 - Verbatim in-bundle text, no `keepNames` (8a's choice): a consumer minifier renames Node's
   functions (`EventEmitter.name` `t`, `emit.name` `''`) — a regression on production builds.
 - (A) evaluating the source text at run time (`//# sourceURL=node:events`): exact `String(fn)` and
-  Node's frames on any bundle; a new loading mechanism for every Node-sources unit — open at the
-  user (fork 1), with its numbers in PR #482.
+  Node's frames on any bundle; a new loading mechanism for every Node-sources unit, and `unsafe-eval` on
+  the Workbench document — not taken: the user kept (B), 2026-11-29 (§The user's words); its
+  numbers in PR #482.
+- Lowering the syntax at generation so a consumer may bundle below ES2022: not taken, same answer.
 
 ## Consequences
 

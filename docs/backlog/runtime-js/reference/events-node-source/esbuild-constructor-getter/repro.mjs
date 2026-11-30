@@ -1,6 +1,6 @@
 // esbuild lowers class fields into a computed `get ["constructor"]()` (Node's internal/errors.js
 // NodeError shape): `node repro.mjs` from the repo root prints esbuild's output and whether it
-// parses. Not reported upstream (the user's word first).
+// parses. Not reported upstream (the user, 2026-11-29: «не надо»).
 import { transform, version } from 'esbuild';
 
 const input = `function makeNodeError(Base, key) {

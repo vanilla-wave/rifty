@@ -6,7 +6,7 @@ the constructor and puts its `__super` wrapper (with `super(...args)`) into the 
 `SyntaxError: 'super' keyword unexpected here`. `repro.mjs` → `output-esbuild-0.28.0.txt` (esbuild
 0.28.0; Vite 5.4.21's bundled 0.21.5 gives the same, measured 2026-11-29). Hit in rifty by Vite's
 dev pre-bundle of a graph reaching `@riftydev/io` (ADR-0580): Vite 5.4.21's target
-`['es2020','edge88','firefox78','chrome87','safari14']` through its esbuild 0.21.5. Not filed upstream.
+`['es2020','edge88','firefox78','chrome87','safari14']` through its esbuild 0.21.5. Not filed upstream (the user, 2026-11-29: «не надо»; ADR-0580 §The user's words).
 
 `targets.mjs` → `targets-2026-11-29.txt`: io at head and at main, per esbuild (0.21.5, 0.28.0) and
 target. The `super` SyntaxError: head at `es2020`/`es2021` on both, and at Vite's list on 0.21.5;

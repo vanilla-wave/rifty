@@ -374,9 +374,12 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
 - `internal/{errors,validators,util,util/inspect}` are Node's statements read (PR #471's slicer,
   shared as `node-module-set.mjs`), not hand-written: one more copy of Node's error classes beside
   url-legacy's, node-blob's and #472's (8a would bring another).
-- 2026-11-29 — manager (fork 1, names under a minifying consumer bundle; recorded as the manager's,
-  reversible; (A) runtime evaluation vs (B) is the user's): (B), `keepNames` at generation (ADR-0574's
-  step), not minified.
+- 2026-11-29 — manager (fork 1, names under a minifying consumer bundle): (B), `keepNames` at
+  generation (ADR-0574's step), not minified. Kept by the user the same day («с рекомендациями
+  согласен»; the block answered and the manager's reading: ADR-0580 §The user's words): no (A),
+  no lowering at generation.
+- 2026-11-29 — the user: the esbuild defect is not reported upstream («не надо»; ADR-0580 §The
+  user's words).
 - 2026-11-29 — manager (fork 2, stack header of Node's `ERR_*` in guest realms): declared, one owner
   `runtime-js/realm-default-prepare-stack-trace`; PR #487 (ADR-0581) landed it: this unit binds its
   generated `internal/errors` to the realm's `kIsNodeError` and its guard rows equal Node.
