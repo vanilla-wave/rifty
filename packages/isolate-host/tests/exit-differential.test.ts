@@ -13,10 +13,6 @@ import { type Lane, type Outcome, cells, runNode, runRifty } from './exit-differ
 import pins from './exit-differential-pins.json' with { type: 'json' };
 
 const BEFORE_EXIT = "'beforeExit' is never emitted (process.md ❌)";
-const SYNC_DATA =
-  "a stream written in an 'exit' listener after exit() or a fatal: Node emits 'data' synchronously, rifty flows in a microtask after the terminal and its output is dropped (backlog/runtime-js/readable-steps-on-microtasks)";
-const FRESH_STREAM =
-  'a stream first piped at exit flows; Node never reads it (a fresh stream has kSync set and only buffers) (backlog/runtime-js/readable-steps-on-microtasks)';
 const QUEUED_AT_FATAL =
   'work queued at a fatal still runs; its status is the fatal’s (backlog/runtime-js/node-eval-queued-exit-overrides-pending-fatal)';
 const FS_IN_LISTENER =
@@ -27,20 +23,21 @@ const CLASS_NAME =
 const INTRINSICS =
   "an intrinsic a guest replaced around exit(): rifty's exit path reaches it, Node's reads primordials (compat isolate-host.md \"Guest code replacing JS intrinsics rifty's runtime uses\"; backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics)";
 
+const POISONED_REPORT =
+  "a fatal whose report meets a replaced intrinsic: the status is Node's, the text names the replacement's throw (or the run times out, as on main) (backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics)";
+const OPEN_TIMER =
+  "a write stream's open is a host timer, Node's a tick: at top level after process._exiting = true Node never opens it (main the same)";
+
 /** Why a pinned cell is not Node's. */
 function owner(key: string): string | undefined {
   const [cell = '', lane = ''] = key.split(' ');
   const [place = '', action = ''] = cell.split('/');
   if (place.startsWith('swap') && action === 'exit') return INTRINSICS;
+  if (place.startsWith('poison:')) return POISONED_REPORT;
+  if (place === 'flagged' && action.startsWith('task:writeStreamFinish')) return OPEN_TIMER;
   if (place === 'beforeExit') return BEFORE_EXIT;
   if (place === 'readOnlyExit' || action === 'exit') return CLASS_NAME;
   if (action === 'fsDirect' && lane === '[file]') return FS_IN_LISTENER;
-  if (
-    (place === 'explicit' && (action === 'write' || action === 'end')) ||
-    (place === 'fatal' && lane === '[file]')
-  )
-    return SYNC_DATA;
-  if (action === 'pipe' && (place === 'natural' || place === 'flagged')) return FRESH_STREAM;
   if (place === 'fatal' && lane === '[e]') return QUEUED_AT_FATAL;
   return undefined;
 }

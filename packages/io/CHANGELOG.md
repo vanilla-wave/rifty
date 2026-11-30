@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `deferTick` / `deferPool` / `deferTask` (and `deferTickThenPool`, `tickRefused`, `loopStopped`, `setProcessEndingProbe`): the one way builtins defer work that in Node is a tick or a loop completion; refused once the process is exiting, the same microtask until then. Once exiting a `Readable` does what Node's `addChunk` / `onEofChunk` / iterator do with no tick: a push emits `'data'` at once (or not, `kSync`), nothing is read ahead, an async iterator reads but is not woken, `'resume'` is not emitted (PR #486 round 5).
 - `readBuiltinUncached` (the streams' read of `process` while guest code runs) calls no `String.prototype` method a guest can replace.
 - Once `process._exiting` is set, `Readable` skips the steps Node defers on `process.nextTick` — a resume (a `'data'` listener, `resume()`, `Readable.from`'s start), `'readable'`, `'end'`, read-more, `destroy()`'s `'error'`/`'close'` — as Node's `nextTick` refuses them; a push's `'data'` to a flowing stream and an async iterator's start still run (Node: synchronous `'data'`, a direct `read()`). The steps stay microtasks (`backlog/runtime-js/readable-steps-on-microtasks`).
 - `NotImplementedError` defines its own `name` instead of assigning it: under a guest's frozen `Error.prototype` building one threw `Cannot assign to read only property 'name'` and hid the named gap.

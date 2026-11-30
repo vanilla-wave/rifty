@@ -29,7 +29,7 @@ import {
 } from '../buffer-codec.ts';
 import { Buffer } from '../buffer.ts';
 import { readBuiltinUncached } from '../builtin-registry.ts';
-import { deferDestroyTick, deferTick, tickRefused } from '../deferral.ts';
+import { deferDestroyTick, deferTick, loopStopped, tickRefused } from '../deferral.ts';
 import { EventEmitter } from '../event-emitter.ts';
 import { resistingOnceOptions } from '../node-event-target-symbols.ts';
 import {
@@ -653,7 +653,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
    */
   private scheduleFlow(resumed = false): void {
     const state = this._readableState;
-    if (state.flowScheduled) return;
+    if (state.flowScheduled && !loopStopped()) return;
     if (tickRefused()) {
       if (!resumed && pushEmitsData(state, this.listenerCount('data'))) this.emitBuffered();
       return;

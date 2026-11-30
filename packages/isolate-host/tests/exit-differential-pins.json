@@ -1,21 +1,4 @@
 {
-  "natural/pipe [e]": {
-    "observed": {
-      "stdout": "exit#1 0\nw Q\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "natural/pipe [file]": {
-    "observed": {
-      "stdout": "exit#1 0\nw Q\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
   "natural/fsDirect [file]": {
     "observed": {
       "stdout": "exit#1 0\n",
@@ -27,40 +10,6 @@
     },
     "main": "same"
   },
-  "explicit/write [e]": {
-    "observed": {
-      "stdout": "exit#1 0\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "explicit/write [file]": {
-    "observed": {
-      "stdout": "exit#1 0\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "explicit/end [e]": {
-    "observed": {
-      "stdout": "exit#1 0\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "explicit/end [file]": {
-    "observed": {
-      "stdout": "exit#1 0\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
   "explicit/fsDirect [file]": {
     "observed": {
       "stdout": "exit#1 0\n",
@@ -69,41 +18,6 @@
       "files": {
         "f": "x"
       }
-    },
-    "main": "same"
-  },
-  "fatal/write [file]": {
-    "observed": {
-      "stdout": "exit#1 1\n",
-      "stderr": "Error: boom",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "fatal/end [file]": {
-    "observed": {
-      "stdout": "exit#1 1\n",
-      "stderr": "Error: boom",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "fatal/push [file]": {
-    "observed": {
-      "stdout": "exit#1 1\n",
-      "stderr": "Error: boom",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "fatal/pipe [e]": {
-    "observed": {
-      "stdout": "exit#1 1\nw Q\n",
-      "stderr": "Error: boom",
-      "exitCode": 1
     },
     "main": "same"
   },
@@ -470,23 +384,6 @@
   "beforeExit/codeSetThenSet [file]": {
     "observed": {
       "stdout": "exit#1 0\n",
-      "stderr": "",
-      "exitCode": 0,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "flagged/pipe [e]": {
-    "observed": {
-      "stdout": "w Q\nexit#1 0\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "flagged/pipe [file]": {
-    "observed": {
-      "stdout": "w Q\nexit#1 0\n",
       "stderr": "",
       "exitCode": 0,
       "files": {}
@@ -962,18 +859,9 @@
   },
   "swapTop:ObjectDefineProperty/exit [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "exit#1 8\n",
       "stderr": "Error: swapped defineProperty",
       "exitCode": 8
-    },
-    "main": "differs"
-  },
-  "swapTop:ObjectDefineProperty/exit [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: swapped defineProperty",
-      "exitCode": 8,
-      "files": {}
     },
     "main": "differs"
   },
@@ -1058,6 +946,1569 @@
       "stdout": "exit#1 8\n",
       "stderr": "",
       "exitCode": 8,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomBytes:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomBytes:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomBytes:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomBytes:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomFill:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomFill:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomFill:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomFill:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomInt:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomInt:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomInt:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:randomInt:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:callbackify:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:callbackify:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:callbackify:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:callbackify:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:callbackifyRejects:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:callbackifyRejects:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:callbackifyRejects:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:callbackifyRejects:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableData:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableData:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableData:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableData:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableOnceData:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableOnceData:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableOnceData:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableOnceData:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableAsyncPush:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableAsyncPush:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableAsyncPush:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableAsyncPush:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableEnd:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableEnd:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableEnd:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readableEnd:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:duplexData:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:duplexData:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:duplexData:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:duplexData:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readablePipe:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readablePipe:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readablePipe:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readablePipe:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:passThroughPipe:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:passThroughPipe:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:passThroughPipe:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:passThroughPipe:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:asyncGenerator:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:asyncGenerator:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:asyncGenerator:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:asyncGenerator:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readStreamError:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readStreamError:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readStreamError:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:readStreamError:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:writeStreamFinish:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:writeStreamFinish:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:writeStreamFinish:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:writeStreamFinish:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:watchClose:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:watchClose:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:watchClose:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:watchClose:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "flagged/task:writeStreamFinish:set [e]": {
+    "observed": {
+      "stdout": "exit#1 9\n",
+      "stderr": "",
+      "exitCode": 9
+    },
+    "main": "same"
+  },
+  "flagged/task:writeStreamFinish:set [file]": {
+    "observed": {
+      "stdout": "exit#1 9\n",
+      "stderr": "",
+      "exitCode": 9,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "flagged/task:writeStreamFinish:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: rj",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "flagged/task:writeStreamFinish:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: rj",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomBytes:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomBytes:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomBytes:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomBytes:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomFill:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomFill:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomFill:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomFill:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomInt:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomInt:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomInt:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:randomInt:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:callbackify:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:callbackify:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:callbackify:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:callbackify:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:callbackifyRejects:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:callbackifyRejects:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:callbackifyRejects:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:callbackifyRejects:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableData:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableData:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableData:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableData:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableOnceData:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableOnceData:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableOnceData:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableOnceData:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableAsyncPush:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableAsyncPush:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableAsyncPush:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableAsyncPush:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableEnd:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableEnd:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableEnd:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readableEnd:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:duplexData:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:duplexData:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:duplexData:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:duplexData:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readablePipe:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readablePipe:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readablePipe:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readablePipe:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:passThroughPipe:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:passThroughPipe:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:passThroughPipe:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:passThroughPipe:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:asyncGenerator:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:asyncGenerator:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:asyncGenerator:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:asyncGenerator:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readStreamError:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readStreamError:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readStreamError:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:readStreamError:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:writeStreamFinish:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:writeStreamFinish:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:writeStreamFinish:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:writeStreamFinish:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:watchClose:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:watchClose:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:watchClose:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:watchClose:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmCompile:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmCompile:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmCompile:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmCompile:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmInstantiate:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmInstantiate:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmInstantiate:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmInstantiate:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmInvalid:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmInvalid:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmInvalid:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:wasmInvalid:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "poison:crash/arrayIterator [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crash/defineProperty [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: dp\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crash/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crash/push [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crash/functionCall [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: fc\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashZero/arrayIterator [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crashZero/defineProperty [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: dp\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashZero/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crashZero/push [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashZero/functionCall [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: fc\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimer/setIterator [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: si\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimer/arrayIterator [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crashTimer/arrayIterator [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimer/defineProperty [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: dp\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crashTimer/defineProperty [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: dp\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimer/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crashTimer/push [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimer/functionCall [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: fc\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimerZero/setIterator [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: si\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimerZero/arrayIterator [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crashTimerZero/arrayIterator [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimerZero/defineProperty [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: dp\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crashTimerZero/defineProperty [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: dp\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimerZero/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crashTimerZero/push [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashTimerZero/functionCall [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: fc\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:crashInTimer/arrayIterator [e]": {
+    "observed": {
+      "termination": "timeout"
+    },
+    "main": "same"
+  },
+  "poison:crashInTimer/arrayIterator [file]": {
+    "observed": {
+      "termination": "timeout"
+    },
+    "main": "same"
+  },
+  "poison:crashInTimer/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:crashInTimer/push [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:rejection/setIterator [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: si\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:rejection/arrayIterator [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:rejection/arrayIterator [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: ai\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:rejection/defineProperty [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: dp\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:rejection/defineProperty [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: dp\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:rejection/errorObject [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "UnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason \"#<Object>\". {\n  code: 'ERR_UNHANDLED_REJECTION'\n}\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:rejection/errorObject [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "UnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason \"#<Object>\". {\n  code: 'ERR_UNHANDLED_REJECTION'\n}\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:rejection/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "poison:rejection/push [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Uncaught exception\n\nNode.js v\n",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "poison:rejection/functionCall [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: fc\n\nNode.js v\n",
+      "exitCode": 1,
       "files": {}
     },
     "main": "same"

@@ -5,7 +5,7 @@ title: Readable defers its steps on microtasks where Node uses process.nextTick
 created: 2026-11-29
 why: Node's Readable runs flow, 'readable', 'end', read-more and 'close' on process.nextTick, ahead of promise jobs, and emits a push's 'data' synchronously; rifty runs all of them as microtasks, so their order against promises differs, a stream written after exit() or a fatal loses its output, and its async iterator depends on the microtasks.
 sources: [docs/public/compat/streams.md, docs/adr/distribution/0557-run-guest-code-in-a-disposable-child-process-holding-a-rifty-v8-isolate-isolated-vm.md]
-code: [packages/io/src/streams/readable.ts, packages/io/src/streams/node-tick.ts, packages/io/src/streams/callable-constructor.ts]
+code: [packages/io/src/streams/readable.ts, packages/io/src/streams/once-exiting.ts, packages/io/src/deferral.ts, packages/io/src/streams/callable-constructor.ts]
 ---
 
 ## Context
@@ -39,7 +39,7 @@ A refused step latches nothing (PR #486 review round 3, not worse than `main`): 
 process._exiting = false; r.push('a')` → Node prints nothing, `main` and this branch `d a`.
 
 Open: the order of a `Readable` step against promise jobs is not measured against Node; the iterator would have
-to pull as Node's before the steps can move. Tick-vs-microtask order belongs to PR #491 (branch `t3/next-tick-order-as-node`, not merged:
+to pull as Node's before the steps can move. Tick-vs-microtask order is `runtime-js/next-tick-order-as-node` (PR #491, merged:
 today's streams schedule through `queueMicrotask` in ~10 places, `nextTick` only in `writable.ts`); the Node stream-source
 port (that track's unit 8c) replaces this code — no order alignment here. Owner: runtime-js (streams, `@riftydev/io`). Trigger: a stream
 parity row ordering a `Readable` event against a promise, or the iterator's next change.

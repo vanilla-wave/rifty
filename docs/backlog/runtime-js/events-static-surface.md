@@ -19,7 +19,7 @@ events factory (`builtins/index.ts`) exports only `EventEmitter`+`once`+`addAbor
 |---|---|---|
 | `events.on(emitter,name[,opts])` AsyncIterableIterator · v13.6 | buffered queue + Promise resolvers on `on/off`; AbortSignal ends | new |
 | `EventEmitter.errorMonitor` symbol · v13.6 | `static errorMonitor=Symbol`; fire first in `emit('error')`, then throw-if-unhandled | new |
-| captureRejections opt + static default + `nodejs.rejection` · v13.4 | `emit()`: thenable listener → `.catch`→`[captureRejectionSymbol]`/`emit('error')` | event-emitter.ts:13,18 |
+| captureRejections opt + static default + `nodejs.rejection` · v13.4 (absent: an async listener's rejection is an unhandled one, in an `'exit'` listener too — exit 1 where Node, catching it on a tick, exits 0: PR #486 round 5) | `emit()`: thenable listener → `.catch`→`[captureRejectionSymbol]`/`emit('error')` | event-emitter.ts:13,18 |
 | `events.getEventListeners` · v15.2 | delegate instance `listeners`; an EventTarget's listeners (Node reads its `kEvents`: `1` for one `abort` listener, measured) | event-emitter.ts:171 |
 | `events.getMaxListeners` static · v19.9 | wrap instance `getMaxListeners` | event-emitter.ts:196 |
 | `events.setMaxListeners(n,...targets)` · v15.4 | no-target→`defaultMaxListeners`; else loop | event-emitter.ts:17 |

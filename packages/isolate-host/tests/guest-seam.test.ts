@@ -51,6 +51,11 @@ const FAITHFUL: readonly { readonly label: string; readonly code: string }[] = [
   // Were BROKEN_RUNTIME (exit 1; a forged terminal exit 0) until the runtime read its lifecycle
   // slot and the active process directly, not through `Reflect.get` (PR #486 review round 4).
   { label: 'Reflect.get poisoned', code: 'Reflect.get = () => undefined; console.log(1)' },
+  // Until the exit signal was built from captured primordials (round 5).
+  {
+    label: 'Object.assign poisoned',
+    code: "Object.assign = () => { throw new Error('boom') }; console.log(1)",
+  },
   {
     label: 'lifecycle slot forged through Reflect.get',
     code: "const rg = Reflect.get; Reflect.get = (t, k, r) => (typeof k === 'symbol' && String(k).includes('lifecycle') ? { terminal: { exitCode: 0 } } : rg(t, k, r)); throw new Error('x')",
@@ -244,11 +249,6 @@ const BROKEN_RUNTIME: readonly {
   };
   readonly cleanForAFailure?: true;
 }[] = [
-  {
-    label: 'Object.assign poisoned',
-    code: "Object.assign = () => { throw new Error('boom') }; console.log(1)",
-    reads: { exitCode: 1 },
-  },
   {
     label: 'status read during the diagnostic',
     code: 'throw { get stack() { process.exit(0) } }',

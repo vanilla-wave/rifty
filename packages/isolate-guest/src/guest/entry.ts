@@ -338,11 +338,10 @@ function runToExit(launch: () => Promise<void>): Promise<number | typeof NATURAL
                 beginNodeProcessNaturalExit(riftyProcess);
                 resolve(NATURAL_EXIT);
               } catch (caught) {
-                // Node: an uncaught exception; a handled one leaves the exit under way.
-                if (claimedUncaught(caught) && readNodeProcessTerminal(riftyProcess) === null)
-                  return resolve(NATURAL_EXIT);
+                // Node: an uncaught exception; a handled one ends the process with no drain.
+                const signal = claimedUncaught(caught) ? endNaturally() : caught;
                 phase = 'ended';
-                resolve(settle(caught));
+                resolve(settle(signal));
               }
             },
             finish,
@@ -369,13 +368,16 @@ function status(): number | typeof NATURAL_EXIT {
     return NATURAL_EXIT;
   }
   phase = 'ended';
-  let caught: unknown;
+  return settle(endNaturally());
+}
+
+/** The terminal a natural exit ends with: one already taken, else `exitCode ?? 0`. */
+function endNaturally(): unknown {
   try {
-    terminateNodeProcess(riftyProcess, 0);
-  } catch (thrown) {
-    caught = thrown;
+    return terminateNodeProcess(riftyProcess, 0);
+  } catch (signal) {
+    return signal;
   }
-  return settle(caught);
 }
 
 function run(source: string): Promise<number | typeof NATURAL_EXIT> {

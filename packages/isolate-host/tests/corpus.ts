@@ -436,6 +436,12 @@ export const CORPUS: readonly Row[] = [
     code: "process.on('exit', () => { process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 8 }) }); throw new Error('boom')",
     evalError: true,
   },
+  // A throw out of a natural exit's 'exit' is an uncaught exception; handled, the process ends with
+  // no drain (round 5).
+  {
+    label: 'exit-listener-throw-handled',
+    code: "process.on('uncaughtException', (e, o) => console.log('caught', e.message, o)); process.on('exit', (c) => { console.log('exit', c); queueMicrotask(() => { console.log('mt'); process.exitCode = 9 }); throw new Error('in') })",
+  },
   {
     label: 'next-tick-non-function',
     code: "try { process.nextTick(5) } catch (e) { console.log(e.name, e.code, e.message) } process.on('exit', () => { try { process.nextTick() } catch (e) { console.log(e.code, e.message) } })",
