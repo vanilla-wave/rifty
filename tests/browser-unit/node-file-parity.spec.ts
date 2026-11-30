@@ -1,11 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import * as nodeFile from './fixtures/node-file-programs.ts';
 import {
   type NodeFileProgram,
-  builtinPrograms,
-  coiBuiltinPrograms,
-  entryPrograms,
-  fatalPrograms,
   nodeFileDump,
   nodeFileExpected,
   nodeFileNormalized,
@@ -13,11 +10,7 @@ import {
   nodeFileVerdict,
   runNodeFileOracle,
 } from './fixtures/node-file-programs.ts';
-import {
-  stackHookFatalPrograms,
-  stackHookPrograms,
-  stackHookRealmPrograms,
-} from './fixtures/stack-hook-programs.ts';
+import * as stackHook from './fixtures/stack-hook-programs.ts';
 
 // ADR-0571 acceptance carrier, COI Workbench host (kernel
 // child): each program in its own project dir `nf/<name>`. The shell has no
@@ -26,13 +19,34 @@ import {
 // line. Normalization: `nodeFileExpected`. no-COI twin:
 // tests/no-coi/node-file-parity.spec.ts.
 
-// Three tests, each its own page and owner. Measured: 134 programs on one page, the last 14
-// `WebAssembly.Instance(): Out of memory` (PR #494 CI, `97f7ceffe`); split into pages, green. On one
-// dev machine (27 GB) one page for both of main's lists ran out, and main's list alone (PR #487).
-// Cause not established: backlog kernel/coi-page-wasm-out-of-memory-after-many-children.
-const programs = [...entryPrograms, ...builtinPrograms];
-const fatalRows = [...coiBuiltinPrograms, ...fatalPrograms];
-const stackPrograms = [...stackHookPrograms, ...stackHookFatalPrograms, ...stackHookRealmPrograms];
+// One list, in pages of at most `PAGE_PROGRAMS`, each page its own test, browser page and owner: one
+// page for the list runs out of Wasm memory (cause not established, backlog
+// kernel/coi-page-wasm-out-of-memory-after-many-children). Earliest failing program seen: the 105th of
+// a page (main `59b6399e6`, 119 programs); pages of 67 and 68 were green (PR #494).
+const PAGE_PROGRAMS = 60;
+const programs: readonly NodeFileProgram[] = [
+  ...nodeFile.entryPrograms,
+  ...nodeFile.builtinPrograms,
+  ...nodeFile.coiBuiltinPrograms,
+  ...nodeFile.fatalPrograms,
+  ...stackHook.stackHookPrograms,
+  ...stackHook.stackHookFatalPrograms,
+  ...stackHook.stackHookRealmPrograms,
+];
+const pages: (readonly NodeFileProgram[])[] = [];
+for (let at = 0; at < programs.length; at += PAGE_PROGRAMS)
+  pages.push(programs.slice(at, at + PAGE_PROGRAMS));
+
+test('the pages hold every program of the fixtures, once (COI Workbench)', () => {
+  const names = (list: readonly NodeFileProgram[]) => list.map((program) => program.name);
+  const fixtures = [...Object.values(nodeFile), ...Object.values(stackHook)]
+    .filter((value): value is readonly NodeFileProgram[] => Array.isArray(value))
+    .flat();
+  expect(names(pages.flat()).sort()).toEqual(names(fixtures).sort());
+  expect(new Set(names(fixtures)).size).toBe(fixtures.length);
+  expect(Math.max(...pages.map((page) => page.length))).toBeLessThanOrEqual(PAGE_PROGRAMS);
+});
+
 const RUNNER = `const { spawn } = require('node:child_process');
 const [dir, ...rest] = process.argv.slice(2);
 // \`--nf-witness=<file>\`: read back after the child closed (\`NodeFileProgram.witness\`).
@@ -122,10 +136,9 @@ function carrier(title: string, workspaceId: string, programs: readonly NodeFile
 }
 
 const dump: unknown[] = [];
-carrier('node <file> matches Node (COI Workbench)', 'bu-node-file-parity', programs);
-carrier('node <file> fatal rows match Node (COI Workbench)', 'bu-node-file-fatal', fatalRows);
-carrier(
-  'node <file> stack rows match Node (COI Workbench, ADR-0581)',
-  'bu-node-file-stack',
-  stackPrograms,
-);
+for (const [index, list] of pages.entries())
+  carrier(
+    `node <file> matches Node (COI Workbench, page ${index + 1} of ${pages.length})`,
+    `bu-node-file-parity-${index + 1}`,
+    list,
+  );
