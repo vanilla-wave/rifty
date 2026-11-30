@@ -23,7 +23,6 @@ export {
   fatalReportText,
   installNodeFatalReport,
   fatalStatusAfterReport,
-  isRiftyProcessExit,
   readNodeProcessTerminal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';

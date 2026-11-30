@@ -436,8 +436,9 @@ export function dispatchUncaughtException(
   error: unknown,
   origin: UncaughtOrigin,
   target?: unknown,
+  guestValue = false,
 ): LifecycleDispatch {
-  if (isRiftyProcessExit(error)) return { kind: 'exited', signal: error };
+  if (!guestValue && isRiftyProcessExit(error)) return { kind: 'exited', signal: error };
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
   if (alreadyDead(active.exit)) return HANDLED;

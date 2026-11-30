@@ -44,6 +44,7 @@ import {
   exiting,
   onlyIdleIterators,
   pushEmitsData,
+  readableListening,
   touch,
 } from './once-exiting.ts';
 import { createAsyncIterator } from './readable-async-iterator.ts';
@@ -477,7 +478,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       if (emitted) {
         // Node's `emittedReadable`: the one a listener scheduled is this.
         this.readableScheduled = false;
-        if (this.listenerCount('readable') === 0) this.emitBuffered();
+        if (!readableListening(this as unknown as Readable)) this.emitBuffered();
       }
       if (state.flowing) this.scheduleFlow();
       else if (!emitted && this.listenerCount('readable') > 0) this.scheduleReadable();
@@ -677,7 +678,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (exiting()) {
       const stream = this as unknown as Readable;
       if (!resumed && !state.ended && pushEmitsData(stream)) this.emitBuffered();
-      if (tickRefused() || onlyIdleIterators(stream)) return;
+      if (tickRefused() || onlyIdleIterators(stream) || readableListening(stream)) return;
     }
     if (state.flowScheduled) return;
     state.flowScheduled = true;

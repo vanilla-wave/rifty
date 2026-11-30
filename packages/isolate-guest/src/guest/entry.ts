@@ -28,7 +28,6 @@ import {
   installWebAssemblyHold,
   invalidArgTypeMessage,
   isNodeProcessExiting,
-  isRiftyProcessExit,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
   setFileBackedBlobScope,
@@ -291,7 +290,11 @@ let quiet = false;
 /** Whether the runtime took an uncaught error; its own throw there is no claim: the run still fails. */
 function claimedUncaught(error: unknown): boolean {
   try {
-    return handleRealmUncaughtError(error);
+    // Past the drain a value thrown with no terminal is the guest's own, exit-shaped or not.
+    return handleRealmUncaughtError(
+      error,
+      phase === 'natural' && readNodeProcessTerminal(riftyProcess) === null,
+    );
   } catch {
     return false;
   }
@@ -344,10 +347,7 @@ function runToExit(launch: () => Promise<void>): Promise<number | typeof NATURAL
                 resolve(NATURAL_EXIT);
               } catch (caught) {
                 // Node: an uncaught exception; a handled one ends the process with no drain.
-                // An exit-shaped value with no terminal is the guest's own.
-                const forged =
-                  readNodeProcessTerminal(riftyProcess) === null && isRiftyProcessExit(caught);
-                const signal = !forged && claimedUncaught(caught) ? endNaturally() : caught;
+                const signal = claimedUncaught(caught) ? endNaturally() : caught;
                 phase = 'ended';
                 resolve(settle(signal));
               }
