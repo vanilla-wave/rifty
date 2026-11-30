@@ -1,0 +1,16 @@
+compute K=1: wall median 2444 ms (max 2444), cpu median 2486 ms
+compute K=4: wall median 2415 ms (max 2422), cpu median 2454 ms
+compute K=8: wall median 2560 ms (max 2573), cpu median 2590 ms
+compute K=16: wall median 2722 ms (max 2924), cpu median 2699 ms
+copy K=1: wall median 163 ms (max 163), cpu median 166 ms
+copy K=4: wall median 275 ms (max 277), cpu median 279 ms
+copy K=8: wall median 430 ms (max 441), cpu median 436 ms
+copy K=16: wall median 777 ms (max 795), cpu median 780 ms
+busy 0: 117 MiB in 115 ms (≤, includes child's first write), 88 MiB back 58 ms
+busy 0: 117 MiB in 129 ms (≤, includes child's first write), 88 MiB back 58 ms
+busy 0: 117 MiB in 134 ms (≤, includes child's first write), 88 MiB back 63 ms
+busy 150: 117 MiB in 598 ms (≤, includes child's first write), 88 MiB back 229 ms
+label calib
+before:  13:39:26 up 14:05,  1 user,  load average: 5.71, 7.08, 7.26
+after:   13:39:45 up 14:06,  1 user,  load average: 6.82, 7.24, 7.31
+wall 18.8485 s; own CPU 4.89 cores avg; rest of machine 5.29 cores avg

@@ -1,0 +1,17 @@
+compute K=1: wall median 2434 ms (max 2434), cpu median 2441 ms
+compute K=4: wall median 2390 ms (max 2399), cpu median 2450 ms
+compute K=8: wall median 2436 ms (max 2445), cpu median 2511 ms
+compute K=16: wall median 2569 ms (max 2667), cpu median 2627 ms
+copy K=1: wall median 153 ms (max 153), cpu median 157 ms
+copy K=4: wall median 236 ms (max 237), cpu median 243 ms
+copy K=8: wall median 382 ms (max 418), cpu median 398 ms
+copy K=16: wall median 754 ms (max 778), cpu median 775 ms
+busy 0: 117 MiB in 105 ms (≤, includes child's first write), 88 MiB back 47 ms
+busy 0: 117 MiB in 109 ms (≤, includes child's first write), 88 MiB back 46 ms
+busy 0: 117 MiB in 108 ms (≤, includes child's first write), 88 MiB back 55 ms
+busy 150: 117 MiB in 397 ms (≤, includes child's first write), 88 MiB back 200 ms
+per vCPU compute ms (cpu 0..19): 878 879 890 897 898 895 904 901 898 900 889 895 902 918 920 925 932 921 899 895 
+label calib2
+before:  16:40:06 up 17:03,  1 user,  load average: 2.95, 4.24, 4.61
+after:   16:40:43 up 17:03,  1 user,  load average: 4.35, 4.50, 4.69
+wall 36.7023 s; own CPU 2.75 cores avg; rest of machine 2.23 cores avg
