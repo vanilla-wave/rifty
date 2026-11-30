@@ -227,6 +227,17 @@ export const CORPUS: readonly Row[] = [
     label: 'reject-caught-exit-code-then-gc',
     code: `(async () => { throw new Error('rej') })().catch((e) => { console.error(e.message); process.exitCode = 1 }); ${GC_CHURN}`,
   },
+  // A guest's throwing `Function.prototype.bind`: the keepalive state is made at load (PR #485),
+  // so neither the eval's own ref nor a timer's reads it (was exit 1 at `keepaliveState`). Through
+  // `process.stdout.write`: Node's `console.log` drops its line with `bind` replaced, rifty's prints it.
+  {
+    label: 'bind-thrower-then-log',
+    code: "Function.prototype.bind = function () { throw new Error('b') }; process.stdout.write('1\\n')",
+  },
+  {
+    label: 'bind-thrower-then-timer',
+    code: "Function.prototype.bind = function () { throw new Error('b') }; setTimeout(() => process.stdout.write('2\\n'), 1)",
+  },
   {
     // Exit 0 in 160/160 runs, 16 concurrent under load: the run's status is fixed before the report arrives.
     label: 'reject-in-exit-listener',

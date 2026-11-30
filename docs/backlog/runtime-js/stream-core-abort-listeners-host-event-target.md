@@ -591,7 +591,7 @@ isolate globals); it does not decide (D) on browser hosts.
 Three rows of guest-visible differences that (D) would make Node's, measured on Workbench and SDK
 (Chromium 148) as node-file programs: `event-target-listener-added-during-dispatch`,
 `event-target-dispatch-recursion`, `abort-signal-structured-clone`. Pinned in the spec until 2026-11-30,
-withdrawn: the COI page is at its Wasm memory limit (owner item filed with PR #494); programs, rifty's
+withdrawn: the COI page is at its Wasm memory limit (`docs/backlog/kernel/coi-page-wasm-out-of-memory-after-many-children.md`); programs, rifty's
 and Node's lines in `epics/node-streams-as-in-node/reference/abort-listeners/results/withdrawn-pins.json`.
 No test guards them now; the unit that implements the user's choice brings its own.
 

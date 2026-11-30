@@ -7,7 +7,8 @@ not recorded in `out/`). Rerun the same day at the same commit, all steps below
 (`out/rerun-env.txt`: `ebaf4945c`, node v24.16.0, Darwin arm64; `out/rerun-*`): same verdicts.
 The guest reports `v24.0.0`. Scripts were reformatted for `biome check` between the two runs
 (`node:` prefixes, optional chaining, `biome-ignore` on `delete`); `out/rerun-*` come from the
-kept scripts, the other `out/*` from the research run. Evidence for
+kept scripts, the other `out/*` from the research run. The async-WebAssembly results below predate
+PR #485's hold. Evidence for
 `docs/backlog/distribution/isolate-host-async-wasm-compile-run-ends-early.md` and
 `docs/backlog/distribution/isolate-host-pdf-text-extraction.md`.
 
