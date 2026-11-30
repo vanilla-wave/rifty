@@ -76,10 +76,10 @@ iterator — × 9 acts × sync / microtask / `await` × natural / explicit exit)
 | stream | 1276 | 625 | 933 | 0 | 1026 | 0 | 250 |
 | attached | 900 | 604 | 703 of 840 | 68 | 900 | 0 | 0 |
 | resumed | 72 | 28 | 28 | 20 | 72 | 0 | 0 |
-| finished | 120 | 42 | 36 | 42 | 106 | 0 | 14 |
+| finished | 120 | 42 | 36 | 42 | 98 | 0 | 22 |
 | thrown | 968 | 383 | 661 | 56 | 689 | 32 | 279 |
 | exitThrow | 120 | 48 | 120 | 0 | 120 | 0 | 0 |
-| all | 6302 | 3363 | 5005 of 6242 | 186 | 5437 | 32 | 865 |
+| all | 6302 | 3363 | 5005 of 6242 | 186 | 5429 | 32 | 873 |
 
 The 32 are isolated-vm's copy of a rejection's reason running a guest's getter at exit (`thrown:exitReject/*`, `thrown:exitAwaitReject/*` ×
 `trapped`, `accessor`, `classGetter`, `messageToString`; `distribution/isolate-host-rejection-reason-copy`), declared.
@@ -103,9 +103,9 @@ Before the round the guard saw nothing of this: on `cac356d64`, against `main` `
 `settled`, 1229 = Node and 531 per-sink blockers (395 `task`, 136 `poison / terminal`).
 
 Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
-`#<process>`), and a `task` cell repeats one API across 12 places. 865 cells differ from Node at head, each pinned exactly
-with an owner (`exit-differential.test.ts`); 764 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 279,
-`beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 250, `finished:*` 14 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
+`#<process>`), and a `task` cell repeats one API across 12 places. 873 cells differ from Node at head, each pinned exactly
+with an owner (`exit-differential.test.ts`); 772 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 279,
+`beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 250, `finished:*` 22 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
 `read()` emits no `'data'`, no `'close'` after `'end'`, …).
 
 Earlier rounds: 452 cells `main` 266, head 350 (round 3); 632 cells `main` 364, head 512 (round 4) — 0 blockers each, inside

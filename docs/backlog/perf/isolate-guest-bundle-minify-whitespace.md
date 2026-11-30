@@ -31,6 +31,8 @@ already, `host-async-hold.ts` masks its wrappers' `toString`) and `rifty-isolate
 (one frame `138420:16` → `772:6687`, function not recorded), so a runtime frame in `err.stack` or a worker report is harder to read.
 `minify` is not a candidate as is: it renames functions and classes guests see (`Dr [NotImplementedError]`).
 
+Since PR #486 round 8 the build empties esbuild's `// <module path>` lines (16 KB): the text has over 15 KB before the 9 MiB floor, the names 3–4.
+
 Floor and names (2026-11-30, PR #486 on `main` `1368f9c92`): the floor is a step, not the text alone. V8 keeps the bundle's
 top-level names captured by a closure in one hash table; past a power of two its compile costs +67 KB (`used_heap_size`
 1 963 → 2 030 KB on `main` with 65–68 more such names; 20 000 bytes of text change nothing, 40 000 do), and `runCode` then

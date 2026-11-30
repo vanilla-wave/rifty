@@ -6839,6 +6839,23 @@
     },
     "main": "differs"
   },
+  "finished:sync:argument/emitter [e]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:sync:argument/emitter [file]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
   "finished:sync:callback/number [e]": {
     "observed": {
       "stdout": "returned\n",
@@ -6856,6 +6873,23 @@
     },
     "main": "same"
   },
+  "finished:microtask:argument/emitter [e]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:microtask:argument/emitter [file]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
   "finished:microtask:callback/number [e]": {
     "observed": {
       "stdout": "returned\n",
@@ -6865,6 +6899,23 @@
     "main": "same"
   },
   "finished:microtask:callback/number [file]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "finished:await:argument/emitter [e]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:await:argument/emitter [file]": {
     "observed": {
       "stdout": "returned\n",
       "stderr": "",
@@ -6935,6 +6986,23 @@
   "finished:top:duplex/close [file]": {
     "observed": {
       "stdout": "CB null\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "finished:top:argument/emitter [e]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:top:argument/emitter [file]": {
+    "observed": {
+      "stdout": "returned\n",
       "stderr": "",
       "exitCode": 0,
       "files": {}

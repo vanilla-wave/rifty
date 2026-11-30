@@ -37,8 +37,8 @@ Acceptance:
   measurement and its cause in that file, and publishes the breakdown of the growth; the cap is not a
   stop condition (map §Open questions, the caps).
 
-Rows found by PR #486 rounds 7 and 8 (2026-11-30, Node v24.16.0, isolate, `main` the same): `stream.finished(stream, 5)` is accepted (Node
-`ERR_INVALID_ARG_TYPE`), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Emulation to drop with
+Rows found by PR #486 rounds 7 and 8 (2026-11-30, Node v24.16.0, isolate, `main` the same): `stream.finished(stream, 5)` and `stream.finished(new EventEmitter(), cb)` are accepted
+(Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Emulation to drop with
 this unit: `packages/io/src/streams/node-flowing.ts`, `once-exiting.ts`.
 
 zlib unit 3 starts after this unit.
