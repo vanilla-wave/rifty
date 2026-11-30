@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: Isolate host — a guest Error.prepareStackTrace runs at another moment of a fatal than in Node, so a status it sets can differ
 created: 2026-11-30
-why: "Node formats an uncaught error's stack once, inside its report, after the 'exit' listeners, and reads the status after it; the isolate host's `-e` path and its rejection path have the hook's effect earlier or not at all, so an `exitCode` or `exit()` in the hook gives 1 where Node gives the hook's value (or prints a report Node does not)."
+why: "With an `Error.prepareStackTrace` that sets the status, exits or throws, 18 of 40 measured cells differ from Node: the status (`-e`, rejections) or the report (an `exit(6)` hook in a file, a throwing hook at a rejection, `-e` brackets). When each side runs the hook is not proven."
 sources: [docs/public/compat/isolate-host.md, docs/backlog/distribution/reference/isolate-host-exit-differential.md]
 code: [packages/isolate-guest/src/guest/entry.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts]
 ---
@@ -25,8 +25,8 @@ the round; the cells left (each pinned exactly; `main` the same in all but the t
 
 \* `main` exits 1 there.
 
-Cause read, not proven: the `-e` projection and isolated-vm's copy of a rejection's reason read `.stack` before
-`beginFatal` writes 1. Nothing waits on it. Owner: runtime-js (process lifecycle). Trigger: a program whose
+Cause of rows 1–2 read, not proven: something formats the stack before `beginFatal` (`process-lifecycle-events.ts`) writes 1 —
+the report of an `-e` entry, isolated-vm's copy of a rejection's reason. Rows 3–5: cause not read. Nothing waits on it. Owner: runtime-js (process lifecycle). Trigger: a program whose
 `prepareStackTrace` sets the status, or the next change to the fatal report.
 
 Dedup 2026-11-30: `docs/backlog` for `prepareStackTrace` (`isolate-error-stack-runtime-frames`: frames;
