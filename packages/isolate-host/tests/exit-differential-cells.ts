@@ -438,6 +438,9 @@ const ATTACHED: Readonly<Record<string, string>> = {
     "r.pipe(new stream.Writable({ write(c, e, cb) { console.log('W', String(c)); process.exitCode = 4; cb() } })); r.prependListener('readable', f);",
   iterator: `const it = r[Symbol.asyncIterator](); it.next(); ${DATA}`,
   iteratorRemoved: `const it = r[Symbol.asyncIterator](); it.next(); ${DATA} r.removeAllListeners('readable');`,
+  iteratorReturned: `const it = r.iterator({ destroyOnReturn: false }); it.next(); it.return(); ${DATA}`,
+  iteratorLogged: `const it = r[Symbol.asyncIterator](); it.next().then((v) => console.log('it', String(v.value))); ${DATA} r.removeAllListeners('readable');`,
+  readableOnly: "r.on('readable', f);",
   iteratorIdle: `const it = r[Symbol.asyncIterator](); ${DATA}`,
   none: DATA,
 };
@@ -449,6 +452,9 @@ const ATTACHED_ACTS: Readonly<Record<string, string>> = {
   removeAllPush: "r.removeAllListeners('readable'); r.push('y');",
   removeAllNoName: "r.removeAllListeners(); r.push('y');",
   prependPush: "r.prependListener('readable', f); r.push('y');",
+  resumePush: "r.resume(); r.push('y');",
+  offDataResumePush:
+    "r.off('readable', f); r.on('data', (x) => { console.log('e', String(x)); process.exitCode = 3 }); r.resume(); r.push('y');",
   pauseResumePush: "r.pause(); r.resume(); r.push('y');",
   resumeEvent: "r.on('resume', () => { console.log('res'); process.exitCode = 9 }); r.resume();",
 };

@@ -85,8 +85,8 @@ interface ReadableInitializationTarget {
 
 /** A listener joins the idle iterators' own, whose `'data'` rifty already flows for. */
 const listensBesideIdle = (stream: ReadableInitializationTarget): boolean =>
-  stream._readableState.idleIterators > 0 &&
-  stream.listenerCount('data') >= stream._readableState.idleIterators;
+  stream._readableState.node.idle > 0 &&
+  stream.listenerCount('data') >= stream._readableState.node.idle;
 
 function handleReadableNewListener(
   this: ReadableInitializationTarget,
@@ -97,12 +97,12 @@ function handleReadableNewListener(
     this._readableState.flowing = true;
     this.scheduleFlow(true);
   } else if (event === 'data' && this._readableState.flowing && listensBesideIdle(this)) {
-    touch(this._readableState);
+    touch(this._readableState.node, this._readableState);
   } else if (event === 'readable' && !this._readableState.endEmitted) {
-    const told = this._readableState.eofTold;
+    const told = this._readableState.node.eofTold;
     deferTick(() => {
       const state = this._readableState;
-      if (state.destroyed || state.endEmitted || state.eofTold !== told) return;
+      if (state.destroyed || state.endEmitted || state.node.eofTold !== told) return;
       if (state.buffer.length > 0 || state.ended) this.scheduleReadable();
       if (!state.ended) this.maybeRead();
     });
@@ -125,12 +125,8 @@ export function initializeReadable(receiver: Readable, options: ReadableOptions 
     errored: null,
     disturbed: false,
     flowScheduled: false,
-    sync: true,
-    iterators: 0,
-    idleIterators: 0,
-    eofTold: false,
-    node: nodeFlow.create(),
-  };
+  } as unknown as ReadableState;
+  nodeFlow.create(target._readableState);
   target.readMoreScheduled = false;
   target.readableScheduled = false;
   target.endScheduled = false;

@@ -46,7 +46,7 @@ function prefinish(this: Transform): void {
 
 function initializeTransform(receiver: Transform, opts: TransformOptions = {}): void {
   // Node: a Transform has done what the first `_read` would.
-  receiver._readableState.sync = false;
+  receiver._readableState.node.sync = false;
   if (typeof opts.transform === 'function') receiver._transform = opts.transform;
   if (typeof opts.flush === 'function') receiver._flush = opts.flush;
   receiver.on('prefinish', prefinish);

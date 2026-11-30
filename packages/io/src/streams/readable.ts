@@ -85,14 +85,8 @@ export interface ReadableState {
   endEmitted: boolean;
   /** Re-entrancy guard for `_read`. */
   reading: boolean;
-  /** Node's `kSync`: no `_read` has returned yet, or one is running (`once-exiting.ts`). */
-  sync: boolean;
-  /** Async iterators asked for a chunk (Node's read with `read()`), and those not asked yet. */
-  iterators: number;
-  idleIterators: number;
-  /** `'readable'` came inside `push(null)`: the tick of a listener added before adds none. */
-  eofTold: boolean;
-  node: NodeFlow;
+  /** Node's own flags, not enumerable (`node-flowing.ts`). */
+  readonly node: NodeFlow;
   /** Set by `destroy(err)`. */
   destroyed: boolean;
   /** Error from `destroy(err)` if any. */
@@ -481,7 +475,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
         this.readableScheduled = false;
         if (state.node.flowing === true) this.emitBuffered();
         // Node's async iterator reads in its own promise job, which emits `'data'` too.
-        else if (state.iterators > 0) queueMicrotask(() => this.emitBuffered());
+        else if (state.node.iterators > 0) queueMicrotask(() => this.emitBuffered());
       }
       if (state.flowing) this.scheduleFlow();
       else if (!emitted && this.listenerCount('readable') > 0) this.scheduleReadable();
@@ -519,7 +513,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     state.buffer.push(admitted);
     state.length += state.objectMode ? 1 : chunkSize(admitted);
     if (wasReading) this.scheduleReadMore();
-    touch(state);
+    touch(state.node, state);
     if (state.flowing) {
       this.scheduleFlow();
     } else if (this.listenerCount('readable') > 0) {
@@ -610,13 +604,13 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (!force && !needsReadableData(state)) return;
     const size = hint ?? state.highWaterMark;
     state.reading = true;
-    state.sync = true;
+    state.node.sync = true;
     try {
       this._read(size);
     } catch (error) {
       this.destroy(error as Error);
     }
-    state.sync = onlyIdleIterators(this as unknown as Readable);
+    state.node.sync = onlyIdleIterators(this as unknown as Readable);
   }
 
   private scheduleReadMore(): void {
@@ -677,7 +671,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
    */
   private scheduleFlow(resumed = false): void {
     const state = this._readableState;
-    if (resumed && !onlyIdleIterators(this as unknown as Readable)) touch(state);
+    if (resumed && !onlyIdleIterators(this as unknown as Readable)) touch(state.node, state);
     if (exiting()) {
       const stream = this as unknown as Readable;
       if (!resumed && !state.ended && pushEmitsData(stream)) this.emitBuffered();
@@ -687,7 +681,6 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     state.flowScheduled = true;
     queueMicrotask(() => {
       state.flowScheduled = false;
-      nodeFlow.tick(this as unknown as Readable);
       this.flow();
     });
   }
@@ -710,7 +703,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
 
   private flow(): void {
     const state = this._readableState;
-    if (loopStopped() && state.iterators === 0 && state.node.flowing !== true) return;
+    if (loopStopped() && state.node.iterators === 0 && state.node.flowing !== true) return;
     this.emitBuffered();
     this.finishIfDone();
     if (state.flowing && autoRefillEligible(state) && !state.reading) {
@@ -730,10 +723,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     nodeFlow.resume(this as unknown as Readable);
     if (state.flowing === true) return this;
     state.flowing = true;
-    if (!tickRefused()) {
-      state.node.owed = false;
-      this.emit('resume');
-    }
+    nodeFlow.resumed(this as unknown as Readable);
     this.scheduleFlow(true);
     return this;
   }

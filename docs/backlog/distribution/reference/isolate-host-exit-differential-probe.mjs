@@ -7,6 +7,7 @@
  *
  *   node --no-node-snapshot isolate-host-exit-differential-probe.mjs run <dist> > <out.jsonl>
  *   node isolate-host-exit-differential-probe.mjs compare <main.jsonl> <head.jsonl>
+ *   node --no-node-snapshot isolate-host-exit-differential-probe.mjs before <main dist> > packages/isolate-host/tests/streams-before-exit-main.json
  *
  * `compare` prints the table (Markdown) and the summary: a sink of a cell where
  * main = Node ≠ head is a blocker.
@@ -32,6 +33,26 @@ if (mode === 'run') {
           rifty: await runRifty(api, code, lane, fullStderr),
         }),
       );
+  process.exit(0);
+}
+
+if (mode === 'before') {
+  const { runBeforeExit } = await import(
+    '../../../../packages/isolate-host/tests/streams-before-exit.ts'
+  );
+  const api = await import(pathToFileURL(join(resolve(a), 'index.js')).href);
+  const column = await runBeforeExit(api);
+  console.log(
+    JSON.stringify(
+      Object.fromEntries(
+        Object.keys(column)
+          .sort()
+          .map((id) => [id, column[id]]),
+      ),
+      null,
+      1,
+    ),
+  );
   process.exit(0);
 }
 
