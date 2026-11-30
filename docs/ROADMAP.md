@@ -214,7 +214,7 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   layer first or not, after the Linux x64 cost table, branch `t3/isolate-linux-x64-cost-table`); D —
   not a priority, behind host functions (`epics/isolate-host-agent-tools` goal Decisions; hypotheses:
   `distribution/reference/isolate-host-agent-tools-hypotheses.md`); the red `process/exit-lifecycle-child` — «ок», to the other manager's track
-  (`toolchain-build/parity-runner-drain-cap-reds-under-load`). Not in an item:
+  (fixed in PR #502). Not in an item:
   - on «Файл требований от 28.11 про границу воркеров. На эту машину он не попал — приложи в чат.
     Разберу в записи backlog, порядок работ не меняю.» — «кажется он не слабо относится к нашим
     будущим целям. Обсудим заново, если будут вопросы». The file has still not reached this

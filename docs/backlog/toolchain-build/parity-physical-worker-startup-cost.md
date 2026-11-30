@@ -4,7 +4,7 @@ status: draft
 title: A physical parity child pays 0.7–1.7 s of harness Worker startup, most of its run in the two cases measured
 created: 2026-11-29
 why: The two physical-worker cases measured (`process/exit-lifecycle-child`, `worker_threads/exec-argv-startup`) spend most of their run loading the harness kernel worker through `--import tsx` — wall time of every lane run that includes them.
-sources: [docs/backlog/toolchain-build/parity-runner-drain-cap-reds-under-load.md]
+sources: [https://github.com/vanilla-wave/rifty/pull/502]
 code: [tools/node-parity-runner/src/run-in-rifty.ts, tools/node-parity-runner/src/worker-env-kernel-worker.ts]
 ---
 

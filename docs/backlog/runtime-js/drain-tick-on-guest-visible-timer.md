@@ -4,7 +4,7 @@ status: draft
 title: The keepalive drain may poll through rifty's guest-visible ref-counted setTimeout instead of the host timer ADR-0152 §5 names, so a guest's numeric clearTimeout sweep can cancel it
 created: 2026-11-29
 why: Where the drain tick is a rifty `Timeout`, a program that clears timers by number stops the drain from ever settling or reaching its loud cap (observed on a Node host; the browser kernel child's order is inferred from code, not observed).
-sources: [docs/adr/runtime-js/0152-child-realm-event-loop-drain-loud-fail-exit-contract.md, docs/backlog/runtime-js/timeout-state-not-node.md, docs/backlog/toolchain-build/parity-runner-drain-cap-reds-under-load.md]
+sources: [docs/adr/runtime-js/0152-child-realm-event-loop-drain-loud-fail-exit-contract.md, docs/backlog/runtime-js/timeout-state-not-node.md, https://github.com/vanilla-wave/rifty/pull/502]
 code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/workbench/src/workers/kernel-worker-entry.ts]
 ---
 

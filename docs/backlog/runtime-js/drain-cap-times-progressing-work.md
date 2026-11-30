@@ -4,7 +4,7 @@ status: draft
 title: Should the 30 s drain cap tell a finite wait from a loop that never drains?
 created: 2026-11-29
 why: The cap counts from drain start, so a run-to-completion child whose only pending work is one finite 45 s `setTimeout` is killed as a "hang" at 30 s, where Node runs it to its natural exit.
-sources: [docs/adr/runtime-js/0152-child-realm-event-loop-drain-loud-fail-exit-contract.md, docs/public/compat/process.md, docs/backlog/toolchain-build/parity-runner-drain-cap-reds-under-load.md]
+sources: [docs/adr/runtime-js/0152-child-realm-event-loop-drain-loud-fail-exit-contract.md, docs/public/compat/process.md, https://github.com/vanilla-wave/rifty/pull/502]
 code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/kernel/src/worker-entry.ts, packages/workbench/src/workers/node-entry-bootstrap.ts]
 ---
 
@@ -34,7 +34,7 @@ Who runs under the 30 s default today (code reading):
   (`no-coi-child-worker.ts:67`; whether its 30 s or 600 s drain decides first was not checked).
   Plus any `serve:false` kernel child of `kernel-worker-entry.ts` (drain hook `() => awaitDrain()`).
 
-A rule derived in the parity-runner diagnosis (`toolchain-build/parity-runner-drain-cap-reds-under-load`,
+A rule derived in the parity-runner diagnosis (PR #502,
 not adopted): the cap fires only on a stuck loop. That means refs > 0, nothing self-ending pending
 (a ref'd one-shot timeout or immediate, a live child), and no ref/unref event, consecutively for
 the cap's length. A finite wait would then pass, while a do-nothing refed `setInterval` is still
