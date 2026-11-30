@@ -3,9 +3,21 @@
 import { expect, it } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
-import { replacedBind, replacedBindNode } from './io-turn-replaced-bind-program.ts';
+import {
+  replacedBind,
+  replacedBindNode,
+  replacedMapSet,
+  replacedMapSetNode,
+} from './io-turn-replaced-bind-program.ts';
 
-it('declared: a throwing guest bind while an fs call schedules its turn', async () => {
+it('a throwing guest bind while an fs call schedules its turn: the callback reads the file', async () => {
   expect(await runInNode(replacedBind)).toBe(replacedBindNode);
-  expect(await runInRifty(replacedBind)).toBe('cb bind replaced\n');
+  // The in-process runner emits no 'exit'.
+  expect(await runInRifty(replacedBind)).toBe('cb abc\n');
+}, 30_000);
+
+// The fault row of PR #472's `ioTurn` fix: a throw while the turn is scheduled (no end step left).
+it('declared: a throwing guest Map.prototype.set while an fs call schedules its turn', async () => {
+  expect(await runInNode(replacedMapSet)).toBe(replacedMapSetNode);
+  expect(await runInRifty(replacedMapSet)).toBe('cb set replaced\n');
 }, 30_000);
