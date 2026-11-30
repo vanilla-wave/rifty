@@ -68,6 +68,13 @@ replaced by a throwing function until an fs call completes, the sync-RPC ring st
 writeRequest while a previous request is being handled`) and the run exits 1; seen on PR #494, whose diff
 with main over `kernel`, `workbench` and `runtime-js/src/ipc` is empty (not run on main).
 
+`nextTick` (read from `packages/isolate-host/tests/abort-event-target.test.ts`, `INTRINSICS_DECLARED`,
+2026-11-30; isolate, not rerun here): the runtime's `nextTick` pushes to a live array, so with
+`Array.prototype.push` replaced by a throwing function an object listener's promise (Node's `addCatch`)
+reaches it — parity case `abort-intrinsics.cjs`, rows `EventTarget add/dispatch/remove` (`throw Error:
+poisoned push`) and `log`; Node is unaffected. Also behind those two rows: the first class above
+(`Promise.prototype.then` over a live `Function.prototype.call`).
+
 Decode path (PR #462 review n3, 2026-11-26): `string_decoder` captures its own intrinsics
 (PR #462: view getters, `Reflect.apply`, the encoding table, `toLowerCase` in `normalizeEncoding`),
 but the strings come from `@riftydev/io`'s codec through live ones (on `main` too): a guest's

@@ -24,7 +24,7 @@ Probes in `reference/` (each README holds its command, results and «not verifie
    gbk, gb18030 from @exodus/bytes 1.16.0; the five ICU-only a named gap
    (`distribution/isolate-guest-textdecoder-icu-only-encodings`); I2 closed with a declared exception (below).
 
-Delivered elsewhere: `distribution/isolate-stream-core-abort-controller` — goal
+Delivered elsewhere (landed, PRs #472, #494): `distribution/isolate-stream-core-abort-controller` — goal
 `node-streams-as-in-node` unit 7 (`docs/backlog/epics/node-streams-as-in-node/map.md`, on main since
 PR #450; manager decision 2026-11-25): Node's `abort_controller.js` + `event_target.js` + `webidl.js` in the isolate as guest
 globals (`AbortController`, `AbortSignal`, `EventTarget`, `Event`, `CustomEvent`); its acceptance

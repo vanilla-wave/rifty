@@ -9,6 +9,30 @@ sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-
 code: [packages/runtime-js/src/builtins/fs.ts, packages/isolate-guest/src/guest/node-event-target/bindings.ts, packages/isolate-guest/src/guest/web-shim.ts, packages/isolate-guest/src/guest/entry.ts, packages/runtime-js/src/builtins/events.ts, packages/io/src/node-event-target-symbols.ts, packages/isolate-host/tests/abort-event-target.test.ts, packages/isolate-host/tests/wpt-dom.test.ts]
 ---
 
+## State
+
+Delivered on main `65c9a359e` by PRs #472 (the classes, 1–5, 6–10) and #494 (5a). Kept, not deleted:
+goal `isolate-guest-web-api` I3 (`goal.md` lines 85–87) still names this file as one of its three
+carriers, `goal.md` is user-owned, and I3 is open until the other two land (`runtime-js/events-static-surface`,
+`runtime-js/signal-apis-as-node`). An exception to the store's «delete completed work»
+(`docs/backlog/README.md`), the manager's, 2026-11-30. Status stays `ready`: no status for a delivered item.
+
+Acceptance, read against main's code, tests and docs (tests not rerun but the drift check; CI green on #494's merged head `5946e68ba`). The owner column is what those tests and compat rows declare:
+
+| item | proven by | remainder → owner |
+|---|---|---|
+| 1 | `check:node-event-target-drift` (rerun: green); `third-party-manifest.json`; node-blob's `internal/webidl` | — |
+| 2 | `abort-event-target.test.ts` over `abort-cases.cjs` | `CASES_DECLARED`: the MaxListeners warning text and the three inspect rows → `runtime-js/util-surface-completions`; `signal[kTransferList]()` → the `MessageChannel` ceiling (compat `isolate-host.md`) |
+| 3 | `wpt-dom.test.ts` | — |
+| 4 | `abort-event-target.test.ts` over `abort-cases.cjs` | `CASES_DECLARED` «default reason own keys» → `distribution/isolate-guest-domexception-node-shape` |
+| 5 | the same; parity `events/once-signal` | `events.on`, statics → `runtime-js/events-static-surface`; `timers/promises` → `runtime-js/signal-apis-as-node`; `events.once` on browser hosts after an earlier `stopImmediatePropagation()` → `runtime-js/stream-core-abort-listeners-host-event-target` |
+| 5a | parity `fs/file-signal`, `fs/file-signal-live-equals-none`, `fs/no-signal-altered-globals`, isolate and `node-file-parity` rows | the declared class → `runtime-js/fs-async-op-io-rounds`; `runtime-js/host-abort-signal-proxy-brand-check`; `runtime-js/host-abort-signal-default-reason-message`; `runtime-js/fs-write-data-argument-types`; `runtime-js/fs-read-argument-errors-not-node`; `runtime-js/fs-write-file-family-fd-target`; `runtime-js/fs-trailing-slash-and-empty-paths-not-node` |
+| 6 | `abort-intrinsics.cjs` | `INTRINSICS_DECLARED`: the runtime's `Promise.prototype.then` over a live `Function.prototype.call`, its `nextTick` pushing to a live array → `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
+| 7 | `abort-event-target.test.ts` «lifecycle» | — |
+| 8 | `bundle-public-names.test.ts`; `abort-cases.cjs` rows `… name/length` | — |
+| 9 | `abort-event-target.test.ts` `m7`/`m9`/`m10` | `runtime-js/stream-core-node-sources` (8c), `runtime-js/events-static-surface` |
+| 10 | ADR-0579 §Cost | — |
+
 ## Context
 
 Unit 7 of goal `node-streams-as-in-node` (map), ADR-0575 §6; carries I3 of goal
@@ -113,8 +137,9 @@ Node. Node's globals are data properties before and after the first read (measur
    ends at its deadline with no busy worker after. → I3
 8. The runtime's bare `AbortController` references are the real class (shim live bindings, no
    renamed class in the bundle: `bundle-public-names`, `AbortController.name` row). → ADR-0579
-9. The streams goal's isolate rows `m7`/`m9`/`m10` pinned as measured (S1 above); `m9`'s three
-   rows equal Node. → I7
+9. The streams goal's isolate rows `m7`/`m9`/`m10` pinned as measured (S1 above); of `m9`'s five
+   rows three equal Node, two are declared (`pipeline(…, {signal})`, `finished(r, {signal}, cb)`: owner
+   `runtime-js/stream-core-node-sources`, 8c). → I7
 10. Cost measured and recorded: `guest.js` and gzip bytes, warm `runCode('1')` Δ by alternating
     triples, n ≥ 200 (ADR-0579 §Cost). → ADR-0579
 
