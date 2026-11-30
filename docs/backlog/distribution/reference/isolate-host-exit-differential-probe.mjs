@@ -22,8 +22,8 @@ if (mode === 'run') {
     '../../../../packages/isolate-host/tests/exit-differential-cells.ts'
   );
   const api = await import(pathToFileURL(join(resolve(a), 'index.js')).href);
-  for (const { id, code, fullStderr } of cells())
-    for (const lane of ['e', 'file'])
+  for (const { id, code, fullStderr, lanes = ['e', 'file'] } of cells())
+    for (const lane of lanes)
       console.log(
         JSON.stringify({
           id,

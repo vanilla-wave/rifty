@@ -19,6 +19,7 @@ import {
   beginNodeProcessNaturalExit,
   declareNoEsmLoader,
   fatalReportText,
+  fatalStatusAfterReport,
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
   inspect,
@@ -27,9 +28,9 @@ import {
   installWebAssemblyHold,
   invalidArgTypeMessage,
   isNodeProcessExiting,
-  readActiveProcessFatalStatus,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
+  setFileBackedBlobScope,
   terminateNodeProcess,
 } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
@@ -44,9 +45,11 @@ import { createHttp } from './egress-http.ts';
 import { createNet } from './egress-net.ts';
 import { bindNotImplemented } from './loud.ts';
 import { createBlobClasses } from './node-blob/bindings.ts';
+// Evaluated before every runtime module: the build injects it first (scripts/build-runtime.mjs).
+import { asFileBacked } from './node-blob/byte-store.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
-// Evaluated before every runtime module: the build injects it first (scripts/build-runtime.mjs).
+import { gatePlatformTasks } from './platform-tasks.ts';
 import {
   bindEventClasses,
   bridge,
@@ -237,9 +240,8 @@ function settle(caught: unknown): number {
   } catch {
     // A broken lifecycle read is a failed run, not an exit.
   }
-  writeDiagnostic(esmGapOf(caught) ?? caught);
   try {
-    return readActiveProcessFatalStatus();
+    return fatalStatusAfterReport(() => writeDiagnostic(esmGapOf(caught) ?? caught));
   } catch {
     return 1;
   }
@@ -452,6 +454,8 @@ function setUp(): void {
   installCeilingGlobals();
   // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
   installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
+  gatePlatformTasks(riftyProcess);
+  setFileBackedBlobScope(asFileBacked);
   const { webidl } = installBlobGlobals();
   // Node's EventTarget/Event/CustomEvent/AbortController/AbortSignal (ADR-0579), over the same
   // `internal/webidl` as `Blob`, as in Node.

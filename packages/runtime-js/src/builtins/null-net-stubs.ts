@@ -7,7 +7,8 @@
  * over the page fetch; TLS server/socket surface still throws — ADR-0010);
  * `node:zlib` is a real web-compression-backed subset in `./zlib.ts` (ADR-0159).
  */
-import { NotImplementedError, bytesToString, deferTick, loopStopped } from '@riftydev/io';
+import { NotImplementedError, admitPool, admitTick, bytesToString, deferTick } from '@riftydev/io';
+import { invalidCallback } from '../internal/node-received.ts';
 import { EventEmitter } from './events.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
 
@@ -213,18 +214,25 @@ function lookupLocal(hostname: string): { address: string; family: number } {
   throw new NotImplementedError(`dns.lookup('${hostname}')`);
 }
 
+const isAddress = (hostname: string): boolean => hostname === '127.0.0.1' || hostname === '::1';
+
 type DnsLookupCallback = (err: Error | null, address?: string, family?: number) => void;
 
 export const dns = {
   lookup(hostname: string, options?: unknown, cb?: DnsLookupCallback): void {
     const callback = (typeof options === 'function' ? options : cb) as DnsLookupCallback;
-    if (loopStopped()) return; // Node's lookup is a pool request
-    try {
-      const { address, family } = lookupLocal(hostname);
-      callback(null, address, family);
-    } catch (err) {
-      callback(err as Error);
-    }
+    if (typeof callback !== 'function') throw invalidCallback(callback);
+    const answer = (): void => {
+      try {
+        const { address, family } = lookupLocal(hostname);
+        callback(null, address, family);
+      } catch (err) {
+        callback(err as Error);
+      }
+    };
+    // Node: an address answers on a tick, a name asks the pool.
+    if (isAddress(hostname)) admitTick(answer);
+    else admitPool(answer);
   },
   resolve: notImpl('dns.resolve'),
   resolve4: notImpl('dns.resolve4'),
@@ -234,7 +242,12 @@ export const dns = {
       hostname: string,
       _options?: unknown,
     ): Promise<{ address: string; family: number }> {
-      return loopStopped() ? new Promise(() => {}) : lookupLocal(hostname);
+      // Node: an address resolves in the call, a name asks the pool.
+      let asked = isAddress(hostname);
+      admitPool(() => {
+        asked = true;
+      });
+      return asked ? lookupLocal(hostname) : new Promise(() => {});
     },
     resolve: notImpl('dns.promises.resolve'),
     resolve4: notImpl('dns.promises.resolve4'),

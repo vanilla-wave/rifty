@@ -116,6 +116,7 @@ export function initializeReadable(receiver: Readable, options: ReadableOptions 
     flowScheduled: false,
     sync: true,
     iterators: 0,
+    idleIterators: 0,
   };
   target.readMoreScheduled = false;
   target.readableScheduled = false;

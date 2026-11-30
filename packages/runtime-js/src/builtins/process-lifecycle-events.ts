@@ -95,6 +95,9 @@ export interface NodeProcessExitHost {
  * - `beginFatal` writes 1 before anything that can throw, so no code set earlier is the fatal's
  *   status; `fatalStatus` is `exitCode ?? 1` as its `'exit'` listeners left it, null before one.
  *   It joins the pool itself: hosts that print the report never reach `#terminate`.
+ *   The first fatal's stays: a second uncaught error finds Node's process gone (`dispatch*`).
+ * - `afterReport`: Node reads the status after its report, whose own guest code (a
+ *   `prepareStackTrace` hook) may set it; what ran since the `'exit'` listeners may not.
  */
 export class NodeProcessExit {
   readonly #host: NodeProcessExitHost;
@@ -170,6 +173,8 @@ export class NodeProcessExit {
 
   /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
   beginFatal(): void {
+    // The first one's: Node's process is gone before a second uncaught error.
+    if (this.#fatalExitCode !== null || this.#terminal !== null) return;
     this.#exiting = true;
     let claimed = false;
     try {
@@ -195,9 +200,14 @@ export class NodeProcessExit {
    */
   fatal(error: unknown): never {
     if (this.#terminal !== null) throw this.#terminal;
+    const status = this.afterReport(() => this.#host.writeStderr(fatalReportText(error)));
+    return this.#terminate(status, { cause: error });
+  }
+
+  afterReport(report: () => void): number {
     if (this.#fatalExitCode !== null) this.#host.writeExitCode(this.#fatalExitCode.value);
-    this.#host.writeStderr(fatalReportText(error));
-    return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 1), { cause: error });
+    report();
+    return toUint8ExitCode(this.#host.readExitCode() ?? 1);
   }
 
   /** A throwing `uncaughtException` listener: stderr, status 7, no `'exit'`. */
@@ -242,6 +252,7 @@ type NodeProcessExitLike = Pick<
   | 'hasExitControl'
   | 'nodeExiting'
   | 'fatalStatus'
+  | 'afterReport'
   | 'beginNatural'
   | 'terminateAsIs'
   | 'beginFatal'
@@ -356,6 +367,14 @@ export function readActiveProcessFatalStatus(): number {
   return typeof code === 'number' ? toUint8ExitCode(code) : 1;
 }
 
+/** The active process's fatal status once `report` wrote its report (Node's order). */
+export function fatalStatusAfterReport(report: () => void): number {
+  const active = lifecycleTarget(undefined);
+  if (active !== null) return active.exit.afterReport(report);
+  report();
+  return 1;
+}
+
 /**
  * Node `nextTick`'s check: the active process's own `_exiting`, read through the property
  * as Node reads it — no intrinsic a guest can replace.
@@ -394,6 +413,7 @@ export function dispatchUncaughtException(
   if (isRiftyProcessExit(error)) return { kind: 'exited', signal: error };
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
+  if (active.exit.fatalStatus !== null) return HANDLED;
   try {
     active.process.emit('uncaughtExceptionMonitor', error, origin);
     if (active.process.emit('uncaughtException', error, origin)) return HANDLED;
@@ -423,6 +443,7 @@ export function dispatchUnhandledRejection(
   if (isRiftyProcessExit(reason)) return { kind: 'exited', signal: reason };
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
+  if (active.exit.fatalStatus !== null) return HANDLED;
   try {
     if (active.process.emit('unhandledRejection', reason, promise)) return HANDLED;
   } catch (thrown) {

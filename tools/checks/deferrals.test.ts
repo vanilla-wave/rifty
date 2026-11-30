@@ -1,6 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ALLOWED, checkDeferrals, rawDeferrals, scan } from './deferrals.mjs';
+import { SITES } from './deferral-sites.mjs';
+import {
+  ALLOWED,
+  checkDeferrals,
+  checkSites,
+  rawDeferrals,
+  scan,
+  scanGates,
+} from './deferrals.mjs';
 
 describe('check:deferrals', () => {
   it('sees each raw deferral, not its mention in a comment', () => {
@@ -15,6 +23,8 @@ describe('check:deferrals', () => {
       ['Promise.resolve(value).then(cb);', 1],
       ['await null;', 1],
       ['await Promise.resolve();', 1],
+      ['Promise.resolve().finally(cb);', 1],
+      ['Promise.try(cb);', 1],
       ['// queueMicrotask(cb)', 0],
       ['/** runs in a queueMicrotask(…) */', 0],
       ['deferPool(() => cb()); await done;', 0],
@@ -32,8 +42,20 @@ describe('check:deferrals', () => {
   });
 
   it('holds on this tree, each exception with its reason', () => {
-    expect(checkDeferrals(scan(fileURLToPath(new URL('../..', import.meta.url))))).toEqual([]);
+    const repo = fileURLToPath(new URL('../..', import.meta.url));
+    expect(checkDeferrals(scan(repo))).toEqual([]);
+    expect(checkSites(scanGates(repo))).toEqual([]);
     for (const [file, , why] of ALLOWED)
       expect({ file, why: why !== '' }).toEqual({ file, why: true });
+  });
+
+  it('a gate call without its site, and a site without cells or a reason, are red', () => {
+    const site = { file: 'a.ts', site: 's', node: 'n', gates: 1, cells: { valid: 'x' } };
+    expect(checkSites(new Map([['a.ts', 1]]), [site])).toEqual([]);
+    expect(checkSites(new Map([['a.ts', 2]]), [site])).toHaveLength(1);
+    expect(checkSites(new Map([['b.ts', 1]]), [])).toHaveLength(1);
+    expect(checkSites(new Map([['a.ts', 1]]), [{ ...site, cells: {} }])).toHaveLength(1);
+    expect(checkSites(new Map(), [site])).toHaveLength(1);
+    expect(SITES.length).toBeGreaterThan(10);
   });
 });

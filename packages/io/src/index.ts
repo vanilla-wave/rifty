@@ -63,13 +63,13 @@ export {
   type TransformOptions,
 } from './streams/index.ts';
 export {
+  admitPool,
+  admitTick,
   deferPool,
   deferTask,
   deferTick,
   deferTickThenPool,
-  loopStopped,
   setProcessEndingProbe,
-  tickRefused,
 } from './deferral.ts';
 export {
   registerBuiltin,

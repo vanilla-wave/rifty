@@ -1,6 +1,7 @@
-import { NotImplementedError, bytesToString, deferPool, deferTickThenPool } from '@riftydev/io';
-/** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
+import { NotImplementedError, bytesToString } from '@riftydev/io';
 import { Buffer } from './buffer.ts';
+/** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
+import { deferDraw, deferFill, takeCachedDraw } from './crypto-random-cache.ts';
 
 // `latin1` is Node's alias for `binary` (identical single-byte codec).
 type Encoding = 'hex' | 'base64' | 'base64url' | 'binary' | 'latin1' | 'utf8';
@@ -248,7 +249,7 @@ export function randomBytes(
     fillRandom(buf);
     return buf;
   }
-  deferPool(() => {
+  deferFill(len, () => {
     const buf = Buffer.alloc(len);
     fillRandom(buf);
     callback(null, buf);
@@ -293,7 +294,7 @@ export function randomFill<T extends Uint8Array>(
   // the fill itself is deferred over the shared microtask seam.
   const win = resolveFillWindow(buf, offset, size);
   const fn = callback;
-  deferPool(() => {
+  deferFill(win.size, () => {
     fillRandom(fillTargetView(buf, win.offset, win.size));
     fn(null, buf);
   });
@@ -363,10 +364,11 @@ export function randomInt(
   if (range > RAND_MAX) {
     throw outOfRange('max - min', `<= ${RAND_MAX}`, range);
   }
+  const cached = takeCachedDraw(callback === undefined);
   if (callback === undefined) return min + sampleBelow(range);
   const fn = callback;
   const base = min;
-  deferTickThenPool(() => fn(undefined, base + sampleBelow(range)));
+  deferDraw(cached, () => fn(undefined, base + sampleBelow(range)));
 }
 
 export function randomUUID(): string {

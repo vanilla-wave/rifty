@@ -9,6 +9,7 @@ import { runtimeProxy } from '../internal/proxy-identity.ts';
 export type AnyFunction = (...args: unknown[]) => unknown;
 
 const PromisePrimordial = Promise;
+const enqueueMicrotask = queueMicrotask;
 const promiseThen = Promise.prototype.then;
 const reflectApply = Reflect.apply;
 const defineProperty = Object.defineProperty;
@@ -58,6 +59,29 @@ export function hold<T>(value: T, plain: boolean): T {
   return tracked;
 }
 
+/**
+ * A call begun once the process is ending: what V8 settled inside it (a throwing option getter),
+ * as Node; a completion its platform task delivers, never — Node's loop has stopped.
+ */
+function settledInCall(result: Promise<unknown>): Promise<unknown> {
+  defineProperty(result, 'constructor', OWN_UNDEFINED);
+  return new PromisePrimordial((resolve, reject) => {
+    let late = false;
+    reflectApply(promiseThen, result, [
+      (value: unknown) => {
+        if (!late) resolve(value);
+      },
+      (error: unknown) => {
+        if (!late) reject(error);
+      },
+    ]);
+    // After the reaction of a promise already settled, before any later task.
+    enqueueMicrotask(() => {
+      late = true;
+    });
+  });
+}
+
 export function wrapFunction<F extends object>(original: F, handler: ProxyHandler<F>): F {
   const proxy = runtimeProxy(original, handler);
   originals.set(proxy, original);
@@ -88,9 +112,8 @@ export function holdMethod(
     // Before the call: inside it guest code can run (a compile's `options.builtins` getter)
     // and detach or shrink the bytes V8 already copied into its job.
     const held = counts(self, args);
-    // Begun once the process is ending: a completion Node's stopped loop never delivers.
-    if (held && ended()) return new PromisePrimordial(() => {});
     const result = reflectApply(original, self, args);
+    if (held && ended()) return settledInCall(result as Promise<unknown>);
     return held ? hold(result, plain) : result;
   });
 }

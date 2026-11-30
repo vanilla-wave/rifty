@@ -42,14 +42,15 @@ function owner(key: string): string | undefined {
   return undefined;
 }
 
+const LANES: readonly Lane[] = ['e', 'file'];
 const PINS = pins as Readonly<
   Record<string, { readonly observed: Outcome; readonly main: string }>
 >;
 const api = { runCode, createSandbox } as unknown as Parameters<typeof runRifty>[0];
 
 describe('the exit differential: each place × action equals Node, or its pin (PR #486)', () => {
-  for (const { id, code, fullStderr } of cells()) {
-    for (const lane of ['e', 'file'] as const satisfies readonly Lane[]) {
+  for (const { id, code, fullStderr, lanes = LANES } of cells()) {
+    for (const lane of lanes) {
       const key = `${id} [${lane}]`;
       const pin = PINS[key];
       it(pin === undefined ? key : `${key} — pinned: ${owner(key) ?? 'NO OWNER'}`, async () => {

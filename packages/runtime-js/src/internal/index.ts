@@ -22,7 +22,7 @@ export {
   exitNodeProcessNaturally,
   fatalReportText,
   installNodeFatalReport,
-  readActiveProcessFatalStatus,
+  fatalStatusAfterReport,
   readNodeProcessTerminal,
   terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
@@ -85,4 +85,9 @@ export type {
 } from '../protocol.ts';
 
 export type { RuntimeProgressEvent, SnapshotProgress } from '../protocol.ts';
-export { installWebAssemblyHold } from '../builtins/host-async-hold.ts';
+export { setFileBackedBlobScope } from '../builtins/fs-file-backed-blob.ts';
+export {
+  installWebAssemblyHold,
+  wrapFunction,
+  wrapMethod,
+} from '../builtins/host-async-hold.ts';

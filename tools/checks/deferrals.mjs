@@ -1,25 +1,49 @@
 #!/usr/bin/env node
 /**
- * Deferral ratchet (ADR-0557, PR #486): in `packages/runtime-js/src/builtins` and
- * `packages/io/src` work that in Node is a tick, a thread-pool or a background-task completion
- * goes through `packages/io/src/deferral.ts`, which refuses it once the process is exiting. A
- * raw microtask there runs after `'exit'` and can set a status Node never reads. Each raw one
- * left is a real promise job, or not a deferral, with its reason here; counts are exact.
+ * Deferral ratchet (ADR-0557, PR #486). Work that in Node is a tick, a thread-pool or another loop
+ * completion goes through `packages/io/src/deferral.ts`, which refuses it once the process is
+ * exiting: run as a raw microtask it comes after `'exit'` and can set a status Node never reads.
+ * Two exact counts per file:
+ * - raw deferrals, each a real promise job or no deferral, with its reason (`ALLOWED`);
+ * - gate calls, each claimed by a site of `deferral-sites.mjs`, which says Node's mechanism and the
+ *   differential cells (or why none) — a new gate call without its site is red.
  *
- * Detector: a regex scan of code with comments and strings' line noise stripped, not an AST —
- * the identifier `queueMicrotask` (aliases ending in it included), `Promise.resolve(…).then(`,
- * `await null|undefined|0|Promise.resolve()`. It does not see a promise the code builds another
- * way; what those settle from is the review's, not this check's.
+ * What it cannot see, a regex scan of code with comments stripped: a promise built another way
+ * (`new Promise(…).then`, `.finally`, an `async` function over a host promise), a host timer
+ * (`setTimeout`, which an ended loop does not fire), an alias not ending in `ueueMicrotask`, a
+ * callback made inside the call. `Promise.try(` / `.resolve().finally(` are matched. Scanned raw:
+ * `ROOTS`; `net`, `kernel` and `workbench` run on hosts that end their process at once (no status
+ * read after the microtasks), so their raw ones are counted as a burn-down, not classified.
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SITES } from './deferral-sites.mjs';
 
-export const ROOTS = ['packages/runtime-js/src/builtins', 'packages/io/src'];
+export const ROOTS = [
+  'packages/runtime-js/src/builtins',
+  'packages/io/src',
+  'packages/isolate-guest/src',
+  'packages/net/src',
+  'packages/kernel/src',
+  'packages/workbench/src',
+];
 
 /** File → the raw deferrals it keeps, and why each is none of the three kinds. */
 export const ALLOWED = [
-  ['packages/io/src/deferral.ts', 4, 'the helper itself'],
+  ['packages/io/src/streams/once-exiting.ts', 1, 'clears rifty’s own flag; runs no guest code'],
+  [
+    'packages/isolate-guest/src/guest/node-blob/bindings.ts',
+    2,
+    'Node’s `task_queues.queueMicrotask`, handed to its generated source',
+  ],
+  ['packages/isolate-guest/src/guest/web-shim.ts', 2, 'the guest’s own `queueMicrotask`'],
+  [
+    'packages/runtime-js/src/builtins/host-async-hold.ts',
+    2,
+    'marks the end of a settled reaction; runs no guest code',
+  ],
+  ['packages/io/src/deferral.ts', 1, 'the helper itself'],
   [
     'packages/io/src/streams/pipeline.ts',
     2,
@@ -78,9 +102,35 @@ export const ALLOWED = [
   ['packages/runtime-js/src/builtins/timers.ts', 1, 'a reference handed on, not a deferral'],
 ];
 
+/** Hosts whose process ends at once: counted, not classified (burn-down). */
+export const UNCLASSIFIED = {
+  'packages/net/src/http/request.ts': 3,
+  'packages/net/src/http/response.ts': 1,
+  'packages/net/src/http/server.ts': 11,
+  'packages/net/src/http/upgrade-socket.ts': 6,
+  'packages/net/src/net.ts': 3,
+  'packages/net/src/ws/bridge.ts': 3,
+  'packages/net/src/ws/in-process.ts': 10,
+  'packages/kernel/src/process-manager.ts': 5,
+  'packages/kernel/src/worker-entry.ts': 1,
+  'packages/workbench/src/glue/npm-shell-command.ts': 2,
+  'packages/workbench/src/glue/run-foreground-child.ts': 1,
+  'packages/workbench/src/glue/vfs-snapshot-port.ts': 2,
+  'packages/workbench/src/workbench/internal/workbench-health-authority.ts': 1,
+  'packages/workbench/src/workbench/open-workbench.ts': 3,
+  'packages/workbench/src/workbench/project-terminal.ts': 1,
+  'packages/workbench/src/workers/no-coi-toolchain-owner.ts': 1,
+  'packages/workbench/src/workers/node-program-lifecycle.ts': 1,
+  'packages/workbench/src/workers/owner-child-node-executor.ts': 1,
+  'packages/workbench/src/workers/playground-project-authority.ts': 1,
+  'packages/workbench/src/workers/pty-server.ts': 2,
+  'packages/workbench/src/workers/resident-node-entry.ts': 1,
+  'packages/workbench/src/workers/workbench-project-runtime.ts': 1,
+};
+
 const RAW = [
   /\b\w*[qQ]ueueMicrotask(?:Primordial)?\b|\benqueueMicrotask\b/g,
-  /\bPromise\w*\.resolve\([^()]*\)\s*\.then\(/g,
+  /\bPromise\w*\.resolve\([^()]*\)\s*\.(?:then|finally|catch)\(|\bPromise\w*\.try\(/g,
   /\bawait\s+(?:null|undefined|0|Promise\w*\.resolve\(\))(?=\s*[;,)])/g,
 ];
 
@@ -105,7 +155,12 @@ export function rawDeferrals(source) {
   return hits;
 }
 
-export function checkDeferrals(counts, allowed = ALLOWED) {
+const LISTED = [
+  ...ALLOWED,
+  ...Object.entries(UNCLASSIFIED).map(([file, count]) => [file, count, 'unclassified']),
+];
+
+export function checkDeferrals(counts, allowed = LISTED) {
   const problems = [];
   const expected = new Map(allowed.map(([file, count]) => [file, count]));
   for (const [file, count] of counts) {
@@ -122,6 +177,45 @@ export function checkDeferrals(counts, allowed = ALLOWED) {
   return problems;
 }
 
+const GATE =
+  /\b(?:deferTick|deferPool|deferTask|deferTickThenPool|deferDestroyTick|deferDraw|deferFill|admitTick|admitPool|tickRefused|loopStopped|(?<!get )exiting)\(/g;
+const GATE_HOMES = ['packages/io/src/deferral.ts', 'packages/io/src/streams/once-exiting.ts'];
+
+/** Every gate call in `file` belongs to a site; every site says its cells or why it has none. */
+export function checkSites(gates, sites = SITES) {
+  const problems = [];
+  const claimed = new Map();
+  for (const { file, site, gates: count, cells, family, unreachable } of sites) {
+    claimed.set(file, (claimed.get(file) ?? 0) + count);
+    if (Object.keys(cells ?? {}).length === 0 && family === undefined && unreachable === undefined)
+      problems.push(`${file}: site «${site}» has no differential cell and no reason`);
+  }
+  for (const file of new Set([...gates.keys(), ...claimed.keys()])) {
+    const have = gates.get(file) ?? 0;
+    const want = claimed.get(file) ?? 0;
+    if (have !== want)
+      problems.push(
+        `${file}: ${have} gate call(s), ${want} claimed in tools/checks/deferral-sites.mjs — add the site with its cells`,
+      );
+  }
+  return problems;
+}
+
+export function scanGates(repo) {
+  const counts = new Map();
+  for (const root of ['packages/runtime-js/src', 'packages/io/src', 'packages/isolate-guest/src'])
+    for (const path of sources(join(repo, root))) {
+      const file = relative(repo, path).replaceAll('\\', '/');
+      if (GATE_HOMES.includes(file)) continue;
+      const code = stripComments(readFileSync(path, 'utf8'));
+      const count =
+        (code.match(GATE) ?? []).length -
+        (code.match(/export function (?:deferDraw|deferFill)\(/g) ?? []).length;
+      if (count > 0) counts.set(file, count);
+    }
+  return counts;
+}
+
 function* sources(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
@@ -133,7 +227,7 @@ function* sources(dir) {
 export function scan(repo) {
   const counts = new Map();
   for (const root of ROOTS)
-    for (const path of sources(join(repo, root))) {
+    for (const path of existsSync(join(repo, root)) ? sources(join(repo, root)) : []) {
       const count = rawDeferrals(readFileSync(path, 'utf8')).length;
       if (count > 0) counts.set(relative(repo, path).replaceAll('\\', '/'), count);
     }
@@ -141,7 +235,8 @@ export function scan(repo) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const problems = checkDeferrals(scan(fileURLToPath(new URL('../..', import.meta.url))));
+  const repo = fileURLToPath(new URL('../..', import.meta.url));
+  const problems = [...checkDeferrals(scan(repo)), ...checkSites(scanGates(repo))];
   for (const problem of problems) console.error(`  ✗ ${problem}`);
   console.log(
     problems.length === 0 ? 'deferrals: OK (every raw deferral listed)' : 'deferrals: FAIL',

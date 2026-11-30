@@ -28,10 +28,10 @@
 
 import {
   NotImplementedError,
+  admitPool,
   deferPool,
   deferTick,
   deferTickThenPool,
-  loopStopped,
 } from '@riftydev/io';
 import { VfsError, asyncVfs } from '@riftydev/vfs';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
@@ -833,9 +833,8 @@ class FileWriteStream extends EventEmitter {
     } catch (err) {
       this.failed = true;
       const nodeErr = toNodeFsError(err, 'write', this.path);
-      if (loopStopped()) return nodeErr;
-      this.emit('error', nodeErr);
-      this.closeOnce();
+      admitPool(() => this.emit('error', nodeErr));
+      admitPool(() => this.closeOnce());
       return nodeErr;
     }
   }

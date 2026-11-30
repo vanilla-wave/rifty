@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SITES } from '../../../tools/checks/deferral-sites.mjs';
 
 const PRELUDE =
   "const stream = require('stream'); const fs = require('fs'); let __n = 0; process.on('exit', (c) => console.log('exit#' + ++__n, c));";
@@ -247,10 +248,130 @@ const CONTINUATIONS: Readonly<Record<string, (p: string) => string>> = {
 };
 const HELD: Readonly<Record<string, string>> = { held: 'setTimeout(() => {}, 100);', bare: '' };
 
+/**
+ * Review round 6: each site of `tools/checks/deferral-sites.mjs` × argument class, in a natural
+ * exit's listener, after clearing `_exiting` there, after an `await` there, and in `exit(0)`'s.
+ */
+const SITE_PRELUDE =
+  "require('fs').writeFileSync('q', 'q'); const cb = (...a) => { console.log('CB', a.map((x) => (x === null ? 'null' : x instanceof Error ? (x.code ?? x.name) : typeof x)).join()); process.exitCode = 9 }; const attempt = (f) => { try { f(); console.log('returned') } catch (e) { console.log('thrown', e.code ?? e.name); process.exitCode = 4 } }; const settled = (p) => p.then((v) => { console.log('value', typeof v); process.exitCode = 9 }, (e) => { console.log('rejected', e.code ?? e.name); process.exitCode = 5 });";
+const SITE_PLACES: Readonly<Record<string, (act: string) => string>> = {
+  exit: (act) => `process.on('exit', () => { ${act} });`,
+  cleared: (act) => `process.on('exit', () => { process._exiting = false; ${act} });`,
+  awaited: (act) => `process.on('exit', async () => { await null; ${act} });`,
+  explicit: (act) => `process.on('exit', () => { ${act} }); process.exit(0);`,
+};
+
+/** Review round 6: a `Readable`'s state when `'exit'` fires × what its listener then does. */
+const STREAM_R = 'const r = new stream.Readable({ read() {} });';
+const DATA = "r.on('data', (d) => { console.log('d', String(d)); process.exitCode = 3 });";
+const READ_ALL =
+  "r.on('readable', () => { console.log('R'); let c; while ((c = r.read()) !== null) console.log('r', String(c)); process.exitCode = 3 });";
+const END = "r.on('end', () => console.log('END')); r.on('close', () => console.log('CLOSE'));";
+const STREAM_STATES: Readonly<Record<string, string>> = {
+  fresh: STREAM_R,
+  read: `${STREAM_R} r.read(0);`,
+  flowing: `${STREAM_R} ${DATA}`,
+  paused: `${STREAM_R} ${DATA} r.pause();`,
+  pausedLater: `${STREAM_R} ${DATA} setTimeout(() => r.pause(), 1);`,
+  readable: `${STREAM_R} ${READ_ALL}`,
+  buffered: `${STREAM_R} r.push('a');`,
+  bufferedRead: `${STREAM_R} r.push('a'); r.read(0);`,
+  bufferedPaused: `${STREAM_R} ${DATA} r.pause(); r.push('a');`,
+  ended: `${STREAM_R} r.push('a'); r.push(null);`,
+  endedEmpty: `${STREAM_R} r.push(null);`,
+  iterator: `${STREAM_R} const it = r[Symbol.asyncIterator]();`,
+  iterating: `${STREAM_R} const it = r[Symbol.asyncIterator](); it.next().then((v) => console.log('it', v.done, String(v.value)));`,
+  iteratorAndData: `${STREAM_R} const it = r[Symbol.asyncIterator](); ${DATA}`,
+  piped: `${STREAM_R} r.pipe(new stream.Writable({ write(c, e, f) { console.log('w', String(c)); process.exitCode = 3; f() } }));`,
+  objects: `const r = new stream.Readable({ objectMode: true, read() {} }); ${DATA}`,
+  pulls: `let n = 0; const r = new stream.Readable({ read() { if (n++ < 1) this.push('p' + n) } }); ${DATA}`,
+  passThrough: `const r = new stream.PassThrough(); ${DATA}`,
+  passThroughIdle: 'const r = new stream.PassThrough();',
+  destroyed: `${STREAM_R} r.on('error', () => {}); r.destroy();`,
+};
+const STREAM_ACTIONS: Readonly<Record<string, string>> = {
+  push: "r.push('x');",
+  pushTwice: "r.push('x'); r.push('y');",
+  end: 'r.push(null);',
+  pushEnd: "r.push('x'); r.push(null);",
+  resume: 'r.resume();',
+  resumePush: "r.resume(); r.push('x');",
+  resumePushEnd: "r.resume(); r.push('x'); r.push(null);",
+  pausePush: "r.pause(); r.push('x');",
+  data: "r.on('data', (d) => console.log('D2', String(d)));",
+  dataPush: "r.on('data', (d) => console.log('D2', String(d))); r.push('x');",
+  dataEnd: "r.on('data', (d) => console.log('D2', String(d))); r.push(null);",
+  readable: "r.on('readable', () => console.log('R2'));",
+  readableEnd: "r.on('readable', () => console.log('R2')); r.push(null);",
+  read: "console.log('read', String(r.read()));",
+  pushRead: "r.push('x'); console.log('read', String(r.read()));",
+  unshift: "r.unshift('u');",
+  next: "(r[Symbol.asyncIterator]()).next().then((v) => console.log('n', v.done, String(v.value)));",
+  pushNext:
+    "r.push('x'); (r[Symbol.asyncIterator]()).next().then((v) => console.log('n', v.done, String(v.value)));",
+  nextPushNext:
+    "{ const j = r[Symbol.asyncIterator](); j.next().then((v) => console.log('n1', v.done, String(v.value))); r.push('x'); j.next().then((v) => console.log('n2', v.done, String(v.value))); }",
+  pipe: "r.pipe(new stream.Writable({ write(c, e, f) { console.log('W2', String(c)); f() } })); r.push('x');",
+  destroy: 'r.destroy();',
+};
+
+/**
+ * Review round 6, blockers 1 and 8: a fatal's status is its own — a second error, or the report's
+ * own guest code, decides it only where Node lets it.
+ */
+const FIRST: Readonly<Record<string, string>> = {
+  throws: BOOM,
+  timer: `setTimeout(() => { LATE; ${BOOM} }, 1);`,
+  rejects: "Promise.reject(new Error('boom'));",
+  tick: `process.nextTick(() => { LATE; ${BOOM} });`,
+  listener: `process.on('exit', () => { LATE }); ${BOOM}`,
+};
+const LATE: Readonly<Record<string, string>> = {
+  tick: 'process.nextTick(() => { SET; FAIL })',
+  microtask: 'queueMicrotask(() => { SET; FAIL })',
+  then: 'Promise.resolve().then(() => { SET; FAIL })',
+  data: "require('stream').Readable.from(['a']).on('data', () => { SET; FAIL })",
+  tickData:
+    "process.nextTick(() => require('stream').Readable.from(['a']).on('data', () => { SET; FAIL }))",
+};
+const FAILS: Readonly<Record<string, string>> = {
+  throw: "throw new Error('late')",
+  reject: "Promise.reject(new Error('late'))",
+  none: '',
+};
+function lateCells(): Cell[] {
+  const out: Cell[] = [];
+  for (const [first, at] of Object.entries(FIRST))
+    for (const [late, shape] of Object.entries(LATE))
+      for (const [fail, how] of Object.entries(FAILS))
+        for (const code of ['0', '7']) {
+          const act = shape.replace('SET', `process.exitCode = ${code}`).replace('FAIL', how);
+          out.push({
+            id: `late:${first}/${late}:${fail}:${code}`,
+            code: at.includes('LATE') ? at.replace('LATE', act) : `${act}; ${at}`,
+          });
+        }
+  for (const [name, hook] of Object.entries({
+    sets: 'process.exitCode = 0',
+    sets7: 'process.exitCode = 7',
+    exits: 'process.exit(6)',
+    throws: "throw new Error('hook')",
+  }))
+    for (const [first, at] of Object.entries(FIRST))
+      out.push({
+        id: `late:hook:${name}/${first}`,
+        code: `Error.prepareStackTrace = (e) => { ${hook}; return String(e) }; ${at.replace('LATE', '')}`,
+        fullStderr: true,
+      });
+  return out;
+}
+
 /** Every cell: `{ id, code }`, id `<place>/<action>`; `fullStderr` compares all of it. */
 export interface Cell {
   readonly id: string;
   readonly code: string;
+  /** The lanes it runs in; both when absent. */
+  readonly lanes?: readonly Lane[];
   readonly fullStderr?: boolean;
 }
 
@@ -302,6 +423,25 @@ export function cells(): Cell[] {
     for (const [api, promise] of Object.entries(SETTLED_BY))
       for (const [name, at] of Object.entries(CONTINUATIONS))
         out.push({ id: `settled:${held}:${api}/${name}`, code: `${prefix} ${at(promise)}` });
+  for (const { file, cells: classes = {} } of SITES) {
+    const base = (file.split('/').at(-1) ?? file).replace(/\.ts$/, '');
+    for (const [name, act] of Object.entries(classes))
+      for (const [place, at] of Object.entries(SITE_PLACES))
+        out.push({
+          id: `site:${place}/${base}:${name}`,
+          code: `${SITE_PRELUDE} ${at(act)}`,
+          ...(place === 'exit' ? {} : { lanes: ['e'] }),
+        });
+  }
+  for (const [state, setup] of Object.entries(STREAM_STATES))
+    for (const [action, act] of Object.entries(STREAM_ACTIONS))
+      for (const clear of ['exit', 'cleared'])
+        out.push({
+          id: `stream:${clear}:${state}/${action}`,
+          code: `const stream = require('stream'); ${setup} process.on('exit', () => { ${clear === 'cleared' ? 'process._exiting = false; ' : ''}${END} ${act} });`,
+          lanes: ['e'],
+        });
+  out.push(...lateCells());
   const requires = "const stream = require('stream');";
   for (const [shape, at] of Object.entries(POISONED))
     for (const [name, poison] of Object.entries(POISONS))
