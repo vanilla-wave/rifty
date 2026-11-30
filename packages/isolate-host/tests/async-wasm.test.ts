@@ -24,8 +24,16 @@ import { nodeEval } from './support.ts';
 const here = dirname(fileURLToPath(import.meta.url));
 const GEN = readFileSync(join(here, 'fixtures/wasm/module-bytes.cjs'), 'utf8');
 const BIG = '{ functions: 4000, adds: 1000 }';
+const BIG_ERROR =
+  'WebAssembly.compile(): Compiling function #3999 failed: Invalid opcode 0xff @+12028040';
 
-const ROWS: readonly { readonly id: string; readonly code: string }[] = [
+interface Row {
+  readonly id: string;
+  readonly code: string;
+  /** A declared race (below): the `CompileError` Node reports, one line. */
+  readonly lostReport?: string;
+}
+const ROWS: readonly Row[] = [
   {
     id: 'compile(bytes).then',
     code: `WebAssembly.compile(moduleBytes(${BIG})).then(
@@ -51,8 +59,9 @@ const ROWS: readonly { readonly id: string; readonly code: string }[] = [
       (e) => console.log('rejected', e.name, e.message));`,
   },
   {
-    id: 'a failing compile nobody subscribed to: unhandled CompileError',
+    id: "a failing compile nobody subscribed to: Node's CompileError report, or the declared lost report",
     code: `WebAssembly.compile(moduleBytes({ ...${BIG}, invalidLast: true }));`,
+    lostReport: BIG_ERROR,
   },
   {
     id: 'compile-chain: 1000 sequential compiles of a one-function module',
@@ -84,9 +93,10 @@ const ROWS: readonly { readonly id: string; readonly code: string }[] = [
       .then((m) => console.log('compiled', m instanceof WebAssembly.Module));`,
   },
   {
-    id: 'a failing compile nobody subscribed to, its builtins getter detaching the bytes',
+    id: 'a failing compile nobody subscribed to, its builtins getter detaching the bytes: report, or the declared lost report',
     code: `const b = moduleBytes({ ...${BIG}, invalidLast: true });
     WebAssembly.compile(b, { get builtins() { b.buffer.transfer(); return []; } });`,
+    lostReport: BIG_ERROR,
   },
   {
     // The hold's decision reads the call's arguments: a missing one is `undefined` to V8, never
@@ -124,8 +134,9 @@ const ROWS: readonly { readonly id: string; readonly code: string }[] = [
       (e) => console.log('rejected', e.name, e.message));`,
   },
   {
-    id: 'a failing compile of 6 bytes nobody subscribed to',
+    id: 'a failing compile of 6 bytes nobody subscribed to: report, or the declared lost report',
     code: 'WebAssembly.compile(Uint8Array.of(0, 1, 2, 3, 4, 5));',
+    lostReport: 'WebAssembly.compile(): expected magic word 00 61 73 6d, found 00 01 02 03 @+0',
   },
   {
     id: 'one compile of a one-function module',
@@ -158,6 +169,35 @@ function nodeFile(code: string): Outcome {
   }
 }
 
+/**
+ * Declared race (manager's decision 2026-11-30): the unhandled-rejection report can arrive after the
+ * run's terminal (isolated-vm runs V8's platform tasks without its task epilogue) and is lost: exit
+ * 0, empty stderr. Lost, `runCode` + `exec`, linux-x64: `a4c6a3b15` 5/320 idle, 6/160 under 24 busy
+ * loops, 0/320 and 0/160 merged with PR #486's then-head `213ffc402`. This code, 2026-11-30: 12 MB
+ * 9/160 idle, 2/80 loaded (`main` `0e6fe48a7`, no hold: 160/160, 79/80); 6 bytes 1/160, 3/80 (`main` 7/160, 5/80).
+ * Owner: `distribution/isolate-host-rejection-in-exit-listener-exits-0` / PR #486; replace by the
+ * pin when it lands. Each run is exactly Node's outcome or the lost one, and one of five is Node's:
+ * without the hold the 12 MB rows are red.
+ */
+const LOST: Outcome = { stdout: '', stderr: '', exitCode: 0 };
+async function expectRow(row: Row, node: Outcome, guest: () => Promise<Outcome>): Promise<void> {
+  if (row.lostReport === undefined) {
+    expect(await guest()).toEqual(node);
+    return;
+  }
+  expect(node).toEqual({
+    stdout: '',
+    stderr: `[CompileError: ${row.lostReport}]\n\nNode.js v24.0.0\n`,
+    exitCode: 1,
+  });
+  const seen: Outcome[] = [];
+  for (let run = 0; run < 5 && seen.at(-1)?.exitCode !== 1; run++) {
+    seen.push(await guest());
+    expect([node, LOST]).toContainEqual(seen.at(-1));
+  }
+  expect(seen, "Node's outcome in one of five runs").toContainEqual(node);
+}
+
 beforeAll(() => {
   if (process.version !== 'v24.16.0')
     throw new Error(`oracle is Node v24.16.0, this is ${process.version}`);
@@ -169,21 +209,22 @@ describe('async WebAssembly with nothing else pending equals Node v24.16.0', () 
       const sb = await createSandbox({ maxFsBytes: 16 << 20 });
       try {
         await sb.writeFile(FILE, source(row.code));
-        const r = await sb.exec(FILE, { timeoutMs: 60_000 });
-        expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual(
-          nodeFile(row.code),
-        );
+        await expectRow(row, nodeFile(row.code), async () => {
+          const r = await sb.exec(FILE, { timeoutMs: 60_000 });
+          return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode };
+        });
       } finally {
         await sb.destroy();
       }
     });
 
     it(`${row.id} — runCode`, { timeout: 120_000 }, async () => {
-      const r = await runCode(source(row.code), { timeoutMs: 60_000 });
       const raw = nodeEval(source(row.code));
-      expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual(
-        projected({ stdout: raw.stdout, stderr: raw.stderr, exitCode: raw.code }),
-      );
+      const node = projected({ stdout: raw.stdout, stderr: raw.stderr, exitCode: raw.code });
+      await expectRow(row, node, async () => {
+        const r = await runCode(source(row.code), { timeoutMs: 60_000 });
+        return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode };
+      });
     });
   }
 });
