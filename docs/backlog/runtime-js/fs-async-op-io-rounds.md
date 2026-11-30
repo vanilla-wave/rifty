@@ -111,6 +111,11 @@ callback getter row 300 sequential):
 | `fs.readFile(fd)` of 600 KiB, `aborted` true on its 2nd read | `F ok 524288 rest=90112 checks=2` 900 / 300 | its line | `F ok 614400 rest=0 checks=1` |
 | `fs.readFile(fd)` of an empty file the first `aborted` read grows by 600 KiB | `G ok 614400 checks=11` 900 / 300 | its line | `G ok 614400 checks=1` |
 
+The late option reads (`signal`, `encoding`; promise form) run in the operation's turn: a `signal` put
+into `options` by a `setImmediate` after `fs.promises.readFile('a', o)` is missed (Node `ABORT_ERR`,
+rifty `ok`; main ignores signals), an `encoding` changed to `'hex'` there too (Node `616263`, rifty and
+main `abc`). Review round 4 of PR #494: the call made from an fs completion, one run per cell.
+
 By calling context (the one place this is stated): `abort()` in a `setImmediate` queued right after
 the call, Node v24.16.0, WSL2 Linux x64, writes that ended `ok` with their data of 300 (the rest
 `ABORT_ERR`, no data):

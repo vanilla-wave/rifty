@@ -83,7 +83,8 @@ Node. Node's globals are data properties before and after the first read (measur
    is main's (also under altered globals: `fs/no-signal-altered-globals`; the encoded read decodes the
    store's own bytes, no copy: `fs-read-store-bytes.test.ts`), except, towards Node: a non-int32 number as a path and a caller's fd to a promise form
    are `ERR_INVALID_ARG_TYPE`; `promises.readFile(…, { encoding: 'buffer' })` of a directory, with
-   `w`/`a` or of a missing file with a creating flag is `ERR_UNKNOWN_ENCODING` (stacks re-derived:
+   `w`/`a` or of a missing file with a creating flag is `ERR_UNKNOWN_ENCODING`; `promises.readFile` with
+   an encoding calls `Buffer.alloc` live (`StringDecoder`), as Node's (stacks re-derived:
    `fs-no-signal-stacks`). Equal to Node: a bad
    `signal` (`ERR_INVALID_ARG_TYPE`, `{}` included), aborted before the call (`AbortError`, nothing
    written), `abort()` in the same tick or a microtask (a write: only what its open made, `w` empty,
