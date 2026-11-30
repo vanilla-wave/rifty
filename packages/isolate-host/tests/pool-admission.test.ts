@@ -11,6 +11,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createSandbox } from '../src/index.ts';
 import { FRAME_CHANNEL_FD, FrameReader, KIND, rssCeilingBytes } from '../src/protocol.ts';
 import { consumer, rssKb } from './support.ts';
 
@@ -244,6 +245,40 @@ describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () 
       exit: undefined,
     });
   }, 90_000);
+});
+
+describe('a request cut by the end of stdin (its consumer gone)', () => {
+  it("a sandbox run whose state's bytes stop midway never runs: no frame, the worker ends", async () => {
+    const sb = await createSandbox();
+    await sb.writeFile('a.js', "console.log('ran')");
+    const state = await sb.snapshot();
+    await sb.destroy();
+    const line = (call: number) =>
+      `${JSON.stringify({ type: 'run', call, code: '', memoryLimitMb: 128, maxOutputBytes: MiB, bytes: state.byteLength, sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: MiB } })}\n`;
+    // Whole, the same request runs: the cut alone is what stops it.
+    const whole = new Wire();
+    wires.push(whole);
+    whole.write(line(1));
+    whole.write(state);
+    await whole.left(1);
+    expect(whole.trace()).toEqual([
+      'output:1=ran\n',
+      expect.stringMatching(/^state:1$/),
+      'exit:1=0',
+      'gone:1',
+    ]);
+    const cut = new Wire();
+    wires.push(cut);
+    cut.write(line(1));
+    cut.write(state.subarray(0, state.byteLength - 1));
+    await sleep(500);
+    (cut.child.stdin as Writable).end();
+    await cut.left(1);
+    expect({ trace: cut.trace(), exit: cut.exit }).toEqual({
+      trace: [],
+      exit: { code: null, signal: 'SIGKILL' },
+    });
+  });
 });
 
 describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
