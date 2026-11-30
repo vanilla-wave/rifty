@@ -4,9 +4,7 @@
     {
       "name": "event-target-listener-added-during-dispatch",
       "program": "const t = new EventTarget();\nconst seen = [];\nt.addEventListener('x', () => {\n  seen.push('L1');\n  t.addEventListener('x', () => seen.push('added'));\n});\nt.dispatchEvent(new Event('x'));\nseen.push('|');\nt.dispatchEvent(new Event('x'));\nconsole.log(seen.join(','));\n",
-      "argv": [
-        "main.js"
-      ],
+      "argv": ["main.js"],
       "node": "L1,|,L1,added,added\n",
       "rifty": {
         "COI": {
@@ -24,9 +22,7 @@
     {
       "name": "event-target-dispatch-recursion",
       "program": "const t = new EventTarget();\nt.addEventListener('x', (event) => {\n  try {\n    t.dispatchEvent(event);\n    console.log('reentered');\n  } catch (error) {\n    console.log(error.name + ' ' + error.code);\n  }\n});\nt.dispatchEvent(new Event('x'));\n",
-      "argv": [
-        "main.js"
-      ],
+      "argv": ["main.js"],
       "node": "Error ERR_EVENT_RECURSION\n",
       "rifty": {
         "COI": {
@@ -44,9 +40,7 @@
     {
       "name": "abort-signal-structured-clone",
       "program": "try {\n  console.log(Object.prototype.toString.call(structuredClone(new AbortController().signal)));\n} catch (error) {\n  console.log(error.name + ' ' + error.code);\n}\n",
-      "argv": [
-        "main.js"
-      ],
+      "argv": ["main.js"],
       "node": "[object Object]\n",
       "rifty": {
         "COI": {
