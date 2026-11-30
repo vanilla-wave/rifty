@@ -23,7 +23,7 @@ sandbox's `exec` vs `node <file>`, each in a fresh directory. Not compared: `get
 Command (repo root; each build its own `…/dist` under `packages/isolate-host/`, one per process — the pool is a
 process-wide singleton and `index.js` starts its worker from `../dist/child.js`):
 `node --no-node-snapshot docs/backlog/distribution/reference/isolate-host-exit-differential-probe.mjs run <dist> > <out.jsonl>`,
-then `… compare main.jsonl head.jsonl`. Node v24.16.0, linux-x64; `main` = `origin/main` `27e026bac` (PR #485, #509
+then `… compare main.jsonl head.jsonl`. Node v24.16.0, linux-x64; `main` = `origin/main` `769fb0d08` (PR #485, #494, #509
 in), head = this branch after review round 5, merged with it (round 3's numbers: `main` `d57f31f18`, round-2 head `cc9b06a4d`).
 
 **Round 5** added three families. `task:<api>:<set|rej>` in every place: an API whose callback Node runs from a task (async

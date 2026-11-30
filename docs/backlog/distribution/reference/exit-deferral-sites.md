@@ -40,6 +40,9 @@ the realm; `diagnostics_channel` (chains the caller's promise); `events.addAbort
 completion (`fs.opendir`, `runNodeCallback`, `rethrowUndispatched`); the tick queue's drain;
 `timers.ts`'s reference.
 
+PR #494 (`signal` on fs, merged 2026-11-30) adds no deferral: its checks run inside the operation's own `ioTurn` turn, and
+`rejected(error)` (`fs-io-turn.ts`) is a throw at the call, the async function's own promise job in Node.
+
 Not covered: a write stream's open is a host timer, not a deferral here (top level after
 `process._exiting = true`: Node opens nothing, rifty and `main` do — pinned). A promise built another
 way (an `async` function awaiting a host promise) is not seen by the check; `fs.promises` and the fs
