@@ -86,6 +86,7 @@ export const SITES = [
       lookupName: `${DNS}.lookup('localhost', cb)`,
       lookupAddress4: `${DNS}.lookup('127.0.0.1', cb)`,
       lookupAddress6: `${DNS}.lookup('::1', cb)`,
+      lookupEmpty: `${DNS}.lookup('', () => { console.log('CB'); process.exitCode = 9 })`,
       lookupOptions: `${DNS}.lookup('127.0.0.1', { family: 4 }, cb)`,
       lookupNoCallback: `attempt(() => ${DNS}.lookup('localhost'))`,
       lookupBadCallback: `attempt(() => ${DNS}.lookup('localhost', 5))`,

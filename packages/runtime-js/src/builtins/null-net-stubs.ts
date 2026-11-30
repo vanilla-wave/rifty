@@ -215,7 +215,9 @@ function lookupLocal(hostname: string): { address: string; family: number } {
   throw new NotImplementedError(`dns.lookup('${hostname}')`);
 }
 
-const isAddress = (hostname: string): boolean => hostname === '127.0.0.1' || hostname === '::1';
+/** Node asks nobody: an address, or no name (here a gap, called back as ever). */
+const asksNobody = (hostname: string): boolean =>
+  !hostname || hostname === '127.0.0.1' || hostname === '::1';
 
 type DnsLookupCallback = (err: Error | null, address?: string, family?: number) => void;
 
@@ -231,8 +233,8 @@ export const dns = {
         callback(err as Error);
       }
     };
-    // Node: an address answers on a tick, a name asks the pool.
-    if (isAddress(hostname)) admitTick(answer);
+    // Node: an address or no name answers on a tick, a name asks the pool.
+    if (asksNobody(hostname)) admitTick(answer);
     else admitPool(answer);
   },
   resolve: notImpl('dns.resolve'),
@@ -244,7 +246,7 @@ export const dns = {
       _options?: unknown,
     ): Promise<{ address: string; family: number }> {
       // Node: an address resolves in the call, a name asks the pool.
-      let asked = isAddress(hostname);
+      let asked = asksNobody(hostname);
       admitPool(() => {
         asked = true;
       });
