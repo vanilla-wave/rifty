@@ -98,6 +98,14 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    header). `AsyncResource`, `process.emitWarning`/`nextTick` behind them read live: declared rows, owner
    `runtime-js/post-guest-paths-use-replaceable-intrinsics`.
 
+7. **One set per io copy, no realm-wide authority** (the manager's decision, review round 3, reversing
+   his round-2 approval). A bundle that repeats `@riftydev/io` in one realm repeats node:events: the
+   production Workbench's kernel-worker realm has two copies, so `process instanceof
+   require('events')` is false and `defaultMaxListeners` does not reach `process` there, as on main
+   (declared rows `tests/e2e-prod/node-events-copies.spec.ts`; owner
+   `toolchain-build/worker-bundle-shared-runtime-dedup`, with the withdrawn candidate). Each copy
+   builds its primordials and its set at its own load, before guest code.
+
 ## Consumer inventory
 
 | consumer | relied on | Node's file | guard |
@@ -168,7 +176,7 @@ the manager's, not the user's.
   ADR-0581's lazy realm hook on the guest realms (isolate, Workbench, SDK). With no function in the
   slot (a guest deleted or replaced `Error.prepareStackTrace`), an `ERR_*` whose message Node
   defines after `super()` (`ERR_INVALID_ARG_TYPE`, `ERR_OUT_OF_RANGE`, `ERR_UNHANDLED_ERROR`, …)
-  prints the bare class name (`TypeError`), where ADR-0581's adapted copies (url-legacy,
+  loses its message in the stack (the bare class name, `TypeError`), where ADR-0581's adapted copies (url-legacy,
   node-encoding, node-blob) print `Name: message`: they pass the message to `super()`, Node's
   unedited text does not. Pinned: `stack-node-errors-slot-states` and its siblings
   (`node-file-pins.json`). Affected: the codes whose message is a function (Node

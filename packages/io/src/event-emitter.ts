@@ -57,8 +57,8 @@ interface EventEmitterConstructor {
  * local name: a bundle's top-level `EventEmitter` would make the bundler rename Node's own
  * `function EventEmitter` (`String(EventEmitter)` would read `function EventEmitter2`).
  */
-const NodeEventEmitter = /* @__PURE__ */ nodeEmitter();
-function nodeEmitter(): EventEmitterConstructor {
+const NodeEventEmitter = /* @__PURE__ */ loadEmitter();
+function loadEmitter(): EventEmitterConstructor {
   return nodeEventsSet().load('events') as EventEmitterConstructor;
 }
 /** An emitter instance (the type of `EventEmitter`, merged with the value under one local name). */

@@ -51,11 +51,25 @@ at worker start and the program's entry bundle (`node-entry-bootstrap-*.js`; the
 `net-*.js` chunk) `import()`ed at `runEntry` before the program; the owner, ts-lsp and page copies
 are each alone in their realm. A guest saw it: `process instanceof require('events')` false and
 `EventEmitter.defaultMaxListeners = 27` not reaching `process` (Node: true / 27; program
-`tests/integration/fixtures/node-events-copies.cjs`). PR #482 makes node:events and the primordials
-one per realm through a realm-wide authority (`Symbol.for` slots, ADR-0581 §3's mechanism); every
-other io module (`Buffer`, the builtin registry, streams' own state) stays two per realm until this
-item lands. The shared set's `async_hooks`/`buffer` bindings resolve through the first copy's
-builtin registry, also for a program of the second copy (code reading, not measured). The isolate guest is one bundle; the SDK, by code reading, one copy per realm.
+`tests/integration/fixtures/node-events-copies.cjs`). Production Workbench 2026-11-30, PR #482 (one set
+per copy) and main `0e6fe48a7` alike: `processIsEE`/`processChainCtorIsEE` false, `viaProcessCtor`/
+`processMax` 10 (Node true, true, 27, 27); `fs.watch` watchers and streams are the program's
+`EventEmitter` (pinned, `tests/e2e-prod/node-events-copies.spec.ts`).
+
+Tried and withdrawn, PR #482 rounds 2–3: a realm-wide authority — the first copy publishes its
+primordials and its node:events in non-configurable `Symbol.for` slots (ADR-0581 §3's mechanism), a
+later copy takes them. It made those rows Node's and caused three regressions, because the shared set
+keeps the first copy's bindings:
+- `new EventEmitterAsyncResource().asyncResource instanceof require('async_hooks').AsyncResource` false
+  (production Workbench, two bundles in Node);
+- `buffer.INSPECT_MAX_BYTES = 1` not reaching `emit('error', buf)`'s message (two bundles);
+- the active process read by the first copy's lookup (`setActiveNodeProcessBootstrap` in the second:
+  the warning and a captured rejection went to the parent; two bundles, reachability on COI not shown).
+Also: slots trusted by shape, names without a version check, a second copy evaluated after a guest
+replaced `Symbol.for` not loading (simulation). 8c (`runtime-js/stream-core-node-sources`) on browser
+hosts needs this item first.
+Not measured: `process` as the emitter past its limit in that realm (the host copy's bindings).
+The isolate guest is one bundle; the SDK, by code reading, one copy per realm.
 
 ## Reversibility
 

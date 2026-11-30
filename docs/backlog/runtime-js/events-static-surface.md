@@ -259,22 +259,17 @@ resolved here:
     teardown) stay silent through io helpers over Node's store, `_eventsCount` and `kShapeMode`
     consistent (unit test against Node's `removeAllListeners()` end state). No hand-written
     emitter remains beside Node's file. → ADR-0580
-11. **One `EventEmitter` per realm.** `require('events')`, `@riftydev/io`'s `EventEmitter`, the
-    streams', process', net's and the isolate `EventTarget` binding's `events` are one object;
-    `addAbortListener` is Node's `abort_listener.js` (replacing the hand copy of unit 3) and
-    `events.once` Node's (replacing PR #472's hand-taken copy, once merged here). Proven: on the
-    isolate (one bundle) and on the production Workbench, whose kernel-worker realm evaluates two
-    bundles' io copies (the host's and the program entry's; root cause and owner
-    `toolchain-build/worker-bundle-shared-runtime-dedup`), through a realm-wide authority: the first
-    copy publishes the primordials object and node:events (`EventEmitter`,
-    `kEnhanceStackBeforeInspector`, `kShapeMode`; frozen) in non-enumerable, non-writable,
-    non-configurable `Symbol.for` slots on `globalThis` (ADR-0581 §3's mechanism), a later copy
-    takes them (`packages/io/tests/node-events-realm-authority.test.ts`: two bundles, the second
-    evaluated after the guest replaced intrinsics; guard `tests/e2e-prod/node-events-copies.spec.ts`
-    equal to Node). No shipped realm evaluates an io copy after guest code (load order: the
-    kernel-worker host bundle at worker start, the entry bundle at `runEntry` before the program, one
-    process per worker; the entry's later `import()`s are its own chunks). The SDK (no-COI): one copy
-    per realm by code reading (not dynamically verified). → I9
+11. **One `EventEmitter` per io copy.** `require('events')`, `@riftydev/io`'s `EventEmitter`, the
+    streams', process', net's and the isolate `EventTarget` binding's `events` of one copy are one
+    object; `addAbortListener` is Node's `abort_listener.js` (replacing the hand copy of unit 3) and
+    `events.once` Node's (replacing PR #472's hand-taken copy). The isolate is one bundle. Declared: the
+    production Workbench's kernel-worker realm evaluates two bundles' io copies (the host's and the
+    program entry's), so `process` is no instance of the program's `EventEmitter` and
+    `defaultMaxListeners` does not reach it, as on main — owner
+    `toolchain-build/worker-bundle-shared-runtime-dedup`, rows pinned in
+    `tests/e2e-prod/node-events-copies.spec.ts` (the program's own bindings — `process`,
+    `async_hooks`, `buffer`, inspect — are Node's there). The SDK (no-COI): one copy per realm by code
+    reading (not dynamically verified). → I9
 12. **Cost, measured and reported (no budget):** bytes of `guest.js` and of the Workbench/SDK
     consumer bundles raw/gzip (`client-bundle-budget`), base vs change; warm isolate
     `runCode('1')` median with a bootstrap interval; an `emit` micro-benchmark old vs new
@@ -400,6 +395,12 @@ Declared rows, each with its owner and a guard row printing the gap while it hol
   not throw there.
 - 2026-11-30 — manager (no function in the stack slot; recorded as the manager's, reversible): the
   bare class name is accepted as declared, its facts in ADR-0580; no wrapper re-captures the stack.
+- 2026-11-30 — manager (review round 3; recorded as the manager's, reversible): the PR shrinks to the
+  unit. Withdrawn, main's behaviour back: `process.env`'s prototype chain
+  (`runtime-js/process-env-node-prototype`), inspect's null-prototype prefix
+  (`runtime-js/inspect-null-prototype-prefix`), the realm-wide authority (his round-2 approval
+  reversed; `toolchain-build/worker-bundle-shared-runtime-dedup`). Acceptance 3 narrowed to the
+  generated text and the five gated files; no more point captures.
 - Browser-host `EventTarget` binding = variant A (fresh `kResistStopPropagation`, as 8a and
   PR #472); the choice of variant stays AL's (the user's).
 - Absorbed drafts (deleted by this PR when their rows are green): `events-listener-count-listener-arg`,

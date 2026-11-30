@@ -205,7 +205,7 @@ export interface SetInputs {
 }
 /**
  * A fresh generated set over the bindings, `overrides` replacing table entries or `process` (the
- * mutation runner's mutants; the realm's one set is {@link nodeEventsSet}'s).
+ * mutation runner's mutants; the copy's one set is {@link nodeEventsSet}'s).
  */
 export function createNodeEventsSet(
   overrides: { readonly modules?: Table; readonly process?: (host: Host) => object } = {},

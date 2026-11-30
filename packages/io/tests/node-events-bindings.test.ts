@@ -40,7 +40,7 @@ describe('node:events bindings', () => {
     expect(boundIds()).toEqual([...BINDINGS].sort());
   });
 
-  it("the realm's set reads the realm's one primordials object", () => {
+  it("the set reads io's one primordials object", () => {
     expect(nodeEventsSet().inputs.primordials).toBe(primordials);
     expect(createNodeEventsSet().inputs.primordials).toBe(primordials);
     expect(Object.isFrozen(primordials)).toBe(true);
