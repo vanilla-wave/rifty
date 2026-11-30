@@ -6,7 +6,6 @@ created: 2026-06-20
 why: rifty's hand-written `EventEmitter` differs from Node's on its store, errors, warnings, `captureRejections`, statics and shape, and Node's stream core (8c) reads all of them; the user chose Node's file whole (2026-11-29)
 user_story: As an agent running model-written Node code in rifty, I want `require('events')` to be Node's — `events.on` for-await, `getEventListeners`, `errorMonitor`, `captureRejections`, Node's unhandled-`'error'` and MaxListeners warnings, the `_events` store libraries read — but today rifty's emitter lacks the statics (bare `undefined`), keeps listeners in `_listenersMap`, and throws or warns in its own words
 epic: node-streams-as-in-node
-blocked_by: [distribution/isolate-stream-core-abort-controller]
 sources: [docs/backlog/epics/node-streams-as-in-node/goal.md, docs/backlog/epics/node-streams-as-in-node/map.md, docs/backlog/runtime-js/reference/events-node-source/README.md, docs/adr/runtime-js/0574-generate-legacy-node-url-and-node-querystring-from-pinned-node-sources.md, docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
 code: [packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/events.ts, packages/runtime-js/src/builtins/index.ts, packages/runtime-js/src/builtins/fatal-report.ts, packages/workbench/src/workers/no-coi-invocation-scope.ts]
 ---
