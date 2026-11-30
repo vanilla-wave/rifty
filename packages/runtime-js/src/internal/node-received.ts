@@ -1,4 +1,13 @@
 import { inspect } from '../repl/inspect.ts';
+import { withCode } from './primordial-error.ts';
+
+// Taken at load: `nextTick` describes its argument while guest code may have replaced them.
+const reflectApply = Reflect.apply;
+const StringPrimordial = String;
+const TypeErrorPrimordial = TypeError;
+const jsonStringify = JSON.stringify;
+const stringIncludes = String.prototype.includes;
+const stringSlice = String.prototype.slice;
 
 /** Node's `ERR_INVALID_ARG_TYPE` "Received …" tail (`internal/errors` determineSpecificType). */
 export function describeReceived(value: unknown): string {
@@ -6,17 +15,18 @@ export function describeReceived(value: unknown): string {
   if (value === undefined) return 'Received undefined';
   switch (typeof value) {
     case 'bigint':
-      return `Received type bigint (${String(value)}n)`;
+      return `Received type bigint (${StringPrimordial(value)}n)`;
     case 'number':
-      return `Received type number (${Object.is(value, -0) ? '-0' : String(value)})`;
+      return `Received type number (${value === 0 && 1 / value < 0 ? '-0' : `${value}`})`;
     case 'boolean':
     case 'symbol':
-      return `Received type ${typeof value} (${String(value)})`;
+      return `Received type ${typeof value} (${StringPrimordial(value)})`;
     case 'function':
       return `Received function ${(value as { name: string }).name}`;
     case 'string': {
-      const shown = value.length > 28 ? `${value.slice(0, 25)}...` : value;
-      return `Received type string (${shown.includes("'") ? JSON.stringify(shown) : `'${shown}'`})`;
+      const shown =
+        value.length > 28 ? `${reflectApply(stringSlice, value, [0, 25]) as string}...` : value;
+      return `Received type string (${reflectApply(stringIncludes, shown, ["'"]) ? jsonStringify(shown) : `'${shown}'`})`;
     }
     default: {
       const constructor = (value as { constructor?: { name?: unknown } }).constructor;
@@ -25,6 +35,16 @@ export function describeReceived(value: unknown): string {
       return `Received ${inspect(value, { depth: -1 })}`;
     }
   }
+}
+
+/** Node's `validateFunction(callback, 'callback')` error. */
+export function invalidCallback(value: unknown): TypeError {
+  return withCode(
+    new TypeErrorPrimordial(
+      `The "callback" argument must be of type function. ${describeReceived(value)}`,
+    ),
+    'ERR_INVALID_ARG_TYPE',
+  );
 }
 
 const KTYPES = [

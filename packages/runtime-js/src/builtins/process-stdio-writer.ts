@@ -2,7 +2,7 @@
  * `process.stdout`/`process.stderr` writers + TTY control shape for
  * `NodeProcess` (`process.ts`); split out of it by concern.
  */
-import { bytesToString } from '@riftydev/io';
+import { bytesToString, deferTick } from '@riftydev/io';
 import type { KernelStdioOutputWriter } from '@riftydev/kernel';
 import { Buffer, type Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -36,7 +36,7 @@ export interface NodeStdioWriter extends EventEmitter {
 
 function writeControl(stream: NodeStdioWriter, sequence: string, cb?: StdioCallback): boolean {
   const ok = stream.write(sequence);
-  if (cb) queueMicrotask(cb);
+  if (cb) deferTick(cb);
   return ok;
 }
 

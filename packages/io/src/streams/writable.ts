@@ -131,6 +131,13 @@ function deferWritable(callback: () => void): void {
   else queueMicrotask(callback);
 }
 
+/** In `destroy()` Node catches what reading `process._exiting` throws: no tick then. */
+function deferWritableDestroy(callback: () => void): void {
+  try {
+    deferWritable(callback);
+  } catch {}
+}
+
 /** Only the unconsumed tail owns callbacks; consumed slots are cleared during a drain. */
 function takeBuffered(state: WritableState): BufferedWrite[] {
   const entries = state.buffered.slice(state.bufferedIndex) as BufferedWrite[];
@@ -596,7 +603,7 @@ class WritableImplementation extends EventEmitter {
     const queue = takeBuffered(state);
     state.length = 0;
     const destroyErr = err ?? streamDestroyedError();
-    deferWritable(() => {
+    deferWritableDestroy(() => {
       for (const entry of queue) entry.cb(destroyErr);
       if (!endCallbacksAfterClose) this.publishEndCallbacks(destroyErr);
       // Match Node: emit error (if any) then close on the next tick.

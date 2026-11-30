@@ -9,7 +9,7 @@
  * Node.
  */
 
-import { NotImplementedError, bytesToString } from '@riftydev/io';
+import { NotImplementedError, bytesToString, deferPool } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
@@ -1269,7 +1269,7 @@ export function read(fd: number, ...args: unknown[]): void {
     try {
       readStdin(view, options, done);
     } catch (error) {
-      queueMicrotask(() => runNodeCallback(done, error as NodeJS.ErrnoException));
+      deferPool(() => runNodeCallback(done, error as NodeJS.ErrnoException));
     }
     return;
   }

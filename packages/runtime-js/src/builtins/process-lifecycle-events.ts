@@ -9,9 +9,12 @@
  * another bundle than the process: they reach its state through the
  * `Symbol.for` slot, never a module-local import.
  */
+import { setProcessEndingProbe } from '@riftydev/io';
+import { defineData } from '../internal/primordial-error.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
+import { toUint8ExitCode } from './process-exit-code.ts';
 
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
 const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
@@ -21,7 +24,7 @@ const objectGetPrototypeOf = Object.getPrototypeOf;
 const objectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
 const objectHasOwn = Object.hasOwn;
 const reflectApply = Reflect.apply;
-const mathTrunc = Math.trunc;
+const ErrorPrimordial = Error;
 const arrayIsArray = Array.isArray;
 const functionToString = Function.prototype.toString;
 const symbolToString = Symbol.prototype.toString;
@@ -57,11 +60,6 @@ export function isRiftyProcessExit(value: unknown): value is RiftyProcessExitSig
     (value as { readonly code?: unknown }).code === RIFTY_PROCESS_EXIT &&
     typeof (value as { readonly exitCode?: unknown }).exitCode === 'number'
   );
-}
-
-/** Wrap an exit code to Node's unsigned 8-bit range (e.g. 257 → 1, -1 → 255). */
-export function toUint8ExitCode(n: number): number {
-  return ((mathTrunc(n) % 256) + 256) % 256;
 }
 
 interface LifecycleEmitter {
@@ -182,16 +180,16 @@ export class NodeProcessExit {
     try {
       claimed = this.#claimNodeExiting();
       if (claimed) {
-        completeSubmittedIo();
+        // Before anything that can throw: no exit code set earlier is this fatal's status.
         this.#host.writeExitCode(1);
+        completeSubmittedIo();
         this.#host.process.emit('exit', 1);
       }
     } catch {
       // Node: "Nothing to be done about it at this point."
     }
-    if (!claimed) return;
     // The process is dying: hosts that print the report themselves never reach `#terminate`.
-    completeSubmittedIo();
+    if (claimed) completeSubmittedIo();
     this.#fatalExitCode = { value: this.#host.readExitCode() };
   }
 
@@ -231,10 +229,13 @@ export class NodeProcessExit {
    */
   #terminate(status: number, died?: { readonly cause: unknown }, joinPool = true): never {
     if (joinPool) completeSubmittedIo();
-    const signal = Object.assign(new Error(`process.exit(${status})`, died), {
-      code: RIFTY_PROCESS_EXIT,
-      exitCode: status,
-    }) as RiftyProcessExitSignal;
+    const signal = (
+      died === undefined
+        ? new ErrorPrimordial(`process.exit(${status})`)
+        : new ErrorPrimordial(`process.exit(${status})`, died)
+    ) as RiftyProcessExitSignal;
+    defineData(signal, 'code', RIFTY_PROCESS_EXIT);
+    defineData(signal, 'exitCode', status);
     this.#host.requestExit(signal);
     this.#terminal ??= signal;
     throw signal;
@@ -284,6 +285,10 @@ function exitStateOf(process: unknown): NodeProcessExitLike | null {
   ];
   return exit === undefined ? null : exit;
 }
+
+setProcessEndingProbe((owner) =>
+  owner === undefined ? isActiveProcessExiting() : isNodeProcessExiting(owner),
+);
 
 /** True once `process`'s exit has begun (Node `_exiting`); false for a non-runtime process. */
 export function isNodeProcessExiting(process: unknown): boolean {

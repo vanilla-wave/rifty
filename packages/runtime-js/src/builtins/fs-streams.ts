@@ -26,13 +26,20 @@
  * apply (same precedent as `lstat === stat`, ADR-0050).
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import {
+  NotImplementedError,
+  deferPool,
+  deferTick,
+  deferTickThenPool,
+  loopStopped,
+} from '@riftydev/io';
 import { VfsError, asyncVfs } from '@riftydev/vfs';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { fsError, toNodeFsError } from './fs-errors.ts';
 import { pathToString, resolvePath } from './fs-path.ts';
+import { type ParsedStreamFlags, parseWriteFlags } from './fs-stream-flags.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { bytesOf, isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis; // as at load: a program replacing the global changes no write
@@ -237,38 +244,6 @@ class ChunkDecoder {
   }
 }
 
-interface ParsedStreamFlags {
-  readonly append: boolean;
-  readonly exclusive: boolean;
-  readonly truncate: boolean;
-  readonly mustExist: boolean;
-}
-
-function parseWriteFlags(flags: string, surface: string): ParsedStreamFlags {
-  switch (flags) {
-    case 'w':
-    case 'w+':
-      return { append: false, exclusive: false, truncate: true, mustExist: false };
-    case 'wx':
-    case 'xw':
-    case 'wx+':
-    case 'xw+':
-      return { append: false, exclusive: true, truncate: true, mustExist: false };
-    case 'a':
-    case 'a+':
-      return { append: true, exclusive: false, truncate: false, mustExist: false };
-    case 'ax':
-    case 'xa':
-    case 'ax+':
-    case 'xa+':
-      return { append: true, exclusive: true, truncate: false, mustExist: false };
-    case 'r+':
-      return { append: false, exclusive: false, truncate: false, mustExist: true };
-    default:
-      throw new NotImplementedError(`${surface}.flags:'${flags}'`);
-  }
-}
-
 class FileReadStream extends EventEmitter {
   readonly path: string;
   private readonly opts: ReadStreamOptions;
@@ -304,12 +279,12 @@ class FileReadStream extends EventEmitter {
     this.opts = opts;
     if (opts.signal) {
       if (opts.signal.aborted) {
-        queueMicrotask(() => this.abort());
+        deferTickThenPool(() => this.abort());
       } else {
         opts.signal.addEventListener('abort', () => this.abort(), { once: true });
       }
     }
-    queueMicrotask(() => this.start());
+    deferTickThenPool(() => this.start());
   }
 
   /** Emit 'close' at most once, honoring `emitClose:false` (Node parity). */
@@ -434,7 +409,7 @@ class FileReadStream extends EventEmitter {
         const slice = data.subarray(i, Math.min(i + hwm, end));
         i += slice.length;
         this.emitData(slice);
-        queueMicrotask(emitChunk);
+        deferPool(emitChunk);
       };
       emitChunk();
     };
@@ -520,7 +495,7 @@ class FileReadStream extends EventEmitter {
       return;
     }
     // Async like Node's destroy teardown; closeOnce dedupes vs a prior end.
-    queueMicrotask(() => this.closeOnce());
+    deferTickThenPool(() => this.closeOnce());
   }
 }
 
@@ -643,13 +618,13 @@ class FileWriteStream extends EventEmitter {
       if (this.destroyBeforeOpen) {
         this.queueWriteCallbacks(buffered, destroyErr);
         this.queueFinishCallbacks(destroyErr);
-        queueMicrotask(() => this.closeOnce());
+        deferPool(() => this.closeOnce());
         return;
       }
       if (this.pendingErrorAfterOpen) {
         const err = this.pendingErrorAfterOpen;
         this.pendingErrorAfterOpen = null;
-        queueMicrotask(() => {
+        deferPool(() => {
           this.emit('error', err);
           this.closeOnce();
         });
@@ -662,12 +637,12 @@ class FileWriteStream extends EventEmitter {
         return;
       }
       this.emitDrainIfNeeded();
-      if (this.finished) queueMicrotask(() => this.finishIfReady());
+      if (this.finished) deferPool(() => this.finishIfReady());
     } catch (err) {
       if (this.pendingErrorAfterOpen) {
         const pendingErr = this.pendingErrorAfterOpen;
         this.pendingErrorAfterOpen = null;
-        queueMicrotask(() => {
+        deferPool(() => {
           this.emit('error', pendingErr);
           this.closeOnce();
         });
@@ -676,7 +651,7 @@ class FileWriteStream extends EventEmitter {
       this.failed = true;
       const nodeErr = toNodeFsError(err, 'open', this.path);
       this.failPending(nodeErr, buffered ?? undefined);
-      queueMicrotask(() => {
+      deferPool(() => {
         this.emit('error', nodeErr);
         this.closeOnce();
       });
@@ -686,11 +661,11 @@ class FileWriteStream extends EventEmitter {
   }
 
   private queueWriteCallbacks(writes: readonly PendingWrite[], err?: unknown): void {
-    for (const write of writes) queueMicrotask(() => write.cb?.(err));
+    for (const write of writes) deferPool(() => write.cb?.(err));
   }
 
   private queueCallbacks(callbacks: readonly ((err?: unknown) => void)[], err?: unknown): void {
-    for (const cb of callbacks) queueMicrotask(() => cb(err));
+    for (const cb of callbacks) deferPool(() => cb(err));
   }
 
   private runPendingWriteCallbacks(err?: unknown): void {
@@ -709,7 +684,7 @@ class FileWriteStream extends EventEmitter {
 
   private queueFinishCallbacks(err?: unknown): void {
     const callbacks = this.finishCallbacks.splice(0);
-    for (const cb of callbacks) queueMicrotask(() => cb(err));
+    for (const cb of callbacks) deferPool(() => cb(err));
   }
 
   private runFinishCallbacks(err?: unknown): void {
@@ -741,7 +716,7 @@ class FileWriteStream extends EventEmitter {
         this.failed = true;
         if (deferErrorUntilOpen) this.pendingErrorAfterOpen = err;
       }
-      queueMicrotask(() => {
+      deferTick(() => {
         cb?.(err);
       });
       if (shouldErrorStream) {
@@ -749,7 +724,7 @@ class FileWriteStream extends EventEmitter {
         this.queueWriteCallbacks(buffered, err);
         this.queueFinishCallbacks(err);
         if (!deferErrorUntilOpen) {
-          queueMicrotask(() => {
+          deferTick(() => {
             this.emit('error', err);
             this.closeOnce();
           });
@@ -760,7 +735,7 @@ class FileWriteStream extends EventEmitter {
     if (this.failed || this.destroyed) {
       // Node: callback only — no 'error' event (verified 2026-07-05).
       const err = STREAM_DESTROYED();
-      queueMicrotask(() => cb?.(err));
+      deferTick(() => cb?.(err));
       return false;
     }
     const buf =
@@ -825,19 +800,22 @@ class FileWriteStream extends EventEmitter {
   private scheduleFlush(): void {
     if (this.flushScheduled) return;
     this.flushScheduled = true;
-    queueMicrotask(() => {
-      this.flushScheduled = false;
-      if (this.failed || this.destroyed) return;
-      // open() runs before any flush (both are microtasks, open queued first).
-      const err = this.persist();
-      if (err) {
-        this.runPendingWriteCallbacks(err);
-      } else if (!this.failed) {
-        this.bufferedLength = 0;
-        this.runPendingWriteCallbacks();
-        this.emitDrainIfNeeded();
-      }
-    });
+    deferPool(
+      () => {
+        this.flushScheduled = false;
+        if (this.failed || this.destroyed) return;
+        // open() runs before any flush (both are microtasks, open queued first).
+        const err = this.persist();
+        if (err) {
+          this.runPendingWriteCallbacks(err);
+        } else if (!this.failed) {
+          this.bufferedLength = 0;
+          this.runPendingWriteCallbacks();
+          this.emitDrainIfNeeded();
+        }
+      },
+      () => this.persist(),
+    );
   }
 
   private persist(): unknown | null {
@@ -855,6 +833,7 @@ class FileWriteStream extends EventEmitter {
     } catch (err) {
       this.failed = true;
       const nodeErr = toNodeFsError(err, 'write', this.path);
+      if (loopStopped()) return nodeErr;
       this.emit('error', nodeErr);
       this.closeOnce();
       return nodeErr;
@@ -864,7 +843,7 @@ class FileWriteStream extends EventEmitter {
   private emitDrainIfNeeded(): void {
     if (!this.needDrain || this.destroyed || this.failed) return;
     this.needDrain = false;
-    queueMicrotask(() => {
+    deferPool(() => {
       if (!this.destroyed && !this.failed) this.emit('drain');
     });
   }
@@ -905,7 +884,7 @@ class FileWriteStream extends EventEmitter {
         // Node (probed v24): chunkless end() AFTER 'finish' errors the
         // callback with ERR_STREAM_ALREADY_FINISHED — no 'error' event.
         const err = ALREADY_FINISHED();
-        queueMicrotask(() => cb?.(err));
+        deferTick(() => cb?.(err));
         return;
       }
       // Same-tick second end(): the callback rides the pending finish, clean.
@@ -916,7 +895,10 @@ class FileWriteStream extends EventEmitter {
     if (chunk !== undefined) this.write(chunk, encoding as string | undefined);
     this.finished = true;
     if (cb) this.finishCallbacks.push(cb);
-    queueMicrotask(() => this.finishIfReady());
+    deferPool(
+      () => this.finishIfReady(),
+      () => this.persist(),
+    );
   }
 
   /**
@@ -933,17 +915,17 @@ class FileWriteStream extends EventEmitter {
     assertValidChunk(chunk);
     const err = WRITE_AFTER_END();
     if (this.finishEmitted || this.failed || this.destroyed) {
-      queueMicrotask(() => cb?.(err));
+      deferTick(() => cb?.(err));
       return;
     }
     if (this.opened) {
       this.persist();
       this.failed = true;
       const pendingCbs = this.pendingWriteCallbacks.splice(0);
-      queueMicrotask(() => cb?.(err));
+      deferTick(() => cb?.(err));
       this.queueCallbacks(pendingCbs, STREAM_DESTROYED());
       this.queueFinishCallbacks(err);
-      queueMicrotask(() => {
+      deferTick(() => {
         this.emit('error', err);
         this.closeOnce();
       });
@@ -957,7 +939,7 @@ class FileWriteStream extends EventEmitter {
     this.queueCallbacks(this.pendingWriteCallbacks.splice(0), STREAM_DESTROYED());
     this.queueWriteCallbacks(buffered, err);
     this.queueFinishCallbacks(err);
-    queueMicrotask(() => cb?.(err));
+    deferTick(() => cb?.(err));
   }
 
   /**
@@ -991,7 +973,7 @@ class FileWriteStream extends EventEmitter {
     this.emitDestroyError = inFlight && persistErr === null;
     this.destroyed = true;
     if (preOpen) return;
-    queueMicrotask(() => {
+    deferTickThenPool(() => {
       if (this.emitDestroyError) this.emit('error', err);
       this.closeOnce();
     });

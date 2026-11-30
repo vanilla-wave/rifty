@@ -7,7 +7,7 @@
  * over the page fetch; TLS server/socket surface still throws — ADR-0010);
  * `node:zlib` is a real web-compression-backed subset in `./zlib.ts` (ADR-0159).
  */
-import { NotImplementedError, bytesToString } from '@riftydev/io';
+import { NotImplementedError, bytesToString, deferTick } from '@riftydev/io';
 import { EventEmitter } from './events.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
 
@@ -37,7 +37,7 @@ type CreateInterfaceArgs = ReadlineReadable | ReadlineOptions;
 
 function writeControl(stream: ReadlineWritable, sequence: string, cb?: ReadlineCallback): boolean {
   const ok = stream.write(sequence);
-  if (cb) queueMicrotask(cb);
+  if (cb) deferTick(cb);
   return ok;
 }
 

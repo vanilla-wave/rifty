@@ -20,6 +20,9 @@ import { type PathLike, pathToString } from './fs-path.ts';
 import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
 
 const PromisePrimordial = Promise;
+const reflectApply = Reflect.apply;
+const setAdd = Set.prototype.add;
+const setDelete = Set.prototype.delete;
 
 export function ioTurn<T>(operation: () => T): Promise<T> {
   return new PromisePrimordial<T>((resolve, reject) => {
@@ -28,7 +31,7 @@ export function ioTurn<T>(operation: () => T): Promise<T> {
     let cancelCompletion: (() => void) | null = null;
     // The process ends first: a submitted operation still runs, nothing settles, no turn is left.
     const end = (): void => {
-      inFlight.delete(end);
+      reflectApply(setDelete, inFlight, [end]);
       clearImmediate(turn);
       cancelCompletion?.();
       if (!submitted) return;
@@ -49,12 +52,12 @@ export function ioTurn<T>(operation: () => T): Promise<T> {
         settle = () => reject(error);
       }
       cancelCompletion = queueIoCompletion(() => {
-        inFlight.delete(end);
+        reflectApply(setDelete, inFlight, [end]);
         settle();
       });
     });
     // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.
-    inFlight.add(end);
+    reflectApply(setAdd, inFlight, [end]);
   });
 }
 

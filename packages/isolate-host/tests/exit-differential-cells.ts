@@ -6,7 +6,14 @@
  * (`runCode`) and `node <file>` (a sandbox's `exec`), each in a fresh directory.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -113,10 +120,108 @@ function swapped(target: string, act: string): string {
   return `{ const __dp = Object.defineProperty, __gd = Object.getOwnPropertyDescriptor; const [__o, __k] = [${target}]; const __d = __gd(__o, __k); __dp(__o, __k, { value() { throw new Error('swapped ' + __k) }, writable: true, configurable: true }); try { ${act} } finally { __dp(__o, __k, __d) } }`;
 }
 
-/** Every cell: `{ id, code }`, id `<place>/<action>`. */
+/**
+ * Review round 5: APIs whose callback Node runs from a task (a tick, a thread-pool or a
+ * background-task completion) that never comes once the process is exiting; `%` is the
+ * callback. Each sets `exitCode` (`set`) or rejects (`rej`), in every place.
+ */
+const WASM = 'new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])';
+const READABLE = 'const __r = new stream.Readable({ read() {} });';
+export const TASK_APIS: Readonly<Record<string, string>> = {
+  randomBytes: "require('crypto').randomBytes(4, %)",
+  randomFill: "require('crypto').randomFill(Buffer.alloc(4), %)",
+  randomInt: "require('crypto').randomInt(4, %)",
+  callbackify: "require('util').callbackify(async () => 1)(%)",
+  callbackifyRejects: "require('util').callbackify(async () => { throw new Error('cb') })(%)",
+  readableData: `{ ${READABLE} __r.on('data', %); __r.push('x') }`,
+  readableOnceData: `{ ${READABLE} __r.once('data', %); __r.push('x') }`,
+  readableAsyncPush: `{ ${READABLE} __r.on('data', %); Promise.resolve().then(() => __r.push('x')) }`,
+  readableEnd: `{ ${READABLE} __r.on('end', %).resume(); __r.push(null) }`,
+  duplexData:
+    "{ const __d = new stream.Duplex({ read() {}, write(c, e, cb) { cb() } }); __d.on('data', %); __d.push('x') }",
+  readablePipe: `{ ${READABLE} __r.pipe(new stream.Writable({ write(c, e, cb) { (%)(); cb() } })); __r.push('x') }`,
+  passThroughPipe:
+    "{ const __p = new stream.PassThrough(); __p.pipe(new stream.Writable({ write(c, e, cb) { (%)(); cb() } })); __p.write('x') }",
+  asyncGenerator:
+    "(async () => { for await (const c of stream.Readable.from((async function* () { yield 'a' })())) (%)() })()",
+  readStreamError: "fs.createReadStream('/nope').on('error', %)",
+  writeStreamFinish: "fs.createWriteStream('/nope/x').on('error', %)",
+  watchClose: "fs.watch('.').on('close', %).close()",
+  wasmCompile: `WebAssembly.compile(${WASM}).then(%)`,
+  wasmInstantiate: `WebAssembly.instantiate(${WASM}).then(%)`,
+  wasmInvalid: 'WebAssembly.compile(new Uint8Array(3)).then(%)',
+};
+const TASK_CALLBACKS: Readonly<Record<string, string>> = {
+  set: '() => { process.exitCode = 9 }',
+  rej: "() => { Promise.reject(new Error('rj')) }",
+};
+/** Top-level WebAssembly: whether it settles before the drain ends is PR #485's. */
+const WASM_AT_TOP = (place: string, api: string): boolean =>
+  place === 'flagged' && api.startsWith('wasm');
+
+/**
+ * Review round 5, classes 2–4: a fatal, or an end, whose own path meets a replaced intrinsic.
+ * stderr is compared in full (stack frames and Node's version aside).
+ */
+const POISONS: Readonly<Record<string, string>> = {
+  assignThrows: "Object.assign = () => { throw new Error('poison') }",
+  assignUndefined: 'Object.assign = () => undefined',
+  assignObject: 'Object.assign = () => ({})',
+  assignTarget: 'Object.assign = (t) => t',
+  errorThrows: 'globalThis.Error = function () { throw 1 }',
+  isInteger: 'Number.isInteger = () => false',
+  number: 'globalThis.Number = () => 0',
+  setIterator: "Set.prototype[Symbol.iterator] = () => { throw new Error('si') }",
+  arrayIterator: "Array.prototype[Symbol.iterator] = () => { throw new Error('ai') }",
+  defineProperty: "Object.defineProperty = () => { throw new Error('dp') }",
+  errorObject: 'globalThis.Error = function () { return {} }',
+  push: "Array.prototype.push = () => { throw new Error('pu') }",
+  trunc: 'Math.trunc = () => 0',
+  emit: "process.emit = () => { throw new Error('pe') }",
+  freeze: "Object.freeze = () => { throw new Error('fr') }",
+  reflectApply: "Reflect.apply = () => { throw new Error('ra') }",
+  functionCall: "Function.prototype.call = () => { throw new Error('fc') }",
+  exitCodeSetter:
+    "Object.defineProperty(Object.prototype, 'exitCode', { set() { throw new Error('es') }, get() { return 5 }, configurable: true })",
+  codeSetter:
+    "Object.defineProperty(Error.prototype, 'code', { set() { throw new Error('cs') }, configurable: true })",
+};
+const BOOM = "throw new Error('boom')";
+const POISONED: Readonly<Record<string, (poison: string) => string>> = {
+  lateMicrotask: (p) => `process.on('exit', () => { queueMicrotask(() => { ${p} }) });`,
+  lateAwait: (p) => `process.on('exit', async () => { await null; ${p} });`,
+  lateUnhandled: (p) =>
+    `process.on('unhandledRejection', () => { ${p} }); process.on('exit', () => { Promise.reject(1) });`,
+  inListener: (p) => `process.on('exit', () => { ${p} });`,
+  crash: (p) => `${p}; ${BOOM}`,
+  crashZero: (p) => `process.exitCode = 0; ${p}; ${BOOM}`,
+  crashTimer: (p) => `process.on('exit', () => {}); ${p}; setTimeout(() => { ${BOOM} }, 1);`,
+  crashTimerZero: (p) =>
+    `process.exitCode = 0; process.on('exit', () => {}); ${p}; setTimeout(() => { ${BOOM} }, 1);`,
+  crashInTimer: (p) => `setTimeout(() => { ${p}; ${BOOM} }, 1);`,
+  rejection: (p) => `${p}; Promise.reject(new Error('boom'));`,
+};
+/** Class 3's caught `exit()`, class 4's two shapes. */
+const TERMINAL_SHAPES: Readonly<Record<string, string>> = {
+  exitCaughtAssign:
+    'const __o = Object.assign; Object.assign = () => undefined; try { process.exit(8) } catch {} Object.assign = __o;',
+  tickArgument:
+    "process.on('exit', () => { const __o = Object.assign; Object.assign = () => ({ code: 'CUSTOM' }); try { process.nextTick(42) } catch (e) { if (e.code === 'CUSTOM') process.exitCode = 9 } finally { Object.assign = __o } });",
+  tickArgumentArray:
+    "process.on('exit', () => { const __o = Array.isArray; Array.isArray = () => { throw new Error('ia') }; try { process.nextTick(42) } catch (e) { if (e.code !== 'ERR_INVALID_ARG_TYPE') process.exitCode = 9 } finally { Array.isArray = __o } });",
+  ...Object.fromEntries(
+    ['Readable', 'Writable', 'Duplex', 'PassThrough'].map((name) => [
+      `throwingExiting${name}`,
+      `Object.defineProperty(process, '_exiting', { get() { throw new Error('ge') }, configurable: true }); new stream.${name}({ read() {}, write(c, e, cb) { cb() } }).destroy(); console.log('after');`,
+    ]),
+  ),
+};
+
+/** Every cell: `{ id, code }`, id `<place>/<action>`; `fullStderr` compares all of it. */
 export interface Cell {
   readonly id: string;
   readonly code: string;
+  readonly fullStderr?: boolean;
 }
 
 export type Lane = 'e' | 'file';
@@ -154,24 +259,49 @@ export function cells(): Cell[] {
         code: `${PRELUDE} ${setup} ${PLACES.natural?.(inner) ?? ''}`,
       });
     }
+  for (const [place, at] of Object.entries(PLACES))
+    for (const [api, call] of Object.entries(TASK_APIS))
+      for (const [kind, callback] of Object.entries(TASK_CALLBACKS)) {
+        if (WASM_AT_TOP(place, api)) continue;
+        out.push({
+          id: `${place}/task:${api}:${kind}`,
+          code: `${PRELUDE} ${at(call.replaceAll('%', callback))}`,
+        });
+      }
+  const requires = "const stream = require('stream');";
+  for (const [shape, at] of Object.entries(POISONED))
+    for (const [name, poison] of Object.entries(POISONS))
+      out.push({ id: `poison:${shape}/${name}`, code: at(poison), fullStderr: true });
+  for (const [name, code] of Object.entries(TERMINAL_SHAPES))
+    out.push({ id: `terminal/${name}`, code: `${requires} ${code}`, fullStderr: true });
   return out;
 }
 
 /** The sinks one cell observes; a blocker is any sink where `main` is Node's and head is not. */
 export const SINKS = ['stdout', 'stderr', 'exitCode', 'files', 'termination'] as const;
 
-/** What a cell observes: stdout, the first `…Error…` line of stderr (or ''), the exit code. */
+/**
+ * What a cell observes: stdout, the exit code, and of stderr the first `…Error…` line (or
+ * '') — with `full`, all of it but the stack frames, the version and the run's directory.
+ */
 export function observe(
   r: { stdout: string; stderr: string; exitCode: number | null },
   files?: Readonly<Record<string, string>>,
+  full?: { readonly dir: string },
 ): Observed {
-  const line =
-    r.stderr.split('\n').find((l) => /^[\w$.]*Error\b/.test(l)) ?? (r.stderr === '' ? '' : '?');
+  const line = full
+    ? r.stderr
+        .replaceAll(full.dir, '<dir>')
+        .replace(/Node\.js v[\d.]+/g, 'Node.js v')
+        .split('\n')
+        .filter((l) => !/^\s+at /.test(l))
+        .join('\n')
+    : (r.stderr.split('\n').find((l) => /^[\w$.]*Error\b/.test(l)) ?? (r.stderr === '' ? '' : '?'));
   return { stdout: r.stdout, stderr: line, exitCode: r.exitCode, ...(files ? { files } : {}) };
 }
 
 /** Live Node, in a fresh directory: `-e <code>` or `node p.js`. */
-export function runNode(code: string, lane: Lane): Observed {
+export function runNode(code: string, lane: Lane, fullStderr = false): Observed {
   const dir = mkdtempSync(join(tmpdir(), 'exit-diff-'));
   try {
     if (lane === 'file') writeFileSync(join(dir, 'p.js'), code);
@@ -184,6 +314,7 @@ export function runNode(code: string, lane: Lane): Observed {
     return observe(
       { stdout: r.stdout, stderr: r.stderr, exitCode: r.status },
       lane === 'file' ? files : undefined,
+      fullStderr ? { dir: realpathSync(dir) } : undefined,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -208,10 +339,16 @@ interface Api {
 }
 
 /** One `@riftydev/isolate-host` build: `runCode`, or a sandbox's `exec` and its files after. */
-export async function runRifty(api: Api, code: string, lane: Lane): Promise<Outcome> {
+export async function runRifty(
+  api: Api,
+  code: string,
+  lane: Lane,
+  fullStderr = false,
+): Promise<Outcome> {
+  const full = fullStderr ? { dir: '/workspace' } : undefined;
   if (lane === 'e') {
     const r = await api.runCode(code, { timeoutMs: 5000 });
-    return r.exitCode === null ? { termination: r.termination } : observe(r);
+    return r.exitCode === null ? { termination: r.termination } : observe(r, undefined, full);
   }
   const sb = await api.createSandbox();
   try {
@@ -222,7 +359,7 @@ export async function runRifty(api: Api, code: string, lane: Lane): Promise<Outc
     for (const e of [...(await sb.list())].sort((a, b) => (a.name < b.name ? -1 : 1)))
       if (e.type === 'file' && e.name !== 'p.js')
         files[e.name] = new TextDecoder().decode(await sb.readFile(e.name));
-    return observe(r, files);
+    return observe(r, files, full);
   } finally {
     await sb.destroy();
   }

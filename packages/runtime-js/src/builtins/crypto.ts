@@ -1,4 +1,4 @@
-import { NotImplementedError, bytesToString } from '@riftydev/io';
+import { NotImplementedError, bytesToString, deferPool } from '@riftydev/io';
 /** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
 import { Buffer } from './buffer.ts';
 
@@ -248,7 +248,7 @@ export function randomBytes(
     fillRandom(buf);
     return buf;
   }
-  queueMicrotask(() => {
+  deferPool(() => {
     const buf = Buffer.alloc(len);
     fillRandom(buf);
     callback(null, buf);
@@ -293,7 +293,7 @@ export function randomFill<T extends Uint8Array>(
   // the fill itself is deferred over the shared microtask seam.
   const win = resolveFillWindow(buf, offset, size);
   const fn = callback;
-  queueMicrotask(() => {
+  deferPool(() => {
     fillRandom(fillTargetView(buf, win.offset, win.size));
     fn(null, buf);
   });
@@ -366,7 +366,7 @@ export function randomInt(
   if (callback === undefined) return min + sampleBelow(range);
   const fn = callback;
   const base = min;
-  queueMicrotask(() => fn(undefined, base + sampleBelow(range)));
+  deferPool(() => fn(undefined, base + sampleBelow(range)));
 }
 
 export function randomUUID(): string {

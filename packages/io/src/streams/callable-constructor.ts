@@ -1,5 +1,5 @@
+import { deferTick } from '../deferral.ts';
 import { getDefaultHighWaterMark } from './default-highwatermark.ts';
-import { nodeTickRefused } from './node-tick.ts';
 import type { Readable, ReadableOptions, ReadableState } from './readable.ts';
 import type { Writable, WritableOptions, WritableState, WriteChunk } from './writable.ts';
 
@@ -88,8 +88,8 @@ function handleReadableNewListener(
   if (event === 'data' && this._readableState.flowing === null) {
     this._readableState.flowing = true;
     this.scheduleFlow(true);
-  } else if (event === 'readable' && !this._readableState.endEmitted && !nodeTickRefused()) {
-    queueMicrotask(() => {
+  } else if (event === 'readable' && !this._readableState.endEmitted) {
+    deferTick(() => {
       const state = this._readableState;
       if (state.destroyed || state.endEmitted) return;
       if (state.buffer.length > 0 || state.ended) this.scheduleReadable();
@@ -114,6 +114,8 @@ export function initializeReadable(receiver: Readable, options: ReadableOptions 
     errored: null,
     disturbed: false,
     flowScheduled: false,
+    sync: true,
+    iterators: 0,
   };
   target.readMoreScheduled = false;
   target.readableScheduled = false;

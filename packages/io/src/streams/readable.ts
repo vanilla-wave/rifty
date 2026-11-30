@@ -29,6 +29,7 @@ import {
 } from '../buffer-codec.ts';
 import { Buffer } from '../buffer.ts';
 import { readBuiltinUncached } from '../builtin-registry.ts';
+import { deferDestroyTick, deferTick, tickRefused } from '../deferral.ts';
 import { EventEmitter } from '../event-emitter.ts';
 import { resistingOnceOptions } from '../node-event-target-symbols.ts';
 import {
@@ -38,7 +39,7 @@ import {
 } from './callable-constructor.ts';
 import { acquireReadableFromWeb } from './from-web-validation.ts';
 import { methodNotImplementedError } from './method-not-implemented.ts';
-import { nodeTickRefused } from './node-tick.ts';
+import { pushEmitsData } from './once-exiting.ts';
 
 export interface ReadableOptions {
   highWaterMark?: number;
@@ -76,6 +77,10 @@ export interface ReadableState {
   endEmitted: boolean;
   /** Re-entrancy guard for `_read`. */
   reading: boolean;
+  /** Node's `kSync`: no `_read` has returned yet, or one is running (`once-exiting.ts`). */
+  sync: boolean;
+  /** Live async iterators (Node's read with `read()`, no `'data'` listener). */
+  iterators: number;
   /** Set by `destroy(err)`. */
   destroyed: boolean;
   /** Error from `destroy(err)` if any. */
@@ -330,7 +335,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
             // Already terminal: keep only the 'error' sink (for a possible
             // cancel) and settle from state.
             stream.on('error', onError);
-            queueMicrotask(settleFromTerminalState);
+            deferTick(settleFromTerminalState);
             return;
           }
           stream.on('data', onData);
@@ -584,17 +589,19 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (!force && !needsReadableData(state)) return;
     const size = hint ?? state.highWaterMark;
     state.reading = true;
+    state.sync = true;
     try {
       this._read(size);
     } catch (error) {
       this.destroy(error as Error);
     }
+    state.sync = false;
   }
 
   private scheduleReadMore(): void {
     const state = this._readableState;
     if (this.readMoreScheduled || state.reading || !autoRefillEligible(state)) return;
-    if (nodeTickRefused()) return;
+    if (tickRefused()) return;
     this.readMoreScheduled = true;
     queueMicrotask(() => {
       try {
@@ -610,7 +617,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   }
 
   private scheduleReadable(): void {
-    if (this.readableScheduled || nodeTickRefused()) return;
+    if (this.readableScheduled || tickRefused()) return;
     this.readableScheduled = true;
     queueMicrotask(() => {
       this.readableScheduled = false;
@@ -621,7 +628,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   }
 
   private requestEnd(): void {
-    if (this.endScheduled || nodeTickRefused()) return;
+    if (this.endScheduled || tickRefused()) return;
     this.endScheduled = true;
     queueMicrotask(() => {
       this.endScheduled = false;
@@ -642,12 +649,15 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   /**
    * Schedule one `flow()` microtask, coalescing repeats. A burst of push()
    * calls (or resume/start) in one tick enqueues at most one flow turn; flow()
-   * drains the whole buffer synchronously, so the extra turns were redundant.
+   * drains the whole buffer at once. `resumed`: Node's `resume_` tick; see `once-exiting.ts`.
    */
-  /** `resumed`: Node's `resume_` tick (refused once exiting); a push's flow is Node's synchronous `'data'`. */
   private scheduleFlow(resumed = false): void {
     const state = this._readableState;
-    if (state.flowScheduled || (resumed && nodeTickRefused())) return;
+    if (state.flowScheduled) return;
+    if (tickRefused()) {
+      if (!resumed && pushEmitsData(state, this.listenerCount('data'))) this.emitBuffered();
+      return;
+    }
     state.flowScheduled = true;
     queueMicrotask(() => {
       state.flowScheduled = false;
@@ -655,7 +665,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     });
   }
 
-  private flow(): void {
+  private emitBuffered(): void {
     const state = this._readableState;
     while (state.flowing && state.buffer.length > 0) {
       const chunk = state.buffer.shift();
@@ -669,6 +679,11 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
         this.emit('data', out);
       }
     }
+  }
+
+  private flow(): void {
+    const state = this._readableState;
+    this.emitBuffered();
     this.finishIfDone();
     if (state.flowing && autoRefillEligible(state) && !state.reading) {
       this.maybeRead();
@@ -814,11 +829,10 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (err) state.errored = err;
     // Emit on next tick so synchronous chained `destroy(err)` calls can attach
     // listeners before the event fires (matches Node's `process.nextTick`).
-    if (!nodeTickRefused())
-      queueMicrotask(() => {
-        if (err) this.emit('error', err);
-        this.emit('close');
-      });
+    deferDestroyTick(() => {
+      if (err) this.emit('error', err);
+      this.emit('close');
+    });
     return this;
   }
 
@@ -894,6 +908,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     const cleanup = (): void => {
       if (cleanedUp) return;
       cleanedUp = true;
+      this._readableState.iterators -= 1;
       this.removeListener('data', onData);
       this.removeListener('end', onEnd);
       this.removeListener('error', onError);
@@ -907,11 +922,10 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       }
     };
 
-    this.on('data', onData);
+    this._readableState.iterators += 1;
+    if (!tickRefused()) this.on('data', onData);
     this.on('end', onEnd);
     this.on('error', onError);
-    // Node's iterator reads directly (`read()`), no `resume_` tick: it runs once exiting too.
-    if (this._readableState.flowing) this.scheduleFlow();
 
     const iter: AsyncIterableIterator<unknown> = {
       next: (): Promise<IteratorResult<unknown>> => {
@@ -929,6 +943,8 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
           cleanup();
           return Promise.resolve({ value: undefined, done: true });
         }
+        const chunk = tickRefused() ? this.read() : null;
+        if (chunk !== null) return Promise.resolve({ value: chunk, done: false });
         return new Promise<IteratorResult<unknown>>((resolve, reject) => {
           resolveNext = (r) => {
             if (r.done) cleanup();

@@ -7,7 +7,7 @@
  * tests; it is not used for threaded WASI packages such as Rolldown in-browser.
  */
 
-import { NotImplementedError, type Readable } from '@riftydev/io';
+import { NotImplementedError, type Readable, deferTask } from '@riftydev/io';
 import {
   type ProcessHandle,
   type SpawnWorkerSpec,
@@ -167,7 +167,7 @@ export class Worker extends EventEmitter {
     // TODO(backlog: runtime-js/worker-threads-prompt-start-atomics-wait):
     // synchronous allocation cannot close prompt-start while entry loading
     // still needs parent-serviced remote FS.
-    queueMicrotask(() => this.start());
+    deferTask(() => this.start(), this.ownerProcess);
   }
 
   get stdout(): Readable {
@@ -257,7 +257,7 @@ export class Worker extends EventEmitter {
         if (outcome.kind === 'peererror') {
           // Own microtask: the kernel's emit collects a listener throw and
           // rethrows it after 'exit'; unlistened, it must be uncaught first.
-          queueMicrotask(() => this.fail(outcome.error));
+          deferTask(() => this.fail(outcome.error), this.ownerProcess);
           return;
         }
         // TODO(backlog: runtime-js/worker-threads-kernel-error-event): a
@@ -326,7 +326,7 @@ export class Worker extends EventEmitter {
       if (!keepsAlive) void this.terminate(0);
     } catch (err) {
       // Node: an unlistened 'error' is an uncaught exception, never a rejection.
-      queueMicrotask(() => this.fail(err));
+      deferTask(() => this.fail(err), this.ownerProcess);
     }
   }
 
@@ -422,9 +422,9 @@ export class Worker extends EventEmitter {
     try {
       this.emitToOwner('error', error);
     } finally {
-      queueMicrotask(() => {
+      deferTask(() => {
         if (!isNodeProcessExiting(this.ownerProcess)) void this.terminate(1);
-      });
+      }, this.ownerProcess);
     }
   }
 

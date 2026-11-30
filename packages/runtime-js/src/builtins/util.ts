@@ -2,6 +2,7 @@
  * Node-compatible `node:util` (subset). `inspect` is backed by our REPL
  * inspector; `format` shims the printf-style %s/%d/%j specifiers.
  */
+import { tickRefused } from '@riftydev/io';
 import { type InspectOptions, inspect as inspectImpl } from '../repl/inspect.ts';
 import { deepStrictEqual } from './assert.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
@@ -635,9 +636,10 @@ export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
 ): (...args: unknown[]) => void {
   return (...args: unknown[]) => {
     const cb = args.pop() as (err: unknown, value?: unknown) => void;
+    // Node calls back on a tick.
     fn(...args).then(
-      (v) => runNodeCallback(cb, null, v),
-      (e) => runNodeCallback(cb, e),
+      (v) => tickRefused() || runNodeCallback(cb, null, v),
+      (e) => tickRefused() || runNodeCallback(cb, e),
     );
   };
 }

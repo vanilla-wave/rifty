@@ -82,6 +82,7 @@ jobs:
       - run: pnpm check:install-artifact-drift
       - run: pnpm check:snapshot-artifact-drift
       - run: pnpm check:sync-sha256-cores
+      - run: pnpm check:deferrals # blocking: no new raw microtask standing in for a Node task (allowlist exact-match)
       - run: pnpm check:source-grep # blocking: no new source-grep tests in playground unit + browser-unit (allowlist exact-match)
       - run: pnpm check:runtime-adapter-boundary # ADR-0308: generic admission/launch never branches on esbuild/Vite
       - run: pnpm check:esbuild-legacy-retirement # cutover: vendored ADR-0047 path cannot return

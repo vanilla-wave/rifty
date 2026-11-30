@@ -44,6 +44,7 @@ import { bindNotImplemented } from './loud.ts';
 import { createBlobClasses } from './node-blob/bindings.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
+import { installWasmExit } from './wasm-exit.ts';
 // Evaluated before every runtime module: the build injects it first (scripts/build-runtime.mjs).
 import {
   bindEventClasses,
@@ -414,6 +415,7 @@ function setUp(): void {
   // The isolate host prints Node's fatal report (ADR-0571).
   installNodeFatalReport();
   installRealmStackHook();
+  installWasmExit(riftyProcess);
   installProcessGlobals();
   installTimerGlobals();
   (globalThis as { Buffer?: unknown }).Buffer = Buffer;
