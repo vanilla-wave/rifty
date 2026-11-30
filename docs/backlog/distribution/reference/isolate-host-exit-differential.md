@@ -54,17 +54,17 @@ head before the round (`94457ab44`, before PR #482 was merged). `main` `1368f9c9
 | swap | 132 | 74 | 122 | 0 | 124 | 0 | 8 |
 | task | 900 | 430 | 756 | 0 | 756 | 0 | 144 |
 | settled | 80 | 56 | 80 | 0 | 80 | 0 | 0 |
-| site | 430 | 207 | 294 of 415 | 64 | 425 | 0 | 5 |
+| site | 435 | 207 | 294 of 415 | 64 | 429 | 0 | 6 |
 | stream | 840 | 443 | 593 | 40 | 669 | 0 | 171 |
 | late | 340 | 290 | 282 | 20 | 314 | 0 | 26 |
 | poison / terminal | 394 | 284 | 357 | 0 | 357 | 0 | 37 |
-| all | 3616 | 2076 | 2888 of 3601 | 124 | 3129 | 0 | 487 |
+| all | 3621 | 2076 | 2888 of 3601 | 124 | 3133 | 0 | 488 |
 
 Before the round the guard saw nothing of this: on `cac356d64`, against `main` `9a49aba1c` and the 1926 cells without
 `settled`, 1229 = Node and 531 per-sink blockers (395 `task`, 136 `poison / terminal`).
 
 Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
-`#<process>`), and a `task` cell repeats one API across 12 places. 487 cells differ from Node at head, each pinned exactly
+`#<process>`), and a `task` cell repeats one API across 12 places. 488 cells differ from Node at head, each pinned exactly
 with an owner (`exit-differential.test.ts`); 392 of them are left out below (`exit-differential-pins.json` has them): `beforeExit/*` (never
 emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 171 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
 `read()` emits no `'data'`, no `'close'` after `'end'`, …).

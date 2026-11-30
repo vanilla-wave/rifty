@@ -2149,6 +2149,14 @@
     },
     "main": "differs"
   },
+  "site:cleared/null-net-stubs:lookupEmpty [e]": {
+    "observed": {
+      "stdout": "CB\n",
+      "stderr": "",
+      "exitCode": 9
+    },
+    "main": "same"
+  },
   "site:exit/null-net-stubs:lookupUncaught [e]": {
     "observed": {
       "stdout": "",

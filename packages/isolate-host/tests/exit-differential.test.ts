@@ -32,6 +32,8 @@ const STREAM_CORE =
   "io's hand-written Readable is not Node's: no unshift, read() emits no 'data', no autoDestroy 'close' after 'end', a push after EOF is no destroy, … (backlog/runtime-js/stream-core-node-sources)";
 const LABEL =
   "rifty's Node error has no `[ERR_X]` label in its report (backlog/runtime-js/node-error-code-label)";
+const NO_NAME =
+  "dns.lookup('') calls back a NotImplementedError, as ever (the hostnames rifty answers: localhost and the two literal addresses); Node answers null and warns DEP0118";
 const HOOK =
   "a guest Error.prepareStackTrace runs at a fatal's report where Node does not run it, or not where Node does (backlog/runtime-js/fatal-report-prepare-stack-trace-moment)";
 
@@ -40,6 +42,7 @@ function owner(key: string): string | undefined {
   const [cell = '', lane = ''] = key.split(' ');
   const [place = '', action = ''] = cell.split('/');
   if (place.startsWith('stream:')) return STREAM_CORE;
+  if (action === 'null-net-stubs:lookupEmpty') return NO_NAME;
   if (action === 'null-net-stubs:lookupUncaught') return LABEL;
   if (place.startsWith('late:hook:')) return HOOK;
   if (place.startsWith('late:')) return QUEUED_AT_FATAL;
