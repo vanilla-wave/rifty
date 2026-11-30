@@ -11,7 +11,8 @@ code: [packages/net/src/net.ts]
 ## Context
 
 Found by unit 8b's consumer rows (`g-class-chain.cjs` rows «net.Socket», `g-net-server.cjs` row
-«new net.Socket()»), against live Node v24.16.0:
+«new net.Socket()»), against live Node v24.16.0 — Node's side 300 of 300 sequential and 300
+of 300 at 16 in parallel per stdin kind, rifty's one outcome in 50 of 50 runs per host (8b branch, 2026-11-30):
 
 - Node: `net.Socket.prototype instanceof stream.Duplex` true, `new net.Socket()` true, `isReadable`/
   `isWritable` true; stderr empty.

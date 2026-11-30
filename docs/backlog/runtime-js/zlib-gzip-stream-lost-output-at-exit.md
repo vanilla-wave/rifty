@@ -19,12 +19,13 @@ pipeline(Readable.from([Buffer.from('hello '), Buffer.from('world')]), zlib.crea
 
 - Node v24.16.0: `cb` runs (`args=2`), `zlib.gunzip` of the output gives `hello world`, the program
   ends after it (300/300 sequential and 300/300 at 16 in parallel).
-- rifty on the parity runner's in-process host (`runInRifty`, seeded process; measured 2026-11-30 at
-  the 8b branch): one program of ten rows whose last is this one, 50 runs: 44 ended before its `cb`,
-  5 printed its line but ended before the tail, 1 completed. It is a race between the run's end and the
-  compressed bytes, so it cannot be pinned, and the program is not run in-process
-  (`consumer-guards.test.ts`); the other Gzip rows are. The same pipeline with another pending timer
-  completes (the program's other rows), so what is lost is the loop hold, not the compression.
+- rifty on the parity runner's in-process host (`runInRifty`, seeded process, one run at a time,
+  2026-11-30, 8b branch `9b440aec8`, load average 9–13): `g-gzip-alone` itself, 50 runs — 38 printed
+  nothing (the run ended before its `cb`), 3 printed the row and ended before the tail, 9 completed. The
+  same pipeline as the last row of a ten-row program (`g-gzip` before it was split out, 50 runs, same
+  day, load average about 5): 44 / 5 / 1. A race between the run's end and the compressed bytes: no
+  pin, the program is not run in-process (`consumer-guards.test.ts`); the other Gzip rows are. With
+  another pending timer the pipeline completes (those rows), so what is lost is the loop hold.
 - The in-process host is a test harness, not a shipped host. Whether a shipped host loses output here
   is not known: on Workbench and the SDK the pipeline completed in every run made (its row is green
   there), and why they keep the run alive long enough was not investigated. The isolate host has no

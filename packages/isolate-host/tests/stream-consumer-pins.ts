@@ -17,6 +17,13 @@ export const CONSUMER_NODE: Readonly<Record<string, NodeOutcome>> = {
     output:
       'echo.cjs sha256 a940efa7f30e1c3c8ae827ff72cdad41341ed15702a26553b481a5fd91e85407\nfail.cjs sha256 02898fa0adef91f0d8ca7e0b5792c93732b6d060e11e1934ca0d63b6deca2956\nhold.cjs sha256 fadffb24ce0efcb0335fd3eb358cb39a7b338710eb7a6ceac455cf64d174750f\nlines.cjs sha256 7733fcc636ec89ba5e81700d98da1ca9cdd88fbe7727ca466caeb03ea55c6e3d\nsay.cjs sha256 d107137fc7ab6ceac0a84b1002e969130148c48dcfe4f840c4b260aeb2d3e335\nslow-say.cjs sha256 2d0dc8728c4e0c52712c51706491c9d74f160869d8df384af4f45230047904ab\n',
   },
+  'g-child-release': {
+    exitCode: 0,
+    stdout:
+      'child.unref() and its pipes destroyed, the child still running: parent => child up, pipes destroyed\ntail => done\nafter tail: child.unref() and its pipes destroyed, the child still running: parent exits => child running\n',
+    stderr: '',
+    output: 'outlive.cjs sha256 0220decb5a05a8ed57af3ea1f32a3af3b0072dbe25a3cc83289fa85b387c5dac\n',
+  },
   'g-worker-stdio': {
     exitCode: 0,
     stdout:
@@ -294,6 +301,17 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
       },
     },
+    'g-child-release': {
+      outcome: {
+        stdout:
+          'child.unref() and its pipes destroyed, the child still running: parent => child up, pipes destroyed\ntail => done\n',
+      },
+      rows: {
+        'after tail: child.unref() and its pipes destroyed, the child still running: parent exits':
+          "declared: the seeded in-process process emits no 'exit' (contract item 1)",
+        order: 'follows the owned row keys of this program (rows added, missing or moved)',
+      },
+    },
   },
   isolate: {
     'g-child-stdio': {
@@ -391,6 +409,25 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         "spawn with stdio 'inherit': threw":
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
+      },
+    },
+    'g-child-release': {
+      outcome: {
+        exitCode: 0,
+        stdout:
+          'child.unref() and its pipes destroyed, the child still running: threw => NotImplementedError isolate-host.child_process.spawn\nchild.unref() and its pipes destroyed, the child still running: parent => (none)\ntail => done\nafter tail: child.unref() and its pipes destroyed, the child still running: parent exits => no child\n',
+        stderr: '',
+        output:
+          'outlive.cjs sha256 0220decb5a05a8ed57af3ea1f32a3af3b0072dbe25a3cc83289fa85b387c5dac\n',
+      },
+      rows: {
+        'after tail: child.unref() and its pipes destroyed, the child still running: parent exits':
+          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
+        'child.unref() and its pipes destroyed, the child still running: parent':
+          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
+        'child.unref() and its pipes destroyed, the child still running: threw':
+          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
+        order: 'follows the owned row keys of this program (rows added, missing or moved)',
       },
     },
     'g-worker-stdio': {

@@ -95,7 +95,7 @@ Core, three adjacent PRs (ADR-0575 §7):
     is not part of 8a: it is zlib unit 3's entry criterion, measured there after 8c.
 - **8b** `runtime-js/stream-core-consumer-guard-rows`: regression rows for internal consumers
   and non-stream objects, green on today's core (§Regression risk). **ready**, PR #496: 28 consumers
-  from the code, 13 programs on four hosts (`packages/isolate-host/tests/stream-consumers.ts`), each
+  from the code, 14 programs on four hosts (`packages/isolate-host/tests/stream-consumers.ts`), each
   differing row pinned with its owner.
 - **8c** `runtime-js/stream-core-node-sources`:
   - wiring and consumer moves (`ServerResponse.write` → `false`; a stream shape `finished`

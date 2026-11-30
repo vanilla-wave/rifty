@@ -68,11 +68,7 @@ itself: parity `cases/stream`, 8a's differential); fs streams (9r/9w, carrier `c
 (loud constructors); C21's Workbench products (dev server, LSP) beyond the C2 rows: their e2e lanes;
 C22 beyond the C8 client rows: git e2e; a stream other than `process.stdout` in a
 stdio slot (C18; by code reading rifty accepts a stream without an fd where Node rejects it, and its same-realm
-route drops stdin: owner `runtime-js/child-process-stdio-stream-slot`); C19's release on a pipe's `'close'`/`'finish'`/`'end'`
-(mutant: the listeners removed, `child-pipe-no-release`, survives on WB): `ChildProcess#releaseKeepalive`
-disposes the same reference at `'close'` (code reading), so no row was found that shows the listeners, and a
-reference nobody disposes would show only as a program that never exits; one attempt made, «child.unref()
-with stdout open» (unref'd deadline), which guards the other half (a read handle that holds the loop); `from-web-options` on the renamed Workbench consumer bundle:
+route drops stdin: owner `runtime-js/child-process-stdio-stream-slot`); `from-web-options` on the renamed Workbench consumer bundle:
 8c's (map 8c, ADR-0575 §1) — here it runs on the browser hosts' dev builds (C25).
 
 Route B measured (`route-b-s5-consumers.txt`): `finished(req.socket)` throws `ERR_INVALID_ARG_TYPE`
@@ -141,12 +137,12 @@ Mechanism — the carrier's (PR #467), not a new harness:
 3. Hosts: IP `tools/node-parity-runner/cases/stream/consumer-guards.test.ts` — stdout only, under the
    runner's default bounds (a 1 s post-entry drain cap for in-realm kinds): pinned there are `g-gzip`,
    `g-process-stdio`, `g-process-stderr-pipeline`, `g-class-chain`, `g-http-upgrade`, `g-http-abort`,
-   `g-web-streams`, `g-worker-stdio` (one outcome in 50 of 50 runs each). Not pinned, with the reason
+   `g-web-streams`, `g-worker-stdio`, `g-child-release` (one outcome in 50 of 50 runs each). Not pinned, with the reason
    beside the skip: `g-child-stdio`, `g-http`, `g-net-server` — slow because rifty waits out its own
    TIMEOUT rows (10 s / 3 s for events Node delivers at once: product gaps with owners, not a runner
    limit; an in-realm case that needs more than the 1 s cap has no declared bound,
-   `toolchain-build/parity-in-realm-drain-cap-no-declared-bound`) — and `g-gzip-alone`, whose outcome races in-process (item 16). C1's same-realm `node` child
-   has in-process rows only, so it is guarded by none of these programs today. ISO
+   `toolchain-build/parity-in-realm-drain-cap-no-declared-bound`) — and `g-gzip-alone`, whose outcome races in-process (item 16). C1's same-realm `node` child has in-process
+   rows only: `g-child-release` guards its pipe release; its stdio rows (`g-child-stdio`) run nowhere today. ISO
    `packages/isolate-host/tests/streams-scenario.test.ts`; WB/SDK the carrier specs
    `tests/{browser-unit,no-coi}/streams-scenario.spec.ts`; C6 rows in
    `tests/browser-unit/file-stdout.spec.ts` (its witness file, its oracle with a real redirected fd).
@@ -167,6 +163,9 @@ Node's `pipe`/`pipeline`/`finished`/`addAbortSignal`/`Readable.from`/`compose` d
    in the parent's stdout; `process.stdout` in a stdio slot (C18); a child unref'd with its stdout open
    (C19); `execSync` success and a failing child's stderr in the thrown error (C20); `kill -USR2 <own pid>`
    (C1's normal path on every host). → I1, I7
+   `g-child-release` (C19): the child is still running when its parent, having unref'd it and destroyed
+   its pipes, exits; on the isolate `spawn` is loud. Its own program: what it records is the parent's own
+   exit (the event, no time). → I1
 5. `g-worker-stdio` (C5; IP `worker-env`): default pipe into `process.stdout`; `stdout: true` with
    `pipeline(worker.stdout, sink)` and `finished(worker.stderr)`; `worker.stdout.destroy()` mid-run
    then `terminate()`; a worker that throws (`'error'`, its stdout `'end'`). → I1, I7
@@ -220,18 +219,22 @@ Node's `pipe`/`pipeline`/`finished`/`addAbortSignal`/`Readable.from`/`compose` d
 Proof that rows guard:
 
 14. Every row has a mutant of today's code that turns it red, run on every host where the mutated
-    code serves that row (a C2 mutant on WB, C3 on SDK, an io-core mutant on all four); the PR body
-    has the patch and the command per mutant and the rows it reddened per host. The table is the gate: a
-    row no mutant kills is strengthened or deleted (its consumer moved to §Not rows here with the reason);
-    a mutant not killed stays in the table only behind a declared ceiling, with its owner. In-process the
-    rows that run there have mutants; the skipped programs' mutants run on the other three hosts. → ADR-0575
+    code serves that row (a C2 mutant on WB, C3 on SDK, an io-core mutant on all four). The mutants are
+    data (exact-text swaps, the file each is in) with one command per host that applies a mutant, runs the
+    named row's program and restores the tree:
+    `docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/run.mjs` (`mutants.json`;
+    `run.mjs table` prints it, `check` says whether the swaps still apply). The table is the gate: a row no
+    mutant kills is strengthened or deleted (its consumer moved to §Not rows here with the reason); a mutant
+    not killed stays in the table only behind a declared ceiling, with its owner. In-process the rows that run
+    there have mutants; the skipped programs' mutants run on the other three hosts. → ADR-0575
 15. Route B and the unmeasured objects → the row that goes red, by mutant (item 14): `finished(req.socket)`
     throwing → `g-http` `req.socket` `finished` row (callback → `threw ERR_INVALID_ARG_TYPE`); 2001 reads →
     `g-http` unread-response row (`1<=reads<=700 true` → `false`); the `pipeline(src, res)` callback after the
     response or with other arguments → its `g-http` row (pinned `args=1` until 8c); `ClientRequest`,
     `ServerResponse`, upgrade/`net` sockets accepted but never finishing → their `finished` rows
     (`TIMEOUT`); `process.stdout`/`stderr` called back while open, or not on 'finish' → their `finished` rows;
-    a listener leak would print a `warning:` key (no mutant run for it). → I7
+    a readline interface that keeps its input listeners → its listener counts. A `warning:` key (more than
+    10 listeners of one event) has no mutant. → I7
 16. Timing: each program's whole outcome is stable — rifty ≥ 50/50 per host; Node ≥ 299/300
     sequential and ≥ 299/300 at 16 in parallel, per stdin configuration, on Linux (CI's OS). A key
     below that in Node is a declared race on every host: its observed values and frequencies; Node's
@@ -241,11 +244,13 @@ Proof that rows guard:
 17. Every pin row has an owner: an existing item, or a finding filed through `rifty-to-backlog` in
     this PR (a revealed undeclared gap also gets its compat row: `http.md`, `zlib.md`, `process.md`;
     `crypto` has no matrix). → ADR-0575
-18. `runInRifty` hands its caller what the run printed as it is printed, whatever ends the run
-    (`withRunStdout`, `run-stdout.ts`, also out of the seeded Worker), so a failed run keeps its rows and no
-    thrown value is touched; own test `run-in-rifty-failed-stdout.test.ts` (a frozen Error, a primitive, a
-    throw from a timer and a microtask, an Error with its own `riftyStdout`, the drain cap). The runner's
-    bounds are not this unit's. → ADR-0575
+18. The in-process rows' stdout reaches the caller whatever ends the run (a throw, the drain cap, the
+    Worker's end), read after the run settles: `withRunStdout`, `run-stdout.ts`, for the kinds these rows
+    use (`cjs`, `http`, `worker-env`; a `node-cli-eval` run prints nothing through it), also out of the
+    seeded Worker, and the thrown value is never touched. Own test `run-in-rifty-failed-stdout.test.ts` (a
+    frozen Error, a primitive, a throw from a timer and a microtask, an Error with its own `riftyStdout`, the
+    drain cap). The runner's bounds are not this unit's. → ADR-0575
+
 
 ## Reference contract
 

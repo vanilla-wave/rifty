@@ -1,11 +1,11 @@
 /**
- * What a run prints, handed to its caller as it is printed and whatever ends the run (a throw, the
- * drain cap, an abrupt Worker exit), beside the run's outcome and never on the thrown value:
- * `withRunStdout(onStdout, () => runInRifty(testCase))`.
+ * What a run prints, handed to its caller beside the run's outcome and never on the thrown value, for a
+ * run of kind `cjs`, `http` or `worker-env` and whatever ends it (a throw, the drain cap, an abrupt
+ * Worker exit): `withRunStdout(onStdout, () => runInRifty(testCase))`, read once the run has settled.
  *
  * The run's writers call `tapStdout`/`tapStdoutText`. A run in the disposable Worker streams through
- * a port of its own (`runInRiftyWorker`, `tapWorkerStdout`), drained at the Worker's `'exit'`, which
- * precedes every settlement.
+ * a port of its own (`runInRiftyWorker`, `tapWorkerStdout`), which is drained at the Worker's `'exit'`,
+ * before every settlement. A `node-cli-eval` run's output never goes through it.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {

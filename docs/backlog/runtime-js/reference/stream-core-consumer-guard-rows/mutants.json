@@ -1,0 +1,3185 @@
+{
+  "mutants": {
+    "add-abort-signal-no-destroy": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "  const onAbort = (): void => {\n    stream.destroy(abortError());\n  };",
+      "replace": "  const onAbort = (): void => {};"
+    },
+    "child-close-no-eof": {
+      "file": "packages/runtime-js/src/builtins/child_process.ts",
+      "find": "      if (!streams.stdout._readableState.ended) streams.stdout.push(null);\n      if (!streams.stderr._readableState.ended) streams.stderr.push(null);",
+      "replace": ""
+    },
+    "child-pipe-no-ref": {
+      "file": "packages/runtime-js/src/internal/child-pipe-reference.ts",
+      "find": "  const reference = new WorkerReference();\n  if (!input) reference.ref();",
+      "replace": "  const reference = new WorkerReference();"
+    },
+    "child-pipe-no-release": {
+      "file": "packages/runtime-js/src/internal/child-pipe-reference.ts",
+      "find": "  stream.once('close', dispose);\n  stream.once(input ? 'finish' : 'end', dispose);",
+      "replace": "  void dispose;"
+    },
+    "client-request-destroy-no-error": {
+      "file": "packages/net/src/http/server.ts",
+      "find": "      if (err) queueMicrotask(() => emitter.emit('error', err));\n    },",
+      "replace": "    },"
+    },
+    "client-request-no-finish": {
+      "file": "packages/net/src/http/server.ts",
+      "find": "      void Promise.resolve().then(() => emitter.emit('finish'));",
+      "replace": ""
+    },
+    "client-upgrade-destroy-no-error": {
+      "file": "packages/net/src/http/upgrade-socket.ts",
+      "find": "    if (err) this.emit('error', err);\n    this.sendBridgeClose(1006, err?.message ?? 'socket destroyed');",
+      "replace": "    this.sendBridgeClose(1006, err?.message ?? 'socket destroyed');",
+      "first": true
+    },
+    "core-compose-accepts-anything": {
+      "file": "packages/io/src/streams/compose.ts",
+      "find": "  const err = new TypeError(\n    `Each compose stage must be",
+      "replace": "  return stage as Duplex;\n  const err = new TypeError(\n    `Each compose stage must be"
+    },
+    "core-destroy-no-close": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "    queueMicrotask(() => {\n      if (err) this.emit('error', err);\n      this.emit('close');",
+      "replace": "    queueMicrotask(() => {\n      if (err) this.emit('error', err);"
+    },
+    "core-destroy-no-error": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "    queueMicrotask(() => {\n      if (err) this.emit('error', err);\n      this.emit('close');",
+      "replace": "    queueMicrotask(() => {\n      this.emit('close');"
+    },
+    "core-finished-ignores-error": {
+      "file": "packages/io/src/streams/pipeline.ts",
+      "find": "    stream.on('error', (e) => finish(e as Error));\n",
+      "replace": "    stream.on('error', () => {});\n"
+    },
+    "core-finished-immediate-for-non-streams": {
+      "file": "packages/io/src/streams/pipeline.ts",
+      "find": "  return new Promise((resolve, reject) => {\n    let done = false;",
+      "replace": "  if (!(stream as unknown as { _readableState?: unknown })._readableState && !(stream as unknown as { _writableState?: unknown })._writableState) { queueMicrotask(() => cb?.(null)); return Promise.resolve(); }\n  return new Promise((resolve, reject) => {\n    let done = false;"
+    },
+    "core-finished-only-close": {
+      "file": "packages/io/src/streams/pipeline.ts",
+      "find": "    stream.on('end', () => finish());\n    stream.on('finish', () => finish());",
+      "replace": ""
+    },
+    "core-finished-rejects-non-stream": {
+      "file": "packages/io/src/streams/pipeline.ts",
+      "find": "export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void): Promise<void> {\n",
+      "replace": "export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void): Promise<void> {\n  const o = stream as unknown as Record<string, unknown>;\n  if (!o._readableState && !o._writableState && typeof o.write !== 'function' && typeof o.pipe !== 'function')\n    throw Object.assign(new TypeError('The \"stream\" argument must be an instance of Stream'), { code: 'ERR_INVALID_ARG_TYPE' });\n"
+    },
+    "core-finished-strict": {
+      "file": "packages/io/src/streams/pipeline.ts",
+      "find": "export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void): Promise<void> {\n",
+      "replace": "export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void): Promise<void> {\n  const o8b = stream as unknown as Record<string, unknown>;\n  if (!o8b._readableState && !o8b._writableState)\n    throw Object.assign(new TypeError('strict'), { code: 'ERR_INVALID_ARG_TYPE' });\n"
+    },
+    "core-finished-tolerates-no-on": {
+      "file": "packages/io/src/streams/pipeline.ts",
+      "find": "  return new Promise((resolve, reject) => {\n    let done = false;",
+      "replace": "  if (typeof (stream as { on?: unknown }).on !== 'function') { cb?.(null); return Promise.resolve(); }\n  return new Promise((resolve, reject) => {\n    let done = false;"
+    },
+    "core-is-disturbed-false": {
+      "file": "packages/io/src/streams/index.ts",
+      "find": "  const state = readableStateOf(stream);\n  if (!state) return false;\n  return state.disturbed;",
+      "replace": "  const state = readableStateOf(stream);\n  if (!state) return false;\n  return false;"
+    },
+    "core-is-readable-loose": {
+      "file": "packages/io/src/streams/index.ts",
+      "find": "  const state = readableStateOf(stream);\n  if (!state) return null;",
+      "replace": "  const state = readableStateOf(stream);\n  if (!state) return typeof (stream as { pipe?: unknown })?.pipe === 'function' ? true : null;"
+    },
+    "core-is-writable-loose": {
+      "file": "packages/io/src/streams/index.ts",
+      "find": "  const state = writableStateOf(stream);\n  if (!state) return null;",
+      "replace": "  const state = writableStateOf(stream);\n  if (!state) return typeof (stream as { write?: unknown })?.write === 'function' ? true : null;"
+    },
+    "core-legacy-stream-chain": {
+      "file": "packages/io/src/streams/index.ts",
+      "find": "export function isReadable(stream: unknown): boolean | null {",
+      "replace": "Object.setPrototypeOf(Readable.prototype, Stream.prototype);\nObject.setPrototypeOf(Writable.prototype, Stream.prototype);\nexport function isReadable(stream: unknown): boolean | null {"
+    },
+    "core-pipe-ends-stdio": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "const endOnFinish = opts.end !== false && dest !== proc?.stdout && dest !== proc?.stderr;",
+      "replace": "const endOnFinish = opts.end !== false;"
+    },
+    "core-pipe-ignores-false": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "      if (writeResult === false) {\n        this.pause();\n        return;\n      }",
+      "replace": "      if (writeResult === false) {\n        return;\n      }"
+    },
+    "core-pipe-ignores-promise": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "      if (isPromiseLike(writeResult)) {\n        this.pause();",
+      "replace": "      if (false && isPromiseLike(writeResult)) {\n        this.pause();"
+    },
+    "core-pipeline-no-success-cb": {
+      "file": "packages/io/src/streams/pipeline.ts",
+      "find": "      settled = true;\n      cb?.(null);\n      resolve();",
+      "replace": "      settled = true;\n      resolve();"
+    },
+    "core-set-encoding-bytes": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "    if (enc.decoder) return enc.decoder.decode(chunk, { stream: true });\n    return Buffer.from(chunk).toString(enc.label);",
+      "replace": "    return chunk;"
+    },
+    "core-writable-destroy-ends": {
+      "file": "packages/io/src/streams/writable.ts",
+      "find": "  destroy(err?: Error): this {\n    return this.destroyInternal(err, false);\n  }",
+      "replace": "  destroy(err?: Error): this {\n    this.end();\n    return this.destroyInternal(err, false);\n  }"
+    },
+    "crypto-hash-transform-class": {
+      "file": "packages/runtime-js/src/builtins/crypto.ts",
+      "find": "class Hash {\n  private readonly hasher: Hasher;\n  private finalized = false;\n\n  constructor(private readonly algorithm: string) {\n",
+      "replace": "class Hash extends T8b {\n  private readonly hasher: Hasher;\n  private finalized = false;\n\n  constructor(private readonly algorithm: string) {\n    super();\n"
+    },
+    "crypto-hash-transform-import": {
+      "file": "packages/runtime-js/src/builtins/crypto.ts",
+      "find": "import { NotImplementedError, bytesToString } from '@riftydev/io';",
+      "replace": "import { NotImplementedError, Transform as T8b, bytesToString } from '@riftydev/io';"
+    },
+    "crypto-hmac-transform-class": {
+      "file": "packages/runtime-js/src/builtins/crypto.ts",
+      "find": "class Hmac {\n  private inner: Hasher;\n  private outer: Hasher;\n  private finalized = false;\n\n  constructor(algorithm: string, key: string | Uint8Array | Buffer) {\n",
+      "replace": "class Hmac extends T8b {\n  private inner: Hasher;\n  private outer: Hasher;\n  private finalized = false;\n\n  constructor(algorithm: string, key: string | Uint8Array | Buffer) {\n    super();\n"
+    },
+    "exec-drops-stderr": {
+      "file": "packages/runtime-js/src/builtins/child_process-output.ts",
+      "find": "    child.stderr.on('data', (chunk) => onChunk('stderr', stderr, chunk));",
+      "replace": "    child.stderr.on('data', () => {});"
+    },
+    "exec-no-max-buffer": {
+      "file": "packages/runtime-js/src/builtins/child_process-output.ts",
+      "find": "    if (options.maxBuffer === Number.POSITIVE_INFINITY) {",
+      "replace": "    if (true) {"
+    },
+    "exec-sync-drops-stderr": {
+      "file": "packages/workbench/src/workers/owner-child-node-executor.ts",
+      "find": "        if (chunk instanceof Uint8Array) stderr.push(chunk);",
+      "replace": "        void chunk;"
+    },
+    "exec-sync-drops-stdout": {
+      "file": "packages/workbench/src/workers/owner-child-node-executor.ts",
+      "find": "        if (chunk instanceof Uint8Array) stdout.push(chunk);",
+      "replace": "        void chunk;"
+    },
+    "exec-sync-handler-drops-stdout": {
+      "file": "packages/runtime-js/src/ipc/handlers.ts",
+      "find": "    return result.stdout;\n  });",
+      "replace": "    return new Uint8Array(0);\n  });"
+    },
+    "exec-sync-handler-status": {
+      "file": "packages/runtime-js/src/ipc/handlers.ts",
+      "find": "        { code: 'ECHILDFAILED', exitCode: result.exitCode },",
+      "replace": "        { code: 'ECHILDFAILED', exitCode: result.exitCode, status: result.exitCode },"
+    },
+    "exec-sync-no-sab-returns": {
+      "file": "packages/runtime-js/src/builtins/child_process-sync.ts",
+      "find": "  throw new NotImplementedError(\n    'child_process.execSync',",
+      "replace": "  return Buffer.from('mutant');\n  throw new NotImplementedError(\n    'child_process.execSync',"
+    },
+    "failed-spawn-no-eof": {
+      "file": "packages/runtime-js/src/builtins/child_process.ts",
+      "find": "    const stream = new Readable({ read() {} });\n    stream.push(null);",
+      "replace": "    const stream = new Readable({ read() {} });"
+    },
+    "from-web-drops-chunks": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "              return;\n            }\n            this.push(value);",
+      "replace": "              return;\n            }\n            this.push(new Uint8Array(0));"
+    },
+    "from-web-error-code": {
+      "file": "packages/io/src/streams/from-web-validation.ts",
+      "find": "  error.code = 'ERR_INVALID_ARG_TYPE';\n  return error;\n}\n\nfunction invalidArgValue",
+      "replace": "  error.code = 'ERR_MUTANT';\n  return error;\n}\n\nfunction invalidArgValue"
+    },
+    "from-web-writable-no-final": {
+      "file": "packages/io/src/streams/writable.ts",
+      "find": "      final(cb): void {\n        writer.close().then(\n          () => cb(),",
+      "replace": "      final(cb): void {\n        writer.close().then(\n          () => {},"
+    },
+    "gzip-destroy-drops-error": {
+      "file": "packages/runtime-js/src/builtins/zlib.ts",
+      "find": "    return super.destroy(err);",
+      "replace": "    return super.destroy();"
+    },
+    "gzip-extends-duplex": {
+      "file": "packages/runtime-js/src/builtins/zlib.ts",
+      "find": "class Gzip extends Transform {",
+      "replace": "class Gzip extends (Object.getPrototypeOf(Transform) as typeof Transform) {"
+    },
+    "gzip-hwm-one": {
+      "file": "packages/runtime-js/src/builtins/zlib.ts",
+      "find": "    super({\n      transform(chunk, encoding, cb): void {",
+      "replace": "    super({\n      highWaterMark: 1,\n      transform(chunk, encoding, cb): void {"
+    },
+    "http-exports-outgoing": {
+      "file": "packages/net/src/http/index.ts",
+      "find": "  ServerResponse,\n",
+      "replace": "  ServerResponse,\n  OutgoingMessage: ServerResponse,\n  ClientRequest: ServerResponse,\n"
+    },
+    "http-server-close-no-cb": {
+      "file": "packages/net/src/http/server.ts",
+      "find": "    queueMicrotask(() => {\n      this.emit('close');\n      cb?.();\n    });",
+      "replace": "    queueMicrotask(() => {\n      this.emit('close');\n    });"
+    },
+    "inherit-drops-output": {
+      "file": "packages/runtime-js/src/builtins/child_process-worker.ts",
+      "find": "  const onData: Listener = (chunk) => {\n    target.write(chunk);\n  };",
+      "replace": "  const onData: Listener = () => {};"
+    },
+    "iso-blob-stream-gap-renamed": {
+      "file": "packages/isolate-guest/src/guest/node-blob/bindings.ts",
+      "find": "    'isolate-host.ReadableStream',\n    'not available in the rifty isolate host, ADR-0557',",
+      "replace": "    'isolate-host.mutant.ReadableStream',\n    'not available in the rifty isolate host, ADR-0557',"
+    },
+    "iso-gap-feature-renamed": {
+      "file": "packages/isolate-guest/src/guest/egress-gaps.ts",
+      "find": "  new NotImplementedError(`isolate-host.${feature}`, hint);",
+      "replace": "  new NotImplementedError(`isolate-host.mutant.${feature}`, hint);"
+    },
+    "iso-gap-gets-code": {
+      "file": "packages/isolate-guest/src/guest/egress-gaps.ts",
+      "find": "  new NotImplementedError(`isolate-host.${feature}`, hint);",
+      "replace": "  Object.assign(new NotImplementedError(`isolate-host.${feature}`, hint), { code: 'MUTANT' });"
+    },
+    "iso-outgoing-base-ee": {
+      "file": "packages/isolate-guest/src/guest/egress-http.ts",
+      "find": "    'http.OutgoingMessage',\n    Stream,\n",
+      "replace": "    'http.OutgoingMessage',\n    EventEmitter,\n"
+    },
+    "iso-silent-create-server-http": {
+      "file": "packages/isolate-guest/src/guest/egress-http.ts",
+      "find": "    createServer: loudFunction('createServer', 2, 'http.createServer', NO_CONNECTION),\n",
+      "replace": "    createServer: () => ({ listen() {}, close() {}, on() { return this; } }) as never,\n",
+      "first": true
+    },
+    "iso-silent-create-server-net": {
+      "file": "packages/isolate-guest/src/guest/egress-net.ts",
+      "find": "    createServer: loudFunction('createServer', 2, 'net.createServer', NO_CONNECTION),",
+      "replace": "    createServer: () => ({ listen() {}, close() {}, on() { return this; } }) as never,"
+    },
+    "iso-web-shim-feature-renamed": {
+      "file": "packages/isolate-guest/src/guest/web-shim.ts",
+      "find": "      `isolate-host.${feature}`,\n      'not available in the rifty isolate host, ADR-0557',",
+      "replace": "      `isolate-host.mutant.${feature}`,\n      'not available in the rifty isolate host, ADR-0557',"
+    },
+    "iso-web-shim-gets-code": {
+      "file": "packages/isolate-guest/src/guest/web-shim.ts",
+      "find": "    throw notImplemented(\n      `isolate-host.${feature}`,\n      'not available in the rifty isolate host, ADR-0557',\n    );",
+      "replace": "    throw Object.assign(notImplemented(\n      `isolate-host.${feature}`,\n      'not available in the rifty isolate host, ADR-0557',\n    ), { code: 'MUTANT' });"
+    },
+    "iso-zlib-base-not-transform": {
+      "file": "packages/isolate-guest/src/guest/ceiling-zlib.ts",
+      "find": "  const ZlibBase = cls('ZlibBase', 4, Transform);",
+      "replace": "  const ZlibBase = cls('ZlibBase', 4, Object.getPrototypeOf(Transform));"
+    },
+    "kernel-child-no-eof": {
+      "file": "packages/kernel/src/process-manager.ts",
+      "find": "      _signalEof(): void {\n        this.#stdoutReadable.push(null);\n        this.#stderrReadable.push(null);",
+      "replace": "      _signalEof(): void {"
+    },
+    "kernel-stdin-destroy-ends": {
+      "file": "packages/kernel/src/worker-stdin-writer.ts",
+      "find": "  return new Writable({\n",
+      "replace": "  return new Writable({\n    destroy(err, cb) {\n      input?.end();\n      cb(err);\n    },\n"
+    },
+    "kernel-stdin-no-end": {
+      "file": "packages/kernel/src/worker-stdin-writer.ts",
+      "find": "        if (input) {\n          input.end();\n          cb();",
+      "replace": "        if (input) {\n          cb();"
+    },
+    "killed-child-exit-after-close": {
+      "file": "packages/runtime-js/src/builtins/child_process.ts",
+      "find": "      this.finishIpc();\n      this.emitToOwner('exit', code, signal);",
+      "replace": "      this.finishIpc();\n      if (signal === 'SIGTERM') setTimeout(() => this.emitToOwner('exit', code, signal), 25);\n      else this.emitToOwner('exit', code, signal);"
+    },
+    "missing-command-exit-126": {
+      "file": "packages/runtime-js/src/builtins/child_process-exec.ts",
+      "find": "    closeStreams();\n    finish(127);",
+      "replace": "    closeStreams();\n    finish(126);"
+    },
+    "net-server-close-no-cb": {
+      "file": "packages/net/src/net.ts",
+      "find": "    queueMicrotask(() => {\n      this.emit('close');\n      cb?.();\n    });",
+      "replace": "    queueMicrotask(() => {\n      this.emit('close');\n    });"
+    },
+    "net-socket-destroy-no-close": {
+      "file": "packages/net/src/net.ts",
+      "find": "    this.writableEnded = true;\n    this.emit('close');",
+      "replace": "    this.writableEnded = true;"
+    },
+    "net-socket-duplex-class": {
+      "file": "packages/net/src/net.ts",
+      "find": "export class HttpFramedSocket extends EventEmitter {",
+      "replace": "export class HttpFramedSocket extends (D8b as unknown as typeof EventEmitter) {"
+    },
+    "net-socket-duplex-import": {
+      "file": "packages/net/src/net.ts",
+      "find": "import { EventEmitter, NotImplementedError } from '@riftydev/io';",
+      "replace": "import { Duplex as D8b, EventEmitter, NotImplementedError } from '@riftydev/io';"
+    },
+    "no-coi-stdin-destroy-ends": {
+      "file": "packages/runtime-js/src/ipc/no-coi-child-process.ts",
+      "find": "  const stdin = new Writable({\n",
+      "replace": "  const stdin = new Writable({\n    destroy(err, callback) {\n      input.port1.postMessage({ kind: 'stdin:eof' });\n      callback(err);\n    },\n"
+    },
+    "no-coi-stdin-no-eof": {
+      "file": "packages/runtime-js/src/ipc/no-coi-child-process.ts",
+      "find": "      input.port1.postMessage({ kind: 'stdin:eof' });",
+      "replace": ""
+    },
+    "no-coi-worker-feature-renamed": {
+      "file": "packages/runtime-js/src/builtins/worker_threads.ts",
+      "find": "      throw new NotImplementedError(\n        'worker_threads.Worker',\n        'no-COI toolchain",
+      "replace": "      throw new NotImplementedError(\n        'worker_threads.mutant.Worker',\n        'no-COI toolchain"
+    },
+    "pipeline-accepts-anything": {
+      "file": "packages/io/src/streams/pipeline.ts",
+      "find": "    if (!isPipelineStreamShape(streams[i])) {",
+      "replace": "    if (false) {"
+    },
+    "port-socket-destroy-closes": {
+      "file": "packages/net/src/http/request.ts",
+      "find": "  destroy(_err?: Error): this {\n    throw new NotImplementedError(\n      'http.IncomingMessage.socket.destroy',",
+      "replace": "  destroy(_err?: Error): this {\n    this.destroyed = true;\n    queueMicrotask(() => this.emit('close'));\n    return this;\n    throw new NotImplementedError(\n      'http.IncomingMessage.socket.destroy',"
+    },
+    "port-socket-destroy-quiet": {
+      "file": "packages/net/src/http/request.ts",
+      "find": "  destroy(_err?: Error): this {\n    throw new NotImplementedError(",
+      "replace": "  destroy(_err?: Error): this {\n    if (this.destroyed !== null) return this;\n    throw new NotImplementedError("
+    },
+    "readline-drops-last-line": {
+      "file": "packages/runtime-js/src/builtins/null-net-stubs.ts",
+      "find": "    if (this.line.length > 0) {\n      this.#emitLine(this.line);\n      this.line = '';\n    }\n    this.close();",
+      "replace": "    this.close();"
+    },
+    "readline-keeps-listeners": {
+      "file": "packages/runtime-js/src/builtins/null-net-stubs.ts",
+      "find": "    this.input.removeListener('data', this.#onData);\n    this.input.removeListener('end', this.#onEnd);\n    this.input.removeListener('close', this.#onEnd);\n",
+      "replace": ""
+    },
+    "readline-no-close": {
+      "file": "packages/runtime-js/src/builtins/null-net-stubs.ts",
+      "find": "    this.input.pause?.();\n    this.emit('close');",
+      "replace": "    this.input.pause?.();"
+    },
+    "request-body-ignores-demand": {
+      "file": "packages/net/src/http/request.ts",
+      "find": "        await waitForReadableDemand(target);\n",
+      "replace": "        void waitForReadableDemand;\n"
+    },
+    "request-body-no-end": {
+      "file": "packages/net/src/http/request.ts",
+      "find": "    onComplete();\n    target.push(null);\n  } catch (err) {",
+      "replace": "    onComplete();\n  } catch (err) {"
+    },
+    "response-backpressure-after-500": {
+      "file": "packages/net/src/http/response.ts",
+      "find": "    if (dsBefore !== null && dsBefore <= 0) {",
+      "replace": "    if (dsBefore !== null && dsBefore <= -500) {"
+    },
+    "response-chunks-zeroed": {
+      "file": "packages/net/src/http/response.ts",
+      "find": "    ctrl.enqueue(buf);\n    if (dsBefore",
+      "replace": "    ctrl.enqueue(buf.byteLength === 16384 ? new Uint8Array(16384) : buf);\n    if (dsBefore"
+    },
+    "response-gains-destroy": {
+      "file": "packages/net/src/http/response.ts",
+      "find": "  end(chunk?: Chunk): this {",
+      "replace": "  destroy(): this {\n    queueMicrotask(() => this.emit('close'));\n    return this;\n  }\n\n  end(chunk?: Chunk): this {"
+    },
+    "response-stream-class": {
+      "file": "packages/net/src/http/response.ts",
+      "find": "export class ServerResponse extends EventEmitter {",
+      "replace": "export class ServerResponse extends (S8b as unknown as typeof EventEmitter) {"
+    },
+    "response-stream-import": {
+      "file": "packages/net/src/http/response.ts",
+      "find": "import { Buffer, EventEmitter, NotImplementedError } from '@riftydev/io';",
+      "replace": "import { Buffer, EventEmitter, NotImplementedError, Stream as S8b } from '@riftydev/io';"
+    },
+    "response-write-no-backpressure": {
+      "file": "packages/net/src/http/response.ts",
+      "find": "    if (dsBefore !== null && dsBefore <= 0) {",
+      "replace": "    if (false && dsBefore !== null && dsBefore <= 0) {"
+    },
+    "stdin-iterator-silent": {
+      "file": "packages/runtime-js/src/builtins/process-stdin-reader.ts",
+      "find": "    return throwStdinGap('process.stdin[Symbol.asyncIterator]');",
+      "replace": "    return { next() {} } as never;"
+    },
+    "stdin-no-end": {
+      "file": "packages/runtime-js/src/builtins/process-stdin-reader.ts",
+      "find": "    endEmitted = true;\n    stdin.emit('end');",
+      "replace": "    endEmitted = true;"
+    },
+    "stdin-pipe-silent": {
+      "file": "packages/runtime-js/src/builtins/process-stdin-reader.ts",
+      "find": "    return throwStdinGap('process.stdin.pipe');",
+      "replace": "    return undefined as never;"
+    },
+    "stdin-read-silent": {
+      "file": "packages/runtime-js/src/builtins/process-stdin-reader.ts",
+      "find": "    return throwStdinGap('process.stdin.read');",
+      "replace": "    return undefined as never;"
+    },
+    "stdin-readable-silent": {
+      "file": "packages/runtime-js/src/builtins/process-stdin-reader.ts",
+      "find": "    if (event === 'readable') throwStdinGap('process.stdin.readable');\n    const result = super.addListener(event, listener);",
+      "replace": "    const result = super.addListener(event, listener);"
+    },
+    "stdin-resume-ends-at-once": {
+      "file": "packages/runtime-js/src/builtins/process-stdin-reader.ts",
+      "find": "    resume() {\n      explicitlyPaused = false;\n      flowing = true;",
+      "replace": "    resume() {\n      queueMicrotask(() => stdin.emit('end'));\n      explicitlyPaused = false;\n      flowing = true;"
+    },
+    "stdio-slot-stream-ignored": {
+      "file": "packages/runtime-js/src/builtins/child_process-worker.ts",
+      "find": "  const target = writable(entry);\n  if (!target) return invalidStdio(entry, `fd ${fd} requires a writable stream`);\n  return { expose: false, target };",
+      "replace": "  const target = writable(entry);\n  if (!target) return invalidStdio(entry, `fd ${fd} requires a writable stream`);\n  return { expose: false };"
+    },
+    "stdio-writer-gains-end": {
+      "file": "packages/runtime-js/src/builtins/process-stdio-writer.ts",
+      "find": "  const stream = Object.assign(new EventEmitter(), {",
+      "replace": "  const stream = Object.assign(new EventEmitter(), {\n    end(): void {},"
+    },
+    "to-web-drops-chunks": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "        controller.enqueue(chunk);\n        if ((controller.desiredSize ?? 1) <= 0) stream.pause();",
+      "replace": "        controller.enqueue(new Uint8Array(0));\n        if ((controller.desiredSize ?? 1) <= 0) stream.pause();"
+    },
+    "to-web-strings": {
+      "file": "packages/io/src/streams/readable.ts",
+      "find": "        controller.enqueue(chunk);\n        if ((controller.desiredSize ?? 1) <= 0) stream.pause();",
+      "replace": "        controller.enqueue(String(chunk));\n        if ((controller.desiredSize ?? 1) <= 0) stream.pause();"
+    },
+    "upgrade-no-close": {
+      "file": "packages/net/src/http/upgrade-socket.ts",
+      "find": "  private emitClose(): void {\n    if (this.closeEmitted) return;\n    this.closeEmitted = true;\n    queueMicrotask(() => this.emit('close'));",
+      "replace": "  private emitClose(): void {\n    if (this.closeEmitted) return;\n    this.closeEmitted = true;",
+      "first": true
+    },
+    "worker-stdio-no-eof": {
+      "file": "packages/runtime-js/src/builtins/worker_threads-stdio.ts",
+      "find": "    for (const detach of this.#detach.splice(0)) detach();\n    this.stdout.push(null);\n    this.stderr.push(null);",
+      "replace": "    for (const detach of this.#detach.splice(0)) detach();"
+    },
+    "worker-stdio-no-pipe": {
+      "file": "packages/runtime-js/src/builtins/worker_threads-stdio.ts",
+      "find": "  source.pipe(target, { end: false });",
+      "replace": "  void source;"
+    },
+    "zlib-loud-classes-transform": {
+      "file": "packages/runtime-js/src/builtins/zlib.ts",
+      "find": "function unsupportedClass(feature: string, reason: string) {\n  return class {",
+      "replace": "function unsupportedClass(feature: string, reason: string) {\n  return class extends Transform {"
+    }
+  },
+  "runs": [
+    {
+      "host": "inproc",
+      "mutants": ["core-pipeline-no-success-cb"],
+      "programs": {
+        "g-gzip": {
+          "red": [
+            "createGzip() shape: chain",
+            "finished(gz) after end(): cb",
+            "gz.destroy(err) after a write: gz",
+            "pipeline(failing src, createGzip(), sink): cb",
+            "pipeline(failing src, createGzip(), sink): gz",
+            "pipeline(src, createGzip(), sink): cb",
+            "pipeline(src, createGzip(), sink): gz",
+            "pipeline(src, createGzip(), sink): round trip",
+            "runner rejected",
+            "tail",
+            "write() with no reader (backpressure): writes"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-destroy-no-error"],
+      "programs": {
+        "g-gzip": {
+          "red": [
+            "finished(gz) after end(): cb",
+            "gz.destroy(err) after a write: gz",
+            "pipeline(failing src, createGzip(), sink): cb",
+            "pipeline(failing src, createGzip(), sink): gz",
+            "runner rejected",
+            "tail"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["gzip-destroy-drops-error"],
+      "programs": {
+        "g-gzip": {
+          "red": [
+            "gz.destroy(err) after a write: gz",
+            "pipeline(failing src, createGzip(), sink): gz"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["gzip-extends-duplex", "gzip-hwm-one"],
+      "programs": {
+        "g-gzip": {
+          "red": [
+            "createGzip() shape: chain",
+            "finished(gz) after end(): cb",
+            "finished(gz) after end(): threw",
+            "gz.destroy(err) after a write: gz",
+            "gz.destroy(err) after a write: threw",
+            "pipeline(failing src, createGzip(), sink): gz",
+            "pipeline(src, createGzip(), sink): cb",
+            "pipeline(src, createGzip(), sink): gz",
+            "pipeline(src, createGzip(), sink): round trip",
+            "runner rejected",
+            "tail",
+            "write() with no reader (backpressure): threw",
+            "write() with no reader (backpressure): writes"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-finished-only-close"],
+      "programs": {
+        "g-gzip": {
+          "red": ["finished(gz) after end(): cb", "runner rejected", "tail"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-pipe-ends-stdio"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.from(process.stdin): values",
+            "Readable.pipe(process.stdout): source",
+            "Readable.pipe(process.stdout): stdout",
+            "compose(process.stdin): duplex",
+            "finished(process.stdin): cb",
+            "process.stdin: read, pipe, readable, iterate: calls",
+            "readline over a Readable: input",
+            "readline over a Readable: lines",
+            "runner rejected"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-finished-immediate-for-non-streams"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["finished(process.stderr): while open", "finished(process.stdout): while open"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-finished-only-close"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.from(process.stdin): values",
+            "compose(process.stdin): duplex",
+            "finished(process.stderr): on 'finish'",
+            "finished(process.stdin): cb",
+            "finished(process.stdout): on 'finish'",
+            "process.stdin: read, pipe, readable, iterate: calls",
+            "runner rejected"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-finished-strict"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "finished(process.stderr): on 'finish'",
+            "finished(process.stderr): while open",
+            "finished(process.stdin): cb",
+            "finished(process.stdin): threw",
+            "finished(process.stdout): on 'finish'",
+            "finished(process.stdout): while open"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["stdin-no-end"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.from(process.stdin): values",
+            "compose(process.stdin): duplex",
+            "finished(process.stdin): cb",
+            "process.stdin: read, pipe, readable, iterate: calls",
+            "runner rejected"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["readline-keeps-listeners", "readline-drops-last-line"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["readline over a Readable: input", "readline over a Readable: lines"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["readline-no-close"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.from(process.stdin): values",
+            "compose(process.stdin): duplex",
+            "finished(process.stdin): cb",
+            "process.stdin: read, pipe, readable, iterate: calls",
+            "readline over a Readable: input",
+            "readline over a Readable: lines",
+            "runner rejected"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": [
+        "stdin-read-silent",
+        "stdin-pipe-silent",
+        "stdin-readable-silent",
+        "stdin-iterator-silent"
+      ],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.from(process.stdin): values",
+            "process.stdin: read, pipe, readable, iterate: calls"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-is-writable-loose"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["process.stderr chain: chain", "process.stdout chain: chain"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-legacy-stream-chain", "core-is-readable-loose"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["process.stdin chain: chain"]
+        },
+        "g-class-chain": {
+          "red": ["http.IncomingMessage: chain", "zlib.Gzip: chain"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["stdio-writer-gains-end"],
+      "programs": {
+        "g-process-stderr-pipeline": {
+          "red": ["runner rejected"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["upgrade-no-close"],
+      "programs": {
+        "g-http-upgrade": {
+          "red": [
+            "client socket.destroy(err) after the handshake: client",
+            "client socket.destroy(err) after the handshake: server",
+            "handshake + frame through Readable.pipe(socket): client",
+            "handshake + frame through Readable.pipe(socket): server",
+            "runner rejected",
+            "server socket.destroy(err) after the handshake: client",
+            "server socket.destroy(err) after the handshake: server",
+            "server.close(): cb",
+            "tail"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["client-upgrade-destroy-no-error"],
+      "programs": {
+        "g-http-upgrade": {
+          "red": ["client socket.destroy(err) after the handshake: client"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-pipe-ignores-promise", "upgrade-no-close"],
+      "programs": {
+        "g-http-upgrade": {
+          "red": [
+            "client socket.destroy(err) after the handshake: client",
+            "client socket.destroy(err) after the handshake: server",
+            "handshake + frame through Readable.pipe(socket): client",
+            "handshake + frame through Readable.pipe(socket): server",
+            "runner rejected",
+            "server socket.destroy(err) after the handshake: client",
+            "server socket.destroy(err) after the handshake: server",
+            "server.close(): cb",
+            "tail"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["pipeline-accepts-anything"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["pipeline(Readable.from, createHash(sha256)): cb", "runner rejected", "tail"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": [
+        "zlib-loud-classes-transform",
+        "crypto-hash-transform-import",
+        "crypto-hash-transform-class",
+        "http-exports-outgoing",
+        "net-socket-duplex-import",
+        "net-socket-duplex-class"
+      ],
+      "programs": {
+        "g-class-chain": {
+          "red": [
+            "crypto.Hash: chain",
+            "crypto.Hash: construct",
+            "http.ClientRequest: chain",
+            "http.ClientRequest: construct",
+            "http.OutgoingMessage: chain",
+            "http.OutgoingMessage: construct",
+            "net.Socket: chain",
+            "net.Socket: construct",
+            "pipeline(Readable.from, createHash(sha256)): cb",
+            "runner rejected",
+            "tail",
+            "zlib.Deflate: chain",
+            "zlib.Gunzip: chain",
+            "zlib.Inflate: chain"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["crypto-hash-transform-import", "crypto-hmac-transform-class"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["crypto.Hmac: chain", "crypto.Hmac: construct"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["response-stream-import", "response-stream-class"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["http.ServerResponse: chain", "http.ServerResponse: construct"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["add-abort-signal-no-destroy"],
+      "programs": {
+        "g-http-abort": {
+          "red": [
+            "runner rejected",
+            "server req: addAbortSignal then abort: client",
+            "server req: addAbortSignal then abort: o"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": [
+        "from-web-drops-chunks",
+        "from-web-writable-no-final",
+        "pipeline-accepts-anything"
+      ],
+      "programs": {
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb(blob.stream()): values",
+            "Readable.fromWeb(new Response(...).body): values",
+            "Writable.fromWeb: events",
+            "Writable.fromWeb: sink",
+            "pipeline(webReadable, sink): cb",
+            "runner rejected"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["to-web-strings"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["Readable.toWeb: values"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-finished-tolerates-no-on", "to-web-drops-chunks"],
+      "programs": {
+        "g-web-streams": {
+          "red": [
+            "Readable.toWeb: values",
+            "a Readable as a Fetch body: Request",
+            "a Readable as a Fetch body: Response",
+            "a Readable as a Fetch body: disturbed",
+            "finished(webReadable): cb",
+            "runner rejected"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-destroy-no-error"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["Readable.fromWeb: a reader error: events"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-pipeline-no-success-cb"],
+      "programs": {
+        "g-worker-stdio": {
+          "red": [
+            "a worker that throws: stdout",
+            "a worker that throws: worker",
+            "runner rejected",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker",
+            "tail",
+            "worker.stdout.destroy() mid-run: stdout",
+            "worker.stdout.destroy() mid-run: worker"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-destroy-no-close"],
+      "programs": {
+        "g-worker-stdio": {
+          "red": [
+            "worker.stdout.destroy() mid-run: stdout",
+            "worker.stdout.destroy() mid-run: worker"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-finished-only-close"],
+      "programs": {
+        "g-worker-stdio": {
+          "red": [
+            "a worker that throws: stdout",
+            "a worker that throws: worker",
+            "runner rejected",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker",
+            "tail",
+            "worker.stdout.destroy() mid-run: stdout",
+            "worker.stdout.destroy() mid-run: worker"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["worker-stdio-no-pipe"],
+      "programs": {
+        "g-worker-stdio": {
+          "red": ["raw: wout"]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["worker-stdio-no-eof"],
+      "programs": {
+        "g-worker-stdio": {
+          "red": [
+            "a worker that throws: stdout",
+            "a worker that throws: worker",
+            "runner rejected",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker",
+            "tail",
+            "worker.stdout.destroy() mid-run: stdout",
+            "worker.stdout.destroy() mid-run: worker"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-compose-accepts-anything"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "compose(process.stderr): duplex",
+            "compose(process.stdin): duplex",
+            "compose(process.stdout): duplex"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["child-pipe-no-release"],
+      "programs": {
+        "g-child-release": {
+          "red": ["runner rejected"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["core-pipe-ends-stdio"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.pipe(process.stdout): source",
+            "uncaught: TypeError:dest.end is not a function"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["readline-no-close"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "readline over a Readable: TIMEOUT",
+            "readline over a Readable: input",
+            "readline over a Readable: lines"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["pipeline-accepts-anything"],
+      "programs": {
+        "g-class-chain": {
+          "red": [
+            "pipeline(Readable.from, createHash(sha256)): TIMEOUT",
+            "pipeline(Readable.from, createHash(sha256)): cb"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-zlib-base-not-transform"],
+      "programs": {
+        "g-class-chain": {
+          "red": [
+            "zlib.Deflate: chain",
+            "zlib.Gunzip: chain",
+            "zlib.Gzip: chain",
+            "zlib.Inflate: chain"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["core-is-writable-loose"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["process.stderr chain: chain", "process.stdout chain: chain"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-gap-feature-renamed"],
+      "programs": {
+        "g-child-stdio": {
+          "red": [
+            "child.stdin.destroy() before a write: threw",
+            "child.stdout.destroy(err) mid-run: threw",
+            "child.stdout.setEncoding(utf8): threw",
+            "child.unref() with stdout open: threw",
+            "exec: buffered output: threw",
+            "exec: maxBuffer: threw",
+            "execSync: ok",
+            "readline over child.stdout: threw",
+            "spawn a missing command: threw",
+            "spawn echo: pipeline in and out: threw",
+            "spawn in a missing cwd: ended stdout: threw",
+            "spawn kill -USR2 <own pid>: threw",
+            "spawn with process.stdout in a stdio slot: child",
+            "spawn with stdio 'inherit': threw"
+          ]
+        },
+        "g-worker-stdio": {
+          "red": [
+            "a worker that throws: threw",
+            "default: worker stdout piped into process.stdout: threw",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): threw",
+            "worker.stdout.destroy() mid-run: threw"
+          ]
+        },
+        "g-gzip": {
+          "red": [
+            "createGzip() shape: threw",
+            "finished(gz) after end(): threw",
+            "gz.destroy(err) after a write: threw",
+            "pipeline(failing src, createGzip(), sink): threw",
+            "pipeline(src, createGzip(), sink): threw",
+            "write() with no reader (backpressure): threw"
+          ]
+        },
+        "g-http": {
+          "red": [
+            "uncaught: NotImplementedError isolate-host.http.createServer",
+            "uncaught: NotImplementedError isolate-host.mutant.http.createServer"
+          ]
+        },
+        "g-http-abort": {
+          "red": [
+            "uncaught: NotImplementedError isolate-host.http.createServer",
+            "uncaught: NotImplementedError isolate-host.mutant.http.createServer"
+          ]
+        },
+        "g-http-upgrade": {
+          "red": [
+            "uncaught: NotImplementedError isolate-host.http.createServer",
+            "uncaught: NotImplementedError isolate-host.mutant.http.createServer"
+          ]
+        },
+        "g-net-server": {
+          "red": [
+            "uncaught: NotImplementedError isolate-host.mutant.net.createServer",
+            "uncaught: NotImplementedError isolate-host.net.createServer"
+          ]
+        },
+        "g-class-chain": {
+          "red": [
+            "http.ClientRequest: construct",
+            "http.IncomingMessage: construct",
+            "http.OutgoingMessage: construct",
+            "http.ServerResponse: construct",
+            "net.Socket: construct",
+            "zlib.Deflate: construct",
+            "zlib.Gunzip: construct",
+            "zlib.Gzip: construct",
+            "zlib.Inflate: construct"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-web-shim-feature-renamed"],
+      "programs": {
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb(new Response(...).body): threw",
+            "Readable.fromWeb: a reader error: threw",
+            "Readable.toWeb: threw",
+            "Writable.fromWeb: threw",
+            "a Readable as a Fetch body: Request",
+            "a Readable as a Fetch body: Response",
+            "finished(webReadable): threw",
+            "pipeline(webReadable, sink): cb"
+          ]
+        },
+        "g-from-web-options": {
+          "red": [
+            "stderr: raw:   feature: 'isolate-host.ReadableStream'",
+            "stderr: raw:   feature: 'isolate-host.mutant.ReadableStream'",
+            "stderr: raw: NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)",
+            "stderr: raw: NotImplementedError: Not implemented: isolate-host.mutant.ReadableStream (not available in the rifty isolate host, ADR-0557)"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["core-legacy-stream-chain", "core-is-readable-loose"],
+      "programs": {
+        "g-class-chain": {
+          "red": [
+            "http.IncomingMessage: chain",
+            "net.Socket: chain",
+            "zlib.Deflate: chain",
+            "zlib.Gunzip: chain",
+            "zlib.Gzip: chain",
+            "zlib.Inflate: chain"
+          ]
+        },
+        "g-process-stdio": {
+          "red": ["process.stdin chain: chain"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["stdio-writer-gains-end", "stdin-resume-ends-at-once"],
+      "programs": {
+        "g-process-stderr-pipeline": {
+          "red": [
+            "pipeline(src, process.stderr): TIMEOUT",
+            "pipeline(src, process.stderr): uncaught",
+            "uncaught: TypeError:dst.end is not a function"
+          ]
+        },
+        "g-process-stdio": {
+          "red": ["finished(process.stdin): TIMEOUT", "finished(process.stdin): cb"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["crypto-hash-transform-import", "crypto-hash-transform-class"],
+      "programs": {
+        "g-class-chain": {
+          "red": [
+            "crypto.Hash: chain",
+            "crypto.Hash: construct",
+            "pipeline(Readable.from, createHash(sha256)): TIMEOUT",
+            "pipeline(Readable.from, createHash(sha256)): cb",
+            "uncaught: ERR_METHOD_NOT_IMPLEMENTED"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-gap-gets-code", "iso-web-shim-gets-code"],
+      "programs": {
+        "g-child-stdio": {
+          "red": [
+            "child.stdin.destroy() before a write: threw",
+            "child.stdout.destroy(err) mid-run: threw",
+            "child.stdout.setEncoding(utf8): threw",
+            "child.unref() with stdout open: threw",
+            "exec: buffered output: threw",
+            "exec: maxBuffer: threw",
+            "execSync: ok",
+            "readline over child.stdout: threw",
+            "spawn a missing command: threw",
+            "spawn echo: pipeline in and out: threw",
+            "spawn in a missing cwd: ended stdout: threw",
+            "spawn kill -USR2 <own pid>: threw",
+            "spawn with process.stdout in a stdio slot: child",
+            "spawn with stdio 'inherit': threw"
+          ]
+        },
+        "g-class-chain": {
+          "red": [
+            "http.ClientRequest: construct",
+            "http.IncomingMessage: construct",
+            "http.OutgoingMessage: construct",
+            "http.ServerResponse: construct",
+            "net.Socket: construct",
+            "zlib.Deflate: construct",
+            "zlib.Gunzip: construct",
+            "zlib.Gzip: construct",
+            "zlib.Inflate: construct"
+          ]
+        },
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb(new Response(...).body): threw",
+            "Readable.fromWeb: a reader error: threw",
+            "Readable.toWeb: threw",
+            "Writable.fromWeb: threw",
+            "a Readable as a Fetch body: Request",
+            "a Readable as a Fetch body: Response",
+            "finished(webReadable): threw",
+            "pipeline(webReadable, sink): cb"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-outgoing-base-ee"],
+      "programs": {
+        "g-class-chain": {
+          "red": [
+            "http.ClientRequest: chain",
+            "http.OutgoingMessage: chain",
+            "http.ServerResponse: chain"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["crypto-hash-transform-import", "crypto-hmac-transform-class"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["crypto.Hmac: chain", "crypto.Hmac: construct"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-blob-stream-gap-renamed"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["Readable.fromWeb(blob.stream()): threw"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-silent-create-server-http"],
+      "programs": {
+        "g-http": {
+          "red": ["uncaught: NotImplementedError isolate-host.http.createServer"]
+        },
+        "g-http-abort": {
+          "red": ["uncaught: NotImplementedError isolate-host.http.createServer"]
+        },
+        "g-http-upgrade": {
+          "red": ["uncaught: NotImplementedError isolate-host.http.createServer"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-silent-create-server-net"],
+      "programs": {
+        "g-net-server": {
+          "red": ["uncaught: NotImplementedError isolate-host.net.createServer"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["core-finished-immediate-for-non-streams"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "finished(process.stderr): while open",
+            "finished(process.stdin): TIMEOUT",
+            "finished(process.stdin): cb",
+            "finished(process.stdout): while open"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["core-finished-only-close"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["finished(process.stderr): on 'finish'", "finished(process.stdout): on 'finish'"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["core-finished-strict"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "finished(process.stderr): on 'finish'",
+            "finished(process.stderr): while open",
+            "finished(process.stdin): TIMEOUT",
+            "finished(process.stdin): threw",
+            "finished(process.stdout): on 'finish'",
+            "finished(process.stdout): while open"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": [
+        "stdin-read-silent",
+        "stdin-pipe-silent",
+        "stdin-readable-silent",
+        "stdin-iterator-silent"
+      ],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.from(process.stdin): values",
+            "process.stdin: read, pipe, readable, iterate: calls"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["readline-keeps-listeners", "readline-drops-last-line"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["readline over a Readable: input", "readline over a Readable: lines"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["core-finished-ignores-error"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["finished(a Readable that errors): cb", "uncaught: Error:ferr"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["core-compose-accepts-anything"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "compose(process.stderr): duplex",
+            "compose(process.stdin): duplex",
+            "compose(process.stdout): duplex"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["add-abort-signal-no-destroy"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "addAbortSignal(process.stderr) then abort: events",
+            "addAbortSignal(process.stdin) then abort: events",
+            "addAbortSignal(process.stdout) then abort: events",
+            "uncaught: TypeError:stream2.destroy is not a function",
+            "uncaught: TypeError:stream2.destroy is not a function #2",
+            "uncaught: TypeError:stream2.destroy is not a function #3"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-gap-feature-renamed"],
+      "programs": {
+        "g-gzip-alone": {
+          "red": ["pipeline(src, createGzip(), sink) alone in the loop: threw"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-gap-feature-renamed"],
+      "programs": {
+        "g-child-release": {
+          "red": ["child.unref() and its pipes destroyed, the child still running: threw"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-destroy-no-error"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["child.stdout.destroy(err) mid-run: stdout"]
+        },
+        "g-gzip": {
+          "red": [
+            "gz.destroy(err) after a write: gz",
+            "pipeline(failing src, createGzip(), sink): TIMEOUT",
+            "pipeline(failing src, createGzip(), sink): cb",
+            "pipeline(failing src, createGzip(), sink): gz"
+          ]
+        },
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb: a reader error: events",
+            "finished(a Readable that errors): cb",
+            "finished(a Readable that errors): events",
+            "uncaught: Error:ferr"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-pipe-ignores-promise"],
+      "programs": {
+        "g-http": {
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: paused",
+            "Readable.pipe(res) of an unread response, then read: reads"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-finished-rejects-non-stream"],
+      "programs": {
+        "g-http": {
+          "red": [
+            "client res.socket: chain, finished: TIMEOUT",
+            "client res.socket: chain, finished: socket",
+            "server req.socket: chain, finished: TIMEOUT",
+            "server req.socket: chain, finished: events"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-pipeline-no-success-cb"],
+      "programs": {
+        "g-gzip": {
+          "red": [
+            "pipeline(src, createGzip(), sink): TIMEOUT",
+            "pipeline(src, createGzip(), sink): cb",
+            "pipeline(src, createGzip(), sink): round trip"
+          ]
+        },
+        "g-worker-stdio": {
+          "red": [
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): TIMEOUT",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-pipe-ends-stdio"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.pipe(process.stdout): source",
+            "uncaught: TypeError:dest.end is not a function"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": [
+        "kernel-child-no-eof",
+        "response-write-no-backpressure",
+        "gzip-destroy-drops-error",
+        "upgrade-no-close",
+        "net-socket-destroy-no-close",
+        "pipeline-accepts-anything",
+        "add-abort-signal-no-destroy",
+        "from-web-error-code"
+      ],
+      "programs": {
+        "g-child-stdio": {
+          "red": [
+            "child.stdout.setEncoding(utf8): stdout",
+            "late: child.stdout.setEncoding(utf8): stdout",
+            "late: readline over child.stdout: lines",
+            "late: spawn echo: pipeline in and out: stderr",
+            "late: spawn echo: pipeline in and out: stderr #2",
+            "late: spawn echo: pipeline in and out: stdout",
+            "late: spawn echo: pipeline in and out: stdout #2",
+            "readline over child.stdout: lines",
+            "spawn echo: pipeline in and out: stderr",
+            "spawn echo: pipeline in and out: stdout"
+          ]
+        },
+        "g-http": {
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: paused",
+            "Readable.pipe(res) of an unread response, then read: reads"
+          ]
+        },
+        "g-gzip": {
+          "red": [
+            "gz.destroy(err) after a write: gz",
+            "pipeline(failing src, createGzip(), sink): gz"
+          ]
+        },
+        "g-http-upgrade": {
+          "red": [
+            "client socket.destroy(err) after the handshake: TIMEOUT",
+            "handshake + frame through Readable.pipe(socket): TIMEOUT",
+            "handshake + frame through Readable.pipe(socket): server",
+            "server socket.destroy(err) after the handshake: TIMEOUT",
+            "server socket.destroy(err) after the handshake: server"
+          ]
+        },
+        "g-net-server": {
+          "red": [
+            "connection socket: destroy(err): TIMEOUT",
+            "connection socket: destroy(err): socket"
+          ]
+        },
+        "g-class-chain": {
+          "red": [
+            "pipeline(Readable.from, createHash(sha256)): TIMEOUT",
+            "pipeline(Readable.from, createHash(sha256)): cb"
+          ]
+        },
+        "g-http-abort": {
+          "red": [
+            "ClientRequest: addAbortSignal then abort: req",
+            "server req: addAbortSignal then abort: TIMEOUT",
+            "server req: addAbortSignal then abort: o",
+            "uncaught: ABORT_ERR",
+            "uncaught: Error:request destroyed",
+            "uncaught: NotImplementedError http.IncomingMessage.socket.destroy",
+            "uncaught: TypeError:stream.destroy is not a function"
+          ]
+        },
+        "g-from-web-options": {
+          "red": [
+            "raw: brand-fake-Duplex:TypeError/ERR_INVALID_ARG_TYPE/source source= options=",
+            "raw: brand-fake-Duplex:TypeError/ERR_MUTANT/source source= options=",
+            "raw: brand-fake-Readable:TypeError/ERR_INVALID_ARG_TYPE/source source= options=",
+            "raw: brand-fake-Readable:TypeError/ERR_MUTANT/source source= options=",
+            "raw: brand-fake-Writable:TypeError/ERR_INVALID_ARG_TYPE/source source= options=",
+            "raw: brand-fake-Writable:TypeError/ERR_MUTANT/source source= options=",
+            "raw: options-Duplex:TypeError/ERR_INVALID_ARG_TYPE/options",
+            "raw: options-Duplex:TypeError/ERR_MUTANT/options",
+            "raw: options-Readable:TypeError/ERR_INVALID_ARG_TYPE/options",
+            "raw: options-Readable:TypeError/ERR_MUTANT/options",
+            "raw: options-Writable:TypeError/ERR_INVALID_ARG_TYPE/options",
+            "raw: options-Writable:TypeError/ERR_MUTANT/options",
+            "raw: priority-Duplex-objectMode:TypeError/ERR_INVALID_ARG_TYPE/objectMode",
+            "raw: priority-Duplex-objectMode:TypeError/ERR_MUTANT/objectMode",
+            "raw: priority-Readable-objectMode:TypeError/ERR_INVALID_ARG_TYPE/objectMode",
+            "raw: priority-Readable-objectMode:TypeError/ERR_MUTANT/objectMode",
+            "raw: priority-Writable-decodeStrings:TypeError/ERR_INVALID_ARG_TYPE/decodeStrings",
+            "raw: priority-Writable-decodeStrings:TypeError/ERR_MUTANT/decodeStrings",
+            "raw: priority-Writable-objectMode:TypeError/ERR_INVALID_ARG_TYPE/objectMode",
+            "raw: priority-Writable-objectMode:TypeError/ERR_MUTANT/objectMode",
+            "raw: signal-invalid-Duplex:TypeError/ERR_INVALID_ARG_TYPE/signal",
+            "raw: signal-invalid-Duplex:TypeError/ERR_MUTANT/signal",
+            "raw: signal-invalid-Readable:TypeError/ERR_INVALID_ARG_TYPE/signal",
+            "raw: signal-invalid-Readable:TypeError/ERR_MUTANT/signal",
+            "raw: signal-invalid-Writable:TypeError/ERR_INVALID_ARG_TYPE/signal",
+            "raw: signal-invalid-Writable:TypeError/ERR_MUTANT/signal",
+            "raw: source-Duplex:TypeError/ERR_INVALID_ARG_TYPE/source getters=",
+            "raw: source-Duplex:TypeError/ERR_MUTANT/source getters=",
+            "raw: source-Readable:TypeError/ERR_INVALID_ARG_TYPE/source getters=",
+            "raw: source-Readable:TypeError/ERR_MUTANT/source getters=",
+            "raw: source-Writable:TypeError/ERR_INVALID_ARG_TYPE/source getters=",
+            "raw: source-Writable:TypeError/ERR_MUTANT/source getters=",
+            "raw: stage-early-Duplex:TypeError/ERR_INVALID_ARG_TYPE/objectMode acq= locks=false,false",
+            "raw: stage-early-Duplex:TypeError/ERR_MUTANT/objectMode acq= locks=false,false",
+            "raw: stage-early-Writable:TypeError/ERR_INVALID_ARG_TYPE/decodeStrings acq= locks=false",
+            "raw: stage-early-Writable:TypeError/ERR_MUTANT/decodeStrings acq= locks=false",
+            "raw: stage-options-Duplex:TypeError/ERR_INVALID_ARG_TYPE/options acq= locks=false,false",
+            "raw: stage-options-Duplex:TypeError/ERR_MUTANT/options acq= locks=false,false",
+            "raw: stage-options-Readable:TypeError/ERR_INVALID_ARG_TYPE/options acq= locks=false",
+            "raw: stage-options-Readable:TypeError/ERR_MUTANT/options acq= locks=false",
+            "raw: stage-options-Writable:TypeError/ERR_INVALID_ARG_TYPE/options acq= locks=false",
+            "raw: stage-options-Writable:TypeError/ERR_MUTANT/options acq= locks=false",
+            "raw: stage-signal-invalid-Duplex:TypeError/ERR_INVALID_ARG_TYPE/signal acq=WR locks=true,true",
+            "raw: stage-signal-invalid-Duplex:TypeError/ERR_MUTANT/signal acq=WR locks=true,true",
+            "raw: stage-signal-invalid-Readable:TypeError/ERR_INVALID_ARG_TYPE/signal acq=R locks=true",
+            "raw: stage-signal-invalid-Readable:TypeError/ERR_MUTANT/signal acq=R locks=true",
+            "raw: stage-signal-invalid-Writable:TypeError/ERR_INVALID_ARG_TYPE/signal acq=W locks=true",
+            "raw: stage-signal-invalid-Writable:TypeError/ERR_MUTANT/signal acq=W locks=true"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": [
+        "kernel-stdin-no-end",
+        "client-request-no-finish",
+        "worker-stdio-no-eof",
+        "from-web-drops-chunks",
+        "readline-no-close"
+      ],
+      "programs": {
+        "g-child-stdio": {
+          "runFails": true
+        },
+        "g-http": {
+          "red": ["ClientRequest: chain, pipeline(Readable.from, req), finished(req): req"]
+        },
+        "g-worker-stdio": {
+          "red": [
+            "a worker that throws: stdout",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): TIMEOUT",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout"
+          ]
+        },
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb(blob.stream()): values",
+            "Readable.fromWeb(new Response(...).body): values"
+          ]
+        },
+        "g-process-stdio": {
+          "red": [
+            "readline over a Readable: TIMEOUT",
+            "readline over a Readable: input",
+            "readline over a Readable: lines"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["child-close-no-eof", "request-body-no-end"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["spawn kill -USR2 <own pid>: stdout"]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): TIMEOUT",
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): client",
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): server body",
+            "Readable.from(client res): TIMEOUT",
+            "Readable.from(client res): values",
+            "Readable.from(req): TIMEOUT",
+            "Readable.from(req): client",
+            "Readable.from(req): values",
+            "Readable.from(res) on the server: TIMEOUT",
+            "Readable.from(res) on the server: client",
+            "Readable.pipe(res) of an unread response, then read: TIMEOUT",
+            "Readable.pipe(res) of an unread response, then read: read",
+            "Readable.pipe(res): TIMEOUT",
+            "Readable.pipe(res): client",
+            "client res: chain, finished, pipeline(res, sink): TIMEOUT",
+            "client res: chain, finished, pipeline(res, sink): body",
+            "client res: chain, finished, pipeline(res, sink): res",
+            "compose(res): TIMEOUT",
+            "compose(res): client",
+            "new Readable().wrap(client res): TIMEOUT",
+            "new Readable().wrap(client res): values",
+            "pipeline(Readable.from, res): TIMEOUT",
+            "pipeline(Readable.from, res): client",
+            "pipeline(Readable.from, res): order",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: TIMEOUT",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: client",
+            "pipeline(req, sink) of a small POST body: TIMEOUT",
+            "pipeline(req, sink) of a small POST body: cb",
+            "pipeline(req, sink) of a small POST body: client",
+            "server req.socket: chain, finished: TIMEOUT",
+            "server req.socket: chain, finished: client",
+            "server req: chain, finished: TIMEOUT",
+            "server req: chain, finished: client",
+            "server res: chain, finished: TIMEOUT",
+            "server res: chain, finished: client",
+            "stream/consumers text(req), for await over client res: TIMEOUT",
+            "stream/consumers text(req), for await over client res: for await",
+            "stream/consumers text(req), for await over client res: text"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["exec-drops-stderr"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["exec: buffered output: failing", "exec: buffered output: ok"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["inherit-drops-output"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["raw: inherited line", "raw: inherited line #2"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-is-writable-loose"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["process.stderr chain: chain", "process.stdout chain: chain"]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): chain",
+            "server res: chain, finished: chain"
+          ]
+        },
+        "g-net-server": {
+          "red": [
+            "connection socket: request bytes, reply with end(data), finished: socket",
+            "new net.Socket(): socket"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["worker-stdio-no-pipe"],
+      "programs": {
+        "g-worker-stdio": {
+          "red": [
+            "raw: wout",
+            "stderr: raw:     at <rifty frames>",
+            "stderr: raw:     at Object.<anonymous> (/tmp/sg-worker-stdio/w-throw.cjs:2:7)",
+            "stderr: raw: Error: wboom",
+            "stderr: raw: werr"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-destroy-no-close"],
+      "programs": {
+        "g-worker-stdio": {
+          "red": [
+            "worker.stdout.destroy() mid-run: stdout",
+            "worker.stdout.destroy() mid-run: worker"
+          ]
+        },
+        "g-http": {
+          "red": [
+            "client res.destroy() mid-body: TIMEOUT",
+            "client res.destroy() mid-body: client res"
+          ]
+        },
+        "g-child-stdio": {
+          "red": ["child.stdout.destroy(err) mid-run: stdout"]
+        },
+        "g-gzip": {
+          "red": [
+            "createGzip() shape: TIMEOUT",
+            "gz.destroy(err) after a write: TIMEOUT",
+            "gz.destroy(err) after a write: gz",
+            "pipeline(failing src, createGzip(), sink): gz",
+            "write() with no reader (backpressure): TIMEOUT"
+          ]
+        },
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb: a reader error: TIMEOUT",
+            "Readable.fromWeb: a reader error: events",
+            "finished(a Readable that errors): events"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-finished-only-close"],
+      "programs": {
+        "g-gzip": {
+          "red": ["finished(gz) after end(): TIMEOUT", "finished(gz) after end(): cb"]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): req",
+            "client res: chain, finished, pipeline(res, sink): res",
+            "server res: chain, finished: TIMEOUT",
+            "server res: chain, finished: events"
+          ]
+        },
+        "g-worker-stdio": {
+          "red": [
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): TIMEOUT",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr"
+          ]
+        },
+        "g-child-stdio": {
+          "red": [
+            "spawn echo: pipeline in and out: stderr",
+            "spawn in a missing cwd: ended stdout: stdout"
+          ]
+        },
+        "g-process-stdio": {
+          "red": ["finished(process.stderr): on 'finish'", "finished(process.stdout): on 'finish'"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": [
+        "core-finished-tolerates-no-on",
+        "to-web-drops-chunks",
+        "from-web-writable-no-final",
+        "pipeline-accepts-anything"
+      ],
+      "programs": {
+        "g-web-streams": {
+          "red": [
+            "Readable.toWeb: values",
+            "Writable.fromWeb: TIMEOUT",
+            "Writable.fromWeb: events",
+            "finished(webReadable): TIMEOUT",
+            "finished(webReadable): cb",
+            "pipeline(webReadable, sink): TIMEOUT",
+            "pipeline(webReadable, sink): cb",
+            "uncaught: TypeError:stream.on is not a function"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-legacy-stream-chain", "core-is-readable-loose"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["http.IncomingMessage: chain", "zlib.Gzip: chain"]
+        },
+        "g-process-stdio": {
+          "red": ["process.stdin chain: chain"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": [
+        "zlib-loud-classes-transform",
+        "gzip-extends-duplex",
+        "gzip-hwm-one",
+        "crypto-hash-transform-import",
+        "crypto-hash-transform-class",
+        "http-exports-outgoing",
+        "net-socket-duplex-import",
+        "net-socket-duplex-class"
+      ],
+      "programs": {
+        "g-class-chain": {
+          "red": [
+            "crypto.Hash: chain",
+            "crypto.Hash: construct",
+            "http.ClientRequest: chain",
+            "http.ClientRequest: construct",
+            "http.OutgoingMessage: chain",
+            "http.OutgoingMessage: construct",
+            "net.Socket: chain",
+            "net.Socket: construct",
+            "pipeline(Readable.from, createHash(sha256)): TIMEOUT",
+            "pipeline(Readable.from, createHash(sha256)): cb",
+            "uncaught: ERR_METHOD_NOT_IMPLEMENTED",
+            "zlib.Deflate: chain",
+            "zlib.Gunzip: chain",
+            "zlib.Gzip: chain",
+            "zlib.Gzip: construct",
+            "zlib.Inflate: chain"
+          ]
+        },
+        "g-gzip": {
+          "red": [
+            "createGzip() shape: chain",
+            "finished(gz) after end(): cb",
+            "finished(gz) after end(): threw",
+            "gz.destroy(err) after a write: gz",
+            "gz.destroy(err) after a write: threw",
+            "late: finished(gz) after end(): cb",
+            "pipeline(failing src, createGzip(), sink): gz",
+            "pipeline(src, createGzip(), sink): cb",
+            "pipeline(src, createGzip(), sink): gz",
+            "pipeline(src, createGzip(), sink): round trip",
+            "uncaught: ERR_METHOD_NOT_IMPLEMENTED",
+            "write() with no reader (backpressure): threw",
+            "write() with no reader (backpressure): writes"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": [
+        "failed-spawn-no-eof",
+        "missing-command-exit-126",
+        "kernel-stdin-destroy-ends",
+        "exec-sync-drops-stderr",
+        "exec-sync-drops-stdout"
+      ],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["spawn a missing command: child", "spawn in a missing cwd: ended stdout: stdout"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": [
+        "response-gains-destroy",
+        "port-socket-destroy-quiet",
+        "client-request-destroy-no-error",
+        "http-server-close-no-cb"
+      ],
+      "programs": {
+        "g-http-abort": {
+          "red": [
+            "ClientRequest: addAbortSignal then abort: req",
+            "server res: addAbortSignal then abort: TIMEOUT",
+            "server res: addAbortSignal then abort: o",
+            "server.close(): TIMEOUT",
+            "server.close(): cb",
+            "uncaught: NotImplementedError http.IncomingMessage.socket.destroy",
+            "uncaught: TypeError:stream.destroy is not a function"
+          ]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest.destroy(err) before end(): req",
+            "server.close(): TIMEOUT",
+            "server.close(): cb"
+          ]
+        },
+        "g-http-upgrade": {
+          "red": ["server.close(): TIMEOUT", "server.close(): cb"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["net-server-close-no-cb"],
+      "programs": {
+        "g-net-server": {
+          "red": ["server.close(): TIMEOUT", "server.close(): cb"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["crypto-hash-transform-import", "crypto-hmac-transform-class"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["crypto.Hmac: chain", "crypto.Hmac: construct"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": [
+        "exec-sync-handler-drops-stdout",
+        "exec-sync-handler-status",
+        "core-writable-destroy-ends"
+      ],
+      "programs": {
+        "g-child-stdio": {
+          "red": [
+            "child.stdin.destroy() before a write: TIMEOUT",
+            "child.stdin.destroy() before a write: child",
+            "execSync: ok",
+            "late: child.stdin.destroy() before a write: child",
+            "late: child.stdin.destroy() before a write: child #2"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["response-stream-import", "response-stream-class"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["http.ServerResponse: chain", "http.ServerResponse: construct"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["port-socket-destroy-closes"],
+      "programs": {
+        "g-http-abort": {
+          "red": [
+            "server req.socket: addAbortSignal then abort: TIMEOUT",
+            "server req.socket: addAbortSignal then abort: o",
+            "uncaught: NotImplementedError http.IncomingMessage.socket.destroy"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["killed-child-exit-after-close"],
+      "programs": {
+        "g-child-stdio": {
+          "red": [
+            "late: child.stdin.destroy() before a write: child",
+            "late: child.stdin.destroy() before a write: child #2"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-finished-strict"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "finished(process.stderr): on 'finish'",
+            "finished(process.stderr): while open",
+            "finished(process.stdin): TIMEOUT",
+            "finished(process.stdin): threw",
+            "finished(process.stdout): on 'finish'",
+            "finished(process.stdout): while open"
+          ]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): req",
+            "client res.socket: chain, finished: TIMEOUT",
+            "client res.socket: chain, finished: socket",
+            "server req.socket: chain, finished: TIMEOUT",
+            "server req.socket: chain, finished: events",
+            "server res: chain, finished: events"
+          ]
+        },
+        "g-net-server": {
+          "red": ["connection socket: request bytes, reply with end(data), finished: socket"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-is-disturbed-false"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["a Readable as a Fetch body: disturbed"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["exec-no-max-buffer"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["exec: maxBuffer: cb"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": [
+        "stdin-read-silent",
+        "stdin-pipe-silent",
+        "stdin-readable-silent",
+        "stdin-iterator-silent"
+      ],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.from(process.stdin): values",
+            "process.stdin: read, pipe, readable, iterate: calls"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["stdio-slot-stream-ignored"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["raw: inherited line #2"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["child-pipe-no-ref"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["child.unref() with stdout open: stdout", "raw: exit before tail", "tail"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["client-upgrade-destroy-no-error"],
+      "programs": {
+        "g-http-upgrade": {
+          "red": ["client socket.destroy(err) after the handshake: client"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["response-backpressure-after-500"],
+      "programs": {
+        "g-http": {
+          "red": ["Readable.pipe(res) of an unread response, then read: reads"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["response-chunks-zeroed"],
+      "programs": {
+        "g-http": {
+          "red": ["Readable.pipe(res) of an unread response, then read: read"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["request-body-ignores-demand"],
+      "programs": {
+        "g-http": {
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: paused",
+            "Readable.pipe(res) of an unread response, then read: reads",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-pipe-ignores-false"],
+      "programs": {
+        "g-http": {
+          "red": [
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: held",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-set-encoding-bytes"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["child.stdout.setEncoding(utf8): stdout"]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): server body",
+            "Readable.from(req): client",
+            "Readable.from(res) on the server: client",
+            "Readable.pipe(res): client",
+            "compose(res): client",
+            "pipeline(Readable.from, res): client",
+            "pipeline(req, sink) of a small POST body: client",
+            "server req.socket: chain, finished: client",
+            "server req: chain, finished: client",
+            "server res: chain, finished: client"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["to-web-strings"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["Readable.toWeb: values"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["readline-keeps-listeners", "readline-drops-last-line"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["readline over a Readable: input", "readline over a Readable: lines"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-finished-ignores-error"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["finished(a Readable that errors): cb", "uncaught: Error:ferr"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-finished-immediate-for-non-streams"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "finished(process.stderr): while open",
+            "finished(process.stdin): TIMEOUT",
+            "finished(process.stdin): cb",
+            "finished(process.stdout): while open"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["stdio-writer-gains-end", "stdin-resume-ends-at-once"],
+      "programs": {
+        "g-process-stderr-pipeline": {
+          "red": [
+            "pipeline(src, process.stderr): TIMEOUT",
+            "pipeline(src, process.stderr): uncaught",
+            "uncaught: TypeError:dst.end is not a function"
+          ]
+        },
+        "g-process-stdio": {
+          "red": ["finished(process.stdin): TIMEOUT", "finished(process.stdin): cb"]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-compose-accepts-anything"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "compose(process.stderr): duplex",
+            "compose(process.stdin): duplex",
+            "compose(process.stdout): duplex"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["add-abort-signal-no-destroy"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "addAbortSignal(process.stderr) then abort: events",
+            "addAbortSignal(process.stdin) then abort: events",
+            "addAbortSignal(process.stdout) then abort: events",
+            "uncaught: TypeError:stream.destroy is not a function",
+            "uncaught: TypeError:stream.destroy is not a function #2",
+            "uncaught: TypeError:stream.destroy is not a function #3"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-pipeline-no-success-cb"],
+      "programs": {
+        "g-gzip-alone": {
+          "red": [
+            "pipeline(src, createGzip(), sink) alone in the loop: cb",
+            "pipeline(src, createGzip(), sink) alone in the loop: round trip",
+            "raw: exit before tail",
+            "tail"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["child-pipe-no-release"],
+      "programs": {
+        "g-child-release": {
+          "red": [
+            "after tail: child.unref() and its pipes destroyed, the child still running: parent exits",
+            "after tail: late: child.unref() and its pipes destroyed, the child still running: parent"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-destroy-no-error"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["child.stdout.destroy(err) mid-run: stdout"]
+        },
+        "g-gzip": {
+          "red": [
+            "gz.destroy(err) after a write: gz",
+            "pipeline(failing src, createGzip(), sink): TIMEOUT",
+            "pipeline(failing src, createGzip(), sink): cb",
+            "pipeline(failing src, createGzip(), sink): gz"
+          ]
+        },
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb: a reader error: events",
+            "finished(a Readable that errors): cb",
+            "finished(a Readable that errors): events",
+            "uncaught: Error:ferr"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-pipe-ignores-promise"],
+      "programs": {
+        "g-http": {
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: paused",
+            "Readable.pipe(res) of an unread response, then read: reads"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-finished-rejects-non-stream"],
+      "programs": {
+        "g-http": {
+          "red": [
+            "client res.socket: chain, finished: TIMEOUT",
+            "client res.socket: chain, finished: socket",
+            "server req.socket: chain, finished: TIMEOUT",
+            "server req.socket: chain, finished: events"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-pipeline-no-success-cb"],
+      "programs": {
+        "g-gzip": {
+          "red": [
+            "pipeline(src, createGzip(), sink): TIMEOUT",
+            "pipeline(src, createGzip(), sink): cb",
+            "pipeline(src, createGzip(), sink): round trip"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-pipe-ends-stdio"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.pipe(process.stdout): source",
+            "uncaught: TypeError:dest.end is not a function"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": [
+        "response-write-no-backpressure",
+        "gzip-destroy-drops-error",
+        "upgrade-no-close",
+        "net-socket-destroy-no-close",
+        "pipeline-accepts-anything",
+        "add-abort-signal-no-destroy",
+        "from-web-error-code"
+      ],
+      "programs": {
+        "g-http": {
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: paused",
+            "Readable.pipe(res) of an unread response, then read: reads"
+          ]
+        },
+        "g-gzip": {
+          "red": [
+            "gz.destroy(err) after a write: gz",
+            "pipeline(failing src, createGzip(), sink): gz"
+          ]
+        },
+        "g-http-upgrade": {
+          "red": [
+            "client socket.destroy(err) after the handshake: TIMEOUT",
+            "handshake + frame through Readable.pipe(socket): TIMEOUT",
+            "handshake + frame through Readable.pipe(socket): server",
+            "server socket.destroy(err) after the handshake: TIMEOUT",
+            "server socket.destroy(err) after the handshake: server"
+          ]
+        },
+        "g-net-server": {
+          "red": [
+            "connection socket: destroy(err): TIMEOUT",
+            "connection socket: destroy(err): socket"
+          ]
+        },
+        "g-class-chain": {
+          "red": [
+            "pipeline(Readable.from, createHash(sha256)): TIMEOUT",
+            "pipeline(Readable.from, createHash(sha256)): cb"
+          ]
+        },
+        "g-http-abort": {
+          "red": [
+            "ClientRequest: addAbortSignal then abort: req",
+            "server req: addAbortSignal then abort: TIMEOUT",
+            "server req: addAbortSignal then abort: o",
+            "uncaught: ABORT_ERR",
+            "uncaught: Error:request destroyed",
+            "uncaught: NotImplementedError http.IncomingMessage.socket.destroy",
+            "uncaught: TypeError:stream.destroy is not a function"
+          ]
+        },
+        "g-from-web-options": {
+          "red": [
+            "raw: brand-fake-Duplex:TypeError/ERR_INVALID_ARG_TYPE/source source= options=",
+            "raw: brand-fake-Duplex:TypeError/ERR_MUTANT/source source= options=",
+            "raw: brand-fake-Readable:TypeError/ERR_INVALID_ARG_TYPE/source source= options=",
+            "raw: brand-fake-Readable:TypeError/ERR_MUTANT/source source= options=",
+            "raw: brand-fake-Writable:TypeError/ERR_INVALID_ARG_TYPE/source source= options=",
+            "raw: brand-fake-Writable:TypeError/ERR_MUTANT/source source= options=",
+            "raw: options-Duplex:TypeError/ERR_INVALID_ARG_TYPE/options",
+            "raw: options-Duplex:TypeError/ERR_MUTANT/options",
+            "raw: options-Readable:TypeError/ERR_INVALID_ARG_TYPE/options",
+            "raw: options-Readable:TypeError/ERR_MUTANT/options",
+            "raw: options-Writable:TypeError/ERR_INVALID_ARG_TYPE/options",
+            "raw: options-Writable:TypeError/ERR_MUTANT/options",
+            "raw: priority-Duplex-objectMode:TypeError/ERR_INVALID_ARG_TYPE/objectMode",
+            "raw: priority-Duplex-objectMode:TypeError/ERR_MUTANT/objectMode",
+            "raw: priority-Readable-objectMode:TypeError/ERR_INVALID_ARG_TYPE/objectMode",
+            "raw: priority-Readable-objectMode:TypeError/ERR_MUTANT/objectMode",
+            "raw: priority-Writable-decodeStrings:TypeError/ERR_INVALID_ARG_TYPE/decodeStrings",
+            "raw: priority-Writable-decodeStrings:TypeError/ERR_MUTANT/decodeStrings",
+            "raw: priority-Writable-objectMode:TypeError/ERR_INVALID_ARG_TYPE/objectMode",
+            "raw: priority-Writable-objectMode:TypeError/ERR_MUTANT/objectMode",
+            "raw: signal-invalid-Duplex:TypeError/ERR_INVALID_ARG_TYPE/signal",
+            "raw: signal-invalid-Duplex:TypeError/ERR_MUTANT/signal",
+            "raw: signal-invalid-Readable:TypeError/ERR_INVALID_ARG_TYPE/signal",
+            "raw: signal-invalid-Readable:TypeError/ERR_MUTANT/signal",
+            "raw: signal-invalid-Writable:TypeError/ERR_INVALID_ARG_TYPE/signal",
+            "raw: signal-invalid-Writable:TypeError/ERR_MUTANT/signal",
+            "raw: source-Duplex:TypeError/ERR_INVALID_ARG_TYPE/source getters=",
+            "raw: source-Duplex:TypeError/ERR_MUTANT/source getters=",
+            "raw: source-Readable:TypeError/ERR_INVALID_ARG_TYPE/source getters=",
+            "raw: source-Readable:TypeError/ERR_MUTANT/source getters=",
+            "raw: source-Writable:TypeError/ERR_INVALID_ARG_TYPE/source getters=",
+            "raw: source-Writable:TypeError/ERR_MUTANT/source getters=",
+            "raw: stage-early-Duplex:TypeError/ERR_INVALID_ARG_TYPE/objectMode acq= locks=false,false",
+            "raw: stage-early-Duplex:TypeError/ERR_MUTANT/objectMode acq= locks=false,false",
+            "raw: stage-early-Writable:TypeError/ERR_INVALID_ARG_TYPE/decodeStrings acq= locks=false",
+            "raw: stage-early-Writable:TypeError/ERR_MUTANT/decodeStrings acq= locks=false",
+            "raw: stage-options-Duplex:TypeError/ERR_INVALID_ARG_TYPE/options acq= locks=false,false",
+            "raw: stage-options-Duplex:TypeError/ERR_MUTANT/options acq= locks=false,false",
+            "raw: stage-options-Readable:TypeError/ERR_INVALID_ARG_TYPE/options acq= locks=false",
+            "raw: stage-options-Readable:TypeError/ERR_MUTANT/options acq= locks=false",
+            "raw: stage-options-Writable:TypeError/ERR_INVALID_ARG_TYPE/options acq= locks=false",
+            "raw: stage-options-Writable:TypeError/ERR_MUTANT/options acq= locks=false",
+            "raw: stage-signal-invalid-Duplex:TypeError/ERR_INVALID_ARG_TYPE/signal acq=WR locks=true,true",
+            "raw: stage-signal-invalid-Duplex:TypeError/ERR_MUTANT/signal acq=WR locks=true,true",
+            "raw: stage-signal-invalid-Readable:TypeError/ERR_INVALID_ARG_TYPE/signal acq=R locks=true",
+            "raw: stage-signal-invalid-Readable:TypeError/ERR_MUTANT/signal acq=R locks=true",
+            "raw: stage-signal-invalid-Writable:TypeError/ERR_INVALID_ARG_TYPE/signal acq=W locks=true",
+            "raw: stage-signal-invalid-Writable:TypeError/ERR_MUTANT/signal acq=W locks=true"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": [
+        "no-coi-stdin-no-eof",
+        "client-request-no-finish",
+        "from-web-drops-chunks",
+        "readline-no-close"
+      ],
+      "programs": {
+        "g-child-stdio": {
+          "runFails": true
+        },
+        "g-http": {
+          "red": ["ClientRequest: chain, pipeline(Readable.from, req), finished(req): req"]
+        },
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb(blob.stream()): values",
+            "Readable.fromWeb(new Response(...).body): values"
+          ]
+        },
+        "g-process-stdio": {
+          "red": [
+            "readline over a Readable: TIMEOUT",
+            "readline over a Readable: input",
+            "readline over a Readable: lines"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["child-close-no-eof", "request-body-no-end"],
+      "programs": {
+        "g-child-stdio": {
+          "red": [
+            "child.unref() with stdout open: stdout",
+            "late: child.stdout.setEncoding(utf8): stdout",
+            "late: readline over child.stdout: lines",
+            "late: spawn echo: pipeline in and out: stdout",
+            "raw: exit before tail",
+            "spawn echo: pipeline in and out: stderr",
+            "spawn echo: pipeline in and out: stdout",
+            "spawn kill -USR2 <own pid>: stdout",
+            "tail"
+          ]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): TIMEOUT",
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): client",
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): server body",
+            "Readable.from(client res): TIMEOUT",
+            "Readable.from(client res): values",
+            "Readable.from(req): TIMEOUT",
+            "Readable.from(req): client",
+            "Readable.from(req): values",
+            "Readable.from(res) on the server: TIMEOUT",
+            "Readable.from(res) on the server: client",
+            "Readable.pipe(res) of an unread response, then read: TIMEOUT",
+            "Readable.pipe(res) of an unread response, then read: read",
+            "Readable.pipe(res): TIMEOUT",
+            "Readable.pipe(res): client",
+            "client res: chain, finished, pipeline(res, sink): TIMEOUT",
+            "client res: chain, finished, pipeline(res, sink): body",
+            "client res: chain, finished, pipeline(res, sink): res",
+            "compose(res): TIMEOUT",
+            "compose(res): client",
+            "new Readable().wrap(client res): TIMEOUT",
+            "new Readable().wrap(client res): values",
+            "pipeline(Readable.from, res): TIMEOUT",
+            "pipeline(Readable.from, res): client",
+            "pipeline(Readable.from, res): order",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: TIMEOUT",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: client",
+            "pipeline(req, sink) of a small POST body: TIMEOUT",
+            "pipeline(req, sink) of a small POST body: cb",
+            "pipeline(req, sink) of a small POST body: client",
+            "server req.socket: chain, finished: TIMEOUT",
+            "server req.socket: chain, finished: client",
+            "server req: chain, finished: TIMEOUT",
+            "server req: chain, finished: client",
+            "server res: chain, finished: TIMEOUT",
+            "server res: chain, finished: client",
+            "stream/consumers text(req), for await over client res: TIMEOUT",
+            "stream/consumers text(req), for await over client res: for await",
+            "stream/consumers text(req), for await over client res: text"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["exec-drops-stderr"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["exec: buffered output: failing", "exec: buffered output: ok"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["inherit-drops-output"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["raw:", "raw: inherited line", "raw: inherited line #2"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-is-writable-loose"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["process.stderr chain: chain", "process.stdout chain: chain"]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): chain",
+            "server res: chain, finished: chain"
+          ]
+        },
+        "g-net-server": {
+          "red": [
+            "connection socket: request bytes, reply with end(data), finished: socket",
+            "new net.Socket(): socket"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-destroy-no-close"],
+      "programs": {
+        "g-http": {
+          "red": [
+            "client res.destroy() mid-body: TIMEOUT",
+            "client res.destroy() mid-body: client res"
+          ]
+        },
+        "g-child-stdio": {
+          "red": ["child.stdout.destroy(err) mid-run: stdout"]
+        },
+        "g-gzip": {
+          "red": [
+            "createGzip() shape: TIMEOUT",
+            "gz.destroy(err) after a write: TIMEOUT",
+            "gz.destroy(err) after a write: gz",
+            "pipeline(failing src, createGzip(), sink): gz",
+            "write() with no reader (backpressure): TIMEOUT"
+          ]
+        },
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb: a reader error: TIMEOUT",
+            "Readable.fromWeb: a reader error: events",
+            "finished(a Readable that errors): events"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-finished-only-close"],
+      "programs": {
+        "g-gzip": {
+          "red": ["finished(gz) after end(): TIMEOUT", "finished(gz) after end(): cb"]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): req",
+            "client res: chain, finished, pipeline(res, sink): res",
+            "server res: chain, finished: TIMEOUT",
+            "server res: chain, finished: events"
+          ]
+        },
+        "g-child-stdio": {
+          "red": [
+            "spawn echo: pipeline in and out: stderr",
+            "spawn in a missing cwd: ended stdout: stdout"
+          ]
+        },
+        "g-process-stdio": {
+          "red": ["finished(process.stderr): on 'finish'", "finished(process.stdout): on 'finish'"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": [
+        "core-finished-tolerates-no-on",
+        "to-web-drops-chunks",
+        "from-web-writable-no-final",
+        "pipeline-accepts-anything"
+      ],
+      "programs": {
+        "g-web-streams": {
+          "red": [
+            "Readable.toWeb: values",
+            "Writable.fromWeb: TIMEOUT",
+            "Writable.fromWeb: events",
+            "finished(webReadable): TIMEOUT",
+            "finished(webReadable): cb",
+            "pipeline(webReadable, sink): TIMEOUT",
+            "pipeline(webReadable, sink): cb",
+            "uncaught: TypeError:stream.on is not a function"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-legacy-stream-chain", "core-is-readable-loose"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["http.IncomingMessage: chain", "zlib.Gzip: chain"]
+        },
+        "g-process-stdio": {
+          "red": ["process.stdin chain: chain"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": [
+        "zlib-loud-classes-transform",
+        "gzip-extends-duplex",
+        "gzip-hwm-one",
+        "crypto-hash-transform-import",
+        "crypto-hash-transform-class",
+        "http-exports-outgoing",
+        "net-socket-duplex-import",
+        "net-socket-duplex-class"
+      ],
+      "programs": {
+        "g-class-chain": {
+          "red": [
+            "crypto.Hash: chain",
+            "crypto.Hash: construct",
+            "http.ClientRequest: chain",
+            "http.ClientRequest: construct",
+            "http.OutgoingMessage: chain",
+            "http.OutgoingMessage: construct",
+            "net.Socket: chain",
+            "net.Socket: construct",
+            "pipeline(Readable.from, createHash(sha256)): TIMEOUT",
+            "pipeline(Readable.from, createHash(sha256)): cb",
+            "uncaught: ERR_METHOD_NOT_IMPLEMENTED",
+            "zlib.Deflate: chain",
+            "zlib.Gunzip: chain",
+            "zlib.Gzip: chain",
+            "zlib.Gzip: construct",
+            "zlib.Inflate: chain"
+          ]
+        },
+        "g-gzip": {
+          "red": [
+            "createGzip() shape: chain",
+            "finished(gz) after end(): cb",
+            "finished(gz) after end(): threw",
+            "gz.destroy(err) after a write: gz",
+            "gz.destroy(err) after a write: threw",
+            "late: finished(gz) after end(): cb",
+            "pipeline(failing src, createGzip(), sink): gz",
+            "pipeline(src, createGzip(), sink): cb",
+            "pipeline(src, createGzip(), sink): gz",
+            "pipeline(src, createGzip(), sink): round trip",
+            "uncaught: ERR_METHOD_NOT_IMPLEMENTED",
+            "write() with no reader (backpressure): threw",
+            "write() with no reader (backpressure): writes"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["failed-spawn-no-eof", "missing-command-exit-126", "no-coi-stdin-destroy-ends"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["spawn a missing command: child", "spawn in a missing cwd: ended stdout: stdout"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": [
+        "response-gains-destroy",
+        "port-socket-destroy-quiet",
+        "client-request-destroy-no-error",
+        "http-server-close-no-cb"
+      ],
+      "programs": {
+        "g-http-abort": {
+          "red": [
+            "ClientRequest: addAbortSignal then abort: req",
+            "server res: addAbortSignal then abort: TIMEOUT",
+            "server res: addAbortSignal then abort: o",
+            "server.close(): TIMEOUT",
+            "server.close(): cb",
+            "uncaught: NotImplementedError http.IncomingMessage.socket.destroy",
+            "uncaught: TypeError:stream.destroy is not a function"
+          ]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest.destroy(err) before end(): req",
+            "server.close(): TIMEOUT",
+            "server.close(): cb"
+          ]
+        },
+        "g-http-upgrade": {
+          "red": ["server.close(): TIMEOUT", "server.close(): cb"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["net-server-close-no-cb"],
+      "programs": {
+        "g-net-server": {
+          "red": ["server.close(): TIMEOUT", "server.close(): cb"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["stdio-writer-gains-end", "stdin-resume-ends-at-once"],
+      "programs": {
+        "g-process-stderr-pipeline": {
+          "red": [
+            "pipeline(src, process.stderr): TIMEOUT",
+            "pipeline(src, process.stderr): uncaught",
+            "uncaught: TypeError:dst.end is not a function"
+          ]
+        },
+        "g-process-stdio": {
+          "red": ["finished(process.stdin): TIMEOUT", "finished(process.stdin): cb"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["crypto-hash-transform-import", "crypto-hmac-transform-class"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["crypto.Hmac: chain", "crypto.Hmac: construct"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": [
+        "exec-sync-handler-drops-stdout",
+        "exec-sync-handler-status",
+        "core-writable-destroy-ends"
+      ],
+      "programs": {
+        "g-child-stdio": {
+          "red": [
+            "child.stdin.destroy() before a write: TIMEOUT",
+            "child.stdin.destroy() before a write: child",
+            "late: child.stdin.destroy() before a write: child",
+            "late: child.stdin.destroy() before a write: child #2"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["response-stream-import", "response-stream-class"],
+      "programs": {
+        "g-class-chain": {
+          "red": ["http.ServerResponse: chain", "http.ServerResponse: construct"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["port-socket-destroy-closes"],
+      "programs": {
+        "g-http-abort": {
+          "red": [
+            "server req.socket: addAbortSignal then abort: TIMEOUT",
+            "server req.socket: addAbortSignal then abort: o",
+            "uncaught: NotImplementedError http.IncomingMessage.socket.destroy"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-finished-immediate-for-non-streams"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "finished(process.stderr): while open",
+            "finished(process.stdin): TIMEOUT",
+            "finished(process.stdin): cb",
+            "finished(process.stdout): while open"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["exec-sync-no-sab-returns"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["execSync: failing", "execSync: ok"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["killed-child-exit-after-close"],
+      "programs": {
+        "g-child-stdio": {
+          "red": [
+            "late: child.stdin.destroy() before a write: child",
+            "late: child.stdin.destroy() before a write: child #2"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-finished-strict"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "finished(process.stderr): on 'finish'",
+            "finished(process.stderr): while open",
+            "finished(process.stdin): TIMEOUT",
+            "finished(process.stdin): threw",
+            "finished(process.stdout): on 'finish'",
+            "finished(process.stdout): while open"
+          ]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): req",
+            "client res.socket: chain, finished: TIMEOUT",
+            "client res.socket: chain, finished: socket",
+            "server req.socket: chain, finished: TIMEOUT",
+            "server req.socket: chain, finished: events",
+            "server res: chain, finished: events"
+          ]
+        },
+        "g-net-server": {
+          "red": ["connection socket: request bytes, reply with end(data), finished: socket"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-is-disturbed-false"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["a Readable as a Fetch body: disturbed"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["exec-no-max-buffer"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["exec: maxBuffer: cb"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": [
+        "stdin-read-silent",
+        "stdin-pipe-silent",
+        "stdin-readable-silent",
+        "stdin-iterator-silent"
+      ],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "Readable.from(process.stdin): values",
+            "process.stdin: read, pipe, readable, iterate: calls"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["stdio-slot-stream-ignored"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["raw: inherited line #2"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["child-pipe-no-ref"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["child.unref() with stdout open: stdout", "raw: exit before tail", "tail"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["client-upgrade-destroy-no-error"],
+      "programs": {
+        "g-http-upgrade": {
+          "red": ["client socket.destroy(err) after the handshake: client"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["response-backpressure-after-500"],
+      "programs": {
+        "g-http": {
+          "red": ["Readable.pipe(res) of an unread response, then read: reads"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["response-chunks-zeroed"],
+      "programs": {
+        "g-http": {
+          "red": ["Readable.pipe(res) of an unread response, then read: read"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["request-body-ignores-demand"],
+      "programs": {
+        "g-http": {
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: paused",
+            "Readable.pipe(res) of an unread response, then read: reads",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-pipe-ignores-false"],
+      "programs": {
+        "g-http": {
+          "red": [
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: held",
+            "pipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-set-encoding-bytes"],
+      "programs": {
+        "g-child-stdio": {
+          "red": ["late: child.stdout.setEncoding(utf8): stdout"]
+        },
+        "g-http": {
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): server body",
+            "Readable.from(req): client",
+            "Readable.from(res) on the server: client",
+            "Readable.pipe(res): client",
+            "compose(res): client",
+            "pipeline(Readable.from, res): client",
+            "pipeline(req, sink) of a small POST body: client",
+            "server req.socket: chain, finished: client",
+            "server req: chain, finished: client",
+            "server res: chain, finished: client"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["to-web-strings"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["Readable.toWeb: values"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["readline-keeps-listeners", "readline-drops-last-line"],
+      "programs": {
+        "g-process-stdio": {
+          "red": ["readline over a Readable: input", "readline over a Readable: lines"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-finished-ignores-error"],
+      "programs": {
+        "g-web-streams": {
+          "red": ["finished(a Readable that errors): cb", "uncaught: Error:ferr"]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["no-coi-worker-feature-renamed"],
+      "programs": {
+        "g-worker-stdio": {
+          "red": [
+            "a worker that throws: threw",
+            "default: worker stdout piped into process.stdout: threw",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): threw",
+            "worker.stdout.destroy() mid-run: threw"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-compose-accepts-anything"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "compose(process.stderr): duplex",
+            "compose(process.stdin): duplex",
+            "compose(process.stdout): duplex"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["add-abort-signal-no-destroy"],
+      "programs": {
+        "g-process-stdio": {
+          "red": [
+            "addAbortSignal(process.stderr) then abort: events",
+            "addAbortSignal(process.stdin) then abort: events",
+            "addAbortSignal(process.stdout) then abort: events",
+            "uncaught: TypeError:stream.destroy is not a function",
+            "uncaught: TypeError:stream.destroy is not a function #2",
+            "uncaught: TypeError:stream.destroy is not a function #3"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-pipeline-no-success-cb"],
+      "programs": {
+        "g-gzip-alone": {
+          "red": [
+            "pipeline(src, createGzip(), sink) alone in the loop: cb",
+            "pipeline(src, createGzip(), sink) alone in the loop: round trip",
+            "raw: exit before tail",
+            "tail"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["child-pipe-no-release"],
+      "programs": {
+        "g-child-release": {
+          "red": [
+            "after tail: child.unref() and its pipes destroyed, the child still running: parent exits",
+            "after tail: late: child.unref() and its pipes destroyed, the child still running: parent"
+          ]
+        }
+      }
+    }
+  ]
+}

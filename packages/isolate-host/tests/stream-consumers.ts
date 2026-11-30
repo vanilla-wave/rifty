@@ -35,6 +35,7 @@ const consumer = (
 
 export const CONSUMERS: readonly Consumer[] = [
   consumer('g-child-stdio', 'child stdio, exec, execSync, inherit (C1–C4, C16–C20)'),
+  consumer('g-child-release', 'a child’s pipes release the loop when they close (C19)'),
   consumer('g-worker-stdio', 'Worker stdio (C5)', 'worker-env', { workers: 4 }),
   consumer('g-gzip', 'zlib.Gzip with its own destroy() (C7)'),
   consumer('g-gzip-alone', 'a Gzip pipeline with nothing else holding the loop (C7)'),
