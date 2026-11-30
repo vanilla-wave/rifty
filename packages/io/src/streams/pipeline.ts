@@ -147,15 +147,19 @@ export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void
     : invalidArgType('stream', 'an instance of ReadableStream, WritableStream, or Stream', stream);
   // Node's callback form throws at the call; its promise rejects.
   if (invalid !== null && cb !== undefined) throw invalid;
-  const p = new Promise<void>((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     if (invalid !== null) throw invalid;
     let done = false;
     const finish = (err?: Error | null): void => {
       if (done) return;
       done = true;
       if (err) {
-        cb?.(err);
-        reject(err);
+        // The callback is the error path; what throws in here stays a loud rejection.
+        if (cb === undefined) reject(err);
+        else {
+          cb(err);
+          resolve();
+        }
       } else {
         cb?.(null);
         resolve();
@@ -166,7 +170,4 @@ export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void
     stream.on('close', () => finish());
     stream.on('error', (e) => finish(e as Error));
   });
-  // As `pipeline`: the callback is the error path.
-  if (cb) p.catch(() => {});
-  return p;
 }
