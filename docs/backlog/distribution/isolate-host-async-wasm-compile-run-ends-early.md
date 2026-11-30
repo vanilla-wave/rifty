@@ -31,8 +31,9 @@ found by that PR's last outside round and re-measured 2026-11-30 (linux-x64, Nod
 the continuation does not run at all. So PR #485 makes no shape worse and 12 MB runs; its error is lost.
 
 Class and owner: the unhandled-rejection report reaching the guest after the run's terminal —
-`distribution/isolate-host-rejection-in-exit-listener-exits-0` / PR #486. The reviewers' splice of the hold
-into PR #486's guest reported every shape, 20/20 (their run, not repeated). Why a `.then` chain loses every
+`distribution/isolate-host-rejection-in-exit-listener-exits-0` / PR #486. PR #485 merged locally
+with PR #486's `cac356d64` (2026-11-30, not pushed): all 26 declared rows give Node's outcome, 5/5 runs each,
+the other 61 rows of the file pass. Why a `.then` chain loses every
 time and an `await` rarely: not established. Pins: `async-wasm.test.ts` «declared: an error in the turn a
 compile settles is not reported» goes red when the report arrives.
 
