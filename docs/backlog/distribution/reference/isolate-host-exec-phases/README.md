@@ -216,13 +216,15 @@ worker lifetimes: **(a)** today's retire stays, so every `exec` (alone) / every 
 46–55 ms here, both threads idle — a lower bound: no framing, no worker-side index, no busy thread); **(b)** the watermark changes and the worker stays warm. A worker
 holding the template stays above 256 MiB for good (backlog
 `distribution/isolate-host-worker-retires-after-each-template-run`), so ADR-0572 §1 has to change the
-watermark in any case — (b) is what the layer delivers, (a) its floor.
+watermark in any case — (b) is what that change would give, (a) the layer without it. Both at-8 rows keep the run's 527 ms
+measured under today's contention.
 
 ### Template layer (ADR-0572)
 
 Removed, pdf alone / 8: 2 encode 163 / 168, 3 write 85 / 85, 5 queue to worker 99 / 1 899, 6 parse
 189 / 198, 9 base64 80 / 89, 13 frame 37 / 54, 14 queue to consumer 202 / 1 318, 16 decode 171 / 175,
-1 wait for other encodes 23 / 1 027 — Σ 1 049 / 5 013 ms. Substituted: 10 restore 258 / 439 → 39–40
+1 wait for other encodes — / 1 027 (alone its 23 is mostly the worker's spawn and stays in (a)) —
+Σ 1 026 / 5 013 ms. Substituted: 10 restore 258 / 439 → 39–40
 ms (template copy + index, ADR-0572 §3) ×1…2.8 = 39–112; 12 capture 260 / 380 → 0.5–8 ms ×1…2.8;
 11 the run +16…+39 ms (probe F) ×1…2.8 = +16…+109. Kept: 7 isolate 3–4, 11 the run 348 / 527.
 
@@ -250,7 +252,7 @@ A new context per `exec` over the same files; correctness needs a restore point 
   348, the point's copy ≈ phase 12 (260 / 380) + 13 + 14 + 16 (frame, transfer, validate: 37 + 202 +
   171 alone). **pdf alone ≈ 2 057 − 1 036 (1, 2, 3, 5–10) ≈ 1 020; minus its faster repeated run
   (0–26 % of phase 11) ≈ 930–1 020 ms**; at 8 the consumer's share of phases 13, 14, 16 stays (88 MB back per call), the
-  request's (2, 3, 5) goes — the split's consumer part (1.6 s) at least halves. Idle: the isolate in the
+  request's (2, 3, 5) goes; what that leaves at 8 is not projected. Idle: the isolate in the
   worker (RSS +247–268 MiB per sandbox, macOS) and the point in the consumer (87.8 MB).
 - **v2bs** (over the layer, lazy; the point 0.2–0.3 ms, 3 KB): per `exec` ≈ phase 11 × (0.74…1) plus a
   small call: pdf alone ≈ **260–350 ms**, at 8 ≈ **390–530**. Idle 22–74 MiB per sandbox in the worker
