@@ -12,7 +12,9 @@
  * (`new Promise(…).then`, `.finally`, an `async` function over a host promise), a host timer
  * (`setTimeout`, which an ended loop does not fire), an alias not ending in `ueueMicrotask`, a
  * callback made inside the call; `fs.promises` and the fs callbacks, which settle from `ioTurn`, an
- * immediate the ended loop does not run. `Promise.try(` / `.resolve().finally(` are matched. Scanned raw:
+ * immediate the ended loop does not run; an alias of a gate (`const d = deferTick`), which counts no
+ * call; `Promise.resolve(f()).then(` with nested parentheses; a raw `process.nextTick(`, which refuses
+ * itself. `Promise.try(` / `.resolve().finally(` are matched. Scanned raw:
  * `ROOTS`; `net`, `kernel` and `workbench` run on hosts that end their process at once (no status
  * read after the microtasks), so their raw ones are counted as a burn-down, not classified.
  */

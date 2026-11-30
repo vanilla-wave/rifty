@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Once exiting a `Readable` with a `'readable'` listener does not flow, as Node's (`readableListening`): no `'data'` inside a push, none at a cleared `_exiting`. `resume()` emits `'resume'` as before PR #486 (PR #486 round 7).
 - The deferral gate takes a continuation and nothing else (PR #486 round 6): a non-function throws whether or not it is refused, `admitTick` / `admitPool` run a continuation that is deferred already or that rifty runs inside the call; `tickRefused` / `loopStopped` are io's own. Once exiting a `Readable` follows Node's `kSync`, emits `'readable'` inside a `push(null)` of a stream read before, and an async iterator nobody asked yet no longer counts as a `'data'` consumer; the iterator moved to `readable-async-iterator.ts`.
 - `deferTick` / `deferPool` / `deferTask` (and `deferTickThenPool`, `tickRefused`, `loopStopped`, `setProcessEndingProbe`): the one way builtins defer work that in Node is a tick or a loop completion; refused once the process is exiting, the same microtask until then. Once exiting a `Readable` does what Node's `addChunk` / `onEofChunk` / iterator do with no tick: a push emits `'data'` at once (or not, `kSync`), nothing is read ahead, an async iterator reads but is not woken, `'resume'` is not emitted (PR #486 round 5).
 - `readBuiltinUncached` (the streams' read of `process` while guest code runs) calls no `String.prototype` method a guest can replace.

@@ -32,6 +32,14 @@ const STREAM_CORE =
   "io's hand-written Readable is not Node's: no unshift, read() emits no 'data', no autoDestroy 'close' after 'end', a push after EOF is no destroy, … (backlog/runtime-js/stream-core-node-sources)";
 const LABEL =
   "rifty's Node error has no `[ERR_X]` label in its report (backlog/runtime-js/node-error-code-label)";
+const COPIED =
+  "the reason of a rejection is isolated-vm's copy (its class, props and symbol lost), and the copy reads `message` / `stack` through a Proxy's traps (backlog/distribution/isolate-host-rejection-reason-copy); `trapped` in an 'exit' listener is worse than main, declared";
+const FORGED =
+  "an exit-shaped value a guest throws is taken for rifty's exit signal, as on main (backlog/runtime-js/forgeable-process-exit-brand)";
+const READ =
+  "rifty reads a thrown value (its brand, its report) through a Proxy's traps and getters, or cannot read a revoked one (backlog/runtime-js/process-exit-signal-check-runs-guest-getter, fatal-report-proxy-traps)";
+const LISTENER_TWICE =
+  "a throw in an 'exit' listener of exit() with an 'uncaughtException' listener runs it twice in Node (backlog/runtime-js/process-exit-listener-effects)";
 const NO_NAME =
   "dns.lookup('') calls back a NotImplementedError, as ever (the hostnames rifty answers: localhost and the two literal addresses); Node answers null and warns DEP0118";
 const HOOK =
@@ -41,9 +49,14 @@ const HOOK =
 function owner(key: string): string | undefined {
   const [cell = '', lane = ''] = key.split(' ');
   const [place = '', action = ''] = cell.split('/');
+  if (/^thrown:\w*[rR]eject$/.test(place)) return COPIED;
+  if (place.startsWith('thrown:') && action.startsWith('forged')) return FORGED;
+  if (place === 'thrown:exitExplicit' && action.endsWith(':listeners')) return LISTENER_TWICE;
+  if (place.startsWith('thrown:')) return READ;
   if (place.startsWith('stream:')) return STREAM_CORE;
   if (action === 'null-net-stubs:lookupEmpty') return NO_NAME;
-  if (action === 'null-net-stubs:lookupUncaught') return LABEL;
+  if (action === 'null-net-stubs:lookupUncaught' || action === 'util:callbackifyNullUncaught')
+    return LABEL;
   if (place.startsWith('late:hook:')) return HOOK;
   if (place.startsWith('late:')) return QUEUED_AT_FATAL;
   if (place.startsWith('swap') && action === 'exit') return INTRINSICS;

@@ -45,6 +45,25 @@ answer; options with getters) in an `'exit'` listener (both lanes), one that cle
 `Readable` × 21 actions in the listener. `late:*`: a second uncaught error after a first (throw, tick, timer, microtask, stream
 data; `exitCode` 0 / 7), and `Error.prepareStackTrace` hooks that set, exit or throw.
 
+**Round 7** added `thrown:<where>/<value>:<listeners>` (11 places a value is thrown or rejected × 14 values a comparison, a brand check or a
+report may mishandle — `NaN`, a forged exit signal, a revoked or a trapping Proxy, a throwing getter, … — with and without listeners),
+`exitThrow:<order>/<listener>:<preset>` (a throw in a microtask of an `'exit'` listener beside a rejection), six `stream` states with a
+`'readable'` or a `'resume'` listener and their cells at an explicit `process.exit(0)`, one `stream` action (`resumeEnd`), and cells
+of `callbackify`'s argument and of `readline`'s missing stream. RED = the head before the round, `78992bbf2`, against `main` `1368f9c92`:
+
+| family | cells | `main` = Node | RED head = Node | RED blocker cells | head = Node | blocker cells | pins |
+|---|---|---|---|---|---|---|---|
+| place × action, swap, task, settled, late, poison (unchanged) | 2346 | 1426 | 2035 | 0 | 2035 | 0 | 311 |
+| site | 500 | 207 | 429 of 495 | 11 | 489 | 0 | 11 |
+| stream | 1276 | 625 | 840 | 77 | 933 | 0 | 343 |
+| thrown | 616 | 257 | 375 | 28 | 467 | 8 | 149 |
+| exitThrow | 120 | 48 | 48 | 33 | 120 | 0 | 0 |
+| all | 4858 | 2563 | 3727 of 4853 | 149 | 4044 | 8 | 814 |
+
+The 8 (`thrown:exitReject/trapped:*`, `thrown:exitAwaitReject/trapped:*`) are isolated-vm's copy of a rejection's reason running a Proxy's
+trap (`distribution/isolate-host-rejection-reason-copy`), declared. `main` = Node differs by 2 from the review's 2074 in round 6's cells: its
+`main` run lost two `settled` reports to V8's posted GC (`settled:held:compile/throws [file]`, `settled:bare:instantiate/asyncAwait [e]`); mine did not.
+
 **Summary (round 6):** per-sink blockers — a sink `main` has as Node and the build does not. RED = the same cells on the
 head before the round (`94457ab44`, before PR #482 was merged). `main` `1368f9c92` (with PR #482), head merged with it.
 
@@ -64,9 +83,9 @@ Before the round the guard saw nothing of this: on `cac356d64`, against `main` `
 `settled`, 1229 = Node and 531 per-sink blockers (395 `task`, 136 `poison / terminal`).
 
 Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
-`#<process>`), and a `task` cell repeats one API across 12 places. 488 cells differ from Node at head, each pinned exactly
-with an owner (`exit-differential.test.ts`); 392 of them are left out below (`exit-differential-pins.json` has them): `beforeExit/*` (never
-emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 171 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
+`#<process>`), and a `task` cell repeats one API across 12 places. 814 cells differ from Node at head, each pinned exactly
+with an owner (`exit-differential.test.ts`); 713 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 149,
+`beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 343 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
 `read()` emits no `'data'`, no `'close'` after `'end'`, …).
 
 Earlier rounds: 452 cells `main` 266, head 350 (round 3); 632 cells `main` 364, head 512 (round 4) — 0 blockers each, inside
@@ -171,3 +190,8 @@ Cells where head is not Node's (values `exit code` `stdout` `stderr` `files`; �
 | `late:hook:exits/listener [file]` | 6 "" | 1 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ | 6 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ |
 | `late:hook:throws/rejects [e]` | 1 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ | = head | 1 "" Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ |
 | `late:hook:throws/rejects [file]` | 1 "" Error: boom⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ | = head | 1 "" Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate⏎(Use `node --trace-uncaught ...` to show where the exception was thrown)⏎⏎Node.js v⏎ |
+| `site:exit/util:callbackifyNullUncaught [e]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The last argument must be of type function. Received null | 0 "" | 1 "" TypeError: The last argument must be of type function. Received null |
+| `site:exit/util:callbackifyNullUncaught [file]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The last argument must be of type function. Received null files {"q": "q"} | 0 "" files {"q": "q"} | 1 "" TypeError: The last argument must be of type function. Received null files {"q": "q"} |
+| `site:cleared/util:callbackifyNullUncaught [e]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The last argument must be of type function. Received null | 0 "" | 1 "" TypeError: The last argument must be of type function. Received null |
+| `site:awaited/util:callbackifyNullUncaught [e]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The last argument must be of type function. Received null | 0 "" | 1 "" TypeError: The last argument must be of type function. Received null |
+| `site:explicit/util:callbackifyNullUncaught [e]` | 0 "" TypeError [ERR_INVALID_ARG_TYPE]: The last argument must be of type function. Received null | 0 "" | 0 "" TypeError: The last argument must be of type function. Received null |

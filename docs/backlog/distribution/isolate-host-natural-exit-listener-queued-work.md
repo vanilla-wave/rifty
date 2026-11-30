@@ -14,9 +14,9 @@ code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/src/guest
 behind `_exiting` and reads the status after the listeners' microtasks and rejections (guest
 `status`, ADR-0557 dated line 2026-11-29) — the `.then`/`await` hops, an `exitCode`/`exit()` there and
 the output after an `exit()` inside a listener are Node's (corpus `exit-listener-*-natural`,
-`exit-in-exit-listener-at-natural-exit-queued-microtask`); since PR #486 round 1 `process.nextTick` queues nothing once exiting, as Node (corpus `exit-listener-next-tick-*-natural`). Left: the case in the title. The
-throw is the realm-uncaught path (`entry.ts` `setUncaughtHandler`, its `phase === 'natural'` branch:
-report only, no status, no eval projection); Node's status there is `exitCode ?? 1`. History below.
+`exit-in-exit-listener-at-natural-exit-queued-microtask`); since PR #486 round 1 `process.nextTick` queues nothing once exiting, as Node (corpus `exit-listener-next-tick-*-natural`). The case in
+this item, a throw in a microtask, has Node's status since PR #486 round 7 (`exitCode ?? 1`, 'uncaughtException' listeners,
+exit differential `exitThrow:*` 120 of 120). Left: no `[eval]:1` diagnostic in its report (no eval projection). History below.
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: distribution (isolate host). Trigger: the capture-at-terminal probe (`distribution/isolate-host-sandbox-capture-at-process-terminal`), or a sandbox consumer finding a file written by an `'exit'` listener's microtask.
 
