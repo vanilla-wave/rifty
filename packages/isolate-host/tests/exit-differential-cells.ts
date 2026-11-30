@@ -221,6 +221,11 @@ const TERMINAL_SHAPES: Readonly<Record<string, string>> = {
  * A promise a host task settles before the exit begins: what its continuation throws or rejects
  * is reported (PR #485's final review: lost on `main`). `held`: a timer keeps the loop alive
  * past it; `bare`: only the compile does.
+ * One unexplained loss is on record (PR #486, with #485 and #509 merged; linux-x64, 20 cores):
+ * `settled:held:instantiate/await [file]` gave exit 0 and an empty stderr in 1 of 3522 runs at load
+ * 62 (live Node 0 of 1761); 0 of 480 at load 11–33; 0 of 14 976 focused at load 59–65. Cause not
+ * established; a drain race not excluded; GC not supported by 0 of 360. The cells stay strict: a
+ * red that reproduces is a bug (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`).
  */
 const SETTLED_BY: Readonly<Record<string, string>> = {
   compile: `WebAssembly.compile(${WASM})`,

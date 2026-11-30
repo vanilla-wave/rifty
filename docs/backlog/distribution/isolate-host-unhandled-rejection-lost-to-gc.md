@@ -11,7 +11,8 @@ code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/README.md
 
 ## Context
 
-Open, cause not established (PR #486 round 5, 2026-11-30, linux-x64, #485 + #509 merged locally, load 33–65): one report lost
+Open, cause not established — cell `settled:held:instantiate/await [file]` of
+`packages/isolate-host/tests/exit-differential-cells.ts`, match a recurrence to it (PR #486 round 5, 2026-11-30, linux-x64, #485 + #509 merged locally, load 33–65): one report lost
 in the family «a promise a host task settles, its continuation throws» — `setTimeout(() => {}, 100); (async () => { await
 WebAssembly.instantiate(<8 bytes>); throw new Error('boom') })()`, `exec`: exit 0, stderr `''` (Node 1). 1 of 3522 runs over
 80 cells at load 62 (Node 0 of 1761), 0 of 480 at load 11–33, then 0 of 14 976 in four focused shapes at load 59–65 (3744 of
