@@ -187,6 +187,18 @@ Node's `pipe`/`pipeline`/`finished`/`addAbortSignal`/`Readable.from`/`compose` d
   spec compares (the witness file whole, against Node with a real redirected fd); mutants and timing
   as for every row.
 
+### Goal invariants each row group serves
+
+From the deleted contract (goal `node-streams-as-in-node`, `goal.md` §Invariants), for 8c's closing
+evidence: the mechanism (one row block, Node's side asserted, per-host pins) → I1, I7; every program
+on ISO, WB and SDK, a host gap printing its loud throw → I8; `g-child-stdio` → I1, I7;
+`g-child-release` → I1; `g-worker-stdio` → I1, I7; `g-gzip`, `g-gzip-alone` → I1, I6, I7; `g-http`,
+`g-http-abort` → I3, I7; `g-http-upgrade`, `g-net-server`, `g-process-stdio`,
+`g-process-stderr-pipeline`, `g-web-streams`, `g-from-web-options`, C6's rows → I7; `g-class-chain`
+→ I3. Besides, every row of every program above → I7 (the contract's parity case 1; so
+`g-class-chain` and `g-child-release` carry I7 too), and Route B with the unmeasured objects, each
+with the row that goes red → I7.
+
 ## Pins
 
 Every pin row has an owner: an existing item, or a finding filed through `rifty-to-backlog` in
@@ -250,7 +262,10 @@ drain cap). The runner's bounds are not this unit's.
 ## The mutation table (the gate)
 
 Every row has a mutant of today's code that turns it red on every host where that code serves the row; an
-unkilled mutant stays only behind a declared ceiling. `mutants.json` is the table: every swap as data
+unkilled mutant stays only behind a declared ceiling, with its owner. The rule for a new or changed row
+(8c's author included): a row no mutant kills is strengthened or deleted, and its consumer moves to
+§Not rows here with the reason. In-process, the rows that run there have mutants; the mutants of the
+programs skipped in-process run on the other three hosts. `mutants.json` is the table: every swap as data
 (`file`, `find`, `replace`) and every run — host, mutants, programs, and the keys of `rowsOf` that went red;
 `note` says where a run's red key is generic. `run.mjs` applies, runs and restores. Use a worktree of its
 own (the swapped product files must be clean), with `pnpm install --frozen-lockfile` done:
