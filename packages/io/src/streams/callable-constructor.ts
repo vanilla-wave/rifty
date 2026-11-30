@@ -1,5 +1,6 @@
 import { deferTick } from '../deferral.ts';
 import { getDefaultHighWaterMark } from './default-highwatermark.ts';
+import { touch } from './once-exiting.ts';
 import type { Readable, ReadableOptions, ReadableState } from './readable.ts';
 import type { Writable, WritableOptions, WritableState, WriteChunk } from './writable.ts';
 
@@ -75,10 +76,16 @@ interface ReadableInitializationTarget {
   on(event: 'newListener', listener: (event: string | symbol) => void): unknown;
   rawListeners(event: 'newListener'): Array<(event: string | symbol) => void>;
   setEncoding(encoding: string): unknown;
+  listenerCount(event: 'data'): number;
   scheduleFlow(resumed?: boolean): void;
   scheduleReadable(): void;
   maybeRead(): void;
 }
+
+/** A listener joins the idle iterators' own, whose `'data'` rifty already flows for. */
+const listensBesideIdle = (stream: ReadableInitializationTarget): boolean =>
+  stream._readableState.idleIterators > 0 &&
+  stream.listenerCount('data') >= stream._readableState.idleIterators;
 
 function handleReadableNewListener(
   this: ReadableInitializationTarget,
@@ -88,10 +95,13 @@ function handleReadableNewListener(
   if (event === 'data' && this._readableState.flowing === null) {
     this._readableState.flowing = true;
     this.scheduleFlow(true);
+  } else if (event === 'data' && this._readableState.flowing && listensBesideIdle(this)) {
+    touch(this._readableState);
   } else if (event === 'readable' && !this._readableState.endEmitted) {
+    const told = this._readableState.eofTold;
     deferTick(() => {
       const state = this._readableState;
-      if (state.destroyed || state.endEmitted) return;
+      if (state.destroyed || state.endEmitted || state.eofTold !== told) return;
       if (state.buffer.length > 0 || state.ended) this.scheduleReadable();
       if (!state.ended) this.maybeRead();
     });
@@ -117,6 +127,7 @@ export function initializeReadable(receiver: Readable, options: ReadableOptions 
     sync: true,
     iterators: 0,
     idleIterators: 0,
+    eofTold: false,
   };
   target.readMoreScheduled = false;
   target.readableScheduled = false;

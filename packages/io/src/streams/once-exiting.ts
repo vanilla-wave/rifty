@@ -15,7 +15,7 @@ export const exiting = (): boolean => loopStopped() || tickRefused();
  */
 let touched: ReadableState[] = [];
 export function touch(state: ReadableState): void {
-  if (!state.sync) return;
+  if (!state.sync || tickRefused()) return;
   touched.push(state);
   if (touched.length > 1) return;
   queueMicrotask(() => {
@@ -29,17 +29,26 @@ export function touch(state: ReadableState): void {
 /** `addChunk`: `'data'` at once for a chunk alone in a flowing stream that was read before. */
 export function pushEmitsData(stream: Readable): boolean {
   const state = stream._readableState;
-  return !state.sync && state.iterators === 0 && state.buffer.length === 1 && consumers(stream) > 0;
+  return (
+    !state.sync &&
+    state.iterators === 0 &&
+    state.buffer.length === 1 &&
+    stream.listenerCount('data') > 0 &&
+    !onlyIdleIterators(stream)
+  );
 }
 
-/** `'data'` listeners, an async iterator nobody asked yet aside: Node's attaches on `next()`. */
-export const consumers = (stream: Readable): number =>
-  stream.listenerCount('data') - stream._readableState.idleIterators;
+/** Every `'data'` listener is an async iterator's nobody asked yet: Node's attaches on `next()`. */
+export const onlyIdleIterators = (stream: Readable): boolean => {
+  const idle = stream._readableState.idleIterators;
+  return idle > 0 && stream.listenerCount('data') <= idle;
+};
 
 /** `onEofChunk`: `'readable'` inside the call for a stream read before. Whether it was this. */
 export function eofEmitsReadable(stream: Readable): boolean {
   const state = stream._readableState;
   if (!exiting() || state.sync || state.destroyed || state.errored) return false;
+  state.eofTold = true;
   if (stream.listenerCount('readable') > 0) stream.emit('readable');
   return true;
 }

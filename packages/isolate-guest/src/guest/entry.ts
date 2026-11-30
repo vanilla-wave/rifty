@@ -303,7 +303,8 @@ function claimedUncaught(error: unknown): boolean {
  */
 function fatal(error: unknown): void {
   // After an explicit exit() Node prints nothing more (its output drop, above).
-  if (readNodeProcessTerminal(riftyProcess) === null) writeDiagnostic(error);
+  if (readNodeProcessTerminal(riftyProcess) === null)
+    fatalStatusAfterReport(() => writeDiagnostic(error));
   // Node's fatal handler: `exitCode ?? 1`, no second `'exit'`.
   terminateNodeProcess(riftyProcess, 1);
 }

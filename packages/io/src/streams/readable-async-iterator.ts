@@ -37,7 +37,7 @@ export function createAsyncIterator(
     }
   };
   const onReadable = (): void => {
-    const chunk = stream.read();
+    const chunk = state.destroyed ? null : stream.read();
     if (chunk !== null) onData(chunk);
   };
   const onEnd = (): void => {
@@ -113,7 +113,7 @@ export function createAsyncIterator(
       if (exiting()) {
         // Node's generator answers one `next()` at a time.
         if (resolveNext !== null) return new Promise(() => {});
-        const chunk = stream.read();
+        const chunk = state.destroyed ? null : stream.read();
         if (chunk !== null) return Promise.resolve({ value: chunk, done: false });
         stream.once('readable', onReadable);
       }

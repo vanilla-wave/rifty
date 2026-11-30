@@ -205,9 +205,12 @@ export class NodeProcessExit {
   }
 
   afterReport(report: () => void): number {
-    if (this.#fatalExitCode !== null) this.#host.writeExitCode(this.#fatalExitCode.value);
+    const begun = this.#fatalExitCode !== null;
+    if (begun) this.#host.writeExitCode(this.#fatalExitCode?.value);
     report();
-    return toUint8ExitCode(this.#host.readExitCode() ?? 1);
+    const value = this.#host.readExitCode();
+    if (begun) this.#fatalExitCode = { value };
+    return toUint8ExitCode(value ?? 1);
   }
 
   /** A throwing `uncaughtException` listener: stderr, status 7, no `'exit'`. */

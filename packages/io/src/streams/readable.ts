@@ -39,7 +39,13 @@ import {
 } from './callable-constructor.ts';
 import { acquireReadableFromWeb } from './from-web-validation.ts';
 import { methodNotImplementedError } from './method-not-implemented.ts';
-import { consumers, eofEmitsReadable, exiting, pushEmitsData, touch } from './once-exiting.ts';
+import {
+  eofEmitsReadable,
+  exiting,
+  onlyIdleIterators,
+  pushEmitsData,
+  touch,
+} from './once-exiting.ts';
 import { createAsyncIterator } from './readable-async-iterator.ts';
 
 export interface ReadableOptions {
@@ -83,6 +89,8 @@ export interface ReadableState {
   /** Async iterators asked for a chunk (Node's read with `read()`), and those not asked yet. */
   iterators: number;
   idleIterators: number;
+  /** `'readable'` came inside `push(null)`: the tick of a listener added before adds none. */
+  eofTold: boolean;
   /** Set by `destroy(err)`. */
   destroyed: boolean;
   /** Error from `destroy(err)` if any. */
@@ -466,7 +474,11 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       state.reading = false;
       state.ended = true;
       const emitted = eofEmitsReadable(this as unknown as Readable);
-      if (emitted) this.emitBuffered();
+      if (emitted) {
+        // Node's `emittedReadable`: the one a listener scheduled is this.
+        this.readableScheduled = false;
+        this.emitBuffered();
+      }
       if (state.flowing) this.scheduleFlow();
       else if (!emitted && this.listenerCount('readable') > 0) this.scheduleReadable();
       else if (wasReading && state.disturbed && state.length === 0) this.requestEnd();
@@ -600,7 +612,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     } catch (error) {
       this.destroy(error as Error);
     }
-    state.sync = false;
+    state.sync = onlyIdleIterators(this as unknown as Readable);
   }
 
   private scheduleReadMore(): void {
@@ -625,6 +637,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (this.readableScheduled || tickRefused()) return;
     this.readableScheduled = true;
     queueMicrotask(() => {
+      if (!this.readableScheduled) return;
       this.readableScheduled = false;
       const state = this._readableState;
       if (state.destroyed || state.errored || state.endEmitted) return;
@@ -660,11 +673,11 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
    */
   private scheduleFlow(resumed = false): void {
     const state = this._readableState;
-    if (resumed) touch(state);
+    if (resumed && !onlyIdleIterators(this as unknown as Readable)) touch(state);
     if (exiting()) {
       const stream = this as unknown as Readable;
       if (!resumed && !state.ended && pushEmitsData(stream)) this.emitBuffered();
-      if (tickRefused() || consumers(stream) === 0) return;
+      if (tickRefused() || onlyIdleIterators(stream)) return;
     }
     if (state.flowScheduled) return;
     state.flowScheduled = true;
