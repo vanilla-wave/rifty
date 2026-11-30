@@ -1,0 +1,5 @@
+new Response("x") → Not implemented: isolate-host.Response (not available in the rifty isolate host, ADR-0557)
+new Request("https://a/") → Not implemented: isolate-host.Request (not available in the rifty isolate host, ADR-0557)
+new Headers() → Not implemented: isolate-host.Headers (not available in the rifty isolate host, ADR-0557)
+new ReadableStream() → Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)
+ 

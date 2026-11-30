@@ -97,6 +97,15 @@ Pinned: `tools/node-parity-runner/cases/fs/io-turn-replaced-bind-program.ts` (in
 same row gave (`ioTurn` registering its end step before its turn existed) was a separate bug, fixed
 there: exit 0 as Node.
 
+2026-11-29 (PR #487 review round 3, N2): the same class for a guest's frozen
+`Error.prototype`: an error class that assigns `this.name = …` throws `Cannot
+assign to read only property 'name'` instead of being built. Fixed for
+`@riftydev/io` `NotImplementedError`; the guest-realm sites still assigning
+(code read): runtime-js `internal/abort-error.ts`, `builtins/assert.ts`
+(`AssertionError`), `builtins/fs-stats.ts`, `builtins/diagnostics_channel.ts`,
+vfs `errors.ts` (`VfsError`, its `NotImplementedError`), runtime-wasi
+`syscalls/shared.ts` (`WasiExit`), kernel `ipc/sab-ring.ts`, `ipc/sync-rpc.ts`.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

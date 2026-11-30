@@ -4,7 +4,11 @@
  * Intrinsics captured at bundle load: a guest replacing `Array.prototype.*` changes no text.
  * Kill condition: Node's own `errors.js` generated for the guest (stream core, ADR-0575).
  */
+import { kIsNodeError } from '@riftydev/io/errors';
 import { describeReceived, inspect } from '@riftydev/runtime-js/internal';
+import { hideStackFramesError } from './hide-stack-frames.ts';
+
+export { hideStackFrames } from './hide-stack-frames.ts';
 
 type Fn = (...args: never[]) => unknown;
 const apply = Reflect.apply;
@@ -13,7 +17,6 @@ const uncurry =
   (self: unknown, ...args: Parameters<T>): ReturnType<T> =>
     apply(f, self, args) as ReturnType<T>;
 const sliceString = uncurry(String.prototype.slice);
-const indexOf = uncurry(String.prototype.indexOf);
 const endsWith = uncurry(String.prototype.endsWith);
 const includes = uncurry(String.prototype.includes);
 const toLowerCase = uncurry(String.prototype.toLowerCase);
@@ -28,26 +31,10 @@ const isArray = Array.isArray;
 const NumberIsInteger = Number.isInteger;
 const MathAbs = Math.abs;
 const StringCtor = String;
-const kIsNodeError = Symbol('kIsNodeError');
 const defineProperty = Object.defineProperty;
+const deleteProperty = Reflect.deleteProperty;
 type Message = (...args: never[]) => string;
 type ErrorBase = new (message?: string) => Error;
-const captureStackTrace = Error.captureStackTrace;
-const ErrorCtor = Error;
-
-/** Node's stack header for its own errors (`TypeError [CODE]: message`, its prepareStackTrace);
- * the isolate formats `stack` when it is captured. */
-export function nodeStack(error: Error, key: string): void {
-  const stack = (error as { stack?: unknown }).stack;
-  if (typeof stack !== 'string') return;
-  const frames = indexOf(stack, '\n    at ') as number;
-  defineProperty(error, 'stack', {
-    value: `${error.name} [${key}]: ${error.message}${frames < 0 ? '' : sliceString(stack, frames)}`,
-    enumerable: false,
-    writable: true,
-    configurable: true,
-  });
-}
 
 /**
  * `makeNodeErrorWithCode(Base, key)`: a `%s` text (`formatted`) is passed to `super` (own keys
@@ -57,16 +44,20 @@ function nodeError(Base: ErrorBase, key: string, message: Message, formatted: bo
   class NodeError extends Base {
     code = key;
     constructor(...args: never[]) {
-      if (formatted) super(apply(message, undefined, args));
-      else super();
-      if (!formatted)
+      // The message goes to `super` either way (V8 without Node's callback keeps the
+      // construction-time message in its own format, ADR-0581); a function's text is then
+      // re-defined after `code`, Node's key order. The header comes from the realm stack hook.
+      const text = apply(message, undefined, args) as string;
+      super(text);
+      if (!formatted) {
+        deleteProperty(this, 'message');
         defineProperty(this, 'message', {
-          value: apply(message, undefined, args),
+          value: text,
           enumerable: false,
           writable: true,
           configurable: true,
         });
-      nodeStack(this, key);
+      }
     }
     // Node: «a workaround for wpt tests that expect that the error constructor has a `name`
     // property of the base class». A class cannot name an accessor `constructor`.
@@ -82,15 +73,6 @@ function nodeError(Base: ErrorBase, key: string, message: Message, formatted: bo
     }
   }
   return NodeError;
-}
-/** Node's `makeNodeErrorForHideStackFrame`: what a `hideStackFrames` validator throws. */
-function hideStackFramesError(Err: new (...args: never[]) => Error, Base: ErrorBase) {
-  return class HideStackFramesError extends Err {
-    // biome-ignore lint/complexity/useLiteralKeys: as `nodeError`
-    override get ['constructor']() {
-      return Base;
-    }
-  };
 }
 /**
  * `E(key, message, Base, ...otherClasses)`: `codes[key]`, `codes[key][Other.name]`, and with
@@ -284,22 +266,3 @@ export const codes = {
     true,
   ),
 };
-
-/** `internal/errors` `hideStackFrames`: the error's frames start at the wrapper's caller. */
-export function hideStackFrames<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
-  function wrappedFn(this: unknown, ...args: A): R {
-    try {
-      return apply(fn, this, args) as R;
-    } catch (error) {
-      if ((ErrorCtor as { stackTraceLimit?: number }).stackTraceLimit) {
-        captureStackTrace(error as object, wrappedFn);
-        const code = (error as { code?: unknown }).code;
-        if ((error as Record<symbol, unknown>)[kIsNodeError] === true && typeof code === 'string')
-          nodeStack(error as Error, code);
-      }
-      throw error;
-    }
-  }
-  (wrappedFn as { withoutStackTrace?: unknown }).withoutStackTrace = fn;
-  return wrappedFn;
-}

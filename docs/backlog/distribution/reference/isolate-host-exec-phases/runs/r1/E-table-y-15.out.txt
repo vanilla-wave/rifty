@@ -1,0 +1,36 @@
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 734 ms
+`registerTemplate` again (same bytes): 13 ms
+`createSandbox({ template })`: 151 ms [137 ms–176 ms–176 ms, n 15]
+idle sandbox, your process: 86.3 MiB
+host `writeFile` 10 KiB: 165 ms [162 ms–172 ms–172 ms, n 15]
+host `list(/node_modules)`: 0.03 ms [0.01 ms–0.36 ms–0.36 ms, n 15]
+warm `exec` of an empty file: 1710 ms [1658 ms–1826 ms–1826 ms, n 15]
+warm `exec` of docx.cjs: 2030 ms [1962 ms–2185 ms–2185 ms, n 15]
+warm `exec` of pdf.cjs: 2045 ms [2018 ms–2173 ms–2173 ms, n 15]
+warm `exec` of pptx.cjs: 2030 ms [1954 ms–2567 ms–2567 ms, n 15]
+warm `exec` of xlsx.cjs: 2692 ms [2452 ms–9261 ms–9261 ms, n 15]
+your process during one `exec` (pdf): peak over idle: 196 MiB
+your event loop during one `exec` (pdf): longest stall: 286 ms
+
+node v24.16.0, linux/x64
+| | value |
+|---|---|
+| artifact | 18.9 MiB |
+| `registerTemplate` (decode, first) | 734 ms |
+| `registerTemplate` again (same bytes) | 13 ms |
+| `createSandbox({ template })` | 151 ms [137 ms–176 ms–176 ms, n 15] |
+| idle sandbox, your process | 86.3 MiB |
+| host `writeFile` 10 KiB | 165 ms [162 ms–172 ms–172 ms, n 15] |
+| host `list(/node_modules)` | 0.03 ms [0.01 ms–0.36 ms–0.36 ms, n 15] |
+| warm `exec` of an empty file | 1710 ms [1658 ms–1826 ms–1826 ms, n 15] |
+| warm `exec` of docx.cjs | 2030 ms [1962 ms–2185 ms–2185 ms, n 15] |
+| warm `exec` of pdf.cjs | 2045 ms [2018 ms–2173 ms–2173 ms, n 15] |
+| warm `exec` of pptx.cjs | 2030 ms [1954 ms–2567 ms–2567 ms, n 15] |
+| warm `exec` of xlsx.cjs | 2692 ms [2452 ms–9261 ms–9261 ms, n 15] |
+| your process during one `exec` (pdf): peak over idle | 196 MiB |
+| your event loop during one `exec` (pdf): longest stall | 286 ms |
+label E-table-y-15
+before:  15:02:27 up 15:27,  1 user,  load average: 2.76, 6.78, 7.77
+after:   15:05:44 up 15:30,  1 user,  load average: 11.80, 7.36, 7.67
+wall 197.237 s; own CPU 1.41 cores avg; rest of machine 3.74 cores avg
