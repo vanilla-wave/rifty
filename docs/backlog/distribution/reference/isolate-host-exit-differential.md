@@ -23,8 +23,8 @@ sandbox's `exec` vs `node <file>`, each in a fresh directory. Not compared: `get
 Command (repo root; each build its own `…/dist` under `packages/isolate-host/`, one per process — the pool is a
 process-wide singleton and `index.js` starts its worker from `../dist/child.js`):
 `node --no-node-snapshot docs/backlog/distribution/reference/isolate-host-exit-differential-probe.mjs run <dist> > <out.jsonl>`,
-then `… compare main.jsonl head.jsonl`. Node v24.16.0, linux-x64; `main` = `origin/main` `769fb0d08` (PR #485, #494, #509
-in), head = this branch after review round 5, merged with it (round 3's numbers: `main` `d57f31f18`, round-2 head `cc9b06a4d`).
+then `… compare main.jsonl head.jsonl`. Node v24.16.0, linux-x64; `main` = `origin/main` `1368f9c92` (PR #482, #485, #494, #509
+in), head = this branch after review round 6, merged with it (round 3's numbers: `main` `d57f31f18`, round-2 head `cc9b06a4d`).
 
 **Round 5** added three families. `task:<api>:<set|rej>` in every place: an API whose callback Node runs from a task (async
 `crypto` ×3, `callbackify` ×2, `Readable` `'data'` ×3 / `'end'`, `Duplex`, pipes ×2, an async generator, a read and a write
@@ -46,25 +46,25 @@ answer; options with getters) in an `'exit'` listener (both lanes), one that cle
 data; `exitCode` 0 / 7), and `Error.prepareStackTrace` hooks that set, exit or throw.
 
 **Summary (round 6):** per-sink blockers — a sink `main` has as Node and the build does not. RED = the same cells on the
-head before the round (`94457ab44`). `main` `769fb0d08` (PR #496 and the docs PRs after it change no source).
+head before the round (`94457ab44`, before PR #482 was merged). `main` `1368f9c92` (with PR #482), head merged with it.
 
 | family | cells | `main` = Node | RED head = Node | RED blocker cells | head = Node | blockers | pins |
 |---|---|---|---|---|---|---|---|
 | place × action | 500 | 292 | 404 | 0 | 404 | 0 | 96 |
-| swap | 132 | 72 | 122 | 0 | 122 | 0 | 10 |
+| swap | 132 | 74 | 122 | 0 | 124 | 0 | 8 |
 | task | 900 | 430 | 756 | 0 | 756 | 0 | 144 |
 | settled | 80 | 56 | 80 | 0 | 80 | 0 | 0 |
 | site | 430 | 207 | 294 of 415 | 64 | 425 | 0 | 5 |
 | stream | 840 | 443 | 593 | 40 | 669 | 0 | 171 |
 | late | 340 | 290 | 282 | 20 | 314 | 0 | 26 |
 | poison / terminal | 394 | 284 | 357 | 0 | 357 | 0 | 37 |
-| all | 3616 | 2074 | 2888 of 3601 | 124 | 3127 | 0 | 489 |
+| all | 3616 | 2076 | 2888 of 3601 | 124 | 3129 | 0 | 487 |
 
 Before the round the guard saw nothing of this: on `cac356d64`, against `main` `9a49aba1c` and the 1926 cells without
 `settled`, 1229 = Node and 531 per-sink blockers (395 `task`, 136 `poison / terminal`).
 
 Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
-`#<process>`), and a `task` cell repeats one API across 12 places. 489 cells differ from Node at head, each pinned exactly
+`#<process>`), and a `task` cell repeats one API across 12 places. 487 cells differ from Node at head, each pinned exactly
 with an owner (`exit-differential.test.ts`); 392 of them are left out below (`exit-differential-pins.json` has them): `beforeExit/*` (never
 emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 171 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
 `read()` emits no `'data'`, no `'close'` after `'end'`, …).
@@ -91,8 +91,6 @@ Cells where head is not Node's (values `exit code` `stdout` `stderr` `files`; �
 | `readOnlyInListener/fsDirect [file]` | 0 "exit#1 0\n" files {"f": ""} | = head | 0 "exit#1 0\n" files {"f": "x"} |
 | `readOnlyInListener/exit [e]` | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 8 "exit#1 0\n" | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
 | `readOnlyInListener/exit [file]` | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<process>' | 8 "exit#1 0\n" | 8 "exit#1 0\n" TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>' |
-| `swapTop:MapGet/exit [e]` | 8 "exit#1 8\n" | 1 "" Error: swapped get | 8 "" Error: swapped get |
-| `swapTop:MapGet/exit [file]` | 8 "exit#1 8\n" | 1 "" Error: swapped get | 8 "" Error: swapped get |
 | `swapTop:WeakMapGet/exit [e]` | 8 "exit#1 8\n" | 1 "" Error: swapped get | 8 "" Error: swapped get |
 | `swapTop:WeakMapGet/exit [file]` | 8 "exit#1 8\n" | 1 "" Error: swapped get | 8 "" Error: swapped get |
 | `swapTop:WeakMapSet/exit [e]` | 8 "exit#1 8\n" | 1 "" Error: swapped set | 8 "" Error: swapped set |

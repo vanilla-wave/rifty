@@ -857,23 +857,6 @@
     },
     "main": "differs"
   },
-  "swapTop:MapGet/exit [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: swapped get",
-      "exitCode": 8
-    },
-    "main": "differs"
-  },
-  "swapTop:MapGet/exit [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: swapped get",
-      "exitCode": 8,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "swapTop:WeakMapGet/exit [e]": {
     "observed": {
       "stdout": "",
