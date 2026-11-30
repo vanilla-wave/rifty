@@ -112,20 +112,33 @@ describe('a call begun once the process is ending', () => {
     expect(activeRefs()).toBe(0);
   });
 
-  it('never settles, and holds nothing, where every call is the guest’s', async () => {
-    let calls = 0;
-    const WebAssembly = {
-      compile: async (_source: unknown): Promise<string> => `module ${++calls}`,
-      instantiate: async (_source: unknown): Promise<string> => `instance ${++calls}`,
-    };
+  // The call itself runs, as Node's (its option getters are read); only V8's platform task is late.
+  it('is made; a platform task’s completion never comes, and holds nothing, where every call is the guest’s', async () => {
+    const { wasm, pending } = wasmTarget();
     let ending = false;
-    installWebAssemblyHold({ WebAssembly } as never, () => ending);
-    await expect(WebAssembly.compile(bytes())).resolves.toBe('module 1');
+    installWebAssemblyHold({ WebAssembly: wasm } as never, () => ending);
+    const before = wasm.compile(bytes());
+    pending[0]?.resolve('module 1');
+    await expect(before).resolves.toBe('module 1');
     ending = true;
     const seen: unknown[] = [];
-    for (const call of [WebAssembly.compile(bytes()), WebAssembly.instantiate(bytes())])
+    for (const call of [wasm.compile(bytes()), wasm.instantiate(bytes())])
       call.then((value) => seen.push(value));
+    expect(pending).toHaveLength(3);
     await turn();
-    expect({ seen, calls, refs: activeRefs() }).toEqual({ seen: [], calls: 1, refs: 0 });
+    for (const late of pending.slice(1)) late.resolve('late');
+    await turn();
+    expect({ seen, refs: activeRefs() }).toEqual({ seen: [], refs: 0 });
+  });
+
+  it('is answered where V8 settles it inside the call (a throwing option getter)', async () => {
+    const refused = async (_source: unknown): Promise<string> => {
+      throw new Error('getter');
+    };
+    const WebAssembly = { compile: refused, instantiate: refused };
+    installWebAssemblyHold({ WebAssembly } as never, () => true);
+    await expect(WebAssembly.compile(bytes())).rejects.toThrow('getter');
+    await expect(WebAssembly.instantiate(bytes())).rejects.toThrow('getter');
+    expect(activeRefs()).toBe(0);
   });
 });
