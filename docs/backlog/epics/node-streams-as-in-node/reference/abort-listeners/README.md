@@ -87,7 +87,7 @@ created there without them (`results/runs.jsonl.noshim`): a probe assumption, 8c
   unlocked run per cell, not used for the item's ranges.
 - `results/withdrawn-pins.json`: the three node-file rows this PR pinned until 2026-11-30 (programs, Node's
   stdout, rifty's pinned outcome on Workbench and SDK), withdrawn because the COI page of that spec is at
-  its Wasm memory limit (owner item filed with PR #494). Records only: nothing asserts them.
+  its Wasm memory limit (`docs/backlog/kernel/coi-page-wasm-out-of-memory-after-many-children.md`). Records only: nothing asserts them.
 - `results/runs.jsonl.noshim`: 108 without the floor shim.
 - `results/life-mutants.txt`: `life-mutants.mjs` (does the lifetime probe see each structure of the C
   patch: one strong hold put back at a time, C, worker, Chromium 148 then 108 — the entry's `signal`
