@@ -17,7 +17,8 @@ import {
 import { nodeEval } from './support.ts';
 
 describe('unit E programs: the isolate equals node -e', () => {
-  for (const name of ROW_PROGRAMS) {
+  // `poison-all`: the isolate only (not run on the browser hosts).
+  for (const name of [...ROW_PROGRAMS, 'poison-all']) {
     it(name, { timeout: 120_000 }, async () => {
       const code = await rowProgram(name);
       const node = nodeEval(code);

@@ -10,7 +10,6 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import poisonAll from '../../../tools/node-parity-runner/cases/events/poison-all.case.ts';
 
 export const SUITE_DIR = fileURLToPath(new URL('./fixtures/node-events/', import.meta.url));
 
@@ -270,9 +269,6 @@ export interface DeclaredRow {
   /** The hosts it is declared on (default: every guest host; elsewhere it is not run). */
   readonly hosts?: readonly ('isolate' | 'browser')[];
 }
-/** Node v24.16.0's stdout of parity `events/poison-all`. */
-const POISON_ALL_NODE =
-  "all: new + on + emit: throws poisoned call\nall: once + removeListener: throws poisoned call\nall: EventEmitterAsyncResource: throws poisoned call\nall: addAbortListener: object\nall: setMaxListeners(n, EventTarget): 3\nall: getEventListeners: throws poisoned call\nall: events.on: throws poisoned call\nall: events.once: throws poisoned call\nall: unhandled error: throws poisoned call\nall: unhandled non-Error: throws poisoned call\nall: captured rejection: throws poisoned call\nall: invalid listener: throws poisoned call\nbut Node’s live reads: new + on + emit: 2\nbut Node’s live reads: once + removeListener: 0\nbut Node’s live reads: EventEmitterAsyncResource: function\nbut Node’s live reads: addAbortListener: object\nbut Node’s live reads: setMaxListeners(n, EventTarget): 3\nbut Node’s live reads: getEventListeners: 1\nbut Node’s live reads: events.on: function\nbut Node’s live reads: events.once: function\nbut Node’s live reads: unhandled error: throws boom\nbut Node’s live reads: unhandled non-Error: throws Unhandled error. ('str')\nbut Node’s live reads: captured rejection: poisoned then\nbut Node’s live reads: invalid listener: throws poisoned symbol\nwarnings \nunhandled rejections r,poisoned then\n";
 export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
   // The constructor names a MaxListeners warning prints (`[<Ctor>]`) of rifty's fs streams and
   // stdio (PR #482 review round 2, nit 4). Node's stdio class depends on the fd: the isolate's
@@ -368,15 +364,5 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     code: "const EE = require('events');\nconst e = new EE().setMaxListeners(1);\ne.on('x', () => {});\nprocess.emitWarning = () => {};\nconst saved = Array.prototype.includes;\nArray.prototype.includes = () => { throw new Error('guest includes'); };\nlet out = 'ok';\ntry { e.on('x', () => {}); } catch (x) { out = 'throws ' + x.message; }\nArray.prototype.includes = saved;\nconsole.log(out);\n",
     rifty: 'ok\n',
     node: 'throws guest includes\n',
-  },
-  // Parity `events/poison-all` on the isolate: every line Node's but the last (rejections made while
-  // every intrinsic throws reach no `unhandledRejection` there). Not run on the browser hosts.
-  'poison-all': {
-    hosts: ['isolate'],
-    owner:
-      'runtime-js/post-guest-paths-use-replaceable-intrinsics (the isolate’s unhandled-rejection tracking)',
-    code: poisonAll.nodeCliEval?.sequential[0]?.nodeArgv[1] as string,
-    rifty: POISON_ALL_NODE.replace('r,poisoned then', ''),
-    node: POISON_ALL_NODE,
   },
 };

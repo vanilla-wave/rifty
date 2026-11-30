@@ -160,5 +160,4 @@ the class came back four rounds running, so no more point captures there):
 | the listener past the limit, `Array.prototype.push` replaced | warns | `on()` throws (`process.emitWarning` → `nextTick`) | throws |
 | a captured rejection, `push` replaced from `emit` through the tick | `'error'` delivered | lost; `unhandledRejection` of the replacement's throw (SDK the same; Workbench: exit 1, no output, 2026-11-30) | no `captureRejections` |
 | the listener past the limit, `Array.prototype.includes` replaced | throws (its inspect reads it live) | warns | warns |
-| `events/poison-all`: a rejection made while every intrinsic throws | `unhandledRejection` twice | none (isolate; in-process as Node) | none (review's run) |
 

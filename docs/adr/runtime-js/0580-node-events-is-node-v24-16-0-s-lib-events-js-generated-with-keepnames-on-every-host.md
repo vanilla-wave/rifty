@@ -239,4 +239,19 @@ contexts, load ≈ 2; the review measured ≈ 2.67 ms); the rest, ≈ 2.5–3 ms
 events set's evaluation and bindings. Both are paid per call (a fresh isolate per call, ADR-0563).
 The lever: `distribution/isolate-guest-load-cost-per-call` (build once per isolate host, reuse the
 built objects). Before review round 1, the 52 hand-built primordials cost +2.79 ms.
+The sandbox's memory edge moved: 24 files of 1 MiB, `exec` of a program that lists them, 40 runs per
+limit (2026-11-30, local, linux-x64; `guest.js` 7 562 117 B, this ADR at `e6281adee`, and 7 466 475 B,
+`main` `4f5ef7884`):
+
+| `memoryLimitMb` | `main` | change |
+|---|---|---|
+| 55 | restore refused 40 | restore refused 40 |
+| 56 | end state captured 33, refused 7 | captured 0, refused 40 (run complete: all files seen, exit 0, `ERR_ISOLATE_HOST_SANDBOX_CAPTURE`) |
+| 57 | captured 40 | captured 40 |
+
+Below the README's 2 × 24 + 16 = 64 MiB. The heap delta itself is not measured, bounded below 1 MiB by
+this sweep: V8's used heap right after the guest's boot (`runCode('1')`, 3 × 40 runs a side) depends on
+whether a collection ran in the boot (median 4.29 MB here, 5.99–6.29 MB `main`); external memory is
++73 475 B in the typical run.
+
 `check:es-floor` (Chromium 108): 355 shipped bundles, green.

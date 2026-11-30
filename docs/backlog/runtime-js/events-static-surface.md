@@ -144,7 +144,7 @@ resolved here:
    change, and nothing in rifty's five files of `pnpm check:primordials-only` (a lint; its known
    bypasses are in its header): same outcome as live Node with the same replacement, on every host
    (parity in-process, the same program on the isolate and both browser hosts; `poison-all` in-process
-   and, with its last line declared, on the isolate). What those files call reads live and is declared
+   and on the isolate). What those files call reads live and is declared
    with pinned rows (`DECLARED_ROWS`, owner `runtime-js/post-guest-paths-use-replaceable-intrinsics`):
    `EventEmitterAsyncResource#emit` with `Function.prototype.apply` replaced (Node `false`, rifty
    throws), the MaxListeners warning with `Array.prototype.push` replaced (Node warns, `on()` throws
@@ -318,7 +318,7 @@ Boundary «builtin prototype → guest subclass/patch (same realm)» (`fault-cla
 | guest replaces `process.emitWarning`/`nextTick` × warning, captured rejection | the replacement is called per call with `this` the process, its throw propagating, as in Node | parity 9 (`process-util-replaced`, `node-cli-eval`: in the default `cjs` kind the guest's `process` is the host Node's, so these rows are not expressible there); mutation runner | → I1 |
 | a realm with no rifty `process`/`util` bound (host-side, no guest runs there) × MaxListeners warning, captured rejection | the console captured at set creation gets Node's warning text synchronously (a throwing one propagates from `addListener`: no guest realm; Node's own `emitWarning` defers its output to a tick); `nextTick` → one microtask of the captured `queueMicrotask` | io `node-events-bindings.test.ts` «host-side fallback» rows and mutants | → ADR-0580 |
 | same-realm child process × a warning / captured rejection on an emitter it adds to, the registry cache filled by a guest `require('process')` | the active process's `emitWarning`/`nextTick`, read per call, never the cached entry | mutation runner rows (two real `NodeProcess`es) | → ADR-0580 |
-| guest replaces any intrinsic the five gated files could read | Node's outcome; beyond them live reads, declared | `pnpm check:primordials-only`; parity `poison-all` (`node-cli-eval`; isolate with its last line declared; not on the browser hosts); `DECLARED_ROWS` `*-replaced` | → ADR-0580 |
+| guest replaces any intrinsic the five gated files could read | Node's outcome; beyond them live reads, declared | `pnpm check:primordials-only`; parity `poison-all` (`node-cli-eval`; isolate; not on the browser hosts); `DECLARED_ROWS` `*-replaced` | → ADR-0580 |
 
 ## Out of scope
 
