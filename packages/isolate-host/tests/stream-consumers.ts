@@ -1,5 +1,5 @@
 /**
- * Unit 8b of the node-streams goal (`docs/backlog/runtime-js/stream-core-consumer-guard-rows.md`):
+ * Unit 8b of the node-streams goal (`docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md`):
  * regression rows for rifty's internal stream consumers and the non-stream objects Node's stream
  * functions meet, green on today's core, so the core swap (8c) cannot change one silently.
  *

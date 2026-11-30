@@ -1,4 +1,4 @@
-// Consumers C8–C11 (unit 8b contract): `addAbortSignal` + abort on rifty's http objects (server
+// Consumers C8–C11 (unit 8b inventory): `addAbortSignal` + abort on rifty's http objects (server
 // `req`, `req.socket`, `res`, the `ClientRequest`); `g-http`'s twin, its own program because an abort
 // listener's throw ends the in-process run. `agent: false`: one connection per request.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---

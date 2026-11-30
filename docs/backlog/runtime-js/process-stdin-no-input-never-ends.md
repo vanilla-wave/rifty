@@ -4,7 +4,7 @@ status: draft
 title: process.stdin with no input never ends on the isolate, Workbench and SDK hosts, so a program that waits for stdin's 'end' never gets it
 created: 2026-11-29
 why: Node ends stdin at once when it has no input (an empty pipe, /dev/null); rifty's process.stdin on these hosts neither ends nor throws, so code after 'end' silently never runs (isolate, SDK: the run exits 0 without it) or the program never exits (Workbench: a resumed stdin holds the child)
-sources: [docs/backlog/runtime-js/stream-core-consumer-guard-rows.md, packages/isolate-host/README.md]
+sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, packages/isolate-host/README.md]
 code: [packages/runtime-js/src/builtins/process-stdin-reader.ts, packages/isolate-guest/src/guest/entry.ts]
 ---
 

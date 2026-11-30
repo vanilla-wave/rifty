@@ -4,7 +4,7 @@ status: draft
 title: child.stdin.destroy() never ends the child's stdin, so a child reading to EOF hangs
 created: 2026-11-29
 why: Node closes the pipe on destroy and the child sees 'end'; rifty's same-realm stdin Writable has no destroy path to the child, which waits for an EOF that never comes
-sources: [docs/backlog/runtime-js/stream-core-consumer-guard-rows.md]
+sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md]
 code: [packages/runtime-js/src/builtins/child_process-exec.ts]
 ---
 

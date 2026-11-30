@@ -1,4 +1,4 @@
-// Consumer C15 (unit 8b contract): the Node classes rifty exposes over the stream core — their
+// Consumer C15 (unit 8b inventory): the Node classes rifty exposes over the stream core — their
 // prototype chain against `stream.*` and what constructing one does.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

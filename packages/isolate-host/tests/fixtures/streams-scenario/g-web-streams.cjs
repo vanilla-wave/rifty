@@ -1,4 +1,4 @@
-// Consumer C25 (unit 8b contract): WHATWG streams (the host's: Chromium's on the browser hosts)
+// Consumer C25 (unit 8b inventory): WHATWG streams (the host's: Chromium's on the browser hosts)
 // under Node's stream functions and adapters.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

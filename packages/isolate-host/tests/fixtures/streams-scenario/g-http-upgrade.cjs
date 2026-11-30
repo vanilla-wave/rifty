@@ -1,4 +1,4 @@
-// Consumer C12 (unit 8b contract): the sockets of an HTTP upgrade (server `'upgrade'` and client
+// Consumer C12 (unit 8b inventory): the sockets of an HTTP upgrade (server `'upgrade'` and client
 // `'upgrade'`) under Node's stream functions: a WebSocket handshake and one text frame.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

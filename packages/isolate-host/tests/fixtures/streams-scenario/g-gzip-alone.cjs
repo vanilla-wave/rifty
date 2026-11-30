@@ -1,4 +1,4 @@
-// Consumer C7 (unit 8b contract): a Gzip pipeline with nothing else holding the loop. Its own program: in
+// Consumer C7 (unit 8b inventory): a Gzip pipeline with nothing else holding the loop. Its own program: in
 // rifty in-process the run can end before the bytes come (zlib-gzip-stream-lost-output-at-exit), so its
 // outcome is a race there and cannot share a pin with the other Gzip rows.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---

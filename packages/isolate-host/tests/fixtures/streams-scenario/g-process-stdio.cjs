@@ -1,4 +1,4 @@
-// Consumers C13, C14 (unit 8b contract): `process.stdout`/`stderr`/`stdin` under Node's stream
+// Consumers C13, C14 (unit 8b inventory): `process.stdout`/`stderr`/`stdin` under Node's stream
 // functions. Rows report on stdout; the stream a row ends is stderr.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

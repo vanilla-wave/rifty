@@ -4,7 +4,7 @@ status: draft
 title: rifty's http objects miss Node's stream lifecycle — ServerResponse has no 'close' on a client abort, ClientRequest.destroy() emits no 'close'
 created: 2026-11-29
 why: ServerResponse, ClientRequest, the request sockets and the upgrade sockets are hand-written EventEmitters; code that waits for 'close' (on-finished, Express, proxies) or destroys a request never hears back, and Node's stream functions on them hang or throw
-sources: [docs/backlog/runtime-js/stream-core-consumer-guard-rows.md, docs/backlog/epics/node-streams-as-in-node/map.md]
+sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, docs/backlog/epics/node-streams-as-in-node/map.md]
 code: [packages/net/src/http/response.ts, packages/net/src/http/server.ts, packages/net/src/http/request.ts, packages/net/src/http/upgrade-socket.ts]
 ---
 

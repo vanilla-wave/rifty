@@ -4,7 +4,7 @@ status: draft
 title: crypto.createHash/createHmac return plain objects, not Transform streams, so pipeline(src, createHash()) throws
 created: 2026-11-29
 why: Node's Hash and Hmac are Transform streams (`pipeline(fs.createReadStream(f), createHash('sha256'))` is a common pattern); rifty's are plain classes and its pipeline refuses them
-sources: [docs/backlog/runtime-js/stream-core-consumer-guard-rows.md]
+sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md]
 code: [packages/runtime-js/src/builtins/crypto.ts]
 ---
 

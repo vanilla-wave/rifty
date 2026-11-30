@@ -1,4 +1,4 @@
-// Consumers C26, C27 (unit 8b contract): a `net.Server` connection socket (rifty's `HttpFramedSocket`,
+// Consumers C26, C27 (unit 8b inventory): a `net.Server` connection socket (rifty's `HttpFramedSocket`,
 // Node's `net.Socket`), driven by an in-program `http.get` to its port, and `new net.Socket()`.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

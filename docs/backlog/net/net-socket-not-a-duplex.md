@@ -4,7 +4,7 @@ status: draft
 title: net.Socket is not a stream.Duplex, and constructing one prints a deprecated-alias warning Node does not
 created: 2026-11-30
 why: code that checks `instanceof stream.Duplex`, pipes a `net.Socket` through Node's stream functions, or reads a program's stderr gets rifty's EventEmitter and an extra line
-sources: [docs/backlog/runtime-js/stream-core-consumer-guard-rows.md]
+sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md]
 code: [packages/net/src/net.ts]
 ---
 

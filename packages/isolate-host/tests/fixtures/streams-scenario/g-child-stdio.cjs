@@ -1,4 +1,4 @@
-// Consumers C1–C4, C16 (unit 8b contract): a child's stdio under Node's stream functions — the
+// Consumers C1–C4, C16 (unit 8b inventory): a child's stdio under Node's stream functions — the
 // same-realm route in-process, the kernel Worker child on Workbench, the no-COI child on the SDK.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

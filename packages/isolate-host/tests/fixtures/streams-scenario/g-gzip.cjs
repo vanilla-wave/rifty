@@ -1,4 +1,4 @@
-// Consumer C7 (unit 8b contract): rifty's `zlib.Gzip` (a `Transform` with its own `destroy()`)
+// Consumer C7 (unit 8b inventory): rifty's `zlib.Gzip` (a `Transform` with its own `destroy()`)
 // under Node's stream functions.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

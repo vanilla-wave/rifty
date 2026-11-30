@@ -1,4 +1,4 @@
-// Consumer C13 (unit 8b contract): `pipeline(src, process.stderr)` — Node ends the process stream
+// Consumer C13 (unit 8b inventory): `pipeline(src, process.stderr)` — Node ends the process stream
 // through `end()`. Its own program: today's rifty throws from inside the pipeline.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

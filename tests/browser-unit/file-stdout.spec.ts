@@ -51,7 +51,7 @@ if(calls<3)process.stdout.write(bytes);else original(fd,bytes,...args);
 events.push('end:'+calls);return bytes.length;
 };
 process.stdout.write('payload',()=>fs.writeFileSync('result.json',JSON.stringify(events)));`,
-  // Unit 8b (docs/backlog/runtime-js/stream-core-consumer-guard-rows.md, C6): Node's stream functions
+  // Unit 8b (docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, C6): Node's stream functions
   // on a file stdout.
   'unit 8b: pipeline into file stdout, then a write': `const fs=require('fs'),{Readable,pipeline}=require('stream'),events=[];
 pipeline(Readable.from(['a\\n','b\\n']),process.stdout,(...a)=>{events.push('cb args='+a.length+' '+(a[0]?a[0].code:'none'));

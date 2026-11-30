@@ -1,4 +1,4 @@
-// Consumer C5 (unit 8b contract): a Worker's stdout/stderr (`Readable`s piped into the owner's
+// Consumer C5 (unit 8b inventory): a Worker's stdout/stderr (`Readable`s piped into the owner's
 // `process.stdout`, or captured) under Node's stream functions.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

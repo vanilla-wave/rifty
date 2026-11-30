@@ -1,4 +1,4 @@
-// Consumers C8–C11, C23 (unit 8b contract): rifty's http objects under Node's stream functions —
+// Consumers C8–C11, C23 (unit 8b inventory): rifty's http objects under Node's stream functions —
 // server `req` (IncomingMessage), `req.socket` (PortRegistrySocket), `res` (ServerResponse), the
 // `ClientRequest`, client `res` (IncomingMessageFromFetch) and its socket — with a server and a
 // client in this program. `agent: false`: each request has its own connection, closed after it.

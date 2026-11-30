@@ -4,7 +4,7 @@ status: draft
 title: A child's end differs from Node's: a same-realm child's stdin hold and codes, a missing command, kill, and 'close' before stdout 'end' on the SDK
 created: 2026-11-30
 why: the same-realm route (every command but `node` on the browser hosts, every child in-process) gives a child's parent a wrong exit code, no 'error' and no signal, so code that checks how a child ended takes the wrong branch
-sources: [docs/backlog/runtime-js/stream-core-consumer-guard-rows.md, docs/backlog/runtime-js/same-realm-child-async-throw-ownership.md]
+sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, docs/backlog/runtime-js/same-realm-child-async-throw-ownership.md]
 code: [packages/runtime-js/src/builtins/child_process-exec.ts, packages/runtime-js/src/builtins/child_process.ts]
 ---
 

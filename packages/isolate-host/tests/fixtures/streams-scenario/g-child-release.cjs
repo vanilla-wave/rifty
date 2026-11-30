@@ -1,4 +1,4 @@
-// Consumer C19 (unit 8b contract): a child's pipes release the loop when they close. Its own program: what it
+// Consumer C19 (unit 8b inventory): a child's pipes release the loop when they close. Its own program: what it
 // records is the parent's own exit, with the child still running.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each

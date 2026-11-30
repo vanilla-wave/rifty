@@ -4,7 +4,7 @@ status: draft
 title: On the parity runner's in-process host a zlib.createGzip() pipeline with nothing else pending can lose its output — the run ends before the compressed bytes arrive (data loss)
 created: 2026-11-29
 why: rifty's Gzip runs on a web CompressionStream whose promise chain holds no event-loop ref, so where a host ends the run on that accounting alone, a program whose only pending work is the gzip can exit early and its callback, and every byte after it, never comes; Node's zlib work holds the loop
-sources: [docs/backlog/runtime-js/stream-core-consumer-guard-rows.md]
+sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md]
 code: [packages/runtime-js/src/builtins/zlib.ts]
 ---
 
