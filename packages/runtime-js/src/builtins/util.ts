@@ -631,6 +631,12 @@ Object.defineProperty(promisify, 'custom', {
   writable: true,
 });
 
+/** Node's `callbackifyOnRejected`: a callback's error is truthy. */
+function falsyRejection(reason: unknown): Error {
+  const error = new Error('Promise was rejected with falsy value');
+  return Object.assign(error, { code: 'ERR_FALSY_VALUE_REJECTION', reason });
+}
+
 export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
   fn: T,
 ): (...args: unknown[]) => void {
@@ -639,7 +645,7 @@ export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
     // Node calls back on a tick.
     fn(...args).then(
       (v) => admitTick(() => runNodeCallback(cb, null, v)),
-      (e) => admitTick(() => runNodeCallback(cb, e)),
+      (e) => admitTick(() => runNodeCallback(cb, e || falsyRejection(e))),
     );
   };
 }

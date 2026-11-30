@@ -1,4 +1,5 @@
 import { NotImplementedError, bytesToString } from '@riftydev/io';
+import { invalidCallback } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 /** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
 import { deferDraw, deferFill, takeCachedDraw } from './crypto-random-cache.ts';
@@ -133,9 +134,8 @@ export function hash(
   return encodeBytes(digest, outputEncoding);
 }
 
-// Largest `randomBytes` size Node accepts (INT32_MAX); larger throws
-// ERR_OUT_OF_RANGE. The Web Crypto `getRandomValues` cap is far lower (65536
-// bytes/call), so the fill core below chunks to stay faithful for big sizes.
+// Largest `randomBytes` size Node accepts (INT32_MAX); larger throws ERR_OUT_OF_RANGE.
+// Web Crypto's `getRandomValues` cap is 65536 bytes/call: the fill core below chunks.
 // Node random sources do not follow a guest replacement of globalThis.crypto.
 const platformCrypto = globalThis.crypto;
 const platformRandom = platformCrypto?.getRandomValues.bind(platformCrypto);
@@ -249,6 +249,7 @@ export function randomBytes(
     fillRandom(buf);
     return buf;
   }
+  if (typeof callback !== 'function') throw invalidCallback(callback);
   deferFill(len, () => {
     const buf = Buffer.alloc(len);
     fillRandom(buf);

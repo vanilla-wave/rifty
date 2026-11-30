@@ -37,6 +37,7 @@ import { VfsError, asyncVfs } from '@riftydev/vfs';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
+import { validatedPath } from './fs-arguments.ts';
 import { fsError, toNodeFsError } from './fs-errors.ts';
 import { pathToString, resolvePath } from './fs-path.ts';
 import { type ParsedStreamFlags, parseWriteFlags } from './fs-stream-flags.ts';
@@ -260,6 +261,7 @@ class FileReadStream extends EventEmitter {
     super();
     const opts = normalizeStreamOptions<ReadStreamOptions>(optsOrEncoding);
     assertSupportedStreamOptions(opts, 'fs.createReadStream');
+    validatedPath(path);
     if (opts.flags !== undefined && opts.flags !== 'r') {
       // Non-'r' read-stream flags change open side-effects we don't model.
       throw new NotImplementedError(`fs.createReadStream.flags:'${opts.flags}'`);
@@ -544,6 +546,7 @@ class FileWriteStream extends EventEmitter {
     super();
     const opts = normalizeStreamOptions<WriteStreamOptions>(optsOrEncoding);
     assertSupportedStreamOptions(opts, 'fs.createWriteStream', ['start', 'signal']);
+    validatedPath(path);
     assertStreamRange('highWaterMark', opts.highWaterMark);
     this.flags = parseWriteFlags(opts.flags ?? 'w', 'fs.createWriteStream');
     this.emitCloseOpt = opts.emitClose ?? true;

@@ -20,7 +20,7 @@ interface ReadlineWritable {
   write(chunk: string): boolean;
 }
 
-type ReadlineCallback = () => void;
+type ReadlineCallback = (error: null) => void;
 
 interface ReadlineReadable extends EventEmitter {
   setEncoding?(encoding: string): void;
@@ -37,8 +37,9 @@ interface ReadlineOptions {
 type CreateInterfaceArgs = ReadlineReadable | ReadlineOptions;
 
 function writeControl(stream: ReadlineWritable, sequence: string, cb?: ReadlineCallback): boolean {
+  if (cb !== undefined && typeof cb !== 'function') throw invalidCallback(cb);
   const ok = stream.write(sequence);
-  if (cb) deferTick(cb);
+  if (cb) deferTick(() => cb(null));
   return ok;
 }
 
