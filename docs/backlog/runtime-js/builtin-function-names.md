@@ -50,3 +50,9 @@ rows of rifty-implemented builtins.
 ## Challenge
 
 challenge: 2026-11-23 — finding capture; no premise critic (README §Challenge)
+
+Leftover references (PR #482, 2026-11-30): four product comments name the deleted item
+`runtime-js/events-static-surface` — `packages/io/src/event-emitter.ts:3`,
+`packages/runtime-js/src/builtins/events.ts:3`, the header of
+`packages/io/src/events/generated/node-events.js` and its constant in
+`tools/publishing/generate-node-events.mjs:21`. Repoint to ADR-0580 in the next change that touches those files.
