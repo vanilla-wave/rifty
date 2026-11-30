@@ -243,7 +243,7 @@ resolved here:
    'abort')`, `listenerCount(et, t)`, `setMaxListeners(n, et)`/`getMaxListeners(et)`, `events.on`/`once` over an `EventTarget`, `addAbortListener`
    resisting `stopImmediatePropagation()` equal Node (`m10` counts); the EventTarget MaxListeners
    warning names the target through Node's `inspect.custom` (`added to EventTarget.`), which
-   rifty's inspect lacks (`added to [EventTarget].`, pinned in `abort-event-target.test.ts`; owner
+   rifty's inspect lacks (`added to [Object].`, pinned in `abort-event-target.test.ts`; owner
    `runtime-js/util-surface-completions`). Every host:
    `setMaxListeners(n, signal)` as Node's (its symbol written; `getMaxListeners` after it). Browser
    hosts and in-process: the reads of Node's `EventTarget` internals — §Out of scope row, owner AL.

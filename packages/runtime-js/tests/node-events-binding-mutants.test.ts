@@ -225,10 +225,7 @@ const ROWS: Readonly<Record<string, (set: Set) => Promise<string>>> = {
       past('named', new Named());
       past('anonymous', new (class extends EE {})());
       past('own constructor', Object.assign(new Named(), { constructor: function Custom() {} }));
-      past(
-        'own accessor',
-        Object.defineProperty(new Named(), 'constructor', { get: () => EE }),
-      );
+      past('own accessor', Object.defineProperty(new Named(), 'constructor', { get: () => EE }));
       class Never extends EE {
         static override [Symbol.hasInstance](): boolean {
           return false;
