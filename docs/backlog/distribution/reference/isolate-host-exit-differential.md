@@ -64,7 +64,7 @@ The 8 (`thrown:exitReject/trapped:*`, `thrown:exitAwaitReject/trapped:*`) are is
 trap (`distribution/isolate-host-rejection-reason-copy`), declared. `main` = Node differs by 2 from the review's 2074 in round 6's cells: its
 `main` run lost two `settled` reports to V8's posted GC (`settled:held:compile/throws [file]`, `settled:bare:instantiate/asyncAwait [e]`); mine did not.
 
-**Round 8** added `attached:<exit>:<when>:<attached>/<act>` (14 ways a `'readable'` listener or an iterator got to a stream with a `'data'`
+**Round 8** added `attached:<exit>:<when>:<attached>/<act>` (15 ways a `'readable'` listener or an iterator got to a stream with a `'data'`
 consumer — `on`, `addListener`, `once`, `prependListener`, `prependOnceListener`, `EventEmitter.prototype.on`, removed before, a pipe, an
 iterator — × 9 acts × sync / microtask / `await` × natural / explicit exit), `resumed:*` (the `'resume'` event at exit, both lanes), `finished:*`
 (`stream.finished` with a callback, and what it refuses), three values and a preset `exitCode` in `thrown`. RED = `bef7c4eb6`:
@@ -74,12 +74,12 @@ iterator — × 9 acts × sync / microtask / `await` × natural / explicit exit)
 | place × action, swap, task, settled, late, poison | 2346 | 1426 | 2035 | 0 | 2035 | 0 | 311 |
 | site | 500 | 207 | 489 | 0 | 489 | 0 | 11 |
 | stream | 1276 | 625 | 933 | 0 | 1026 | 0 | 250 |
-| attached | 840 | 572 | 703 | 68 | 840 | 0 | 0 |
+| attached | 900 | 604 | 703 of 840 | 68 | 900 | 0 | 0 |
 | resumed | 72 | 28 | 28 | 20 | 72 | 0 | 0 |
 | finished | 120 | 42 | 36 | 42 | 106 | 0 | 14 |
 | thrown | 968 | 383 | 661 | 56 | 689 | 32 | 279 |
 | exitThrow | 120 | 48 | 120 | 0 | 120 | 0 | 0 |
-| all | 6242 | 3331 | 5005 | 186 | 5377 | 32 | 865 |
+| all | 6302 | 3363 | 5005 of 6242 | 186 | 5437 | 32 | 865 |
 
 The 32 are isolated-vm's copy of a rejection's reason running a guest's getter at exit (`thrown:exitReject/*`, `thrown:exitAwaitReject/*` ×
 `trapped`, `accessor`, `classGetter`, `messageToString`; `distribution/isolate-host-rejection-reason-copy`), declared.
