@@ -10,19 +10,33 @@ const contexts = {
 };
 const calls = {
   writeFile: (signal, done) => fs.writeFile('f', 'new', { signal }, done),
-  'promises.writeFile': (signal, done) => fs.promises.writeFile('f', 'new', { signal }).then(() => done(null), done),
+  'promises.writeFile': (signal, done) =>
+    fs.promises.writeFile('f', 'new', { signal }).then(() => done(null), done),
   readFile: (signal, done) => fs.readFile('r', { signal }, done),
-  'promises.readFile': (signal, done) => fs.promises.readFile('r', { signal }).then(() => done(null), done),
+  'promises.readFile': (signal, done) =>
+    fs.promises.readFile('r', { signal }).then(() => done(null), done),
 };
-const one = (context, call) => new Promise((resolve) => context(() => {
-  fs.writeFileSync('f', 'old');
-  const ac = new AbortController();
-  call(ac.signal, (e) => resolve(e ? e.code : 'ok'));
-  setImmediate(() => ac.abort());
-}));
+const one = (context, call) =>
+  new Promise((resolve) =>
+    context(() => {
+      fs.writeFileSync('f', 'old');
+      const ac = new AbortController();
+      call(ac.signal, (e) => resolve(e ? e.code : 'ok'));
+      setImmediate(() => ac.abort());
+    }),
+  );
 (async () => {
   fs.writeFileSync('r', 'data');
-  console.log(process.version, 'runs', runs, 'load', require('node:os').loadavg().map((n) => n.toFixed(1)).join(' '));
+  console.log(
+    process.version,
+    'runs',
+    runs,
+    'load',
+    require('node:os')
+      .loadavg()
+      .map((n) => n.toFixed(1))
+      .join(' '),
+  );
   for (const [cn, context] of Object.entries(contexts))
     for (const [name, call] of Object.entries(calls)) {
       const seen = {};
@@ -30,6 +44,6 @@ const one = (context, call) => new Promise((resolve) => context(() => {
         const r = await one(context, call);
         seen[r] = (seen[r] || 0) + 1;
       }
-      console.log(cn + ' | ' + name + ' | ' + JSON.stringify(seen));
+      console.log(`${cn} | ${name} | ${JSON.stringify(seen)}`);
     }
 })();
