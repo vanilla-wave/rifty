@@ -3,7 +3,6 @@
  * (`installHostAsyncKeepalive`) builds on it; the isolate guest loads this alone, so its heap
  * carries no Blob/WebSocket/BroadcastChannel code.
  */
-import { loopStopped } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 
@@ -15,6 +14,8 @@ const reflectApply = Reflect.apply;
 const defineProperty = Object.defineProperty;
 // Null prototype: defining it reads nothing the guest can poison.
 const OWN_UNDEFINED = { __proto__: null, value: undefined } as PropertyDescriptor;
+
+const never = (): boolean => false;
 
 /** The targets of the WebAssembly hold. */
 export interface WebAssemblyHoldTarget {
@@ -81,13 +82,14 @@ export function holdMethod(
   name: PropertyKey,
   counts: (self: unknown, args: unknown[]) => boolean,
   plain = false,
+  ended = never,
 ): void {
   wrapMethod(owner, name, (original, self, args) => {
     // Before the call: inside it guest code can run (a compile's `options.builtins` getter)
     // and detach or shrink the bytes V8 already copied into its job.
     const held = counts(self, args);
     // Begun once the process is ending: a completion Node's stopped loop never delivers.
-    if (held && plain && loopStopped()) return new PromisePrimordial(() => {});
+    if (held && ended()) return new PromisePrimordial(() => {});
     const result = reflectApply(original, self, args);
     return held ? hold(result, plain) : result;
   });
@@ -131,11 +133,15 @@ export function installToStringMask(target: WebAssemblyHoldTarget): void {
   );
 }
 
-/** Hold async WebAssembly on `target.WebAssembly`, and mask the wrappers' `Function#toString`. */
-export function installWebAssemblyHold(target: WebAssemblyHoldTarget): void {
+/**
+ * Hold async WebAssembly on `target.WebAssembly`, and mask the wrappers' `Function#toString`.
+ * `ended`: calls begun then never settle. Only for a realm whose every call is the guest's: a
+ * shared one (no-COI) also runs rifty's own after a command's `exit()`.
+ */
+export function installWebAssemblyHold(target: WebAssemblyHoldTarget, ended = never): void {
   installToStringMask(target);
   const wasm = target.WebAssembly;
   if (wasm === undefined) return;
-  holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(arg(args, 0)), true);
-  holdMethod(wasm, 'instantiate', instantiatesOnHost, true);
+  holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(arg(args, 0)), true, ended);
+  holdMethod(wasm, 'instantiate', instantiatesOnHost, true, ended);
 }

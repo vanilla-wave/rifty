@@ -4,8 +4,10 @@
  * boundary is V8's compile timing: the target's `compile`/`instantiate` return promises this test
  * settles. The wrapper, the ref count and `awaitDrain` are the real ones.
  */
+import { setProcessEndingProbe } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
 import { activeRefs, awaitDrain, resetKeepalive } from '../internal/event-loop-keepalive.ts';
+import { installWebAssemblyHold } from './host-async-hold.ts';
 import { installHostAsyncKeepalive } from './host-async-keepalive.ts';
 
 afterEach(() => resetKeepalive());
@@ -90,5 +92,40 @@ describe('WebAssembly hold accounting (ADR-0529)', () => {
     // Held: `compile(bytes(), 5)` and `compile(bytes(), null)` — V8 compiles them as a job (Node: async).
     expect(activeRefs()).toBe(2);
     expect(pending).toHaveLength(18);
+  });
+});
+
+describe('a call begun once the process is ending', () => {
+  afterEach(() => setProcessEndingProbe(() => false));
+
+  it('settles on a shared realm: rifty’s own digest and compile run there after a command’s exit()', async () => {
+    setProcessEndingProbe(() => true);
+    const subtle = {
+      prototype: { constructor: null, digest: async (): Promise<string> => 'sha' },
+    };
+    installHostAsyncKeepalive({ SubtleCrypto: subtle } as never);
+    await expect(subtle.prototype.digest()).resolves.toBe('sha');
+    const { wasm, pending } = wasmTarget();
+    const module = wasm.compile(bytes());
+    pending[0]?.resolve('module');
+    await expect(module).resolves.toBe('module');
+    expect(activeRefs()).toBe(0);
+  });
+
+  it('never settles, and holds nothing, where every call is the guest’s', async () => {
+    let calls = 0;
+    const WebAssembly = {
+      compile: async (_source: unknown): Promise<string> => `module ${++calls}`,
+      instantiate: async (_source: unknown): Promise<string> => `instance ${++calls}`,
+    };
+    let ending = false;
+    installWebAssemblyHold({ WebAssembly } as never, () => ending);
+    await expect(WebAssembly.compile(bytes())).resolves.toBe('module 1');
+    ending = true;
+    const seen: unknown[] = [];
+    for (const call of [WebAssembly.compile(bytes()), WebAssembly.instantiate(bytes())])
+      call.then((value) => seen.push(value));
+    await turn();
+    expect({ seen, calls, refs: activeRefs() }).toEqual({ seen: [], calls: 1, refs: 0 });
   });
 });

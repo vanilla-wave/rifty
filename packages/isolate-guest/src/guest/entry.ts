@@ -26,6 +26,7 @@ import {
   installRealmStackHook,
   installWebAssemblyHold,
   invalidArgTypeMessage,
+  isNodeProcessExiting,
   readActiveProcessFatalStatus,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
@@ -450,7 +451,7 @@ function setUp(): void {
     });
   installCeilingGlobals();
   // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
-  installWebAssemblyHold({ Function, WebAssembly });
+  installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
   const { webidl } = installBlobGlobals();
   // Node's EventTarget/Event/CustomEvent/AbortController/AbortSignal (ADR-0579), over the same
   // `internal/webidl` as `Blob`, as in Node.
