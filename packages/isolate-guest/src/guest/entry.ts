@@ -4,7 +4,7 @@
  * `runNodeEntry({kind:'eval'})` → `awaitDrain` → natural exit (`'exit'`, then
  * `status`); a `RIFTY_PROCESS_EXIT` carries its code, any other throw is stderr + 1.
  */
-import { NotImplementedError, bindNodeEventTargetSymbols } from '@riftydev/io';
+import { NotImplementedError, bindNodeEventTarget, bindNodeEventTargetSymbols } from '@riftydev/io';
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
 import nodeBuffer, { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import nodeConsole from '@riftydev/runtime-js/builtins/console';
@@ -466,6 +466,9 @@ function setUp(): void {
   bindNodeEventTargetSymbols({
     kResistStopPropagation: events.eventTarget.kResistStopPropagation as symbol,
   });
+  // Node's `events` reads its `internal/event_target` (statics on an EventTarget, `once`/`on`/
+  // `addAbortListener` with `kResistStopPropagation`): this one, before any read.
+  bindNodeEventTarget(events.eventTarget as unknown as Parameters<typeof bindNodeEventTarget>[0]);
   const g = globalThis as unknown as PortGlobals;
   portGlobals = {
     MessagePort: g.MessagePort,

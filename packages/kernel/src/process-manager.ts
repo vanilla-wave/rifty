@@ -11,7 +11,7 @@
  * manager; tests exercise the manager directly.
  */
 
-import { Readable, type Writable } from '@riftydev/io';
+import { Readable, type Writable, retireEventEmitterListeners } from '@riftydev/io';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-dispatch.ts';
@@ -568,7 +568,7 @@ export class ProcessManager {
     emitters: EventEmitter[],
   ): void {
     if (!this.retire(record, emitters)) return;
-    handle?.removeAllListeners();
+    if (handle) retireEventEmitterListeners(handle);
   }
 
   /** Retire process authority now while preserving handle listeners until close. */
@@ -587,7 +587,7 @@ export class ProcessManager {
       this.settlingPids.add(record.pid);
     } else this.hiddenThreads.delete(record);
     if (record.physicalRoute !== undefined) this.physicalRoutes.delete(record.physicalRoute);
-    for (const e of emitters) e.removeAllListeners();
+    for (const e of emitters) retireEventEmitterListeners(e);
     throwCollectedErrors(`Worker owner PID ${String(record.pid)} route retirement failed`, errors);
     return true;
   }
@@ -1208,7 +1208,7 @@ export class ProcessManager {
             } catch (error) {
               errors.push(error);
             } finally {
-              this.removeAllListeners();
+              retireEventEmitterListeners(this);
             }
             // A close listener may synchronously schedule its final Node
             // callback work. Publish remote settlement only after that

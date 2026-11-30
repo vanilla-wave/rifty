@@ -32,6 +32,11 @@ export const ROOTS = [
 
 /** File → the raw deferrals it keeps, and why each is none of the three kinds. */
 export const ALLOWED = [
+  [
+    'packages/io/src/events/bindings.ts',
+    4,
+    'Node’s `task_queues.queueMicrotask` handed to its generated source; its `nextTick` with no registered `process`',
+  ],
   ['packages/io/src/streams/once-exiting.ts', 1, 'clears rifty’s own flag; runs no guest code'],
   [
     'packages/isolate-guest/src/guest/node-blob/bindings.ts',
@@ -74,11 +79,6 @@ export const ALLOWED = [
     'packages/runtime-js/src/builtins/diagnostics_channel.ts',
     1,
     'Node’s `tracePromise` chains the caller’s promise',
-  ],
-  [
-    'packages/runtime-js/src/builtins/events.ts',
-    2,
-    'Node’s `addAbortListener` calls `queueMicrotask`',
   ],
   [
     'packages/runtime-js/src/builtins/fetch/platform.ts',

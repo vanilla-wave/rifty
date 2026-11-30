@@ -7,7 +7,12 @@
  * tests; it is not used for threaded WASI packages such as Rolldown in-browser.
  */
 
-import { NotImplementedError, type Readable, deferTask } from '@riftydev/io';
+import {
+  NotImplementedError,
+  type Readable,
+  deferTask,
+  retireEventEmitterListeners,
+} from '@riftydev/io';
 import {
   type ProcessHandle,
   type SpawnWorkerSpec,
@@ -358,7 +363,8 @@ export class Worker extends EventEmitter {
       // pthread code run after its creator has destroyed shared N-API state.
       this.workerHandle.kill('SIGKILL');
     }
-    this.sameRealmParentPort?.removeAllListeners();
+    // Node's MessagePort is a NodeEventTarget: closing it emits no 'removeListener'.
+    if (this.sameRealmParentPort) retireEventEmitterListeners(this.sameRealmParentPort);
     this.sameRealmContext = null;
     this.sameRealmParentPort = null;
     this.sameRealmGlobalOnMessage = null;
@@ -372,11 +378,6 @@ export class Worker extends EventEmitter {
 
   unref(): void {
     referenceWorker(this, 'unref');
-  }
-
-  override removeAllListeners(event?: string | symbol): this {
-    this.references.removeAll(event, () => super.removeAllListeners(event));
-    return this;
   }
 
   private emitWorkerMessage(msg: unknown): void {
@@ -573,7 +574,7 @@ function createWorkerPort(postMessage: (msg: unknown) => void): WorkerPort {
   port.unref = () => port;
   port.start = () => {};
   port.close = () => {
-    port.removeAllListeners();
+    retireEventEmitterListeners(port);
     port.onmessage = null;
   };
   return port;

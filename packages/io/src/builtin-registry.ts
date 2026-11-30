@@ -10,13 +10,29 @@
  * so the next `loadBuiltin` invokes the new factory.
  */
 
+import { type Primordials, type SafeMapLike, primordials } from './primordials/node-primordials.ts';
+
 export type BuiltinFactory<T = unknown> = () => T;
 
-const cache: Map<string, Record<string, unknown>> = new Map();
-const factories: Record<string, BuiltinFactory<unknown>> = {};
-const reflectApply = Reflect.apply;
-const stringStartsWith = String.prototype.startsWith;
-const stringSlice = String.prototype.slice;
+// Its lookups run on the paths Node's generated `events` reaches (`events/bindings.ts`), after a
+// guest may have replaced intrinsics: written against the shared primordials
+// (`tools/checks/primordials-only.mjs`), read when called and the cache made on first use, so a
+// bundle that only registers keeps no primordials (the SDK document and service-worker entries
+// carry neither; every bundle that looks a builtin up already carries node:events).
+const P = (): Primordials => primordials;
+let cacheMap: SafeMapLike<string, Record<string, unknown>> | undefined;
+const cache = (): SafeMapLike<string, Record<string, unknown>> => {
+  cacheMap ??= new (P().SafeMap)<string, Record<string, unknown>>();
+  return cacheMap;
+};
+/** Null prototype: `factories.toString` is no factory. */
+const factories: Record<string, BuiltinFactory<unknown> | undefined> = {
+  __proto__: null,
+} as unknown as Record<string, BuiltinFactory<unknown> | undefined>;
+const bareName = (specifier: string): string =>
+  P().StringPrototypeStartsWith(specifier, 'node:')
+    ? P().StringPrototypeSlice(specifier, 5)
+    : specifier;
 
 /**
  * Plug a higher-layer package's Node-shape exports into the loader so user code
@@ -30,22 +46,21 @@ const stringSlice = String.prototype.slice;
  */
 export function registerBuiltin<T>(name: string, factory: BuiltinFactory<T>): void {
   factories[name] = factory as BuiltinFactory<unknown>;
-  cache.delete(name);
+  cache().delete(name);
 }
 
 export function isBuiltinSpecifier(specifier: string): boolean {
-  const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
-  return name in factories;
+  return factories[bareName(specifier)] !== undefined;
 }
 
 export function loadBuiltin(specifier: string): Record<string, unknown> | null {
-  const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
-  const cached = cache.get(name);
+  const name = bareName(specifier);
+  const cached = cache().get(name);
   if (cached) return cached;
   const factory = factories[name];
   if (!factory) return null;
   const ns = factory() as Record<string, unknown>;
-  cache.set(name, ns);
+  cache().set(name, ns);
   return ns;
 }
 
@@ -55,15 +70,10 @@ export function loadBuiltin(specifier: string): Record<string, unknown> | null {
  * inside a same-realm child would pin that child's process realm-wide.
  */
 export function readBuiltinUncached(specifier: string): Record<string, unknown> | null {
-  // io's tick steps read `process` here while guest code runs: no `String.prototype` method.
-  const name =
-    reflectApply(stringStartsWith, specifier, ['node:']) === true
-      ? (reflectApply(stringSlice, specifier, [5]) as string)
-      : specifier;
-  const factory = factories[name];
+  const factory = factories[bareName(specifier)];
   return factory ? (factory() as Record<string, unknown>) : null;
 }
 
 export function listBuiltins(): string[] {
-  return Object.keys(factories);
+  return P().ObjectKeys(factories);
 }

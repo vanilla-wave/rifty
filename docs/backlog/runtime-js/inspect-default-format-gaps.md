@@ -55,3 +55,24 @@ through `%s`'s inspect branch: a vm context's `Map`/`Set` → Node `Map(1) { 1 =
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
+
+MaxListeners emitter names (PR #482, ADR-0580; `emitterName` in io's `events/bindings.ts`): Node prints
+`inspect(emitter, { depth: -1 })`, rifty the constructor's name. Node / rifty, isolate, v24.16.0, pinned
+(`DECLARED_ROWS['max-listeners-emitter-forms']`): a class with `Symbol.toStringTag` `[A [Tag]]` / `[A]`;
+RegExp `/x/` / `[RegExp]`; Map, Set, Promise subclasses `[M2 [Map]]` / `[M2]`; Buffer `<Buffer …>` /
+`[Buffer]`; generator, iterators, an object over `Math`/`JSON`/`Reflect`/`Atomics` `[Object [Tag]]` /
+`[Object]`; null-prototype Array, Map, Date, RegExp, Error, function `[Array: null prototype]` … /
+`[Object: null prototype]`; RegExp subclass `R2 /x/` / `[R2]`; `EventTarget`, `Event` instances (isolate,
+Node's `inspect.custom`) / `[EventTarget]`, `[Event]`; an emitter whose chain ends without a constructor
+`[EventEmitter <Complex prototype>]` (V8's name) / `[Object <Complex prototype>]`; a bound
+function as own `constructor` `[bound EventEmitter]` / `[EventEmitter]`, as `F.prototype.constructor`
+`[bound F]` / `[EventEmitter]`, another class bound as own `constructor` `[L]` / `[bound K]` (a bound class
+as its own `K.prototype.constructor`: both `[bound K]`); a Proxy that is its own
+prototype or never ends `[K]` / `[Object]` (after 1000 prototypes); a throwing `name.toString()` or
+throwing `static get name`: `on()` throws / `[Object]`; a Proxy with a throwing `getPrototypeOf` or
+`constructor` descriptor trap `[K]`, no trap / `[Object]`; a key-less null-prototype argument
+`[Object: null prototype] {}` / `[Object: null prototype]`.
+Node's `wellKnownPrototypes` is not modelled (`max-listeners-well-known-prototypes`): `{}` with
+`Object[Symbol.hasInstance]` replaced `[Object]`, 0 calls / `[Object <Complex prototype>]`, 1 call of the
+guest's; `{}` after `delete Object.prototype.constructor` `[Object]` / `[Object <Complex prototype>]`;
+`new Map()` with `Map.prototype.constructor` replaced `[Map]` / `[Object]`.

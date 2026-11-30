@@ -29,6 +29,10 @@ rifty:         ["body","exit 0"]                code 0
 
 Compat ❌ `docs/public/compat/process.md` "`'beforeExit'` event".
 
+Isolate host, 2026-11-29 (PR #482 review round 1, nit 13; isolate `runCode` at PR #482's head):
+`process.on('beforeExit', c => console.log('beforeExit', c)); process.on('exit', c => console.log('exit', c))`
+→ Node v24.16.0 `node -e`: `beforeExit 0` / `exit 0`; isolate: `exit 0` only. Same gap, `-e` path.
+
 ## Next
 
 Owner runtime-js (process lifecycle, ADR-0445 dispatch + ADR-0152 drain).

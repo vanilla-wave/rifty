@@ -12,7 +12,7 @@ code: [packages/runtime-js/src/builtins/timers.ts, packages/isolate-host/tests/a
 ## Context
 
 Carrier of the rest of I3 of goal `isolate-guest-web-api` («Node's APIs taking a `signal` … equal
-Node in the guest»), with `runtime-js/events-static-surface` (`events.on`/statics) and unit
+Node in the guest»), with unit E (`events.on`/statics; PR #482, ADR-0580) and unit
 `distribution/isolate-stream-core-abort-controller` (the classes, `events.once`,
 `addAbortListener`; PR #472). After that unit (manager's decision, 2026-11-26).
 

@@ -50,3 +50,10 @@ play the branch is Node's (1, the report). Read, not proven: the drain's `'exit'
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
+
+With a listener (isolate `runCode`, 20 runs each, main `4f5ef7884` and PR #482 alike, quiet machine, 2026-11-30):
+`process.on('unhandledRejection', r => console.log('uR', r)); Promise.reject(1); setTimeout(() => console.log('t5'), 5); setTimeout(() => console.log('t0'), 0); setImmediate(() => console.log('imm'))`
+→ Node v24.16.0 `node -e`: `uR 1` / `t0` / `imm` / `t5`; isolate: `imm` / `t0` / `uR 1` / `t5` (main 15,
+#482 13), `imm` / `uR 1` / `t0` / `t5` (5, 6), `t0` / `imm` / `uR 1` / `t5` (0, 1): `uR` after the
+immediate, its place among the 0–1 ms timers varies; after longer synchronous work it comes after a
+10 ms timer too (`events/poison-all` settles 200 ms for it).

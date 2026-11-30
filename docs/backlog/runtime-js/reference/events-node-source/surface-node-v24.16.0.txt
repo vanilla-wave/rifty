@@ -1,0 +1,36 @@
+exports = EventEmitter,EventEmitterAsyncResource,addAbortListener,captureRejectionSymbol,captureRejections,defaultMaxListeners,errorMonitor,getEventListeners,getMaxListeners,init,kMaxEventTargetListeners,kMaxEventTargetListenersWarned,length,listenerCount,name,on,once,prototype,setMaxListeners,usingDomains
+EventEmitter.length = 1
+toString head = function EventEmitter(opts) {
+
+proto keys = _events,_eventsCount,_maxListeners,setMaxListeners,getMaxListeners,emit,addListener,on,prependListener,once,prependOnceListener,removeListener,off,removeAllListeners,listeners,rawListeners,listenerCount,eventNames
+instance keys = _events,_eventsCount,_maxListeners
+method names/lengths = setMaxListeners:setMaxListeners/1 getMaxListeners:getMaxListeners/0 emit:emit/1 addListener:addListener/2 on:addListener/2 prependListener:prependListener/2 once:once/2 prependOnceListener:prependOnceListener/2 removeListener:removeListener/2 off:removeListener/2 removeAllListeners:removeAllListeners/1 listeners:listeners/1 rawListeners:rawListeners/1 listenerCount:listenerCount/2 eventNames:eventNames/0
+static names = once:once/2 on:on/2 getEventListeners:getEventListeners/2 getMaxListeners:getMaxListeners/1 setMaxListeners:/0 listenerCount:listenerCount/2 addAbortListener:addAbortListener/2 init:/1
+listenerCount(ev, fn) = 1
+errorMonitor = 1
+unhandled non-Error = throws Error ERR_UNHANDLED_ERROR: Unhandled error. ('str')
+unhandled undefined = throws Error ERR_UNHANDLED_ERROR: Unhandled error. (undefined)
+setMaxListeners(-1) = throws RangeError ERR_OUT_OF_RANGE: The value of "setMaxListeners" is out of range. It must be >= 0. Received -1
+on(non-fn) = throws TypeError ERR_INVALID_ARG_TYPE: The "listener" argument must be of type function. Received type number (1)
+removeAllListeners emits removeListener = ["x","y"]
+removeAllListeners(undefined) = 1
+eventNames = ["a","Symbol(s)"]
+_eventsCount = 1
+for-in mixin = function
+captureRejections = boolean
+defaultMaxListeners = -1 = throws RangeError ERR_OUT_OF_RANGE: The value of "defaultMaxListeners" is out of range. It must be >= 0. Received -1
+events.once(1) = pending
+getEventListeners(ee) = 1
+getEventListeners(signal) = 1
+setMaxListeners(1, signal) = 1
+listenerCount(signal) = 1
+EventEmitterAsyncResource = function
+once wrapper name = bound onceWrapper
+inspect = EventEmitter { _events: [Object: null prototype] {}, _eventsCount: 0, _maxListeners: undefined, Symbol(shapeMode): false, Symbol(kCapture): false }
+emit in-flight add = [1,2]
+(node:104581) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 leak listeners added to [EventEmitter]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit
+(Use `node --trace-warnings ...` to show where the warning was created)
+warning event MaxListenersExceededWarning Possible EventEmitter memory leak detected. 11 leak listeners added to [EventEmitter]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit
+once(1) rejects ERR_INVALID_ARG_TYPE The "emitter" argument must be an instance of EventEmitter. Received type number (1)
+events.on [ 1, 2 ]
+captured rej

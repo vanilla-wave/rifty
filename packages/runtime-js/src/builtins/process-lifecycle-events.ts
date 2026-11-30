@@ -9,7 +9,7 @@
  * another bundle than the process: they reach its state through the
  * `Symbol.for` slot, never a module-local import.
  */
-import { setProcessEndingProbe } from '@riftydev/io';
+import { kEnhanceStackBeforeInspector, setProcessEndingProbe } from '@riftydev/io';
 import { defineData } from '../internal/primordial-error.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
@@ -634,11 +634,28 @@ export function nodeFatalReportInstalled(): boolean {
 }
 
 /**
+ * Node's `fatalExceptionStackEnhancers.beforeInspector` (`internal/errors.js`): an error thrown by
+ * `emit('error')` with no listener carries Node's enhancer under `kEnhanceStackBeforeInspector`
+ * (the generated `internal/errors`' symbol), which appends `Emitted 'error' event … at:`.
+ */
+function beforeInspector(error: unknown): void {
+  if ((typeof error !== 'object' && typeof error !== 'function') || error === null) return;
+  const enhance = (error as Record<symbol, unknown>)[kEnhanceStackBeforeInspector];
+  if (typeof enhance !== 'function') return;
+  try {
+    (error as { stack?: unknown }).stack = (enhance as () => unknown)();
+  } catch {
+    // Node: enhancing only; a failure leaves the stack.
+  }
+}
+
+/**
  * The fatal text: main's `err.stack` line, or — in the isolate guest — Node's
  * report; where inspecting a guest value throws, its stack alone (Node's
  * fallback); without one, the value's side-effect-free text and the trailer.
  */
 export function fatalReportText(error: unknown): string {
+  beforeInspector(error);
   if (!nodeFatalReport) return `${formatThrown(error)}\n`;
   try {
     return formatFatalReport(error);

@@ -13,8 +13,8 @@ code: [packages/runtime-js/src/builtins/fs.ts, packages/isolate-guest/src/guest/
 
 Delivered on main `65c9a359e` by PRs #472 (the classes, 1–5, 6–10) and #494 (5a). Kept, not deleted:
 goal `isolate-guest-web-api` I3 (`goal.md` lines 85–87) still names this file as one of its three
-carriers, `goal.md` is user-owned, and I3 is open until the other two land (`runtime-js/events-static-surface`,
-`runtime-js/signal-apis-as-node`). An exception to the store's «delete completed work»
+carriers, `goal.md` is user-owned, and of the other two unit E landed
+(PR #482, ADR-0580) and I3 is open until `runtime-js/signal-apis-as-node` does. An exception to the store's «delete completed work»
 (`docs/backlog/README.md`), the manager's, 2026-11-30. Status stays `ready`: no status for a delivered item.
 
 Acceptance, read against main's code, tests and docs (tests not rerun but the drift check; CI green on #494's merged head `5946e68ba`). The owner column is what those tests and compat rows declare:
@@ -25,19 +25,19 @@ Acceptance, read against main's code, tests and docs (tests not rerun but the dr
 | 2 | `abort-event-target.test.ts` over `abort-cases.cjs` | `CASES_DECLARED`: the MaxListeners warning text and the three inspect rows → `runtime-js/util-surface-completions`; `signal[kTransferList]()` → the `MessageChannel` ceiling (compat `isolate-host.md`) |
 | 3 | `wpt-dom.test.ts` | — |
 | 4 | `abort-event-target.test.ts` over `abort-cases.cjs` | `CASES_DECLARED` «default reason own keys» → `distribution/isolate-guest-domexception-node-shape` |
-| 5 | the same; parity `events/once-signal` | `events.on`, statics → `runtime-js/events-static-surface`; `timers/promises` → `runtime-js/signal-apis-as-node`; `events.once` on browser hosts after an earlier `stopImmediatePropagation()` → `runtime-js/stream-core-abort-listeners-host-event-target` |
+| 5 | the same; parity `events/once-signal` | `events.on`, statics: Node's since unit E (PR #482, ADR-0580); `timers/promises` → `runtime-js/signal-apis-as-node`; `events.once` on browser hosts after an earlier `stopImmediatePropagation()` → `runtime-js/stream-core-abort-listeners-host-event-target` |
 | 5a | parity `fs/file-signal`, `fs/file-signal-live-equals-none`, `fs/no-signal-altered-globals`, isolate and `node-file-parity` rows | the declared class → `runtime-js/fs-async-op-io-rounds`; `runtime-js/host-abort-signal-proxy-brand-check`; `runtime-js/host-abort-signal-default-reason-message`; `runtime-js/fs-write-data-argument-types`; `runtime-js/fs-read-argument-errors-not-node`; `runtime-js/fs-write-file-family-fd-target`; `runtime-js/fs-trailing-slash-and-empty-paths-not-node` |
 | 6 | `abort-intrinsics.cjs` | `INTRINSICS_DECLARED`: the runtime's `Promise.prototype.then` over a live `Function.prototype.call`, its `nextTick` pushing to a live array → `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
 | 7 | `abort-event-target.test.ts` «lifecycle» | — |
 | 8 | `bundle-public-names.test.ts`; `abort-cases.cjs` rows `… name/length` | — |
-| 9 | `abort-event-target.test.ts` `m7`/`m9`/`m10` | `runtime-js/stream-core-node-sources` (8c), `runtime-js/events-static-surface` |
+| 9 | `abort-event-target.test.ts` `m7`/`m9`/`m10` | `runtime-js/stream-core-node-sources` (8c); unit E's share landed (PR #482, ADR-0580) |
 | 10 | ADR-0579 §Cost | — |
 
 ## Context
 
 Unit 7 of goal `node-streams-as-in-node` (map), ADR-0575 §6; carries I3 of goal
 `isolate-guest-web-api` (on main; map «Delivered elsewhere») together with
-`runtime-js/events-static-surface` (`events.on`, the statics) and `runtime-js/signal-apis-as-node`
+unit E (`events.on`, the statics; PR #482, ADR-0580) and `runtime-js/signal-apis-as-node`
 (`timers/promises`) — manager's decision 2026-11-26: this unit is Node's classes, the globals, the
 bindings and what they close without changing rifty code on other hosts, plus `events.once`
 (io, every host) and the fs `signal` checks on top of #468.
@@ -62,7 +62,7 @@ Node. Node's globals are data properties before and after the first read (measur
   `finished(r, {signal}, cb)` (rifty's take no options) → 8c; `m10` was 0/3 (the same gap), now
   `TypeError` in row 1 (`pipeline` options) → 8c, `n/a` in row 2 (`events.getEventListeners`
   absent; with it rifty's stream gives `0`, Node `10000` — its weak `kWeakHandler` listeners, route B)
-  → `runtime-js/events-static-surface` + 8c, and an uncaught `cb is not a function` (rifty's
+  → unit E (PR #482) + 8c, and an uncaught `cb is not a function` (rifty's
   `finished` calls the options) → 8c. That Node's stream core runs over these classes in the
   isolate is 8a/8c's proof (route B), not a row here. Node: `m9` 5/5
   `ABORT_ERR`, `m10` `destroyed=true`, `10000`, `0`.
@@ -92,7 +92,7 @@ Node. Node's globals are data properties before and after the first read (measur
    `stopImmediatePropagation()` does not hide the abort), `events.once(emitter, name, {signal})`
    (Node's `lib/events.js` `once` on every host: aborted before / same tick / microtask / after the
    event / never, bad signal, no listener left — parity `events/once-signal`). `events.on`/statics
-   and `timers/promises` are pinned as today with their owners (`runtime-js/events-static-surface`,
+   and `timers/promises` are pinned as today with their owners (unit E, landed by PR #482,
    `runtime-js/signal-apis-as-node`). `child_process` signals: the module is a gap in the isolate
    (no row). → I3
 5a. On top of #468, every host: `validateAbortSignal` + Node's `checkAborted` in `fs.readFile`/
@@ -168,7 +168,7 @@ Node. Node's globals are data properties before and after the first read (measur
 - `util.inspect` of the classes (`inspect.custom`, compat ❌ `util.inspect.custom`,
   `runtime-js/util-surface-completions`).
 - `DOMException`'s shape (`distribution/isolate-guest-domexception-node-shape`).
-- `events.on`, `getEventListeners`, `get/setMaxListeners` (`runtime-js/events-static-surface`);
+- `events.on`, `getEventListeners`, `get/setMaxListeners` (unit E, PR #482, ADR-0580);
   `timers/promises` `signal` (`runtime-js/signal-apis-as-node`); an fs abort after the operation's
   first host turn (`runtime-js/fs-async-op-io-rounds`).
 - Browser hosts' `EventTarget` and `kResistStopPropagation` there

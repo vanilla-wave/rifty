@@ -22,6 +22,7 @@ import {
   type Writable,
   deferTask,
   deferTick,
+  retireEventEmitterListeners,
 } from '@riftydev/io';
 import {
   type ProcessHandle,
@@ -189,8 +190,8 @@ class ChildProcess extends EventEmitter {
       this.#releaseKeepalive();
       const parentEnded = readNodeProcessTerminal(this.ownerProcess) !== null;
       if (parentEnded) {
-        streams.stdout.removeAllListeners();
-        streams.stderr.removeAllListeners();
+        retireEventEmitterListeners(streams.stdout);
+        retireEventEmitterListeners(streams.stderr);
       }
       if (!streams.stdout._readableState.ended) streams.stdout.push(null);
       if (!streams.stderr._readableState.ended) streams.stderr.push(null);

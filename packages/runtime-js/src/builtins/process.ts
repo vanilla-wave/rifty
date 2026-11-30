@@ -487,19 +487,6 @@ export class NodeProcess extends EventEmitter {
     installProcessWarnings(this);
   }
 
-  // Silent in `@riftydev/io`; Node's emits `'removeListener'` per listener, so a still
-  // registered release hook drops one ref per removed `'message'` listener.
-  override removeAllListeners(event?: string | symbol): this {
-    const released =
-      (event === undefined || event === 'message') &&
-      this.listeners('removeListener').includes(this.#ipcReleaseHook)
-        ? this.listenerCount('message')
-        : 0;
-    super.removeAllListeners(event);
-    if (released > 0) this.#syncIpcKeepalive(this.#ipcMessageRefs - released);
-    return this;
-  }
-
   // Own instance-bound fields, not prototype methods: Node's detached
   // `const { exit } = process; exit(3)` / `import { kill }` still hit this process.
   // Node `exit()` (ADR-0445): an argument assigns `exitCode`, `'exit'` fires once,
@@ -824,6 +811,8 @@ export class NodeProcess extends EventEmitter {
     this.#disconnectIpc();
   }
 }
+// Node's constructor name (`[process]` in a MaxListeners warning, `process {` in inspect).
+Object.defineProperty(NodeProcess, 'name', { value: 'process', configurable: true });
 
 /** Apply an exact entry envelope's PTY metadata before that entry runs user code. */
 export function applyNodeProcessTerminalBootstrap(

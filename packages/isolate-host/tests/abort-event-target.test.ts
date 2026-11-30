@@ -53,10 +53,6 @@ const CASES_DECLARED: Declared = {
   'util.inspect(controller)': '"AbortController {}"',
   'util.inspect(signal)': '"AbortSignal {}"',
   'util.inspect(event)': '"Event {}"',
-  // rifty's `events` surface (every host): backlog runtime-js/events-static-surface.
-  'typeof events.on': '"undefined"',
-  'typeof events.getEventListeners': '"undefined"',
-  'typeof events.setMaxListeners': '"undefined"',
   // rifty's `timers/promises` rejects with the reason itself (every host):
   // backlog runtime-js/signal-apis-as-node.
   'timers/promises.setTimeout aborted': NOT_ABORT,

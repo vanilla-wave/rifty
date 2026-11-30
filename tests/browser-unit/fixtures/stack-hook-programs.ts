@@ -34,6 +34,10 @@ const NODE_ERROR_HELPERS = `const NODE_ERRORS = {
   signalTimeout: () => AbortSignal.timeout('x'),
   invalidThis: () => EventTarget.prototype.dispatchEvent.call({}, new Event('x')),
   illegalConstructor: () => new AbortSignal(),
+  // Node's own errors of the generated node:events (ADR-0580), over the realm's kIsNodeError.
+  eventsArgType: () => new (require('events'))().on('x', 1),
+  eventsRange: () => new (require('events'))().setMaxListeners(-1),
+  eventsUnhandled: () => new (require('events'))().emit('error', 'str'),
 };
 const buildNodeErrors = () => Object.entries(NODE_ERRORS).map(([k, fn]) => { try { fn(); return [k, null]; } catch (e) { return [k, e]; } });
 const readHeaders = (built) => built.map(([k, e]) => { if (e === null) return k + ':no throw'; try { return k + ':' + head(e.stack); } catch (x) { return k + ':THROW ' + x.message; } });

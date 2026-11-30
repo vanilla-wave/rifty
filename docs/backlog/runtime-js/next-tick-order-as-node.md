@@ -151,6 +151,9 @@ timer — Node exit 1 before either, rifty runs both, exit 1 (`runtime-js/node-e
   through a library: event emitters deferring an `'error'`, `queue-microtask`/`setImmediate`
   shims, test runners) and log or branch on what ran first;
 - code mixing `queueMicrotask` or an `await` continuation with a `nextTick` in one callback;
+- `node:events` with `captureRejections`: an async listener's rejection reaches `'error'` through a
+  `nextTick` its promise job queues (Node's `addCatch`): rifty `tick error:r m0 m1 m2 m3`, Node
+  `tick m0 m1 m2 m3 error:r` (unit E row `DECLARED_ROWS['capture-rejection-order']`, PR #482);
 - ES module entries (`process.nextTick` at top level runs before the module's promise jobs);
 - code that inspects `Promise.prototype.then` (its name, `toString`, own `prototype`, `new`,
   stack frames) or replaces `globalThis.queueMicrotask`;
