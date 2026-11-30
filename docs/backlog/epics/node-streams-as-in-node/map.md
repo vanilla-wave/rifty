@@ -8,8 +8,8 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 ## Items
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), E (PR #482).
-**Draft** — 4c, 5, P, 7, AL, 8a, 8b, 8c, 9r, 9w; each carries «Open findings (review round 4)»
+**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 8b (PR #496), E (PR #482).
+**Draft** — 4c, 5, P, 7, AL, 8a, 8c, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work.
 
 - **0** `runtime-js/node-streams-acceptance-carrier` — **done**: PR #467. The 10 `c-*` programs on the
@@ -94,8 +94,11 @@ Core, three adjacent PRs (ADR-0575 §7):
   - a CI differential «Node's bindings = rifty's» over the rows `results/ownership.txt` gives to the
     core. Rows of later owners stay pinned on their window's outcome (S7 open, see the unit). `zlib-diff`
     is not part of 8a: it is zlib unit 3's entry criterion, measured there after 8c.
-- **8b** `runtime-js/stream-core-consumer-guard-rows`: regression rows for internal consumers
-  and non-stream objects, green on today's core (§Regression risk).
+- **8b** ~~stream-core-consumer-guard-rows~~ **done** (PR #496; item file deleted; its rows' documentation, inventory and mutation
+  table: `docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md`): regression rows
+  for internal consumers and non-stream objects, green on today's core (§Regression risk): 28 consumers
+  from the code, 14 programs on four hosts (`packages/isolate-host/tests/stream-consumers.ts`), each
+  differing row pinned with its owner. What it leaves 8c: that item's «What 8b leaves this unit».
 - **8c** `runtime-js/stream-core-node-sources`:
   - wiring and consumer moves (`ServerResponse.write` → `false`; a stream shape `finished`
     accepts for `PortRegistrySocket`), and removal of `packages/io/src/streams`;

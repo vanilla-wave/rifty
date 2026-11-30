@@ -9,6 +9,8 @@ import type { ParityCase } from './types.ts';
 // take the runner's default 30 s deadline; measured at load ~58: ~15 s per child, start-up
 // included. Deadline arithmetic is `CaseDeadline`'s rows.
 const HANG_GUARD_MS = 180_000;
+// The six 5 s children of the green row plus a Worker start each (~15 s under load).
+const SLOW_CHILDREN_GUARD_MS = 300_000;
 
 function spawnCase(
   files: Readonly<Record<string, string>>,
@@ -153,7 +155,7 @@ describe('physical-worker case: children are the work, the drain is the parent',
     async () => {
       await expect(runInRifty(SLOW_CASE)).resolves.toBe('slept:0\n'.repeat(SLOW_CHILDREN));
     },
-    HANG_GUARD_MS,
+    SLOW_CHILDREN_GUARD_MS,
   );
 
   it(

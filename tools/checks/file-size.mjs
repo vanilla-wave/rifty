@@ -88,7 +88,6 @@ export const BASELINE = [
   { file: 'apps/playground/src/templates/socket-lab.ts', max: 968 },
   { file: 'packages/runtime-js/src/module-loader/resolver.ts', max: 953 },
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },
-  { file: 'tools/compat-matrix-generator/cli.js', max: 894 },
   { file: 'packages/ts-language-service/src/worker/protocol.ts', max: 890 },
   { file: 'packages/workbench/src/workers/workbench-project-vfs.ts', max: 875 },
   { file: 'packages/runtime-js/src/builtins/crypto.ts', max: 874 },

@@ -40,6 +40,17 @@ MaxListeners warning names its target by it (`[EventEmitter]`). rifty: `process.
 one name is Node's, and the objects are not Node's stream classes. Out of
 `events/emitter-constructor-names` (the other emitters' names are pinned there).
 
+Unit 8b discovery (2026-11-29, programs `g-process-stdio.cjs`, `g-process-stderr-pipeline.cjs` in
+`packages/isolate-host/tests/fixtures/streams-scenario/`): on every host `process.stdout`/`stderr`/`stdin`
+are not `Stream`s (`isWritable` null, `Readable.from`/`compose` refuse them, `writableEnded`
+undefined); `pipeline(src, process.stderr, cb)` throws `TypeError: dst.end is not a function` from
+inside the pipeline (an uncaught error; in-process it ends the run). `addAbortSignal` + abort on one calls `stream.destroy`, which does not exist: a `TypeError` out of
+the abort listener (Node destroys stdin, un-destroys the others after `ABORT_ERR`); `compose(o)` refuses it. Owner of those 8b pins: this item.
+On Workbench with a file stdout (`node prog > out`, `tests/browser-unit/file-stdout.spec.ts` «unit 8b:
+pipeline into file stdout, then a write»): `pipeline(src, process.stdout, cb)` ends it
+(`writableEnded=true`; Node `false`), and a later `process.stdout.write('after\n', cb)` calls back with
+no error while the bytes never reach the file — a silent loss (Node writes `after`).
+
 ## Next
 
 Owner runtime-js; trigger: a claimed program calling `process.stdout.end()` or
