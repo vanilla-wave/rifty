@@ -37,6 +37,7 @@ export const CONSUMERS: readonly Consumer[] = [
   consumer('g-child-stdio', 'child stdio, exec, execSync, inherit (C1–C4, C16–C20)'),
   consumer('g-worker-stdio', 'Worker stdio (C5)', 'worker-env', { workers: 4 }),
   consumer('g-gzip', 'zlib.Gzip with its own destroy() (C7)'),
+  consumer('g-gzip-alone', 'a Gzip pipeline with nothing else holding the loop (C7)'),
   consumer('g-http', 'http req/res/sockets/ClientRequest, request body pump (C8–C11, C23)', 'http'),
   consumer('g-http-abort', 'addAbortSignal on the http objects (C8–C10)', 'http'),
   consumer('g-http-upgrade', 'upgrade sockets (C12)', 'http'),
@@ -74,8 +75,9 @@ export interface ConsumerPin<O extends RowsOutcome = RowsOutcome> {
 /** Text as keyed lines (`<key> => <value>`, or `<prefix>raw: <line>`); a repeated key gets ` #n`. */
 function keyedLines(text: string, prefix: string, into: Map<string, string>): void {
   const order: string[] = [];
-  for (const line of text.split('\n')) {
-    if (line === '') continue;
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop(); // the last line's own terminator
+  for (const line of lines) {
     const at = line.indexOf(' => ');
     const base = at === -1 ? `${prefix}raw: ${line}` : `${prefix}${line.slice(0, at)}`;
     let key = base;
@@ -113,6 +115,15 @@ export function differingRows(node: RowsOutcome, rifty: RowsOutcome): string[] {
   const b = rowsOf(rifty);
   return [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k)).sort();
 }
+
+/**
+ * Node's side of a row whose `count <n>` depends on the machine (how much the kernel's socket buffers took);
+ * the row checks the band itself. rifty's own count stays exact in its pin.
+ */
+export const maskCounts = <O extends RowsOutcome>(o: O): O => ({
+  ...o,
+  stdout: o.stdout.replace(/\bcount \d+/g, 'count ~'),
+});
 
 /** Node's pinned outcome of `id` for the host's stdin (`stream-consumer-pins.ts`). */
 export const nodePin = (id: string, stdin: 'pipe' | 'ignore'): RowsOutcome | undefined =>

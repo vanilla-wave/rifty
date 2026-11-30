@@ -21,8 +21,8 @@ row «child.stdin.destroy() before a write»): the child is
   `exit null SIGTERM`).
 
 - rifty on Workbench (kernel-Worker child, `kernel/worker-stdin-writer.ts`): the same — the child
-  never ends (`TIMEOUT`, then `exit null SIGTERM`). SDK (no-COI stdin, `no-coi-child-process.ts:50`):
-  the row's pin in unit 8b.
+  never ends (`TIMEOUT`, then `exit null SIGTERM`). SDK (no-COI stdin, `no-coi-child-process.ts:50`): the same — `TIMEOUT`,
+  then `exit null SIGTERM`, `close null SIGTERM`.
 
 Each stdin `Writable` signals the child only from `final` (`end()`); `destroy()` skips `final`, so the
 EOF (`#ended`/`'end'`, `stdin:eof`) is never sent.

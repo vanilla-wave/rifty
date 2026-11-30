@@ -231,9 +231,9 @@ const matrices = [
       ],
       ['`util.promisify(zlib.gzip)`', '✅', 'Standard `(err, Buffer)` callback convention'],
       [
-        '`createGzip()` stream with nothing else pending (in-process)',
+        "`createGzip()` stream with nothing else pending (the parity runner's in-process host)",
         '⚠️',
-        "The `CompressionStream` work holds no event-loop ref: in the in-process embedding the run ends before the pipeline's output (data loss); Workbench and SDK complete — backlog `runtime-js/zlib-gzip-stream-lost-output-at-exit`; row `g-gzip` «alone in the loop» (unit 8b)",
+        "The `CompressionStream` work holds no event-loop ref: on that harness host the run can end before the pipeline's output (44 of 50 runs; data loss); Workbench and SDK complete — backlog `runtime-js/zlib-gzip-stream-lost-output-at-exit`; program `g-gzip-alone` (unit 8b)",
       ],
       [
         'String / Buffer / TypedArray / ArrayBuffer input',

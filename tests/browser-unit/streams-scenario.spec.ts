@@ -3,6 +3,7 @@ import { CONSUMER_PINS } from '../../packages/isolate-host/tests/stream-consumer
 import {
   CONSUMERS,
   differingRows,
+  maskCounts,
   nodePin,
 } from '../../packages/isolate-host/tests/stream-consumers.ts';
 import {
@@ -534,7 +535,7 @@ test.describe('unit 8b consumer rows vs Node (COI Workbench)', () => {
     test(`${p.id} ${p.title}`, async ({ page }) => {
       test.setTimeout(300_000);
       // The runner spawns the program with stdin `ignore`: so does the oracle.
-      const node = pinOf(await inNode(p, [], 'ignore'));
+      const node = maskCounts(pinOf(await inNode(p, [], 'ignore')));
       const rifty = pinOf(await inWorkbench(page, p, []), browserMasks(root));
       expect(node, "Node's side").toEqual(nodePin(p.id, 'ignore'));
       const pin = CONSUMER_PINS.workbench[p.id];

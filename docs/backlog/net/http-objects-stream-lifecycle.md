@@ -26,6 +26,7 @@ v24.16.0 against rifty, main `d57f31f18`, in-process (parity runner, seeded proc
 | `addAbortSignal` + abort on `req.socket` | `destroyed=true`, `ABORT_ERR`, `close` | uncaught `NotImplementedError` `http.IncomingMessage.socket.destroy` |
 | `addAbortSignal` + abort on `ClientRequest` | `ABORT_ERR`, `close`; server `req close` | `ABORT_ERR`, no `'close'`; server sees nothing |
 | upgrade: handshake + one frame through `Readable.pipe(socket)` | client gets the bytes, `'end'` | client gets no bytes, no `'end'` |
+| upgrade: client `socket.destroy(err)` after the handshake | client `error`, `close`; server `'end'` | client the same; server gets no `'end'` |
 | class chain | `instanceof Stream`, `isWritable` true | `EventEmitter`: `instanceof Stream` false, `isWritable` null |
 
 Other hosts: the rows' pins in unit 8b (isolate: `http` is loud, ADR-0557).

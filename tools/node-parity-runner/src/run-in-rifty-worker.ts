@@ -1,5 +1,5 @@
-import { parentPort, workerData } from 'node:worker_threads';
-import { RUN_STDOUT, runInRiftyInCurrentRealm } from './run-in-rifty.ts';
+import { type MessagePort, parentPort, workerData } from 'node:worker_threads';
+import { runInRiftyInCurrentRealm } from './run-in-rifty.ts';
 import type {
   NodeCliEvalBootstrapFault,
   NodeCliEvalPreEntryFault,
@@ -7,6 +7,7 @@ import type {
   NodeCliEvalVfsProbe,
   PhysicalStdioDeliveryFault,
 } from './run-in-rifty.ts';
+import { tapWorkerStdout } from './run-stdout.ts';
 import type { ParityCase } from './types.ts';
 
 interface WorkerRequest {
@@ -17,21 +18,19 @@ interface WorkerRequest {
   readonly nodeCliEvalBootstrapFault?: NodeCliEvalBootstrapFault;
   readonly nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault;
   readonly physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault;
+  readonly stdoutPort?: MessagePort;
 }
 
 function serializeError(error: unknown): {
   name: string;
   message: string;
   stack?: string;
-  stdout?: string;
 } {
   if (error instanceof Error) {
-    const stdout = (error as { [RUN_STDOUT]?: unknown })[RUN_STDOUT];
     return {
       name: error.name,
       message: error.message,
       ...(error.stack === undefined ? {} : { stack: error.stack }),
-      ...(typeof stdout === 'string' ? { stdout } : {}),
     };
   }
   return { name: 'Error', message: String(error) };
@@ -39,6 +38,7 @@ function serializeError(error: unknown): {
 
 if (parentPort === null) throw new Error('rifty parity Worker has no parent port');
 const request = workerData as WorkerRequest;
+tapWorkerStdout(request.stdoutPort);
 
 try {
   const stdout = await runInRiftyInCurrentRealm(request.testCase, {

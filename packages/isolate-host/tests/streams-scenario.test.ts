@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { inSandboxWritten } from './package-closure.ts';
 import { CONSUMER_PINS } from './stream-consumer-pins.ts';
-import { CONSUMERS, differingRows, nodePin } from './stream-consumers.ts';
+import { CONSUMERS, differingRows, maskCounts, nodePin } from './stream-consumers.ts';
 import {
   CARRIER,
   type Program,
@@ -187,7 +187,7 @@ describe('node-streams goal scenario vs Node (isolate host)', () => {
 describe('unit 8b consumer rows vs Node (isolate host)', () => {
   for (const p of CONSUMERS) {
     it(`${p.id} ${p.title}`, { timeout: 240_000 }, async () => {
-      const node = pinOf(await inNode(p));
+      const node = maskCounts(pinOf(await inNode(p)));
       const rifty = pinOf(await inIsolate(p));
       expect(node, "Node's side").toEqual(nodePin(p.id, 'pipe'));
       const pin = CONSUMER_PINS.isolate[p.id];

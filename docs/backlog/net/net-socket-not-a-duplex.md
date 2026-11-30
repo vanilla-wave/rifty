@@ -1,0 +1,27 @@
+---
+area: net
+status: draft
+title: net.Socket is not a stream.Duplex, and constructing one prints a deprecated-alias warning Node does not
+created: 2026-11-30
+why: code that checks `instanceof stream.Duplex`, pipes a `net.Socket` through Node's stream functions, or reads a program's stderr gets rifty's EventEmitter and an extra line
+sources: [docs/backlog/runtime-js/stream-core-consumer-guard-rows.md]
+code: [packages/net/src/net.ts]
+---
+
+## Context
+
+Found by unit 8b's consumer rows (`g-class-chain.cjs` rows «net.Socket», `g-net-server.cjs` row
+«new net.Socket()»), against live Node v24.16.0:
+
+- Node: `net.Socket.prototype instanceof stream.Duplex` true, `new net.Socket()` true, `isReadable`/
+  `isWritable` true; stderr empty.
+- rifty (Workbench, SDK): `HttpFramedSocket` is an `EventEmitter`: `instanceof stream.Duplex` false,
+  `isReadable`/`isWritable` null; construction prints `[rifty/net] net.Socket is a deprecated alias …`
+  on stderr.
+
+Compat: no `node:net` row. Dedup: `net-framed-socket-sync-data-write-dropped` (a connection's reply,
+chunk type, `destroy(err)`), `net/http-objects-stream-lifecycle` (http sockets).
+
+## Next
+
+Owner net; trigger: a guest that tests or pipes a `net.Socket` as a stream. RED first: the 8b rows.

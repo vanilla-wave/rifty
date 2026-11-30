@@ -10,11 +10,13 @@ import { CONSUMER_PINS } from '../../../../packages/isolate-host/tests/stream-co
 import {
   CONSUMERS,
   differingRows,
+  maskCounts,
   nodePin,
 } from '../../../../packages/isolate-host/tests/stream-consumers.ts';
 import { inNode } from '../../../../packages/isolate-host/tests/streams-scenario.ts';
 import { pinOf } from '../../../../packages/isolate-host/tests/zlib-scenario.ts';
-import { RUN_STDOUT, runInRifty } from '../../src/run-in-rifty.ts';
+import { runInRifty } from '../../src/run-in-rifty.ts';
+import { withRunStdout } from '../../src/run-stdout.ts';
 import type { ParityCase } from '../../src/types.ts';
 
 const PROGRAMS = new URL(
@@ -23,25 +25,36 @@ const PROGRAMS = new URL(
 );
 
 /**
- * Written, not run here yet (`it.skip` below): every program waits for the parity runner's long-running mark (branch
- * `t3/parity-drain-cap-reds`, manager 2026-11-29); then marked, unskipped, green unchanged. Their
- * rows run on the other three hosts meanwhile. Today's 1 s post-entry drain cap times the program's
- * own timed work: `g-child-stdio`, `g-http`, `g-net-server` end on it in 50/50 runs (rows of about
- * 2 s in Node, plus rifty's pinned TIMEOUT rows); `g-worker-stdio` (`worker-env`, 4 physical Workers)
- * in 5/50 on the 10 s cap; the others end near 1 s (rows, their 500 ms tail) and on it under load
- * (load average 5–6, this branch's mutant runs).
+ * Not run in-process; their rows run on the other three hosts. Three need more than the runner's 1 s
+ * drain cap, and an in-realm case has no declared bound above it (toolchain-build draft: «an in-realm
+ * parity case that needs more than the 1 s drain cap has no declared bound»): what makes them slow is
+ * rifty waiting out its own TIMEOUT rows for events Node delivers at once — product gaps with the
+ * owners named here, not limits of the runner. `g-gzip-alone`'s outcome races.
  */
+const SKIPPED: Readonly<Record<string, string>> = {
+  'g-child-stdio':
+    'C1 rows wait 10 s each for a same-realm child (runtime-js/child-stdin-destroy-no-eof, runtime-js/child-lifecycle-gaps)',
+  'g-http': 'rows wait 3 s each for lifecycle events (net/http-objects-stream-lifecycle)',
+  'g-gzip-alone':
+    'the run races the compressed bytes: 44 of 50 runs lost them, 5 ended mid-row, 1 completed (runtime-js/zlib-gzip-stream-lost-output-at-exit)',
+  'g-net-server':
+    'rows wait 3 s each for a reply that never comes (net/net-framed-socket-sync-data-write-dropped)',
+};
 
 /**
- * A failed run (its drain cap, or a host-level throw the seeded process does not route to the
- * program's `'uncaughtException'`): what it printed, then the failure's first line.
+ * What the run printed, then, when it failed (a throw its process does not route to the program's
+ * `'uncaughtException'`), the failure's first line.
  */
 async function inRifty(c: ParityCase): Promise<string> {
+  const printed: Uint8Array[] = [];
   try {
-    return await runInRifty(c, { caseTimeoutMs: 180_000 });
+    return await withRunStdout(
+      (bytes) => printed.push(bytes),
+      () => runInRifty(c),
+    );
   } catch (e) {
-    const printed = (e as { [RUN_STDOUT]?: string })[RUN_STDOUT] ?? '';
-    return `${printed}runner rejected => ${String((e as Error).message).split('\n')[0]}\n`;
+    const first = e instanceof Error ? e.message.split('\n')[0] : String(e);
+    return `${Buffer.concat(printed).toString('utf8')}runner rejected => ${first}\n`;
   }
 }
 
@@ -62,8 +75,8 @@ describe('unit 8b consumer rows vs Node (in-process)', () => {
   for (const p of CONSUMERS) {
     const kind = p.kind;
     if (kind === null) continue;
-    // Skipped until the long-running mark (above).
-    it.skip(`${p.id} ${p.title}`, { timeout: 300_000 }, async () => {
+    const test = SKIPPED[p.id] === undefined ? it : it.skip;
+    test(`${p.id} ${p.title}`, { timeout: 60_000 }, async () => {
       const c: ParityCase = {
         kind,
         cwd: '/app',
@@ -71,7 +84,7 @@ describe('unit 8b consumer rows vs Node (in-process)', () => {
         ...(p.workers === undefined ? {} : { expectedPhysicalWorkers: p.workers }),
         code: readFileSync(new URL(`${p.id}.cjs`, PROGRAMS), 'utf8'),
       };
-      const oracle = pinOf(await inNode(p));
+      const oracle = maskCounts(pinOf(await inNode(p)));
       expect(oracle, "Node's side").toEqual(nodePin(p.id, 'pipe'));
       const node = { stdout: oracle.stdout };
       const rifty = { stdout: await inRifty(c) };

@@ -2,6 +2,7 @@ import { CONSUMER_PINS } from '../../packages/isolate-host/tests/stream-consumer
 import {
   CONSUMERS,
   differingRows,
+  maskCounts,
   nodePin,
 } from '../../packages/isolate-host/tests/stream-consumers.ts';
 import {
@@ -733,7 +734,7 @@ test.describe('unit 8b consumer rows vs Node (no-COI SDK)', () => {
       test.setTimeout(300_000);
       // With its service worker, as the SDK runs: the no-COI child route needs it (C3).
       const rifty = await inSdk(page, p, [], true);
-      const oracle = pinOf(await inNode(p));
+      const oracle = maskCounts(pinOf(await inNode(p)));
       expect(oracle, "Node's side").toEqual(nodePin(p.id, 'pipe'));
       // A run that exits as Node's does: the SDK's own report of it (pinned, not copied from rifty).
       const node = { ...oracle, ...sdkExited(oracle.output) };

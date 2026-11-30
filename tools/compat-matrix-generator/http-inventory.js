@@ -104,6 +104,11 @@ export const httpMatrix = {
       '⚠️',
       "Hand-written `EventEmitter`s: a server `res` gets no `'close'` when the client aborts, `ClientRequest.destroy()` emits no `'close'`, a GET `req` nobody reads never ends, `addAbortSignal` on `res` throws `TypeError` and on `req.socket` `NotImplementedError`, an upgrade socket delivers no raw bytes or `'end'`; not `instanceof Stream` — backlog `net/http-objects-stream-lifecycle`; rows `g-http*` (unit 8b)",
     ],
+    [
+      'How far a sender runs ahead of a paused reader',
+      '⚠️',
+      'A source piped into an unread response or request stops after 8 chunks of 16 KiB here; in Node after however much the kernel socket buffers take (168–350 of 1000 seen on Linux). Every byte still arrives in order — program `g-http` (unit 8b)',
+    ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],
   ],

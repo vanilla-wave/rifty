@@ -51,6 +51,7 @@ added C17–C27. Hosts: IP in-process (parity runner), ISO isolate guest, WB Wor
 | C25 | WHATWG streams (`Response.body`, `Blob.stream()`, `stream/web`: the host's globals) under `pipeline`/`finished`/`fromWeb`/`toWeb` | `stream-web.ts:1-40` | IP, WB, SDK (Chromium's there); ISO loud (`web-shim.ts:399-427`) |
 | C26 | `net.Server` connection socket `HttpFramedSocket` (`EventEmitter`), driven by an in-program `http.get` to its port | `net/net.ts:36,99,160-205` | IP, WB, SDK |
 | C27 | `net.Socket` constructible (`HttpFramedSocket`) | `net/net.ts:99` | IP, WB, SDK |
+| C28 | a Node `Readable` as a Fetch body (`Response`, `Request`; Fetch asks `stream.isDisturbed`) | `runtime-js/builtins/fetch/platform.ts:6` | IP, WB, SDK; ISO loud |
 
 Host launchers (rifty's run, and the oracle's with the same stdin):
 
@@ -65,7 +66,13 @@ Not rows here, with the reason: io-internal `compose`/`Readable.from`/`Duplex.fr
 itself: parity `cases/stream`, 8a's differential); fs streams (9r/9w, carrier `c-*`, `m4`, `m5`,
 `w1`); `Console` (`console.ts:110`, `write` only; parity `console/*`); `tty.ReadStream`/`WriteStream`
 (loud constructors); C21's Workbench products (dev server, LSP) beyond the C2 rows: their e2e lanes;
-C22 beyond the C8 client rows: git e2e; `from-web-options` on the renamed Workbench consumer bundle:
+C22 beyond the C8 client rows: git e2e; a stream other than `process.stdout` in a
+stdio slot (C18; by code reading rifty accepts a stream without an fd where Node rejects it, and its same-realm
+route drops stdin: owner `runtime-js/child-process-stdio-stream-slot`); C19's release on a pipe's `'close'`/`'finish'`/`'end'`
+(mutant: the listeners removed, `child-pipe-no-release`, survives on WB): `ChildProcess#releaseKeepalive`
+disposes the same reference at `'close'` (code reading), so no row was found that shows the listeners, and a
+reference nobody disposes would show only as a program that never exits; one attempt made, «child.unref()
+with stdout open» (unref'd deadline), which guards the other half (a read handle that holds the loop); `from-web-options` on the renamed Workbench consumer bundle:
 8c's (map 8c, ADR-0575 §1) — here it runs on the browser hosts' dev builds (C25).
 
 Route B measured (`route-b-s5-consumers.txt`): `finished(req.socket)` throws `ERR_INVALID_ARG_TYPE`
@@ -101,21 +108,25 @@ Mechanism — the carrier's (PR #467), not a new harness:
 
 1. Programs `g-*.cjs` in `packages/isolate-host/tests/fixtures/streams-scenario/` (their shared
    `row()` text in the fixtures README), listed in `stream-consumers.ts` with the parity-runner kind
-   each takes in-process. A row prints `<row>: <sub> => <values>` lines when its terminal event fires,
-   one line per declared sub in declared order, values of one sub in event order; subs never span
-   two event sources whose order Node does not fix (server vs client, stdout vs stderr vs `'exit'`); a
-   row ends when each of its sources reached its terminal event. Its own deadline, one one-shot timer
-   (3 s; a child's or a Worker's 10 s; named longer ones where Node itself needs it under load: stdin
-   `'end'` 10 s, two children in turn 30 s, a 16 MB read 20 s), prints `<row>: TIMEOUT => <ms> ms, nothing for <subs>` — which
-   callback never came — and runs its cleanup (kill the child, close the socket), so a hang is a named
-   red. What a row records after its line, a
-   process warning and an uncaught error print one line each (`late: <row>: <sub>`, `warning: <name>`,
-   `uncaught: <code>`), sorted, 500 ms after the last row, then `tail => done`; anything later prints
-   `after tail: …` at once (ISO/WB/SDK until `'exit'`; IP's seeded process emits no `'exit'`). The
-   programs install `process.on('uncaughtException')`, so an uncaught error is a row and later rows
-   run; a crash is then an exit before `tail` (`exit before tail`) or, on IP, a host-level throw the
-   seeded process does not route to the program. Errors print by `code` (no ports, paths). The
-   `row()` text is one block, identical in every program, checked against the fixtures README. → I1, I7
+   each takes in-process. `row(name, subs, ends, run)`: the row prints one `<row>: <sub> => <values>` line
+   per declared sub, in declared order, when every terminal event named in `ends` arrived; values of one
+   sub keep event order and record a chunk's type as it arrived; subs never span two event sources whose
+   order Node does not fix (server vs client, stdout vs stderr vs `'exit'`). Its own deadline, one one-shot
+   timer (3 s; a child's or a Worker's 10 s; named longer ones where Node itself needs it under load: stdin
+   `'end'` 10 s, two children in turn 30 s, a 16 MB read 20 s), prints `<row>: TIMEOUT => <ms> ms, no
+   <ends that did not arrive>` and runs its cleanup (kill the child, close the socket), so a hang is a
+   named red. What a row records after its line, a process warning and an uncaught error print one line
+   each (`late: <row>: <sub>`, `warning: <name>`, `uncaught: <error>`) 250 ms after the last row, sorted by
+   what they are about (one source keeps its own order), then `tail => done`; a program that ends first
+   prints them before `exit before tail`, so a loud host's error is in its pin (the isolate's `http`/`net`:
+   `uncaught: NotImplementedError isolate-host.http.createServer`). Anything later prints `after tail: …`
+   at once (ISO/WB/SDK until `'exit'`; IP's seeded process emits no `'exit'`). The programs install
+   `process.on('uncaughtException')`, so an uncaught error is a row and later rows run; a crash is then
+   an exit before `tail` or, on IP, a host-level throw the seeded process does not route to the program.
+   Errors print by `code`, else by rifty's feature, else by name and message (no ports, paths). The
+   `row()` text is one block, identical in every program, checked against the fixtures README. A row whose
+   count depends on the machine (how much the kernel's socket buffers took in Node) prints it as `count <n>`:
+   Node's side masks it (`maskCounts`), rifty's pin keeps its own number. → I1, I7
 2. Per host, per program: Node's whole outcome equals its pin (Node's side asserted); rifty's whole
    outcome equals Node's, or the host's pin; and the keys where rifty and Node differ equal the pin's
    owned keys exactly. Keys (`rowsOf`, `stream-consumers.ts`): each stdout row, their `order`; each
@@ -127,15 +138,19 @@ Mechanism — the carrier's (PR #467), not a new harness:
    stderr, written files (`browserMasks` on WB/SDK). One oracle, the carrier's `inNode`, with each
    host's stdin (§Context, host launchers).
    Node's pins are per stdin configuration (`CONSUMER_NODE`, `CONSUMER_NODE_STDIN_IGNORE`). → I1, I7
-3. Hosts: IP `tools/node-parity-runner/cases/stream/consumer-guards.test.ts` (every program written,
-   pinned and skipped there until the runner's long-running mark lands — branch
-   `t3/parity-drain-cap-reds`, manager 2026-11-29: today's 1 s post-entry drain cap times a program's
-   own timed work, 50/50 for three programs, under load for the rest; then marked long-running,
-   unskipped, green unchanged); ISO
+3. Hosts: IP `tools/node-parity-runner/cases/stream/consumer-guards.test.ts` — stdout only, under the
+   runner's default bounds (a 1 s post-entry drain cap for in-realm kinds): pinned there are `g-gzip`,
+   `g-process-stdio`, `g-process-stderr-pipeline`, `g-class-chain`, `g-http-upgrade`, `g-http-abort`,
+   `g-web-streams`, `g-worker-stdio` (one outcome in 50 of 50 runs each). Not pinned, with the reason
+   beside the skip: `g-child-stdio`, `g-http`, `g-net-server` — slow because rifty waits out its own
+   TIMEOUT rows (10 s / 3 s for events Node delivers at once: product gaps with owners, not a runner
+   limit; an in-realm case that needs more than the 1 s cap has no declared bound, toolchain-build
+   draft) — and `g-gzip-alone`, whose outcome races in-process (item 16). C1's same-realm `node` child
+   has in-process rows only, so it is guarded by none of these programs today. ISO
    `packages/isolate-host/tests/streams-scenario.test.ts`; WB/SDK the carrier specs
    `tests/{browser-unit,no-coi}/streams-scenario.spec.ts`; C6 rows in
    `tests/browser-unit/file-stdout.spec.ts` (its witness file, its oracle with a real redirected fd).
-   Every program runs on every host (a host gap prints its loud throw: pinned). → I8
+   Every program runs on ISO, WB and SDK (a host gap prints its loud throw: pinned). → I8
 
 Rows (each consumer: a normal completion and an error/destroy path; each non-stream object: what
 Node's `pipe`/`pipeline`/`finished`/`addAbortSignal`/`Readable.from`/`compose` do with Node's object
@@ -147,44 +162,54 @@ Node's `pipe`/`pipeline`/`finished`/`addAbortSignal`/`Readable.from`/`compose` d
    exit/close codes; `stdin.destroyed` and a write after close; `child.stdout.destroy(err)` mid-run
    (the child waits on stdin, so no EPIPE); `child.stdin.destroy()` before a write (the child's
    codes); a failed spawn's ended `stdout`; a missing command (C1 on WB/SDK); `readline` over
-   `child.stdout`; `exec` success and a failing child (`error.code`, its stderr); `stdio: 'inherit'`
-   output landing in the parent's stdout; `execSync` success and a failing child's stderr in the
-   thrown error (C20); `kill -USR2 <own pid>` (C1's normal path on every host). → I1, I7
+   `child.stdout`; `child.stdout.setEncoding` (chunk types); `exec` success, a failing child (`error.code`,
+   its stderr) and `maxBuffer` (C17: the error's code, the kept prefix); `stdio: 'inherit'` output landing
+   in the parent's stdout; `process.stdout` in a stdio slot (C18); a child unref'd with its stdout open
+   (C19); `execSync` success and a failing child's stderr in the thrown error (C20); `kill -USR2 <own pid>`
+   (C1's normal path on every host). → I1, I7
 5. `g-worker-stdio` (C5; IP `worker-env`): default pipe into `process.stdout`; `stdout: true` with
    `pipeline(worker.stdout, sink)` and `finished(worker.stderr)`; `worker.stdout.destroy()` mid-run
    then `terminate()`; a worker that throws (`'error'`, its stdout `'end'`). → I1, I7
 6. `g-gzip` (C7): `pipeline(src, createGzip(), sink)` callback, events, the compressed bytes' sha256
    and the `zlib.gunzip` round trip (`createGunzip` is loud); `gz.destroy(err)` after a write; a failing
-   source in `pipeline`; `finished(gz)`; `write()` return values with no reader (backpressure); last,
-   a Gzip `pipeline` with nothing else holding the loop completes before exit. → I1, I6, I7
+   source in `pipeline`; `finished(gz)`; `write()` return values with no reader (backpressure); chunk types.
+   `g-gzip-alone`: a Gzip `pipeline` with nothing else holding the loop completes before exit (its own
+   program: in-process the outcome races, item 16). → I1, I6, I7
 7. `g-http` (C8–C11, C23): per object (server `req`, `req.socket`, `res`, `ClientRequest`, client `res`,
    client `res.socket`) its class chain and `isReadable`/`isWritable`, then `finished(o)`'s callback
    (arguments, after which event), `addAbortSignal` + abort (`destroyed`, `'error'` code, what the peer
    sees), `Readable.from(o)`/`compose(o)` (values read, or the throw); `pipeline(src, res)` (callback,
    body; its order against the response is measured and pinned only if Node holds it); `Readable.pipe(res)`;
-   `pipeline(req, sink)` of a POST body, small and 1 MiB through a slow sink (C23); `pipeline(src,
+   `pipeline(req, sink)` of a POST body, small and 16 MiB in 1000 chunks through a sink that holds its
+   first chunk for 300 ms (C23: how many chunks the sender produced meanwhile, how much the sink holds,
+   then every byte by digest); `pipeline(src,
    ClientRequest)`; `pipeline(clientRes, sink)`; `ClientRequest.destroy(err)` before end; client
    `res.destroy()` mid-body (client side and server side separate subs); `new Readable().wrap(clientRes)`,
    `stream/consumers` `text(req)`, `for await` over the client `res` (`Duplex.from(o)` is `compose(o)`
    of one stream); a source of 1000 chunks piped into an unread response reads between 1 and 2× Node's
    (348 on this Linux runner, 29/30: Node fills the loopback socket buffers first; the s5 setup's 56–96
-   differs) — `1<=reads<=700` — then the client reads every byte and the `'end'`. `addAbortSignal` rows
+   differs) — `1<=reads<=700`, rifty's own count exact in its pin — then the client reads every byte and the
+   `'end'` (digest against the source). `addAbortSignal` rows
    are their own program, `g-http-abort` (an abort listener's throw ends the IP run). → I3, I7
 8. `g-http-upgrade` (C12): both sockets' chain; `finished(serverSocket)` callback; a handshake and a
    frame through `Readable.pipe(socket)` (bytes and `'end'` the client gets); `socket.destroy(err)`
-   (each side's events). → I7
+   (each side's events), the client socket's own `destroy(err)`. → I7
 9. `g-net-server` (C26, C27): the connection socket's chain; request bytes through `'data'`; a reply
    with `end(data)`; `finished(sock)`; `sock.destroy(err)` (what the client gets); `new net.Socket()`. → I7
-10. `g-process-stdio` (C13, C14, C16): each process stream's chain, `finished`/`addAbortSignal`/
-    `Readable.from`/`compose` outcomes; `Readable.pipe(process.stdout)` (listeners released, not
-    ended); `finished(process.stdin)` after `'end'`; `readline` over a `Readable`. `g-process-stderr-
+10. `g-process-stdio` (C13, C14, C16): each process stream's chain; `finished(stdout|stderr)` — how many
+    callbacks while open, and what its 'finish' event makes of them; `compose(o)`; `addAbortSignal` + abort
+    (events, `destroyed`); `Readable.pipe(process.stdout)` (listeners released, not ended);
+    `finished(process.stdin)` after `'end'`; `Readable.from(process.stdin)` values; `process.stdin`'s pull
+    APIs (`read`, `pipe`, `'readable'`, async iteration: what each returns or the loud throw); `readline`
+    over a `Readable`: lines (the last without `\n`), input listeners after `close`. `g-process-stderr-
     pipeline` (C13): `pipeline(src, process.stderr)` callback and `writableEnded` (rows on stdout). → I7
 11. `g-class-chain` (C15, C24, C27): `zlib.*` streams, `net.Socket`, `http.IncomingMessage`/
     `OutgoingMessage`/`ServerResponse`/`ClientRequest`, `crypto.Hash`/`Hmac`: prototype chain against
     `stream.*`, what constructing one does; `pipeline(src, createHash('sha256'))` digest. → I3
 12. `g-web-streams` (C25): `Readable.fromWeb(new Response(…).body)`, `Readable.fromWeb(blob.stream())`,
     `Readable.toWeb`, `Writable.fromWeb`, `pipeline(webReadable, sink)`, `finished(webReadable)`, a
-    reader error through `fromWeb`; and the parity case `stream/from-web-options` run as a program
+    reader error through `fromWeb`, a `Readable` as a Fetch body (`Response`/`Request` text, `isDisturbed`
+    before and after), `finished` on a Readable that errors, and chunk types; and the parity case `stream/from-web-options` run as a program
     (`g-from-web-options`, its source imported, not copied) on ISO/WB/SDK — on ISO both print the
     web-stream ceiling. → I7
 13. C6 (WB): rows in `tests/browser-unit/file-stdout.spec.ts` — `pipeline(src, process.stdout)`
@@ -196,15 +221,17 @@ Proof that rows guard:
 
 14. Every row has a mutant of today's code that turns it red, run on every host where the mutated
     code serves that row (a C2 mutant on WB, C3 on SDK, an io-core mutant on all four); the PR body
-    has the patch and the command per mutant and the rows it reddened per host. An unkillable row is
-    rewritten until a mutant kills it, never removed. IP's rows run (and their mutants run) once the
-    long-running mark unskips them; until then IP is not counted as a guarding host. → ADR-0575
+    has the patch and the command per mutant and the rows it reddened per host. The table is the gate: a
+    row no mutant kills is strengthened or deleted (its consumer moved to §Not rows here with the reason);
+    a mutant not killed stays in the table only behind a declared ceiling, with its owner. In-process the
+    rows that run there have mutants; the skipped programs' mutants run on the other three hosts. → ADR-0575
 15. Route B and the unmeasured objects → the row that goes red, by mutant (item 14): `finished(req.socket)`
     throwing → `g-http` `req.socket` `finished` row (callback → `threw ERR_INVALID_ARG_TYPE`); 2001 reads →
     `g-http` unread-response row (`1<=reads<=700 true` → `false`); the `pipeline(src, res)` callback after the
     response or with other arguments → its `g-http` row (pinned `args=1` until 8c); `ClientRequest`,
-    `ServerResponse`, `process.stdout`, upgrade/`net` sockets accepted but never finishing → their
-    `finished` rows (`TIMEOUT`); a listener leak would print a `warning:` key (no mutant run for it). → I7
+    `ServerResponse`, upgrade/`net` sockets accepted but never finishing → their `finished` rows
+    (`TIMEOUT`); `process.stdout`/`stderr` called back while open, or not on 'finish' → their `finished` rows;
+    a listener leak would print a `warning:` key (no mutant run for it). → I7
 16. Timing: each program's whole outcome is stable — rifty ≥ 50/50 per host; Node ≥ 299/300
     sequential and ≥ 299/300 at 16 in parallel, per stdin configuration, on Linux (CI's OS). A key
     below that in Node is a declared race on every host: its observed values and frequencies; Node's
@@ -214,9 +241,11 @@ Proof that rows guard:
 17. Every pin row has an owner: an existing item, or a finding filed through `rifty-to-backlog` in
     this PR (a revealed undeclared gap also gets its compat row: `http.md`, `zlib.md`, `process.md`;
     `crypto` has no matrix). → ADR-0575
-18. `runInRifty`'s failed run carries the stdout it printed (`RUN_STDOUT`, also out of the seeded
-    Worker), with its own test (`run-in-rifty-failed-stdout.test.ts`); the runner's drain cap is not
-    this unit's (the drain-cap PR's). → ADR-0575
+18. `runInRifty` hands its caller what the run printed as it is printed, whatever ends the run
+    (`withRunStdout`, `run-stdout.ts`, also out of the seeded Worker), so a failed run keeps its rows and no
+    thrown value is touched; own test `run-in-rifty-failed-stdout.test.ts` (a frozen Error, a primitive, a
+    throw from a timer and a microtask, an Error with its own `riftyStdout`, the drain cap). The runner's
+    bounds are not this unit's. → ADR-0575
 
 ## Reference contract
 
