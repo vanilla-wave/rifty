@@ -2,8 +2,8 @@
  * Declared (backlog runtime-js/fs-async-op-io-rounds): an abort that arrives after an fs
  * operation's first host turn — from an immediate or a sibling fs completion — is too late in rifty:
  * a write completes `ok` with its data, a caller's-fd read delivers its bytes, a path read is
- * `ABORT_ERR` (its completion check). Node, whose open is its own round trip, stops there
- * (`ABORT_ERR`, the open alone) or has already finished; and, before its open, a write reads its
+ * `ABORT_ERR` (its completion check). Node, whose open is its own round trip, stops (`ABORT_ERR`, the
+ * open alone) or has already finished, by the context the call is made from (counts: that item); and, before its open, a write reads its
  * signal and a read takes its bytes (Node: after the open round trip, after its late reads).
  * Each row pins rifty's line (`rifty`, red when rounds are modelled) and asserts of Node only a
  * property that held in every measured run (`node`); where Node races, none.

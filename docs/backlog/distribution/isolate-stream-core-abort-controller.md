@@ -80,7 +80,8 @@ Node. Node's globals are data properties before and after the first read (measur
    `EISDIR` (non-writing flag) and a non-readable flag's `EBADF` wait for the check (after Node's
    open), any other store failure is reported as it is; a signal adds no store call (`fs-signal-vfs-calls.test.ts`). One function runs a submitted call's
    checks, then its operation — its turn's, or the process end's (`exit()`). A call without a signal
-   is main's, except, towards Node: a non-int32 number as a path and a caller's fd to a promise form
+   is main's (also under altered globals: `fs/no-signal-altered-globals`; the encoded read decodes the
+   store's own bytes, no copy: `fs-read-store-bytes.test.ts`), except, towards Node: a non-int32 number as a path and a caller's fd to a promise form
    are `ERR_INVALID_ARG_TYPE`; `promises.readFile(…, { encoding: 'buffer' })` of a directory, with
    `w`/`a` or of a missing file with a creating flag is `ERR_UNKNOWN_ENCODING` (stacks re-derived:
    `fs-no-signal-stacks`). Equal to Node: a bad
@@ -93,7 +94,7 @@ Node. Node's globals are data properties before and after the first read (measur
    class (owner `runtime-js/fs-async-op-io-rounds`): an abort after the operation's first host turn —
    an immediate, a timer, a sibling fs completion — is too late in rifty: the write completes `ok`
    with its data, a caller's-fd read delivers its bytes; Node, whose open is its own round trip, stops
-   there (`ABORT_ERR`, the open alone); a path read sharing such a signal is `ABORT_ERR` where Node's
+   when called from an fs completion and races from a timer or an immediate (counts: that item); a path read sharing such a signal is `ABORT_ERR` where Node's
    has finished `ok`; Node checks before each 512 KiB chunk and can stop mid-way, rifty performs the
    operation whole (a write and an fd read check a fixed number of times); a write reads its signal
    before its open; a read takes its bytes before Node's late reads; a store failure other than those

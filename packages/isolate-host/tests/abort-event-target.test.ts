@@ -26,6 +26,10 @@ import {
   hostSignalProxyNode,
 } from '../../../tools/node-parity-runner/cases/fs/host-signal-proxy-program.ts';
 import {
+  noSignalAlteredGlobals,
+  noSignalAlteredGlobalsNode,
+} from '../../../tools/node-parity-runner/cases/fs/no-signal-altered-globals-program.ts';
+import {
   NO_SIGNAL_STACKS_ISOLATE,
   NO_SIGNAL_STACKS_PROGRAM,
 } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
@@ -157,6 +161,13 @@ describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
   it('a Proxy over a real AbortSignal as signal', { timeout: 60_000 }, async () => {
     expect(inNode('proxy.cjs', hostSignalProxy.code).stdout).toBe(hostSignalProxyNode);
     expect((await runCode(hostSignalProxy.code)).stdout).toBe(hostSignalProxyNode);
+  });
+  // A call without a signal under globals a program altered (`no-signal-altered-globals-program.ts`).
+  it('fs calls without a signal under altered globals', { timeout: 60_000 }, async () => {
+    expect(inNode('altered.cjs', noSignalAlteredGlobals.code).stdout).toBe(
+      noSignalAlteredGlobalsNode,
+    );
+    expect((await runCode(noSignalAlteredGlobals.code)).stdout).toBe(noSignalAlteredGlobalsNode);
   });
   // A call without a signal is main's (`no-signal-stacks-program.ts`: its frames, name for name).
   it('fs calls without a signal fail with main stacks', { timeout: 60_000 }, async () => {

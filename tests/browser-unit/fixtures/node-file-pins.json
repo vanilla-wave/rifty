@@ -22,6 +22,7 @@
       "stderr": "NotImplementedError: Not implemented: child_process.spawn.service-worker (no-COI Node children require a controlling rifty Service Worker)\n    at noCoiChildTransport (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at openNoCoiChildRoute (<runtime>/packages/runtime-js/src/ipc/no-coi-child-transport.ts)\n    at spawnNoCoiChild (<runtime>/packages/runtime-js/src/ipc/no-coi-child-process.ts)\n    at spawn (<runtime>/packages/runtime-js/src/builtins/child_process.ts)\n    at Object.<anonymous> (<root>/main.js:2:15)\n    at compileCjsSource (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.value (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at Object.defaultJsExtension [as .js] (<runtime>/packages/runtime-js/src/module-loader/loader.ts)\n    at executeCjs (<runtime>/packages/runtime-js/src/module-loader/cjs.ts)\n    at <runtime>/packages/runtime-js/src/module-loader/loader.ts\n",
       "exitCode": null
     },
+    "fs-no-signal-altered-globals": "node",
     "fs-signal-host-proxy": {
       "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
       "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:8:19)\n",
@@ -673,6 +674,7 @@
     "events-once-signal": "node",
     "fs-file-signal": "node",
     "fs-signal-child-directory": "node",
+    "fs-no-signal-altered-globals": "node",
     "fs-signal-host-proxy": {
       "stdout": "promises.writeFile TypeError: Illegal invocation \"old\"\n",
       "stderr": "TypeError: Illegal invocation\n    at abortErrorOf (<runtime>/packages/runtime-js/src/builtins/fs-signal.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs-arguments.ts)\n    at Object.readFile (<runtime>/packages/runtime-js/src/builtins/fs.ts)\n    at r (<root>/main.js:8:47)\n    at new Promise (<anonymous>)\n    at eval (<root>/main.js:8:19)\n",

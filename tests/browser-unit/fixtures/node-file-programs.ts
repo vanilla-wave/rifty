@@ -18,8 +18,10 @@ import {
   hostSignalProxy,
   hostSignalProxyNode,
 } from '../../../tools/node-parity-runner/cases/fs/host-signal-proxy-program.ts';
+import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/fs/no-signal-altered-globals-program.ts';
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
+import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
@@ -314,15 +316,20 @@ console.log('done');
     argv: ['main.js'],
   },
   {
+    // A call without a signal is main's under globals a program altered.
+    name: 'fs-no-signal-altered-globals',
+    files: { 'main.js': noSignalAlteredGlobals.code },
+    argv: ['main.js'],
+  },
+  {
     // A directory read inside a spawned child (the child FS wire): `code` and `syscall`, without and
     // with an aborted signal — main's `syscall`, Node's outcome. The no-COI harness spawns no child
-    // (no controlling Service Worker): pinned to that gap there.
+    // (no controlling Service Worker): pinned to that gap there, run in `no-coi-child-processes.spec.ts`.
     name: 'fs-signal-child-directory',
     files: {
       'main.js':
         "const { spawn } = require('node:child_process');\nconst child = spawn('node', ['child.js'], { stdio: ['ignore', 'pipe', 'pipe'] });\nlet out = '';\nchild.stdout.setEncoding('utf8').on('data', (c) => { out += c; });\nchild.stderr.resume();\nchild.on('close', (code) => console.log(out.trim() + ' | exit ' + code));\n",
-      'child.js':
-        "const fs = require('node:fs');\nfs.mkdirSync('d', { recursive: true });\nconst show = (e) => (e ? e.code + ' ' + e.syscall : 'ok');\nfs.readFile('d', (e) => {\n  const ac = new AbortController();\n  fs.readFile('d', { signal: ac.signal }, (e2) => {\n    fs.promises.readFile('d').then(() => 'ok', show).then((p) => console.log('child: ' + show(e) + ' | aborted ' + show(e2) + ' | promise ' + p));\n  });\n  ac.abort();\n});\n",
+      'child.js': signalChildDirectory,
     },
     argv: ['main.js'],
   },
