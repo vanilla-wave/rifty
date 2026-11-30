@@ -33,7 +33,7 @@ const STREAM_CORE =
 const LABEL =
   "rifty's Node error has no `[ERR_X]` label in its report (backlog/runtime-js/node-error-code-label)";
 const COPIED =
-  "the reason of a rejection is isolated-vm's copy (its class, props and symbol lost), and the copy reads `message` / `stack` through a Proxy's traps (backlog/distribution/isolate-host-rejection-reason-copy); `trapped` in an 'exit' listener is worse than main, declared";
+  "the reason of a rejection is isolated-vm's copy (its class, props and symbol lost), and the copy reads `message` / `stack` through a Proxy's traps (backlog/distribution/isolate-host-rejection-reason-copy); `trapped` / `accessor` / `classGetter` / `messageToString` in an 'exit' listener are worse than main, declared";
 const FORGED =
   "an exit-shaped value a guest throws is taken for rifty's exit signal, as on main (backlog/runtime-js/forgeable-process-exit-brand)";
 const READ =
@@ -53,7 +53,7 @@ function owner(key: string): string | undefined {
   if (place.startsWith('thrown:') && action.startsWith('forged')) return FORGED;
   if (place === 'thrown:exitExplicit' && action.endsWith(':listeners')) return LISTENER_TWICE;
   if (place.startsWith('thrown:')) return READ;
-  if (place.startsWith('stream:')) return STREAM_CORE;
+  if (/^(stream|finished):/.test(place)) return STREAM_CORE;
   if (action === 'null-net-stubs:lookupEmpty') return NO_NAME;
   if (action === 'null-net-stubs:lookupUncaught' || action === 'util:callbackifyNullUncaught')
     return LABEL;

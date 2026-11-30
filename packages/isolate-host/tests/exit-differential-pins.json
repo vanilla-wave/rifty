@@ -3915,241 +3915,73 @@
     },
     "main": "same"
   },
-  "stream:exit:resumed/push [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/push [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumed/pushTwice [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/pushTwice [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumed/end [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/end [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumed/pushEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/pushEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/resume [e]": {
-    "observed": {
-      "stdout": "RESUME\nd a\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumed/resumePush [e]": {
-    "observed": {
-      "stdout": "RESUME\nd a\nd x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
   "stream:cleared:resumed/resumePushEnd [e]": {
     "observed": {
-      "stdout": "RESUME\nd a\nd x\nEND\n",
+      "stdout": "RESUME\nRESUME\nd a\nd x\nEND\n",
       "stderr": "",
       "exitCode": 3
     },
     "main": "differs"
-  },
-  "stream:exit:resumed/pausePush [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/pausePush [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumed/data [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/data [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumed/dataPush [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/dataPush [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumed/dataEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/dataEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumed/readable [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumed/readable [e]": {
-    "observed": {
-      "stdout": "R2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumed/readableEnd [e]": {
-    "observed": {
-      "stdout": "R2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
   },
   "stream:cleared:resumed/readableEnd [e]": {
     "observed": {
-      "stdout": "R2\n",
+      "stdout": "RESUME\nR2\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:exit:resumed/read [e]": {
     "observed": {
-      "stdout": "read a\n",
+      "stdout": "RESUME\nread a\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:cleared:resumed/read [e]": {
     "observed": {
-      "stdout": "read a\n",
+      "stdout": "RESUME\nread a\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:exit:resumed/pushRead [e]": {
     "observed": {
-      "stdout": "read ax\n",
+      "stdout": "RESUME\nread ax\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:cleared:resumed/pushRead [e]": {
     "observed": {
-      "stdout": "read ax\n",
+      "stdout": "RESUME\nread ax\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:exit:resumed/unshift [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 1
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:cleared:resumed/unshift [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 1
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:exit:resumed/next [e]": {
     "observed": {
-      "stdout": "n false a\n",
+      "stdout": "RESUME\nn false a\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4157,7 +3989,7 @@
   },
   "stream:cleared:resumed/next [e]": {
     "observed": {
-      "stdout": "n false a\n",
+      "stdout": "RESUME\nn false a\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4165,7 +3997,7 @@
   },
   "stream:exit:resumed/pushNext [e]": {
     "observed": {
-      "stdout": "n false ax\n",
+      "stdout": "RESUME\nn false ax\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4173,7 +4005,7 @@
   },
   "stream:cleared:resumed/pushNext [e]": {
     "observed": {
-      "stdout": "n false ax\n",
+      "stdout": "RESUME\nn false ax\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4181,7 +4013,7 @@
   },
   "stream:exit:resumed/nextPushNext [e]": {
     "observed": {
-      "stdout": "n1 false a\nn2 false x\n",
+      "stdout": "RESUME\nn1 false a\nn2 false x\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4189,151 +4021,39 @@
   },
   "stream:cleared:resumed/nextPushNext [e]": {
     "observed": {
-      "stdout": "n1 false a\nn2 false x\n",
+      "stdout": "RESUME\nn1 false a\nn2 false x\n",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
-  },
-  "stream:exit:resumed/pipe [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
   },
   "stream:cleared:resumed/pipe [e]": {
     "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumed/destroy [e]": {
-    "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
-  },
-  "stream:cleared:resumed/destroy [e]": {
-    "observed": {
-      "stdout": "CLOSE\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
   },
   "stream:cleared:resumed/resumeEnd [e]": {
     "observed": {
-      "stdout": "RESUME\nd a\nEND\n",
+      "stdout": "RESUME\nRESUME\nd a\nEND\n",
       "stderr": "",
       "exitCode": 3
     },
     "main": "differs"
-  },
-  "stream:exit:resumeListener/push [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumeListener/push [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/pushTwice [e]": {
-    "observed": {
-      "stdout": "d x\nd y\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumeListener/pushTwice [e]": {
-    "observed": {
-      "stdout": "d x\nd y\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/end [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
   },
   "stream:cleared:resumeListener/end [e]": {
     "observed": {
-      "stdout": "END\n",
+      "stdout": "RESUME\nEND\n",
       "stderr": "",
       "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/pushEnd [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
     },
     "main": "differs"
   },
   "stream:cleared:resumeListener/pushEnd [e]": {
     "observed": {
-      "stdout": "d x\nEND\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/resume [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumeListener/resume [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumeListener/resumePush [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumeListener/resumePush [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/resumePushEnd [e]": {
-    "observed": {
-      "stdout": "d x\n",
+      "stdout": "RESUME\nd x\nEND\n",
       "stderr": "",
       "exitCode": 3
     },
@@ -4341,247 +4061,47 @@
   },
   "stream:cleared:resumeListener/resumePushEnd [e]": {
     "observed": {
-      "stdout": "d x\nEND\n",
+      "stdout": "RESUME\nd x\nEND\n",
       "stderr": "",
       "exitCode": 3
     },
     "main": "differs"
-  },
-  "stream:exit:resumeListener/pausePush [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumeListener/pausePush [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumeListener/data [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumeListener/data [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumeListener/dataPush [e]": {
-    "observed": {
-      "stdout": "d x\nD2 x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumeListener/dataPush [e]": {
-    "observed": {
-      "stdout": "d x\nD2 x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/dataEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
   },
   "stream:cleared:resumeListener/dataEnd [e]": {
     "observed": {
-      "stdout": "END\n",
+      "stdout": "RESUME\nEND\n",
       "stderr": "",
       "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/readable [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumeListener/readable [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumeListener/readableEnd [e]": {
-    "observed": {
-      "stdout": "R2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumeListener/readableEnd [e]": {
-    "observed": {
-      "stdout": "R2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/read [e]": {
-    "observed": {
-      "stdout": "read null\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumeListener/read [e]": {
-    "observed": {
-      "stdout": "read null\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumeListener/pushRead [e]": {
-    "observed": {
-      "stdout": "d x\nread null\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumeListener/pushRead [e]": {
-    "observed": {
-      "stdout": "d x\nread null\n",
-      "stderr": "",
-      "exitCode": 3
     },
     "main": "differs"
   },
   "stream:exit:resumeListener/unshift [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 1
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:cleared:resumeListener/unshift [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 1
-    },
-    "main": "same"
-  },
-  "stream:exit:resumeListener/next [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:cleared:resumeListener/next [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumeListener/pushNext [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumeListener/pushNext [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/nextPushNext [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
     },
     "main": "differs"
   },
   "stream:cleared:resumeListener/nextPushNext [e]": {
     "observed": {
-      "stdout": "d x\n",
+      "stdout": "RESUME\nd x\n",
       "stderr": "",
       "exitCode": 3
     },
     "main": "differs"
-  },
-  "stream:exit:resumeListener/pipe [e]": {
-    "observed": {
-      "stdout": "d x\nW2 x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumeListener/pipe [e]": {
-    "observed": {
-      "stdout": "d x\nW2 x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:exit:resumeListener/destroy [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "stream:cleared:resumeListener/destroy [e]": {
-    "observed": {
-      "stdout": "CLOSE\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:exit:resumeListener/resumeEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
   },
   "stream:cleared:resumeListener/resumeEnd [e]": {
     "observed": {
-      "stdout": "END\n",
+      "stdout": "RESUME\nEND\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -4667,105 +4187,25 @@
     },
     "main": "differs"
   },
-  "stream:explicit:resumed/push [e]": {
+  "stream:explicit:resumed/read [e]": {
     "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/pushTwice [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/end [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/pushEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/pausePush [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/data [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/dataPush [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/dataEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/readable [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/readableEnd [e]": {
-    "observed": {
-      "stdout": "R2\n",
+      "stdout": "RESUME\nread a\n",
       "stderr": "",
       "exitCode": 0
     },
     "main": "differs"
   },
-  "stream:explicit:resumed/read [e]": {
-    "observed": {
-      "stdout": "read a\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
   "stream:explicit:resumed/pushRead [e]": {
     "observed": {
-      "stdout": "read ax\n",
+      "stdout": "RESUME\nread ax\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:explicit:resumed/unshift [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 0
     },
@@ -4773,219 +4213,35 @@
   },
   "stream:explicit:resumed/next [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:explicit:resumed/pushNext [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "",
       "exitCode": 0
     },
-    "main": "same"
+    "main": "differs"
   },
   "stream:explicit:resumed/nextPushNext [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "",
       "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/pipe [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumed/destroy [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/push [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:explicit:resumeListener/pushTwice [e]": {
-    "observed": {
-      "stdout": "d x\nd y\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:explicit:resumeListener/end [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/pushEnd [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:explicit:resumeListener/resume [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/resumePush [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:explicit:resumeListener/resumePushEnd [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:explicit:resumeListener/pausePush [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/data [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/dataPush [e]": {
-    "observed": {
-      "stdout": "d x\nD2 x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:explicit:resumeListener/dataEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/readable [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/readableEnd [e]": {
-    "observed": {
-      "stdout": "R2\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "stream:explicit:resumeListener/read [e]": {
-    "observed": {
-      "stdout": "read null\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/pushRead [e]": {
-    "observed": {
-      "stdout": "d x\nread null\n",
-      "stderr": "",
-      "exitCode": 3
     },
     "main": "differs"
   },
   "stream:explicit:resumeListener/unshift [e]": {
     "observed": {
-      "stdout": "",
+      "stdout": "RESUME\n",
       "stderr": "TypeError: r.unshift is not a function",
       "exitCode": 0
     },
     "main": "differs"
-  },
-  "stream:explicit:resumeListener/next [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/pushNext [e]": {
-    "observed": {
-      "stdout": "d x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:explicit:resumeListener/nextPushNext [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/pipe [e]": {
-    "observed": {
-      "stdout": "d x\nW2 x\n",
-      "stderr": "",
-      "exitCode": 3
-    },
-    "main": "differs"
-  },
-  "stream:explicit:resumeListener/destroy [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
-  },
-  "stream:explicit:resumeListener/resumeEnd [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "same"
   },
   "late:throws/tick:throw:0 [file]": {
     "observed": {
@@ -6053,6 +5309,57 @@
     },
     "main": "differs"
   },
+  "thrown:exitExplicit/accessor:listeners [e]": {
+    "observed": {
+      "stdout": "UE object\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:exitExplicit/accessor:listeners [file]": {
+    "observed": {
+      "stdout": "UE object\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:exitExplicit/classGetter:listeners [e]": {
+    "observed": {
+      "stdout": "UE object\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:exitExplicit/classGetter:listeners [file]": {
+    "observed": {
+      "stdout": "UE object\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:exitExplicit/messageToString:listeners [e]": {
+    "observed": {
+      "stdout": "UE object\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:exitExplicit/messageToString:listeners [file]": {
+    "observed": {
+      "stdout": "UE object\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
   "thrown:exitExplicit/error:listeners [e]": {
     "observed": {
       "stdout": "UE object\n",
@@ -6206,6 +5513,108 @@
     },
     "main": "same"
   },
+  "thrown:reject/accessor:none [e]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "thrown:reject/accessor:none [file]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:reject/accessor:listeners [e]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 5
+    },
+    "main": "same"
+  },
+  "thrown:reject/accessor:listeners [file]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 5,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:reject/classGetter:none [e]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "thrown:reject/classGetter:none [file]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:reject/classGetter:listeners [e]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 6
+    },
+    "main": "same"
+  },
+  "thrown:reject/classGetter:listeners [file]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 6,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:reject/messageToString:none [e]": {
+    "observed": {
+      "stdout": "str\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "thrown:reject/messageToString:none [file]": {
+    "observed": {
+      "stdout": "str\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:reject/messageToString:listeners [e]": {
+    "observed": {
+      "stdout": "str\nUR object\n",
+      "stderr": "",
+      "exitCode": 2
+    },
+    "main": "same"
+  },
+  "thrown:reject/messageToString:listeners [file]": {
+    "observed": {
+      "stdout": "str\nUR object\n",
+      "stderr": "",
+      "exitCode": 2,
+      "files": {}
+    },
+    "main": "same"
+  },
   "thrown:exitReject/symbol:none [e]": {
     "observed": {
       "stdout": "",
@@ -6338,6 +5747,108 @@
       "stdout": "",
       "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
       "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/accessor:none [e]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 5
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/accessor:none [file]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 5,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/accessor:listeners [e]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 5
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/accessor:listeners [file]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 5,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/classGetter:none [e]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 6
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/classGetter:none [file]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 6,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/classGetter:listeners [e]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 6
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/classGetter:listeners [file]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 6,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/messageToString:none [e]": {
+    "observed": {
+      "stdout": "str\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 2
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/messageToString:none [file]": {
+    "observed": {
+      "stdout": "str\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 2,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/messageToString:listeners [e]": {
+    "observed": {
+      "stdout": "str\nUR object\n",
+      "stderr": "",
+      "exitCode": 2
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/messageToString:listeners [file]": {
+    "observed": {
+      "stdout": "str\nUR object\n",
+      "stderr": "",
+      "exitCode": 2,
       "files": {}
     },
     "main": "differs"
@@ -6477,6 +5988,975 @@
       "files": {}
     },
     "main": "differs"
+  },
+  "thrown:exitAwaitReject/accessor:none [e]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 5
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/accessor:none [file]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 5,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/accessor:listeners [e]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 5
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/accessor:listeners [file]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 5,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/classGetter:none [e]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 6
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/classGetter:none [file]": {
+    "observed": {
+      "stdout": "acc\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 6,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/classGetter:listeners [e]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 6
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/classGetter:listeners [file]": {
+    "observed": {
+      "stdout": "acc\nUR object\n",
+      "stderr": "",
+      "exitCode": 6,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/messageToString:none [e]": {
+    "observed": {
+      "stdout": "str\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 2
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/messageToString:none [file]": {
+    "observed": {
+      "stdout": "str\n",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 2,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/messageToString:listeners [e]": {
+    "observed": {
+      "stdout": "str\nUR object\n",
+      "stderr": "",
+      "exitCode": 2
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/messageToString:listeners [file]": {
+    "observed": {
+      "stdout": "str\nUR object\n",
+      "stderr": "",
+      "exitCode": 2,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:top/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:top/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:top/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:top/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:tick/forged:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:tick/forged:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:tick/forged:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "same"
+  },
+  "thrown:tick/forged:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:tick/forgedPlain:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:tick/forgedPlain:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:tick/forgedPlain:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "same"
+  },
+  "thrown:tick/forgedPlain:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:tick/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:tick/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:tick/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:tick/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:timer/forged:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:timer/forged:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:timer/forged:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "same"
+  },
+  "thrown:timer/forged:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:timer/forgedPlain:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:timer/forgedPlain:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:timer/forgedPlain:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "same"
+  },
+  "thrown:timer/forgedPlain:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:timer/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:timer/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:timer/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:timer/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:microtask/forged:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:microtask/forged:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:microtask/forged:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "same"
+  },
+  "thrown:microtask/forged:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:microtask/forgedPlain:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:microtask/forgedPlain:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:microtask/forgedPlain:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "same"
+  },
+  "thrown:microtask/forgedPlain:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:microtask/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:microtask/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:microtask/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:microtask/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:writeCallback/forged:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:writeCallback/forged:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:writeCallback/forged:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "same"
+  },
+  "thrown:writeCallback/forged:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:writeCallback/forgedPlain:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:writeCallback/forgedPlain:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:writeCallback/forgedPlain:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "same"
+  },
+  "thrown:writeCallback/forgedPlain:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:writeCallback/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:writeCallback/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:writeCallback/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 1
+    },
+    "main": "differs"
+  },
+  "thrown:writeCallback/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exit/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "differs"
+  },
+  "thrown:exit/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exit/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "differs"
+  },
+  "thrown:exit/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitMicrotask/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "thrown:exitMicrotask/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:exitMicrotask/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7
+    },
+    "main": "same"
+  },
+  "thrown:exitMicrotask/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:exitExplicit/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 0
+    },
+    "main": "differs"
+  },
+  "thrown:exitExplicit/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitExplicit/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked",
+      "exitCode": 0
+    },
+    "main": "differs"
+  },
+  "thrown:exitExplicit/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:reject/forgedPlain:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "thrown:reject/forgedPlain:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:reject/forgedPlain:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "thrown:reject/forgedPlain:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:reject/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "thrown:reject/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:reject/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1
+    },
+    "main": "same"
+  },
+  "thrown:reject/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 1,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "thrown:exitReject/forgedPlain:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 0
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/forgedPlain:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/forgedPlain:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 7
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/forgedPlain:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 0
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 7
+    },
+    "main": "differs"
+  },
+  "thrown:exitReject/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/forgedPlain:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 0
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/forgedPlain:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/forgedPlain:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 7
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/forgedPlain:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/revoked:preset0 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 0
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/revoked:preset0 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/revoked:preset7 [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 7
+    },
+    "main": "differs"
+  },
+  "thrown:exitAwaitReject/revoked:preset7 [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "Error: isolate-host: an unhandled rejection reason that cannot be copied out of the isolate",
+      "exitCode": 7,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "finished:sync:callback/number [e]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:sync:callback/number [file]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "finished:microtask:callback/number [e]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:microtask:callback/number [file]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "finished:await:callback/number [e]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:await:callback/number [file]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "finished:top:readable/close [e]": {
+    "observed": {
+      "stdout": "CB null\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:top:readable/close [file]": {
+    "observed": {
+      "stdout": "CB null\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "finished:top:writable/close [e]": {
+    "observed": {
+      "stdout": "CB null\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:top:writable/close [file]": {
+    "observed": {
+      "stdout": "CB null\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "finished:top:duplex/close [e]": {
+    "observed": {
+      "stdout": "CB null\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:top:duplex/close [file]": {
+    "observed": {
+      "stdout": "CB null\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "finished:top:callback/number [e]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "finished:top:callback/number [file]": {
+    "observed": {
+      "stdout": "returned\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
   },
   "poison:crash/arrayIterator [e]": {
     "observed": {

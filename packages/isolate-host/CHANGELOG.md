@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- PR #486 review round 8: the exit differential adds `attached`, `resumed`, `finished` and values in `thrown`: 6242 cell-lanes, 32 (isolated-vm's copy of a rejection reason running a guest's getter, declared) where `main` is Node's and this host is not.
 - PR #486 review round 7: the exit differential adds `thrown` (places × values), `exitThrow`, `'readable'` / `'resume'` stream states: 4858 cell-lanes, 8 (one shape: a Proxy rejection reason's trap, isolated-vm's copy) where `main` is Node's and this host is not, declared.
 - A rejection made in V8's async WebAssembly continuation is no longer lost to the young-generation GC V8 posts as a task (`exec`, 4 concurrent: 1.10 % of runs on `main`, 0 of 24 070 now): the worker runs with `--no-minor-gc-task`. A GC an allocation triggers may still take one (isolated-vm #589) (PR #486 round 6, `tests/rejection-gc-task.test.ts`).
 - PR #486 review round 6: the exit differential adds `site` (generated from `tools/checks/deferral-sites.mjs`: every gated site × argument class × place), `stream` (20 states × 21 actions, with and without a cleared `_exiting`) and `late` (a second error, `prepareStackTrace`): 3621 cell-lanes, 0 where `main` is Node's and head is not.

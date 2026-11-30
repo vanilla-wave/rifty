@@ -26,14 +26,16 @@ native: hand the guest a reference to the original reason (ReferenceHandle on
 patched native dependency (IRREVERSIBLE: ADR + guest-package adaptations
 inventory row). Rows `rejection-with-props-cause-subclass`,
 `rejection-fs-enoent` (`node-file-pins.json` isolate) move to `node` then.
-The copy also runs guest code (PR #486 round 7, 2026-11-30, linux-x64, Node v24.16.0, isolated-vm 7.0.2): `CopyThrownValue` reads the
-reason's `message` and `stack` with an ordinary `[[Get]]` (`external_copy.cc:236-291`), so a Proxy's `get` trap or an accessor runs in
-`TaskEpilogue`, after the task's microtasks and before the host's next call. `process.on('unhandledRejection', () => {});
-process.on('exit', () => Promise.reject(new Proxy({}, { get() { console.log('trap'); process.exitCode = 7 } })))`: Node 0, nothing printed;
-`main` 0, nothing printed (its status was out before the copy); here 7, `trap` twice (`main` the same at top level). The trap has no rifty
-frame and no microtask, and the status has to be read after the rejections, so nothing on this side can tell its `exitCode` write from a
-listener's; the only fix is the same native one. Exit differential cells `thrown:exitReject/trapped:*`, `thrown:exitAwaitReject/trapped:*`
-(8 cell-lanes: the only ones where `main` has a sink of Node's and this host does not).
+The copy also runs guest code (PR #486 rounds 7 and 8, 2026-11-30, linux-x64, Node v24.16.0, isolated-vm 7.0.2): `CopyThrownValue` reads the
+reason's `message` and `stack` with an ordinary `[[Get]]` and converts them with `ToString` (`external_copy.cc:236-291`), so a Proxy trap, an
+accessor, a class getter or a `message` object's `toString` runs in `TaskEpilogue`, after the task's microtasks and before the host's next call
+(`main` at top level too). With `process.on('unhandledRejection', () => {}); process.on('exit', () => Promise.reject(<reason>))` Node exits 0 and
+runs none of it, `main` exits 0 (its status was out before the copy), here the getter decides: `exitCode` 7 / 5 / 6 / 2 (Proxy, accessor, class
+getter, `toString`); `process.exit(5)` → 5; a microtask it queues runs, prints and its file stays in the sandbox (the next command reads it); a
+throw in one → 1 with the report; `while (true) {}` → `timeout` (in `runCode`; a sandbox run already was on `main`); allocating past the limit → `memory`.
+Reach as measured: the guest's own run; nothing across runs or on the host was found. A getter there has no rifty frame and no microtask, and the
+status has to be read after the rejections, so nothing on this side can tell its writes from a listener's; the only fix is the same native one.
+Exit differential: 32 cell-lanes, the only ones where `main` has a sink of Node's and this host does not.
 Owner: isolate-host (the isolated-vm boundary). Trigger: an agent report of
 a rejection report missing its props or `[cause]`, or the next isolated-vm
 upgrade or patch. The `UNCOPYABLE_REJECTION` branch (`child/main.ts:149`, `entry.ts:296`) looks

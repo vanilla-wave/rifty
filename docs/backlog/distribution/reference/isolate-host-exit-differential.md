@@ -64,6 +64,26 @@ The 8 (`thrown:exitReject/trapped:*`, `thrown:exitAwaitReject/trapped:*`) are is
 trap (`distribution/isolate-host-rejection-reason-copy`), declared. `main` = Node differs by 2 from the review's 2074 in round 6's cells: its
 `main` run lost two `settled` reports to V8's posted GC (`settled:held:compile/throws [file]`, `settled:bare:instantiate/asyncAwait [e]`); mine did not.
 
+**Round 8** added `attached:<exit>:<when>:<attached>/<act>` (14 ways a `'readable'` listener or an iterator got to a stream with a `'data'`
+consumer — `on`, `addListener`, `once`, `prependListener`, `prependOnceListener`, `EventEmitter.prototype.on`, removed before, a pipe, an
+iterator — × 9 acts × sync / microtask / `await` × natural / explicit exit), `resumed:*` (the `'resume'` event at exit, both lanes), `finished:*`
+(`stream.finished` with a callback, and what it refuses), three values and a preset `exitCode` in `thrown`. RED = `bef7c4eb6`:
+
+| family | cells | `main` = Node | RED head = Node | RED blocker cells | head = Node | blocker cells | pins |
+|---|---|---|---|---|---|---|---|
+| place × action, swap, task, settled, late, poison | 2346 | 1426 | 2035 | 0 | 2035 | 0 | 311 |
+| site | 500 | 207 | 489 | 0 | 489 | 0 | 11 |
+| stream | 1276 | 625 | 933 | 0 | 1026 | 0 | 250 |
+| attached | 840 | 572 | 703 | 68 | 840 | 0 | 0 |
+| resumed | 72 | 28 | 28 | 20 | 72 | 0 | 0 |
+| finished | 120 | 42 | 36 | 42 | 106 | 0 | 14 |
+| thrown | 968 | 383 | 661 | 56 | 689 | 32 | 279 |
+| exitThrow | 120 | 48 | 120 | 0 | 120 | 0 | 0 |
+| all | 6242 | 3331 | 5005 | 186 | 5377 | 32 | 865 |
+
+The 32 are isolated-vm's copy of a rejection's reason running a guest's getter at exit (`thrown:exitReject/*`, `thrown:exitAwaitReject/*` ×
+`trapped`, `accessor`, `classGetter`, `messageToString`; `distribution/isolate-host-rejection-reason-copy`), declared.
+
 **Summary (round 6):** per-sink blockers — a sink `main` has as Node and the build does not. RED = the same cells on the
 head before the round (`94457ab44`, before PR #482 was merged). `main` `1368f9c92` (with PR #482), head merged with it.
 
@@ -83,9 +103,9 @@ Before the round the guard saw nothing of this: on `cac356d64`, against `main` `
 `settled`, 1229 = Node and 531 per-sink blockers (395 `task`, 136 `poison / terminal`).
 
 Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
-`#<process>`), and a `task` cell repeats one API across 12 places. 814 cells differ from Node at head, each pinned exactly
-with an owner (`exit-differential.test.ts`); 713 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 149,
-`beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 343 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
+`#<process>`), and a `task` cell repeats one API across 12 places. 865 cells differ from Node at head, each pinned exactly
+with an owner (`exit-differential.test.ts`); 764 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 279,
+`beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 250, `finished:*` 14 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
 `read()` emits no `'data'`, no `'close'` after `'end'`, …).
 
 Earlier rounds: 452 cells `main` 266, head 350 (round 3); 632 cells `main` 364, head 512 (round 4) — 0 blockers each, inside
