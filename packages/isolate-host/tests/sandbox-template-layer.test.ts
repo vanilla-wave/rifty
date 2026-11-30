@@ -7,7 +7,7 @@
 import { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createSandbox, poolReruns, registerTemplate } from '../src/index.ts';
+import { type ExecResult, createSandbox, poolReruns, registerTemplate } from '../src/index.ts';
 import { registeredTemplate } from '../src/template.ts';
 import { childPids } from './support.ts';
 import { closeRegistry, libraryArtifact } from './template-artifact.ts';
@@ -62,6 +62,19 @@ const identity = (): Promise<{ id: string; version: string }> => {
   registered ??= libraryArtifact().then((a) => registerTemplate(a.archive));
   return registered;
 };
+/** A run that ended on its own with its state kept (`toMatchObject` misses an absent field). */
+const ran = (r: ExecResult): void =>
+  expect({
+    exitCode: r.exitCode,
+    refused: r.stateRefused,
+    ended: r.termination,
+    stderr: r.stderr,
+  }).toEqual({
+    exitCode: 0,
+    refused: undefined,
+    ended: undefined,
+    stderr: '',
+  });
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 
 describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
@@ -77,8 +90,7 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
         const b = await createSandbox({ template: id });
         await a.writeFile('/workspace/e.js', '');
         await b.writeFile('/workspace/e.js', "require('pdf-lib'); console.log('ok')");
-        for (const sb of [a, b, a, b])
-          expect(await sb.exec('e.js')).toMatchObject({ exitCode: 0, stateRefused: undefined });
+        for (const sb of [a, b, a, b]) ran(await sb.exec('e.js'));
         await Promise.all([a.destroy(), b.destroy()]);
         const requests = watch.workers.flatMap((w) => w.requests);
         const templates = requests.filter((r) => r.type === 'template');
@@ -105,7 +117,7 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
     try {
       const sb = await createSandbox({ template: id });
       await sb.writeFile('/workspace/e.js', "require('docx'); require('exceljs')");
-      for (let i = 0; i < 5; i++) expect(await sb.exec('e.js')).toMatchObject({ exitCode: 0 });
+      for (let i = 0; i < 5; i++) ran(await sb.exec('e.js'));
       await sb.destroy();
       // Every run on one worker (the warm one the last test left, or one new): no retire after
       // each run, so no cold compile per run (ADR-0572 §1).
@@ -132,7 +144,7 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
       await new Promise((r) => setTimeout(r, 800));
       for (const pid of [...workers, ...watch.workers.map((w) => w.child.pid as number)])
         process.kill(pid, 'SIGKILL');
-      expect(await run).toMatchObject({ exitCode: 0, stateRefused: undefined });
+      ran(await run);
       expect(poolReruns() - before).toBe(1);
       expect(new TextDecoder().decode(await sb.readFile('/workspace/done'))).toBe('y');
       // Its solo worker got the template before the run.
@@ -160,7 +172,7 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
       '/workspace/m.js',
       "const fs = require('fs'); fs.writeFileSync('/node_modules/exceljs/package.json', 'guest'); fs.rmSync('/node_modules/pptxgenjs', { recursive: true })",
     );
-    expect(await c.exec('m.js')).toMatchObject({ exitCode: 0, stateRefused: undefined });
+    ran(await c.exec('m.js'));
     const pkg = async (sb: (typeof sandboxes)[number], p: string) =>
       new TextDecoder().decode(await sb.readFile(p));
     expect(await pkg(a, '/node_modules/pdf-lib/package.json')).toBe('changed');

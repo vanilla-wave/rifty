@@ -95,24 +95,27 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
   that period, counted as each call joins. A does not fall while the worker stays
   busy.
 - B: 256 MiB, or, if more, what finished calls left resident when it went busy —
-  sampled while idle (once more after the last isolate is disposed), never above
-  the ceiling those calls ran under. A call's own request counts against its own
-  allowance. A request still arriving — a sandbox run's state, then its line —
+  sampled while idle, after the last isolate is disposed, never above
+  the ceiling those calls ran under. Every RSS read leaves out H: the bytes of the sandbox
+  templates the worker holds (each template it was sent, for its life; held by design, no
+  call's). A call's own request counts against its own
+  allowance. A request still arriving — a sandbox run's state or a template, then its line —
   counts against no call until it is whole: the worker holds it as the bytes read
-  (a state: copied into one buffer of its size as it arrives) and leaves exactly those
+  (a state, a template: copied into one buffer of its size as it arrives) and leaves exactly those
   out (it reads into one 64 KiB buffer of its own, so no read is kept beside them). Exception: memory a finished call took past its ceiling within its last 25 ms sample is charged to the next call (the base is clamped to that ceiling: a computable bound, manager decision 2026-11-29, over a window not reached in real time).
 
-B is above 256 MiB only on a worker that has retired (idle above 256 MiB, judged on
+B is above 256 MiB only on a worker that has retired (idle, its last isolate disposed, above 256 MiB + H, judged on
 the same RSS read): it takes no new call, runs the calls already placed on it (at
 most 4: placed before it read its retirement, their requests on their way) and then
 ends. So one worker's RSS stays below
 
-  256 MiB + 3 × (A + R) + Q + S
+  256 MiB + H + 3 × (A + R) + Q + S
 
+- H: the templates it holds (above), 0 without one: the four-library one is 84 MiB.
 - A: as above, for the busy period in which it retired, if it did.
 - R: 0, or for a retired worker the sum of `memoryLimitMb` of those up to 4 calls.
 - Q: the request it is receiving or parsing, not yet any call's: the bytes of a
-  sandbox run's state (held once, as read; the samples leave them out) and what its
+  sandbox run's state or a template (held once, as read; the samples leave them out) and what its
   line costs while it is parsed (a `runCode` line: its `code`; a sandbox run's: its
   `args`). That is a multiple of the line: its bytes, their join, the decoded text and
   the parsed request are alive at once, in one synchronous turn no sample sees.

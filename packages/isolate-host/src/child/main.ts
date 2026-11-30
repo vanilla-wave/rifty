@@ -264,6 +264,12 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       closeBridge();
       // Retire first (call 0, order-free): the consumer stops placing calls here
       // before this slot frees, however the bytes are split into chunks.
+      // A run that unwound is in no isolate callback: its isolate goes now, so the judgement
+      // below (and `leave`) reads what stays, not what is about to go (a template's copy).
+      if (state.unwound && !isolate.isDisposed) {
+        state.disposedHere = true;
+        isolate.dispose();
+      }
       const idle = [...live.values()].every((c) => c === state || c.reported);
       if (state.unwound && idle && ownRss() > RECYCLE_RSS_BYTES) retire();
       if (state.unwound) {
