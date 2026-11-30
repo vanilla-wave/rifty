@@ -209,7 +209,7 @@ export const SITES = [
     file: 'packages/io/src/streams/node-flowing.ts',
     site: 'resume_, updateReadableListening',
     node: 'process.nextTick; a listener’s way in and out decides, the flags are Node’s',
-    gates: 5,
+    gates: 6,
     family: 'stream',
   },
   {

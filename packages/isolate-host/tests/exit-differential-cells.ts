@@ -437,6 +437,7 @@ const ATTACHED: Readonly<Record<string, string>> = {
   pipePrepend:
     "r.pipe(new stream.Writable({ write(c, e, cb) { console.log('W', String(c)); process.exitCode = 4; cb() } })); r.prependListener('readable', f);",
   iterator: `const it = r[Symbol.asyncIterator](); it.next(); ${DATA}`,
+  iteratorRemoved: `const it = r[Symbol.asyncIterator](); it.next(); ${DATA} r.removeAllListeners('readable');`,
   iteratorIdle: `const it = r[Symbol.asyncIterator](); ${DATA}`,
   none: DATA,
 };

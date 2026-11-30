@@ -19,6 +19,8 @@ export interface NodeFlow {
   paused: boolean;
   /** Node's `resumeScheduled`. */
   scheduled: boolean;
+  /** Asked iterators whose own `'readable'` listener (Node's) is still there. */
+  iterators: number;
   /** Its tick emits `'resume'`; an explicit `resume()` of ours has not. */
   owed: boolean;
 }
@@ -31,11 +33,12 @@ export const nodeFlow = {
     flowing: null,
     paused: false,
     scheduled: false,
+    iterators: 0,
     owed: false,
   }),
 
   readableCount: (stream: Readable): number =>
-    stream.listenerCount('readable') + stream._readableState.iterators,
+    stream.listenerCount('readable') + stream._readableState.node.iterators,
 
   /** `Readable.prototype.resume`. */
   resume(stream: Readable): void {
@@ -71,9 +74,17 @@ export const nodeFlow = {
   /** An async iterator's first `next()`: `stream.on('readable', next)`. */
   iterates(stream: Readable): void {
     const { endEmitted, node } = stream._readableState;
+    node.iterators += 1;
     if (endEmitted || node.listening) return;
     node.listening = true;
     node.flowing = false;
+  },
+
+  /** The iterator ends: `stream.off('readable', next)`. */
+  iterated(stream: Readable): void {
+    const { node } = stream._readableState;
+    if (node.iterators > 0) node.iterators -= 1;
+    deferTick(() => nodeFlow.update(stream));
   },
 
   /** `updateReadableListening`, on a tick. */
@@ -109,8 +120,10 @@ export const nodeFlow = {
     }
     function removeAllListeners(this: Readable, ...events: [(string | symbol)?]): Readable {
       EventEmitter.prototype.removeAllListeners.apply(this, events);
-      if (events[0] === 'readable' || events[0] === undefined)
+      if (events[0] === 'readable' || events[0] === undefined) {
+        if (this._readableState !== undefined) this._readableState.node.iterators = 0;
         deferTick(() => nodeFlow.update(this));
+      }
       return this;
     }
     return { on, addListener: on, removeListener, off: removeListener, removeAllListeners };

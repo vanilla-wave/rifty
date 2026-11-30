@@ -67,8 +67,10 @@ export function createAsyncIterator(
   const cleanup = (): void => {
     if (cleanedUp) return;
     cleanedUp = true;
-    if (asked) state.iterators -= 1;
-    else if (attached) state.idleIterators -= 1;
+    if (asked) {
+      state.iterators -= 1;
+      nodeFlow.iterated(stream);
+    } else if (attached) state.idleIterators -= 1;
     stream.removeListener('data', onData);
     stream.removeListener('end', onEnd);
     stream.removeListener('error', onError);
