@@ -23,6 +23,10 @@ let netBuiltinsRegistered = false;
 export function registerNetBuiltins(): void {
   if (netBuiltinsRegistered) return;
   netBuiltinsRegistered = true;
+  // Node's `http.Server` name (`[Server]` in a MaxListeners warning; the export stays `HttpServer`).
+  // Here, not beside the class: a top-level statement there keeps the class — and node:events with
+  // it — in every bundle that imports net (the SDK document entry's io budget).
+  Object.defineProperty(BaseHttpServer, 'name', { value: 'Server', configurable: true });
 
   registerBuiltin('net', () => net);
   registerBuiltin('http', () => http);

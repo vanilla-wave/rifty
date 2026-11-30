@@ -60,3 +60,12 @@ Carried from the `util.format('%s')` dispatch unit (PR #449; its backlog file de
 ## Challenge
 
 challenge: 2026-11-24 — finding capture; no premise critic (README §Challenge)
+
+Tried and withdrawn, PR #482 (rounds 1–4): naming a value past `depth` by its constructor and printing a
+key-less one whole, as Node, in the public inspect. Telling key-less apart enumerates keys: on a Proxy
+`ownKeys`/`getOwnPropertyDescriptor` traps ran that Node and main do not run (a third-call throw reached
+`console.log`), a 16 MiB typed array ended the isolate run (`termination: memory`), and iterating a Map
+through primordials threw on `reactive(new Map())`. `<Revoked Proxy>` (`Array.isArray` throws for nothing
+else) went with it. `node:events`' emitter namer runs `getPrototypeOf` and one
+`getOwnPropertyDescriptor('constructor')` per level of a Proxy emitter (Node none): declared row
+`max-listeners-emitter-forms`.

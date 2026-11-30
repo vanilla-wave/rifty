@@ -1,0 +1,37 @@
+# 2026-11-29 head = t3/events-node-source 79ae0c870 (+ main d57f31f18), main = d57f31f18; Node v24.16.0
+esbuild 0.21.5 | head | vite 5.4 default [es2020,edge88,firefox78,chrome87,safari14] | build ok; SyntaxError: 'super' keyword unexpected here
+esbuild 0.21.5 | head | es2020 | build ok; SyntaxError: 'super' keyword unexpected here
+esbuild 0.21.5 | head | es2021 | build ok; SyntaxError: 'super' keyword unexpected here
+esbuild 0.21.5 | head | chrome87 | build ok; parses
+esbuild 0.21.5 | head | chrome90 | build ok; parses
+esbuild 0.21.5 | head | safari14 | build ok; parses
+esbuild 0.21.5 | head | safari16 | build ok; parses
+esbuild 0.21.5 | head | chrome108 | build ok; parses
+esbuild 0.21.5 | head | es2022 | build ok; parses
+esbuild 0.21.5 | main | vite 5.4 default [es2020,edge88,firefox78,chrome87,safari14] | build ok; parses
+esbuild 0.21.5 | main | es2020 | build ok; parses
+esbuild 0.21.5 | main | es2021 | build ok; parses
+esbuild 0.21.5 | main | chrome87 | build ok; parses
+esbuild 0.21.5 | main | chrome90 | build ok; parses
+esbuild 0.21.5 | main | safari14 | build ok; parses
+esbuild 0.21.5 | main | safari16 | build ok; parses
+esbuild 0.21.5 | main | chrome108 | build ok; parses
+esbuild 0.21.5 | main | es2022 | build ok; parses
+esbuild 0.28.0 | head | vite 5.4 default [es2020,edge88,firefox78,chrome87,safari14] | build fails: 56 errors {"Transforming destructuring to the configured target environment (\"…\", \"…\", \"…\", \"…\", \"…\") ":56}
+esbuild 0.28.0 | head | es2020 | build ok; SyntaxError: 'super' keyword unexpected here
+esbuild 0.28.0 | head | es2021 | build ok; SyntaxError: 'super' keyword unexpected here
+esbuild 0.28.0 | head | chrome87 | build ok; parses
+esbuild 0.28.0 | head | chrome90 | build ok; parses
+esbuild 0.28.0 | head | safari14 | build fails: 56 errors {"Transforming destructuring to the configured target environment (\"…\") is not supported yet":56}
+esbuild 0.28.0 | head | safari16 | build ok; parses
+esbuild 0.28.0 | head | chrome108 | build ok; parses
+esbuild 0.28.0 | head | es2022 | build ok; parses
+esbuild 0.28.0 | main | vite 5.4 default [es2020,edge88,firefox78,chrome87,safari14] | build fails: 15 errors {"Transforming destructuring to the configured target environment (\"…\", \"…\", \"…\", \"…\", \"…\") ":15}
+esbuild 0.28.0 | main | es2020 | build ok; parses
+esbuild 0.28.0 | main | es2021 | build ok; parses
+esbuild 0.28.0 | main | chrome87 | build ok; parses
+esbuild 0.28.0 | main | chrome90 | build ok; parses
+esbuild 0.28.0 | main | safari14 | build fails: 15 errors {"Transforming destructuring to the configured target environment (\"…\") is not supported yet":15}
+esbuild 0.28.0 | main | safari16 | build ok; parses
+esbuild 0.28.0 | main | chrome108 | build ok; parses
+esbuild 0.28.0 | main | es2022 | build ok; parses

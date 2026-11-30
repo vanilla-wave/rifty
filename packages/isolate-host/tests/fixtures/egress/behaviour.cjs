@@ -178,7 +178,7 @@ run('maxHeaderSize', () => http.maxHeaderSize);
 run('Agent.defaultMaxSockets', () => http.Agent.defaultMaxSockets);
 
 // Parity case 6: Agents.
-const EE_KEYS = new Set(['_events', '_eventsCount', '_maxListeners', '_listenersMap', '_warned']);
+const EE_KEYS = new Set(['_events', '_eventsCount', '_maxListeners']);
 const fields = (a) =>
   Object.keys(a)
     .filter((k) => !EE_KEYS.has(k))

@@ -1,4 +1,4 @@
-import { registerBuiltin, setEncodingNameFormat } from '@riftydev/io';
+import { bindNodeEventsUtil, registerBuiltin, setEncodingNameFormat } from '@riftydev/io';
 import assertModule, { strict as assertStrict } from './assert.ts';
 import bufferModule from './buffer.ts';
 import childProcessModule, { ensureExecSyncHandlerInstalled } from './child_process.ts';
@@ -19,7 +19,7 @@ import diagnosticsChannelModule from './diagnostics_channel.ts';
  * `builtins/module.ts`) and `src/index.ts`'s public re-exports continue to
  * use a single import path.
  */
-import { EventEmitter, addAbortListener, once as eventsOnce } from './events.ts';
+import { EventEmitter } from './events.ts';
 import fsModule, { promises as fsPromises } from './fs.ts';
 import { cluster, punycode, repl, sys, async_hooks, inspector, v8 } from './misc-stubs.ts';
 import moduleModule from './module.ts';
@@ -70,14 +70,12 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   // Node: `require('path/posix') === require('path').posix`. `path/win32` stays
   // unregistered: `path.win32` aliases posix (no Windows semantics).
   registerBuiltin('path/posix', () => pathModule.posix);
-  registerBuiltin('events', () => {
-    const exports = EventEmitter as unknown as Record<string, unknown>;
-    exports.EventEmitter = EventEmitter;
-    exports.once = eventsOnce;
-    exports.addAbortListener = addAbortListener;
-    return exports;
-  });
+  // Node's `lib/events.js` exports as they are (`@riftydev/io` events/).
+  registerBuiltin('events', () => EventEmitter as unknown as Record<string, unknown>);
   registerBuiltin('util', () => utilModule);
+  // Node's internal inspect, captured before guest code: a guest's `util.inspect = …` reaches no
+  // `node:events` message (MaxListeners warning, `ERR_UNHANDLED_ERROR`, `ERR_INVALID_ARG_TYPE`).
+  bindNodeEventsUtil(utilModule);
   // Captured, not read live: a guest's `util.format = …` must not reach ERR_UNKNOWN_ENCODING.
   setEncodingNameFormat((enc) => utilFormat('%s', enc));
   registerBuiltin('util/types', () => utilTypesModule);

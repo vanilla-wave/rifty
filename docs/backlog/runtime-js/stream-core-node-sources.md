@@ -86,10 +86,23 @@ listener counts. A `warning:` key (more than 10 listeners of one event) has no m
 Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); owner = this unit. They close when the unit is taken into work, by its own contract and review.
 
 - S1 (owner 7/8c): «isolate-строки: Node сам создаёт `AbortController` в `pipeline.js:195`, `duplexify.js:213`, `operators.js:252`, `:62`»; «правила isolate заданы по именам, а не из данных (S1: регулярка `/pipeline/` теряет m7 «async gen stage throws»; `w1` pipeline в isolate → `['9r']` вместо 7, 8c, 9r) — либо добавь колонку isolate маршрута B из продуктового прогона, либо запиши как известный предел». Round 4 recorded it as a known limit (`reference/ownership.mjs`).
-  Unit 7's share (PR #472): its isolate rows `m7`/`m9`/`m10` measured on rifty's current stream and pinned (`packages/isolate-host/tests/abort-event-target.test.ts`); `m9` 3/5 equal Node by unit 7; left to this unit (8c): `m7` 11/11, `m9`'s `pipeline`/`finished` options rows, `m10` rows 1 and 3 (row 2 with `runtime-js/events-static-surface`); the route-B isolate column and `w1` stay open here.
+  Unit 7's share (PR #472): its isolate rows `m7`/`m9`/`m10` measured on rifty's current stream and pinned (`packages/isolate-host/tests/abort-event-target.test.ts`); `m9` 3/5 equal Node by unit 7; left to this unit (8c): `m7` 11/11, `m9`'s `pipeline`/`finished` options rows, `m10` rows 1 and 3 (row 2: unit E's statics landed, ADR-0580); the route-B isolate column and `w1` stay open here.
 - S7 (owner 8c): «isolate-строки 8c in-process дифференциалом не прогнать; 8c не упоминает свои m9-строки».
 - B5 (owner 8c): «в окнах исход меняется на 6 строках (окно 8c: `c-unzip-stored`, `c-pipeline-asyncgen`, m4 `Readable.from(fs.ReadStream)`, `w1` `promises.pipeline`; …). Формула: «закреплены на исходе своего окна (колонка окна), изменения относительно сегодняшнего перечислены и объявлены»».
 
 ## Challenge
 
 challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge)
+
+2026-11-29, PR #482 (unit E, review round 2): the production Workbench's kernel-worker realm evaluates two
+bundles' `@riftydev/io` copies (host and program entry; root cause and owner
+`toolchain-build/worker-bundle-shared-runtime-dedup`), so node:events is two objects there. 8c on the
+browser hosts needs that item first (a realm-wide authority was tried and withdrawn: its three
+regressions are in that item).
+
+2026-11-30 (manager): `runtime-js/node-source-error-text-lost-without-stack-hook` (with no function in
+`Error.prepareStackTrace`, `console.log` and the fatal print lose these errors' text; measured on
+`node:events`, PR #482) is decided before this unit wires the core.
+
+2026-11-30 (from the absorbed `runtime-js/events-prototype-shape`): `require('stream').toString()` starts
+`function() {` (Node `function Stream(opts) {`; isolate, PR #482 head) — Node's file here gives it.

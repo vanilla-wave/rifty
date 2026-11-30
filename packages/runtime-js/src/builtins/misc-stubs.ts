@@ -56,6 +56,13 @@ export const async_hooks = {
     emitDestroy(): this {
       return this;
     }
+    // No async ids (sync-scope ceiling): loud, as Node's `EventEmitterAsyncResource` reads them.
+    asyncId(): never {
+      throw new NotImplementedError('async_hooks.AsyncResource.asyncId');
+    }
+    triggerAsyncId(): never {
+      throw new NotImplementedError('async_hooks.AsyncResource.triggerAsyncId');
+    }
   },
   /**
    * Continuation-local storage with **synchronous-scope fidelity**. `run` /

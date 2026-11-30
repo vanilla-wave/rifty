@@ -148,6 +148,30 @@ Fixed by PR #485 (the state is made at load): `cb abc` as Node. Rows: `tools/nod
 same row gave (`ioTurn` registering its end step before its turn existed) was a separate bug, fixed
 there: exit 0 as Node.
 
+**The keepalive state is created lazily from live globals** (`event-loop-keepalive.ts`
+`keepaliveState()`, first `ref()` or drain; PR #482 review rounds 1–2, 2026-11-29). On its first call
+it runs the live `Object.defineProperty(globalThis, KEEPALIVE_STATE, { value, … })` — a descriptor
+that inherits `Object.prototype` — and captures `hostSetTimeout = globalThis.setTimeout.bind(…)`
+from the live global (the `Function.prototype.bind` row above is the same site). Isolate `runCode`
+(`packages/isolate-host/dist`, `guest.js` at `f0d97ba8b`) vs `node -e` v24.16.0, a guest's
+`Object.defineProperty(Object.prototype, 'get', { value() {}, writable: true, configurable: true })`
+with no earlier timer:
+- `setTimeout(…)` under the pollution throws into the guest (`TypeError: Invalid property
+  descriptor. Cannot both specify accessors and a value or writable attribute`); Node schedules it;
+- so a timer scheduled while polluted prints nothing (Node `timer`);
+- a synchronous program that leaves the pollution in place at its end: exit 1, that `TypeError` as
+  the fatal report (Node exit 0) — the drain makes the state then; an `await`/`.then` callback that
+  removes the pollution is too late (exit 1), a `Promise.resolve().then` scheduled and the
+  pollution removed synchronously is fine (exit 0);
+- a `setTimeout` made after the state exists is unaffected (equal to Node);
+- `hostSetTimeout` is whatever `globalThis.setTimeout` is at first use: a guest wrapper installed
+  around the first `setTimeout` is called 3 times (Node 1) — the drain polls through it.
+The same capture order is #502's finding (draft `runtime-js/drain-tick-on-guest-visible-timer`, open
+branch `t3/parity-drain-cap-reds`): the drain tick polls through rifty's own ref-counted
+`setTimeout` when the state is first made after `installTimerGlobals()`. One kill condition for all
+three: the state made at realm install from captured intrinsics (a null-prototype descriptor, the
+host timer captured before guest code). Probes: `node-events-rows/object-prototype-polluted.cjs`
+keeps its polluted window synchronous because of it.
 2026-11-29 (PR #487 review round 3, N2): the same class for a guest's frozen
 `Error.prototype`: an error class that assigns `this.name = …` throws `Cannot
 assign to read only property 'name'` instead of being built. Fixed for
@@ -173,4 +197,19 @@ Its label too (PR #459 review S2): it normalizes the label it is given with the 
 `new TextDecoder('utf-16be').decode(Uint8Array.of(0, 0x41))` gives `'䄀'` (Node `'A'`); pinned in
 `packages/isolate-host/tests/text-decoder.test.ts` («intrinsics a guest replaces»). The guest's own
 single-byte path reads `%TypedArray%.from` captured at load (same test, equal to Node).
+
+`node:events`' paths in rifty's own code (PR #482, ADR-0580): the generated text and the four files of
+`pnpm check:primordials-only` (`events/bindings.ts`, `builtin-registry.ts`,
+`process-bootstrap-identity.ts`, `process-public.ts`) read intrinsics captured at
+load. What they call reads live; isolate `runCode` vs `node -e` v24.16.0, each replacement a throwing
+one, pinned in `packages/isolate-host/tests/node-events-suite.ts` `DECLARED_ROWS` (review round 3, S2;
+the class came back four rounds running, so no more point captures there):
+
+| program | Node | rifty | main |
+|---|---|---|---|
+| `new EventEmitterAsyncResource({ name }).emit('x')`, `Function.prototype.apply` replaced | `false` | throws (`AsyncResource#runInAsyncScope`, live `fn.apply`) | no such class |
+| the listener past the limit, `Array.prototype.push` replaced | warns | `on()` throws (`process.emitWarning` → `nextTick`) | throws |
+| a captured rejection, `push` replaced from `emit` through the tick | `'error'` delivered | lost; `unhandledRejection` of the replacement's throw (SDK the same; Workbench: exit 1, no stdout, a fatal `guest push` from `node-program-lifecycle.ts`) | no `captureRejections` |
+| the listener past the limit, `Array.prototype.includes` replaced | throws (its inspect reads it live) | warns | warns |
+| `emit('error', 'str')`, `String.prototype.includes` replaced | `Unhandled error. ('str')` | `(str)`: rifty's inspect throws, Node's events falls back to the value | `Unhandled 'error' event: str` |
 

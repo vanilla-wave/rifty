@@ -42,6 +42,7 @@ import { provePackedInstallLoading } from './no-coi-install-browser-proof.mjs';
 import { provePackedNoCoiPiAgent } from './no-coi-pi-agent-browser-proof.mjs';
 import { provePackedNoCoiSnapshots } from './no-coi-snapshot-browser-proof.mjs';
 import { provePackedVmSelection } from './no-coi-vm-browser-proof.mjs';
+import { provePackedNodeEventsNames } from './node-events-names-browser-proof.mjs';
 import { provePackedReferenceHost } from './reference-host-browser-proof.mjs';
 import { proveSdkPackaging } from './sdk-packaging-proof.mjs';
 import { assertExactFirstPartyImports } from './workbench-packed-consumer-package-contract.mjs';
@@ -1207,6 +1208,11 @@ async function main() {
       );
       await proveNoCoiEsbuildGraph(consumerRoot);
       await provePackedNoCoiChildren(
+        consumerRoot,
+        await readJson(resolve(consumerRoot, 'measure/report.json')),
+        repoRoot,
+      );
+      await provePackedNodeEventsNames(
         consumerRoot,
         await readJson(resolve(consumerRoot, 'measure/report.json')),
         repoRoot,

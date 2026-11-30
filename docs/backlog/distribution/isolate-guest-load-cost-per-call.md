@@ -4,7 +4,7 @@ status: draft
 title: A warm `runCode` pays for loading the whole guest bundle and running its install on every call
 created: 2026-11-26
 why: each call gets a fresh isolate (ADR-0557, ADR-0563), so every Node-sources unit (Blob, TextDecoder, the abort/event classes; next the stream core, 8c) adds its load-time cost to every warm call (next: the stream core's wiring, `runtime-js/stream-core-node-sources`, 8c); Node's globals are data properties, so the install cannot be made lazy
-sources: [docs/adr/distribution/0563-run-runcode-in-a-pool-of-long-lived-worker-processes-each-hosting-many-isolates.md, docs/adr/distribution/0577-the-isolate-guest-s-textdecoder-and-textencoder-are-node-v24-16-0-s-encoding-js-with-exodus-bytes-for-utf-16-and-gb18030.md, docs/adr/distribution/0578-isolate-guest-blob-and-file-are-node-v24-16-0-s-blob-js-and-file-js-over-a-js-byte-store.md, docs/adr/distribution/0579-isolate-guest-eventtarget-event-customevent-abortcontroller-and-abortsignal-are-node-v24-16-0-s-event-target-js-and-abort-controller-js.md, docs/backlog/distribution/reference/isolate-host-sandbox-lifecycle-probes/README.md, PR-472]
+sources: [PR-482-review-round-2, docs/adr/runtime-js/0580-node-events-is-node-v24-16-0-s-lib-events-js-generated-with-keepnames-on-every-host.md, docs/adr/distribution/0563-run-runcode-in-a-pool-of-long-lived-worker-processes-each-hosting-many-isolates.md, docs/adr/distribution/0577-the-isolate-guest-s-textdecoder-and-textencoder-are-node-v24-16-0-s-encoding-js-with-exodus-bytes-for-utf-16-and-gb18030.md, docs/adr/distribution/0578-isolate-guest-blob-and-file-are-node-v24-16-0-s-blob-js-and-file-js-over-a-js-byte-store.md, docs/adr/distribution/0579-isolate-guest-eventtarget-event-customevent-abortcontroller-and-abortsignal-are-node-v24-16-0-s-event-target-js-and-abort-controller-js.md, docs/backlog/distribution/reference/isolate-host-sandbox-lifecycle-probes/README.md, PR-472]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/src/guest/entry.ts, packages/isolate-guest/src/guest/web-shim.ts, docs/backlog/distribution/reference/isolate-guest-load-cost/probe.mjs]
 ---
 
@@ -45,6 +45,18 @@ At `memoryLimit` 128 the same calls cost more: `c2250727d` 15.56, `be99bee9e` 18
 (`LIMIT=128`; Blob alone +2.1 ms in `run`, against +0.23 at 256) — not explained here (GC is the
 hypothesis, unmeasured). Not measured: Linux; the stream core (8c).
 
+Unit E (PR #482, `node:events` as Node's file over Node's own `per_context/primordials.js`,
+ADR-0580; 2026-11-29, Linux, Node v24.16.0): warm `runCode('1')` +5.16 ms (95 % 4.56–5.68; main
+30.43 → 35.59 ms, n = 300/side, ABA/BAB, under the heavy-run lock at load ≈ 5.4; PR #482 outside
+review round 2; independently +4.81 ms; the PR's own run at load 26–30 +5.09 ms, 95 % 4.83–5.37).
+`primordials.js` alone ≈ 2.67 ms to compile and run in a fresh isolate (review); 2.01–2.13 ms in the
+author's run (3 × 50 fresh isolated-vm 7.0.2 isolates+contexts, `memoryLimit` 256, compiled from a
+code cache after the first and run on a fresh object, 813 keys; under the lock at load ≈ 2). Both run once per
+call: the bundle's code cache covers their compile, not their evaluation — Node builds the
+primordials object (~814 keys) and evaluates the events set at load, the first part of
+`guest.js`'s top-level. The isolate run floor rose 16 → 17 MiB with it
+(over #509's one-byte bundle it is main's 9 MiB, 2026-11-30).
+
 What exists in isolate-host today:
 - V8 code cache: produced on a worker's first call, reused after (`child/main.ts:293-303`, ADR-0563:
   13 ms warm vs 60 ms without).
@@ -60,7 +72,8 @@ agent — the carrier, once one is wanted. Which carrier, if any, removes per-ca
 giving up a fresh realm per call? Candidates, unchosen:
 - a V8 startup snapshot of the booted bundle (`ivm.Isolate.createSnapshot`, `new ivm.Isolate({ snapshot })` in isolated-vm 7.0.2, whose README says not to use it: «increasingly unstable due to changes in v8», for code that «only defines functions, class, and simple data structures»); it covers the top-level only — `run`'s `setUp` stays per call unless moved — and the per-call inputs above are read at load;
 - a pre-warmed spare isolate per worker, booted off the call's path (arm v1w of the lifecycle probes, PR #454: «removes only v1's fixed cost, at 2× v1's memory», only while a spare is ready); the per-call inputs above are read at its boot;
-- less work per call (the runtime's module graph at bundle load, the Node-sources units' installs) — needs the decomposition above first.
+- less work per call (the runtime's module graph at bundle load, the Node-sources units' installs) — needs the decomposition above first;
+- per Node-sources unit, compile once per isolate host and reuse its *result*: a snapshot (or a structured copy the realm can adopt) of the built primordials object and of the evaluated Node-source module sets (events, next the stream core), so a call skips Node's `primordials.js` and the sets' evaluation (unit E: primordials 2.0–2.7 ms measured; the rest of its +5.16 ms, ≈ 2.5–3 ms, by difference — the set's evaluation and bindings, not measured apart); the primordials object must still be built from the realm's own intrinsics before guest code, so a snapshot is the realm-honest form, a copy across realms is not.
 - Outside this question (it gives up the fresh realm, sandbox `exec` only, user-owned and deferred): a live isolate per sandbox turn, `distribution/isolate-host-sandbox-live-isolate-per-turn`.
 
 ## Challenge

@@ -1,4 +1,4 @@
-import { EventEmitter, Readable, Writable } from '@riftydev/io';
+import { EventEmitter, Readable, Writable, retireEventEmitterListeners } from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import {
   type SpawnWorkerChildOptions,
@@ -34,7 +34,7 @@ export function spawnNoCoiChild(
   const input = new MessageChannel();
   const inbound = new EventEmitter();
   const closePorts = (): void => {
-    inbound.removeAllListeners();
+    retireEventEmitterListeners(inbound);
     control.port1.close();
     control.port2.close();
     input.port1.close();

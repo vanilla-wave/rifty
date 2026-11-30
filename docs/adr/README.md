@@ -123,6 +123,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0573 | Compute node:zlib with a wasm build of Node's own deps/zlib on every host |
 | 0574 | Generate legacy node:url and node:querystring from pinned Node sources |
 | 0575 | Stream core and fs streams are Node v24.16.0's own sources |
+| 0580 | node:events is Node v24.16.0's lib/events.js, generated with keepNames, on every host |
 | 0581 | One realm owner of Error.prepareStackTrace: Node's default hook and one kIsNodeError per realm |
 
 ### runtime-wasi
