@@ -16,7 +16,7 @@ import {
 } from '../../packages/isolate-host/tests/node-events-suite.ts';
 import { expect, test } from './fixtures/test.ts';
 
-// Unit E carrier, no-COI SDK host (backlog runtime-js/events-static-surface, ADR-0580): Node
+// Unit E carrier, no-COI SDK host (ADR-0580): Node
 // v24.16.0's own events tests (`node parallel/<file>` in one project root holding the suite) and the
 // unit's events parity programs, against live Node over the same files. COI twin:
 // tests/browser-unit/node-events.spec.ts; isolate: packages/isolate-host/tests/node-events-*.test.ts.

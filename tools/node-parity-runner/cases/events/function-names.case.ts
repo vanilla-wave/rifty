@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * node:events unit E (backlog runtime-js/events-static-surface, ADR-0580): name/length of every
+ * node:events unit E (ADR-0580): name/length of every
  * function reachable from require('events') — the module, its statics and accessors, the prototype,
  * a once wrapper, on()'s iterator, EventEmitterAsyncResource, addAbortListener's disposable. One
  * program for every host: tests/integration/fixtures/node-events-names.cjs (also the packed

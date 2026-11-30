@@ -11,7 +11,7 @@ import {
 } from '../e2e/helpers/playground.ts';
 
 /**
- * Unit E (backlog runtime-js/events-static-surface, ADR-0580), the PRODUCTION Workbench build —
+ * Unit E (ADR-0580), the PRODUCTION Workbench build —
  * minified, unlike every dev lane: every function reachable from `require('events')` keeps Node's
  * `name`/`length` (`tests/integration/fixtures/node-events-names.cjs`). The program prints its rows'
  * sha256; live Node's digest is the oracle. RED when the generated `node:events` is not printed

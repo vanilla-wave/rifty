@@ -18,8 +18,8 @@ import {
 } from '../../packages/isolate-host/tests/node-events-suite.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
-// Unit E carrier, COI Workbench host (kernel child `node`; backlog
-// runtime-js/events-static-surface, ADR-0580): Node v24.16.0's own events tests and the unit's
+// Unit E carrier, COI Workbench host (kernel child `node`;
+// ADR-0580): Node v24.16.0's own events tests and the unit's
 // events parity programs, each spawned as `node <file>` with piped stdio by a rifty `node` runner,
 // against live Node over the same files. no-COI twin: tests/no-coi/node-events.spec.ts.
 

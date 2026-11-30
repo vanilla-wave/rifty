@@ -1,5 +1,5 @@
 /**
- * Unit E rows on the isolate host (backlog runtime-js/events-static-surface, ADR-0580): every
+ * Unit E rows on the isolate host (ADR-0580): every
  * `tools/node-parity-runner/cases/events/` program of the unit, run by `runCode` and by
  * `node -e` of this Node; stdout and exit code equal (the in-process lane is the parity runner).
  * Plus the isolate-only rows: Node's `EventTarget` under `node:events` (`m10`'s counts) and the

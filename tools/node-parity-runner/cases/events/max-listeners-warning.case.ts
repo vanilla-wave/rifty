@@ -1,5 +1,5 @@
 /**
- * node:events unit E (backlog runtime-js/events-static-surface, parity max-listeners-warning):
+ * node:events unit E (ADR-0580, parity max-listeners-warning):
  * Node's MaxListenersExceededWarning through `process.emitWarning` — the warning object, the
  * `'warning'` event, symbol/`null` names, `setMaxListeners` validation. `node-cli-eval`: the
  * guest's `process` is rifty's (the `cjs` kind runs it beside the host Node's). The stderr text is

@@ -8,7 +8,7 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 ## Items
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457).
+**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), E (PR #482).
 **Draft** — 4c, 5, P, 7, AL, 8a, 8b, 8c, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work.
 
@@ -64,7 +64,7 @@ against Node:
   decision on the Web API goal's question; the «private to the core» option is dropped and 7g is
   merged in). Without them, Node's `pipeline` fails in the isolate (`m7` 5/11 on the product build).
   The unit lives in this goal (manager's decision; its first consumer is Node's `pipeline`). Its
-  acceptance includes invariant I3 of goal isolate-guest-web-api (with `runtime-js/events-static-surface`
+  acceptance includes invariant I3 of goal isolate-guest-web-api (with unit E, done, ADR-0580,
   and `runtime-js/signal-apis-as-node`, the other carriers, manager 2026-11-26): WPT `dom/abort` and
   `dom/events`, the statics, `signal.reason instanceof DOMException`, Node APIs taking `signal`.
   **done** (PRs #472, #494; the contract is kept, its §State). Its isolate `m7`/`m9`/`m10` rows are
@@ -82,7 +82,7 @@ against Node:
   costs). On browser hosts 8c stands on AL (edge 8c ← AL). The whole variants table is the user's
   question for browser hosts (§Open questions). → I1, I3.
 
-- **E** `runtime-js/events-static-surface` — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings (dependency table in that item, PR #471). Ready: the item is the unit's contract; in work.
+- **E** ~~events-static-surface~~ **done** (PR #482; item file deleted; ADR-0580 holds its declared rows with their owners, decisions and proof) — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings. 8c also waits on `runtime-js/node-source-error-text-lost-without-stack-hook` (decided before the core is wired) and, on browser hosts, `toolchain-build/worker-bundle-shared-runtime-dedup`.
 
 Core, three adjacent PRs (ADR-0575 §7):
 
@@ -186,7 +186,7 @@ written by hand. It is an auxiliary tool, not the full source:
   `compose` and signal-taking operators → 7; a guest that makes one → 7 too), because no row-level
   isolate run on route B exists.
   Unit 7 (PR #472) measured the isolate's `m7`/`m9`/`m10` on today's stream and pinned them; the
-  rows left after it belong to 8c (`m10` row 2 to `runtime-js/events-static-surface` and 8c).
+  rows left after it belong to 8c (`m10` row 2 too: unit E's statics are Node's, ADR-0580).
 
 Rules:
 - each row, on each host, gets the units it needs before it equals Node, read from the window
@@ -240,8 +240,8 @@ So the graph is:
 - 9r ← 1, 4, 4b, 7, 8c;
 - 9w ← 4, 4c, 5, 7, 8c, P; «9w ← 9r» is the last-owner rule's artefact, kept as order only;
 - 7 now includes the isolate guest globals (the user's answer; 7g merged into 7): by its
-  measurement (PR #472) it closes 3 isolate `m9` rows, the rest of `m9`/`m10` are 8c's (`m10` row 2
-  also `runtime-js/events-static-surface`); AL does not apply in the isolate;
+  measurement (PR #472) it closes 3 isolate `m9` rows, the rest of `m9`/`m10` are 8c's (`m10` row 2:
+  unit E's statics are Node's, ADR-0580); AL does not apply in the isolate;
 - 3 has no edge; P owns no row (review S4, open there).
 
 8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned.

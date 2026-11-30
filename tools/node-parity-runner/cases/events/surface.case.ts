@@ -1,8 +1,8 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * node:events unit E (backlog runtime-js/events-static-surface, parity 1): the baseline probe's rows
- * (reference/events-node-source/surface-probe.cjs) plus events-prototype-shape's warned rows, but the
+ * node:events unit E (ADR-0580): the baseline probe's rows
+ * (reference/events-node-source/surface-probe.cjs) plus the `warned` field rows, but the
  * declared ones: host-EventTarget reads (owner AL), inspect of the null-prototype store
  * (runtime-js/inspect-null-prototype-prefix), and the MaxListeners warning
  * (cases/events/max-listeners-warning: the cjs kind's process is the host Node's).

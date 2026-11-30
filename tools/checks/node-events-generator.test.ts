@@ -1,5 +1,5 @@
 /**
- * `generate-node-events.mjs` (backlog runtime-js/events-static-surface, ADR-0580): the vendored text
+ * `generate-node-events.mjs` (ADR-0580): the vendored text
  * is live Node v24.16.0's; the module set handed to esbuild is that text — whole modules byte for
  * byte, selected modules each statement an upstream one in upstream order, plus rifty's frame — and
  * the committed file is its print by the pinned esbuild with `keepNames` (drift check).

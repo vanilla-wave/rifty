@@ -1,5 +1,5 @@
 /**
- * Unit E carrier, isolate host (backlog runtime-js/events-static-surface, ADR-0580): Node v24.16.0's
+ * Unit E carrier, isolate host (ADR-0580): Node v24.16.0's
  * own `test-event-emitter-*`, `test-events-*`, `test-event-capture-rejections`,
  * `test-eventemitter-asyncresource` each run by its own sandbox (`exec`) over the suite's files and
  * by live Node; the outcome equals Node's (stderr of the `--no-warnings` files declared).

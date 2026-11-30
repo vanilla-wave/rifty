@@ -9,7 +9,7 @@ import { withClientServer } from './client-bundle-browser-proof.mjs';
 const exec = promisify(execFile);
 
 /**
- * Unit E (backlog runtime-js/events-static-surface, ADR-0580): on the packed consumer's minified
+ * Unit E (ADR-0580): on the packed consumer's minified
  * production SDK bundle, every function reachable from `require('events')` keeps Node's
  * `name`/`length` (`fixtures/node-events-names.cjs` against live Node). The host lanes run
  * unminified bundles; this is the row where a consumer's minifier runs.

@@ -1,5 +1,5 @@
-// Node v24.16.0's `lib/events.js` (vendored, pinned) → io `events/generated/` (backlog
-// runtime-js/events-static-surface; the conveyor of ADR-0574/0575). Whole and unedited: `events`,
+// Node v24.16.0's `lib/events.js` (vendored, pinned) → io `events/generated/`
+// (ADR-0580; the conveyor of ADR-0574/0575). Whole and unedited: `events`,
 // `internal/events/abort_listener`, `internal/fixed_queue`, `internal/events/symbols`,
 // `internal/assert`. Selected (the statements read, unedited): `internal/{errors,validators,util,
 // util/inspect}`. Every other id is a binding (`packages/io/src/events/bindings.ts`). Printed by the

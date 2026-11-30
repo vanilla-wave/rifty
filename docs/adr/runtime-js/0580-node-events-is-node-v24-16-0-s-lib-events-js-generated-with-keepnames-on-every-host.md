@@ -8,7 +8,7 @@ Date: 2026-11
 > statements read of `internal/{errors,validators,util,util/inspect}`), vendored, sha256-pinned and
 > printed by the pinned esbuild with `keepNames` into `packages/io/src/events/generated/`; rifty
 > writes only the bindings. The hand-written emitter is gone. The user's decision 2026-11-29 (goal
-> `node-streams-as-in-node` §Decisions); contract `backlog/runtime-js/events-static-surface`.
+> `node-streams-as-in-node` §Decisions); its contract's lasting parts are §Declared rows, §Recorded decisions and §Proof.
 
 ## Context
 
@@ -75,7 +75,7 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    fallback's rows and mutants.
 4. **Internal consumers.** `NodeProcess#removeAllListeners` and `Worker#removeAllListeners` overrides
    (and `worker-reference.ts` `removeAll`) are deleted: they re-applied by hand the `'removeListener'`
-   effect Node's file has (ADR-0446 §1, `events-remove-all-listeners-remove-listener-event` kill
+   effect Node's file has (ADR-0446 §1, the absorbed draft's kill
    condition), and forwarded one `undefined` argument (Node: removes nothing). rifty's own
    retirements stay silent through `retireEventEmitterListeners` / `captureEventEmitterListenerScope`
    over Node's store: no-COI invocation end, `FSWatcher` scope dispose, kernel process teardown,
@@ -93,7 +93,10 @@ unhandled-`'error'` throw, `captureRejectionSymbol`, MaxListeners warnings, `onc
    `constructor` up the chain that is a named function the value is an instance of; no keys read; at
    most 1000 prototypes; a throwing trap or `name` getter prints `[Object]`. A guest that altered a
    built-in prototype's `constructor` or `Symbol.hasInstance` sees another name than Node's and one call
-   of its `hasInstance` (declared, `DECLARED_ROWS['max-listeners-well-known-prototypes']`). Every
+   of its `hasInstance` (declared, `DECLARED_ROWS['max-listeners-well-known-prototypes']`). The default
+   instance check reads `ctor.prototype`: a bound plain function is no match (Node follows the bound
+   target), a bound class matches through the `prototype` it inherits, at times falsely (four forms
+   pinned, `max-listeners-emitter-forms`). Every
    other call (`inspect(er)` of `ERR_UNHANDLED_ERROR`) is rifty's public inspect. Parity
    `events/max-listeners-emitter-types` has the forms equal to Node; the forms Node prints by type,
    `Symbol.toStringTag` or through a Proxy are declared (`DECLARED_ROWS['max-listeners-emitter-forms']`,
@@ -202,7 +205,7 @@ the manager's, not the user's.
   Owner: `runtime-js/node-source-error-text-lost-without-stack-hook`, decided before 8c wires the core.
   Workbench/SDK print no `{ code }` with a function in the slot either (pin `error-with-props`). In-process (Node's realm, Node's own `kIsNodeError`)
   bare, as ADR-0581 declares for every rifty copy.
-- An unhandled `'error'` whose value is a non-Error object holding a buffer of 8 MiB or more ends an
+- An unhandled `'error'` whose value is a non-Error object holding a Buffer or Uint8Array of 8 MiB or more ends an
   isolate run by memory, even inside `try/catch`: `ERR_UNHANDLED_ERROR`'s message is `util.inspect` of the
   value, and rifty's inspect enumerates a typed array's index keys (1 MiB ≈ 0.1 s, 4 MiB ≈ 0.7 s; `main`'s
   emitter printed `[object Object]` at once; Node prints 50 bytes and a count). A product defect of
@@ -224,6 +227,57 @@ the manager's, not the user's.
 - Re-pin of Node: rerun the generator, the carrier, the parity cases.
 - 8a would change: `generate-node-streams.mjs` takes `node-module-set.mjs` (its slicer, moved), and
   its `events` binding becomes this module (already Node's).
+
+## Declared rows
+
+Each with its owner; a guard row prints the gap while it holds (`packages/isolate-host/tests/node-events-suite.ts`
+`DECLARED`, `DECLARED_ROWS`, replayed per host; the red fixer moves a row to the programs compared equal).
+
+| row | hosts | owner |
+|---|---|---|
+| Host `EventTarget`: `getEventListeners(t)`/`listenerCount(t)` throw `TypeError` (`reading 'get'`), `getMaxListeners(t)` before a set `ERR_INVALID_ARG_TYPE` (Node `10`), no EventTarget MaxListeners warning, the brand is the prototype chain, an earlier `stopImmediatePropagation()` hides the abort (`events.once(…, {signal})` then never settles) | Workbench, SDK, in-process | AL `runtime-js/stream-core-abort-listeners-host-event-target`, the user's question |
+| `EventEmitterAsyncResource#asyncId`/`triggerAsyncId` → `NotImplementedError`; sync-scope `AsyncResource` | all | `runtime-js/async-hooks-silent-stubs`, `runtime-js/async-local-storage-await-context` |
+| `SymbolDispose` without `Symbol.dispose` (Chromium 108) = `Symbol.for('nodejs.dispose')` | Chromium < 125 | §Portability inventory |
+| `String(fn)` is the bundle's print; V8 names `EventEmitterAsyncResource2` | bundled hosts | `runtime-js/builtin-function-names` |
+| emitter names in a MaxListeners warning: types, tags, Proxies, chains that do not end, altered built-in prototypes | all | `runtime-js/inspect-default-format-gaps` |
+| constructor names of `process.stdout`/`stderr`/`stdin` | all | `runtime-js/process-stdio-writable-end-surface` |
+| constructor names of `fs.ReadStream`/`WriteStream` | all | `runtime-js/stream-core-node-sources` (8c) |
+| `util.inspect` of an emitter: no symbol keys, one line; symbol keys in `ERR_UNHANDLED_ERROR`; `inspect.custom` | all | `runtime-js/util-surface-completions` |
+| live reads: `AsyncResource`, `process.emitWarning`/`nextTick`, rifty's inspect | all | `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
+| an unhandled non-Error holding a Buffer or Uint8Array of 8 MiB or more ends the run by memory | isolate (measured) | `runtime-js/inspect-enumerates-typed-array-index-keys` |
+| the message lost with no function in `Error.prepareStackTrace` | isolate, Workbench, SDK | `runtime-js/node-source-error-text-lost-without-stack-hook` |
+| a captured rejection's `'error'` before later promise jobs | guest hosts | `runtime-js/next-tick-order-as-node` |
+| `process` is no instance of the program's `EventEmitter` | production Workbench | `toolchain-build/worker-bundle-shared-runtime-dedup` |
+| the fatal report's source header of a builtin frame | guest hosts | `runtime-js/fatal-report-node-shape` |
+| Node's own tests: `node:domain`, legacy `Stream.prototype.pipe` (8c), a copied `unhandledRejection` reason, no ESM (ADR-0568), `node:test`, a rejection lost after listener churn, `--no-warnings` stderr | per host in `DECLARED` | `runtime-js/node-domain-module`, `runtime-js/stream-core-node-sources`, `runtime-js/isolate-unhandled-rejection-listener-args`, `runtime-js/node-test-runner-built-in`, `runtime-js/browser-unhandled-rejection-lost-after-handler`, `runtime-js/spawn-node-eval-arg` |
+| `test-events-on-async-iterator.js`, `test-events-static-geteventlisteners.js` (`--expose-internals`) not run | all | none: no guest counterpart |
+
+## Recorded decisions
+
+The manager's unless said; the user's are the goal's §Decisions and §The user's words. Each is reversible.
+
+- 2026-11-29, fork 2: the stack header of Node's `ERR_*` in guest realms declared until PR #487 (ADR-0581), which landed it.
+- 2026-11-29, review round 1: `primordials` = Node's file as io's shared module; PR #471 switches to it; the other
+  Node-source units keep theirs (`toolchain-build/node-source-generators-one-pipeline`).
+- 2026-11-29: browser-host `EventTarget` = variant A; the choice of variant is AL's (the user's).
+- The author's: `internal/{errors,validators,util,util/inspect}` are Node's statements read by the slicer, not hand-written.
+- 2026-11-30, review round 3: the PR shrinks to the unit (`process.env`'s chain, inspect's null-prototype prefix and the
+  realm-wide authority withdrawn; no more point captures).
+- 2026-11-30: with no function in the stack slot the loss is declared; no wrapper re-captures the stack.
+- 2026-11-30, review round 4: the public inspect is main's; his «past `depth`: Node's names and key-less output» withdrawn.
+- 2026-11-30, review round 5: the buffer in an unhandled `'error'` is declared, no guard in the binding;
+  `wellKnownPrototypes` declared, no code.
+
+The contract's challenge (2026-11-29, 12 problems, one blocker): each resolved in the unit; its blocker, names under a
+minifier, is fork 1. Nothing of it stays open but AL's variant.
+
+## Proof
+
+Node's 36 own tests and the unit's programs on every host (`node-events-suite.ts`, `node-events-{suite,rows}.test.ts`,
+`tests/{no-coi,browser-unit}/node-events.spec.ts`); parity `events/*`; names on the minified builds
+(`tests/e2e-prod/node-events-names.spec.ts`, `node-events-names-browser-proof.mjs`); copies
+(`tests/e2e-prod/node-events-copies.spec.ts`); generator, bindings, loader and mutation runner tests; inspect's rows
+(`packages/runtime-js/src/repl/inspect-rows.test.ts`).
 
 ## Cost
 

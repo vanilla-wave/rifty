@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * node:events unit E (backlog runtime-js/events-static-surface, parity on-iterator): Node v24.16.0's
+ * node:events unit E (ADR-0580, parity on-iterator): Node v24.16.0's
  * stdout, stable over 300 runs.
  */
 const c: ParityCase = {

@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * node:events unit E (backlog runtime-js/events-static-surface, parity intrinsics-replaced): Node v24.16.0's
+ * node:events unit E (ADR-0580, parity intrinsics-replaced): Node v24.16.0's
  * stdout, stable over 300 runs. Node's events reads push/unshift/bind live; the rest is captured.
  */
 const c: ParityCase = {
