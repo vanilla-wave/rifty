@@ -82,10 +82,30 @@ created there without them (`results/runs.jsonl.noshim`): a probe assumption, 8c
 - `results/bench-{1,2,3}.jsonl`: three repetitions of `node-column.mjs --only bench` and
   `run.mjs --host coi --only bench` (Chromium 148), under `flock -w 900 /tmp/rifty-heavy.lock`
   falling back to no lock (which one held was not recorded; load average in each record: 13.9–25.3).
+  **Of an earlier prototype** (before outside review round 2's fixes); the final one was not re-timed
+  under the lock. `results/runs.jsonl` and `table.txt` hold bench lines of the final prototype: one
+  unlocked run per cell, not used for the item's ranges.
 - `results/runs.jsonl.noshim`: 108 without the floor shim.
 - `results/life-mutants.txt`: `life-mutants.mjs` (does the lifetime probe see each structure of the C
   patch: one strong hold put back at a time, C, worker, Chromium 148 then 108 — the entry's `signal`
-  is masked on 148, where the host itself keeps it, and caught on 108).
+  is masked on 148, where the host itself keeps it, and caught on 108). Limits of the script, left as it
+  ran: it prints «C, worker» whatever it runs (the reviewers' copy takes the variant from outside and
+  still prints it), and its `states` mutant changes `ran` and `stoppedBy` together.
+- `reviewers-round-3/`: the outside reviewers' programs and outputs of round 3, byte for byte as received
+  (scripts renamed with a trailing `.txt` only, so that nothing formats or runs them); not ours, not
+  rerun, not edited. Run against this directory's `c-patch.ts` (`lead`'s copy is identical), main
+  `eedba8c99`, core `7c774e383`, Chromium 148.0.7778.96 and 108.0.5359.29, COI worker, single launches.
+  - `lead/`: `rv3.cjs` (sequences: signal collected, then the listener goes; heap per event name; misuse)
+    → `rv3.jsonl`; `rv4.cjs` (rifty's `events.once`, 148) → `rv4.jsonl`; `lm2.mjs` (`life-mutants.mjs`
+    with the variant from outside) → `mut-Cl-108.txt`, `mut-Cs-108.txt`; `show.mjs` prints records.
+  - `delegate/`: `extra.cjs` as last left (signal targets) → `signal-target{148,108}.jsonl`,
+    `node-signal-target.jsonl`, `node-extra2.jsonl`; `extra148`, `verify148`, `verify108`, `node` `.jsonl`
+    are its other runs, some from earlier revisions of `extra.cjs` (inferred from their rows). Their
+    regenerated `table.txt` is not copied (reported byte-identical to `results/table.txt`).
+
+The retention contract in the header of `c-patch.ts` is superseded by the item (§Lifetime, «Open»): it
+is not met. `life.cjs`: all rows but the streams one use a plain `EventTarget`, which Cs does not patch;
+«saved Events … after a stopped dispatch» cannot discriminate (100 in every engine).
 
 Limits: bench figures were taken with other work on the machine (load average in each record);
 read them as ratios within one run. Heap deltas are one sample each. `today`'s m10 row 4 hangs 60 s
