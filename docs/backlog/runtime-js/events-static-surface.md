@@ -7,7 +7,6 @@ why: rifty's events module lacks Node's statics (`on`, `getEventListeners`, `get
 user_story: As a CLI/node:test author, I want events.on() async-iter + the EventEmitter statics, but today the events factory silently lacks them so for-await/AbortSignal idioms throw "not a function" with no loud stub.
 sources: [docs/research/node-parity-gaps-unbacklogged-2026-06-20.md §3, docs/backlog/runtime-js (misc-stubs AsyncResource stance)]
 epic: isolate-guest-web-api
-blocked_by: [distribution/isolate-stream-core-abort-controller]
 code: [packages/runtime-js/src/builtins/index.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/misc-stubs.ts, packages/runtime-js/src/builtins/events.ts]
 ---
 

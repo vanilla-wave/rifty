@@ -9,6 +9,28 @@ sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-
 code: [packages/runtime-js/src/builtins/fs.ts, packages/isolate-guest/src/guest/node-event-target/bindings.ts, packages/isolate-guest/src/guest/web-shim.ts, packages/isolate-guest/src/guest/entry.ts, packages/runtime-js/src/builtins/events.ts, packages/io/src/node-event-target-symbols.ts, packages/isolate-host/tests/abort-event-target.test.ts, packages/isolate-host/tests/wpt-dom.test.ts]
 ---
 
+## State
+
+Delivered on main `65c9a359e` by PRs #472 (the classes, 1–5, 6–10) and #494 (5a). Kept, not deleted
+(manager, 2026-11-30): goal `isolate-guest-web-api`'s closure checks this file (its Decisions), and I3 is
+open (`events.on`, `timers/promises`). Status stays `ready`: the store has no status for a delivered item.
+
+Acceptance, read against main's code, tests and docs (tests not rerun but the drift check; CI of #494 green):
+
+| item | proven by | remainder → owner |
+|---|---|---|
+| 1 | `check:node-event-target-drift` (rerun: green); `third-party-manifest.json`; node-blob's `internal/webidl` | — |
+| 2 | `abort-event-target.test.ts` over `abort-cases.cjs` | — |
+| 3 | `wpt-dom.test.ts` | — |
+| 4 | `abort-event-target.test.ts` over `abort-cases.cjs` | — |
+| 5 | the same; parity `events/once-signal` | `events.on`, statics → `runtime-js/events-static-surface`; `timers/promises` → `runtime-js/signal-apis-as-node` |
+| 5a | parity `fs/file-signal`, `fs/file-signal-live-equals-none`, `fs/no-signal-altered-globals`, isolate and `node-file-parity` rows | the declared class → `runtime-js/fs-async-op-io-rounds` |
+| 6 | `abort-intrinsics.cjs` | `INTRINSICS_DECLARED` → `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
+| 7 | `abort-event-target.test.ts` «lifecycle» | — |
+| 8 | `bundle-public-names.test.ts` | — |
+| 9 | `abort-event-target.test.ts` `m7`/`m9`/`m10` | `runtime-js/stream-core-node-sources` (8c), `runtime-js/events-static-surface` |
+| 10 | ADR-0579 §Cost | — |
+
 ## Context
 
 Unit 7 of goal `node-streams-as-in-node` (map), ADR-0575 §6; carries I3 of goal
@@ -113,8 +135,9 @@ Node. Node's globals are data properties before and after the first read (measur
    ends at its deadline with no busy worker after. → I3
 8. The runtime's bare `AbortController` references are the real class (shim live bindings, no
    renamed class in the bundle: `bundle-public-names`, `AbortController.name` row). → ADR-0579
-9. The streams goal's isolate rows `m7`/`m9`/`m10` pinned as measured (S1 above); `m9`'s three
-   rows equal Node. → I7
+9. The streams goal's isolate rows `m7`/`m9`/`m10` pinned as measured (S1 above); of `m9`'s five
+   rows three equal Node, two are declared (`pipeline(…, {signal})`, `finished(r, {signal}, cb)`: owner
+   `runtime-js/stream-core-node-sources`, 8c). → I7
 10. Cost measured and recorded: `guest.js` and gzip bytes, warm `runCode('1')` Δ by alternating
     triples, n ≥ 200 (ADR-0579 §Cost). → ADR-0579
 

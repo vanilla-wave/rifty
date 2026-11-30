@@ -67,7 +67,8 @@ against Node:
   acceptance includes invariant I3 of goal isolate-guest-web-api (with `runtime-js/events-static-surface`
   and `runtime-js/signal-apis-as-node`, the other carriers, manager 2026-11-26): WPT `dom/abort` and
   `dom/events`, the statics, `signal.reason instanceof DOMException`, Node APIs taking `signal`.
-  **ready**, PR #472. Its isolate `m7`/`m9`/`m10` rows are measured and pinned there. → I7 (isolate).
+  **done** (PRs #472, #494; the contract is kept, its §State). Its isolate `m7`/`m9`/`m10` rows are
+  measured and pinned there. → I7 (isolate).
 - **AL** `runtime-js/stream-core-abort-listeners-host-event-target` — Node's core attaches abort
   listeners with `kResistStopPropagation`/`kWeakHandler`, which a host `EventTarget` ignores (browser
   hosts only; the isolate gets Node's own `EventTarget` from 7). Variants: (A) the direct listener as in
