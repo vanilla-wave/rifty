@@ -308,7 +308,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       },
       rows: {
         'after tail: child.unref() and its pipes destroyed, the child still running: parent exits':
-          "declared: the seeded in-process process emits no 'exit' (contract item 1)",
+          'toolchain-build/parity-seeded-process-emits-no-exit',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
       },
     },

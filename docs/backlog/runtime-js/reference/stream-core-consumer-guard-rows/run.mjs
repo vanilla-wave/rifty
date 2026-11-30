@@ -1,4 +1,4 @@
-// Unit 8b's mutation table (contract item 14, `mutants.json`): each run applies its mutants (exact-text
+// Unit 8b's mutation table (`README.md`, `mutants.json`): each run applies its mutants (exact-text
 // swaps of today's product code), runs the host's test of the named programs, and restores the files —
 // also when the run fails, times out or is interrupted. Run it in a worktree of its own: the swapped
 // product files must be clean first.
@@ -9,7 +9,7 @@
 //   node run.mjs mutant <name> <host> [program] [...]   one mutant on its programs, printing the red keys
 //   node run.mjs table                the markdown table, with the file of every swap
 //
-// A run is red by name when a key it lists (`mutants.json`, `red`) is among the changed lines of the
+// A run is killed when every key it lists (`mutants.json`, `red`) is among the changed lines of the
 // failing test; `runFails`: the program left no outcome (a hang) and its whole test must fail.
 // Browser runs take free ports and never reuse a server; only processes this script started are stopped.
 import { execFileSync, spawn } from 'node:child_process';
@@ -172,6 +172,14 @@ async function runProgram(host, id) {
   throw new Error(`no host ${host}`);
 }
 
+/** A key as a diff prints it: no `stderr: ` prefix, no ` #n`, no indentation, no string escapes. */
+const plain = (key) =>
+  key
+    .replace(/^stderr: /, '')
+    .replace(/ #\d+$/, '')
+    .replace(/\\(["\\])/g, '$1')
+    .replace(/^raw:\s+/, 'raw: ');
+
 /** The keys of the changed lines of a failing test's diff (`rowsOf`'s: `<row>: <sub>`, `raw: <line>`). */
 function redKeys(output) {
   const keys = new Set();
@@ -181,7 +189,7 @@ function redKeys(output) {
     if (m === null || m[1] === '') continue;
     const text = m[1];
     const at = text.indexOf(' => ');
-    keys.add(at === -1 ? `raw: ${text}` : text.slice(0, at).replace(/\\(["\\])/g, '$1'));
+    keys.add(plain(at === -1 ? `raw: ${text}` : text.slice(0, at)));
   }
   return keys;
 }
@@ -193,13 +201,13 @@ async function runLine(host, names, programs) {
     for (const [id, want] of Object.entries(programs)) {
       const { code, out } = await runProgram(host, id);
       const got = redKeys(out);
-      const named = (want.red ?? []).filter((k) => got.has(k.replace(/ #\d+$/, '')));
-      const ok = code !== 0 && code !== null && (want.runFails === true || named.length > 0);
+      const red = want.red ?? [];
+      const missing = red.filter((k) => !got.has(plain(k)));
+      const ok = code !== 0 && code !== null && (want.runFails === true || missing.length === 0);
       met &&= ok;
-      const shown =
-        want.red === undefined
-          ? 'its whole test fails'
-          : `${named.length} named red: ${named.slice(0, 3).join(' | ')}`;
+      const shown = want.runFails
+        ? 'recorded as no outcome: any failure of its test counts'
+        : `${red.length - missing.length} of ${red.length} recorded keys red${missing.length > 0 ? `; not red: ${missing.slice(0, 3).join(' | ')}` : ''}`;
       console.log(
         `${ok ? 'killed' : 'NOT KILLED'} ${host} ${id} [${names.join(',')}] — ${code === 0 ? 'test passed' : shown}`,
       );
@@ -261,7 +269,7 @@ if (command === 'list') {
       ([id, w]) => `${id}: ${w.runFails ? 'no outcome (red by name)' : w.red.length}`,
     );
     console.log(
-      `| ${i + 1} | ${r.host} | \`${r.mutants.join(',')}\` | ${files(r.mutants)} | ${cells.join('; ')} |`,
+      `| ${i + 1} | ${r.host} | \`${r.mutants.join(',')}\` | ${files(r.mutants)} | ${cells.join('; ')}${r.note ? ` (${r.note})` : ''} |`,
     );
   });
 } else throw new Error(`no command ${command}`);

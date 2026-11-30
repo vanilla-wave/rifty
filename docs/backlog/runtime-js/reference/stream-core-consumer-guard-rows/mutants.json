@@ -888,15 +888,8 @@
       "programs": {
         "g-worker-stdio": {
           "red": [
-            "a worker that throws: stdout",
-            "a worker that throws: worker",
-            "runner rejected",
-            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr",
-            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout",
-            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker",
-            "tail",
-            "worker.stdout.destroy() mid-run: stdout",
-            "worker.stdout.destroy() mid-run: worker"
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): TIMEOUT",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout"
           ]
         }
       }
@@ -919,15 +912,8 @@
       "programs": {
         "g-worker-stdio": {
           "red": [
-            "a worker that throws: stdout",
-            "a worker that throws: worker",
-            "runner rejected",
-            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr",
-            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout",
-            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker",
-            "tail",
-            "worker.stdout.destroy() mid-run: stdout",
-            "worker.stdout.destroy() mid-run: worker"
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): TIMEOUT",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr"
           ]
         }
       }
@@ -948,14 +934,9 @@
         "g-worker-stdio": {
           "red": [
             "a worker that throws: stdout",
-            "a worker that throws: worker",
-            "runner rejected",
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): TIMEOUT",
             "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stderr",
-            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout",
-            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): worker",
-            "tail",
-            "worker.stdout.destroy() mid-run: stdout",
-            "worker.stdout.destroy() mid-run: worker"
+            "stdout: true: pipeline(worker.stdout, sink), finished(worker.stderr): stdout"
           ]
         }
       }
@@ -980,7 +961,8 @@
         "g-child-release": {
           "red": ["runner rejected"]
         }
-      }
+      },
+      "note": "generic: the loop is held, so the run ends on the drain cap; the row itself goes red on Workbench and SDK"
     },
     {
       "host": "isolate",
