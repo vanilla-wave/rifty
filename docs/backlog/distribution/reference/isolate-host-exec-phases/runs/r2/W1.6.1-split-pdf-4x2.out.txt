@@ -1,0 +1,6 @@
+K 4 × B 2, pdf.cjs, R 5, dist index.js: exec median 3241 [2844–3576–3644, n 40], lost 0, reruns 0, wall 17262 ms, consumer main-thread CPU/exec 664/711/691/697 ms, ELU 40/41/40/40 %, ps forks 0/0/0/0
+label W1.6.1-split-pdf-4x2
+before:  21:38:32 up 21:52,  1 user,  load average: 2.73, 4.72, 7.88
+after:   21:38:55 up 21:52,  1 user,  load average: 4.67, 5.01, 7.90
+wall 23.7266 s; own CPU 7.93 cores avg; rest of machine 0.32 cores avg
+verdict: kept (load1 at start ≤ 3 and rest of machine ≤ 2.0 cores)

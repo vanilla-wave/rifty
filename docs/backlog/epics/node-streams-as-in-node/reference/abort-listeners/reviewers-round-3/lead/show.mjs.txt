@@ -1,0 +1,1 @@
+import fs from 'fs';const [f,p]=process.argv.slice(2);const l=fs.readFileSync(f,'utf8').trim().split('\n').map(JSON.parse);const m={};for(const r of l)for(const x of r.lines?.[p]||[]){const i=x.indexOf(' => ');(m[x.slice(0,i)]??=[]).push(`${r.variant}${r.chromium?r.chromium.split('.')[0]:''}: ${x.slice(i+4)}`)}for(const k in m)console.log(k+'\n   '+m[k].join('\n   '));

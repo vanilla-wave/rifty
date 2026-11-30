@@ -1,0 +1,46 @@
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 791 ms
+`registerTemplate` again (same bytes): 12 ms
+`createSandbox({ template })`: 154 ms [144 ms–179 ms–179 ms, n 15]
+idle sandbox, your process: 86.3 MiB
+host `writeFile` 10 KiB: 170 ms [165 ms–188 ms–188 ms, n 15]
+host `list(/node_modules)`: 0.03 ms [0.01 ms–0.25 ms–0.25 ms, n 15]
+warm `exec` of an empty file: 1729 ms [1697 ms–2085 ms–2085 ms, n 15]
+least `memoryLimitMb`, empty file: 188
+warm `exec` of docx.cjs: 2069 ms [1958 ms–2300 ms–2300 ms, n 15]
+least `memoryLimitMb`, docx.cjs: 196
+warm `exec` of pdf.cjs: 2086 ms [2044 ms–2786 ms–2786 ms, n 15]
+least `memoryLimitMb`, pdf.cjs: 196
+warm `exec` of pptx.cjs: 2044 ms [1955 ms–2429 ms–2429 ms, n 15]
+least `memoryLimitMb`, pptx.cjs: 196
+warm `exec` of xlsx.cjs: 2500 ms [2391 ms–2655 ms–2655 ms, n 15]
+least `memoryLimitMb`, xlsx.cjs: 200
+your process during one `exec` (pdf): peak over idle: 129 MiB
+your event loop during one `exec` (pdf): longest stall: 214 ms
+
+node v24.16.0, linux/x64
+| | value |
+|---|---|
+| artifact | 18.9 MiB |
+| `registerTemplate` (decode, first) | 791 ms |
+| `registerTemplate` again (same bytes) | 12 ms |
+| `createSandbox({ template })` | 154 ms [144 ms–179 ms–179 ms, n 15] |
+| idle sandbox, your process | 86.3 MiB |
+| host `writeFile` 10 KiB | 170 ms [165 ms–188 ms–188 ms, n 15] |
+| host `list(/node_modules)` | 0.03 ms [0.01 ms–0.25 ms–0.25 ms, n 15] |
+| warm `exec` of an empty file | 1729 ms [1697 ms–2085 ms–2085 ms, n 15] |
+| least `memoryLimitMb`, empty file | 188 |
+| warm `exec` of docx.cjs | 2069 ms [1958 ms–2300 ms–2300 ms, n 15] |
+| least `memoryLimitMb`, docx.cjs | 196 |
+| warm `exec` of pdf.cjs | 2086 ms [2044 ms–2786 ms–2786 ms, n 15] |
+| least `memoryLimitMb`, pdf.cjs | 196 |
+| warm `exec` of pptx.cjs | 2044 ms [1955 ms–2429 ms–2429 ms, n 15] |
+| least `memoryLimitMb`, pptx.cjs | 196 |
+| warm `exec` of xlsx.cjs | 2500 ms [2391 ms–2655 ms–2655 ms, n 15] |
+| least `memoryLimitMb`, xlsx.cjs | 200 |
+| your process during one `exec` (pdf): peak over idle | 129 MiB |
+| your event loop during one `exec` (pdf): longest stall | 214 ms |
+label D-table-x-15
+before:  14:45:58 up 15:11,  1 user,  load average: 2.97, 5.50, 8.04
+after:   14:50:09 up 15:15,  1 user,  load average: 2.72, 3.88, 6.77
+wall 251.518 s; own CPU 1.45 cores avg; rest of machine 1.40 cores avg

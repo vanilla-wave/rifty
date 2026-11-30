@@ -191,7 +191,7 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   sandbox's `exec` and host ops, PR #431), a concurrency limit (semaphore) and per-tenant worker affinity in `runCode` — the consumer caps concurrency and
   separates tenants by process itself today.
 - Direction and order (user 2026-11-29; the words with the manager's lines they answer:
-  `distribution/isolate-host-guest-calls-host-functions`, `docs/adr/README.md` §Declined concepts):
+  `epics/isolate-host-guest-calls-host-functions`, `docs/adr/README.md` §Declined concepts):
   the isolate is a prepared box — «изолейт это скорее про то, что мы дали коробочку с содержимом и
   разрешили в ней что-то делать, а не про то, что нужно чего-то накачать, установить, и вот это вот
   все.» The manager's reading: packages come prepared by the host (today: a template), the guest
@@ -204,8 +204,8 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   (`distribution/isolate-host-rejection-in-exit-listener-exits-0`,
   `distribution/isolate-host-async-wasm-compile-run-ends-early`); then the template layer
   (`distribution/isolate-host-sandbox-template-layer`, its fork answered 2026-11-29 below). Host function
-  calls from the guest — to be fitted as a goal, «ок»
-  (`distribution/isolate-host-guest-calls-host-functions`). Whether an isolate lives a turn or one
+  calls from the guest — «ок», fitted 2026-11-30
+  (`epics/isolate-host-guest-calls-host-functions`). Whether an isolate lives a turn or one
   `node` run stays open (deferred 2026-11-25, the manager's «until real load»:
   `distribution/isolate-host-sandbox-live-isolate-per-turn`).
 - Second batch (user 2026-11-29, manager session; each answer verbatim after the manager's line, at
@@ -222,7 +222,8 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   - unprompted: «Запусти отдельный тред про подключение хоста где пройдет ресерч, что
     интересного/полезного можем дать и что оно будет стоить, через скилл grill-me обсудим.» — the
     manager's reading: «подключение хоста» = host function calls from the guest; started: branch
-    `t3/isolate-host-functions-fit`, PR #483 (draft).
+    `t3/isolate-host-functions-fit`, PR #483; discussed and answered
+    2026-11-29, goal `epics/isolate-host-guest-calls-host-functions`.
   - Landed since (`gh pr view`, 2026-11-29): PR #489 and #488 merged — the bundle's two pool defects
     (stdin write error; admission at template scale, macOS re-measure left:
     `distribution/isolate-host-pool-rerun-at-template-scale`); #485 (async WebAssembly held to
