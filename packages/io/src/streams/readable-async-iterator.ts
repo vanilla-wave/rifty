@@ -1,5 +1,5 @@
 import { EventEmitter } from '../event-emitter.ts';
-import { nodeIterates } from './node-flowing.ts';
+import { nodeFlow } from './node-flowing.ts';
 import { exiting } from './once-exiting.ts';
 import type { Readable } from './readable.ts';
 
@@ -86,7 +86,7 @@ export function createAsyncIterator(
   const attached = !exiting();
   if (attached) {
     state.idleIterators += 1;
-    // Not Node's: its iterator listens on its first `next()`, to `'readable'` (`nodeIterates`).
+    // Not Node's: its iterator listens on its first `next()`, to `'readable'` (`nodeFlow.iterates`).
     EventEmitter.prototype.on.call(stream, 'data', onData);
   }
   stream.on('end', onEnd);
@@ -97,7 +97,7 @@ export function createAsyncIterator(
       if (!asked) {
         asked = true;
         if (attached) state.idleIterators -= 1;
-        nodeIterates(stream);
+        nodeFlow.iterates(stream);
         state.iterators += 1;
       }
       if (error) {

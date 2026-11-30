@@ -59,8 +59,8 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/streams/readable.ts',
-    4,
-    'the four coalesced stream steps; each latches its flag only after `tickRefused()`, read once as Node reads `_exiting` once',
+    5,
+    'an async iterator’s promise job; the four coalesced stream steps; each latches its flag only after `tickRefused()`, read once as Node reads `_exiting` once',
   ],
   [
     'packages/io/src/streams/writable.ts',

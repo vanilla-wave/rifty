@@ -218,9 +218,9 @@ export class NodeProcessExit {
     if (begun) this.#host.writeExitCode(this.#fatalExitCode?.value);
     report();
     // No fatal began (an exit-shaped value): nothing read the status.
-    if (!begun) return 1;
+    if (!begun && !this.#exiting) return 1;
     const value = this.#host.readExitCode();
-    this.#fatalExitCode = { value };
+    if (begun) this.#fatalExitCode = { value };
     return toUint8ExitCode(value ?? 1);
   }
 

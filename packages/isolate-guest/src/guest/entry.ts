@@ -4,7 +4,12 @@
  * `runNodeEntry({kind:'eval'})` → `awaitDrain` → natural exit (`'exit'`, then
  * `status`); a `RIFTY_PROCESS_EXIT` carries its code, any other throw is stderr + 1.
  */
-import { NotImplementedError, bindNodeEventTarget, bindNodeEventTargetSymbols } from '@riftydev/io';
+import {
+  NotImplementedError,
+  bindNodeEventTarget,
+  bindNodeEventTargetSymbols,
+  primordials,
+} from '@riftydev/io';
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
 import nodeBuffer, { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import nodeConsole from '@riftydev/runtime-js/builtins/console';
@@ -254,7 +259,8 @@ function settle(caught: unknown): number {
  */
 function esmGapOf(caught: unknown): Error | null {
   try {
-    const message = (caught as SyntaxError).message;
+    // V8's own data property; a guest's accessor is not run.
+    const message = primordials.ObjectGetOwnPropertyDescriptor(caught as object, 'message')?.value;
     if (typeof message !== 'string') return null;
     if (!ESM_SYNTAX.some((m) => message.includes(m))) return null;
     return new NotImplementedError(

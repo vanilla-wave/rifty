@@ -202,7 +202,7 @@ export const SITES = [
     file: 'packages/io/src/streams/readable.ts',
     site: 'Readable steps',
     node: 'process.nextTick; a push, an end and read() act inside the call',
-    gates: 9,
+    gates: 10,
     family: 'stream',
   },
   {

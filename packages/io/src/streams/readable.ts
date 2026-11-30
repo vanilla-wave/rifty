@@ -39,13 +39,7 @@ import {
 } from './callable-constructor.ts';
 import { acquireReadableFromWeb } from './from-web-validation.ts';
 import { methodNotImplementedError } from './method-not-implemented.ts';
-import {
-  type NodeFlow,
-  listenerMethods,
-  nodePause,
-  nodeResume,
-  resumeTick,
-} from './node-flowing.ts';
+import { type NodeFlow, nodeFlow } from './node-flowing.ts';
 import {
   eofEmitsReadable,
   exiting,
@@ -486,6 +480,8 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
         // Node's `emittedReadable`: the one a listener scheduled is this.
         this.readableScheduled = false;
         if (state.node.flowing === true) this.emitBuffered();
+        // Node's async iterator reads in its own promise job, which emits `'data'` too.
+        else if (state.iterators > 0) queueMicrotask(() => this.emitBuffered());
       }
       if (state.flowing) this.scheduleFlow();
       else if (!emitted && this.listenerCount('readable') > 0) this.scheduleReadable();
@@ -686,13 +682,12 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       const stream = this as unknown as Readable;
       if (!resumed && !state.ended && pushEmitsData(stream)) this.emitBuffered();
       if (tickRefused() || onlyIdleIterators(stream)) return;
-      if (state.iterators === 0 && state.node.flowing !== true) return;
     }
     if (state.flowScheduled) return;
     state.flowScheduled = true;
     queueMicrotask(() => {
       state.flowScheduled = false;
-      resumeTick(this as unknown as Readable);
+      nodeFlow.tick(this as unknown as Readable);
       this.flow();
     });
   }
@@ -715,6 +710,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
 
   private flow(): void {
     const state = this._readableState;
+    if (loopStopped() && state.iterators === 0 && state.node.flowing !== true) return;
     this.emitBuffered();
     this.finishIfDone();
     if (state.flowing && autoRefillEligible(state) && !state.reading) {
@@ -731,7 +727,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
 
   resume(): this {
     const state = this._readableState;
-    nodeResume(this as unknown as Readable);
+    nodeFlow.resume(this as unknown as Readable);
     if (state.flowing === true) return this;
     state.flowing = true;
     if (!tickRefused()) {
@@ -744,7 +740,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
 
   pause(): this {
     const state = this._readableState;
-    nodePause(this as unknown as Readable);
+    nodeFlow.pause(this as unknown as Readable);
     if (state.flowing === false) return this;
     state.flowing = false;
     this.emit('pause');
@@ -1276,7 +1272,7 @@ export const Readable: ReadableConstructor = /* @__PURE__ */ makeCallableStreamC
     EventEmitter.call(receiver);
     initializeReadable(receiver, options);
   },
-  listenerMethods,
+  nodeFlow.listenerMethods,
 );
 
 export interface ReadableFromWebOptions {
