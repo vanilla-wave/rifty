@@ -1,0 +1,10 @@
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 933 ms
+`registerTemplate` again (same bytes): 13 ms
+`createSandbox({ template })`: 192 ms [176 ms–221 ms–221 ms, n 5]
+idle sandbox, your process: 86.3 MiB
+8 at once, empty.cjs, 10 rounds: exec 8115 ms [4609 ms–11219 ms–11962 ms, n 80], lost 0/80, reruns 0/80, workers' RSS peak 2624 MiB, your RSS peak 2842 MiB, your event loop busy 95 %, rounds 104960 ms, your main thread's CPU 975 ms per exec
+label E2-api-empty-8
+before:  16:02:50 up 16:26,  1 user,  load average: 2.95, 4.42, 5.19
+after:   16:04:51 up 16:28,  1 user,  load average: 6.81, 5.45, 5.47
+wall 121.336 s; own CPU 2.77 cores avg; rest of machine 4.37 cores avg

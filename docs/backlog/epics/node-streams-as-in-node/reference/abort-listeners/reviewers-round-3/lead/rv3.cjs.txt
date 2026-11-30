@@ -1,0 +1,112 @@
+const N = 100;
+const alive = (refs) => refs.filter((r) => r.deref() !== undefined).length;
+const R = (al, extra = {}, weak) => al.sym ? { ...extra, [al.sym.resist]: true, ...(weak ? { [al.sym.weak]: weak } : {}) } : extra;
+const keep = [];
+const rows = [
+  ['1 unique types: 20000 plain add+remove on one target, heap KiB', async (L, al) => {
+    const t = new EventTarget(); keep.push(t);
+    const f = () => {};
+    const a = await al.heap();
+    for (let i = 0; i < 20000; i++) { t.addEventListener('reply-' + i, f); t.removeEventListener('reply-' + i, f); }
+    const b = await al.heap();
+    L.push('+' + Math.round((b - a) / 1024));
+  }],
+  ['1b unique types: 20000 plain once add+dispatch on one target, heap KiB', async (L, al) => {
+    const t = new EventTarget(); keep.push(t);
+    const f = () => {};
+    const a = await al.heap();
+    for (let i = 0; i < 20000; i++) { t.addEventListener('reply-' + i, f, { once: true }); t.dispatchEvent(new Event('reply-' + i)); }
+    const b = await al.heap();
+    L.push('+' + Math.round((b - a) / 1024));
+  }],
+  ...[['plain', () => ({})], ['resisting', (al) => R(al)]].flatMap(([k, mk]) => [
+    [`2 ${k} {signal}, controllers dropped, GC, then removeEventListener: listeners alive (target kept)`, async (L, al) => {
+      const t = new EventTarget(); keep.push(t);
+      let fs = []; const refs = [];
+      for (let i = 0; i < N; i++) { const f = () => {}; t.addEventListener('x', f, { ...mk(al), signal: new AbortController().signal }); fs.push(f); }
+      await al.gc();
+      for (const f of fs) t.removeEventListener('x', f);
+      for (const f of fs) refs.push(new WeakRef(f));
+      fs = null;
+      await al.gc(); await al.gc();
+      L.push(`alive=${alive(refs)}`);
+    }],
+    [`2b ${k} once {signal}, controllers dropped, GC, then fired: listeners alive (target kept)`, async (L, al) => {
+      const t = new EventTarget(); keep.push(t);
+      let n = 0; const refs = [];
+      (() => { for (let i = 0; i < N; i++) { const f = () => { n++; }; t.addEventListener('x', f, { ...mk(al), once: true, signal: new AbortController().signal }); refs.push(new WeakRef(f)); } })();
+      await al.gc();
+      t.dispatchEvent(new Event('x'));
+      await al.gc(); await al.gc();
+      L.push(`fired=${n}`, `alive=${alive(refs)}`);
+    }],
+    [`2c ${k} once {signal}, controllers dropped, GC, fired; target = kept signal 'abort': listeners alive`, async (L, al) => {
+      const ac = new AbortController(); keep.push(ac);
+      let n = 0; const refs = [];
+      (() => { for (let i = 0; i < N; i++) { const f = () => { n++; }; ac.signal.addEventListener('abort', f, { ...mk(al), once: true, signal: new AbortController().signal }); refs.push(new WeakRef(f)); } })();
+      await al.gc();
+      ac.abort();
+      await al.gc(); await al.gc();
+      L.push(`fired=${n}`, `alive=${alive(refs)}`);
+    }],
+  ]),
+  ['3 saved Event, once stopper dropped (stoppedBy), target kept', async (L, al) => {
+    const t = new EventTarget(); keep.push(t);
+    const refs = [];
+    (() => { for (let i = 0; i < N; i++) { const f = (e) => { e.stopImmediatePropagation(); keep.push(e); }; t.addEventListener('x' + i, f, R(al, { once: true })); refs.push(new WeakRef(f)); t.dispatchEvent(new Event('x' + i)); } })();
+    await al.gc();
+    L.push(`alive=${alive(refs)}`);
+  }],
+  ['4 saved Event, rescued once R dropped (signals kept)', async (L, al) => {
+    const refs = [];
+    (() => { for (let i = 0; i < N; i++) { const ac = new AbortController(); keep.push(ac); const f = () => {}; ac.signal.addEventListener('abort', (e) => { keep.push(e); e.stopImmediatePropagation(); }); ac.signal.addEventListener('abort', f, R(al, { once: true })); refs.push(new WeakRef(f)); ac.abort(); } })();
+    await al.gc();
+    L.push(`alive=${alive(refs)}`);
+  }],
+  ['5 resisting on kept signal, added+removed: listeners alive', async (L, al) => {
+    const ac = new AbortController(); keep.push(ac); const refs = [];
+    (() => { for (let i = 0; i < N; i++) { const f = () => {}; ac.signal.addEventListener('abort', f, R(al)); ac.signal.removeEventListener('abort', f); refs.push(new WeakRef(f)); } })();
+    await al.gc(); L.push(`alive=${alive(refs)}`);
+  }],
+  ['5b weak resisting on kept signal, owner dropped: owners, listeners alive', async (L, al) => {
+    const ac = new AbortController(); keep.push(ac); const o = [], refs = [];
+    (() => { for (let i = 0; i < N; i++) { const f = () => {}; const w = {}; ac.signal.addEventListener('abort', f, R(al, {}, w)); refs.push(new WeakRef(f)); o.push(new WeakRef(w)); } })();
+    await al.gc(); L.push(`owners=${alive(o)}`, `alive=${alive(refs)}`);
+  }],
+  ['5c signals dropped with resisting / weak resisting(owner kept) listener', async (L, al) => {
+    const w = []; keep.push(w); const a = [], b = [];
+    (() => { for (let i = 0; i < N; i++) { const x = new AbortController().signal, y = new AbortController().signal, ow = {}; w.push(ow); x.addEventListener('abort', () => {}, R(al)); y.addEventListener('abort', () => {}, R(al, {}, ow)); a.push(new WeakRef(x)); b.push(new WeakRef(y)); } })();
+    await al.gc(); L.push(`resist=${alive(a)}`, `weak=${alive(b)}`);
+  }],
+  ['6 weak resist, owner kept, GC, guest stopper, abort: calls of 300', async (L, al) => {
+    let n = 0; const os = [], acs = [];
+    (() => { for (let i = 0; i < 300; i++) { const ac = new AbortController(), ow = {}; os.push(ow); acs.push(ac); ac.signal.addEventListener('abort', (e) => { globalThis.gc?.(); e.stopImmediatePropagation(); }); ac.signal.addEventListener('abort', () => { n++; }, R(al, { once: true }, ow)); } })();
+    await al.gc(); await al.gc();
+    for (const ac of acs) ac.abort();
+    L.push(`calls=${n}`); keep.push(os);
+  }],
+  ['7 {signal} = AbortSignal.timeout(400) dropped, GC first; then dispatch: listener must be gone', async (L, al) => {
+    const t = new EventTarget(); let n = 0;
+    (() => { t.addEventListener('x', () => n++, R(al, { signal: AbortSignal.timeout(400) })); })();
+    await al.gc(); t.dispatchEvent(new Event('x'));
+    await new Promise((r) => setTimeout(r, 700));
+    t.dispatchEvent(new Event('x'));
+    L.push(`calls=${n}`);
+  }],
+  ['8 re-add after its {signal} was collected, not aborted: calls', async (L, al) => {
+    const t = new EventTarget(); let n = 0; const f = () => n++;
+    (() => t.addEventListener('x', f, R(al, { signal: new AbortController().signal })))();
+    await al.gc();
+    t.addEventListener('x', f, R(al)); t.dispatchEvent(new Event('x')); t.removeEventListener('x', f); t.dispatchEvent(new Event('x'));
+    L.push(`calls=${n}`);
+  }],
+  ['9 addEventListener({signal: 5}) / null error', (L) => {
+    for (const s of [5, null, {}]) try { new EventTarget().addEventListener('x', () => {}, { signal: s }); L.push('ok'); } catch (e) { L.push(`${e.name}: ${e.message.slice(0, 80)}`); }
+  }],
+  ['10 method extracted with primitive this', (L) => {
+    try { EventTarget.prototype.addEventListener.call(1, 'x', () => {}); L.push('ok'); } catch (e) { L.push(`${e.name}: ${e.message.slice(0, 80)}`); }
+  }],
+];
+module.exports = async (al) => {
+  for (const [name, fn] of rows) { const L = []; try { await fn(L, al); } catch (e) { L.push(`threw ${e.name}: ${e.message}`); } al.out(`${name} => ${L.join(',')}`); }
+};

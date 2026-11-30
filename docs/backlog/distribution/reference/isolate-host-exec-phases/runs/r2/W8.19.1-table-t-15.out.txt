@@ -1,0 +1,37 @@
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 788 ms
+`registerTemplate` again (same bytes): 12 ms
+`createSandbox({ template })`: 154 ms [146 ms–178 ms–178 ms, n 15]
+idle sandbox, your process: 86.3 MiB
+host `writeFile` 10 KiB: 168 ms [162 ms–181 ms–181 ms, n 15]
+host `list(/node_modules)`: 0.03 ms [0.01 ms–0.25 ms–0.25 ms, n 15]
+warm `exec` of an empty file: 1646 ms [1617 ms–1740 ms–1740 ms, n 15]
+warm `exec` of docx.cjs: 1927 ms [1914 ms–1962 ms–1962 ms, n 15]
+warm `exec` of pdf.cjs: 1967 ms [1932 ms–2008 ms–2008 ms, n 15]
+warm `exec` of pptx.cjs: 1923 ms [1890 ms–2071 ms–2071 ms, n 15]
+warm `exec` of xlsx.cjs: 2345 ms [2234 ms–2474 ms–2474 ms, n 15]
+your process during one `exec` (pdf): peak over idle: 196 MiB
+your event loop during one `exec` (pdf): longest stall: 271 ms
+
+node v24.16.0, linux/x64
+| | value |
+|---|---|
+| artifact | 18.9 MiB |
+| `registerTemplate` (decode, first) | 788 ms |
+| `registerTemplate` again (same bytes) | 12 ms |
+| `createSandbox({ template })` | 154 ms [146 ms–178 ms–178 ms, n 15] |
+| idle sandbox, your process | 86.3 MiB |
+| host `writeFile` 10 KiB | 168 ms [162 ms–181 ms–181 ms, n 15] |
+| host `list(/node_modules)` | 0.03 ms [0.01 ms–0.25 ms–0.25 ms, n 15] |
+| warm `exec` of an empty file | 1646 ms [1617 ms–1740 ms–1740 ms, n 15] |
+| warm `exec` of docx.cjs | 1927 ms [1914 ms–1962 ms–1962 ms, n 15] |
+| warm `exec` of pdf.cjs | 1967 ms [1932 ms–2008 ms–2008 ms, n 15] |
+| warm `exec` of pptx.cjs | 1923 ms [1890 ms–2071 ms–2071 ms, n 15] |
+| warm `exec` of xlsx.cjs | 2345 ms [2234 ms–2474 ms–2474 ms, n 15] |
+| your process during one `exec` (pdf): peak over idle | 196 MiB |
+| your event loop during one `exec` (pdf): longest stall | 271 ms |
+label W8.19.1-table-t-15
+before:  00:34:20 up 1 day, 48 min,  1 user,  load average: 2.20, 2.79, 6.26
+after:   00:37:08 up 1 day, 50 min,  1 user,  load average: 1.51, 2.24, 5.48
+wall 167.403 s; own CPU 1.45 cores avg; rest of machine 0.59 cores avg
+verdict: kept (load1 at start ≤ 3 and rest of machine ≤ 2.0 cores)
