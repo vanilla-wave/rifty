@@ -514,7 +514,8 @@ What the user chooses between, now:
    the throws: nothing reports them, a program takes the wrong branch:
    - `port instanceof EventTarget` and `bc instanceof EventTarget` → `false`;
    - `worker instanceof EventTarget` → `false` (today `true`; Node has no global `Worker`); the global
-     (today `true`; Node `false` too); a page's `document.body` and `XMLHttpRequest` (148 page) → `false`;
+     (today `true`; Node `false` too); a page's `document.body` and `XMLHttpRequest` (148 page) → `false`
+     (today `true`; Node has neither);
    - `event instanceof Event` → `false` for a port's `MessageEvent`, a `WebSocket` `error` event and a
      `Worker`'s message (the last: Node has no global `Worker`).
    Throwing, per call, from the records (`bound.cjs`, D and Df alike unless said):

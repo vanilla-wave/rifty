@@ -112,8 +112,13 @@ Core, three adjacent PRs (ADR-0575 §7):
   Stands on 8a, 8b, 1, 2, E, AL and, in the isolate, 7. Absorbs 21 drafts. → I1–I3, I6, I7.
   nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker: the user's answer of 2026-11-29, that item's Decisions; 8c's close owes the user the data).
 
-  Merge order: 8a and 8b merge only once 8c's PR is open and its CI differential is green, so the
-  arrow 8a → 8b → 8c is the build order and the three merges are adjacent.
+  Merge order: 8a merges only once 8c's PR is open and its CI differential is green, so 8a and 8c
+  merge adjacent; the arrow 8a → 8b → 8c is the build order. 8b was merged ahead of them (PR #496,
+  2026-11-30; the manager's change of the earlier «8a and 8b merge only with 8c»): it is tests only,
+  green on today's core, it guards main against consumer regressions from then on (unit E's PR is
+  the first to run against it), and a long-lived test branch had to be re-merged with every main
+  change. Its rows may be wrong where 8c's differential disagrees: 8c corrects the row, with the
+  mutant (README «The mutation table»).
 
 fs streams, split by side:
 
@@ -247,7 +252,7 @@ So the graph is:
   also `runtime-js/events-static-surface`); AL does not apply in the isolate;
 - 3 has no edge; P owns no row (review S4, open there).
 
-8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned.
+8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned (8b: on main since PR #496).
 
 ## Absorption
 
