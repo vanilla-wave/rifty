@@ -5,7 +5,7 @@ title: "An error's `stack` read by guest code in the isolate shows no rifty-runt
 created: 2026-11-22
 why: `console.error(err)` / `err.stack` in the isolate guest prints `rifty-isolate-guest.js:<line>` frames of rifty's runtime; Node prints the user frame and its own `node:` frames
 sources: [PR-421-external-review-round-1]
-code: [packages/runtime-js/src/builtins/host-async-keepalive.ts, packages/isolate-guest/src/guest/entry.ts, packages/runtime-js/src/builtins/node-entry.ts]
+code: [packages/runtime-js/src/builtins/host-async-hold.ts, packages/isolate-guest/src/guest/entry.ts, packages/runtime-js/src/builtins/node-entry.ts]
 ---
 
 ## Context

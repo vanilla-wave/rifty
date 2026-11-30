@@ -25,13 +25,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const GEN = readFileSync(join(here, 'fixtures/wasm/module-bytes.cjs'), 'utf8');
 const BIG = '{ functions: 4000, adds: 1000 }';
 const BIG_ERROR =
-  'WebAssembly.compile(): Compiling function #3999 failed: Invalid opcode 0xff @+12028040';
+  '[CompileError: WebAssembly.compile(): Compiling function #3999 failed: Invalid opcode 0xff @+12028040]';
+const TINY = '{ functions: 1, adds: 1 }';
+const THROW = "console.log('ok'); throw new Error('boom');";
+const BOOM = { stdout: 'ok\n', report: 'Error: boom' };
 
 interface Row {
   readonly id: string;
   readonly code: string;
-  /** A declared race (below): the `CompileError` Node reports, one line. */
-  readonly lostReport?: string;
+  /** A declared race (below): Node's stdout and the report line its stderr carries. */
+  readonly race?: { readonly stdout: string; readonly report: string };
 }
 const ROWS: readonly Row[] = [
   {
@@ -61,7 +64,7 @@ const ROWS: readonly Row[] = [
   {
     id: "a failing compile nobody subscribed to: Node's CompileError report, or the declared lost report",
     code: `WebAssembly.compile(moduleBytes({ ...${BIG}, invalidLast: true }));`,
-    lostReport: BIG_ERROR,
+    race: { stdout: '', report: BIG_ERROR },
   },
   {
     id: 'compile-chain: 1000 sequential compiles of a one-function module',
@@ -96,7 +99,7 @@ const ROWS: readonly Row[] = [
     id: 'a failing compile nobody subscribed to, its builtins getter detaching the bytes: report, or the declared lost report',
     code: `const b = moduleBytes({ ...${BIG}, invalidLast: true });
     WebAssembly.compile(b, { get builtins() { b.buffer.transfer(); return []; } });`,
-    lostReport: BIG_ERROR,
+    race: { stdout: '', report: BIG_ERROR },
   },
   {
     // The hold's decision reads the call's arguments: a missing one is `undefined` to V8, never
@@ -136,12 +139,27 @@ const ROWS: readonly Row[] = [
   {
     id: 'a failing compile of 6 bytes nobody subscribed to: report, or the declared lost report',
     code: 'WebAssembly.compile(Uint8Array.of(0, 1, 2, 3, 4, 5));',
-    lostReport: 'WebAssembly.compile(): expected magic word 00 61 73 6d, found 00 01 02 03 @+0',
+    race: {
+      stdout: '',
+      report:
+        '[CompileError: WebAssembly.compile(): expected magic word 00 61 73 6d, found 00 01 02 03 @+0]',
+    },
   },
   {
     id: 'one compile of a one-function module',
     code: `WebAssembly.compile(moduleBytes({ functions: 1, adds: 1 })).then(() => console.log('tiny'));`,
   },
+  ...[
+    ['compile', 'one-function', TINY],
+    ['compile', '12 MB', BIG],
+    ['instantiate', '12 MB', BIG],
+  ].map(
+    ([call, size, spec]): Row => ({
+      id: `await ${call}(${size} module); throw: Node's report, or the declared lost report`,
+      code: `(async () => { await WebAssembly.${call}(moduleBytes(${spec})); ${THROW} })();`,
+      race: BOOM,
+    }),
+  ),
   // The order, not only the output: a hold must not move a settle V8 makes inside the call.
   { id: 'settle order of each compile/instantiate shape', code: wasmSettleOrderSource },
 ];
@@ -170,32 +188,49 @@ function nodeFile(code: string): Outcome {
 }
 
 /**
- * Declared race (manager's decision 2026-11-30): the unhandled-rejection report can arrive after the
- * run's terminal (isolated-vm runs V8's platform tasks without its task epilogue) and is lost: exit
- * 0, empty stderr. Lost, `runCode` + `exec`, linux-x64: `a4c6a3b15` 5/320 idle, 6/160 under 24 busy
- * loops, 0/320 and 0/160 merged with PR #486's then-head `213ffc402`. This code, 2026-11-30: 12 MB
- * 9/160 idle, 2/80 loaded (`main` `0e6fe48a7`, no hold: 160/160, 79/80); 6 bytes 1/160, 3/80 (`main` 7/160, 5/80).
+ * Declared race (manager's decision 2026-11-30): the unhandled-rejection report can reach the guest
+ * after the run's terminal and is lost: Node's stdout, exit 0, empty stderr. Cause, as read and not
+ * proven here: isolated-vm runs V8's platform tasks without its task epilogue (PR #486's reading),
+ * so a report made in the turn a compile settles waits for a later task.
+ * Lost, `runCode` + `exec`, linux-x64, 2026-11-30, idle and under 24 busy loops (`main`
+ * `0e6fe48a7`, no hold, idle; its 12 MB also loaded): unsubscribed 12 MB 9/160, 2/80 (160/160,
+ * 79/80); unsubscribed 6 bytes 1/160, 3/80 (7/160); `await` + throw: compile one-function 1/40,
+ * 6/80 (13/40), compile 12 MB 3/40, 1/80 (40/40), instantiate 12 MB 5/40, 3/80 (40/40).
+ * Unsubscribed at `a4c6a3b15`: 5/320, 6/160; 0/320, 0/160 merged with PR #486's then-head `213ffc402`.
  * Owner: `distribution/isolate-host-rejection-in-exit-listener-exits-0` / PR #486; replace by the
- * pin when it lands. Each run is exactly Node's outcome or the lost one, and one of five is Node's:
- * without the hold the 12 MB rows are red.
+ * pin when it lands. Each run is exactly Node's outcome or the lost one, one of five is Node's.
+ * What this cannot see: a rise of the loss rate (a false red needs five losses in a row: 6e-7 at
+ * 9/160, 3 % at 50 %). Without the hold the 12 MB rows are red only probabilistically: every run
+ * lost idle, 79/80 loaded, so a row passes ~6 % of the time under load; the 6-byte and one-function
+ * rows do not guard the hold.
  */
-const LOST: Outcome = { stdout: '', stderr: '', exitCode: 0 };
-async function expectRow(row: Row, node: Outcome, guest: () => Promise<Outcome>): Promise<void> {
-  if (row.lostReport === undefined) {
-    expect(await guest()).toEqual(node);
+/** Status, stdout and the report line: the header and frames around it are the corpus's subject. */
+function reportView(o: Outcome, report: string): Outcome {
+  return { ...o, stderr: o.stderr.split('\n').includes(report) ? report : o.stderr };
+}
+/** Up to five runs, each `wanted` or `other` and nothing else, until one is `wanted`. */
+async function oneOfFive(
+  guest: () => Promise<Outcome>,
+  wanted: Outcome,
+  other: Outcome,
+  report: string,
+): Promise<void> {
+  const seen: Outcome[] = [];
+  do {
+    seen.push(reportView(await guest(), report));
+    expect([wanted, other]).toContainEqual(seen.at(-1));
+  } while (seen.length < 5 && seen.at(-1)?.exitCode !== wanted.exitCode);
+  expect(seen, 'the expected outcome in one of five runs').toContainEqual(wanted);
+}
+async function expectRow(row: Row, oracle: Outcome, guest: () => Promise<Outcome>): Promise<void> {
+  if (row.race === undefined) {
+    expect(await guest()).toEqual(oracle);
     return;
   }
-  expect(node).toEqual({
-    stdout: '',
-    stderr: `[CompileError: ${row.lostReport}]\n\nNode.js v24.0.0\n`,
-    exitCode: 1,
-  });
-  const seen: Outcome[] = [];
-  for (let run = 0; run < 5 && seen.at(-1)?.exitCode !== 1; run++) {
-    seen.push(await guest());
-    expect([node, LOST]).toContainEqual(seen.at(-1));
-  }
-  expect(seen, "Node's outcome in one of five runs").toContainEqual(node);
+  const { stdout, report } = row.race;
+  const node: Outcome = { stdout, stderr: report, exitCode: 1 };
+  expect(reportView(oracle, report)).toEqual(node);
+  await oneOfFive(guest, node, { stdout, stderr: '', exitCode: 0 }, report);
 }
 
 beforeAll(() => {
@@ -227,6 +262,118 @@ describe('async WebAssembly with nothing else pending equals Node v24.16.0', () 
       });
     });
   }
+});
+
+/**
+ * Declared (compat ⚠️ «Async WebAssembly …», manager's decision 2026-11-30): an error thrown or a
+ * rejection made in a continuation of a compile, in the turn it settles, with nothing else pending,
+ * is not reported: exit 0, empty stderr, an `unhandledRejection` listener not run. Lost in 1320 of
+ * 1320 runs idle and 879 of 880 under 24 busy loops (2026-11-30, linux-x64); small modules on
+ * `main` too, where the 12 MB continuation does not run at all. Owner: as the race above. The lost
+ * outcome must occur in one of five runs: these rows go red when the report-order fix lands.
+ */
+const USE = 'o.instance.exports.nope is not a function';
+const LISTEN =
+  "process.on('unhandledRejection', (e) => { console.log('UR ' + e.message); process.exit(7); });";
+interface LostRow {
+  readonly id: string;
+  readonly code: string;
+  /** Node: status, stdout and, for exit 1, the report line. */
+  readonly node: { readonly exitCode: number; readonly stdout: string; readonly report?: string };
+  /** The guest's stdout; its status is 0, its stderr empty. */
+  readonly stdout: string;
+}
+const LOST_ROWS: readonly LostRow[] = [
+  ...['compile', 'instantiate'].flatMap((call) =>
+    [
+      ['one-function', TINY],
+      ['12 MB', BIG],
+    ].flatMap(([size, spec]): LostRow[] => [
+      {
+        id: `${call}(${size} module).then(throw)`,
+        code: `WebAssembly.${call}(moduleBytes(${spec})).then(() => { ${THROW} });`,
+        node: { exitCode: 1, ...BOOM },
+        stdout: 'ok\n',
+      },
+      {
+        id: `${call}(${size} module).then(throw) with an unhandledRejection listener`,
+        code: `${LISTEN} WebAssembly.${call}(moduleBytes(${spec})).then(() => { ${THROW} });`,
+        node: { exitCode: 7, stdout: 'ok\nUR boom\n' },
+        stdout: 'ok\n',
+      },
+    ]),
+  ),
+  {
+    id: 'instantiate(bytes).then((o) => use(o)) with a TypeError',
+    code: `WebAssembly.instantiate(moduleBytes(${TINY})).then((o) => o.instance.exports.nope());`,
+    node: { exitCode: 1, stdout: '', report: `TypeError: ${USE}` },
+    stdout: '',
+  },
+  ...[
+    ['.then().then(throw)', `.then(() => {}).then(() => { ${THROW} })`],
+    ['.then(async throw)', `.then(async () => { ${THROW} })`],
+    ['.finally(throw)', `.finally(() => { ${THROW} })`],
+    [
+      '.then(() => { Promise.reject() })',
+      ".then(() => { console.log('ok'); Promise.reject(new Error('boom')); })",
+    ],
+  ].map(
+    ([id, tail]): LostRow => ({
+      id: `compile(bytes)${id}`,
+      code: `WebAssembly.compile(moduleBytes(${TINY}))${tail};`,
+      node: { exitCode: 1, ...BOOM },
+      stdout: 'ok\n',
+    }),
+  ),
+];
+
+describe('declared: an error in the turn a compile settles is not reported', () => {
+  for (const row of LOST_ROWS) {
+    const check = async (oracle: Outcome, guest: () => Promise<Outcome>): Promise<void> => {
+      const { report = '', ...status } = row.node;
+      const node: Outcome = { ...status, stderr: report };
+      expect(reportView(oracle, report)).toEqual(node);
+      await oneOfFive(guest, { stdout: row.stdout, stderr: '', exitCode: 0 }, node, report);
+    };
+    it(`${row.id} — sandbox exec`, { timeout: 60_000 }, async () => {
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile(FILE, source(row.code));
+        await check(nodeFile(row.code), async () => {
+          const r = await sb.exec(FILE, { timeoutMs: 30_000 });
+          return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode };
+        });
+      } finally {
+        await sb.destroy();
+      }
+    });
+    it(`${row.id} — runCode`, { timeout: 60_000 }, async () => {
+      const raw = nodeEval(source(row.code));
+      await check({ stdout: raw.stdout, stderr: raw.stderr, exitCode: raw.code }, async () => {
+        const r = await runCode(source(row.code), { timeoutMs: 30_000 });
+        return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode };
+      });
+    });
+  }
+  // The control: one later task and the report arrives (lost 1/80 under 24 busy loops).
+  it('compile(bytes).then(throw) with a 50 ms timer pending: reported, as Node', async () => {
+    const code = source(
+      `setTimeout(() => {}, 50); WebAssembly.compile(moduleBytes(${TINY})).then(() => { ${THROW} });`,
+    );
+    const node: Outcome = { stdout: BOOM.stdout, stderr: BOOM.report, exitCode: 1 };
+    const raw = nodeEval(code);
+    const oracle = { stdout: raw.stdout, stderr: raw.stderr, exitCode: raw.code };
+    expect(reportView(oracle, BOOM.report)).toEqual(node);
+    await oneOfFive(
+      async () => {
+        const r = await runCode(code);
+        return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode };
+      },
+      node,
+      { stdout: BOOM.stdout, stderr: '', exitCode: 0 },
+      BOOM.report,
+    );
+  });
 });
 
 /**
@@ -412,6 +559,7 @@ describe('the hold runs no guest code: poisoned prototypes around each call (ADR
  * `then`. A guest `then` on `WebAssembly.Module.prototype` or `Object.prototype` that never calls
  * back keeps the promise pending: Node exits with it pending, the guest is held to its deadline.
  * And the held copy resolves with the result again: a guest `then` is looked up twice (Node once).
+ * `main`, which holds nothing, gives Node's output in every row: each is a regression of the hold.
  */
 const THENABLE: readonly {
   readonly id: string;
@@ -447,6 +595,27 @@ const THENABLE: readonly {
     node: { stdout: 'get 1\nsettled\n', exitCode: 0 },
     guest: { stdout: 'get 1\nget 2\nsettled\n', exitCode: 0 },
   },
+  // A regression against `main` (Node's output there): the second lookup decides the copy.
+  ...[
+    ['callable and silent: the continuation is lost, exit 0', '() => {}', ''],
+    ['callable and rejecting: rejected', "(_f, r) => r(new Error('second'))", 'rejected second\n'],
+    ['throws: rejected', "(() => { throw new Error('second'); })()", 'rejected second\n'],
+  ].map(([what, second, stdout]) => ({
+    id: `the result's then is not callable at the first lookup, at the second ${what}`,
+    code: `let gets = 0;
+    Object.defineProperty(WebAssembly.Module.prototype, 'then', { configurable: true, get() { gets += 1; return gets === 1 ? undefined : ${second}; } });
+    WebAssembly.compile(moduleBytes({ functions: 1, adds: 1 })).then(() => console.log('continued'), (e) => console.log('rejected ' + e.message));`,
+    node: { stdout: 'continued\n', exitCode: 0 },
+    guest: { stdout: stdout as string, exitCode: 0 },
+  })),
+  {
+    id: "the result's then resolves from an unref()'d timer: the hold runs what Node exits before",
+    code: `WebAssembly.Module.prototype.then = function (resolve) { delete WebAssembly.Module.prototype.then; setTimeout(() => resolve(42), 10).unref(); };
+    WebAssembly.compile(moduleBytes({ functions: 1, adds: 1 })).then((v) => console.log('settled', v));
+    console.log('end');`,
+    node: { stdout: 'end\n', exitCode: 0 },
+    guest: { stdout: 'end\nsettled 42\n', exitCode: 0 },
+  },
 ];
 
 describe('declared: a guest then on the result object (ADR-0529 hold)', () => {
@@ -457,7 +626,13 @@ describe('declared: a guest then on the result object (ADR-0529 hold)', () => {
       try {
         await sb.writeFile(FILE, source(row.code));
         const r = await sb.exec(FILE, { timeoutMs: 3000 });
-        expect({ stdout: r.stdout, termination: r.termination, exitCode: r.exitCode }).toEqual({
+        expect({
+          stdout: r.stdout,
+          stderr: r.stderr,
+          termination: r.termination,
+          exitCode: r.exitCode,
+        }).toEqual({
+          stderr: '',
           termination: undefined,
           ...row.guest,
         });
@@ -473,7 +648,13 @@ describe('declared: a guest then on the result object (ADR-0529 hold)', () => {
         stderr: '',
       });
       const r = await runCode(source(row.code), { timeoutMs: 3000 });
-      expect({ stdout: r.stdout, termination: r.termination, exitCode: r.exitCode }).toEqual({
+      expect({
+        stdout: r.stdout,
+        stderr: r.stderr,
+        termination: r.termination,
+        exitCode: r.exitCode,
+      }).toEqual({
+        stderr: '',
         termination: undefined,
         ...row.guest,
       });

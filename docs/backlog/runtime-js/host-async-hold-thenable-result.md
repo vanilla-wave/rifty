@@ -14,7 +14,9 @@ PR #485 review rounds 3–4; re-measured 2026-11-30 at `674208646`, Linux x64, N
 (`timeoutMs` 3000), `moduleBytes` = `packages/isolate-host/tests/fixtures/wasm/module-bytes.cjs`,
 `T` = `moduleBytes({ functions: 1, adds: 1 })`. `hold()` releases its ref when V8's `compile`/
 `instantiate` promise settles (V8 resolves it with the result, looking up its `then`), then resolves
-its copy with the result: a second lookup. Four effects:
+its copy with the result: a second lookup. Four effects, all regressions of
+the hold: `main` `0e6fe48a7` (none in the isolate guest) gives Node's output in each
+(20 runs per lane, effect 1 one).
 
 1. **Held to the deadline.** `WebAssembly.Module.prototype.then = function () {}` (never answers), or an
    `Object.prototype.then` with `instantiate(T)`: Node exits 0 with the promise pending; here the same
@@ -22,14 +24,14 @@ its copy with the result: a second lookup. Four effects:
 2. **Second lookup.** A counting getter: Node `get 1`; here `get 1`, `get 2`. Pinned.
 3. **Lost continuation, exit 0, silent.** A `then` not callable at the first lookup and callable without
    answering at the second: `let n = 0; Object.defineProperty(WebAssembly.Module.prototype, 'then', { configurable: true, get() { return n++ ? () => {} : undefined; } }); WebAssembly.compile(T).then(log)`
-   → Node runs `log`; here exit 0 without it. Not pinned. (A `then` that answers only its first call is
+   → Node runs `log`; here exit 0, empty stdout and stderr. If the second lookup throws, or its `then`
+   rejects: Node fulfils, here the promise rejects. All three pinned. (A `then` that answers only its first call is
    no divergence of this kind: `r(42)` prints alike; `r(this)` recurses in Node too, then effect 1.)
 4. **Work Node never runs.** A `then` that resolves from an `unref()`'d timer: Node exits first; here its
-   continuation runs. Not pinned.
+   continuation runs. Pinned.
 
-Pinned rows (1, 2): `packages/isolate-host/tests/async-wasm.test.ts` «declared: a guest then on the result
-object». Compat ⚠️ row «A guest `then` on the result of a held `compile`/`instantiate`». `main` (no hold in
-the isolate guest): exit 0 for 1, `get 1` for 2 (the round-3 and final-check readers' runs).
+Pinned rows: `packages/isolate-host/tests/async-wasm.test.ts` «declared: a guest then on the result
+object». Compat ⚠️ row «A guest `then` on the result of a held `compile`/`instantiate`».
 
 Browser hosts have held WebAssembly since ADR-0529. Not measured there; by code the outcome of 1 depends
 on the path: no drain cap for a program and a worker thread (`node-entry-bootstrap.ts`
