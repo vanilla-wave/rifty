@@ -11,23 +11,25 @@ code: [packages/runtime-js/src/builtins/fs.ts, packages/isolate-guest/src/guest/
 
 ## State
 
-Delivered on main `65c9a359e` by PRs #472 (the classes, 1–5, 6–10) and #494 (5a). Kept, not deleted
-(manager, 2026-11-30): goal `isolate-guest-web-api`'s closure checks this file (its Decisions), and I3 is
-open (`events.on`, `timers/promises`). Status stays `ready`: the store has no status for a delivered item.
+Delivered on main `65c9a359e` by PRs #472 (the classes, 1–5, 6–10) and #494 (5a). Kept, not deleted:
+goal `isolate-guest-web-api` I3 (`goal.md` lines 85–87) still names this file as one of its three
+carriers, `goal.md` is user-owned, and I3 is open until the other two land (`runtime-js/events-static-surface`,
+`runtime-js/signal-apis-as-node`). An exception to the store's «delete completed work»
+(`docs/backlog/README.md`), the manager's, 2026-11-30. Status stays `ready`: no status for a delivered item.
 
-Acceptance, read against main's code, tests and docs (tests not rerun but the drift check; CI of #494 green):
+Acceptance, read against main's code, tests and docs (tests not rerun but the drift check; CI green on #494's merged head `5946e68ba`). The owner column is what those tests and compat rows declare:
 
 | item | proven by | remainder → owner |
 |---|---|---|
 | 1 | `check:node-event-target-drift` (rerun: green); `third-party-manifest.json`; node-blob's `internal/webidl` | — |
-| 2 | `abort-event-target.test.ts` over `abort-cases.cjs` | — |
+| 2 | `abort-event-target.test.ts` over `abort-cases.cjs` | `CASES_DECLARED`: the MaxListeners warning text and the three inspect rows → `runtime-js/util-surface-completions`; `signal[kTransferList]()` → the `MessageChannel` ceiling (compat `isolate-host.md`) |
 | 3 | `wpt-dom.test.ts` | — |
-| 4 | `abort-event-target.test.ts` over `abort-cases.cjs` | — |
-| 5 | the same; parity `events/once-signal` | `events.on`, statics → `runtime-js/events-static-surface`; `timers/promises` → `runtime-js/signal-apis-as-node` |
-| 5a | parity `fs/file-signal`, `fs/file-signal-live-equals-none`, `fs/no-signal-altered-globals`, isolate and `node-file-parity` rows | the declared class → `runtime-js/fs-async-op-io-rounds` |
-| 6 | `abort-intrinsics.cjs` | `INTRINSICS_DECLARED` → `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
+| 4 | `abort-event-target.test.ts` over `abort-cases.cjs` | `CASES_DECLARED` «default reason own keys» → `distribution/isolate-guest-domexception-node-shape` |
+| 5 | the same; parity `events/once-signal` | `events.on`, statics → `runtime-js/events-static-surface`; `timers/promises` → `runtime-js/signal-apis-as-node`; `events.once` on browser hosts after an earlier `stopImmediatePropagation()` → `runtime-js/stream-core-abort-listeners-host-event-target` |
+| 5a | parity `fs/file-signal`, `fs/file-signal-live-equals-none`, `fs/no-signal-altered-globals`, isolate and `node-file-parity` rows | the declared class → `runtime-js/fs-async-op-io-rounds`; `runtime-js/host-abort-signal-proxy-brand-check`; `runtime-js/host-abort-signal-default-reason-message`; `runtime-js/fs-write-data-argument-types`; `runtime-js/fs-read-argument-errors-not-node`; `runtime-js/fs-write-file-family-fd-target`; `runtime-js/fs-trailing-slash-and-empty-paths-not-node` |
+| 6 | `abort-intrinsics.cjs` | `INTRINSICS_DECLARED`: the runtime's `Promise.prototype.then` over a live `Function.prototype.call`, its `nextTick` pushing to a live array → `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
 | 7 | `abort-event-target.test.ts` «lifecycle» | — |
-| 8 | `bundle-public-names.test.ts` | — |
+| 8 | `bundle-public-names.test.ts`; `abort-cases.cjs` rows `… name/length` | — |
 | 9 | `abort-event-target.test.ts` `m7`/`m9`/`m10` | `runtime-js/stream-core-node-sources` (8c), `runtime-js/events-static-surface` |
 | 10 | ADR-0579 §Cost | — |
 
