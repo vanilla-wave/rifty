@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runCode } from '../src/index.ts';
+import { createSandbox, runCode } from '../src/index.ts';
 import { childPids, rssKb, waitFor } from './support.ts';
 
 /** Max main-thread lag of this process while `work` runs. */
@@ -91,6 +91,30 @@ describe('runCode limits (I4)', () => {
       exitCode: 0,
     });
   }, 120_000);
+
+  // README §API's number. The guest bundle's text alone is ~7.5 MiB of it (one byte a character:
+  // `isolate-guest/tests/bundle-one-byte.test.ts`); at two it was 16. ~136 KiB more guest source
+  // moves it to 10 (measured with comments): then change the README with it.
+  it('the rifty runtime and console.log fit in memoryLimitMb 9; a sandbox exec of it in 11', async () => {
+    for (let i = 0; i < 3; i++)
+      expect(await runCode('console.log(1)', { memoryLimitMb: 9 })).toEqual({
+        stdout: '1\n',
+        stderr: '',
+        exitCode: 0,
+      });
+    const sb = await createSandbox();
+    try {
+      await sb.writeFile('a.js', 'console.log(1)');
+      for (let i = 0; i < 3; i++)
+        expect(await sb.exec('a.js', { memoryLimitMb: 11 })).toEqual({
+          stdout: '1\n',
+          stderr: '',
+          exitCode: 0,
+        });
+    } finally {
+      await sb.destroy();
+    }
+  });
 
   it('a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit', async () => {
     const started = Date.now();

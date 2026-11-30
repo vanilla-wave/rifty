@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A run needs ~7 MiB less isolate memory: the smallest `memoryLimitMb` that runs `runCode('console.log(1)')` is 9 (was 16), a sandbox `exec` of it 11 (was 18) (linux-x64, 20 runs each) — the guest bundle's text is one byte a character now (`@riftydev/isolate-guest`). README's «15 runs `console.log`» was already wrong. `tests/limits.test.ts`.
 - A fatal error whose `message` getter throws prints Node's `--trace-uncaught` hint only. With no function in `Error.prepareStackTrace` at a stack's first read, Node's errors read `TypeError: <message>` (see `@riftydev/isolate-guest`).
 - `err.stack` and the fatal report name an error as Node does (ADR-0581, see `@riftydev/isolate-guest`): a message set after `super()` (fatal report `E [Error]: late`, was `E [Error]`), one reassigned before the stack was read (`Error: new`, was `Error: old`), `TypeError [ERR_INVALID_ARG_TYPE]: …` for `url`/`TextDecoder`/`Blob` errors (was `TypeError`).
 - Guest `fs.readFile`/`writeFile`/`appendFile` and `fs.promises` forms ignore `signal` (as on every host; compat `fs.md` ❌, Acceptance 5a: PR #492): `abort-event-target.test.ts` pins it, Node's line beside rifty's (`fs-signal-ignored-program.ts`).
