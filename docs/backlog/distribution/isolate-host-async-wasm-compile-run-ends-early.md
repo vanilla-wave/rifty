@@ -13,7 +13,7 @@ code: [packages/isolate-guest/src/guest/entry.ts, packages/isolate-host/src/chil
 
 Closed by PR #486 (2026-11-30, merged with PR #485): every shape below is Node's in `async-wasm.test.ts` (the 26 declared
 lanes and the race rows are strict parity rows now) and in the exit differential's `settled:*` cells. Left elsewhere: one
-unexplained loss in 3 522 runs under 3× overload (`distribution/isolate-host-unhandled-rejection-lost-to-gc`). The
+loss in 3 522 runs under 3× overload, since found to be V8’s posted GC (`distribution/isolate-host-unhandled-rejection-lost-to-gc`). The
 manager deletes this item with PR #486's done items.
 
 PR #485 delivered the first part of this item: a pending `WebAssembly.compile`/`instantiate` holds the run
