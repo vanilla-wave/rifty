@@ -242,7 +242,8 @@ events set's evaluation and bindings. Both are paid per call (a fresh isolate pe
 The lever: `distribution/isolate-guest-load-cost-per-call` (build once per isolate host, reuse the
 built objects). Before review round 1, the 52 hand-built primordials cost +2.79 ms.
 The sandbox's memory edge moved: 24 files of 1 MiB, `exec` of a program that lists them, 40 runs per
-limit (2026-11-30, local, linux-x64; `guest.js` 7 562 117 B, this ADR at `e6281adee`, and 7 466 475 B,
+limit (2026-11-30, local, linux-x64; `guest.js` 7 562 117 B, this ADR at `e6281adee`
+(the same counts at 7 558 631 B, round 4), and 7 466 475 B,
 `main` `4f5ef7884`):
 
 | `memoryLimitMb` | `main` | change |
