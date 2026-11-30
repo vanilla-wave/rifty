@@ -195,7 +195,9 @@ on ISO, WB and SDK, a host gap printing its loud throw → I8; `g-child-stdio` �
 `g-child-release` → I1; `g-worker-stdio` → I1, I7; `g-gzip`, `g-gzip-alone` → I1, I6, I7; `g-http`,
 `g-http-abort` → I3, I7; `g-http-upgrade`, `g-net-server`, `g-process-stdio`,
 `g-process-stderr-pipeline`, `g-web-streams`, `g-from-web-options`, C6's rows → I7; `g-class-chain`
-→ I3.
+→ I3. Besides, every row of every program above → I7 (the contract's parity case 1; so
+`g-class-chain` and `g-child-release` carry I7 too), and Route B with the unmeasured objects, each
+with the row that goes red → I7.
 
 ## Pins
 

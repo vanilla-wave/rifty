@@ -84,7 +84,7 @@ against Node:
 
 - **E** `runtime-js/events-static-surface` — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings (dependency table in that item, PR #471). Draft; not started.
 
-Core, three adjacent PRs (ADR-0575 §7):
+Core, three PRs (ADR-0575 §7 and its correction of 2026-11-30):
 
 - **8a** `runtime-js/stream-core-node-sources-unwired`:
   - vendored sources, license manifest entry, generator, bindings, zlib constants without the zlib
@@ -115,10 +115,11 @@ Core, three adjacent PRs (ADR-0575 §7):
   Merge order: 8a merges only once 8c's PR is open and its CI differential is green, so 8a and 8c
   merge adjacent; the arrow 8a → 8b → 8c is the build order. 8b was merged ahead of them (PR #496,
   2026-11-30; the manager's change of the earlier «8a and 8b merge only with 8c»): it is tests only,
-  green on today's core, it guards main against consumer regressions from then on (unit E's PR is
-  the first to run against it), and a long-lived test branch had to be re-merged with every main
-  change. Its rows may be wrong where 8c's differential disagrees: 8c corrects the row, with the
-  mutant (README «The mutation table»).
+  green on today's core, it guards main against consumer regressions from then on, and a long-lived test branch had to be
+  re-merged with every main change. This departs from ADR-0575 §7 as first written (corrected there).
+  What 8c may do with these rows is unchanged: it moves a pin to Node's value, it changes no guard
+  (README §Mechanism, §Decisions); a row or pin found faulty is corrected in review with its
+  mutant, never changed to match the core's output.
 
 fs streams, split by side:
 
