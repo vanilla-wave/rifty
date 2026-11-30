@@ -343,7 +343,9 @@ unhandled rejection by weak handle, so when a GC collects the rejected promise
 before its task ends, `onUnhandledRejection` never fires and the run exits 0
 with an empty stderr where Node exits 1
 (https://github.com/laverdet/isolated-vm/issues/589). Your embedder cannot see
-it happen; guest code avoids it by handling every promise
+it happen; rifty's own host sets `v8.setFlagsFromString('--no-minor-gc-task')` before
+its first isolate, which removes the GC V8 posts itself (a rejection made in V8's async
+WebAssembly task was lost in up to 29 % of runs without it; an allocation's GC still may); guest code avoids it by handling every promise
 (`docs/public/compat/isolate-host.md`).
 
 isolated-vm 6.2.0 has neither `onUnhandledRejection` nor

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A rejection made in V8's async WebAssembly continuation is no longer lost to the young-generation GC V8 posts as a task (`exec`, 4 concurrent: 1.10 % of runs on `main`, 0 of 24 070 now): the worker runs with `--no-minor-gc-task`. A GC an allocation triggers may still take one (isolated-vm #589) (PR #486 round 6, `tests/rejection-gc-task.test.ts`).
 - PR #486 review round 6: the exit differential adds `site` (generated from `tools/checks/deferral-sites.mjs`: every gated site × argument class × place), `stream` (20 states × 21 actions, with and without a cleared `_exiting`) and `late` (a second error, `prepareStackTrace`): 3616 cell-lanes, 0 where `main` is Node's and head is not.
 - PR #486 review round 5: nothing Node runs from a task decides a natural exit's status (async `crypto`, `callbackify`, streams, `fs.watch`, WebAssembly, …), and a fatal's status survives replaced intrinsics. The exit differential adds both families and «a promise a host task settles»: 2006 cells, 0 where `main` is Node's and head is not.
 - PR #486 review round 4: the exit differential adds an intrinsic replaced around `nextTick` / `queueMicrotask` / `exit()` (11 intrinsics, top level and in a listener) and a fatal listener's `exitCode` changed again by a microtask: 632 cells, 0 where `main` is Node's and head is not (the round-4 head had 29 per-sink blockers there).
