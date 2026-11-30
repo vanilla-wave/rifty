@@ -3,7 +3,7 @@ area: kernel
 status: draft
 title: Do child realms of one Workbench page keep Wasm memory after they exit?
 created: 2026-11-30
-why: after about a hundred short programs on one COI page every further `node` child fails at boot with a Wasm out-of-memory; main's CI went red on it, and a long-lived Workbench session may reach it too (not tried)
+why: after about a hundred short programs on one COI page a run of `node` children fails at boot with a Wasm out-of-memory (in one run on one page 140–150 of 153 failed and 151–153 ran); main's CI went red on it, and a long-lived Workbench session may reach it too (not tried)
 sources: [PR-487, PR-494, PR-497, PR-509, docs/backlog/kernel/nested-worker-notice-drop-residuals.md]
 code: [tests/browser-unit/node-file-parity.spec.ts, packages/runtime-js/src/module-loader/cjs-static-exports.ts, packages/runtime-js/src/builtins/vm/quickjs-loader.ts]
 ---
