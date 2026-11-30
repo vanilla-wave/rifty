@@ -373,10 +373,10 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
     const natural = await runCode(
       "process.on('exit', () => queueMicrotask(() => { throw new Error('L') }))",
     );
-    // Node: the same report after its `[eval]:1` header, status 1 (status: declared ceiling).
+    // Node: the same report after its `[eval]:1` header, status 1 (PR #486 round 7; the header is missing).
     expect(natural).toMatchObject({
       stderr: 'Error: L\n    at [eval]:1:55\n\nNode.js v24.0.0\n',
-      exitCode: 0,
+      exitCode: 1,
     });
     const explicit = await runCode(
       "queueMicrotask(() => { throw new Error('AFTER') }); process.exit(3)",
