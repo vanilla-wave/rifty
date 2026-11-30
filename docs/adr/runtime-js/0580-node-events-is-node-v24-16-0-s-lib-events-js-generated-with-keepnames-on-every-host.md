@@ -227,7 +227,7 @@ files in `backlog/runtime-js/reference/events-node-source/`. No budget (goal Dec
 | generic min / gzip | 975 140 / 294 735 | 1 009 161 / 305 670 | +34 021 / +10 935 (cap 332 000) |
 | toolchain min / gzip | 1 105 045 / 338 966 | 1 138 723 / 349 969 | +33 678 / +11 003 (cap 386 000) |
 | warm `runCode('1')` median (p10–p90), n = 300 | 29.46 (28.26–31.19) ms | 34.55 (32.88–36.44) ms | +5.09 ms (95 % 4.83–5.37) |
-| isolate run floor (`runCode('1')`) | 16 MiB | 17 MiB | +1 MiB |
+| isolate run floor (`runCode('1')`) | 16 MiB | 17 MiB | +1 MiB (2026-11-30, over #509's one-byte bundle: 9 MiB, `exec` 11, 20/20 runs — main's documented floor) |
 | `emit`, 1 / 3 listeners, ns/op (median of 3 rounds) | 12.2 / 37.3 | 13.1 / 20.1 | Node native 12.5 / 19.3 |
 | `once` + `emit`, ns/op | 515 | 408 | Node native 103 |
 

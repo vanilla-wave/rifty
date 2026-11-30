@@ -54,7 +54,8 @@ author's run (3 × 50 fresh isolated-vm 7.0.2 isolates+contexts, `memoryLimit` 2
 code cache after the first and run on a fresh object, 813 keys; under the lock at load ≈ 2). Both run once per
 call: the bundle's code cache covers their compile, not their evaluation — Node builds the
 primordials object (~814 keys) and evaluates the events set at load, the first part of
-`guest.js`'s top-level. The isolate run floor rose 16 → 17 MiB with it.
+`guest.js`'s top-level. The isolate run floor rose 16 → 17 MiB with it
+(over #509's one-byte bundle it is main's 9 MiB, 2026-11-30).
 
 What exists in isolate-host today:
 - V8 code cache: produced on a worker's first call, reused after (`child/main.ts:293-303`, ADR-0563:

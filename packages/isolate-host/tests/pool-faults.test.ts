@@ -478,11 +478,10 @@ describe('a guest that never ends and churns host timers (ADR-0563 §7, §6)', (
         // ceiling with no culprit, its solo rerun crosses its own and is `memory`. How late
         // the loss comes grows with the host's load, not with the pool; under F1 a rerun past
         // any finite deadline is LOST (compat ⚠️, pinned by the "rerun that cannot finish"
-        // row), so no call here has one. Neighbours at 20 MiB keep the shared ceiling at
-        // 256 + 3 × (64 + 3 × 20) = 628 MiB, not 1024: the same path, reached sooner. (A run
-        // needs 17 MiB since node:events is Node's own file, ADR-0580; it was 16.)
+        // row), so no call here has one. Neighbours at 16 MiB keep the shared ceiling at
+        // 256 + 3 × (64 + 3 × 16) = 592 MiB, not 1024: the same path, reached sooner.
         `{ memoryLimitMb: 64, timeoutMs: ${MAX_TIMEOUT_MS} }`,
-        `{ memoryLimitMb: 20, timeoutMs: ${MAX_TIMEOUT_MS} }`,
+        `{ memoryLimitMb: 16, timeoutMs: ${MAX_TIMEOUT_MS} }`,
         // A culprit that never ends reds at the harness bound, not at a deadline nobody
         // reaches. On the loaded stand (48 `yes`, load 4–320) the case took 28–85 s.
         { harnessMs: 240_000, sampleWorkers: true },

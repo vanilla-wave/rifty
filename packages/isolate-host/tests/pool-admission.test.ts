@@ -130,16 +130,15 @@ async function afterABigRequest(): Promise<{ wire: Wire; rssBytes: number }> {
   return { wire, rssBytes: rssBytes(wire) };
 }
 
-// The small calls run at 20 MiB: since ADR-0580 (Node's `events` per isolate) a run needs 17.
 describe('the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5)', () => {
   it('a call admitted after the earlier run ended is not killed for the RSS that run left resident', async () => {
     const { wire, rssBytes } = await afterABigRequest();
     // Preconditions: the first run ended and left, and what it left resident is over the next
-    // call's own ceiling (256 + 3 × 20 MiB) with room to spare.
+    // call's own ceiling (256 + 3 × 16 MiB) with room to spare.
     expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
-    expect(rssBytes).toBeGreaterThan(rssCeilingBytes([20]) + 64 * MiB);
+    expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
     // It lives 2 s: a watchdog that skipped the first moments of a busy period would still see it.
-    wire.run(2, "setTimeout(() => console.log('b'), 2000)", 20);
+    wire.run(2, "setTimeout(() => console.log('b'), 2000)", 16);
     await wire.left(2);
     expect({ trace: wire.trace().slice(3), exit: wire.exit }).toEqual({
       trace: ['output:2=b\n', 'exit:2=0', 'gone:2'],
@@ -150,7 +149,7 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
   it('on that worker a call growing past its own allowance still loses the worker', async () => {
     const { wire, rssBytes } = await afterABigRequest();
     expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
-    expect(rssBytes).toBeGreaterThan(rssCeilingBytes([20]) + 64 * MiB);
+    expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
     // 700 MiB of wasm pages at memoryLimitMb 64: over the RSS it was admitted at + 3 × 64 MiB.
     wire.run(
       2,
@@ -186,22 +185,22 @@ describe('a call pays for its own request, and only for it (ADR-0563 §5)', () =
   it('a request still arriving is no call’s: it does not lose its busy neighbour’s worker', async () => {
     const wire = new Wire();
     wires.push(wire);
-    wire.run(1, "setTimeout(() => console.log('x'), 3000)", 20);
+    wire.run(1, "setTimeout(() => console.log('x'), 3000)", 16);
     await sleep(300);
     // Call 2's line, all but its end: 320 MiB of `code` held by the worker as a partial line.
     wire.write('{"type":"run","call":2,"code":"console.log(2)//');
     writeMiB(wire, 320);
-    // Precondition: those bytes alone put the worker over call 1's ceiling (256 + 3 × 20 MiB).
+    // Precondition: those bytes alone put the worker over call 1's ceiling (256 + 3 × 16 MiB).
     const end = Date.now() + 20_000;
     while (
       wire.exit === undefined &&
-      rssBytes(wire) < rssCeilingBytes([20]) + 64 * MiB &&
+      rssBytes(wire) < rssCeilingBytes([16]) + 64 * MiB &&
       Date.now() < end
     )
       await sleep(20);
     await sleep(300);
     expect(wire.exit).toBeUndefined();
-    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([20]) + 64 * MiB);
+    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
     wire.write(`","memoryLimitMb":4096,"maxOutputBytes":${MiB}}\n`);
     await wire.left(1);
     await wire.left(2);
@@ -220,7 +219,7 @@ describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
       process.kill(wire.child.pid as number, 'SIGUSR2');
       await sleep(200);
     };
-    wire.run(1, "console.log('x'); setTimeout(() => console.log('end'), 30000)", 20);
+    wire.run(1, "console.log('x'); setTimeout(() => console.log('end'), 30000)", 16);
     await wire.until(KIND.output, 1);
     await sample();
     // Call 2 joins and leaves with no sample in between: its 96 MiB request stays as garbage.
@@ -228,9 +227,9 @@ describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
     writeMiB(wire, 96);
     wire.write(`","memoryLimitMb":1024,"maxOutputBytes":${MiB}}\n`);
     await wire.left(2);
-    // Precondition: what call 2 left is over call 1's own ceiling (256 + 3 × 20 MiB).
+    // Precondition: what call 2 left is over call 1's own ceiling (256 + 3 × 16 MiB).
     expect(wire.exit).toBeUndefined();
-    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([20]) + 64 * MiB);
+    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
     await sample();
     expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
       trace: ['output:1=x\n', 'output:2=2\n', 'exit:2=0', 'gone:2'],
@@ -257,7 +256,7 @@ describe('through the pool: a call already on its way to a worker that goes idle
         return write.call(this, chunk, ...rest);
       };
       const first = settle(runCode("console.log('first')//" + 'x'.repeat(96 * 2 ** 20), { memoryLimitMb: 1024, timeoutMs: 30000 }));
-      const second = settle(runCode("setTimeout(() => console.log('second'), 2000)", { memoryLimitMb: 20, timeoutMs: 30000 }));
+      const second = settle(runCode("setTimeout(() => console.log('second'), 2000)", { memoryLimitMb: 16, timeoutMs: 30000 }));
       Socket.prototype.write = write;
       const worker = await waitFor(() => children()[0], 5000);
       const firstResult = await first;
@@ -272,11 +271,11 @@ describe('through the pool: a call already on its way to a worker that goes idle
       const ended = await waitFor(() => (children().includes(worker) ? undefined : true), 5000).catch(() => false);
       out({ wasHeld, firstResult, third, thirdElsewhere, secondResult, ended, reruns: poolReruns(), rssMb });`);
     // The README bound for a retired worker, 256 + 3 × (A + R): A is that of the busy period that
-    // ended with its retirement (call 1, 1024), R the call on its way (20) — not A of call 2's own
+    // ended with its retirement (call 1, 1024), R the call on its way (16) — not A of call 2's own
     // busy period, which the leftover is over.
     const { rssMb, ...rest } = value as { rssMb: number };
-    expect(rssMb).toBeGreaterThan(256 + 3 * (20 + 20));
-    expect(rssMb).toBeLessThan(256 + 3 * (1024 + 20));
+    expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16));
+    expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16));
     expect(rest).toEqual({
       wasHeld: true,
       firstResult: { stdout: 'first\n', stderr: '', exitCode: 0 },
