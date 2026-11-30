@@ -1,3 +1,4 @@
+import { BroadcastChannel } from 'node:worker_threads';
 import { clearInterval as riftyClearInterval } from '@riftydev/runtime-js/builtins/timers';
 import { describe, expect, it, vi } from 'vitest';
 import { CaseDeadline, PhysicalWorkerClock, type PhysicalWorkerProgress } from './case-bounds.ts';
@@ -5,8 +6,8 @@ import { runInRifty } from './run-in-rifty.ts';
 import type { ParityCase } from './types.ts';
 
 // A hang guard no row reaches (traps.md wall-clock-assertion-under-load). Real-child rows
-// take the runner's default 30 s deadline: Worker start-up under load cannot reach it, so
-// the awaited event comes first. Deadline arithmetic is `CaseDeadline`'s rows.
+// take the runner's default 30 s deadline; measured at load ~58: ~15 s per child, start-up
+// included. Deadline arithmetic is `CaseDeadline`'s rows.
 const HANG_GUARD_MS = 180_000;
 
 function spawnCase(
@@ -35,10 +36,11 @@ function spawnCase(
   };
 }
 
-// Six children of 2 s each: the case's run is ≥ 12 s, past the 10 s drain cap.
+// Six children of 5 s each: the case's run is ≥ 30 s plus start-ups, past the 10 s drain cap
+// and the 30 s deadline it started with.
 const SLOW_CHILDREN = 6;
 const SLOW_CASE = spawnCase(
-  { 'slow.js': "setTimeout(() => process.stdout.write('slept'), 2000);" },
+  { 'slow.js': "setTimeout(() => process.stdout.write('slept'), 5000);" },
   SLOW_CHILDREN,
   `(async () => { for (let i = 0; i < ${SLOW_CHILDREN}; i++) console.log(await run('slow.js')); })();`,
 );
@@ -147,7 +149,7 @@ describe('CaseDeadline', () => {
 
 describe('physical-worker case: children are the work, the drain is the parent', () => {
   it(
-    'stays green when its children together outlast the drain cap',
+    'stays green when its children together outlast the drain cap and the case deadline',
     async () => {
       await expect(runInRifty(SLOW_CASE)).resolves.toBe('slept:0\n'.repeat(SLOW_CHILDREN));
     },
@@ -191,11 +193,18 @@ describe('physical-worker case: children are the work, the drain is the parent',
   );
 
   it('refuses createMessageChannel (in-realm, no deadline) before running the case', async () => {
+    // Read before anything is installed.
+    const setup = vi.fn(() => undefined);
+    const c: ParityCase = {
+      ...spawnCase({ 'hang.js': 'setInterval(() => {}, 1000);' }, 1, "run('hang.js');"),
+      get setup() {
+        return setup();
+      },
+    };
     await expect(
-      runInRifty(spawnCase({ 'hang.js': 'setInterval(() => {}, 1000);' }, 1, "run('hang.js');"), {
-        createMessageChannel: () => new MessageChannel(),
-      }),
+      runInRifty(c, { createMessageChannel: () => new MessageChannel() }),
     ).rejects.toThrow('createMessageChannel is refused on a physical Worker case');
+    expect(setup).not.toHaveBeenCalled();
   });
 
   // Stall-injected REDs: each bound still catches its hang.
@@ -236,17 +245,31 @@ describe('physical-worker case: children are the work, the drain is the parent',
   it.concurrent(
     'reds at the case deadline on a guest that forks without end: only declared children are progress',
     async () => {
-      await expect(
-        runInRifty(
-          spawnCase(
-            { 'quick.js': "process.stdout.write('q');" },
-            1,
-            "const loop = () => run('quick.js').then(loop); loop();",
+      const name = `rifty-case-bounds-forks-${Date.now()}-${Math.random()}`;
+      const probe = new BroadcastChannel(name);
+      let ended = 0;
+      probe.onmessage = () => {
+        ended += 1;
+      };
+      try {
+        await expect(
+          runInRifty(
+            spawnCase(
+              { 'quick.js': "process.stdout.write('q');" },
+              1,
+              `const probe = new BroadcastChannel(${JSON.stringify(name)});
+               const loop = () => run('quick.js').then(() => { probe.postMessage('ended'); loop(); });
+               loop();`,
+            ),
           ),
-        ),
-      ).rejects.toThrow(
-        /^rifty parity case timed out after 30000ms; last declared physical Worker progress: constructed \d+, exited 1, expected 1$/,
-      );
+        ).rejects.toThrow(
+          /^rifty parity case timed out after 30000ms; last declared physical Worker progress: constructed \d+, exited 1, expected 1$/,
+        );
+        // The undeclared second child ended too: forks went on, not one hung child.
+        expect(ended).toBeGreaterThanOrEqual(2);
+      } finally {
+        probe.close();
+      }
     },
     HANG_GUARD_MS,
   );

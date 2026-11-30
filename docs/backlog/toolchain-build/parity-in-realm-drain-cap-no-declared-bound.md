@@ -3,7 +3,7 @@ area: toolchain-build
 status: draft
 title: An in-realm parity case that needs more than the 1 s drain cap has no declared bound
 created: 2026-11-30
-why: A program whose rifty run outlasts 1 s after its entry returns cannot be an in-process parity case, so PR #496 skips three of its programs there.
+why: A program whose rifty run outlasts 1 s after its entry returns cannot be an in-process parity case, and PR #496 (head `3bd6923c2`) skips every program of its in-process test waiting for such a bound; three were seen to need it.
 sources: [https://github.com/vanilla-wave/rifty/pull/502, https://github.com/vanilla-wave/rifty/pull/496]
 code: [tools/node-parity-runner/src/run-in-rifty.ts]
 ---
@@ -19,8 +19,10 @@ Not physical-worker kinds: their cap does not count children's runs (PR #502).
 
 PR #496's `g-child-stdio` (`cjs`), `g-http`, `g-net-server` (`http`), no physical Workers, red at
 ~1.9 s: `drain cap (1000ms) … (4 / 1 / 1 active ref(s))` (2026-11-29, main `e4e5feaa9`). Most of the
-measured wait is not the programs' own. PR #502 review round 1, WSL2, Node v24.16.0 (the copies at `96a3c9883`;
-two of the three have since diverged from #496's head `3bd6923c2`):
+measured wait is not the programs' own. PR #502 review round 1, WSL2, Node v24.16.0, copies at
+`96a3c9883` (two of the three have since diverged from #496's head `3bd6923c2`); single runs
+(`g-child-stdio` in rifty: two, 41.7 s both), load 1–11 over the session; Node = whole process time;
+the 7.7 s is the vitest row, Worker start included:
 
 | program | Node | rifty, 120 s cap | `TIMEOUT` rows, Node / rifty |
 |---|---|---|---|
@@ -31,8 +33,8 @@ two of the three have since diverged from #496's head `3bd6923c2`):
 One option was built and taken out of PR #502 (`b5ac31a2f`, `longRunning?: true`): one fixed 120 s cap
 for a marked case, refused on physical kinds. Against it: any case author may set it; nothing
 compares with Node's time, so a rifty delay that leaves the output unchanged turns green; its tests
-cost 76 s of the unit project. Raising the cap per case was ruled out earlier (a number next to the
-program's own duration).
+cost 76 s of the unit project. A per-case cap number was ruled out by the manager (threads of PR #496
+and #502, 2026-11-29/30): it ends up next to the program's own duration.
 
 Open: whether such a case belongs on the in-process host at all; whether a bound may come from the
 Node run; which rifty waits behind the `TIMEOUT` rows are defects of their own.

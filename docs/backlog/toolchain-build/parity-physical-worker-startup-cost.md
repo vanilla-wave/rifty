@@ -30,7 +30,7 @@ whether the bundle keeps `import.meta.url`-relative assets, e.g. QuickJS wasm, w
 
 Owner: toolchain-build (parity runner). Trigger: lane-speed work on `test:parity`. Since the
 drain-cap fix (`case-bounds.ts`) this time no longer reaches the drain cap; the case
-deadline (30 s) still bounds each child step (construct → exit) in wall-clock.
+deadline is a 30 s wall-clock inactivity deadline, restarted by declared child constructions/exits.
 
 ## Challenge
 

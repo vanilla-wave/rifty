@@ -2,13 +2,15 @@
  * How the runner bounds a physical-worker case (`worker-env`, `child-worker`,
  * `node-cli-eval`). A child's run is the case's work, not its parent's drain: the
  * drain cap reads `parentClock`, which stands still while any constructed child is
- * alive. The case deadline restarts on each of the first `expected` constructions
- * and exits, so the sum of the children's runs is not judged, each step is.
+ * alive. The case deadline is an inactivity deadline: it restarts on each of the first
+ * `expected` constructions and exits, whichever child they belong to, so the sum of
+ * the children's runs is not judged.
  *
  * Costs, accepted:
- * - a step (construct → exit) still has the wall-clock deadline: 30 s by default;
- * - a child that exits within it is green: a rifty-only exit delay below 30 s per
- *   step, red at 10 s before, no longer reds;
+ * - the deadline is wall-clock, 30 s by default; overlapping children restart it for
+ *   each other, so one hung child may red later than 30 s after its construction;
+ * - a child that exits before it fires is green: a rifty-only exit delay below 30 s,
+ *   red at 10 s before, no longer reds;
  * - a handle the parent leaks while a child lives reds at that deadline, without
  *   the drain cap's ref count;
  * - the whole case may take 2·expected + 1 deadlines (N = 12: 12.5 min) until
