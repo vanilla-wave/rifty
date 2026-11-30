@@ -1,0 +1,26 @@
+life mutants, C, worker, Chromium 108.0.5359.29
+CAUGHT states (dispatch state holds entries strongly)
+    saved abort Events, streams dropped (addAbortSignal, a guest listener keeps the event): streams alive=1,events kept=100 -> streams alive=100,events kept=100
+    fired resisting once callbacks, target kept, events kept: callbacks=1,events kept=100,target=object -> callbacks=100,events kept=100,target=object
+CAUGHT entry's signal held strongly
+    signals dropped, each the {signal} of a resisting listener on a kept target (not aborted): alive=1,target=object -> alive=100,target=object
+CAUGHT finalizer holds the entry strongly, never unregistered
+    targets dropped, each with a weak resisting (owner kept) listener: alive=1 -> alive=100
+    weak resisting (owner kept) listeners added then removed, target kept, listeners dropped: alive=1,target=object -> alive=100,target=object
+    targets dropped, each with a resisting {signal} (signal kept) listener: alive=1 -> alive=100
+    resisting {signal} (signal kept) listeners added then removed, target kept, listeners dropped: alive=1,target=object -> alive=100,target=object
+    signals dropped, each the {signal} of a resisting listener on a kept target (not aborted): alive=1,target=object -> alive=100,target=object
+    weak owners dropped (target kept): owners alive, listeners alive: owners=1,listeners=1,target=object -> owners=1,listeners=100,target=object
+CAUGHT manyOwners never pruned
+    resisting {signal} (signal kept) listeners added then removed, target kept, listeners dropped: alive=1,target=object -> alive=100,target=object
+CAUGHT owners keep every listener
+    weak resisting (owner kept) listeners added then removed, target kept, listeners dropped: alive=1,target=object -> alive=100,target=object
+CAUGHT registry held by a realm-wide set
+    targets dropped, each with a resisting listener: alive=1 -> alive=100
+    resisting listeners added then removed, target kept, listeners dropped: alive=1,target=object -> alive=100,target=object
+    targets dropped, each with a weak resisting (owner kept) listener: alive=1 -> alive=100
+    targets dropped, each with a resisting {signal} (signal kept) listener: alive=1 -> alive=100
+    resisting {signal} (signal kept) listeners added then removed, target kept, listeners dropped: alive=1,target=object -> alive=100,target=object
+    signals dropped, each the {signal} of a resisting listener on a kept target (not aborted): alive=1,target=object -> alive=100,target=object
+    saved abort Events, streams dropped (addAbortSignal, a guest listener keeps the event): streams alive=1,events kept=100 -> streams alive=100,events kept=100
+    fired resisting once callbacks, target kept, events kept: callbacks=1,events kept=100,target=object -> callbacks=100,events kept=100,target=object
