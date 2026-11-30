@@ -1,8 +1,8 @@
 /**
  * The VFS calls of `readFile`/`writeFile`/`appendFile`, callback and `fs.promises`, with and without
  * a `signal`, on a `MemoryFsSync` and through the real sync-RPC client (the owner's real handlers):
- * main's, call for call — a signal adds none, a read stays one store call (its phases are the
- * store's: `VfsError.syscall`). `MAIN` measured on origin/main `784e4398c` (PR #494, 2026-11-29).
+ * main's, call for call — a signal adds none, a read stays one store call. `MAIN` measured on
+ * origin/main `784e4398c` (PR #494, 2026-11-29).
  */
 import type { FsSync } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';

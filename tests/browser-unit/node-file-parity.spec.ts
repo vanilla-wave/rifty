@@ -26,10 +26,10 @@ import {
 // line. Normalization: `nodeFileExpected`. no-COI twin:
 // tests/no-coi/node-file-parity.spec.ts.
 
-// Three tests, each its own page and owner: every program's kernel children keep Wasm memory
-// in the renderer (trap nested-worker-notice-drop). On one dev machine (27 GB) a single page
-// for both lists ran out of it; on CI one page for the 134 programs did (PR #494, 14 rows
-// `WebAssembly.Instance(): Out of memory` at the child's `cjs-module-lexer` init).
+// Three tests, each its own page and owner. Measured: 134 programs on one page, the last 14
+// `WebAssembly.Instance(): Out of memory` (PR #494 CI, `97f7ceffe`); split into pages, green. On one
+// dev machine (27 GB) one page for both of main's lists ran out, and main's list alone (PR #487).
+// Cause not established: backlog kernel/coi-page-wasm-out-of-memory-after-many-children.
 const programs = [...entryPrograms, ...builtinPrograms];
 const fatalRows = [...coiBuiltinPrograms, ...fatalPrograms];
 const stackPrograms = [...stackHookPrograms, ...stackHookFatalPrograms, ...stackHookRealmPrograms];

@@ -116,6 +116,9 @@ written, 115/300); an abort in a 0 ms timer (`ok` 260–292/300,
 Node's files race its pool, its data never lands (`written=false` 900/900, 300/300); an abort
 inside an `'exit'` listener is too late in rifty (it ran the writes before the listeners).
 
+Workbench per-call cost of the no-signal path after this unit: not established, no equal-load pair
+(numbers in PR #494); SDK: no difference in two pairs.
+
 ## Question
 
 Does rifty model Node's round count per operation (open/write/close turns), or is one turn per
