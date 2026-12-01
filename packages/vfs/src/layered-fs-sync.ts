@@ -236,8 +236,8 @@ export class LayeredFsSync implements FsSync {
     const from = this.#backend.resolve(s);
     this.#tree(from, false);
     const to = this.#backend.resolve(d);
-    // Aliased trees: the copy writes into what it reads.
-    if (under(s, d) || under(d, s)) this.#tree(to, true);
+    // The source inside the destination: it grows while it is copied.
+    if (under(s, d)) this.#tree(to, true);
     // A copy merges: the directories it writes into, found by its source, hold their real children.
     const stack: (readonly [Node | null | undefined, Node | null | undefined])[] = [[from, to]];
     for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
@@ -264,17 +264,27 @@ export class LayeredFsSync implements FsSync {
     const o = this.#bytes.get(n.data);
     return o !== undefined && hasTimes(n, this.#lower.get(o) as TemplateEntry) ? o : undefined;
   }
-  /** The template directory `n` still is, whole; `known`: the answers of this walk. */
-  #untouchedDir(n: DirNode, known: Map<DirNode, string | undefined>): string | undefined {
+  /** The template directory `n` still is, whole: clean, or judged so (`judged`, {@link #judge}). */
+  #untouchedDir(n: DirNode, judged: ReadonlyMap<DirNode, string>): string | undefined {
     const o = this.#origin.get(n);
-    if (o === undefined || o === '/') return undefined;
-    if (!this.#dirty.has(n)) return o;
-    if (known.has(n)) return known.get(n);
-    const answer = this.#isOrigin(n, o, known) ? o : undefined;
-    known.set(n, answer);
-    return answer;
+    return o === undefined || o === '/' || this.#dirty.has(n) ? judged.get(n) : o;
   }
-  #isOrigin(n: DirNode, o: string, known: Map<DirNode, string | undefined>): boolean {
+  /** Of the dirty directories the ones still their origin, children before parents (no recursion on depth). */
+  #judge(): ReadonlyMap<DirNode, string> {
+    const judged = new Map<DirNode, string>();
+    const dirs: DirNode[] = [this.#backend.root];
+    // Grows as it is walked: parents first; a clean template directory is not entered.
+    for (const n of dirs)
+      for (const c of n.children.values())
+        if (c.kind === 'dir' && (this.#dirty.has(c) || !this.#origin.has(c))) dirs.push(c);
+    for (let i = dirs.length - 1; i > 0; i--) {
+      const n = dirs[i] as DirNode;
+      const o = this.#origin.get(n);
+      if (o !== undefined && this.#isOrigin(n, o, judged)) judged.set(n, o);
+    }
+    return judged;
+  }
+  #isOrigin(n: DirNode, o: string, judged: ReadonlyMap<DirNode, string>): boolean {
     if (!hasTimes(n, this.#lower.get(o) as TemplateEntry)) return false;
     if (this.#lazy.has(n)) return true;
     const names = this.#lower.children(o);
@@ -282,46 +292,50 @@ export class LayeredFsSync implements FsSync {
     return names.every((name) => {
       const c = n.children.get(name);
       if (c === undefined) return false;
-      const own = c.kind === 'dir' ? this.#untouchedDir(c, known) : this.#untouchedFile(c);
+      const own = c.kind === 'dir' ? this.#untouchedDir(c, judged) : this.#untouchedFile(c);
       return own === join(o, name);
     });
   }
   /**
    * The state, pre-order, siblings by code unit (the rule above); `visit` gets each item. Enters
-   * explicit directories, and looks into the dirty ones.
+   * explicit directories, and looks into the dirty ones. A template file has one row: its bytes
+   * held at a second place too (a guest's own `slice`) are that file's bytes there.
    */
-  describe(visit: (node: DescribedNode) => void): void {
-    const known = new Map<DirNode, string | undefined>();
-    const stack: (readonly [string, Node])[] = [['/', this.#backend.root]];
+  describe(visit: (node: DescribedNode, depth: number) => void): void {
+    const judged = this.#judge();
+    const named = new Set<string>();
+    const stack: (readonly [string, Node, number])[] = [['/', this.#backend.root, 0]];
     for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-      const [path, n] = next;
+      const [path, n, depth] = next;
       if (n.kind === 'file') {
         const times = nodeTimes(n);
         const o = this.#untouchedFile(n);
-        if (o !== undefined) visit({ kind: 'ref', path, origin: o, times });
-        else visit({ kind: 'file', path, times, bytes: n.data });
+        if (o !== undefined && !named.has(o)) {
+          named.add(o);
+          visit({ kind: 'ref', path, origin: o, times }, depth);
+        } else visit({ kind: 'file', path, times, bytes: n.data }, depth);
         continue;
       }
-      const o = this.#untouchedDir(n, known);
+      const o = this.#untouchedDir(n, judged);
       if (o !== undefined) {
-        visit({ kind: 'lazy', path, origin: o, times: nodeTimes(n) });
+        visit({ kind: 'lazy', path, origin: o, times: nodeTimes(n) }, depth);
         continue;
       }
       this.#materialize(n);
-      visit({ kind: 'dir', path, times: nodeTimes(n) });
+      visit({ kind: 'dir', path, times: nodeTimes(n) }, depth);
       const names = [...n.children.keys()].sort();
       for (let i = names.length - 1; i >= 0; i--) {
         const name = names[i] as string;
-        stack.push([join(path, name), n.children.get(name) as Node]);
+        stack.push([join(path, name), n.children.get(name) as Node, depth + 1]);
       }
     }
   }
   /** A run boundary: an untouched directory is lazy again, so what was only read is not held. */
   forgetReads(): void {
-    const known = new Map<DirNode, string | undefined>();
+    const judged = this.#judge();
     const stack: DirNode[] = [this.#backend.root];
     for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
-      if (n !== this.#backend.root && this.#untouchedDir(n, known) !== undefined) {
+      if (n !== this.#backend.root && this.#untouchedDir(n, judged) !== undefined) {
         n.children.clear();
         n.sortedDirents = null;
         this.#dirty.delete(n);

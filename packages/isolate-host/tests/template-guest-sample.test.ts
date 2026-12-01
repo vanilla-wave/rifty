@@ -108,9 +108,11 @@ describe('guest code over the layer, in fresh isolates', () => {
       const layered = decodeLayeredState(CLASSES, INDEX, a.state as Uint8Array, BIG);
       expect(treeOf(layered), `seed ${seed}`).toEqual(treeOf(kept));
     };
-    // The wide grammar's undone write and restamp are the host's alone.
+    // The wide grammar's undone write, times and aliases are not `node:fs` calls.
     const wide = (seed: number) =>
-      wideSequence(seed).filter((o) => o[0] !== 'refused' && o[0] !== 'restamp');
+      wideSequence(seed).filter(
+        (o) => !['refused', 'restamp', 'retime', 'alias', 'aliases'].includes(o[0]),
+      );
     for (let seed = 1; seed <= SEEDS; seed++)
       await Promise.all([one(seed, sequence(seed)), one(seed, wide(seed))]);
   }, 300_000);

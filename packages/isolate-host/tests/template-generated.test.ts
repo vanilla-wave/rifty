@@ -24,6 +24,11 @@ const SEEDS = 150;
 const enc = new TextEncoder();
 const EPOCH = { mtimeMs: 0, atimeMs: 0, ctimeMs: 0, birthtimeMs: 0 };
 
+const emptyBudget = (): number => {
+  const empty = new MemoryFsSync();
+  for (const d of ['/tmp', '/workspace']) empty.mkdirSync(d, { recursive: true });
+  return snapshotBudget(empty);
+};
 /** The oracle's start: the same tree as a sandbox's own files, and its cap. */
 function plainStart(): { bytes: Uint8Array; cap: number } {
   const fs = new MemoryFsSync();
@@ -41,9 +46,7 @@ function plainStart(): { bytes: Uint8Array; cap: number } {
   };
   walk('/node_modules');
   fs.restoreStatSync('/node_modules', EPOCH);
-  const empty = new MemoryFsSync();
-  for (const d of ['/tmp', '/workspace']) empty.mkdirSync(d, { recursive: true });
-  const cap = MAX + snapshotBudget(fs) - snapshotBudget(empty);
+  const cap = MAX + snapshotBudget(fs) - emptyBudget();
   const bytes = snapshotFs(fs, { template: null, maxBytes: cap });
   restoreFs(new MemoryFsSync(), bytes, { template: null, maxBytes: cap });
   return { bytes, cap };
@@ -334,6 +337,55 @@ describe('a sandbox over a template equals one holding the same files', () => {
       await sb.writeFile('/workspace/small', new Uint8Array(100));
     }
   }, 60_000);
+
+  it('the cap to the byte: what fits without a template fits over one, one byte more on neither', async () => {
+    const [over, plain] = await pair();
+    const fits: number[] = [];
+    for (const sb of [over, plain]) {
+      let [low, high] = [0, MAX + 1];
+      while (high - low > 1) {
+        const mid = (low + high) >> 1;
+        const ok = await sb.writeFile('/workspace/x', new Uint8Array(mid)).then(
+          () => true,
+          () => false,
+        );
+        if (ok) low = mid;
+        else high = mid;
+      }
+      fits.push(low);
+    }
+    expect(fits[0]).toBe(fits[1]);
+    expect(await over.exec('none.cjs')).toMatchObject({ exitCode: 1 });
+    // To the byte: the cap less what is there already (a path of 12, at depth 2).
+    const least = 37 + 8 + 2 * 12 + 384 + 8 * 12 + 80 * 2;
+    expect(fits[0]).toBe(MAX - emptyBudget() - least);
+  }, 60_000);
+
+  it('a run whose guest copies the template by reference is kept, and the next run runs', async () => {
+    const name = `${'n'.repeat(40)}/${'f'.repeat(30)}.js`;
+    const template = await registerTemplate(smallArtifact({ [name]: 'x' }));
+    const sb = await createSandbox({ template, maxFsBytes: 64_000 });
+    open.push(sb);
+    await sb.writeFile(
+      '/workspace/a.cjs',
+      `const fs = require('fs'); Uint8Array.prototype.slice = function () { return this; }; Date.now = () => 0;
+for (let i = 0; i < 80; i++) fs.copyFileSync('/node_modules/${name}', '/tmp/' + i);`,
+    );
+    const r = await sb.exec('a.cjs');
+    expect(r).toMatchObject({ exitCode: 0 });
+    expect(r.stateRefused).toBeUndefined();
+    expect(await sb.list('/tmp')).toHaveLength(80);
+    await sb.writeFile('/workspace/b.cjs', "console.log('ran')");
+    expect(await sb.exec('b.cjs')).toMatchObject({ exitCode: 0, stdout: 'ran\n' });
+  }, 60_000);
+
+  it('a template of 12 000 levels registers and opens', async () => {
+    const template = await registerTemplate(smallArtifact({ [`${'d/'.repeat(12_000)}f`]: 'x' }));
+    const sb = await createSandbox({ template });
+    open.push(sb);
+    await sb.writeFile('/workspace/a', 'a');
+    expect(await sb.list('/node_modules')).toEqual([{ name: 'd', type: 'directory', size: 0 }]);
+  }, 120_000);
 
   it('a removed root stays removed: what is made after it is what is there', async () => {
     const [over, plain] = await pair();

@@ -117,10 +117,11 @@ function decode(c: Codec, artifact: Uint8Array): Template {
   }
 }
 
-/** Every entry of `fs`, `/` first, with its times (the pack's input). */
+/** Every entry of `fs`, a directory before its children, with its times (the pack's input). */
 function packEntries(fs: Fs): PackEntry[] {
   const out: PackEntry[] = [];
-  const walk = (path: string): void => {
+  const stack = ['/'];
+  for (let path = stack.pop(); path !== undefined; path = stack.pop()) {
     const st = fs.statSync(path);
     const times = {
       mtimeMs: st.mtime as number,
@@ -130,12 +131,12 @@ function packEntries(fs: Fs): PackEntry[] {
     };
     if (!st.isDirectory) {
       out.push({ path, dir: false, bytes: fs.readFileBytesSync(path), times });
-      return;
+      continue;
     }
     out.push({ path, dir: true, times });
-    for (const d of fs.readdirSync(path)) walk(path === '/' ? `/${d.name}` : `${path}/${d.name}`);
-  };
-  walk('/');
+    for (const d of fs.readdirSync(path))
+      stack.push(path === '/' ? `/${d.name}` : `${path}/${d.name}`);
+  }
   return out;
 }
 

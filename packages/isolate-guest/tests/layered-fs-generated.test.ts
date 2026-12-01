@@ -117,7 +117,23 @@ function apply(fs: Fs, [k, p, a]: Op): string {
       fs.writeFileSync(p, enc.encode(a as string));
     } else if (k === 'refused') refusedWrite(fs, p, enc.encode(a as string));
     else if (k === 'restamp') fs.restoreStatSync?.(p, TIMES0);
-    else if (k === 'rm') fs.rmSync(p, a as { recursive: boolean; force: boolean });
+    else if (k === 'retime')
+      fs.restoreStatSync?.(p, {
+        mtimeMs: a as number,
+        atimeMs: a as number,
+        ctimeMs: a as number,
+        birthtimeMs: a as number,
+      });
+    else if (k === 'aliases')
+      for (let i = 0; i < (a as number); i++) {
+        fs.writeFileSync(`/workspace/al${i}`, fs.readFileBytesSync(p));
+        fs.restoreStatSync?.(`/workspace/al${i}`, TIMES0);
+      }
+    else if (k === 'alias') {
+      // What a guest's own `slice` and clock can make of `copyFileSync`.
+      fs.writeFileSync(a as string, fs.readFileBytesSync(p));
+      fs.restoreStatSync?.(a as string, TIMES0);
+    } else if (k === 'rm') fs.rmSync(p, a as { recursive: boolean; force: boolean });
     else if (k === 'rename') fs.renameSync(p, a as string);
     else if (k === 'cp') fs.cpSync(p, a as string, { recursive: true });
     else if (k === 'copy') fs.copyFileSync(p, a as string);
@@ -304,6 +320,12 @@ const NAMED: readonly (readonly Op[])[] = [
     ['rm', '/node_modules/a/lib/x.js', {}],
     ['restamp', '/node_modules/a/lib'],
   ],
+  // Other times on a directory nothing else touched, a read one and one that was not.
+  [['retime', '/node_modules/a/lib', 1_610_000_000_000]],
+  [
+    ['readdir', '/node_modules/a/lib'],
+    ['retime', '/node_modules/a/lib', 1_610_000_000_000],
+  ],
   // The source of a copy grows while it is copied: into a directory of the template not yet there.
   [
     ['hostwrite', '/node_modules/a/a/b/sub/s.js', 'NEW'],
@@ -356,6 +378,13 @@ function countDiffers(ops: readonly Op[]): string | undefined {
     if (i === ops.length >> 1) L = PRODUCT.rebuild(L) as LayeredFsSync;
     const [a, b] = [layeredStateBudget(L, INDEX), snapshotBudget(f)];
     if (a !== b) return `${a} ≠ ${b} after ${JSON.stringify(ops.slice(0, i + 1))}`;
+    // What the count admits the writer writes and the reader takes back.
+    try {
+      const bytes = writeLayeredState(L, { maxBytes: a + INDEX.slack });
+      decodeLayeredState(CLASSES, INDEX, bytes, { maxBytes: a });
+    } catch (e) {
+      return `${codeOf(e)} after ${JSON.stringify(ops.slice(0, i + 1))}`;
+    }
   }
   return undefined;
 }

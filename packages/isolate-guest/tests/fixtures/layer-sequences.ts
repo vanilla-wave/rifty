@@ -122,7 +122,7 @@ export function sequence(seed: number): Op[] {
 /**
  * The wide grammar (review of PR #517): `/` in the pool (its own removal, rename, copy), calls that
  * are refused or fail before others, a host write undone as over the cap (`sandbox.ts`), and a
- * directory given its template's times back.
+ * directory given its template's times back or others, a file given another's bytes by reference.
  */
 const WIDE_POOL = [...POOL, '/', '/', '/node_modules', '/workspace', '/tmp/none/x'];
 const WIDE_KINDS = [
@@ -134,6 +134,10 @@ const WIDE_KINDS = [
   'mkdirs',
   'move',
   'restamp',
+  'retime',
+  'alias',
+  'aliases',
+  'alias',
 ];
 export function wideSequence(seed: number): Op[] {
   const r = rng(seed);
@@ -151,6 +155,9 @@ export function wideSequence(seed: number): Op[] {
     else if (k === 'rmtree') ops.push(['rm', p, { recursive: true }]);
     else if (k === 'move') ops.push(['rename', pick(SUBDIRS), p]);
     else if (k === 'rename' || k === 'cp' || k === 'copy') ops.push([k, p, pick(WIDE_POOL)]);
+    else if (k === 'aliases') ops.push([k, pick(Object.keys(TPL)), 40]);
+    else if (k === 'alias') ops.push([k, pick(Object.keys(TPL)), p]);
+    else if (k === 'retime') ops.push([k, p, pick(TIMES)]);
     else if (k === 'utimes') ops.push([k, p, pick([...TIMES, T0])]);
     else ops.push([k, p]);
   }

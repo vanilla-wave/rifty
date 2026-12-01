@@ -39,7 +39,7 @@ export interface TemplateIndex {
   weight(origin: string, path: string): number;
   /** The longest path, code units: no origin is longer. */
   readonly longest: number;
-  /** The most a state's wire bytes and charges exceed its count ({@link layeredStateBudget}) by. */
+  /** The most a state's wire bytes and charges exceed its count ({@link layeredStateBudget}) by: one row a template entry. */
   readonly slack: number;
 }
 export interface LayerRow {
@@ -59,7 +59,7 @@ export type DescribedNode =
   | LayerRow;
 /** What the state is read from. */
 export interface DescribableFs {
-  describe(visit: (node: DescribedNode) => void): void;
+  describe(visit: (node: DescribedNode, depth: number) => void): void;
 }
 /** `LayeredFsSync`'s rebuild and the empty FS its explicit nodes are restored into. */
 export interface LayeredClasses<L> {
@@ -95,7 +95,12 @@ const times4 = (t: EntryTimes): number[] => [t.mtimeMs, t.atimeMs, t.ctimeMs, t.
 const parentOf = (p: string): string => p.slice(0, p.lastIndexOf('/')) || '/';
 const nameOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
 
-const depthOf = (p: string): number => (p === '/' ? 0 : p.split('/').length - 1);
+function depthOf(p: string): number {
+  if (p === '/') return 0;
+  let n = 0;
+  for (let at = p.indexOf('/'); at !== -1; at = p.indexOf('/', at + 1)) n++;
+  return n;
+}
 /** What one entry adds to a snapshot's budget (ADR-0567 §7); `size` null: a directory. */
 const ownCost = (path: string, size: number | null): number =>
   recordSize(path.length, size) + entryCost(path.length, depthOf(path));
@@ -249,19 +254,20 @@ const tooLarge = (maxBytes: number): FsSnapshotError =>
     `the state needs more than maxBytes ${maxBytes} (bytes + 384 per entry or row + 8 per path code unit + 80 per level of depth)`,
   );
 
-/** The state in describe order, its wire size and its charges. */
-function collect(fs: DescribableFs): { nodes: DescribedNode[]; size: number; charges: number } {
+/** The state in describe order and its wire size; its bytes + a charge per node and row over `maxBytes` is refused as it is met. */
+function collect(fs: DescribableFs, maxBytes: number): { nodes: DescribedNode[]; size: number } {
   const nodes: DescribedNode[] = [];
   let size = STATE_HEAD + BLOB_FRAME + 4;
   let charges = 0;
-  fs.describe((n) => {
+  fs.describe((n, depth) => {
     nodes.push(n);
     if (n.kind === 'dir') size += recordSize(n.path.length, null);
     else if (n.kind === 'file') size += recordSize(n.path.length, n.bytes.byteLength);
     else size += ROW + 2 * (n.path.length + n.origin.length);
-    charges += entryCost(n.path.length, depthOf(n.path));
+    charges += entryCost(n.path.length, depth);
+    if (size + charges > maxBytes) throw tooLarge(maxBytes);
   });
-  return { nodes, size, charges };
+  return { nodes, size };
 }
 
 /**
@@ -272,12 +278,12 @@ function collect(fs: DescribableFs): { nodes: DescribedNode[]; size: number; cha
  */
 export function layeredStateBudget(fs: DescribableFs, index: TemplateIndex): number {
   let n = BLOB_FRAME;
-  fs.describe((d) => {
+  fs.describe((d, depth) => {
     if (d.kind === 'lazy' || d.kind === 'ref') n += index.weight(d.origin, d.path);
     else
       n +=
         recordSize(d.path.length, d.kind === 'file' ? d.bytes.byteLength : null) +
-        entryCost(d.path.length, depthOf(d.path));
+        entryCost(d.path.length, depth);
   });
   return n;
 }
@@ -287,8 +293,7 @@ export function layeredStateBudget(fs: DescribableFs, index: TemplateIndex): num
  * (its bytes + a charge per node and row) refused first; what the reader refuses is refused here.
  */
 export function writeLayeredState(fs: DescribableFs, options: { maxBytes: number }): Uint8Array {
-  const { nodes, size, charges } = collect(fs);
-  if (size + charges > options.maxBytes) throw tooLarge(options.maxBytes);
+  const { nodes, size } = collect(fs, options.maxBytes);
   const entries: Entry[] = [];
   const rows: LayerRow[] = [];
   let blobSize = BLOB_FRAME;
@@ -372,6 +377,7 @@ export function readLayeredState(
   const count = view.getUint32(o, true);
   o += 4;
   const rows: LayerRow[] = [];
+  const origins = new Set<string>();
   let counted = blobLength;
   const need = (n: number): void => {
     if (n > length - o) throw corrupt('truncated row', o);
@@ -412,6 +418,9 @@ export function readLayeredState(
     const e = index.get(origin);
     if (e === undefined || e.dir !== (kind === LAZY) || times4(e).some((v, i) => v !== t[i]))
       throw corrupt('a row that names no template entry of its kind', at);
+    // One row a template entry: what the count admits the writer can write (the index's `slack`).
+    if (origins.has(origin)) throw corrupt('a second row of one template entry', at);
+    origins.add(origin);
     counted += index.weight(origin, path);
     if (counted > maxBytes) throw tooLarge(maxBytes);
     rows.push({ kind: kind === LAZY ? 'lazy' : 'ref', path, origin, times });
