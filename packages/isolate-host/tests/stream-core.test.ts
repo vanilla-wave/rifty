@@ -441,6 +441,7 @@ describe('the core in this realm', () => {
       ],
     }),
     own('members'),
+    own('collisions'),
     // Node takes no third value; live Node with rifty's ticks does (`fixtures/rifty-ticks.cjs`).
     own('absorbed-drafts', {
       pins: [

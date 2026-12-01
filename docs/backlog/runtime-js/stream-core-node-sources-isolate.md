@@ -35,6 +35,7 @@ pin that turns equal is red.
    two times and a path the build does not reach each fail the build; the bundle's inputs hold no `io/src/streams/*` but
    `node/`; the inserted text is the generated file byte for byte but its five `export` spellings (reversed in the test: the
    drift check covers what ships), strict, with the free names `Infinity`, `NaN`, `TypeError` and no bundle name bound to one;
+   a guest global of every name the text declares reaches none of it (row `collisions`);
    an import by name from the emptied `zlib.ts` fails the build; the replacement exports every value io takes; no stream class is
    read from load through `setUp()` up to the creation (throwing getters; two controls). → ADR-0575, I1
 2. **Other hosts.** Byte-identical to the merge base (sha256, two worktrees at equal-length paths): every `packages/*/dist`,
