@@ -172,8 +172,8 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    `runtime-js/browser-host-realm-uncaught-fatal-report`, `runtime-js/process-get-builtin-module`,
    `runtime-js/process-versions-node-honesty`, `runtime-js/inspect-default-format-gaps`,
    `runtime-js/file-url-host-error-platform`, `runtime-js/process-stdio-writable-end-surface`
-   (`g-process-stderr-pipeline`). One item at a time (three processes): `it.concurrent`'s fifteen on a
-   four-core runner slowed the files beside them past their test timeouts (round 5, B1). Of 8b's consumer programs three run
+   (`g-process-stderr-pipeline`). One item at a time (three processes) below 16 cores:
+   `it.concurrent`'s fifteen on a four-core runner slowed the files beside them past their test timeouts (round 5, B1). Of 8b's consumer programs three run
    (`g-gzip-alone`, `g-web-streams` equal); the other ten are in `NOT_RUN` by what their run gave. Rows of landed owners 1, 2, 3, 4 are equal, not pinned
    (4b's rows are all Workbench, not run). A pinned row that turns equal is red until its pin goes;
    every program and case is run or in `NOT_RUN` with its reason. → I1–I7, I9, I10

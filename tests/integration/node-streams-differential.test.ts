@@ -16,6 +16,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -663,10 +664,12 @@ describe('stream core 8a differential: Node v24.16.0 core on Node bindings = on 
     expect(JSON.parse(r.stdout)).toEqual([]);
   }, 60_000);
 
-  // One item (three processes) at a time, not `it.concurrent`: fifteen on a four-core CI runner doubled
-  // the time of `installer.contract.test.ts` beside them, past its 5 s test timeout.
+  // `it.concurrent` runs fifteen processes at once (five items): only where the cores carry them. On a
+  // four-core CI runner they nearly doubled the time of `installer.contract.test.ts` beside them, past its
+  // 5 s test timeout (PR #471 review round 5, B1): there one item, three processes.
+  const each = availableParallelism() >= 16 ? it.concurrent : it;
   for (const item of ITEMS)
-    it(
+    each(
       item.id,
       async () => {
         const run = await item.run();
