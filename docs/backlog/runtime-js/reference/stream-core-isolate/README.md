@@ -35,14 +35,17 @@ in the plugin's `onLoad`, then bundled.
 10 carrier programs and 14 office-library programs: live Node with rifty's ticks gives live Node's exit, stdout, stderr and files on all
 24, three runs each. `exceljs typed-arrays.cjs` exits 1 on both.
 
-## Mutants of the wiring (4 of 4 killed; rebuilt guest, `stream-core`'s «this realm» and `cases/stream`, `abort-event-target`'s matrices)
+## Mutants of the wiring (all killed; rebuilt guest, `stream-core`'s «this realm» and `cases/stream`, `abort-event-target`'s matrices)
 
 | mutant | red |
 |---|---|
 | `internal/event_target` from `bindings.ts` (fresh symbols) | `m9` |
 | the web-stream classes as captured at creation | `own-web-streams` |
 | `stream/promises` left as `builtins/index.ts` registers it | `m7`, `m9`, `m10`, `captured`, `members`, `collisions` |
-| the core created before `Blob`/`EventTarget`/`Abort*` are installed | 20 rows |
+| the core created before `Blob`/`EventTarget`/`Abort*` are installed | 20 rows (8a throws by name there since its round 5) |
+
+On the final shape, `stream-core-selection.test.ts`: a clone of the primordials handed to the text, the core created before the ceilings,
+the text of another file, the text sloppy: 4 of 4 killed. `stream-members.ts`, `stream-objects` and `stream-core`: 4 of 4.
 
 ## Pins that moved
 
