@@ -10,3 +10,11 @@ export type {
   SnapshotStat,
   SnapshotTemplate,
 } from './snapshot.ts';
+export {
+  decodeLayeredState,
+  layeredStateBudget,
+  packTemplate,
+  templateIndex,
+  writeLayeredState,
+} from './template-layer.ts';
+export type { PackEntry } from './template-layer.ts';

@@ -1,0 +1,8 @@
+HOLD 14:01:00 load 2.50 2.46 2.31
+default limits, 100 runs each
+memoryLimitMb 0 empty.cjs: 0/100 failed 
+memoryLimitMb 0 docx.cjs: 0/100 failed 
+memoryLimitMb 0 pdf.cjs: 0/100 failed 
+memoryLimitMb 0 pptx.cjs: 0/100 failed 
+memoryLimitMb 0 xlsx.cjs: 0/100 failed 
+MEND 14:04:57 load 2.11

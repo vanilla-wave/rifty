@@ -1,0 +1,15 @@
+-- floors
+runCode 8: 0/100
+runCode 9: 0/100
+runCode 10: 100/100
+exec 10: 0/100
+exec 11: 0/100
+exec 12: 100/100
+exec 13: 100/100
+-- two CPUs
+runCode 9: 0/100
+runCode 10: 100/100
+exec 11: 0/100
+exec 12: 100/100
+exec 13: 100/100
+MEND 13:50:01 load 1.56

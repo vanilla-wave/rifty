@@ -39,10 +39,16 @@ import {
   terminateNodeProcess,
 } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
-import { syncMirror } from '@riftydev/vfs';
-import { type MemoryFsSync, installMemoryFs } from '@riftydev/vfs/internal';
+import { type Vfs, syncMirror } from '@riftydev/vfs';
+import {
+  LayeredFsSync,
+  MemoryFsSync,
+  installMemoryFs,
+  setSyncMirror,
+} from '@riftydev/vfs/internal';
 import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
 import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
+import { decodeLayeredState, templateIndex, writeLayeredState } from '../template-layer.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
 import { createZlib } from './ceiling-zlib.ts';
 import type { Base } from './egress-gaps.ts';
@@ -81,6 +87,8 @@ const CWD = '/workspace';
 installMemoryFs();
 const guestFs = syncMirror() as MemoryFsSync;
 for (const dir of GUEST_DIRS) guestFs.mkdirSync(dir, { recursive: true });
+/** The realm's FS once a layered state replaced it (`restoreLayered`). */
+let layeredFs: LayeredFsSync | undefined;
 /** Guest code has started in this realm: no restore from here on. */
 let started = false;
 /** A restore failed after it began writing: the FS is partial, the isolate is done (ADR-0567 §6). */
@@ -555,6 +563,7 @@ const deliveries = {
 /** The realm's whole FS; whenever no guest code runs. After guest code ran, the result is guest-authored. */
 function snapshot(options: SnapshotOptions): Uint8Array {
   refuseIfBroken();
+  if (layeredFs !== undefined) return writeLayeredState(layeredFs, options);
   return snapshotFs(guestFs, options);
 }
 
@@ -563,6 +572,12 @@ function restore(bytes: Uint8Array, options: SnapshotOptions): void {
   refuseIfBroken();
   if (started)
     throw new FsSnapshotError('ERR_FS_SNAPSHOT_NOT_FRESH', 'restore runs only before guest code');
+  // The realm's FS is the layer now: these files would be restored where nothing reads.
+  if (layeredFs !== undefined)
+    throw new FsSnapshotError(
+      'ERR_FS_SNAPSHOT_NOT_FRESH',
+      'restore runs only before restoreLayered',
+    );
   try {
     restoreFs(guestFs, bytes, options);
   } catch (error) {
@@ -574,6 +589,26 @@ function restore(bytes: Uint8Array, options: SnapshotOptions): void {
   }
 }
 
+/**
+ * Make the realm's only FS a sandbox over a template (ADR-0572 §3): `pack` its layer, `bytes`
+ * its layered state. Only in a fresh isolate; a refusal leaves the realm's FS as it was.
+ */
+function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotOptions): void {
+  refuseIfBroken();
+  if (started)
+    throw new FsSnapshotError('ERR_FS_SNAPSHOT_NOT_FRESH', 'restore runs only before guest code');
+  const fs = decodeLayeredState(
+    { LayeredFsSync, MemoryFsSync },
+    templateIndex(new Uint8Array(pack)),
+    bytes,
+    options,
+  );
+  // The async side is read by `fs.createReadStream` alone, for this one method: as without a template.
+  const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
+  setSyncMirror(fs, { async: readable as Vfs });
+  layeredFs = fs;
+}
+
 Object.defineProperty(globalThis, '__riftyGuest', {
   value: Object.freeze({
     run,
@@ -581,6 +616,7 @@ Object.defineProperty(globalThis, '__riftyGuest', {
     status,
     snapshot,
     restore,
+    restoreLayered,
     fire: deliveries.fire,
     rejection: deliveries.rejection,
   }),

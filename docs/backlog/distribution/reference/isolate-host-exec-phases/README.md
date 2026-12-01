@@ -1,6 +1,6 @@
 # Where a sandbox `exec`'s time goes over the four-library template (Linux x64)
 
-Input for the «resources» step (template layer ADR-0572 / `distribution/isolate-host-sandbox-template-layer`,
+Input for the «resources» step (template layer ADR-0572, done: PR #517, numbers `../isolate-host-template-layer/`;
 live isolate per turn `…-live-isolate-per-turn`, lazy template reads `…-template-lazy-read`). Extends
 `../isolate-host-sandbox-lifecycle-probes/` (worker side, macOS / Linux arm64) with the whole path of
 one `exec` through the public API, consumer included, on the consumer's platform. The cost table

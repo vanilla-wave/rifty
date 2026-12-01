@@ -52,7 +52,10 @@ export interface GuestEntry {
    * it runs until the run's status is out (a natural exit's `'exit'` listeners' included).
    */
   rejection(reason: unknown): void;
-  /** The realm's whole FS as a snapshot (ADR-0567); whenever no guest code runs, after `run` included. */
+  /**
+   * The realm's whole FS as a snapshot (ADR-0567) — after `restoreLayered`, its layered state
+   * (ADR-0572 §5); whenever no guest code runs, after `run` included.
+   */
   snapshot(options: SnapshotOptions): Uint8Array;
   /**
    * Replace the realm's FS with a snapshot; only before `run`, else `ERR_FS_SNAPSHOT_NOT_FRESH`.
@@ -60,6 +63,12 @@ export interface GuestEntry {
    * then refuse with it — dispose the isolate.
    */
   restore(bytes: Uint8Array, options: SnapshotOptions): void;
+  /**
+   * Instead of `restore`: the realm's only FS becomes a sandbox over a template — `pack` its
+   * layer (`packTemplate`), `bytes` its layered state (`writeLayeredState`). Only before `run`; after it `restore` refuses
+   * (`ERR_FS_SNAPSHOT_NOT_FRESH`).
+   */
+  restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotOptions): void;
 }
 
 /**
