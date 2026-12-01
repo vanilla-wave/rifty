@@ -6,6 +6,7 @@
  * a program's `fs.ReadStream = …` (graceful-fs).
  */
 import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
+import { notImplemented } from './loud.ts';
 
 type Class = new (path: unknown, options?: unknown) => object;
 
@@ -22,56 +23,79 @@ export function createWriteStream(path: unknown, options: unknown): object {
 }
 
 type Done = (error: NodeJS.ErrnoException | null, count?: number, buffers?: unknown) => void;
+type Transfer = (
+  fd: number,
+  data: Uint8Array,
+  at: number,
+  size: number,
+  position: unknown,
+  cb: Done,
+) => void;
 interface Fs {
-  write(fd: number, data: Uint8Array, at: number, size: number, pos: unknown, cb: Done): void;
-  fstat(fd: number, cb: Done): void;
-  readonly writev?: unknown;
-  readonly fsync?: unknown;
+  read: Transfer;
+  write: Transfer;
+  readonly fstat: (fd: number, cb: Done) => void;
+}
+/** Node's `internal/errors` codes of the core. */
+interface Codes {
+  readonly ERR_INVALID_ARG_TYPE: new (name: string, expected: string, actual: unknown) => Error;
 }
 
 /**
- * What the file reads as `require('fs')`: the program's own object, live, and the two members it lacks
- * until `runtime-js/fs-writev-fsync` (then this goes). A batch is one write of the joined bytes, as one
- * `pwritev` is; a memory file has nothing to flush, so `fsync` knows its fd alone. A program's own
- * `fs.writev`/`fs.fsync` come first, and a batch goes through the program's `fs.write`: where a program
- * replaced the members it found, the descriptor is the replacement's.
+ * What the file reads as `require('fs')`: the program's own object, live (a member it replaced is the one
+ * called, what it sets is set there), and the two members it lacks until `runtime-js/fs-writev-fsync`
+ * (then this goes):
+ * - `writev`: a batch is one write of the joined bytes, as one `pwritev` is, by the program's `fs.write`:
+ *   where a program replaced the members it found, the descriptor is the replacement's;
+ * - `fsync`: a memory file has nothing to flush; it knows its descriptor alone, whatever is at its path.
+ * A read of stdin, which here never ends (`runtime-js/process-stdin-no-input-never-ends`), is a named gap.
  */
-export function fsForStreams(fs: Fs): object {
-  const writev = (
-    fd: number,
-    buffers: readonly Uint8Array[],
-    position: unknown,
-    cb: Done,
-  ): void => {
-    const all = Buffer.concat(buffers);
-    fs.write(fd, all, 0, all.length, position, (error, count = 0) => cb(error, count, buffers));
-  };
-  const fsync = (fd: number, cb: Done): void => {
-    fs.fstat(fd, (error) => {
-      if (error?.code !== 'EBADF') return cb(error);
-      const { code, errno } = error;
-      cb(
-        Object.assign(new Error('EBADF: bad file descriptor, fsync'), {
-          errno,
-          code,
-          syscall: 'fsync',
-        }),
-      );
-    });
-  };
-  return {
-    __proto__: fs,
-    get writev() {
-      return fs.writev ?? writev;
+export function fsForStreams(fs: Fs, codes: () => Codes): object {
+  const { read, fstat } = fs;
+  const own: Readonly<Record<string, unknown>> = {
+    __proto__: null as never,
+    writev(fd: number, buffers: readonly Uint8Array[], position: unknown, cb: Done): void {
+      const views = buffers.map((b) => {
+        if (!ArrayBuffer.isView(b))
+          throw new (codes().ERR_INVALID_ARG_TYPE)('buffers', 'ArrayBufferView[]', buffers);
+        return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+      });
+      const all = Buffer.concat(views);
+      fs.write(fd, all, 0, all.length, position, (error, count = 0) => cb(error, count, buffers));
     },
-    get fsync() {
-      return fs.fsync ?? fsync;
+    fsync(fd: number, cb: Done): void {
+      fstat(fd, (error) => {
+        if (error?.code !== 'EBADF') return cb(null);
+        const { code, errno } = error;
+        const syscall = 'fsync';
+        cb(
+          Object.assign(new Error(`EBADF: bad file descriptor, ${syscall}`), {
+            errno,
+            code,
+            syscall,
+          }),
+        );
+      });
     },
   };
+  const readHere: Transfer = (fd, data, at, size, position, cb) => {
+    if (fd !== 0) return read(fd, data, at, size, position, cb);
+    cb(
+      notImplemented('isolate-host.fs.stream-over-stdin', 'stdin has no input here and never ends'),
+    );
+  };
+  return new Proxy(fs, {
+    __proto__: null as never,
+    get(target: object, key: string) {
+      const member = (target as Record<string, unknown>)[key];
+      if (member === read) return readHere;
+      return key in own && !(key in target) ? own[key] : member;
+    },
+  } as ProxyHandler<Fs>);
 }
 
 /** Once, before guest code: `classes` is the core's `internal/fs/streams`, `fs` is `require('fs')`. */
-export function defineFsStreams(fs: Fs, classes: Record<string, unknown>): void {
+export function defineFsStreams(fs: object, classes: Record<string, unknown>): void {
   ReadStream = FileReadStream = classes.ReadStream as Class;
   WriteStream = FileWriteStream = classes.WriteStream as Class;
   const accessors = {

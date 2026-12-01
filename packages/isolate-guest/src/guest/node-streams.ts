@@ -59,7 +59,7 @@ export let isDisturbed: unknown;
 export function createStreamCore(eventTarget: object): Module {
   const { internalBinding, bind } = coreBindings();
   const fs = loadBuiltin('fs') as unknown as Parameters<typeof fsForStreams>[0];
-  const streamsFs = fsForStreams(fs);
+  const streamsFs = fsForStreams(fs, () => (load('internal/errors') as Module).codes as never);
   const bindHere = (id: string): unknown => {
     if (id === 'internal/event_target') return eventTarget;
     if (id === 'fs') return streamsFs;

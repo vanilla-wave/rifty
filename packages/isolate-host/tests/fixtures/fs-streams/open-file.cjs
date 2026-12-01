@@ -1,11 +1,11 @@
-// `node open-file.cjs <turns> [prefix]`: the file under an open descriptor changed in each way, at each moment: a read
-// stream and a write stream just open, a read stream with a chunk delivered, a write stream with one
+// `node open-file.cjs <turns> [change,…]`: the file under an open descriptor changed in each way, at each moment:
+// a read stream and a write stream just open, a read stream with a chunk delivered, a write stream with one
 // landed, and the calls by descriptor. `<moment> <change> => <what the stream got>; <the directory after>`.
 // Nothing is in flight at a change (see `lifecycle.cjs`, `drained`).
 const fs = require('node:fs');
 const path = require('node:path');
 const turns = Number(process.argv[2] ?? 0);
-const prefix = process.argv[3] ?? '';
+const only = process.argv[3]?.split(',');
 const drained = () =>
   new Promise((done) => {
     let left = turns;
@@ -34,6 +34,19 @@ const CHANGES = {
   renameAwayAndBack: (f) => {
     fs.renameSync(f, `${f}.x`);
     return fs.renameSync(`${f}.x`, f);
+  },
+  // Node's `cp` unlinks what is there first.
+  cpOver: (f, d) => {
+    fs.writeFileSync(`${d}/n`, B);
+    fs.cpSync(`${d}/n`, f);
+  },
+  cpOverTimes: (f, d) => {
+    fs.writeFileSync(`${d}/n`, B);
+    fs.cpSync(`${d}/n`, f, { preserveTimestamps: true });
+  },
+  cpOverPromise: async (f, d) => {
+    fs.writeFileSync(`${d}/n`, B);
+    await fs.promises.cp(`${d}/n`, f);
   },
   // No file at the path, or another one.
   unlink: (f) => fs.unlinkSync(f),
@@ -65,11 +78,15 @@ const CHANGES = {
 const e2s = (e) => e.code ?? e.feature ?? e.name;
 const attempt = (f) => {
   try {
-    return f();
+    const v = f();
+    return v instanceof Promise ? v.catch((e) => `threw ${e2s(e)}`) : v;
   } catch (e) {
     return `threw ${e2s(e)}`;
   }
 };
+/** A callback call's outcome, as `attempt` gives a throw. */
+const called = (f) =>
+  new Promise((done) => f((e, v) => done(e ? `threw ${e2s(e)}` : (v ?? 'done'))));
 const text = (b) => String(b).replaceAll('\0', '.');
 const tree = (p) =>
   fs
@@ -92,7 +109,7 @@ const reading = async (change, delivered, { seeded }) => {
     rs.pause();
   });
   await drained();
-  change();
+  await change();
   rs.on('data', (c) => {
     out += c;
   });
@@ -108,7 +125,7 @@ const writing = async (change, landed, { f }) => {
   });
   if (landed) ws.write('1111');
   await drained();
-  change();
+  await change();
   ws.write('2222');
   await drained();
   ws.end('3333');
@@ -119,8 +136,8 @@ const byFd =
   (flags, call) =>
   async (change, { seeded }) => {
     const fd = fs.openSync(seeded, flags);
-    change();
-    const got = attempt(() => call(fd));
+    await change();
+    const got = await attempt(() => call(fd));
     return `${got}${attempt(() => fs.closeSync(fd)) ?? ''}`;
   };
 const buf = Buffer.alloc(4);
@@ -136,11 +153,17 @@ const MOMENTS = {
   appendingWriteSync: byFd('a', (fd) => fs.writeSync(fd, 'zz')),
   fstatSync: byFd('r', (fd) => fs.fstatSync(fd).size),
   ftruncateSync: byFd('r+', (fd) => fs.ftruncateSync(fd, 2) ?? 'done'),
+  futimesSync: byFd('r+', (fd) => fs.futimesSync(fd, 5, 5) ?? 'done'),
+  read: byFd('r', (fd) => called((cb) => fs.read(fd, Buffer.alloc(4), 0, 4, null, cb))),
+  write: byFd('r+', (fd) => called((cb) => fs.write(fd, 'zz', 1, cb))),
+  fstat: byFd('r', (fd) => called((cb) => fs.fstat(fd, (e, v) => cb(e, v?.size)))),
+  ftruncate: byFd('r+', (fd) => called((cb) => fs.ftruncate(fd, 2, cb))),
 };
 (async () => {
   for (const [moment, run] of Object.entries(MOMENTS))
     for (const [name, change] of Object.entries(CHANGES)) {
-      const root = `${prefix}${moment} ${name}`.replaceAll(' ', '-');
+      if (only !== undefined ? !only.includes(name) : name.startsWith('cp')) continue;
+      const root = `${moment} ${name}`.replaceAll(' ', '-');
       const d = `${root}/d`;
       fs.mkdirSync(d, { recursive: true });
       const f = path.join(d, 'f');

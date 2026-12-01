@@ -12,7 +12,10 @@ const [name, opName] = process.argv.slice(2);
 
 let L = [];
 let dir;
-const e2s = (e) => (e ? (e.code ?? (e.feature ? `${e.name} ${e.feature}` : e.name)) : 'none');
+const e2s = (e) =>
+  e
+    ? `${e.code ?? (e.feature ? `${e.name} ${e.feature}` : e.name)}${e.syscall ? `/${e.syscall}` : ''}`
+    : 'none';
 process.on('uncaughtException', (e) => L.push(`uncaught ${e2s(e)}`));
 /**
  * Resolves when nothing is left to run: Node's 'beforeExit'. The guest emits none

@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import lifecycleTicks from './fs-stream-lifecycle-ticks.json' with { type: 'json' };
+import openFile from './fs-stream-open-file.json' with { type: 'json' };
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
@@ -31,6 +32,8 @@ const test = availableParallelism() >= 16 ? it.concurrent : it;
 // Owners.
 const TICK = 'runtime-js/next-tick-order-as-node';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
+const STDIN = 'runtime-js/process-stdin-no-input-never-ends';
+const STDIO_CLOSE = 'runtime-js/fs-close-of-a-standard-descriptor';
 const OPEN_FILE = 'runtime-js/fs-fd-keeps-the-opened-file';
 const WRITEV = 'runtime-js/fs-writev-fsync (unit 5)';
 const FILE_HANDLE = 'runtime-js/fs-promises-filehandle';
@@ -132,13 +135,16 @@ async function check(item: Item, pins: Readonly<Record<string, Pin>> = {}): Prom
 }
 
 const LIFECYCLE = fixture('lifecycle');
-const success = (outcome: string): boolean =>
-  /^(?:ok\b|ended\b|closed\b|sink finished)/.test(outcome);
+/** A failure reported: to the callback, by rejection or throw, inside an iteration, or not at all. */
+const failed = (outcome: string): boolean =>
+  /^(?:cb |rejects |threw |throws |does not settle)|^\S+ "[^"]*" threw |^"[^"]*" threw /.test(
+    outcome,
+  );
 const hang = (outcome: string): boolean => outcome.startsWith('does not settle');
 /** What no owner may ship. */
 const forbidden = (node: string, guest: string): string[] => [
   ...(hang(guest) && !hang(node) ? ['HANG'] : []),
-  ...(success(guest) && !success(node) ? ['FALSE SUCCESS'] : []),
+  ...(!failed(guest) && failed(node) ? ['FALSE SUCCESS'] : []),
   ...(guest.includes('NOT IN THE FILE') ? ['SUCCESS BEFORE EFFECT'] : []),
 ];
 /** Cells where live Node with rifty's tick order gives the guest's value, not Node's; the tokens of each. */
@@ -209,7 +215,7 @@ describe('the classes', () => {
 
   it('batches and flush: bytes, positions, callbacks, failures', { timeout: 120_000 }, () =>
     check(
-      { text: fixture('batches'), turns: true, rows: 34 },
+      { text: fixture('batches'), turns: true, rows: 41 },
       {
         // The streams' own `writev` and `fsync` are private: unit 5 adds the public ones and deletes them.
         'public fs.writev, writevSync, fsync, fsyncSync, fdatasync': {
@@ -223,6 +229,8 @@ describe('the classes', () => {
           node: `open,close ${REPLACED_BATCH}`,
           here: `open,write,close ${REPLACED_BATCH}`,
         },
+        // The object the streams see is `fs` but for those two members.
+        'the `this` of a replaced fs.open': { owner: WRITEV, node: 'true', here: 'false' },
       },
     ),
   );
@@ -231,6 +239,7 @@ describe('the classes', () => {
     const { n, h } = await columns({ text: fixture('flags'), turns: true, rows: 168 });
     const owners = differing(n, h).map(({ row, here: value }) => {
       const [, flags, target] = row.split(' ') as [string, string, string];
+      const nodeValue = n.get(row) as string;
       if (/^"(?:rs|rs\+|as|as\+)"$/.test(flags)) {
         expect(value, row).toMatch(/^error NotImplementedError fs\.openSync\.O_SYNC,close; /);
         return SYNC_FLAGS;
@@ -246,6 +255,7 @@ describe('the classes', () => {
         return FLAGS;
       }
       expect(['"zz"', '""', '-1', '1.5', '{}'], row).toContain(flags);
+      expect(nodeValue, `${row}: Node fails too`).toMatch(/error (?:ERR_|E)/);
       expect(value, row).toMatch(/^error EINVAL\/open,close; /);
       return FLAGS;
     });
@@ -265,29 +275,97 @@ const REPLACED = [
   'renameDirRecreate',
   'unlinkDirectory',
 ];
+const CP = ['cpOver', 'cpOverTimes', 'cpOverPromise'];
+/** A differing row is loud, by its change's gap. */
+function loud(row: string, value: string): string {
+  const change = row.slice(row.lastIndexOf(' ') + 1);
+  expect([...GONE, ...REPLACED, ...CP], `${row}: ${OPEN_FILE}`).toContain(change);
+  const gap = GONE.includes(change) ? 'ENOENT' : 'isolate-host.fs.replaced-open-file';
+  expect(value, row).toMatch(new RegExp(`(?:error|threw) ${gap};`));
+  return change;
+}
 describe('a descriptor whose file is changed under it', () => {
+  const text = fixture('open-file');
   it(
     'in place: Node’s; no file there: ENOENT; another file: the named gap',
     { timeout: 120_000 },
     async () => {
       // TODO(backlog: runtime-js/fs-fd-keeps-the-opened-file)
-      const { n, h } = await columns({ text: fixture('open-file'), turns: true, rows: 187 });
-      const seen = new Set<string>();
-      for (const { row, node, here: value } of differing(n, h)) {
-        const change = row.slice(row.lastIndexOf(' ') + 1);
-        seen.add(change);
-        const loud = GONE.includes(change) ? 'ENOENT' : 'isolate-host.fs.replaced-open-file';
-        expect([...GONE, ...REPLACED], `${row}: ${OPEN_FILE}`).toContain(change);
-        expect(value, row).toMatch(new RegExp(`(?:error|threw) ${loud};`));
-        // What was read before it is Node's beginning; the other file is as Node leaves it.
+      const { n, h } = await columns({ text, turns: true, rows: 272 });
+      const diff = differing(n, h);
+      // Whole: what was read or landed before the change, and the directory after.
+      expect(Object.fromEntries(diff.map(({ row, here: value }) => [row, value]))).toEqual(
+        openFile,
+      );
+      expect([...new Set(diff.map(({ row, here: v }) => loud(row, v)))].sort()).toEqual(
+        [...GONE, ...REPLACED].sort(),
+      );
+      for (const { row, node, here: value } of diff) {
         const [got = ''] = value.split(/ ?(?:error|threw) /);
         if (row.startsWith('read stream')) expect(node.startsWith(got), row).toBe(true);
-        const other = / f=\S*/.exec(node)?.[0];
-        if (REPLACED.includes(change)) expect(/ f=\S*/.exec(value)?.[0], row).toBe(other);
+        // The other file is untouched, as in Node (the whole directory: the pin).
+        const other = row.endsWith('unlinkDirectory') ? ' f/' : ' f=bbbb';
+        if (REPLACED.some((change) => row.endsWith(` ${change}`)))
+          expect([value, node], row).toEqual([
+            expect.stringContaining(other),
+            expect.stringContaining(other),
+          ]);
       }
-      expect([...seen].sort()).toEqual([...GONE, ...REPLACED].sort());
     },
   );
+  // Red until `t3/fs-fd-write-cp-as-node` is merged: the store's `cp` writes the file in place.
+  it(
+    'cp over it, which replaces the file: Node’s, or the named gap',
+    { timeout: 120_000 },
+    async () => {
+      const item = { text, args: ['0', CP.join()], rows: 48 };
+      const node = rowsOf((await inNode(text, item.args)).stdout);
+      const guest = rowsOf((await inIsolate(text, [TURNS, CP.join()])).stdout);
+      expect([...guest.keys()]).toEqual([...node.keys()]);
+      expect(node.size).toBe(item.rows);
+      for (const { row, node: value, here: h } of differing(node, guest)) {
+        loud(row, h);
+        const f = (v: string) => / f=\S*/.exec(v)?.[0];
+        expect(f(h), row).toBe(f(value));
+      }
+    },
+  );
+});
+describe('what the streams reach of the shared fs', () => {
+  // Red until `t3/fs-fd-write-cp-as-node` is merged: nothing here is this unit's.
+  it('writes by descriptor', { timeout: 60_000 }, () =>
+    check({ text: fixture('shared-fs'), turns: true, rows: 9 }),
+  );
+});
+
+describe('a stream over a standard descriptor', async () => {
+  const text = fixture('fds');
+  const cases = JSON.parse((await inNode(text, ['list'])).stdout) as string[];
+  const PINS: Readonly<
+    Record<string, { readonly owner: string; readonly here: Partial<Outcome> }>
+  > = {
+    stdin: {
+      owner: STDIN,
+      here: { stderr: 'error NotImplementedError/isolate-host.fs.stream-over-stdin\nclose \n' },
+    },
+    'stdin, piped': {
+      owner: STDIN,
+      here: {
+        stderr:
+          'error NotImplementedError/isolate-host.fs.stream-over-stdin\nclose \nopen number\n',
+      },
+    },
+    stdout: { owner: STDIO_CLOSE, here: { stderr: 'finish \nerror EBADF/close\nclose \n' } },
+  };
+  it('has its cases', () => expect(cases).toHaveLength(7));
+  for (const name of cases)
+    test(name, { timeout: 60_000 }, async () => {
+      const node = await inNode(text, [name]);
+      const guest = await inIsolate(text, [name]);
+      const pin = PINS[name];
+      expect(guest).toEqual({ ...node, ...pin?.here });
+      if (pin !== undefined) expect(guest, pin.owner).not.toEqual(node);
+    });
 });
 
 describe('repros', () => {
@@ -321,28 +399,26 @@ describe('repros', () => {
       expect([b.length, diff]).toEqual([lines, pins.map((p) => ({ node: p.node, here: p.here }))]);
     });
 
-  it('every parity cases/fs case over an fs stream', { timeout: 180_000 }, async () => {
+  it('every parity case over an fs stream outside cases/stream', { timeout: 180_000 }, async () => {
     for (const name of [
-      'async-write-buffer-moment',
-      'createreadstream-byte-range',
-      'read-stream-abort-destroy',
-      'read-stream-chunk-ownership',
-      'read-utf8-bom',
-      'stream-string-options-encoding',
-      'streams-flags-relative-cwd',
-      'write-stream-chunk-kinds-end-semantics',
-      'write-stream-destroy-events',
-      'write-view-bytes-intrinsics',
-      'write-view-bytes-patched-intrinsics',
+      'fs/async-write-buffer-moment',
+      'fs/createreadstream-byte-range',
+      'fs/read-stream-abort-destroy',
+      'fs/read-stream-chunk-ownership',
+      'fs/read-utf8-bom',
+      'fs/stream-string-options-encoding',
+      'fs/streams-flags-relative-cwd',
+      'fs/write-stream-chunk-kinds-end-semantics',
+      'fs/write-stream-destroy-events',
+      'fs/write-view-bytes-intrinsics',
+      'fs/write-view-bytes-patched-intrinsics',
+      'readline/bom-lines',
     ])
       await parityCase(name);
   });
 });
 async function parityCase(name: string): Promise<void> {
-  const url = new URL(
-    `../../../tools/node-parity-runner/cases/fs/${name}.case.ts`,
-    import.meta.url,
-  );
+  const url = new URL(`../../../tools/node-parity-runner/cases/${name}.case.ts`, import.meta.url);
   const c = (await import(url.href)).default as {
     readonly code: string;
     readonly cwd?: string;

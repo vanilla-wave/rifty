@@ -259,6 +259,98 @@ const ROWS = {
     else Reflect.deleteProperty(fs, 'writev');
     return `${got} ${c.calls}`;
   },
+  'fs.writev set to null': async () => {
+    const had = Object.getOwnPropertyDescriptor(fs, 'writev');
+    const real = fs.write;
+    let n = 0;
+    fs.writev = null;
+    fs.write = (...a) => {
+      n++;
+      return real(...a);
+    };
+    const ws = fs.createWriteStream('nowritev');
+    for (const c of ['1', '2', '3']) ws.write(c);
+    ws.end();
+    await drained();
+    fs.write = real;
+    if (had) fs.writev = had.value;
+    else Reflect.deleteProperty(fs, 'writev');
+    return `${ws._writev} ${n} ${fs.readFileSync('nowritev', 'utf8')}`;
+  },
+  'a replaced fs.open that puts itself back by `this`': async () => {
+    const real = fs.open;
+    fs.open = function (...a) {
+      this.open = real;
+      a.at(-1)(Object.assign(new Error('x'), { code: 'EMFILE' }));
+    };
+    const log = [];
+    fs.createWriteStream('once').on('error', (e) => log.push(e.code, fs.open === real));
+    await drained();
+    log.push(await trial({}, (ws) => void ws.end('x')));
+    fs.open = real;
+    return log.join();
+  },
+  'the `this` of a replaced fs.open': async () => {
+    const real = fs.open;
+    let self;
+    fs.open = function (...a) {
+      self = this;
+      return Reflect.apply(real, fs, a);
+    };
+    await trial({}, (ws) => void ws.end('x'));
+    fs.open = real;
+    return self === fs;
+  },
+  'object mode: views, and what is none': async () => {
+    const errors = [];
+    const heard = (e) => errors.push(`uncaught ${e.code}: ${e.message}`);
+    process.on('uncaughtException', heard);
+    const views = await trial({ objectMode: true }, (ws) => {
+      ws.cork();
+      ws.write(new DataView(new ArrayBuffer(2)));
+      ws.write(new Uint16Array([0x4142, 0x43]));
+      ws.uncork();
+      ws.end();
+    });
+    const none = fs.createWriteStream('none', { objectMode: true });
+    none.on('error', (e) => errors.push(`error ${e.code}`));
+    none.cork();
+    none.write({ length: 1 });
+    none.write({ length: 2 });
+    none.uncork();
+    await drained();
+    process.off('uncaughtException', heard);
+    return `${views} ${errors}`;
+  },
+  'flush, the file renamed in finish': async () => {
+    const ws = fs.createWriteStream('o.tmp', { flush: true });
+    const log = [];
+    for (const n of EVENTS) ws.on(n, (a) => log.push(n === 'error' ? `error ${e2s(a)}` : n));
+    ws.on('finish', () => fs.renameSync('o.tmp', 'o'));
+    ws.end('x');
+    await drained();
+    return `${log} ${fs.readFileSync('o', 'utf8')} ${fs.existsSync('o.tmp')}`;
+  },
+  'flush, the file removed in finish': async () => {
+    const ws = fs.createWriteStream('o2', { flush: true });
+    const log = [];
+    for (const n of EVENTS) ws.on(n, (a) => log.push(n === 'error' ? `error ${e2s(a)}` : n));
+    ws.on('finish', () => fs.unlinkSync('o2'));
+    ws.end('x');
+    await drained();
+    return `${log} ${fs.existsSync('o2')}`;
+  },
+  'flush, fs.fstat replaced': async () => {
+    const real = fs.fstat;
+    let n = 0;
+    fs.fstat = () => {
+      n++;
+      throw new Error('mocked');
+    };
+    const got = await trial({ flush: true }, (ws) => void ws.end('x'));
+    fs.fstat = real;
+    return `${n} ${got}`;
+  },
   'flush of a bad fd, close passing': async () => {
     const real = fs.close;
     fs.close = (_fd, done) => setImmediate(done, null);
