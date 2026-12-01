@@ -33,8 +33,7 @@ Node's bindings complete every one; pinned in `tests/integration/node-streams-di
   immediate: exit 1, the row lost;
 - `Map.prototype.delete`: the same turn (`immediates.delete`), exit 1, the row lost; also
   `clearImmediate`. `Set.prototype.delete` is equal (fs's in-flight set captures it). Both measured
-  2026-12-01 on main `8a80fcb67`; before, the differential's harness dispatched a fatal twice and
-  its run ended on its own failure path;
+  2026-12-01 on main `8a80fcb67`; before #486 the in-process run of either ended with exit 7;
 - `Math.min`: the vfs range read (`vfs/src/fs-sync.ts` `sliceReadRange`).
 Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill`,
 `JSON.stringify`, `Array.isArray`, `ArrayBuffer.isView`, `Symbol.for`,
