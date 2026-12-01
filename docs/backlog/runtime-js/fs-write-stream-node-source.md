@@ -29,6 +29,12 @@ factor of today's 518 ms in a project with many files; the durability guard; PR 
   `XYZdef` 20/20, rifty in-process `XYZdef` — no divergence found from a program yet. Node's fd-backed
   class writes through `fs.write`, which closes it by construction (owner: this unit).
 
+## Open finding (PR #516 external review, round 1, N4)
+
+- `promises.pipeline(source, fs.createWriteStream(f), { signal })` aborted, in the isolate (Node's core over today's class): rejects
+  `ERR_STREAM_PREMATURE_CLOSE`, Node v24.16.0 `ABORT_ERR` (main refused the options form with `TypeError`). Pinned: `stream-core.test.ts`
+  «pipeline into an fs.WriteStream, aborted».
+
 ## Open findings (review round 4)
 
 Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); owner = this unit. They close when the unit is taken into work, by its own contract and review.
