@@ -12,7 +12,7 @@ import { Buffer, getInspectMaxBytes } from '@riftydev/io';
 // `options.depth` (the active divergence fixed here) and keeps the prior default.
 const DEFAULT_DEPTH = 3;
 const MAX_ARRAY_ITEMS = 30;
-/** Longest dense array whose own keys are enumerated for its non-index keys. */
+/** Longest dense array or typed array whose own keys are enumerated for its non-index keys. */
 const DENSE_KEYS_LIMIT = 2 ** 16;
 const MAX_OBJECT_KEYS = 30;
 const MAX_STRING_LEN = 120;
@@ -53,6 +53,28 @@ function accessorText(
     return `[${label}: <Inspection threw (${(error as Error)?.message})>]`;
   }
 }
+
+/**
+ * A typed array past {@link DENSE_KEYS_LIMIT}: its length and its first keys, else null. Its string
+ * keys are not listed: V8 gives JS no list of them without one string per index
+ * (`getOwnNonIndexProperties` is native), so its non-index keys do not print
+ * (`backlog/runtime-js/inspect-long-typed-array-extra-keys`). One top-level name: each costs
+ * `guest.js` heap (`backlog/perf/isolate-guest-bundle-minify-whitespace`).
+ */
+const longTypedArray = (() => {
+  const prototype = getPrototypeOfPrimordial(Uint8Array.prototype) as object;
+  const getter = (key: PropertyKey) =>
+    getOwnPropertyDescriptorPrimordial(prototype, key)?.get as () => unknown;
+  const tag = getter(Symbol.toStringTag);
+  const lengthOf = getter('length');
+  // Made at load and frozen: no guest setter or replaced intrinsic builds it, none can alter it.
+  const firstKeys = Object.freeze(Object.keys(new Uint8Array(MAX_OBJECT_KEYS)));
+  return (value: object): { length: number; firstKeys: readonly string[] } | null => {
+    if (reflectApplyPrimordial(tag, value, []) === undefined) return null;
+    const length = reflectApplyPrimordial(lengthOf, value, []) as number;
+    return length > DENSE_KEYS_LIMIT ? { length, firstKeys } : null;
+  };
+})();
 
 /** The first data `constructor` up the chain, read without running a getter. */
 function constructorNameOf(obj: object): string {
@@ -209,7 +231,7 @@ function formatBuffer(
   const more = buf.length > max ? `${hex ? ' ' : ''}... ${buf.length - max} more bytes` : '';
   // Node appends own ENUMERABLE non-index properties after the hex
   // (`<Buffer 01 02, foo: 'bar'>`); the integer indices are not shown.
-  const extra = Object.keys(buf)
+  const extra = (longTypedArray(buf) === null ? Object.keys(buf) : [])
     .filter((k) => !/^\d+$/.test(k))
     .map((k) => {
       // Node's Buffer custom inspect reads each by value (a getter runs).
@@ -320,7 +342,9 @@ function formatObject(
   if (circular !== null) return circular;
   if (depth > maxDepth) return '[Object]';
   context.ancestors.add(obj);
-  const keys = Object.keys(obj);
+  const long = longTypedArray(obj);
+  const keys = long === null ? Object.keys(obj) : long.firstKeys;
+  const count = long === null ? keys.length : long.length;
   const name = constructorNameOf(obj);
   const ctor = name !== 'Object' ? name : '';
   const items = keys.slice(0, MAX_OBJECT_KEYS).map((k) => {
@@ -332,7 +356,7 @@ function formatObject(
           inspectValue(descriptor.value, depth + 1, context, maxDepth));
     return `${k}: ${text}`;
   });
-  if (keys.length > MAX_OBJECT_KEYS) items.push(`... ${keys.length - MAX_OBJECT_KEYS} more keys`);
+  if (count > MAX_OBJECT_KEYS) items.push(`... ${count - MAX_OBJECT_KEYS} more keys`);
   context.ancestors.delete(obj);
   const prefix = ctor ? `${ctor} ` : '';
   const body = items.length === 0 ? '{}' : `{ ${items.join(', ')} }`;

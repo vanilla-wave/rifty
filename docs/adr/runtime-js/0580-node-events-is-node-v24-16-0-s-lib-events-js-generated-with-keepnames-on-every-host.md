@@ -323,3 +323,11 @@ whether a collection ran in the boot (median 4.29 MB here, 5.99–6.29 MB `main`
 +73 475 B in the typical run.
 
 `check:es-floor` (Chromium 108): 355 shipped bundles, green.
+
+## Corrections
+
+- 2026-12-01 — PR #515 closes the Consequences bullet and the Declared row on an unhandled non-Error holding a
+  Buffer or Uint8Array of 8 MiB or more: rifty's inspect lists no string keys of a typed array past 2^16
+  elements, so the message is built and the run goes on (pinned: `node-events-rows.test.ts`, parity
+  `events/unhandled-typed-array`). Declared past that length: own extra string keys are not in the message;
+  owner `runtime-js/inspect-long-typed-array-extra-keys`. The item both name is deleted.

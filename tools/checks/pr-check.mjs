@@ -3,6 +3,9 @@
  * Local static/build/unit/parity PR gate. Browser lanes run separately.
  * Tasks run sequentially — test:run and test:parity each saturate every core;
  * scheduled concurrently they time-fail each other. Any failure fails the gate.
+ * Stages run cheapest first — static → build → test — and a red stage stops the
+ * gate: later stages are listed as not run, never reported green. Every lane of
+ * the red stage still runs, so one pass names all its reds.
  *
  * Lanes follow the diff: a documentation-only working tree (vs the origin/main
  * merge-base, CI's own classifier) skips the source lanes and names them;
@@ -21,7 +24,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDocumentationOnlyPath } from './ci-change-scope.mjs';
 
-/** @typedef {{ name: string, command: string, args?: string[] }} Task */
+/** @typedef {{ name: string, command: string, args?: string[], stage?: string }} Task */
 /** @typedef {{ name: string, code: number, output: string, durationMs: number, note?: string }} Result */
 
 /** Lanes whose inputs are source, never docs. */
@@ -61,20 +64,25 @@ function runOne(/** @type {Task} */ task) {
 /**
  * Run tasks one at a time in declaration order. A failed task may be replaced by
  * `retry(result)` — a second Result (e.g. an isolated rerun) or null to keep the failure.
+ * When the stage changes and a task so far failed, the rest is not run: `notRun` names it.
  * @param {Task[]} tasks
  * @param {{ onResult?: (r: Result) => void, retry?: (r: Result) => Promise<Result | null> }} [opts]
- * @returns {Promise<{ results: Result[], ok: boolean }>}
+ * @returns {Promise<{ results: Result[], ok: boolean, notRun: string[] }>}
  */
 export async function runChecks(tasks, { onResult, retry } = {}) {
   /** @type {Result[]} */
   const results = [];
-  for (const task of tasks) {
+  for (const [i, task] of tasks.entries()) {
+    const red = results.some((r) => r.code !== 0);
+    if (red && task.stage !== tasks[i - 1].stage) {
+      return { results, ok: false, notRun: tasks.slice(i).map((t) => t.name) };
+    }
     let result = await runOne(task);
     if (result.code !== 0 && retry) result = (await retry(result)) ?? result;
     results.push(result);
     onResult?.(result);
   }
-  return { results, ok: results.every((r) => r.code === 0) };
+  return { results, ok: results.every((r) => r.code === 0), notRun: [] };
 }
 
 /** 'docs-only' when every changed path is documentation; 'full' otherwise or for an empty/unknown diff. */
@@ -170,48 +178,61 @@ export function hostLoad() {
 // they spin up browser workers + a vite dev server and, run alongside these,
 // starve the timing-sensitive parity/stream checks. Run them separately:
 // `pnpm test:e2e` and `pnpm test:browser-unit` (CI keeps its own e2e-chromium
-// and browser-unit-chromium jobs). All tasks below are mutually independent.
+// and browser-unit-chromium jobs).
+// Stages, cheapest first (2026-11-29: static ≈ 45 s, build ≈ 160 s, test minutes).
+// `static` lanes read no build output (fs-hook probe, 2026-11-29), bar
+// check:lockfile-registry scanning the rebuilt vendor/lib-bundle.json (TypeScript
+// lib text, no lock markers). A lane that reads `dist`, packed files or the
+// generated sw.js goes in `build`, after both builds.
+/** @type {Record<string, string[]>} */
+const STAGES = {
+  static: [
+    'lint',
+    'typecheck',
+    'check:parity-coverage',
+    'check:e2e-coverage',
+    // Generated artifacts must match their inventories.
+    'check:compat-drift',
+    'check:esbuild-runtime-drift',
+    'check:eval-compiler-drift',
+    'check:fetch-classes-drift',
+    'check:url-legacy-drift',
+    'check:node-encoding-drift',
+    'check:node-blob-drift',
+    'check:node-events-drift',
+    'check:node-primordials-drift',
+    'check:primordials-only',
+    'check:node-event-target-drift',
+    'check:shadow-catalog-drift',
+    'check:install-artifact-drift',
+    'check:snapshot-artifact-drift',
+    'check:publish-config-drift',
+    'check:source-grep',
+    'check:deferrals',
+    'check:dir-owner',
+    'check:file-size',
+    'check:install-stamp-writers',
+    'check:runtime-adapter-boundary',
+    'check:lockfile-registry', // docs-only diffs too: PR #443 leaked a lock under docs/
+    'refs:check',
+  ],
+  build: [
+    'build:libs',
+    'build:playground',
+    'check:es-floor', // package and playground bundles
+    'check:third-party-notices', // packed files of build:libs
+    'check:esbuild-legacy-retirement', // packages/*/dist workers
+    'check:arch', // these three also read sw.js
+    'check:sync-sha256-cores',
+    'backlog:check',
+  ],
+  test: ['test:run', 'test:parity'],
+};
+
 /** @type {Task[]} */
-export const TASKS = [
-  'lint',
-  'typecheck',
-  'build:libs',
-  'build:playground',
-  'check:es-floor',
-  'check:third-party-notices', // packed files of build:libs
-  'check:arch',
-  'check:parity-coverage',
-  'check:e2e-coverage',
-  // Generated artifacts must match their inventories.
-  'check:compat-drift',
-  'check:esbuild-runtime-drift',
-  'check:eval-compiler-drift',
-  'check:fetch-classes-drift',
-  'check:url-legacy-drift',
-  'check:node-encoding-drift',
-  'check:node-blob-drift',
-  'check:node-events-drift',
-  'check:node-primordials-drift',
-  'check:primordials-only',
-  'check:node-event-target-drift',
-  'check:shadow-catalog-drift',
-  'check:install-artifact-drift',
-  'check:snapshot-artifact-drift',
-  'check:publish-config-drift',
-  'check:source-grep',
-  'check:deferrals',
-  'check:dir-owner',
-  'check:file-size',
-  'check:install-stamp-writers',
-  'check:runtime-adapter-boundary',
-  'check:esbuild-legacy-retirement',
-  'check:lockfile-registry', // docs-only diffs too: PR #443 leaked a lock under docs/
-  'check:sync-sha256-cores',
-  'backlog:check',
-  'refs:check',
-  'test:run',
-  'test:parity',
-].map((name) => ({ name, command: 'pnpm', args: ['run', name] }));
+export const TASKS = Object.entries(STAGES).flatMap(([stage, names]) =>
+  names.map((name) => ({ name, command: 'pnpm', args: ['run', name], stage })),
+);
 
 async function main() {
   const cwd = process.cwd();
@@ -233,7 +254,9 @@ async function main() {
       ];
   }
   const skipped = TASKS.filter((t) => !tasks.includes(t)).map((t) => t.name);
-  console.log(`pr:check — ${tasks.length} checks, sequential; ${hostLoad()}`);
+  console.log(
+    `pr:check — ${tasks.length} checks, sequential, static → build → test (a red stage stops the gate); ${hostLoad()}`,
+  );
   if (diffClass === 'docs-only') {
     console.log(`  docs-only diff (${paths?.length ?? 0} paths): skipping ${skipped.join(', ')}`);
   } else if (all) {
@@ -247,7 +270,7 @@ async function main() {
     );
   }
   console.log('');
-  const { results, ok } = await runChecks(tasks, {
+  const { results, ok, notRun } = await runChecks(tasks, {
     onResult: (r) => {
       const mark = r.code === 0 ? '✓' : '✗';
       console.log(
@@ -301,8 +324,10 @@ async function main() {
     diffClass === 'docs-only'
       ? ` (docs-only: ${results.length}/${results.length}; skipped ${skipped.join(', ')})`
       : '';
+  const stopped =
+    notRun.length > 0 ? `; not run (an earlier stage is red): ${notRun.join(', ')}` : '';
   console.log(
-    `\n${ok ? `✓ pr:check passed${scope}` : `✗ pr:check failed (${failed.length}/${results.length}): ${failed.map((r) => r.name).join(', ')}`}`,
+    `\n${ok ? `✓ pr:check passed${scope}` : `✗ pr:check failed (${failed.length}/${results.length}): ${failed.map((r) => r.name).join(', ')}${stopped}`}`,
   );
   process.exit(ok ? 0 : 1);
 }

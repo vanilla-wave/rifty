@@ -1,0 +1,1 @@
+- A run that prints, throws or emits as an unhandled `'error'` a value holding a Buffer or typed array of 8 MiB or more prints it (was `termination: memory`; see `@riftydev/runtime-js`). Tests: `tests/inspect-typed-arrays.test.ts` (memory under 256 MiB), parity `events/unhandled-typed-array`.
