@@ -10,7 +10,7 @@
  * via options so dev-server use cases can choose tighter loops.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
 import { basename, joinPath } from '@riftydev/vfs';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -114,7 +114,7 @@ export class FSWatcher extends EventEmitter {
       this.timer = null;
       this.detachAbort?.();
       this.detachAbort = undefined;
-      EventEmitter.prototype.removeAllListeners.call(this);
+      retireEventEmitterListeners(this);
     });
     if (signal) {
       if (signal.aborted) this.close();
@@ -135,7 +135,7 @@ export class FSWatcher extends EventEmitter {
       clearInterval(this.timer);
       this.timer = null;
     }
-    queueMicrotask(() => this.emit('close'));
+    deferTick(() => this.emit('close'));
   }
 
   // Delegate to the poll timer's handle: after installTimerGlobals the poll

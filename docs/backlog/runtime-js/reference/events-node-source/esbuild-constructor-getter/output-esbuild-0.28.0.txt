@@ -1,0 +1,35 @@
+--- esbuild 0.28.0, target es2022: parses
+function makeNodeError(Base, key) {
+  class NodeError extends Base {
+    code = key;
+    constructor(...args) {
+      super(...args);
+    }
+    get ["constructor"]() {
+      return Base;
+    }
+  }
+  return NodeError;
+}
+
+--- esbuild 0.28.0, target es2020: SyntaxError: 'super' keyword unexpected here
+var __defProp = Object.defineProperty;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+function makeNodeError(Base, key) {
+  class NodeError extends Base {
+    get ["constructor"]() {
+      var __super = (...args) => {
+        super(...args);
+        __publicField(this, "code", key);
+        return this;
+      };
+      return Base;
+    }
+    constructor(...args2) {
+      __super(...args2);
+    }
+  }
+  return NodeError;
+}
+

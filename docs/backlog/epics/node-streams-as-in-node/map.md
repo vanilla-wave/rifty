@@ -8,9 +8,12 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 ## Items
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457).
-**Draft** — 4c, 5, P, 7, AL, 8a, 8b, 8c, 9r, 9w; each carries «Open findings (review round 4)»
-verbatim, closed when the unit is taken into work.
+**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8b (PR #496), E (PR #482).
+**Draft** — 4c, 5, P, AL, 8a, 8c-i, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
+verbatim, closed when the unit is taken into work (8c-i has none of its own: its share of 8c-b's).
+**Order:** the isolate first, browser hosts later — the user, 2026-12-01 (goal §Decisions). The
+manager's cut of it, not the user's words: 8a → 8c-i, then the isolate's fs read stream; browser hosts
+keep today's streams until AL's mechanism is chosen (8c-b).
 
 - **0** `runtime-js/node-streams-acceptance-carrier` — **done**: PR #467. The 10 `c-*` programs on the
   isolate host (`packages/isolate-host/tests/streams-scenario.test.ts`), and those plus `m1`–`m10`,
@@ -58,16 +61,18 @@ against Node:
   Workbench a write costs about +0.18 ms per project file (#453). The unit starts by establishing
   the cause, and its body is a hypothesis until then. 9w stands on it, because Node's `WriteStream`
   writes once per chunk.
-- **7** `distribution/isolate-stream-core-abort-controller` — Node's `AbortController`,
+- **7** ~~isolate-stream-core-abort-controller~~ **done** (PRs #472, #494; ADR-0579; item file deleted) — Node's `AbortController`,
   `AbortSignal`, `EventTarget`, `Event` and `CustomEvent` from Node's sources as ordinary isolate
   globals (the user's answer — recorded by the manager; `CustomEvent` with the four is the manager's
   decision on the Web API goal's question; the «private to the core» option is dropped and 7g is
   merged in). Without them, Node's `pipeline` fails in the isolate (`m7` 5/11 on the product build).
   The unit lives in this goal (manager's decision; its first consumer is Node's `pipeline`). Its
-  acceptance includes invariant I3 of goal isolate-guest-web-api (with `runtime-js/events-static-surface`
+  acceptance includes invariant I3 of goal isolate-guest-web-api (with unit E, done, ADR-0580,
   and `runtime-js/signal-apis-as-node`, the other carriers, manager 2026-11-26): WPT `dom/abort` and
   `dom/events`, the statics, `signal.reason instanceof DOMException`, Node APIs taking `signal`.
-  **ready**, PR #472. Its isolate `m7`/`m9`/`m10` rows are measured and pinned there. → I7 (isolate).
+  Its isolate `m7`/`m9`/`m10` rows are measured and pinned
+  (`packages/isolate-host/tests/abort-event-target.test.ts`); the remainders' owners are in that
+  test's declared lists and compat `isolate-host.md`. → I7 (isolate).
 - **AL** `runtime-js/stream-core-abort-listeners-host-event-target` — Node's core attaches abort
   listeners with `kResistStopPropagation`/`kWeakHandler`, which a host `EventTarget` ignores (browser
   hosts only; the isolate gets Node's own `EventTarget` from 7). Variants: (A) the direct listener as in
@@ -78,12 +83,13 @@ against Node:
   (`docs/process/rules/fault-classes.md`). The probe runs (A) only as the measurement base. Rows `m9`,
   `m10` (`results/abort-variants/`); in Chromium 148 and 108, page and worker, with (C) and (D)
   prototyped: `reference/abort-listeners/` (2026-11-29; the item carries the table, D's boundaries,
-  costs). On browser hosts 8c stands on AL (edge 8c ← AL). The whole variants table is the user's
-  question for browser hosts (§Open questions). → I1, I3.
+  costs). 8c-b stands on AL (edge 8c ← AL); 8c-i does not. The user, 2026-12-01: the isolate first, the
+  mechanism for browser hosts chosen after it (goal §Decisions); the variants table stays the user's
+  question (§Open questions). → I1, I3.
 
-- **E** `runtime-js/events-static-surface` — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings (dependency table in that item, PR #471). Draft; not started.
+- **E** ~~events-static-surface~~ **done** (PR #482; item file deleted; ADR-0580 holds its declared rows with their owners, decisions and proof) — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings. `runtime-js/node-source-error-text-lost-without-stack-hook`: decided for 8c-i (declared; that item, 2026-12-01). 8c-b also waits on `toolchain-build/worker-bundle-shared-runtime-dedup`.
 
-Core, three adjacent PRs (ADR-0575 §7):
+Core, four PRs (ADR-0575 §7 and its corrections of 2026-11-30 and 2026-12-01):
 
 - **8a** `runtime-js/stream-core-node-sources-unwired`:
   - vendored sources, license manifest entry, generator, bindings, zlib constants without the zlib
@@ -93,9 +99,17 @@ Core, three adjacent PRs (ADR-0575 §7):
   - a CI differential «Node's bindings = rifty's» over the rows `results/ownership.txt` gives to the
     core. Rows of later owners stay pinned on their window's outcome (S7 open, see the unit). `zlib-diff`
     is not part of 8a: it is zlib unit 3's entry criterion, measured there after 8c.
-- **8b** `runtime-js/stream-core-consumer-guard-rows`: regression rows for internal consumers
-  and non-stream objects, green on today's core (§Regression risk).
-- **8c** `runtime-js/stream-core-node-sources`:
+- **8b** ~~stream-core-consumer-guard-rows~~ **done** (PR #496; item file deleted; its rows' documentation, inventory and mutation
+  table: `docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md`): regression rows
+  for internal consumers and non-stream objects, green on today's core (§Regression risk): 28 consumers
+  from the code, 14 programs on four hosts (`packages/isolate-host/tests/stream-consumers.ts`), each
+  differing row pinned with its owner. What it leaves 8c: that item's «What 8b leaves this unit».
+- **8c-i** `runtime-js/stream-core-node-sources-isolate` — the isolate guest's `node:stream` is the
+  generated core; every other host's artifact is unchanged and `packages/io/src/streams` stays. One
+  realm, one core. Stands on 8a, 8b, 1, 2, E, 7; not on AL (the isolate's `EventTarget` is Node's).
+  Its rows: the isolate share of 8c's (the isolate pins of 8b, the isolate `m`-rows, unit 7's
+  leftovers). Owes the user the nextTick-order data for the office libraries at its close. → I1–I3, I6, I7 (isolate).
+- **8c-b** `runtime-js/stream-core-node-sources` — browser hosts, in-process, and the removal:
   - wiring and consumer moves (`ServerResponse.write` → `false`; a stream shape `finished`
     accepts for `PortRegistrySocket`), and removal of `packages/io/src/streams`;
   - the es-floor extension;
@@ -105,11 +119,18 @@ Core, three adjacent PRs (ADR-0575 §7):
     so 8c either keeps identifiers in the module there or declares the row; a guard row runs
     `from-web-options` on that bundle. AL's variant can change this.
 
-  Stands on 8a, 8b, 1, 2, E, AL and, in the isolate, 7. Absorbs 21 drafts. → I1–I3, I6, I7.
-  nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker: the user's answer of 2026-11-29, that item's Decisions; 8c's close owes the user the data).
+  Stands on 8c-i, 8a, 8b, 1, 2, E, AL, `toolchain-build/worker-bundle-shared-runtime-dedup`. Absorbs
+  21 drafts (they stay until this unit: 8c-i closes them in the isolate only). → I1–I3, I6, I7.
+  nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker: the user's answer of 2026-11-29, that item's Decisions; 8c-i's close owes the user the data for the isolate and the office libraries, 8c-b's for the browser hosts).
 
-  Merge order: 8a and 8b merge only once 8c's PR is open and its CI differential is green, so the
-  arrow 8a → 8b → 8c is the build order and the three merges are adjacent.
+  Merge order: 8a merges only once 8c-i's PR is open and its CI differential is green, so 8a and 8c-i
+  merge adjacent; the arrow 8a → 8b → 8c-i → 8c-b is the build order. 8b was merged ahead of them (PR #496,
+  2026-11-30; the manager's change of the earlier «8a and 8b merge only with 8c»): it is tests only,
+  green on today's core, it guards main against consumer regressions from then on, and a long-lived test branch had to be
+  re-merged with every main change. This departs from ADR-0575 §7 as first written (corrected there).
+  What 8c-i and 8c-b may do with these rows is unchanged: each moves a pin to Node's value, changes no guard
+  (README §Mechanism, §Decisions); a row or pin found faulty is corrected in review with its
+  mutant, never changed to match the core's output.
 
 fs streams, split by side:
 
@@ -133,7 +154,9 @@ The graph is derived from `results/ownership.txt` (`ownership.mjs`), not from th
 two or more units is an edge. Its summary is under §Row ownership.
 
 Implementation order once the goal is ready:
-- 2 → 1 (one normalisation point), 3 independent → 4, 4b → 7 → AL → 8a → 8b → 8c → 9r;
+- 2 → 1 (one normalisation point), 3 independent → 4, 4b → 7 → 8a → 8b → 8c-i → 9r in the isolate;
+  AL → 8c-b → 9r on browser hosts (the manager's cut of the user's order of 2026-12-01; how 9r splits
+  by host is settled when it is taken);
 - in parallel and after: 4c, 5 and P (publication cost), then 9w after 9r;
 - 7 comes before 8c: the isolate's pipeline rows need it, and `pipeline` works there today. The
   user's answer decides only its globals.
@@ -185,7 +208,7 @@ written by hand. It is an auxiliary tool, not the full source:
   `compose` and signal-taking operators → 7; a guest that makes one → 7 too), because no row-level
   isolate run on route B exists.
   Unit 7 (PR #472) measured the isolate's `m7`/`m9`/`m10` on today's stream and pinned them; the
-  rows left after it belong to 8c (`m10` row 2 to `runtime-js/events-static-surface` and 8c).
+  rows left after it belong to 8c (`m10` row 2 too: unit E's statics are Node's, ADR-0580).
 
 Rules:
 - each row, on each host, gets the units it needs before it equals Node, read from the window
@@ -194,6 +217,10 @@ Rules:
 - a unit's acceptance: its own rows go green; later owners' rows stay pinned on their window's outcome
   (the window column), and the changes against today are listed and declared (§Regression risk,
   windows).
+
+«8c» in `results/ownership.txt`, in this summary and in the edges is the unit before its split of
+2026-12-01: its isolate rows are 8c-i's, the rest 8c-b's; the table is not regenerated by host.
+8c-b ← 8c-i is an order edge, not a row edge.
 
 Summary of `results/ownership.txt` (rows by owner; `guard` = equal today and not broken by route B):
 
@@ -233,17 +260,17 @@ Edges, as owner ← unit, with the number of rows:
 - 9w ← 9r: 3
 - 9w ← P: 1
 
-So the graph is:
+So the graph (8c unsplit) is:
 - 1 ← 2 (shared normalisation point);
 - 8c ← 1, 2, 7, AL;
 - 9r ← 1, 4, 4b, 7, 8c;
 - 9w ← 4, 4c, 5, 7, 8c, P; «9w ← 9r» is the last-owner rule's artefact, kept as order only;
 - 7 now includes the isolate guest globals (the user's answer; 7g merged into 7): by its
-  measurement (PR #472) it closes 3 isolate `m9` rows, the rest of `m9`/`m10` are 8c's (`m10` row 2
-  also `runtime-js/events-static-surface`); AL does not apply in the isolate;
+  measurement (PR #472) it closes 3 isolate `m9` rows, the rest of `m9`/`m10` are 8c's (`m10` row 2:
+  unit E's statics are Node's, ADR-0580); AL does not apply in the isolate;
 - 3 has no edge; P owns no row (review S4, open there).
 
-8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned.
+8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned (8b: on main since PR #496).
 
 ## Absorption
 
@@ -282,6 +309,10 @@ Drafts that exist only on parked branches:
     holds an inflate at its `highWaterMark` with no reader, so it never ended and Node gives
     `ERR_STREAM_PREMATURE_CLOSE`. After a real stored error, Node passes that error (`m7`). The
     scenario name there is corrected in this branch.
+  - 8c is split (2026-12-01). The manager, same day: zlib unit 3 starts in the isolate after 8c-i (the
+    passage the user answered names pdfkit among what waits for the isolate's core), on the other
+    hosts after 8c-b; how unit 3 itself splits by host is compiled when it is taken. The zlib map's
+    §Dependencies carries the same note.
   - The joint cases (unzipper `Extract` on DEFLATE, the `createGzip` pipe) are proposed for the zlib
     carrier, not carried here.
 - **PR #434** (`t3/fs-stream-close`, parked): its read-stream close cases move into 9r and its
@@ -294,8 +325,8 @@ Drafts that exist only on parked branches:
   - Staying isolate work: the swap test (`fs-sync-mirror-swap.test.ts`), the isolate-host README cost
     numbers, compat `isolate-host.md`, the exceljs library-probe row.
 - **Goal isolate-guest-web-api** (goal isolate-guest-web-api on branch `origin/t3/isolate-web-api-goal` (PR #443, not yet on main)): its scenario 3 is pdfkit with its built-in font, `compress: true` → `out.pdf`
-  (the zlib goal's case 4, reused); which stream units it stands on is not measured here. Unit 7 lives
-  in this goal and carries that goal's I3 rows in its acceptance. ADR-0575 §6.
+  (the zlib goal's case 4, reused); which stream units it stands on is not measured here. Unit 7 lived
+  in this goal and carried that goal's I3 rows in its acceptance (delivered; ADR-0579). ADR-0575 §6.
 
 ## Regression risk
 
@@ -462,9 +493,10 @@ Each outcome must still be honest, never a silent truncation. Durability after `
   `AbortSignal`, `EventTarget`, `Event` become ordinary isolate globals from Node's sources (unit 7,
   ≈31 KB min / 9 KB gzip for `abort_controller.js` + `event_target.js` + `webidl.js`,
   `results/route-b-size.txt`), plus `CustomEvent` (the manager's decision, same Node file). Unit 7
-  lives in this goal; its acceptance includes goal isolate-guest-web-api's I3.
+  lived in this goal; its acceptance included goal isolate-guest-web-api's I3 (delivered; ADR-0579).
 - Abort listeners on browser hosts — owner: user (the goal's only open user question, so the goal
-  stays draft; the ready units do not depend on it):
+  stays draft; the ready units do not depend on it). Answered in part, 2026-12-01 (goal §Decisions):
+  the isolate is wired first and browser hosts keep today's streams meanwhile; which mechanism, open:
   - the abort-listener variants table of
     `runtime-js/stream-core-abort-listeners-host-event-target` (today / A / B / C / D, with what each
     row means for a program), D being Node's `AbortController`/`AbortSignal`/`EventTarget`/`Event` as

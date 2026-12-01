@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The fatal status hook's result is checked as an integer 0..255 without `Number.isInteger` (a guest's replacement no longer decides it).
+- An entry's uncaught throw ends with the status its `'exit'` listeners left (`exitCode ?? 1`, Node's fatal), read through `setKernelFatalStatusHook` (runtime-js installs it); was always 1 (`process.exitCode = 5` in an `'exit'` listener, or a read-only `process._exiting` before `exit(3)`: Node 5 / 3). Browser-unit `owner-node-process-lifecycle` rows `exiting-read-only-exit`, `fatal-exit-listener-exit-code` (PR #486).
+- Process teardown clears handle and stdio listeners with `retireEventEmitterListeners` (silent, as before) now that `node:events` is Node's and `removeAllListeners` emits `'removeListener'` (ADR-0580).
 - An ancestor kill marks `control:kill-tree` with `cascade`; the ending realm releases its nested Workers (`SpawnWorkerResult.release()`) so Chromium cannot drop their termination notice and retain the realm (ADR-0548). Frame codec moved to `process-control-frame.ts`.
 - Optional pull stdin (ADR-0542): bounded physical input, existing SAB reads, readiness-only ports; EOF/teardown settle pending operations.
 - Expose common RPC dispatch and reuse process federation for host-managed no-COI Workers (ADR-0539).

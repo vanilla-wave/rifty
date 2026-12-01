@@ -33,6 +33,7 @@ const cases: {
     'parent.cjs',
     'esbuild.cjs',
     'errors.cjs',
+    'fs-signal.cjs',
     'kill.cjs',
     'nested.cjs',
     'fork.cjs',

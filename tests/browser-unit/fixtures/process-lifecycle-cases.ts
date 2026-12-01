@@ -41,7 +41,79 @@ function evalCase(name: string, source: string, fatal?: string): ProcessLifecycl
   };
 }
 
+/**
+ * Node's `_exiting` (PR #486): a natural exit sets its field directly and emits `'exit'`
+ * whatever the property holds; `exit()` claims it through the property (a read-only one
+ * throws there); `nextTick` reads it, so a deleted one lets a tick run.
+ */
+const READ_ONLY_EXITING =
+  "Object.defineProperty(process, '_exiting', { value: false, writable: false, configurable: true });";
+const LOGGING_EXITING =
+  "{ let v = false; Object.defineProperty(process, '_exiting', { get() { return v; }, set(x) { console.log('L|set', x); v = x; }, configurable: true }); }";
+export const exitingFlagCases: readonly ProcessLifecycleCase[] = [
+  program(
+    'exiting-set-natural',
+    `${EXIT_ROW}\nprocess._exiting = true;\nprocess.on('exit', () => { process.exitCode = 7; });`,
+  ),
+  program('exiting-read-only-natural', `${EXIT_ROW}\n${READ_ONLY_EXITING}`),
+  program('exiting-read-only-exit', `${EXIT_ROW}\n${READ_ONLY_EXITING}\nprocess.exit(3);`, {
+    fatal: 'TypeError',
+  }),
+  program(
+    'exiting-deleted-tick',
+    `${EXIT_ROW}\ndelete process._exiting;\nprocess.on('exit', () => process.nextTick(() => console.log('L|tick')));`,
+  ),
+  program(
+    'exit-listener-tick',
+    `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => console.log('L|tick')));`,
+  ),
+  program('exiting-setter-natural', `${EXIT_ROW}\n${LOGGING_EXITING}`),
+  program('exiting-setter-exit', `${EXIT_ROW}\n${LOGGING_EXITING}\nprocess.exit(2);`),
+];
+
+/** A fatal's status is `exitCode ?? 1` as its `'exit'` listeners left it (PR #486 round 3: kernel children). */
+export const fatalStatusCases: readonly ProcessLifecycleCase[] = [
+  program(
+    'fatal-exit-listener-exit-code',
+    `${EXIT_ROW}\nprocess.on('exit', () => { process.exitCode = 5; });\nthrow new Error('FATAL-STATUS');`,
+    { fatal: 'FATAL-STATUS' },
+  ),
+];
+
+/**
+ * PR #486 round 4: `nextTick` reads `_exiting` with no intrinsic a guest can replace (a lying
+ * `Reflect.get` / `Boolean` replaced around the call dropped the tick); a fatal's `'exit'`
+ * listener leaving `exitCode` unset is status 1 whatever a microtask sets; a natural exit
+ * never calls a reassigned `process.exit` (the no-COI command did: 1 / `null`).
+ */
+export const roundFourCases: readonly ProcessLifecycleCase[] = [
+  program(
+    'tick-reflect-get-replaced',
+    `${EXIT_ROW}\nconst g = Reflect.get;\nReflect.get = function (t, k, r) { return k === '_exiting' ? true : g.apply(this, arguments); };\nprocess.nextTick(() => console.log('L|tick'));\nReflect.get = g;`,
+  ),
+  program(
+    'tick-boolean-replaced',
+    `${EXIT_ROW}\nconst B = globalThis.Boolean;\nglobalThis.Boolean = () => true;\nprocess.nextTick(() => console.log('L|tick'));\nglobalThis.Boolean = B;`,
+  ),
+  program(
+    'fatal-exit-listener-clears-exit-code',
+    `${EXIT_ROW}\nprocess.on('exit', () => { process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 0; }); });\nthrow new Error('FATAL-CLEARED');`,
+    { fatal: 'FATAL-CLEARED' },
+  ),
+  program(
+    'natural-exit-reassigned-exit',
+    `${EXIT_ROW}\nprocess.exit = () => { throw new Error('PATCHED'); };`,
+  ),
+  program(
+    'natural-exit-reassigned-exit-code',
+    `${EXIT_ROW}\nprocess.exit = () => { throw new Error('PATCHED'); };\nprocess.exitCode = 3;`,
+  ),
+];
+
 export const processLifecycleCases: readonly ProcessLifecycleCase[] = [
+  ...exitingFlagCases,
+  ...fatalStatusCases,
+  ...roundFourCases,
   // Handlers receive the error; the process continues (I3).
   program(
     'timer-handler',

@@ -57,6 +57,8 @@ export interface Program {
   readonly title: string;
   /** Units owning the rows that differ from Node today; empty: a guard, equal to Node. */
   readonly owners: readonly string[];
+  /** The program's text when it is not `fixtures/streams-scenario/<id>.cjs` (a parity case's code). */
+  readonly source?: string;
 }
 const program = (id: string, title: string, ...owners: string[]): Program => ({
   id,
@@ -200,7 +202,12 @@ export function workspace(p: Program): Map<string, Uint8Array> {
     closure = closureFiles('exceljs', EXCELJS);
   }
   const files = new Map(p.id.startsWith('c-') ? (closure ?? []) : []);
-  files.set(programFile(p), readFileSync(join(PROGRAMS, programFile(p))));
+  files.set(
+    programFile(p),
+    p.source === undefined
+      ? readFileSync(join(PROGRAMS, programFile(p)))
+      : new TextEncoder().encode(p.source),
+  );
   return files;
 }
 
@@ -245,8 +252,15 @@ export const manifestOf = async (
 /** The oracle's bound; each host's test limit leaves room for it and the host's own bound. */
 export const ORACLE_TIMEOUT_MS = 60_000;
 
-/** Real Node v24.16.0: `node <program> <args>` in a fresh directory holding `workspace(p)`; fails unless it exits on its own. */
-export async function inNode(p: Program, args: readonly string[] = []): Promise<Observed> {
+/**
+ * Real Node v24.16.0: `node <program> <args>` in a fresh directory holding `workspace(p)`; fails unless
+ * it exits on its own. `stdin`: an empty pipe (default), or `ignore` as the Workbench runner spawns.
+ */
+export async function inNode(
+  p: Program,
+  args: readonly string[] = [],
+  stdin: 'pipe' | 'ignore' = 'pipe',
+): Promise<Observed> {
   if (process.version !== 'v24.16.0')
     throw new Error(`oracle is Node v24.16.0, this is ${process.version}`);
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'streams-scenario-oracle-')));
@@ -257,7 +271,9 @@ export async function inNode(p: Program, args: readonly string[] = []): Promise<
     }
     const r = spawnSync(process.execPath, [programFile(p), ...args], {
       cwd: dir,
-      env: {},
+      // A program's `spawn('node')` runs this Node; else libuv's default `/usr/bin:/bin` (also `kill`).
+      env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin` },
+      stdio: [stdin, 'pipe', 'pipe'],
       encoding: 'utf8',
       timeout: ORACLE_TIMEOUT_MS,
     });

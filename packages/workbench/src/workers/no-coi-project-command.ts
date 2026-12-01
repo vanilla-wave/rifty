@@ -12,6 +12,7 @@ import {
   type ToolchainCommandResult,
   activeRefs,
   captureNodeProcessGlobals,
+  exitNodeProcessNaturally,
   installConsole,
   isNodeProcessExiting,
   takeUnhandledRejection,
@@ -171,10 +172,10 @@ export async function runNoCoiProjectCommand(
           (executionError instanceof Error ? executionError : new Error(String(executionError)))
         );
       }
-      // Natural exit = Node's `exit()`: `'exit'` once, status `exitCode ?? 0`.
+      // Natural exit (ADR-0445 rule 6): `'exit'` once, status `exitCode ?? 0`.
       let naturalExit: unknown;
       try {
-        riftyProcess.exit();
+        exitNodeProcessNaturally(riftyProcess);
       } catch (error) {
         naturalExit = error;
       }

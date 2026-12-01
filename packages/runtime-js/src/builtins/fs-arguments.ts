@@ -9,6 +9,7 @@ import { bytesToString } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
+import { abortErrorOf } from './fs-signal.ts';
 import { utimesArgs } from './fs-times.ts';
 import { isAnyArrayBuffer } from './view-bytes.ts';
 
@@ -23,9 +24,17 @@ export function getOptions(options: unknown, defaults: Options = {}): Options {
     throw invalidArgType('"options" argument', 'one of type string or Object', options);
   else o = options as Options;
   if (o.encoding !== 'buffer') assertEncoding(o.encoding);
-  if (o.signal !== undefined && (typeof o.signal !== 'object' || o.signal === null))
-    throw invalidArgType('"options.signal" property', 'an instance of AbortSignal', o.signal);
+  if (o.signal !== undefined) validateAbortSignal(o.signal);
   return o;
+}
+
+const UNNAMED_SIGNAL_ASSERTION =
+  "'name' must be a string\nThis is caused by either a bug in Node.js or incorrect usage of Node.js internals.\nPlease open an issue with this stack trace at https://github.com/nodejs/node/issues\n";
+
+/** `validateAbortSignal`: an object with `aborted`. */
+function validateAbortSignal(signal: unknown): void {
+  if (typeof signal !== 'object' || signal === null || !('aborted' in signal))
+    throw invalidArgType('"options.signal" property', 'an instance of AbortSignal', signal);
 }
 
 function assertEncoding(encoding: unknown): void {
@@ -70,9 +79,12 @@ function isUrl(p: unknown): boolean {
   return typeof p === 'object' && p !== null && typeof (p as { href?: unknown }).href === 'string';
 }
 
+/** Node's `isFd`: an int32. */
+export const isFd = (p: unknown): p is number => typeof p === 'number' && p === (p | 0);
+
 /** A path or a file descriptor (`readFile`/`writeFile`/`appendFile`). */
 export function pathOrFd(p: unknown): string | number {
-  return typeof p === 'number' ? p : validatedPath(p);
+  return isFd(p) ? p : validatedPath(p);
 }
 
 /** A field Node reads twice at the call (a check, then the use). */
@@ -86,13 +98,23 @@ const readFlag = (flag: unknown): string => (flag ?? 'r') as string;
 export const at = {
   readFile(path: unknown, options: unknown, promise: boolean) {
     const o = getOptions(options, { flag: 'r' });
-    // The callback form reads `encoding` at the call, the promise form after its open.
+    // The callback form reads `encoding` and `signal` at the call, the promise form after its open.
     const encoding = promise ? undefined : o.encoding;
-    if (!promise) void o.signal;
+    // `if (options.signal) context.signal = options.signal`.
+    const signal = promise || !o.signal ? undefined : o.signal;
     const flag = promise ? o.flag || 'r' : o.flag;
-    void o.signal;
-    const p = pathOrFd(path);
-    return { path: p, flag: readFlag(flag), encoding: () => (promise ? o.encoding : encoding) };
+    // `checkAborted` before the path's check; a caller's fd: none at the call (callback form).
+    const fd = !promise && isFd(path);
+    const aborted = fd ? null : abortErrorOf(o.signal);
+    return {
+      aborted,
+      path: aborted ? '' : promise ? validatedPath(path) : pathOrFd(path),
+      fd,
+      promise,
+      flag: readFlag(flag),
+      encoding: () => (promise ? o.encoding : encoding),
+      signal: () => (promise ? o.signal : signal),
+    };
   },
   writeFile(path: unknown, data: unknown, options: unknown, promise: boolean, flagDefault = 'w') {
     const o = getOptions(options, {
@@ -116,18 +138,40 @@ export const at = {
       typeof data === 'string'
         ? Buffer.from(data, ((o.encoding as string) || 'utf8') as 'utf8')
         : (data as Uint8Array);
-    if (promise) void o.signal;
-    void o.signal;
+    // fs/promises validates again after its data step, with no name (`validateAbortSignal(options.signal)`):
+    // a non-signal there is Node's own internal assertion.
+    if (promise) {
+      const s = o.signal;
+      if (s !== undefined && (typeof s !== 'object' || s === null || !('aborted' in s)))
+        throw Object.assign(new Error(UNNAMED_SIGNAL_ASSERTION), {
+          code: 'ERR_INTERNAL_ASSERTION',
+        });
+    }
+    // `checkAborted` before the open's path check (a caller's fd: `writeAll` at the call).
+    const aborted = abortErrorOf(o.signal);
+    const fd = !promise && isFd(path);
     const mode = o.mode as number | undefined;
-    // Node's promise form passes `options.encoding` to its handle write once the open settles.
-    const late = () => {
+    // Read once the open settles: `options.signal` (a caller's fd: its write is already submitted),
+    // and in the promise form `options.encoding`, passed to its handle write.
+    const signal = () => {
+      if (fd) return undefined;
+      const s = o.signal;
       if (promise) void o.encoding;
+      return s;
     };
-    return { path: pathOrFd(path), bytes, flag, mode, late, promise };
+    return {
+      aborted,
+      path: aborted ? '' : promise ? validatedPath(path) : pathOrFd(path),
+      bytes,
+      flag,
+      mode,
+      signal,
+      promise,
+    };
   },
   appendFile(path: unknown, data: unknown, options: unknown, promise: boolean) {
     const o = copyObject(getOptions(options, { encoding: 'utf8', mode: 0o666, flag: 'a' }));
-    if (!o.flag || (!promise && typeof path === 'number')) o.flag = 'a';
+    if (!o.flag || (!promise && isFd(path))) o.flag = 'a';
     return at.writeFile(path, data, o, promise, 'a');
   },
   readdir(path: unknown, options: unknown, promise: boolean) {

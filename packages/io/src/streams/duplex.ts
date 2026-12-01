@@ -12,6 +12,7 @@
  * dispatch as in Node.
  */
 
+import { deferTick } from '../deferral.ts';
 import {
   type CallableStreamConstructor,
   makeCallableStreamConstructor,
@@ -174,7 +175,7 @@ class DuplexImplementation extends DuplexReadableBase {
             : cb;
       if (cbFinal && state.errored) {
         const publish = (): void => cbFinal(streamDestroyedError());
-        if (state.closed) queueMicrotask(publish);
+        if (state.closed) deferTick(publish);
         else this.once('close', publish);
       }
       return this;

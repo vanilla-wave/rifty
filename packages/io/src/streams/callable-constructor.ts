@@ -1,4 +1,6 @@
+import { deferTick } from '../deferral.ts';
 import { getDefaultHighWaterMark } from './default-highwatermark.ts';
+import { nodeFlow } from './node-flowing.ts';
 import type { Readable, ReadableOptions, ReadableState } from './readable.ts';
 import type { Writable, WritableOptions, WritableState, WriteChunk } from './writable.ts';
 
@@ -74,7 +76,7 @@ interface ReadableInitializationTarget {
   on(event: 'newListener', listener: (event: string | symbol) => void): unknown;
   rawListeners(event: 'newListener'): Array<(event: string | symbol) => void>;
   setEncoding(encoding: string): unknown;
-  scheduleFlow(): void;
+  scheduleFlow(resumed?: boolean): void;
   scheduleReadable(): void;
   maybeRead(): void;
 }
@@ -83,13 +85,16 @@ function handleReadableNewListener(
   this: ReadableInitializationTarget,
   event: string | symbol,
 ): void {
+  // Node: `'data'` resumes (`resume_`), `'readable'` reads (`nReadingNextTick`), both on a tick.
   if (event === 'data' && this._readableState.flowing === null) {
     this._readableState.flowing = true;
-    this.scheduleFlow();
+    this.scheduleFlow(true);
   } else if (event === 'readable' && !this._readableState.endEmitted) {
-    queueMicrotask(() => {
+    const node = nodeFlow.of(this as unknown as Readable);
+    const told = node.eofTold;
+    deferTick(() => {
       const state = this._readableState;
-      if (state.destroyed || state.endEmitted) return;
+      if (state.destroyed || state.endEmitted || node.eofTold !== told) return;
       if (state.buffer.length > 0 || state.ended) this.scheduleReadable();
       if (!state.ended) this.maybeRead();
     });
@@ -112,7 +117,8 @@ export function initializeReadable(receiver: Readable, options: ReadableOptions 
     errored: null,
     disturbed: false,
     flowScheduled: false,
-  };
+  } as unknown as ReadableState;
+  nodeFlow.create(receiver, target._readableState);
   target.readMoreScheduled = false;
   target.readableScheduled = false;
   target.endScheduled = false;

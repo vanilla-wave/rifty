@@ -26,11 +26,6 @@ export interface Row {
  */
 export const GC_CHURN = 'for (let i = 0; i < 2e6; i++) globalThis.gcChurn = { i };';
 
-const NATURAL_EXIT_QUEUED =
-  "at a natural exit only the output of the first microtask hop an 'exit' listener queues is kept; a status change there is lost (distribution/isolate-host-natural-exit-listener-queued-work)";
-const NATURAL_EXIT_TICK =
-  "a nextTick an 'exit' listener queues at a natural exit runs; Node runs none (distribution/isolate-host-natural-exit-listener-queued-work)";
-
 export const CORPUS: readonly Row[] = [
   {
     label: 'console-log-values',
@@ -227,6 +222,53 @@ export const CORPUS: readonly Row[] = [
     label: 'reject-caught-exit-code-then-gc',
     code: `(async () => { throw new Error('rej') })().catch((e) => { console.error(e.message); process.exitCode = 1 }); ${GC_CHURN}`,
   },
+  // A natural exit's 'exit' listeners: Node then drains their microtasks and rejections,
+  // and reads the status (`exitCode ?? 0`; a fatal there `exitCode ?? 1`) after. After
+  // `exit()` or a fatal it processes neither.
+  ...Object.entries({
+    'reject-in-exit-listener': "process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'async-throw-in-exit-listener': "process.on('exit', async () => { throw new Error('rej') })",
+    'reject-in-then-in-exit-listener':
+      "process.on('exit', () => { Promise.resolve().then(() => Promise.reject(new Error('rej'))) })",
+    'reject-in-exit-listener-twice':
+      "process.on('exit', () => { Promise.reject(new Error('rej')); Promise.reject(new Error('two')) })",
+    'reject-in-exit-listener-before-another-listener':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); process.on('exit', () => console.log('second'))",
+    'reject-in-exit-listener-output-after':
+      "process.on('exit', () => { Promise.reject(new Error('rej')); Promise.resolve().then(() => console.log('mt')) })",
+    'reject-in-exit-listener-exit-code-preset':
+      "process.on('exit', (c) => { console.log('exit', c, process.exitCode); Promise.reject(new Error('rej')) }); process.exitCode = 4",
+    'reject-in-exit-listener-exit-code-zero':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); process.exitCode = 0",
+    'reject-in-exit-listener-exit-code-in-microtask':
+      "process.on('exit', () => { Promise.resolve().then(() => { process.exitCode = 6; Promise.reject(new Error('rej')) }) })",
+    'reject-in-exit-listener-caught-from-timer':
+      "process.on('exit', () => { const p = Promise.reject(new Error('rej')); setTimeout(() => p.catch(() => {}), 0) })",
+    'reject-in-exit-listener-timer-armed':
+      "process.on('exit', () => { setTimeout(() => console.log('t'), 0); Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-after-fatal':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); setTimeout(() => { throw new Error('x') }, 1)",
+  }).map(([label, code]): Row => ({ label, code, evalError: true })),
+  ...Object.entries({
+    'reject-in-exit-listener-caught':
+      "process.on('exit', () => { Promise.reject(new Error('rej')).catch(() => console.log('caught')) })",
+    'reject-in-exit-listener-caught-in-microtask':
+      "process.on('exit', () => { const p = Promise.reject(new Error('rej')); queueMicrotask(() => p.catch(() => console.log('late-caught'))) })",
+    'reject-in-exit-listener-unhandled-rejection-listener':
+      "process.on('unhandledRejection', (r) => console.log('UR', r.message)); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-unhandled-rejection-listener-exit-code':
+      "process.on('unhandledRejection', (r) => { console.log('UR', r.message); process.exitCode = 7 }); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-unhandled-rejection-listener-rejects':
+      "let n = 0; process.on('unhandledRejection', (r) => { console.log('UR', r.message); if (n++ < 2) Promise.reject(new Error('again' + n)) }); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-uncaught-exception-listener':
+      "process.on('uncaughtException', (e) => console.log('UE', e.message)); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+    'reject-in-exit-listener-then-exit-in-microtask':
+      "process.on('exit', () => { Promise.reject(new Error('rej')); Promise.resolve().then(() => process.exit(5)) })",
+    'reject-in-exit-listener-after-exit':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); process.exit(3)",
+    'reject-in-exit-listener-after-exit-in-then':
+      "process.on('exit', () => { Promise.reject(new Error('rej')) }); Promise.resolve().then(() => process.exit(3))",
+  }).map(([label, code]): Row => ({ label, code })),
   // A guest's throwing `Function.prototype.bind`: the keepalive state is made at load (PR #485),
   // so neither the eval's own ref nor a timer's reads it (was exit 1 at `keepaliveState`). Through
   // `process.stdout.write`: Node's `console.log` drops its line with `bind` replaced, rifty's prints it.
@@ -237,14 +279,6 @@ export const CORPUS: readonly Row[] = [
   {
     label: 'bind-thrower-then-timer',
     code: "Function.prototype.bind = function () { throw new Error('b') }; setTimeout(() => process.stdout.write('2\\n'), 1)",
-  },
-  {
-    // Exit 0 in 160/160 runs, 16 concurrent under load: the run's status is fixed before the report arrives.
-    label: 'reject-in-exit-listener',
-    code: "process.on('exit', () => { Promise.reject(new Error('rej')) })",
-    evalError: true,
-    ceiling:
-      'a rejection inside an exit listener exits 0 (distribution/isolate-host-rejection-in-exit-listener-exits-0)',
   },
   // A terminal from work the synchronous run queued, before any later task.
   { label: 'exit-in-then', code: 'Promise.resolve().then(() => process.exit(3))' },
@@ -310,23 +344,126 @@ export const CORPUS: readonly Row[] = [
   {
     label: 'exit-in-exit-listener-at-natural-exit-queued-microtask',
     code: "process.on('exit', () => { Promise.resolve().then(() => console.log('late')); process.exit(3) })",
-    ceiling:
-      "output of work queued before an exit() inside a natural exit's listener still prints (runtime-js/node-eval-work-queued-at-exit-runs)",
   },
   {
     label: 'exit-listener-microtask-chain-natural',
     code: "process.on('exit', () => { Promise.resolve().then(() => console.log('a1')).then(() => console.log('a2')).then(() => console.log('a3')) })",
-    ceiling: NATURAL_EXIT_QUEUED,
   },
+  {
+    label: 'exit-listener-async-awaits-natural',
+    code: "process.on('exit', async () => { console.log('a'); await null; console.log('b'); await null; console.log('c'); await null; console.log('d') })",
+  },
+  // Node queues no nextTick once exiting (its stream callbacks included): none decides the status.
   {
     label: 'exit-listener-next-tick-natural',
     code: "process.on('exit', () => process.nextTick(() => console.log('nt')))",
-    ceiling: NATURAL_EXIT_TICK,
+  },
+  {
+    label: 'exit-listener-next-tick-exit-natural',
+    code: "process.on('exit', () => { process.nextTick(() => process.exit(4)) })",
+  },
+  {
+    label: 'exit-listener-next-tick-exit-code-natural',
+    code: "process.on('exit', () => { process.nextTick(() => { process.exitCode = 5 }) })",
+  },
+  {
+    label: 'exit-listener-next-tick-reject-natural',
+    code: "process.on('exit', () => { process.nextTick(() => Promise.reject(new Error('t'))) })",
+  },
+  {
+    label: 'exit-listener-stdout-write-callback-natural',
+    code: "process.on('exit', () => { process.stdout.write('x\\n', () => { process.exitCode = 2 }) })",
+  },
+  {
+    label: 'exit-listener-stream-finish-natural',
+    code: "process.on('exit', () => { const s = new stream.PassThrough(); s.on('finish', () => { process.exitCode = 3 }); s.end('x') })",
+  },
+  {
+    label: 'exit-listener-stream-data-natural',
+    code: "process.on('exit', () => { stream.Readable.from(['a']).on('data', (d) => { console.log('data', String(d)); process.exit(4) }) })",
+  },
+  {
+    label: 'exit-listener-rejection-listener-next-tick-rejects-natural',
+    code: "process.on('unhandledRejection', () => { process.nextTick(() => Promise.reject(new Error('again'))) }); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+  },
+  {
+    label: 'exit-listener-queue-microtask-exit-natural',
+    code: "process.on('exit', () => { queueMicrotask(() => process.exit(4)) })",
+  },
+  // `process._exiting` is Node's flag: a natural exit emits 'exit' whatever it holds, and
+  // cleared there it lets a tick run, as in Node (PR #486 review round 2).
+  {
+    label: 'exit-listener-clears-exiting-flag-natural',
+    code: "process.on('exit', (c) => console.log('exit', c)); console.log(process._exiting); process.on('exit', () => { console.log(process._exiting); process._exiting = 0; process.nextTick(() => console.log('tick', process._exiting)) })",
+  },
+  // A throw no fatal terminal took ends with Node's fatal status, `exitCode ?? 1` (PR #486
+  // review round 3; was always 1).
+  {
+    label: 'exit-listener-throw-after-exit',
+    code: "process.on('exit', () => { throw new Error('t') }); process.exit(3)",
+    evalError: true,
+  },
+  {
+    label: 'exit-listener-exit-code-after-fatal',
+    code: "process.on('exit', () => { process.exitCode = 5 }); throw new Error('x')",
+    evalError: true,
+  },
+  {
+    label: 'exiting-set-exit-code-then-throw',
+    code: "process._exiting = true; process.exitCode = 5; throw new Error('t')",
+    evalError: true,
+  },
+  // `nextTick` reads `_exiting` with no intrinsic a guest can replace, as Node (PR #486
+  // review round 4: a lying `Reflect.get` or `Boolean` dropped the tick, a throwing one threw).
+  {
+    label: 'next-tick-reflect-get-replaced',
+    code: "const g = Reflect.get; Reflect.get = function (t, k, r) { if (k === '_exiting') return true; return g.apply(this, arguments) }; process.nextTick(() => console.log('tick'))",
+  },
+  {
+    label: 'next-tick-reflect-get-replaced-restored',
+    code: "const g = Reflect.get; Reflect.get = function (t, k, r) { if (k === '_exiting') return true; return g.apply(this, arguments) }; process.nextTick(() => console.log('L|tick')); Reflect.get = g",
+  },
+  {
+    label: 'next-tick-boolean-replaced',
+    code: "const B = globalThis.Boolean; globalThis.Boolean = () => true; process.nextTick(() => console.log('tick')); globalThis.Boolean = B",
+  },
+  {
+    label: 'next-tick-reflect-get-throws',
+    code: "const g = Reflect.get; Reflect.get = () => { throw new Error('RG') }; process.nextTick(() => console.log('tick')); Reflect.get = g",
+  },
+  {
+    label: 'exit-listener-next-tick-reflect-get-false',
+    code: "process.on('exit', () => { const g = Reflect.get; Reflect.get = (t, k, r) => (k === '_exiting' ? false : g(t, k, r)); process.nextTick(() => { process.exitCode = 9 }) })",
+  },
+  // A fatal's status is its 'exit' listeners' `exitCode ?? 1`; a microtask they queue does not
+  // change it (round 4: `undefined` there read as "no fatal" — exit 0 after a crash).
+  {
+    label: 'fatal-exit-listener-clears-exit-code-microtask-sets',
+    code: "process.on('exit', () => { process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 0 }) }); throw new Error('boom')",
+    evalError: true,
+  },
+  {
+    label: 'fatal-exit-listener-clears-exit-code-microtask-sets-8',
+    code: "process.on('exit', () => { process.exitCode = undefined; queueMicrotask(() => { process.exitCode = 8 }) }); throw new Error('boom')",
+    evalError: true,
+  },
+  // A throw out of a natural exit's 'exit' is an uncaught exception; handled, the process ends with
+  // no drain (round 5).
+  {
+    label: 'exit-listener-throw-handled',
+    code: "process.on('uncaughtException', (e, o) => console.log('caught', e.message, o)); process.on('exit', (c) => { console.log('exit', c); queueMicrotask(() => { console.log('mt'); process.exitCode = 9 }); throw new Error('in') })",
+  },
+  {
+    label: 'next-tick-non-function',
+    code: "try { process.nextTick(5) } catch (e) { console.log(e.name, e.code, e.message) } process.on('exit', () => { try { process.nextTick() } catch (e) { console.log(e.code, e.message) } })",
   },
   {
     label: 'exit-listener-microtask-exit-code-natural',
     code: "process.on('exit', () => { Promise.resolve().then(() => { process.exitCode = 6 }) })",
-    ceiling: NATURAL_EXIT_QUEUED,
+  },
+  {
+    label: 'exit-listener-microtask-exit-natural',
+    code: "process.on('exit', () => { Promise.resolve().then(() => process.exit(4)).then(() => console.log('after')) })",
   },
   {
     label: 'exit-listener-microtask-after-fatal',

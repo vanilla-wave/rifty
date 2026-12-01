@@ -10,8 +10,16 @@ sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-
 
 ## Context
 
-Unit 8c «Core wiring» of goal node-streams-as-in-node (map item 8c, ADR-0575 §7). Stands on 8a, 8b, the
-bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and 7 (the isolate's pipeline rows; `results/ownership.txt`).
+Unit 8c-b «Core wiring, browser hosts and removal» of goal node-streams-as-in-node (map item 8c-b, ADR-0575 §7). Stands on 8c-i, 8a, 8b, the
+bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and `toolchain-build/worker-bundle-shared-runtime-dedup`.
+
+Split 2026-12-01 (the user's order, goal §Decisions: the isolate first): the isolate guest's wiring is
+8c-i, `runtime-js/stream-core-node-sources-isolate`. Whatever below names the isolate (its rows, its 9 pins,
+S1/S7's isolate share, the nextTick data for the office libraries, and what PR #471 adds to this text
+for the wiring: core creation after `setUp()`, the primordials key-set, `kIsNodeError`'s binding) is
+8c-i's in the isolate; this unit keeps
+in-process, Workbench, SDK, the consumer moves and the removal of the hand-written core. Not yet
+re-cut line by line: done when this unit is taken.
 
 Scope:
 - wire the generated core into `@riftydev/io` and `node:stream`;
@@ -37,7 +45,13 @@ Acceptance:
   measurement and its cause in that file, and publishes the breakdown of the growth; the cap is not a
   stop condition (map §Open questions, the caps).
 
-zlib unit 3 starts after this unit.
+Rows found by PR #486 rounds 7 to 10 (Node v24.16.0, isolate): `stream.finished(stream, 5)` and `stream.finished(new EventEmitter(), cb)` are accepted
+(Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`; an error of that emitter: Node throws at the call, exit 1; `main` 1; here the callback alone, 0), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Node's `'resume'` on `on('data')`'s tick is missing (93 + 4 exit
+differential pins). A returned async iterator nobody asked leaves the stream paused (48 pins). `isolate-host/tests/streams-before-exit-main.json` is `main`'s column: record it again here. Emulation to drop with
+this unit: `packages/io/src/streams/node-flowing.ts`, `once-exiting.ts`.
+
+zlib unit 3 starts after 8c-i in the isolate and after this unit on the other hosts (the manager,
+2026-12-01; both maps).
 
 Row to close (PR #462 review N4): `new Readable({ encoding: 'UTF-8' }).readableEncoding` — Node keeps the option
 value (`'UTF-8'`, `'Binary'`; also Duplex/Transform), rifty normalises (`utf8`): `callable-constructor.ts`
@@ -45,15 +59,65 @@ routes the option through `setEncoding`. Node's `ReadableState` sets `encoding =
 
 nextTick order (2026-11-29): the core schedules through `process.nextTick`, whose order against promise jobs differs from Node's on every host; this unit is not blocked — its stream rows that show it are pinned to `runtime-js/next-tick-order-as-node`. Owed at this unit's close (that item's Decisions, the user's answer of 2026-11-29): whether the goal's carrier programs (as far as they run at this unit's close; the rest with 9r/9w) and the office libraries observe the difference once the core is wired — reported to the user, who then takes that item's questions 1–2.
 
+## What 8b leaves this unit (PR #496; rows: `reference/stream-core-consumer-guard-rows/README.md`)
+
+- **Guards.** A row with no key in `CONSUMER_PINS.<host>` (`packages/isolate-host/tests/stream-consumer-pins.ts`)
+  equals Node today: this unit changes no guard. A guard may not become a pin without an owner line in review.
+- **Pins that flip here.** Every pin owned by `runtime-js/stream-core-node-sources` (21 in-process, 9 isolate,
+  34 Workbench, 32 SDK keys): Node's value is beside them in `CONSUMER_NODE`. They are: the callback
+  arguments of `pipeline`/`finished` (`args=1 null` → `args=2 …`, `args=0`); no `'close'` after
+  `'end'`/`'finish'` (`autoDestroy`); `instanceof Stream` false; error codes of a write after end or destroy;
+  `pipeline`/`finished` refusing web streams; `finished(s, cb)` whose Promise also rejects — the call shapes
+  that hit it: `finished(webReadable, cb)` (`TypeError: stream.on is not a function`, unhandled) and
+  `finished(stream, cb)` followed by `stream.destroy(err)`.
+- **Pins that stay**, each with its owner beside it: the items named there, and the declared ones — how far a
+  sender runs ahead of a paused reader (Node's kernel socket buffers; `count` is masked on Node's side),
+  `process.stdin`'s pull APIs, no-COI `worker_threads.Worker` and `execSync`, the isolate's ceilings
+  (ADR-0557), and in-process the missing `'exit'` event (`toolchain-build/parity-seeded-process-emits-no-exit`).
+- **In-process skips** (`tools/node-parity-runner/cases/stream/consumer-guards.test.ts`): `g-child-stdio`,
+  `g-http`, `g-net-server` (`toolchain-build/parity-in-realm-drain-cap-no-declared-bound`), `g-gzip-alone`
+  (`runtime-js/zlib-gzip-stream-lost-output-at-exit`). C1's same-realm `node` child has no stdio row anywhere.
+- **The rows' mutation table** (`reference/stream-core-consumer-guard-rows/`) swaps today's `packages/io/src/streams`:
+  with that directory gone those swaps no longer apply.
+
+Route B measured (`route-b-s5-consumers.txt`): `finished(req.socket)` throws `ERR_INVALID_ARG_TYPE`
+where today and Node accept; a source piped into an unread `ServerResponse` reads 2001 chunks (Node
+56–96, today 8); the `pipeline(src, res)` callback gets `args=1` today, Node's `args=2`, and route B
+once ordered it after the response. Node's core accepts a plain `EventEmitter` with `write`/`on`
+(`ClientRequest`, `ServerResponse`, `process.stdout`, the upgrade sockets) and throws only without
+`write`/`pipe` (`PortRegistrySocket`); there a regression is a callback that never fires (`TIMEOUT`),
+fires early, or a warning (review probe: more than 10 `'close'` listeners, `MaxListenersExceededWarning`).
+
+Which row goes red for each (by mutant): `finished(req.socket)` throwing → `g-http` `req.socket` `finished`;
+2001 reads → `g-http` unread-response row (`1<=reads<=700`); the `pipeline(src, res)` callback after the
+response or with other arguments → its `g-http` row; `ClientRequest`, `ServerResponse`, upgrade/`net` sockets
+accepted but never finishing → their `finished` rows (`TIMEOUT`); `process.stdout`/`stderr` called back while
+open, or not on 'finish' → their `finished` rows; a readline interface that keeps its input listeners → its
+listener counts. A `warning:` key (more than 10 listeners of one event) has no mutant.
+
 ## Open findings (review round 4)
 
 Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); owner = this unit. They close when the unit is taken into work, by its own contract and review.
 
 - S1 (owner 7/8c): «isolate-строки: Node сам создаёт `AbortController` в `pipeline.js:195`, `duplexify.js:213`, `operators.js:252`, `:62`»; «правила isolate заданы по именам, а не из данных (S1: регулярка `/pipeline/` теряет m7 «async gen stage throws»; `w1` pipeline в isolate → `['9r']` вместо 7, 8c, 9r) — либо добавь колонку isolate маршрута B из продуктового прогона, либо запиши как известный предел». Round 4 recorded it as a known limit (`reference/ownership.mjs`).
-  Unit 7's share (PR #472): its isolate rows `m7`/`m9`/`m10` measured on rifty's current stream and pinned (`packages/isolate-host/tests/abort-event-target.test.ts`); `m9` 3/5 equal Node by unit 7; left to this unit (8c): `m7` 11/11, `m9`'s `pipeline`/`finished` options rows, `m10` rows 1 and 3 (row 2 with `runtime-js/events-static-surface`); the route-B isolate column and `w1` stay open here.
+  Unit 7's share (PR #472): its isolate rows `m7`/`m9`/`m10` measured on rifty's current stream and pinned (`packages/isolate-host/tests/abort-event-target.test.ts`); `m9` 3/5 equal Node by unit 7; left to this unit (8c): `m7` 11/11, `m9`'s `pipeline`/`finished` options rows, `m10` rows 1 and 3 (row 2: unit E's statics landed, ADR-0580); the route-B isolate column and `w1` stay open here.
 - S7 (owner 8c): «isolate-строки 8c in-process дифференциалом не прогнать; 8c не упоминает свои m9-строки».
 - B5 (owner 8c): «в окнах исход меняется на 6 строках (окно 8c: `c-unzip-stored`, `c-pipeline-asyncgen`, m4 `Readable.from(fs.ReadStream)`, `w1` `promises.pipeline`; …). Формула: «закреплены на исходе своего окна (колонка окна), изменения относительно сегодняшнего перечислены и объявлены»».
 
 ## Challenge
 
 challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge)
+
+2026-11-29, PR #482 (unit E, review round 2): the production Workbench's kernel-worker realm evaluates two
+bundles' `@riftydev/io` copies (host and program entry; root cause and owner
+`toolchain-build/worker-bundle-shared-runtime-dedup`), so node:events is two objects there. 8c on the
+browser hosts needs that item first (a realm-wide authority was tried and withdrawn: its three
+regressions are in that item).
+
+2026-11-30 (manager): `runtime-js/node-source-error-text-lost-without-stack-hook` (with no function in
+`Error.prepareStackTrace`, `console.log` and the fatal print lose these errors' text; measured on
+`node:events`, PR #482) is decided before this unit wires the core. 2026-12-01: decided for 8c-i (declared;
+that item); this unit re-reads it for browser hosts.
+
+2026-11-30 (from the absorbed `runtime-js/events-prototype-shape`): `require('stream').toString()` starts
+`function() {` (Node `function Stream(opts) {`; isolate, PR #482 head) — Node's file here gives it.

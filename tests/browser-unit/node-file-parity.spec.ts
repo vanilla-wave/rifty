@@ -37,16 +37,6 @@ const pages: (readonly NodeFileProgram[])[] = [];
 for (let at = 0; at < programs.length; at += PAGE_PROGRAMS)
   pages.push(programs.slice(at, at + PAGE_PROGRAMS));
 
-test('the pages hold every program of the fixtures, once (COI Workbench)', () => {
-  const names = (list: readonly NodeFileProgram[]) => list.map((program) => program.name);
-  const fixtures = [...Object.values(nodeFile), ...Object.values(stackHook)]
-    .filter((value): value is readonly NodeFileProgram[] => Array.isArray(value))
-    .flat();
-  expect(names(pages.flat()).sort()).toEqual(names(fixtures).sort());
-  expect(new Set(names(fixtures)).size).toBe(fixtures.length);
-  expect(Math.max(...pages.map((page) => page.length))).toBeLessThanOrEqual(PAGE_PROGRAMS);
-});
-
 const RUNNER = `const { spawn } = require('node:child_process');
 const [dir, ...rest] = process.argv.slice(2);
 // \`--nf-witness=<file>\`: read back after the child closed (\`NodeFileProgram.witness\`).
@@ -68,8 +58,14 @@ child.on('close', (exitCode) => {
 });
 `;
 
+const names = (list: readonly NodeFileProgram[]) => list.map((program) => program.name);
+/** Every page registered below, its programs. */
+const registered: (readonly NodeFileProgram[])[] = [];
+
 function carrier(title: string, workspaceId: string, programs: readonly NodeFileProgram[]) {
+  registered.push(programs);
   test(title, async ({ page }) => {
+    const executed: string[] = [];
     test.setTimeout(900_000);
     const oracles = new Map<string, Awaited<ReturnType<typeof runNodeFileOracle>>>();
     for (const program of programs) oracles.set(program.name, await runNodeFileOracle(program));
@@ -127,7 +123,9 @@ function carrier(title: string, workspaceId: string, programs: readonly NodeFile
         const actual = nodeFileNormalized(observed, observed.root);
         dump.push({ program, expected, actual });
         nodeFileVerdict(expect.soft, 'COI', { program, expected, actual });
+        executed.push(program.name);
       }
+      expect(executed, 'every program of the page ran, once').toEqual(names(programs));
     } finally {
       nodeFileDump('COI', dump);
       await closeOwner(page);
@@ -142,3 +140,14 @@ for (const [index, list] of pages.entries())
     `bu-node-file-parity-${index + 1}`,
     list,
   );
+
+// The registered pages are the fixtures' programs, each once (each page checks what it ran); the pages
+// may run in other workers, so nothing here reads another test's state.
+test('the pages hold every program of the fixtures, once (COI Workbench)', () => {
+  const fixtures = [...Object.values(nodeFile), ...Object.values(stackHook)]
+    .filter((value): value is readonly NodeFileProgram[] => Array.isArray(value))
+    .flat();
+  expect(names(registered.flat()).sort()).toEqual(names(fixtures).sort());
+  expect(new Set(names(fixtures)).size).toBe(fixtures.length);
+  expect(Math.max(...registered.map((list) => list.length))).toBeLessThanOrEqual(PAGE_PROGRAMS);
+});

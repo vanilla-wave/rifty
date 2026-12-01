@@ -32,6 +32,7 @@ import {
   decodeNodeIpcMessage,
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
+import { invalidCallback } from '../internal/node-received.ts';
 import { installGlobalAlias } from '../ipc/worker-realm-compat.ts';
 import { EventEmitter } from './events.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
@@ -48,12 +49,14 @@ import {
   readNodeProcessBootstrapIdentity,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
+import { coerceExitCode } from './process-exit-code.ts';
 import { installLazyFileStdout } from './process-file-stdout.ts';
 import { NODE_PROCESS_IDENTITY, type NodeProcessRelease } from './process-identity.ts';
 import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
+  isActiveProcessNodeExiting,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessBrand, defineNodeProcessRelease } from './process-own-identity.ts';
@@ -162,6 +165,9 @@ function ensureDrainScheduled(): void {
 }
 
 function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
+  if (typeof fn !== 'function') throw invalidCallback(fn);
+  // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
+  if (isActiveProcessNodeExiting()) return;
   nextTickQueue.push({ fn, args });
   ensureDrainScheduled();
 }
@@ -273,30 +279,8 @@ function processTerminalBootstrap(launch: NodeEntryLaunch | undefined): ProcessT
   };
 }
 
-export { resetNodeProcessExit, toUint8ExitCode } from './process-lifecycle-events.ts';
-
-export function coerceExitCode(v: unknown): number {
-  if (v === undefined || v === null) return 0;
-  if (typeof v === 'number') {
-    if (Number.isInteger(v)) return v;
-    throw Object.assign(
-      new RangeError(`The value of "code" is out of range. It must be an integer. Received ${v}`),
-      { code: 'ERR_OUT_OF_RANGE' },
-    );
-  }
-  if (typeof v === 'string') {
-    const n = Number(v);
-    if (v.trim() !== '' && Number.isInteger(n)) return n;
-    throw Object.assign(
-      new RangeError(`The value of "code" is out of range. It must be an integer. Received '${v}'`),
-      { code: 'ERR_OUT_OF_RANGE' },
-    );
-  }
-  throw Object.assign(
-    new TypeError(`The "code" argument must be of type number or string. Received ${typeof v}`),
-    { code: 'ERR_INVALID_ARG_TYPE' },
-  );
-}
+export { coerceExitCode, toUint8ExitCode } from './process-exit-code.ts';
+export { resetNodeProcessExit } from './process-lifecycle-events.ts';
 
 /**
  * The unified Node `process`. `instanceof EventEmitter` holds so user code doing
@@ -501,19 +485,6 @@ export class NodeProcess extends EventEmitter {
     captureProcessStdio(this);
     if (this.#stdoutIsFile) installLazyFileStdout(this);
     installProcessWarnings(this);
-  }
-
-  // Silent in `@riftydev/io`; Node's emits `'removeListener'` per listener, so a still
-  // registered release hook drops one ref per removed `'message'` listener.
-  override removeAllListeners(event?: string | symbol): this {
-    const released =
-      (event === undefined || event === 'message') &&
-      this.listeners('removeListener').includes(this.#ipcReleaseHook)
-        ? this.listenerCount('message')
-        : 0;
-    super.removeAllListeners(event);
-    if (released > 0) this.#syncIpcKeepalive(this.#ipcMessageRefs - released);
-    return this;
   }
 
   // Own instance-bound fields, not prototype methods: Node's detached
@@ -840,6 +811,8 @@ export class NodeProcess extends EventEmitter {
     this.#disconnectIpc();
   }
 }
+// Node's constructor name (`[process]` in a MaxListeners warning, `process {` in inspect).
+Object.defineProperty(NodeProcess, 'name', { value: 'process', configurable: true });
 
 /** Apply an exact entry envelope's PTY metadata before that entry runs user code. */
 export function applyNodeProcessTerminalBootstrap(

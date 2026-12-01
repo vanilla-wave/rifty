@@ -10,6 +10,13 @@ code: [packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/
 
 ## Context
 
+PR #486 round 5 (2026-11-30): on the isolate host the exit signal, the exit code's coercion, the pool join, the lifecycle
+slot and `nextTick` read captured primordials; a fatal's status is Node's under every replacement measured
+(`distribution/reference/isolate-host-exit-differential.md`, `poison:*`). Left: the fatal report's text (a replaced
+`Array.prototype.push` / iterator, `Object.defineProperty`, `Function.prototype.call`, `Set` iterator names its own throw,
+or — the array iterator inside a timer — the run times out; `main` the same), the emitter, `exit()` under a replaced
+`Map` / `WeakMap` method.
+
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
 
 Sandbox capture path (PR #424 cross-review round 2): the end state is captured in the guest's
@@ -58,6 +65,22 @@ replace (`globalThis.navigator`, or a getter redefined on
 throw; a `-1` getter gives `-1` and `os.cpus().length` 0 (Node `12 12`, its
 `os` reads the binding); `5e6` ends the run `termination: 'memory'`. On the
 browser hosts the same read hits the browser's `WorkerNavigator`.
+
+fs async calls (PR #494 review round 3, 2026-11-30, program
+`fs/no-signal-altered-globals-program.ts`; also on main `0e6fe48a7`, Node `ok`): `fs.stat(path, cb)`
+throws under a replaced `Array.prototype[Symbol.iterator]` (`optional()`'s destructuring), `fs.stat` and
+`fs.promises.stat` fail under a replaced `Math.ceil`, every isolate call throws under a replaced
+`Function.prototype.call` (the runtime's `Promise.prototype.then`). COI Workbench: with `Math.max`
+replaced by a throwing function until an fs call completes, the sync-RPC ring stops (`SabRing: cannot
+writeRequest while a previous request is being handled`) and the run exits 1; seen on PR #494, whose diff
+with main over `kernel`, `workbench` and `runtime-js/src/ipc` is empty (not run on main).
+
+`nextTick` (read from `packages/isolate-host/tests/abort-event-target.test.ts`, `INTRINSICS_DECLARED`,
+2026-11-30; isolate, not rerun here): the runtime's `nextTick` pushes to a live array, so with
+`Array.prototype.push` replaced by a throwing function an object listener's promise (Node's `addCatch`)
+reaches it — parity case `abort-intrinsics.cjs`, rows `EventTarget add/dispatch/remove` (`throw Error:
+poisoned push`) and `log`; Node is unaffected. Also behind those two rows: the first class above
+(`Promise.prototype.then` over a live `Function.prototype.call`).
 
 Decode path (PR #462 review n3, 2026-11-26): `string_decoder` captures its own intrinsics
 (PR #462: view getters, `Reflect.apply`, the encoding table, `toLowerCase` in `normalizeEncoding`),
@@ -132,6 +155,30 @@ Fixed by PR #485 (the state is made at load): `cb abc` as Node. Rows: `tools/nod
 same row gave (`ioTurn` registering its end step before its turn existed) was a separate bug, fixed
 there: exit 0 as Node.
 
+**The keepalive state is created lazily from live globals** (`event-loop-keepalive.ts`
+`keepaliveState()`, first `ref()` or drain; PR #482 review rounds 1–2, 2026-11-29). On its first call
+it runs the live `Object.defineProperty(globalThis, KEEPALIVE_STATE, { value, … })` — a descriptor
+that inherits `Object.prototype` — and captures `hostSetTimeout = globalThis.setTimeout.bind(…)`
+from the live global (the `Function.prototype.bind` row above is the same site). Isolate `runCode`
+(`packages/isolate-host/dist`, `guest.js` at `f0d97ba8b`) vs `node -e` v24.16.0, a guest's
+`Object.defineProperty(Object.prototype, 'get', { value() {}, writable: true, configurable: true })`
+with no earlier timer:
+- `setTimeout(…)` under the pollution throws into the guest (`TypeError: Invalid property
+  descriptor. Cannot both specify accessors and a value or writable attribute`); Node schedules it;
+- so a timer scheduled while polluted prints nothing (Node `timer`);
+- a synchronous program that leaves the pollution in place at its end: exit 1, that `TypeError` as
+  the fatal report (Node exit 0) — the drain makes the state then; an `await`/`.then` callback that
+  removes the pollution is too late (exit 1), a `Promise.resolve().then` scheduled and the
+  pollution removed synchronously is fine (exit 0);
+- a `setTimeout` made after the state exists is unaffected (equal to Node);
+- `hostSetTimeout` is whatever `globalThis.setTimeout` is at first use: a guest wrapper installed
+  around the first `setTimeout` is called 3 times (Node 1) — the drain polls through it.
+The same capture order is #502's finding (draft `runtime-js/drain-tick-on-guest-visible-timer`, open
+branch `t3/parity-drain-cap-reds`): the drain tick polls through rifty's own ref-counted
+`setTimeout` when the state is first made after `installTimerGlobals()`. One kill condition for all
+three: the state made at realm install from captured intrinsics (a null-prototype descriptor, the
+host timer captured before guest code). Probes: `node-events-rows/object-prototype-polluted.cjs`
+keeps its polluted window synchronous because of it.
 2026-11-29 (PR #487 review round 3, N2): the same class for a guest's frozen
 `Error.prototype`: an error class that assigns `this.name = …` throws `Cannot
 assign to read only property 'name'` instead of being built. Fixed for
@@ -157,4 +204,19 @@ Its label too (PR #459 review S2): it normalizes the label it is given with the 
 `new TextDecoder('utf-16be').decode(Uint8Array.of(0, 0x41))` gives `'䄀'` (Node `'A'`); pinned in
 `packages/isolate-host/tests/text-decoder.test.ts` («intrinsics a guest replaces»). The guest's own
 single-byte path reads `%TypedArray%.from` captured at load (same test, equal to Node).
+
+`node:events`' paths in rifty's own code (PR #482, ADR-0580): the generated text and the four files of
+`pnpm check:primordials-only` (`events/bindings.ts`, `builtin-registry.ts`,
+`process-bootstrap-identity.ts`, `process-public.ts`) read intrinsics captured at
+load. What they call reads live; isolate `runCode` vs `node -e` v24.16.0, each replacement a throwing
+one, pinned in `packages/isolate-host/tests/node-events-suite.ts` `DECLARED_ROWS` (review round 3, S2;
+the class came back four rounds running, so no more point captures there):
+
+| program | Node | rifty | main |
+|---|---|---|---|
+| `new EventEmitterAsyncResource({ name }).emit('x')`, `Function.prototype.apply` replaced | `false` | throws (`AsyncResource#runInAsyncScope`, live `fn.apply`) | no such class |
+| the listener past the limit, `Array.prototype.push` replaced | warns | `on()` throws (`process.emitWarning` → `nextTick`) | throws |
+| a captured rejection, `push` replaced from `emit` through the tick | `'error'` delivered | lost; `unhandledRejection` of the replacement's throw (SDK the same; Workbench: exit 1, no stdout, a fatal `guest push` from `node-program-lifecycle.ts`) | no `captureRejections` |
+| the listener past the limit, `Array.prototype.includes` replaced | throws (its inspect reads it live) | warns | warns |
+| `emit('error', 'str')`, `String.prototype.includes` replaced | `Unhandled error. ('str')` | `(str)`: rifty's inspect throws, Node's events falls back to the value | `Unhandled 'error' event: str` |
 

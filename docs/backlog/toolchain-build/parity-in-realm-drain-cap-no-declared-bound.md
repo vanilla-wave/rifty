@@ -3,7 +3,7 @@ area: toolchain-build
 status: draft
 title: An in-realm parity case that needs more than the 1 s drain cap has no declared bound
 created: 2026-11-30
-why: A program whose rifty run outlasts 1 s after its entry returns cannot be an in-process parity case, and PR #496 (head `3bd6923c2`) skips every program of its in-process test waiting for such a bound; three were seen to need it.
+why: A program whose rifty run outlasts 1 s after its entry returns cannot be an in-process parity case: PR #496's `g-child-stdio`, `g-http` and `g-net-server` hit the cap in every run (50 of 50, 2026-11-29; single runs again 2026-11-30, load average about 10); its other in-realm programs ran about 1 s and hit it under load average 5–6 until their closing 500 ms wait was cut to 250 ms, after which each gave one outcome in 50 of 50 runs (load average 5–7)
 sources: [https://github.com/vanilla-wave/rifty/pull/502, https://github.com/vanilla-wave/rifty/pull/496]
 code: [tools/node-parity-runner/src/run-in-rifty.ts]
 ---

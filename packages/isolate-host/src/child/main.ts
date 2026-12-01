@@ -12,8 +12,10 @@
  */
 import { readFileSync } from 'node:fs';
 import { Socket } from 'node:net';
+import { setFlagsFromString } from 'node:v8';
 import {
   IMPORT_GAP,
+  NATURAL_EXIT,
   UNCOPYABLE_REJECTION,
   createHostBridge,
   exitStatus,
@@ -31,6 +33,11 @@ import {
   rssCeilingBytes,
 } from '../protocol.ts';
 import { OutputBudget, importGapError } from './bridge.ts';
+
+// A young GC V8 posts as a task runs before isolated-vm reads its weak rejection records, taking a
+// promise nobody holds (`backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`). One an
+// allocation triggers still may; not a spawn argument, which a Node without the flag would die on.
+setFlagsFromString('--no-minor-gc-task');
 
 const channel = new Socket({ fd: FRAME_CHANNEL_FD, readable: false, writable: true });
 const die = (): never => process.kill(process.pid, 'SIGKILL') as never;
@@ -335,6 +342,7 @@ async function run(request: RunRequest, held: { bytes?: Uint8Array }): Promise<v
     rejection = await guest.get('rejection', { reference: true });
     const sandbox = request.sandbox;
     const start = await guest.get(sandbox ? 'runFile' : 'run', { reference: true });
+    const status = await guest.get('status', { reference: true });
     const snapshotOptions = { template: null, maxBytes: sandbox?.maxFsBytes ?? 0 };
     const snapshot = sandbox ? await guest.get('snapshot', { reference: true }) : undefined;
     if (sandbox) {
@@ -362,7 +370,7 @@ async function run(request: RunRequest, held: { bytes?: Uint8Array }): Promise<v
     // The status crosses as ONE PRIMITIVE and is judged HERE, in the worker's
     // realm (ADR-0557 §6): a number resolves a promise with no lookup in the
     // guest realm, so a poisoned prototype there cannot rewrite it.
-    const code: unknown = await start.apply(
+    let code: unknown = await start.apply(
       undefined,
       sandbox ? [sandbox.path, [...sandbox.args]] : [request.code],
       {
@@ -370,6 +378,9 @@ async function run(request: RunRequest, held: { bytes?: Uint8Array }): Promise<v
         result: { promise: true, copy: true },
       },
     );
+    // A natural exit: Node reads the status after its 'exit' listeners' rejections ran.
+    while (code === NATURAL_EXIT)
+      code = await status.apply(undefined, [], { result: { copy: true } });
     state.status = exitStatus(code);
     if (sandbox && snapshot && !state.reported) {
       // The end state, taken in the guest's realm: its bytes and its errors are the

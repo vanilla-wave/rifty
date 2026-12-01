@@ -16,7 +16,7 @@ It gives you:
   (~7 MB) with rifty's runtime and a Web shim for bare V8;
 - `createHostBridge(hooks)`: the host functions the guest calls, with every
   argument validated;
-- `exitStatus(value)`, `IMPORT_GAP`, `UNCOPYABLE_REJECTION`, and the types
+- `exitStatus(value)`, `IMPORT_GAP`, `NATURAL_EXIT`, `UNCOPYABLE_REJECTION`, and the types
   `GuestHost`, `GuestEntry`, `HostFunctions`, `HostHooks`, `HostBridge`;
 - the FS snapshot (§Snapshot): `snapshotFs`, `restoreFs`, `FsSnapshotError`
   and the types `SnapshotFs`, `SnapshotOptions`, `SnapshotStat`,
@@ -29,6 +29,7 @@ import { readFileSync } from 'node:fs';
 import ivm from 'isolated-vm';
 import {
   IMPORT_GAP,
+  NATURAL_EXIT,
   UNCOPYABLE_REJECTION,
   createHostBridge,
   exitStatus,
@@ -98,11 +99,18 @@ export async function run(code, { allowSharedArrayBuffer = true } = {}) {
     guest = {
       fire: await entry.get('fire', { reference: true }),
       rejection: await entry.get('rejection', { reference: true }),
+      status: await entry.get('status', { reference: true }),
     };
     const start = await entry.get('run', { reference: true });
     await context.global.delete('__riftyGuest');
     start
       .apply(undefined, [code], { arguments: { copy: true }, result: { promise: true, copy: true } })
+      .then(async (status) => {
+        // A natural exit: ask again, one task each, until its 'exit' listeners' rejections ran.
+        while (status === NATURAL_EXIT)
+          status = await guest.status.apply(undefined, [], { result: { copy: true } });
+        return status;
+      })
       .then(
         (status) => end(exitStatus(status)),
         // A disposed isolate is your memory limit, not the guest's exit.
@@ -155,9 +163,10 @@ your own, you must perform them yourself.
 
 The `write` hook must be synchronous: a promise it returns is not awaited, and
 its rejection is yours. The `fire` hook returns a promise that settles once the
-guest ran the callback (isolated-vm: `Reference.apply`, not `applyIgnored`); a `fire` or a
-`rejection` once the run leaves `running` (its status out, a natural exit included) runs nothing (a snapshot taken after the run holds no
-work of a timer or an `unhandledRejection` listener delivered after it).
+guest ran the callback (isolated-vm: `Reference.apply`, not `applyIgnored`); a `fire` once the
+run leaves `running` (its status out, a natural exit included), and a `rejection` once its status
+is out, runs nothing (a snapshot taken after the run holds no work of a timer or an
+`unhandledRejection` listener delivered after it).
 A repeating timer re-arms only after it settles, so expiries never pile up
 behind a busy guest, and its next expiry keeps Node's period from the tick's
 start (an overrun ticks again at once). A hook that returns no promise
@@ -184,7 +193,8 @@ The bundle defines this global. You take its functions before you call
 
 | function | called by | arguments, controlled by | what the embedder must check |
 |---|---|---|---|
-| `run(code)` | you, once | `code`: you | the promise's value is guest-controlled: pass it through `exitStatus(value)` (an integer 0..255, else 1). A rejection while the isolate is alive is exit 1 |
+| `run(code)` | you, once | `code`: you | the promise's value is guest-controlled: `NATURAL_EXIT` → ask `status`; anything else through `exitStatus(value)` (an integer 0..255, else 1). A rejection while the isolate is alive is exit 1 |
+| `status()` | you, after `NATURAL_EXIT`, until it returns another value | — | call it as its own task whose result follows the task's rejection reports (isolated-vm: `Reference.apply`; a promise result does not). Its value is guest-controlled as `run`'s: loop on `NATURAL_EXIT` (an endless loop is your deadline's), else `exitStatus(value)` |
 | `fire(id)` | your `fire` hook | `id`: armed by the guest | none (`createHostBridge` fires only ids it armed) |
 | `rejection(reason)` | your unhandled-rejection hook | `reason`: guest | send a copy. If it cannot be copied (a function-bearing object, a symbol), send `UNCOPYABLE_REJECTION` |
 | `restore(bytes, options)` | you, before `run` | `bytes`: a snapshot, once written by a guest | copy exactly the bytes' range in (isolated-vm copies a view's whole backing store). Throws `ERR_FS_SNAPSHOT_*` (§Snapshot); `ERR_FS_SNAPSHOT_NOT_FRESH` once `run` was called |
@@ -199,8 +209,12 @@ The bundle defines this global. You take its functions before you call
 4. Take `__riftyGuest` and delete it.
 5. Call `run(code)`.
 6. Deliver timer expiries and unhandled rejections until the call ends.
-7. The call ends at the first of these: `run` settles (`exitStatus`), a guest
+7. The call ends at the first of these: `run` settles with a status, or with
+   `NATURAL_EXIT` and then `status()` returns one (`exitStatus`), a guest
    `import()` (stderr gets `Error: ${IMPORT_GAP}`, exit 1), or your own limit.
+   `NATURAL_EXIT` is Node's natural exit: its `'exit'` listeners ran, and Node
+   still runs what they queued and processes their rejections (a diagnostic and
+   exit 1, or an `unhandledRejection` listener) before it reads the status.
 8. Drop whatever the guest writes after that, call `close()`, dispose the
    isolate.
 
@@ -329,7 +343,9 @@ unhandled rejection by weak handle, so when a GC collects the rejected promise
 before its task ends, `onUnhandledRejection` never fires and the run exits 0
 with an empty stderr where Node exits 1
 (https://github.com/laverdet/isolated-vm/issues/589). Your embedder cannot see
-it happen; guest code avoids it by handling every promise
+it happen; rifty's own host sets `v8.setFlagsFromString('--no-minor-gc-task')` before
+its first isolate, which removes the GC V8 posts itself (a rejection made in V8's async
+WebAssembly task was lost in up to 29 % of runs without it; an allocation's GC still may); guest code avoids it by handling every promise
 (`docs/public/compat/isolate-host.md`).
 
 isolated-vm 6.2.0 has neither `onUnhandledRejection` nor

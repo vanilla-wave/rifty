@@ -7,6 +7,7 @@
  * (measured against live Node: `arrayBuffer()` of `p` parts settles after `2p − 1` reads).
  * Every intrinsic is captured at bundle load; no guest-replaceable lookup.
  */
+import { admitPool } from '@riftydev/io';
 import { notImplemented } from '../loud.ts';
 
 type Fn = (...args: never[]) => unknown;
@@ -36,6 +37,19 @@ const STATUS_CONTINUE = 1;
 
 type Entry = Uint8Array | BlobHandle;
 type Pull = (status: number, chunk?: ArrayBuffer) => void;
+
+/** Buffers of `fs.openAsBlob`'s blobs and their slices: Node reads those from the pool. */
+const fileBuffers = new WeakSet<ArrayBuffer>();
+const { add: addFileBuffer, has: hasFileBuffer } = WeakSet.prototype;
+let buildingFileBacked = false;
+export function asFileBacked<T>(build: () => T): T {
+  buildingFileBacked = true;
+  try {
+    return build();
+  } finally {
+    buildingFileBacked = false;
+  }
+}
 
 let isHandle: (value: unknown) => value is BlobHandle;
 let entriesOf: (handle: BlobHandle) => readonly Entry[];
@@ -169,10 +183,11 @@ class BlobReader {
       // A copy, as Node's reader hands out: the part stays the blob's own.
       const offset = apply(byteOffsetOf, entry, []) as number;
       const length = apply(byteLengthOf, entry, []) as number;
-      callback(
-        STATUS_CONTINUE,
-        apply(sliceBuffer, apply(bufferOf, entry, []), [offset, offset + length]) as ArrayBuffer,
-      );
+      const buffer = apply(bufferOf, entry, []) as ArrayBuffer;
+      const part = apply(sliceBuffer, buffer, [offset, offset + length]) as ArrayBuffer;
+      const answer = (): void => callback(STATUS_CONTINUE, part);
+      if (apply(hasFileBuffer, fileBuffers, [buffer])) admitPool(answer);
+      else answer();
       return;
     }
   }
@@ -206,7 +221,10 @@ function createBlob(sources: readonly unknown[], _length: number): BlobHandle {
   const entries: Entry[] = [];
   for (let i = 0; i < sources.length; i++) {
     const source = sources[i];
-    apply(push, entries, [isHandle(source) ? source : own(source as Uint8Array)]);
+    const entry = isHandle(source) ? source : own(source as Uint8Array);
+    if (buildingFileBacked && !isHandle(entry))
+      apply(addFileBuffer, fileBuffers, [apply(bufferOf, entry, [])]);
+    apply(push, entries, [entry]);
   }
   return new BlobHandle(entries);
 }

@@ -14,6 +14,7 @@
  * Mirrors Node's `eos()` holding an error-listener until all streams close.
  */
 
+import { invalidArgType } from '../buffer-codec.ts';
 import type { EventEmitter } from '../event-emitter.ts';
 import type { Readable } from './readable.ts';
 import type { Writable } from './writable.ts';
@@ -130,15 +131,32 @@ export function pipeline(...streams: unknown[]): Promise<void> {
   return p;
 }
 
+/** Anything with `on` (rifty's sockets are streams with no more), or a web stream. */
+function isStream(value: unknown): boolean {
+  const v = value as Record<string, unknown> | null | undefined;
+  if (v === null || v === undefined) return false;
+  return [v.on, v.getReader, v.getWriter].some((member) => typeof member === 'function');
+}
+
 export function finished(stream: EventEmitter, cb?: (err?: Error | null) => void): Promise<void> {
-  return new Promise((resolve, reject) => {
+  const invalid = isStream(stream)
+    ? null
+    : invalidArgType('stream', 'an instance of ReadableStream, WritableStream, or Stream', stream);
+  // Node's callback form throws at the call; its promise rejects.
+  if (invalid !== null && cb !== undefined) throw invalid;
+  return new Promise<void>((resolve, reject) => {
+    if (invalid !== null) throw invalid;
     let done = false;
     const finish = (err?: Error | null): void => {
       if (done) return;
       done = true;
       if (err) {
-        cb?.(err);
-        reject(err);
+        // The callback is the error path; what throws in here stays a loud rejection.
+        if (cb === undefined) reject(err);
+        else {
+          cb(err);
+          resolve();
+        }
       } else {
         cb?.(null);
         resolve();

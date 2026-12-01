@@ -3,7 +3,7 @@ area: kernel
 status: draft
 title: Do child realms of one Workbench page keep Wasm memory after they exit?
 created: 2026-11-30
-why: after about a hundred short programs on one COI page every further `node` child fails at boot with a Wasm out-of-memory; main's CI went red on it, and a long-lived Workbench session may reach it too (not tried)
+why: after about a hundred short programs on one COI page a run of `node` children fails at boot with a Wasm out-of-memory (in one run on one page 140–150 of 153 failed and 151–153 ran); main's CI went red on it, and a long-lived Workbench session may reach it too (not tried)
 sources: [PR-487, PR-494, PR-497, PR-509, docs/backlog/kernel/nested-worker-notice-drop-residuals.md]
 code: [tests/browser-unit/node-file-parity.spec.ts, packages/runtime-js/src/module-loader/cjs-static-exports.ts, packages/runtime-js/src/builtins/vm/quickjs-loader.ts]
 ---
@@ -28,6 +28,13 @@ This machine (WSL2, 27 GB, 20 CPUs), 2026-11-30, main `4f5ef7884` plus the pagin
 programs), in order: pages of 60, 60, 33 — green twice, 0 errors (1-minute load at start 2.0, then 4.2);
 all 153 on one page (`PAGE_PROGRAMS` 1000) — programs 140–150 failed with the first error
 (`WebAssembly.Instance()`), 151–153 ran (load at start 65, so not a comparison of the two).
+
+The isolate manager's count, 2026-11-30 (passed on by the manager, not re-read here): of 16
+`browser-unit-chromium (suite)` runs read at their first attempt (01:13–04:52 UTC, several branches and
+main) 6 were red. In 5 the red was this spec (heads `f1a37e280`, `4d8a8c1c0`, `59b6399e6`, `efca2e5e4`,
+`a4b46078d`), 4 of those with `Cannot allocate Wasm memory` (`59b6399e6` differs: the table above); the
+sixth, `f0d2b8eb8`, was `vite-build-failure-containment.fault.spec.ts:77`, unrelated. `efca2e5e4` and
+main `59b6399e6` contain neither PR #504 nor PR #509.
 
 Heads are not a series: 132 was green while 119 was red on main, so the program count alone does not
 decide it, and red or green flips on one head (PR #509). Other machines' counts:

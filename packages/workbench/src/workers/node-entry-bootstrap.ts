@@ -41,6 +41,7 @@ import {
   adoptNodeProcessBootstrap,
   postNodeProcessListeningControl,
 } from '@riftydev/runtime-js/builtins/process';
+import { exitNodeProcessNaturally } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
@@ -54,8 +55,8 @@ import {
 import { installBundleLocalBuffer, installBundleLocalCwd } from './worker-runtime-globals.ts';
 
 const proc = globalThis.process;
-// ADR-0446 §6: natural exit is Node's own `exit()`, captured before any user
-// code can reassign `process.exit` (vitest's pool workers do).
+// ADR-0446 §6: the process's own `exit()`, captured before any user code can reassign
+// `process.exit` (vitest's pool workers do); a natural exit is `exitNodeProcessNaturally`.
 const nodeExit = proc.exit;
 adoptNodeProcessBootstrap(proc, globalProcessManager);
 const nodeEntryBootstrap = readNodeEntryBootstrap();
@@ -195,17 +196,18 @@ if (nodeServe) {
       ),
     postListening: (ports) => postNodeProcessListeningControl(proc, ports, previewScope),
     exit: (...code) => nodeExit(...code),
+    exitNaturally: () => exitNodeProcessNaturally(proc),
   });
 } else if (launch.kind === 'worker-thread') {
   // ADR-0446 §5: a worker thread ends when its loop drains — no cap, as in Node
   // (a referenced `parentPort` keeps it until terminate()) — then Node's exit.
   await runEntry();
   await awaitDrain({ capMs: Number.POSITIVE_INFINITY });
-  nodeExit();
+  exitNodeProcessNaturally(proc);
 } else {
   // execSync `node <script>` child: Node's natural exit after the loop drains —
   // `'exit'` once, then `exitCode ?? 0` (ADR-0445 rule 6). The throw carries the code.
   await runEntry();
   await awaitDrain();
-  nodeExit();
+  exitNodeProcessNaturally(proc);
 }

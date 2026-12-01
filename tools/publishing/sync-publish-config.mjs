@@ -60,6 +60,7 @@ const SPEC = {
   },
   '@riftydev/io': {
     dir: 'packages/io',
+    noticesLink: true, // bundles third-party code (Node's lib/events.js): dist/THIRD_PARTY_NOTICES.md
     sideEffects: false,
     keywords: ['stream', 'buffer', 'eventemitter'],
   },

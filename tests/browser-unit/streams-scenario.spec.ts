@@ -1,4 +1,11 @@
 import { type Page, expect, test } from '@playwright/test';
+import { CONSUMER_PINS } from '../../packages/isolate-host/tests/stream-consumer-pins.ts';
+import {
+  CONSUMERS,
+  differingRows,
+  maskCounts,
+  nodePin,
+} from '../../packages/isolate-host/tests/stream-consumers.ts';
 import {
   ARCHIVE,
   BROWSER_SKIPPED_ROWS,
@@ -519,6 +526,23 @@ test.describe('node-streams goal scenario vs Node (COI Workbench)', () => {
         withoutRaceRows(p.id, rifty),
         'the pin is a gap against live Node (Node-race rows dropped)',
       ).not.toEqual(withoutRaceRows(p.id, node, true));
+    });
+  }
+});
+
+test.describe('unit 8b consumer rows vs Node (COI Workbench)', () => {
+  for (const p of CONSUMERS) {
+    test(`${p.id} ${p.title}`, async ({ page }) => {
+      test.setTimeout(300_000);
+      // The runner spawns the program with stdin `ignore`: so does the oracle.
+      const node = maskCounts(pinOf(await inNode(p, [], 'ignore')));
+      const rifty = pinOf(await inWorkbench(page, p, []), browserMasks(root));
+      expect(node, "Node's side").toEqual(nodePin(p.id, 'ignore'));
+      const pin = CONSUMER_PINS.workbench[p.id];
+      expect(rifty).toEqual(pin?.outcome ?? node);
+      expect(differingRows(node, rifty), 'differing keys = the pin’s owned keys').toEqual(
+        Object.keys(pin?.rows ?? {}).sort(),
+      );
     });
   }
 });

@@ -26,7 +26,8 @@ Acceptance: a CI test runs the verbatim core on Node's bindings and on rifty's o
 `results/ownership.txt` gives to the core. The rows owned by 1, 2, 4 and 5 stay pinned as expected
 RED with their owner. `zlib-diff` is not here: it is zlib unit 3's entry criterion, after 8c.
 
-Merge order: 8a and 8b merge once 8c's PR is open with its differential green.
+Merge order: 8a merges once 8c-i's PR (`runtime-js/stream-core-node-sources-isolate`) is open with its differential green. 8b is on main already
+(PR #496, 2026-11-30; the manager's change, the goal's map §Items «Merge order» and ADR-0575 §7's correction).
 
 ## Open findings (review round 4)
 

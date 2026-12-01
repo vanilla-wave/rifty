@@ -212,6 +212,19 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
 7. The core lands in three adjacent PRs. No `main` ever runs two cores, and none holds an unwired
    core for an open-ended time. 8a and 8b merge only once 8c's PR is open and its CI differential is
    green.
+   Correction 2026-11-30 (the manager): 8b merged ahead, as PR #496 — it is tests only and adds no
+   core. «Three adjacent PRs» and «8a and 8b merge only once…» no longer hold for 8b; «no `main`
+   ever runs two cores, and none holds an unwired core for an open-ended time» stands (8a and 8c stay
+   adjacent, 8a waits for 8c's PR). Reason and what it means for the rows: the goal's map, §Items,
+   the paragraph «Merge order».
+   Correction 2026-12-01 (the user's order, recorded by the manager: goal
+   `node-streams-as-in-node` §Decisions): 8c splits by host. 8c-i wires the core in the isolate
+   guest only; 8c-b wires the other hosts and removes the hand-written core. «No `main` ever runs
+   two cores» no longer holds: from 8c-i until 8c-b `main` carries both, one per realm, never two
+   in one realm — the price put before the user («какое-то время в проекте живут две реализации
+   потоков»). «None holds an unwired core for an open-ended time» stands: 8a merges adjacent to
+   8c-i. The «8c» bullet below is 8c-b's, less the isolate's wiring; supersession (below) takes
+   effect at 8c-b.
    - 8a: generator, vendored sources and bindings, not wired. `check:arch` has no product importer,
      every bundle artifact gains 0 B, and a CI differential checks Node's bindings = rifty's over the
      rows `results/ownership.txt` gives to the core. Rows of later units stay pinned RED with their
@@ -224,7 +237,8 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
 Superseded:
 
 Supersession takes effect when unit 8c lands; removals and §Corrections notes of the superseded
-ADRs (per `docs/adr/README.md`) are part of 8c; until then they stay in force.
+ADRs (per `docs/adr/README.md`) are part of 8c; until then they stay in force. (2026-12-01: «8c» here
+is 8c-b, §7's correction; the hand-written core serves the non-isolate hosts until then.)
 
 - **ADR-0034** (restoring Node's contract in rifty's streams): its stream parts. §1, the
   `'removeListener'` meta-event of `EventEmitter`, stays: `events` is a binding.

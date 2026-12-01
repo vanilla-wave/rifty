@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+// Primordials-only check (ADR-0580; PR #482 review round 2, S2/S3): rifty's code on the paths
+// Node's generated `events` reaches is written against the shared `primordials` object, so a guest
+// replacing an intrinsic after start changes nothing there. Over exactly `FILES`, with the
+// TypeScript checker, it refuses:
+// - a read of a global builtin value (anything the default library declares: `Object`, `Map`,
+//   `String`, `Reflect`, `console`, `queueMicrotask`, `globalThis`, …);
+// - a call of a method the default library declares (`s.startsWith(…)`, `map.get(…)`,
+//   `arr.slice(…)`): it is reached through the value's prototype;
+// - a read of a prototype accessor (`size`, `description`, `byteLength`, …);
+// - `instanceof` (reads `Symbol.hasInstance`); a spread, `for…of` or array destructuring (the live
+//   array iterator); a template substitution or `+` operand that is not a primitive (coercion).
+// Allowed: inside the top-level declarations a file lists in `CAPTURES` (its load-time captures),
+// and type-only positions. `node tools/checks/primordials-only.mjs` exits 1 on a violation.
+// Limits: a lint over these four files, no proof. Known bypasses (PR #482 review round 3, S2): a late
+// destructuring (`const { slice } = s`), a computed member (`m['size']`), a method handed on
+// (`R(s.slice, s)`), `any`-typed access (`(realm as any).Object.keys`), coercions by `+=`/`<`/`==`,
+// `yield*`, and every file not listed (what the four call: `process.nextTick`/`emitWarning`,
+// `AsyncResource`, rifty's `util.inspect` — declared, runtime-js/post-guest-paths-use-replaceable-intrinsics).
+import { dirname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+/** The files on the paths Node's events reaches; per file, the top-level names that capture intrinsics. */
+export const FILES = {
+  'packages/io/src/events/bindings.ts': ['captureHost'],
+  'packages/io/src/builtin-registry.ts': [],
+  'packages/runtime-js/src/builtins/process-bootstrap-identity.ts': [],
+  'packages/runtime-js/src/builtins/process-public.ts': ['realm'],
+};
+
+const ACCESSORS = new Set([
+  'size',
+  'description',
+  'byteLength',
+  'byteOffset',
+  'buffer',
+  'flags',
+  'source',
+  '__proto__',
+]);
+
+/** Violations of `files` (path → captures), as `file:line:col message`. */
+export function check(files = FILES, root = ROOT) {
+  const paths = Object.keys(files).map((f) => resolve(root, f));
+  const program = ts.createProgram(paths, {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    allowImportingTsExtensions: true,
+    lib: ['lib.es2023.d.ts', 'lib.dom.d.ts'],
+    strict: true,
+    noEmit: true,
+    skipLibCheck: true,
+    types: [],
+  });
+  const checker = program.getTypeChecker();
+  const isLib = (decl) => program.isSourceFileDefaultLibrary(decl.getSourceFile());
+  const fromLib = (sym) => {
+    const s = sym && sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym;
+    const decls = s?.declarations ?? [];
+    // Any declaration in the default library: `@types/node` augments some (`interface Array` in its
+    // `compatibility/indexable.d.ts`), and the value is still the builtin.
+    return decls.some(isLib);
+  };
+  const primitive = (node) => {
+    const t = checker.getTypeAtLocation(node);
+    const flags =
+      ts.TypeFlags.StringLike |
+      ts.TypeFlags.NumberLike |
+      ts.TypeFlags.BooleanLike |
+      ts.TypeFlags.BigIntLike |
+      ts.TypeFlags.Null |
+      ts.TypeFlags.Undefined |
+      ts.TypeFlags.Never;
+    const ok = (x) => (x.flags & flags) !== 0;
+    return t.isUnion() ? t.types.every(ok) : ok(t);
+  };
+  const out = [];
+  for (const path of paths) {
+    const sf = program.getSourceFile(path);
+    const rel = relative(root, path);
+    const captures = new Set(files[rel] ?? []);
+    const report = (node, message) => {
+      const { line, character } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+      out.push(`${rel}:${line + 1}:${character + 1} ${message}`);
+    };
+    const visit = (node) => {
+      // A load-time capture the file lists: its initializer may read intrinsics.
+      if (
+        (ts.isVariableStatement(node) || ts.isFunctionDeclaration(node)) &&
+        node.parent === sf &&
+        (ts.isFunctionDeclaration(node)
+          ? captures.has(node.name?.text)
+          : node.declarationList.declarations.every((d) => captures.has(d.name.getText(sf))))
+      )
+        return;
+      if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+        return;
+      if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
+      if (
+        ts.isIdentifier(node) &&
+        isValueRead(node) &&
+        (node.text === 'globalThis' || fromLib(checker.getSymbolAtLocation(node)))
+      )
+        report(node, `global builtin read: ${node.text}`);
+      if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+        const callee = node.expression;
+        if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+          const sym = checker.getSymbolAtLocation(
+            ts.isPropertyAccessExpression(callee) ? callee.name : callee.argumentExpression,
+          );
+          if (fromLib(sym)) report(callee, `method through a prototype: ${callee.getText(sf)}`);
+        }
+      }
+      if (ts.isPropertyAccessExpression(node) && ACCESSORS.has(node.name.text)) {
+        if (fromLib(checker.getSymbolAtLocation(node.name)))
+          report(node, `prototype accessor read: ${node.getText(sf)}`);
+      }
+      if (ts.isBinaryExpression(node)) {
+        if (node.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword)
+          report(node, 'instanceof reads Symbol.hasInstance');
+        if (
+          node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+          !(primitive(node.left) && primitive(node.right))
+        )
+          report(node, `+ of a non-primitive: ${node.getText(sf).slice(0, 60)}`);
+      }
+      if (ts.isTemplateSpan(node) && !primitive(node.expression))
+        report(
+          node.expression,
+          `template substitution of a non-primitive: ${node.expression.getText(sf)}`,
+        );
+      if (ts.isSpreadElement(node)) report(node, 'spread reads the live array iterator');
+      if (ts.isForOfStatement(node)) report(node, 'for…of reads the live iterator');
+      if (ts.isArrayBindingPattern(node))
+        report(node, 'array destructuring reads the live iterator');
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  return out;
+}
+
+/** An identifier read as a value (not a declaration name, property name or type position). */
+function isValueRead(node) {
+  const p = node.parent;
+  if (!p) return false;
+  if (ts.isPropertyAccessExpression(p) && p.name === node) return false;
+  if (ts.isPropertyAssignment(p) && p.name === node) return false;
+  if (ts.isMethodDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p))
+    return p.name !== node;
+  if (ts.isBindingElement(p) && p.propertyName === node) return false;
+  if (
+    (ts.isVariableDeclaration(p) ||
+      ts.isParameter(p) ||
+      ts.isFunctionDeclaration(p) ||
+      ts.isClassDeclaration(p) ||
+      ts.isBindingElement(p) ||
+      ts.isFunctionExpression(p)) &&
+    p.name === node
+  )
+    return false;
+  if (ts.isImportSpecifier(p) || ts.isExportSpecifier(p) || ts.isImportClause(p)) return false;
+  if (ts.isQualifiedName(p) || ts.isTypeReferenceNode(p) || ts.isExpressionWithTypeArguments(p))
+    return false;
+  if (ts.isTypeQueryNode(p)) return false;
+  return true;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const found = check();
+  for (const v of found) console.error(v);
+  if (found.length > 0) {
+    console.error(`primordials-only: ${found.length} violation(s)`);
+    process.exit(1);
+  }
+  console.log(`primordials-only: ${Object.keys(FILES).length} files, no intrinsic read past load`);
+}

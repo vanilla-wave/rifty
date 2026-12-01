@@ -4,7 +4,7 @@
  * Per ADR-0012, this package owns the Node-compatible primitives consumed by
  * `@riftydev/runtime-js`, `@riftydev/kernel`, and `@riftydev/net`:
  *   - `NotImplementedError` for loud, structured "not yet" stubs.
- *   - `EventEmitter` (full Node-compatible) + `once()` promise helper.
+ *   - `EventEmitter`: Node v24.16.0's `lib/events.js`, generated (`events/`).
  *   - `Buffer` factory + per-instance method patching.
  *   - Stream primitives: `Readable`, `Writable`, `Duplex`, `Transform`,
  *     `PassThrough`, plus `pipeline` and `finished` helpers.
@@ -19,8 +19,19 @@
  */
 
 export { NotImplementedError } from './errors.ts';
+export {
+  EventEmitter,
+  captureEventEmitterListenerScope,
+  kEnhanceStackBeforeInspector,
+  retireEventEmitterListeners,
+} from './event-emitter.ts';
+export { bindNodeEventTarget, bindNodeEventsUtil } from './events/bindings.ts';
+export {
+  type Primordials,
+  type SafeMapLike,
+  primordials,
+} from './primordials/node-primordials.ts';
 export { bindNodeEventTargetSymbols, resistingOnceOptions } from './node-event-target-symbols.ts';
-export { EventEmitter, captureEventEmitterListenerScope } from './event-emitter.ts';
 export {
   Buffer,
   getInspectMaxBytes,
@@ -62,6 +73,15 @@ export {
   type DuplexFromWebOptions,
   type TransformOptions,
 } from './streams/index.ts';
+export {
+  admitPool,
+  admitTick,
+  deferPool,
+  deferTask,
+  deferTick,
+  deferTickThenPool,
+  setProcessEndingProbe,
+} from './deferral.ts';
 export {
   registerBuiltin,
   isBuiltinSpecifier,

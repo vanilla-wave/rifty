@@ -15,7 +15,15 @@
  * no shell. `spawn('node', [script])` runs `script` through our loader.
  */
 
-import { EventEmitter, NotImplementedError, Readable, type Writable } from '@riftydev/io';
+import {
+  EventEmitter,
+  NotImplementedError,
+  Readable,
+  type Writable,
+  deferTask,
+  deferTick,
+  retireEventEmitterListeners,
+} from '@riftydev/io';
 import {
   type ProcessHandle,
   type ProcessIO,
@@ -182,15 +190,15 @@ class ChildProcess extends EventEmitter {
       this.#releaseKeepalive();
       const parentEnded = readNodeProcessTerminal(this.ownerProcess) !== null;
       if (parentEnded) {
-        streams.stdout.removeAllListeners();
-        streams.stderr.removeAllListeners();
+        retireEventEmitterListeners(streams.stdout);
+        retireEventEmitterListeners(streams.stderr);
       }
       if (!streams.stdout._readableState.ended) streams.stdout.push(null);
       if (!streams.stderr._readableState.ended) streams.stderr.push(null);
       // Node 24 leaves its IPC close count pending after parent disconnect (parity-pinned).
       if (parentEnded || this.#ipcClosedByParent) return;
       if (handle.kind === 'same-realm') {
-        queueMicrotask(() => this.emitToOwner('close', code, signal));
+        deferTask(() => this.emitToOwner('close', code, signal), this.ownerProcess);
       } else {
         this.emitToOwner('close', code, signal);
       }
@@ -343,7 +351,7 @@ function failedSpawn(cwd: string, code: 'ENOENT' | 'ENOTDIR', errno: number): Ch
     syscall: 'spawn',
     path: cwd,
   });
-  queueMicrotask(() => {
+  deferTick(() => {
     child.emit('error', error);
     child.emit('close', errno, null);
   });

@@ -24,7 +24,7 @@
  * `constants`/`codes` are the real Node table (`./zlib-constants.ts`); Node also
  * mirrors every non-`BROTLI_` constant onto the module top level (legacy shape).
  */
-import { NotImplementedError, Transform } from '@riftydev/io';
+import { NotImplementedError, Transform, admitPool } from '@riftydev/io';
 import { Buffer } from './buffer.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { ZLIB_CODES, ZLIB_CONSTANTS } from './zlib-constants.ts';
@@ -226,9 +226,11 @@ function makeAsync(
     const stream =
       mode === 'compress' ? new CompressionStream(format) : new DecompressionStream(format);
     runStream(stream, bytes, options?.maxOutputLength).then(
-      (result) => runNodeCallback(cb, null, result),
+      (result) => admitPool(() => runNodeCallback(cb, null, result)),
       (error: unknown) =>
-        runNodeCallback(cb, error instanceof Error ? error : new Error(String(error))),
+        admitPool(() =>
+          runNodeCallback(cb, error instanceof Error ? error : new Error(String(error))),
+        ),
     );
   };
 }

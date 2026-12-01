@@ -49,6 +49,7 @@ describe('kernel entry bootstrap public surface', () => {
       'readKernelSyncApi',
       'readRootProcessSnapshot',
       'setKernelDrainHook',
+      'setKernelFatalStatusHook',
       'setKernelPreEntryHook',
       'setKernelWorkerUrl',
       'spawnKernelWorker',

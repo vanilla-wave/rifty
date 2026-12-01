@@ -1,8 +1,10 @@
 import { type Page, expect, test } from '@playwright/test';
 import {
   type ProcessLifecycleCase,
+  exitingFlagCases,
   lifecycleRows,
   processLifecycleCases,
+  roundFourCases,
   runLifecycleOracle,
 } from '../browser-unit/fixtures/process-lifecycle-cases.ts';
 
@@ -127,7 +129,27 @@ const fatalThrowingStderr = program(
   'FATAL-THROWING',
 );
 
+// Node queues no nextTick once exiting: a tick an 'exit' listener queues never runs, so its
+// fs call after the command's teardown cannot crash the worker (PR #486; was `failed`, ENOENT).
+const exitListenerTickStat = program(
+  'exit-listener-tick-fs-stat',
+  `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => require('fs').statSync('.')));`,
+);
+const exitListenerTickAppend = program(
+  'exit-listener-tick-fs-append',
+  `${EXIT_ROW}\nprocess.on('exit', () => process.nextTick(() => require('fs').appendFileSync('t', '1')));`,
+);
+
+// Declared (backlog distribution/no-coi-exit-listener-tick-crash): once a guest deleted `_exiting`
+// a tick an 'exit' listener queues is queued, as in Node, but runs after the command ended — its
+// output is lost (main the same).
+const DELETED_TICK = 'exiting-deleted-tick';
+
 const commandCases: readonly ProcessLifecycleCase[] = [
+  ...exitingFlagCases.filter((testCase) => testCase.name !== DELETED_TICK),
+  ...roundFourCases,
+  exitListenerTickStat,
+  exitListenerTickAppend,
   listenerThrowRejection,
   listenerThrowTimer,
   listenerThrowLive,
@@ -160,6 +182,7 @@ const commandCases: readonly ProcessLifecycleCase[] = [
 ];
 
 const binCases: readonly ProcessLifecycleCase[] = [
+  ...roundFourCases.filter((testCase) => testCase.name.startsWith('tick-')),
   listenerThrowRejection,
   listenerThrowTimer,
   shared('exit-listener-reassign'),
@@ -250,6 +273,21 @@ async function runProjectCommand(page: Page, testCase: ProcessLifecycleCase): Pr
     },
   );
 }
+
+test(`declared: a tick queued after _exiting is deleted runs after the command: ${DELETED_TICK}`, async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const testCase = shared(DELETED_TICK);
+  const oracle = await runLifecycleOracle(testCase);
+  const nodeRows = lifecycleRows(oracle.stdout);
+  expect(nodeRows).toContain('L|tick');
+  const observed = await runProjectCommand(page, testCase);
+  expect({ exit: observed.exit, rows: lifecycleRows(observed.stdout) }).toEqual({
+    exit: oracle.code,
+    rows: nodeRows.filter((row) => row !== 'L|tick'),
+  });
+});
 
 for (const testCase of commandCases) {
   test(`project command reports Node's status: ${testCase.name}`, async ({ page }) => {
