@@ -40,6 +40,16 @@ const SHAPES = {
       );
     });
   },
+  'inside a promise job: end(cb) after destroy() of a pending write and end(chunk)': async () => {
+    // Node calls back only from a promise job: not from the script's synchronous part.
+    await null;
+    const w = slow({ construct: (cb) => setImmediate(cb) }).on('error', () => {});
+    w.write('hello');
+    w.destroy();
+    await null;
+    w.end('E');
+    w.end((e) => say(`cb ${e2s(e)}`));
+  },
   'for await over wrap() of a Readable.from aborted a few turns ago': async () => {
     const source = addAbortSignal(AbortSignal.abort(), Readable.from(['a'])).on('error', () => {});
     for (let turn = 0; turn < 3; turn++) await null;

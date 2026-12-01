@@ -569,6 +569,8 @@ describe('hangs of the tick order', () => {
     'a failing generator into a finished writable': 'cb ERR_STREAM_WRITE_AFTER_END',
     'promises.pipeline of it into a finished writable, autoDestroy: false':
       'rejects ERR_STREAM_WRITE_AFTER_END',
+    'inside a promise job: end(cb) after destroy() of a pending write and end(chunk)':
+      'cb ERR_STREAM_DESTROYED',
     'for await over wrap() of a Readable.from aborted a few turns ago': 'threw ABORT_ERR',
   };
   const item = own('tick-order-hangs');
