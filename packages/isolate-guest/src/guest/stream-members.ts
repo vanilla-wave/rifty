@@ -9,7 +9,6 @@
  */
 import { primordials } from '@riftydev/io';
 import fsModule from '@riftydev/runtime-js/builtins/fs';
-import { Readable, Writable } from './node-streams.ts';
 
 const { FunctionPrototypeCall, FunctionPrototypeSymbolHasInstance, SafeWeakMap, SafeWeakSet } =
   primordials as unknown as {
@@ -67,12 +66,11 @@ const among = (streams: readonly object[]) => {
   return (receiver: unknown): receiver is object => set.has(receiver as object);
 };
 
-/** Once, before guest code, after the core. */
-export function defineStreamMembers(process: {
-  readonly stdin: object;
-  readonly stdout: object;
-  readonly stderr: object;
-}): void {
+/** Once, before guest code, after the core: its classes given. */
+export function defineStreamMembers(
+  process: { readonly stdin: object; readonly stdout: object; readonly stderr: object },
+  { Readable, Writable }: { readonly Readable: unknown; readonly Writable: unknown },
+): void {
   const out = [process.stdout, process.stderr];
   define(ownPrototype(out), 'writable', Writable, among(out), () => true);
   // Its pull APIs are the named gap a read of `compose(process.stdin)` ends at.
