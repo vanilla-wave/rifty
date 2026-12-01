@@ -61,4 +61,49 @@ describe('runChecks', () => {
     expect(pass).toBe(true);
     expect(results.map((r) => r.name)).toEqual(['first', 'second']);
   });
+
+  it('a red stage runs to its end, then stops: later stages are not run, not green', async () => {
+    const tasks = [
+      { ...ok('a'), stage: 's1' },
+      { ...fail('b', 2), stage: 's1' },
+      { ...ok('c'), stage: 's1' },
+      { ...ok('d'), stage: 's2' },
+      { ...ok('e'), stage: 's3' },
+    ];
+    const seen: string[] = [];
+    const {
+      results,
+      ok: pass,
+      notRun,
+    } = await runChecks(tasks, {
+      onResult: (r) => seen.push(r.name),
+    });
+    expect(pass).toBe(false);
+    expect(results.map((r) => r.name)).toEqual(['a', 'b', 'c']);
+    expect(seen).toEqual(['a', 'b', 'c']);
+    expect(notRun).toEqual(['d', 'e']);
+  });
+
+  it('a red rescued by retry does not stop the next stage', async () => {
+    const tasks = [
+      { ...fail('a', 1), stage: 's1' },
+      { ...ok('b'), stage: 's2' },
+    ];
+    const {
+      results,
+      ok: pass,
+      notRun,
+    } = await runChecks(tasks, {
+      retry: async (r) => ({ ...r, code: 0, note: 'passed on rerun' }),
+    });
+    expect(pass).toBe(true);
+    expect(results.map((r) => r.name)).toEqual(['a', 'b']);
+    expect(notRun).toEqual([]);
+  });
+
+  it('tasks without a stage form one stage: a red never stops the rest', async () => {
+    const { results, notRun } = await runChecks([fail('a', 1), ok('b')]);
+    expect(results.map((r) => r.name)).toEqual(['a', 'b']);
+    expect(notRun).toEqual([]);
+  });
 });

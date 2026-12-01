@@ -46,6 +46,30 @@ describe('pr:check lanes follow the diff class', () => {
     expect(SOURCE_LANES.has('check:third-party-notices')).toBe(true);
   });
 
+  it('stages run static → build → test, every build-output reader after both builds', () => {
+    const tasks = TASKS as { name: string; stage: string }[];
+    expect([...new Set(tasks.map((t) => t.stage))]).toEqual(['static', 'build', 'test']);
+    // stages are contiguous: runChecks stops at a stage change
+    const stageRuns = tasks.filter((t, i) => i === 0 || t.stage !== tasks[i - 1].stage);
+    expect(stageRuns.map((t) => t.stage)).toEqual(['static', 'build', 'test']);
+    const stageOf = (name: string) => tasks.find((t) => t.name === name)?.stage;
+    for (const lane of [
+      'check:es-floor',
+      'check:third-party-notices',
+      'check:esbuild-legacy-retirement',
+      'check:arch',
+      'check:sync-sha256-cores',
+      'backlog:check',
+    ])
+      expect(stageOf(lane)).toBe('build');
+    for (const lane of ['lint', 'typecheck', 'check:dir-owner', 'check:compat-drift'])
+      expect(stageOf(lane)).toBe('static');
+    expect(tasks.filter((t) => t.stage === 'test').map((t) => t.name)).toEqual([
+      'test:run',
+      'test:parity',
+    ]);
+  });
+
   it('a documentation-only working tree skips exactly the source lanes and keeps every other check', () => {
     const paths = [
       'docs/process/traps.md',
