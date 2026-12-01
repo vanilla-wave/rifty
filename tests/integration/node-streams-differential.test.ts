@@ -1,7 +1,7 @@
 /**
- * Stream core 8a differential (docs/backlog/runtime-js/stream-core-node-sources-unwired.md,
- * ADR-0575 §7): Node v24.16.0's generated stream core (io `streams/node/generated/`), not wired
- * into any product module, run by the same program three ways — live Node, the core on Node's own
+ * Stream core differential (ADR-0575 §7, unit 8a; what each row found:
+ * docs/backlog/runtime-js/reference/stream-core-differential/README.md): Node v24.16.0's generated
+ * stream core (io `streams/node/generated/`), not through a host's wiring, run by the same program three ways — live Node, the core on Node's own
  * bindings, the core on rifty's bindings (`streams/node/bindings.ts`) — and compared whole: exit
  * code, every stdout line, stderr (stack frames dropped), the files written.
  *

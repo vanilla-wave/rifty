@@ -440,7 +440,7 @@ describe('the core in this realm', () => {
     own('functions', {
       pins: [
         row(
-          '8a’s binding of `internal/util/types`: Node’s name, not its text (runtime-js/stream-core-node-sources-unwired)',
+          '8a’s binding of `internal/util/types`: Node’s name, not its text (declared: ADR-0575 §2)',
           'stream._isUint8Array',
           String.raw`["isUint8Array",1,"function isUint8Array(value) {\n  return TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array';\n}"]`,
           String.raw`["isUint8Array",1,"(value) => TypedArrayPrototypeGetSymbolToStringTag(value) === \"Uint8Array\""]`,

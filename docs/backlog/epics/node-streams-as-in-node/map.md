@@ -8,9 +8,9 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 ## Items
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8b (PR #496), E (PR #482).
+**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482).
 **In work** — 8c-i (PR #516).
-**Draft** — 4c, 5, P, AL, 8a, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
+**Draft** — 4c, 5, P, AL, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work (8c-i has none of its own: its share of 8c-b's).
 **Order:** the isolate first, browser hosts later — the user, 2026-12-01 (goal §Decisions). The
 manager's cut of it, not the user's words: 8a → 8c-i, then the isolate's fs read stream; browser hosts
@@ -92,14 +92,12 @@ against Node:
 
 Core, four PRs (ADR-0575 §7 and its corrections of 2026-11-30 and 2026-12-01):
 
-- **8a** `runtime-js/stream-core-node-sources-unwired`:
-  - vendored sources, license manifest entry, generator, bindings, zlib constants without the zlib
-    module;
-  - `internal/events/abort_listener` whole (variant A); AL decides the variant;
-  - not wired: `check:arch` «no product importer» and 0 B on every bundle artifact;
-  - a CI differential «Node's bindings = rifty's» over the rows `results/ownership.txt` gives to the
-    core. Rows of later owners stay pinned on their window's outcome (S7 closed 2026-11-26, the unit's Acceptance 4). `zlib-diff`
-    is not part of 8a: it is zlib unit 3's entry criterion, measured there after 8c.
+- **8a** ~~stream-core-node-sources-unwired~~ **done** (PR #471; item file deleted; ADR-0575 §2 holds its decisions and declared
+  differences, `docs/backlog/runtime-js/reference/stream-core-differential/README.md` the differential's rows and owners): the
+  vendored sources, generator, bindings and the CI differential «Node's bindings = rifty's» over the rows
+  `results/ownership.txt` gives to the core, 0 B on every artifact. `internal/events/abort_listener` is whole
+  (variant A); AL decides the variant. Rows of later owners are pinned to them. `zlib-diff` is zlib unit 3's
+  entry criterion, measured there after 8c.
 - **8b** ~~stream-core-consumer-guard-rows~~ **done** (PR #496; item file deleted; its rows' documentation, inventory and mutation
   table: `docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md`): regression rows
   for internal consumers and non-stream objects, green on today's core (§Regression risk): 28 consumers
@@ -124,8 +122,8 @@ Core, four PRs (ADR-0575 §7 and its corrections of 2026-11-30 and 2026-12-01):
   21 drafts (they stay until this unit: 8c-i closes them in the isolate only). → I1–I3, I6, I7.
   nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker: the user's answer of 2026-11-29, that item's Decisions; 8c-i's close owes the user the data for the isolate and the office libraries, 8c-b's for the browser hosts).
 
-  Merge order: 8a merges only once 8c-i's PR is open and its CI differential is green, so 8a and 8c-i
-  merge adjacent; the arrow 8a → 8b → 8c-i → 8c-b is the build order. 8b was merged ahead of them (PR #496,
+  Merge order: 8a merged 2026-12-01 (PR #471) with 8c-i's PR #516 open, 8c-i merges next to it;
+  the arrow 8a → 8b → 8c-i → 8c-b is the build order. 8b was merged ahead of them (PR #496,
   2026-11-30; the manager's change of the earlier «8a and 8b merge only with 8c»): it is tests only,
   green on today's core, it guards main against consumer regressions from then on, and a long-lived test branch had to be
   re-merged with every main change. This departs from ADR-0575 §7 as first written (corrected there).
@@ -271,7 +269,7 @@ So the graph (8c unsplit) is:
   unit E's statics are Node's, ADR-0580); AL does not apply in the isolate;
 - 3 has no edge; P owns no row (review S4, open there).
 
-8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned (8b: on main since PR #496).
+8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned (on main since PRs #471 and #496).
 
 ## Absorption
 
