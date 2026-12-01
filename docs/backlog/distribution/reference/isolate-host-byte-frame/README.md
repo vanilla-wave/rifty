@@ -5,35 +5,43 @@ differences on a shared machine, not new absolute numbers: those are
 `../isolate-host-exec-phases/` (PR #500) and the README §Sandbox template x64 column, taken at
 `d57f31f18`; the absolute rows are re-taken with the template layer.
 
-**Machine:** WSL2, i5-13600KF, 20 threads, 27 GB, shared with other agent threads; Node 24.16.0, isolated-vm
-7.0.2; 2026-11-30. **Builds:** before = main `4d8a8c1c0`; after = #504 merged with it. Their `guest.js` and
-`codec.js` are byte-identical: only the wire differs. **Artifact:** the four libraries' frozen gzip.
+**Machine:** WSL2, i5-13600KF, 20 threads, 27 GB; Node 24.16.0, isolated-vm 7.0.2. **Artifact:** the four
+libraries' frozen gzip.
 
 **Method.** `pair.mjs` (one hold of `/tmp/rifty-heavy.lock`): two long-lived consumers, one per build, run by
 run in alternating order (the pair's order flips each pair), 14 pairs of `exec` empty, 14 of pdf alone,
-6 of pdf 8 at once. A side's CPU is its consumer process's own (`process.cpuUsage`), its peak RSS
+6 of pdf 8 at once. A side's CPU is its consumer process's own (`process.cpuUsage`, every thread), its peak RSS
 the 5 ms maximum over the RSS after a `gc()`.
 
 **Rule, in `pair.mjs` before any run:** a pair is kept iff the rest of the machine (Δ busy jiffies of
 `/proc/stat` − the CPU of the whole tree) averaged within 1.0 core of each other over the two runs and
-≤ 4.0 in both. Kept: empty 13 of 14, pdf 13 of 14, 8 at once 6 of 6. `rest` per run 0.1–3.8 cores,
-load1 at the start 6.9–46 (the load average lags; the hold began at 63). Raw: `runs/pair.jsonl`; numbers by
-`report.mjs` (true medians).
+≤ 4.0 in both. Raw runs: `runs/pair-*.jsonl`; numbers by `report.mjs` (true medians).
+
+**Series 2 (2026-12-01, the claim):** before = main `1a538e145` (#485, #486, #509 in it), after = this PR
+merged with it, the reader on its own reused buffer (below). `guest.js` byte-identical: only the host differs. The rest of the
+machine 0.0–0.3 cores (one 8-at-once round 1.6), load1 1.1–4.2. Kept: 14 of 14, 14 of 14, 6 of 6.
 
 | | before | after | difference per pair: median [min…max] | before > after |
 |---|---|---|---|---|
-| empty `exec`, ms | 1 735 | 1 309 | 426 [−5…712] | 12 of 13 |
-| pdf `exec` alone, ms | 2 065 | 1 642 | 407 [152…610] | 13 of 13 |
-| pdf 8 at once, median of the 8 latencies, ms | 6 706 | 4 872 | 1 502 [1 113…2 024] | 6 of 6 |
-| pdf 8 at once, the round, ms | 7 786 | 6 041 | 1 579 [902…1 970] | 6 of 6 |
-| consumer CPU per `exec`, empty / pdf / pdf at 8, ms | 1 532 / 1 492 / 1 396 | 1 131 / 1 194 / 1 078 | 330 [131…572] / 305 [176…488] / 350 [136…403] | all |
-| consumer peak RSS over idle, empty / pdf / pdf at 8, MiB | 155 / 161 / 825 | 148 / 147 / 603 | 3 [−20…32] / 12 [−20…36] / 222 [185…273] | 9 of 13 / 12 of 13 / 6 of 6 |
+| empty `exec`, ms | 1 774 | 1 262 | 475 [349…1 074] | 14 of 14 |
+| pdf `exec` alone, ms | 1 984 | 1 602 | 383 [209…872] | 14 of 14 |
+| pdf 8 at once, median of the 8 latencies, ms | 6 234 | 4 851 | 1 238 [681…1 665] | 6 of 6 |
+| pdf 8 at once, the round, ms | 7 355 | 5 963 | 1 130 [585…1 679] | 6 of 6 |
+| consumer CPU per `exec`, empty / pdf / pdf at 8, ms | 1 327 / 1 331 / 1 277 | 1 070 / 1 081 / 1 056 | 276 [203…521] / 270 [96…396] / 251 [107…341] | all |
+| consumer peak RSS over idle, pdf at 8, MiB | 815 | 593 | 221 [198…333] | 6 of 6 |
 
-The medians and the per-pair differences do not have to agree: each is its own median. The consumer CPU here is
-its whole process (all threads, with a 5 ms sampler), not #500's main-thread 0.6–0.7 s; only the differences are the claim.
-Not a claim: memory alone (empty, pdf: within the spread).
+Peak RSS of one `exec` alone (empty, pdf) does not differ. The medians and the per-pair differences do not have to agree: each is its own median.
 
-**Phases** (`ph.sh`, pdf alone, 5 rounds each, order before, after, after, before; rest of the machine
+**Series 1 (2026-11-30):** the same harness on main `4d8a8c1c0` against the PR before the reader reused its buffer, on a busy
+machine (rest 0.1–3.8 cores, load1 6.9–46): empty 426 [−5…712] (12 of 13), pdf 407 [152…610] (13 of 13), pdf 8 at once
+1 502 [1 113…2 024] (6 of 6); kept 13 of 14, 13 of 14, 6 of 6. Same direction, wider; the phase runs below are from it.
+
+**What a worker holds while a state arrives** (`arrive.mjs`, `arrive-instrument.py`; own RSS − `pendingBytes` over its idle
+level, 3 runs each at 50 / 150 / 300 / 600 MiB). The first form of this PR read stdin into a new buffer a chunk and left the spent
+ones beside the state: 25–75 MiB, counted as no request's and as a neighbour's; the line reader of main and this PR's lines, 3–14.
+It reads into one 64 KiB buffer now (`onread`) and copies a line's pieces: 1–7 MiB beside a state, 1–11 beside a line.
+
+**Phases** (series 1's hold; `ph.sh`, pdf alone, 5 rounds each, order before, after, after, before; rest of the machine
 1.50–1.58 cores; `scripts/exec-phases`, adapted to the frame in this PR). Two runs a side, so shapes, not
 medians to publish (ms):
 

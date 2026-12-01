@@ -161,7 +161,8 @@ export class FrameReader {
  * request's bytes are copied once, as they arrive, into a buffer of exactly their size —
  * never a view of a larger one (isolated-vm copies a view's whole backing store into the
  * isolate, ADR-0568 step 0 S2). `pendingBytes` is what it holds of a request still
- * arriving, exactly: those bytes belong to no call yet.
+ * arriving, exactly: those bytes belong to no call yet. It keeps nothing of the buffer it
+ * was handed (a line's pieces are copied too): the caller reads into one.
  */
 export class RequestReader {
   #line: Buffer[] = [];
@@ -189,7 +190,7 @@ export class RequestReader {
       }
       const nl = data.indexOf(10, from);
       if (nl < 0) {
-        this.#line.push(data.subarray(from));
+        this.#line.push(Buffer.from(data.subarray(from)));
         this.pendingBytes += data.length - from;
         return;
       }

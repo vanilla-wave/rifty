@@ -626,6 +626,22 @@ describe("the worker's stdin: a JSON line per request, then the raw bytes it dec
     }
   });
 
+  it('keeps nothing of the buffer it was handed: the worker reads into one buffer, reused', () => {
+    // Small enough for every line to straddle reads.
+    const reused = Buffer.alloc(37);
+    const got: { request: WorkerRequest; bytes?: Uint8Array }[] = [];
+    const reader = new RequestReader((request, bytes) =>
+      got.push(bytes === undefined ? { request } : { request, bytes }),
+    );
+    for (let from = 0; from < wire.byteLength; ) {
+      const n = wire.copy(reused, 0, from, from + reused.byteLength);
+      reader.push(reused.subarray(0, n));
+      reused.fill(0xff);
+      from += n;
+    }
+    expect(got).toEqual(whole);
+  });
+
   it('counts exactly what it holds of a request still arriving, and nothing once it is whole', () => {
     const head = line(run(2, state.byteLength));
     const { pending } = read([

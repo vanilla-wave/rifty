@@ -100,7 +100,7 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
   allowance. A request still arriving — its line, or a sandbox run's state after it —
   counts against no call until it is whole: the worker holds it as the bytes read
   (a state: copied into one buffer of its size as it arrives) and leaves exactly those
-  out (it also keeps, uncounted, at most 64 KiB of the previous line's last read). Exception: memory a finished call took past its ceiling within its last 25 ms sample is charged to the next call (the base is clamped to that ceiling: a computable bound, manager decision 2026-11-29, over a window not reached in real time).
+  out (it reads into one 64 KiB buffer of its own, so no read is kept beside them). Exception: memory a finished call took past its ceiling within its last 25 ms sample is charged to the next call (the base is clamped to that ceiling: a computable bound, manager decision 2026-11-29, over a window not reached in real time).
 
 B is above 256 MiB only on a worker that has retired (idle above 256 MiB, judged on
 the same RSS read): it takes no new call, runs the calls already placed on it (at
@@ -398,9 +398,9 @@ splitting your process in two (its thread's work, and its heap, GC and spawn cos
 (~110 ms; backlog `distribution/isolate-host-worker-retires-after-each-template-run`).
 
 That column is main `d57f31f18`, whose requests carried the state as base64. Since PR #504 they carry its bytes.
-Paired on this machine, two builds alternating (13 of 14 / 13 of 14 / 6 of 6 pairs kept; a difference is before − after,
-median [min…max]): an empty `exec` 426 [−5…712] ms, pdf alone 407 [152…610], pdf 8 at once 1 502 [1 113…2 024] per `exec`;
-consumer CPU per `exec` 330 / 305 / 350 ms; consumer peak RSS 8 at once 222 [185…273] MiB (alone: no difference). Method,
+Paired on this machine, two builds alternating (14 of 14 / 14 of 14 / 6 of 6 pairs kept; a difference is before − after,
+median [min…max]): an empty `exec` 475 [349…1 074] ms, pdf alone 383 [209…872], pdf 8 at once 1 238 [681…1 665] per `exec`;
+consumer CPU per `exec` 276 / 270 / 251 ms; consumer peak RSS 8 at once 221 [198…333] MiB (alone: no difference). Method,
 raw runs and the removed phases: `docs/backlog/distribution/reference/isolate-host-byte-frame/`. The table's
 absolute rows are re-taken with the template layer.
 

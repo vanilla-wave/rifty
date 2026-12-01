@@ -450,5 +450,21 @@ const requests = new RequestReader((request, bytes) => {
 });
 /** Bytes of a request still arriving (held as read): no call's yet, so no ceiling counts them. */
 const pendingBytes = (): number => requests.pendingBytes;
-process.stdin.on('data', (data: Buffer) => requests.push(data));
-process.stdin.on('end', die);
+// One buffer for every read: `process.stdin` makes one a chunk, and those V8 has not collected yet
+// are no request's bytes (measured 25–75 MiB beside a state arriving).
+const READ_BYTES = 64 * 1024;
+const stdin = new Socket({
+  fd: 0,
+  readable: true,
+  writable: false,
+  onread: {
+    buffer: Buffer.allocUnsafeSlow(READ_BYTES),
+    callback: (n: number, buffer: Uint8Array): boolean => {
+      requests.push(Buffer.from(buffer.buffer, buffer.byteOffset, n));
+      return true;
+    },
+  },
+});
+stdin.on('error', die);
+stdin.on('end', die);
+stdin.resume();

@@ -247,6 +247,28 @@ describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () 
   }, 90_000);
 });
 
+describe('what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5)', () => {
+  it('300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in', async () => {
+    const wire = new Wire();
+    wires.push(wire);
+    await sleep(1500);
+    const before = rssBytes(wire);
+    const state = 301;
+    wire.write(
+      `${JSON.stringify({ type: 'run', call: 1, code: '', memoryLimitMb: 1024, maxOutputBytes: MiB, bytes: state * MiB, sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: state * MiB } })}\n`,
+    );
+    const piece = new Uint8Array(MiB).fill(7);
+    for (let i = 0; i < state - 1; i++) wire.write(piece);
+    const end = Date.now() + 20_000;
+    while (rssBytes(wire) < before + (state - 1) * MiB && Date.now() < end) await sleep(20);
+    await sleep(500);
+    // Only its bytes are pending (they are no call's): a byte beside them counts against whoever runs here.
+    const beside = rssBytes(wire) - before - (state - 1) * MiB;
+    expect(beside).toBeGreaterThan(-8 * MiB);
+    expect(beside).toBeLessThan(24 * MiB);
+  }, 60_000);
+});
+
 describe('a request cut by the end of stdin (its consumer gone)', () => {
   it("a sandbox run whose state's bytes stop midway never runs: no frame, the worker ends", async () => {
     const sb = await createSandbox();
