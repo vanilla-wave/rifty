@@ -246,6 +246,41 @@ describe('check:arch layer boundaries', () => {
     }
   });
 
+  it('flags an importer of the selection module other than the guest entry (a re-export is a second way to the core)', () => {
+    const selection = {
+      'isolate-guest/src/guest/node-streams.ts': 'export const createStreamCore = 1;\n',
+    };
+    for (const [file, src] of [
+      [
+        'workbench/src/a.ts',
+        "export { createStreamCore } from '../../isolate-guest/src/guest/node-streams.ts';\n",
+      ],
+      [
+        'isolate-guest/src/index.ts',
+        "export { createStreamCore } from './guest/node-streams.ts';\n",
+      ],
+      [
+        'isolate-guest/src/guest/entry-streams.ts',
+        "const target = './node-streams.ts';\nexport const load = () => import(target);\n",
+      ],
+      [
+        'kernel/src/a.ts',
+        "export const url = new URL('../../isolate-guest/src/guest/node-streams.ts', import.meta.url);\n",
+      ],
+    ] as const) {
+      const root = fixture({ ...selection, [file]: src });
+      expect(ruleNames([root]), `${file}: ${src}`).toContain(
+        'node-stream-core-selection-has-one-importer',
+      );
+    }
+    const root = fixture({
+      ...selection,
+      'isolate-guest/src/guest/entry.ts':
+        "import { createStreamCore } from './node-streams.ts';\nexport const c = createStreamCore;\n",
+    });
+    expect(ruleNames([root])).not.toContain('node-stream-core-selection-has-one-importer');
+  });
+
   it('allows computed import() / new URL elsewhere, the core reaching itself, and its tests', () => {
     const root = fixture({
       'io/src/a.ts':

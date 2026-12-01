@@ -90,15 +90,21 @@ interface Live {
 const live = new Map<number, Live>();
 /** Largest sum of live calls' `memoryLimitMb` since the worker was last idle. */
 let busyAllowanceMb = 0;
-/** What finished calls left when the worker last went busy, at least the watermark: its ceiling's base. */
+/** What finished calls left when the worker last went busy, at least 256 MiB: its ceiling's base. */
 let busyBaseBytes = RECYCLE_RSS_BYTES;
+/** Templates by key (ADR-0572 §1): their packs, outside every isolate, for this worker's life. */
+const templates = new Map<string, ivm.ExternalCopy<ArrayBuffer>>();
+/** Their bytes: held by design, no call's and no leftover. */
+let heldBytes = 0;
+/** The worker's RSS beyond the templates it holds: what the watermark and the ceiling judge. */
+const ownRss = (): number => process.memoryUsage.rss() - heldBytes;
 /** The ceiling the finished calls ran under when the worker last went idle. */
 let idleCeilingBytes = Number.POSITIVE_INFINITY;
 /** What finished calls left, sampled while idle: never a request still arriving, never over their ceiling. */
 let leftBytes = 0;
-/** One RSS read: what finished calls left, and the retirement above the watermark (B > 256 MiB ⇒ retired). */
+/** One RSS read (templates left out): what finished calls left, and the retirement above 256 MiB (B > 256 MiB ⇒ retired). */
 const sampleLeft = (): void => {
-  const rss = process.memoryUsage.rss();
+  const rss = ownRss();
   leftBytes = Math.min(rss - pendingBytes(), idleCeilingBytes);
   if (rss > RECYCLE_RSS_BYTES) retire();
 };
@@ -130,7 +136,7 @@ setInterval(() => {
     sampleLeft();
     return;
   }
-  const rss = process.memoryUsage.rss() - pendingBytes();
+  const rss = ownRss() - pendingBytes();
   // The allowance never shrinks while the worker is busy: memory a finished call
   // left resident is not a later call's (ADR-0563 §5).
   let liveMb = 0;
@@ -258,8 +264,14 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       closeBridge();
       // Retire first (call 0, order-free): the consumer stops placing calls here
       // before this slot frees, however the bytes are split into chunks.
+      // A run that unwound is in no isolate callback: its isolate goes now, so the judgement
+      // below (and `leave`) reads what stays, not what is about to go (a template's copy).
+      if (state.unwound && !isolate.isDisposed) {
+        state.disposedHere = true;
+        isolate.dispose();
+      }
       const idle = [...live.values()].every((c) => c === state || c.reported);
-      if (state.unwound && idle && process.memoryUsage.rss() > RECYCLE_RSS_BYTES) retire();
+      if (state.unwound && idle && ownRss() > RECYCLE_RSS_BYTES) retire();
       if (state.unwound) {
         // Already stopped: the terminal frame and `gone` in one write, so the consumer reads
         // the slot free with the result (a separate `gone` chunk made it spawn a worker).
@@ -346,14 +358,27 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     const snapshotOptions = { template: null, maxBytes: sandbox?.maxFsBytes ?? 0 };
     const snapshot = sandbox ? await guest.get('snapshot', { reference: true }) : undefined;
     if (sandbox) {
-      const restore = await guest.get('restore', { reference: true });
+      const layer = sandbox.template === undefined ? undefined : templates.get(sandbox.template);
+      if (sandbox.template !== undefined && layer === undefined)
+        throw new Error(`no template ${sandbox.template} on this worker`);
+      const restore = await guest.get(layer === undefined ? 'restore' : 'restoreLayered', {
+        reference: true,
+      });
       // Decoding and copying the state into the isolate is the restore.
       state.stateWork = 0;
       try {
         // An exact buffer of the state (`RequestReader`).
-        await restore.apply(undefined, [stateBytes, snapshotOptions], {
-          arguments: { copy: true },
-        });
+        if (layer === undefined)
+          await restore.apply(undefined, [stateBytes, snapshotOptions], {
+            arguments: { copy: true },
+          });
+        // The template: one copy of its pack into this fresh isolate (ADR-0572 §3).
+        else
+          await restore.apply(undefined, [
+            layer.copyInto(),
+            new ivm.ExternalCopy(stateBytes).copyInto({ release: true }),
+            new ivm.ExternalCopy(snapshotOptions).copyInto({ release: true }),
+          ]);
       } catch {
         // Before any guest code: the bundle's own refusal, or the isolate's memory.
         if (state.cancelled) throw new Error('cancelled');
@@ -446,7 +471,16 @@ function cancel(id: number): void {
 // orphan never keeps running.
 const requests = new RequestReader((request, bytes) => {
   if (request.type === 'run') void run(request, bytes);
-  else cancel(request.call);
+  else if (request.type === 'cancel') cancel(request.call);
+  else if (bytes !== undefined && !templates.has(request.key)) {
+    // Counted first: the move below detaches the buffer.
+    heldBytes += bytes.byteLength;
+    // Its bytes move into the copy (no second copy); they stay this worker's.
+    templates.set(
+      request.key,
+      new ivm.ExternalCopy(bytes.buffer as ArrayBuffer, { transferOut: true }),
+    );
+  }
 });
 /** Bytes of a request still arriving (held as read): no call's yet, so no ceiling counts them. */
 const pendingBytes = (): number => requests.pendingBytes;

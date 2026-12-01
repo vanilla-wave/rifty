@@ -1,0 +1,6 @@
+-- two CPUs (taskset)
+runCode 10: 100/100
+exec 11: 1/100
+exec 12: 100/100
+exec 13: 100/100
+load 1.30

@@ -89,21 +89,21 @@ const OPS = {
   readableFrom: (o) => read(Readable.from(o)),
 };
 if (op === 'list') console.log(JSON.stringify([Object.keys(OPS), Object.keys(OBJECTS)]));
-else
+else {
+  let v;
   (async () => {
-    let v;
     try {
-      v = await Promise.race([
-        OPS[op](OBJECTS[name]()),
-        new Promise((done) => setTimeout(done, 1500, UNSETTLED)),
-      ]);
+      v = await OPS[op](OBJECTS[name]());
     } catch (e) {
       v = `threw ${e2s(e)}`;
     }
-    await new Promise((done) => setTimeout(done, 40));
-    // Loud: by default the uncaught throw ends the process; only a program with a handler waits on.
-    if (v === UNSETTLED && L.some((l) => l.startsWith('uncaught ')))
-      v = 'throws uncaught, unsettled';
-    say(`${v}${L.length > 0 ? ` [${L.join('; ')}]` : ''}`);
-    process.exit(0);
   })();
+  // Pending when the process has run out of work: no clock.
+  process.on('exit', () => {
+    if (v === undefined)
+      // Loud: by default the uncaught throw ends the process; only a program with a handler goes on.
+      v = L.some((l) => l.startsWith('uncaught ')) ? 'throws uncaught, unsettled' : UNSETTLED;
+    say(`${v}${L.length > 0 ? ` [${L.join('; ')}]` : ''}`);
+    process.exitCode = 0;
+  });
+}

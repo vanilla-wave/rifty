@@ -668,9 +668,12 @@ describe("the worker's stdin: a JSON line per request, its state's raw bytes bef
       expect(() => read([bytesLine(n)])).toThrow(TypeError);
     });
 
-  it('refuses bytes without a sandbox run, one without them, and two bytes lines in a row', () => {
+  it('hands a template its bytes; refuses bytes before another request, a sandbox run or a template without them, and two bytes lines in a row', () => {
     const wire = [bytesLine(5), small];
-    expect(() => read([...wire, line(code(1))])).toThrow(/bytes without a sandbox run/);
+    const template = { type: 'template', key: 'k' };
+    expect(read([...wire, line(template)]).got).toEqual([{ request: template, bytes: small }]);
+    expect(() => read([line(template)])).toThrow(TypeError);
+    expect(() => read([...wire, line(code(1))])).toThrow(/bytes without a request/);
     expect(() => read([...wire, line({ type: 'cancel', call: 1 })])).toThrow(TypeError);
     expect(() => read([line(sandboxed(1))])).toThrow(TypeError);
     expect(() => read([...wire, bytesLine(5)])).toThrow(TypeError);

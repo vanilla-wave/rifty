@@ -32,8 +32,8 @@ pin that turns equal is red.
    by exact path: `io/src/streams/index.ts` (as `io/src/index.ts` imports it) → `isolate-guest/src/guest/node-streams.ts`;
    the one load-time statement of `runtime-js/src/builtins/stream.ts`; `runtime-js/src/builtins/zlib.ts` → no class;
    the generated core → its own text, verbatim. `isolate-guest/tests/stream-core-selection.test.ts`: an anchor found zero or
-   two times and a path the build does not reach each fail the build; the bundle's inputs hold no `io/src/streams/*` but
-   `node/`; the inserted text is the generated file byte for byte but its five `export` spellings (reversed in the test: the
+   two times and a path the build does not reach each fail the build; that the bundle's inputs hold no `io/src/streams/*` but
+   `node/` (one core) is this test's, not the build's; the inserted text is the generated file byte for byte but its five `export` spellings (reversed in the test: the
    drift check covers what ships), strict, with the free names `Infinity`, `NaN`, `TypeError` and no bundle name bound to one;
    a guest global of every name the text declares reaches none of it (row `collisions`);
    an import by name from the emptied `zlib.ts` fails the build; the replacement exports every value io takes; no stream class is
@@ -92,8 +92,13 @@ pin that turns equal is red.
 
 15. **The class «a stream in Node, none of the core's here»** (no 8b row held it: main's working `Duplex.from({ readable, writable:
     process.stdout | fs.WriteStream })` lost its writes under the core). Inventory from live Node (59 entries; an object only a call gives is
-    in a list of 17 calls kept by hand, how to add one: the test's header), each classified in the guest; rifty's own 7 objects get one operation table (182 cells) against live Node: no case main has is lost, no silent hang Node does
-    not have; the accessor and its list: 8b README §Decisions (`stream-objects.test.ts`; 4 of 4 mutants killed). `g-duplex-from-writable` on four hosts. → I7
+    in a list of 17 calls kept by hand, how to add one: the test's header), each classified in the guest; rifty's own 7 objects get one operation table (182 cells) against live Node: no silent hang Node does not have. The objects that
+    carry members of Node's names get a lifecycle table (1956 cells: each state × each operation; `stream-lifecycle.test.ts`): a forbidden
+    outcome — false success, early success, hang — or a cell main had right is pinned by name and counted: `fs.WriteStream` 32 and 7 (owner
+    9-i: the core over a class with no state; this PR does not merge alone because of them), the guest's own `writable = false` 10, stdin 3 (main
+    too) and 20 lost (the stdio transport). The members and their list: 8b README §Decisions. `g-duplex-from-writable` on four hosts. → I7
+16. **The tick order's hangs**: four programs over plain core streams that never settle under rifty's tick order and do in Node, each equal to
+    live Node with rifty's ticks, live beside it (`tick-order-hangs`; owner `runtime-js/next-tick-order-as-node`). → I1
 
 8a's differential stays green and 8a merges adjacent (ADR-0575 §7). A line that cannot hold is reported to the manager.
 
@@ -110,7 +115,8 @@ Changes to 8a's bindings and generated text.
   workspace-only subpath `./streams/node` (`dropExports`) and its `index.ts`; the core's text inserted verbatim
   (ADR-0575, the note of that date: 228 of 229 functions read as Node's against 1 on `node:events`' route).
 - 2026-12-01 — the manager: the memory floor 9 → 10 MiB is this unit's declared cost; the pin moves with the locked measurement.
-- 2026-12-01 — the manager: an object of that class gets Node's `writable`/`readable` in the guest (8b README §Decisions, exception; item 15).
+- 2026-12-01 — the manager: an object of that class gets members of Node's names in the guest (8b README §Decisions, exception; item 15).
+- 2026-12-01 — the manager: the three members of `fs.WriteStream` (the only measured form with no cell of main's lost); this PR merges with 9-i, not alone.
 - 2026-12-01 — the manager: errors whose text is lost with the stack hook emptied ship declared.
 - 2026-12-01 — author: `internal/event_target` is answered by the guest's module over `coreBindings().bind`, so 8a's
   bindings are not edited; one core per isolate, one process per isolate (`nodeStreamModule`'s map is not used).

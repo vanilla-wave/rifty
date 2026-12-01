@@ -1,0 +1,21 @@
+| | value |
+|---|---|
+| artifact | 18.9 MiB |
+| `registerTemplate` (decode, first) | 649 ms |
+| `registerTemplate` again (same bytes) | 12 ms |
+| `createSandbox({ template })` | 0.02 ms [0.00 ms–0.70 ms–0.70 ms, n 15] |
+| idle sandbox, your process | 0.0 MiB |
+| host `writeFile` 10 KiB | 0.07 ms [0.04 ms–2.24 ms–2.24 ms, n 15] |
+| host `list(/node_modules)` | 0.02 ms [0.02 ms–0.67 ms–0.67 ms, n 15] |
+| warm `exec` of an empty file | 100 ms [97 ms–102 ms–102 ms, n 15] |
+| least `memoryLimitMb`, empty file | 96 |
+| warm `exec` of docx.cjs | 366 ms [355 ms–650 ms–650 ms, n 15] |
+| least `memoryLimitMb`, docx.cjs | 108 |
+| warm `exec` of pdf.cjs | 422 ms [417 ms–723 ms–723 ms, n 15] |
+| least `memoryLimitMb`, pdf.cjs | 104 |
+| warm `exec` of pptx.cjs | 364 ms [355 ms–369 ms–369 ms, n 15] |
+| least `memoryLimitMb`, pptx.cjs | 104 |
+| warm `exec` of xlsx.cjs | 831 ms [812 ms–1107 ms–1107 ms, n 15] |
+| least `memoryLimitMb`, xlsx.cjs | 108 |
+| your process during one `exec` (pdf): peak over idle | 1 MiB |
+| your event loop during one `exec` (pdf): longest stall | 1.55 ms |

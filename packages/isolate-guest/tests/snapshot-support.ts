@@ -24,6 +24,12 @@ export type Step =
   | { readonly op: 'settle' }
   | { readonly op: 'snapshot'; readonly options: unknown }
   | {
+      readonly op: 'restoreLayered';
+      readonly pack: string;
+      readonly bytes: string;
+      readonly options: unknown;
+    }
+  | {
       readonly op: 'restore';
       readonly bytes?: string;
       readonly file?: string;

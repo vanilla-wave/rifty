@@ -1,7 +1,7 @@
 {
   "duplex-web-bridge.case.ts": {
     "exit": "1",
-    "stderr": "Not implemented: isolate-host.CountQueuingStrategy (not available in the rifty isolate host, ADR-0557)\n",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
     "lines": []
   },
   "from-web-options.case.ts": {
@@ -73,22 +73,22 @@
   },
   "readable-to-web-backpressure.case.ts": {
     "exit": "1",
-    "stderr": "NotImplementedError: Not implemented: isolate-host.CountQueuingStrategy (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
     "lines": []
   },
   "readable-to-web-cancel.case.ts": {
     "exit": "1",
-    "stderr": "NotImplementedError: Not implemented: isolate-host.CountQueuingStrategy (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
     "lines": []
   },
   "readable-to-web-error.case.ts": {
     "exit": "1",
-    "stderr": "NotImplementedError: Not implemented: isolate-host.CountQueuingStrategy (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
     "lines": []
   },
   "readable-to-web.case.ts": {
     "exit": "1",
-    "stderr": "NotImplementedError: Not implemented: isolate-host.CountQueuingStrategy (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
     "lines": []
   },
   "stream-web-module.case.ts": {
@@ -179,17 +179,17 @@
   },
   "writable-to-web-abort.case.ts": {
     "exit": "1",
-    "stderr": "NotImplementedError: Not implemented: isolate-host.CountQueuingStrategy (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
     "lines": []
   },
   "writable-to-web-errors.case.ts": {
     "exit": "1",
-    "stderr": "NotImplementedError: Not implemented: isolate-host.CountQueuingStrategy (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
     "lines": []
   },
   "writable-to-web.case.ts": {
     "exit": "1",
-    "stderr": "NotImplementedError: Not implemented: isolate-host.CountQueuingStrategy (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
     "lines": []
   }
 }

@@ -1,0 +1,15 @@
+HOLD 13:50:01 load 1.56 2.09 2.16
+empty.cjs 120 runs: workers 1 (first run of each: 1), reruns 0, latency median 98 ms [91…450]
+  worker RSS after a run, MiB (held template included), every tenth: 219 226 227 228 228 233 231 230 232 231 232 233; largest 234
+load 1.26
+pdf.cjs 120 runs: workers 2 (first run of each: 1 103), reruns 0, latency median 424 ms [412…709]
+  worker RSS after a run, MiB (held template included), every tenth: 259 286 295 301 303 304 305 305 304 303 253 281; largest 306
+load 1.43
+xlsx.cjs 80 runs: workers 2 (first run of each: 1 17), reruns 0, latency median 827 ms [809…1116]
+  worker RSS after a run, MiB (held template included), every tenth: 285 262 302 321 328 337 339 340; largest 340
+load 1.71
+empty.cjs alone, cold worker: median 376 ms [368…395], n 15
+pdf.cjs alone, cold worker: median 712 ms [697…750], n 15
+xlsx.cjs alone, cold worker: median 1108 ms [1091…1127], n 15
+pdf.cjs, 8 at once, cold workers: median 919 ms [868…978], n 48
+reruns 0

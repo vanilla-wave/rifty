@@ -94,14 +94,14 @@ describe('runCode limits (I4)', () => {
 
   // README §API's number. The limit is charged for the guest bundle's text (one byte a character:
   // `isolate-guest/tests/bundle-one-byte.test.ts`; V8 holds it as an external string), so the step is
-  // `guest.js`'s size: 7 583 784 B ran at 9, 7 587 880 B did not; 7.39 MiB now (Node's stream core,
-  // unit 8c-i). A bundle of that much less text returns 9 (whitespace-minified it runs at 8: backlog
-  // perf/isolate-guest-bundle-minify-whitespace). The exec limit keeps a MiB off its edge, which is not
-  // static: at 11 a run is refused now and then on two CPUs (not on 1, 4 or 20) while 384 KiB more
-  // files still fit, so a transient peak (cause not established).
-  // Runs that passed, 2026-12-01, linux-x64, under the shared lock, 100 a cell, main 0c56bb4d6 → 8c-i:
-  //   runCode  8: 0 → 0      9: 100 → 0    10: 100 → 100  11: 100 → 100
-  //   exec    10: 0 → 0     11: 99 → 100   12: 100 → 100  13: 100 → 100  14: 100 → 100
+  // `guest.js`'s size: on main 0c56bb4d6 7 583 784 B ran at 9 and 7 587 880 B did not. Whitespace-minified
+  // it would run at 8 (backlog perf/isolate-guest-bundle-minify-whitespace). Guest source moves it: then
+  // change the README with it. The exec limit keeps a MiB off its edge, which is not static: before the
+  // template layer 11 was refused in 3 of 260 runs on two CPUs, and in 1 of 100 on 20.
+  // Runs that passed, 2026-12-01, linux-x64, 100 each, under the shared lock: main 0c56bb4d6 (7 575 592 B) /
+  // the template layer alone (7 598 363 B) / the layer and Node's stream core (7 772 814 B), all CPUs, two:
+  //   runCode   9: 100 / 0 / 0, 0      10: 100 / 100 / 100, 100
+  //   exec     11: 99 / 0 / 0, 3       12: 100 / 100 / 100, 100   13, 14: 100 / 100 / 100, 100
   it('the rifty runtime and console.log fit in memoryLimitMb 10; a sandbox exec of it in 13', async () => {
     for (let i = 0; i < 3; i++)
       expect(await runCode('console.log(1)', { memoryLimitMb: 10 })).toEqual({

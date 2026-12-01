@@ -309,19 +309,31 @@ class LiveSandbox implements Sandbox {
   /** The codec's cap: `maxFsBytes` plus, over a template, the template's own budget. */
   readonly #options: SnapshotOptions;
   readonly #maxFsBytes: number;
-  readonly #template: boolean;
+  /** The most its state takes on the wire: the cap, and a row's names over what it stands for. */
+  readonly #wireBytes: number;
+  /** The layer it runs over (ADR-0572): its files are a `LayeredFsSync` over it. */
+  readonly #template: Template | undefined;
+  /** A run's default `memoryLimitMb` over a template. */
+  readonly #runMemory: number | undefined;
 
   constructor(
     codec: Codec,
     fs: Fs,
     maxFileBytes: number,
-    { maxFsBytes, cap, template }: { maxFsBytes: number; cap: number; template: boolean },
+    {
+      maxFsBytes,
+      cap,
+      template,
+      runMemory,
+    }: { maxFsBytes: number; cap: number; template?: Template; runMemory?: number },
   ) {
     this.#codec = codec;
     this.#template = template;
+    this.#runMemory = runMemory;
     this.#box = { fs };
     this.#maxFileBytes = maxFileBytes;
     this.#maxFsBytes = maxFsBytes;
+    this.#wireBytes = cap + (template?.index.slack ?? 0);
     this.#options = { template: null, maxBytes: cap };
   }
 
@@ -390,6 +402,32 @@ class LiveSandbox implements Sandbox {
     return caller;
   }
 
+  /** The state within its cap, or the codec's `ERR_FS_SNAPSHOT_TOO_LARGE` (over a template: counted, never encoded). */
+  #fits(fs: Fs): void {
+    if (this.#template === undefined) {
+      this.#codec.snapshotFs(fs, this.#options);
+      return;
+    }
+    if (this.#codec.layeredStateBudget(fs, this.#template.index) > this.#options.maxBytes)
+      throw coded(new RangeError('the state is over its cap'), REFUSED[2]);
+  }
+
+  /** The state as the run's wire bytes. */
+  #encode(fs: Fs): Uint8Array {
+    return this.#template === undefined
+      ? this.#codec.snapshotFs(fs, this.#options)
+      : this.#codec.writeLayeredState(fs, { maxBytes: this.#wireBytes });
+  }
+
+  /** The run's end state (the guest's bytes) as a new FS, through the codec's checks. */
+  #decode(bytes: Uint8Array): Fs {
+    if (this.#template !== undefined)
+      return this.#codec.decodeLayeredState(this.#template.index, bytes, this.#options);
+    const next = new this.#codec.MemoryFsSync();
+    this.#codec.restoreFs(next, bytes, this.#options);
+    return next;
+  }
+
   /** An op whose input failed validation at the call: it rejects in its turn. */
   #refused(error: unknown): Promise<never> {
     return this.#op(() => {
@@ -421,7 +459,7 @@ class LiveSandbox implements Sandbox {
       vfs('mkdir', parent, () => fs.mkdirSync(parent, { recursive: true }));
       vfs('open', target, () => fs.writeFileSync(target, bytes));
       try {
-        this.#codec.snapshotFs(fs, this.#options);
+        this.#fits(fs);
       } catch (error) {
         // Over the state cap: undo, then refuse.
         if (previous === undefined) fs.rmSync(target, { force: true });
@@ -517,8 +555,8 @@ class LiveSandbox implements Sandbox {
       limits = runLimits(options);
       // Over a template a run restores, runs and captures the template too: its default isolate
       // covers the cap. Without one the default stays `runCode`'s (ADR-0568 §6).
-      if (options.memoryLimitMb === undefined && this.#template)
-        limits.memoryLimitMb = templateRunMemory(this.#options.maxBytes);
+      if (options.memoryLimitMb === undefined && this.#runMemory !== undefined)
+        limits.memoryLimitMb = this.#runMemory;
       signal = options.signal;
     } catch (error) {
       return this.#refused(error);
@@ -527,13 +565,22 @@ class LiveSandbox implements Sandbox {
       async (box) => {
         // Encoded per attempt (a rerun encodes the same files again): the call keeps no copy.
         const fs = box.fs;
-        const state = (): Uint8Array => this.#codec.snapshotFs(fs, this.#options);
+        const state = (): Uint8Array => this.#encode(fs);
+        const template = this.#template;
         const result = await sharedPool()
           .run(
             {
               code: '',
               ...limits,
-              sandbox: { path: entry, args, state, maxFsBytes: this.#options.maxBytes },
+              sandbox: {
+                path: entry,
+                args,
+                state,
+                maxFsBytes: this.#wireBytes,
+                ...(template === undefined
+                  ? {}
+                  : { template: { key: template.key, pack: template.pack } }),
+              },
             },
             (h) => {
               this.#run = h;
@@ -547,15 +594,17 @@ class LiveSandbox implements Sandbox {
           .finally(() => {
             // Whatever the end — a destroy in flight too: no stale hold on the call (and its state).
             this.#run = undefined;
+            // A killed run's sandbox stays: what its host ops only read is let go here too.
+            fs.forgetReads?.();
           });
         const { state: end, stateRefused, ...run } = result;
         if (stateRefused !== undefined) return { ...run, stateRefused };
         // Killed (timeout, memory): the state of before the run (ADR-0568 §3).
         if (end === undefined || run.termination !== undefined) return run;
-        const next = new this.#codec.MemoryFsSync();
+        let next: Fs;
         try {
           // The run's bytes are the guest's: they become state only through the codec's checks.
-          this.#codec.restoreFs(next, end, this.#options);
+          next = this.#decode(end);
         } catch (error) {
           return { ...run, stateRefused: isCodec(error) ? error.code : REFUSED[1] };
         }
@@ -577,7 +626,7 @@ class LiveSandbox implements Sandbox {
       return this.#refused(error);
     }
     return this.#op(({ fs }) => {
-      if (this.#template) throw templateSnapshot();
+      if (this.#template !== undefined) throw templateSnapshot();
       return copyOf(this.#codec.snapshotFs(fs, this.#options));
     }, signal);
   }
@@ -722,13 +771,17 @@ async function open(
       ),
       'ERR_OUT_OF_RANGE',
     );
-  // `maxFsBytes` bounds the sandbox's own files: a template's budget comes on top of it, so a
-  // sandbox over one holds what an empty one may (ADR-0568 Corrections 2026-11-25).
-  const cap = base === undefined ? maxFsBytes : maxFsBytes + base.budget - least;
+  if (base !== undefined) {
+    // `maxFsBytes` bounds the sandbox's own files: the template's budget comes on top of it, and
+    // its entries count in it where they are, so a sandbox over one holds what an empty one may
+    // (ADR-0568 Corrections 2026-11-25). The template's bytes are never in the state.
+    const cap = maxFsBytes + base.budget - least;
+    const runMemory = templateRunMemory(cap);
+    const fs = new c.LayeredFsSync(base.index);
+    return new LiveSandbox(c, fs, maxFileBytes, { maxFsBytes, cap, template: base, runMemory });
+  }
   const fs = new c.MemoryFsSync();
-  // A template is its empty sandbox's state: restored as a snapshot (ADR-0567), its files the sandbox's own.
-  const state = snapshot ?? base?.state;
-  if (state !== undefined) c.restoreFs(fs, state, { template: null, maxBytes: cap });
+  if (snapshot !== undefined) c.restoreFs(fs, snapshot, { template: null, maxBytes: maxFsBytes });
   else for (const dir of c.GUEST_DIRS) fs.mkdirSync(dir, { recursive: true });
-  return new LiveSandbox(c, fs, maxFileBytes, { maxFsBytes, cap, template: base !== undefined });
+  return new LiveSandbox(c, fs, maxFileBytes, { maxFsBytes, cap: maxFsBytes });
 }

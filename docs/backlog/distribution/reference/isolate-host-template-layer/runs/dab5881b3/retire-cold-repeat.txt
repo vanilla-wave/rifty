@@ -1,0 +1,29 @@
+HOLD 10:12:59 load 1.37 2.05 2.59
+empty.cjs 120 runs: workers 1 (first run of each: 1), reruns 0, latency median 99 ms [90…462]
+  worker RSS after a run, MiB (held template included), every tenth: 219 226 227 228 229 229 237 237 240 242 242 240; largest 243
+load 2.76
+pdf.cjs 120 runs: workers 1 (first run of each: 1), reruns 0, latency median 441 ms [418…801]
+  worker RSS after a run, MiB (held template included), every tenth: 259 287 293 302 303 305 313 314 312 312 312 311; largest 314
+load 1.96
+xlsx.cjs 80 runs: workers 2 (first run of each: 1 9), reruns 0, latency median 822 ms [809…1239]
+  worker RSS after a run, MiB (held template included), every tenth: 252 293 311 314 320 326 331 335; largest 335
+load 1.42
+empty.cjs alone, cold worker: median 369 ms [359…410], n 15
+pdf.cjs alone, cold worker: median 701 ms [691…806], n 15
+xlsx.cjs alone, cold worker: median 1114 ms [1089…1198], n 15
+pdf.cjs, 8 at once, cold workers: median 930 ms [868…1186], n 48
+reruns 0
+load 1.84
+-- 100 runs each at the default limit
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 644 ms
+`registerTemplate` again (same bytes): 12 ms
+`createSandbox({ template })`: 0.02 ms [0.01 ms–0.58 ms–0.58 ms, n 5]
+idle sandbox, your process: 0.0 MiB
+default limits, 100 runs each
+memoryLimitMb 0 empty.cjs: 0/100 failed 
+memoryLimitMb 0 docx.cjs: 0/100 failed 
+memoryLimitMb 0 pdf.cjs: 0/100 failed 
+memoryLimitMb 0 pptx.cjs: 0/100 failed 
+memoryLimitMb 0 xlsx.cjs: 0/100 failed 
+HOLD end 10:19:51 load 1.76
