@@ -12,7 +12,7 @@ import { Buffer, getInspectMaxBytes } from '@riftydev/io';
 // `options.depth` (the active divergence fixed here) and keeps the prior default.
 const DEFAULT_DEPTH = 3;
 const MAX_ARRAY_ITEMS = 30;
-/** Longest dense array whose own keys are enumerated for its non-index keys. */
+/** Longest dense array or typed array whose own keys are enumerated for its non-index keys. */
 const DENSE_KEYS_LIMIT = 2 ** 16;
 const MAX_OBJECT_KEYS = 30;
 const MAX_STRING_LEN = 120;
@@ -22,6 +22,14 @@ const promiseResolvePrimordial = Promise.resolve;
 const reflectApplyPrimordial = Reflect.apply;
 const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
 const getPrototypeOfPrimordial = Object.getPrototypeOf;
+
+const typedArrayPrototype = getPrototypeOfPrimordial(Uint8Array.prototype) as object;
+const typedArrayTagPrimordial = getOwnPropertyDescriptorPrimordial(
+  typedArrayPrototype,
+  Symbol.toStringTag,
+)?.get as () => string | undefined;
+const typedArrayLengthPrimordial = getOwnPropertyDescriptorPrimordial(typedArrayPrototype, 'length')
+  ?.get as () => number;
 
 const datePrimordialToISOString = Date.prototype.toISOString;
 const regExpPrimordialToString = RegExp.prototype.toString;
@@ -52,6 +60,17 @@ function accessorText(
   } catch (error) {
     return `[${label}: <Inspection threw (${(error as Error)?.message})>]`;
   }
+}
+
+/**
+ * The length of a typed array past {@link DENSE_KEYS_LIMIT}, else null. Its string keys are not
+ * listed: V8 gives JS no list of them without one string per index (`getOwnNonIndexProperties` is
+ * native), so its non-index keys do not print (`backlog/runtime-js/inspect-long-typed-array-extra-keys`).
+ */
+function longTypedArrayLength(value: object): number | null {
+  if (reflectApplyPrimordial(typedArrayTagPrimordial, value, []) === undefined) return null;
+  const length = reflectApplyPrimordial(typedArrayLengthPrimordial, value, []);
+  return length > DENSE_KEYS_LIMIT ? length : null;
 }
 
 /** The first data `constructor` up the chain, read without running a getter. */
@@ -209,7 +228,7 @@ function formatBuffer(
   const more = buf.length > max ? `${hex ? ' ' : ''}... ${buf.length - max} more bytes` : '';
   // Node appends own ENUMERABLE non-index properties after the hex
   // (`<Buffer 01 02, foo: 'bar'>`); the integer indices are not shown.
-  const extra = Object.keys(buf)
+  const extra = (longTypedArrayLength(buf) === null ? Object.keys(buf) : [])
     .filter((k) => !/^\d+$/.test(k))
     .map((k) => {
       // Node's Buffer custom inspect reads each by value (a getter runs).
@@ -320,7 +339,13 @@ function formatObject(
   if (circular !== null) return circular;
   if (depth > maxDepth) return '[Object]';
   context.ancestors.add(obj);
-  const keys = Object.keys(obj);
+  const long = longTypedArrayLength(obj);
+  // A long typed array's first keys are its indices, its count its length.
+  const keys =
+    long === null
+      ? Object.keys(obj)
+      : Array.from({ length: MAX_OBJECT_KEYS }, (_, index) => String(index));
+  const count = long ?? keys.length;
   const name = constructorNameOf(obj);
   const ctor = name !== 'Object' ? name : '';
   const items = keys.slice(0, MAX_OBJECT_KEYS).map((k) => {
@@ -332,7 +357,7 @@ function formatObject(
           inspectValue(descriptor.value, depth + 1, context, maxDepth));
     return `${k}: ${text}`;
   });
-  if (keys.length > MAX_OBJECT_KEYS) items.push(`... ${keys.length - MAX_OBJECT_KEYS} more keys`);
+  if (count > MAX_OBJECT_KEYS) items.push(`... ${count - MAX_OBJECT_KEYS} more keys`);
   context.ancestors.delete(obj);
   const prefix = ctor ? `${ctor} ` : '';
   const body = items.length === 0 ? '{}' : `{ ${items.join(', ')} }`;

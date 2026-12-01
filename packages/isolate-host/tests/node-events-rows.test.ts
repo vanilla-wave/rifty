@@ -124,13 +124,14 @@ describe('isolate: an unhandled non-Error holding a Buffer', () => {
     expect((await runCode(code)).stdout).toBe(nodeEval(code).stdout);
   });
 
-  // Declared, kill condition `runtime-js/inspect-enumerates-typed-array-index-keys`: the message is
-  // `util.inspect`'s, which enumerates the index keys. Main's emitter printed `[object Object]`.
-  it('16 MiB: the run ends by memory, inside try/catch too', { timeout: 60_000 }, async () => {
+  it('16 MiB: Node’s message (on one line)', { timeout: 60_000 }, async () => {
     const code = program('Buffer.alloc(16 << 20)');
-    expect(nodeEval(code).stdout).toMatch(
-      /^Unhandled error\. \(\{\n {2}code: 1,\n {2}body: <Buffer 00 /,
-    );
-    expect(await runCode(code)).toMatchObject({ stdout: '', termination: 'memory' });
+    const node = nodeEval(code).stdout;
+    expect(node).toMatch(/^Unhandled error\. \(\{\n {2}code: 1,\n {2}body: <Buffer 00 /);
+    // rifty breaks no lines (`runtime-js/util-surface-completions`).
+    expect(await runCode(code)).toMatchObject({
+      stdout: node.replace(/\n +/gu, ' ').replace(/\n\}/u, ' }'),
+      exitCode: 0,
+    });
   });
 });

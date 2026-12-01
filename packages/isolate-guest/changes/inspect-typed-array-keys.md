@@ -1,0 +1,1 @@
+- `util.inspect` of a long Buffer or typed array lists no index keys (see `@riftydev/runtime-js`): `guest.js` 7 568 695 → 7 569 482 B (+787).

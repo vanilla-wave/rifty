@@ -205,13 +205,6 @@ the manager's, not the user's.
   Owner: `runtime-js/node-source-error-text-lost-without-stack-hook`, decided before 8c wires the core.
   Workbench/SDK print no `{ code }` with a function in the slot either (pin `error-with-props`). In-process (Node's realm, Node's own `kIsNodeError`)
   bare, as ADR-0581 declares for every rifty copy.
-- An unhandled `'error'` whose value is a non-Error object holding a Buffer or Uint8Array of 8 MiB or more ends an
-  isolate run by memory, even inside `try/catch`: `ERR_UNHANDLED_ERROR`'s message is `util.inspect` of the
-  value, and rifty's inspect enumerates a typed array's index keys (1 MiB ≈ 0.1 s, 4 MiB ≈ 0.7 s; `main`'s
-  emitter printed `[object Object]` at once; Node prints 50 bytes and a count). A product defect of
-  `main`'s inspect (`console.log` of such an object ends the run there too), owner and kill condition
-  `runtime-js/inspect-enumerates-typed-array-index-keys`; the manager's decision (2026-11-30): declared,
-  no guard in the binding. Pinned: `node-events-rows.test.ts`.
 - A bundler pass where esbuild (0.21.5, 0.28.0 measured) lowers class fields below ES2022 moves
   `super()` into Node's `NodeError` `get ["constructor"]()`: the bundle builds, but loading it
   throws `SyntaxError: 'super' keyword unexpected here` — at Vite 5.4's default dev pre-bundle
@@ -245,7 +238,6 @@ Each with its owner; a guard row prints the gap while it holds (`packages/isolat
 | constructor names of `fs.ReadStream`/`WriteStream` | all | `runtime-js/stream-core-node-sources` (8c) |
 | `util.inspect` of an emitter: no symbol keys, one line; symbol keys in `ERR_UNHANDLED_ERROR`; `inspect.custom` | all | `runtime-js/util-surface-completions` |
 | live reads: `AsyncResource`, `process.emitWarning`/`nextTick`, rifty's inspect | all | `runtime-js/post-guest-paths-use-replaceable-intrinsics` |
-| an unhandled non-Error holding a Buffer or Uint8Array of 8 MiB or more ends the run by memory | isolate (measured) | `runtime-js/inspect-enumerates-typed-array-index-keys` |
 | the message lost with no function in `Error.prepareStackTrace` | isolate, Workbench, SDK | `runtime-js/node-source-error-text-lost-without-stack-hook` |
 | a captured rejection's `'error'` before later promise jobs | guest hosts | `runtime-js/next-tick-order-as-node` |
 | `process` is no instance of the program's `EventEmitter` | production Workbench | `toolchain-build/worker-bundle-shared-runtime-dedup` |

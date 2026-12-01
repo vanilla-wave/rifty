@@ -45,3 +45,18 @@ REVERSIBLE — recorded in this backlog item. Each landed method = additive publ
 2026-11-23 — PR #421 external review round 5 (not reproduced here): an `Array`
 subclass prints without Node's `ClassName(n)` prefix, and a typed array prints
 as a plain object (Node: `Uint8Array(3) [ 1, 2, 3 ]`).
+
+2026-12-01 — own extra keys of Buffers and typed arrays (isolate `runCode` vs `node -e`, v24.16.0):
+
+| program | rifty | Node |
+|---|---|---|
+| `Buffer.alloc(0)`, `foo = 1` | `<Buffer , foo: 1>` | `<Buffer foo: 1>` |
+| `Buffer.alloc(1)`, key `'01'` | `<Buffer 00>` | `<Buffer 00, '01': 1>` |
+| `Buffer.alloc(1)`, key `'a-b'` | `<Buffer 00, a-b: 1>` | `<Buffer 00, 'a-b': 1>` |
+| `Buffer.alloc(1)`, `Symbol('s')` | `<Buffer 00>` | `<Buffer 00, Symbol(s): 1>` |
+| `Buffer.alloc(1)`, hidden `h`, `showHidden` | `<Buffer 00>` | `<Buffer 00, h: 1>` |
+| `new Uint8Array(2)`, `Symbol('s')` | `Uint8Array { 0: 0, 1: 0 }` | `Uint8Array(2) [ 0, 0, Symbol(s): 1 ]` |
+| `new Uint8Array(40)`, `foo = 1` | no `foo` (the 30-key cap) | `foo: 1` |
+| `new String('abc')` | `String { 0: 'a', 1: 'b', 2: 'c' }` | `[String: 'abc']` |
+
+Symbols cost nothing at any length (`runtime-js/inspect-long-typed-array-extra-keys`).
