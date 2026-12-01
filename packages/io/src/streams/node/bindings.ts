@@ -33,8 +33,8 @@
  *   `uv.errname`/`getErrorMap`, `emitWarningSync` throw `NotImplementedError` — no path the core
  *   runs without a native handle reaches them.
  *
- * Not imported by any product module until unit 8c (`check:arch`
- * `node-stream-core-has-no-production-importer`).
+ * Imported by a host's wiring alone (none before unit 8c-i, then the isolate guest's selection module;
+ * `check:arch` `node-stream-core-has-no-production-importer`).
  */
 import { loadBuiltin } from '../../builtin-registry.ts';
 import { NotImplementedError, kIsNodeError } from '../../errors.ts';
@@ -109,8 +109,8 @@ function present<T>(value: T | undefined, what: string): T {
 function captureHost() {
   const g = globalThis as unknown as Record<(typeof HOST_GLOBALS)[number], unknown>;
   const global = (name: (typeof HOST_GLOBALS)[number]) => present(g[name], name);
-  const getter = (name: (typeof HOST_GLOBALS)[number], key: string) =>
-    present(getterOf(global(name), key), `${name}.prototype.${key} getter`);
+  // No such getter (the isolate's ceiling classes, ADR-0557): nothing is one of theirs.
+  const getter = (name: (typeof HOST_GLOBALS)[number], key: string) => getterOf(global(name), key);
   return {
     AbortController: global('AbortController'),
     AbortSignal: global('AbortSignal'),

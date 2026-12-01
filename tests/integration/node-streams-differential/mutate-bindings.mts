@@ -473,10 +473,6 @@ const SOURCE: Record<string, readonly Edit[]> = {
     ['    hostAtCreation = hostGlobals;\n', ''],
     ['    const hostGlobals = captureHost();\n', ''],
     ['present(g[name], name)', 'g[name]'],
-    [
-      'present(getterOf(global(name), key), `${name}.prototype.${key} getter`)',
-      'getterOf(global(name), key)',
-    ],
   ],
   'source~absent-host-global-undefined': [['present(g[name], name)', 'g[name]']],
   'source~absent-rifty-member-undefined': [

@@ -668,8 +668,16 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
   ].sort((a, b) => (a.id < b.id ? -1 : 1));
   const primordials = [...primordialNames].sort();
   // Declarations only: a bundle that never creates the core drops all of it (trap io-treeshake-side-effect).
-  const src = `${loaderSource('node-streams', 'createNodeStreamCore', { modules, found, primordials }, {}, PRIMORDIALS_FROM)}export const PROCESS_MEMBERS = ${JSON.stringify(checked.processMembers)};
-`;
+  const src = loaderSource(
+    'node-streams',
+    'createNodeStreamCore',
+    { modules, found, primordials },
+    {},
+    {
+      primordialsFrom: PRIMORDIALS_FROM,
+      head: `export const PROCESS_MEMBERS = ${JSON.stringify(checked.processMembers)};\n`,
+    },
+  );
   const license = await vendored('LICENSE');
   return {
     modules,

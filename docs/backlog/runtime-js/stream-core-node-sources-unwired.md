@@ -103,9 +103,9 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    ADR-0580: Node's `per_context/primordials.js`, unedited, run once when io evaluates, before guest
    code; no second copy here since the swap of 2026-12-01); the object is frozen with a null prototype, its keys and shapes are a fresh
    run's, Node's own key set has none it lacks (one extra, `ErrorPrepareStackTrace`: Node runs the file
-   before its bootstrap sets it, every rifty realm has the slot before guest code since PR #487, so
-   the key exists on every host; compared with `--no-node-snapshot`: Node's snapshot-built object lacks
-   9 keys), and the core's modules receive that very object (identity asserted in
+   before its bootstrap sets it; a realm that has the slot when io evaluates gets the key, the isolate
+   guest — its slot is set in `setUp()` — does not: its keys are Node's own 813, PR #516; compared with
+   `--no-node-snapshot`: Node's snapshot-built object lacks 9 keys), and the core's modules receive that very object (identity asserted in
    `bindings-vs-node.mts`). On Chromium 108 `PromiseWithResolvers` and `SymbolAsyncDispose` are absent
    (creating the core throws by name; 8c's floor row) and `SymbolDispose` is io's seed (Node v20's
    `Symbol.for('nodejs.dispose')`, ADR-0580). `check:primordials-only` holds `bindings.ts` to these

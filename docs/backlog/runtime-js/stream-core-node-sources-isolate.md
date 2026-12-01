@@ -68,9 +68,9 @@ To compile into acceptance:
   `coreBindings()` throws by name for a host global or rifty member the realm lacks then
   (`node-streams: this realm has no AbortController when the core is created`) and captures nothing from
   that call; the primordials are the generated file's own import, no parameter;
-- the primordials' key set in the isolate realm: compared with a fresh run of Node's file there (the
-  built object has one key Node's own lacks, `ErrorPrepareStackTrace`: every rifty realm has that slot
-  before guest code, PR #487); 8a's comparison with Node's own object is in-process only;
+- the primordials' key set in the isolate realm: compared with a fresh run of Node's file there (in
+  Node the built object has one key Node's own lacks, `ErrorPrepareStackTrace`; in the isolate the slot is
+  set in `setUp()`, after io built its object, so no extra key: Node's 813, PR #516); 8a's comparison with Node's own object is in-process only;
 - an uncaught core `ERR_*` error's header in the isolate (8a binds the generated `internal/errors`'
   `kIsNodeError` to `@riftydev/io/errors`, ADR-0581 §3): a function in the `Error.prepareStackTrace`
   slot → Node's `Name [CODE]: message`; none → the declared `Name: message`. The in-process differential
