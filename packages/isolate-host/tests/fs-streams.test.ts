@@ -379,7 +379,7 @@ describe('repros', () => {
     check({ text: fixture('drafts'), turns: true, rows: 34 }),
   );
 
-  // PR #437's parity case and PR #434's two, verbatim programs (`<row>: <events>`).
+  // PR #437's parity case and PR #434's two, their programs with no clock (`<row>: <events>`).
   for (const [id, lines, pins] of [
     [
       'read-stream',
@@ -397,7 +397,8 @@ describe('repros', () => {
   ] as const)
     it(`PR #434/#437: ${id}`, { timeout: 120_000 }, async () => {
       const node = await inNode(fixture(id));
-      const guest = await inIsolate(fixture(id));
+      // 42 streams at once: more turns than a cell needs.
+      const guest = await inIsolate(fixture(id), ['400']);
       expect([node.exit, node.stderr, guest.exit, guest.stderr]).toEqual(['0', '', '0', '']);
       const [a, b] = [node.stdout.trimEnd().split('\n'), guest.stdout.trimEnd().split('\n')];
       expect(a).toHaveLength(lines);

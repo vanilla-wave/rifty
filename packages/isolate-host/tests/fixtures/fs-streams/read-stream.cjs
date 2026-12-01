@@ -1,5 +1,18 @@
 const fs = require('node:fs');
-const { setTimeout: sleep } = require('node:timers/promises');
+// The case's clock is the loop running out of work (`lifecycle.cjs`, `drained`).
+const turns = Number(process.argv[2] ?? 0);
+let waiting;
+const sleep = () => {
+  waiting ??= new Promise((done) => {
+    let left = turns;
+    const turn = () => (left-- > 0 ? setImmediate(turn) : done());
+    if (turns > 0) turn();
+    else process.once('beforeExit', () => setImmediate(done));
+  }).then(() => {
+    waiting = undefined;
+  });
+  return waiting;
+};
 const show = (c) =>
   typeof c === 'string' ? JSON.stringify(c) : `B${c.length}:${c.toString('latin1')}`;
 const row = async (label, path, opts, extra) => {
