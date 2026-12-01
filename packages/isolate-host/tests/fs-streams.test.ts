@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import lifecycleTicks from './fs-stream-lifecycle-ticks.json' with { type: 'json' };
 import openFile from './fs-stream-open-file.json' with { type: 'json' };
+import { smallArtifact } from './small-template.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
@@ -319,6 +320,31 @@ describe('a descriptor whose file is changed under it', () => {
       }
     },
   );
+  it('a file of a template layer: as one of the sandbox’s own', { timeout: 120_000 }, async () => {
+    const rows = JSON.parse((await inNode(text, ['list'])).stdout) as string[];
+    expect(rows).toHaveLength(320);
+    const files = Object.fromEntries(
+      rows.map((row) => [`t/${row.replaceAll(' ', '-')}/d/f`, 'AAAAAAAA']),
+    );
+    const args = [TURNS, '', '/node_modules/t/'];
+    const run = async (template?: Uint8Array): Promise<Outcome> => {
+      const sb = await createSandbox(template === undefined ? {} : { template });
+      try {
+        await sb.writeFile('/workspace/main.cjs', text);
+        // The same files as the sandbox's own.
+        const own = `const fs = require('node:fs'); for (const f of ${JSON.stringify(Object.keys(files))}) { fs.mkdirSync('/node_modules/' + f.slice(0, -2), { recursive: true }); fs.writeFileSync('/node_modules/' + f, 'AAAAAAAA'); }`;
+        await sb.writeFile('/workspace/own.cjs', template === undefined ? own : '');
+        await sb.exec('own.cjs');
+        const r = await sb.exec('main.cjs', { args, timeoutMs: 60_000 });
+        return { exit: String(r.termination ?? r.exitCode), stdout: r.stdout, stderr: r.stderr };
+      } finally {
+        await sb.destroy();
+      }
+    };
+    const flat = await run();
+    expect([flat.exit, rowsOf(flat.stdout).size]).toEqual(['0', 320]);
+    expect(await run(smallArtifact(files, 'open-file'))).toEqual(flat);
+  });
   // Red until `t3/fs-fd-write-cp-as-node` is merged: the store's `cp` writes the file in place.
   it(
     'cp over it, which replaces the file: Node’s, or the named gap',

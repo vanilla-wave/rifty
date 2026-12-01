@@ -1,11 +1,13 @@
-// `node open-file.cjs <turns> [change,…]`: the file under an open descriptor changed in each way, at each moment:
+// `node open-file.cjs <turns> [change,…] [base]`:  the file under an open descriptor changed in each way, at each moment:
 // a read stream and a write stream just open, a read stream with a chunk delivered, a write stream with one
 // landed, and the calls by descriptor. `<moment> <change> => <what the stream got>; <the directory after>`.
+// With a `base`, every row's file is there already (a template's), the write streams' too.
 // Nothing is in flight at a change (see `lifecycle.cjs`, `drained`).
 const fs = require('node:fs');
 const path = require('node:path');
 const turns = Number(process.argv[2] ?? 0);
-const only = process.argv[3]?.split(',');
+const only = process.argv[3] ? process.argv[3].split(',') : undefined;
+const base = process.argv[4];
 const drained = () =>
   new Promise((done) => {
     let left = turns;
@@ -159,16 +161,24 @@ const MOMENTS = {
   fstat: byFd('r', (fd) => called((cb) => fs.fstat(fd, (e, v) => cb(e, v?.size)))),
   ftruncate: byFd('r+', (fd) => called((cb) => fs.ftruncate(fd, 2, cb))),
 };
-(async () => {
-  for (const [moment, run] of Object.entries(MOMENTS))
-    for (const [name, change] of Object.entries(CHANGES)) {
-      if (only !== undefined ? !only.includes(name) : name.startsWith('cp')) continue;
-      const root = `${moment} ${name}`.replaceAll(' ', '-');
-      const d = `${root}/d`;
-      fs.mkdirSync(d, { recursive: true });
-      const f = path.join(d, 'f');
-      if (!moment.startsWith('write stream')) fs.writeFileSync(f, A);
-      const got = await run(() => change(f, d), { f, seeded: f });
-      console.log(`${moment} ${name} => ${got}; ${tree(root).join(' ')}`);
-    }
-})();
+if (process.argv[2] === 'list')
+  console.log(
+    JSON.stringify(
+      Object.keys(MOMENTS).flatMap((m) => Object.keys(CHANGES).map((c) => `${m} ${c}`)),
+    ),
+  );
+else
+  (async () => {
+    for (const [moment, run] of Object.entries(MOMENTS))
+      for (const [name, change] of Object.entries(CHANGES)) {
+        if (only !== undefined ? !only.includes(name) : name.startsWith('cp') && base === undefined)
+          continue;
+        const root = `${base ?? ''}${moment} ${name}`.replaceAll(' ', '-');
+        const d = `${root}/d`;
+        fs.mkdirSync(d, { recursive: true });
+        const f = path.join(d, 'f');
+        if (base === undefined && !moment.startsWith('write stream')) fs.writeFileSync(f, A);
+        const got = await run(() => change(f, d), { f, seeded: f });
+        console.log(`${moment} ${name} => ${got}; ${tree(root).join(' ')}`);
+      }
+  })();
