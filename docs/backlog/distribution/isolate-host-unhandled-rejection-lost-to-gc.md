@@ -5,7 +5,7 @@ title: Isolate host — an unhandled rejection whose promise the GC collects bef
 created: 2026-11-19
 why: A silent false success in merged code: Node exits 1 with the rejection's report; runCode and the README embedder exit 0, stderr empty.
 user_story: As a service running model-generated code that rejects a promise and then does a few ms of allocating work, I want Node's exit 1 and the error so the model can fix it, but today runCode reports a clean exit 0.
-sources: [docs/public/compat/isolate-host.md, docs/adr/distribution/0557-run-guest-code-in-a-disposable-child-process-holding-a-rifty-v8-isolate-isolated-vm.md]
+sources: [docs/backlog/distribution/reference/isolate-host-unhandled-rejection-lost-to-gc/README.md, docs/public/compat/isolate-host.md, docs/adr/distribution/0557-run-guest-code-in-a-disposable-child-process-holding-a-rifty-v8-isolate-isolated-vm.md]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/README.md]
 ---
 
@@ -96,6 +96,7 @@ the other three in their 160-run batches. `reject-caught-then-gc` and the workar
 (the compat snippet verbatim) pin the workaround. The busy-wait rows of the original repro are not in CI: their
 outcome depends on how much the loop allocates per ms (macOS from 3 ms, Linux CI from 4–8 ms).
 
+Probe and baselines: `reference/isolate-host-unhandled-rejection-lost-to-gc/` (`lost.mjs`, README).
 2026-12-01 (unit 8c-i, PR #516; linux-x64, Node v24.16.0, isolated-vm 7.0.2; a sandbox's `exec` through the pool, so `--no-minor-gc-task` on in
 every run: the flag does not close this loss). Builds: main's guest `0c56bb4d6` (no stream core, no template layer), the core (`2dffbe263`), the core
 over the template layer (main `004c01d4a`). Not run outside `exec`; no GC was traced.

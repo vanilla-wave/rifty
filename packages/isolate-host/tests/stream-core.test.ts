@@ -361,8 +361,9 @@ const NOT_RUN = ['pipe-process-stdio-exit.case.ts'];
  * A declared isolate variant of the cases that meet a ceiling (the cases themselves, as the parity lane runs
  * them, are untouched): a rejection nobody holds is lost when the GC collects its promise before the task ends
  * (exit 0, no output; which case loses is the heap's phase, so it moves with the guest's bytes: compat
- * isolate-host.md «Unhandled rejection whose promise the GC collects before its task ends»). Here the program
- * holds the promise of its body.
+ * isolate-host.md «Unhandled rejection whose promise the GC collects before its task ends»). Such a row, red in
+ * 0.7–100 % of its runs by that phase, proves nothing, so here the program holds the promise of its body; the loss itself,
+ * on demand: `lost.mjs` beside its owner `distribution/isolate-host-unhandled-rejection-lost-to-gc`.
  */
 const held = (code: string): string =>
   code.replace(/^(\s*)\(async \(\) => \{/m, '$1globalThis.__held = (async () => {');
