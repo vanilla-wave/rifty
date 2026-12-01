@@ -52,7 +52,7 @@ this failure from another one without an exit code), owner `runtime-js/next-tick
 Dedup (2026-11-29): `distribution/no-coi-command-unhandled-rejection-exit` settles no-COI terminals
 reached by a no-listener throw, an eval fatal or `exit()` beside a live handle (realm replaced,
 `WORKER_CRASHED`); here the guest's own run ends cleanly and the crash comes from work that runs after
-it. `runtime-js/process-exiting-flag` (`process._exiting` absent) is the flag Node's rule rests on.
+it. `process._exiting`, the flag Node’s rule rests on, landed in PR #486.
 No other match in titles / `code:` / traps / declined concepts.
 
 ## Question

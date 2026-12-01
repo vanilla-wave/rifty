@@ -13,7 +13,7 @@ Command (repo root, after `pnpm --filter @riftydev/isolate-host build`):
 ## After PR #424 (one gate on the guest's run phase for every host delivery: `fire`, `rejection`)
 
 Re-measured 2026-11-29 (linux-x64, same Node; the probe on `origin/main` `7dca73539` and on the
-natural-exit fix, `backlog/distribution/isolate-host-rejection-in-exit-listener-exits-0`): every
+natural-exit fix, PR #486): every
 row as below on both, except the three marked *2026-11-29*, which the fix changed to Node's; the
 fs-callback row already read as below on `7dca73539` (an earlier PR).
 

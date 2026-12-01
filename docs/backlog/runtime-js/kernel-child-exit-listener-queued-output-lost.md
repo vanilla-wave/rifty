@@ -35,7 +35,7 @@ Neighbours: `runtime-js/kernel-child-exit-writes-data-loss` (the same work's fil
 row shows the microtask's stdout printed — here it is mostly not; a shared cause is not established), `runtime-js/node-eval-work-queued-at-exit-runs`
 (the opposite direction: work after `exit()` runs), the no-COI twins
 `distribution/no-coi-exit-microtask-dropped` and `distribution/no-coi-exit-listener-tick-crash`, and
-the isolate host, which runs this work as Node (`distribution/isolate-host-natural-exit-listener-queued-work`;
+the isolate host, which runs this work as Node (PR #486;
 corpus `exit-listener-clears-exiting-flag-natural`, `exit-listener-microtask-*-natural`). The parity
 case `process/eval-exit-lifecycle` row `exiting-flag` (in-process kernel Worker) dropped exactly this
 tick in PR #486 (commit `6b4713ee3`): with it the case passed 8 of 10 there. Compat: `docs/public/compat/process.md` row «Work an `'exit'`

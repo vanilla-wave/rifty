@@ -33,8 +33,7 @@ rejection delivery contract.
 
 Dedup 2026-11-29: no item on per-task delivery (searched «processPromiseRejections», «applyIgnored»,
 «ReportUnhandledRejection», «batch»); neighbours `runtime-js/node-eval-unhandled-rejection-timing` (when the
-fatal fires), `distribution/isolate-host-rejection-in-exit-listener-exits-0` (a rejection in an `'exit'` listener; its
-PR #486 left this order), `distribution/isolate-host-unhandled-rejection-lost-to-gc`; no §Declined concepts row.
+fatal fires), PR #486 (a rejection in an `'exit'` listener; it left this order), `distribution/isolate-host-unhandled-rejection-lost-to-gc`; no §Declined concepts row.
 
 ## Challenge
 

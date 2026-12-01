@@ -580,9 +580,8 @@ setTimeout(() => fs.writeFileSync('late', '1'), 0);`,
 });
 
 describe('declared: an exit-listener microtask after an explicit exit() (compat ⚠️)', () => {
-  // Thread #416 (backlog distribution/isolate-host-natural-exit-listener-queued-work,
-  // runtime-js/node-eval-work-queued-at-exit-runs): its output is dropped as in Node,
-  // but the microtask still runs, and the file it writes is kept.
+  // Thread #416 (backlog runtime-js/node-eval-work-queued-at-exit-runs): its output is dropped as
+  // in Node, but the microtask still runs, and the file it writes is kept.
   carrier("the output matches Node's, the file Node never writes is kept", async () => {
     const code = `const fs = require('fs');
 process.on('exit', () => { queueMicrotask(() => { fs.writeFileSync('late', '1'); console.log('micro') }); console.log('listener') });

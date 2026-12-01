@@ -30,7 +30,7 @@ code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/ipc/
 - R5 — `process.exit()` in a tick: nothing more runs (no later tick, promise or timer) but
   `'exit'` listeners.
 - R6 — `nextTick` while `process._exiting` (inside an `'exit'` listener) queues nothing (rifty has
-  no `_exiting`: `runtime-js/process-exiting-flag`).
+  no `_exiting` then; since PR #486 as Node).
 
 ### rifty today
 

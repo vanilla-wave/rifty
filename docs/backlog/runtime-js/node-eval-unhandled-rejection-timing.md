@@ -16,7 +16,7 @@ Node v24.16.0, `node -e "const p = Promise.reject(new Error('x')); setTimeout(()
 (or `setImmediate`) → stdout empty, `[eval]` diagnostic, status 1 (at 10 ms both agree). rifty (isolate host, ADR-0557;
 the eval drain lifecycle is shared with the browser `node -e` path) prints
 `late-caught` before the same diagnostic and status 1. Separately (fixed in the isolate host 2026-11-29 — Node's status and diagnostic, the
-listener's microtasks run: `distribution/isolate-host-rejection-in-exit-listener-exits-0`; the browser hosts unchecked)
+listener's microtasks run: PR #486; the browser hosts unchecked)
 `node -e "process.on('exit', () => { Promise.reject(new Error('x')) })"` →
 Node status 1 with a diagnostic; rifty status 0, nothing printed (found by the
 isolate-host Final+GREEN review); microtasks queued inside an `'exit'` listener
