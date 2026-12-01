@@ -38,7 +38,9 @@ garbage; now the state is no string and it waits. One candidate was run (a line'
 kept): 3 of 8 and 8 of 8 rounds lost, head beside it 7 of 8 and 8 of 8: it does not remove the loss. Nothing else was tried.
 
 Observed: a call that exited 0 ends `memory`, and calls beside it run twice (no host function: a rerun repeats no outside effect).
-Whether that is acceptable was not asked of the user (PR #504's manager declared it); compat row «A worker lost with no culprit known» is the public text.
+Whether that is acceptable: the user's to answer (PR #504's manager declared it; the manager asks, 2026-12-01). Compat row «A worker lost with no culprit known» is the public text.
+
+**User's answer (verbatim, with what it answered to): none recorded yet.**
 
 Related: `distribution/isolate-host-sandbox-state-past-worker-string-limit` (`args` still inside one line).
 
