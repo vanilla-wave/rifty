@@ -8,13 +8,17 @@
 //   the other modules read (closure by name; `E()` registrations by error code), each unedited and
 //   in upstream order, under a narrowed `const { … } = primordials;` header, the `PRELUDE`
 //   requires (narrowed upstream requires) and a `module.exports = { … }` of the names read;
-// - every other id: `bind(id)`/`internalBinding(id)`, the bindings (`streams/node/bindings.ts`).
+// - every other id: `bind(id)`/`internalBinding(id)`, the bindings (`streams/node/bindings.ts`);
+// - `primordials`: io's one object, imported by the output itself (no parameter: nothing else can be
+//   handed in); Node's builtin loader (`loaderSource`, shared with `events`).
 // Checked: sha256 per file; the bound ids and members, the internalBinding ids, the `process`
-// members and host globals read (`EXPECTED`) — a new upstream input is drift, not a silent gap.
+// members and host globals read (`EXPECTED`) — a new upstream input is drift, not a silent gap; what
+// a dropped top-level statement runs when Node evaluates the file (`DROPPED`) — a new form refuses.
 // The text is committed as built, not minified (see `generate`); `buildNodeStreams` returns its
 // modules for the verbatim test.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { loaderSource } from './node-module-set.mjs';
 import { NODE, cliMode, emit, nodeLicensePart, vendorReader } from './node-sources.mjs';
 
 // acorn: runtime-js's own dependency, not a root one (a root `node_modules/acorn` changes the
@@ -157,6 +161,86 @@ const EXPECTED = {
   // The `process` the bindings pass (`processBinding`, bindings.ts).
   processMembers: ['emitWarning', 'nextTick', 'noDeprecation', 'platform', 'stderr', 'stdout'],
 };
+/** The module that exports io's one primordials object, from the generated file. */
+export const PRIMORDIALS_FROM = '../../../primordials/node-primordials.ts';
+/**
+ * Every form a statement of a selected file that the selection drops runs when Node evaluates the
+ * file (`evaluated`), read at the pin: none of them changes a binding the selection keeps. Another
+ * one — a call of a local function, an IIFE, a tagged template, a destructuring assignment, a
+ * statement kind — may, through any closure: it refuses by name.
+ */
+export const DROPPED = {
+  'internal/errors': [
+    'assign module.exports',
+    'call E',
+    'call Symbol',
+    'call hideStackFrames',
+    'call internalBinding',
+    'new SafeWeakMap',
+  ],
+  'internal/validators': [
+    'assign module.exports',
+    'call hideStackFrames',
+    'call internalBinding',
+    'call require',
+  ],
+  'internal/util': [
+    'ForStatement',
+    'assign encodingsMap[encodings[i]]',
+    'assign kEnumerableProperty.enumerable',
+    'assign module.exports',
+    'call ObjectFreeze',
+    'call Symbol',
+    'call SymbolFor',
+    'call internalBinding',
+    'call require',
+    'new SafeSet',
+    'new SafeWeakMap',
+    'update i',
+  ],
+  'internal/fs/utils': [
+    'ForOfStatement',
+    'assign BigIntStats.prototype._checkModeProperty',
+    'assign DirentFromStats.prototype[name]',
+    'assign Stats.prototype._checkModeProperty',
+    'assign StatsBase.prototype.isBlockDevice',
+    'assign StatsBase.prototype.isCharacterDevice',
+    'assign StatsBase.prototype.isDirectory',
+    'assign StatsBase.prototype.isFIFO',
+    'assign StatsBase.prototype.isFile',
+    'assign StatsBase.prototype.isSocket',
+    'assign StatsBase.prototype.isSymbolicLink',
+    'assign module.exports',
+    'call Buffer.from',
+    'call MathMin',
+    'call ObjectDefineProperties',
+    'call ObjectSetPrototypeOf',
+    'call ReflectOwnKeys',
+    'call Symbol',
+    'call deprecate',
+    'call hideStackFrames',
+    'call internalBinding',
+    'call require',
+  ],
+  'internal/url': [
+    'assign getURLSearchParamsList',
+    'assign module.exports',
+    'assign paramHexTable[0x20]',
+    'assign setURLSearchParams',
+    'assign setURLSearchParamsContext',
+    'assign setURLSearchParamsModified',
+    'call ObjectDefineProperties',
+    'call ObjectSetPrototypeOf',
+    'call Symbol',
+    'call hexTable.slice',
+    'call internalBinding',
+    'call require',
+    'delete URLSearchParamsIterator.prototype.constructor',
+    'new Int8Array',
+    'new SafeSet',
+    'new URLContext',
+  ],
+};
 const WRAPPER = new Set([
   'exports',
   'require',
@@ -292,6 +376,35 @@ function finishes(st) {
   return rootName(target) ?? null;
 }
 
+/**
+ * What a top-level statement runs when it is evaluated (not inside a function it defines): each call,
+ * `new`, tagged template, assignment, update and `delete` by its callee or target; a statement that is
+ * no declaration, directive or expression by its kind; an expression that runs none of these by its type.
+ */
+export function evaluated(st, text) {
+  const src = (n) => text.slice(n.start, n.end);
+  // `x`, `x.y`, `this.#z`: by name; a computed callee or target by its node type.
+  const name = (n) => (/^[\w$.#]+$/.test(src(n)) ? src(n) : rootName(n) ? src(n) : `(${n.type})`);
+  const forms = new Set();
+  walk.fullAncestor(st, (n, _s, anc) => {
+    if (anc.some((a) => a !== n && isFn(a))) return;
+    if (n.type === 'CallExpression' || n.type === 'ImportExpression')
+      forms.add(`call ${name(n.callee ?? n)}`);
+    if (n.type === 'NewExpression') forms.add(`new ${name(n.callee)}`);
+    if (n.type === 'TaggedTemplateExpression') forms.add(`tag ${name(n.tag)}`);
+    if (n.type === 'AssignmentExpression') forms.add(`assign ${name(n.left)}`);
+    if (n.type === 'UpdateExpression') forms.add(`update ${name(n.argument)}`);
+    if (n.type === 'UnaryExpression' && n.operator === 'delete')
+      forms.add(`delete ${name(n.argument)}`);
+    if (/^(?:Yield|Await)Expression$/.test(n.type)) forms.add(n.type);
+  });
+  if (st.type === 'ExpressionStatement') {
+    if (st.directive === undefined && forms.size === 0)
+      forms.add(`expression ${st.expression.type}`);
+  } else if (!/Declaration$/.test(st.type)) forms.add(st.type);
+  return [...forms];
+}
+
 /** Top-level statements of a file by declared name; E('CODE', …) registrations by code. */
 function index(text) {
   const byName = new Map();
@@ -391,6 +504,7 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
 
   // 2. Selected modules, to a fixpoint (a selection can read another selected module).
   const selected = new Map();
+  const dropped = new Map(); // selected id → forms its dropped statements run
   const texts = new Map();
   for (const id of Object.keys(PRELUDE)) texts.set(id, await read(id));
   for (let changed = true; changed; ) {
@@ -459,16 +573,28 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
       // Upstream order: each kept statement unedited, where it stands.
       const parts = [];
       const usedPrims = new Set();
+      const forms = new Set();
       for (const st of parse(text).body) {
         const isE = st.type === 'ExpressionStatement' && st.expression.callee?.name === 'E';
         const keep = isE
           ? codes.has(st.expression.arguments[0].value)
           : others.some((o) => o.taken && o.st.start === st.start) ||
             [...take].some((n) => byName.get(n).st.start === st.start);
+        if (!keep) {
+          const known = new Set(DROPPED[id]);
+          for (const form of evaluated(st, text)) {
+            if (!known.has(form))
+              throw new Error(
+                `node-streams: ${id}: a dropped top-level ${st.type} runs «${form}»: ${text.slice(st.start, st.end).slice(0, 80)}; re-probe ADR-0575`,
+              );
+            forms.add(form);
+          }
+        }
         if (!keep || (header && st.start === header.st.start)) continue;
         parts.push(text.slice(st.start, st.end));
         for (const f of freeNames(st)) if (primNames.has(f)) usedPrims.add(f);
       }
+      dropped.set(id, [...forms].sort());
       const missing = exportNames.filter((n) => !take.has(n));
       if (missing.length)
         throw new Error(`node-streams: ${id} has no top-level ${missing.join(', ')}`);
@@ -536,38 +662,13 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
         `node-streams anchor drift: ${key} ${JSON.stringify(checked[key])}; re-probe ADR-0575`,
       );
 
-  // 4. Node's builtin loader: cache before run (a cycle sees partial exports), plain call
-  //    (`this` undefined, as BuiltinModule.compileForInternalLoader), no intrinsic read at call time.
   const modules = [
     ...[...whole].map(([id, text]) => ({ id, kind: 'whole', text })),
     ...[...selected].map(([id, text]) => ({ id, kind: 'selected', text })),
   ].sort((a, b) => (a.id < b.id ? -1 : 1));
   const primordials = [...primordialNames].sort();
-  const src = `export const PRIMORDIALS = ${JSON.stringify(primordials)};
-export const BINDINGS = ${JSON.stringify(Object.keys(found.bindings))};
-export const INTERNAL_BINDINGS = ${JSON.stringify(found.internalBindings)};
-export const PROCESS_MEMBERS = ${JSON.stringify(checked.processMembers)};
-// Declarations only: a bundle that never creates the core drops all of it (trap io-treeshake-side-effect).
-export default function createNodeStreamCore(primordials, internalBinding, bind, process) {
-  for (let i = 0; i < PRIMORDIALS.length; i++)
-    if (primordials[PRIMORDIALS[i]] === undefined) throw new TypeError('node-streams: no primordial ' + PRIMORDIALS[i]);
-  const defs = {
-    __proto__: null,
-${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, require, module, process, internalBinding, primordials) {\n${text}\n}`).join(',\n')}
-  };
-  const cache = { __proto__: null };
-  function load(id) {
-    const cached = cache[id];
-    if (cached !== undefined) return cached.exports;
-    const def = defs[id];
-    if (def === undefined) return bind(id);
-    const module = { exports: {} };
-    cache[id] = module;
-    def(module.exports, load, module, process, internalBinding, primordials);
-    return module.exports;
-  }
-  return load;
-}
+  // Declarations only: a bundle that never creates the core drops all of it (trap io-treeshake-side-effect).
+  const src = `${loaderSource('node-streams', 'createNodeStreamCore', { modules, found, primordials }, {}, PRIMORDIALS_FROM)}export const PROCESS_MEMBERS = ${JSON.stringify(checked.processMembers)};
 `;
   const license = await vendored('LICENSE');
   return {
@@ -576,6 +677,7 @@ ${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, requi
     sha: digest(),
     sources,
     report: { ...found, primordials },
+    dropped: Object.fromEntries(dropped),
     license: `${nodeLicensePart(license).trimEnd()}\n`,
   };
 }

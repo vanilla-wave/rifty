@@ -33,9 +33,7 @@ const load = (p: string) => import(pathToFileURL(join(repo, p)).href);
 const rt = await load('packages/runtime-js/src/builtins/index.ts');
 rt.ensureRuntimeJsBuiltinsRegistered();
 const { NodeProcess } = await load('packages/runtime-js/src/builtins/process.ts');
-const { loadBuiltin, readBuiltinUncached, registerBuiltin } = await load(
-  'packages/io/src/builtin-registry.ts',
-);
+const { loadBuiltin, readBuiltinUncached } = await load('packages/io/src/builtin-registry.ts');
 const { NotImplementedError } = (await load('packages/io/src/errors.ts')) as {
   NotImplementedError: new (feature: string) => Error & { readonly feature: string };
 };
@@ -64,11 +62,50 @@ const real = await (bindingsAt < 0
   ? load('packages/io/src/streams/node/bindings.ts')
   : import(pathToFileURL(process.argv[bindingsAt + 1] as string).href));
 for (const [n, d] of installed) if (d) defineProperty(globalThis, n, d);
+/** The message `coreBindings()` throws while `name` is absent from the realm (N6, review round 5). */
+const withoutGlobal = (name: string): string => {
+  const d = getOwnPropertyDescriptor(globalThis, name) as PropertyDescriptor;
+  deleteProperty(globalThis, name);
+  try {
+    real.coreBindings();
+    return 'created';
+  } catch (e) {
+    return (e as Error).message;
+  } finally {
+    defineProperty(globalThis, name, d);
+  }
+};
+/** As `withoutGlobal`, of a member of a rifty module the bindings re-bind. */
+const withoutMember = (id: string, key: string): string => {
+  const mod = loadBuiltin(id) as object;
+  const d = getOwnPropertyDescriptor(mod, key) as PropertyDescriptor;
+  deleteProperty(mod, key);
+  try {
+    real.coreBindings();
+    return 'created';
+  } catch (e) {
+    return (e as Error).message;
+  } finally {
+    defineProperty(mod, key, d);
+  }
+};
+const absentMembers = ['util.inspect', 'util.format', 'util.debuglog', 'util/types.isPromise'].map(
+  (m) => [m, withoutMember(...(m.split('.') as [string, string]))] as const,
+);
+const absences = (real.HOST_GLOBALS as readonly string[]).map(
+  (n) => [n, withoutGlobal(n)] as const,
+);
 // This io copy's one primordials object: what the bindings hand the core.
 const { primordials: GENERATED } = await load('packages/io/src/primordials/node-primordials.ts');
-const { BINDINGS, INTERNAL_BINDINGS, PROCESS_MEMBERS } = (await load(
-  'packages/io/src/streams/node/generated/node-streams.js',
-)) as Record<'BINDINGS' | 'INTERNAL_BINDINGS' | 'PROCESS_MEMBERS', readonly string[]>;
+const {
+  BINDINGS,
+  INTERNAL_BINDINGS,
+  PROCESS_MEMBERS,
+  default: createNodeStreamCore,
+} = (await load('packages/io/src/streams/node/generated/node-streams.js')) as Record<
+  'BINDINGS' | 'INTERNAL_BINDINGS' | 'PROCESS_MEMBERS',
+  readonly string[]
+> & { default: (...a: unknown[]) => (id: string) => unknown };
 const require = createRequire(import.meta.url);
 const emitWarning = process.emitWarning;
 process.emitWarning = () => {};
@@ -475,7 +512,7 @@ export const PROBES: Readonly<Record<string, Probe>> = {
   'internalBinding(uv).getErrorMap': { gap: ['call', 'uv.getErrorMap'] },
 };
 /**
- * Declared: Node's C++ `IsPromise`/`IsNativeError` read internal slots no JS check can; the binding
+ * Declared, each with why. Node's C++ `IsPromise`/`IsNativeError` read internal slots no JS check can; the binding
  * is rifty's `util/types` brand test, which a forged `Symbol.toStringTag` (`isPromise`) or an
  * `Object.create(Error.prototype)` (`isNativeError`) passes. The core reads `isPromise` only in
  * `promisify`'s DEP0174 test and `isNativeError` nowhere (its selection of `internal/util`).
@@ -483,11 +520,12 @@ export const PROBES: Readonly<Record<string, Probe>> = {
 const DECLARED = new Set([
   'internalBinding(types).isPromise call 2: rifty returned boolean true / Node returned boolean false',
   'internalBinding(types).isNativeError call 1: rifty returned boolean true / Node returned boolean false',
+  // TODO(backlog: runtime-js/stream-core-and-events-two-internal-errors)
+  'internal/errors AbortError of events.once and of addAbortSignal: rifty two classes / Node one class',
 ]);
 
 // --- the bindings under probe (one mutant applied, for mutate-bindings.mts) --------------------
 interface Bindings {
-  readonly primordials: Mod;
   readonly internalBinding: (id: string) => unknown;
   readonly bind: (id: string) => unknown;
 }
@@ -501,7 +539,7 @@ if (mode === '--list') {
 let api: Bindings = real.coreBindings();
 if (mode === '--mutant') {
   const { applyMutant } = await import('./mutate-bindings.mts');
-  api = applyMutant(api, entries(), process.argv[3] ?? '', { loadBuiltin, readBuiltinUncached });
+  api = applyMutant(api, entries(), process.argv[3] ?? '', { loadBuiltin });
 }
 
 // --- probes ----------------------------------------------------------------------------------
@@ -509,16 +547,24 @@ const out: string[] = [];
 const differ = (key: string, field: string, x: string, y: string) => {
   if (x !== y) out.push(`${key} ${field}: rifty ${x} / Node ${y}`);
 };
-// The core gets the object the generated module built (its keys: the io test) …
-if (api.primordials !== GENERATED) out.push('primordials: not the generated module’s object');
+for (const [n, message] of [...absences, ...absentMembers])
+  differ(
+    `without ${n}`,
+    'core bindings',
+    message,
+    `node-streams: this realm has no ${n} when the core is created`,
+  );
+/** A core as a host creates it (8c-i): over the realm's bindings (no mutant's) and its process. */
+const coreOver = (proc: unknown) => {
+  const b = real.coreBindings();
+  return createNodeStreamCore(b.internalBinding, b.bind, proc);
+};
+const riftyProcess = readBuiltinUncached('process') as Mod;
+const core = coreOver(riftyProcess);
 {
-  // … and its modules hold it: a Readable piped twice keeps its writers in a SafeSet of it.
-  const { Readable, Writable } = real.nodeStreamModule('stream') as Record<
-    string,
-    new (
-      o: object,
-    ) => Mod
-  >;
+  // The core's modules hold io's one primordials object (no parameter carries another; its keys: the io
+  // test): a Readable piped twice keeps its writers in a SafeSet of it.
+  const { Readable, Writable } = core('stream') as Record<string, new (o: object) => Mod>;
   const r = new (Readable as new (o: object) => Mod & { pipe: F })({ read() {} });
   const sink = () =>
     new (Writable as new (o: object) => Mod)({ write: (_c: unknown, _e: unknown, cb: F) => cb() });
@@ -527,6 +573,7 @@ if (api.primordials !== GENERATED) out.push('primordials: not the generated modu
   const set = (r._readableState as Mod).awaitDrainWriters as object;
   if (getPrototypeOf(set) !== (GENERATED.SafeSet as { prototype: object }).prototype)
     out.push('primordials: the core’s modules hold another object (SafeSet)');
+  if (createNodeStreamCore.length !== 3) out.push('primordials: the core takes another parameter');
 }
 {
   // The host's classes, installed after the bindings evaluated, reach the core (S3's repro).
@@ -546,7 +593,7 @@ if (api.primordials !== GENERATED) out.push('primordials: not the generated modu
   differ(
     'host installed after load',
     'Readable.from([1]).map(x => x).toArray()',
-    await run(real.nodeStreamModule('stream') as Mod),
+    await run(core('stream') as Mod),
     await run(require('node:stream')),
   );
 }
@@ -745,12 +792,10 @@ for (const [key, v] of ours) {
     out.push(`${key}: probe threw ${show(e)}`);
   }
 }
-// `process`: each process its own core, created over that process object (two real rifty processes
-// in this realm; Node's one process and its own stream core the oracle).
+// `process` is no binding: a core is created over a process object (two real rifty processes in this
+// realm, each its own core; Node's one process and its own stream core the oracle).
 {
-  const procs = [readBuiltinUncached('process') as Mod, new NodeProcess() as Mod];
-  const activate = (i: number) =>
-    i === 0 ? rt.refreshRuntimeJsProcessBuiltin() : registerBuiltin('process', () => procs[i]);
+  const procs = [riftyProcess, new NodeProcess() as Mod];
   // A guest's recorder on `nextTick`; `destroy()` reaches it by the core's `process.nextTick(…)`.
   const receiverOf = (stream: Mod, proc: Mod) => {
     const seen: string[] = [];
@@ -773,25 +818,40 @@ for (const [key, v] of ours) {
     return seen.join() || 'none';
   };
   const node1 = receiverOf(require('node:stream'), process as unknown as Mod);
-  const first: unknown[] = [];
-  for (let i = 0; i < procs.length; i++) {
-    activate(i);
-    const stream = real.nodeStreamModule('stream') as Mod;
-    first[i] = stream;
+  const cores = [core, coreOver(procs[1])];
+  for (let i = 0; i < procs.length; i++)
     differ(
       `process #${i + 1}`,
       "core's nextTick receiver",
-      receiverOf(stream, procs[i] as Mod),
+      receiverOf((cores[i] as typeof core)('stream') as Mod, procs[i] as Mod),
       node1,
     );
-  }
-  activate(0);
-  const again = real.nodeStreamModule('stream');
-  const cores = `${first[1] === first[0] ? 'shared' : 'one each'}, back on #1: ${again === first[0] ? 'its own' : 'another'}`;
-  differ('process', 'cores', cores, 'one each, back on #1: its own');
   // The generated list of members the core reads: each is the real process's as it is Node's.
   for (const m of PROCESS_MEMBERS)
     differ(`process.${m}`, 'present', String(m in (procs[1] as Mod)), String(m in process));
+}
+// One `internal/errors` per process in Node; the core and io's generated `events` each select their own.
+{
+  const abortErrorOf = async (stream: Mod, events: Mod) => {
+    const signal = () => AbortSignal.abort();
+    const once = await (events.once as (...a: unknown[]) => Promise<unknown>)(
+      new (events.EventEmitter as new () => object)(),
+      'x',
+      { signal: signal() },
+    ).catch((e: unknown) => e);
+    const r = new (stream.Readable as new (o: object) => { on: F })({ read() {} });
+    const added = await new Promise((done) => {
+      r.on('error', done);
+      (stream.addAbortSignal as F)(signal(), r);
+    });
+    return `${(once as Error).constructor === (added as Error).constructor ? 'one class' : 'two classes'}`;
+  };
+  differ(
+    'internal/errors',
+    'AbortError of events.once and of addAbortSignal',
+    await abortErrorOf(core('stream') as Mod, loadBuiltin('events') as Mod),
+    await abortErrorOf(require('node:stream'), require('node:events')),
+  );
 }
 for (const line of DECLARED) if (!out.includes(line)) out.push(`declared, not observed: ${line}`);
 process.stdout.write(JSON.stringify(out.filter((line) => !DECLARED.has(line))));

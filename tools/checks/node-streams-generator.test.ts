@@ -12,8 +12,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  DROPPED,
   PINS,
   PRELUDE,
+  PRIMORDIALS_FROM,
   VENDOR,
   acorn,
   buildNodeStreams,
@@ -256,6 +258,66 @@ describe('node-streams generator', () => {
     ).rejects.toThrow(
       /node-streams: internal\/fs\/utils: unhandled top-level ExpressionStatement reads taken Stats/,
     );
+  });
+
+  it("the output imports io's one primordials itself, and takes none as a parameter", async () => {
+    const { src } = await buildNodeStreams();
+    const imports = [...src.matchAll(/^import .*$/gm)].map(([line]) => line);
+    expect(imports).toEqual([
+      `import { primordials as setPrimordials } from '${PRIMORDIALS_FROM}';`,
+    ]);
+    expect(src).toContain(
+      'export default function createNodeStreamCore(setInternalBinding, bind, setProcess) {',
+    );
+    expect(readFileSync(join(OUT, PRIMORDIALS_FROM), 'utf8')).toContain('export const primordials');
+  });
+
+  it('what a dropped top-level statement runs is the pinned list, exactly', async () => {
+    const { dropped } = await buildNodeStreams();
+    expect(dropped).toEqual(DROPPED);
+  });
+
+  // Each may change a binding the selection keeps through a closure the slicer does not follow: a
+  // helper below changes `Stats` (kept), named by no identifier the statement itself reads.
+  const CLOSURE =
+    'const held = { Stats, sink: {} }; function change() { held.Stats.prototype.isFile = () => true; return {}; }';
+  it.each([
+    ['an IIFE', '(function () { change(); })();', 'call (FunctionExpression)'],
+    ['an arrow IIFE', '(() => change())();', 'call (ArrowFunctionExpression)'],
+    ['a call without arguments', 'change();', 'call change'],
+    ['a method call', 'held.setup();', 'call held.setup'],
+    ['a tagged template', 'change``;', 'tag change'],
+    ['a destructuring assignment', '({ a: held.sink.a } = held);', 'assign (ObjectPattern)'],
+    ['a constructor call', 'new change();', 'new change'],
+    ['a call in a declaration', 'const unrelated = change();', 'call change'],
+    ['a call in a default of a declaration', 'const { z = change() } = {};', 'call change'],
+    ['a call in a static block', 'class Unrelated { static { change(); } }', 'call change'],
+    ['an assignment to another binding', 'held.sink.x = change();', 'assign held.sink.x'],
+    ['an `if`', 'if (held) { held.sink.y = 1; }', 'assign held.sink.y'],
+    ['a block', '{ held; }', 'BlockStatement'],
+    ['a bare read', 'held.Stats;', 'expression MemberExpression'],
+  ])('a dropped top-level statement of an unknown form refuses: %s', async (_, line, form) => {
+    const dir = vendorWith(
+      'lib/internal/fs/streams.js',
+      (t) => `${t}\nrequire('internal/fs/utils').Stats;\n`,
+    );
+    const utils = 'lib/internal/fs/utils.js';
+    const text = `${readFileSync(join(dir, utils), 'utf8')}\n${CLOSURE}\n${line}\n`;
+    writeFileSync(join(dir, utils), text);
+    const { createHash } = await import('node:crypto');
+    const pin = (path: string) =>
+      createHash('sha256')
+        .update(readFileSync(join(dir, path), 'utf8'))
+        .digest('hex');
+    const built = buildNodeStreams(dir, {
+      ...PINS,
+      'lib/internal/fs/streams.js': pin('lib/internal/fs/streams.js'),
+      [utils]: pin(utils),
+    });
+    await expect(built).rejects.toThrow(
+      /node-streams: internal\/fs\/utils: a dropped top-level \w+ runs «/,
+    );
+    await expect(built).rejects.toThrow(`«${form}»`);
   });
 
   it('a new `process` member read is drift', async () => {

@@ -97,7 +97,7 @@ Core, four PRs (ADR-0575 §7 and its corrections of 2026-11-30 and 2026-12-01):
   - `internal/events/abort_listener` whole (variant A); AL decides the variant;
   - not wired: `check:arch` «no product importer» and 0 B on every bundle artifact;
   - a CI differential «Node's bindings = rifty's» over the rows `results/ownership.txt` gives to the
-    core. Rows of later owners stay pinned on their window's outcome (S7 open, see the unit). `zlib-diff`
+    core. Rows of later owners stay pinned on their window's outcome (S7 closed 2026-11-26, the unit's Acceptance 4). `zlib-diff`
     is not part of 8a: it is zlib unit 3's entry criterion, measured there after 8c.
 - **8b** ~~stream-core-consumer-guard-rows~~ **done** (PR #496; item file deleted; its rows' documentation, inventory and mutation
   table: `docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md`): regression rows

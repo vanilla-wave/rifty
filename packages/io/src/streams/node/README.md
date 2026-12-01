@@ -4,8 +4,10 @@
 `lib/internal/fs/streams.js`, `internal/{assert,events/abort_listener,webstreams/adapters}` whole, and
 the statements of `internal/{errors,validators,util,fs/utils,url}` the others read; generator only
 (`tools/publishing/generate-node-streams.mjs`, vendored text `tools/publishing/node-streams/vendor/`,
-`pnpm check:node-streams-drift`). `bindings.ts`: what that code reads outside itself — primordials,
-`internalBinding`, the `require` ids it does not carry, `process` — each as Node's binding does.
+`pnpm check:node-streams-drift`). `bindings.ts`: what that code reads outside itself —
+`internalBinding`, the `require` ids it does not carry — each as Node's binding does; its primordials are
+its own import of io's one object. A host creates a core per process:
+`createNodeStreamCore(b.internalBinding, b.bind, process)`, `b = coreBindings()`.
 `zlib-constants.ts`: `internalBinding('constants').zlib`'s data.
 
 Belongs: the generated core and its bindings. Not: wiring into `@riftydev/io`/`node:stream`/`fs`

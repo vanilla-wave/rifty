@@ -31,7 +31,7 @@ line wrong by measurement; a line that cannot hold is reported to the manager, n
   - `packages/isolate-guest/scripts/build-guest.mjs` is a bare esbuild call — no alias, plugin or
     define; `packages/io/src/index.ts` imports `./streams/index.ts` for every host;
   - `packages/runtime-js/src/builtins/zlib.ts` evaluates `class Gzip extends Transform` at load
-    (through `builtins/index.ts`), while #471 creates its core lazily (`nodeStreamModule()`), from host
+    (through `builtins/index.ts`), while #471's core is created by the host (`createNodeStreamCore(b.internalBinding, b.bind, process)`, `b = coreBindings()`), from host
     bindings captured after `setUp()` and before guest code: the class is not there when `Gzip` needs it;
   - `stream/promises` is registered from `streamModule` in `builtins/index.ts`: a second wired point;
   - `check:arch`'s rule for `io/src/streams/node/` names «unit 8c» as what removes it.
@@ -64,7 +64,10 @@ To compile into acceptance:
   `EventTarget`/`AbortController`/`AbortSignal` in `setUp()` (`isolate-guest/src/guest/entry.ts:441`, `installBlobGlobals` `:474`), after the bundle's module code: so the core is created after `setUp()` and before guest
   code (review round 4 of PR #471 measured the wrong order, host capture at load: `Readable.from([1]).map(x => x).toArray()` →
   `Cannot read properties of undefined (reading 'any')`, `globalThis.Blob` `undefined` in the capture);
-  a guest's `util.inspect = …`/`globalThis.Blob = …` before its first `require('stream')` reaches nothing;
+  a guest's `util.inspect = …`/`globalThis.Blob = …` before its first `require('stream')` reaches nothing.
+  `coreBindings()` throws by name for a host global or rifty member the realm lacks then
+  (`node-streams: this realm has no AbortController when the core is created`) and captures nothing from
+  that call; the primordials are the generated file's own import, no parameter;
 - the primordials' key set in the isolate realm: compared with a fresh run of Node's file there (the
   built object has one key Node's own lacks, `ErrorPrepareStackTrace`: every rifty realm has that slot
   before guest code, PR #487); 8a's comparison with Node's own object is in-process only;
