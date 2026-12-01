@@ -1,7 +1,8 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
- * hand-written streams, in this bundle alone. One realm, one core. Four modules, by exact path; a
- * path the build did not reach or an anchor it did not find exactly once fails the build.
+ * hand-written streams and runtime-js's hand-written fs streams (§3, unit 9-i), in this bundle alone.
+ * One realm, one core. Six modules, by exact path; a path the build did not reach or an anchor it did
+ * not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,10 @@ const IO_STREAMS = `${ROOT}packages/io/src/streams/index.ts`;
 const CORE = `${ROOT}packages/io/src/streams/node/generated/node-streams.js`;
 const STREAM = `${ROOT}packages/runtime-js/src/builtins/stream.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
+const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
+const FS_STREAMS = `${ROOT}packages/runtime-js/src/builtins/fs-streams.ts`;
+const GUEST_FS_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-fs-streams.ts`;
+const OPEN_FILE = `${ROOT}packages/isolate-guest/src/guest/open-file.ts`;
 const GUEST_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-streams.ts`;
 
 const MARK = '__RIFTY_NODE_STREAM_CORE__';
@@ -34,7 +39,26 @@ function cut(text, anchor, where) {
 export const withoutAssembly = (text) =>
   cut(text, ASSEMBLY, STREAM).join('export { Stream as default };\n');
 
+/** Where `fs.ts` makes a descriptor's record, and the one point every call by descriptor passes. */
+const OPENED = '  fdTable.set(fd, {\n    path: resolvePath(p),\n';
+const LOOKED_UP =
+  "  if (!record) throw fsError('EBADF', undefined, syscall);\n  return record;\n}\n";
+
+/** The record knows its file, not only its path (`open-file.ts`). */
+export const withOpenedFile = (text) =>
+  [
+    [OPENED, '  fdTable.set(fd, {\n    ino: inodeOf(resolvePath(p)),\n    path: resolvePath(p),\n'],
+    [
+      LOOKED_UP,
+      LOOKED_UP.replace('  return record;', '  assertOpenedFile(record);\n  return record;'),
+    ],
+  ].reduce(
+    (edited, [anchor, replacement]) => cut(edited, anchor, FS).join(replacement),
+    `${text}import { assertOpenedFile, inodeOf } from '${OPEN_FILE}';\n`,
+  );
+
 const LOADS = {
+  [FS]: (text) => ({ contents: withOpenedFile(text), loader: 'ts' }),
   [STREAM]: (text) => ({ contents: withoutAssembly(text), loader: 'ts' }),
   // Its `class Gzip extends Transform` evaluates at load. The guest registers its own `zlib`
   // (`ceiling-zlib.ts`) before guest code, and this module's only importer registers it.
@@ -53,6 +77,11 @@ export const nodeStreamCore = {
       reached.add(IO_STREAMS);
       return { path: GUEST_STREAMS };
     });
+    build.onResolve({ filter: /^\.\/fs-streams\.ts$/ }, ({ importer }) => {
+      if (importer !== FS) return undefined;
+      reached.add(FS_STREAMS);
+      return { path: GUEST_FS_STREAMS };
+    });
     build.onLoad({ filter: /\.[jt]s$/ }, ({ path }) => {
       const load = LOADS[path];
       if (load === undefined) return undefined;
@@ -60,7 +89,9 @@ export const nodeStreamCore = {
       return load(readFileSync(path, 'utf8'));
     });
     build.onEnd(({ errors }) => {
-      const missed = [IO_STREAMS, ...Object.keys(LOADS)].filter((path) => !reached.has(path));
+      const missed = [IO_STREAMS, FS_STREAMS, ...Object.keys(LOADS)].filter(
+        (path) => !reached.has(path),
+      );
       if (errors.length === 0 && missed.length > 0)
         throw new Error(`guest bundle: stream core selection did not meet ${missed}`);
     });

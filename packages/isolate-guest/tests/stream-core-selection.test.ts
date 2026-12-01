@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import {
   coreExpression,
   nodeStreamCore,
+  withOpenedFile,
   withStreamCore,
   withoutAssembly,
 } from '../scripts/node-stream-core.mjs';
@@ -88,8 +89,16 @@ describe('the bundle', () => {
       'packages/io/src/streams/node/index.ts',
       'packages/io/src/streams/node/zlib-constants.ts',
     ]);
+    // Nor of rifty's fs streams (unit 9-i).
+    expect(
+      (inputs['dist/guest.js'] ?? []).filter((f) =>
+        /\/(?:fs-streams|fs-stream-flags)\.ts$/.test(f),
+      ),
+    ).toEqual([]);
     // A binding of each, by a name no minifier runs over.
     for (const name of [
+      'ChunkDecoder',
+      'class FileWriteStream',
       'publishedConstructor',
       'makeCallableStreamConstructor',
       'flowsAtExit',
@@ -200,6 +209,64 @@ describe('a replacement that is not met fails the build', () => {
     const mark = '__RIFTY_NODE_STREAM_CORE__';
     expect(() => withStreamCore(`${mark};${mark}`)).toThrow(/found 2 times/);
   });
+  it('fs.ts’s two places of a descriptor: none, or two; the text it puts there', () => {
+    const fs = read('runtime-js/src/builtins/fs.ts');
+    const lines = fs.split('\n');
+    const edited = withOpenedFile(fs).split('\n');
+    const path = JSON.stringify(join(PACKAGES, 'isolate-guest/src/guest/open-file.ts')).slice(
+      1,
+      -1,
+    );
+    // The whole edit: three lines more, none less.
+    const added: string[] = [];
+    let at = 0;
+    for (const line of edited) {
+      if (line === lines[at]) at++;
+      else added.push(line);
+    }
+    expect([at, added]).toEqual([
+      lines.length,
+      [
+        '  assertOpenedFile(record);',
+        '    ino: inodeOf(resolvePath(p)),',
+        `import { assertOpenedFile, inodeOf } from '${path}';`,
+      ],
+    ]);
+    const twice = (anchor: string): string => fs.replace(anchor, `${anchor}${anchor}`);
+    for (const anchor of [
+      '  fdTable.set(fd, {\n    path: resolvePath(p),\n',
+      "  if (!record) throw fsError('EBADF', undefined, syscall);\n  return record;\n}\n",
+    ]) {
+      expect(() => withOpenedFile(fs.replace(anchor, ''))).toThrow(/found 0 times/);
+      expect(() => withOpenedFile(twice(anchor))).toThrow(/found 2 times/);
+    }
+    // The one point a call by descriptor passes: no other read of the table but `close`'s delete.
+    expect(fs.match(/fdTable\.\w+\(/g)).toEqual([
+      'fdTable.get(',
+      'fdTable.set(',
+      'fdTable.delete(',
+    ]);
+  });
+  it('fs.ts’s import of its streams', async () => {
+    const fs = read('runtime-js/src/builtins/fs.ts');
+    const elsewhere = fs.replaceAll(
+      "'./fs-streams.ts'",
+      `'${join(PACKAGES, 'runtime-js/src/builtins/fs-streams.ts')}'`,
+    );
+    const changed: Plugin = {
+      name: 'changed',
+      setup(b) {
+        b.onLoad({ filter: /builtins\/fs\.ts$/ }, ({ path }) => ({
+          contents: elsewhere,
+          loader: 'ts',
+          resolveDir: dirname(path),
+        }));
+      },
+    };
+    expect(await fails(guestBuild([changed, nodeStreamCore]))).toMatch(
+      /stream core selection did not meet .*builtins\/fs-streams\.ts/,
+    );
+  });
   it('a path the build does not reach', async () => {
     expect(
       await fails(
@@ -247,6 +314,26 @@ it('the replacement exports every value io takes from its streams', () => {
   const taken = block.split(',').flatMap((n) => (/^\s*(?:type\s|$)/.test(n) ? [] : [n.trim()]));
   expect(taken).toHaveLength(16);
   expect([...NAMES].sort()).toEqual(taken.sort());
+});
+
+it('the replacement exports every value fs.ts takes from its streams', () => {
+  const taken = [
+    ...read('runtime-js/src/builtins/fs.ts').matchAll(
+      /(?:import|export) \{([^}]*)\} from '\.\/fs-streams\.ts';/g,
+    ),
+  ].flatMap(([, names = '']) => names.split(',').flatMap((n) => n.trim() || []));
+  expect([...new Set(taken)].sort()).toEqual([
+    'FileReadStream',
+    'FileWriteStream',
+    'createReadStream',
+    'createWriteStream',
+  ]);
+  const exported = [
+    ...read('isolate-guest/src/guest/node-fs-streams.ts').matchAll(
+      /^export (?:let|function) (\w+)/gm,
+    ),
+  ].map((m) => m[1] as string);
+  expect([...new Set(taken)].filter((n) => !exported.includes(n))).toEqual([]);
 });
 
 describe('no module of the bundle reads a stream class before the core is created', () => {

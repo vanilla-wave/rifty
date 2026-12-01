@@ -32,8 +32,6 @@ const program = (file: string): string => readFileSync(join(PROGRAMS, file), 'ut
 
 // Owners (backlog items and ADR-0557's ceilings).
 const TICK = 'runtime-js/next-tick-order-as-node';
-const READ = '9r runtime-js/fs-read-stream-node-source';
-const WRITE = '9w runtime-js/fs-write-stream-node-source';
 const INSPECT = 'runtime-js/inspect-default-format-gaps';
 const IDENTITY = 'runtime-js/process-versions-node-honesty';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
@@ -160,41 +158,21 @@ describe('the goal’s matrices on plain streams', () => {
         },
       ],
     }),
-    fixture('m2-core-members', {
-      pins: [
-        row(
-          READ,
-          'fs.ReadStream readableFlowing/isPaused: new, on(data), pause, resume',
-          'new null/false,on(data) true/false,pause false/true,resume true/false',
-          'new undefined/no isPaused,on(data) undefined/no isPaused,threw r.pause is not a function',
-        ),
-        row(
-          WRITE,
-          'fs.WriteStream writableNeedDrain',
-          'start false,below false,over true,drain false',
-          'start undefined,below undefined,over undefined,drain undefined',
-        ),
-      ],
-    }),
-    fixture('m3-legacy-stream', {
-      pins: [row(WRITE, 'fs streams instanceof Stream', 'true,true', 'false,false')],
-    }),
+    fixture('m2-core-members'),
+    fixture('m3-legacy-stream'),
+    fixture('m4-readstream'),
+    fixture('m5-writestream'),
     fixture('m6-transform-duplex'),
     fixture('m8-constructor-options'),
+    fixture('w1-fs-windows'),
   ]);
 });
 
-// 8a's programs without their fs streams (today's classes here until 9r and 9w); the rows run from a
-// timer: while the main module's promise is pending, rifty's loader reads live intrinsics itself.
+// 8a's programs; `p1`'s rows run from a timer: while the main module's promise is pending, rifty's
+// loader reads live intrinsics itself.
 const P1 = swap(
   swap(
-    swap(
-      program('p1-intrinsics-replaced.cjs'),
-      `  const rs = fs.createReadStream(file, { encoding: 'utf8', highWaterMark: 4 });
-  for await (const c of rs) read += c;
-`,
-      '',
-    ),
+    program('p1-intrinsics-replaced.cjs'),
     'else\n  (async () => {',
     'else\n  setTimeout(async () => {',
   ),
@@ -215,12 +193,24 @@ function listed(text: string): string[] {
 }
 // A `marked` row names the caller by its file: the guest's frames are all the bundle's.
 const P1_ROWS = listed(P1).filter((name) => !name.endsWith(' marked'));
-/** io's `Buffer` reads these live. */
-const P1_PINS: Readonly<Record<string, string>> = {
-  'TextEncoder.prototype.encode throws': 'threw replaced encode called',
-  '%TypedArray%.prototype.set throws': 'threw replaced set called',
-  '%TypedArray%.prototype.subarray throws': 'threw replaced subarray called',
-};
+/** Read live, and loud: the first three by io's `Buffer`, the others by rifty's `fs` and store. */
+const P1_LIVE = [
+  'TextEncoder.prototype.encode',
+  '%TypedArray%.prototype.set',
+  '%TypedArray%.prototype.subarray',
+  'Array.prototype.slice',
+  'Map.prototype.set',
+  'Math.min',
+  'Number.isInteger',
+  'Promise.prototype.then',
+  'String.prototype.endsWith',
+  'String.prototype.includes',
+  'String.prototype.slice',
+  'String.prototype.split',
+  'String.prototype.startsWith',
+];
+/** The same where no promise carries it (the fd table, in a callback's turn): the run ends. */
+const P1_FATAL = ['Map.prototype.get', 'Map.prototype.delete'];
 const P4_ROWS = [
   'Duplex.from(Blob): text',
   'validator error: first stack frame (hidden validator frames)',
@@ -245,8 +235,22 @@ const p1Pins = (name: string): Pin[] => {
     const report = `Error: replaced ${ended} called\n\nNode.js <version>\n`;
     return [REPORT_LINE(`\n${report}`, report)];
   }
-  const rifty = P1_PINS[name];
-  return rifty === undefined ? [] : [row(INTRINSICS, name, 'A.B.C. 12  finished:ok', rifty)];
+  const [intrinsic = '', how] = name.split(' ');
+  if (how !== 'throws') return [];
+  const value = 'A.B.C. 12 hello intrinsics finished:ok';
+  const text = `replaced ${intrinsic.slice(intrinsic.lastIndexOf('.') + 1)} called`;
+  if (P1_FATAL.includes(intrinsic))
+    return [
+      { owner: INTRINSICS, at: 'exit', node: '0', rifty: ['1'] },
+      {
+        owner: INTRINSICS,
+        at: 'stderr',
+        node: '',
+        rifty: [`Error: ${text}\n\nNode.js <version>\n`],
+      },
+      { owner: INTRINSICS, at: 'stdout', node: `${name} => ${value}\n`, rifty: [''] },
+    ];
+  return P1_LIVE.includes(intrinsic) ? [row(INTRINSICS, name, value, `threw ${text}`)] : [];
 };
 
 describe('8a’s programs', () => {
@@ -266,18 +270,6 @@ describe('8a’s programs', () => {
           'pipeline',
           '"pipeline"/0 [Function: pipeline] { Symbol(nodejs.util.promisify.custom): [Getter] }',
           '"pipeline"/0 [Function: pipeline]',
-        ),
-        row(
-          READ,
-          'fs.ReadStream',
-          '"ReadStream"/2 [Function: ReadStream]',
-          '"FileReadStream"/1 [Function: FileReadStream]',
-        ),
-        row(
-          WRITE,
-          'fs.WriteStream',
-          '"WriteStream"/2 [Function: WriteStream]',
-          '"FileWriteStream"/1 [Function: FileWriteStream]',
         ),
       ],
     }),
@@ -553,58 +545,5 @@ describe('the core in this realm', () => {
         ],
       },
     ),
-  ]);
-});
-
-/** Node's core over today's fs streams (map §Regression risk, windows): loud, each value measured. */
-describe('the window until 9r and 9w', () => {
-  const FS_READ = 'Readable.from(fs.ReadStream) / toArray';
-  all([
-    one(
-      'm4 Readable.from(fs.ReadStream)',
-      onlyRows(readFileSync(join(FIXTURES, 'm4-readstream.cjs'), 'utf8'), [FS_READ]),
-      {
-        pins: [
-          {
-            owner: READ,
-            at: 'stdout',
-            node: `${FS_READ} => hello\n`,
-            rifty: [
-              // The class is no iterable for Node's `from`; its read path is the ceiling.
-              `uncaught 1 => Not implemented: isolate-host.ReadableStream (not available \n${FS_READ} => threw ERR_INVALID_ARG_TYPE:The "iterable" argument must be an instance of Iterable. Rec\n`,
-            ],
-          },
-        ],
-      },
-    ),
-    fixture('w1-fs-windows', {
-      pins: [
-        row(WRITE, 'ws instanceof Writable / isWritable', 'true,true', 'false,true'),
-        row(
-          READ,
-          'callback pipeline(rs, ws): cb, destroyed/closed, bytes',
-          'cb none,destroyed=true,closed=true,bytes=100000',
-          'cb NotImplementedError,destroyed=true,closed=undefined,bytes=0',
-        ),
-        row(
-          READ,
-          'callback pipeline(rs, PassThrough, ws): cb, bytes',
-          'cb none,bytes=100000',
-          'cb NotImplementedError,bytes=0',
-        ),
-        row(
-          READ,
-          'promises.pipeline(rs, async gen, ws)',
-          'resolved,bytes=100000',
-          'threw NotImplementedError',
-        ),
-        row(
-          READ,
-          'ws.destroy(err) mid-pipe: error event on ws',
-          'ws error EX',
-          'ws error NotImplementedError',
-        ),
-      ],
-    }),
   ]);
 });

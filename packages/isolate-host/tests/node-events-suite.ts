@@ -284,11 +284,10 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
   // stdio (PR #482 review round 2, nit 4). Node's stdio class depends on the fd: the isolate's
   // oracle (`nodeEval`) ignores stdin (`ReadStream`), the browser rows' (`inNodeProgram`) pipes it.
   'ctor-names-fs-streams-stdio': {
-    owner:
-      '9r, 9w runtime-js/fs-read-stream-node-source, fs-write-stream-node-source (Node’s internal/fs/streams classes) and runtime-js/process-stdio-writable-end-surface (stdio classes by fd type)',
+    owner: 'runtime-js/process-stdio-writable-end-surface (stdio classes by fd type)',
     hosts: ['isolate'],
     code: "const fs = require('fs');\nfs.writeFileSync('ctor-names.txt', 'x');\nconst r = fs.createReadStream('ctor-names.txt');\nconst w = fs.createWriteStream('ctor-names-out.txt');\nconsole.log(r.constructor.name, w.constructor.name, process.stdout.constructor.name, process.stdin.constructor.name);\nr.destroy();\nw.destroy();\n",
-    rifty: 'FileReadStream FileWriteStream EventEmitter NodeStdinEmitter\n',
+    rifty: 'ReadStream WriteStream EventEmitter NodeStdinEmitter\n',
     node: 'ReadStream WriteStream Socket ReadStream\n',
   },
   'ctor-names-fs-streams-stdio-browser': {

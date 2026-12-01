@@ -44,14 +44,6 @@ const OTHERS: Readonly<
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
     owner: 'runtime-js/process-stdio-writable-end-surface (stdin, its pull-API gap)',
   },
-  'fs.WriteStream': {
-    entries: ['fs WriteStream', 'fs.createWriteStream()'],
-    owner: '9w runtime-js/fs-write-stream-node-source',
-  },
-  'fs.ReadStream': {
-    entries: ['fs ReadStream', 'fs.createReadStream()'],
-    owner: '9r runtime-js/fs-read-stream-node-source',
-  },
   'crypto.Hash': {
     entries: ['crypto Hash', "crypto.createHash('sha256')"],
     owner: 'runtime-js/crypto-hash-not-transform',

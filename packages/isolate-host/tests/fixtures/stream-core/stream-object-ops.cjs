@@ -7,13 +7,10 @@ const stream = require('node:stream');
 const { compose, Duplex, Readable, Writable, PassThrough, finished, pipeline, addAbortSignal } =
   stream;
 const [op, name] = process.argv.slice(2);
-fs.writeFileSync('rs.txt', 'hello');
 const OBJECTS = {
   'process.stdout': () => process.stdout,
   'process.stderr': () => process.stderr,
   'process.stdin': () => process.stdin,
-  'fs.WriteStream': () => fs.createWriteStream('ws.txt'),
-  'fs.ReadStream': () => fs.createReadStream('rs.txt'),
   'crypto.Hash': () => crypto.createHash('sha256'),
   'crypto.Hmac': () => crypto.createHmac('sha256', 'k'),
 };
@@ -107,9 +104,6 @@ else
     // Loud: by default the uncaught throw ends the process; only a program with a handler waits on.
     if (v === UNSETTLED && L.some((l) => l.startsWith('uncaught ')))
       v = 'throws uncaught, unsettled';
-    const file = fs.existsSync('ws.txt')
-      ? ` file=${JSON.stringify(fs.readFileSync('ws.txt', 'utf8'))}`
-      : '';
-    say(`${v}${L.length > 0 ? ` [${L.join('; ')}]` : ''}${file}`);
+    say(`${v}${L.length > 0 ? ` [${L.join('; ')}]` : ''}`);
     process.exit(0);
   })();

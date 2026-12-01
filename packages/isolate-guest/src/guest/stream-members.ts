@@ -8,15 +8,8 @@
  * `isolate-host/tests/stream-objects.test.ts`).
  */
 import { primordials } from '@riftydev/io';
-import fsModule from '@riftydev/runtime-js/builtins/fs';
 
 const { SafeWeakMap } = primordials as unknown as { SafeWeakMap: typeof WeakMap };
-
-interface FileWriteState {
-  readonly destroyed: boolean;
-  readonly finished: boolean;
-  readonly failed: boolean;
-}
 
 /** `live`: what the object itself says of it (Node's: not destroyed, errored or ended). */
 function define(
@@ -51,9 +44,4 @@ export function defineStreamMembers(process: {
   define(ownPrototype([process.stdout, process.stderr]), 'writable');
   // Its pull APIs are the named gap a read of `compose(process.stdin)` ends at.
   define(ownPrototype([process.stdin]), 'readable');
-  // Today's class, until 9w (`runtime-js/fs-write-stream-node-source`).
-  define(fsModule.WriteStream.prototype, 'writable', (stream) => {
-    const { destroyed, finished, failed } = stream as FileWriteState;
-    return !destroyed && !finished && !failed;
-  });
 }
