@@ -83,8 +83,8 @@ scenario: `pptx.write()` → `blob is not supported by this platform`, `Packer.t
   global `DOMException` (today's class; its descriptor and `.code` equal Node's per
   `reference/today`; Node's code is bound to it); Node's APIs taking a `signal` (`events.once`/`on`, `timers/promises`, `fs.readFile`,
   `fs.promises.readFile`) equal Node in the guest. Carried by three (Decisions 2026-11-29): `node-streams-as-in-node` unit 7
-  (`distribution/isolate-stream-core-abort-controller` — the classes, the globals, WPT,
-  `DOMException`, `events.once`, the `fs` reads), its unit E (`runtime-js/events-static-surface` —
+  (delivered: PRs #472, #494, ADR-0579 — the classes, the globals, WPT,
+  `DOMException`, `events.once`, the `fs` reads), its unit E (delivered: PR #482, ADR-0580 —
   `events.on`) and `runtime-js/signal-apis-as-node` (`timers/promises`).
 - I4. Same objects: `buffer.Blob`/`buffer.File` and `util.TextDecoder`/`util.TextEncoder` are `===`
   the guest's globals in a file run and in `runCode`; `({}) instanceof require('buffer').Blob` is
@@ -187,7 +187,7 @@ the split-out of `URL`/ESM.
   store (`reference/sources-native`). Each source gets an ADR (semantic copy) before its unit.
 - 2026-11-25 — manager: I3's rows and `CustomEvent` are handed to `node-streams-as-in-node` unit 7
   («Цели потоков это передам я»); that unit names `CustomEvent` and I3 as its acceptance
-  (`docs/backlog/distribution/isolate-stream-core-abort-controller.md`, on main since PR #450); its
+  (item `distribution/isolate-stream-core-abort-controller`, on main from PR #450 until delivered — PRs #472, #494, ADR-0579; file deleted 2026-12-01); its
   I3 wording predates `reference/wpt` («without `MessageChannel`/GC») and follows this goal's I3;
   this goal's closure checks its contract.
 - 2026-11-25 — manager (PR #443 review S3): T stands, its basis corrected — a consumer exists:
@@ -214,6 +214,7 @@ the split-out of `URL`/ESM.
   7 … this goal's closure checks its contract»; `CustomEvent` stays with unit 7) — I3 is done when
   all three have landed; this goal's `map.md` gets that sentence with PR #472, and the streams
   goal's `map.md` names the two other carriers there.
+- 2026-12-01 — the user, in the manager thread 846de647 (recorded by the manager): «Ок», given on the quoted passage «Мелочи, одно «ок» на все: правка двух ссылок в вашем файле цели «Web API в isolate»; запись в бэклог про недетерминированную сборку playground.» Under it the manager edited I3's carrier sentence: the two delivered carriers are named by their PRs and ADRs (unit 7: PRs #472, #494, ADR-0579; unit E: PR #482, ADR-0580) instead of their item ids, whose files are deleted; and the manager's own 2026-11-25 line above, which named unit 7's file by path. No promise of I3 changed.
 - rejected route: npm polyfills (`event-target-shim` 6.0.2 + `abortcontroller-polyfill` 1.7.8:
   22/31 differ; `formdata-node` Blob 9/19, `blob-polyfill` 13/19; `text-encoding` 0.7.0 differs on
   `iso-8859-8-i` and gbk/gb18030; iconv-lite has no `fatal`) — violates I1–I3.

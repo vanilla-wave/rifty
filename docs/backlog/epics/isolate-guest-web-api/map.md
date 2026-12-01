@@ -24,11 +24,11 @@ Probes in `reference/` (each README holds its command, results and «not verifie
    gbk, gb18030 from @exodus/bytes 1.16.0; the five ICU-only a named gap
    (`distribution/isolate-guest-textdecoder-icu-only-encodings`); I2 closed with a declared exception (below).
 
-Delivered elsewhere (landed, PRs #472, #494): `distribution/isolate-stream-core-abort-controller` — goal
+Delivered elsewhere (landed, PRs #472, #494; ADR-0579; item file deleted): unit `isolate-stream-core-abort-controller` — goal
 `node-streams-as-in-node` unit 7 (`docs/backlog/epics/node-streams-as-in-node/map.md`, on main since
 PR #450; manager decision 2026-11-25): Node's `abort_controller.js` + `event_target.js` + `webidl.js` in the isolate as guest
 globals (`AbortController`, `AbortSignal`, `EventTarget`, `Event`, `CustomEvent`); its acceptance
-includes this goal's I3 (`docs/backlog/distribution/isolate-stream-core-abort-controller.md`) through
+includes this goal's I3 through
 the shared WPT harness of unit 2. I3 is carried by three (manager's decision 2026-11-26; goal Decisions 2026-11-29): unit 7
 (the classes, statics, `DOMException`, `events.once`, `events.addAbortListener`, WPT `dom`: PR #472; fs `signal`
 on top of #468: its second PR, #494 — manager 2026-11-29), unit E (`events.on` with `signal`, the

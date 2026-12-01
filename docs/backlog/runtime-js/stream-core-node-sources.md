@@ -10,8 +10,14 @@ sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-
 
 ## Context
 
-Unit 8c «Core wiring» of goal node-streams-as-in-node (map item 8c, ADR-0575 §7). Stands on 8a, 8b, the
-bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and 7 (the isolate's pipeline rows; `results/ownership.txt`).
+Unit 8c-b «Core wiring, browser hosts and removal» of goal node-streams-as-in-node (map item 8c-b, ADR-0575 §7). Stands on 8c-i, 8a, 8b, the
+bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and `toolchain-build/worker-bundle-shared-runtime-dedup`.
+
+Split 2026-12-01 (the user's order, goal §Decisions: the isolate first): the isolate guest's wiring is
+8c-i, `runtime-js/stream-core-node-sources-isolate`. Whatever below names the isolate (its rows, its 9 pins,
+S1/S7's isolate share, the nextTick data for the office libraries) is 8c-i's; this unit keeps
+in-process, Workbench, SDK, the consumer moves and the removal of the hand-written core. Not yet
+re-cut line by line: done when this unit is taken.
 
 Scope:
 - wire the generated core into `@riftydev/io` and `node:stream`;
@@ -102,7 +108,8 @@ regressions are in that item).
 
 2026-11-30 (manager): `runtime-js/node-source-error-text-lost-without-stack-hook` (with no function in
 `Error.prepareStackTrace`, `console.log` and the fatal print lose these errors' text; measured on
-`node:events`, PR #482) is decided before this unit wires the core.
+`node:events`, PR #482) is decided before this unit wires the core. 2026-12-01: decided for 8c-i (declared;
+that item); this unit re-reads it for browser hosts.
 
 2026-11-30 (from the absorbed `runtime-js/events-prototype-shape`): `require('stream').toString()` starts
 `function() {` (Node `function Stream(opts) {`; isolate, PR #482 head) — Node's file here gives it.
