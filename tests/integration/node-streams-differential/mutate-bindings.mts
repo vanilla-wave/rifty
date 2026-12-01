@@ -460,13 +460,15 @@ const repo = join(here, '../../..');
 const BINDINGS_TS = join(repo, 'packages/io/src/streams/node/bindings.ts');
 /** A source-level change of bindings.ts: `[pattern, replacement]` pairs, each pattern present once. */
 type Edit = readonly [string, string];
-const REBUILT = `import nodePrimordials from '../../primordials/generated/primordials.js';
+const REBUILT = `import type { SafeMapLike } from '../../primordials/node-primordials.ts';
+import nodePrimordials from '../../primordials/generated/primordials.js';
 const primordials: Readonly<Record<string, unknown>> = (() => {
   const p: Record<string, unknown> = {};
   nodePrimordials(undefined, p);
   return p;
 })();`;
-const PRIMORDIALS_IMPORT = "import { primordials } from '../../primordials/node-primordials.ts';";
+const PRIMORDIALS_IMPORT =
+  "import { type SafeMapLike, primordials } from '../../primordials/node-primordials.ts';";
 /**
  * Regressions no module-level substitution can express (review round 4): the core created over a
  * same-shaped rebuild of the primordials (S2), one whose `SafePromisePrototypeFinally` swallows a
@@ -477,7 +479,8 @@ const SOURCE: Record<string, readonly Edit[]> = {
   'source~primordials-rebuilt-finally-swallows': [
     [
       PRIMORDIALS_IMPORT,
-      `import nodePrimordials from '../../primordials/generated/primordials.js';
+      `import type { SafeMapLike } from '../../primordials/node-primordials.ts';
+import nodePrimordials from '../../primordials/generated/primordials.js';
 const primordials: Readonly<Record<string, unknown>> = (() => {
   const built: Record<string, unknown> = {};
   nodePrimordials(undefined, built);
