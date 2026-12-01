@@ -509,7 +509,7 @@ superseded.
 | ADR | corrected by | note |
 |---|---|---|
 | 0450 §3 owner of `Error.prepareStackTrace` and its default; Consequences «Chromium's `undefined` default» | 0581 / note 2026-11-29 | one realm owner (`internal/error-stack-hook.ts`) holds Node's default from realm boot and ADR-0450's accessor; projection unchanged |
-| 0575 §7 «three adjacent PRs», «8a and 8b merge only once 8c's PR is open» | note 2026-11-30 | 8b merged ahead as tests only (PR #496, the manager); «no `main` runs two cores, none holds an unwired core for an open-ended time» stood until the next row; 8a and 8c unchanged |
+| 0575 §7 «three adjacent PRs», «8a and 8b merge only once 8c's PR is open» | note 2026-11-30 | 8b merged ahead as tests only (PR #496, the manager); «no `main` runs two cores» stood until the next row, «none holds an unwired core for an open-ended time» stands; 8a and 8c unchanged |
 | 0575 §7 «No `main` ever runs two cores»; Supersession «when unit 8c lands» | note 2026-12-01 | the user's order, the isolate first: 8c-i wires the isolate guest only, `main` carries two cores (one per realm) until 8c-b; supersession at 8c-b; «none holds an unwired core for an open-ended time» stands (8a adjacent to 8c-i) |
 | 0574 §4 DEP0169 caller detection (`isInsideNodeModules` walk) | note 2026-11-24 | removed, the user's choice: `url.parse` never emits DEP0169 (declared); DEP0170 unchanged |
 | 0391 TypeScript worker exact-bytes pin, "pin update stays explicit" | note 2026-11-24 | worker pin excludes its leading built sibling-chunk imports (esbuild form, ≤2048 bytes), sibling hashes zeroed; linkage no longer pinned; runtime edits no longer re-pin, no per-re-pin ADR line; `chunk-EMDIREKY.js` whole-file |

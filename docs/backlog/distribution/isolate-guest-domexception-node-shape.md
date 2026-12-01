@@ -11,7 +11,7 @@ code: [packages/isolate-guest/src/guest/web-shim.ts, packages/isolate-host/tests
 
 ## Context
 
-Found by unit `distribution/isolate-stream-core-abort-controller` (PR #472), whose classes use the
+Found by unit 7 of goal `node-streams-as-in-node` (PR #472, ADR-0579; its item is deleted), whose classes use the
 guest's existing `DOMException` (`web-shim.ts`, `class DOMException extends Error`, also `Blob`'s).
 Measured 2026-11-26, `sandbox.exec` and `runCode` vs Node v24.16.0:
 
