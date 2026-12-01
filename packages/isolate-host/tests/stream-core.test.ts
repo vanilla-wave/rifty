@@ -91,14 +91,14 @@ const at = (o: { exit: string; stderr: string; stdout: string }): Observation =>
   stdout: o.stdout.split('\n'),
   files: [],
 });
-function inNode(item: Item): Observation {
+function inNode(item: Item, flags: readonly string[] = []): Observation {
   const dir = mkdtempSync(join(tmpdir(), 'stream-core-'));
   try {
     for (const [name, text] of Object.entries(item.files)) {
       mkdirSync(dirname(join(dir, name)), { recursive: true });
       writeFileSync(join(dir, name), text);
     }
-    const r = spawnSync(process.execPath, [item.entry, ...(item.args ?? [])], {
+    const r = spawnSync(process.execPath, [...flags, item.entry, ...(item.args ?? [])], {
       cwd: dir,
       encoding: 'utf8',
       timeout: 60_000,
@@ -458,6 +458,7 @@ describe('the core in this realm', () => {
       ],
     }),
     own('collisions'),
+    own('receivers'),
     ...['stdout', 'stderr'].flatMap((name) =>
       [
         'pairShape',
@@ -557,6 +558,62 @@ describe('the core in this realm', () => {
 });
 
 /** Node's core over today's fs streams (map §Regression risk, windows): loud, each value measured. */
+/**
+ * A forbidden outcome, pinned: under rifty's tick order Node's own core never calls back where Node's
+ * does. A row stands only while it is what live Node gives with that order (owner TICK); main threw
+ * `TypeError` at a generator stage, and gave Node's line for `wrap()`.
+ */
+describe('hangs of the tick order', () => {
+  const HANGS: Readonly<Record<string, string>> = {
+    'a failing generator into a closed writable': 'cb EX',
+    'a failing generator into a finished writable': 'cb ERR_STREAM_WRITE_AFTER_END',
+    'promises.pipeline of it into a finished writable, autoDestroy: false':
+      'rejects ERR_STREAM_WRITE_AFTER_END',
+    'for await over wrap() of a Readable.from aborted a few turns ago': 'threw ABORT_ERR',
+  };
+  const item = own('tick-order-hangs');
+  it('each shape is listed', () =>
+    expect(JSON.parse(inNode({ ...item, args: ['list'] }).stdout[0] ?? '')).toEqual(
+      Object.keys(HANGS),
+    ));
+  for (const [shape, line] of Object.entries(HANGS))
+    it(`${shape}: ${TICK}`, async () => {
+      const program = { ...item, args: [shape] };
+      const said = (o: Observation): readonly string[] => [o.exit, o.stderr, ...o.stdout];
+      expect(said(inNode(program))).toEqual(['0', '', line, '']);
+      const ticks = said(inNode(program, ['-r', join(here, 'fixtures/rifty-ticks.cjs')]));
+      expect(ticks).toEqual(['0', '', 'does not settle', '']);
+      expect(said(await inIsolate(program))).toEqual(ticks);
+    });
+});
+
+describe('toWeb over a guest’s web-stream classes', () => {
+  // A real polyfill may set some of the classes: `toWeb` needs the streams', and takes a strategy of its own.
+  const NEEDS: Readonly<Record<string, readonly string[]>> = {
+    'Readable.toWeb bytes': ['ReadableStream'],
+    'Readable.toWeb objects': ['ReadableStream'],
+    'Writable.toWeb': ['WritableStream'],
+    'Writable.toWeb objects': ['WritableStream'],
+    'Duplex.toWeb': ['WritableStream', 'ReadableStream'],
+  };
+  it('each subset: Node’s values, or the ceiling of the class it lacks', async () => {
+    const item = own('partial-web-streams');
+    const node = inNode(item).stdout.filter((l) => l !== '');
+    expect(node).toHaveLength(160);
+    const here = await inIsolate(item);
+    expect(here.exit).toBe('0');
+    expect(here.stdout.filter((l) => l !== '')).toEqual(
+      node.map((line) => {
+        const [, op, set] = /^(.*) \{(.*)\} => /.exec(line) as unknown as [string, string, string];
+        const lacks = NEEDS[op]?.find((name) => !set.split(',').includes(name));
+        return lacks === undefined ? line : `${op} {${set}} => ceiling isolate-host.${lacks}`;
+      }),
+    );
+    // Of a byte chunk and of an object, a strategy the guest set or not.
+    expect(here.stderr).toContain('sizes 65536/2,1/1,65536/1');
+  });
+});
+
 describe('the window until 9r and 9w', () => {
   const FS_READ = 'Readable.from(fs.ReadStream) / toArray';
   all([
@@ -577,6 +634,12 @@ describe('the window until 9r and 9w', () => {
         ],
       },
     ),
+    // No `_writableState` for the abort to reach.
+    one(
+      'pipeline into an fs.WriteStream, aborted',
+      "const ac = new AbortController(); const { Readable } = require('stream'); require('stream/promises').pipeline(Readable.from(['a', 'b']), require('fs').createWriteStream('n4.txt'), { signal: ac.signal }).then(() => console.log('cb => ok'), (e) => console.log('cb =>', e.code)); ac.abort();",
+      { pins: [row(WRITE, 'cb', 'ABORT_ERR', 'ERR_STREAM_PREMATURE_CLOSE')] },
+    ),
     fixture('w1-fs-windows', {
       pins: [
         row(WRITE, 'ws instanceof Writable / isWritable', 'true,true', 'false,true'),
@@ -584,7 +647,7 @@ describe('the window until 9r and 9w', () => {
           READ,
           'callback pipeline(rs, ws): cb, destroyed/closed, bytes',
           'cb none,destroyed=true,closed=true,bytes=100000',
-          'cb NotImplementedError,destroyed=true,closed=undefined,bytes=0',
+          'cb NotImplementedError,destroyed=true,closed=true,bytes=0',
         ),
         row(
           READ,

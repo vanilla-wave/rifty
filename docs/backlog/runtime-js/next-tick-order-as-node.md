@@ -369,3 +369,12 @@ pdfkit's streams are). In the isolate, what runs there today (the library tests)
 118 of 2629 generated programs (`isolate-host/tests/streams-before-exit-ticks.json`), each exactly what Node gives with
 rifty's ticks — an async iterator beside `'data'`/`'readable'` listeners or left by `break`, and a listener attached after
 `it.return()` that misses a chunk Node delivers it (`from/data/iteratorKeep/sync`); 2 exit cells; `t1`'s 4 rows.
+
+Corrected 2026-12-01 (PR #516, review round 1; found by unit 9-i): the carrier and library programs do not observe the order, but under it
+Node's core does not call back at all where Node's does — live Node with rifty's ticks gives the same. On plain core streams, pinned as hangs with
+that column live beside them (`isolate-host/tests/stream-core.test.ts` «hangs of the tick order», `fixtures/stream-core/tick-order-hangs.cjs`):
+- `pipeline(failing async generator, writable, cb)` into a writable that has closed or finished (`autoDestroy: false`), and
+  `promises.pipeline` of it: Node `EX` / `ERR_STREAM_WRITE_AFTER_END`. Main threw `TypeError` at a generator stage.
+- `for await` over `new Readable().wrap(source)` of an aborted `Readable.from`, a few promise turns after the abort: Node throws `ABORT_ERR`.
+A third shape reported with them (`write(); destroy()`, a promise turn, `end('E'); end(cb)`) is not reproduced: 4320 spellings over a plain
+writable give one line in Node and Node with rifty's ticks, and over a live `fs.WriteStream` Node itself does not call back.

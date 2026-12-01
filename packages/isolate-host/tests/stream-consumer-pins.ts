@@ -91,9 +91,10 @@ export const CONSUMER_NODE: Readonly<Record<string, NodeOutcome>> = {
   'g-duplex-from-writable': {
     exitCode: 0,
     stdout:
-      'stdout through a Duplex\nDuplex.from({ writable: process.stdout }): duplex => writable=true\nDuplex.from({ writable: process.stdout }): write => cb args=1 null\nDuplex.from({ writable: process.stderr }): duplex => writable=true\nDuplex.from({ writable: process.stderr }): write => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): duplex => writable=true\nDuplex.from({ writable: fs.WriteStream }): end => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): file => "pair"\ntail => done\n',
+      'stdout through a Duplex\nDuplex.from({ writable: process.stdout }): duplex => writable=true\nDuplex.from({ writable: process.stdout }): write => cb args=1 null\nDuplex.from({ writable: process.stderr }): duplex => writable=true\nDuplex.from({ writable: process.stderr }): write => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): duplex => writable=true\nDuplex.from({ writable: fs.WriteStream }): end => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): file => "pair"\nfinished(fs.WriteStream) after end(): finished => cb none\nfinished(fs.WriteStream) after end(): file => hello\nfinished(fs.WriteStream) after end(), no such directory: finished => cb ENOENT\ntail => done\n',
     stderr: 'stderr through a Duplex\n',
-    output: 'pair.txt sha256 47d8bd46877831ccd61c1cfac962cd4143bc818c7d5fd0989de4f061ce60351e\n',
+    output:
+      'ended.txt sha256 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\npair.txt sha256 47d8bd46877831ccd61c1cfac962cd4143bc818c7d5fd0989de4f061ce60351e\n',
   },
   'g-class-chain': {
     exitCode: 0,
@@ -838,7 +839,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'Readable.fromWeb(new Response(...).body): threw => NotImplementedError isolate-host.Response\nReadable.fromWeb(new Response(...).body): values => (none)\nReadable.fromWeb(blob.stream()): threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb(blob.stream()): values => (none)\nReadable.fromWeb: a reader error: threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb: a reader error: events => (none)\nReadable.toWeb: threw => NotImplementedError isolate-host.CountQueuingStrategy\nReadable.toWeb: values => (none)\nWritable.fromWeb: threw => NotImplementedError isolate-host.WritableStream\nWritable.fromWeb: events => (none)\nWritable.fromWeb: sink => (none)\npipeline(webReadable, sink): cb => threw NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): threw => NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): cb => (none)\na Readable as a Fetch body: Response => threw NotImplementedError isolate-host.Response\na Readable as a Fetch body: Request => threw NotImplementedError isolate-host.Request\na Readable as a Fetch body: disturbed => fresh false\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\ntail => done\n',
+          'Readable.fromWeb(new Response(...).body): threw => NotImplementedError isolate-host.Response\nReadable.fromWeb(new Response(...).body): values => (none)\nReadable.fromWeb(blob.stream()): threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb(blob.stream()): values => (none)\nReadable.fromWeb: a reader error: threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb: a reader error: events => (none)\nReadable.toWeb: threw => NotImplementedError isolate-host.ReadableStream\nReadable.toWeb: values => (none)\nWritable.fromWeb: threw => NotImplementedError isolate-host.WritableStream\nWritable.fromWeb: events => (none)\nWritable.fromWeb: sink => (none)\npipeline(webReadable, sink): cb => threw NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): threw => NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): cb => (none)\na Readable as a Fetch body: Response => threw NotImplementedError isolate-host.Response\na Readable as a Fetch body: Request => threw NotImplementedError isolate-host.Request\na Readable as a Fetch body: disturbed => fresh false\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\ntail => done\n',
         stderr: '',
         output: null,
       },
@@ -1791,10 +1792,10 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'stdout through a Duplex\nDuplex.from({ writable: process.stdout }): duplex => writable=true\nDuplex.from({ writable: process.stdout }): write => (none)\nDuplex.from({ writable: process.stdout }): TIMEOUT => 3000 ms, no write cb\nDuplex.from({ writable: process.stderr }): duplex => writable=true\nDuplex.from({ writable: process.stderr }): write => (none)\nDuplex.from({ writable: process.stderr }): TIMEOUT => 3000 ms, no write cb\nDuplex.from({ writable: fs.WriteStream }): duplex => writable=true\nDuplex.from({ writable: fs.WriteStream }): end => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): file => "pair"\ntail => done\n',
+          'stdout through a Duplex\nDuplex.from({ writable: process.stdout }): duplex => writable=true\nDuplex.from({ writable: process.stdout }): write => (none)\nDuplex.from({ writable: process.stdout }): TIMEOUT => 3000 ms, no write cb\nDuplex.from({ writable: process.stderr }): duplex => writable=true\nDuplex.from({ writable: process.stderr }): write => (none)\nDuplex.from({ writable: process.stderr }): TIMEOUT => 3000 ms, no write cb\nDuplex.from({ writable: fs.WriteStream }): duplex => writable=true\nDuplex.from({ writable: fs.WriteStream }): end => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): file => "pair"\nfinished(fs.WriteStream) after end(): finished => cb none\nfinished(fs.WriteStream) after end(): file => hello\nfinished(fs.WriteStream) after end(), no such directory: finished => cb ENOENT\ntail => done\n',
         stderr: 'stderr through a Duplex\n',
         output:
-          'pair.txt sha256 47d8bd46877831ccd61c1cfac962cd4143bc818c7d5fd0989de4f061ce60351e\n',
+          'ended.txt sha256 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\npair.txt sha256 47d8bd46877831ccd61c1cfac962cd4143bc818c7d5fd0989de4f061ce60351e\n',
         status: 'exited',
         worker: 'retained',
         effects: { applied: 'yes', persistence: 'flushed' },

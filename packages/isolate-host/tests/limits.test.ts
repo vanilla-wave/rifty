@@ -97,8 +97,9 @@ describe('runCode limits (I4)', () => {
   // `guest.js`'s size: 7 583 784 B ran at 9, 7 587 880 B did not; 7.39 MiB now (Node's stream core,
   // unit 8c-i). A bundle of that much less text returns 9 (whitespace-minified it runs at 8: backlog
   // perf/isolate-guest-bundle-minify-whitespace). The exec limit keeps a MiB off its edge, which is not
-  // static: at 11 a run is refused now and then on two CPUs (not on 1, 4 or 20) while 384 KiB more
-  // files still fit, so a transient peak (cause not established).
+  // static: at 11 a run is refused now and then (3 of 260 on two CPUs, 2026-11-30; 1 of 100 on 20 CPUs on
+  // main and, in another run, here, 2026-12-01) while 384 KiB more files still fit, so a transient peak
+  // (cause not established).
   // Runs that passed, 2026-12-01, linux-x64, under the shared lock, 100 a cell, main 0c56bb4d6 → 8c-i:
   //   runCode  8: 0 → 0      9: 100 → 0    10: 100 → 100  11: 100 → 100
   //   exec    10: 0 → 0     11: 99 → 100   12: 100 → 100  13: 100 → 100  14: 100 → 100

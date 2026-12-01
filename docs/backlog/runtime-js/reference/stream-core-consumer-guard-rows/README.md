@@ -268,15 +268,22 @@ drain cap). The runner's bounds are not this unit's.
   unchanged object; each is listed in the PR body with its old line, new line and Node's line; the owner item gets the new line; a
   move that loses loudness is called out in compat. Never a change in the rifty object to get there.
 - Named exception to the line above (the manager, 2026-12-01, reversible), as a rule: **an object that is a stream in Node and none of
-  the core's in the isolate guest gets Node's `writable`/`readable` accessor there; nothing else of it is changed.** The list:
-  `process.stdout`/`stderr` (`writable`), `process.stdin` (`readable`), `fs.WriteStream.prototype` (`writable`, until 9w);
-  `isolate-guest/src/guest/stream-members.ts`. Why: Node's core duck-types what it is given and asks for that member. Without it a
+  the core's in the isolate guest gets members of Node's names there, read from its existing fields; what the core then concludes is
+  proven by the lifecycle table, not assumed** (`isolate-host/tests/stream-lifecycle.test.ts`: each object × each state of its life × each
+  operation, live Node; a false success, a success before the effect and a hang are tokens of their own). No state object, no method of the
+  object changed. The list: `process.stdout`/`stderr` (`writable`), `process.stdin` (`readable`), `fs.WriteStream.prototype` (`writable`,
+  `closed`, `writableFinished`; until Node's class is there, 9-i); `isolate-guest/src/guest/stream-members.ts`. Not the property's value
+  alone: Node's `eos` on an object with no `_writableState` takes `writable === false` for «already finished» (PR #516, review round 1, B1),
+  so of a file write stream it is false only once closed and undefined from `end()`, a failure or `destroy()` until then (Node: false; a
+  declared field difference). Measured forms (1044 cells): the reference of unit 8c-i. Why: Node's core duck-types what it is given and asks for that member. Without it a
   read of `compose(process.stdout)` or of `compose(process.stdin)` never settled where main threw (a hang is not declarable), and
   `Duplex.from({ readable, writable })` over `process.stdout` or a file write stream, which main takes as Node does, refused its writes
   and lost the file. It does not bend an object to a pin: Node's own have it, as an accessor of the class. Each field that moved is
   Node's value (`isWritable` null → true, `writable` undefined → true; `compose`'s `isWritable` false → true); the rows stay pinned for
   their other fields. stdin's: three cells leave Node's value for the named gap of its pull APIs (`finished(compose(stdin))`, the pair
-  `{ writable: process.stdin }` ×2), each loud on main; owner `process-stdio-writable-end-surface`. Not in the list, with the same
+  `{ writable: process.stdin }` ×2), each loud on main; and `Duplex.from({ readable: process.stdin, writable })`, which main constructs and
+  whose write side works there, throws that gap at construction (20 cells, `lost`; the manager, 2026-12-01: without the member 20 reads of
+  `compose`/`from` over stdin hang silently); owner `process-stdio-writable-end-surface`. Not in the list, with the same
   table: `fs.ReadStream` (every read is the loud ceiling), `crypto.Hash`/`Hmac` (no `on`: every operation is refused).
   Inventory from live Node, operation table and their tests: `isolate-host/tests/stream-objects.test.ts`.
 

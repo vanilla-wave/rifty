@@ -48,6 +48,11 @@ Contract of the unit, three parts:
 - (c) iterable / async-iterable / stream `data` in `fs.promises.writeFile`/`appendFile` — a Node
   capability rifty lacks (today `[]`/`new String` equal Node by accident).
 
+Part (c) with a stream (PR #516, outside review round 1, 2026-12-01, isolate, main's build and that PR's alike; Node v24.16.0):
+`fs.promises.writeFile(f, Readable.from(['a', 'b']))` and the same with a generator — Node writes `ab` / `gh`, rifty resolves over an
+empty file. Other hosts not run for these two values. No office library of the isolate's library tests passes one (by reading; not
+instrumented).
+
 PR #468 and PR #469 landed. Compat: `fs.md` ⚠️ row.
 
 ## Challenge

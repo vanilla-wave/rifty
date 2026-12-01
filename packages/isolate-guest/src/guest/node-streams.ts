@@ -23,16 +23,26 @@ const WEB: Readonly<Record<string, readonly string[] | undefined>> = {
   'internal/webstreams/writablestream': ['WritableStream'],
   'internal/webstreams/queuingstrategies': ['ByteLengthQueuingStrategy', 'CountQueuingStrategy'],
 };
-const live = (name: string): unknown =>
-  class {
-    constructor(...args: unknown[]) {
+/** The strategies' `size`, for a guest that set the streams and not these (a partial polyfill). */
+const SIZE: Readonly<Record<string, ((chunk: ArrayBufferView) => number) | undefined>> = {
+  __proto__: null as never,
+  ByteLengthQueuingStrategy: (chunk) => chunk.byteLength,
+  CountQueuingStrategy: () => 1,
+};
+const live = (name: string): unknown => {
+  const globals = globalThis as unknown as Record<string, never>;
+  const size = SIZE[name];
+  const ceiling = globals[name];
+  return class {
+    constructor(...args: { highWaterMark: number }[]) {
+      const now = globals[name];
       // biome-ignore lint/correctness/noConstructorReturn: the instance is the global's own.
-      return ReflectConstruct(
-        (globalThis as unknown as Record<string, never>)[name] as never,
-        args,
-      );
+      return size !== undefined && (now === ceiling || now === undefined)
+        ? { highWaterMark: args[0]?.highWaterMark, size }
+        : ReflectConstruct(now as never, args);
     }
   };
+};
 
 export let Readable: unknown;
 export let Writable: unknown;

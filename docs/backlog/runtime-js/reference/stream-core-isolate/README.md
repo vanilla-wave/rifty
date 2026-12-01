@@ -58,3 +58,27 @@ the text of another file, the text sloppy: 4 of 4 killed. `stream-members.ts`, `
 - `next-tick-order.test.ts`, the two rows that run streams: `review-map` (`exec`, `runCode`) and `review-pipeline` (`runCode`) hold the
   line live Node gives with rifty's ticks; `review-pipeline` by `exec` has `done` one link earlier, as on main. Live Node with rifty's
   ticks gives that line when one promise callback runs at the second link, at no other of 1–7; the callback is not identified.
+
+## The members of `fs.WriteStream` (review round 1, B1)
+
+29 states × 36 operations = 1044 cells (`isolate-host/tests/fixtures/stream-core/stream-lifecycle.cjs`), no clock; the oracle is any of four
+live-Node columns (two ordinary, two with one busy pool thread: 5 of 1956 cells differ between them, all in whether the bytes had landed at
+the callback). The same built guest, only these members' text changed; `false`, `early`, `hang` = the forbidden outcomes; lost = main equals
+Node and the form does not.
+
+| form | equal | hang | false | early | lost |
+|---|---|---|---|---|---|
+| main (rifty's streams, no member) | 200 | 218 | 16 | 4 | - |
+| `writable` as Node's: false from `end()` (the reviewed head) | 691 | 34 | 211 | 20 | 42 |
+| true until finished or failed, then false | 682 | 50 | 191 | 0 | 13 |
+| `!finishEmitted && !closeEmitted` (a reviewer's) | 677 | 54 | 178 | 0 | 10 |
+| true until finished, failed or destroyed, then undefined | 631 | 238 | 38 | 0 | 8 |
+| none | 599 | 226 | 30 | 0 | 16 |
+| only under `Symbol.for('nodejs.stream.writable')` | 672 | 218 | 30 | 0 | 0 |
+| true while live, else undefined | 688 | 218 | 30 | 0 | 0 |
+| that, with `closed` and `writableFinished` | 784 | 7 | 32 | 0 | 0 |
+| that, with false once closed (**taken**) | 793 | 7 | 32 | 0 | 0 |
+| that (not false once closed), `closed` from `destroy()` on | 779 | 5 | 20 | 0 | 10 |
+
+Without any member legacy `Stream.prototype.pipe` writes nothing (`if (dest.writable)`). Of the taken form's cells, 93 give
+`ERR_STREAM_PREMATURE_CLOSE` where Node gives something else (88 the stream's own error).

@@ -1,5 +1,6 @@
 // Consumers C13 and the fs write stream (unit 8c-i): `Duplex.from({ readable, writable })` over an object
-// that is a stream in Node and rifty's own here — its write lands and its callback comes.
+// that is a stream in Node and rifty's own here — its write lands and its callback comes; `finished` over the
+// ended write stream calls back after the bytes, and with its open failure.
 // --- rows: the same text in every g-* program (fixtures README; consumer-guards.test.ts checks) ---
 // row(name, subs, ends, run, ms, unref): `run(out, end)` records `out(sub, value)` and reports each
 // terminal event named in `ends` by `end(which)` (`end()`: all of them). When every one arrived, or at the
@@ -100,7 +101,7 @@ function runRows() {
 }
 // --- end rows ---
 const fs = require('node:fs');
-const { Duplex, Readable } = require('node:stream');
+const { Duplex, Readable, finished } = require('node:stream');
 for (const name of ['stdout', 'stderr'])
   row(
     `Duplex.from({ writable: process.${name} })`,
@@ -133,6 +134,29 @@ row(
       out('end', `cb ${args(a)}`);
       // The write stream's own close or, refused, what is there by then.
       setTimeout(file, 100);
+    });
+  },
+);
+row('finished(fs.WriteStream) after end()', ['finished', 'file'], ['finished cb'], (out, end) => {
+  const ws = fs.createWriteStream('ended.txt');
+  ws.write('hello');
+  ws.end();
+  finished(ws, (e) => {
+    out('finished', `cb ${e2s(e)}`);
+    out('file', fs.existsSync('ended.txt') ? fs.readFileSync('ended.txt', 'utf8') : 'absent');
+    end('finished cb');
+  });
+});
+row(
+  'finished(fs.WriteStream) after end(), no such directory',
+  ['finished'],
+  ['finished cb'],
+  (out, end) => {
+    const ws = fs.createWriteStream('no-such-directory/o.txt');
+    ws.end('x');
+    finished(ws, (e) => {
+      out('finished', `cb ${e2s(e)}`);
+      end('finished cb');
     });
   },
 );
