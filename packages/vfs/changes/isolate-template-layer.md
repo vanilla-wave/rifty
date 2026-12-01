@@ -1,0 +1,1 @@
+- `LayeredFsSync` (internal): rifty's in-memory FS over an immutable template, materialized lazily by node; its state is the difference (ADR-0572).

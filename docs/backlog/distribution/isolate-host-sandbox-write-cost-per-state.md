@@ -25,6 +25,8 @@ Owner: distribution (isolate host). Trigger: the template goal putting a large l
 for the start («начать с самого простого», ADR-0568 Corrections 2026-11-25), measured in the isolate-host README
 §Sandbox template table. Kept deferred with `distribution/isolate-host-sandbox-template-layer`, which absorbs it.
 
+2026-12-01 — the layer (ADR-0572) takes the template out of this: a host op over a template counts its state's entries, never encodes it (`writeFile` 10 KiB 0.15 ms, 168 before). Left: a sandbox without a template still encodes the whole state per write; over one, the cost follows touched and marked entries (`isolate-host-template-layer-touched-entries`).
+
 ## Challenge
 
 challenge: 2026-11-23 — none yet (factual capture, live-sandbox goal, ADR-0568)
