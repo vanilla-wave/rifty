@@ -65,7 +65,8 @@ export interface GuestEntry {
   restore(bytes: Uint8Array, options: SnapshotOptions): void;
   /**
    * Instead of `restore`: the realm's only FS becomes a sandbox over a template — `pack` its
-   * layer (`packTemplate`), `bytes` its layered state (`writeLayeredState`). Only before `run`.
+   * layer (`packTemplate`), `bytes` its layered state (`writeLayeredState`). Only before `run`; after it `restore` refuses
+   * (`ERR_FS_SNAPSHOT_NOT_FRESH`).
    */
   restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotOptions): void;
 }

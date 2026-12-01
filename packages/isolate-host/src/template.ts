@@ -29,10 +29,8 @@ export interface Template {
   readonly pack: Uint8Array;
   /** The pack's index, built once; its file bytes are views into `pack`. */
   readonly index: TemplateIndex;
-  /** The state budget of a fresh sandbox over it: its cap is `maxFsBytes` + this − an empty sandbox's. */
+  /** The codec's budget of an empty sandbox over it (ADR-0567 §7): its cap is `maxFsBytes` + this − one without it. */
   readonly budget: number;
-  /** The budget of its files as a sandbox's own (ADR-0567 §7): the base of a run's default `memoryLimitMb`. */
-  readonly filesBudget: number;
 }
 
 const MOUNT = '/node_modules';
@@ -109,11 +107,10 @@ function decode(c: Codec, artifact: Uint8Array): Template {
       fs.restoreStatSync(target(e.path), { mtimeMs: t, atimeMs: t, ctimeMs: t, birthtimeMs: t });
     }
     // The codec's walk refuses what a state cannot hold (a name, a time) by name.
-    const filesBudget = c.snapshotBudget(fs);
+    const budget = c.snapshotBudget(fs);
     const pack = c.packTemplate(packEntries(fs));
     const index = c.templateIndex(pack);
-    const budget = c.layeredStateBudget(new c.LayeredFsSync(index));
-    return { identity, key: key(identity), pack, index, budget, filesBudget };
+    return { identity, key: key(identity), pack, index, budget };
   } catch (error) {
     // A name or time the snapshot format cannot hold.
     throw artifactError(reason(error));

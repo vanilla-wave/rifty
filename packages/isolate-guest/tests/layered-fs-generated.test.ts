@@ -6,8 +6,8 @@
  * files (`MemoryFsSync`, the oracle) and on a layered construction. Equal in every sequence:
  * every call's whole returned value (`stat` but `ino`), the tree, the tree carried over the wire
  * and rebuilt over a fresh template view, the same with a rebuild at a seeded point (a run
- * boundary), the cap's count against an independent count of the wire, every untouched row
- * against the template entry it names; and the sequence's reads alone (and a read of every
+ * boundary), every untouched row against the template entry it names; the cap's count against the
+ * oracle's own codec budget after every call; and the sequence's reads alone (and a read of every
  * template file) leave the wire a fresh sandbox's. The shared template bytes never change.
  *
  * Constructions: the product's `LayeredFsSync` over the product's wire (must pass every
@@ -17,6 +17,7 @@
 import { createHash } from 'node:crypto';
 import { LayeredFsSync, MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
+import { snapshotBudget } from '../src/snapshot.ts';
 import {
   decodeLayeredState,
   layeredStateBudget,
@@ -38,6 +39,7 @@ import {
   sequence,
   stamp,
   treeOf,
+  wideSequence,
 } from './fixtures/layer-sequences.ts';
 import * as V1 from './fixtures/rejected-layers/layered-v1.ts';
 import * as V2 from './fixtures/rejected-layers/layered-v2.ts';
@@ -65,6 +67,45 @@ const codeOf = (e: unknown): string => {
   const c = (e as { code?: unknown })?.code;
   return typeof c === 'string' ? c : `throw:${String((e as Error)?.message)}`;
 };
+/** `sandbox.ts`'s host write over the cap: made, then undone (times of the chain, bytes, created dirs). */
+function refusedWrite(fs: Fs, target: string, bytes: Uint8Array): void {
+  const chain: string[] = [];
+  for (let at = 0; at !== -1; at = target.indexOf('/', at + 1)) {
+    const p = target.slice(0, at) || '/';
+    if (fs.existsSync(p) && !chain.includes(p)) chain.push(p);
+  }
+  if (fs.existsSync(target) && !chain.includes(target)) chain.push(target);
+  const kept = chain.map((p) => {
+    const st = fs.statSync(p);
+    return [
+      p,
+      {
+        mtimeMs: st.mtime as number,
+        atimeMs: st.atime as number,
+        ctimeMs: st.metadata?.ctime as number,
+        birthtimeMs: st.metadata?.birthtime as number,
+      },
+    ] as const;
+  });
+  const previous =
+    fs.existsSync(target) && fs.statSync(target).isFile ? fs.readFileBytesSync(target) : undefined;
+  const parent = target.slice(0, target.lastIndexOf('/')) || '/';
+  let created: string | undefined;
+  for (let at = parent.indexOf('/', 1); parent !== '/'; at = parent.indexOf('/', at + 1)) {
+    const p = at === -1 ? parent : parent.slice(0, at);
+    if (!fs.existsSync(p)) {
+      created = p;
+      break;
+    }
+    if (at === -1) break;
+  }
+  fs.mkdirSync(parent, { recursive: true });
+  fs.writeFileSync(target, bytes);
+  if (previous === undefined) fs.rmSync(target, { force: true });
+  else fs.writeFileSync(target, previous);
+  if (created !== undefined) fs.rmSync(created, { recursive: true, force: true });
+  for (const [p, t] of kept) fs.restoreStatSync?.(p, t);
+}
 function apply(fs: Fs, [k, p, a]: Op): string {
   try {
     if (k === 'mkdir') fs.mkdirSync(p, a as { recursive: boolean });
@@ -73,7 +114,8 @@ function apply(fs: Fs, [k, p, a]: Op): string {
       // A host writeFile: parents created (sandbox.ts).
       fs.mkdirSync(p.slice(0, p.lastIndexOf('/')) || '/', { recursive: true });
       fs.writeFileSync(p, enc.encode(a as string));
-    } else if (k === 'rm') fs.rmSync(p, a as { recursive: boolean; force: boolean });
+    } else if (k === 'refused') refusedWrite(fs, p, enc.encode(a as string));
+    else if (k === 'rm') fs.rmSync(p, a as { recursive: boolean; force: boolean });
     else if (k === 'rename') fs.renameSync(p, a as string);
     else if (k === 'cp') fs.cpSync(p, a as string, { recursive: true });
     else if (k === 'copy') fs.copyFileSync(p, a as string);
@@ -110,15 +152,9 @@ interface Construction {
   rebuild(fs: Fs): Fs;
   /** What the wire carries, for «reads leave it fresh» (absent: not a wire design). */
   wire?(fs: Fs): unknown;
-  /** The cap's count, and the same counted independently from the wire. */
-  budgets?(fs: Fs): readonly [number, number];
   /** Untouched rows that do not describe what the FS holds under them. */
   audit?(fs: Fs): string[];
 }
-
-/** ADR-0567 §7's charge of one wire item, its bytes apart. */
-const charge = (q: string): number =>
-  384 + 8 * q.length + 80 * (q === '/' ? 0 : q.split('/').length - 1);
 
 const PRODUCT: Construction = {
   make() {
@@ -129,24 +165,15 @@ const PRODUCT: Construction = {
   rebuild: (fs) =>
     decodeLayeredState(CLASSES, INDEX, writeLayeredState(fs as LayeredFsSync, OPTS), OPTS),
   wire: (fs) => Buffer.from(writeLayeredState(fs as LayeredFsSync, OPTS)).toString('base64'),
-  budgets(fs) {
-    // ADR-0567 §7 over the wire: its bytes + a charge per explicit node (`/` included) and row.
-    const bytes = writeLayeredState(fs as LayeredFsSync, OPTS);
-    const { entries, rows } = readLayeredState(CLASSES, bytes, OPTS);
-    let n = bytes.byteLength;
-    for (const r of rows) n += charge(r.path);
-    const walk = (q: string): void => {
-      n += charge(q);
-      if (entries.statSync(q).isDirectory)
-        for (const d of entries.readdirSync(q)) walk(q === '/' ? `/${d.name}` : `${q}/${d.name}`);
-    };
-    walk('/');
-    return [layeredStateBudget(fs as LayeredFsSync), n];
-  },
   audit(fs) {
     // Each row stands for its template entry: under a `lazy` row the FS holds exactly that
     // template subtree (names, kinds, bytes, times), a `ref` row's file is that template file.
-    const { rows } = readLayeredState(CLASSES, writeLayeredState(fs as LayeredFsSync, OPTS), OPTS);
+    const { rows } = readLayeredState(
+      CLASSES,
+      INDEX,
+      writeLayeredState(fs as LayeredFsSync, OPTS),
+      OPTS,
+    );
     const bad: string[] = [];
     const same = (p: string, origin: string): void => {
       const st = fs.statSync(p);
@@ -225,8 +252,6 @@ function differs(c: Construction, ops: readonly Op[], cut = Math.floor(ops.lengt
     });
     if (!eq(mr, fr) || !eq(treeOf(M), flatTree)) why.push(`a run boundary at ${cut}`);
     for (const fs of [L, M]) {
-      const b = c.budgets?.(fs);
-      if (b !== undefined && b[0] !== b[1]) why.push(`cap count ${b[0]} ≠ wire ${b[1]}`);
       const bad = c.audit?.(fs) ?? [];
       if (bad.length > 0) why.push(`rows: ${bad.join(', ')}`);
     }
@@ -297,6 +322,19 @@ const NAMED: readonly (readonly Op[])[] = [
     ['stat', '/node_modules'],
   ],
 ];
+/** The state's count against the oracle's own budget (ADR-0567 §7): equal after every call. */
+function countDiffers(ops: readonly Op[]): string | undefined {
+  const f = flat();
+  let L = PRODUCT.make() as LayeredFsSync;
+  for (const [i, o] of ops.entries()) {
+    apply(f, o);
+    apply(L, o);
+    if (i === ops.length >> 1) L = PRODUCT.rebuild(L) as LayeredFsSync;
+    const [a, b] = [layeredStateBudget(L, INDEX), snapshotBudget(f)];
+    if (a !== b) return `${a} ≠ ${b} after ${JSON.stringify(ops.slice(0, i + 1))}`;
+  }
+  return undefined;
+}
 const SEQUENCES = 3000;
 const seeds = Array.from({ length: SEQUENCES }, (_, i) => i + 1);
 /** Probe G's seeded boundary point per sequence. */
@@ -330,6 +368,31 @@ describe('the layered FS equals rifty’s FS without a template (ADR-0572 §2, p
     expect({ failed, grew, first }).toEqual({ failed: 0, grew: 0, first: undefined });
     // Nothing ever writes the shared template bytes.
     expect(packHash()).toBe(before);
+  }, 300_000);
+
+  it(`in every one of ${SEQUENCES} wide ones: \`/\` in the pool, refused and failing calls, undone writes`, () => {
+    const before = packHash();
+    let failed = 0;
+    let first: { seed: number; minimized: readonly Op[]; why: string[] } | undefined;
+    for (const seed of seeds) {
+      const ops = wideSequence(seed);
+      const why = differs(PRODUCT, ops, cutOf(seed, ops));
+      if (why.length === 0) continue;
+      failed++;
+      if (first === undefined) {
+        const minimized = minimize(PRODUCT, ops);
+        first = { seed, minimized, why: differs(PRODUCT, minimized) };
+      }
+    }
+    expect({ failed, first }).toEqual({ failed: 0, first: undefined });
+    expect(packHash()).toBe(before);
+  }, 300_000);
+
+  it(`its count is the oracle’s own budget after every call of ${SEQUENCES} narrow and wide sequences`, () => {
+    const wrong = [...seeds.map(sequence), ...seeds.map(wideSequence)]
+      .map(countDiffers)
+      .filter((x) => x !== undefined);
+    expect({ failed: wrong.length, first: wrong[0] }).toEqual({ failed: 0, first: undefined });
   }, 300_000);
 });
 

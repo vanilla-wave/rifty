@@ -6,9 +6,16 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMemoryFs } from '@riftydev/vfs/internal';
+import { LayeredFsSync, createMemoryFs } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
-import { FsSnapshotError, restoreFs, snapshotFs } from '../src/index.ts';
+import {
+  FsSnapshotError,
+  packTemplate,
+  restoreFs,
+  snapshotFs,
+  templateIndex,
+  writeLayeredState,
+} from '../src/index.ts';
 import { BUILD_TREE, LIST_TREE, type Row, drive, listFs, withoutMode } from './snapshot-support.ts';
 
 const carrier = it;
@@ -274,6 +281,40 @@ describe('guest FS snapshot — scenario', () => {
     ]);
     expect(refused?.error).toMatch(/^ERR_FS_SNAPSHOT_TOO_LARGE: /);
     expect(listing?.exitCode).toBe(0);
+  });
+
+  carrier('restore after restoreLayered is refused: nothing would read what it restored', () => {
+    const T = { mtimeMs: 0, atimeMs: 0, ctimeMs: 0, birthtimeMs: 0 };
+    const pack = packTemplate([
+      { path: '/', dir: true, times: T },
+      { path: '/workspace', dir: true, times: T },
+      { path: '/workspace/t', dir: false, bytes: new TextEncoder().encode('layer'), times: T },
+    ]);
+    const layered = writeLayeredState(new LayeredFsSync(templateIndex(pack)), OPTIONS);
+    const other = createMemoryFs().fsSync;
+    other.writeFileSync('/t', new TextEncoder().encode('plain'));
+    const plain = b64(snapshotFs(other, OPTIONS));
+    const layer = {
+      op: 'restoreLayered',
+      pack: b64(pack),
+      bytes: b64(layered),
+      options: { template: null, maxBytes: 1 << 20 },
+    } as const;
+    const [, , refused, run, , first, second, replaced] = drive([
+      { op: 'isolate' },
+      layer,
+      { op: 'restore', bytes: plain, options: OPTIONS },
+      { op: 'run', code: "console.log(require('fs').readFileSync('/workspace/t', 'utf8'))" },
+      // The other way round the layer is the realm's FS.
+      { op: 'isolate' },
+      { op: 'restore', bytes: plain, options: OPTIONS },
+      layer,
+      { op: 'run', code: "console.log(require('fs').readdirSync('/').join())" },
+    ]);
+    expect(refused?.error).toMatch(/^ERR_FS_SNAPSHOT_NOT_FRESH: /);
+    expect(run).toMatchObject({ stdout: 'layer\n', exitCode: 0 });
+    expect([first, second]).toMatchObject([{ ok: true }, { ok: true }]);
+    expect(replaced).toMatchObject({ stdout: 'workspace\n', exitCode: 0 });
   });
 
   carrier('restore during or after guest code is refused; snapshot after it works (I4)', () => {

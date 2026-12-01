@@ -20,6 +20,7 @@ import {
   flat,
   sequence,
   treeOf,
+  wideSequence,
 } from '../../isolate-guest/tests/fixtures/layer-sequences.ts';
 import { type CallSpec, Pool } from '../src/pool.ts';
 
@@ -86,10 +87,10 @@ const spec = (state: Uint8Array, layered: boolean): CallSpec => ({
 });
 
 describe('guest code over the layer, in fresh isolates', () => {
-  it(`${SEEDS} generated sequences equal rifty's FS without a template: calls, the guest's tree, the state taken`, async () => {
+  it(`${SEEDS} narrow and ${SEEDS} wide generated sequences equal rifty's FS without a template: calls, the guest's tree, the state taken`, async () => {
     const pool = new Pool();
-    const one = async (seed: number) => {
-      const code = enc.encode(program(sequence(seed)));
+    const one = async (seed: number, ops: readonly Op[]) => {
+      const code = enc.encode(program(ops));
       const over = new LayeredFsSync(INDEX);
       over.mkdirSync('/workspace', {});
       over.writeFileSync('/workspace/run.cjs', code);
@@ -107,6 +108,9 @@ describe('guest code over the layer, in fresh isolates', () => {
       const layered = decodeLayeredState(CLASSES, INDEX, a.state as Uint8Array, BIG);
       expect(treeOf(layered), `seed ${seed}`).toEqual(treeOf(kept));
     };
-    for (let seed = 1; seed <= SEEDS; seed += 2) await Promise.all([one(seed), one(seed + 1)]);
+    // The wide grammar's undone write is the host's alone.
+    const wide = (seed: number) => wideSequence(seed).filter((o) => o[0] !== 'refused');
+    for (let seed = 1; seed <= SEEDS; seed++)
+      await Promise.all([one(seed, sequence(seed)), one(seed, wide(seed))]);
   }, 300_000);
 });

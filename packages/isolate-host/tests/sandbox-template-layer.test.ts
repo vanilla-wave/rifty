@@ -205,18 +205,24 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
 });
 
 describe('the cap over a template (README §Sandbox template, Limits)', () => {
-  it('counts the sandbox’s own files only: removing the template frees no room', LONG, async () => {
-    const id = await identity();
-    const sb = await createSandbox({ template: id, maxFsBytes: 2 << 20 });
-    try {
-      await sb.writeFile('/workspace/a', new Uint8Array(1 << 20));
-      await sb.remove('/node_modules');
-      const over = sb.writeFile('/workspace/b', new Uint8Array(1 << 20));
-      await expect(over).rejects.toMatchObject({ code: 'ERR_ISOLATE_HOST_SANDBOX_FULL' });
-    } finally {
-      await sb.destroy();
-    }
-  });
+  it(
+    'is what it was without the layer: removing the template’s files frees their room',
+    LONG,
+    async () => {
+      const id = await identity();
+      const sb = await createSandbox({ template: id, maxFsBytes: 2 << 20 });
+      try {
+        await sb.writeFile('/workspace/a', new Uint8Array(1 << 20));
+        const over = sb.writeFile('/workspace/b', new Uint8Array(1 << 20));
+        await expect(over).rejects.toMatchObject({ code: 'ERR_ISOLATE_HOST_SANDBOX_FULL' });
+        await sb.remove('/node_modules');
+        await sb.writeFile('/workspace/b', new Uint8Array(1 << 20));
+        await sb.writeFile('/workspace/c', new Uint8Array(30 << 20));
+      } finally {
+        await sb.destroy();
+      }
+    },
+  );
 });
 
 describe('a worker that hands back a state of its own making (ADR-0572 §5)', () => {
@@ -240,11 +246,11 @@ describe('a worker that hands back a state of its own making (ADR-0572 §5)', ()
         ]),
       ),
     );
-    // The template's own bytes are over this sandbox's cap: refused by size, before any is read.
     const forged: [string, (end: Uint8Array) => Uint8Array, string?][] = [
       ['nothing', () => new Uint8Array(0)],
       ['noise', () => new Uint8Array(4096).fill(0xa5)],
-      ['the template itself', () => pack, 'ERR_FS_SNAPSHOT_TOO_LARGE'],
+      ['the template itself', () => pack],
+      ['more than the cap', () => new Uint8Array(200 << 20), 'ERR_FS_SNAPSHOT_TOO_LARGE'],
       [
         'a plain snapshot',
         () => snapshotFs(new MemoryFsSync(), { template: null, maxBytes: 1 << 20 }),

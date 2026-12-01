@@ -39,7 +39,7 @@ import {
   terminateNodeProcess,
 } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
-import { syncMirror } from '@riftydev/vfs';
+import { type Vfs, syncMirror } from '@riftydev/vfs';
 import {
   LayeredFsSync,
   MemoryFsSync,
@@ -572,6 +572,12 @@ function restore(bytes: Uint8Array, options: SnapshotOptions): void {
   refuseIfBroken();
   if (started)
     throw new FsSnapshotError('ERR_FS_SNAPSHOT_NOT_FRESH', 'restore runs only before guest code');
+  // The realm's FS is the layer now: these files would be restored where nothing reads.
+  if (layeredFs !== undefined)
+    throw new FsSnapshotError(
+      'ERR_FS_SNAPSHOT_NOT_FRESH',
+      'restore runs only before restoreLayered',
+    );
   try {
     restoreFs(guestFs, bytes, options);
   } catch (error) {
@@ -597,8 +603,9 @@ function restoreLayered(pack: ArrayBuffer, bytes: Uint8Array, options: SnapshotO
     bytes,
     options,
   );
-  // Sync only: `fs` promise and stream forms go through it, no async Vfs beside it.
-  setSyncMirror(fs);
+  // The async side is read by `fs.createReadStream` alone, for this one method: as without a template.
+  const readable = { openReadable: fs.openReadable.bind(fs) } as Pick<Vfs, 'openReadable'>;
+  setSyncMirror(fs, { async: readable as Vfs });
   layeredFs = fs;
 }
 

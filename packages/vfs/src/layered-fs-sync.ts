@@ -3,27 +3,26 @@
  * template stays outside its state. Every call runs on an upper {@link MemoryFsSync} after the
  * touch it needs, so its semantics and errors are `MemoryFsSync`'s by construction.
  *
- * Template entries enter the upper lazily, by node: a template directory as a directory with an
- * origin (the template directory it is) and, until a path through it is first touched, a lazy
- * mark (children not materialized; then materialized, its own times kept); a template file as a
- * file whose bytes ARE the template's bytes (the same reference) with an origin. Origins and marks
- * belong to their node: they move with it on `rename`, go with it on `rm`.
+ * What a node is of the template is a property of the NODE (a `MemoryBackend` node, or a file's
+ * bytes by reference), never of its path: it moves, goes and is replaced with the node, so no call
+ * has bookkeeping to keep in step. A template directory enters the upper as a directory node with
+ * an origin (the template directory it is) and, until a path through it is first touched, lazy (its
+ * children not materialized); a template file as a file whose bytes ARE the template's.
  *
- * One source decides a mutating call's effects — the set of paths it writes (each path it names,
- * each destination path of a recursive copy, a removed or replaced subtree whole): before the call
- * reaches the upper, every directory from `/` down to each written path is marked changed (reads
- * mark nothing). A call failing midway leaves marks over a superset of what it wrote; an extra mark
- * only makes a directory explicit.
- *
- * The state ({@link LayeredFsSync.describe}), from `/` down: a node untouched from its origin O is
- * one row — `lazy(O)` for a directory (its subtree not descended into), `ref(O)` for a file; `/`
- * and any other directory are explicit and opaque (their children exactly those described under
- * them); any other file carries its bytes. Untouched from O: a file holding O's bytes reference
- * with O's times, or a directory with origin O not marked changed. Reading never changes it.
+ * The state ({@link LayeredFsSync.describe}), from `/` down: an untouched node is one row, `lazy`
+ * for a directory (its subtree not descended into) or `ref` for a file; `/` and any other directory
+ * are explicit and opaque (their children exactly those described under them); any other file
+ * carries its bytes. Untouched is judged on what is there: a file holding a template file's bytes
+ * with its times; a directory with its origin's times whose children are the origin's, each
+ * untouched. `#dirty` only says where to look: a directory no mutating call has passed through
+ * since it was materialized is untouched without a look. So a call that fails, or is undone,
+ * leaves nothing behind, and reading never changes the state.
  */
 import type { FsSync } from './fs-sync.ts';
+import { type DirNode, MemoryBackend, type Node } from './memory-backend.ts';
+import { MemoryVfs } from './memory.ts';
 import { normalizeAbsolute } from './path.ts';
-import type { FsStat } from './stat-metadata.ts';
+import { type FsStat, createStatMetadata } from './stat-metadata.ts';
 import { MemoryFsSync } from './sync-mirror.ts';
 import type { VfsDirent } from './types.ts';
 
@@ -71,130 +70,115 @@ const timesOf = (e: EntryTimes): EntryTimes => ({
   ctimeMs: e.ctimeMs,
   birthtimeMs: e.birthtimeMs,
 });
-const sameTimes = (a: EntryTimes, b: EntryTimes): boolean =>
-  a.mtimeMs === b.mtimeMs &&
-  a.atimeMs === b.atimeMs &&
-  a.ctimeMs === b.ctimeMs &&
-  a.birthtimeMs === b.birthtimeMs;
+const nodeTimes = (n: Node): EntryTimes => ({
+  mtimeMs: n.mtime,
+  atimeMs: n.atime,
+  ctimeMs: n.metadata.ctime,
+  birthtimeMs: n.metadata.birthtime,
+});
+const hasTimes = (n: Node, e: EntryTimes): boolean =>
+  n.mtime === e.mtimeMs &&
+  n.atime === e.atimeMs &&
+  n.metadata.ctime === e.ctimeMs &&
+  n.metadata.birthtime === e.birthtimeMs;
 
 export class LayeredFsSync implements FsSync {
-  readonly #upper = new MemoryFsSync();
+  readonly #backend = new MemoryBackend();
+  readonly #upper = new MemoryFsSync(this.#backend);
   readonly #lower: TemplateIndex;
-  /** Directory → its template directory; `#lazy` ⊆ these: children not materialized. */
-  readonly #dirOrigin = new Map<string, string>();
-  readonly #lazy = new Set<string>();
-  /** File → the template file whose bytes it holds (identity). */
-  readonly #origin = new Map<string, { readonly lower: string; readonly bytes: Uint8Array }>();
-  /** Directories with a mutation at or below them since materialized or rebuilt. */
-  readonly #changed = new Set<string>();
+  /** Directory node → the template directory it is. */
+  readonly #origin = new WeakMap<DirNode, string>();
+  /** Of these, the ones whose children are not materialized. */
+  readonly #lazy = new WeakSet<DirNode>();
+  /** Directories a mutating call passed through since they were materialized. */
+  readonly #dirty = new WeakSet<DirNode>();
+  /** A template file's bytes, by reference → that file. */
+  readonly #bytes = new WeakMap<Uint8Array, string>();
 
   /** A sandbox holding exactly the template (`/` its root); `fresh` false: an empty upper. */
   constructor(lower: TemplateIndex, fresh = true) {
     this.#lower = lower;
     const root = lower.get('/');
     if (!fresh || root === undefined) return;
-    this.#dirOrigin.set('/', '/');
-    this.#lazy.add('/');
+    this.#origin.set(this.#backend.root, '/');
+    this.#lazy.add(this.#backend.root);
     this.#upper.restoreStatSync('/', timesOf(root));
   }
 
-  #timesAt(p: string): EntryTimes {
-    const st = this.#upper.statSync(p);
-    return {
-      mtimeMs: st.mtime as number,
-      atimeMs: st.atime as number,
-      ctimeMs: st.metadata?.ctime as number,
-      birthtimeMs: st.metadata?.birthtime as number,
+  /** The node a template entry enters the upper as. */
+  #nodeOf(lowerPath: string, e: TemplateEntry): Node {
+    const own = {
+      mtime: e.mtimeMs,
+      atime: e.atimeMs,
+      metadata: {
+        ino: createStatMetadata(0).ino,
+        birthtime: e.birthtimeMs,
+        ctime: e.ctimeMs,
+      },
     };
+    if (!e.dir) {
+      this.#bytes.set(e.bytes, lowerPath);
+      return { kind: 'file', data: e.bytes, ...own };
+    }
+    const dir: DirNode = { kind: 'dir', children: new Map(), sortedDirents: null, ...own };
+    this.#origin.set(dir, lowerPath);
+    this.#lazy.add(dir);
+    return dir;
   }
-
-  #materialize(dir: string): void {
-    if (!this.#lazy.has(dir)) return;
-    this.#lazy.delete(dir);
-    const low = this.#dirOrigin.get(dir) as string;
-    const own = this.#timesAt(dir);
+  /** Its children are there; the directory itself, its times included, is as it was. */
+  #materialize(dir: DirNode): void {
+    if (!this.#lazy.delete(dir)) return;
+    const low = this.#origin.get(dir) as string;
     for (const name of this.#lower.children(low)) {
-      const up = join(dir, name);
-      const lp = join(low, name);
-      const e = this.#lower.get(lp) as TemplateEntry;
-      if (e.dir) {
-        this.#upper.mkdirSync(up, {});
-        this.#dirOrigin.set(up, lp);
-        this.#lazy.add(up);
-      } else {
-        this.#upper.writeFileSync(up, e.bytes);
-        this.#origin.set(up, { lower: lp, bytes: e.bytes });
-      }
-      this.#upper.restoreStatSync(up, timesOf(e));
+      const path = join(low, name);
+      dir.children.set(name, this.#nodeOf(path, this.#lower.get(path) as TemplateEntry));
     }
-    // Materializing is not a change: the directory keeps its own times.
-    this.#upper.restoreStatSync(dir, own);
+    dir.sortedDirents = null;
   }
-  /** Every existing ancestor of `p` materialized (a lazy mark exists only on an existing directory). */
-  #touch(p: string): void {
-    if (this.#lazy.size === 0) return;
-    this.#materialize('/');
-    for (let at = p.indexOf('/', 1); at !== -1; at = p.indexOf('/', at + 1)) {
-      const cur = p.slice(0, at);
-      if (this.#lazy.has(cur)) this.#materialize(cur);
+  /** Every existing directory above `p` materialized, `/` always; each handed to `visit`. */
+  #touch(p: string, visit?: (dir: DirNode) => void): void {
+    let dir: DirNode = this.#backend.root;
+    for (let from = 1; ; ) {
+      this.#materialize(dir);
+      visit?.(dir);
+      const to = p.indexOf('/', from);
+      if (to === -1) return;
+      const next = dir.children.get(p.slice(from, to));
+      if (next?.kind !== 'dir') return;
+      dir = next;
+      from = to + 1;
     }
   }
-  /** `p` and every directory below it materialized (a copy's source tree). */
-  #touchTree(p: string): void {
-    this.#touch(p);
-    this.#materialize(p);
-    const st = this.#upper.statSyncOrNull(p);
-    if (st === null || !st.isDirectory) return;
-    for (const d of this.#upper.readdirSync(p)) if (d.isDirectory) this.#touchTree(join(p, d.name));
+  /** A mutating call at `p`: the directories above it, and `p` if it is one, are to be looked at. */
+  #mark(p: string): void {
+    this.#touch(p, (dir) => this.#dirty.add(dir));
+    const node = this.#backend.resolve(p);
+    if (node?.kind === 'dir') this.#dirty.add(node);
   }
-  /** A mutation at `p`: every directory from `/` down to `p` changed. */
-  #dirty(p: string): void {
-    this.#changed.add('/');
-    for (let at = p.indexOf('/', 1); at !== -1; at = p.indexOf('/', at + 1))
-      this.#changed.add(p.slice(0, at));
-    this.#changed.add(p);
-  }
-  /** The marks of a mutating call: `paths` each written, `gone` each removed or replaced whole. */
-  #mark(paths: readonly string[], gone: readonly string[] = []): void {
-    for (const p of paths) this.#dirty(p);
-    for (const p of gone) this.#dirty(parentOf(p));
-  }
-  /** The upper's paths at and below `p` (a lazy directory is a leaf): the op's own footprint. */
-  #subtree(p: string, out: string[] = []): string[] {
-    const st = this.#upper.statSyncOrNull(p);
-    if (st === null) return out;
-    out.push(p);
-    if (st.isDirectory && !this.#lazy.has(p))
-      for (const d of this.#upper.readdirSync(p)) this.#subtree(join(p, d.name), out);
-    return out;
-  }
-  /** Origins, marks and change records of `paths` follow a rename to `to`, or go (`to` null). */
-  #rekey(from: string, to: string | null, paths: readonly string[]): void {
-    for (const k of paths) {
-      const n = to === null ? null : to + k.slice(from.length);
-      for (const m of [this.#dirOrigin, this.#origin] as Map<string, unknown>[]) {
-        if (!m.has(k)) continue;
-        const v = m.get(k);
-        m.delete(k);
-        if (n !== null) m.set(n, v);
-      }
-      for (const set of [this.#lazy, this.#changed]) {
-        if (!set.has(k)) continue;
-        set.delete(k);
-        if (n !== null) set.add(n);
-      }
+  /** Every directory at and below `node` materialized. */
+  #tree(node: Node | null, mark: boolean): void {
+    const stack = node?.kind === 'dir' ? [node] : [];
+    for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
+      this.#materialize(n);
+      if (mark) this.#dirty.add(n);
+      for (const c of n.children.values()) if (c.kind === 'dir') stack.push(c);
     }
-  }
-  /** `p`'s ancestors and `p` itself materialized: a directory's own stat counts its children. */
-  #self(path: string): string {
-    const n = normalizeAbsolute(path);
-    this.#touch(n);
-    this.#materialize(n);
-    return n;
   }
   #at(path: string): string {
     const n = normalizeAbsolute(path);
     this.#touch(n);
+    return n;
+  }
+  /** `p`'s ancestors and `p` itself materialized: a directory's own stat counts its children. */
+  #self(path: string): string {
+    const n = this.#at(path);
+    const node = this.#backend.resolve(n);
+    if (node?.kind === 'dir') this.#materialize(node);
+    return n;
+  }
+  #marked(path: string): string {
+    const n = normalizeAbsolute(path);
+    this.#mark(n);
     return n;
   }
 
@@ -217,176 +201,175 @@ export class LayeredFsSync implements FsSync {
   readdirSync(path: string): readonly VfsDirent[] {
     return this.#upper.readdirSync(this.#self(path));
   }
+  /** The async read stream of a file, as `MemoryVfs` gives it without a template. */
+  openReadable(
+    ...args: Parameters<MemoryVfs['openReadable']>
+  ): ReturnType<MemoryVfs['openReadable']> {
+    this.#touch(normalizeAbsolute(args[0]));
+    return new MemoryVfs(this.#backend).openReadable(...args);
+  }
   writeFileSync(path: string, data: Uint8Array): void {
-    const n = this.#at(path);
-    this.#mark([n]);
-    this.#upper.writeFileSync(n, data);
+    this.#upper.writeFileSync(this.#marked(path), data);
   }
   mkdirSync(path: string, options: { recursive?: boolean }): void {
-    const n = this.#at(path);
-    this.#mark([n]);
-    this.#upper.mkdirSync(n, options);
+    this.#upper.mkdirSync(this.#marked(path), options);
   }
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
-    const n = this.#at(path);
+    const n = this.#marked(path);
     // A non-recursive rm of a template directory must see its children (ENOTEMPTY).
-    if (!options.recursive) this.#materialize(n);
-    const gone = this.#subtree(n);
-    this.#mark([], [n]);
+    if (!options.recursive) this.#self(n);
     this.#upper.rmSync(n, options);
-    if (gone.length > 0 && !this.#upper.existsSync(n)) this.#rekey(n, null, gone);
   }
   utimes(path: string, atimeMs: number, mtimeMs: number): void {
-    const n = this.#at(path);
-    this.#mark([n]);
-    this.#upper.utimes(n, atimeMs, mtimeMs);
+    this.#upper.utimes(this.#marked(path), atimeMs, mtimeMs);
   }
-  /** Not an `FsSync` method (a snapshot restore, a host write's rollback): marks its path. */
+  /** Not an `FsSync` method (a snapshot restore, a host write's rollback). */
   restoreStatSync(path: string, stat: EntryTimes): void {
-    const n = this.#at(path);
-    this.#dirty(n);
-    this.#upper.restoreStatSync(n, stat);
+    this.#upper.restoreStatSync(this.#marked(path), stat);
   }
   copyFileSync(src: string, dst: string): void {
-    const s = this.#at(src);
-    const d = this.#at(dst);
-    this.#mark([d]);
-    this.#upper.copyFileSync(s, d);
+    this.#upper.copyFileSync(this.#at(src), this.#marked(dst));
   }
   cpSync(src: string, dst: string, options: { recursive?: boolean } = {}): void {
-    // A recursive copy merges into its destination: the directories it writes into hold their
-    // real children (only those, found by walking the source); every path it writes is marked.
-    const s = normalizeAbsolute(src);
-    const d = normalizeAbsolute(dst);
-    this.#touchTree(s);
-    this.#touch(d);
-    const to: string[] = [];
-    this.#copied(s, d, (q, dir) => {
-      if (dir) this.#materialize(q);
-      to.push(q);
-    });
-    this.#mark(to);
+    const s = this.#at(src);
+    const d = this.#marked(dst);
+    const from = this.#backend.resolve(s);
+    this.#tree(from, false);
+    const to = this.#backend.resolve(d);
+    // Aliased trees: the copy writes into what it reads.
+    if (under(s, d) || under(d, s)) this.#tree(to, true);
+    // A copy merges: the directories it writes into, found by its source, hold their real children.
+    const stack: (readonly [Node | null | undefined, Node | null | undefined])[] = [[from, to]];
+    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+      const [a, b] = next;
+      if (b?.kind !== 'dir') continue;
+      this.#materialize(b);
+      this.#dirty.add(b);
+      if (a?.kind === 'dir')
+        for (const [name, child] of a.children) stack.push([child, b.children.get(name)]);
+    }
     this.#upper.cpSync(s, d, options);
   }
   renameSync(src: string, dst: string): void {
-    const s = this.#at(src);
-    const d = this.#at(dst);
+    const s = this.#marked(src);
+    const d = this.#marked(dst);
     // Replacing a directory needs its real children (ENOTEMPTY).
-    if (this.#upper.statSyncOrNull(d)?.isDirectory === true) this.#materialize(d);
-    const replaced = s === d ? [] : this.#subtree(d);
-    const moved = s === d ? [] : this.#subtree(s);
-    this.#mark([], [s, d]);
+    this.#self(d);
     this.#upper.renameSync(s, d);
-    if (s !== d && !under(d, s) && !this.#upper.existsSync(s)) {
-      this.#rekey(d, null, replaced);
-      this.#rekey(s, d, moved);
-    }
-  }
-  /** The destination paths a recursive copy of `s` to `d` writes: `d` + each path of the source tree. */
-  #copied(s: string, d: string, visit: (to: string, dir: boolean) => void): void {
-    const st = this.#upper.statSyncOrNull(s);
-    if (st === null) return;
-    visit(d, st.isDirectory);
-    if (st.isDirectory)
-      for (const e of this.#upper.readdirSync(s))
-        this.#copied(join(s, e.name), join(d, e.name), visit);
   }
 
   // ---- the state ----
-  /** Untouched directory: only a marked mutation changes a directory's times or children. */
-  #untouchedDir(p: string): string | undefined {
-    if (p === '/') return undefined;
-    const o = this.#dirOrigin.get(p);
-    return o === undefined || this.#changed.has(p) ? undefined : o;
+  #untouchedFile(n: Node): string | undefined {
+    if (n.kind !== 'file') return undefined;
+    const o = this.#bytes.get(n.data);
+    return o !== undefined && hasTimes(n, this.#lower.get(o) as TemplateEntry) ? o : undefined;
   }
-  #untouchedFile(p: string): string | undefined {
-    const o = this.#origin.get(p);
-    if (o === undefined || this.#upper.readFileBytesSync(p) !== o.bytes) return undefined;
-    const e = this.#lower.get(o.lower);
-    return e !== undefined && sameTimes(this.#timesAt(p), e) ? o.lower : undefined;
+  /** The template directory `n` still is, whole; `known`: the answers of this walk. */
+  #untouchedDir(n: DirNode, known: Map<DirNode, string | undefined>): string | undefined {
+    const o = this.#origin.get(n);
+    if (o === undefined || o === '/') return undefined;
+    if (!this.#dirty.has(n)) return o;
+    if (known.has(n)) return known.get(n);
+    const answer = this.#isOrigin(n, o, known) ? o : undefined;
+    known.set(n, answer);
+    return answer;
+  }
+  #isOrigin(n: DirNode, o: string, known: Map<DirNode, string | undefined>): boolean {
+    if (!hasTimes(n, this.#lower.get(o) as TemplateEntry)) return false;
+    if (this.#lazy.has(n)) return true;
+    const names = this.#lower.children(o);
+    if (names.length !== n.children.size) return false;
+    return names.every((name) => {
+      const c = n.children.get(name);
+      if (c === undefined) return false;
+      const own = c.kind === 'dir' ? this.#untouchedDir(c, known) : this.#untouchedFile(c);
+      return own === join(o, name);
+    });
   }
   /**
-   * The state, pre-order, siblings by code unit (the rule above); `visit` gets each item. O(the
-   * state): only explicit directories are entered.
+   * The state, pre-order, siblings by code unit (the rule above); `visit` gets each item. Enters
+   * explicit directories, and looks into the dirty ones.
    */
   describe(visit: (node: DescribedNode) => void): void {
-    const node = (p: string, isDir: boolean): void => {
-      if (isDir) {
-        const o = this.#untouchedDir(p);
-        if (o !== undefined) {
-          // Its times are its origin's (no stat of a wide directory).
-          visit({
-            kind: 'lazy',
-            path: p,
-            origin: o,
-            times: timesOf(this.#lower.get(o) as TemplateEntry),
-          });
-          return;
-        }
-        this.#materialize(p);
-        visit({ kind: 'dir', path: p, times: this.#timesAt(p) });
-        for (const d of this.#upper.readdirSync(p)) node(join(p, d.name), d.isDirectory);
-        return;
+    const known = new Map<DirNode, string | undefined>();
+    const stack: (readonly [string, Node])[] = [['/', this.#backend.root]];
+    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+      const [path, n] = next;
+      if (n.kind === 'file') {
+        const times = nodeTimes(n);
+        const o = this.#untouchedFile(n);
+        if (o !== undefined) visit({ kind: 'ref', path, origin: o, times });
+        else visit({ kind: 'file', path, times, bytes: n.data });
+        continue;
       }
-      const o = this.#untouchedFile(p);
-      const times = this.#timesAt(p);
-      if (o !== undefined) visit({ kind: 'ref', path: p, origin: o, times });
-      else visit({ kind: 'file', path: p, times, bytes: this.#upper.readFileBytesSync(p) });
-    };
-    node('/', true);
+      const o = this.#untouchedDir(n, known);
+      if (o !== undefined) {
+        visit({ kind: 'lazy', path, origin: o, times: nodeTimes(n) });
+        continue;
+      }
+      this.#materialize(n);
+      visit({ kind: 'dir', path, times: nodeTimes(n) });
+      const names = [...n.children.keys()].sort();
+      for (let i = names.length - 1; i >= 0; i--) {
+        const name = names[i] as string;
+        stack.push([join(path, name), n.children.get(name) as Node]);
+      }
+    }
+  }
+  /** A run boundary: an untouched directory is lazy again, so what was only read is not held. */
+  forgetReads(): void {
+    const known = new Map<DirNode, string | undefined>();
+    const stack: DirNode[] = [this.#backend.root];
+    for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
+      if (n !== this.#backend.root && this.#untouchedDir(n, known) !== undefined) {
+        n.children.clear();
+        n.sortedDirents = null;
+        this.#dirty.delete(n);
+        this.#lazy.add(n);
+      } else for (const c of n.children.values()) if (c.kind === 'dir') stack.push(c);
+    }
   }
 
   /**
    * Rebuild a state: `explicit` holds its explicit nodes (`/` and every explicit directory and
-   * file, with their times), `rows` the rest, each under an explicit directory (the caller
-   * validates them: canonical, unique, naming a template entry of their kind).
+   * file, with their times), `rows` the rest, each naming a template entry of its kind with that
+   * entry's times (the caller's check). Null when a row has no place: its path is there already, or
+   * its parent is not an explicit directory. Places are found by name, a node at a time.
    */
   static fromWire(
     lower: TemplateIndex,
     explicit: Pick<FsSync, 'readdirSync' | 'statSync' | 'readFileBytesSync'>,
     rows: readonly LayerRow[],
-  ): LayeredFsSync {
+  ): LayeredFsSync | null {
     const L = new LayeredFsSync(lower, false);
-    const byParent = new Map<string, LayerRow[]>();
+    const up = L.#upper;
+    const paths = ['/'];
+    const stack = ['/'];
+    for (let dir = stack.pop(); dir !== undefined; dir = stack.pop())
+      for (const d of explicit.readdirSync(dir)) {
+        const p = join(dir, d.name);
+        paths.push(p);
+        if (d.isDirectory) {
+          up.mkdirSync(p, {});
+          stack.push(p);
+        } else up.writeFileSync(p, explicit.readFileBytesSync(p));
+      }
     for (const r of rows) {
-      const list = byParent.get(parentOf(r.path)) ?? [];
-      list.push(r);
-      byParent.set(parentOf(r.path), list);
+      const parent = L.#backend.resolve(parentOf(r.path));
+      const name = r.path.slice(r.path.lastIndexOf('/') + 1);
+      if (parent?.kind !== 'dir' || L.#origin.has(parent) || parent.children.has(name)) return null;
+      parent.children.set(name, L.#nodeOf(r.origin, lower.get(r.origin) as TemplateEntry));
+      parent.sortedDirents = null;
     }
-    const timesIn = (p: string): EntryTimes => {
+    for (const p of paths) {
       const st = explicit.statSync(p);
-      return {
+      up.restoreStatSync(p, {
         mtimeMs: st.mtime as number,
         atimeMs: st.atime as number,
         ctimeMs: st.metadata?.ctime as number,
         birthtimeMs: st.metadata?.birthtime as number,
-      };
-    };
-    const up = L.#upper;
-    const build = (dir: string): void => {
-      for (const d of explicit.readdirSync(dir)) {
-        const p = join(dir, d.name);
-        if (d.isDirectory) {
-          up.mkdirSync(p, {});
-          build(p);
-        } else up.writeFileSync(p, explicit.readFileBytesSync(p));
-        up.restoreStatSync(p, timesIn(p));
-      }
-      for (const r of byParent.get(dir) ?? []) {
-        const e = lower.get(r.origin) as TemplateEntry;
-        if (r.kind === 'lazy') {
-          up.mkdirSync(r.path, {});
-          L.#dirOrigin.set(r.path, r.origin);
-          L.#lazy.add(r.path);
-        } else {
-          up.writeFileSync(r.path, e.bytes);
-          L.#origin.set(r.path, { lower: r.origin, bytes: e.bytes });
-        }
-        up.restoreStatSync(r.path, r.times);
-      }
-    };
-    build('/');
-    up.restoreStatSync('/', timesIn('/'));
+      });
+    }
     return L;
   }
 }

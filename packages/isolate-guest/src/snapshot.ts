@@ -121,7 +121,7 @@ const MAX_TIME = 8.64e15;
 export const validTime = (t: number): boolean => Number.isFinite(t) && Math.abs(t) <= MAX_TIME;
 
 /** A directory entry name the format carries: not empty, `.`, `..`, no `/` or NUL, not overlong. */
-function validName(name: string): boolean {
+export function validName(name: string): boolean {
   return (
     name.length > 0 &&
     name.length <= MAX_NAME_UNITS &&
@@ -190,14 +190,14 @@ function checkOptions(options: SnapshotOptions): SnapshotOptions {
   return { template, maxBytes };
 }
 
-interface Entry {
+export interface Entry {
   readonly kind: typeof DIR | typeof FILE;
   readonly path: string;
   readonly stat: SnapshotStat;
   readonly data: Uint8Array | null;
 }
 
-const unrepresentable = (what: string): FsSnapshotError =>
+export const unrepresentable = (what: string): FsSnapshotError =>
   new FsSnapshotError('ERR_FS_SNAPSHOT_UNREPRESENTABLE', what);
 
 function timesOf(s: ReturnType<SnapshotFs['statSync']>): SnapshotStat {
@@ -298,7 +298,17 @@ function writeSnapshot(
 ): Uint8Array {
   const { entries, size } = walk(fs, template, maxBytes);
   const out = new Uint8Array(size);
-  const view = new DataView(out.buffer);
+  encode(entries, template, out);
+  return out;
+}
+
+/** `entries` (snapshot order) as one blob into `out`, exactly its size. */
+export function encode(
+  entries: readonly Entry[],
+  template: SnapshotTemplate | null,
+  out: Uint8Array,
+): void {
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
   out.set(MAGIC, 0);
   view.setUint32(8, VERSION, true);
   let o = 12;
@@ -332,7 +342,6 @@ function writeSnapshot(
   }
   out[o++] = END;
   view.setUint32(o, crc32(out, o), true);
-  return out;
 }
 
 const corrupt = (what: string, at: number): FsSnapshotError =>

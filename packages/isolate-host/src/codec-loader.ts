@@ -15,6 +15,8 @@ export interface Fs {
     metadata?: { ctime: number; birthtime: number };
   };
   restoreStatSync(path: string, stat: EntryTimes): void;
+  /** Over a template: a run boundary, what was only read is not held. */
+  forgetReads?(): void;
 }
 export interface EntryTimes {
   readonly mtimeMs: number;
@@ -26,6 +28,8 @@ export interface EntryTimes {
 export interface TemplateIndex {
   get(path: string): { readonly dir: boolean } | undefined;
   children(path: string): readonly string[];
+  /** The most a state's wire bytes exceed its count by (isolate-guest `TemplateIndex`). */
+  readonly slack: number;
 }
 export interface PackEntry {
   readonly path: string;
@@ -38,8 +42,8 @@ export interface Codec {
   LayeredFsSync: new (index: TemplateIndex) => Fs;
   packTemplate(entries: readonly PackEntry[]): Uint8Array;
   templateIndex(pack: Uint8Array): TemplateIndex;
-  /** The state cap's count of a layered sandbox (ADR-0572 §6). */
-  layeredStateBudget(fs: Fs): number;
+  /** The state cap's count of a layered sandbox: `snapshotBudget` of the same tree without a template. */
+  layeredStateBudget(fs: Fs, index: TemplateIndex): number;
   writeLayeredState(fs: Fs, options: { maxBytes: number }): Uint8Array;
   decodeLayeredState(index: TemplateIndex, bytes: Uint8Array, options: { maxBytes: number }): Fs;
   GUEST_DIRS: readonly string[];

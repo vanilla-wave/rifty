@@ -119,6 +119,34 @@ export function sequence(seed: number): Op[] {
   return ops;
 }
 
+/**
+ * The wide grammar (review of PR #517): `/` in the pool (its own removal, rename, copy), calls that
+ * are refused or fail before others, and a host write undone as over the cap (`sandbox.ts`).
+ */
+const WIDE_POOL = [...POOL, '/', '/', '/node_modules', '/workspace', '/tmp/none/x'];
+const WIDE_KINDS = [...KINDS, 'refused', 'refused', 'rmtree', 'rmtree', 'mkdirs', 'move'];
+export function wideSequence(seed: number): Op[] {
+  const r = rng(seed);
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)] as T;
+  const ops: Op[] = [];
+  const len = 4 + Math.floor(r() * 10);
+  for (let i = 0; i < len; i++) {
+    const k = pick(WIDE_KINDS);
+    const p = pick(WIDE_POOL);
+    if (k === 'cpconflict') ops.push(...sequence(seed * 31 + i).filter((o) => o[0] !== 'stat'));
+    else if (k === 'mkdir') ops.push([k, p, { recursive: r() < 0.5 }]);
+    else if (k === 'mkdirs') ops.push(['mkdir', p, { recursive: true }]);
+    else if (k === 'write' || k === 'hostwrite' || k === 'refused') ops.push([k, p, pick(BODIES)]);
+    else if (k === 'rm') ops.push([k, p, { recursive: r() < 0.6, force: r() < 0.3 }]);
+    else if (k === 'rmtree') ops.push(['rm', p, { recursive: true }]);
+    else if (k === 'move') ops.push(['rename', pick(SUBDIRS), p]);
+    else if (k === 'rename' || k === 'cp' || k === 'copy') ops.push([k, p, pick(WIDE_POOL)]);
+    else if (k === 'utimes') ops.push([k, p, pick([...TIMES, T0])]);
+    else ops.push([k, p]);
+  }
+  return ops;
+}
+
 /** The `FsSync` calls a sequence makes (rifty's interface: the layer's and the flat FS's). */
 export interface Fs {
   existsSync(p: string): boolean;
@@ -131,6 +159,10 @@ export interface Fs {
   cpSync(s: string, d: string, o?: { recursive?: boolean }): void;
   copyFileSync(s: string, d: string): void;
   utimes(p: string, a: number, m: number): void;
+  restoreStatSync?(
+    p: string,
+    t: { mtimeMs: number; atimeMs: number; ctimeMs: number; birthtimeMs: number },
+  ): void;
   statSync(p: string): {
     isFile: boolean;
     isDirectory: boolean;
@@ -165,7 +197,7 @@ export function flat(): MemoryFsSync {
   const fs = new MemoryFsSync();
   for (const d of SUBDIRS) fs.mkdirSync(d, {});
   for (const [p, d] of FILES) fs.writeFileSync(p, d);
-  for (const p of [...SUBDIRS, ...FILES.map(([q]) => q)]) fs.restoreStatSync(p, TIMES0);
+  for (const p of ['/', ...SUBDIRS, ...FILES.map(([q]) => q)]) fs.restoreStatSync(p, TIMES0);
   fs.mkdirSync('/workspace', {});
   return fs;
 }

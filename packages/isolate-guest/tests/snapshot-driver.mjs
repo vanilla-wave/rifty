@@ -7,7 +7,7 @@
  *
  * Steps: {op:'isolate', memoryLimit?} · {op:'run', code, wait?: false, holdRejections?: true} ·
  * {op:'settle'} (await a run started with `wait: false`) ·
- * {op:'snapshot', options} · {op:'restore', bytes (base64) | file, options}.
+ * {op:'restoreLayered', pack, bytes (base64), options} · {op:'snapshot', options} · {op:'restore', bytes (base64) | file, options}.
  * A restore `file` is read here (large blobs stay off the step JSON).
  * `holdRejections`: isolated-vm's rejection reports wait until `run` settled, then reach
  * `rejection` before `status` is asked — a report that arrives after the drain's end.
@@ -52,7 +52,15 @@ async function fresh(memoryLimit = 128) {
   await (await isolate.compileScript(bundle, { filename: 'rifty-isolate-guest.js' })).run(context);
   const entry = await context.global.get('__riftyGuest', { reference: true });
   guest = {};
-  for (const name of ['run', 'status', 'fire', 'rejection', 'snapshot', 'restore'])
+  for (const name of [
+    'run',
+    'status',
+    'fire',
+    'rejection',
+    'snapshot',
+    'restore',
+    'restoreLayered',
+  ])
     guest[name] = await entry.get(name, { reference: true });
   await context.global.delete('__riftyGuest');
   current = { isolate, out, guest, close };
@@ -118,6 +126,15 @@ for (const step of steps) {
         arguments: { copy: true },
       });
       result = { ok: true, ms: performance.now() - started };
+    } else if (step.op === 'restoreLayered') {
+      const copy = (text) =>
+        new ivm.ExternalCopy(new Uint8Array(Buffer.from(text, 'base64'))).copyInto();
+      await current.guest.restoreLayered.apply(undefined, [
+        new ivm.ExternalCopy(new Uint8Array(Buffer.from(step.pack, 'base64')).buffer).copyInto(),
+        copy(step.bytes),
+        new ivm.ExternalCopy(step.options).copyInto(),
+      ]);
+      result = { ok: true };
     } else throw new Error(`unknown step ${step.op}`);
   } catch (error) {
     result = failure(error);
