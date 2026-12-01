@@ -5,7 +5,7 @@
  * - `stream-objects.json`: each entry's class in the guest — the core's, a loud ceiling, absent, or
  *   `other`: rifty's own object, which is in `OTHERS` and gets the operation table.
  * - `stream-object-ops.json`: each operation over each of them that is not Node's outcome, beside
- *   Node's; owners below. `does not settle` is silent (Node's too, or `SILENT`); `throws uncaught,
+ *   Node's; owners below. `does not settle` is silent, only where Node's is; `throws uncaught,
  *   unsettled` is loud: the throw ends the process unless the program handles `uncaughtException`.
  *
  * Limit of the inventory: exports and `process`'s members are Node's own answer; an object only a call
@@ -61,9 +61,6 @@ const OTHERS: Readonly<
     owner: 'runtime-js/crypto-hash-not-transform',
   },
 };
-
-/** Silent, as on main: Node's outcome is the owner's (9w). A cell may not join. */
-const SILENT = ['pipelineFrom fs.WriteStream'];
 
 /** `node main.cjs <args>` in a directory of its own, an empty stdin. */
 function inNode(text: string, args: readonly string[]): Promise<string> {
@@ -150,8 +147,8 @@ describe('Node’s stream functions over the guest’s own objects', () => {
           expect({ node, here }).toEqual(pin ?? { node, here: node });
           if (pin === undefined) return;
           expect(here, 'a pin is not Node’s value').not.toBe(node);
-          if (here.startsWith('does not settle') && !node.startsWith('does not settle'))
-            expect(SILENT, 'a silent hang Node does not have').toContain(cell);
+          if (!node.startsWith('does not settle'))
+            expect(here, 'a silent hang Node does not have').not.toMatch(/^does not settle/);
         },
       );
     }
