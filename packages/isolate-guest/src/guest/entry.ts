@@ -54,8 +54,9 @@ import { createBlobClasses } from './node-blob/bindings.ts';
 import { asFileBacked } from './node-blob/byte-store.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
-import { createStreamCore, defineWritable } from './node-streams.ts';
+import { createStreamCore } from './node-streams.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
+import { defineStreamMembers } from './stream-members.ts';
 import {
   bindEventClasses,
   bridge,
@@ -494,8 +495,7 @@ function setUp(): void {
   // Last: the core captures what the host installed above.
   const streamPromises = createStreamCore(events.eventTarget);
   registerBuiltin('stream/promises', () => streamPromises);
-  defineWritable(riftyProcess.stdout);
-  defineWritable(riftyProcess.stderr);
+  defineStreamMembers(riftyProcess);
 }
 
 /**
