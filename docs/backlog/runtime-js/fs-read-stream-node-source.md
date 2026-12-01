@@ -38,3 +38,6 @@ Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); own
 ## Challenge
 
 challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge)
+
+Isolate, unit 9-i (2026-12-01, `runtime-js/fs-streams-node-source-isolate`): the isolate's rows of this item are delivered there, with
+9w's; what is left here is the browser hosts'.

@@ -1469,40 +1469,6 @@
     },
     "main": "same"
   },
-  "flagged/task:writeStreamFinish:set [e]": {
-    "observed": {
-      "stdout": "exit#1 9\n",
-      "stderr": "",
-      "exitCode": 9
-    },
-    "main": "same"
-  },
-  "flagged/task:writeStreamFinish:set [file]": {
-    "observed": {
-      "stdout": "exit#1 9\n",
-      "stderr": "",
-      "exitCode": 9,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "flagged/task:writeStreamFinish:rej [e]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: rj",
-      "exitCode": 1
-    },
-    "main": "differs"
-  },
-  "flagged/task:writeStreamFinish:rej [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: rj",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "differs"
-  },
   "readOnlyExit/task:randomBytes:set [e]": {
     "observed": {
       "stdout": "",

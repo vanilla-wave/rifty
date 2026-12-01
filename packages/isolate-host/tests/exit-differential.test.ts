@@ -25,8 +25,6 @@ const INTRINSICS =
 
 const POISONED_REPORT =
   "a fatal whose report meets a replaced intrinsic: the status is Node's, the text names the replacement's throw (or the run times out, as on main) (backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics)";
-const OPEN_TIMER =
-  "a write stream's open is a host timer, Node's a tick: at top level after process._exiting = true Node never opens it (main the same)";
 
 const TICK =
   "the tick order (backlog/runtime-js/next-tick-order-as-node): a tick queued from a microtask runs before the promise jobs queued earlier; live Node with rifty's ticks (fixtures/rifty-ticks.cjs) prints the same";
@@ -61,7 +59,6 @@ function owner(key: string): string | undefined {
   if (place.startsWith('late:')) return QUEUED_AT_FATAL;
   if (place.startsWith('swap') && action === 'exit') return INTRINSICS;
   if (place.startsWith('poison:')) return POISONED_REPORT;
-  if (place === 'flagged' && action.startsWith('task:writeStreamFinish')) return OPEN_TIMER;
   if (place === 'beforeExit') return BEFORE_EXIT;
   if (place === 'readOnlyExit' || action === 'exit') return CLASS_NAME;
   if (action === 'fsDirect' && lane === '[file]') return FS_IN_LISTENER;

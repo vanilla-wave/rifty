@@ -9,11 +9,11 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
 **Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482).
-**In work** — 8c-i (PR #516).
+**In work** — 8c-i (PR #516), 9-i (PR #519).
 **Draft** — 4c, 5, P, AL, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work (8c-i has none of its own: its share of 8c-b's).
 **Order:** the isolate first, browser hosts later — the user, 2026-12-01 (goal §Decisions). The
-manager's cut of it, not the user's words: 8a → 8c-i, then the isolate's fs read stream; browser hosts
+manager's cut of it, not the user's words: 8a → 8c-i → 9-i (the isolate's fs streams, both sides); browser hosts
 keep today's streams until AL's mechanism is chosen (8c-b).
 
 - **0** `runtime-js/node-streams-acceptance-carrier` — **done**: PR #467. The 10 `c-*` programs on the
@@ -149,13 +149,22 @@ fs streams, split by side:
   «9w ← 9r» rows are an artefact of the last-owner rule, not a code dependency. Today's 16 MiB write stream on Workbench takes 518 ms,
   and it stays so until 9w. → I5, I8 (write programs).
 
+- **9-i** `runtime-js/fs-streams-node-source-isolate` — the manager's decision of 2026-12-01, not the user's words: 9r and
+  9w split by host, and the isolate takes both sides at once, in the unit after 8c-i; PR #516 does not merge alone, the two
+  merge adjacent. Ground: Node's core over rifty's fs classes gives false successes and hangs no accessor repair removes
+  (#516's review; 262 hangs and 200 false successes of 4085 lifecycle cells). Stands on 8c-i, 1, 2, 4, 4b, 7; not on 4c, P
+  (Workbench costs) nor 5 (`writev`/`fsync` are bound for these streams alone until it lands). The isolate rows of 9r and 9w
+  are its; the windows of §Regression risk close in the isolate with it. An fd whose file is replaced is a named gap there
+  (`runtime-js/fs-fd-keeps-the-opened-file`). Needs `t3/fs-fd-write-cp-as-node` (four bugs of the shared `fs` its streams
+  reach). → I4, I5, I7, I8 (isolate).
+
 The graph is derived from `results/ownership.txt` (`ownership.mjs`), not from this prose: a row with
 two or more units is an edge. Its summary is under §Row ownership.
 
 Implementation order once the goal is ready:
-- 2 → 1 (one normalisation point), 3 independent → 4, 4b → 7 → 8a → 8b → 8c-i → 9r in the isolate;
-  AL → 8c-b → 9r on browser hosts (the manager's cut of the user's order of 2026-12-01; how 9r splits
-  by host is settled when it is taken);
+- 2 → 1 (one normalisation point), 3 independent → 4, 4b → 7 → 8a → 8b → 8c-i → 9-i;
+  AL → 8c-b → 9r on browser hosts (the manager's cut of the user's order of 2026-12-01; 9r and 9w are
+  those hosts' since 9-i);
 - in parallel and after: 4c, 5 and P (publication cost), then 9w after 9r;
 - 7 comes before 8c: the isolate's pipeline rows need it, and `pipeline` works there today. The
   user's answer decides only its globals.
@@ -280,7 +289,7 @@ row of unit 8's acceptance; these repros have not yet been run on route B one by
 | unit | drafts |
 |---|---|
 | 8 Core (21) | the earlier lifecycle and member drafts: `stream-destroy-construct-hooks`, `stream-hook-multiple-callback`, `duplex-end-finish-close-order`, `readable-flowing-property`, `writable-sync-dispatch-state`, `stream-classes-skip-legacy-stream`, `transform-readable-backpressure`, `duplex-writable-surface-gaps`, `stream-pipeline-finished-callback-args`; the core residuals route A left outside: `pipe-unpipe-destination-events`, `readable-flow-new-listener-hook`, `readable-from-iterator-lifecycle`, `readable-pipe-ended-source`, `readable-read-option-non-function`, `readable-set-encoding-string-decoder-residue` (with 1), `readable-sized-read-hwm-growth`, `stream-byte-chunk-kinds`, `stream-internal-listener-registration`, `duplex-from-source-ownership`, `add-abort-signal-reason-identity`; with Node's web adapters (ADR-0575 §5): `web-stream-adapter-terminal-lifecycle` |
-| 9r read (3 + 2 halves) | `fs-readstream-pipe-node-options`, `fs-readstream-set-encoding`, `distribution/isolate-host-fs-read-stream-needs-web-readablestream`; read half of `fs-stream-class-call-shape` and `fs-stream-close-method-missing` |
+| 9r read (3 + 2 halves) | `fs-readstream-pipe-node-options`, `fs-readstream-set-encoding`, ~~`distribution/isolate-host-fs-read-stream-needs-web-readablestream`~~ (9-i, deleted); read half of `fs-stream-class-call-shape` and `fs-stream-close-method-missing` |
 | 9w write (2 halves) | write half of `fs-stream-class-call-shape` and `fs-stream-close-method-missing` |
 
 Drafts that exist only on parked branches:
@@ -290,6 +299,8 @@ Drafts that exist only on parked branches:
 - → 9r with §Open questions: `fs-read-stream-reads-snapshot-not-open-file`.
 - → 9r + 1: `fs-read-stream-utf16le-surrogate-split`; → 8: `stream-pipeline-callback-generator-stage`.
   These two live only in the local unpushed commit `397555c3d`.
+- 9-i (2026-12-01) ran every one of them, and both tables of PR #434 and PR #437, in the isolate as Node-oracle rows
+  (`isolate-host/tests/fixtures/fs-streams/{drafts,open-file,read-stream*,write-stream-close}.cjs`): Node's but the open-file rows.
 - → outside (events): `events-listener-argument-validation`.
 
 ## Links
@@ -508,8 +519,9 @@ Each outcome must still be honest, never a silent truncation. Durability after `
   (ADR-0575 §5). 13 of the 14 parity cases using them equal Node in product shape; the 14th
   (`writable-admission`) fails on `'UTF8'` (unit 2).
 - A read through an fd after unlink/rewrite of the file (Node keeps the inode; rifty's `FsSync`/`Vfs`
-  have no open-file handle; `fs-read-stream-reads-snapshot-not-open-file`) — owner: agent — probed
-  in 9r per VFS; a ⚠️ row until then.
+  have no open-file handle) — probed in the isolate by 9-i: in place Node's, no file there `ENOENT`,
+  another file there a named gap (the manager, 2026-12-01); the handle itself and the browser hosts:
+  `runtime-js/fs-fd-keeps-the-opened-file`, owner: agent.
 
 ## Out of scope
 

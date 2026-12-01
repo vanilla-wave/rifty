@@ -369,3 +369,22 @@ pdfkit's streams are). In the isolate, what runs there today (the library tests)
 118 of 2629 generated programs (`isolate-host/tests/streams-before-exit-ticks.json`), each exactly what Node gives with
 rifty's ticks — an async iterator beside `'data'`/`'readable'` listeners or left by `break`, and a listener attached after
 `it.return()` that misses a chunk Node delivers it (`from/data/iteratorKeep/sync`); 2 exit cells; `t1`'s 4 rows.
+
+Unit 9-i (2026-12-01): Node's fs streams in the isolate, 4085 lifecycle cells against live Node (`isolate-host/tests/fs-streams.test.ts`,
+`fixtures/fs-streams/lifecycle.cjs`). Live Node with rifty's ticks changes 12 of them, and they are the 12 the guest differs in (beside
+web-stream ceilings), value for value (`fs-stream-lifecycle-ticks.json`). Six are hangs where Node settles:
+
+| cell | Node | rifty, and Node with rifty's ticks | main |
+|---|---|---|---|
+| `pipeline(async function* () { yield; throw }, ws, cb)`, ws finished with `emitClose: false` | `cb EFAIL` | no callback | `TypeError` at the call |
+| the same, ws closed | `cb EFAIL` | no callback | `TypeError` at the call |
+| the same, ws `autoClose: false`, finished | `cb ERR_STREAM_WRITE_AFTER_END` | no callback | `NotImplementedError` at `createWriteStream` |
+| `promises.pipeline(async generator, ws)`, ws `autoClose: false`, finished | rejects `ERR_STREAM_WRITE_AFTER_END` | never settles | `NotImplementedError` at `createWriteStream` |
+| in a promise job (the main script's synchronous part hangs in Node too): `ws.write(); ws.destroy()`, `await null`, `ws.end('E'); ws.end(cb)` | `cb ERR_STREAM_DESTROYED` | no callback | no callback |
+| `new Readable().wrap(rs)` over a pre-aborted `rs`, `for await` | throws `ABORT_ERR` | never settles | never settles |
+
+The other six: `writableLength` read one promise turn after `destroy` (5), one byte landed before the error (1). Not the fs streams': on
+plain core streams, `const w = new Writable({ write(c, e, cb) { setImmediate(cb); } }); w.end('x'); w.once('close', async () => { await
+null; pipeline(async function* () { yield 'z'; throw new Error('EX'); }, w, console.log); })` → Node logs `EX`, the guest (and Node with
+rifty's ticks) nothing. Counted in the guest over the 10 carrier and 14 office-library programs (`require('stream')`'s functions, not a
+package's own `readable-stream`): `pipeline` into an ended destination 0 of 1, `end(cb)` on a destroyed stream 0 of 30, `wrap` 0.
