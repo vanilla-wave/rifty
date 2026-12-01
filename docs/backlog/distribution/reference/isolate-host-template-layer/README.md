@@ -66,3 +66,6 @@ written into each of 789 directories 2.3 s (0.4 ms each in the first hundred, 5.
 (`runs/d99679ad6/bound.txt`) 37 ms, 4.3 s, 12–13 ms, 288–320 ms; on `dab5881b3`, before the first review, 54 ms, 4 786 KiB, 14.8 s, 39 ms, 351–360 ms.
 
 **A capture over the cap** of a tree of 12 000 levels (one process, `dist/codec.js`, not kept): `writeLayeredState` 1–3 ms against `snapshotFs` of the same tree without a template 93–104 (it stops at the cap as it walks).
+
+**Known differences from `main` before the layer.** A template of 12 000 levels: an `exec` (400 MiB) ended exit 0 with `stateRefused` CAPTURE on `main`, exit null with RESTORE here (the review
+of PR #517, one run a build, no raw here); equal at 1 000 and 4 000 levels.

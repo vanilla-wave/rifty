@@ -25,9 +25,11 @@ took ~168 ms, every `exec` ≥ 1.2 s and an idle sandbox 86 MiB, so for those no
 
 Inferred from this one template, not measured at others: ≈ 0.9 µs per entry a host write (so quadratic over a sequence of writes into different directories), ≈ 0.4 KiB idle per entry.
 
+Reviewer's nit (PR #517; no code change): in the dirty-directory walk (`layered-fs-sync.ts` `#judge`) `|| !this.#origin.has(c)` looks redundant — the mutant «enter only dirty» survives 40 tests and reads as equivalent.
+
 ## Question
 
-Owner: user for whether the growth of `exec` and of the writes stays inside the bound accepted 2026-11-29 (not asked yet); owner: agent for N and M:
+Owner: user for whether the growth of `exec` and of the writes stays inside the bound accepted 2026-11-29 (the manager asks; answer's place: ADR-0572 §The user's words); owner: agent for N and M:
 proposed N = 20 000 touched + marked entries in one sandbox (a host write ≈ 20 ms, inferred) and M = 16 MiB idle per sandbox — the agent's numbers.
 Candidates, none chosen: a count kept per sandbox; ADR-0572's directory delta with per-entry lookup, checked by probe G's generator and mutants.
 
