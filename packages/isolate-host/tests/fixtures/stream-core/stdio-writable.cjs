@@ -30,6 +30,24 @@ const rows = {
     return `${d.readable} ${d.writable}`;
   },
   isWritable: () => isWritable(o),
+  // The prototype the guest adds (Node's stdout and stderr share their class's; both are pipes here).
+  prototype() {
+    const EventEmitter = require('node:events');
+    const proto = Object.getPrototypeOf(o);
+    EventEmitter.prototype.patched = 1;
+    const seen = o.patched;
+    Reflect.deleteProperty(EventEmitter.prototype, 'patched');
+    const keys = [];
+    for (const k in o) if (k === 'writable') keys.push(k);
+    return [
+      o instanceof EventEmitter,
+      seen,
+      keys.length,
+      Object.getOwnPropertyDescriptor(proto, 'writable') === undefined ? 'not own' : 'own',
+      Object.hasOwn(proto, 'constructor'),
+      require('node:util').inspect(o).includes('writable:'),
+    ].join();
+  },
   member() {
     const L = [Object.hasOwn(o, 'writable'), Object.keys(o).includes('writable'), o.writable];
     L.push(Reflect.deleteProperty(o, 'writable'), o.writable);

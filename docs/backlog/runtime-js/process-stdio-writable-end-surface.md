@@ -57,16 +57,17 @@ Owner runtime-js; trigger: a claimed program calling `process.stdout.end()` or
 `pipeline(…, process.stdout|stderr)`. Parity first: P8–P11 shapes as seeded
 cases (end calls, cb args, post-pipeline writability, write-after-end error).
 
-2026-12-01 (unit 8c-i, PR #516; table `reference/stream-core-isolate/stdio.md`). `Readable.pipe(process.stdout)`'s `writableEnded` row of
-8b is this item's (a member the object lacks).
+2026-12-01 (unit 8c-i, PR #516; `isolate-host/tests/stream-object-ops.json` holds every cell beside Node's).
+`Readable.pipe(process.stdout)`'s `writableEnded` row of 8b is this item's (a member the object lacks).
 - rifty's stdio objects lack `writable`/`readable` on every host. Node's core takes stdout as writable (`write` and `on`), then asks
-  `isWritable`, null unless `typeof w.writable === 'boolean'`: a Duplex with no writable side, whose read never settles and whose write
-  is `ERR_STREAM_WRITE_AFTER_END`. The isolate guest gives stdout and stderr Node's accessor (8b README §Decisions, exception); a host
-  that takes the core in 8c-b needs the same or real streams.
+  `isWritable`, null unless `typeof w.writable === 'boolean'`: a Duplex with no writable side, whose read never settles and whose write is
+  `ERR_STREAM_WRITE_AFTER_END`. The isolate guest gives them Node's accessor (8b README §Decisions, exception); a host that takes the core
+  in 8c-b needs the same or real streams. There it is on a prototype of the object's own: one level up where Node's is two, and that
+  prototype owns only the accessor (Node's: the class's members).
 - New lines of 8b's isolate rows: `compose(process.std*)` threw `ERR_INVALID_ARG_TYPE` → Node's Duplex for a file stdout (`same=false`;
-  Node's pipe `same=true` needs a real Duplex); `isWritable` null → true; `addAbortSignal` then abort `stream2.destroy…` →
-  `stream.destroy is not a function`, `writable=true`.
-- Still not Node's: `end`, `destroy`, `isReadable` (null, Node false).
-- stdin, isolate: `compose(process.stdin)` (main `ERR_INVALID_ARG_TYPE`) and `Duplex.from(process.stdin)` (main `NotImplementedError
-  process.stdin[Symbol.asyncIterator]`) give a Duplex whose read never settles. `readable: true` turns both into the loud
-  `process.stdin.readable` gap and takes two rows off Node's value.
+  Node's pipe `same=true` needs a real Duplex), stdin → `NotImplementedError process.stdin.readable`; `isWritable`/`isReadable` null → true;
+  `addAbortSignal` then abort `stream2.destroy…` → `stream.destroy is not a function`, `writable=true`.
+- Still not Node's: `end`, `destroy`, `pipe` of stdout, `isReadable(stdout)` (null, Node false), stdin's pull APIs — its three cells that
+  left Node's value: `finished(compose(stdin))` and `Duplex.from({ readable, writable: process.stdin })` shape and write.
+- The SDK (no-COI): `process.stdout.write(chunk, cb)` never calls `cb` (`no-coi-project-command.ts` replaces `write` with one that takes the
+  chunk alone), so a Duplex over it never completes a write (`g-duplex-from-writable`, pinned; Node, Workbench, in-process, isolate: the callback).

@@ -26,6 +26,12 @@ read on every other host (the probe and `process._exiting` are runtime-js's), so
 `tools/node-parity-runner/cases/stream/hand-written-core.test.ts` (360 programs against `main`'s column, 15 exit cells against live
 Node). It goes with the core here. Workbench and SDK have no such rows, as before.
 
+Before Node's core sees a host's own objects (8c-i's finding, no 8b row held it): every object that is a stream in Node and none of the
+core's there needs Node's `writable`/`readable` — stdio on every host, `fs` streams until 9r/9w, and on these hosts also
+`ServerResponse`, `ClientRequest`, `PortRegistrySocket`, the upgrade sockets, child stdio, `createHash` where real. What to pass first: the
+inventory and operation table of `isolate-host/tests/stream-objects.test.ts` run on the host (`stream-object-ops.json` is the isolate's
+column), and `g-duplex-from-writable`, a guard on all four hosts (the SDK's stdio callbacks excepted).
+
 Scope:
 - wire the generated core into `@riftydev/io` and `node:stream`;
 - move the internal consumers: `ServerResponse.write` → `false` + `'drain'`; the stream shape that

@@ -88,6 +88,11 @@ pin that turns equal is red.
 14. **Owed to the user**: whether the carrier and the office libraries observe the nextTick-order difference: `tick-libraries.mts`,
     `runtime-js/next-tick-order-as-node`. → I8
 
+15. **The class «a stream in Node, none of the core's here»** (no 8b row held it: main's working `Duplex.from({ readable, writable:
+    process.stdout | fs.WriteStream })` lost its writes under the core). Inventory from live Node (59 entries), each classified in
+    the guest; rifty's own 7 objects get one operation table (182 cells) against live Node: no case main has is lost, no silent hang Node does
+    not have; the accessor and its list: 8b README §Decisions (`stream-objects.test.ts`; 4 of 4 mutants killed). `g-duplex-from-writable` on four hosts. → I7
+
 8a's differential stays green and 8a merges adjacent (ADR-0575 §7). A line that cannot hold is reported to the manager.
 
 ## Out of scope
@@ -103,7 +108,7 @@ Changes to 8a's bindings and generated text.
   workspace-only subpath `./streams/node` (`dropExports`) and its `index.ts`; the core's text inserted verbatim
   (ADR-0575, the note of that date: 228 of 229 functions read as Node's against 1 on `node:events`' route).
 - 2026-12-01 — the manager: the memory floor 9 → 10 MiB is this unit's declared cost; the pin moves with the locked measurement.
-- 2026-12-01 — the manager: the guest gives `process.stdout`/`stderr` Node's `writable` (8b README §Decisions, exception).
+- 2026-12-01 — the manager: an object of that class gets Node's `writable`/`readable` in the guest (8b README §Decisions, exception; item 15).
 - 2026-12-01 — the manager: errors whose text is lost with the stack hook emptied ship declared.
 - 2026-12-01 — author: `internal/event_target` is answered by the guest's module over `coreBindings().bind`, so 8a's
   bindings are not edited; one core per isolate, one process per isolate (`nodeStreamModule`'s map is not used).
