@@ -27,7 +27,7 @@ side too (not tried since).
 Not measured: above 2 GiB; 4 large states at once (4 × 380 MiB lost the shared worker on main, reruns succeeded);
 macOS; what the consumer's own memory costs at these sizes beyond the README's 5 × S (an upper bound measured to 56 MB).
 
-Related: `distribution/isolate-host-binary-request-frame` (done: PR #504).
+Related: the byte request frame (done: PR #504).
 
 Owner: distribution (isolate host). Trigger: a consumer with a state past ~1 GiB, or `maxFsBytes` becoming a number a service sizes for.
 

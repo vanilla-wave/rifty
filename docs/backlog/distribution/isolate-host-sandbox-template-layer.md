@@ -32,8 +32,8 @@ four ways a run sees a template; T95: `full` 392 ms semver / floor 215–219 MiB
 sweep), S (changed paths vs Node), G — the generated-sequence equality of the layered FS with
 rifty's FS without a template, **the layer's acceptance** (`gen.mjs`: 0 / 3 000 differ; the
 rejected `layered-v1` 302 / 3 000, `layered-v2` reads grew the state 3 000 / 3 000). Absorbs at
-pickup: `distribution/isolate-host-binary-request-frame` (a template to a worker once, as bytes),
-`distribution/isolate-host-sandbox-write-cost-per-state` (O(write) cap), and is the base of
+pickup: `distribution/isolate-host-sandbox-write-cost-per-state` (O(write) cap); stands on the byte request frame of
+PR #504 (a template to a worker once, as bytes), and is the base of
 `distribution/isolate-host-sandbox-template-lazy-read` and `-template-snapshot`.
 
 ## Question

@@ -175,8 +175,8 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   after which no isolate of the sandbox runs and no operation still in flight resolves —
   ADR-0568, ADR-0567 codec (PR #419, #418). A run diverges from Node where `runCode` does, with
   extra files kept, the whole run rolled back, an exit code not Node's, or files Node writes
-  missing (compat ⚠️, the lifecycle class). Open as backlog: a byte request frame (`distribution/isolate-host-binary-request-frame`),
-  host-write cost O(state) (`distribution/isolate-host-sandbox-write-cost-per-state`), keeping a
+  missing (compat ⚠️, the lifecycle class). The byte request frame is done (PR #504).
+  Open as backlog: host-write cost O(state) (`distribution/isolate-host-sandbox-write-cost-per-state`), keeping a
   killed run's writes (`distribution/isolate-host-sandbox-killed-run-partial-writes`).
 - C — library template: delivered (PR #460; a `produceDependencySnapshot`
   artifact's `node_modules` as the sandbox's own files at `/node_modules`, user 2026-11-25 «начать с

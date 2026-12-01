@@ -7,7 +7,7 @@ Date: 2026-11
 
 2026-11-29 — the open user fork (the touched-entries bound) answered: «ок» to the manager's recommendation to accept it; the manager's reading: option (1), a declared narrowing of requirements §3 with a trigger item; whether the layer goes first is decided after the Linux x64 cost table. Verbatim: `distribution/isolate-host-sandbox-template-layer` §Question. Status stays Proposed; «Open dependency» and «a narrowing until the user accepts it» below read as accepted.
 
-2026-11-29 — accepted: the manager, after the re-measured Linux x64 cost table (PR #500), «Порядок кандидатов не изменился: слой шаблона первым»; the user: «ок, согласен». The manager's reading: the layer is the first step of the «resources» theme; this ADR moves from Proposed to Accepted on that word. Implementation: the byte request frame first (PR #504, absorbs `distribution/isolate-host-binary-request-frame`), then the layer (`distribution/isolate-host-sandbox-template-layer`).
+2026-11-29 — accepted: the manager, after the re-measured Linux x64 cost table (PR #500), «Порядок кандидатов не изменился: слой шаблона первым»; the user: «ок, согласен». The manager's reading: the layer is the first step of the «resources» theme; this ADR moves from Proposed to Accepted on that word. Implementation: the byte request frame first (PR #504), then the layer (`distribution/isolate-host-sandbox-template-layer`).
 
 > TL;DR: A sandbox's template (`produceDependencySnapshot` artifact) is decoded once per consumer process and once per worker and never enters the per-run state; one layered FS class (rifty's `MemoryFsSync` with template entries materialized lazily; its state by node identity — an untouched template node is one row, anything else explicit) runs a sandbox's host ops in the consumer and its `fs` in each run, over one shared template index (host ops and idle memory independent of the template's bytes, bounded by the template entries touched since the last run plus those of the template directories marked — the open user fork); each run's fresh isolate gets the template copied in (F1 (a), user 2026-11-25); writable or read-only per sandbox; persisting a template sandbox is deferred.
 
@@ -62,7 +62,7 @@ the user's words»).
    Mounted at `/node_modules`: `payload/node_modules` only (F3, user 2026-11-25) — no
    `payload/package.json`, no lock, never `rifty/*`. Per sandbox writable (default, the agent's) or
    read-only (F2, user 2026-11-25: both). A worker receives a template once, as bytes in a binary
-   request frame (`distribution/isolate-host-binary-request-frame`), keeps it by identity for its
+   request frame (PR #504's), keeps it by identity for its
    life, counted in its RSS ceiling and idle watermark; a call names its template by identity.
 2. **One layered FS on both sides, its state by node identity** (reviews of PR #429: N1/S-a,
    N2, and the fresh check after it). A `LayeredFsSync` in `@riftydev/vfs` (an `FsSync`, bundled
