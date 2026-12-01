@@ -61,8 +61,7 @@ To compile into acceptance:
   globals (`HOST_GLOBALS`: `Blob`, `AbortController`/`AbortSignal`, web streams, `TextEncoder`,
   `queueMicrotask`, …) and the rifty members re-bound as Node internals (`util.inspect`/`format`/
   `debuglog`, the `util/types` brands, `Buffer[Symbol.species]`). The guest installs Node's `Blob`/`File`/
-  `EventTarget`/`AbortController`/`AbortSignal` in `setUp()` (`isolate-guest/src/guest/entry.ts:378`,
-  `:407-409`), after the bundle's module code: so the core is created after `setUp()` and before guest
+  `EventTarget`/`AbortController`/`AbortSignal` in `setUp()` (`isolate-guest/src/guest/entry.ts:441`, `installBlobGlobals` `:474`), after the bundle's module code: so the core is created after `setUp()` and before guest
   code (review round 4 of PR #471 measured the wrong order, host capture at load: `Readable.from([1]).map(x => x).toArray()` →
   `Cannot read properties of undefined (reading 'any')`, `globalThis.Blob` `undefined` in the capture);
   a guest's `util.inspect = …`/`globalThis.Blob = …` before its first `require('stream')` reaches nothing;
