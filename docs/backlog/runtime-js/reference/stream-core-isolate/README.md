@@ -23,6 +23,8 @@ text's size, not V8's table of names (which #486 met) and not the core's evaluat
 - `runCode('console.log(1)')`, 100 runs a limit: 8 MiB 0 → 0, 9 MiB 100 → 0, 10 and 11 MiB 100 → 100.
 - sandbox `exec` of it: 10 MiB 0 → 0, 11 MiB 99 → 100, 12–14 MiB 100 → 100. Two CPUs not measured.
 - again after #471's last change (`guest.js` 7 748 568 B), 8c-i alone: `runCode` 8 and 9: 0, 10 and 11: 100; `exec` 10: 0, 11–14: 100.
+- over the template layer (main `004c01d4a`, `guest.js` 7 772 814 B): `runCode` 8 and 9: 0, 10 and 11: 100; `exec` 10 and 11: 0, 12–14: 100; on
+  two CPUs the same but `exec` 11: 3.
 - warm `runCode('1')`, 100 timed calls, median, three alternating runs: 34.88 / 34.99 / 34.92 → 35.32 / 35.57 / 35.53 ms.
 
 ## Embedding: verbatim or `node:events`' route
@@ -47,6 +49,9 @@ in the plugin's `onLoad`, then bundled.
 
 On the final shape, `stream-core-selection.test.ts`: a clone of the primordials handed to the text, the core created before the ceilings,
 the text of another file, the text sloppy: 4 of 4 killed. `stream-members.ts`, `stream-objects` and `stream-core`: 4 of 4.
+Review round 1 (source mutants, the suite's own rebuild): the members as reviewed (false from `end()`), no `closed`, no `writableFinished`,
+`writableFinished` from `end()`, no stdin member, the setter ignored (`stream-lifecycle`); no delegation to the core's accessor, no fallback strategy, the
+byte strategy counting chunks (`stream-core`): 9 of 9 killed. The earlier runs of the other mutants were not repeated on this head.
 
 ## Pins that moved
 

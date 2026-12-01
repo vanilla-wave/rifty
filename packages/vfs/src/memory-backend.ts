@@ -13,7 +13,7 @@ import { VfsError } from './errors.ts';
 import { dirnameNormalized, normalizeAbsolute, segments } from './path.ts';
 import { type StatMetadata, createStatMetadata } from './stat-metadata.ts';
 
-type FileNode = {
+export type FileNode = {
   kind: 'file';
   data: Uint8Array;
   mtime: number;
@@ -21,7 +21,7 @@ type FileNode = {
   metadata: StatMetadata;
 };
 type Dirent = { name: string; isFile: boolean; isDirectory: boolean };
-type DirNode = {
+export type DirNode = {
   kind: 'dir';
   metadata: StatMetadata;
   children: Map<string, Node>;

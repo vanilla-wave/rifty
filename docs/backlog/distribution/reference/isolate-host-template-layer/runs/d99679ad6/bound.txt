@@ -1,0 +1,7 @@
+createSandbox median 0.02 ms; idle 13.6 KiB per sandbox
+untouched: writeFile 10 KiB own 0.07 ms, in pdf-lib 0.38 ms; empty exec 101 ms; idle 228 KiB per sandbox
+whole walk by list(): 789 directories, 8748 entries, 37 ms; idle 3731 KiB per sandbox
+after a run boundary: idle 248 KiB per sandbox
+a file written into each of 789 directories, one sandbox: 4275 ms; per write, the first hundred 0.82 ms, the middle 5.29, the last 9.87; +3342 KiB
+every directory marked: writeFile 10 KiB own 13.22 ms; empty exec 320 ms
+every directory marked, after a run: writeFile 10 KiB own 11.87 ms; empty exec 288 ms

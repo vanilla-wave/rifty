@@ -1798,7 +1798,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'ended.txt sha256 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\npair.txt sha256 47d8bd46877831ccd61c1cfac962cd4143bc818c7d5fd0989de4f061ce60351e\n',
         status: 'exited',
         worker: 'retained',
-        effects: { applied: 'yes', persistence: 'flushed' },
+        effects: { applied: 'unknown', persistence: 'flushed' },
         failure: null,
       },
       rows: {
@@ -1810,6 +1810,8 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'runtime-js/process-stdio-writable-end-surface',
         'Duplex.from({ writable: process.stdout }): write':
           'runtime-js/process-stdio-writable-end-surface',
+        effects:
+          "declared: the refused open is a mutation that threw, and the SDK's `applied` is then unknown (`no-coi-project-fs.test.ts`)",
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
       },
     },

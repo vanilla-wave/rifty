@@ -1,7 +1,7 @@
 {
   "duplex-web-bridge.case.ts": {
     "exit": "1",
-    "stderr": "Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
     "lines": []
   },
   "from-web-options.case.ts": {
@@ -170,9 +170,7 @@
   "writable-from-web-errors.case.ts": {
     "exit": "1",
     "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
-    "lines": [
-      "badarg:TypeError"
-    ]
+    "lines": ["badarg:TypeError"]
   },
   "writable-from-web.case.ts": {
     "exit": "1",

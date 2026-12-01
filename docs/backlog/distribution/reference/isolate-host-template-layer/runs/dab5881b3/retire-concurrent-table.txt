@@ -1,0 +1,69 @@
+HOLD 10:25:40 load 2.40 2.42 2.44
+createSandbox median 0.03 ms; idle 14.4 KiB per sandbox
+untouched: writeFile 10 KiB own 0.08 ms, in pdf-lib 0.97 ms; empty exec 117 ms; idle 225 KiB per sandbox
+whole walk by list(): 789 directories, 8748 entries, 67 ms; idle 4787 KiB per sandbox
+after a run boundary: idle 240 KiB per sandbox
+bound exit 124 load 1.19
+xlsx.cjs 80 runs: workers 2 (first run of each: 1 71), reruns 0, latency median 819 ms [802…1168]
+  worker RSS after a run, MiB (held template included), every tenth: 286 311 321 329 333 336 0 286; largest 340
+load 1.39
+xlsx.cjs 80 runs: workers 2 (first run of each: 1 54), reruns 0, latency median 819 ms [804…1098]
+  worker RSS after a run, MiB (held template included), every tenth: 286 316 326 336 339 272 304 320; largest 341
+load 1.54
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 638 ms
+`registerTemplate` again (same bytes): 12 ms
+`createSandbox({ template })`: 0.02 ms [0.01 ms–0.47 ms–0.47 ms, n 5]
+idle sandbox, your process: 0.0 MiB
+8 at once, pdf.cjs, 10 rounds: exec 905 ms [477 ms–952 ms–994 ms, n 80], lost 0/80, reruns 0/80, workers' RSS peak 1443 MiB, your RSS peak 289 MiB, your event loop busy 10 %, rounds 9240 ms, your main thread's CPU 11 ms per exec
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 642 ms
+`registerTemplate` again (same bytes): 12 ms
+`createSandbox({ template })`: 0.02 ms [0.01 ms–0.53 ms–0.53 ms, n 5]
+idle sandbox, your process: 0.0 MiB
+8 at once, xlsx.cjs, 10 rounds: exec 1476 ms [1421 ms–1520 ms–1557 ms, n 80], lost 0/80, reruns 0/80, workers' RSS peak 1558 MiB, your RSS peak 289 MiB, your event loop busy 5 %, rounds 15020 ms, your main thread's CPU 8.60 ms per exec
+load 4.27
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 640 ms
+`registerTemplate` again (same bytes): 12 ms
+`createSandbox({ template })`: 0.02 ms [0.00 ms–0.53 ms–0.53 ms, n 15]
+idle sandbox, your process: 0.0 MiB
+host `writeFile` 10 KiB: 0.15 ms [0.09 ms–2.90 ms–2.90 ms, n 15]
+host `list(/node_modules)`: 0.02 ms [0.01 ms–1.27 ms–1.27 ms, n 15]
+warm `exec` of an empty file: 100 ms [97 ms–108 ms–108 ms, n 15]
+least `memoryLimitMb`, empty file: 96
+warm `exec` of docx.cjs: 363 ms [357 ms–659 ms–659 ms, n 15]
+least `memoryLimitMb`, docx.cjs: 108
+warm `exec` of pdf.cjs: 421 ms [414 ms–703 ms–703 ms, n 15]
+least `memoryLimitMb`, pdf.cjs: 104
+warm `exec` of pptx.cjs: 362 ms [359 ms–369 ms–369 ms, n 15]
+least `memoryLimitMb`, pptx.cjs: 104
+warm `exec` of xlsx.cjs: 821 ms [816 ms–958 ms–958 ms, n 15]
+least `memoryLimitMb`, xlsx.cjs: 108
+your process during one `exec` (pdf): peak over idle: 1 MiB
+your event loop during one `exec` (pdf): longest stall: 1.32 ms
+
+node v24.16.0, linux/x64
+| | value |
+|---|---|
+| artifact | 18.9 MiB |
+| `registerTemplate` (decode, first) | 640 ms |
+| `registerTemplate` again (same bytes) | 12 ms |
+| `createSandbox({ template })` | 0.02 ms [0.00 ms–0.53 ms–0.53 ms, n 15] |
+| idle sandbox, your process | 0.0 MiB |
+| host `writeFile` 10 KiB | 0.15 ms [0.09 ms–2.90 ms–2.90 ms, n 15] |
+| host `list(/node_modules)` | 0.02 ms [0.01 ms–1.27 ms–1.27 ms, n 15] |
+| warm `exec` of an empty file | 100 ms [97 ms–108 ms–108 ms, n 15] |
+| least `memoryLimitMb`, empty file | 96 |
+| warm `exec` of docx.cjs | 363 ms [357 ms–659 ms–659 ms, n 15] |
+| least `memoryLimitMb`, docx.cjs | 108 |
+| warm `exec` of pdf.cjs | 421 ms [414 ms–703 ms–703 ms, n 15] |
+| least `memoryLimitMb`, pdf.cjs | 104 |
+| warm `exec` of pptx.cjs | 362 ms [359 ms–369 ms–369 ms, n 15] |
+| least `memoryLimitMb`, pptx.cjs | 104 |
+| warm `exec` of xlsx.cjs | 821 ms [816 ms–958 ms–958 ms, n 15] |
+| least `memoryLimitMb`, xlsx.cjs | 108 |
+| your process during one `exec` (pdf): peak over idle | 1 MiB |
+| your event loop during one `exec` (pdf): longest stall | 1.32 ms |
+exit 0
+HOLD end 10:31:24 load 2.40

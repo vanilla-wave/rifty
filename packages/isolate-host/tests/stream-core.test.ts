@@ -358,17 +358,14 @@ interface ParityCase {
 /** Not run: `pipe-process-stdio-exit`, a CLI `-e` case (`node -e`'s exit, not the core). */
 const NOT_RUN = ['pipe-process-stdio-exit.case.ts'];
 /**
- * A declared isolate variant of one case (the case itself, as the parity lane runs it, is untouched): its
- * rejection, the first `toWeb`'s ceiling, is lost when the GC collects its promise before the task ends
- * (exit 0, no output, by the heap's layout: compat isolate-host.md «Unhandled rejection whose promise
- * the GC collects before its task ends»), so here the program's last call carries a handler.
+ * A declared isolate variant of the cases that meet a ceiling (the cases themselves, as the parity lane runs
+ * them, are untouched): a rejection nobody holds is lost when the GC collects its promise before the task ends
+ * (exit 0, no output; which case loses is the heap's phase, so it moves with the guest's bytes: compat
+ * isolate-host.md «Unhandled rejection whose promise the GC collects before its task ends»). Here the program
+ * holds the promise of its body.
  */
-const HANDLED = 'duplex-web-bridge.case.ts';
-const handled = (name: string, code: string): string => {
-  if (name !== HANDLED) return code;
-  const at = code.lastIndexOf('})();');
-  return `${code.slice(0, at)}})().catch((e) => { console.error(e.message); process.exitCode = 1; });`;
-};
+const held = (code: string): string =>
+  code.replace(/^(\s*)\(async \(\) => \{/m, '$1globalThis.__held = (async () => {');
 describe('every parity cases/stream case', async () => {
   const names = readdirSync(CASES).filter((n) => n.endsWith('.case.ts') && !NOT_RUN.includes(n));
   it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([69, 1]));
@@ -385,12 +382,15 @@ describe('every parity cases/stream case', async () => {
     test(name, { timeout: 180_000 }, async () => {
       expect(c.kind ?? 'cjs', 'a plain CommonJS case').toBe('cjs');
       expect(c.stdin?.length ?? 0, 'no input').toBe(0);
+      const ceiling = (ceilings as Readonly<Record<string, Ceiling>>)[name];
       const item: Item = {
         id: name,
-        files: { ...c.setup?.files, 'main.js': handled(name, c.code) },
+        files: {
+          ...c.setup?.files,
+          'main.js': ceiling === undefined ? c.code : held(c.code),
+        },
         entry: 'main.js',
       };
-      const ceiling = (ceilings as Readonly<Record<string, Ceiling>>)[name];
       if (ceiling === undefined) return check(item);
       const node = inNode(item);
       expect(node.exit).toBe('0');
@@ -561,7 +561,7 @@ describe('the core in this realm', () => {
 /**
  * A forbidden outcome, pinned: under rifty's tick order Node's own core never calls back where Node's
  * does. A row stands only while it is what live Node gives with that order (owner TICK); main threw
- * `TypeError` at a generator stage, and gave Node's line for `wrap()`.
+ * `TypeError` at a generator stage, and hung in `wrap()` too.
  */
 describe('hangs of the tick order', () => {
   const HANGS: Readonly<Record<string, string>> = {

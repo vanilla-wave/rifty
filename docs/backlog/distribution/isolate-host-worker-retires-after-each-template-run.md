@@ -1,53 +1,36 @@
 ---
 area: distribution
 status: draft
-title: A worker that ran one sandbox exec over a template retires, so every serial exec spawns a worker and compiles the guest bundle cold
+title: At 8 template runs at once a worker retires after two of three rounds of four
 created: 2026-11-29
-why: On Linux x64 every `exec` over the four-library template lands on a freshly spawned worker (spawn on the consumer's thread, a cold compile of the guest bundle) — ~130 ms of a ~2 s `exec` alone, once per worker per round at 4 / 8 at once — because the 256 MiB idle watermark (ADR-0563) is far below what a worker that handled an 87.5 MB state holds, before and after its isolate's dispose.
-sources: [docs/backlog/distribution/reference/isolate-host-exec-phases/README.md, packages/isolate-host/README.md, ADR-0563, ADR-0572]
+why: After four sandbox `exec`s at once over the four-library template a worker retires in 21 of 32 rounds of four (24 of 32 in the review), 1–28 MiB over the 256 MiB line, so one or both workers of each round of 8 are new (spawn, the template again, a cold compile): ~865–985 ms there against ~515–570 on a kept one.
+sources: [docs/backlog/distribution/reference/isolate-host-template-layer/README.md, docs/backlog/distribution/reference/isolate-host-exec-phases/README.md, ADR-0563, ADR-0572]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-host/src/protocol.ts, packages/isolate-host/src/pool.ts]
 ---
 
 ## Context
 
-Measured 2026-11-29, Linux x64 under WSL2 (i5-13600KF, 20 threads, 27 GB), Node 24.16.0, main
-`d57f31f18` + the phase probe (`scripts/exec-phases/`, `../reference/isolate-host-exec-phases/`):
-one sandbox over the four-library `frozen` gzip artifact, 15 serial `exec`s each of an empty file,
-pdf and xlsx — 15 / 15 calls on a worker spawned for them, one `retire` frame per call. At 4 and 8
-at once: one spawn and one retire per worker per round, every call on a worker spawned in its round.
+Alone it is closed by the template layer (ADR-0572, PR #517): a worker's RSS is judged after its last isolate is disposed and without
+the templates it holds; 120 empty runs in a row took one worker, 120 pdf runs two, the second from run 103 (before: one worker a run). Left, linux-x64, WSL2, the
+four libraries, Node 24.16.0 (2026-12-01):
 
-The cause: `child/main.ts` sends `retire` when an idle worker's RSS is above `RECYCLE_RSS_BYTES`
-(256 MiB, `protocol.ts`) — in `report()` before the isolate's `dispose()`, in `leave()` →
-`sampleLeft()`, and every 25 ms while idle; the pool ends a retiring worker once its calls are
-settled (`pool.ts` `settleWorker`). A worker that handled one template `exec` (an 87.5 MB state
-parsed from a ~117 MB line, decoded, copied into a 503 MiB isolate, captured, framed) is far above
-it at every one of those samples:
+- 8 pdf at once: the review of PR #517 counted 24 retirements and 0 pool idle-ends in 2 processes × 8 rounds, each at own RSS
+  257–281 MiB (84 of template held beside it); a patch keeping two idle workers changed nothing (873 / 907 against 892 / 945 ms). Here
+  (`reference/isolate-host-template-layer/retire-count.mjs`, 2 processes × 8 rounds, 2 × 8 × 2 = 32 rounds of four): 10 of 10 and 11 of 12 workers ended by a retire frame, 1 without one; own RSS
+  258–284 MiB (read by the consumer as the frame arrived, 84 subtracted: not the value the worker judged).
+- In a round the latencies fall in two groups (`runs/pair-2.jsonl`, grouped by latency: no worker per call in the record): three of the five
+  kept rounds spawned one worker: 513–569 ms on the kept one, 865–908 on the new; two spawned both: all eight 930–984.
+- xlsx alone: 2 workers over 80 runs in each series here (the second from run 9, 71 and 54 on PR #517's `dab5881b3`, 17 on `d99679ad6`); 4 workers over 130 runs, RSS up to 328 MiB, in the review. Whether
+  it has a plateau below the line is open.
 
-- the PR #500 external review (round 1, 2026-11-29): RSS 768–853 MiB at the `report()` check,
-  586–670 MiB after the dispose; a worker built from before PR #488 (`fcb7bbb31^1`) the same
-  (930 / 747 MiB);
-- the probe's `rss=1` mode (the `retire` frame held back so the worker can be sampled; reference
-  README §The worker retires, W7, kept runs): pdf 979 MiB at the `retire`, 710 MiB 200 ms after the
-  exit frame (isolate disposed), 705 MiB after a full `gc()` of the worker's heap; xlsx 879 / 690 /
-  685; kept alive, the worker grows by 87–137 MiB per further `exec` (pdf 705 → 1 274 MiB after six).
-
-So any sample retires it; the check has existed since the pool was introduced (`641a3b4ed`,
-2026-11-19) — not a regression of #488.
-
-Cost per serial `exec` (medians, the probe, kept runs): the consumer's `spawn()` 18–22 ms alone
-(24–36 ms at 4, 47–49 at 8; round 2), on its thread; the bundle's compile 109–114 ms CPU (a new process has no code
-cache) against 2.7–4 ms for the other calls of a worker in a round. Not measured: macOS or
-Linux arm64; where the retained ~700 MiB lives (allocator retention vs live memory) and whether it
-returns (`malloc_trim`).
-
-Related: ADR-0563 (the watermark, an idle worker kept warm); ADR-0572 §1 (a worker holding a
-template counts it in its RSS ceiling and idle watermark). What keeps the worker above the line today is
-what the 117 MB JSON / base64 path leaves; the layer removes that path, so whether a worker would still
-retire under it is open (~320 ms of a projected pdf `exec` hangs on it, the reference README §Projections).
+Not measured: where what stays lives (allocator retention or live memory), and whether it returns; other artifacts; macOS.
 
 ## Question
 
-Owner: distribution (isolate host). Is a fresh worker per template `exec` the price the 256 MiB
-watermark should keep (a worker's resident memory bounded between turns), or should a worker that
-served a template stay warm — bounded how? Trigger: the consumer's serial `exec` latency over a
-template, or the template layer's pickup (ADR-0572 counts held templates in the watermark; the retire is re-measured there).
+Owner: distribution (isolate host). What to do about one or two new workers per round of 8 (what stays in a worker is not known: Not
+measured). Trigger: a consumer whose template runs come in bursts of four or more (at exactly four not measured). Not to be tuned without the
+memory side measured (manager, 2026-12-01).
+
+## Challenge
+
+challenge: 2026-12-01 — none yet (rewritten as the remainder of PR #517, numbers from its review and its reference)

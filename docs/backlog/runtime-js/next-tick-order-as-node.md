@@ -375,6 +375,6 @@ Node's core does not call back at all where Node's does — live Node with rifty
 that column live beside them (`isolate-host/tests/stream-core.test.ts` «hangs of the tick order», `fixtures/stream-core/tick-order-hangs.cjs`):
 - `pipeline(failing async generator, writable, cb)` into a writable that has closed or finished (`autoDestroy: false`), and
   `promises.pipeline` of it: Node `EX` / `ERR_STREAM_WRITE_AFTER_END`. Main threw `TypeError` at a generator stage.
-- `for await` over `new Readable().wrap(source)` of an aborted `Readable.from`, a few promise turns after the abort: Node throws `ABORT_ERR`.
+- `for await` over `new Readable().wrap(source)` of an aborted `Readable.from`, a few promise turns after the abort: Node throws `ABORT_ERR`; main hung too.
 A third shape reported with them (`write(); destroy()`, a promise turn, `end('E'); end(cb)`) is not reproduced: 4320 spellings over a plain
 writable give one line in Node and Node with rifty's ticks, and over a live `fs.WriteStream` Node itself does not call back.

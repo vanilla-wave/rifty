@@ -33,6 +33,8 @@ errors and calls through an ancestor:
   through an ancestor (`rm -rf /`, `cpSync` onto `/`) refused whole before any write, a declared ⚠️
   against Linux — about half of (a). The agent's recommendation.
 
+The oracle on a Linux read-only mount was also open with the template layer (PR #517, writable only); it stays here.
+
 Owner: distribution (isolate host). Trigger: a consumer needs a read-only template.
 
 ## Challenge

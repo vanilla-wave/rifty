@@ -39,7 +39,12 @@ top-level names captured by a closure in one hash table; past a power of two its
 needs 10 MiB. PR #486 added 78 and crossed it; 17 of them became reads of io's `primordials` object, and the merged bundle
 is 5–10 names below it. The next PR that adds a dozen top-level names to `guest.js` meets the same row (`limits.test.ts`, 9).
 
-Not measured: after PR #509; macOS; a sandbox `exec` floor; a run's peak memory; the isolate-host suite or
+The template layer (2026-12-01, PR #517 at `dab5881b3`, `guest.js` 7 597 536 B): `runCode` fails at 9 and passes at 10 (100 runs each), `exec` fails at 11, passes at 12; on
+`main` 851b2c8b8 9 and 11 passed. With 16 KiB of comment that `main` fails at 9 (0 of 20; 8 KiB: 20 of 20; 10 not run), with 22 KiB `exec` still passes at 11 (20 of 20): text suffices for
+`runCode`'s step; whether the names' step was crossed too, and what moved `exec`, is not separated. The review's own measurement: that head built with `minifyWhitespace` is 5.17 MB (7.60) and passes `runCode` 9 and `exec` 10 and 11, 20 of 20 each;
+`Function.prototype.toString`, stacks and frames not checked; its script and raw runs are not in the repo.
+
+Not measured: after PR #509 (but the paragraph above); macOS; a run's peak memory; the isolate-host suite or
 Node's own rows on the variant; `minify` with `keepNames`; an external source map for reports.
 
 Already considered: PR #509's body weighed `minifyWhitespace` and did not take it (it changes `Function#toString` and

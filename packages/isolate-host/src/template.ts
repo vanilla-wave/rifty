@@ -1,12 +1,18 @@
 /**
- * A sandbox template (ADR-0568 Corrections 2026-11-25): a `produceDependencySnapshot`
- * artifact whose `payload/node_modules` becomes a new sandbox's own files at `/node_modules`.
- * Decoded once per process into the encoded state of an empty sandbox over it (ADR-0567 bytes),
- * which every sandbox over it restores; nothing of it is shared after that (ADR-0568 §2).
+ * A sandbox template (ADR-0568 Corrections 2026-11-25, ADR-0572): a `produceDependencySnapshot`
+ * artifact whose `payload/node_modules` a new sandbox sees at `/node_modules`. Decoded once per
+ * process into one immutable layer — a pack (index + file bytes) and its index — that every
+ * sandbox over it shares and nothing writes; a sandbox's state holds only what it changed.
  */
 import { createHash } from 'node:crypto';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
-import { type Codec, loadCodec } from './codec-loader.ts';
+import {
+  type Codec,
+  type Fs,
+  type PackEntry,
+  type TemplateIndex,
+  loadCodec,
+} from './codec-loader.ts';
 
 /** A registered template: the artifact's `templateId` and its `snapshotId` (sha256 of the tar). */
 export interface TemplateIdentity {
@@ -17,9 +23,13 @@ export interface TemplateIdentity {
 /** What a sandbox over a template starts from. */
 export interface Template {
   readonly identity: TemplateIdentity;
-  /** An empty sandbox over it, as snapshot bytes. */
-  readonly state: Uint8Array;
-  /** The codec's budget of `state`: the least `maxFsBytes` a sandbox over it takes. */
+  /** `identity` as one string: a worker keeps the pack by it. */
+  readonly key: string;
+  /** The layer (ADR-0572 §1): sent once to each worker that runs a sandbox over it. */
+  readonly pack: Uint8Array;
+  /** The pack's index, built once; its file bytes are views into `pack`. */
+  readonly index: TemplateIndex;
+  /** The codec's budget of an empty sandbox over it (ADR-0567 §7): its cap is `maxFsBytes` + this − one without it. */
   readonly budget: number;
 }
 
@@ -96,12 +106,38 @@ function decode(c: Codec, artifact: Uint8Array): Template {
       const t = e.mtimeMs;
       fs.restoreStatSync(target(e.path), { mtimeMs: t, atimeMs: t, ctimeMs: t, birthtimeMs: t });
     }
-    const state = c.snapshotFs(fs, { template: null, maxBytes: Number.MAX_SAFE_INTEGER });
-    return { identity, state, budget: c.snapshotBudget(fs) };
+    // The codec's walk refuses what a state cannot hold (a name, a time) by name.
+    const budget = c.snapshotBudget(fs);
+    const pack = c.packTemplate(packEntries(fs));
+    const index = c.templateIndex(pack);
+    return { identity, key: key(identity), pack, index, budget };
   } catch (error) {
     // A name or time the snapshot format cannot hold.
     throw artifactError(reason(error));
   }
+}
+
+/** Every entry of `fs`, a directory before its children, with its times (the pack's input). */
+function packEntries(fs: Fs): PackEntry[] {
+  const out: PackEntry[] = [];
+  const stack = ['/'];
+  for (let path = stack.pop(); path !== undefined; path = stack.pop()) {
+    const st = fs.statSync(path);
+    const times = {
+      mtimeMs: st.mtime as number,
+      atimeMs: st.atime as number,
+      ctimeMs: st.metadata?.ctime as number,
+      birthtimeMs: st.metadata?.birthtime as number,
+    };
+    if (!st.isDirectory) {
+      out.push({ path, dir: false, bytes: fs.readFileBytesSync(path), times });
+      continue;
+    }
+    out.push({ path, dir: true, times });
+    for (const d of fs.readdirSync(path))
+      stack.push(path === '/' ? `/${d.name}` : `${path}/${d.name}`);
+  }
+  return out;
 }
 
 const key = ({ id, version }: TemplateIdentity): string => `${id}\0${version}`;

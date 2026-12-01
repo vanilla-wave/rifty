@@ -26,6 +26,14 @@ export {
   MemoryFsSync,
 } from '../sync-mirror.ts';
 export { MemoryBackend } from '../memory-backend.ts';
+export {
+  LayeredFsSync,
+  type DescribedNode,
+  type EntryTimes,
+  type LayerRow,
+  type TemplateEntry,
+  type TemplateIndex,
+} from '../layered-fs-sync.ts';
 export { assertReadRange } from '../fs-sync.ts';
 export { assertReadWindow } from '../errors.ts';
 
