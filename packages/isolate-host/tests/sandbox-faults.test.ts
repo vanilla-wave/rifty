@@ -4,13 +4,14 @@
  * package, so its child pids are its workers.
  */
 import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import * as pkg from '../src/index.ts';
 import { Pool, sharedPool } from '../src/pool.ts';
-import { childPids, consumer } from './support.ts';
+import { FAKE_WORKER_REQUESTS, childPids, consumer } from './support.ts';
 
 /** The carrier rows (landed; were `it.fails` while the sandbox did not exist). */
 const carrier = it;
@@ -213,15 +214,11 @@ function hostileStatePackage(name: string, size: number, frames: number, fill: n
     `import { writeSync } from 'node:fs';
      const f = (kind, call, b) => { const h = new Uint8Array(9); const v = new DataView(h.buffer);
        v.setUint32(0, b.length); h[4] = kind; v.setUint32(5, call); writeSync(3, h); if (b.length) writeSync(3, b); };
-     let pending = '';
-     process.stdin.setEncoding('utf8').on('data', (d) => {
-       pending += d;
-       for (let nl; (nl = pending.indexOf('\\n')) >= 0; ) {
-         const req = JSON.parse(pending.slice(0, nl)); pending = pending.slice(nl + 1);
-         if (req.type !== 'run') continue;
+     ${FAKE_WORKER_REQUESTS}
+     onRequests((req) => {
+         if (req.type !== 'run') return;
          for (let i = 0; i < ${frames}; i++) f(6, req.call, new Uint8Array(${size}).fill(${fill}));
          f(2, req.call, Uint8Array.of(0));
-       }
      });
      process.stdin.on('end', () => process.exit(0));
      setInterval(() => {}, 1000);`,
@@ -430,15 +427,11 @@ describe('the state changes only at a terminal exit', () => {
       `import { readFileSync, writeSync } from 'node:fs';
        const f = (kind, call, b) => { const h = new Uint8Array(9); const v = new DataView(h.buffer);
          v.setUint32(0, b.length); h[4] = kind; v.setUint32(5, call); writeSync(3, h); if (b.length) writeSync(3, b); };
-       let pending = '';
-       process.stdin.setEncoding('utf8').on('data', (d) => {
-         pending += d;
-         for (let nl; (nl = pending.indexOf('\\n')) >= 0; ) {
-           const req = JSON.parse(pending.slice(0, nl)); pending = pending.slice(nl + 1);
-           if (req.type !== 'run' || !req.sandbox) continue;
+       ${FAKE_WORKER_REQUESTS}
+       onRequests((req) => {
+           if (req.type !== 'run' || !req.sandbox) return;
            f(6, req.call, readFileSync(${JSON.stringify(blob)}));
            process.kill(process.pid, 'SIGKILL');
-         }
        });
        process.stdin.on('end', () => process.exit(0));
        setInterval(() => {}, 1000);`,
@@ -775,18 +768,14 @@ function closingChannelPackage(name: string, blob: string, afterState: boolean):
     `import { closeSync, readFileSync, writeSync } from 'node:fs';
      const f = (kind, call, b) => { const h = new Uint8Array(9); const v = new DataView(h.buffer);
        v.setUint32(0, b.length); h[4] = kind; v.setUint32(5, call); writeSync(3, h); if (b.length) writeSync(3, b); };
-     let pending = '';
-     process.stdin.setEncoding('utf8').on('data', (d) => {
-       pending += d;
-       for (let nl; (nl = pending.indexOf('\\n')) >= 0; ) {
-         const req = JSON.parse(pending.slice(0, nl)); pending = pending.slice(nl + 1);
-         if (req.type !== 'run') continue;
-         if (!req.sandbox) { setTimeout(() => { f(1, req.call, Uint8Array.of(1, 0, 110, 10)); f(2, req.call, Uint8Array.of(0)); }, 300); continue; }
+     ${FAKE_WORKER_REQUESTS}
+     onRequests((req) => {
+         if (req.type !== 'run') return;
+         if (!req.sandbox) { setTimeout(() => { f(1, req.call, Uint8Array.of(1, 0, 110, 10)); f(2, req.call, Uint8Array.of(0)); }, 300); return; }
          setTimeout(() => {
            ${afterState ? `f(6, req.call, readFileSync(${JSON.stringify(blob)}));` : ''}
            closeSync(3);
          }, 50);
-       }
      });
      process.stdin.on('end', () => process.exit(0));
      setInterval(() => {}, 1000);`,
@@ -1124,17 +1113,24 @@ describe('external review round 2 (manager 2026-11-23)', () => {
   carrier(
     'a request that fails half-written rejects its call (no rerun) and ends that worker',
     async () => {
-      // A test limit at the pool seam: the state's second 3 MiB piece cannot be read.
+      // A test limit at the pool seam: the state's bytes cannot be read once its bytes line went out
+      // (the pool reads them only to write them).
       const pool = new Pool();
       const bytes = new Uint8Array(7 << 20);
-      const real = bytes.buffer;
-      let reads = 0;
+      // Half-written means its line was written: every write to a worker's stdin, as text.
+      const written: string[] = [];
+      const write = Socket.prototype.write;
+      let linesAtThrow: number | undefined;
       Object.defineProperty(bytes, 'buffer', {
         get: () => {
-          if (++reads > 1) throw new RangeError('piece unreadable');
-          return real;
+          linesAtThrow ??= written.length;
+          throw new RangeError('piece unreadable');
         },
       });
+      Socket.prototype.write = function (this: Socket, chunk: unknown, ...rest: unknown[]) {
+        if (Buffer.isBuffer(chunk)) written.push(chunk.toString('latin1', 0, 64));
+        return (write as (...a: unknown[]) => boolean).call(this, chunk, ...rest);
+      } as typeof write;
       const spec = {
         allowSharedArrayBuffer: false,
         code: '',
@@ -1148,8 +1144,16 @@ describe('external review round 2 (manager 2026-11-23)', () => {
           ...spec,
           sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: 8 << 20, state: () => bytes },
         }),
-      ).rejects.toThrow('piece unreadable');
-      // Its worker was killed (half a line on its stdin); no solo rerun was spawned.
+      )
+        .rejects.toThrow('piece unreadable')
+        .finally(() => {
+          Socket.prototype.write = write;
+        });
+      expect({ lines: linesAtThrow, first: written[0] }).toEqual({
+        lines: 1,
+        first: expect.stringContaining('{"type":"bytes"'),
+      });
+      // Its worker was killed (a bytes line without its bytes on its stdin); no solo rerun was spawned.
       await new Promise((r) => setTimeout(r, 300));
       expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
       await expect(pool.run({ ...spec, code: '1' })).resolves.toMatchObject({ exitCode: 0 });

@@ -491,3 +491,4 @@ time per sandbox with the deadline from dequeue, `/workspace` and `/tmp` in a fr
     requires each of the four libraries from a sandbox run — the steps I3 runs (the carrier calls the
     workspace producer in vitest; the published package in plain Node: Decisions 2026-11-24).
   («Decisions 2026-11-24» in I10: published `@riftydev/workbench@0.11.0` produced the four libraries' artifact in plain Node 24 — library probe, PR #430; the repo's own `packages/workbench/dist` does not load in plain Node, the packed package does.)
+- 2026-11-30 — §6 «its base64 written in pieces»: superseded, the state precedes the request's line as its own bytes, in one write (ADR-0563 Corrections 2026-11-30, PR #504); nothing else of §6 changes.

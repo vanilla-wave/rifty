@@ -1,0 +1,6 @@
+arrive.mjs (the order of this PR: the state, no line yet); own RSS over pendingBytes at idle
+head, state (the order of this PR) — max own over idle, MiB (pending at max; 0.7 s after the last byte):
+  50 MiB: 1 (held 50; settled 1) | 1 (held 50; settled 1) | 1 (held 50; settled 1)
+  150 MiB: 1 (held 150; settled 1) | 1 (held 150; settled 1) | 1 (held 150; settled 1)
+  300 MiB: 6 (held 300; settled 6) | 6 (held 300; settled 6) | 6 (held 300; settled 6)
+  600 MiB: 7 (held 600; settled 7) | 7 (held 600; settled 7) | 7 (held 600; settled 7)

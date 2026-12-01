@@ -1,0 +1,15 @@
+new reader, state — max own over idle, MiB (pending at max; 0.7 s after the last byte):
+  50 MiB: 43 (held 50; settled 43) | 25 (held 50; settled 25) | 42 (held 50; settled 42)
+  150 MiB: 39 (held 150; settled 39) | 55 (held 150; settled 55) | 52 (held 150; settled 52)
+  300 MiB: 69 (held 300; settled 69) | 66 (held 300; settled 66) | 64 (held 300; settled 64)
+  600 MiB: 74 (held 600; settled 74) | 75 (held 600; settled 75) | 74 (held 600; settled 74)
+new reader, line — max own over idle, MiB (pending at max; 0.7 s after the last byte):
+  50 MiB: 3 (held 50; settled 3) | 3 (held 50; settled 3) | 3 (held 50; settled 3)
+  150 MiB: 4 (held 150; settled 4) | 4 (held 150; settled 4) | 4 (held 150; settled 4)
+  300 MiB: 10 (held 300; settled 10) | 10 (held 300; settled 10) | 10 (held 300; settled 10)
+  600 MiB: 13 (held 600; settled 13) | 13 (held 600; settled 13) | 14 (held 600; settled 14)
+old reader, line — max own over idle, MiB (pending at max; 0.7 s after the last byte):
+  50 MiB: 4 (held 50; settled 4) | 3 (held 50; settled 3) | 3 (held 50; settled 3)
+  150 MiB: 4 (held 150; settled 4) | 5 (held 150; settled 5) | 5 (held 150; settled 5)
+  300 MiB: 9 (held 300; settled 9) | 10 (held 300; settled 10) | 9 (held 300; settled 9)
+  600 MiB: 13 (held 600; settled 13) | 13 (held 600; settled 13) | 14 (held 600; settled 14)

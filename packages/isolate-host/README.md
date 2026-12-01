@@ -97,9 +97,10 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
 - B: 256 MiB, or, if more, what finished calls left resident when it went busy —
   sampled while idle (once more after the last isolate is disposed), never above
   the ceiling those calls ran under. A call's own request counts against its own
-  allowance. A request line still arriving counts against no call until it is
-  whole: the worker holds it as the bytes read and leaves exactly those out (it also
-  keeps, uncounted, at most 64 KiB of the previous line's last read). Exception: memory a finished call took past its ceiling within its last 25 ms sample is charged to the next call (the base is clamped to that ceiling: a computable bound, manager decision 2026-11-29, over a window not reached in real time).
+  allowance. A request still arriving — a sandbox run's state, then its line —
+  counts against no call until it is whole: the worker holds it as the bytes read
+  (a state: copied into one buffer of its size as it arrives) and leaves exactly those
+  out (it reads into one 64 KiB buffer of its own, so no read is kept beside them). Exception: memory a finished call took past its ceiling within its last 25 ms sample is charged to the next call (the base is clamped to that ceiling: a computable bound, manager decision 2026-11-29, over a window not reached in real time).
 
 B is above 256 MiB only on a worker that has retired (idle above 256 MiB, judged on
 the same RSS read): it takes no new call, runs the calls already placed on it (at
@@ -110,11 +111,15 @@ ends. So one worker's RSS stays below
 
 - A: as above, for the busy period in which it retired, if it did.
 - R: 0, or for a retired worker the sum of `memoryLimitMb` of those up to 4 calls.
-- Q: the request line it is receiving or parsing, up to 5 × its size (a sandbox run's
-  line: its state as base64, 4/3 of the state's bytes). While a line is parsed, its
-  bytes, their join, the decoded text and the parsed request are alive at once, in
-  one synchronous turn no sample sees. Measured here (linux-x64): 4.3–5.0 × for 64–256
-  MiB lines, over the worker's RSS before the line, its call's start included.
+- Q: the request it is receiving or parsing, not yet any call's: the bytes of a
+  sandbox run's state (held once, as read; the samples leave them out) and what its
+  line costs while it is parsed (a `runCode` line: its `code`; a sandbox run's: its
+  `args`). That is a multiple of the line: its bytes, their join, the decoded text and
+  the parsed request are alive at once, in one synchronous turn no sample sees.
+  Measured (linux-x64, 3 runs each, the line alone on a worker): 4.0 × for an ASCII
+  line, 6.0 × when one character of it is above U+00FF (the whole decoded text is
+  then two bytes a character), 7.0–8.9 × for a line of many short strings (8.9 ×: the
+  most reached, 30 MiB of two-character CJK strings; not proven to be the most there is).
 - S: what a guest allocates within one 25 ms sample. Measured here (linux-x64): up to
   216 MiB over a 448 MiB ceiling (wasm growing 10 MiB per ms); `limits.test.ts` bounds
   the peak at 2 × the ceiling.
@@ -128,6 +133,11 @@ The pool runs at most (calls in flight + 1) workers at once: every worker but on
 warm idle one holds a call. A call that timed out counts as in flight until its
 isolate stops (at most ~1 s more for a guest that ignores termination). Size the
 cgroup for your peak of concurrent calls times their workers' bounds.
+Known band (PR #504 review, round 2): an `exec` with ≥ ~90 MiB of `args` and `memoryLimitMb` within ~100 MiB
+of what it needs loses its worker, its call and its neighbour's rerun, and ends `memory`, more often than when its
+state was inside its line: 120 MiB / limit 200 over a 30 MiB state, beside a `runCode` at 16: here 15 of 16 rounds against 0 of 16
+(review: 5 of 8 and 9 of 10 against 1 of 8 and 1 of 10); at 60 / 80 equal, at limit 1500 none. Node refuses one argv above 128 KiB. Backlog
+`distribution/isolate-host-exec-args-near-memory-limit`.
 
 ## Sandbox: files and `node <path>` runs (ADR-0568)
 
@@ -202,9 +212,8 @@ encoding the state on your event loop (about one snapshot of the whole state:
 ~40 ms at 56 MB, table below), the worker's restore, the run and the capture.
 Outside it, also on your event loop: decoding the run's state after it, about
 one restore of the whole state. The state
-travels to the worker as base64 inside the JSON-line request (the wire of
-ADR-0563 §3): a third more bytes and one more pass each way, kept because a
-binary request frame is a wire change no part of this contract needs.
+travels to the worker as its own bytes, before the request's JSON line (the wire of
+ADR-0563 §3): no text encoding either way.
 
 Every host op that writes measures the state cap by encoding the whole state
 once, so its cost follows the state's size, not the op's. Measured (M3 Pro,
@@ -227,7 +236,7 @@ its own but its files were not kept. What survives a run:
 | exits (any code, `process.exit`, an uncaught throw or rejection) | as the run left them — work the realm still runs before the run's status is out included (compat Sandbox row "A run's lifecycle and exit status"); a guest that replaced intrinsics the capture uses can leave another tree (compat Sandbox row "The guest's realm while its state is captured") |
 | `termination: 'timeout'` or `'memory'`, or aborted by its `signal` (`exec` rejects `AbortError`) | as before the run: a killed run's writes are rolled back (Node keeps them) |
 | its worker lost (rerun once, alone; then `ERR_ISOLATE_HOST_WORKER_LOST`) | as before the run; the rerun starts from the same files |
-| its state could not be sent whole (a throw while writing it to the worker, e.g. out of memory, or a write the worker's stdin refuses after the request's first write called back done): `exec` rejects with that error (a rerun's: `ERR_ISOLATE_HOST_WORKER_LOST` naming it), no rerun; that worker ends, its other calls rerun (among them a refused request whose first write did not call back done, also one whose head went in a `writev` batch that then failed counts as not sent and reruns — safe, its line never completes and the worker is killed) | as before the run |
+| its state could not be sent whole (a throw while writing it to the worker, e.g. out of memory, or a write the worker's stdin refuses after the request's first write called back done): `exec` rejects with that error (a rerun's: `ERR_ISOLATE_HOST_WORKER_LOST` naming it), no rerun — also when the request had already reached the worker whole, in a `writev` batch with later requests that then failed: its run ends with the worker; that worker ends, its other calls rerun (among them a refused request whose first write did not call back done, also one whose head went in a `writev` batch that then failed counts as not sent and reruns — safe, its line never completes and the worker is killed) | as before the run |
 | `stateRefused` (`ERR_FS_SNAPSHOT_TOO_LARGE`: the run's files are over `maxFsBytes` (write fewer or smaller files, or raise `maxFsBytes` with `memoryLimitMb`); `ERR_ISOLATE_HOST_SANDBOX_CAPTURE`: the end state could not be captured — most often the files did not fit the run's isolate memory (same remedies), else the run hit the `import()` gap or broke its own capture (rewrite that code); another `ERR_FS_SNAPSHOT_*`: the consumer's codec refused the bytes; `ERR_ISOLATE_HOST_SANDBOX_RESTORE`: the files did not fit the run's isolate or its worker, no guest code ran, `exitCode: null`; an isolate too small for the runtime itself is `termination: 'memory'`, as for `runCode`) | as before the run |
 
 Each run is a fresh isolate, like a new `node` process: only files carry over.
@@ -243,8 +252,8 @@ a later change to your array or object does not reach it.
 Memory in your process. Between operations a sandbox holds no process and no
 isolate, only its files — rifty's in-memory FS: about their size, plus ~400
 bytes per entry (88 000 empty files, a 6.6 MiB snapshot, hold 37 MiB). During
-an `exec` your process holds, for that run, the encoded state, its base64 on the
-wire, the run's end state and the new FS beside the old one. Peak (heap +
+an `exec` your process holds, for that run, the encoded state (also what is queued
+to the worker), the run's end state and the new FS beside the old one. Peak (heap +
 ArrayBuffers over the idle level) is at most 5 × S + 16 MiB per concurrent run
 for a state of S — an upper bound over every measurement so far (S = 56 MB: 212
 and 255 MiB for one run, 884–925 MiB for four at once; 16 MB: 88 / 276 MiB), not
@@ -346,7 +355,7 @@ await sandbox.destroy();
   Pass a lower `memoryLimitMb` only with that in mind. The workers' RSS ceiling follows the limits
   (B + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB for one run at 503,
   6 292 MiB + Q + S for a full worker of four, a retired one 256 + 3 × (4 + 4) × 503 =
-  12 328 MiB + Q + S (Q at the cap: up to 5 × a ~146 MB line; §API); measured worker RSS 1.0–1.35 GiB per run,
+  12 328 MiB + Q + S (Q: the state in flight, up to its cap, ~110 MiB here, and a multiple of its line: §API); measured worker RSS 1.0–1.35 GiB per run,
   ~2.0 GiB near the cap. A run's own request, its state included, counts against its own allowance.
 - **Not kept.** `snapshot()` of a sandbox over a template and `createSandbox({ template, snapshot })`
   throw `NotImplementedError('isolate-host.sandbox-template-snapshot')`: a turn's sandbox is
@@ -395,6 +404,13 @@ runs at once from 1 / 2 / 4 / 8 consumer processes: 5 860–6 114 / 4 319–4 43
 splitting your process in two (its thread's work, and its heap, GC and spawn cost), ~1.2 s remains with nothing shared but the machine, and
 ~1.1 s (2 → 4) changes the calls per process and per worker together: not separated. Every `exec` lands on a newly spawned worker, which compiles the guest bundle cold
 (~110 ms; backlog `distribution/isolate-host-worker-retires-after-each-template-run`).
+
+That column is main `d57f31f18`, whose requests carried the state as base64. Since PR #504 they carry its bytes.
+Paired on this machine, two builds alternating (14 of 14 / 14 of 14 / 6 of 6 pairs kept; a difference is before − after,
+median [min…max]): an empty `exec` 372 [289…636] ms, pdf alone 403 [201…501], pdf 8 at once 1 592 [1 235…2 377] per `exec`;
+consumer CPU per `exec` 296 / 295 / 281 ms; consumer peak RSS 8 at once 195 [171…233] MiB (alone: not claimed). Method,
+raw runs and the removed phases: `docs/backlog/distribution/reference/isolate-host-byte-frame/`. The table's
+absolute rows are re-taken with the template layer.
 
 Under concurrency some runs ran twice (all complete; `poolReruns()` counts them): the external
 review of PR #460 counted ~12 % reruns at 4–8 runs at once on macOS, from two causes, so `exec`

@@ -46,33 +46,34 @@ export function restoreFs(...a) { return span('dec', () => real.restoreFs(...a))
   },
 });
 
-const TAIL = '"}}\n';
 const NAMES = { 2: 'x', 3: 'memory', 4: 'error', 5: 'retire', 7: 'refused', 8: 'g' };
 
 function instrument(child) {
   const stdin = child.stdin;
   const write = stdin.write;
-  let current;
+  /** A state was written: the next run line ends its request. */
+  let state = false;
   stdin.write = function (chunk, encoding, cb) {
     if (chunk instanceof Uint8Array && chunk[0] === 0x7b) {
-      const m = /^\{"type":"run"[^}]*?"call":(\d+)/.exec(
-        Buffer.from(chunk.buffer, chunk.byteOffset, Math.min(256, chunk.byteLength)).toString(
-          'latin1',
-        ),
-      );
-      if (m) {
-        current = Number(m[1]);
-        emit(current, 'h', { pid: child.pid });
-      }
-    } else if (chunk instanceof Uint8Array && chunk.byteLength === 4 && current !== undefined) {
-      if (Buffer.from(chunk).toString() === TAIL) {
-        const call = current;
-        emit(call, 'tw', { buffered: stdin.writableLength, tcpu: tcpu() });
-        const done = typeof encoding === 'function' ? encoding : cb;
-        return write.call(this, chunk, (error) => {
-          emit(call, 'tf');
-          done?.(error);
-        });
+      const text = Buffer.from(
+        chunk.buffer,
+        chunk.byteOffset,
+        Math.min(256, chunk.byteLength),
+      ).toString('latin1');
+      const m = /^\{"type":"run"[^}]*?"call":(\d+)/.exec(text);
+      if (text.startsWith('{"type":"bytes"')) state = true;
+      else if (m) {
+        const call = Number(m[1]);
+        emit(call, 'h', { pid: child.pid });
+        if (state) {
+          state = false;
+          emit(call, 'tw', { buffered: stdin.writableLength, tcpu: tcpu() });
+          const done = typeof encoding === 'function' ? encoding : cb;
+          return write.call(this, chunk, (error) => {
+            emit(call, 'tf');
+            done?.(error);
+          });
+        }
       }
     }
     return write.call(this, chunk, encoding, cb);

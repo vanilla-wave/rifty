@@ -8,17 +8,16 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 export const PHASES = [
   ['consumer: waits for its thread (other sandboxes encoding / writing)', 'exec', 'enc.t0'],
   ['consumer: encodes the state (`snapshotFs`)', 'enc.t0', 'enc'],
-  ['consumer: writes the request (JSON, base64, into the stream)', 'enc', 'tw'],
+  ['consumer: writes the request (its line and its bytes, into the stream)', 'enc', 'tw'],
   ['worker process starting (a fresh worker: until it listens on stdin)', 'tw', 'ready'],
   [
-    'queued + transferred to the worker (behind other lines on its stdin), until it read the newline',
+    'queued + transferred to the worker (behind other requests on its stdin), until it has the whole request',
     'ready',
     'in1',
   ],
-  ['worker: joins + parses the line (`toString`, `JSON.parse`)', 'in1', 'parse'],
-  ['worker: isolate + context', 'parse', 'ctx'],
+  ['worker: isolate + context', 'in1', 'ctx'],
   ['worker: bridge + compile + bundle boot', 'ctx', 'boot'],
-  ['worker: decodes the base64 state', 'boot', 'restore.t0'],
+  ['worker: until the restore', 'boot', 'restore.t0'],
   ['isolate: restore', 'restore.t0', 'restore'],
   ['isolate: the guest run', 'restore', 'runFile'],
   ['isolate: capture (copy out included)', 'runFile', 'snapshot'],
@@ -36,8 +35,6 @@ export const PHASES = [
 const CPU = {
   enc: 'tcpu',
   dec: 'tcpu',
-  parse: 'tcpu',
-  b64: 'tcpu',
   ctx: 'cpu',
   compile: 'cpu',
   boot: 'cpu',
@@ -142,11 +139,8 @@ export function breakdown(consumerEvents, rx, dir) {
         snapshot: rec.snapshot.wall,
         boot: rec.boot.wall,
       },
-      jsonParse: rec.parse.t - rec.parse.t0,
-      b64: rec.b64 === undefined ? undefined : rec.b64.t1 - rec.b64.t0,
       stateBytes: rec.s0?.bytes,
       stateTransfer: rec.s1.t - rec.stateW.t,
-      requestFirstByte: rec.in0.t - rec.tw.t,
       buffered: rec.tw.buffered,
       poolRx: rx.get(rec.call),
       // Its worker was spawned after this `exec` was called: spawned for it.
@@ -184,6 +178,6 @@ export function breakdown(consumerEvents, rx, dir) {
     `workers spawned during the rounds ${spawns.length} (spawn() ${f(med(spawns.map((e) => e.t - e.t0)) ?? 0)} ms), retire frames ${retires}, calls on a worker spawned for them ${rows.filter((r) => r.freshWorker).length}`,
     `CPU of the span's own thread, median ms: ${cpuLine}`,
     `isolate wall (isolated-vm wallTime), median ms: ${iso}`,
-    `JSON.parse ${extra('jsonParse')}, base64 decode ${extra('b64')}, state ${extra('stateBytes')} B, state frame on the pipe ${extra('stateTransfer')}, request's first byte read after its tail write ${extra('requestFirstByte')}, stdin buffered at tail ${extra('buffered')} B, the pool's frame handling ${extra('poolRx')} ms`,
+    `state ${extra('stateBytes')} B, state frame on the pipe ${extra('stateTransfer')}, stdin buffered at tail ${extra('buffered')} B, the pool's frame handling ${extra('poolRx')} ms`,
   ].join('\n');
 }

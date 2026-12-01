@@ -1,0 +1,19 @@
+R1 (outside review round 2): r1probe.mjs, one hold, load 8.5. before = origin/main 0c56bb4d6, head = 43e86618c, candidate = head with a line's pieces dropped before its decode.
+-- before
+args 120 MiB, limit 200: rounds with a lost worker 0 of 8; exec ends {"exit 0":8}; neighbour failed 0
+-- head
+args 120 MiB, limit 200: rounds with a lost worker 7 of 8; exec ends {"memory":7,"exit 0":1}; neighbour failed 0
+-- candidate
+args 120 MiB, limit 200: rounds with a lost worker 3 of 8; exec ends {"memory":3,"exit 0":5}; neighbour failed 0
+-- candidate
+args 120 MiB, limit 200: rounds with a lost worker 8 of 8; exec ends {"memory":7,"exit 0":1}; neighbour failed 0
+-- head
+args 120 MiB, limit 200: rounds with a lost worker 8 of 8; exec ends {"exit 0":1,"memory":7}; neighbour failed 0
+-- before
+args 120 MiB, limit 200: rounds with a lost worker 0 of 8; exec ends {"exit 0":8}; neighbour failed 0
+-- before 90/150
+args 90 MiB, limit 150: rounds with a lost worker 1 of 8; exec ends {"ERR_ISOLATE_HOST_SANDBOX_CAPTU":8}; neighbour failed 0
+-- head 90/150
+args 90 MiB, limit 150: rounds with a lost worker 1 of 8; exec ends {"memory":1,"ERR_ISOLATE_HOST_SANDBOX_CAPTU":7}; neighbour failed 0
+-- candidate 90/150
+args 90 MiB, limit 150: rounds with a lost worker 0 of 8; exec ends {"ERR_ISOLATE_HOST_SANDBOX_CAPTU":8}; neighbour failed 0

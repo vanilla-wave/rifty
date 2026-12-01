@@ -13,7 +13,15 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CHANNEL_END_GRACE_MS } from '../src/pool.ts';
-import { FrameReader, HEADER, KIND, STUCK_GRACE_MS, decodeState, frame } from '../src/protocol.ts';
+import {
+  FrameReader,
+  HEADER,
+  KIND,
+  RequestReader,
+  STUCK_GRACE_MS,
+  type WorkerRequest,
+  frame,
+} from '../src/protocol.ts';
 import { consumer } from './support.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
@@ -550,15 +558,121 @@ describe('FrameReader framing is independent of how the bytes are chunked', () =
   });
 });
 
-describe('a sandbox state crosses into the isolate as exactly its bytes (ADR-0568, I7)', () => {
-  it('decodeState returns a buffer of the state alone, never a view of a larger one', () => {
-    // A small Buffer.from() is a view into Node's shared 8 KiB pool: isolated-vm would copy the pool.
-    for (const size of [0, 1, 100, 5000, 70_000]) {
-      const bytes = Uint8Array.from({ length: size }, (_, i) => i % 251);
-      const out = decodeState(Buffer.from(bytes).toString('base64'));
+describe("the worker's stdin: a JSON line per request, its state's raw bytes before it", () => {
+  const read = (chunks: readonly Uint8Array[]) => {
+    const got: { request: WorkerRequest; bytes?: Uint8Array }[] = [];
+    const pending: number[] = [];
+    const reader = new RequestReader((request, bytes) =>
+      got.push(bytes === undefined ? { request } : { request, bytes }),
+    );
+    for (const c of chunks) {
+      reader.push(Buffer.from(c));
+      pending.push(reader.pendingBytes);
+    }
+    return { got, pending };
+  };
+  const line = (request: object): Uint8Array =>
+    new TextEncoder().encode(`${JSON.stringify(request)}\n`);
+  const code = (call: number) => ({
+    type: 'run',
+    call,
+    code: '',
+    memoryLimitMb: 16,
+    maxOutputBytes: 1,
+  });
+  const sandboxed = (call: number) => ({
+    ...code(call),
+    sandbox: { path: '/a', args: [], maxFsBytes: 9 },
+  });
+  const bytesLine = (bytes: unknown) => line({ type: 'bytes', bytes });
+  const state = Uint8Array.from({ length: 70_000 }, (_, i) => (i * 7) % 251);
+  const small = state.subarray(0, 5);
+  /** A `runCode`, a run over a state, its cancel, a run over bytes that look like newlines. */
+  const wireOf = (big: Uint8Array) =>
+    Buffer.concat([
+      line(code(1)),
+      bytesLine(big.byteLength),
+      big,
+      line(sandboxed(2)),
+      line({ type: 'cancel', call: 1 }),
+      bytesLine(3),
+      Uint8Array.of(10, 10, 10),
+      line(sandboxed(3)),
+    ]);
+  const wholeOf = (big: Uint8Array) => [
+    { request: code(1) },
+    { request: sandboxed(2), bytes: big },
+    { request: { type: 'cancel', call: 1 } },
+    { request: sandboxed(3), bytes: Uint8Array.of(10, 10, 10) },
+  ];
+
+  it('reads the same requests at every one-cut split and one byte at a time', () => {
+    const wire = wireOf(small);
+    for (let at = 0; at <= wire.byteLength; at++)
+      expect(read([wire.subarray(0, at), wire.subarray(at)]).got, `split at ${at}`).toEqual(
+        wholeOf(small),
+      );
+    expect(read([...wire].map((b) => Uint8Array.of(b))).got).toEqual(wholeOf(small));
+    expect(read([wireOf(state)]).got).toEqual(wholeOf(state));
+  });
+
+  it("hands a request's bytes over as a buffer of exactly them, never a view of a larger one", () => {
+    // isolated-vm copies a view's whole backing store into the isolate (ADR-0568 step 0 S2).
+    for (const size of [1, 100, 5000, 70_000]) {
+      const bytes = state.subarray(0, size);
+      const { got } = read([
+        Buffer.concat([bytesLine(size), bytes, line(sandboxed(1)), line(code(2))]),
+      ]);
+      const out = got[0]?.bytes as Uint8Array;
       expect(out).toEqual(bytes);
       expect(out.byteOffset).toBe(0);
       expect(out.buffer.byteLength).toBe(size);
+      expect(got[1]).toEqual({ request: code(2) });
     }
+  });
+
+  it('keeps nothing of the buffer it was handed: the worker reads into one buffer, reused', () => {
+    // Small enough for every line to straddle reads.
+    const reused = Buffer.alloc(37);
+    const got: { request: WorkerRequest; bytes?: Uint8Array }[] = [];
+    const reader = new RequestReader((request, bytes) =>
+      got.push(bytes === undefined ? { request } : { request, bytes }),
+    );
+    const wire = wireOf(state);
+    for (let from = 0; from < wire.byteLength; ) {
+      const n = wire.copy(reused, 0, from, from + reused.byteLength);
+      reader.push(reused.subarray(0, n));
+      reused.fill(0xff);
+      from += n;
+    }
+    expect(got).toEqual(wholeOf(state));
+  });
+
+  it('counts exactly what it holds of a request still arriving, the state until its line: nothing once whole', () => {
+    const last = line(sandboxed(2));
+    const { pending } = read([
+      bytesLine(state.byteLength).subarray(0, 10),
+      bytesLine(state.byteLength).subarray(10),
+      state.subarray(0, 1000),
+      state.subarray(1000, 50_000),
+      state.subarray(50_000),
+      last.subarray(0, 10),
+      last.subarray(10),
+    ]);
+    // Parsed and handed over in one step: none of it is ever parsed and still no call's.
+    expect(pending).toEqual([10, 0, 1000, 50_000, 70_000, 70_010, 0]);
+  });
+
+  for (const n of [0, -1, 1.5, true, null, '3', 2 ** 60, undefined])
+    it(`refuses a malformed bytes line (${String(n)}), not read as something else`, () => {
+      expect(() => read([bytesLine(n)])).toThrow(TypeError);
+    });
+
+  it('refuses bytes without a sandbox run, one without them, and two bytes lines in a row', () => {
+    const wire = [bytesLine(5), small];
+    expect(() => read([...wire, line(code(1))])).toThrow(/bytes without a sandbox run/);
+    expect(() => read([...wire, line({ type: 'cancel', call: 1 })])).toThrow(TypeError);
+    expect(() => read([line(sandboxed(1))])).toThrow(TypeError);
+    expect(() => read([...wire, bytesLine(5)])).toThrow(TypeError);
   });
 });
