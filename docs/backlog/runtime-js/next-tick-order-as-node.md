@@ -380,7 +380,7 @@ web-stream ceilings), value for value (`fs-stream-lifecycle-ticks.json`). Six ar
 | the same, ws closed | `cb EFAIL` | no callback | `TypeError` at the call |
 | the same, ws `autoClose: false`, finished | `cb ERR_STREAM_WRITE_AFTER_END` | no callback | `NotImplementedError` at `createWriteStream` |
 | `promises.pipeline(async generator, ws)`, ws `autoClose: false`, finished | rejects `ERR_STREAM_WRITE_AFTER_END` | never settles | `NotImplementedError` at `createWriteStream` |
-| `ws.write(); ws.destroy()`, a promise turn, `ws.end('E'); ws.end(cb)` | `cb ERR_STREAM_DESTROYED` | no callback | no callback |
+| in a promise job (the main script's synchronous part hangs in Node too): `ws.write(); ws.destroy()`, `await null`, `ws.end('E'); ws.end(cb)` | `cb ERR_STREAM_DESTROYED` | no callback | no callback |
 | `new Readable().wrap(rs)` over a pre-aborted `rs`, `for await` | throws `ABORT_ERR` | never settles | never settles |
 
 The other six: `writableLength` read one promise turn after `destroy` (5), one byte landed before the error (1). Not the fs streams': on
