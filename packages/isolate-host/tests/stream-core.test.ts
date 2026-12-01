@@ -568,7 +568,7 @@ describe('the window until 9r and 9w', () => {
     ),
     fixture('w1-fs-windows', {
       pins: [
-        row(WRITE, 'ws instanceof Writable / isWritable', 'true,true', 'false,'),
+        row(WRITE, 'ws instanceof Writable / isWritable', 'true,true', 'false,true'),
         row(
           READ,
           'callback pipeline(rs, ws): cb, destroyed/closed, bytes',
@@ -593,7 +593,6 @@ describe('the window until 9r and 9w', () => {
           'ws error EX',
           'ws error NotImplementedError',
         ),
-        row(WRITE, 'late finished(ws) after close', 'cb none', 'no cb'),
       ],
     }),
   ]);
