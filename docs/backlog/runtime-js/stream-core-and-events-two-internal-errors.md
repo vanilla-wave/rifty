@@ -19,9 +19,19 @@ it is no longer observed).
 The two sets: `events/generated/node-events.js` and `streams/node/generated/node-streams.js` each hold a
 selection of `lib/internal/errors.js`'s statements. The classes are exported by neither set's public
 module: a program reaches them through `error.constructor`. `kIsNodeError` is one per realm (ADR-0581).
-Not measured: the same identity for the classes of `codes` (`ERR_*`); other generated sets with a selection
-of that file; a library that compares error constructors. Reached by a program only when the core is wired
-(8c-i, 8c-b).
+Measured for both sets (review round 6, N7, and here, 2026-12-01; the error's `name` and `code` are
+equal everywhere):
+
+| | `constructor`, rifty | prototype, rifty | Node |
+|---|---|---|---|
+| `AbortError` | two | two | one, one |
+| `ERR_OUT_OF_RANGE` (`setMaxListeners(-1)` / `setDefaultHighWaterMark(false, -1)`) | one | two | one, one |
+| `ERR_INVALID_ARG_TYPE` (`on('x', 1)` / `finished(readable, 1)`) | one | two | one, one |
+
+`main`'s hand-written streams differ from `events` the same way for `AbortError` and `ERR_OUT_OF_RANGE`: wiring the core in the isolate (8c-i) changes nothing
+there. Both sets define `kIsNodeError` on `ERR_*`; neither copy reads it.
+Not measured: other codes, other generated sets with a selection of that file, a library that compares error
+constructors or prototypes.
 
 ## Question
 

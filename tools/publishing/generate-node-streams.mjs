@@ -158,16 +158,18 @@ const EXPECTED = {
   },
   internalBindings: ['constants', 'stream_wrap', 'types', 'uv'],
   hostGlobals: ['Infinity', 'NaN', 'arguments', 'undefined'],
-  // The `process` the bindings pass (`processBinding`, bindings.ts).
+  // The `process` the host creates the core over.
   processMembers: ['emitWarning', 'nextTick', 'noDeprecation', 'platform', 'stderr', 'stdout'],
 };
 /** The module that exports io's one primordials object, from the generated file. */
 export const PRIMORDIALS_FROM = '../../../primordials/node-primordials.ts';
 /**
  * Every form a statement of a selected file that the selection drops runs when Node evaluates the
- * file (`evaluated`), read at the pin: none of them changes a binding the selection keeps. Another
- * one — a call of a local function, an IIFE, a tagged template, a destructuring assignment, a
- * statement kind — may, through any closure: it refuses by name.
+ * file (`evaluated`): read at the pin, where no dropped statement changes a binding the selection
+ * keeps. A form outside the list (a call of a local function, an IIFE, a tagged template, a
+ * destructuring assignment, a statement kind) may, through any closure: it refuses by name. By form, not
+ * by effect: a listed form with other operands (`ObjectDefineProperties` on an alias of a kept binding) and
+ * a getter a declaration reads pass.
  */
 export const DROPPED = {
   'internal/errors': [
@@ -675,7 +677,17 @@ export async function buildNodeStreams(vendor = VENDOR, pins = PINS) {
     {},
     {
       primordialsFrom: PRIMORDIALS_FROM,
-      head: `export const PROCESS_MEMBERS = ${JSON.stringify(checked.processMembers)};\n`,
+      head: `export const PROCESS_MEMBERS = ${JSON.stringify(checked.processMembers)};
+// Node's own \`process\` has none unless a flag or the program sets it.
+const PROCESS_OPTIONAL = 'noDeprecation';
+`,
+      // A core over another object would be silent until its first call of the member.
+      guard: `  if ((typeof setProcess !== 'object' && typeof setProcess !== 'function') || setProcess === null)
+    throw new TypeError('node-streams: the core is created over a process, not ' + (setProcess === null ? 'null' : typeof setProcess));
+  for (let i = 0; i < PROCESS_MEMBERS.length; i++)
+    if (PROCESS_MEMBERS[i] !== PROCESS_OPTIONAL && !(PROCESS_MEMBERS[i] in setProcess))
+      throw new TypeError('node-streams: the process has no ' + PROCESS_MEMBERS[i]);
+`,
     },
   );
   const license = await vendored('LICENSE');

@@ -5,9 +5,16 @@ export const PRIMORDIALS = ["AggregateError","Array","ArrayIsArray","ArrayProtot
 export const BINDINGS = ["async_hooks","buffer","events","fs","internal/abort_controller","internal/blob","internal/buffer","internal/encoding","internal/event_target","internal/fs/promises","internal/process/task_queues","internal/process/warning","internal/util/debuglog","internal/util/inspect","internal/util/types","internal/v8/startup_snapshot","internal/webstreams/queuingstrategies","internal/webstreams/readablestream","internal/webstreams/writablestream","rifty-io/errors","string_decoder","url","util"];
 export const INTERNAL_BINDINGS = ["constants","stream_wrap","types","uv"];
 export const PROCESS_MEMBERS = ["emitWarning","nextTick","noDeprecation","platform","stderr","stdout"];
+// Node's own `process` has none unless a flag or the program sets it.
+const PROCESS_OPTIONAL = 'noDeprecation';
 export default function createNodeStreamCore(setInternalBinding, bind, setProcess) {
   for (let i = 0; i < PRIMORDIALS.length; i++)
     if (setPrimordials[PRIMORDIALS[i]] === undefined) throw new TypeError('node-streams: no primordial ' + PRIMORDIALS[i]);
+  if ((typeof setProcess !== 'object' && typeof setProcess !== 'function') || setProcess === null)
+    throw new TypeError('node-streams: the core is created over a process, not ' + (setProcess === null ? 'null' : typeof setProcess));
+  for (let i = 0; i < PROCESS_MEMBERS.length; i++)
+    if (PROCESS_MEMBERS[i] !== PROCESS_OPTIONAL && !(PROCESS_MEMBERS[i] in setProcess))
+      throw new TypeError('node-streams: the process has no ' + PROCESS_MEMBERS[i]);
   const defs = {
     __proto__: null,
 "internal/assert": function (exports, require, module, process, internalBinding, primordials) {

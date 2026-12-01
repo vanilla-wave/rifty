@@ -224,8 +224,9 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    `coreBindings()`, called by the host once per process it creates (the isolate: one process, 8c-i). «Over
    the active rifty `NodeProcess`, a same-realm child gets its own core» was false: a same-realm `node`
    child of `child_process-exec.ts` makes a plain object with no `nextTick`/`emitWarning`/`platform` the
-   active process, so a core over it fails at its first tick, and a cached registry read keeps it for the
-   parent. Which process a same-realm child's core gets, and what caches it, is 8c-b's
+   active process, so a core over it threw at some call sites and was silent at others, and a cached
+   registry read kept it for the parent; the factory now refuses by name a process without a member the
+   core reads (`PROCESS_MEMBERS`). Which process a same-realm child's core gets, and what caches it, is 8c-b's
    (`runtime-js/stream-core-node-sources`). The primordials are no parameter: the generated file imports
    io's one object (a frozen clone with one function swapped passed the whole differential). The
    loader is the shared `loaderSource` (Node's `compileForInternalLoader`: a throwing module is

@@ -152,9 +152,29 @@ const withoutMember = (id: string, key: string): string => {
     defineProperty(mod, key, d);
   }
 };
-const absentMembers = ['util.inspect', 'util.format', 'util.debuglog', 'util/types.isPromise'].map(
-  (m) => [m, withoutMember(...(m.split('.') as [string, string]))] as const,
-);
+const absentMembers = [
+  'util.inspect',
+  'util.format',
+  'util.debuglog',
+  'util/types.isPromise',
+  'util/types.isNativeError',
+  'buffer.Buffer',
+].map((m) => [m, withoutMember(...(m.split('.') as [string, string]))] as const);
+{
+  // `Buffer[Symbol.species]` deleted is `%TypedArray%`'s: absent here is an own `undefined`.
+  const B = (loadBuiltin('buffer') as Record<string, object>).Buffer as object;
+  const d = getOwnPropertyDescriptor(B, Symbol.species);
+  defineProperty(B, Symbol.species, { value: undefined, configurable: true });
+  let message = 'created';
+  try {
+    real.coreBindings();
+  } catch (e) {
+    message = (e as Error).message;
+  }
+  if (d === undefined) deleteProperty(B, Symbol.species);
+  else defineProperty(B, Symbol.species, d);
+  absentMembers.push(['buffer.Buffer[Symbol.species]', message]);
+}
 const absences = (real.HOST_GLOBALS as readonly string[]).map(
   (n) => [n, withoutGlobal(n)] as const,
 );
@@ -599,7 +619,23 @@ if (mode === '--list') {
   process.stdout.write(JSON.stringify(mutantsOf(entries())));
   process.exit(0);
 }
-let api: Bindings = real.coreBindings();
+/** The realm's bindings; no call after the second one below (it would hide what that one captured). */
+const made: Bindings = real.coreBindings();
+let api = made;
+// Captured once (round 6, N2): a guest's later host globals and members reach no second call, and
+// nothing bound after it (the `host` and `relation` probes below read what these hold now).
+let secondCall = 'the same';
+{
+  const util = loadBuiltin('util') as object;
+  const held: [object, string, PropertyDescriptor][] = [
+    ...(real.HOST_GLOBALS as readonly string[]).map((n) => [globalThis, n] as const),
+    ...['inspect', 'format', 'debuglog'].map((n) => [util, n] as const),
+  ].map(([o, n]) => [o, n, getOwnPropertyDescriptor(o, n) as PropertyDescriptor]);
+  for (const [o, n] of held)
+    defineProperty(o, n, { value: class Replaced {}, configurable: true, writable: true });
+  if (real.coreBindings() !== made) secondCall = 'another object';
+  for (const [o, n, d] of held) defineProperty(o, n, d);
+}
 if (mode === '--mutant') {
   const { applyMutant } = await import('./mutate-bindings.mts');
   api = applyMutant(api, entries(), process.argv[3] ?? '', { loadBuiltin });
@@ -610,7 +646,8 @@ const out: string[] = [];
 const differ = (key: string, field: string, x: string, y: string) => {
   if (x !== y) out.push(`${key} ${field}: rifty ${x} / Node ${y}`);
 };
-for (const [n, message] of [...absences, ...absentMembers])
+differ('coreBindings()', 'second call', secondCall, 'the same');
+for (const [n, message] of [...absentMembers, ...absences])
   differ(
     `without ${n}`,
     'core bindings',
@@ -618,10 +655,7 @@ for (const [n, message] of [...absences, ...absentMembers])
     `node-streams: this realm has no ${n} when the core is created`,
   );
 /** A core as a host creates it (8c-i): over the realm's bindings (no mutant's) and its process. */
-const coreOver = (proc: unknown) => {
-  const b = real.coreBindings();
-  return createNodeStreamCore(b.internalBinding, b.bind, proc);
-};
+const coreOver = (proc: unknown) => createNodeStreamCore(made.internalBinding, made.bind, proc);
 const riftyProcess = readBuiltinUncached('process') as Mod;
 const core = coreOver(riftyProcess);
 {
@@ -889,6 +923,35 @@ for (const [key, v] of ours) {
       receiverOf((cores[i] as typeof core)('stream') as Mod, procs[i] as Mod),
       node1,
     );
+  // Over anything else creation throws by name (round 6, N1): no core is silent until its first call.
+  const createdOver = (proc: unknown): string => {
+    try {
+      coreOver(proc);
+      return 'created';
+    } catch (e) {
+      return `${(e as Error).name}: ${(e as Error).message}`;
+    }
+  };
+  for (const [label, value] of [
+    ['undefined', undefined],
+    ['null', null],
+    ['number', 1],
+  ] as const)
+    differ(
+      `over ${label}`,
+      'creation',
+      createdOver(value),
+      `TypeError: node-streams: the core is created over a process, not ${label}`,
+    );
+  for (const m of PROCESS_MEMBERS) {
+    const partial = Object.fromEntries(PROCESS_MEMBERS.filter((x) => x !== m).map((x) => [x, 1]));
+    differ(
+      `over a process without ${m}`,
+      'creation',
+      createdOver(partial),
+      m === 'noDeprecation' ? 'created' : `TypeError: node-streams: the process has no ${m}`,
+    );
+  }
   // The generated list of members the core reads: each is the real process's as it is Node's.
   for (const m of PROCESS_MEMBERS)
     differ(`process.${m}`, 'present', String(m in (procs[1] as Mod)), String(m in process));
