@@ -92,19 +92,16 @@ const EVAL_MODE: Readonly<Record<string, Pin>> = {
 
 /**
  * Late work under `node -e` races the kernel Worker's teardown (a late tick is cut off about 1 ms
- * in): declared races, exactly the observed outcomes accepted, anything else red. Sequential runs,
- * load recorded (the shared lock was not free within 10 minutes for a parallel run). When PR #486
- * lands (a tick after `_exiting` dropped, as Node), row 19 becomes the pin `exit` (Node's).
+ * in). Row 18 is a declared race: exactly the observed outcomes accepted, anything else red.
  * - row 18: the promise queued before `exit()` in a tick runs (stdout `t1,exit,p`, writes `before`,
  *   `before,p`: `runtime-js/node-eval-work-queued-at-exit-runs`) or is cut off (only `before`
  *   written). It runs microseconds after `exit()`, inside that call's checkpoint, the cut-off a
  *   round trip later: 100/100 runs (load 15–35), declared because nothing guarantees the margin.
- * - row 19: the tick queued in an `'exit'` listener is cut off before its log (`exit`, Node's), after
- *   it (`exit,tick-in-exit`) or not at all (`…,stat-ok`): 49 / 1 / 0 of 50 (load 29–31), 46 / 3 / 1
- *   of 50 (load 8–29); main's CI at `784e4398c` gave `exit`.
+ *   A promise job, not a tick: `_exiting` does not refuse it (Node's `exit()` never returns).
+ * - row 19: a tick queued in an `'exit'` listener is refused (`_exiting`, PR #486): Node's `exit`,
+ *   pinned (was a race: cut off before or after its log, or not at all).
  */
 const EXIT_IN_TICK_WRITES = ['before', 'before,p'];
-const TICK_IN_EXIT_LISTENER_RACE = ['exit,tick-in-exit', 'exit', 'exit,tick-in-exit,stat-ok'];
 
 const program = (name: string) => {
   const p = nextTickOrderPrograms.find((row) => row.name === name);
@@ -211,9 +208,10 @@ describe('process.nextTick order vs promise jobs, in-process (owner runtime-js/n
     expect(['t1,exit,p', 'p cut off']).toContain(rifty);
   }, 60_000);
 
-  it('node -e in a kernel Worker: tick-in-exit-listener (declared race: the late tick runs or is cut off)', async () => {
+  it("node -e in a kernel Worker: tick-in-exit-listener (Node's: the tick is refused)", async () => {
     const testCase = evalCase('tick-in-exit-listener');
-    expect(evalLine(await runInNode(testCase))).toBe(program('tick-in-exit-listener').node);
-    expect(TICK_IN_EXIT_LISTENER_RACE).toContain(evalLine(await runInRifty(testCase)));
+    const node = evalLine(await runInNode(testCase));
+    expect(node).toBe(program('tick-in-exit-listener').node);
+    expect(evalLine(await runInRifty(testCase))).toBe(node);
   }, 60_000);
 });

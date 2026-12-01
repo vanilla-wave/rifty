@@ -30,13 +30,15 @@ import {
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
 import { formatNodeEvalPrintValue } from '../repl/inspect.ts';
-import { setFatalEvalSource } from './fatal-report.ts';
+import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import {
   type UncaughtOrigin,
   dispatchUncaughtException,
   fatalReportText,
+  forgetNodeProcessFatal,
+  isRiftyProcessExit,
   nodeFatalReportInstalled,
 } from './process-lifecycle-events.ts';
 
@@ -61,20 +63,6 @@ interface NodeEvalTerminalProcess {
   writeStdout(chunk: string): void;
   writeStderr(chunk: string): void;
   exit(code: number): unknown;
-}
-
-interface RiftyProcessExit {
-  readonly code: 'RIFTY_PROCESS_EXIT';
-  readonly exitCode: number;
-}
-
-function isRiftyProcessExit(reason: unknown): reason is RiftyProcessExit {
-  return (
-    typeof reason === 'object' &&
-    reason !== null &&
-    (reason as { readonly code?: unknown }).code === 'RIFTY_PROCESS_EXIT' &&
-    typeof (reason as { readonly exitCode?: unknown }).exitCode === 'number'
-  );
 }
 
 function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
@@ -221,6 +209,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   const process = (globalThis as { process?: object }).process;
   if (process !== undefined) reflectDeletePropertyPrimordial(process, 'mainModule');
   setFatalEvalSource(null);
+  forgetNodeProcessFatal();
   if (opts.kind === 'eval') {
     // Capture the installed process capabilities before guest code can replace
     // `process`, its streams, or their methods. Late eval terminals are runtime
@@ -229,6 +218,9 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     setFatalEvalSource(opts.source);
     const preparation = prepareNodeEvalCompiler(opts.source);
     const compiler = preparation === undefined ? undefined : await preparation;
+    setFatalEvalRejection((reason) =>
+      projectNodeEvalError(reason, opts.source, 'unhandled', compiler),
+    );
     let completion: unknown;
     let printCompletion = opts.print;
     try {

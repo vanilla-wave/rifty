@@ -208,6 +208,7 @@ const STAGES = {
     'check:snapshot-artifact-drift',
     'check:publish-config-drift',
     'check:source-grep',
+    'check:deferrals',
     'check:dir-owner',
     'check:file-size',
     'check:install-stamp-writers',

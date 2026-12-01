@@ -10,7 +10,7 @@ code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/src/guest
 
 ## Context
 
-Found while measuring unit `distribution/isolate-stream-core-abort-controller` (PR #472; manager's
+Found while measuring unit 7 of goal `node-streams-as-in-node` (PR #472, ADR-0579; its item is deleted; manager's
 request 2026-11-26). A call is a fresh isolate: context + host bridge, the bundle compiled from the
 worker's V8 code cache, the bundle's top-level evaluation (the shim, the runtime modules, the
 `TextDecoder` sources), then `run`, whose `setUp` installs the process, timers, ceilings, `Blob`/

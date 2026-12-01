@@ -18,13 +18,12 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 /**
  * Declared races on the COI Workbench: late work races the kernel child's teardown (a late tick is
  * cut off about 1 ms in; a log after a 0 ms spin kept 3/3 and 5/5, after 1 ms 1/3 and 0/5). Row 18's
- * promise runs microseconds after `exit()` (won every run so far, nothing guarantees it); row 19's
- * tick is cut off before its log, after it, or not at all (the three outcomes `node -e` gave). When
- * PR #486 lands (a tick after `_exiting` dropped), row 19 becomes the pin `exit` (Node's).
+ * promise runs microseconds after `exit()` (won every run so far, nothing guarantees it; a promise
+ * job, which `_exiting` does not refuse). Row 19 (a tick from an `'exit'` listener) is no race since
+ * PR #486: the tick is refused, as Node — its pin is `node`.
  */
 const COI_RACES: Readonly<Record<string, readonly string[]>> = {
   'exit-in-tick': ['t1\nexit\np\nwitness=before\n', 't1\nexit\nwitness=before\n'],
-  'tick-in-exit-listener': ['exit\ntick-in-exit\n', 'exit\n', 'exit\ntick-in-exit\nstat-ok\n'],
 };
 
 export interface NextTickOrderProgram {
@@ -147,10 +146,9 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
   {
     name: 'tick-in-exit-listener',
     direct: true,
-    // The tick stats a relative path: on the no-COI SDK it throws there (an uncaught throw in this
-    // late tick fails the command: distribution/no-coi-exit-listener-tick-crash). The node-file pin
-    // (stdout, stderr, exitCode null) does not tell this failure (status failed, WORKER_CRASHED,
-    // worker replaced) from another one without an exit code; sdk-probe.spec.ts records those.
+    // The tick stats a relative path. Since PR #486 no host queues it (Node's `_exiting` rule); before,
+    // on the no-COI SDK it ran after the command and its throw failed it
+    // (distribution/no-coi-exit-listener-tick-crash, what is left there).
     body: "process.on('exit', () => {\n  log('exit');\n  process.nextTick(() => {\n    log('tick-in-exit');\n    require('node:fs').statSync('.');\n    log('stat-ok');\n  });\n});\n",
     node: 'exit',
   },

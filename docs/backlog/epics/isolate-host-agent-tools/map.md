@@ -8,8 +8,7 @@ only): §E1 result there; `distribution/reference/isolate-host-agent-tools-e1/RE
 
 ## Items
 
-1. `distribution/isolate-host-rejection-in-exit-listener-exits-0` — a rejection in an `'exit'`
-   listener exits 1 as in Node (user 2026-11-25, F5); independent of the template goal, can run first.
+1. Done (PR #486): a rejection in an `'exit'` listener exits 1 as in Node (user 2026-11-25, F5).
 
 Rest seeded at FIT. Order: carrier (the User scenario over a real sandbox, texts asserted) → neutral
 core extracted from `@riftydev/agent` (Pi-free) → isolate-host adapter → packed-consumer import test.

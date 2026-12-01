@@ -36,8 +36,7 @@ Compat: `docs/public/compat/process.md` row «Work an `'exit'` listener queues �
 `'exit'` event row, now ⚠️).
 
 Dedup (2026-11-29): `runtime-js/node-eval-work-queued-at-exit-runs` (work queued at `exit()` still
-runs — here its write is lost), `distribution/isolate-host-natural-exit-listener-queued-work`
-(isolate; «Kernel children … not checked»), `runtime-js/process-exit-listener-effects` (an `'exit'`
+runs — here its write is lost), PR #486 (the isolate: such work runs to the end), `runtime-js/process-exit-listener-effects` (an `'exit'`
 listener's throw and `exitCode`): none owns a lost write. No match in traps / declined concepts.
 
 ## Question

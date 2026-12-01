@@ -1,3 +1,4 @@
+import { deferPool, deferTask } from '@riftydev/io';
 import type { KernelStdioInputReader } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
@@ -119,7 +120,7 @@ export function makeStdinReader(
     if (explicitlyPaused) return;
     flowing = true;
     syncKeepalive();
-    queueMicrotask(pump);
+    deferTask(pump);
   });
 
   const normalize = (data: string | Uint8Array): string | Uint8Array | null => {
@@ -142,7 +143,7 @@ export function makeStdinReader(
     while (reads.length > 0 && (pending.length > 0 || eofReceived)) {
       const request = reads.shift()!;
       const bytes = take(request.length);
-      queueMicrotask(() => request.callback(null, bytes));
+      deferPool(() => request.callback(null, bytes));
     }
     syncKeepalive();
     while ((flowing || inheritors.size > 0) && pending.length > 0) {
@@ -220,7 +221,7 @@ export function makeStdinReader(
   });
   const inherit: InheritStdin = (inheritor) => {
     inheritors.add(inheritor);
-    queueMicrotask(pump);
+    deferTask(pump);
     return () => inheritors.delete(inheritor);
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
@@ -245,11 +246,11 @@ export function makeStdinReader(
     },
     read(length, callback) {
       if (closed) {
-        queueMicrotask(() => callback(badFd()));
+        deferPool(() => callback(badFd()));
         return;
       }
       if (length === 0) {
-        queueMicrotask(() => callback(null, new Uint8Array()));
+        deferPool(() => callback(null, new Uint8Array()));
         return;
       }
       reads.push({ length, callback });
@@ -262,7 +263,7 @@ export function makeStdinReader(
       input?.close();
       port?.close();
       pending.length = 0;
-      for (const request of reads.splice(0)) queueMicrotask(() => request.callback(badFd()));
+      for (const request of reads.splice(0)) deferPool(() => request.callback(badFd()));
       syncKeepalive();
     },
   };
