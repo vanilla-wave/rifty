@@ -1113,7 +1113,7 @@ describe('external review round 2 (manager 2026-11-23)', () => {
   carrier(
     'a request that fails half-written rejects its call (no rerun) and ends that worker',
     async () => {
-      // A test limit at the pool seam: the state's bytes cannot be read once its line went out
+      // A test limit at the pool seam: the state's bytes cannot be read once its bytes line went out
       // (the pool reads them only to write them).
       const pool = new Pool();
       const bytes = new Uint8Array(7 << 20);
@@ -1151,9 +1151,9 @@ describe('external review round 2 (manager 2026-11-23)', () => {
         });
       expect({ lines: linesAtThrow, first: written[0] }).toEqual({
         lines: 1,
-        first: expect.stringContaining('{"type":"run"'),
+        first: expect.stringContaining('{"type":"bytes"'),
       });
-      // Its worker was killed (a line without its bytes on its stdin); no solo rerun was spawned.
+      // Its worker was killed (a bytes line without its bytes on its stdin); no solo rerun was spawned.
       await new Promise((r) => setTimeout(r, 300));
       expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
       await expect(pool.run({ ...spec, code: '1' })).resolves.toMatchObject({ exitCode: 0 });

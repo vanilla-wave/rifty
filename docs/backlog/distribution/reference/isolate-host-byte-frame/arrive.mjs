@@ -1,5 +1,5 @@
 // What the worker's ceiling sees while a request arrives: max(rss − pendingBytes) − the same at idle.
-// node arrive2.mjs <dist dir> <state|line> <out>      instrumented child.js in <dist dir>
+// node arrive.mjs <dist dir> <state|line> <out>      instrumented child.js in <dist dir>
 import { spawn } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 const [dir, mode] = process.argv.slice(2);

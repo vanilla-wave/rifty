@@ -22,7 +22,7 @@ Price today (library probe, four-library state, 24.11, load 7–30): warm `exec`
 88.1 MB per sandbox; a host write encodes the whole state (README: 56 MB → 69 ms). The template
 goal's README table re-measures it through the public API.
 
-Ready material: ADR-0572 (Proposed, not accepted, not withdrawn) — one `LayeredFsSync` (rifty's
+Ready material: ADR-0572 (Accepted 2026-11-29) — one `LayeredFsSync` (rifty's
 `MemoryFsSync` with template entries materialized lazily; state by node identity: an untouched
 template node one row, anything else explicit) for host ops and the run, a template once per process
 and per worker, the cap over the difference, both modes. Probes

@@ -261,8 +261,8 @@ export async function killRunning(times: number): Promise<void> {
 
 /**
  * Source of `onRequests(handle)` for a stand-in worker (a test package's `dist/child.js`):
- * `handle(request)` per request of the pool's stdin wire (`RequestReader`: a JSON line, then
- * the raw bytes it declares, skipped here) — once the request is whole, its bytes included.
+ * `handle(request)` per request of the pool's stdin wire (`RequestReader`: the raw bytes a `bytes`
+ * line declares, skipped here, then the request's line) — once the request is whole.
  */
 export const FAKE_WORKER_REQUESTS = `const onRequests = (handle) => {
   let line = [];
@@ -274,7 +274,6 @@ export const FAKE_WORKER_REQUESTS = `const onRequests = (handle) => {
         const n = Math.min(skip, d.length - from);
         skip -= n;
         from += n;
-        if (skip === 0) handle(req);
         continue;
       }
       const nl = d.indexOf(10, from);
@@ -283,8 +282,8 @@ export const FAKE_WORKER_REQUESTS = `const onRequests = (handle) => {
       from = nl + 1;
       req = JSON.parse(Buffer.concat(line).toString('utf8'));
       line = [];
-      skip = req.bytes ?? 0;
-      if (skip === 0) handle(req);
+      if (req.type === 'bytes') skip = req.bytes;
+      else handle(req);
     }
   });
 };`;

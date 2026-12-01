@@ -62,6 +62,25 @@ class Wire {
       `${JSON.stringify({ type: 'run', call, code, memoryLimitMb, maxOutputBytes: MiB })}\n`,
     );
   }
+  /** The wire of a sandbox run: its state's `bytes` line, and the line that ends the request. */
+  sandbox(
+    call: number,
+    memoryLimitMb: number,
+    stateBytes: number,
+  ): { bytes: string; line: string } {
+    const run = {
+      type: 'run',
+      call,
+      code: '',
+      memoryLimitMb,
+      maxOutputBytes: MiB,
+      sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: 2 * stateBytes + MiB },
+    };
+    return {
+      bytes: `${JSON.stringify({ type: 'bytes', bytes: stateBytes })}\n`,
+      line: `${JSON.stringify(run)}\n`,
+    };
+  }
   /** The call's `gone` frame (it left the worker), or the worker's end. */
   left(call: number): Promise<void> {
     return this.until(KIND.gone, call);
@@ -218,11 +237,10 @@ describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () 
     wires.push(wire);
     wire.run(1, "setTimeout(() => console.log('x'), 3000)", 16);
     await sleep(300);
-    // Call 2's line declares a 336 MiB state; all but its last MiB arrive and are held.
+    // A 336 MiB state; all but its last MiB arrive and are held.
     const state = 336;
-    wire.write(
-      `${JSON.stringify({ type: 'run', call: 2, code: '', memoryLimitMb: 4096, maxOutputBytes: MiB, bytes: state * MiB, sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: state * MiB } })}\n`,
-    );
+    const request = wire.sandbox(2, 4096, state * MiB);
+    wire.write(request.bytes);
     const piece = new Uint8Array(MiB).fill(7);
     for (let i = 0; i < state - 1; i++) wire.write(piece);
     // Precondition: those bytes alone put the worker over call 1's ceiling (256 + 3 × 16 MiB).
@@ -235,8 +253,13 @@ describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () 
       await sleep(20);
     await sleep(300);
     expect(wire.exit).toBeUndefined();
-    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
+    const held = rssBytes(wire);
+    expect(held).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
+    // The operator's bound (README §API): a live call at 16 (S ≈ 0: it sleeps) and Q, the bytes of
+    // the request arriving. Without them its text would say 304 MiB here.
+    expect(held).toBeLessThan(rssCeilingBytes([16]) + state * MiB);
     wire.write(piece);
+    wire.write(request.line);
     await wire.left(1);
     await wire.left(2);
     // Not a snapshot: its restore is refused (no guest code ran); call 1 ran to its end.
@@ -245,6 +268,35 @@ describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () 
       exit: undefined,
     });
   }, 90_000);
+
+  it('a fresh worker is lost when a call’s own state alone passes that call’s ceiling', async () => {
+    // The watchdog samples only on SIGUSR2: one in the idle wait, while 384 MiB of state are pending
+    // (its base must not be them), one while the bundle still compiles, before any restore.
+    const wire = new Wire(['--import', MANUAL_CLOCK]);
+    wires.push(wire);
+    const sample = (): void => {
+      process.kill(wire.child.pid as number, 'SIGUSR2');
+    };
+    const state = 384;
+    const request = wire.sandbox(1, 32, state * MiB);
+    wire.write(request.bytes);
+    const piece = new Uint8Array(MiB).fill(7);
+    for (let i = 0; i < state; i++) wire.write(piece);
+    const end = Date.now() + 20_000;
+    while (rssBytes(wire) < state * MiB && Date.now() < end) await sleep(20);
+    sample();
+    await sleep(100);
+    wire.write(request.line);
+    await sleep(40);
+    sample();
+    await wire.left(1);
+    // Its ceiling is 256 + 3 × 32 MiB, its state 384; a base of what was pending would let it run on
+    // to a refused restore.
+    expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
+      trace: [],
+      exit: { code: null, signal: 'SIGKILL' },
+    });
+  }, 60_000);
 });
 
 describe('what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5)', () => {
@@ -254,9 +306,7 @@ describe('what a worker holds of a state still arriving is its bytes and nothing
     await sleep(1500);
     const before = rssBytes(wire);
     const state = 301;
-    wire.write(
-      `${JSON.stringify({ type: 'run', call: 1, code: '', memoryLimitMb: 1024, maxOutputBytes: MiB, bytes: state * MiB, sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: state * MiB } })}\n`,
-    );
+    wire.write(wire.sandbox(1, 1024, state * MiB).bytes);
     const piece = new Uint8Array(MiB).fill(7);
     for (let i = 0; i < state - 1; i++) wire.write(piece);
     const end = Date.now() + 20_000;
@@ -275,13 +325,14 @@ describe('a request cut by the end of stdin (its consumer gone)', () => {
     await sb.writeFile('a.js', "console.log('ran')");
     const state = await sb.snapshot();
     await sb.destroy();
-    const line = (call: number) =>
-      `${JSON.stringify({ type: 'run', call, code: '', memoryLimitMb: 128, maxOutputBytes: MiB, bytes: state.byteLength, sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: MiB } })}\n`;
+    const request = new Wire();
+    wires.push(request);
+    const { bytes, line } = request.sandbox(1, 128, state.byteLength);
     // Whole, the same request runs: the cut alone is what stops it.
-    const whole = new Wire();
-    wires.push(whole);
-    whole.write(line(1));
+    const whole = request;
+    whole.write(bytes);
     whole.write(state);
+    whole.write(line);
     await whole.left(1);
     expect(whole.trace()).toEqual([
       'output:1=ran\n',
@@ -291,7 +342,7 @@ describe('a request cut by the end of stdin (its consumer gone)', () => {
     ]);
     const cut = new Wire();
     wires.push(cut);
-    cut.write(line(1));
+    cut.write(bytes);
     cut.write(state.subarray(0, state.byteLength - 1));
     await sleep(500);
     (cut.child.stdin as Writable).end();
@@ -378,6 +429,32 @@ describe('through the pool: a call already on its way to a worker that goes idle
       reruns: 0,
     });
   }, 90_000);
+});
+
+describe('a call with large args over a state (ADR-0563 §5)', () => {
+  it('its request, parsed and whole only with its state, does not lose its neighbour’s worker', async () => {
+    const { value } = await consumer(
+      `
+      const sb = await createSandbox({ maxFsBytes: 256 << 20 });
+      await sb.writeFile('a.js', 'console.log(process.argv[2].length)');
+      const big = 30 << 20;
+      await sb.writeFile('big', Buffer.alloc(big, 7));
+      const rounds = [];
+      for (let i = 0; i < 3; i++) {
+        const before = poolReruns();
+        const neighbour = settle(runCode("setTimeout(() => console.log('n'), 2000)", { memoryLimitMb: 16, timeoutMs: 60000 }));
+        await sleep(300);
+        const exec = settle(sb.exec('a.js', { args: ['y'.repeat(120 << 20)], memoryLimitMb: 1500, timeoutMs: 60000 }));
+        const [n, e] = [await neighbour, await exec];
+        rounds.push({ n: n.stdout, e: e.stdout, exit: [n.exitCode, e.exitCode], reruns: poolReruns() - before });
+      }
+      out(rounds);`,
+      { timeoutMs: 110_000 },
+    );
+    expect(value).toEqual(
+      Array(3).fill({ n: 'n\n', e: `${120 << 20}\n`, exit: [0, 0], reruns: 0 }),
+    );
+  }, 120_000);
 });
 
 describe('poolReruns (ADR-0563 §6)', () => {

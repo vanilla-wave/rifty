@@ -32,14 +32,13 @@ registerHooks({
   },
 });
 
-// A request on stdin: its line, then the raw bytes it declares (`RequestReader`). `in0`: the first
-// chunk of a run's line; `in1`: the chunk that made the request whole, its bytes included.
-let arriving;
-/** Bytes of the arriving request's state still to come. */
+// A request on stdin: a sandbox run's state comes first (a `bytes` line and its raw bytes), its
+// own line last (`RequestReader`). `in0`: the first chunk of the request; `in1`: the chunk its
+// line ended in, the request whole.
 let body = 0;
-/** The line so far, its last 64 characters. */
-let tail = '';
-let lineStart = true;
+/** The line so far (its first 256 characters), and when its request began. */
+let head = '';
+let began;
 const onChunk = (chunk) => {
   const t = now();
   for (let from = 0; from < chunk.length; ) {
@@ -47,27 +46,26 @@ const onChunk = (chunk) => {
       const n = Math.min(body, chunk.length - from);
       body -= n;
       from += n;
-      if (body === 0 && arriving !== undefined) emit(arriving, 'in1', { t, tcpu: tcpu() });
       continue;
     }
-    if (lineStart) {
-      const m = /^\{"type":"run"[^}]*?"call":(\d+)/.exec(
-        chunk.subarray(from, from + 256).toString('latin1'),
-      );
-      arriving = m ? Number(m[1]) : undefined;
-      if (arriving !== undefined) emit(arriving, 'in0', { t });
-      lineStart = false;
-      tail = '';
-    }
+    began ??= t;
     const nl = chunk.indexOf(10, from);
     const end = nl < 0 ? chunk.length : nl;
-    tail = (tail + chunk.subarray(Math.max(from, end - 64), end).toString('latin1')).slice(-64);
-    from = end;
+    head += chunk.subarray(from, Math.min(end, from + 256 - head.length)).toString('latin1');
+    from = end + 1;
     if (nl < 0) break;
-    from = nl + 1;
-    lineStart = true;
-    body = arriving === undefined ? 0 : Number(/"bytes":(\d+)/.exec(tail)?.[1] ?? 0);
-    if (body === 0 && arriving !== undefined) emit(arriving, 'in1', { t, tcpu: tcpu() });
+    const bytes = /^\{"type":"bytes","bytes":(\d+)/.exec(head);
+    const run = /^\{"type":"run"[^}]*?"call":(\d+)/.exec(head);
+    head = '';
+    if (bytes) {
+      body = Number(bytes[1]);
+      continue;
+    }
+    if (run) {
+      emit(Number(run[1]), 'in0', { t: began });
+      emit(Number(run[1]), 'in1', { t, tcpu: tcpu() });
+    }
+    began = undefined;
   }
 };
 // The worker reads fd 0 through its own `Socket`'s `onread` (one reused buffer): seen before it.

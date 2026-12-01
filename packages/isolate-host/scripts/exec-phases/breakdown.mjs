@@ -141,7 +141,6 @@ export function breakdown(consumerEvents, rx, dir) {
       },
       stateBytes: rec.s0?.bytes,
       stateTransfer: rec.s1.t - rec.stateW.t,
-      requestFirstByte: rec.in0.t - rec.tw.t,
       buffered: rec.tw.buffered,
       poolRx: rx.get(rec.call),
       // Its worker was spawned after this `exec` was called: spawned for it.
@@ -179,6 +178,6 @@ export function breakdown(consumerEvents, rx, dir) {
     `workers spawned during the rounds ${spawns.length} (spawn() ${f(med(spawns.map((e) => e.t - e.t0)) ?? 0)} ms), retire frames ${retires}, calls on a worker spawned for them ${rows.filter((r) => r.freshWorker).length}`,
     `CPU of the span's own thread, median ms: ${cpuLine}`,
     `isolate wall (isolated-vm wallTime), median ms: ${iso}`,
-    `state ${extra('stateBytes')} B, state frame on the pipe ${extra('stateTransfer')}, request's first byte read after its tail write ${extra('requestFirstByte')}, stdin buffered at tail ${extra('buffered')} B, the pool's frame handling ${extra('poolRx')} ms`,
+    `state ${extra('stateBytes')} B, state frame on the pipe ${extra('stateTransfer')}, stdin buffered at tail ${extra('buffered')} B, the pool's frame handling ${extra('poolRx')} ms`,
   ].join('\n');
 }

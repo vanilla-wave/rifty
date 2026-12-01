@@ -1,0 +1,5 @@
+peak2.mjs: peak RSS from before a sandbox request arrives until 50 ms after its line left the consumer (head)
+state 336 MiB, args 1 MiB: peak RSS MiB 507 519 517; bound 304 + N + 5 L = 645
+state 100 MiB, args 1 MiB: peak RSS MiB 280 280 278; bound 304 + N + 5 L = 409
+state 1 MiB, args 60 MiB: peak RSS MiB 285 295 283; bound 304 + N + 5 L = 605
+state 100 MiB, args 60 MiB: peak RSS MiB 393 388 394; bound 304 + N + 5 L = 704

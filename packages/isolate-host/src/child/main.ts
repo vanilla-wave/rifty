@@ -149,8 +149,8 @@ setInterval(() => {
   }
 }, 25);
 
-/** `held.bytes`: a sandbox run's state, dropped once it is in the isolate. */
-async function run(request: RunRequest, held: { bytes?: Uint8Array }): Promise<void> {
+/** `stateBytes`: a sandbox run's state. */
+async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Promise<void> {
   const id = request.call;
   // Before the guest's entry exists, a failure is this worker's, not the guest's.
   let started = false;
@@ -350,10 +350,10 @@ async function run(request: RunRequest, held: { bytes?: Uint8Array }): Promise<v
       // Decoding and copying the state into the isolate is the restore.
       state.stateWork = 0;
       try {
-        // An exact buffer of the state (`RequestReader`); absent, the restore refuses it.
-        const bytes = held.bytes ?? new Uint8Array(0);
-        held.bytes = undefined;
-        await restore.apply(undefined, [bytes, snapshotOptions], { arguments: { copy: true } });
+        // An exact buffer of the state (`RequestReader`).
+        await restore.apply(undefined, [stateBytes, snapshotOptions], {
+          arguments: { copy: true },
+        });
       } catch {
         // Before any guest code: the bundle's own refusal, or the isolate's memory.
         if (state.cancelled) throw new Error('cancelled');
@@ -445,7 +445,7 @@ function cancel(id: number): void {
 // The consumer owns this worker's lifetime: stdin ends when it dies, and an
 // orphan never keeps running.
 const requests = new RequestReader((request, bytes) => {
-  if (request.type === 'run') void run(request, { bytes });
+  if (request.type === 'run') void run(request, bytes);
   else cancel(request.call);
 });
 /** Bytes of a request still arriving (held as read): no call's yet, so no ceiling counts them. */

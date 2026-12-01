@@ -97,7 +97,7 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
 - B: 256 MiB, or, if more, what finished calls left resident when it went busy —
   sampled while idle (once more after the last isolate is disposed), never above
   the ceiling those calls ran under. A call's own request counts against its own
-  allowance. A request still arriving — its line, or a sandbox run's state after it —
+  allowance. A request still arriving — a sandbox run's state, then its line —
   counts against no call until it is whole: the worker holds it as the bytes read
   (a state: copied into one buffer of its size as it arrives) and leaves exactly those
   out (it reads into one 64 KiB buffer of its own, so no read is kept beside them). Exception: memory a finished call took past its ceiling within its last 25 ms sample is charged to the next call (the base is clamped to that ceiling: a computable bound, manager decision 2026-11-29, over a window not reached in real time).
@@ -111,9 +111,9 @@ ends. So one worker's RSS stays below
 
 - A: as above, for the busy period in which it retired, if it did.
 - R: 0, or for a retired worker the sum of `memoryLimitMb` of those up to 4 calls.
-- Q: the request line it is parsing, up to 5 × its size (a `runCode` line: its
-  `code`; a sandbox run's state is not in its line but the raw bytes after it, held
-  once, as read: no Q). While a line is parsed, its
+- Q: the request it is receiving or parsing, not yet any call's: the bytes of a
+  sandbox run's state (held once, as read; the samples leave them out) and up to 5 ×
+  its line (a `runCode` line: its `code`; a sandbox run's: its `args`). While a line is parsed, its
   bytes, their join, the decoded text and the parsed request are alive at once, in
   one synchronous turn no sample sees. Measured here (linux-x64): 4.3–5.0 × for 64–256
   MiB lines, over the worker's RSS before the line, its call's start included.
@@ -204,7 +204,7 @@ encoding the state on your event loop (about one snapshot of the whole state:
 ~40 ms at 56 MB, table below), the worker's restore, the run and the capture.
 Outside it, also on your event loop: decoding the run's state after it, about
 one restore of the whole state. The state
-travels to the worker as its own bytes, after the request's JSON line (the wire of
+travels to the worker as its own bytes, before the request's JSON line (the wire of
 ADR-0563 §3): no text encoding either way.
 
 Every host op that writes measures the state cap by encoding the whole state
@@ -347,7 +347,7 @@ await sandbox.destroy();
   Pass a lower `memoryLimitMb` only with that in mind. The workers' RSS ceiling follows the limits
   (B + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB for one run at 503,
   6 292 MiB + Q + S for a full worker of four, a retired one 256 + 3 × (4 + 4) × 503 =
-  12 328 MiB + Q + S (a sandbox run's state adds no Q: §API); measured worker RSS 1.0–1.35 GiB per run,
+  12 328 MiB + Q + S (Q: the state in flight, up to its cap, ~110 MiB here, and 5 × its line: §API); measured worker RSS 1.0–1.35 GiB per run,
   ~2.0 GiB near the cap. A run's own request, its state included, counts against its own allowance.
 - **Not kept.** `snapshot()` of a sandbox over a template and `createSandbox({ template, snapshot })`
   throw `NotImplementedError('isolate-host.sandbox-template-snapshot')`: a turn's sandbox is

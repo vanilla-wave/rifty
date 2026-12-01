@@ -1,0 +1,30 @@
+F1 reruns (f1grid.mjs), neighbour holding N MiB of wasm memory at limit 64, 3 rounds
+-- F1 main
+neighbour holds 0 MiB at limit 64; args 30 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 0 MiB at limit 64; args 60 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 0 MiB at limit 64; args 120 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 120 MiB at limit 64; args 30 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 120 MiB at limit 64; args 60 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 120 MiB at limit 64; args 120 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+-- F1 head
+neighbour holds 0 MiB at limit 64; args 30 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 0 MiB at limit 64; args 60 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 0 MiB at limit 64; args 120 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 120 MiB at limit 64; args 30 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 120 MiB at limit 64; args 60 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 120 MiB at limit 64; args 120 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+
+near the neighbour's ceiling (hold10)
+-- F1 near the ceiling
+before
+neighbour holds 250 MiB at limit 64; args 60 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 250 MiB at limit 64; args 120 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+after
+neighbour holds 250 MiB at limit 64; args 60 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 250 MiB at limit 64; args 120 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+before
+neighbour holds 320 MiB at limit 64; args 60 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 320 MiB at limit 64; args 120 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+after
+neighbour holds 320 MiB at limit 64; args 60 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)
+neighbour holds 320 MiB at limit 64; args 120 MiB: reruns(exit n/e) 0(0/0) 0(0/0) 0(0/0)

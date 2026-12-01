@@ -180,7 +180,7 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   killed run's writes (`distribution/isolate-host-sandbox-killed-run-partial-writes`).
 - C — library template: delivered (PR #460; a `produceDependencySnapshot`
   artifact's `node_modules` as the sandbox's own files at `/node_modules`, user 2026-11-25 «начать с
-  самого простого»; the layer outside the state, ADR-0572 Proposed, deferred:
+  самого простого»; the layer outside the state, ADR-0572 Accepted, in progress:
   `distribution/isolate-host-sandbox-template-layer`; snapshot and lazy reads deferred). D — agent tool set over the host: goal
   `isolate-host-agent-tools` (draft). npm publication of the host: goal `isolate-host-npm-delivery`
   (draft, user-deferred).

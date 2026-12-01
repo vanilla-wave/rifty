@@ -30,14 +30,20 @@ machine 0.0–0.3 cores (one 8-at-once round 1.6), load1 1.1–4.2. Kept: 14 of 
 | consumer CPU per `exec`, empty / pdf / pdf at 8, ms | 1 327 / 1 331 / 1 277 | 1 070 / 1 081 / 1 056 | 276 [203…521] / 270 [96…396] / 251 [107…341] | all |
 | consumer peak RSS over idle, pdf at 8, MiB | 815 | 593 | 221 [198…333] | 6 of 6 |
 
-Peak RSS of one `exec` alone (empty, pdf) does not differ. The medians and the per-pair differences do not have to agree: each is its own median.
+Peak RSS of one `exec` alone: empty 2.8 MiB higher after (−2.8 [−22…0.0] before − after, before > after in 1 of 14), pdf 0.0 [−1.7…3.4] (6 of 14): nothing to claim. The medians and the per-pair differences do not have to agree: each is its own median.
 
 **Series 1 (2026-11-30):** the same harness on main `4d8a8c1c0` against the PR before the reader reused its buffer, on a busy
 machine (rest 0.1–3.8 cores, load1 6.9–46): empty 426 [−5…712] (12 of 13), pdf 407 [152…610] (13 of 13), pdf 8 at once
 1 502 [1 113…2 024] (6 of 6); kept 13 of 14, 13 of 14, 6 of 6. Same direction, wider; the phase runs below are from it.
 
+**The order on the wire (outside review of PR #504, F1).** The state came after its line; the worker parsed the line and gave the call its bytes only with the last of them, so the parsed request and its garbage were nobody's, and paid by whoever ran there. Now the state, then the line: whole, parsed and entered in one step. Review's probe (a neighbour at limit 16, an `exec` of 60 / 120 MiB of `args` over a 30 MiB state): both calls rerun in 3 of 3 rounds at either size on the first head, none on main; `pool-admission.test.ts` holds it at 120 (RED on the first head: one round of three at 60). Grid on the fixed head against main 1a538e145 (`f1grid.mjs`, `runs/f1-reruns.txt`): a neighbour at limit 64 holding 0, 120, 250 or 320 MiB, args 30 / 60 / 120 MiB: 0 reruns everywhere, both builds. Not measured: closer than 320 of its ceiling of 448, or a neighbour growing while it arrives.
+
+**What a worker holds until the call enters** (`peak2.mjs`, `runs/peak-to-entry.txt`; a live call at 16 asleep, so the stated bound is 304 + Q): state 336 MiB 507–519 (bound 645), 100 MiB 278–280 (409), args 60 MiB 283–295 over a 1 MiB state (605), 100 + 60 388–394 (704). The 60 MiB line's own share is about 4 ×.
+
+**The largest state** (`upper.mjs`, `runs/state-size.txt`): 410, 512, 768, 1 024, 1 536 and 2 048 MiB run through the public API, exit 0, 0 reruns (6.6 s … 79 s). No refusal was found; above 2 GiB was not run (27 GB machine). The review's 410 MiB on main ended `ERR_ISOLATE_HOST_WORKER_LOST` after one rerun.
+
 **What a worker holds while a state arrives** (`arrive.mjs`, `arrive-instrument.py`; own RSS − `pendingBytes` over its idle
-level, 3 runs each at 50 / 150 / 300 / 600 MiB). The first form of this PR read stdin into a new buffer a chunk and left the spent
+level, 3 runs each at 50 / 150 / 300 / 600 MiB; raw: `runs/arrive-1-*.txt`, `runs/arrive-2-*.txt`). The first form of this PR read stdin into a new buffer a chunk and left the spent
 ones beside the state: 25–75 MiB, counted as no request's and as a neighbour's; the line reader of main and this PR's lines, 3–14.
 It reads into one 64 KiB buffer now (`onread`) and copies a line's pieces: 1–7 MiB beside a state, 1–11 beside a line.
 

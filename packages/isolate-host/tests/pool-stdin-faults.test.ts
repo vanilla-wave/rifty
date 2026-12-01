@@ -161,6 +161,26 @@ describe('four large states placed at once on one worker', () => {
   }, 180_000);
 });
 
+describe('a state past what one string can hold', () => {
+  it('reaches its worker whole: 400 MiB, over the ~384 MiB a base64 line ended at, is refused for what it is, not lost', async () => {
+    // Zero bytes are no snapshot. As base64 in one line past V8's string limit (536 870 888 chars)
+    // the worker died on it and the call came back `ERR_ISOLATE_HOST_WORKER_LOST`, rerun once.
+    const state = new Uint8Array(400 << 20);
+    const pool = new Pool();
+    const result = await pool.run({
+      ...spec,
+      timeoutMs: 120_000,
+      memoryLimitMb: 1500,
+      sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: 900 << 20, state: () => state },
+    });
+    expect(result).toMatchObject({
+      exitCode: null,
+      stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE',
+    });
+    expect(pool.reruns).toBe(0);
+  }, 180_000);
+});
+
 describe("what the pool queues to a worker's stdin", () => {
   it("is bytes only: a request, a sandbox run and a cancel (no string reaches Node's INT_MAX / 3 bound)", async () => {
     const { run } = await bigState();
@@ -174,8 +194,8 @@ describe("what the pool queues to a worker's stdin", () => {
     await expect(pool.run({ ...spec, timeoutMs: 300, code: 'for (;;) {}' })).resolves.toMatchObject(
       { termination: 'timeout' },
     );
-    // 1 + (line, state) + 1 + its cancel.
-    expect(chunks).toHaveLength(5);
+    // 1 + (bytes line, state, its line) + 1 + its cancel.
+    expect(chunks).toHaveLength(6);
     expect(new Set(chunks)).toEqual(new Set(['bytes']));
   });
 });
@@ -185,11 +205,44 @@ describe("a write the worker's stdin refuses", () => {
     const { run } = await bigState();
     const pool = new Pool();
     const before = childPids();
-    // The request's line is accepted; its state's bytes are refused.
+    // The state's bytes line is accepted; the bytes and the request's line are refused.
     const { started } = onNextWorker(() => pool.run(run), 1);
     await expect(started).rejects.toMatchObject(ENOBUFS);
     // That worker ended (it can read no further request); no solo rerun was spawned.
     await sleep(300);
+    expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
+    await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
+  });
+
+  it('rejects the call whose state it cut midway: part of the bytes on the worker, then a failure', async () => {
+    const { run } = await bigState();
+    const pool = new Pool();
+    const before = childPids();
+    let writes = 0;
+    const real = proto.spawn;
+    proto.spawn = function (this: ChildProcess, ...args: unknown[]) {
+      const r = real.apply(this, args);
+      const handle = (this.stdin as unknown as { _handle: Handle })._handle;
+      const writeBuffer = handle.writeBuffer.bind(handle);
+      handle.writeBuffer = (req: unknown, bytes: unknown, ...rest: unknown[]) => {
+        // The second write is the state: half of it goes to the worker, then the pipe fails.
+        if (++writes !== 2) return writeBuffer(req, bytes, ...rest);
+        const half = (bytes as Uint8Array).subarray(0, (bytes as Uint8Array).byteLength >> 1);
+        writeBuffer(req, half, ...rest);
+        return -constants.errno.ENOBUFS;
+      };
+      return r;
+    };
+    let call: Promise<unknown>;
+    try {
+      call = pool.run(run);
+    } finally {
+      proto.spawn = real;
+    }
+    await expect(call).rejects.toMatchObject(ENOBUFS);
+    await sleep(300);
+    // Its worker ended (half a request on its stdin); no solo rerun was spawned.
+    expect(writes).toBeGreaterThanOrEqual(2);
     expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
     await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
   });
@@ -201,7 +254,7 @@ describe("a write the worker's stdin refuses", () => {
       pool.run({ ...spec, code: "setTimeout(() => console.log('sent'), 500)" }),
     );
     await sleep(100);
-    // The cut call's line passes, its state's bytes are refused; the next call's
+    // The cut call's bytes line passes, the rest of it is refused; the next call's
     // request, queued behind them in the same tick, reaches nothing of the worker.
     refuse(1);
     const cut = pool.run(run);
@@ -257,7 +310,7 @@ describe("a write the worker's stdin refuses", () => {
   it("a rerun's request refused on its solo worker rejects LOST, naming the failure", async () => {
     const { run } = await bigState();
     const pool = new Pool();
-    // The first worker takes writes; the solo rerun's accepts its request's line only.
+    // The first worker takes writes; the solo rerun's accepts its request's bytes line only.
     const hook = hookSpawns((i) => (i === 0 ? Number.POSITIVE_INFINITY : 1));
     try {
       const started = pool.run(run);
@@ -317,7 +370,7 @@ describe('poolReruns counts a rerun once its request reached its solo worker who
       const started = pool.run(run);
       hook.spawned[0]?.child.kill('SIGKILL');
       await expect(started).rejects.toMatchObject({ code: 'ERR_ISOLATE_HOST_WORKER_LOST' });
-      // Its solo worker started (two spawns) and took the request's line, not its state.
+      // Its solo worker started (two spawns) and took the bytes line, not the state.
       expect({ spawned: hook.spawned.length, reruns: pool.reruns }).toEqual({
         spawned: 2,
         reruns: 0,

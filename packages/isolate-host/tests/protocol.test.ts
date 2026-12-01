@@ -558,7 +558,7 @@ describe('FrameReader framing is independent of how the bytes are chunked', () =
   });
 });
 
-describe("the worker's stdin: a JSON line per request, then the raw bytes it declares", () => {
+describe("the worker's stdin: a JSON line per request, its state's raw bytes before it", () => {
   const read = (chunks: readonly Uint8Array[]) => {
     const got: { request: WorkerRequest; bytes?: Uint8Array }[] = [];
     const pending: number[] = [];
@@ -573,56 +573,61 @@ describe("the worker's stdin: a JSON line per request, then the raw bytes it dec
   };
   const line = (request: object): Uint8Array =>
     new TextEncoder().encode(`${JSON.stringify(request)}\n`);
-  const run = (call: number, bytes?: number) => ({
+  const code = (call: number) => ({
     type: 'run',
     call,
     code: '',
     memoryLimitMb: 16,
     maxOutputBytes: 1,
-    ...(bytes === undefined ? {} : { bytes, sandbox: { path: '/a', args: [], maxFsBytes: 9 } }),
   });
+  const sandboxed = (call: number) => ({
+    ...code(call),
+    sandbox: { path: '/a', args: [], maxFsBytes: 9 },
+  });
+  const bytesLine = (bytes: unknown) => line({ type: 'bytes', bytes });
   const state = Uint8Array.from({ length: 70_000 }, (_, i) => (i * 7) % 251);
-  const wire = Buffer.concat([
-    line(run(1)),
-    line(run(2, state.byteLength)),
-    state,
-    line({ type: 'cancel', call: 1 }),
-    // A state of bytes that look like newlines: the line ends only where its bytes end.
-    line(run(3, 3)),
-    Uint8Array.of(10, 10, 10),
-  ]);
-  const whole = [
-    { request: run(1) },
-    { request: run(2, state.byteLength), bytes: state },
+  const small = state.subarray(0, 5);
+  /** A `runCode`, a run over a state, its cancel, a run over bytes that look like newlines. */
+  const wireOf = (big: Uint8Array) =>
+    Buffer.concat([
+      line(code(1)),
+      bytesLine(big.byteLength),
+      big,
+      line(sandboxed(2)),
+      line({ type: 'cancel', call: 1 }),
+      bytesLine(3),
+      Uint8Array.of(10, 10, 10),
+      line(sandboxed(3)),
+    ]);
+  const wholeOf = (big: Uint8Array) => [
+    { request: code(1) },
+    { request: sandboxed(2), bytes: big },
     { request: { type: 'cancel', call: 1 } },
-    { request: run(3, 3), bytes: Uint8Array.of(10, 10, 10) },
+    { request: sandboxed(3), bytes: Uint8Array.of(10, 10, 10) },
   ];
 
-  it('reads the same requests at every split of the input', () => {
-    expect(read([wire]).got).toEqual(whole);
-    for (const at of [
-      1,
-      30,
-      line(run(1)).byteLength,
-      line(run(1)).byteLength + 5,
-      200,
-      40_000,
-      wire.byteLength - 2,
-    ])
-      expect(read([wire.subarray(0, at), wire.subarray(at)]).got, `split at ${at}`).toEqual(whole);
-    // One byte at a time.
-    expect(read([...wire].map((b) => Uint8Array.of(b))).got).toEqual(whole);
+  it('reads the same requests at every one-cut split and one byte at a time', () => {
+    const wire = wireOf(small);
+    for (let at = 0; at <= wire.byteLength; at++)
+      expect(read([wire.subarray(0, at), wire.subarray(at)]).got, `split at ${at}`).toEqual(
+        wholeOf(small),
+      );
+    expect(read([...wire].map((b) => Uint8Array.of(b))).got).toEqual(wholeOf(small));
+    expect(read([wireOf(state)]).got).toEqual(wholeOf(state));
   });
 
   it("hands a request's bytes over as a buffer of exactly them, never a view of a larger one", () => {
     // isolated-vm copies a view's whole backing store into the isolate (ADR-0568 step 0 S2).
     for (const size of [1, 100, 5000, 70_000]) {
       const bytes = state.subarray(0, size);
-      const { got } = read([Buffer.concat([line(run(1, size)), bytes, line(run(2))])]);
+      const { got } = read([
+        Buffer.concat([bytesLine(size), bytes, line(sandboxed(1)), line(code(2))]),
+      ]);
       const out = got[0]?.bytes as Uint8Array;
       expect(out).toEqual(bytes);
       expect(out.byteOffset).toBe(0);
       expect(out.buffer.byteLength).toBe(size);
+      expect(got[1]).toEqual({ request: code(2) });
     }
   });
 
@@ -633,24 +638,40 @@ describe("the worker's stdin: a JSON line per request, then the raw bytes it dec
     const reader = new RequestReader((request, bytes) =>
       got.push(bytes === undefined ? { request } : { request, bytes }),
     );
+    const wire = wireOf(state);
     for (let from = 0; from < wire.byteLength; ) {
       const n = wire.copy(reused, 0, from, from + reused.byteLength);
       reader.push(reused.subarray(0, n));
       reused.fill(0xff);
       from += n;
     }
-    expect(got).toEqual(whole);
+    expect(got).toEqual(wholeOf(state));
   });
 
-  it('counts exactly what it holds of a request still arriving, and nothing once it is whole', () => {
-    const head = line(run(2, state.byteLength));
+  it('counts exactly what it holds of a request still arriving, the state until its line: nothing once whole', () => {
+    const last = line(sandboxed(2));
     const { pending } = read([
-      head.subarray(0, 10),
-      head.subarray(10),
+      bytesLine(state.byteLength),
       state.subarray(0, 1000),
       state.subarray(1000, 50_000),
       state.subarray(50_000),
+      last.subarray(0, 10),
+      last.subarray(10),
     ]);
-    expect(pending).toEqual([10, 0, 1000, 50_000, 0]);
+    // Parsed and handed over in one step: none of it is ever parsed and still no call's.
+    expect(pending).toEqual([0, 1000, 50_000, 70_000, 70_010, 0]);
+  });
+
+  for (const n of [0, -1, 1.5, true, null, '3', 2 ** 60, undefined])
+    it(`refuses a malformed bytes line (${String(n)}), not read as something else`, () => {
+      expect(() => read([bytesLine(n)])).toThrow(TypeError);
+    });
+
+  it('refuses bytes without a sandbox run, one without them, and two bytes lines in a row', () => {
+    const wire = [bytesLine(5), small];
+    expect(() => read([...wire, line(code(1))])).toThrow(/bytes without a sandbox run/);
+    expect(() => read([...wire, line({ type: 'cancel', call: 1 })])).toThrow(TypeError);
+    expect(() => read([line(sandboxed(1))])).toThrow(TypeError);
+    expect(() => read([...wire, bytesLine(5)])).toThrow(TypeError);
   });
 });

@@ -10,6 +10,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import type { Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import {
+  type BytesLine,
   FRAME_CHANNEL_FD,
   FrameReader,
   KIND,
@@ -330,7 +331,7 @@ class Worker {
    */
   place(call: Call): void {
     const { code, memoryLimitMb, maxOutputBytes, sandbox } = call.spec;
-    const request: Omit<RunRequest, 'bytes'> = {
+    const request: RunRequest = {
       type: 'run',
       allowSharedArrayBuffer: call.spec.allowSharedArrayBuffer,
       call: call.id,
@@ -343,13 +344,13 @@ class Worker {
         : {}),
     };
     const state = sandbox?.state();
-    const line = `${JSON.stringify(state === undefined ? request : { ...request, bytes: state.byteLength })}\n`;
+    const line = `${JSON.stringify(request)}\n`;
     call.worker = this;
     this.calls.set(call.id, call);
     this.running.set(call.id, call);
-    // Write callbacks come in order: a failed request is cut (its line on the worker, its
-    // bytes not) when its first write called back done; otherwise it is lost with the worker
-    // (rerun). One callback answers a whole `writev` batch: a line inside a batch written in
+    // Write callbacks come in order: a failed request is cut (its state's bytes line on the
+    // worker, the rest not) when its first write called back done; otherwise it is lost with the
+    // worker (rerun). One callback answers a whole `writev` batch: a line inside a batch written in
     // part and then failed counts as not sent — the request never completes, so the rerun is safe.
     let reached = false;
     const first = (error?: Error | null) => {
@@ -358,13 +359,16 @@ class Worker {
     const sent = (error?: Error | null) =>
       error ? this.#stdinFailed(reached ? call : undefined) : call.onSent?.();
     try {
-      if (state === undefined || state.byteLength === 0) {
+      if (state === undefined) {
         this.#write(line, sent);
         return;
       }
-      this.#write(line, first);
+      // Its line last: the worker parses it and the call owns its bytes in one step.
+      const bytes: BytesLine = { type: 'bytes', bytes: state.byteLength };
+      this.#write(`${JSON.stringify(bytes)}\n`, first);
       // The state's own bytes, no copy: the call encodes them per attempt (ADR-0568 §6).
-      this.#write(state, sent);
+      this.#write(state);
+      this.#write(line, sent);
     } catch (error) {
       // Half a request on the wire: this worker can read no further request. It ends as lost
       // (its other calls rerun); this call rejects with the error, no rerun (the caller's).
