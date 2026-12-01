@@ -40,6 +40,7 @@ function plainStart(): { bytes: Uint8Array; cap: number } {
     }
   };
   walk('/node_modules');
+  fs.restoreStatSync('/node_modules', EPOCH);
   const empty = new MemoryFsSync();
   for (const d of ['/tmp', '/workspace']) empty.mkdirSync(d, { recursive: true });
   const cap = MAX + snapshotBudget(fs) - snapshotBudget(empty);
