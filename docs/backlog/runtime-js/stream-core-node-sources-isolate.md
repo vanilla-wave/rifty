@@ -70,7 +70,8 @@ pin that turns equal is red.
    → I3, I7
 8. **Exit.** `node-flowing.ts` and `once-exiting.ts` are not in the bundle. Exit differential, 7058 cells: no unpinned cell becomes
    pinned; the 420 stream pins → 2, each with its own cause. Before exit, 2629 programs against live Node: 118 pinned one by one,
-   each equal to live Node with rifty's ticks (`fixtures/rifty-ticks.cjs`), 1 inspect row. → I1, I7
+   each equal to live Node with rifty's ticks (`fixtures/rifty-ticks.cjs`), 1 inspect row. The hand-written core's emulation, read on
+   every other host, keeps a sample of both guards in-process (`cases/stream/hand-written-core.test.ts`; 3 of 3 mutants killed). → I1, I7
 9. **The 8c window**, measured and pinned, against the map's in-process values: `c-pipeline-asyncgen` and `w1` `promises.pipeline`
    → the source's ceiling (`NotImplementedError isolate-host.ReadableStream`; map `ERR_STREAM_PREMATURE_CLOSE`), loud; `c-unzip-stored`
    unchanged (the ceiling; map: `FileWriteStream` TypeError); `m4` `Readable.from(fs.ReadStream)` → Node's `ERR_INVALID_ARG_TYPE` (as the map) beside the ceiling; `c-transform-big`: `ws error` → uncaught, exit 1

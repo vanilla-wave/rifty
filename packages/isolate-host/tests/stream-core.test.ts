@@ -355,8 +355,10 @@ interface ParityCase {
 /** Not run: `pipe-process-stdio-exit`, a CLI `-e` case (`node -e`'s exit, not the core). */
 const NOT_RUN = ['pipe-process-stdio-exit.case.ts'];
 /**
- * Its rejection, the first `toWeb`'s ceiling, is lost when its promise is collected before the task
- * ends (exit 0, no output: compat isolate-host.md "An unhandled rejection…"); here it is handled.
+ * A declared isolate variant of one case (the case itself, as the parity lane runs it, is untouched): its
+ * rejection, the first `toWeb`'s ceiling, is lost when the GC collects its promise before the task ends
+ * (exit 0, no output, by the heap's layout: compat isolate-host.md «Unhandled rejection whose promise
+ * the GC collects before its task ends»), so here the program's last call carries a handler.
  */
 const HANDLED = 'duplex-web-bridge.case.ts';
 const handled = (name: string, code: string): string => {

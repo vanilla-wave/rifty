@@ -58,6 +58,13 @@ Owner runtime-js; trigger: a claimed program calling `process.stdout.end()` or
 cases (end calls, cb args, post-pipeline writability, write-after-end error).
 
 2026-12-01 (unit 8c-i, PR #516, isolate): `Readable.pipe(process.stdout)`'s `writableEnded` row of 8b is this item's (a member
-the object lacks). Under Node's core `compose(process.stdout)` / `Duplex.from(process.stdout)` no longer throw
-`ERR_INVALID_ARG_TYPE`: `isWritable(process.stdout)` is null, so they return a Duplex ended on both sides whose write emits
-`ERR_STREAM_WRITE_AFTER_END` (Node's `compose` writes to stdout).
+the object lacks). New lines of 8b's rows under Node's core:
+- `compose(process.std*)` / `Duplex.from(process.std*)`: threw `ERR_INVALID_ARG_TYPE` → a Duplex with both sides off
+  (`readable=false writable=false`): a write emits `ERR_STREAM_WRITE_AFTER_END`; **a read (`for await`) and `finished` never settle**
+  (measured 60 ms and 200 ms; with nothing else holding the loop the program ends, exit 0). Node: a pipe's stdout is the same object (a
+  `Socket`), a file's a Duplex that writes; both reads end at once.
+- What Node's core checks: `duplexify` takes the object as a writable node stream (`write` and `on` functions), then `_duplexify` asks
+  `isWritable(w)`, which is null unless `typeof w.writable === 'boolean'`. With `process.stdout.writable = true` set by the program, the
+  isolate prints live Node's lines for a file stdout, all of them (`same=false`, `writable=true`, read ended, write, `finished`); so
+  that one property closes the silent half, and real stdio streams Node's pipe case (`same=true` needs a Duplex).
+- `addAbortSignal(process.std*)` then abort: `stream2.destroy is not a function` → `stream.destroy is not a function`.

@@ -20,9 +20,11 @@ for the wiring: core creation after `setUp()`, the primordials key-set, `kIsNode
 8c-i's in the isolate; this unit keeps
 in-process, Workbench, SDK, the consumer moves and the removal of the hand-written core. Not yet
 re-cut line by line: done when this unit is taken.
-After 8c-i (PR #516): the isolate's rows here are closed or pinned there. The 2629 before-exit programs and the exit
-differential run on the isolate alone, now over Node's core: nothing runs them on the hand-written core any more, so
-`node-flowing.ts`/`once-exiting.ts` have no such guard on Workbench and SDK until this unit drops them.
+After 8c-i (PR #516): the isolate's rows here are closed or pinned there. #486's two guards (2629 before-exit programs, the exit
+differential) run over Node's core now. The emulation (`node-flowing.ts`, `once-exiting.ts`, `Readable.prototype`'s listener methods) is
+read on every other host (the probe and `process._exiting` are runtime-js's), so a sample stays on the hand-written core in-process:
+`tools/node-parity-runner/cases/stream/hand-written-core.test.ts` (360 programs against `main`'s column, 15 exit cells against live
+Node). It goes with the core here. Workbench and SDK have no such rows, as before.
 
 Scope:
 - wire the generated core into `@riftydev/io` and `node:stream`;

@@ -260,6 +260,10 @@ drain cap). The runner's bounds are not this unit's.
   (`finished(webReadable)`: `stream.on is not a function`) stays loud and declared.
 - IP runs seeded: in the runner's default mode the program's `process` is the host's real one
   (`docs/process/traps.md` parity-runner-in-process), so its stderr, exit and handlers would be Node's.
+- A pin of another owner that the core moves between two non-Node values (the manager, 2026-12-01, an extension of the rule
+  «a pin moves to Node's value»; unit 8c-i): it may move only when the new value is what Node's own code produces over rifty's
+  unchanged object; each is listed in the PR body with its old line, new line and Node's line; the owner item gets the new line; a
+  move that loses loudness is called out in compat. Never a change in the rifty object to get there.
 
 ## The mutation table (the gate)
 
