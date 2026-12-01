@@ -51,7 +51,9 @@ On the final shape, `stream-core-selection.test.ts`: a clone of the primordials 
 the text of another file, the text sloppy: 4 of 4 killed. `stream-members.ts`, `stream-objects` and `stream-core`: 4 of 4.
 Review round 1 (source mutants, the suite's own rebuild): the members as reviewed (false from `end()`), no `closed`, no `writableFinished`,
 `writableFinished` from `end()`, no stdin member, the setter ignored (`stream-lifecycle`); no delegation to the core's accessor, no fallback strategy, the
-byte strategy counting chunks (`stream-core`): 9 of 9 killed. The earlier runs of the other mutants were not repeated on this head.
+byte strategy counting chunks (`stream-core`): 9 of 9 killed. Selection and wiring on that head: a clone of the primordials,
+the core created before the ceilings, the text of another file, the text sloppy, a class read in `setUp()` before the core, `internal/event_target` from
+`bindings.ts`, the web classes as captured, `stream/promises` not registered: 8 of 8 killed. Not repeated: `hand-written-core`, `g-duplex`, the members' first four.
 
 ## Pins that moved
 
