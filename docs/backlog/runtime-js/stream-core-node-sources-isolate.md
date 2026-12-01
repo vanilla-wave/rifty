@@ -5,7 +5,7 @@ title: The isolate guest's node:stream runs Node v24.16.0's generated stream cor
 created: 2026-12-01
 why: the office libraries run in the isolate and wait for Node's stream core there (exceljs reading xlsx through fs streams, pdfkit through zlib); browser hosts cannot take the core before their abort-listener mechanism is chosen, and the isolate has no such question
 epic: node-streams-as-in-node
-sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, docs/backlog/epics/node-streams-as-in-node/map.md, docs/backlog/runtime-js/stream-core-node-sources.md, docs/backlog/runtime-js/stream-core-node-sources-unwired.md, docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md]
+sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md, docs/backlog/epics/node-streams-as-in-node/map.md, docs/backlog/runtime-js/stream-core-node-sources.md, docs/backlog/runtime-js/reference/stream-core-differential/README.md, docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md]
 ---
 
 ## Context

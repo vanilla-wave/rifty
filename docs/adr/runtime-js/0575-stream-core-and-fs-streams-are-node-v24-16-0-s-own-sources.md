@@ -231,6 +231,20 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    io's one object (a frozen clone with one function swapped passed the whole differential). The
    loader is the shared `loaderSource` (Node's `compileForInternalLoader`: a throwing module is
    evaluated again). A host global or rifty member the realm lacks makes `coreBindings()` throw by name.
+
+   2026-12-01 (8a merged, PR #471, with 8c-i's PR #516 open). Declared, against Node's bindings
+   (`bindings-vs-node.mts`; a declared line no longer observed is red):
+   - `internalBinding('types')` is rifty's `util/types`: C++ `IsPromise`/`IsNativeError` read internal slots
+     no JS check can. The core reads `isPromise` only in `promisify`'s DEP0174 test, `isNativeError` nowhere;
+   - the hand-written bindings have Node's `name` and `length`, not its text (a bundler prints
+     `bindings.ts`): `stream._isUint8Array` is the one a program reaches. They are named by their property
+     key: a top-level function is renamed when another module of the bundle has its name;
+   - the core and `events` each select their own `internal/errors`
+     (`runtime-js/stream-core-and-events-two-internal-errors`).
+
+   The slicer's refusal of a dropped statement is by form (`DROPPED` of `generate-node-streams.mjs`), not by
+   effect. The rows of the differential and their owners:
+   `docs/backlog/runtime-js/reference/stream-core-differential/README.md`.
 3. `fs.ReadStream`/`fs.WriteStream` read and write through fds on every host. This replaces
    ADR-0020's «`createReadStream` rebuilds on `Vfs.openReadable`». The condition: positional fd I/O
    by range (map 4b/4c).
