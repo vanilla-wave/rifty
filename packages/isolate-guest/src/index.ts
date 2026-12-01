@@ -14,7 +14,6 @@ export {
   decodeLayeredState,
   layeredStateBudget,
   packTemplate,
-  readLayeredState,
   templateIndex,
   writeLayeredState,
 } from './template-layer.ts';

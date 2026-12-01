@@ -93,16 +93,16 @@ describe('runCode limits (I4)', () => {
   }, 120_000);
 
   // README §API's number. The guest bundle's text alone is ~7.5 MiB of it (one byte a character:
-  // `isolate-guest/tests/bundle-one-byte.test.ts`); at two it was 16. ~136 KiB more guest source
-  // moves it to 10 (measured with comments): then change the README with it. The exec limit keeps
-  // a MiB off its edge, which is not static: at 11 a run is refused now and then on two CPUs (not on
-  // 1, 4 or 20) while 384 KiB more files still fit, so a transient peak (cause not established).
-  // Runs that passed, 2026-11-30, linux-x64, the same on `main` 4f5ef7884 and on PR #485:
-  //   runCode  8: 0/100   9: 300/300  10: 300/300
-  //   exec    10: 0/100  11: 477/480 (the 3 among 260 on two CPUs)  12: 300/300  13: 300/300
-  it('the rifty runtime and console.log fit in memoryLimitMb 9; a sandbox exec of it in 13', async () => {
+  // `isolate-guest/tests/bundle-one-byte.test.ts`); at two it was 16. Guest source moves it: then
+  // change the README with it. The exec limit keeps a MiB off its edge, which is not static (on
+  // `main` 4f5ef7884 11 was refused in 3 of 260 runs on two CPUs; now 11 1/100 and 12 100/100 there).
+  // Runs that passed, 2026-12-01, linux-x64, 100 each, one hold; before = `main` 851b2c8b8 (guest.js
+  // 7 575 592 B, 8–16 KiB of text under its edge at 9), now = the template layer (7 597 536 B):
+  //   runCode  before 8: 0  9: 100  10: 100            now 8: 0  9: 0  10: 100
+  //   exec     before 10: 0 11: 100 12: 100 13: 100    now 10: 0 11: 0 12: 100 13: 100
+  it('the rifty runtime and console.log fit in memoryLimitMb 10; a sandbox exec of it in 13', async () => {
     for (let i = 0; i < 3; i++)
-      expect(await runCode('console.log(1)', { memoryLimitMb: 9 })).toEqual({
+      expect(await runCode('console.log(1)', { memoryLimitMb: 10 })).toEqual({
         stdout: '1\n',
         stderr: '',
         exitCode: 0,

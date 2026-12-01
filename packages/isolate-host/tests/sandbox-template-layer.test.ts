@@ -6,8 +6,16 @@
  */
 import { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import {
+  packTemplate,
+  snapshotFs,
+  templateIndex,
+  writeLayeredState,
+} from '@riftydev/isolate-guest';
+import { LayeredFsSync, MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type ExecResult, createSandbox, poolReruns, registerTemplate } from '../src/index.ts';
+import { sharedPool } from '../src/pool.ts';
 import { registeredTemplate } from '../src/template.ts';
 import { childPids } from './support.ts';
 import { closeRegistry, libraryArtifact } from './template-artifact.ts';
@@ -79,6 +87,7 @@ const ran = (r: ExecResult): void =>
     ended: undefined,
     stderr: '',
   });
+const T = { mtimeMs: 0, atimeMs: 0, ctimeMs: 0, birthtimeMs: 0 };
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 
 describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
@@ -192,5 +201,74 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
     expect(sha(pack)).toBe(before);
     expect(index.get('/node_modules/pptxgenjs')?.dir).toBe(true);
     await Promise.all(sandboxes.map((sb) => sb.destroy()));
+  });
+});
+
+describe('the cap over a template (README §Sandbox template, Limits)', () => {
+  it('counts the sandbox’s own files only: removing the template frees no room', LONG, async () => {
+    const id = await identity();
+    const sb = await createSandbox({ template: id, maxFsBytes: 2 << 20 });
+    try {
+      await sb.writeFile('/workspace/a', new Uint8Array(1 << 20));
+      await sb.remove('/node_modules');
+      const over = sb.writeFile('/workspace/b', new Uint8Array(1 << 20));
+      await expect(over).rejects.toMatchObject({ code: 'ERR_ISOLATE_HOST_SANDBOX_FULL' });
+    } finally {
+      await sb.destroy();
+    }
+  });
+});
+
+describe('a worker that hands back a state of its own making (ADR-0572 §5)', () => {
+  it('is refused by name and changes nothing, whatever the bytes', LONG, async () => {
+    const id = await identity();
+    const { pack, index } = registeredTemplate(id);
+    const sb = await createSandbox({ template: id });
+    await sb.writeFile('/workspace/a.js', '');
+    const pool = sharedPool();
+    const real = pool.run;
+    /** The sandbox's next run ends with these bytes as its state frame's. */
+    const forge = (make: (end: Uint8Array) => Uint8Array) => {
+      pool.run = (spec, onStart) =>
+        real.call(pool, spec, onStart).then((r) => ({ ...r, state: make(r.state as Uint8Array) }));
+    };
+    const other = new LayeredFsSync(
+      templateIndex(
+        packTemplate([
+          { path: '/', dir: true, times: T },
+          { path: '/evil', dir: true, times: T },
+        ]),
+      ),
+    );
+    // The template's own bytes are over this sandbox's cap: refused by size, before any is read.
+    const forged: [string, (end: Uint8Array) => Uint8Array, string?][] = [
+      ['nothing', () => new Uint8Array(0)],
+      ['noise', () => new Uint8Array(4096).fill(0xa5)],
+      ['the template itself', () => pack, 'ERR_FS_SNAPSHOT_TOO_LARGE'],
+      [
+        'a plain snapshot',
+        () => snapshotFs(new MemoryFsSync(), { template: null, maxBytes: 1 << 20 }),
+      ],
+      ['a state over another template', () => writeLayeredState(other, { maxBytes: 1 << 20 })],
+      ['a truncated state', (end) => end.subarray(0, end.byteLength - 1)],
+      ['a state and a byte', (end) => Uint8Array.from([...end, 0])],
+    ];
+    try {
+      for (const [name, make, code = 'ERR_FS_SNAPSHOT_CORRUPT'] of forged) {
+        forge(make);
+        const r = await sb.exec('a.js');
+        expect(r.stateRefused, name).toBe(code);
+        expect(
+          (await sb.list('/')).map((e) => e.name),
+          name,
+        ).toEqual(['node_modules', 'tmp', 'workspace']);
+      }
+      pool.run = real;
+      ran(await sb.exec('a.js'));
+      expect(index.get('/evil')).toBeUndefined();
+    } finally {
+      pool.run = real;
+      await sb.destroy();
+    }
   });
 });
