@@ -508,6 +508,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0580 Consequences «An unhandled `'error'` … 8 MiB or more ends an isolate run by memory» and its Declared row | note 2026-12-01 | closed by PR #515: inspect lists no string keys of a typed array past 2^16 elements; own extra keys there not printed (declared, `runtime-js/inspect-long-typed-array-extra-keys`) |
 | 0450 §3 owner of `Error.prepareStackTrace` and its default; Consequences «Chromium's `undefined` default» | 0581 / note 2026-11-29 | one realm owner (`internal/error-stack-hook.ts`) holds Node's default from realm boot and ADR-0450's accessor; projection unchanged |
 | 0575 §7 «three adjacent PRs», «8a and 8b merge only once 8c's PR is open» | note 2026-11-30 | 8b merged ahead as tests only (PR #496, the manager); «no `main` runs two cores» stood until the next row, «none holds an unwired core for an open-ended time» stands; 8a and 8c unchanged |
 | 0575 §7 «No `main` ever runs two cores»; Supersession «when unit 8c lands» | note 2026-12-01 | the user's order, the isolate first: 8c-i wires the isolate guest only, `main` carries two cores (one per realm) until 8c-b; supersession at 8c-b; «none holds an unwired core for an open-ended time» stands (8a adjacent to 8c-i) |
