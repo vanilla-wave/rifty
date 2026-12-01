@@ -54,6 +54,7 @@ const NOT_RUN: Readonly<Record<string, string>> = {
   'g-child-release': CONSUMER_PROGRAM,
   'g-child-stdio': CONSUMER_PROGRAM,
   'g-class-chain': CONSUMER_PROGRAM,
+  'g-duplex-from-writable': CONSUMER_PROGRAM,
   'g-gzip': CONSUMER_PROGRAM,
   'g-gzip-alone': CONSUMER_PROGRAM,
   'g-http': CONSUMER_PROGRAM,

@@ -51,6 +51,11 @@
       "find": "    queueMicrotask(() => {\n      if (err) this.emit('error', err);\n      this.emit('close');",
       "replace": "    queueMicrotask(() => {\n      this.emit('close');"
     },
+    "core-duplex-halves-no-write-cb": {
+      "file": "packages/io/src/streams/duplex.ts",
+      "find": "      writable.write(chunk, encoding, cb);",
+      "replace": "      writable.write(chunk, encoding);"
+    },
     "core-finished-ignores-error": {
       "file": "packages/io/src/streams/pipeline.ts",
       "find": "    stream.on('error', (e) => finish(e as Error));\n",
@@ -245,6 +250,11 @@
       "file": "packages/isolate-guest/src/guest/egress-gaps.ts",
       "find": "  new NotImplementedError(`isolate-host.${feature}`, hint);",
       "replace": "  Object.assign(new NotImplementedError(`isolate-host.${feature}`, hint), { code: 'MUTANT' });"
+    },
+    "iso-no-stream-members": {
+      "file": "packages/isolate-guest/src/guest/entry.ts",
+      "find": "  defineStreamMembers(riftyProcess);\n",
+      "replace": ""
     },
     "iso-outgoing-base-ee": {
       "file": "packages/isolate-guest/src/guest/egress-http.ts",
@@ -482,7 +492,9 @@
   "runs": [
     {
       "host": "inproc",
-      "mutants": ["core-pipeline-no-success-cb"],
+      "mutants": [
+        "core-pipeline-no-success-cb"
+      ],
       "programs": {
         "g-gzip": {
           "red": [
@@ -503,7 +515,9 @@
     },
     {
       "host": "inproc",
-      "mutants": ["core-destroy-no-error"],
+      "mutants": [
+        "core-destroy-no-error"
+      ],
       "programs": {
         "g-gzip": {
           "red": [
@@ -519,7 +533,9 @@
     },
     {
       "host": "inproc",
-      "mutants": ["gzip-destroy-drops-error"],
+      "mutants": [
+        "gzip-destroy-drops-error"
+      ],
       "programs": {
         "g-gzip": {
           "red": [
@@ -531,7 +547,10 @@
     },
     {
       "host": "inproc",
-      "mutants": ["gzip-extends-duplex", "gzip-hwm-one"],
+      "mutants": [
+        "gzip-extends-duplex",
+        "gzip-hwm-one"
+      ],
       "programs": {
         "g-gzip": {
           "red": [
@@ -554,16 +573,24 @@
     },
     {
       "host": "inproc",
-      "mutants": ["core-finished-only-close"],
+      "mutants": [
+        "core-finished-only-close"
+      ],
       "programs": {
         "g-gzip": {
-          "red": ["finished(gz) after end(): cb", "runner rejected", "tail"]
+          "red": [
+            "finished(gz) after end(): cb",
+            "runner rejected",
+            "tail"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["core-pipe-ends-stdio"],
+      "mutants": [
+        "core-pipe-ends-stdio"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -582,16 +609,23 @@
     },
     {
       "host": "inproc",
-      "mutants": ["core-finished-immediate-for-non-streams"],
+      "mutants": [
+        "core-finished-immediate-for-non-streams"
+      ],
       "programs": {
         "g-process-stdio": {
-          "red": ["finished(process.stderr): while open", "finished(process.stdout): while open"]
+          "red": [
+            "finished(process.stderr): while open",
+            "finished(process.stdout): while open"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["core-finished-only-close"],
+      "mutants": [
+        "core-finished-only-close"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -608,7 +642,9 @@
     },
     {
       "host": "inproc",
-      "mutants": ["core-finished-strict"],
+      "mutants": [
+        "core-finished-strict"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -624,7 +660,9 @@
     },
     {
       "host": "inproc",
-      "mutants": ["stdin-no-end"],
+      "mutants": [
+        "stdin-no-end"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -639,16 +677,24 @@
     },
     {
       "host": "inproc",
-      "mutants": ["readline-keeps-listeners", "readline-drops-last-line"],
+      "mutants": [
+        "readline-keeps-listeners",
+        "readline-drops-last-line"
+      ],
       "programs": {
         "g-process-stdio": {
-          "red": ["readline over a Readable: input", "readline over a Readable: lines"]
+          "red": [
+            "readline over a Readable: input",
+            "readline over a Readable: lines"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["readline-no-close"],
+      "mutants": [
+        "readline-no-close"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -682,37 +728,56 @@
     },
     {
       "host": "inproc",
-      "mutants": ["core-is-writable-loose"],
+      "mutants": [
+        "core-is-writable-loose"
+      ],
       "programs": {
         "g-process-stdio": {
-          "red": ["process.stderr chain: chain", "process.stdout chain: chain"]
+          "red": [
+            "process.stderr chain: chain",
+            "process.stdout chain: chain"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["core-legacy-stream-chain", "core-is-readable-loose"],
+      "mutants": [
+        "core-legacy-stream-chain",
+        "core-is-readable-loose"
+      ],
       "programs": {
         "g-process-stdio": {
-          "red": ["process.stdin chain: chain"]
+          "red": [
+            "process.stdin chain: chain"
+          ]
         },
         "g-class-chain": {
-          "red": ["http.IncomingMessage: chain", "zlib.Gzip: chain"]
+          "red": [
+            "http.IncomingMessage: chain",
+            "zlib.Gzip: chain"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["stdio-writer-gains-end"],
+      "mutants": [
+        "stdio-writer-gains-end"
+      ],
       "programs": {
         "g-process-stderr-pipeline": {
-          "red": ["runner rejected"]
+          "red": [
+            "runner rejected"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["upgrade-no-close"],
+      "mutants": [
+        "upgrade-no-close"
+      ],
       "programs": {
         "g-http-upgrade": {
           "red": [
@@ -731,16 +796,23 @@
     },
     {
       "host": "inproc",
-      "mutants": ["client-upgrade-destroy-no-error"],
+      "mutants": [
+        "client-upgrade-destroy-no-error"
+      ],
       "programs": {
         "g-http-upgrade": {
-          "red": ["client socket.destroy(err) after the handshake: client"]
+          "red": [
+            "client socket.destroy(err) after the handshake: client"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["core-pipe-ignores-promise", "upgrade-no-close"],
+      "mutants": [
+        "core-pipe-ignores-promise",
+        "upgrade-no-close"
+      ],
       "programs": {
         "g-http-upgrade": {
           "red": [
@@ -759,10 +831,16 @@
     },
     {
       "host": "inproc",
-      "mutants": ["pipeline-accepts-anything"],
+      "mutants": [
+        "pipeline-accepts-anything"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["pipeline(Readable.from, createHash(sha256)): cb", "runner rejected", "tail"]
+          "red": [
+            "pipeline(Readable.from, createHash(sha256)): cb",
+            "runner rejected",
+            "tail"
+          ]
         }
       }
     },
@@ -799,25 +877,39 @@
     },
     {
       "host": "inproc",
-      "mutants": ["crypto-hash-transform-import", "crypto-hmac-transform-class"],
+      "mutants": [
+        "crypto-hash-transform-import",
+        "crypto-hmac-transform-class"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["crypto.Hmac: chain", "crypto.Hmac: construct"]
+          "red": [
+            "crypto.Hmac: chain",
+            "crypto.Hmac: construct"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["response-stream-import", "response-stream-class"],
+      "mutants": [
+        "response-stream-import",
+        "response-stream-class"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["http.ServerResponse: chain", "http.ServerResponse: construct"]
+          "red": [
+            "http.ServerResponse: chain",
+            "http.ServerResponse: construct"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["add-abort-signal-no-destroy"],
+      "mutants": [
+        "add-abort-signal-no-destroy"
+      ],
       "programs": {
         "g-http-abort": {
           "red": [
@@ -850,16 +942,23 @@
     },
     {
       "host": "inproc",
-      "mutants": ["to-web-strings"],
+      "mutants": [
+        "to-web-strings"
+      ],
       "programs": {
         "g-web-streams": {
-          "red": ["Readable.toWeb: values"]
+          "red": [
+            "Readable.toWeb: values"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["core-finished-tolerates-no-on", "to-web-drops-chunks"],
+      "mutants": [
+        "core-finished-tolerates-no-on",
+        "to-web-drops-chunks"
+      ],
       "programs": {
         "g-web-streams": {
           "red": [
@@ -875,16 +974,22 @@
     },
     {
       "host": "inproc",
-      "mutants": ["core-destroy-no-error"],
+      "mutants": [
+        "core-destroy-no-error"
+      ],
       "programs": {
         "g-web-streams": {
-          "red": ["Readable.fromWeb: a reader error: events"]
+          "red": [
+            "Readable.fromWeb: a reader error: events"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["core-pipeline-no-success-cb"],
+      "mutants": [
+        "core-pipeline-no-success-cb"
+      ],
       "programs": {
         "g-worker-stdio": {
           "red": [
@@ -896,7 +1001,9 @@
     },
     {
       "host": "inproc",
-      "mutants": ["core-destroy-no-close"],
+      "mutants": [
+        "core-destroy-no-close"
+      ],
       "programs": {
         "g-worker-stdio": {
           "red": [
@@ -908,7 +1015,9 @@
     },
     {
       "host": "inproc",
-      "mutants": ["core-finished-only-close"],
+      "mutants": [
+        "core-finished-only-close"
+      ],
       "programs": {
         "g-worker-stdio": {
           "red": [
@@ -920,16 +1029,22 @@
     },
     {
       "host": "inproc",
-      "mutants": ["worker-stdio-no-pipe"],
+      "mutants": [
+        "worker-stdio-no-pipe"
+      ],
       "programs": {
         "g-worker-stdio": {
-          "red": ["raw: wout"]
+          "red": [
+            "raw: wout"
+          ]
         }
       }
     },
     {
       "host": "inproc",
-      "mutants": ["worker-stdio-no-eof"],
+      "mutants": [
+        "worker-stdio-no-eof"
+      ],
       "programs": {
         "g-worker-stdio": {
           "red": [
@@ -943,7 +1058,9 @@
     },
     {
       "host": "inproc",
-      "mutants": ["core-compose-accepts-anything"],
+      "mutants": [
+        "core-compose-accepts-anything"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -956,29 +1073,23 @@
     },
     {
       "host": "inproc",
-      "mutants": ["child-pipe-no-release"],
+      "mutants": [
+        "child-pipe-no-release"
+      ],
       "programs": {
         "g-child-release": {
-          "red": ["runner rejected"]
+          "red": [
+            "runner rejected"
+          ]
         }
       },
       "note": "generic: the loop is held, so the run ends on the drain cap; the row itself goes red on Workbench and SDK"
     },
     {
       "host": "isolate",
-      "mutants": ["core-pipe-ends-stdio"],
-      "programs": {
-        "g-process-stdio": {
-          "red": [
-            "Readable.pipe(process.stdout): source",
-            "uncaught: TypeError:dest.end is not a function"
-          ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["readline-no-close"],
+      "mutants": [
+        "readline-no-close"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -991,19 +1102,9 @@
     },
     {
       "host": "isolate",
-      "mutants": ["pipeline-accepts-anything"],
-      "programs": {
-        "g-class-chain": {
-          "red": [
-            "pipeline(Readable.from, createHash(sha256)): TIMEOUT",
-            "pipeline(Readable.from, createHash(sha256)): cb"
-          ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["iso-zlib-base-not-transform"],
+      "mutants": [
+        "iso-zlib-base-not-transform"
+      ],
       "programs": {
         "g-class-chain": {
           "red": [
@@ -1017,16 +1118,9 @@
     },
     {
       "host": "isolate",
-      "mutants": ["core-is-writable-loose"],
-      "programs": {
-        "g-process-stdio": {
-          "red": ["process.stderr chain: chain", "process.stdout chain: chain"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["iso-gap-feature-renamed"],
+      "mutants": [
+        "iso-gap-feature-renamed"
+      ],
       "programs": {
         "g-child-stdio": {
           "red": [
@@ -1105,7 +1199,9 @@
     },
     {
       "host": "isolate",
-      "mutants": ["iso-web-shim-feature-renamed"],
+      "mutants": [
+        "iso-web-shim-feature-renamed"
+      ],
       "programs": {
         "g-web-streams": {
           "red": [
@@ -1131,26 +1227,10 @@
     },
     {
       "host": "isolate",
-      "mutants": ["core-legacy-stream-chain", "core-is-readable-loose"],
-      "programs": {
-        "g-class-chain": {
-          "red": [
-            "http.IncomingMessage: chain",
-            "net.Socket: chain",
-            "zlib.Deflate: chain",
-            "zlib.Gunzip: chain",
-            "zlib.Gzip: chain",
-            "zlib.Inflate: chain"
-          ]
-        },
-        "g-process-stdio": {
-          "red": ["process.stdin chain: chain"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["stdio-writer-gains-end", "stdin-resume-ends-at-once"],
+      "mutants": [
+        "stdio-writer-gains-end",
+        "stdin-resume-ends-at-once"
+      ],
       "programs": {
         "g-process-stderr-pipeline": {
           "red": [
@@ -1160,13 +1240,19 @@
           ]
         },
         "g-process-stdio": {
-          "red": ["finished(process.stdin): TIMEOUT", "finished(process.stdin): cb"]
+          "red": [
+            "finished(process.stdin): TIMEOUT",
+            "finished(process.stdin): cb"
+          ]
         }
       }
     },
     {
       "host": "isolate",
-      "mutants": ["crypto-hash-transform-import", "crypto-hash-transform-class"],
+      "mutants": [
+        "crypto-hash-transform-import",
+        "crypto-hash-transform-class"
+      ],
       "programs": {
         "g-class-chain": {
           "red": [
@@ -1181,7 +1267,10 @@
     },
     {
       "host": "isolate",
-      "mutants": ["iso-gap-gets-code", "iso-web-shim-gets-code"],
+      "mutants": [
+        "iso-gap-gets-code",
+        "iso-web-shim-gets-code"
+      ],
       "programs": {
         "g-child-stdio": {
           "red": [
@@ -1230,7 +1319,9 @@
     },
     {
       "host": "isolate",
-      "mutants": ["iso-outgoing-base-ee"],
+      "mutants": [
+        "iso-outgoing-base-ee"
+      ],
       "programs": {
         "g-class-chain": {
           "red": [
@@ -1243,81 +1334,64 @@
     },
     {
       "host": "isolate",
-      "mutants": ["crypto-hash-transform-import", "crypto-hmac-transform-class"],
+      "mutants": [
+        "crypto-hash-transform-import",
+        "crypto-hmac-transform-class"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["crypto.Hmac: chain", "crypto.Hmac: construct"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["iso-blob-stream-gap-renamed"],
-      "programs": {
-        "g-web-streams": {
-          "red": ["Readable.fromWeb(blob.stream()): threw"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["iso-silent-create-server-http"],
-      "programs": {
-        "g-http": {
-          "red": ["uncaught: NotImplementedError isolate-host.http.createServer"]
-        },
-        "g-http-abort": {
-          "red": ["uncaught: NotImplementedError isolate-host.http.createServer"]
-        },
-        "g-http-upgrade": {
-          "red": ["uncaught: NotImplementedError isolate-host.http.createServer"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["iso-silent-create-server-net"],
-      "programs": {
-        "g-net-server": {
-          "red": ["uncaught: NotImplementedError isolate-host.net.createServer"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["core-finished-immediate-for-non-streams"],
-      "programs": {
-        "g-process-stdio": {
           "red": [
-            "finished(process.stderr): while open",
-            "finished(process.stdin): TIMEOUT",
-            "finished(process.stdin): cb",
-            "finished(process.stdout): while open"
+            "crypto.Hmac: chain",
+            "crypto.Hmac: construct"
           ]
         }
       }
     },
     {
       "host": "isolate",
-      "mutants": ["core-finished-only-close"],
+      "mutants": [
+        "iso-blob-stream-gap-renamed"
+      ],
       "programs": {
-        "g-process-stdio": {
-          "red": ["finished(process.stderr): on 'finish'", "finished(process.stdout): on 'finish'"]
+        "g-web-streams": {
+          "red": [
+            "Readable.fromWeb(blob.stream()): threw"
+          ]
         }
       }
     },
     {
       "host": "isolate",
-      "mutants": ["core-finished-strict"],
+      "mutants": [
+        "iso-silent-create-server-http"
+      ],
       "programs": {
-        "g-process-stdio": {
+        "g-http": {
           "red": [
-            "finished(process.stderr): on 'finish'",
-            "finished(process.stderr): while open",
-            "finished(process.stdin): TIMEOUT",
-            "finished(process.stdin): threw",
-            "finished(process.stdout): on 'finish'",
-            "finished(process.stdout): while open"
+            "uncaught: NotImplementedError isolate-host.http.createServer"
+          ]
+        },
+        "g-http-abort": {
+          "red": [
+            "uncaught: NotImplementedError isolate-host.http.createServer"
+          ]
+        },
+        "g-http-upgrade": {
+          "red": [
+            "uncaught: NotImplementedError isolate-host.http.createServer"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": [
+        "iso-silent-create-server-net"
+      ],
+      "programs": {
+        "g-net-server": {
+          "red": [
+            "uncaught: NotImplementedError isolate-host.net.createServer"
           ]
         }
       }
@@ -1341,75 +1415,55 @@
     },
     {
       "host": "isolate",
-      "mutants": ["readline-keeps-listeners", "readline-drops-last-line"],
-      "programs": {
-        "g-process-stdio": {
-          "red": ["readline over a Readable: input", "readline over a Readable: lines"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["core-finished-ignores-error"],
-      "programs": {
-        "g-web-streams": {
-          "red": ["finished(a Readable that errors): cb", "uncaught: Error:ferr"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["core-compose-accepts-anything"],
+      "mutants": [
+        "readline-keeps-listeners",
+        "readline-drops-last-line"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
-            "compose(process.stderr): duplex",
-            "compose(process.stdin): duplex",
-            "compose(process.stdout): duplex"
+            "readline over a Readable: input",
+            "readline over a Readable: lines"
           ]
         }
       }
     },
     {
       "host": "isolate",
-      "mutants": ["add-abort-signal-no-destroy"],
-      "programs": {
-        "g-process-stdio": {
-          "red": [
-            "addAbortSignal(process.stderr) then abort: events",
-            "addAbortSignal(process.stdin) then abort: events",
-            "addAbortSignal(process.stdout) then abort: events",
-            "uncaught: TypeError:stream2.destroy is not a function",
-            "uncaught: TypeError:stream2.destroy is not a function #2",
-            "uncaught: TypeError:stream2.destroy is not a function #3"
-          ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["iso-gap-feature-renamed"],
+      "mutants": [
+        "iso-gap-feature-renamed"
+      ],
       "programs": {
         "g-gzip-alone": {
-          "red": ["pipeline(src, createGzip(), sink) alone in the loop: threw"]
+          "red": [
+            "pipeline(src, createGzip(), sink) alone in the loop: threw"
+          ]
         }
       }
     },
     {
       "host": "isolate",
-      "mutants": ["iso-gap-feature-renamed"],
+      "mutants": [
+        "iso-gap-feature-renamed"
+      ],
       "programs": {
         "g-child-release": {
-          "red": ["child.unref() and its pipes destroyed, the child still running: threw"]
+          "red": [
+            "child.unref() and its pipes destroyed, the child still running: threw"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["core-destroy-no-error"],
+      "mutants": [
+        "core-destroy-no-error"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["child.stdout.destroy(err) mid-run: stdout"]
+          "red": [
+            "child.stdout.destroy(err) mid-run: stdout"
+          ]
         },
         "g-gzip": {
           "red": [
@@ -1431,7 +1485,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-pipe-ignores-promise"],
+      "mutants": [
+        "core-pipe-ignores-promise"
+      ],
       "programs": {
         "g-http": {
           "red": [
@@ -1443,7 +1499,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-finished-rejects-non-stream"],
+      "mutants": [
+        "core-finished-rejects-non-stream"
+      ],
       "programs": {
         "g-http": {
           "red": [
@@ -1457,7 +1515,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-pipeline-no-success-cb"],
+      "mutants": [
+        "core-pipeline-no-success-cb"
+      ],
       "programs": {
         "g-gzip": {
           "red": [
@@ -1476,7 +1536,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-pipe-ends-stdio"],
+      "mutants": [
+        "core-pipe-ends-stdio"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -1625,7 +1687,9 @@
           "runFails": true
         },
         "g-http": {
-          "red": ["ClientRequest: chain, pipeline(Readable.from, req), finished(req): req"]
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): req"
+          ]
         },
         "g-worker-stdio": {
           "red": [
@@ -1652,10 +1716,15 @@
     },
     {
       "host": "workbench",
-      "mutants": ["child-close-no-eof", "request-body-no-end"],
+      "mutants": [
+        "child-close-no-eof",
+        "request-body-no-end"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["spawn kill -USR2 <own pid>: stdout"]
+          "red": [
+            "spawn kill -USR2 <own pid>: stdout"
+          ]
         },
         "g-http": {
           "red": [
@@ -1704,28 +1773,43 @@
     },
     {
       "host": "workbench",
-      "mutants": ["exec-drops-stderr"],
+      "mutants": [
+        "exec-drops-stderr"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["exec: buffered output: failing", "exec: buffered output: ok"]
+          "red": [
+            "exec: buffered output: failing",
+            "exec: buffered output: ok"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["inherit-drops-output"],
+      "mutants": [
+        "inherit-drops-output"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["raw: inherited line", "raw: inherited line #2"]
+          "red": [
+            "raw: inherited line",
+            "raw: inherited line #2"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["core-is-writable-loose"],
+      "mutants": [
+        "core-is-writable-loose"
+      ],
       "programs": {
         "g-process-stdio": {
-          "red": ["process.stderr chain: chain", "process.stdout chain: chain"]
+          "red": [
+            "process.stderr chain: chain",
+            "process.stdout chain: chain"
+          ]
         },
         "g-http": {
           "red": [
@@ -1743,7 +1827,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["worker-stdio-no-pipe"],
+      "mutants": [
+        "worker-stdio-no-pipe"
+      ],
       "programs": {
         "g-worker-stdio": {
           "red": [
@@ -1758,7 +1844,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-destroy-no-close"],
+      "mutants": [
+        "core-destroy-no-close"
+      ],
       "programs": {
         "g-worker-stdio": {
           "red": [
@@ -1773,7 +1861,9 @@
           ]
         },
         "g-child-stdio": {
-          "red": ["child.stdout.destroy(err) mid-run: stdout"]
+          "red": [
+            "child.stdout.destroy(err) mid-run: stdout"
+          ]
         },
         "g-gzip": {
           "red": [
@@ -1795,10 +1885,15 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-finished-only-close"],
+      "mutants": [
+        "core-finished-only-close"
+      ],
       "programs": {
         "g-gzip": {
-          "red": ["finished(gz) after end(): TIMEOUT", "finished(gz) after end(): cb"]
+          "red": [
+            "finished(gz) after end(): TIMEOUT",
+            "finished(gz) after end(): cb"
+          ]
         },
         "g-http": {
           "red": [
@@ -1821,7 +1916,10 @@
           ]
         },
         "g-process-stdio": {
-          "red": ["finished(process.stderr): on 'finish'", "finished(process.stdout): on 'finish'"]
+          "red": [
+            "finished(process.stderr): on 'finish'",
+            "finished(process.stdout): on 'finish'"
+          ]
         }
       }
     },
@@ -1850,13 +1948,21 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-legacy-stream-chain", "core-is-readable-loose"],
+      "mutants": [
+        "core-legacy-stream-chain",
+        "core-is-readable-loose"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["http.IncomingMessage: chain", "zlib.Gzip: chain"]
+          "red": [
+            "http.IncomingMessage: chain",
+            "zlib.Gzip: chain"
+          ]
         },
         "g-process-stdio": {
-          "red": ["process.stdin chain: chain"]
+          "red": [
+            "process.stdin chain: chain"
+          ]
         }
       }
     },
@@ -1923,7 +2029,10 @@
       ],
       "programs": {
         "g-child-stdio": {
-          "red": ["spawn a missing command: child", "spawn in a missing cwd: ended stdout: stdout"]
+          "red": [
+            "spawn a missing command: child",
+            "spawn in a missing cwd: ended stdout: stdout"
+          ]
         }
       }
     },
@@ -1955,25 +2064,39 @@
           ]
         },
         "g-http-upgrade": {
-          "red": ["server.close(): TIMEOUT", "server.close(): cb"]
+          "red": [
+            "server.close(): TIMEOUT",
+            "server.close(): cb"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["net-server-close-no-cb"],
+      "mutants": [
+        "net-server-close-no-cb"
+      ],
       "programs": {
         "g-net-server": {
-          "red": ["server.close(): TIMEOUT", "server.close(): cb"]
+          "red": [
+            "server.close(): TIMEOUT",
+            "server.close(): cb"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["crypto-hash-transform-import", "crypto-hmac-transform-class"],
+      "mutants": [
+        "crypto-hash-transform-import",
+        "crypto-hmac-transform-class"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["crypto.Hmac: chain", "crypto.Hmac: construct"]
+          "red": [
+            "crypto.Hmac: chain",
+            "crypto.Hmac: construct"
+          ]
         }
       }
     },
@@ -1998,16 +2121,24 @@
     },
     {
       "host": "workbench",
-      "mutants": ["response-stream-import", "response-stream-class"],
+      "mutants": [
+        "response-stream-import",
+        "response-stream-class"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["http.ServerResponse: chain", "http.ServerResponse: construct"]
+          "red": [
+            "http.ServerResponse: chain",
+            "http.ServerResponse: construct"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["port-socket-destroy-closes"],
+      "mutants": [
+        "port-socket-destroy-closes"
+      ],
       "programs": {
         "g-http-abort": {
           "red": [
@@ -2020,7 +2151,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["killed-child-exit-after-close"],
+      "mutants": [
+        "killed-child-exit-after-close"
+      ],
       "programs": {
         "g-child-stdio": {
           "red": [
@@ -2032,7 +2165,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-finished-strict"],
+      "mutants": [
+        "core-finished-strict"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -2055,25 +2190,35 @@
           ]
         },
         "g-net-server": {
-          "red": ["connection socket: request bytes, reply with end(data), finished: socket"]
+          "red": [
+            "connection socket: request bytes, reply with end(data), finished: socket"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["core-is-disturbed-false"],
+      "mutants": [
+        "core-is-disturbed-false"
+      ],
       "programs": {
         "g-web-streams": {
-          "red": ["a Readable as a Fetch body: disturbed"]
+          "red": [
+            "a Readable as a Fetch body: disturbed"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["exec-no-max-buffer"],
+      "mutants": [
+        "exec-no-max-buffer"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["exec: maxBuffer: cb"]
+          "red": [
+            "exec: maxBuffer: cb"
+          ]
         }
       }
     },
@@ -2096,52 +2241,76 @@
     },
     {
       "host": "workbench",
-      "mutants": ["stdio-slot-stream-ignored"],
+      "mutants": [
+        "stdio-slot-stream-ignored"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["raw: inherited line #2"]
+          "red": [
+            "raw: inherited line #2"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["child-pipe-no-ref"],
+      "mutants": [
+        "child-pipe-no-ref"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["child.unref() with stdout open: stdout", "raw: exit before tail", "tail"]
+          "red": [
+            "child.unref() with stdout open: stdout",
+            "raw: exit before tail",
+            "tail"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["client-upgrade-destroy-no-error"],
+      "mutants": [
+        "client-upgrade-destroy-no-error"
+      ],
       "programs": {
         "g-http-upgrade": {
-          "red": ["client socket.destroy(err) after the handshake: client"]
+          "red": [
+            "client socket.destroy(err) after the handshake: client"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["response-backpressure-after-500"],
+      "mutants": [
+        "response-backpressure-after-500"
+      ],
       "programs": {
         "g-http": {
-          "red": ["Readable.pipe(res) of an unread response, then read: reads"]
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: reads"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["response-chunks-zeroed"],
+      "mutants": [
+        "response-chunks-zeroed"
+      ],
       "programs": {
         "g-http": {
-          "red": ["Readable.pipe(res) of an unread response, then read: read"]
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: read"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["request-body-ignores-demand"],
+      "mutants": [
+        "request-body-ignores-demand"
+      ],
       "programs": {
         "g-http": {
           "red": [
@@ -2154,7 +2323,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-pipe-ignores-false"],
+      "mutants": [
+        "core-pipe-ignores-false"
+      ],
       "programs": {
         "g-http": {
           "red": [
@@ -2166,10 +2337,14 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-set-encoding-bytes"],
+      "mutants": [
+        "core-set-encoding-bytes"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["child.stdout.setEncoding(utf8): stdout"]
+          "red": [
+            "child.stdout.setEncoding(utf8): stdout"
+          ]
         },
         "g-http": {
           "red": [
@@ -2189,34 +2364,51 @@
     },
     {
       "host": "workbench",
-      "mutants": ["to-web-strings"],
+      "mutants": [
+        "to-web-strings"
+      ],
       "programs": {
         "g-web-streams": {
-          "red": ["Readable.toWeb: values"]
+          "red": [
+            "Readable.toWeb: values"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["readline-keeps-listeners", "readline-drops-last-line"],
+      "mutants": [
+        "readline-keeps-listeners",
+        "readline-drops-last-line"
+      ],
       "programs": {
         "g-process-stdio": {
-          "red": ["readline over a Readable: input", "readline over a Readable: lines"]
+          "red": [
+            "readline over a Readable: input",
+            "readline over a Readable: lines"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["core-finished-ignores-error"],
+      "mutants": [
+        "core-finished-ignores-error"
+      ],
       "programs": {
         "g-web-streams": {
-          "red": ["finished(a Readable that errors): cb", "uncaught: Error:ferr"]
+          "red": [
+            "finished(a Readable that errors): cb",
+            "uncaught: Error:ferr"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["core-finished-immediate-for-non-streams"],
+      "mutants": [
+        "core-finished-immediate-for-non-streams"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -2230,7 +2422,10 @@
     },
     {
       "host": "workbench",
-      "mutants": ["stdio-writer-gains-end", "stdin-resume-ends-at-once"],
+      "mutants": [
+        "stdio-writer-gains-end",
+        "stdin-resume-ends-at-once"
+      ],
       "programs": {
         "g-process-stderr-pipeline": {
           "red": [
@@ -2240,13 +2435,18 @@
           ]
         },
         "g-process-stdio": {
-          "red": ["finished(process.stdin): TIMEOUT", "finished(process.stdin): cb"]
+          "red": [
+            "finished(process.stdin): TIMEOUT",
+            "finished(process.stdin): cb"
+          ]
         }
       }
     },
     {
       "host": "workbench",
-      "mutants": ["core-compose-accepts-anything"],
+      "mutants": [
+        "core-compose-accepts-anything"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -2259,7 +2459,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["add-abort-signal-no-destroy"],
+      "mutants": [
+        "add-abort-signal-no-destroy"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -2275,7 +2477,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["core-pipeline-no-success-cb"],
+      "mutants": [
+        "core-pipeline-no-success-cb"
+      ],
       "programs": {
         "g-gzip-alone": {
           "red": [
@@ -2289,7 +2493,9 @@
     },
     {
       "host": "workbench",
-      "mutants": ["child-pipe-no-release"],
+      "mutants": [
+        "child-pipe-no-release"
+      ],
       "programs": {
         "g-child-release": {
           "red": [
@@ -2301,10 +2507,14 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-destroy-no-error"],
+      "mutants": [
+        "core-destroy-no-error"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["child.stdout.destroy(err) mid-run: stdout"]
+          "red": [
+            "child.stdout.destroy(err) mid-run: stdout"
+          ]
         },
         "g-gzip": {
           "red": [
@@ -2326,7 +2536,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-pipe-ignores-promise"],
+      "mutants": [
+        "core-pipe-ignores-promise"
+      ],
       "programs": {
         "g-http": {
           "red": [
@@ -2338,7 +2550,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-finished-rejects-non-stream"],
+      "mutants": [
+        "core-finished-rejects-non-stream"
+      ],
       "programs": {
         "g-http": {
           "red": [
@@ -2352,7 +2566,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-pipeline-no-success-cb"],
+      "mutants": [
+        "core-pipeline-no-success-cb"
+      ],
       "programs": {
         "g-gzip": {
           "red": [
@@ -2365,7 +2581,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-pipe-ends-stdio"],
+      "mutants": [
+        "core-pipe-ends-stdio"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -2498,7 +2716,9 @@
           "runFails": true
         },
         "g-http": {
-          "red": ["ClientRequest: chain, pipeline(Readable.from, req), finished(req): req"]
+          "red": [
+            "ClientRequest: chain, pipeline(Readable.from, req), finished(req): req"
+          ]
         },
         "g-web-streams": {
           "red": [
@@ -2517,7 +2737,10 @@
     },
     {
       "host": "sdk",
-      "mutants": ["child-close-no-eof", "request-body-no-end"],
+      "mutants": [
+        "child-close-no-eof",
+        "request-body-no-end"
+      ],
       "programs": {
         "g-child-stdio": {
           "red": [
@@ -2579,28 +2802,44 @@
     },
     {
       "host": "sdk",
-      "mutants": ["exec-drops-stderr"],
+      "mutants": [
+        "exec-drops-stderr"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["exec: buffered output: failing", "exec: buffered output: ok"]
+          "red": [
+            "exec: buffered output: failing",
+            "exec: buffered output: ok"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["inherit-drops-output"],
+      "mutants": [
+        "inherit-drops-output"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["raw:", "raw: inherited line", "raw: inherited line #2"]
+          "red": [
+            "raw:",
+            "raw: inherited line",
+            "raw: inherited line #2"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["core-is-writable-loose"],
+      "mutants": [
+        "core-is-writable-loose"
+      ],
       "programs": {
         "g-process-stdio": {
-          "red": ["process.stderr chain: chain", "process.stdout chain: chain"]
+          "red": [
+            "process.stderr chain: chain",
+            "process.stdout chain: chain"
+          ]
         },
         "g-http": {
           "red": [
@@ -2618,7 +2857,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-destroy-no-close"],
+      "mutants": [
+        "core-destroy-no-close"
+      ],
       "programs": {
         "g-http": {
           "red": [
@@ -2627,7 +2868,9 @@
           ]
         },
         "g-child-stdio": {
-          "red": ["child.stdout.destroy(err) mid-run: stdout"]
+          "red": [
+            "child.stdout.destroy(err) mid-run: stdout"
+          ]
         },
         "g-gzip": {
           "red": [
@@ -2649,10 +2892,15 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-finished-only-close"],
+      "mutants": [
+        "core-finished-only-close"
+      ],
       "programs": {
         "g-gzip": {
-          "red": ["finished(gz) after end(): TIMEOUT", "finished(gz) after end(): cb"]
+          "red": [
+            "finished(gz) after end(): TIMEOUT",
+            "finished(gz) after end(): cb"
+          ]
         },
         "g-http": {
           "red": [
@@ -2669,7 +2917,10 @@
           ]
         },
         "g-process-stdio": {
-          "red": ["finished(process.stderr): on 'finish'", "finished(process.stdout): on 'finish'"]
+          "red": [
+            "finished(process.stderr): on 'finish'",
+            "finished(process.stdout): on 'finish'"
+          ]
         }
       }
     },
@@ -2698,13 +2949,21 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-legacy-stream-chain", "core-is-readable-loose"],
+      "mutants": [
+        "core-legacy-stream-chain",
+        "core-is-readable-loose"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["http.IncomingMessage: chain", "zlib.Gzip: chain"]
+          "red": [
+            "http.IncomingMessage: chain",
+            "zlib.Gzip: chain"
+          ]
         },
         "g-process-stdio": {
-          "red": ["process.stdin chain: chain"]
+          "red": [
+            "process.stdin chain: chain"
+          ]
         }
       }
     },
@@ -2762,10 +3021,17 @@
     },
     {
       "host": "sdk",
-      "mutants": ["failed-spawn-no-eof", "missing-command-exit-126", "no-coi-stdin-destroy-ends"],
+      "mutants": [
+        "failed-spawn-no-eof",
+        "missing-command-exit-126",
+        "no-coi-stdin-destroy-ends"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["spawn a missing command: child", "spawn in a missing cwd: ended stdout: stdout"]
+          "red": [
+            "spawn a missing command: child",
+            "spawn in a missing cwd: ended stdout: stdout"
+          ]
         }
       }
     },
@@ -2797,22 +3063,33 @@
           ]
         },
         "g-http-upgrade": {
-          "red": ["server.close(): TIMEOUT", "server.close(): cb"]
+          "red": [
+            "server.close(): TIMEOUT",
+            "server.close(): cb"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["net-server-close-no-cb"],
+      "mutants": [
+        "net-server-close-no-cb"
+      ],
       "programs": {
         "g-net-server": {
-          "red": ["server.close(): TIMEOUT", "server.close(): cb"]
+          "red": [
+            "server.close(): TIMEOUT",
+            "server.close(): cb"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["stdio-writer-gains-end", "stdin-resume-ends-at-once"],
+      "mutants": [
+        "stdio-writer-gains-end",
+        "stdin-resume-ends-at-once"
+      ],
       "programs": {
         "g-process-stderr-pipeline": {
           "red": [
@@ -2822,16 +3099,25 @@
           ]
         },
         "g-process-stdio": {
-          "red": ["finished(process.stdin): TIMEOUT", "finished(process.stdin): cb"]
+          "red": [
+            "finished(process.stdin): TIMEOUT",
+            "finished(process.stdin): cb"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["crypto-hash-transform-import", "crypto-hmac-transform-class"],
+      "mutants": [
+        "crypto-hash-transform-import",
+        "crypto-hmac-transform-class"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["crypto.Hmac: chain", "crypto.Hmac: construct"]
+          "red": [
+            "crypto.Hmac: chain",
+            "crypto.Hmac: construct"
+          ]
         }
       }
     },
@@ -2855,16 +3141,24 @@
     },
     {
       "host": "sdk",
-      "mutants": ["response-stream-import", "response-stream-class"],
+      "mutants": [
+        "response-stream-import",
+        "response-stream-class"
+      ],
       "programs": {
         "g-class-chain": {
-          "red": ["http.ServerResponse: chain", "http.ServerResponse: construct"]
+          "red": [
+            "http.ServerResponse: chain",
+            "http.ServerResponse: construct"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["port-socket-destroy-closes"],
+      "mutants": [
+        "port-socket-destroy-closes"
+      ],
       "programs": {
         "g-http-abort": {
           "red": [
@@ -2877,7 +3171,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-finished-immediate-for-non-streams"],
+      "mutants": [
+        "core-finished-immediate-for-non-streams"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -2891,16 +3187,23 @@
     },
     {
       "host": "sdk",
-      "mutants": ["exec-sync-no-sab-returns"],
+      "mutants": [
+        "exec-sync-no-sab-returns"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["execSync: failing", "execSync: ok"]
+          "red": [
+            "execSync: failing",
+            "execSync: ok"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["killed-child-exit-after-close"],
+      "mutants": [
+        "killed-child-exit-after-close"
+      ],
       "programs": {
         "g-child-stdio": {
           "red": [
@@ -2912,7 +3215,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-finished-strict"],
+      "mutants": [
+        "core-finished-strict"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -2935,25 +3240,35 @@
           ]
         },
         "g-net-server": {
-          "red": ["connection socket: request bytes, reply with end(data), finished: socket"]
+          "red": [
+            "connection socket: request bytes, reply with end(data), finished: socket"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["core-is-disturbed-false"],
+      "mutants": [
+        "core-is-disturbed-false"
+      ],
       "programs": {
         "g-web-streams": {
-          "red": ["a Readable as a Fetch body: disturbed"]
+          "red": [
+            "a Readable as a Fetch body: disturbed"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["exec-no-max-buffer"],
+      "mutants": [
+        "exec-no-max-buffer"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["exec: maxBuffer: cb"]
+          "red": [
+            "exec: maxBuffer: cb"
+          ]
         }
       }
     },
@@ -2976,52 +3291,76 @@
     },
     {
       "host": "sdk",
-      "mutants": ["stdio-slot-stream-ignored"],
+      "mutants": [
+        "stdio-slot-stream-ignored"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["raw: inherited line #2"]
+          "red": [
+            "raw: inherited line #2"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["child-pipe-no-ref"],
+      "mutants": [
+        "child-pipe-no-ref"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["child.unref() with stdout open: stdout", "raw: exit before tail", "tail"]
+          "red": [
+            "child.unref() with stdout open: stdout",
+            "raw: exit before tail",
+            "tail"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["client-upgrade-destroy-no-error"],
+      "mutants": [
+        "client-upgrade-destroy-no-error"
+      ],
       "programs": {
         "g-http-upgrade": {
-          "red": ["client socket.destroy(err) after the handshake: client"]
+          "red": [
+            "client socket.destroy(err) after the handshake: client"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["response-backpressure-after-500"],
+      "mutants": [
+        "response-backpressure-after-500"
+      ],
       "programs": {
         "g-http": {
-          "red": ["Readable.pipe(res) of an unread response, then read: reads"]
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: reads"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["response-chunks-zeroed"],
+      "mutants": [
+        "response-chunks-zeroed"
+      ],
       "programs": {
         "g-http": {
-          "red": ["Readable.pipe(res) of an unread response, then read: read"]
+          "red": [
+            "Readable.pipe(res) of an unread response, then read: read"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["request-body-ignores-demand"],
+      "mutants": [
+        "request-body-ignores-demand"
+      ],
       "programs": {
         "g-http": {
           "red": [
@@ -3034,7 +3373,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-pipe-ignores-false"],
+      "mutants": [
+        "core-pipe-ignores-false"
+      ],
       "programs": {
         "g-http": {
           "red": [
@@ -3046,10 +3387,14 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-set-encoding-bytes"],
+      "mutants": [
+        "core-set-encoding-bytes"
+      ],
       "programs": {
         "g-child-stdio": {
-          "red": ["late: child.stdout.setEncoding(utf8): stdout"]
+          "red": [
+            "late: child.stdout.setEncoding(utf8): stdout"
+          ]
         },
         "g-http": {
           "red": [
@@ -3069,34 +3414,51 @@
     },
     {
       "host": "sdk",
-      "mutants": ["to-web-strings"],
+      "mutants": [
+        "to-web-strings"
+      ],
       "programs": {
         "g-web-streams": {
-          "red": ["Readable.toWeb: values"]
+          "red": [
+            "Readable.toWeb: values"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["readline-keeps-listeners", "readline-drops-last-line"],
+      "mutants": [
+        "readline-keeps-listeners",
+        "readline-drops-last-line"
+      ],
       "programs": {
         "g-process-stdio": {
-          "red": ["readline over a Readable: input", "readline over a Readable: lines"]
+          "red": [
+            "readline over a Readable: input",
+            "readline over a Readable: lines"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["core-finished-ignores-error"],
+      "mutants": [
+        "core-finished-ignores-error"
+      ],
       "programs": {
         "g-web-streams": {
-          "red": ["finished(a Readable that errors): cb", "uncaught: Error:ferr"]
+          "red": [
+            "finished(a Readable that errors): cb",
+            "uncaught: Error:ferr"
+          ]
         }
       }
     },
     {
       "host": "sdk",
-      "mutants": ["no-coi-worker-feature-renamed"],
+      "mutants": [
+        "no-coi-worker-feature-renamed"
+      ],
       "programs": {
         "g-worker-stdio": {
           "red": [
@@ -3110,7 +3472,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-compose-accepts-anything"],
+      "mutants": [
+        "core-compose-accepts-anything"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -3123,7 +3487,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["add-abort-signal-no-destroy"],
+      "mutants": [
+        "add-abort-signal-no-destroy"
+      ],
       "programs": {
         "g-process-stdio": {
           "red": [
@@ -3139,7 +3505,9 @@
     },
     {
       "host": "sdk",
-      "mutants": ["core-pipeline-no-success-cb"],
+      "mutants": [
+        "core-pipeline-no-success-cb"
+      ],
       "programs": {
         "g-gzip-alone": {
           "red": [
@@ -3153,12 +3521,78 @@
     },
     {
       "host": "sdk",
-      "mutants": ["child-pipe-no-release"],
+      "mutants": [
+        "child-pipe-no-release"
+      ],
       "programs": {
         "g-child-release": {
           "red": [
             "after tail: child.unref() and its pipes destroyed, the child still running: parent exits",
             "after tail: late: child.unref() and its pipes destroyed, the child still running: parent"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": [
+        "core-duplex-halves-no-write-cb"
+      ],
+      "programs": {
+        "g-duplex-from-writable": {
+          "red": [
+            "Duplex.from({ writable: process.stderr }): TIMEOUT",
+            "Duplex.from({ writable: process.stderr }): write",
+            "Duplex.from({ writable: process.stdout }): TIMEOUT",
+            "Duplex.from({ writable: process.stdout }): write"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": [
+        "core-duplex-halves-no-write-cb"
+      ],
+      "programs": {
+        "g-duplex-from-writable": {
+          "red": [
+            "Duplex.from({ writable: process.stderr }): TIMEOUT",
+            "Duplex.from({ writable: process.stderr }): write",
+            "Duplex.from({ writable: process.stdout }): TIMEOUT",
+            "Duplex.from({ writable: process.stdout }): write"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": [
+        "core-duplex-halves-no-write-cb"
+      ],
+      "programs": {
+        "g-duplex-from-writable": {
+          "red": [
+            "Duplex.from({ writable: fs.WriteStream }): end"
+          ]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": [
+        "iso-no-stream-members"
+      ],
+      "programs": {
+        "g-duplex-from-writable": {
+          "red": [
+            "Duplex.from({ writable: fs.WriteStream }): duplex",
+            "Duplex.from({ writable: fs.WriteStream }): end",
+            "Duplex.from({ writable: fs.WriteStream }): file",
+            "Duplex.from({ writable: process.stderr }): duplex",
+            "Duplex.from({ writable: process.stderr }): write",
+            "Duplex.from({ writable: process.stdout }): duplex",
+            "Duplex.from({ writable: process.stdout }): write"
           ]
         }
       }

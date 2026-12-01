@@ -88,6 +88,13 @@ export const CONSUMER_NODE: Readonly<Record<string, NodeOutcome>> = {
     stderr: 'to stderr\n',
     output: null,
   },
+  'g-duplex-from-writable': {
+    exitCode: 0,
+    stdout:
+      'stdout through a Duplex\nDuplex.from({ writable: process.stdout }): duplex => writable=true\nDuplex.from({ writable: process.stdout }): write => cb args=1 null\nDuplex.from({ writable: process.stderr }): duplex => writable=true\nDuplex.from({ writable: process.stderr }): write => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): duplex => writable=true\nDuplex.from({ writable: fs.WriteStream }): end => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): file => "pair"\ntail => done\n',
+    stderr: 'stderr through a Duplex\n',
+    output: 'pair.txt sha256 47d8bd46877831ccd61c1cfac962cd4143bc818c7d5fd0989de4f061ce60351e\n',
+  },
   'g-class-chain': {
     exitCode: 0,
     stdout:
@@ -1778,6 +1785,31 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'pipeline(src, process.stderr): uncaught': 'runtime-js/process-stdio-writable-end-surface',
         'uncaught: TypeError:dst.end is not a function':
           'runtime-js/process-stdio-writable-end-surface',
+      },
+    },
+    'g-duplex-from-writable': {
+      outcome: {
+        exitCode: 0,
+        stdout:
+          'stdout through a Duplex\nDuplex.from({ writable: process.stdout }): duplex => writable=true\nDuplex.from({ writable: process.stdout }): write => (none)\nDuplex.from({ writable: process.stdout }): TIMEOUT => 3000 ms, no write cb\nDuplex.from({ writable: process.stderr }): duplex => writable=true\nDuplex.from({ writable: process.stderr }): write => (none)\nDuplex.from({ writable: process.stderr }): TIMEOUT => 3000 ms, no write cb\nDuplex.from({ writable: fs.WriteStream }): duplex => writable=true\nDuplex.from({ writable: fs.WriteStream }): end => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): file => "pair"\ntail => done\n',
+        stderr: 'stderr through a Duplex\n',
+        output:
+          'pair.txt sha256 47d8bd46877831ccd61c1cfac962cd4143bc818c7d5fd0989de4f061ce60351e\n',
+        status: 'exited',
+        worker: 'retained',
+        effects: { applied: 'yes', persistence: 'flushed' },
+        failure: null,
+      },
+      rows: {
+        'Duplex.from({ writable: process.stderr }): TIMEOUT':
+          'runtime-js/process-stdio-writable-end-surface',
+        'Duplex.from({ writable: process.stderr }): write':
+          'runtime-js/process-stdio-writable-end-surface',
+        'Duplex.from({ writable: process.stdout }): TIMEOUT':
+          'runtime-js/process-stdio-writable-end-surface',
+        'Duplex.from({ writable: process.stdout }): write':
+          'runtime-js/process-stdio-writable-end-surface',
+        order: 'follows the owned row keys of this program (rows added, missing or moved)',
       },
     },
     'g-class-chain': {
