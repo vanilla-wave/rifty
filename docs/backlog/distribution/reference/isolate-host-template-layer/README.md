@@ -2,8 +2,8 @@
 
 **Machine:** WSL2, i5-13600KF, 20 threads, 27 GB; Node 24.16.0, isolated-vm 7.0.2. **Artifact:** the four libraries' frozen gzip.
 **Builds:** before = main `851b2c8b8` (PR #504); after = PR #517 at `d99679ad6` (after its review, round 1), `guest.js` 7 575 592 → 7 597 390 B.
-Every run under `/tmp/rifty-heavy.lock`; holds started at load1 ≤ 3 (the runs' own work raises it; 1.92 the hold of `pair-2`, `bound`, `floors`, 1.56 of `retire-cold`, `table`, `retire-count`), except `floor-margin.txt` (5.54, a pass/fail count).
-`floors.txt` and `bound.txt` do not name their build: it is the hold's, `d99679ad6`.
+Every run under `/tmp/rifty-heavy.lock`; holds started at load1 ≤ 3 (the runs' own work raises it; 1.92 the hold of `pair-2` and `d99679ad6/`, 1.56 of `retire-cold`, `table`, `retire-count`, 1.99 of `pair-3`, `bound`, `floors`), except `floor-margin.txt` (5.54, a pass/fail count).
+At `2215a34c1` (round 2 of the review, 7 598 363 B; `runs/pair-3.jsonl`, 47 of 48 kept, load1 1.3–3.1): empty 1 328 → 96, pdf 1 716 → 425, xlsx 2 083 → 827, pdf×8 4 759 → 729 ms, same direction and size.
 `runs/dab5881b3/` and `runs/pair-1.jsonl`: the same on the PR before its review; `pair-1`: empty 1 340 → 96, pdf 1 694 → 419, xlsx 2 002 → 816, pdf×8 4 947 → 852 ms.
 `runs/dab5881b3/retire-concurrent-table.txt` opens with a `bound.mjs` attempt that did not end in its 120 s (its marks over 8 sandboxes; the script now uses one): not counted.
 
@@ -55,11 +55,14 @@ No per-phase probe was run on this branch: which term is off by how much is not 
 (0.38 into `pdf-lib`, `bound.mjs`), `list` 0.02; docx / pptx warm 366 / 364; least `memoryLimitMb` 96 / 108 / 104 / 104 / 108 (empty / docx / pdf / pptx / xlsx; one bisection, 4 MiB steps; not a reliable floor);
 at the default 0 of 500 runs lost (100 each, `runs/repeat.txt`).
 
-**The floors** (`floors.mjs`, 100 runs each): before (`runs/dab5881b3/floors.txt`, one hold with that build) `runCode` 8 0, 9 100, 10 100; `exec` 10 0, 11 100, 12 100, 13 100. Now (`runs/floors.txt`)
+**The floors** (`floors.mjs`, 100 runs each): before (`runs/dab5881b3/floors.txt`, one hold with that build) `runCode` 8 0, 9 100, 10 100; `exec` 10 0, 11 100, 12 100, 13 100. Now (`runs/floors.txt`, `2215a34c1`)
 `runCode` 8 0, 9 **0**, 10 100; `exec` 10 0, 11 **0**, 12 100, 13 100; on two CPUs `runCode` 9 0, 10 100, `exec` 11 0, 12 100, 13 100. 22 KB of guest source: `main`'s own
 margin at 9 was 8–16 KiB of text (`runs/floor-margin.txt`: +8 KiB of comment 20/20, +16 and +22 0/20). `exec` 11 → 12 is not text (main + 22 KiB of comment:
 `exec` 11 20/20): cause not established (the names' step of `perf/isolate-guest-bundle-minify-whitespace` not separated).
 
-**The bound** (`bound.mjs`, `runs/bound.txt`): a whole walk 789 directories, 8 748 entries, 37 ms, idle 3 731 KiB (248 after a run boundary); a file
-written into each of 789 directories 4.3 s (0.8 ms each in the first hundred, 9.9 in the last: each host write counts the whole state); after it a host write 12–13 ms, an empty
-`exec` 288–320 ms (101 untouched), +3 342 KiB. Before the review: 54 ms, 4 786 KiB, 14.8 s, 39 ms, 351–360 ms.
+**The bound** (`bound.mjs`, `runs/bound.txt`, at `2215a34c1`): a whole walk 789 directories, 8 748 entries, 43 ms, idle 3 733 KiB (249 after a run boundary); a file
+written into each of 789 directories 2.3 s (0.4 ms each in the first hundred, 5.0 in the last: each host write counts the whole state); after it a host write 7.6–7.8 ms, an empty
+`exec` 236–247 ms (100 untouched), +3 356 KiB. The review on `eac912cd9`: walk 37 and 43 ms, 3.7 MiB, 3.72 and 3.75 s, a host write ~10 ms, `exec` after it 252–266 ms; here on `d99679ad6`
+(`runs/d99679ad6/bound.txt`) 37 ms, 4.3 s, 12–13 ms, 288–320 ms; on `dab5881b3`, before the first review, 54 ms, 4 786 KiB, 14.8 s, 39 ms, 351–360 ms.
+
+**A capture over the cap** of a tree of 12 000 levels (one process, `dist/codec.js`, not kept): `writeLayeredState` 1–3 ms against `snapshotFs` of the same tree without a template 93–104 (it stops at the cap as it walks).

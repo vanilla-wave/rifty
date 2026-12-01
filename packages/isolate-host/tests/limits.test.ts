@@ -97,7 +97,7 @@ describe('runCode limits (I4)', () => {
   // change the README with it. The exec limit keeps a MiB off its edge, which is not static (on
   // `main` 4f5ef7884 11 was refused in 3 of 260 runs on two CPUs; now 11 0/100 and 12 100/100 there).
   // Runs that passed, 2026-12-01, linux-x64, 100 each, one hold; before = `main` 851b2c8b8 (guest.js
-  // 7 575 592 B, 8–16 KiB of text under its edge at 9), now = the template layer (7 597 390 B):
+  // 7 575 592 B, 8–16 KiB of text under its edge at 9), now = the template layer (7 598 363 B):
   //   runCode  before 8: 0  9: 100  10: 100            now 8: 0  9: 0  10: 100
   //   exec     before 10: 0 11: 100 12: 100 13: 100    now 10: 0 11: 0 12: 100 13: 100
   it('the rifty runtime and console.log fit in memoryLimitMb 10; a sandbox exec of it in 13', async () => {

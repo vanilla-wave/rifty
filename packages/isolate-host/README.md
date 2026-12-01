@@ -346,11 +346,13 @@ await sandbox.destroy();
   each distinct artifact holds ~1× its encoded state). A broken, truncated or unsupported artifact
   rejects `ERR_ISOLATE_HOST_TEMPLATE_ARTIFACT` (the reason in its message), an identity never
   registered `ERR_ISOLATE_HOST_TEMPLATE_UNKNOWN` — before any sandbox exists.
-- **Limits.** `maxFsBytes` (default 64 MiB) bounds the sandbox's own files as without a template: the
-  template's budget is added on top of it, and its entries count in it where they are, as your own would —
-  so the default holds, the refusals name your number, and removing or replacing template files frees
-  their room (after `remove('/node_modules')` ~150 MiB of your own files fit under 64). What an untouched
-  entry counts is not carried: a run's state holds your files and a row per untouched entry of the directories
+- **Limits.** Nothing changed for you with the layer: `maxFsBytes` (default 64 MiB) bounds the
+  sandbox's own files as without a template — the template's budget is added on top of it, the default
+  holds, the refusals name your number — and a call is accepted or refused exactly where a sandbox holding
+  the same files is (`template-generated.test.ts`). So removing or replacing template files frees
+  their room, as before: at `maxFsBytes` 16 MiB over a 20 MiB template 15 files of 1 MiB fit, 35 after the
+  template is removed, 20 template files replaced 1:1 fit, and a run that removes it and writes 30 MiB is kept (measured the same on both builds by the
+  review of PR #517). What is carried is less: a run's state holds your files and a row per untouched entry of the directories
   you changed. Each run's isolate holds the template once (its bytes and index)
   beside your files; over a template a run's default `memoryLimitMb` is max(256, 3 × (your
   `maxFsBytes` + the template's budget) + 32 MiB), ≈ 503 MiB for the four libraries at the default —
@@ -393,8 +395,8 @@ A worker keeps its templates: one worker served 120 empty runs in a row, two 120
 (from run 17). At 8 at once (two workers of 4) a worker retires over 256 MiB after 21 of 32
 rounds of four, so one or both workers of a round are new: 513–569 ms on a kept worker, 865–984 on a new; 729 is that mixture (backlog `distribution/isolate-host-worker-retires-after-each-template-run`).
 The bound that stands (ADR-0572): a host op's cost and an idle sandbox's memory grow with the template entries touched since
-the last run and those of every directory you changed. At the worst, all 8 748 entries: a walk 37 ms and 3.6 MiB; a file written into each
-of 789 directories (4.3 s, 10 ms each at the last of them): the next host write ~13 ms, an empty `exec` 288–320 ms (trigger: backlog
+the last run and those of every directory you changed. At the worst, all 8 748 entries: a walk 43 ms and 3.6 MiB; a file written into each
+of 789 directories (2.3 s, 5 ms each at the last of them): the next host write ~8 ms, an empty `exec` 236–247 ms (trigger: backlog
 `distribution/isolate-host-template-layer-touched-entries`).
 
 The numbers before the layer, kept for macOS and arm64, which are not re-measured on it (x64 here is also main `d57f31f18`, whose requests carried the state as base64):
