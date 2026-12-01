@@ -7,9 +7,13 @@
 // guest replaced every global Node's primordials and the bindings capture (each read through a
 // getter that marks it, the value a delegating marker), its statics, prototype and iterator
 // prototypes; the marks compare too. Prints the differences as JSON.
-// usage: node --expose-internals --import tsx bindings-vs-node.mts [--list | --mutant ID]
+// usage: node --expose-internals --import tsx bindings-vs-node.mts [--list | --mutant ID | --collide]
 //   (mutate-bindings.mts: --list prints the mutants this table yields, --mutant runs on one)
+//   --collide: the bindings out of a bundle whose first module declares each of their top-level names,
+//   so the bundler renames every one of them: a binding named by a declaration loses Node's name
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { types } from 'node:util';
@@ -58,9 +62,68 @@ const HOST_INSTALLED = [
 const installed = HOST_INSTALLED.map((n) => [n, getOwnPropertyDescriptor(globalThis, n)] as const);
 for (const [n] of installed) deleteProperty(globalThis, n);
 const bindingsAt = process.argv.indexOf('--bindings');
-const real = await (bindingsAt < 0
-  ? load('packages/io/src/streams/node/bindings.ts')
-  : import(pathToFileURL(process.argv[bindingsAt + 1] as string).href));
+const collide = process.argv.includes('--collide');
+/** See `--collide`; io's other modules stay outside the bundle, the realm's own. */
+async function collidingBundle(): Promise<string> {
+  const requireHere = createRequire(import.meta.url);
+  const esbuild = requireHere('esbuild') as typeof import('esbuild');
+  const acorn = createRequire(join(repo, 'packages/runtime-js/package.json'))('acorn') as {
+    parse(text: string, o: object): { body: { type: string; [k: string]: unknown }[] };
+  };
+  const source = join(repo, 'packages/io/src/streams/node/bindings.ts');
+  const { code } = await esbuild.transform(readFileSync(source, 'utf8'), { loader: 'ts' });
+  const names: string[] = [];
+  const declare = (p: { type: string; [k: string]: unknown }): void => {
+    if (p.type === 'Identifier') names.push(p.name as string);
+    if (p.type === 'ObjectPattern')
+      for (const q of p.properties as { value: typeof p }[]) declare(q.value);
+  };
+  for (const st of acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module' }).body) {
+    const d = (st.declaration ?? st) as typeof st;
+    if (d.type === 'FunctionDeclaration' || d.type === 'ClassDeclaration')
+      declare(d.id as typeof st);
+    if (d.type === 'VariableDeclaration')
+      for (const v of d.declarations as { id: typeof st }[]) declare(v.id);
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'node-streams-collide-'));
+  const first = join(dir, 'first.mjs');
+  writeFileSync(
+    first,
+    `${names.map((n) => `function ${n}() {}`).join('\n')}\nexport const kept = [${names.join()}];\n`,
+  );
+  const out = join(dir, 'bundle.mjs');
+  const built = await esbuild.build({
+    stdin: {
+      contents: `export { kept } from ${JSON.stringify(first)};\nexport * from ${JSON.stringify(source)};`,
+      resolveDir: dir,
+    },
+    bundle: true,
+    format: 'esm',
+    target: 'es2022',
+    write: false,
+    plugins: [
+      {
+        name: 'io-outside',
+        setup: (b) =>
+          b.onResolve({ filter: /^\.\.\/\.\.\// }, ({ path, resolveDir }) => ({
+            path: pathToFileURL(join(resolveDir, path)).href,
+            external: true,
+          })),
+      },
+    ],
+  });
+  const text = (built.outputFiles[0] as { text: string }).text;
+  const unrenamed = names.filter((n) => !new RegExp(`\\b${n}\\d+\\b`).test(text));
+  if (names.length < 30 || unrenamed.length > 0)
+    throw new Error(`--collide: ${names.length} names, not renamed: ${unrenamed.join()}`);
+  writeFileSync(out, text);
+  return out;
+}
+const real = await (collide
+  ? import(pathToFileURL(await collidingBundle()).href)
+  : bindingsAt < 0
+    ? load('packages/io/src/streams/node/bindings.ts')
+    : import(pathToFileURL(process.argv[bindingsAt + 1] as string).href));
 for (const [n, d] of installed) if (d) defineProperty(globalThis, n, d);
 /** The message `coreBindings()` throws while `name` is absent from the realm (N6, review round 5). */
 const withoutGlobal = (name: string): string => {
@@ -89,9 +152,29 @@ const withoutMember = (id: string, key: string): string => {
     defineProperty(mod, key, d);
   }
 };
-const absentMembers = ['util.inspect', 'util.format', 'util.debuglog', 'util/types.isPromise'].map(
-  (m) => [m, withoutMember(...(m.split('.') as [string, string]))] as const,
-);
+const absentMembers = [
+  'util.inspect',
+  'util.format',
+  'util.debuglog',
+  'util/types.isPromise',
+  'util/types.isNativeError',
+  'buffer.Buffer',
+].map((m) => [m, withoutMember(...(m.split('.') as [string, string]))] as const);
+{
+  // `Buffer[Symbol.species]` deleted is `%TypedArray%`'s: absent here is an own `undefined`.
+  const B = (loadBuiltin('buffer') as Record<string, object>).Buffer as object;
+  const d = getOwnPropertyDescriptor(B, Symbol.species);
+  defineProperty(B, Symbol.species, { value: undefined, configurable: true });
+  let message = 'created';
+  try {
+    real.coreBindings();
+  } catch (e) {
+    message = (e as Error).message;
+  }
+  if (d === undefined) deleteProperty(B, Symbol.species);
+  else defineProperty(B, Symbol.species, d);
+  absentMembers.push(['buffer.Buffer[Symbol.species]', message]);
+}
 const absences = (real.HOST_GLOBALS as readonly string[]).map(
   (n) => [n, withoutGlobal(n)] as const,
 );
@@ -536,7 +619,23 @@ if (mode === '--list') {
   process.stdout.write(JSON.stringify(mutantsOf(entries())));
   process.exit(0);
 }
-let api: Bindings = real.coreBindings();
+/** The realm's bindings; no call after the second one below (it would hide what that one captured). */
+const made: Bindings = real.coreBindings();
+let api = made;
+// Captured once (round 6, N2): a guest's later host globals and members reach no second call, and
+// nothing bound after it (the `host` and `relation` probes below read what these hold now).
+let secondCall = 'the same';
+{
+  const util = loadBuiltin('util') as object;
+  const held: [object, string, PropertyDescriptor][] = [
+    ...(real.HOST_GLOBALS as readonly string[]).map((n) => [globalThis, n] as const),
+    ...['inspect', 'format', 'debuglog'].map((n) => [util, n] as const),
+  ].map(([o, n]) => [o, n, getOwnPropertyDescriptor(o, n) as PropertyDescriptor]);
+  for (const [o, n] of held)
+    defineProperty(o, n, { value: class Replaced {}, configurable: true, writable: true });
+  if (real.coreBindings() !== made) secondCall = 'another object';
+  for (const [o, n, d] of held) defineProperty(o, n, d);
+}
 if (mode === '--mutant') {
   const { applyMutant } = await import('./mutate-bindings.mts');
   api = applyMutant(api, entries(), process.argv[3] ?? '', { loadBuiltin });
@@ -547,7 +646,8 @@ const out: string[] = [];
 const differ = (key: string, field: string, x: string, y: string) => {
   if (x !== y) out.push(`${key} ${field}: rifty ${x} / Node ${y}`);
 };
-for (const [n, message] of [...absences, ...absentMembers])
+differ('coreBindings()', 'second call', secondCall, 'the same');
+for (const [n, message] of [...absentMembers, ...absences])
   differ(
     `without ${n}`,
     'core bindings',
@@ -555,10 +655,7 @@ for (const [n, message] of [...absences, ...absentMembers])
     `node-streams: this realm has no ${n} when the core is created`,
   );
 /** A core as a host creates it (8c-i): over the realm's bindings (no mutant's) and its process. */
-const coreOver = (proc: unknown) => {
-  const b = real.coreBindings();
-  return createNodeStreamCore(b.internalBinding, b.bind, proc);
-};
+const coreOver = (proc: unknown) => createNodeStreamCore(made.internalBinding, made.bind, proc);
 const riftyProcess = readBuiltinUncached('process') as Mod;
 const core = coreOver(riftyProcess);
 {
@@ -826,6 +923,35 @@ for (const [key, v] of ours) {
       receiverOf((cores[i] as typeof core)('stream') as Mod, procs[i] as Mod),
       node1,
     );
+  // Over anything else creation throws by name (round 6, N1): no core is silent until its first call.
+  const createdOver = (proc: unknown): string => {
+    try {
+      coreOver(proc);
+      return 'created';
+    } catch (e) {
+      return `${(e as Error).name}: ${(e as Error).message}`;
+    }
+  };
+  for (const [label, value] of [
+    ['undefined', undefined],
+    ['null', null],
+    ['number', 1],
+  ] as const)
+    differ(
+      `over ${label}`,
+      'creation',
+      createdOver(value),
+      `TypeError: node-streams: the core is created over a process, not ${label}`,
+    );
+  for (const m of PROCESS_MEMBERS) {
+    const partial = Object.fromEntries(PROCESS_MEMBERS.filter((x) => x !== m).map((x) => [x, 1]));
+    differ(
+      `over a process without ${m}`,
+      'creation',
+      createdOver(partial),
+      m === 'noDeprecation' ? 'created' : `TypeError: node-streams: the process has no ${m}`,
+    );
+  }
   // The generated list of members the core reads: each is the real process's as it is Node's.
   for (const m of PROCESS_MEMBERS)
     differ(`process.${m}`, 'present', String(m in (procs[1] as Mod)), String(m in process));

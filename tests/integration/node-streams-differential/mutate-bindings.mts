@@ -460,7 +460,8 @@ const BINDINGS_TS = join(repo, 'packages/io/src/streams/node/bindings.ts');
 type Edit = readonly [string, string];
 /**
  * Regressions no module-level substitution can express: the host's classes captured at load (review
- * round 4, S3); an absent host global or rifty member captured as `undefined` (round 5, N6).
+ * round 4, S3: killed by its own throw, the probe's host installs them after load); captured again by a
+ * later call (round 6, N2); an absent host global or rifty member captured as `undefined` (round 5, N6).
  * The core's primordials are no binding and no parameter (round 5, S3): the generated file imports
  * them, held by the drift check.
  */
@@ -472,11 +473,28 @@ const SOURCE: Record<string, readonly Edit[]> = {
     ],
     ['    hostAtCreation = hostGlobals;\n', ''],
     ['    const hostGlobals = captureHost();\n', ''],
-    ['present(g[name], name)', 'g[name]'],
+  ],
+  'source~captured-again': [
+    ['  if (bindings === undefined) {\n', '  if (bindings === undefined || true) {\n'],
+  ],
+  'source~host-captured-again': [
+    [
+      '  if (bindings === undefined) {\n',
+      '  if (bindings !== undefined) hostAtCreation = captureHost();\n  if (bindings === undefined) {\n',
+    ],
   ],
   'source~absent-host-global-undefined': [['present(g[name], name)', 'g[name]']],
   'source~absent-rifty-member-undefined': [
     ['present(rifty(id)[key], `${id}.${key}`)', 'rifty(id)[key]'],
+  ],
+  'source~absent-species-undefined': [
+    [
+      `present(
+        (member('buffer', 'Buffer') as Record<symbol, unknown>)[SymbolSpecies],
+        'buffer.Buffer[Symbol.species]',
+      )`,
+      "(member('buffer', 'Buffer') as Record<symbol, unknown>)[SymbolSpecies]",
+    ],
   ],
 };
 /** bindings.ts with `edits`, its relative imports made absolute, in `dir`. */

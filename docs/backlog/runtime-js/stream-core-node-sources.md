@@ -65,9 +65,10 @@ Acceptance:
   `8846056be`; 8a's registry, `nodeStreamModule` keyed by the active process, is gone with it).
   `child_process-exec.ts`'s child process object (no `nextTick`, `emitWarning`, `platform`) is the active
   bootstrap while it runs (`child_process.ts`, `setActiveNodeProcessBootstrap`): a core created over it
-  fails at its first tick (`process.nextTick is not a function`); when the child reads `stream` first, a
-  cached registry read (io's `loadBuiltin`) keeps its core, and the parent's `Readable.from` fails
-  afterwards. Hosts switch the active process by `setActiveNodeProcessBootstrap`, not by
+  (at `8846056be`) threw where a call site reached a missing member (`Writable.end`) and was silent
+  elsewhere (`destroy(new Error('boom'))` emitted nothing); when the child read `stream` first, a cached
+  registry read (io's `loadBuiltin`) kept its core, and the parent's `Readable.from` failed
+  afterwards. Now creation over it throws by name (`node-streams: the process has no emitWarning`). Hosts switch the active process by `setActiveNodeProcessBootstrap`, not by
   `registerBuiltin`, which also drops the cache: the test switches as they do. Node: one process, one core
   per child;
 - a host's globals are captured once per realm, at the first `coreBindings()` (N10): a second core in the

@@ -25,6 +25,7 @@ import {
   CARRIER,
   MATRICES,
   entriesOf,
+  skipArgs,
   workspace,
 } from '../../packages/isolate-host/tests/streams-scenario.ts';
 import {
@@ -489,6 +490,18 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
   ],
 };
 
+/** Rows a fixture program skips (`--skip=`), each run by a local program instead, with why. */
+const MOVED_ROWS: Readonly<
+  Record<string, readonly { readonly row: string; readonly why: string }[]>
+> = {
+  'm5-writestream': [
+    {
+      row: 'timers run while a WriteStream writes 16 MiB in 64 KiB chunks',
+      why: "programs/m5b-write-16mib.cjs: the fixture's 3 s verdict measures the machine here (review round 6, S1)",
+    },
+  ],
+};
+
 interface Item {
   readonly id: string;
   readonly run: () => Promise<Run>;
@@ -504,6 +517,7 @@ const fixtureProgram = (id: string): Item => {
       cwdFiles: new Map(),
       cwd: '',
       entryInCwd: true,
+      args: skipArgs(MOVED_ROWS[id]),
     }),
   };
 };
@@ -604,9 +618,14 @@ function coverageProblems(): string[] {
     ...Object.keys(NOT_RUN)
       .filter((k) => !all.has(k))
       .map((k) => `NOT_RUN names no program or case: ${k}`),
-    ...[...Object.keys(PINNED), ...Object.keys(RACES), ...Object.keys(EXIT)]
+    ...[
+      ...Object.keys(PINNED),
+      ...Object.keys(RACES),
+      ...Object.keys(EXIT),
+      ...Object.keys(MOVED_ROWS),
+    ]
       .filter((k) => !ITEMS.some((i) => i.id === k))
-      .map((k) => `PINNED/RACES/EXIT names an item not run: ${k}`),
+      .map((k) => `PINNED/RACES/EXIT/MOVED_ROWS names an item not run: ${k}`),
     ...[...all]
       .filter((k) => !(k in NOT_RUN) && !ITEMS.some((i) => i.id === k))
       .map((k) => `neither run nor listed: ${k}`),
@@ -650,20 +669,28 @@ describe('stream core 8a differential: Node v24.16.0 core on Node bindings = on 
     expect(coverageProblems()).toEqual([]);
   });
 
-  it("every binding behaves as Node's own on the same inputs (bindings-vs-node.mts)", () => {
-    const r = spawnSync(
-      process.execPath,
-      [
-        '--expose-internals',
-        '--import',
-        join(repo, 'node_modules/tsx/dist/loader.mjs'),
-        join(here, 'node-streams-differential/bindings-vs-node.mts'),
-      ],
-      { encoding: 'utf8' },
-    );
-    expect(r.status, r.stderr).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual([]);
-  }, 60_000);
+  it.each([
+    ["every binding behaves as Node's own on the same inputs (bindings-vs-node.mts)", []],
+    ['the same out of a bundle that renames their top-level names (--collide)', ['--collide']],
+  ])(
+    '%s',
+    (_, args) => {
+      const r = spawnSync(
+        process.execPath,
+        [
+          '--expose-internals',
+          '--import',
+          join(repo, 'node_modules/tsx/dist/loader.mjs'),
+          join(here, 'node-streams-differential/bindings-vs-node.mts'),
+          ...args,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(r.status, r.stderr).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual([]);
+    },
+    60_000,
+  );
 
   // `it.concurrent` runs fifteen processes at once (five items): only where the cores carry them. On a
   // four-core CI runner they nearly doubled the time of `installer.contract.test.ts` beside them, past its
