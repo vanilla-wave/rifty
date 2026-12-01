@@ -48,6 +48,14 @@ scripts (`git diff`); `node_modules/.pnpm/function-bind@1.1.2` was present in bo
 root `node_modules/acorn` in either; product sources and `THIRD_PARTY_NOTICES.md` (3 files) equal. The earlier same-shaped case, a root `acorn` devDependency changing
 `function-bind`'s lazy init (PR #471, 2026-11-26), was a dependency difference and not this.
 
+Second measurement, 2026-12-01 (PR #471's swap; HEAD `7fdfdd5e7`, base `f8284a3ec`; same commands, two
+`build:playground` runs in each worktree, one after the other): in both trees the first and the
+second output differ in the same one chunk (`workbench-owner-bootstrap-*.js`, hashes normalised), and
+HEAD's first = the base's first, HEAD's second = the base's second (all 246 files by sha256). So here
+the output followed the order of the build in its worktree, not the tree (on 2026-11-30 only one of the
+four runs was the odd one). A comparison that is immune: build each tree twice and compare the sets
+of outputs, or the normalised chunk with its source map's `sources`/`sourcesContent`.
+
 Not established: the cause (module resolution or chunking order under load is a guess, not probed).
 Other machines and CI: not measured. `build:libs` outputs: no such difference seen.
 
