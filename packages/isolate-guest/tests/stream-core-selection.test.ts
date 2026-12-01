@@ -389,13 +389,13 @@ process.stdout.write(context.evalSync('__probe()'));`;
 
 describe('the core is created after the host installed its globals', () => {
   /** stderr of a run whose `setUp()` creates the core at `place`, in a realm with none of the web classes. */
-  async function created(place: string): Promise<string> {
+  async function created(place: string, before = ''): Promise<string> {
     const entry = read('isolate-guest/src/guest/entry.ts');
     expect(entry.split(place)).toHaveLength(2);
     const text = await guestBuild([
       instead(
         'isolate-guest/src/guest/entry.ts',
-        entry.replace(place, `createStreamCore({});\n${place}`),
+        entry.replace(place, `${before}\ncreateStreamCore({});\n${place}`),
         'ts',
       ),
       nodeStreamCore,
@@ -425,4 +425,20 @@ describe('the core is created after the host installed its globals', () => {
   it('after all of them, over the ceilings: no throw', async () => {
     expect(await created('  // Last: the core captures')).toBe('');
   });
+  // The generated text checks the process it is given: this realm's, as it is then, has each member.
+  it.each(['emitWarning', 'nextTick', 'platform', 'stderr', 'stdout'])(
+    'over this realm’s process: without its `%s` it throws by name',
+    async (member) => {
+      expect(
+        await created(
+          '  // Last: the core captures',
+          `if (!Reflect.deleteProperty(riftyProcess, '${member}') || '${member}' in riftyProcess) throw new Error('kept');`,
+        ),
+      ).toContain(`node-streams: the process has no ${member}`);
+    },
+  );
+  it('those members are the generated text’s', () =>
+    expect(/^export const PROCESS_MEMBERS = (.*);$/m.exec(GENERATED)?.[1]).toBe(
+      '["emitWarning","nextTick","noDeprecation","platform","stderr","stdout"]',
+    ));
 });

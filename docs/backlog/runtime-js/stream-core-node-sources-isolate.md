@@ -47,7 +47,9 @@ pin that turns equal is red.
    `Readable.from([1]).map(…).toArray()` (review round 4's failure), `pipeline`, `Duplex.from(blob)`, `addAbortSignal` with
    `util.inspect`/`format`/`debuglog`, `util/types` brands, `Buffer[Symbol.species]`, `Blob`, `Abort*`, `Event*`, `TextEncoder`, the
    web-stream classes and `events` statics replaced before the first `require('stream')`; `m9` 5/5 and `m10` 3/3 over the realm's own
-   `internal/event_target`; `stream.promises` one object with `require('stream/promises')` (`members`). A guest's own web
+   `internal/event_target`; `stream.promises` one object with `require('stream/promises')` (`members`). The generated text's check of
+   its process passes over this realm's as it is then; without any one member it throws by name
+   (none holds `undefined`, which the check's `in` would pass; `noDeprecation` is absent, as in Node). A guest's own web
    streams work under `toWeb` as before the core (`own-web-streams`). → I1, I7
 4. **Primordials in the realm**: 813 keys, those of a fresh run there and of Node's own `--no-node-snapshot` object;
    `ErrorPrepareStackTrace` is absent (the slot is set in `setUp()`, after io): ADR-0575's note corrected. → ADR-0580
@@ -56,8 +58,8 @@ pin that turns equal is red.
    `t1`, and 69 of the 70 parity `cases/stream` (not run: `pipe-process-stdio-exit`, a CLI `-e` case); `m7`, `m9`, `m10` in
    `abort-event-target.test.ts`. Equal but the pinned rows: fs streams (9r, 9w), `t1` ×4 (`runtime-js/next-tick-order-as-node`),
    15 cases that meet a web-stream ceiling (each whole outcome in `stream-core-ceilings.json`, ADR-0557), inspect, the warning's
-   `rifty` hint, io's `Buffer` (3 + 1). 229 functions reachable from `stream`: name, `length`, text (`functions`; `_isUint8Array`
-   pinned to 8a). 8c-b's and #486's shapes (`members`). S1: the isolate's `ownership.txt` rows are these and item 9's. → I1, I2, I3, I6, I7
+   `rifty` hint, io's `Buffer` (3 + 1). 229 functions reachable from `stream`: name, `length`, text (`functions`; `_isUint8Array`'s
+   text pinned to 8a). 8c-b's and #486's shapes (`members`). S1: the isolate's `ownership.txt` rows are these and item 9's. → I1, I2, I3, I6, I7
 6. **Error headers.** A core `ERR_*` error uncaught and caught with a function in `Error.prepareStackTrace`, a guest's own, and
    none: Node's header, or the declared loss pinned beside Node's lines (`runtime-js/node-source-error-text-lost-without-stack-hook`).
    → ADR-0581

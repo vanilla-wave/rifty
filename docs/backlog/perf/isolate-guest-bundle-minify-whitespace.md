@@ -60,3 +60,6 @@ the file's bytes). Main `0c56bb4d6` (7 575 592 B, 2 937 captured names) runs wit
 12 288 B; with the stream core (7 745 447 B, 2 884 names, `used_heap_size` 2 025 624 → 2 007 760) it does not run; the whole
 bundle whitespace-minified (5 267 418 B) runs at 8, and padded back to 7 575 592 B at 9. So the names' table, above, is not
 what moved here. Unit 8c-i moves the floor to 10; whole-bundle whitespace minification would return it to 8.
+That build minified the inserted core's text too (about 100 KB of it). Such a minification must run before the insertion of the
+core's text (`withStreamCore`) or skip that text, or the row of 229 functions' `String(fn)` (`isolate-host/tests/stream-core.test.ts`,
+`functions`) goes red. Confirmed ×100 by the isolate track, 2026-12-01: 7.60 → 5.17 MB brings `runCode` under 9 MiB.
