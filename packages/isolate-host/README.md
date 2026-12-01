@@ -399,8 +399,8 @@ splitting your process in two (its thread's work, and its heap, GC and spawn cos
 
 That column is main `d57f31f18`, whose requests carried the state as base64. Since PR #504 they carry its bytes.
 Paired on this machine, two builds alternating (14 of 14 / 14 of 14 / 6 of 6 pairs kept; a difference is before − after,
-median [min…max]): an empty `exec` 475 [349…1 074] ms, pdf alone 383 [209…872], pdf 8 at once 1 238 [681…1 665] per `exec`;
-consumer CPU per `exec` 276 / 270 / 251 ms; consumer peak RSS 8 at once 221 [198…333] MiB (alone: no difference). Method,
+median [min…max]): an empty `exec` 372 [289…636] ms, pdf alone 403 [201…501], pdf 8 at once 1 592 [1 235…2 377] per `exec`;
+consumer CPU per `exec` 296 / 295 / 281 ms; consumer peak RSS 8 at once 195 [171…233] MiB (alone: not claimed). Method,
 raw runs and the removed phases: `docs/backlog/distribution/reference/isolate-host-byte-frame/`. The table's
 absolute rows are re-taken with the template layer.
 

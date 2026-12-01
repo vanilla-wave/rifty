@@ -17,20 +17,23 @@ the 5 ms maximum over the RSS after a `gc()`.
 `/proc/stat` − the CPU of the whole tree) averaged within 1.0 core of each other over the two runs and
 ≤ 4.0 in both. Raw runs: `runs/pair-*.jsonl`; numbers by `report.mjs` (true medians).
 
-**Series 2 (2026-12-01, the claim):** before = main `1a538e145` (#485, #486, #509 in it), after = this PR
-merged with it, the reader on its own reused buffer (below). `guest.js` byte-identical: only the host differs. The rest of the
-machine 0.0–0.3 cores (one 8-at-once round 1.6), load1 1.1–4.2. Kept: 14 of 14, 14 of 14, 6 of 6.
+**Series 3 (2026-12-01, the claim):** before = main `0c56bb4d6`, after = this PR merged with it, the state before its line
+(below), `guest.js` byte-identical. The rest of the machine 0.0–0.3 cores (one pdf run 1.3), load1 1.1–2.8. Kept 14 of 14, 14 of 14, 6 of 6.
 
 | | before | after | difference per pair: median [min…max] | before > after |
 |---|---|---|---|---|
-| empty `exec`, ms | 1 774 | 1 262 | 475 [349…1 074] | 14 of 14 |
-| pdf `exec` alone, ms | 1 984 | 1 602 | 383 [209…872] | 14 of 14 |
-| pdf 8 at once, median of the 8 latencies, ms | 6 234 | 4 851 | 1 238 [681…1 665] | 6 of 6 |
-| pdf 8 at once, the round, ms | 7 355 | 5 963 | 1 130 [585…1 679] | 6 of 6 |
-| consumer CPU per `exec`, empty / pdf / pdf at 8, ms | 1 327 / 1 331 / 1 277 | 1 070 / 1 081 / 1 056 | 276 [203…521] / 270 [96…396] / 251 [107…341] | all |
-| consumer peak RSS over idle, pdf at 8, MiB | 815 | 593 | 221 [198…333] | 6 of 6 |
+| empty `exec`, ms | 1 654 | 1 263 | 372 [289…636] | 14 of 14 |
+| pdf `exec` alone, ms | 2 001 | 1 613 | 403 [201…501] | 14 of 14 |
+| pdf 8 at once, median of the 8 latencies, ms | 6 589 | 4 861 | 1 592 [1 235…2 377] | 6 of 6 |
+| pdf 8 at once, the round, ms | 7 745 | 6 013 | 1 664 [1 105…2 593] | 6 of 6 |
+| consumer CPU per `exec`, empty / pdf / pdf at 8, ms | 1 377 / 1 388 / 1 326 | 1 080 / 1 100 / 1 038 | 296 [76…462] / 295 [134…440] / 281 [194…559] | all |
+| consumer peak RSS over idle, pdf at 8, MiB | 792 | 588 | 195 [171…233] | 6 of 6 |
 
-Peak RSS of one `exec` alone: empty 2.8 MiB higher after (−2.8 [−22…0.0] before − after, before > after in 1 of 14), pdf 0.0 [−1.7…3.4] (6 of 14): nothing to claim. The medians and the per-pair differences do not have to agree: each is its own median.
+One `exec` alone: the consumer's peak RSS is not claimed either way. After the change 147–158 in both series; before, 147 in series 2 and bimodal in this
+one (empty: 83–88 in 10 of 14 runs, 159–167 in 3; pdf: 75–171), so the per-pair difference runs from −72 to +24 MiB with the series.
+
+**Series 2 (2026-12-01):** the same on main `1a538e145` with the state after its line: empty 475 [349…1 074], pdf 383 [209…872], pdf 8 at once
+1 238 [681…1 665]; peak RSS at 8 221 [198…333]; kept 14 of 14, 14 of 14, 6 of 6. Raw: `runs/pair-2.jsonl`.
 
 **Series 1 (2026-11-30):** the same harness on main `4d8a8c1c0` against the PR before the reader reused its buffer, on a busy
 machine (rest 0.1–3.8 cores, load1 6.9–46): empty 426 [−5…712] (12 of 13), pdf 407 [152…610] (13 of 13), pdf 8 at once
