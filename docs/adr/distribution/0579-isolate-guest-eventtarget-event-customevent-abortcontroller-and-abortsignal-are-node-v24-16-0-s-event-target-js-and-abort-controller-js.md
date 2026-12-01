@@ -123,6 +123,6 @@ Dated lines of the unit's contract (`distribution/isolate-stream-core-abort-cont
   primordials as rifty bindings with Node's text, shared with node-blob (ADR-0579).
 - 2026-11-26 — agent: the `kResistStopPropagation` seam lives in `@riftydev/io` (lowest layer using
   abort listeners); unbound on browser hosts.
-- The contract's other parts that documents cite: its `fs` `signal` acceptance and decisions —
+- 2026-12-01 — manager: the contract's other parts that documents cite: its `fs` `signal` acceptance and decisions —
   `docs/backlog/runtime-js/reference/fs-async-op-io-rounds/unit-7-fs-signal.md`; its measurement of
-  the isolate's `m7`/`m9`/`m10` — carried by unit 8c-i's item (`runtime-js/stream-core-node-sources-isolate`) until that unit lands and pins them.
+  the isolate's `m7`/`m9`/`m10` — carried by unit 8c-i's item (`runtime-js/stream-core-node-sources-isolate`) until that unit lands and pins them; its deletion updates this line.

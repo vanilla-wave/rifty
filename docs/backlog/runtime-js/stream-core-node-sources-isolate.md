@@ -60,8 +60,9 @@ To compile into acceptance:
   `m10` rows 1, 2 and 3. Row 2 is not observable through the program as it is: it reads listeners
   through `process.getBuiltinModule('events')`, which the guest lacks
   (`runtime-js/process-get-builtin-module`), so it prints `listeners=n/a` whatever the core does. This
-  unit reads it through `require('events').getEventListeners` in an isolate copy of the row (Node
-  `10000`) and corrects the comment at `abort-event-target.test.ts` «rifty's lacks it»;
+  unit reads it through `require('events').getEventListeners` in an isolate copy of the row and pins
+  the measured value beside Node's (`10000` in three live runs; the listeners are weak, so the count
+  depends on GC: declared if it does not hold steady) and corrects the comment at `abort-event-target.test.ts` «rifty's lacks it»;
 - the 8c window (map §Regression risk, windows) is measured in-process only: this unit measures
   `c-unzip-stored`, `c-pipeline-asyncgen`, `m4` `Readable.from(fs.ReadStream)` and `w1` in the isolate
   (`w1` differs there already: `NotImplementedError`) and pins each on its measured outcome;
@@ -81,7 +82,9 @@ To compile into acceptance:
 - the absorbed drafts (map §Absorption) stay for 8c-b: this unit runs each repro in the isolate and
   notes the outcome in the draft;
 - `check:arch`: the rule for `io/src/streams/node/` narrowed to what this unit wires;
-  `abort-event-target.test.ts`'s comment «unit Acceptance 5a» points to ADR-0579;
+  `abort-event-target.test.ts`'s comment «unit Acceptance 5a» points to
+  `docs/backlog/runtime-js/reference/fs-async-op-io-rounds/unit-7-fs-signal.md`;
+- ADR-0579 §Decisions' last line points here: this item's deletion updates it;
 - compat: the isolate's page states its core; stream rows that now differ by host say so;
 - cost, reported, no budget (the user: «пока нет, оптимизируем отдельно»): `guest.js` bytes, a warm
   `runCode('1')`, the memory limit at which a run starts, each against main;
