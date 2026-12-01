@@ -32,6 +32,7 @@ import {
   PACK,
   SUBDIRS,
   T0,
+  TIMES0,
   dec,
   enc,
   flat,
@@ -115,6 +116,7 @@ function apply(fs: Fs, [k, p, a]: Op): string {
       fs.mkdirSync(p.slice(0, p.lastIndexOf('/')) || '/', { recursive: true });
       fs.writeFileSync(p, enc.encode(a as string));
     } else if (k === 'refused') refusedWrite(fs, p, enc.encode(a as string));
+    else if (k === 'restamp') fs.restoreStatSync?.(p, TIMES0);
     else if (k === 'rm') fs.rmSync(p, a as { recursive: boolean; force: boolean });
     else if (k === 'rename') fs.renameSync(p, a as string);
     else if (k === 'cp') fs.cpSync(p, a as string, { recursive: true });
@@ -287,6 +289,28 @@ function minimize(c: Construction, ops: readonly Op[]): readonly Op[] {
 
 /** Review N2's rows, S-a's `stat`, S-b's nested copy, review 5's failing copy: probe G's named rows. */
 const NAMED: readonly (readonly Op[])[] = [
+  // A directory with its template's times again, but another's children: a swap, an extra, a loss.
+  [
+    ['rename', '/node_modules/a/lib/x.js', '/node_modules/a/lib/t'],
+    ['rename', '/node_modules/a/lib/y.js', '/node_modules/a/lib/x.js'],
+    ['rename', '/node_modules/a/lib/t', '/node_modules/a/lib/y.js'],
+    ['restamp', '/node_modules/a/lib'],
+  ],
+  [
+    ['write', '/node_modules/a/lib/z.js', 'z'],
+    ['restamp', '/node_modules/a/lib'],
+  ],
+  [
+    ['rm', '/node_modules/a/lib/x.js', {}],
+    ['restamp', '/node_modules/a/lib'],
+  ],
+  // The source of a copy grows while it is copied: into a directory of the template not yet there.
+  [
+    ['hostwrite', '/node_modules/a/a/b/sub/s.js', 'NEW'],
+    ['mkdir', '/node_modules/a/b', {}],
+    ['cp', '/node_modules/a', '/node_modules'],
+    ['read', '/node_modules/b/sub/s.js'],
+  ],
   [
     ['hostwrite', '/workspace/w/index.js', 'NEW'],
     ['write', '/workspace/w/lib', 'file'],

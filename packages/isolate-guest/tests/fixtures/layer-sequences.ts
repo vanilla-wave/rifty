@@ -121,10 +121,20 @@ export function sequence(seed: number): Op[] {
 
 /**
  * The wide grammar (review of PR #517): `/` in the pool (its own removal, rename, copy), calls that
- * are refused or fail before others, and a host write undone as over the cap (`sandbox.ts`).
+ * are refused or fail before others, a host write undone as over the cap (`sandbox.ts`), and a
+ * directory given its template's times back.
  */
 const WIDE_POOL = [...POOL, '/', '/', '/node_modules', '/workspace', '/tmp/none/x'];
-const WIDE_KINDS = [...KINDS, 'refused', 'refused', 'rmtree', 'rmtree', 'mkdirs', 'move'];
+const WIDE_KINDS = [
+  ...KINDS,
+  'refused',
+  'refused',
+  'rmtree',
+  'rmtree',
+  'mkdirs',
+  'move',
+  'restamp',
+];
 export function wideSequence(seed: number): Op[] {
   const r = rng(seed);
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)] as T;

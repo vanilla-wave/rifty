@@ -96,7 +96,7 @@ function sequence(seed: number): Op[] {
     else if (k === 'run' || k === 'kill') {
       const inner: Op[] = [];
       for (let j = 0; j < 3; j++) {
-        const g = pick(['write', 'rm', 'rename', 'mkdir', 'list', 'cp']);
+        const g = pick(['write', 'rm', 'rename', 'mkdir', 'list', 'stat', 'cp']);
         inner.push([g, pick(POOL), g === 'write' ? pick(SIZES) : pick(POOL)]);
       }
       ops.push([k, '', inner]);
@@ -115,7 +115,10 @@ for (const [k, p, a] of ${JSON.stringify(inner)}) {
     else if (k === 'rename') fs.renameSync(p, a);
     else if (k === 'mkdir') fs.mkdirSync(p, { recursive: true });
     else if (k === 'cp') fs.cpSync(p, a, { recursive: true });
-    else v = fs.readdirSync(p).join();
+    else if (k === 'stat') {
+      const s = fs.statSync(p);
+      v = [s.isDirectory(), s.size, s.nlink, s.mtimeMs === 0, s.ctimeMs === 0].join();
+    } else v = fs.readdirSync(p).map((n) => n + (fs.statSync(p + '/' + n).mtimeMs === 0)).join();
     console.log(v);
   } catch (e) {
     console.log(e.code, e.message);
