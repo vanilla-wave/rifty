@@ -130,7 +130,7 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    ≤ 12 min under the bounded shared lock) derives every wrong form of each binding from that table,
    plus source regressions (primordials rebuilt, host globals at load, one core per realm, a
    forwarding `process`, cores keyed otherwise) and unchanged-tree controls; its committed result
-   `bindings-mutants.txt` (header: the head it ran at): 209 generated, 209 killed, 0 declared,
+   `bindings-mutants.txt` (header: the head it ran at): 212 generated, 212 killed, 0 declared,
    controls 3/3 (round 2: 502; 296 primordial mutants went with the hand-built primordials). → ADR-0575, I1
 4. Differential (`tests/integration/node-streams-differential.test.ts`, CI `test:run`): every
    fixture program of the goal (`packages/isolate-host/tests/fixtures/streams-scenario/`), the hook
