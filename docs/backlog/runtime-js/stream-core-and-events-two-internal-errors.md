@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: "Node's stream core and io's generated `events` each carry their own `internal/errors`"
 created: 2026-12-01
-why: "`internal/errors` is one module per process in Node; rifty's two generated sets select their own statements of it, so the `AbortError` of `events.once(…, { signal })` is not an instance of the `AbortError` of `stream.addAbortSignal`"
+why: "`internal/errors` is one module per environment in Node; rifty's two generated sets select their own statements of it, so the `AbortError` of `events.once(…, { signal })` is not an instance of the `AbortError` of `stream.addAbortSignal`"
 sources: [tests/integration/node-streams-differential/bindings-vs-node.mts, docs/adr/runtime-js/0580-node-events-is-node-v24-16-0-s-lib-events-js-generated-with-keepnames-on-every-host.md, docs/adr/runtime-js/0581-one-realm-owner-of-error-preparestacktrace-node-s-default-hook-and-one-kisnodeerror-per-realm.md]
 code: [packages/io/src/events/generated/node-events.js, packages/io/src/streams/node/generated/node-streams.js]
 ---
