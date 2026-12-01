@@ -88,7 +88,7 @@ export const fsMatrix = {
     [
       'fd table',
       '✅',
-      '`open`/`close`/`read`/`write`/`fstat`/`ftruncate`; sequential and positional IO; `read`/`readSync` move only their range on every host, `bigint` positions (ADR-0576, `fs/read-positional`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd\'s offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)',
+      "`open`/`close`/`read`/`write`/`fstat`/`ftruncate`; sequential and positional IO; `read`/`readSync` move only their range on every host, `bigint` positions (ADR-0576, `fs/read-positional`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
     ],
     [
       'fd reads after `unlink` / rename',
