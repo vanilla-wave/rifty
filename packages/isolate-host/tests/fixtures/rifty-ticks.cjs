@@ -27,7 +27,6 @@ const first = (fn) =>
         return fn(value);
       }
     : fn;
-// biome-ignore lint/suspicious/noThenProperty: rifty replaces the method.
 Promise.prototype.then = function (ok, err) {
   return then.call(this, first(ok), first(err));
 };
