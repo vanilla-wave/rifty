@@ -3,8 +3,8 @@
 // resolves to `ivm.mjs`, a timing proxy; stdin chunks and fd-3 frames are seen beside the worker's
 // own handlers. One JSON line per event, `t` = CLOCK_MONOTONIC ms (the consumer's clock too).
 import { openSync, writeSync } from 'node:fs';
-import { registerHooks } from 'node:module';
-import { Socket } from 'node:net';
+import { registerHooks, syncBuiltinESMExports } from 'node:module';
+import net, { Socket } from 'node:net';
 
 const params = new URL(import.meta.url).searchParams;
 const dir = params.get('dir');
@@ -32,57 +32,65 @@ registerHooks({
   },
 });
 
-// The call whose request line is arriving / was parsed last (the worker parses lines in order).
-let arriving;
-let lineStart = true;
-const LARGE = 1 << 20;
-const stdinOn = process.stdin.on.bind(process.stdin);
-process.stdin.on = (event, listener) => {
-  if (event === 'data') emit(undefined, 'ready');
-  if (event === 'data')
-    stdinOn('data', (chunk) => {
-      const t = now();
-      let from = 0;
-      for (;;) {
-        if (lineStart) {
-          const head = chunk.subarray(from, from + 256).toString('latin1');
-          const m = /^\{"type":"(run|cancel)"[^}]*?"call":(\d+)/.exec(head);
-          arriving = m && m[1] === 'run' ? Number(m[2]) : undefined;
-          if (arriving !== undefined) emit(arriving, 'in0', { t });
-          lineStart = false;
-        }
-        const nl = chunk.indexOf(10, from);
-        if (nl < 0) break;
-        if (arriving !== undefined) emit(arriving, 'in1', { t, tcpu: tcpu() });
-        lineStart = true;
-        from = nl + 1;
-        if (from >= chunk.length) break;
-      }
-    });
-  return stdinOn(event, listener);
+// A request on stdin: a sandbox run's state comes first (a `bytes` line and its raw bytes), its
+// own line last (`RequestReader`). `in1`: the chunk its line ended in, the request whole.
+let body = 0;
+/** The line so far (its first 256 characters). */
+let head = '';
+const onChunk = (chunk) => {
+  const t = now();
+  for (let from = 0; from < chunk.length; ) {
+    if (body > 0) {
+      const n = Math.min(body, chunk.length - from);
+      body -= n;
+      from += n;
+      continue;
+    }
+    const nl = chunk.indexOf(10, from);
+    const end = nl < 0 ? chunk.length : nl;
+    head += chunk.subarray(from, Math.min(end, from + 256 - head.length)).toString('latin1');
+    from = end + 1;
+    if (nl < 0) break;
+    const bytes = /^\{"type":"bytes","bytes":(\d+)/.exec(head);
+    const run = /^\{"type":"run"[^}]*?"call":(\d+)/.exec(head);
+    head = '';
+    if (bytes) {
+      body = Number(bytes[1]);
+      continue;
+    }
+    if (run) {
+      emit(Number(run[1]), 'in1', { t, tcpu: tcpu() });
+    }
+  }
 };
+// The worker reads fd 0 through its own `Socket`'s `onread` (one reused buffer): seen before it.
+const RealSocket = net.Socket;
+net.Socket = class extends RealSocket {
+  constructor(options) {
+    if (options?.fd === 0 && options.onread !== undefined) {
+      emit(undefined, 'ready');
+      const { buffer, callback } = options.onread;
+      super({
+        ...options,
+        onread: {
+          buffer,
+          callback: (n, buf) => {
+            onChunk(Buffer.from(buf.buffer, buf.byteOffset, n));
+            return callback(n, buf);
+          },
+        },
+      });
+    } else super(options);
+  }
+};
+syncBuiltinESMExports();
 
 const parse = JSON.parse;
 JSON.parse = (text, reviver) => {
-  if (typeof text !== 'string' || text.length < LARGE) return parse(text, reviver);
-  const t0 = now();
-  const c0 = tcpu();
   const value = parse(text, reviver);
-  emit(value?.call, 'parse', { t0, tcpu: tcpu() - c0 });
-  // `run(request)` creates its isolate synchronously after this (`ivm.mjs` tags it).
-  globalThis.__riftyPhaseCall = value?.call;
+  // `run(request)` creates its isolate synchronously once the request is whole (`ivm.mjs` tags it).
+  if (value?.type === 'run') globalThis.__riftyPhaseCall = value.call;
   return value;
-};
-// `decodeState`: the base64 of a request's state, right before its restore (`ivm.mjs` attributes it).
-const from = Buffer.from;
-Buffer.from = function (value, encoding, length) {
-  if (encoding !== 'base64' || typeof value !== 'string' || value.length < LARGE)
-    return from.call(this, value, encoding, length);
-  const t0 = now();
-  const c0 = tcpu();
-  const out = from.call(this, value, encoding);
-  globalThis.__riftyPhaseDecode = { t0, t1: now(), tcpu: tcpu() - c0 };
-  return out;
 };
 
 // Frames out on fd 3: `[u32 length][u8 kind][u32 call]` at the head of each write.

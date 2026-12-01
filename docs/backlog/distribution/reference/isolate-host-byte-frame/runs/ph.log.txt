@@ -1,0 +1,4 @@
+p1 before load 7.21 rest 1.58 cores
+p2 after load 6.29 rest 1.50 cores
+p3 after load 5.40 rest 1.54 cores
+p4 before load 4.65 rest 1.53 cores

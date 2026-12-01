@@ -22,7 +22,7 @@ Price today (library probe, four-library state, 24.11, load 7–30): warm `exec`
 88.1 MB per sandbox; a host write encodes the whole state (README: 56 MB → 69 ms). The template
 goal's README table re-measures it through the public API.
 
-Ready material: ADR-0572 (Proposed, not accepted, not withdrawn) — one `LayeredFsSync` (rifty's
+Ready material: ADR-0572 (Accepted 2026-11-29) — one `LayeredFsSync` (rifty's
 `MemoryFsSync` with template entries materialized lazily; state by node identity: an untouched
 template node one row, anything else explicit) for host ops and the run, a template once per process
 and per worker, the cap over the difference, both modes. Probes
@@ -32,8 +32,8 @@ four ways a run sees a template; T95: `full` 392 ms semver / floor 215–219 MiB
 sweep), S (changed paths vs Node), G — the generated-sequence equality of the layered FS with
 rifty's FS without a template, **the layer's acceptance** (`gen.mjs`: 0 / 3 000 differ; the
 rejected `layered-v1` 302 / 3 000, `layered-v2` reads grew the state 3 000 / 3 000). Absorbs at
-pickup: `distribution/isolate-host-binary-request-frame` (a template to a worker once, as bytes),
-`distribution/isolate-host-sandbox-write-cost-per-state` (O(write) cap), and is the base of
+pickup: `distribution/isolate-host-sandbox-write-cost-per-state` (O(write) cap); stands on the byte request frame of
+PR #504 (a template to a worker once, as bytes), and is the base of
 `distribution/isolate-host-sandbox-template-lazy-read` and `-template-snapshot`.
 
 ## Question
@@ -62,6 +62,11 @@ manager's reading: option (1) accepted — the bound as a declared narrowing of 
 the trigger item; whether the layer is the first step of the «resources» theme is decided after the
 Linux x64 cost table (thread on branch `t3/isolate-linux-x64-cost-table`). The agent's note: the
 trigger item's N and M come from the layer's own measurements, so it is filed with the layer's PR.
+
+Answer, user 2026-11-29 (manager session), on the manager's «Порядок кандидатов не изменился: слой
+шаблона первым» (said after the re-measured Linux x64 numbers, PR #500): «ок, согласен». The
+manager's reading: the layer is the first step of the «resources» theme; ADR-0572 moves from
+Proposed to Accepted on that word.
 
 Also open with the layer (owner: agent, at pickup): the process registry's release (a consumer
 rebuilding its template keeps every old one); the run's per-call overhead of the layered class

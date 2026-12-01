@@ -1,6 +1,7 @@
 /**
- * Consumer ↔ worker wire (ADR-0557 §6, pool ADR). Consumer → worker: JSON lines
- * on the worker's stdin (the worker trusts its consumer). Worker → consumer:
+ * Consumer ↔ worker wire (ADR-0557 §6, pool ADR). Consumer → worker: on the worker's
+ * stdin, a JSON line per request; a sandbox run's state comes before its line, a `bytes` line and
+ * that many raw bytes — the worker trusts its consumer. Worker → consumer:
  * length-framed binary frames on fd 3, parsed by the consumer itself — no Node
  * IPC deserializer between a possibly escaped worker and the consumer.
  *
@@ -31,11 +32,10 @@ export interface RunRequest {
   readonly sandbox?: SandboxRun;
 }
 
+/** The sandbox's state (ADR-0567 snapshot bytes) comes before the request's line (`BytesLine`). */
 export interface SandboxRun {
   readonly path: string;
   readonly args: readonly string[];
-  /** The sandbox's state, ADR-0567 snapshot bytes, base64. */
-  readonly state: string;
   /** The snapshot codec's bound, both directions. */
   readonly maxFsBytes: number;
 }
@@ -47,6 +47,12 @@ export interface CancelRequest {
 }
 
 export type WorkerRequest = RunRequest | CancelRequest;
+
+/** The raw bytes of the next request, `bytes` of them, follow this line. */
+export interface BytesLine {
+  readonly type: 'bytes';
+  readonly bytes: number;
+}
 
 export const FRAME_CHANNEL_FD = 3;
 export const MAX_ERROR_TEXT = 4096;
@@ -154,13 +160,59 @@ export class FrameReader {
 }
 
 /**
- * A sandbox run's state from its request, as a buffer of exactly its bytes:
- * isolated-vm copies a view's whole backing store into the isolate (ADR-0568,
- * step 0 S2), and `Buffer.from` may hand out a view of a shared pool.
+ * The worker's side of its stdin: JSON lines. A `bytes` line declares the raw bytes that follow
+ * it, a sandbox run's state, and the run's own line comes after them: a request is whole, parsed
+ * and handed over in one step, at its line's end, so nothing of it is ever parsed and no call's.
+ * Linear in the input: a line is scanned once and joined once; bytes are copied once, as they
+ * arrive, into a buffer of exactly their size — never a view of a larger one (isolated-vm copies a
+ * view's whole backing store into the isolate, ADR-0568 step 0 S2). `pendingBytes` is what it holds
+ * of a request still arriving, exactly: those bytes belong to no call yet. It keeps nothing of the
+ * buffer it was handed (a line's pieces are copied too): the caller reads into one. A malformed
+ * wire throws: the consumer wrote it, so the worker ends.
  */
-export function decodeState(base64: string): Uint8Array {
-  const view = Buffer.from(base64, 'base64');
-  const exact = new Uint8Array(view.byteLength);
-  exact.set(view);
-  return exact;
+export class RequestReader {
+  #line: Buffer[] = [];
+  /** The bytes of the request whose line has not arrived. */
+  #body: { readonly bytes: Uint8Array; filled: number } | undefined;
+  pendingBytes = 0;
+  constructor(private readonly onRequest: (request: WorkerRequest, bytes?: Uint8Array) => void) {}
+
+  push(data: Buffer): void {
+    let from = 0;
+    while (from < data.length) {
+      const body = this.#body;
+      if (body !== undefined && body.filled < body.bytes.byteLength) {
+        const n = Math.min(body.bytes.byteLength - body.filled, data.length - from);
+        body.bytes.set(data.subarray(from, from + n), body.filled);
+        body.filled += n;
+        this.pendingBytes += n;
+        from += n;
+        continue;
+      }
+      const nl = data.indexOf(10, from);
+      if (nl < 0) {
+        this.#line.push(Buffer.from(data.subarray(from)));
+        this.pendingBytes += data.length - from;
+        return;
+      }
+      this.#line.push(data.subarray(from, nl));
+      const line = JSON.parse(Buffer.concat(this.#line).toString('utf8')) as
+        | WorkerRequest
+        | BytesLine;
+      this.#line = [];
+      from = nl + 1;
+      this.pendingBytes = 0;
+      if (line.type === 'bytes') {
+        if (body !== undefined || !Number.isSafeInteger(line.bytes) || line.bytes < 1)
+          throw new TypeError(`isolate-host wire: malformed bytes line (${String(line.bytes)})`);
+        // Allocated zeroed and filled as the bytes arrive: resident as they are read.
+        this.#body = { bytes: new Uint8Array(line.bytes), filled: 0 };
+        continue;
+      }
+      this.#body = undefined;
+      if ((body !== undefined) !== (line.type === 'run' && line.sandbox !== undefined))
+        throw new TypeError('isolate-host wire: bytes without a sandbox run, or one without them');
+      this.onRequest(line, body?.bytes);
+    }
+  }
 }

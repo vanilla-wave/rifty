@@ -2,7 +2,7 @@
  * Worker process (pool ADR, ADR-0557 §6): a long-lived embedder of many rifty
  * guests, one fresh isolated-vm isolate per call (`@riftydev/isolate-guest`,
  * ADR-0558). Spawned with `--no-node-snapshot` and an empty env by the
- * consumer's pool; requests arrive as JSON lines on stdin, results leave as
+ * consumer's pool; requests arrive on stdin (`RequestReader`), results leave as
  * call-addressed frames on fd 3. Only copying `ivm.Callback`s over the
  * export's validated host functions cross into an isolate.
  *
@@ -26,10 +26,9 @@ import {
   KIND,
   MAX_ERROR_TEXT,
   RECYCLE_RSS_BYTES,
+  RequestReader,
   type RunRequest,
   STUCK_GRACE_MS,
-  type WorkerRequest,
-  decodeState,
   frame,
   rssCeilingBytes,
 } from '../protocol.ts';
@@ -75,7 +74,7 @@ interface Live {
   stateWork: 0 | 1 | undefined;
   /**
    * A sandbox run before its guest code: this worker holds its state (the
-   * request and its decoded bytes), so an exhaustion of the process is the
+   * request and its bytes), so an exhaustion of the process is the
    * state's — a refused restore. Its isolate's own heap limit in the bundle's
    * boot stays `memory`, as for `runCode`.
    */
@@ -93,8 +92,6 @@ const live = new Map<number, Live>();
 let busyAllowanceMb = 0;
 /** What finished calls left when the worker last went busy, at least the watermark: its ceiling's base. */
 let busyBaseBytes = RECYCLE_RSS_BYTES;
-/** Bytes of a request line still arriving (held as read): no call's yet, so no ceiling counts them. */
-let pendingBytes = 0;
 /** The ceiling the finished calls ran under when the worker last went idle. */
 let idleCeilingBytes = Number.POSITIVE_INFINITY;
 /** What finished calls left, sampled while idle: never a request still arriving, never over their ceiling. */
@@ -102,7 +99,7 @@ let leftBytes = 0;
 /** One RSS read: what finished calls left, and the retirement above the watermark (B > 256 MiB ⇒ retired). */
 const sampleLeft = (): void => {
   const rss = process.memoryUsage.rss();
-  leftBytes = Math.min(rss - pendingBytes, idleCeilingBytes);
+  leftBytes = Math.min(rss - pendingBytes(), idleCeilingBytes);
   if (rss > RECYCLE_RSS_BYTES) retire();
 };
 /** `id` leaves `live`; the last one out samples what the finished calls left. */
@@ -133,7 +130,7 @@ setInterval(() => {
     sampleLeft();
     return;
   }
-  const rss = process.memoryUsage.rss() - pendingBytes;
+  const rss = process.memoryUsage.rss() - pendingBytes();
   // The allowance never shrinks while the worker is busy: memory a finished call
   // left resident is not a later call's (ADR-0563 §5).
   let liveMb = 0;
@@ -152,7 +149,8 @@ setInterval(() => {
   }
 }, 25);
 
-async function run(request: RunRequest): Promise<void> {
+/** `stateBytes`: a sandbox run's state. */
+async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Promise<void> {
   const id = request.call;
   // Before the guest's entry exists, a failure is this worker's, not the guest's.
   let started = false;
@@ -352,8 +350,10 @@ async function run(request: RunRequest): Promise<void> {
       // Decoding and copying the state into the isolate is the restore.
       state.stateWork = 0;
       try {
-        const bytes = decodeState(sandbox.state);
-        await restore.apply(undefined, [bytes, snapshotOptions], { arguments: { copy: true } });
+        // An exact buffer of the state (`RequestReader`).
+        await restore.apply(undefined, [stateBytes, snapshotOptions], {
+          arguments: { copy: true },
+        });
       } catch {
         // Before any guest code: the bundle's own refusal, or the isolate's memory.
         if (state.cancelled) throw new Error('cancelled');
@@ -444,23 +444,27 @@ function cancel(id: number): void {
 
 // The consumer owns this worker's lifetime: stdin ends when it dies, and an
 // orphan never keeps running.
-// Linear in the bytes: each chunk is scanned once, a line is joined once. Kept as the chunks
-// read (no decoded copy beside them until the line is whole): `pendingBytes` is what it holds.
-let pending: Buffer[] = [];
-process.stdin.on('data', (data: Buffer) => {
-  let from = 0;
-  for (let nl = data.indexOf(10); nl >= 0; nl = data.indexOf(10, from)) {
-    pending.push(data.subarray(from, nl));
-    const request = JSON.parse(Buffer.concat(pending).toString('utf8')) as WorkerRequest;
-    pending = [];
-    pendingBytes = 0;
-    from = nl + 1;
-    if (request.type === 'run') void run(request);
-    else cancel(request.call);
-  }
-  if (from < data.length) {
-    pending.push(data.subarray(from));
-    pendingBytes += data.length - from;
-  }
+const requests = new RequestReader((request, bytes) => {
+  if (request.type === 'run') void run(request, bytes);
+  else cancel(request.call);
 });
-process.stdin.on('end', die);
+/** Bytes of a request still arriving (held as read): no call's yet, so no ceiling counts them. */
+const pendingBytes = (): number => requests.pendingBytes;
+// One buffer for every read: `process.stdin` makes one a chunk, and those V8 has not collected yet
+// are no request's bytes (measured 25–75 MiB beside a state arriving).
+const READ_BYTES = 64 * 1024;
+const stdin = new Socket({
+  fd: 0,
+  readable: true,
+  writable: false,
+  onread: {
+    buffer: Buffer.allocUnsafeSlow(READ_BYTES),
+    callback: (n: number, buffer: Uint8Array): boolean => {
+      requests.push(Buffer.from(buffer.buffer, buffer.byteOffset, n));
+      return true;
+    },
+  },
+});
+stdin.on('error', die);
+stdin.on('end', die);
+stdin.resume();

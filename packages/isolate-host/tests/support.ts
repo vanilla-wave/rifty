@@ -258,3 +258,32 @@ export async function killRunning(times: number): Promise<void> {
     before = now;
   }
 }
+
+/**
+ * Source of `onRequests(handle)` for a stand-in worker (a test package's `dist/child.js`):
+ * `handle(request)` per request of the pool's stdin wire (`RequestReader`: the raw bytes a `bytes`
+ * line declares, skipped here, then the request's line) — once the request is whole.
+ */
+export const FAKE_WORKER_REQUESTS = `const onRequests = (handle) => {
+  let line = [];
+  let skip = 0;
+  let req;
+  process.stdin.on('data', (d) => {
+    for (let from = 0; from < d.length; ) {
+      if (skip > 0) {
+        const n = Math.min(skip, d.length - from);
+        skip -= n;
+        from += n;
+        continue;
+      }
+      const nl = d.indexOf(10, from);
+      if (nl < 0) { line.push(d.subarray(from)); return; }
+      line.push(d.subarray(from, nl));
+      from = nl + 1;
+      req = JSON.parse(Buffer.concat(line).toString('utf8'));
+      line = [];
+      if (req.type === 'bytes') skip = req.bytes;
+      else handle(req);
+    }
+  });
+};`;
