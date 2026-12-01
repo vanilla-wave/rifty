@@ -136,10 +136,9 @@ The pool runs at most (calls in flight + 1) workers at once: every worker but on
 warm idle one holds a call. A call that timed out counts as in flight until its
 isolate stops (at most ~1 s more for a guest that ignores termination). Size the
 cgroup for your peak of concurrent calls times their workers' bounds.
-Known band (PR #504 review, round 2): an `exec` with ≥ ~90 MiB of `args` and `memoryLimitMb` within ~100 MiB
-of what it needs loses its worker, its call and its neighbour's rerun, and ends `memory`, more often than when its
-state was inside its line: 120 MiB / limit 200 over a 30 MiB state, beside a `runCode` at 16: here 15 of 16 rounds against 0 of 16
-(review: 5 of 8 and 9 of 10 against 1 of 8 and 1 of 10); at 60 / 80 equal, at limit 1500 none. Node refuses one argv above 128 KiB. Backlog
+Known point (PR #504): an `exec` with 120 MiB of `args` at `memoryLimitMb` 200 over a 30 MiB state, beside a `runCode`
+at 16, loses its worker (both calls rerun) and ends `memory` in 14 of 16 runs; before its state left its line 16 of 16 exited 0. At
+90 / 150 the two builds did not differ, at limit 1500 no worker was lost; nothing between was measured. Node refuses one argv above 128 KiB. Backlog
 `distribution/isolate-host-exec-args-near-memory-limit`.
 
 ## Sandbox: files and `node <path>` runs (ADR-0568)
