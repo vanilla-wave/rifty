@@ -15,7 +15,9 @@ bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) 
 
 Split 2026-12-01 (the user's order, goal §Decisions: the isolate first): the isolate guest's wiring is
 8c-i, `runtime-js/stream-core-node-sources-isolate`. Whatever below names the isolate (its rows, its 9 pins,
-S1/S7's isolate share, the nextTick data for the office libraries) is 8c-i's; this unit keeps
+S1/S7's isolate share, the nextTick data for the office libraries, and what PR #471 adds to this text
+for the wiring: core creation after `setUp()`, the primordials key-set, `kIsNodeError`'s binding) is
+8c-i's in the isolate; this unit keeps
 in-process, Workbench, SDK, the consumer moves and the removal of the hand-written core. Not yet
 re-cut line by line: done when this unit is taken.
 
@@ -43,7 +45,8 @@ Acceptance:
   measurement and its cause in that file, and publishes the breakdown of the growth; the cap is not a
   stop condition (map §Open questions, the caps).
 
-zlib unit 3 starts after this unit.
+zlib unit 3 starts after 8c-i in the isolate and after this unit on the other hosts (the manager,
+2026-12-01; both maps).
 
 Row to close (PR #462 review N4): `new Readable({ encoding: 'UTF-8' }).readableEncoding` — Node keeps the option
 value (`'UTF-8'`, `'Binary'`; also Duplex/Transform), rifty normalises (`utf8`): `callable-constructor.ts`

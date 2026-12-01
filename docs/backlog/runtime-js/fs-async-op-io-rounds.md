@@ -69,10 +69,10 @@ points here):
   thread, before or after the immediate.
 - `context.cjs` was not run on macOS or Linux CI.
 
-### `signal` (PR #494, unit `distribution/isolate-stream-core-abort-controller` Acceptance 5a)
+### `signal` (PR #494; unit 7's Acceptance 5a, now ADR-0579 §From the unit's contract)
 
 The same root for `readFile`/`writeFile`/`appendFile` `signal`, under the rule that rifty never
-reports a result that contradicts what it did to the file or the fd (unit 7's contract, Decisions).
+reports a result that contradicts what it did to the file or the fd (ADR-0579 §From the unit's contract, Recorded decisions).
 An abort that arrives after the operation's first host turn — an immediate, a timer, a sibling fs
 completion — is too late in rifty: the write completes `ok` with its data, a caller's-fd read
 delivers its bytes (the fd's position moved), a path read (no effect on the file) is still checked
@@ -159,7 +159,7 @@ The manager's reading, not the user's words:
 - **What the user was shown, and what not.** The question was put while the `signal` option of
   `readFile`/`writeFile`/`appendFile` was under review, and the quoted premise («только во времени
   срабатывания отмены … согласован с диском») describes that case only: an abort that arrives after
-  the operation's first host turn is too late in rifty (unit 7's Acceptance 5a; that work has not
+  the operation's first host turn is too late in rifty (unit 7's Acceptance 5a, ADR-0579 §From the unit's contract; that work has not
   landed on main — its section comes to this item with its PR). The premise does **not** hold for
   this item's own rows, which the manager's message did not put before the user: the first table
   row above, and callback `appendFile` with it (a buffer mutated in a `setImmediate` after the
@@ -174,7 +174,7 @@ The manager's reading, not the user's words:
   through the same single turn as callback `writeFile`, so it is in row 1's class (rifty's side not
   re-measured); its `FileHandle.*` entries are still missing. Row 3 is a race in Node itself. Row 4
   (an open `WriteStream`) belongs to `runtime-js/fs-write-stream-node-source`.
-- The rule for what may be declared under the ceiling is the manager's (unit 7's contract,
+- The rule for what may be declared under the ceiling is the manager's (ADR-0579 §From the unit's contract,
   Decisions): rifty never reports a result that contradicts what it did to the file or the fd.
 - Return condition, replacing «Trigger: unit 4 landing» above (unit 4 is done; the probe was not
   re-run on its turn shape): the manager's plan stated with the option is to return to Node's

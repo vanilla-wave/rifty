@@ -77,8 +77,11 @@ at first read; rifty's realms take V8's header as of construction.
 Decision for 8c-i (`runtime-js/stream-core-node-sources-isolate`; manager, 2026-12-01, reversible): the
 isolate wiring ships this declared, as PR #482 did, its rows pinned beside Node's lines with this item as
 owner; the text stays in `err.message` and `String(err)`. Reason: the state needs a guest that empties
-the slot, no carrier or office-library program does, and no route is measured. 8c-b re-reads it for
-browser hosts. The question below stays open for a route that changes `.stack` itself.
+the slot (whether a carrier or office-library program does is not measured), and no route is measured for
+rifty's display paths — `util.inspect`, `console.log`, the fatal print; ADR-0581 measured the routes for
+`.stack`'s own header with no function in the slot (`header-routes.js`) and chose none that restores it.
+8c-b re-reads it for browser hosts. Open after this: the Question above without its candidate — a route
+for the display paths that prints nothing Node omits.
 
 ## Challenge
 

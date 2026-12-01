@@ -14,41 +14,69 @@ Unit 8c-i of goal node-streams-as-in-node (map item 8c-i). The user's order, 202
 §Decisions): the core is wired in the isolate first; Workbench and SDK keep today's hand-written
 streams until AL's mechanism is chosen. Split off `runtime-js/stream-core-node-sources` (now 8c-b),
 whose text still holds the isolate rows named below. Stands on 8a (PR #471), 8b, 1, 2, E, 7.
+ADR-0575 §7's correction of 2026-12-01: from this unit until 8c-b `main` carries two cores, one per realm.
 
 Boundary — the manager, 2026-12-01. The unit's author compiles the contract from it and may show a
 line wrong by measurement; a line that cannot hold is reported to the manager, not worked around:
 
-- Only the isolate guest's realm changes. There `node:stream`, `stream/promises` and every stream the
-  guest runtime builds itself are the generated core of 8a over rifty's bindings.
+- Only the isolate guest's realm changes. There `node:stream`, `stream/promises` and every stream
+  class the bundle's own modules subclass or construct are the generated core of 8a over rifty's
+  bindings.
 - One realm, one core: no realm holds both (an `instanceof` across them is false). The isolate guest
   bundle carries no hand-written core after this unit, shown by its contents.
-- Every other artifact is unchanged — in-process (the parity runner), Workbench, SDK: the same bytes,
-  or the same rows where bytes cannot be compared. `packages/io/src/streams`, its tests and ADR-0353's
-  callable constructors stay until 8c-b.
-- Which core a bundle takes is one selection point at build; no switch a guest can reach. If it cannot
-  be made without changing another host's artifact, the author stops and reports.
-- The parity runner keeps today's core, so it does not prove the isolate's. The isolate's proof is:
-  8a's CI differential (Node's bindings = rifty's), the isolate rows of the carrier and matrices
-  (`packages/isolate-host/tests/streams-scenario.test.ts`), 8b's isolate guard rows, the isolate corpus
-  and library tests. Whether parity `cases/stream` also run on the isolate build is this unit's to
-  settle (S7 of 8c-b's «Open findings»).
+- Every other artifact is byte-identical: the libs the parity runner loads, the Workbench and SDK
+  bundles. `packages/io/src/streams`, its tests and ADR-0353's callable constructors stay until 8c-b.
+  This is the target, not an established fact. Read on main and PR #471 `57629b476`, nothing built
+  (outside review of this item, 2026-12-01):
+  - `packages/isolate-guest/scripts/build-guest.mjs` is a bare esbuild call — no alias, plugin or
+    define; `packages/io/src/index.ts` imports `./streams/index.ts` for every host;
+  - `packages/runtime-js/src/builtins/zlib.ts` evaluates `class Gzip extends Transform` at load
+    (through `builtins/index.ts`), while #471 creates its core lazily (`nodeStreamModule()`), from host
+    bindings captured after `setUp()` and before guest code: the class is not there when `Gzip` needs it;
+  - `stream/promises` is registered from `streamModule` in `builtins/index.ts`: a second wired point;
+  - `check:arch`'s rule for `io/src/streams/node/` names «unit 8c» as what removes it.
+- So the first deliverable is the selection design, before the wiring: which modules the guest build
+  replaces (each named), when the core is created relative to load, one selection point at build and
+  no switch a guest can reach. If a shared source must change, other hosts' bytes move: the author
+  stops and reports the artifact diff and the reason before building on it; the manager decides.
+- The parity runner keeps today's core, so it does not prove the isolate's. The isolate's proof is
+  8a's CI differential (Node's bindings = rifty's) and isolate rows. Today the isolate has:
+  `packages/isolate-host/tests/streams-scenario.test.ts` (the carrier and 8b's consumer programs),
+  `abort-event-target.test.ts` (`m7`, `m9`, `m10`), the corpus and library tests; the other matrices run
+  on Workbench and SDK only. Whether parity `cases/stream` also run on the isolate build is this
+  unit's to settle (S7 of 8c-b's «Open findings»).
 
 To compile into acceptance:
 
 - 8b's isolate rows: no guard changes; each isolate pin owned by `runtime-js/stream-core-node-sources`
-  (9 keys) moves to Node's value, or is re-owned in review with its reason;
-- the isolate rows of `m1`–`m3`, `m6`–`m8` and the hook matrix equal Node; unit 7's leftovers: `m7`
-  11/11, `m9`'s `pipeline`/`finished` options rows, `m10` rows 1 and 3;
-- the 8c window in the isolate (map §Regression risk, windows): `c-unzip-stored`,
-  `c-pipeline-asyncgen`, `m4` `Readable.from(fs.ReadStream)`, `w1` pinned on the window's outcome;
-- the guest's own stream consumers (`ceiling-zlib.ts`, `egress-net.ts`, `egress-http.ts`, process
-  stdio, today's fs stream classes) on the new core, one normal and one error/destroy row each;
+  in `stream-consumer-pins.ts` (9 keys) moves to Node's value, or is re-owned in review with its
+  reason. `packages/isolate-host/tests/node-events-suite.ts` names 8c as owner on three rows:
+  `Stream.prototype.pipe` (a row shared by the hosts, Node's only in the isolate after this unit) and
+  two fs rows that are 9r/9w's;
+- the plain-stream rows of `m1`–`m3`, `m6`–`m8` and the hook matrix equal Node in the isolate: rows
+  this unit brings there (their fs-stream rows stay 9r/9w's, as `streams-scenario.ts` owns them);
+- unit 7's leftovers (ADR-0579 §From the unit's contract): `m7` 11/11, `m9`'s `pipeline`/`finished`
+  options rows, `m10` rows 1, 2 and 3 — row 2 is pinned `listeners=n/a`; with
+  `events.getEventListeners` rifty's stream gave `0`, Node `10000`;
+- the 8c window (map §Regression risk, windows) is measured in-process only: this unit measures
+  `c-unzip-stored`, `c-pipeline-asyncgen`, `m4` `Readable.from(fs.ReadStream)` and `w1` in the isolate
+  (`w1` differs there already: `NotImplementedError`) and pins each on its measured outcome;
+- the guest's own modules over the core, read in `packages/isolate-guest/src` and the bundle:
+  - `ceiling-zlib.ts`, `egress-net.ts`, `egress-http.ts` are loud classes on `Stream`/`Readable` whose
+    constructors throw: a row each that the throw and the prototype chain are unchanged;
+  - `stream.ts`, `zlib.ts` (`Gzip`), `process-file-stdout.ts`, `child_process*`, `worker_threads*`
+    reach the bundle: each one a guest can reach gets a normal and an error/destroy row, the rest are
+    shown unreachable;
+  - process stdio and today's fs stream classes are `EventEmitter` objects, not the core's: 8b's
+    guards hold them, unchanged;
 - `new Readable({ encoding: 'UTF-8' }).readableEncoding` and `require('stream').toString()` (8c-b's
   text) in the isolate;
 - errors of the core whose text is lost with no function in `Error.prepareStackTrace`: declared
   (`runtime-js/node-source-error-text-lost-without-stack-hook`, decision of 2026-12-01), pinned;
 - the absorbed drafts (map §Absorption) stay for 8c-b: this unit runs each repro in the isolate and
   notes the outcome in the draft;
+- `check:arch`: the rule for `io/src/streams/node/` narrowed to what this unit wires;
+  `abort-event-target.test.ts`'s comment «unit Acceptance 5a» points to ADR-0579;
 - compat: the isolate's page states its core; stream rows that now differ by host say so;
 - cost, reported, no budget (the user: «пока нет, оптимизируем отдельно»): `guest.js` bytes, a warm
   `runCode('1')`, the memory limit at which a run starts, each against main;
