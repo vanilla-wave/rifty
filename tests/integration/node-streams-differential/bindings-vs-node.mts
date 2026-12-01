@@ -64,10 +64,8 @@ const real = await (bindingsAt < 0
   ? load('packages/io/src/streams/node/bindings.ts')
   : import(pathToFileURL(process.argv[bindingsAt + 1] as string).href));
 for (const [n, d] of installed) if (d) defineProperty(globalThis, n, d);
-// The object Node's file built, as the drift-checked generated module exports it.
-const { primordials: GENERATED } = await load(
-  'packages/io/src/streams/node/generated/primordials.js',
-);
+// This io copy's one primordials object: what the bindings hand the core.
+const { primordials: GENERATED } = await load('packages/io/src/primordials/node-primordials.ts');
 const { BINDINGS, INTERNAL_BINDINGS, PROCESS_MEMBERS } = (await load(
   'packages/io/src/streams/node/generated/node-streams.js',
 )) as Record<'BINDINGS' | 'INTERNAL_BINDINGS' | 'PROCESS_MEMBERS', readonly string[]>;
@@ -90,6 +88,8 @@ export interface Probe {
   readonly host?: string;
   /** The primordial itself. */
   readonly primordial?: string;
+  /** io's own value by identity (Node has no such binding): `@riftydev/io/errors`' `kIsNodeError`. */
+  readonly own?: true;
   /** The rifty module itself (the registry's). */
   readonly rifty?: true;
   /** A rifty member as it was when the core was created; Node's internal is Node's public one. */
@@ -373,6 +373,7 @@ const cases = (...t: (() => unknown[])[]) => t;
 /** Every bound member (`process` is no binding: each process has its own core, probed below). */
 export const PROBES: Readonly<Record<string, Probe>> = {
   // rifty modules: the registry's module object (their behaviour is the differential's).
+  'bind(rifty/io-errors).kIsNodeError': { own: true },
   'bind(async_hooks)': { rifty: true },
   'bind(buffer)': { rifty: true },
   'bind(events)': { rifty: true },
@@ -705,11 +706,18 @@ async function observe(key: string, p: Probe, v: unknown, side: Side, all: Map<s
     o.data = `${Object.prototype.toString.call(v)} ${(v as Int32Array).length}`;
   return o;
 }
-const nodeAll = new Map([...ours.keys()].map((k) => [k, nodeValue(k)]));
+const nodeAll = new Map(
+  [...ours.keys()].filter((k) => !PROBES[k]?.own).map((k) => [k, nodeValue(k)]),
+);
 for (const [key, v] of ours) {
   const p = PROBES[key];
   if (p === undefined) continue;
   try {
+    if (p.own) {
+      const { kIsNodeError } = await load('packages/io/src/errors.ts');
+      if (v !== kIsNodeError) out.push(`${key}: not io/errors' kIsNodeError`);
+      continue;
+    }
     if (p.rifty) {
       if (v !== loadBuiltin(parse(key)[2])) out.push(`${key}: not the registry's module`);
       continue;

@@ -20,21 +20,23 @@ completes (its tick queue reads no global). A throwing replacement makes every `
 Read sites behind the stream core's bindings (same run; each row a guest replacement after load,
 then a pipeline, `Readable.map/reduce`, an `fs.ReadStream` and `finished`; live Node and the core on
 Node's bindings complete every one; pinned in `tests/integration/node-streams-differential.test.ts`):
-- `Array.prototype.push`: `process.nextTick` (`process.ts`), io `EventEmitter.addListener`
-  (`event-emitter.ts`); `unshift`: `prependListener`; `splice`: `removeListener`;
-  `Array.prototype[Symbol.iterator]`: `EventEmitter.emit`, `fs.ts` `open`/`read`, `fs-io-turn.ts`,
-  `vfs` `normalizePath`/`MemoryBackend.resolveStrict`, `process-lifecycle-events.ts`
-  `runNodeCallback` (marking replacements: Node's own code reads these live too);
+(`node:events` is Node's own text since PR #482: its live reads are Node's, in every column)
+- `Array.prototype.push`: `process.nextTick` (`process.ts`); `Array.prototype[Symbol.iterator]`:
+  `fs.ts` `open`/`read`, `vfs` `normalizePath`/`MemoryBackend.resolveStrict`,
+  `process-lifecycle-events.ts` `runNodeCallback` (marking replacements);
 - `Function.prototype.call`: the hosts' `Promise.prototype.then` patch (`process.ts`
-  `patchPromiseForNextTick`, `origThen.call`); `bind`: `event-loop-keepalive.ts` `keepaliveState`;
+  `patchPromiseForNextTick`, `origThen.call`);
 - `TextEncoder.prototype.encode`: io `Buffer.from(string)` (`buffer-codec.ts` `encode`), from the
   core's `Writable.write` string path; `%TypedArray%.prototype.set`: `Buffer.from` (`buffer.ts`);
   `%TypedArray%.prototype.subarray`: `Buffer#toString` (`buffer-prototype.ts`);
-- `Set.prototype.add`/`delete`: fs's in-flight set (`fs-io-turn.ts`); `delete` also runs in the
-  process end. In the differential that run ends with exit 7 and no exit handler, but that is the
+- `Map.prototype.get`: `timers.ts` `runImmediateTurn` (`immediates.get`), an uncaught throw in an
+  immediate: exit 1, the row lost;
+- `Map.prototype.delete`: `timers.ts` `clearImmediate`, reached by the process end of fs-io-turn.ts;
+  `Set.prototype.delete`: fs's in-flight set (`fs-io-turn.ts`), also in the process end. In the
+  differential each of these two runs ends with exit 7 and no exit handler, but that is the
   in-process harness's failure path (Node's `uncaughtException` listener throwing inside rifty's
   lifecycle, review round 3: reproduced on main without PR #471); what a real host does is not
-  measured, so that row is declared (the differential's `NOT_RUN`, owner this item), not pinned;
+  measured, so those rows are declared (the differential's `NOT_RUN`, owner this item), not pinned;
 - `Math.min`: the vfs range read (`vfs/src/fs-sync.ts` `sliceReadRange`).
 Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill`,
 `JSON.stringify`, `Array.isArray`, `ArrayBuffer.isView`, `Symbol.for`,
@@ -164,28 +166,24 @@ and its bindings capture theirs at load and equal Node on the other rows): a gue
 intrinsic after load, then runs a pipeline, `Readable.map/reduce`, an `fs.ReadStream` and
 `finished` (`tests/integration/node-streams-differential/programs/p1-intrinsics-replaced.cjs`,
 in-process vs the same core on Node's bindings, Node v24.16.0):
-- `Array.prototype.slice` throwing: `@riftydev/io` `EventEmitter.emit` snapshots listeners with a
-  live `slice()` (`event-emitter.ts:150`): the run dies at the first multi-listener emit, exit 1;
-  Node completes.
+- `Array.prototype.slice` throwing: `fs.open` cuts its callback off the arguments with a live
+  `slice` (`builtins/fs.ts` `open`), so `fs.ReadStream` cannot open; Node reads the file.
 - `Promise.prototype.then` throwing: `fs.open`'s callback is delivered through a live `then`
   (`builtins/fs-callback.ts` `deliver`), so `fs.ReadStream` cannot open (`threw replaced then
   called`); Node reads the file. `globalThis.Promise` replaced is equal since PR #468 (the I/O turn
   captures `Promise`).
-- fs's I/O turn (PR #468, re-measured 2026-11-29 on main `7dca73539`): `inTurn` copies the arguments
-  with a live `Array.prototype.map` (`fs-io-turn.ts`), the in-flight set's realm slot is made on the
-  first async call with a live `Object.defineProperty` (`fs-io-submitted.ts`): `fs.open` throws the
-  guest's error, Node reads the file. `Function.prototype.bind` throwing: the keepalive's first
-  creation (below, PR #472).
+- fs's I/O turn (PR #468; re-measured 2026-12-01 on main `f8284a3ec`): the in-flight set's realm slot
+  is made on the first async call with a live `Object.defineProperty` (`fs-io-submitted.ts`):
+  `fs.open` throws the guest's error, Node reads the file (a live `map` there no longer differs, nor
+  does `Set.prototype.add`). `Function.prototype.bind` throwing: the keepalive's first creation
+  (below, PR #472).
 - `String.prototype.slice/includes/startsWith/endsWith/split` throwing: the vfs path layer
   (`vfs/src/path.ts` `normalizePath`/`isAbsolute`, `builtins/fs-path.ts` `pathToString`/`resolvePath`)
   reads them live, so `fs.createReadStream` throws where Node reads; `Number.isInteger` likewise in
   `fs.ts` `parseOpenFlags`.
-- `String.prototype.startsWith` also in io's builtin registry (`loadBuiltin`/`readBuiltinUncached`
-  `specifier.startsWith('node:')`), which the stream core's `process` binding reads on every
-  `nextTick` (PR #471: a new registry entry point changed the Workbench chunking, so not done there).
-- `Map.prototype.get/set` throwing: io's `EventEmitter` (`on`, `emitNewListener`) reads them live,
-  the pipeline throws; `Map.prototype.delete`: `removeListener` throws inside the core's unpipe and
-  the run dies (exit 1). Node completes each.
+- io's builtin registry reads no live intrinsic since PR #482 (`check:primordials-only`);
+  `Map.prototype.set` throwing: `timers.ts` `setImmediate` reads it live (fs's I/O turn's first
+  call rejects, `threw replaced set called`); Node completes.
 
 Global `Promise` (2026-11-29, `runtime-js/next-tick-order-as-node` probes, main `41e7d5af3`):
 `const P = Promise; globalThis.Promise = function Fake() { throw new Error('fake') }; process.nextTick(…); P.resolve().then(…); (async () => { await null; … })()`

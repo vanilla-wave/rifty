@@ -1,9 +1,12 @@
-// In a Node child with --expose-internals: the stream core's primordials (io streams/node/generated)
+// In a Node child with --expose-internals: io's shared primordials (what the stream core gets)
 // and binding data against Node's own, printed as JSON for node-stream-bindings.test.ts.
 import { createRequire } from 'node:module';
-import { PRIMORDIALS } from '../../src/streams/node/generated/node-streams.js';
 // The object the bindings hand the core (bindings-vs-node.mts observes that it reaches it).
-import nodePrimordials, { primordials } from '../../src/streams/node/generated/primordials.js';
+import nodePrimordials from '../../src/primordials/generated/primordials.js';
+import { primordials as shared } from '../../src/primordials/node-primordials.ts';
+import { PRIMORDIALS } from '../../src/streams/node/generated/node-streams.js';
+
+const primordials = shared as Readonly<Record<string, unknown>>;
 
 const require = createRequire(import.meta.url);
 const emitWarning = process.emitWarning;

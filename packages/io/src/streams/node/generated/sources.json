@@ -127,6 +127,9 @@
       "WritableStream",
       "isWritableStream"
     ],
+    "rifty/io-errors": [
+      "kIsNodeError"
+    ],
     "string_decoder": [
       "StringDecoder"
     ],

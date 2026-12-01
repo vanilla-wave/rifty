@@ -4,12 +4,12 @@
  * `require(id)`, `process`.
  *
  * Two capture moments:
- * - module evaluation (before guest code): JS intrinsics — the `primordials` the core gets are the
- *   object `generated/primordials.js` builds (Node's own `per_context/primordials.js`, unedited,
- *   run once), and the bindings' own reads come from it; plus `LOAD_GLOBALS`. A guest's later
+ * - module evaluation (before guest code): JS intrinsics — the `primordials` the core gets are this
+ *   io copy's one object (`primordials/node-primordials.ts`, Node's own `per_context/primordials.js`
+ *   unedited, ADR-0580), and the bindings' own reads come from it; plus `LOAD_GLOBALS`. A guest's later
  *   `Array.prototype.push = …` or `globalThis.Promise = …` does not reach the core. One the realm
- *   lacks (Chromium 108: `PromiseWithResolvers`, `SymbolDispose`, `SymbolAsyncDispose`) is absent;
- *   creating the core then throws by name (the ES floor is 8c's).
+ *   lacks (Chromium 108: `PromiseWithResolvers`, `SymbolAsyncDispose`; `SymbolDispose` is seeded
+ *   there by Node v20's rule) is absent; creating the core then throws by name (the ES floor is 8c's).
  * - core creation (`coreBindings()`, after the host installs its web classes — the isolate guest's
  *   `setUp()` — and before guest code): `HOST_GLOBALS`, and the rifty members re-bound as Node
  *   internals (`util.inspect`/`format`/`debuglog`, `util/types` brands, `Buffer[Symbol.species]`):
@@ -25,6 +25,7 @@
  * none. The rifty code behind the bindings does not capture: io's builtin registry (`startsWith`),
  * `buffer`, `events`, `fs`, process' `nextTick`, vfs, …
  * (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
+ * - `rifty/io-errors`: the realm's one `kIsNodeError` (ADR-0581), in place of `internal/errors`' own.
  * - rifty modules (`buffer`, `events`, `fs`, `string_decoder`, `url`, `util`, `util/types`,
  *   `async_hooks`, `process`) through the builtin registry, when the core first reads them; one
  *   not registered throws by name.
@@ -38,9 +39,9 @@
  * `node-stream-core-has-no-production-importer`).
  */
 import { loadBuiltin, readBuiltinUncached } from '../../builtin-registry.ts';
-import { NotImplementedError } from '../../errors.ts';
+import { NotImplementedError, kIsNodeError } from '../../errors.ts';
+import { type SafeMapLike, primordials } from '../../primordials/node-primordials.ts';
 import createNodeStreamCore from './generated/node-streams.js';
-import { primordials } from './generated/primordials.js';
 import { ZLIB_CONSTANTS } from './zlib-constants.ts';
 
 type Mod = Record<string, unknown>;
@@ -50,7 +51,10 @@ type Table = Readonly<Record<string, () => unknown>>;
 const {
   ArrayBufferIsView,
   ArrayBufferPrototypeGetByteLength,
+  ArrayPrototypeSort,
+  Error: ErrorCtor,
   Int32Array: Int32ArrayCtor,
+  ObjectKeys,
   ReflectGetOwnPropertyDescriptor,
   SafeWeakMap,
   Symbol: SymbolCtor,
@@ -61,9 +65,12 @@ const {
 } = primordials as {
   ArrayBufferIsView: (v: unknown) => boolean;
   ArrayBufferPrototypeGetByteLength: Uncurried;
+  ArrayPrototypeSort: (self: string[]) => string[];
+  Error: ErrorConstructor;
   Int32Array: Int32ArrayConstructor;
+  ObjectKeys: (value: object) => string[];
   ReflectGetOwnPropertyDescriptor: typeof Reflect.getOwnPropertyDescriptor;
-  SafeWeakMap: WeakMapConstructor;
+  SafeWeakMap: new <K extends object, V>() => SafeMapLike<K, V>;
   Symbol: SymbolConstructor;
   SymbolHasInstance: symbol;
   SymbolSpecies: symbol;
@@ -141,19 +148,17 @@ const gapClass = (feature: string) =>
   };
 
 /**
- * A rifty module by bare id through io's builtin registry (cached below). The registry reads
- * `String.prototype.startsWith` live; a new registry entry point would change the bundles 8a must
- * leave byte-equal, so that fix is the registry's (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
+ * A rifty module by bare id through io's builtin registry (cached below; `primordials-only`).
  */
 function rifty(id: string): Mod {
   const m = loadBuiltin(id);
-  if (m === null) throw new Error(`node-streams: node:${id} is not registered in this realm`);
+  if (m === null) throw new ErrorCtor(`node-streams: node:${id} is not registered in this realm`);
   return m;
 }
 /** The active process (ADR-0458: read through the registry factory, uncached). */
 function active(): Mod {
   const p = readBuiltinUncached('process');
-  if (p === null) throw new Error('node-streams: node:process is not registered in this realm');
+  if (p === null) throw new ErrorCtor('node-streams: node:process is not registered in this realm');
   return p;
 }
 /** `require(id)` of an id outside the generated set (the generator's `EXPECTED.bindings`). */
@@ -163,6 +168,8 @@ const MODULES = {
   buffer: () => rifty('buffer'),
   events: () => rifty('events'),
   fs: () => rifty('fs'),
+  // ADR-0581: this realm's `kIsNodeError`, in place of `internal/errors`' module-local one.
+  'rifty/io-errors': () => ({ kIsNodeError }),
   string_decoder: () => rifty('string_decoder'),
   url: () => rifty('url'),
   util: () => rifty('util'),
@@ -248,8 +255,8 @@ const INTERNAL = {
 
 /** The ids the tables bind (the test holds them to the generated `BINDINGS`/`INTERNAL_BINDINGS`). */
 export const boundIds = (): { modules: string[]; internalBindings: string[] } => ({
-  modules: Object.keys(MODULES).sort(),
-  internalBindings: Object.keys(INTERNAL).sort(),
+  modules: ArrayPrototypeSort(ObjectKeys(MODULES)),
+  internalBindings: ArrayPrototypeSort(ObjectKeys(INTERNAL)),
 });
 
 const cached = (table: Table, kind: string) => {
@@ -257,7 +264,7 @@ const cached = (table: Table, kind: string) => {
   return (id: string): unknown => {
     if (id in done) return done[id];
     const make = table[id];
-    if (make === undefined) throw new Error(`node-streams: no ${kind} ${id}`);
+    if (make === undefined) throw new ErrorCtor(`node-streams: no ${kind} ${id}`);
     const value = make();
     done[id] = value;
     return value;

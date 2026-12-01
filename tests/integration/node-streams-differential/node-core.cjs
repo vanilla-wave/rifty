@@ -16,7 +16,12 @@ const { default: createNodeStreamCore } = require(
   join(__dirname, '../../../packages/io/src/streams/node/generated/node-streams.js'),
 );
 const nodeRequire = Module.createRequire(__filename);
-const load = createNodeStreamCore(primordials, internalBinding, nodeRequire, process);
+// `rifty/io-errors` (generate-node-streams.mjs PRELUDE): Node's own `kIsNodeError` here.
+const bind = (id) =>
+  id === 'rifty/io-errors'
+    ? { kIsNodeError: nodeRequire('internal/errors').kIsNodeError }
+    : nodeRequire(id);
+const load = createNodeStreamCore(primordials, internalBinding, bind, process);
 const { fsWithCoreStreams } = require('./fs-facade.cjs');
 const over = {
   __proto__: null,

@@ -1,7 +1,7 @@
 /**
  * Stream core 8a bindings (`src/streams/node/bindings.ts`, ADR-0575 §2) against Node v24.16.0's own
  * (a child with `--expose-internals`, `--no-node-snapshot` so Node builds its primordials at start):
- * the primordials are the object Node's own file (`generated/primordials.js`) built, with Node's
+ * the primordials are io's one object (`primordials/node-primordials.ts`, Node's own file), with Node's
  * keys, each of the core's Node's value or shape; the zlib constants and the StreamBase indices are
  * Node's binding data; the tables bind exactly the ids the generated core reads. Behaviour:
  * bindings-vs-node.mts and the differential (tests/integration/node-streams-differential.test.ts).

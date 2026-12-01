@@ -17,7 +17,6 @@ import {
   VENDOR,
   acorn,
   buildNodeStreams,
-  buildPrimordials,
   generate,
 } from '../publishing/generate-node-streams.mjs';
 
@@ -71,12 +70,17 @@ describe('node-streams generator', () => {
       expect(rest.startsWith(prelude), id).toBe(true);
       // Each prelude line narrows an upstream require of the same id to names it destructures.
       for (const line of prelude.split('\n').filter(Boolean)) {
-        const [, names, from] = /^const \{ ([\w, ]+) \} = require\('([\w/]+)'\);$/.exec(line) ?? [];
+        const [, names, from] = /^const \{ ([\w, ]+) \} = require\('([\w/-]+)'\);$/.exec(line) ?? [];
         expect(from, line).toBeDefined();
         const upstreamNames = [
           ...upstream.matchAll(new RegExp(`const \\{([^}]*)\\} = require\\('${from}'\\)`, 'g')),
         ].flatMap((m) => (m[1] as string).split(',').map((n) => n.trim()));
-        if (id !== 'internal/url')
+        // The one id that is no upstream require: rifty's realm symbol (ADR-0581) in place of the
+        // module's own top-level declaration of the name.
+        if (from === 'rifty/io-errors')
+          for (const n of (names as string).split(', '))
+            expect(upstream, line).toMatch(new RegExp(`^const ${n} = `, 'm'));
+        else if (id !== 'internal/url')
           for (const n of (names as string).split(', ')) expect(upstreamNames, line).toContain(n);
       }
       const exports = /\nmodule\.exports = \{ [\w, ]+ \};\n$/.exec(rest);
@@ -100,24 +104,6 @@ describe('node-streams generator', () => {
     );
     expect(r.status, r.stderr).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual([]);
-  });
-
-  // Its object against Node's own: `packages/io/tests/node-stream-bindings.test.ts` (with
-  // `--no-node-snapshot`: Node's snapshot-built object lacks 9 keys; a rebuild has one extra,
-  // `ErrorPrepareStackTrace`). The core receives that object: `bindings-vs-node.mts`.
-  it("primordials: Node's per-context file whole, unedited, in its wrapper; a changed byte is drift", async () => {
-    const text = vendored('internal/per_context/primordials');
-    const out = readFileSync(join(OUT, 'primordials.js'), 'utf8');
-    expect(out).toContain(
-      `export default function nodePrimordials(exports, primordials, privateSymbols, perIsolateSymbols) {\n${text}}\n`,
-    );
-    expect(out).toBe(await buildPrimordials());
-    const dir = vendorWith('lib/internal/per_context/primordials.js', (t) =>
-      t.replace('SafeMap', 'SafeMaq'),
-    );
-    await expect(buildPrimordials(dir)).rejects.toThrow(
-      /Node source drift: lib\/internal\/per_context\/primordials\.js/,
-    );
   });
 
   it('a changed vendored byte is drift', async () => {

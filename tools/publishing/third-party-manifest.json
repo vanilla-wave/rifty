@@ -93,19 +93,18 @@
       "changes": "lib/browser.js patched at exact anchors, tools/shadow-registry/tools/generate-esbuild-runtime.ts"
     },
     "packages/io/src/streams/node/generated": {
-      "files": ["node-streams.js", "primordials.js", "node.LICENSE"],
+      "files": ["node-streams.js", "node.LICENSE"],
       "name": "node",
       "version": "v24.16.0",
       "license": "MIT",
       "licenseFiles": ["packages/io/src/streams/node/generated/node.LICENSE"],
-      "changes": "lib/internal/per_context/primordials.js, lib/stream.js, lib/stream/promises.js, lib/internal/streams/*.js (17), lib/internal/fs/streams.js, lib/internal/{assert,events/abort_listener,webstreams/adapters}.js whole and the statements of lib/internal/{errors,validators,util,fs/utils,url}.js the others read, each unedited in Node's builtin wrapper over rifty bindings, not minified (committed as built), tools/publishing/generate-node-streams.mjs",
+      "changes": "lib/stream.js, lib/stream/promises.js, lib/internal/streams/*.js (17), lib/internal/fs/streams.js, lib/internal/{assert,events/abort_listener,webstreams/adapters}.js whole and the statements of lib/internal/{errors,validators,util,fs/utils,url}.js the others read, each unedited in Node's builtin wrapper over rifty bindings, not minified (committed as built), tools/publishing/generate-node-streams.mjs",
       "sourcesKey": "node",
       "unshipped": "runtime-js/stream-core-node-sources"
     }
   },
   "firstParty": [
     "packages/io/src/streams/node/generated/node-streams.d.ts",
-    "packages/io/src/streams/node/generated/primordials.d.ts",
     "packages/io/src/streams/node/generated/sources.json",
     "packages/isolate-guest/src/guest/exodus-bytes/generated/sources.json",
     "packages/isolate-guest/src/guest/exodus-bytes/generated/text-decoder.d.ts",

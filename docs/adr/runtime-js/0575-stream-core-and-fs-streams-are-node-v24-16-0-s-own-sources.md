@@ -212,6 +212,12 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    evaluation per such child, 8c measures it). Two capture moments: JS intrinsics and Node's
    primordials at module evaluation; host-provided globals (`HOST_GLOBALS`) and the rifty members
    re-bound as Node internals at the first core creation (after a host's install, before guest code).
+
+   2026-12-01 (8a, after #482 merged): the swap. The bindings take io's one primordials object
+   (`packages/io/src/primordials/node-primordials.ts`, ADR-0580); the vendored copy, its generator
+   emission and `generated/primordials.js` are gone, and `internal/errors`' `kIsNodeError` is the
+   realm's (`rifty/io-errors` → `@riftydev/io/errors`, ADR-0581). `check:primordials-only` covers the
+   bindings. `events` being Node's text (ADR-0580), the rows the core's emitter owned equal Node.
 3. `fs.ReadStream`/`fs.WriteStream` read and write through fds on every host. This replaces
    ADR-0020's «`createReadStream` rebuilds on `Vfs.openReadable`». The condition: positional fd I/O
    by range (map 4b/4c).

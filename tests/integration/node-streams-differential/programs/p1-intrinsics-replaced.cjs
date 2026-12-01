@@ -31,11 +31,14 @@ const [split, includes, indexOf, slice, sort, join] = [
 const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
 /** Callers seen by `mark` (no replaced intrinsic used on the way). */
 let seen = [];
+// Node's own text in any column: the generated core and io's generated `events`, and live Node's.
 const CORE = [
   'streams/node/generated/node-streams.js',
+  'events/generated/node-events.js',
   'node:internal/streams/',
   'node:internal/fs/streams',
   '(node:stream',
+  '(node:events',
 ];
 /** The caller of the replaced function, as `core:<fn>` / `rifty:<file>:<fn>`, or none. */
 function mark() {

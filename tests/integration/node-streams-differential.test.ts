@@ -48,10 +48,27 @@ const LOCAL = join(here, 'node-streams-differential/programs');
 const CASES = join(repo, 'tools/node-parity-runner/cases');
 
 /** Items the differential does not run, with the reason. */
+const CONSUMER_PROGRAM =
+  "unit 8b's consumer program (PR #496): child_process, http, net, Workers, stdio, zlib on rifty's own modules over today's streams; the core is not under them, and 8b compares the rows on the hosts (packages/isolate-host/tests/stream-consumers.ts), 8c's";
 const NOT_RUN: Readonly<Record<string, string>> = {
+  'g-child-release': CONSUMER_PROGRAM,
+  'g-child-stdio': CONSUMER_PROGRAM,
+  'g-class-chain': CONSUMER_PROGRAM,
+  'g-gzip': CONSUMER_PROGRAM,
+  'g-gzip-alone': CONSUMER_PROGRAM,
+  'g-http': CONSUMER_PROGRAM,
+  'g-http-abort': CONSUMER_PROGRAM,
+  'g-http-upgrade': CONSUMER_PROGRAM,
+  'g-net-server': CONSUMER_PROGRAM,
+  'g-process-stderr-pipeline': CONSUMER_PROGRAM,
+  'g-process-stdio': CONSUMER_PROGRAM,
+  'g-web-streams': CONSUMER_PROGRAM,
+  'g-worker-stdio': CONSUMER_PROGRAM,
   'stream/pipe-process-stdio-exit.case.ts':
     'node-cli-eval case: process exit through the CLI, not the core',
   // Declared, not pinned (a pin is rifty's value): owner runtime-js/post-guest-paths-use-replaceable-intrinsics.
+  'p1-intrinsics-replaced: Map.prototype.delete throws':
+    "timers.ts clearImmediate deletes from a live Map, reached by the process end of fs-io-turn.ts: this harness's run ends through its own failure path (exit 7, Node's uncaughtException listener throwing inside rifty's lifecycle, no exit handler), not a host's; a real host is not measured",
   'p1-intrinsics-replaced: Set.prototype.delete throws':
     "fs's in-flight set deletes live (fs-io-turn.ts), also at the process end: this harness's run then ends through its own failure path (exit 7, Node's uncaughtException listener throwing inside rifty's lifecycle, no exit handler), not a host's; a real host is not measured",
 };
@@ -74,9 +91,9 @@ const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
 const EMPTY_PATH = 'runtime-js/fs-empty-path-opens-cwd';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
 const LIVE = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
-// Every row where the core shows rifty's EventEmitter, not Node's (its table of dependency points).
-// TODO(backlog: runtime-js/events-static-surface)
-const EVENTS = 'runtime-js/events-static-surface';
+// m10 reads the listener count through `process.getBuiltinModule('events')`, which rifty's process lacks.
+// TODO(backlog: runtime-js/process-get-builtin-module)
+const BUILTIN_MODULE = 'runtime-js/process-get-builtin-module';
 // TODO(backlog: runtime-js/browser-host-realm-uncaught-fatal-report)
 const BROWSER_FATAL = 'runtime-js/browser-host-realm-uncaught-fatal-report';
 // `process.argv0` is `'rifty'`: a warning's `(Use \`rifty --trace-deprecation …\`)` hint.
@@ -124,28 +141,12 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'destroyed=false',
     ),
   },
-  // rifty's EventEmitter keeps listeners in `_listenersMap`; the core's `eventNames` walks `_events`.
-  'p2-emitter-store': {
-    'Readable eventNames, _events keys, _eventsCount': pin(
-      EVENTS,
-      '["data","foo"] close,error,data,end,readable,foo 2',
-      '[] close,error,data,end,readable undefined',
-    ),
-    'Writable eventNames, error listeners': pin(EVENTS, '["error","finish"] 1', '[] 1'),
-    'pipe destination: error listeners, eventNames': pin(
-      EVENTS,
-      '1 ["close","error","finish","unpipe"]',
-      '1 []',
-    ),
-  },
-  // io's EventEmitter.emit reads `slice` live: the run dies (exit 1), Node completes.
+  // `fs.open` cuts its callback off the arguments with a live `slice` (`builtins/fs.ts`).
   'p1-intrinsics-replaced: Array.prototype.slice throws': {
-    exit: pin(LIVE, '0', '1'),
-    stderr: pin(LIVE, '', 'Error: replaced slice called\n'),
     stdout: pin(
       LIVE,
       'Array.prototype.slice throws => A.B.C. 12 hello intrinsics finished:ok\n',
-      '',
+      'Array.prototype.slice throws => threw replaced slice called\n',
     ),
   },
   // fs.open chains through the live Promise.resolve().then.
@@ -154,14 +155,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced then called',
-    ),
-  },
-  // fs's I/O turn: `inTurn` copies the arguments with a live `map`.
-  'p1-intrinsics-replaced: Array.prototype.map throws': {
-    'Array.prototype.map throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced map called',
     ),
   },
   // fs's in-flight set: its realm slot is made on the first async fs call, a live `defineProperty`.
@@ -174,50 +167,41 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
   },
   'm10-abort-order-leak': {
     'listeners left on the signal after 10000 completed reduce({signal})': pin(
-      EVENTS,
+      BUILTIN_MODULE,
       'listeners=10000',
       'listeners=n/a',
     ),
     'listeners left on the signal after 40000 completed finished(r, {signal})': pin(
-      EVENTS,
+      BUILTIN_MODULE,
       'listeners=0',
       'listeners=n/a',
     ),
   },
+  // The `Emitted 'error'` line is Node's; what is left is the fatal report's form (no blank line and
+  // no `Node.js v…` line).
   'e1-unhandled-error': {
     stderr: pin(
-      EVENTS,
+      BROWSER_FATAL,
       "\nError: boom\nEmitted 'error' event on Readable instance at:\n\nNode.js v24.16.0\n",
-      'Error: boom\n',
+      "Error: boom\nEmitted 'error' event on Readable instance at:\n",
     ),
   },
+  // As e1; the missing `[ERR_UNHANDLED_ERROR]` and own properties: in-process Node's realm hook keys on
+  // Node's own `kIsNodeError` (ADR-0581, in-process only).
   'e2-unhandled-non-error': {
     stderr: pin(
-      EVENTS,
+      BROWSER_FATAL,
       "\nError [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\n  code: 'ERR_UNHANDLED_ERROR',\n  context: 'str'\n}\n\nNode.js v24.16.0\n",
-      "Error: Unhandled 'error' event: str\n",
+      "Error: Unhandled error. ('str')\n",
     ),
   },
+  // The `(Use `rifty --trace-warnings …`)` hint; the warnings' text and classes are Node's.
   'e3-max-listeners': {
     stderr: pin(
-      EVENTS,
+      IDENTITY,
       '(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 end listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 data listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n',
-      'MaxListenersExceededWarning: 11 end listeners added. Use setMaxListeners() to increase the limit.\nMaxListenersExceededWarning: 11 data listeners added. Use setMaxListeners() to increase the limit.\n',
+      '(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 end listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n(Use `rifty --trace-warnings ...` to show where the warning was created)\n(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 data listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n',
     ),
-    'setMaxListeners(-1)': pin(EVENTS, 'RangeError|ERR_OUT_OF_RANGE', 'no throw'),
-    'warning events': pin(
-      EVENTS,
-      'MaxListenersExceededWarning|PassThrough|end|11 ; MaxListenersExceededWarning|PassThrough|data|11',
-      'none',
-    ),
-  },
-  'e4-emitter-surface': {
-    store: pin(EVENTS, '0 []', 'undefined []'),
-    errorMonitor: pin(EVENTS, 'monitor,error', 'error'),
-    'legacy Stream eventNames': pin(EVENTS, '[]', 'threw Reflect.ownKeys called on non-object'),
-    'listenerCount(ev, fn)': pin(EVENTS, '1', '2'),
-    'statics on/getEventListeners': pin(EVENTS, 'function function', 'undefined undefined'),
-    captureRejections: pin(EVENTS, 'error event rejection', 'unhandledRejection rejection'),
   },
   'f1-file-url': {
     host: pin(
@@ -275,27 +259,17 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'threw replaced split called',
     ),
   },
+  // `timers.ts` `runImmediateTurn` reads the live `Map.prototype.get`: an uncaught throw in an immediate.
   'p1-intrinsics-replaced: Map.prototype.get throws': {
-    'Map.prototype.get throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced get called',
-    ),
+    exit: pin(LIVE, '0', '1'),
+    stderr: pin(LIVE, '', 'Error: replaced get called\n'),
+    stdout: pin(LIVE, 'Map.prototype.get throws => A.B.C. 12 hello intrinsics finished:ok\n', ''),
   },
   'p1-intrinsics-replaced: Map.prototype.set throws': {
     'Map.prototype.set throws': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced set called',
-    ),
-  },
-  'p1-intrinsics-replaced: Map.prototype.delete throws': {
-    exit: pin(LIVE, '0', '1'),
-    stderr: pin(LIVE, '', 'Error: replaced delete called\n'),
-    stdout: pin(
-      LIVE,
-      'Map.prototype.delete throws => A.B.C. 12 hello intrinsics finished:ok\n',
-      '',
     ),
   },
   'p1-intrinsics-replaced: Number.isInteger throws': {
@@ -353,52 +327,28 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'm,tick,end,p',
     ),
   },
-  // io's EventEmitter `addListener` and rifty's `process.nextTick` (`process.ts`) push live.
+  // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
   'p1-intrinsics-replaced: Array.prototype.push marked': {
     'Array.prototype.push marked': pin(
       LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:addChunk core:pipelineImpl core:pump] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:addChunk core:pipelineImpl core:pump] rifty=[rifty:event-emitter.ts:Readable.addListener rifty:event-emitter.ts:Transform.addListener rifty:event-emitter.ts:Writable.addListener rifty:process.ts:process.nextTick]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:process.ts:process.nextTick]',
     ),
   },
-  // io's EventEmitter `prependListener` unshifts live.
-  'p1-intrinsics-replaced: Array.prototype.unshift marked': {
-    'Array.prototype.unshift marked': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok core=[] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[] rifty=[rifty:event-emitter.ts:Writable.prependListener]',
-    ),
-  },
-  // io's EventEmitter `removeListener` splices live.
-  'p1-intrinsics-replaced: Array.prototype.splice marked': {
-    'Array.prototype.splice marked': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.unpipe] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.unpipe] rifty=[rifty:event-emitter.ts:ReadStream.removeListener rifty:event-emitter.ts:Transform.removeListener rifty:event-emitter.ts:Writable.removeListener]',
-    ),
-  },
-  // io's EventEmitter `emit`, fs (`open`, `read`, the I/O turn), the vfs path layer and lifecycle iterate live.
+  // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
   'p1-intrinsics-replaced: Array.prototype[Symbol.iterator] marked': {
     'Array.prototype[Symbol.iterator] marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:event-emitter.ts:Readable.emit rifty:event-emitter.ts:Transform.emit rifty:event-emitter.ts:Writable.emit rifty:fs-io-turn.ts:<anonymous> rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:memory-backend.ts:MemoryBackend.resolveStrict rifty:path.ts:normalizePath rifty:process-lifecycle-events.ts:runNodeCallback]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.<anonymous> core:ReadStream.<anonymous> core:Readable.<anonymous> core:Transform.<anonymous> core:Writable.<anonymous> core:from] rifty=[rifty:fs.ts:Object.open rifty:fs.ts:Object.read rifty:memory-backend.ts:MemoryBackend.resolveStrict rifty:path.ts:normalizePath rifty:process-lifecycle-events.ts:runNodeCallback]',
     ),
   },
-  // the hosts' `Promise.prototype.then` patch (`process.ts`) calls the original `then` with a live `.call`.
+  // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
   'p1-intrinsics-replaced: Function.prototype.call marked': {
     'Function.prototype.call marked': pin(
       LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.Duplex core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:PassThrough.Duplex core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[rifty:process.ts:Promise.Promise.then]',
-    ),
-  },
-  // the keepalive state's first creation (`event-loop-keepalive.ts`) binds live.
-  'p1-intrinsics-replaced: Function.prototype.bind marked': {
-    'Function.prototype.bind marked': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok core=[] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[] rifty=[rifty:event-loop-keepalive.ts:keepaliveState]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Object.onceWrapper core:PassThrough.Duplex core:PassThrough.EventEmitter core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.EventEmitter core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.EventEmitter core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.EventEmitter core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.EventEmitter core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Object.onceWrapper core:PassThrough.Duplex core:PassThrough.EventEmitter core:PassThrough.Stream core:PassThrough.Transform core:PassThrough.onclose core:ReadStream.EventEmitter core:ReadStream.Readable core:ReadStream.Stream core:ReadStream.onclose core:Readable.EventEmitter core:Readable.Stream core:Readable.map core:Readable.on core:Readable.onclose core:Readable.removeListener core:Transform.Duplex core:Transform.EventEmitter core:Transform.Stream core:Transform.onclose core:Transform.onend core:Transform.onfinish core:Writable.EventEmitter core:Writable.Stream core:Writable.destroy core:Writable.onclose core:new PassThrough core:new Readable core:new Transform core:new Writable core:readable._destroy] rifty=[rifty:process.ts:Promise.Promise.then]',
     ),
   },
   // rifty's `process.nextTick` schedules its drain with a live `queueMicrotask` (`process.ts`).
@@ -431,14 +381,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced subarray called',
-    ),
-  },
-  // fs's in-flight set (`fs-io-turn.ts`) adds live.
-  'p1-intrinsics-replaced: Set.prototype.add throws': {
-    'Set.prototype.add throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced add called',
     ),
   },
   // A SILENTLY LOST RUN: rifty's `process.nextTick` drains through the live `queueMicrotask`, so no
