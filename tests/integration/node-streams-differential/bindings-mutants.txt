@@ -1,9 +1,9 @@
 # mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind
-# node v24.16.0, 2026-12-01, HEAD f76599e36, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
+# node v24.16.0, 2026-12-01, HEAD 17cd901a4, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
 # generated 212, killed 212, declared 0, survived or stale 0; controls 3/3 unchanged
-killed    bind(rifty/io-errors).kIsNodeError~fresh-symbol  by  bind(rifty/io-errors).kIsNodeError: not io/errors' kIsNodeError
-killed    bind(rifty/io-errors).kIsNodeError~registered  by  bind(rifty/io-errors).kIsNodeError: not io/errors' kIsNodeError
-killed    bind(rifty/io-errors).kIsNodeError~undefined  by  bind(rifty/io-errors).kIsNodeError: not io/errors' kIsNodeError
+killed    bind(rifty-io/errors).kIsNodeError~fresh-symbol  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
+killed    bind(rifty-io/errors).kIsNodeError~registered  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
+killed    bind(rifty-io/errors).kIsNodeError~undefined  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
 killed    bind(async_hooks)~other-module  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~fresh-copy  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~undefined  by  bind(async_hooks): not the registry's module
