@@ -280,7 +280,13 @@ const CP = ['cpOver', 'cpOverTimes', 'cpOverPromise'];
 function loud(row: string, value: string): string {
   const change = row.slice(row.lastIndexOf(' ') + 1);
   expect([...GONE, ...REPLACED, ...CP], `${row}: ${OPEN_FILE}`).toContain(change);
-  const gap = GONE.includes(change) ? 'ENOENT' : 'isolate-host.fs.replaced-open-file';
+  const replaced = 'isolate-host\\.fs\\.replaced-open-file';
+  // `cp` is loud by the realm's fd table (ENOENT) or by the file's identity: either way, never the other file.
+  const gap = GONE.includes(change)
+    ? 'ENOENT'
+    : CP.includes(change)
+      ? `(?:ENOENT|${replaced})`
+      : replaced;
   expect(value, row).toMatch(new RegExp(`(?:error|threw) ${gap};`));
   return change;
 }

@@ -49,7 +49,8 @@ and owner, and is red when it turns equal. Tests: `isolate-host/tests/fs-streams
 8. **A descriptor whose file is changed under it** (`open-file.cjs`, 16 changes and none × 16 moments: both streams open and mid-way,
    twelve calls by descriptor, sync and callback; each differing row pinned whole, the directory included): in place (append, truncate, rewrite, `copyFile` over, a write by another descriptor, `utimes`, renamed away and
    back) Node's; no file there: today's `ENOENT`; another file there: `NotImplementedError isolate-host.fs.replaced-open-file`,
-   from `getFd`, in the I/O turn, the other file's bytes neither given nor touched. `cp` over it (3 forms × 16: Node unlinks first): the same. Two exact-once anchors in
+   from `getFd`, in the I/O turn, the other file's bytes neither given nor touched. `cp` over it (3 forms × 16: Node unlinks first): loud, the
+   other file untouched. Two exact-once anchors in
    `fs.ts`'s text at the guest's build. On a templated sandbox too. → I4, I5
 9. **Open flags** (28 × 3 targets × 2 classes) and **a program's end** around a stream (15: uncaught, natural exit, `exit()`, a throw in a
    listener): Node's, or loud with its owner. → I4, I5
