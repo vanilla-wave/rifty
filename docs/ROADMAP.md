@@ -200,10 +200,9 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   шаблона? Рекомендую да.» — the bundle as the manager reads it (not the user's words): the cost
   table on linux-x64 and pool counters (reruns, `exec` phases; no backlog item of their own yet),
   the pool defects at template scale (`distribution/isolate-host-pool-rerun-at-template-scale`,
-  `distribution/isolate-host-pool-stdin-write-error-swallowed`, done in PR #489), two false successes
-  (`distribution/isolate-host-rejection-in-exit-listener-exits-0`,
-  `distribution/isolate-host-async-wasm-compile-run-ends-early`, whose hold landed in PR #485; its lost
-  error reports remain); then the template layer
+  `distribution/isolate-host-pool-stdin-write-error-swallowed`, done in PR #489), two false successes (a rejection in an `'exit'`
+  listener; an error in the turn an async WebAssembly compile settles, whose hold landed in PR #485; both
+  done in PR #486); then the template layer
   (`distribution/isolate-host-sandbox-template-layer`, its fork answered 2026-11-29 below). Host function
   calls from the guest — «ок», fitted 2026-11-30
   (`epics/isolate-host-guest-calls-host-functions`). Whether an isolate lives a turn or one

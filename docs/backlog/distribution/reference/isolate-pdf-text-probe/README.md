@@ -9,8 +9,8 @@ The guest reports `v24.0.0`. Scripts were reformatted for `biome check` between 
 (`node:` prefixes, optional chaining, `biome-ignore` on `delete`); `out/rerun-*` come from the
 kept scripts, the other `out/*` from the research run. The async-WebAssembly results below predate
 PR #485's hold. Evidence for
-`docs/backlog/distribution/isolate-host-async-wasm-compile-run-ends-early.md` and
-`docs/backlog/distribution/isolate-host-pdf-text-extraction.md`.
+`docs/backlog/distribution/isolate-host-pdf-text-extraction.md`
+(the async-WebAssembly item is done: PRs #485, #486).
 
 ## Method
 

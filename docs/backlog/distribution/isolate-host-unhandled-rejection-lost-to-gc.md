@@ -11,6 +11,27 @@ code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/README.md
 
 ## Context
 
+Cause found and removed for runs without allocation, 2026-11-30 (PR #486 round 6, linux-x64, Node v24.16.0, isolated-vm 7.0.2, load 1–4).
+V8 posts its young-generation GC as a platform task once the young heap reaches 80 % (`--minor-gc-task`); isolated-vm runs
+platform tasks beside a host task, before `TaskEpilogue` reads its weak records, so a promise V8's own WebAssembly task rejected
+and nobody holds was collected before its report. Which run loses is the heap's phase: 10 `settled:held` cells, a sandbox's
+`exec`, 4 concurrent: `main` `769fb0d08` 282 of 25 596 (1.10 %), branch before the round 89 of 18 947 (0.47 %), in the middle of the round 849 of 24 397
+(3.48 %); concurrency 1: 5 of 4 512 on `main` and 8 of 4 493 on the branch in the middle of the round; one statement `globalThis.__g=1;` before three of those
+programs (the sandbox's `exec`, 4 concurrent): `main` 422 of 1 440, the branch (same build) 130 of 1 440; 2 KB kept alive before them: 0 of 8 280 in each of three builds. The worker's
+`--no-minor-gc-task` (`child/main.ts`), same programs (a half with `globalThis.__g=1;`): 0 of 2 880 on each of two builds that lose
+193 (the branch's, same build) and 436 (`main`) of 2 880 without it; then 0 of 24 070 on the branch. The
+review's earlier counts: 64 of 15 000 and 116 of 15 000, 54 of 1 215 in an allocation sweep, 0 of 1 215 with a large semi-space.
+Test: `tests/rejection-gc-task.test.ts` (RED 12 of 600 without the flag). Left: a GC an allocation triggers (the root cause below), and every embedder of
+`@riftydev/isolate-guest` that does not set the flag (README «isolated-vm versions and other embedders»).
+
+History — cell `settled:held:instantiate/await [file]` of
+`packages/isolate-host/tests/exit-differential-cells.ts`, match a recurrence to it (PR #486 round 5, 2026-11-30, linux-x64, #485 + #509 merged locally, load 33–65): one report lost
+in the family «a promise a host task settles, its continuation throws» — `setTimeout(() => {}, 100); (async () => { await
+WebAssembly.instantiate(<8 bytes>); throw new Error('boom') })()`, `exec`: exit 0, stderr `''` (Node 1). 1 of 3522 runs over
+80 cells at load 62 (Node 0 of 1761), 0 of 480 at load 11–33, then 0 of 14 976 in four focused shapes at load 59–65 (3744 of
+them this one). An earlier 79 of 80 (load 30) did not record its cell. GC is not shown: allocation after the settle, kept
+and unkept, lost 0 of 360; nor is a drain race excluded. Likely the cause above; this loss was not re-measured.
+
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: distribution (isolate host). Trigger: an isolated-vm release fixing laverdet/isolated-vm#589, or a sandbox consumer reading exit 0 for it.
 
 Found in cross-review round 2 of PR #412 (2026-11-19, macOS arm64, Node v24.16.0, isolated-vm 7.0.2):

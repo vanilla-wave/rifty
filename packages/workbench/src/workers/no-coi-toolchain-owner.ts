@@ -30,6 +30,7 @@ import {
   type ToolchainResultValue,
   checkedRuntimeFsFlush,
   claimSandboxToolchainResidentTransition,
+  exitNodeProcessNaturally,
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
   installRealmStackHook,
@@ -62,9 +63,6 @@ Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
 installRealmStackHook();
 installEventLoopKeepalive();
 registerNetBuiltins();
-// ADR-0445 rule 6: natural exit is Node's own `exit()`, captured before any guest
-// can reassign `process.exit`.
-const nodeExit = riftyProcess.exit;
 const closeToolchainWorker = installToolchainCloseSignal();
 
 let runtimeBackend: 'opfs' | 'memory' | null = null;
@@ -225,8 +223,8 @@ async function runInstalledBin(
       bin: true,
     });
     await awaitDrain({ capMs: 600_000 });
-    // Natural exit = Node's `exit()`: `'exit'` once, then `exitCode ?? 0`; it throws its signal.
-    nodeExit();
+    // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
+    exitNodeProcessNaturally(riftyProcess);
   } catch (error) {
     const pendingRejection = takeUnhandledRejection();
     const failure = pendingRejection === null ? error : pendingRejection.reason;

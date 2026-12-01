@@ -253,9 +253,11 @@ drain cap). The runner's bounds are not this unit's.
 - Per-row ownership over whole-outcome comparison (§Mechanism): 8c flips pins, never guards.
 - IP is a stdout-only host; stderr-borne facts are rows (`warnings`); stderr, exit code and files are
   compared on ISO/WB/SDK.
-- `finished(s, cb)` on an errored stream raises an unhandled rejection in today's core (its Promise
-  rejects beside the callback; `m7`, 8c): an error-path row observes events; the programs'
-  `'uncaughtException'` handler turns such a rejection into an `uncaught:` key where the host routes it.
+- `finished(s, cb)` on an errored stream rejected its Promise beside the callback until PR #486 round 8: `g-web-streams`
+  `uncaught: Error:ferr` was declared on the isolate, COI and SDK and is Node's now (Node v24.16.0 prints no such line; the entries in
+  `mutants.json` with that key were recorded before). An error-path row observes events; the programs' `'uncaughtException'`
+  handler turns such a rejection into an `uncaught:` key where the host routes it. What throws inside `finished`
+  (`finished(webReadable)`: `stream.on is not a function`) stays loud and declared.
 - IP runs seeded: in the runner's default mode the program's `process` is the host's real one
   (`docs/process/traps.md` parity-runner-in-process), so its stderr, exit and handlers would be Node's.
 

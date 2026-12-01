@@ -483,6 +483,40 @@ process.on('exit', () => { queueMicrotask(() => { fs.writeFileSync('late', '1');
     runs: [['nat.js']],
   },
   {
+    // At a natural exit Node runs its 'exit' listeners' rejections and queued work before
+    // it reads the status: a diagnostic and exit 1, an unhandledRejection listener's file,
+    // an exitCode set two microtasks later.
+    label: "a natural exit's 'exit' listeners: a rejection, its listener, a later exitCode",
+    files: {
+      'rej.js':
+        "require('fs').writeFileSync('a', '1'); process.on('exit', () => { Promise.reject(new Error('r')) })",
+      'ur.js':
+        "const fs = require('fs'); fs.writeFileSync('b', '1'); process.on('unhandledRejection', () => fs.writeFileSync('l', '1')); process.on('exit', () => { Promise.reject(new Error('r')) })",
+      'code.js':
+        "process.on('exit', () => { Promise.resolve().then(() => null).then(() => { require('fs').writeFileSync('c', '1'); process.exitCode = 4 }) })",
+      // exit() in the listener ends the process: the second rejection runs nothing.
+      'once.js':
+        "const fs = require('fs'); process.on('unhandledRejection', (r) => { fs.appendFileSync('u', r.message); process.exit(5) }); process.on('exit', () => { Promise.reject(new Error('one')); Promise.reject(new Error('two')) })",
+      // Node queues no nextTick once exiting: neither writes, neither changes the status.
+      'tick.js':
+        "process.on('exit', () => process.nextTick(() => { require('fs').writeFileSync('t', '1'); process.exit(3) }))",
+      'urtick.js':
+        "const fs = require('fs'); process.on('unhandledRejection', () => { fs.appendFileSync('r', '1'); process.nextTick(() => Promise.reject(new Error('again'))) }); process.on('exit', () => { Promise.reject(new Error('rej')) })",
+      // A fatal's status is the 'exit' listeners' exitCode, as Node (PR #486 round 3; was 1).
+      'fatal.js':
+        "require('fs').writeFileSync('w', '1'); process.on('exit', () => { process.exitCode = 5 }); throw new Error('x')",
+    },
+    runs: [
+      ['rej.js'],
+      ['ur.js'],
+      ['code.js'],
+      ['once.js'],
+      ['tick.js'],
+      ['urtick.js'],
+      ['fatal.js'],
+    ],
+  },
+  {
     label: 'missing module',
     files: { 'main.js': "require('./nope')\n" },
     runs: [['main.js'], ['missing.js']],
@@ -546,9 +580,8 @@ setTimeout(() => fs.writeFileSync('late', '1'), 0);`,
 });
 
 describe('declared: an exit-listener microtask after an explicit exit() (compat ⚠️)', () => {
-  // Thread #416 (backlog distribution/isolate-host-natural-exit-listener-queued-work,
-  // runtime-js/node-eval-work-queued-at-exit-runs): its output is dropped as in Node,
-  // but the microtask still runs, and the file it writes is kept.
+  // Thread #416 (backlog runtime-js/node-eval-work-queued-at-exit-runs): its output is dropped as
+  // in Node, but the microtask still runs, and the file it writes is kept.
   carrier("the output matches Node's, the file Node never writes is kept", async () => {
     const code = `const fs = require('fs');
 process.on('exit', () => { queueMicrotask(() => { fs.writeFileSync('late', '1'); console.log('micro') }); console.log('listener') });
@@ -617,32 +650,6 @@ describe('declared: the run ends where runCode does, with its file outcome (comp
       }
     },
   );
-  const STATUS: Record<string, { code: string; node: number; here: number }> = {
-    'a rejection inside an exit listener: 0 where Node exits 1': {
-      code: "require('fs').writeFileSync('w', '1'); process.on('exit', () => { Promise.reject(new Error('r')) })",
-      node: 1,
-      here: 0,
-    },
-    'process.exitCode set by an exit listener after an uncaught throw: 1 where Node exits 5': {
-      code: "require('fs').writeFileSync('w', '1'); process.on('exit', () => { process.exitCode = 5 }); throw new Error('x')",
-      node: 5,
-      here: 1,
-    },
-  };
-  for (const [label, { code, node, here }] of Object.entries(STATUS)) {
-    carrier(`${label}; the files are Node's`, async () => {
-      const o = nodeSequence([{ files: { 's.js': code }, run: ['s.js'] }])[0];
-      expect(o?.exitCode).toBe(node);
-      const sb = await createSandbox();
-      try {
-        await sb.writeFile('s.js', code);
-        expect((await sb.exec('s.js')).exitCode).toBe(here);
-        expect(await tree(sb)).toEqual(o?.files);
-      } finally {
-        await sb.destroy();
-      }
-    });
-  }
 });
 
 describe('nothing of the guest runs after its run has ended (ADR-0568 §3)', () => {

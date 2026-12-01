@@ -27,10 +27,23 @@ child                                              node v24.16.0                
 'exit' sets exitCode = 5; setTimeout throw (none)  ["exit 1"] code 5, stderr               ["exit 1"] code 1, stderr
 ```
 
+PR #486 round 7 (isolate host, exit differential `thrown:exitExplicit/*:listeners`): a throw in an `'exit'` listener of `process.exit(0)`
+with an `'uncaughtException'` listener runs it twice in Node (`UE` `UE`, status 0), once here and on `main`.
+
 Isolate host (ADR-0557) @ 1d3fc3c43, `node -e` v24.16.0:
 `process.on('exit', () => { process.exitCode = 0 }); throw new Error('x')` →
 host exit 1, Node 0 (both print the error). Compat ⚠️
-`docs/public/compat/isolate-host.md`.
+`docs/public/compat/isolate-host.md`. Since PR #486 round 3 the isolate host takes Node's status there
+(`exitCode ?? 1` as the fatal's `'exit'` listeners left it; a listener's throw after `exit(n)`: n) — corpus
+`exit-listener-exit-code-after-fatal`, `exit-listener-throw-after-exit`; left there: the throw's missing `[eval]:1`
+header (its `'uncaughtException'` routing: round 5, below). Kernel children (COI Workbench): since that round an entry's uncaught
+throw ends with the listeners' `exitCode ?? 1` (`setKernelFatalStatusHook`; browser-unit
+`owner-node-process-lifecycle` row `fatal-exit-listener-exit-code`, Node 5); a timer's fatal still exits 1 where Node
+exits 5 (the probe's second row, `main` and PR #486 alike, review round 4). Since PR #486 round 5 a throw out of the
+isolate host's natural `'exit'` is an uncaught exception, as in Node: an `'uncaughtException'` listener takes it, and a
+`process.emit` that throws ends the run with 7. Left there: the `[eval]:1` header. Also left: `exit()` inside a listener
+under an `_exiting` getter that is always false and a logging setter recurses until the deadline (`timeout` at 4 s; Node
+and `main` 4; review round 5, not re-measured here).
 
 Compat ⚠️ `docs/public/compat/process.md` "Throw from an `'exit'` listener"
 and "Fatal throw with an `'exit'` listener that sets `exitCode`" (a

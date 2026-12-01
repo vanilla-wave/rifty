@@ -29,6 +29,7 @@ import {
 } from '../buffer-codec.ts';
 import { Buffer } from '../buffer.ts';
 import { readBuiltinUncached } from '../builtin-registry.ts';
+import { deferDestroyTick, deferTick, loopStopped, tickRefused } from '../deferral.ts';
 import { EventEmitter } from '../event-emitter.ts';
 import { resistingOnceOptions } from '../node-event-target-symbols.ts';
 import {
@@ -38,6 +39,9 @@ import {
 } from './callable-constructor.ts';
 import { acquireReadableFromWeb } from './from-web-validation.ts';
 import { methodNotImplementedError } from './method-not-implemented.ts';
+import { nodeFlow } from './node-flowing.ts';
+import { eofEmitsReadable, exiting, onlyIdleIterators, pushEmitsData } from './once-exiting.ts';
+import { createAsyncIterator } from './readable-async-iterator.ts';
 
 export interface ReadableOptions {
   highWaterMark?: number;
@@ -329,7 +333,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
             // Already terminal: keep only the 'error' sink (for a possible
             // cancel) and settle from state.
             stream.on('error', onError);
-            queueMicrotask(settleFromTerminalState);
+            deferTick(settleFromTerminalState);
             return;
           }
           stream.on('data', onData);
@@ -448,7 +452,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   /** Force-start flow on next tick. Used by `Readable.from`. */
   protected startFlowing(): void {
     if (this._readableState.flowing === null) this._readableState.flowing = true;
-    this.scheduleFlow();
+    this.scheduleFlow(true);
   }
 
   push(chunk: unknown): boolean {
@@ -457,8 +461,17 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (chunk === null) {
       state.reading = false;
       state.ended = true;
+      const emitted = eofEmitsReadable(this as unknown as Readable);
+      if (emitted) {
+        // Node's `emittedReadable`: the one a listener scheduled is this.
+        this.readableScheduled = false;
+        const node = nodeFlow.of(this as unknown as Readable);
+        if (node.flowing === true) this.emitBuffered();
+        // Node's async iterator reads in its own promise job, which emits `'data'` too.
+        else if (node.iterators > 0) queueMicrotask(() => this.emitBuffered());
+      }
       if (state.flowing) this.scheduleFlow();
-      else if (this.listenerCount('readable') > 0) this.scheduleReadable();
+      else if (!emitted && this.listenerCount('readable') > 0) this.scheduleReadable();
       else if (wasReading && state.disturbed && state.length === 0) this.requestEnd();
       return false;
     }
@@ -493,6 +506,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     state.buffer.push(admitted);
     state.length += state.objectMode ? 1 : chunkSize(admitted);
     if (wasReading) this.scheduleReadMore();
+    nodeFlow.touch(nodeFlow.of(this as unknown as Readable), state);
     if (state.flowing) {
       this.scheduleFlow();
     } else if (this.listenerCount('readable') > 0) {
@@ -583,16 +597,20 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (!force && !needsReadableData(state)) return;
     const size = hint ?? state.highWaterMark;
     state.reading = true;
+    const node = nodeFlow.of(this as unknown as Readable);
+    node.sync = true;
     try {
       this._read(size);
     } catch (error) {
       this.destroy(error as Error);
     }
+    node.sync = onlyIdleIterators(this as unknown as Readable);
   }
 
   private scheduleReadMore(): void {
     const state = this._readableState;
     if (this.readMoreScheduled || state.reading || !autoRefillEligible(state)) return;
+    if (tickRefused()) return;
     this.readMoreScheduled = true;
     queueMicrotask(() => {
       try {
@@ -608,18 +626,21 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   }
 
   private scheduleReadable(): void {
-    if (this.readableScheduled) return;
+    if (this.readableScheduled || tickRefused()) return;
     this.readableScheduled = true;
     queueMicrotask(() => {
+      if (!this.readableScheduled) return;
       this.readableScheduled = false;
       const state = this._readableState;
       if (state.destroyed || state.errored || state.endEmitted) return;
+      // Node's `emitReadable_`, at its tick; here only once exiting (the order before it is as it was).
+      if (loopStopped() && state.length === 0 && !state.ended) return;
       if (this.listenerCount('readable') > 0) this.emit('readable');
     });
   }
 
   private requestEnd(): void {
-    if (this.endScheduled) return;
+    if (this.endScheduled || tickRefused()) return;
     this.endScheduled = true;
     queueMicrotask(() => {
       this.endScheduled = false;
@@ -640,10 +661,15 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   /**
    * Schedule one `flow()` microtask, coalescing repeats. A burst of push()
    * calls (or resume/start) in one tick enqueues at most one flow turn; flow()
-   * drains the whole buffer synchronously, so the extra turns were redundant.
+   * drains the whole buffer at once. `resumed`: Node's `resume_` tick; see `once-exiting.ts`.
    */
-  private scheduleFlow(): void {
+  private scheduleFlow(resumed = false): void {
     const state = this._readableState;
+    if (exiting()) {
+      const stream = this as unknown as Readable;
+      if (!resumed && !state.ended && pushEmitsData(stream)) this.emitBuffered();
+      if (tickRefused() || onlyIdleIterators(stream)) return;
+    }
     if (state.flowScheduled) return;
     state.flowScheduled = true;
     queueMicrotask(() => {
@@ -652,7 +678,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     });
   }
 
-  private flow(): void {
+  private emitBuffered(): void {
     const state = this._readableState;
     while (state.flowing && state.buffer.length > 0) {
       const chunk = state.buffer.shift();
@@ -666,6 +692,15 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
         this.emit('data', out);
       }
     }
+  }
+
+  private flow(): void {
+    const state = this._readableState;
+    if (loopStopped()) {
+      const node = nodeFlow.of(this as unknown as Readable);
+      if (node.iterators === 0 && node.flowing !== true) return;
+    }
+    this.emitBuffered();
     this.finishIfDone();
     if (state.flowing && autoRefillEligible(state) && !state.reading) {
       this.maybeRead();
@@ -681,16 +716,20 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
 
   resume(): this {
     const state = this._readableState;
-    if (state.flowing === true) return this;
+    const flows = state.flowing === true;
+    nodeFlow.resume(this as unknown as Readable);
+    if (flows) return this;
     state.flowing = true;
-    this.emit('resume');
-    this.scheduleFlow();
+    nodeFlow.resumed(this as unknown as Readable);
+    this.scheduleFlow(true);
     return this;
   }
 
   pause(): this {
     const state = this._readableState;
-    if (state.flowing === false) return this;
+    const paused = state.flowing === false;
+    nodeFlow.pause(this as unknown as Readable);
+    if (paused) return this;
     state.flowing = false;
     this.emit('pause');
     return this;
@@ -811,7 +850,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (err) state.errored = err;
     // Emit on next tick so synchronous chained `destroy(err)` calls can attach
     // listeners before the event fires (matches Node's `process.nextTick`).
-    queueMicrotask(() => {
+    deferDestroyTick(() => {
       if (err) this.emit('error', err);
       this.emit('close');
     });
@@ -832,121 +871,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
    * implement `return()` and `throw()` to run the same cleanup path.
    */
   [Symbol.asyncIterator](): AsyncIterableIterator<unknown> {
-    return this.createAsyncIterator(true);
-  }
-
-  /**
-   * The hand-rolled async iterator shared by `[Symbol.asyncIterator]` and
-   * `iterator({ destroyOnReturn })`. `destroyOnReturn` (default `true` for the
-   * Symbol path) controls whether an early `return()`/`break`/`throw` ALSO
-   * destroys the source: `true` mirrors Node's default (signal the producer the
-   * consumer is gone); `false` detaches the listeners but leaves the stream
-   * undestroyed and resumable (Node's `destroyOnReturn:false`).
-   */
-  private createAsyncIterator(destroyOnReturn: boolean): AsyncIterableIterator<unknown> {
-    let resolveNext: ((v: IteratorResult<unknown>) => void) | null = null;
-    let rejectNext: ((err: unknown) => void) | null = null;
-    const pending: unknown[] = [];
-    let sourceEnded = false;
-    let error: unknown = null;
-    let cleanedUp = false;
-    /** Set only when `next()` returns `{done:true}` because the consumer fully
-     *  drained the stream — distinguishes natural completion from early
-     *  termination (break/return/throw before draining). */
-    let naturallyDrained = false;
-
-    const onData = (chunk: unknown): void => {
-      if (resolveNext) {
-        const r = resolveNext;
-        resolveNext = null;
-        rejectNext = null;
-        r({ value: chunk, done: false });
-      } else {
-        pending.push(chunk);
-      }
-    };
-    const onEnd = (): void => {
-      sourceEnded = true;
-      // Wake a pending next() only if nothing is buffered; otherwise the
-      // consumer is mid-iteration and sees end naturally.
-      if (pending.length === 0 && resolveNext) {
-        const r = resolveNext;
-        resolveNext = null;
-        rejectNext = null;
-        naturallyDrained = true;
-        r({ value: undefined, done: true });
-      }
-    };
-    const onError = (err: unknown): void => {
-      error = err;
-      if (rejectNext) {
-        const rj = rejectNext;
-        resolveNext = null;
-        rejectNext = null;
-        rj(err);
-      }
-    };
-
-    const cleanup = (): void => {
-      if (cleanedUp) return;
-      cleanedUp = true;
-      this.removeListener('data', onData);
-      this.removeListener('end', onEnd);
-      this.removeListener('error', onError);
-      // Pause to stop emitting; if iteration ended before the consumer drained,
-      // also destroy — Node's iterator return() does this so the producer
-      // learns the consumer is gone. `destroyOnReturn:false` skips the destroy
-      // (the stream stays resumable), but still detaches the listeners above.
-      this.pause();
-      if (destroyOnReturn && !naturallyDrained && !error && !this._readableState.destroyed) {
-        this.destroy();
-      }
-    };
-
-    this.on('data', onData);
-    this.on('end', onEnd);
-    this.on('error', onError);
-
-    const iter: AsyncIterableIterator<unknown> = {
-      next: (): Promise<IteratorResult<unknown>> => {
-        if (error) {
-          const err = error;
-          error = null;
-          cleanup();
-          return Promise.reject(err);
-        }
-        if (pending.length > 0) {
-          return Promise.resolve({ value: pending.shift(), done: false });
-        }
-        if (sourceEnded) {
-          naturallyDrained = true;
-          cleanup();
-          return Promise.resolve({ value: undefined, done: true });
-        }
-        return new Promise<IteratorResult<unknown>>((resolve, reject) => {
-          resolveNext = (r) => {
-            if (r.done) cleanup();
-            resolve(r);
-          };
-          rejectNext = (err) => {
-            cleanup();
-            reject(err);
-          };
-        });
-      },
-      return: (value?: unknown): Promise<IteratorResult<unknown>> => {
-        cleanup();
-        return Promise.resolve({ value, done: true });
-      },
-      throw: (err?: unknown): Promise<IteratorResult<unknown>> => {
-        cleanup();
-        return Promise.reject(err);
-      },
-      [Symbol.asyncIterator](): AsyncIterableIterator<unknown> {
-        return iter;
-      },
-    };
-    return iter;
+    return createAsyncIterator(this as unknown as Readable, true);
   }
 
   // ──────────────────── async-iterator helpers (v17→v22) ────────────────────
@@ -966,7 +891,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
    * leaves the stream undestroyed and resumable (Node parity).
    */
   iterator(options: { destroyOnReturn?: boolean } = {}): AsyncIterableIterator<unknown> {
-    return this.createAsyncIterator(options.destroyOnReturn ?? true);
+    return createAsyncIterator(this as unknown as Readable, options.destroyOnReturn ?? true);
   }
 
   /**
@@ -1335,6 +1260,8 @@ export const Readable: ReadableConstructor = /* @__PURE__ */ makeCallableStreamC
     EventEmitter.call(receiver);
     initializeReadable(receiver, options);
   },
+  // A thunk: a member read in a pure call's arguments would keep an unused Readable.
+  () => nodeFlow.listenerMethods(),
 );
 
 export interface ReadableFromWebOptions {

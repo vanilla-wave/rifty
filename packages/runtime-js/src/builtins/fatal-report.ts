@@ -68,10 +68,22 @@ function filePath(file: string): string | null {
 }
 
 let evalSource: string | null = null;
+let evalRejection: ((reason: unknown) => unknown) | null = null;
 
 /** The running `-e` source: the report reads `[eval]` frames against it. */
 export function setFatalEvalSource(source: string | null): void {
   evalSource = source;
+  evalRejection = null;
+}
+
+/** The running `-e`'s `[eval]` decoration of a fatal rejection, for one its drain no longer claims. */
+export function setFatalEvalRejection(project: (reason: unknown) => unknown): void {
+  evalRejection = project;
+}
+
+/** A fatal rejection after the running `-e`'s drain (its natural exit's `'exit'` listeners), decorated. */
+export function projectFatalEvalRejection(reason: unknown): unknown {
+  return evalRejection === null ? reason : evalRejection(reason);
 }
 
 function readGuestSource(file: string): string | null {
