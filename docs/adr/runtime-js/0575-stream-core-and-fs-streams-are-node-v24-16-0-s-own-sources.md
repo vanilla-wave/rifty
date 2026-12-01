@@ -218,6 +218,18 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    emission and `generated/primordials.js` are gone, and `internal/errors`' `kIsNodeError` is the
    realm's (`rifty-io/errors` → `@riftydev/io/errors`, ADR-0581). `check:primordials-only` covers the
    bindings. `events` being Node's text (ADR-0580), the rows the core's emitter owned equal Node.
+
+   2026-12-01 (8a, review round 5) corrects the note of 2026-11-29. 8a ships no registry of cores and
+   does not look up the active process: `createNodeStreamCore(internalBinding, bind, process)` over
+   `coreBindings()`, called by the host once per process it creates (the isolate: one process, 8c-i). «Over
+   the active rifty `NodeProcess`, a same-realm child gets its own core» was false: a same-realm `node`
+   child of `child_process-exec.ts` makes a plain object with no `nextTick`/`emitWarning`/`platform` the
+   active process, so a core over it fails at its first tick, and a cached registry read keeps it for the
+   parent. Which process a same-realm child's core gets, and what caches it, is 8c-b's
+   (`runtime-js/stream-core-node-sources`). The primordials are no parameter: the generated file imports
+   io's one object (a frozen clone with one function swapped passed the whole differential). The
+   loader is the shared `loaderSource` (Node's `compileForInternalLoader`: a throwing module is
+   evaluated again). A host global or rifty member the realm lacks makes `coreBindings()` throw by name.
 3. `fs.ReadStream`/`fs.WriteStream` read and write through fds on every host. This replaces
    ADR-0020's «`createReadStream` rebuilds on `Vfs.openReadable`». The condition: positional fd I/O
    by range (map 4b/4c).
@@ -278,7 +290,8 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
      created at the end of the guest's `setUp()`. `bindings.ts` is not edited: the guest answers
      `internal/event_target` (its own module) and the four web-stream constructors (the globals at the
      call: ceilings, or a guest's polyfill, as rifty's streams read them) over `coreBindings().bind`.
-   - Embedding: the generated file's text is inserted into `guest.js` verbatim after bundling. It is
+   - Embedding: the generated file's text is inserted into `guest.js` verbatim after bundling; its one import, io's
+     primordials, is the insertion's one argument (identity tested). It is
      code pasted in the isolate's own bundle, no source loaded as a string: ADR-0580's answer for the
      browser build (the ES2022 print) stands, and 8c-b cannot reuse it for bundles a consumer builds.
      Functions reachable from `require('stream')` (229, depth 4) against live Node:

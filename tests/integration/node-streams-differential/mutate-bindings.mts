@@ -2,7 +2,7 @@
 // primordials are Node's own file): every binding of bindings-vs-node.mts's table swapped, one at a
 // time, for the wrong forms of its kind (live read, `instanceof` brand, a sibling type accepted, the
 // empty one rejected, independent copy, no-op, wrong name/length, …), plus source-level
-// regressions of bindings.ts (`SOURCE`: primordials, capture moment, one core per process); each run in a child of
+// regressions of bindings.ts (`SOURCE`: capture moment, absences); each run in a child of
 // that probe; a mutant it prints `[]` for survives. On demand, not a CI lane.
 // usage: node --import tsx mutate-bindings.mts [--lock FILE] [--lock-wait S] [--part-minutes M]
 //          [--unlocked-on-timeout]
@@ -50,14 +50,12 @@ type F = (...a: unknown[]) => unknown;
 type Mod = Record<PropertyKey, unknown>;
 interface Ctx {
   readonly loadBuiltin: (id: string) => Mod | null;
-  readonly readBuiltinUncached: (id: string) => Mod | null;
 }
 interface Entry {
   readonly key: string;
   readonly probe: Probe;
 }
 interface Bindings {
-  readonly primordials: Mod;
   readonly internalBinding: (id: string) => unknown;
   readonly bind: (id: string) => unknown;
 }
@@ -378,7 +376,7 @@ function formsOf(e: Entry, ctx: Ctx): Forms {
   const [, kind, , member] = parse(e.key);
   return memberForms(e.key, member, e.probe, ctx);
 }
-const NO_CTX: Ctx = { loadBuiltin: () => null, readBuiltinUncached: () => null };
+const NO_CTX: Ctx = { loadBuiltin: () => null };
 
 /** The mutants of the probe's table: `key~form`. */
 export const mutantsOf = (entries: readonly Entry[]) =>
@@ -460,70 +458,25 @@ const repo = join(here, '../../..');
 const BINDINGS_TS = join(repo, 'packages/io/src/streams/node/bindings.ts');
 /** A source-level change of bindings.ts: `[pattern, replacement]` pairs, each pattern present once. */
 type Edit = readonly [string, string];
-const REBUILT = `import type { SafeMapLike } from '../../primordials/node-primordials.ts';
-import nodePrimordials from '../../primordials/generated/primordials.js';
-const primordials: Readonly<Record<string, unknown>> = (() => {
-  const p: Record<string, unknown> = {};
-  nodePrimordials(undefined, p);
-  return p;
-})();`;
-const PRIMORDIALS_IMPORT =
-  "import { type SafeMapLike, primordials } from '../../primordials/node-primordials.ts';";
 /**
- * Regressions no module-level substitution can express (review round 4): the core created over a
- * same-shaped rebuild of the primordials (S2), one whose `SafePromisePrototypeFinally` swallows a
- * callback's throw (S2), the host's classes captured at load (S3).
+ * Regressions no module-level substitution can express: the host's classes captured at load (review
+ * round 4, S3); an absent host global or rifty member captured as `undefined` (round 5, N6).
+ * The core's primordials are no binding and no parameter (round 5, S3): the generated file imports
+ * them, held by the drift check.
  */
 const SOURCE: Record<string, readonly Edit[]> = {
-  'source~primordials-rebuilt': [[PRIMORDIALS_IMPORT, REBUILT]],
-  'source~primordials-rebuilt-finally-swallows': [
-    [
-      PRIMORDIALS_IMPORT,
-      `import type { SafeMapLike } from '../../primordials/node-primordials.ts';
-import nodePrimordials from '../../primordials/generated/primordials.js';
-const primordials: Readonly<Record<string, unknown>> = (() => {
-  const built: Record<string, unknown> = {};
-  nodePrimordials(undefined, built);
-  const p: Record<PropertyKey, unknown> = Object.create(null);
-  for (const k of Reflect.ownKeys(built)) p[k] = built[k];
-  const finallyOf = built.SafePromisePrototypeFinally as (a: unknown, f: () => void) => unknown;
-  p.SafePromisePrototypeFinally = (a: unknown, f: () => void) =>
-    finallyOf(a, () => {
-      try {
-        f();
-      } catch {}
-    });
-  return Object.freeze(p) as Record<string, unknown>;
-})();`,
-    ],
-  ],
   'source~host-at-load': [
     [
       'let hostAtCreation: ReturnType<typeof captureHost> | undefined;',
       'let hostAtCreation: ReturnType<typeof captureHost> | undefined = captureHost();',
     ],
-    ['    hostAtCreation = captureHost();\n', ''],
+    ['    hostAtCreation = hostGlobals;\n', ''],
+    ['    const hostGlobals = captureHost();\n', ''],
+    ['present(g[name], name)', 'g[name]'],
   ],
-  // Review round 4, the `process` decision: one core per realm, with the first process.
-  'source~stale-process': [
-    ['  let load = cores.get(p);', '  let load = cores.get(cores);'],
-    ['    cores.set(p, load);', '    cores.set(cores, load);'],
-  ],
-  // A forwarding object as the core's `process` (round 4's getters, any Proxy).
-  'source~forwarding-object': [
-    [
-      'createNodeStreamCore(b.primordials, b.internalBinding, b.bind, p)',
-      'createNodeStreamCore(b.primordials, b.internalBinding, b.bind, new Proxy({}, { get: (_t, k) => active()[k as string] }))',
-    ],
-  ],
-  // The cores keyed by the pid (every same-realm `NodeProcess` is pid 1), not the process.
-  'source~cores-keyed-by-pid': [
-    [
-      'const cores = /* @__PURE__ */ new SafeWeakMap<object, (id: string) => unknown>();',
-      'const cores = new Map<unknown, (id: string) => unknown>();',
-    ],
-    ['  let load = cores.get(p);', '  let load = cores.get(p.pid);'],
-    ['    cores.set(p, load);', '    cores.set(p.pid, load);'],
+  'source~absent-host-global-undefined': [['present(g[name], name)', 'g[name]']],
+  'source~absent-rifty-member-undefined': [
+    ['present(rifty(id)[key], `${id}.${key}`)', 'rifty(id)[key]'],
   ],
 };
 /** bindings.ts with `edits`, its relative imports made absolute, in `dir`. */

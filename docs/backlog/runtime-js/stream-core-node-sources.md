@@ -61,6 +61,17 @@ Acceptance:
   code, and the pre-entry hook (`installNodeRuntime`) then replaces `fetch`, `global` and (COI)
   `TextDecoder` — none captured. So creation goes after the pre-entry hook and before the guest entry
   (the isolate guest's `setUp()`: `runtime-js/stream-core-node-sources-isolate`);
+- which core a same-realm `node` child gets, and what caches it (PR #471 review round 5, S1, at its
+  `8846056be`; 8a's registry, `nodeStreamModule` keyed by the active process, is gone with it).
+  `child_process-exec.ts`'s child process object (no `nextTick`, `emitWarning`, `platform`) is the active
+  bootstrap while it runs (`child_process.ts`, `setActiveNodeProcessBootstrap`): a core created over it
+  fails at its first tick (`process.nextTick is not a function`); when the child reads `stream` first, a
+  cached registry read (io's `loadBuiltin`) keeps its core, and the parent's `Readable.from` fails
+  afterwards. Hosts switch the active process by `setActiveNodeProcessBootstrap`, not by
+  `registerBuiltin`, which also drops the cache: the test switches as they do. Node: one process, one core
+  per child;
+- a host's globals are captured once per realm, at the first `coreBindings()` (N10): a second core in the
+  realm does not capture again. A host that replaces one between two cores is this unit's to rule on;
 - the primordials' key set in the browser realms: compared with a fresh run of Node's file there (the
   built object has one key Node's own lacks, `ErrorPrepareStackTrace`, ADR-0580/ADR-0581); on
   Chromium 108 `PromiseWithResolvers` and `SymbolAsyncDispose` are absent;

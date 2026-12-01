@@ -5,12 +5,12 @@
  * once, at the end of `setUp()`, over the globals the host has installed and before guest code. No
  * module of the bundle reads them while it loads.
  */
-import { primordials as intrinsics, loadBuiltin } from '@riftydev/io';
+import { loadBuiltin, primordials } from '@riftydev/io';
 import { coreBindings, createNodeStreamCore } from '@riftydev/io/streams/node';
 
 type Module = Record<string, unknown>;
 
-const { ReflectConstruct } = intrinsics as unknown as {
+const { ReflectConstruct } = primordials as unknown as {
   ReflectConstruct: typeof Reflect.construct;
 };
 /**
@@ -56,7 +56,7 @@ export let isDisturbed: unknown;
  * a host `EventTarget` ignores. Returns `stream/promises`.
  */
 export function createStreamCore(eventTarget: object): Module {
-  const { primordials, internalBinding, bind } = coreBindings();
+  const { internalBinding, bind } = coreBindings();
   const bindHere = (id: string): unknown => {
     if (id === 'internal/event_target') return eventTarget;
     const bound = bind(id) as Module;
@@ -67,12 +67,7 @@ export function createStreamCore(eventTarget: object): Module {
       here[classes[i] as string] = live(classes[i] as string);
     return here;
   };
-  const load = createNodeStreamCore(
-    primordials,
-    internalBinding,
-    bindHere,
-    loadBuiltin('process') as object,
-  );
+  const load = createNodeStreamCore(internalBinding, bindHere, loadBuiltin('process') as object);
   Stream = load('stream');
   ({
     Readable,

@@ -15,7 +15,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -94,6 +94,9 @@ async function inIsolate(text: string, args: readonly string[]) {
   }
 }
 
+/** Several at once only where that starves no other file of the job. */
+const test = availableParallelism() >= 16 ? it.concurrent : it;
+
 describe('Node’s streams in the guest', () => {
   it('every stream Node exports or hands out is classified', { timeout: 60_000 }, async () => {
     const entries = (await inNode(OBJECTS, ['list'])).trim().split('\n');
@@ -132,7 +135,7 @@ describe('Node’s stream functions over the guest’s own objects', () => {
     for (const op of ops) {
       const cell = `${op} ${name}`;
       const pin = pins[cell];
-      it.concurrent(
+      test(
         pin === undefined ? cell : `${cell} — pinned: ${OTHERS[name]?.owner}`,
         { timeout: 60_000 },
         async () => {

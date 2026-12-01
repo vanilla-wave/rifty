@@ -103,16 +103,23 @@ describe('the bundle', () => {
     const at = bundleText().indexOf(core);
     expect(at).toBeGreaterThan(0);
     expect(bundleText().indexOf(core, at + 1)).toBe(-1);
-    // `coreExpression` back to the file: nothing but its ES exports' spelling is not the file's.
-    const file = core
-      .slice("(() => {\n'use strict';\n".length, -'})()'.length)
+    // `coreExpression` back to the file: nothing but its ES import and exports' spelling is not the file's.
+    const [comments, ...rest] = core
+      .slice("((setPrimordials) => {\n'use strict';\n".length, -'})'.length)
       .replace(
         /^const (?=(?:PRIMORDIALS|BINDINGS|INTERNAL_BINDINGS|PROCESS_MEMBERS) = )/gm,
         'export const ',
       )
-      .replace(/^return (?=function createNodeStreamCore\()/m, 'export default ');
+      .replace(/^return (?=function createNodeStreamCore\()/m, 'export default ')
+      .split(/^(?=export const PRIMORDIALS)/m);
+    const file = `${comments}import { primordials as setPrimordials } from '../../../primordials/node-primordials.ts';\n${rest.join('')}`;
     expect(file).toBe(GENERATED);
     expect(bundleText()).not.toContain('__RIFTY_NODE_STREAM_CORE__');
+    // Its one parameter is io's one object, by the bundle's name for it.
+    const [, name] =
+      /^ {2}var (primordials\d*) = \/\* @__PURE__ \*\/ build\(\);$/m.exec(bundleText()) ?? [];
+    expect(name).toBeDefined();
+    expect(bundleText().slice(at + core.length)).toMatch(new RegExp(`^\\(${name}\\);`));
   });
 
   it('the text reads no name of the bundle around it', () => {
@@ -162,8 +169,8 @@ describe('the bundle', () => {
 
   it('the text is strict, as an ES module and Node’s files are', () => {
     const probe =
-      'export default function createNodeStreamCore() { return (function () { return this; })(); }';
-    expect(runInNewContext(`${coreExpression(probe)}()`)).toBe(undefined);
+      "import { primordials as setPrimordials } from '../../../primordials/node-primordials.ts';\nexport default function createNodeStreamCore() { return (function () { return this; })(); }";
+    expect(runInNewContext(`${coreExpression(probe)}({})()`)).toBe(undefined);
   });
 });
 
@@ -176,6 +183,13 @@ describe('a replacement that is not met fails the build', () => {
     expect(() => withoutAssembly(stream + stream)).toThrow(/found 2 times/);
     expect(withoutAssembly(stream)).toContain('streamConsumers');
     expect(withoutAssembly(stream)).not.toContain('Object.assign(Stream');
+  });
+  it('the generated core’s import of io’s primordials: none, or another', () => {
+    for (const changed of [
+      GENERATED.replace('import { primordials as', 'import { other as'),
+      GENERATED.replace(/^import .*\n/m, ''),
+    ])
+      expect(() => coreExpression(changed)).toThrow(/found 0 times/);
   });
   it('the generated core’s export, and the mark: none, or two', () => {
     expect(() => coreExpression(GENERATED.replace('export default function', 'function'))).toThrow(
@@ -322,12 +336,23 @@ isolate.compileScriptSync(require('node:fs').readFileSync(0, 'utf8')).runSync(co
 process.stdout.write(context.evalSync('__probe()'));`;
     return JSON.parse(
       execFileSync(process.execPath, ['--no-node-snapshot', '-e', child], {
-        input: withStreamCore(text),
+        input: withStreamCore(
+          text.replace(
+            '__RIFTY_NODE_STREAM_CORE__(',
+            '((f) => (p) => { globalThis.__handed = p; return f(p); })(__RIFTY_NODE_STREAM_CORE__)(',
+          ),
+        ),
         encoding: 'utf8',
         maxBuffer: 1 << 28,
       }),
     );
   }
+  it('are the object the core’s text is given', async () => {
+    expect(await inIsolate('[globalThis.__handed === probed, typeof probed.SafeMap]')).toEqual([
+      true,
+      'function',
+    ]);
+  });
   // No `ErrorPrepareStackTrace`: the realm's hook (ADR-0581) is installed in `setUp()`, after io built
   // the object; so the keys are Node's own, not the one more the in-process realms have.
   it('have the keys of a fresh run of Node’s file there, and Node’s own', async () => {
@@ -359,5 +384,45 @@ process.stdout.write(context.evalSync('__probe()'));`;
       slot,
       frozen,
     }).toEqual({ built: 813, fresh: [], extra: [], lacking: [], slot: false, frozen: true });
+  });
+});
+
+describe('the core is created after the host installed its globals', () => {
+  /** stderr of a run whose `setUp()` creates the core at `place`, in a realm with none of the web classes. */
+  async function created(place: string): Promise<string> {
+    const entry = read('isolate-guest/src/guest/entry.ts');
+    expect(entry.split(place)).toHaveLength(2);
+    const text = await guestBuild([
+      instead(
+        'isolate-guest/src/guest/entry.ts',
+        entry.replace(place, `createStreamCore({});\n${place}`),
+        'ts',
+      ),
+      nodeStreamCore,
+    ]);
+    const written: Uint8Array[] = [];
+    const realm = {
+      __riftyIsolateHost: {
+        write: (_fd: number, bytes: Uint8Array) => written.push(bytes),
+        timerStart() {},
+        timerClear() {},
+        now: () => 0,
+        random: (n: number) => new Uint8Array(n),
+        timeOrigin: 0,
+      },
+    };
+    runInNewContext(`${withStreamCore(text)};__riftyGuest.run('1')`, realm);
+    return Buffer.concat(written).toString();
+  }
+  it('before its ceilings, or before `AbortController`: throws by name', async () => {
+    expect(await created('  installCeilingGlobals();')).toContain(
+      'node-streams: this realm has no AbortController when the core is created',
+    );
+    expect(await created('  const { webidl } = installBlobGlobals();')).toContain(
+      'node-streams: this realm has no AbortController when the core is created',
+    );
+  });
+  it('after all of them, over the ceilings: no throw', async () => {
+    expect(await created('  // Last: the core captures')).toBe('');
   });
 });

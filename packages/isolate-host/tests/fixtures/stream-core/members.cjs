@@ -105,6 +105,27 @@ row(
       ),
     ),
 );
+row('AbortError of events.once and of addAbortSignal', async () => {
+  const ac = new AbortController();
+  const once = EventEmitter.once(new EventEmitter(), 'x', { signal: ac.signal }).catch((e) => e);
+  const r = stream.addAbortSignal(ac.signal, new Readable({ read() {} }));
+  const aborted = new Promise((done) => r.on('error', done));
+  ac.abort();
+  const [a, b] = [await once, await aborted];
+  return `${a.name} ${b.name} ${a.constructor === b.constructor} ${a instanceof b.constructor} ${b instanceof a.constructor}`;
+});
+row('ERR_* classes of events and of the core', () => {
+  const caught = (f) => {
+    try {
+      return f();
+    } catch (e) {
+      return e;
+    }
+  };
+  const a = caught(() => new EventEmitter().on('x', 5));
+  const b = caught(() => new Writable().write(5));
+  return `${a.code} ${b.code} ${a.constructor === b.constructor}`;
+});
 (async () => {
   for (const [n, f] of rows) {
     let v;

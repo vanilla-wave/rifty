@@ -9,7 +9,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -136,8 +136,10 @@ async function check(item: Item): Promise<void> {
     unpinnedEqual: [],
   });
 }
+/** Several at once only where that starves no other file of the job (8a's differential does the same). */
+const test = availableParallelism() >= 16 ? it.concurrent : it;
 const all = (items: readonly Item[]): void => {
-  for (const item of items) it.concurrent(item.id, { timeout: 180_000 }, () => check(item));
+  for (const item of items) test(item.id, { timeout: 180_000 }, () => check(item));
 };
 
 const fixture = (id: string, more: Partial<Item> = {}): Item =>
@@ -380,7 +382,7 @@ describe('every parity cases/stream case', async () => {
     ),
   );
   for (const [name, c] of cases)
-    it.concurrent(name, { timeout: 180_000 }, async () => {
+    test(name, { timeout: 180_000 }, async () => {
       expect(c.kind ?? 'cjs', 'a plain CommonJS case').toBe('cjs');
       expect(c.stdin?.length ?? 0, 'no input').toBe(0);
       const item: Item = {
@@ -445,7 +447,16 @@ describe('the core in this realm', () => {
         ),
       ],
     }),
-    own('members'),
+    own('members', {
+      pins: [
+        row(
+          'runtime-js/stream-core-and-events-two-internal-errors',
+          'AbortError of events.once and of addAbortSignal',
+          'AbortError AbortError true true true',
+          'AbortError AbortError false false false',
+        ),
+      ],
+    }),
     own('collisions'),
     ...['stdout', 'stderr'].flatMap((name) =>
       [

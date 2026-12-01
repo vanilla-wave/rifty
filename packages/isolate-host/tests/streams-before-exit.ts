@@ -4,6 +4,8 @@
  * found) and run many to a process: `streams-before-exit.test.ts` compares the isolate's, over Node's
  * core (unit 8c-i), with live Node's; until then the column was `main`'s hand-written core's.
  */
+import { availableParallelism } from 'node:os';
+
 interface Api {
   runCode(
     code: string,
@@ -166,7 +168,7 @@ export async function runBeforeExit(api: Api): Promise<Record<string, string>> {
   for (let i = 0; i < programs.length; i += PER_RUN) batches.push(programs.slice(i, i + PER_RUN));
   let next = 0;
   await Promise.all(
-    Array.from({ length: 4 }, async () => {
+    Array.from({ length: availableParallelism() >= 16 ? 4 : 1 }, async () => {
       for (let i = next++; i < batches.length; i = next++) {
         const batch = batches[i] ?? [];
         const { stdout, stderr, exitCode } = await api.runCode(batchCode(batch), {

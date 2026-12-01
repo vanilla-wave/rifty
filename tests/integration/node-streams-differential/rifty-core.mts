@@ -41,7 +41,10 @@ const { refreshRuntimeJsProcessBuiltin } = await load('packages/runtime-js/src/b
 const { createModuleLoader, createModuleLoaderWithBuiltinOverrides } = await load(
   'packages/runtime-js/src/module-loader/loader.ts',
 );
-const { nodeStreamModule } = await load('packages/io/src/streams/node/bindings.ts');
+const { coreBindings } = await load('packages/io/src/streams/node/bindings.ts');
+const { default: createNodeStreamCore } = await load(
+  'packages/io/src/streams/node/generated/node-streams.js',
+);
 const { fsWithCoreStreams } = createRequire(import.meta.url)('./fs-facade.cjs');
 
 installMemoryFs();
@@ -60,11 +63,14 @@ const root = spec.entry.slice(0, spec.entry.lastIndexOf('/')) || '/';
 const main = `${root}/[main].cjs`;
 const base = createModuleLoader(vfs, { cwd: root });
 const fsRifty = base.require('fs', main);
+// As a host creates it: after its own setup, before guest code, over its process.
+const bindings = coreBindings();
+const core = createNodeStreamCore(bindings.internalBinding, bindings.bind, globalThis.process);
 const over = new Map<string, unknown>();
 for (const [id, m] of [
-  ['stream', nodeStreamModule('stream')],
-  ['stream/promises', nodeStreamModule('stream/promises')],
-  ['fs', fsWithCoreStreams(fsRifty, nodeStreamModule('internal/fs/streams'))],
+  ['stream', core('stream')],
+  ['stream/promises', core('stream/promises')],
+  ['fs', fsWithCoreStreams(fsRifty, core('internal/fs/streams'))],
 ] as const) {
   over.set(id, m);
   over.set(`node:${id}`, m);

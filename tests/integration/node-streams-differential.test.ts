@@ -16,9 +16,11 @@
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { CONSUMERS } from '../../packages/isolate-host/tests/stream-consumers.ts';
 import {
   CARRIER,
   MATRICES,
@@ -48,23 +50,24 @@ const LOCAL = join(here, 'node-streams-differential/programs');
 const CASES = join(repo, 'tools/node-parity-runner/cases');
 
 /** Items the differential does not run, with the reason. */
-const CONSUMER_PROGRAM =
-  "unit 8b's consumer program (PR #496): child_process, http, net, Workers, stdio, zlib on rifty's own modules over today's streams; the core is not under them, and 8b compares the rows on the hosts (packages/isolate-host/tests/stream-consumers.ts), 8c's";
+// Unit 8b's consumer programs (PR #496) not comparable here, by what a run of the three columns gave
+// (2026-12-01); 8b's hosts compare them (packages/isolate-host/tests/stream-consumers.ts), 8c's.
+const NODE_OBJECT =
+  'live Node and the core on Node bindings differ: it asks the class chain of an object of Node modules (zlib, http, net, crypto, process streams), which stand on Node’s own stream classes there, not on the program’s';
+const OTHER_MODULE =
+  'live Node and the core on Node bindings are equal; the rifty column differs by a rifty module that is not over the core and has no host here: ';
 const NOT_RUN: Readonly<Record<string, string>> = {
-  'g-child-release': CONSUMER_PROGRAM,
-  'g-child-stdio': CONSUMER_PROGRAM,
-  'g-class-chain': CONSUMER_PROGRAM,
-  'g-duplex-from-writable': CONSUMER_PROGRAM,
-  'g-gzip': CONSUMER_PROGRAM,
-  'g-gzip-alone': CONSUMER_PROGRAM,
-  'g-http': CONSUMER_PROGRAM,
-  'g-http-abort': CONSUMER_PROGRAM,
-  'g-http-upgrade': CONSUMER_PROGRAM,
-  'g-net-server': CONSUMER_PROGRAM,
-  'g-process-stderr-pipeline': CONSUMER_PROGRAM,
-  'g-process-stdio': CONSUMER_PROGRAM,
-  'g-web-streams': CONSUMER_PROGRAM,
-  'g-worker-stdio': CONSUMER_PROGRAM,
+  'g-child-release': `${OTHER_MODULE}child_process's same-realm child (no kernel)`,
+  'g-child-stdio': `${OTHER_MODULE}child_process's same-realm child (no kernel)`,
+  'g-class-chain': NODE_OBJECT,
+  'g-duplex-from-writable': `${OTHER_MODULE}process.stdout/stderr have no writable (the isolate guest gives it; runtime-js/stream-core-node-sources, the other hosts)`,
+  'g-gzip': NODE_OBJECT,
+  'g-http': NODE_OBJECT,
+  'g-http-abort': `${OTHER_MODULE}no http module in this realm (MODULE_NOT_FOUND)`,
+  'g-http-upgrade': NODE_OBJECT,
+  'g-net-server': NODE_OBJECT,
+  'g-process-stdio': NODE_OBJECT,
+  'g-worker-stdio': `${OTHER_MODULE}worker_threads' same-realm Worker (no kernel)`,
   'stream/pipe-process-stdio-exit.case.ts':
     'node-cli-eval case: process exit through the CLI, not the core',
 };
@@ -99,6 +102,8 @@ const IDENTITY = 'runtime-js/process-versions-node-honesty';
 const FILE_URL = 'runtime-js/file-url-host-error-platform';
 // TODO(backlog: runtime-js/inspect-default-format-gaps)
 const INSPECT = 'runtime-js/inspect-default-format-gaps';
+// TODO(backlog: runtime-js/process-stdio-writable-end-surface)
+const STDIO_END = 'runtime-js/process-stdio-writable-end-surface';
 interface Pinned {
   readonly owner: string;
   readonly node: string;
@@ -398,6 +403,14 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'threw replaced min called',
     ),
   },
+  // rifty's process.stderr has no `end` (pipeline calls it).
+  'g-process-stderr-pipeline': {
+    stdout: pin(
+      STDIO_END,
+      'pipeline(src, process.stderr): cb => args=2 undefined undefined\npipeline(src, process.stderr): stderr => writableEnded=false\npipeline(src, process.stderr): uncaught => (none)\ntail => done\n',
+      'pipeline(src, process.stderr): cb => (none)\npipeline(src, process.stderr): stderr => (none)\npipeline(src, process.stderr): uncaught => TypeError:dst.end is not a function\nuncaught: TypeError:dst.end is not a function => seen\ntail => done\n',
+    ),
+  },
   // rifty's fs resolves an empty path to the cwd (a directory) and opens it; Node: ENOENT.
   'p5-process-members: fs.createReadStream(empty Uint8Array path)': {
     'fs.createReadStream(empty Uint8Array path)': pin(
@@ -481,7 +494,7 @@ interface Item {
   readonly run: () => Promise<Run>;
 }
 const fixtureProgram = (id: string): Item => {
-  const p = [...CARRIER, ...MATRICES].find((q) => q.id === id);
+  const p = [...CARRIER, ...MATRICES, ...CONSUMERS].find((q) => q.id === id);
   if (p === undefined) throw new Error(`${id}: not a carrier program`);
   return {
     id,
@@ -652,8 +665,12 @@ describe('stream core 8a differential: Node v24.16.0 core on Node bindings = on 
     expect(JSON.parse(r.stdout)).toEqual([]);
   }, 60_000);
 
+  // `it.concurrent` runs fifteen processes at once (five items): only where the cores carry them. On a
+  // four-core CI runner they nearly doubled the time of `installer.contract.test.ts` beside them, past its
+  // 5 s test timeout (PR #471 review round 5, B1): there one item, three processes.
+  const each = availableParallelism() >= 16 ? it.concurrent : it;
   for (const item of ITEMS)
-    it.concurrent(
+    each(
       item.id,
       async () => {
         const run = await item.run();

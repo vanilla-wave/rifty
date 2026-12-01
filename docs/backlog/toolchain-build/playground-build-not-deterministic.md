@@ -4,7 +4,7 @@ status: draft
 title: Two `build:playground` runs of one tree can differ in one chunk and the hashed names that follow
 created: 2026-12-01
 why: "A byte comparison of `apps/playground/dist` between two trees (the 0 B check of unwired units) can fail with no difference in sources: the same tree's own two builds differed in `workbench-owner-bootstrap-*.js`"
-sources: ["PR #471 0 B check, 2026-11-30 (comment-free: numbers below)", docs/backlog/runtime-js/stream-core-node-sources-unwired.md]
+sources: ["PR #471 0 B checks of 2026-11-30 and 2026-12-01 (measurements in Context)", docs/backlog/runtime-js/stream-core-node-sources-unwired.md]
 code: [apps/playground/vite.config.ts, tools/checks/pr-check.mjs]
 ---
 
@@ -23,7 +23,7 @@ pnpm build:playground
 
 - `build:libs`: 528 files of `packages/*/dist`, `tools/shadow-registry/dist`, `services/eddy/dist`,
   sha256-equal between the trees.
-- `build:playground`, first run of each: 246 files in both, 47 of them different (sha256), but but, with the hashes
+- `build:playground`, first run of each: 246 files in both, 47 of them different (sha256), but, with the hashes
   (`-[A-Za-z0-9_-]{8}.`) normalised, only one by content: `assets/workbench-owner-bootstrap-*.js`
   (1 238 677 B in `hd`, 1 238 622 B in `mn`) and its `.map` (the `mappings` only: the same 411 `sources`,
   `sourcesContent` equal for every source); the rest differ by the hashed names that follow
@@ -55,6 +55,11 @@ HEAD's first = the base's first, HEAD's second = the base's second (all 246 file
 the output followed the order of the build in its worktree, not the tree (on 2026-11-30 only one of the
 four runs was the odd one). A comparison that is immune: build each tree twice and compare the sets
 of outputs, or the normalised chunk with its source map's `sources`/`sourcesContent`.
+
+Third measurement, 2026-12-01 (HEAD `8846056be`, base `0c56bb4d6`; same commands): HEAD's two outputs
+and the base's second are the same 246 files; the base's first is the other variant (the chunk 55 B
+shorter). So the order does not decide it either, and the sets of two builds need not be equal: what
+compares is that every output of one tree is an output the other gives.
 
 Not established: the cause (module resolution or chunking order under load is a guess, not probed).
 Other machines and CI: not measured. `build:libs` outputs: no such difference seen.

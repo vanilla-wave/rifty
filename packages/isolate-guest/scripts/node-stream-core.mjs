@@ -15,6 +15,9 @@ const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const GUEST_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-streams.ts`;
 
 const MARK = '__RIFTY_NODE_STREAM_CORE__';
+/** The generated file's one import: io's primordials, which the inserted text takes as its parameter. */
+const IMPORT =
+  "import { primordials as setPrimordials } from '../../../primordials/node-primordials.ts';\n";
 /** `stream.ts`'s statement that assembles `require('stream')` while the module loads. */
 const ASSEMBLY =
   /const stream: StreamModule = Object\.assign\(Stream, \{[^{}]*\}\);\nexport default stream;\n/;
@@ -37,7 +40,7 @@ const LOADS = {
   // (`ceiling-zlib.ts`) before guest code, and this module's only importer registers it.
   [ZLIB]: () => ({ contents: 'export default undefined;\n', loader: 'ts' }),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
-  [CORE]: () => ({ contents: `export default ${MARK};\n`, loader: 'js' }),
+  [CORE]: () => ({ contents: `${IMPORT}export default ${MARK}(setPrimordials);\n`, loader: 'js' }),
 };
 
 export const nodeStreamCore = {
@@ -64,10 +67,11 @@ export const nodeStreamCore = {
   },
 };
 
-/** The generated module (strict, as an ES module is) as one expression: its factory. */
+/** The generated module (strict, as an ES module is) as one expression: its factory, by its import. */
 export function coreExpression(text) {
-  const [head, body] = cut(text, /^export default (?=function createNodeStreamCore\()/m, CORE);
-  return `(() => {\n'use strict';\n${head.replace(/^export (?=const )/gm, '')}return ${body}})()`;
+  const own = cut(text, IMPORT, CORE).join('');
+  const [head, body] = cut(own, /^export default (?=function createNodeStreamCore\()/m, CORE);
+  return `((setPrimordials) => {\n'use strict';\n${head.replace(/^export (?=const )/gm, '')}return ${body}})`;
 }
 
 /** The bundle with the generated core's text, as generated, in place of the mark. */
