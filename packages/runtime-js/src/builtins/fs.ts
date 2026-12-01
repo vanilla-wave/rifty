@@ -15,8 +15,10 @@ import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver, optional } from './fs-callback.ts';
+import { type CpOptions, cpSync } from './fs-cp.ts';
 import { Dir } from './fs-dir.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
+import { type FdRecord, fdTable } from './fs-fd.ts';
 import { fileBackedBlob } from './fs-file-backed-blob.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
@@ -68,26 +70,6 @@ interface MkdirOptions {
 interface RmOptions {
   recursive?: boolean;
   force?: boolean;
-}
-
-interface CpOptions {
-  recursive?: boolean;
-  /** Called per entry with the src/dest paths AS PASSED (relative stays relative); falsy → skip. */
-  filter?: (src: string, dest: string) => boolean;
-  /** Overwrite an existing dest (Node default true); `false` skips it (or errors with errorOnExist). */
-  force?: boolean;
-  errorOnExist?: boolean;
-  preserveTimestamps?: boolean;
-  /** Follow symlinks — N/A under the no-symlink VFS (ADR-0050); loud-throws. */
-  dereference?: boolean;
-}
-
-interface FdRecord {
-  path: string;
-  readable: boolean;
-  writable: boolean;
-  append: boolean;
-  position: number;
 }
 
 interface ParsedOpenFlags {
@@ -163,7 +145,6 @@ export const constants = {
   UV_DIRENT_CHAR: 6,
   UV_DIRENT_BLOCK: 7,
 } as const;
-const fdTable = new Map<number, FdRecord>();
 let nextFd = 3;
 
 // fsError / withSyscall / FS_ERRNO live in fs-errors.ts (shared with
@@ -776,82 +757,7 @@ export function copyFileSync(src: string, dst: string, mode = 0): void {
   withSyscall('copyfile', src, () => syncMirror().copyFileSync(srcAbs, dstAbs), dst);
 }
 
-export function cpSync(src: string, dst: string, opts?: CpOptions): void {
-  if (opts?.dereference) {
-    // Node SUPPORTS dereference; rifty has no symlinks (ADR-0050) so there's
-    // nothing to follow — loud gap, never a silent same-as-without.
-    throw new NotImplementedError('fs.cpSync.dereference');
-  }
-  // Fast path (preserves ADR-0090 + the VFS cpSync guards) when no edge option
-  // changes behaviour: a plain (possibly recursive) overwrite copy.
-  const hasEdge =
-    !!opts &&
-    (opts.filter !== undefined ||
-      opts.force === false ||
-      !!opts.errorOnExist ||
-      !!opts.preserveTimestamps);
-  if (!hasEdge) {
-    // TODO(backlog: runtime-js/fs-cp-type-mismatch-error-codes) — VFS cpSync surfaces
-    // EISDIR/EEXIST for file→dir / dir→file overwrites; Node uses ERR_FS_CP_NON_DIR_TO_DIR
-    // / ERR_FS_CP_DIR_TO_NON_DIR.
-    const srcAbs = resolvePath(src);
-    const dstAbs = resolvePath(dst);
-    // Node's cp lstats the source first: a missing src reports `lstat` on src.
-    withSyscall('lstat', src, () => syncMirror().statSync(srcAbs));
-    withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dst, () =>
-      syncMirror().cpSync(srcAbs, dstAbs, { recursive: opts?.recursive }),
-    );
-    return;
-  }
-  cpEntry(resolvePath(src), resolvePath(dst), src, dst, opts as CpOptions);
-}
-
-/** Recursive copy honoring the cp edge options, in the runtime-js layer over VFS sync primitives. */
-function cpEntry(
-  srcAbs: string,
-  dstAbs: string,
-  srcDisplay: string,
-  dstDisplay: string,
-  opts: CpOptions,
-): void {
-  if (opts.filter && !opts.filter(srcDisplay, dstDisplay)) return; // skip entry (+ subtree for a dir)
-  const st = withSyscall('lstat', srcDisplay, () => syncMirror().statSync(srcAbs));
-  if (st.isDirectory) {
-    if (!opts.recursive) throw fsError('EISDIR', srcAbs, 'cp');
-    withSyscall('lstat', dstDisplay, () => syncMirror().mkdirSync(dstAbs, { recursive: true }));
-    for (const child of withSyscall('scandir', srcDisplay, () =>
-      syncMirror().readdirSync(srcAbs),
-    )) {
-      cpEntry(
-        `${srcAbs}/${child.name}`,
-        `${dstAbs}/${child.name}`,
-        `${srcDisplay}/${child.name}`,
-        `${dstDisplay}/${child.name}`,
-        opts,
-      );
-    }
-    return;
-  }
-  if (syncMirror().existsSync(dstAbs) && opts.force === false) {
-    if (opts.errorOnExist) {
-      throw Object.assign(
-        // Node's message: no `[CODE]:` prefix, the resolved path inside the parens AND a
-        // trailing SystemError path suffix — `Target already exists: cp returned EEXIST
-        // (<abs> already exists) <abs>`; the code lives on `.code`.
-        new Error(`Target already exists: cp returned EEXIST (${dstAbs} already exists) ${dstAbs}`),
-        { code: 'ERR_FS_CP_EEXIST', path: dstAbs },
-      );
-    }
-    return; // force:false → skip an existing file
-  }
-  withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dstDisplay, () =>
-    syncMirror().copyFileSync(srcAbs, dstAbs),
-  );
-  if (opts.preserveTimestamps) {
-    const m = withSyscall('stat', srcDisplay, () => syncMirror().statSync(srcAbs)).mtime ?? 0;
-    withSyscall('utime', dstDisplay, () => syncMirror().utimes(dstAbs, m, m));
-  }
-}
+export { cpSync };
 
 export function openSync(p: PathLike, flags: OpenFlags = 'r', _mode?: number): number {
   const parsed = parseOpenFlags(flags);
