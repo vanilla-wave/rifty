@@ -18,9 +18,13 @@ export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts
 // The runtime's own first terminal signal: identity, so a host cannot be fooled
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).
 export {
+  beginNodeProcessNaturalExit,
+  exitNodeProcessNaturally,
   fatalReportText,
   installNodeFatalReport,
+  fatalStatusAfterReport,
   readNodeProcessTerminal,
+  terminateNodeProcess,
 } from '../builtins/process-lifecycle-events.ts';
 export {
   handleRealmUncaughtError,
@@ -81,4 +85,9 @@ export type {
 } from '../protocol.ts';
 
 export type { RuntimeProgressEvent, SnapshotProgress } from '../protocol.ts';
-export { installWebAssemblyHold } from '../builtins/host-async-hold.ts';
+export { setFileBackedBlobScope } from '../builtins/fs-file-backed-blob.ts';
+export {
+  installWebAssemblyHold,
+  wrapFunction,
+  wrapMethod,
+} from '../builtins/host-async-hold.ts';

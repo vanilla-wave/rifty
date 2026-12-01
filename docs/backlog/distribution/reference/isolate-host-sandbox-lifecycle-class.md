@@ -12,6 +12,11 @@ Command (repo root, after `pnpm --filter @riftydev/isolate-host build`):
 
 ## After PR #424 (one gate on the guest's run phase for every host delivery: `fire`, `rejection`)
 
+Re-measured 2026-11-29 (linux-x64, same Node; the probe on `origin/main` `7dca73539` and on the
+natural-exit fix, PR #486): every
+row as below on both, except the three marked *2026-11-29*, which the fix changed to Node's; the
+fs-callback row already read as below on `7dca73539` (an earlier PR).
+
 | case | sandbox: exit / end, files | `runCode`: exit / end | Node: exit, files | sandbox outcome |
 |---|---|---|---|---|
 | uncopyable rejection reason | 1, a | 1 | 1, a | as Node |
@@ -21,13 +26,13 @@ Command (repo root, after `pnpm --filter @riftydev/isolate-host build`):
 | exit() then endless queued work | timeout, — | timeout | 3, a | whole run rolled back |
 | exit() then queued work eating the heap | memory, — | memory | 3, a | whole run rolled back |
 | exit listener work at a natural exit | 0, a,hop1,hop2 | 0 | 0, a,hop1,hop2 | as Node |
-| exit listener sets exitCode in a microtask | 0, a | 0 | 4, a | exit code not Node's |
+| exit listener sets exitCode in a microtask *2026-11-29* | 4, a | 4 | 4, a | as Node |
 | unhandled rejection with a timer pending | 0, a,t | 0 | 1, a | extra files kept; exit code not Node's |
 | intrinsic replaced (Reflect.get) | 1, a | 1 | 0, a | exit code not Node's |
 | exit signal caught and mutated | 0, a | 0 | 3, a | exit code not Node's |
 | work queued at an uncaught throw, exit(0) in a timer | 1, a | 1 | 1, a | as Node |
 | work queued at an uncaught throw, exit(0) in a microtask | 0, a,q | 0 | 1, a | extra files kept; exit code not Node's |
-| work queued at an uncaught throw, exit(0) in an fs callback | 0, a,q,z | 0 | 1, a,z | extra files kept; exit code not Node's |
+| work queued at an uncaught throw, exit(0) in an fs callback | 1, a,z | 1 | 1, a,z | as Node |
 | a timer due beside a fatal thrown from a timer, exit(0) in it | 1, a,q | 0 | 1, a | extra files kept |
 | an endless timer due beside a fatal thrown from a timer | timeout, — | timeout | 1, a | whole run rolled back |
 | an interval queued before an uncaught throw | 1, a | 1 | 1, a | as Node |
@@ -35,7 +40,7 @@ Command (repo root, after `pnpm --filter @riftydev/isolate-host build`):
 | exit(2) from a promise callback, a timer already due | 2, a,t | 2 | 2, a | extra files kept |
 | exit(2) from a promise callback, an endless timer already due | timeout, — | timeout | 2, a | whole run rolled back |
 | an unhandledRejection listener after an uncaught throw | 1, a | 1 | 1, a | as Node |
-| an unhandledRejection listener for a rejection inside an exit listener | 0, a | 0 | 0, a,l | files Node writes missing |
+| an unhandledRejection listener for a rejection inside an exit listener *2026-11-29* | 0, a,l | 0 | 0, a,l | as Node |
 | a due timer an 'exit' listener arms at a natural exit | 0, a | 0 | 0, a | as Node |
 | beforeExit listener | 0, a | 0 | 0, a,be | files Node writes missing |
 | exit(2) from nextTick, a timer already due | 2, a,t | 2 | 2, a | extra files kept |
@@ -45,10 +50,9 @@ Command (repo root, after `pnpm --filter @riftydev/isolate-host build`):
 | uncaught throw + endless microtask chain | memory, — | memory | 1, a | whole run rolled back |
 | exitCode in an exit listener after an uncaught throw | 1, a | 1 | 5, a | exit code not Node's |
 | throw in an exit listener | 1, a | 1 | 3, a | exit code not Node's |
-| rejection in an exit listener | 0, a | 0 | 1, a | exit code not Node's |
+| rejection in an exit listener *2026-11-29* | 1, a | 1 | 1, a | as Node |
 
-Files Node writes are missing in two rows (`'beforeExit'` is never emitted, process.md ❌; an
-`unhandledRejection` listener never runs for a rejection made inside an `'exit'` listener), in both
+Files Node writes are missing in one row (`'beforeExit'` is never emitted, process.md ❌), in both
 hosts. Work already due when `exit()` is called from any callback still runs in both hosts — the untried
 lead in `runtime-js/node-eval-work-queued-at-exit-runs`. Every divergence is at a place `runCode` diverges too; the sandbox's status is `runCode`'s on every
 row but one — a timer due beside a fatal thrown from another timer: `runCode` takes its `exit(0)`

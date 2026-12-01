@@ -31,6 +31,7 @@ function deps(over: Partial<NodeLifecycleDeps> = {}, reg = fakeRegistry()) {
     servePreview: vi.fn(() => () => {}),
     postListening: vi.fn(),
     exit: vi.fn(),
+    exitNaturally: vi.fn(),
     ...over,
   };
   return { d, reg };
@@ -41,17 +42,18 @@ async function settle(times = 8): Promise<void> {
 }
 
 describe('runNodeProgramLifecycle', () => {
-  // ADR-0445 rule 6 (ADR-0157 D4 moved into Node's `exit()`): natural exit passes
-  // no code, so `exit()` emits 'exit' and reads process.exitCode itself. Status
-  // proof: browser-unit `natural-exit-code`, parity `exit-lifecycle-child`.
-  it('script (no listen): drains then calls exit() with no argument', async () => {
+  // ADR-0445 rule 6: a natural exit is the runtime's own (`exitNodeProcessNaturally`:
+  // 'exit' whatever a guest wrote to `_exiting`, then `exitCode ?? 0`), never `exit()`.
+  // Status proof: browser-unit `natural-exit-code`, parity `exit-lifecycle-child`.
+  it('script (no listen): drains then exits naturally', async () => {
     const { d } = deps();
     await runNodeProgramLifecycle(d);
     expect(d.runEntry).toHaveBeenCalledOnce();
     expect(d.awaitDrain).toHaveBeenCalledOnce();
     expect(d.servePreview).not.toHaveBeenCalled();
     expect(d.postListening).not.toHaveBeenCalled();
-    expect(vi.mocked(d.exit).mock.calls).toEqual([[]]);
+    expect(d.exitNaturally).toHaveBeenCalledOnce();
+    expect(d.exit).not.toHaveBeenCalled();
   });
 
   it('server (listened): serves each port while its single drain remains pending', async () => {
@@ -64,6 +66,7 @@ describe('runNodeProgramLifecycle', () => {
     expect(d.postListening).toHaveBeenCalledWith([3000, 8080]);
     expect(d.awaitDrain).toHaveBeenCalledOnce();
     expect(d.exit).not.toHaveBeenCalled();
+    expect(d.exitNaturally).not.toHaveBeenCalled();
   });
 
   it('server whose entry stays pending after listen still posts ports', async () => {
@@ -77,6 +80,7 @@ describe('runNodeProgramLifecycle', () => {
     expect(d.postListening).toHaveBeenCalledWith([5174]);
     expect(d.awaitDrain).not.toHaveBeenCalled();
     expect(d.exit).not.toHaveBeenCalled();
+    expect(d.exitNaturally).not.toHaveBeenCalled();
   });
 
   it('pending entry without a port waits on events instead of exiting', async () => {
@@ -89,6 +93,7 @@ describe('runNodeProgramLifecycle', () => {
     await settle();
     expect(settled).toBe(false); // parked, not exited
     expect(d.exit).not.toHaveBeenCalled();
+    expect(d.exitNaturally).not.toHaveBeenCalled();
     reg.listen(4000); // a LATE listen event wakes the loop → server branch
     await settle();
     expect(settled).toBe(false);
@@ -138,6 +143,7 @@ describe('runNodeProgramLifecycle', () => {
     });
     await expect(runNodeProgramLifecycle(d)).rejects.toThrow('boom');
     expect(d.exit).not.toHaveBeenCalled();
+    expect(d.exitNaturally).not.toHaveBeenCalled();
   });
 
   // D3 (ADR-0157 review): a server that listen()s THEN throws must NOT post a
@@ -156,6 +162,7 @@ describe('runNodeProgramLifecycle', () => {
     expect(d.servePreview).not.toHaveBeenCalled();
     expect(d.postListening).not.toHaveBeenCalled();
     expect(d.exit).not.toHaveBeenCalled();
+    expect(d.exitNaturally).not.toHaveBeenCalled();
   });
 
   it('a listened server stays alive (no exit)', async () => {
@@ -163,5 +170,6 @@ describe('runNodeProgramLifecycle', () => {
     void runNodeProgramLifecycle(d);
     await settle();
     expect(d.exit).not.toHaveBeenCalled();
+    expect(d.exitNaturally).not.toHaveBeenCalled();
   });
 });

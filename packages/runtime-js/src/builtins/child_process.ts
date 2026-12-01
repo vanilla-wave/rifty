@@ -20,6 +20,8 @@ import {
   NotImplementedError,
   Readable,
   type Writable,
+  deferTask,
+  deferTick,
   retireEventEmitterListeners,
 } from '@riftydev/io';
 import {
@@ -196,7 +198,7 @@ class ChildProcess extends EventEmitter {
       // Node 24 leaves its IPC close count pending after parent disconnect (parity-pinned).
       if (parentEnded || this.#ipcClosedByParent) return;
       if (handle.kind === 'same-realm') {
-        queueMicrotask(() => this.emitToOwner('close', code, signal));
+        deferTask(() => this.emitToOwner('close', code, signal), this.ownerProcess);
       } else {
         this.emitToOwner('close', code, signal);
       }
@@ -349,7 +351,7 @@ function failedSpawn(cwd: string, code: 'ENOENT' | 'ENOTDIR', errno: number): Ch
     syscall: 'spawn',
     path: cwd,
   });
-  queueMicrotask(() => {
+  deferTick(() => {
     child.emit('error', error);
     child.emit('close', errno, null);
   });

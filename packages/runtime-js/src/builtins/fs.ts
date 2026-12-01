@@ -9,7 +9,7 @@
  * Node.
  */
 
-import { NotImplementedError, bytesToString } from '@riftydev/io';
+import { NotImplementedError, bytesToString, deferPool } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
@@ -17,6 +17,7 @@ import { at, getOptions, readTwice, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver, optional } from './fs-callback.ts';
 import { Dir } from './fs-dir.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
+import { fileBackedBlob } from './fs-file-backed-blob.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
 import {
@@ -1073,10 +1074,7 @@ export async function openAsBlob(p: PathLike, options?: { type?: string }): Prom
       code: 'ERR_INVALID_ARG_VALUE',
     });
   }
-  // Copy into a fresh ArrayBuffer-backed view: the VFS bytes may be SharedArrayBuffer-
-  // backed (OPFS mode), which `Blob` cannot hold (Blob copies the bytes regardless).
-  // `globalThis.`: an unbound `Blob` makes esbuild rename the isolate guest's `class Blob` (ADR-0578).
-  return new globalThis.Blob([new Uint8Array(bytes)], { type: options?.type ?? '' });
+  return fileBackedBlob(bytes, options?.type ?? '');
 }
 
 /** A promise form: Node's synchronous part (a throw rejects) at the call, its operation in its turn. */
@@ -1280,7 +1278,7 @@ export function read(fd: number, ...args: unknown[]): void {
     try {
       readStdin(view, options, done);
     } catch (error) {
-      queueMicrotask(() => runNodeCallback(done, error as NodeJS.ErrnoException));
+      deferPool(() => runNodeCallback(done, error as NodeJS.ErrnoException));
     }
     return;
   }

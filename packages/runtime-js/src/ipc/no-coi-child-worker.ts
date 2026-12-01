@@ -11,6 +11,7 @@ import { refreshRuntimeJsProcessBuiltin } from '../builtins/index.ts';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
 import { runNodeEntry } from '../builtins/node-entry.ts';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
+import { exitNodeProcessNaturally } from '../builtins/process-lifecycle-events.ts';
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
 import { setVmEngineOverride } from '../builtins/vm/engine-config.ts';
@@ -97,12 +98,11 @@ export function installNoCoiChildWorker(): void {
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
-      const exit = proc.exit;
       const entryPath = init.argv[1];
       if (entryPath === undefined) throw new Error('child entry is missing');
       await runNodeEntry({ vfs, entryPath, cwd: init.cwd });
       await awaitDrain({ capMs: 600_000 });
-      exit();
+      exitNodeProcessNaturally(proc);
     })().catch((error: unknown) => {
       const exit = error as { code?: unknown; exitCode?: unknown };
       if (exit?.code === 'RIFTY_PROCESS_EXIT' && typeof exit.exitCode === 'number') {

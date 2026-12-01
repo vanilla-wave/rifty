@@ -34,7 +34,12 @@ export const streamsMatrix = {
     [
       'Listener aliases / real readable-stream',
       '⚠️',
-      "`on === addListener` and `off === removeListener` on every stream class (Node's shared function objects); internals detach through `removeListener`. Original readable-stream 2.3.8 / 3.6.2 / 4.7.0 (+ through2 2.0.5 / 4.0.2) flow, pipe and pipeline as Node — parity `stream/readable-stream-v{2,3,4}-real`, `events/internal-removal-name`. Caveat: `Readable.prototype.on` is EventEmitter's (Node overrides it; flow row below); internals attach with `on` where Node uses `once`/`prependListener` — backlog `runtime-js/stream-internal-listener-registration`",
+      "`on === addListener` and `off === removeListener` on every stream class (Node's shared function objects); internals detach through `removeListener`. Original readable-stream 2.3.8 / 3.6.2 / 4.7.0 (+ through2 2.0.5 / 4.0.2) flow, pipe and pipeline as Node — parity `stream/readable-stream-v{2,3,4}-real`, `events/internal-removal-name`. Caveat: internals attach with `on` where Node uses `once`/`prependListener` — backlog `runtime-js/stream-internal-listener-registration`",
+    ],
+    [
+      '`Readable` listener methods and the exit',
+      '⚠️',
+      "`Readable.prototype` owns `on` / `addListener` / `removeListener` / `off` / `removeAllListeners`, enumerable as Node's, with the emitter's names and lengths; they follow Node's flow flags, read only once the process is exiting (before it a stream behaves as without them: `isolate-host/tests/streams-before-exit.ts`). Visible before it: a patch of `EventEmitter.prototype` reaches a `Readable` through them, in some cases as Node's (a patched `on` sees `addListener` too, a patched `removeListener` sees `off`; a patched `addListener` / `off` is not reached by `r.addListener` / `r.off`); a `listenerCount` that throws throws out of `on('data')` (Node too); a patched `rawListeners` / `listenerCount` and a `process._exiting` getter count more calls (the getter, one `on('data')` and one `push`: Node 2, here 5) — backlog `runtime-js/stream-core-node-sources`",
     ],
     [
       '`Readable` flow after `removeAllListeners()`',
@@ -70,7 +75,7 @@ export const streamsMatrix = {
     [
       '`finished`',
       '⚠️',
-      'Resolves on readable end and cleanup cases; a successful callback gets `(null)`, Node no arguments — backlog `runtime-js/stream-pipeline-finished-callback-args`',
+      "Resolves on readable end and cleanup cases; a successful callback gets `(null)`, Node no arguments; with a callback or without (`stream/promises`), what has no `on` / `getReader` / `getWriter` is refused with Node's `ERR_INVALID_ARG_TYPE`; a plain `EventEmitter` is accepted (Node refuses) and its error goes to the callback alone (exit 0; Node 1 at the call), so is a non-function callback (`finished(s, 5)`); `destroy()` without an error calls back with `null` (Node `Premature close`) — backlog `runtime-js/stream-pipeline-finished-callback-args`, `runtime-js/stream-core-node-sources`",
     ],
     [
       '`compose` / `Readable.wrap`',
