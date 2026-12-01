@@ -224,7 +224,9 @@ export class RequestReader {
       const takesBytes =
         line.type === 'template' || (line.type === 'run' && line.sandbox !== undefined);
       if ((body !== undefined) !== takesBytes)
-        throw new TypeError('isolate-host wire: bytes without a request of them, or one without them');
+        throw new TypeError(
+          'isolate-host wire: bytes without a request that takes them, or one without them',
+        );
       this.onRequest(line, body?.bytes);
     }
   }

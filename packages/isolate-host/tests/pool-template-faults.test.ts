@@ -61,7 +61,7 @@ const proto = ChildProcess.prototype as ChildProcess & {
 };
 interface Spawned {
   readonly child: ChildProcess;
-  /** The request lines written (`{` first), in order. */
+  /** The request lines written (`{` first; `bytes` lines left out), in order. */
   readonly types: string[];
 }
 /** Workers spawned until `restore()`; worker `i` accepts `accept(i)` stdin writes, then refuses. */
@@ -83,7 +83,7 @@ function watch(accept: (i: number) => number = () => Number.POSITIVE_INFINITY) {
     const queue = stdin.write.bind(stdin) as (...a: unknown[]) => boolean;
     stdin.write = ((chunk: Uint8Array, ...rest: unknown[]) => {
       const m = /^\{"type":"(\w+)"/.exec(Buffer.from(chunk.subarray(0, 32)).toString('latin1'));
-      if (m) types.push(m[1] as string);
+      if (m && m[1] !== 'bytes') types.push(m[1] as string);
       return queue(chunk, ...rest);
     }) as typeof stdin.write;
     spawned.push({ child: this, types });
@@ -133,8 +133,8 @@ describe('a template on a worker', () => {
   });
 
   for (const [name, accepted] of [
-    ['its line refused', 0],
-    ['its bytes refused', 1],
+    ['its bytes line refused', 0],
+    ['all after its bytes line refused', 1],
   ] as const)
     it(`a template frame cut by a refused write (${name}): the run never reached it, it reruns once with the template`, async () => {
       const { spec } = template('t@1', 'one');
@@ -198,9 +198,10 @@ describe('a template is no call’s memory (ADR-0563 §5, ADR-0572 §1)', () => 
     await sleep(500);
     // A pack larger than call 1's whole ceiling (256 + 3 × 32 MiB), whole on the worker.
     const size = 400;
-    stdin.write(`${JSON.stringify({ type: 'template', key: 'big@1', bytes: size * MiB })}\n`);
+    stdin.write(`${JSON.stringify({ type: 'bytes', bytes: size * MiB })}\n`);
     const piece = new Uint8Array(MiB).fill(7);
     for (let i = 0; i < size; i++) stdin.write(piece);
+    stdin.write(`${JSON.stringify({ type: 'template', key: 'big@1' })}\n`);
     const end = Date.now() + 10_000;
     let peak = 0;
     while (exit === undefined && !kinds.includes(`${KIND.gone}:1`) && Date.now() < end) {

@@ -21,7 +21,7 @@ const proto = ChildProcess.prototype as ChildProcess & {
 };
 interface Seen {
   readonly child: ChildProcess;
-  /** Each request line the pool wrote, parsed, with the byte count written after it. */
+  /** Each request line the pool wrote, parsed, with the bytes declared and written before it. */
   readonly requests: { type: string; key?: string; bytes: number; sent: number }[];
 }
 /** Records every worker spawned until `restore()` and what the pool writes to its stdin. */
@@ -31,19 +31,23 @@ function watchWorkers(): { workers: Seen[]; restore(): void } {
   proto.spawn = function (this: ChildProcess, ...args: unknown[]) {
     const r = real.apply(this, args);
     const seen: Seen = { child: this, requests: [] };
+    let body = { bytes: 0, sent: 0 };
     workers.push(seen);
     const stdin = this.stdin as NodeJS.WritableStream;
     const write = stdin.write.bind(stdin) as (...a: unknown[]) => boolean;
     stdin.write = ((chunk: Uint8Array, ...rest: unknown[]) => {
-      const last = seen.requests.at(-1);
-      if (last !== undefined && last.sent < last.bytes) last.sent += chunk.byteLength;
+      if (body.sent < body.bytes) body.sent += chunk.byteLength;
       else {
         const line = JSON.parse(Buffer.from(chunk).toString('utf8')) as {
           type: string;
           key?: string;
           bytes?: number;
         };
-        seen.requests.push({ type: line.type, key: line.key, bytes: line.bytes ?? 0, sent: 0 });
+        if (line.type === 'bytes') body = { bytes: line.bytes ?? 0, sent: 0 };
+        else {
+          seen.requests.push({ type: line.type, key: line.key, ...body });
+          body = { bytes: 0, sent: 0 };
+        }
       }
       return write(chunk, ...rest);
     }) as typeof stdin.write;
@@ -104,7 +108,10 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
         expect(templates[0]?.sent).toBe(pack.byteLength);
         // A run's request: the sandbox's own state, nothing of the template's 86 MB.
         expect(runs).toHaveLength(4);
-        for (const r of runs) expect(r.bytes).toBeLessThan(64 * 1024);
+        for (const r of runs) {
+          expect(r.bytes).toBeGreaterThan(0);
+          expect(r.bytes).toBeLessThan(64 * 1024);
+        }
       } finally {
         watch.restore();
       }
