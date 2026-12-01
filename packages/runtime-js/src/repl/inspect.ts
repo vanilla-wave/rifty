@@ -23,14 +23,6 @@ const reflectApplyPrimordial = Reflect.apply;
 const getOwnPropertyDescriptorPrimordial = Object.getOwnPropertyDescriptor;
 const getPrototypeOfPrimordial = Object.getPrototypeOf;
 
-const typedArrayPrototype = getPrototypeOfPrimordial(Uint8Array.prototype) as object;
-const typedArrayTagPrimordial = getOwnPropertyDescriptorPrimordial(
-  typedArrayPrototype,
-  Symbol.toStringTag,
-)?.get as () => string | undefined;
-const typedArrayLengthPrimordial = getOwnPropertyDescriptorPrimordial(typedArrayPrototype, 'length')
-  ?.get as () => number;
-
 const datePrimordialToISOString = Date.prototype.toISOString;
 const regExpPrimordialToString = RegExp.prototype.toString;
 
@@ -66,12 +58,20 @@ function accessorText(
  * The length of a typed array past {@link DENSE_KEYS_LIMIT}, else null. Its string keys are not
  * listed: V8 gives JS no list of them without one string per index (`getOwnNonIndexProperties` is
  * native), so its non-index keys do not print (`backlog/runtime-js/inspect-long-typed-array-extra-keys`).
+ * One top-level name: each costs `guest.js` heap (`backlog/perf/isolate-guest-bundle-minify-whitespace`).
  */
-function longTypedArrayLength(value: object): number | null {
-  if (reflectApplyPrimordial(typedArrayTagPrimordial, value, []) === undefined) return null;
-  const length = reflectApplyPrimordial(typedArrayLengthPrimordial, value, []);
-  return length > DENSE_KEYS_LIMIT ? length : null;
-}
+const longTypedArrayLength = (() => {
+  const prototype = getPrototypeOfPrimordial(Uint8Array.prototype) as object;
+  const getter = (key: PropertyKey) =>
+    getOwnPropertyDescriptorPrimordial(prototype, key)?.get as () => unknown;
+  const tag = getter(Symbol.toStringTag);
+  const lengthOf = getter('length');
+  return (value: object): number | null => {
+    if (reflectApplyPrimordial(tag, value, []) === undefined) return null;
+    const length = reflectApplyPrimordial(lengthOf, value, []) as number;
+    return length > DENSE_KEYS_LIMIT ? length : null;
+  };
+})();
 
 /** The first data `constructor` up the chain, read without running a getter. */
 function constructorNameOf(obj: object): string {

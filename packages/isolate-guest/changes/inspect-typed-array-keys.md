@@ -1,1 +1,1 @@
-- `util.inspect` of a long Buffer or typed array lists no index keys (see `@riftydev/runtime-js`): `guest.js` 7 568 695 → 7 569 521 B (+826).
+- `util.inspect` of a long Buffer or typed array lists no index keys (see `@riftydev/runtime-js`): `guest.js` 7 574 823 → 7 575 583 B (+760).
