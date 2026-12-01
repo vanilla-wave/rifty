@@ -42,26 +42,20 @@ Acceptance:
   text names Node's `signal` inside `abort_listener` (variant A). The Workbench consumer bundle renames,
   so 8c either keeps identifiers in the module there or declares the row; a guard row runs
   `from-web-options` on that bundle. AL's variant can change this.
-- the core is created after the host installed its globals and before guest code runs, on every host
-  (PR #471 reviews N10, round 4 S3): the bindings capture JS intrinsics and Node's primordials at
-  module evaluation, and at core creation the host-provided globals (`HOST_GLOBALS`: `Blob`,
-  `AbortController`/`AbortSignal`, web streams, `TextEncoder`, `queueMicrotask`, …) and the rifty
-  members re-bound as Node internals (`util.inspect`/`format`/`debuglog`, the `util/types` brands,
-  `Buffer[Symbol.species]`). Per host: the isolate guest installs Node's `Blob`/`File`/`EventTarget`/
-  `AbortController`/`AbortSignal` in `setUp()` (`isolate-guest/src/guest/entry.ts`), after the bundle's
-  module code; kernel Workers (Workbench, SDK) have the browser's classes before module code, and the
-  pre-entry hook (`installNodeRuntime`) then replaces `fetch`, `global`, and (COI) `TextDecoder` — none
-  captured. So creation goes after `setUp()`/the pre-entry hook and before the guest entry; a guest's
-  `util.inspect = …` or `globalThis.Blob = …` before the first `require('stream')` reaches nothing;
-- the primordials' key set per host: every rifty realm has `Error.prepareStackTrace` before the file
-  runs (PR #487, ADR-0581), so the built object has one key Node's own lacks, `ErrorPrepareStackTrace`,
-  on every host; in-process it is compared with Node's own (`--no-node-snapshot`), in the isolate and
-  the browser realms with a fresh run of the same file there (8c's rows, per host);
-- the core's `internal/errors` copy (generated, Node's `const kIsNodeError = Symbol('kIsNodeError')`)
-  binds `kIsNodeError` to `@riftydev/io/errors` (ADR-0581 Consequences), per host: a function in the
-  `Error.prepareStackTrace` slot → an uncaught core `ERR_*` error's header is Node's `Name [CODE]: message`;
-  no function there → the declared `Name: message`. Not done in 8a: the core is unwired, and the
-  in-process differential cannot show it (Node's realm hook keys on Node's own symbol, ADR-0581);
+- the core is created after the host installed its globals and before guest code runs (PR #471 reviews
+  N10, round 4 S3), on the browser hosts: the bindings capture JS intrinsics and Node's primordials at
+  module evaluation and, at core creation, the host-provided globals (`HOST_GLOBALS`: `Blob`,
+  `AbortController`/`AbortSignal`, web streams, `TextEncoder`, `queueMicrotask`, …) and the rifty members
+  re-bound as Node internals. Kernel Workers (Workbench, SDK) have the browser's classes before module
+  code, and the pre-entry hook (`installNodeRuntime`) then replaces `fetch`, `global` and (COI)
+  `TextDecoder` — none captured. So creation goes after the pre-entry hook and before the guest entry
+  (the isolate guest's `setUp()`: `runtime-js/stream-core-node-sources-isolate`);
+- the primordials' key set in the browser realms: compared with a fresh run of Node's file there (the
+  built object has one key Node's own lacks, `ErrorPrepareStackTrace`, ADR-0580/ADR-0581); on
+  Chromium 108 `PromiseWithResolvers` and `SymbolAsyncDispose` are absent;
+- an uncaught core `ERR_*` error's header on the browser hosts (8a binds the core's `kIsNodeError` to
+  `@riftydev/io/errors`, ADR-0581): `Name [CODE]: message` with a function in the
+  `Error.prepareStackTrace` slot, the declared `Name: message` without;
 
 - the bundle caps: if `pnpm test:client-bundles` crosses a cap, the PR recomputes it by
   `tools/checks/client-bundle-budget.mjs`'s rule (cleaned size × 1.5, rounded up to 1000 B), with the new

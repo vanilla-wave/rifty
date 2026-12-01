@@ -56,6 +56,23 @@ To compile into acceptance:
 - the plain-stream rows of `m1`–`m3`, `m6`–`m8` and the hook matrix equal Node in the isolate: rows
   this unit brings there, but their fs-stream rows (9r/9w's, as `streams-scenario.ts` owns them) and
   the rows pinned to `runtime-js/next-tick-order-as-node`;
+- from 8a (PR #471, moved here 2026-12-01), the core's creation in the isolate guest: the bindings
+  capture JS intrinsics and io's primordials at module evaluation; at core creation the host-provided
+  globals (`HOST_GLOBALS`: `Blob`, `AbortController`/`AbortSignal`, web streams, `TextEncoder`,
+  `queueMicrotask`, …) and the rifty members re-bound as Node internals (`util.inspect`/`format`/
+  `debuglog`, the `util/types` brands, `Buffer[Symbol.species]`). The guest installs Node's `Blob`/`File`/
+  `EventTarget`/`AbortController`/`AbortSignal` in `setUp()` (`isolate-guest/src/guest/entry.ts:378`,
+  `:407-409`), after the bundle's module code: so the core is created after `setUp()` and before guest
+  code (review round 4 of PR #471 measured the wrong order, host capture at load: `Readable.from([1]).map(x => x).toArray()` →
+  `Cannot read properties of undefined (reading 'any')`, `globalThis.Blob` `undefined` in the capture);
+  a guest's `util.inspect = …`/`globalThis.Blob = …` before its first `require('stream')` reaches nothing;
+- the primordials' key set in the isolate realm: compared with a fresh run of Node's file there (the
+  built object has one key Node's own lacks, `ErrorPrepareStackTrace`: every rifty realm has that slot
+  before guest code, PR #487); 8a's comparison with Node's own object is in-process only;
+- an uncaught core `ERR_*` error's header in the isolate (8a binds the generated `internal/errors`'
+  `kIsNodeError` to `@riftydev/io/errors`, ADR-0581 §3): a function in the `Error.prepareStackTrace`
+  slot → Node's `Name [CODE]: message`; none → the declared `Name: message`. The in-process differential
+  cannot show it (Node's realm hook keys on Node's own symbol);
 - unit 7's leftovers (§Unit 7's measurement): `m7` 11/11, `m9`'s `pipeline`/`finished` options rows,
   `m10` rows 1, 2 and 3. Row 2 is not observable through the program as it is: it reads listeners
   through `process.getBuiltinModule('events')`, which the guest lacks
