@@ -109,3 +109,20 @@ warm-ups each, n = 300 per side, median Δ with a 2 000-sample bootstrap 95 % in
 
 The warm Δ is the two files' and the bindings' evaluation in each fresh isolate (eager, as Node's
 globals are data properties).
+
+## Decisions
+
+Dated lines of the unit's contract (`distribution/isolate-stream-core-abort-controller`, deleted
+2026-12-01 as delivered: PRs #472, #494), on this ADR's seam:
+
+- 2026-11-25 — user (goal `node-streams-as-in-node` Decisions): ordinary globals, as in Node; manager M1: `CustomEvent` with the four.
+- 2026-11-26 — manager: `events` surface and `timers/promises` are other carriers of I3 (goal
+  `isolate-guest-web-api`); `events.once` here; `addAbortListener` with `kResistStopPropagation`
+  through a binding.
+- 2026-11-26 — agent: eager data globals (Node's are data from the start); errors/validators/
+  primordials as rifty bindings with Node's text, shared with node-blob (ADR-0579).
+- 2026-11-26 — agent: the `kResistStopPropagation` seam lives in `@riftydev/io` (lowest layer using
+  abort listeners); unbound on browser hosts.
+- 2026-12-01 — manager: the contract's other parts that documents cite: its `fs` `signal` acceptance and decisions —
+  `docs/backlog/runtime-js/reference/fs-async-op-io-rounds/unit-7-fs-signal.md`; its measurement of
+  the isolate's `m7`/`m9`/`m10` — carried by unit 8c-i's item (`runtime-js/stream-core-node-sources-isolate`) until that unit lands and pins them; its deletion updates this line.
