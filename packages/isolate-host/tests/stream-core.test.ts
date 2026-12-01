@@ -440,10 +440,10 @@ describe('the core in this realm', () => {
     own('functions', {
       pins: [
         row(
-          '8a’s binding `internal/util/types` (PR #471)',
+          '8a’s binding `internal/util/types`, printed by esbuild (runtime-js/builtin-function-names)',
           'stream._isUint8Array',
           String.raw`["isUint8Array",1,"function isUint8Array(value) {\n  return TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array';\n}"]`,
-          String.raw`["isUint8Array",1,"(value) => toStringTag(value) === \"Uint8Array\""]`,
+          String.raw`["isUint8Array2",1,"function isUint8Array2(value) {\n    return TypedArrayPrototypeGetSymbolToStringTag(value) === \"Uint8Array\";\n  }"]`,
         ),
       ],
     }),

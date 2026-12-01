@@ -168,7 +168,7 @@ export async function runBeforeExit(api: Api): Promise<Record<string, string>> {
   for (let i = 0; i < programs.length; i += PER_RUN) batches.push(programs.slice(i, i + PER_RUN));
   let next = 0;
   await Promise.all(
-    Array.from({ length: availableParallelism() >= 16 ? 4 : 1 }, async () => {
+    Array.from({ length: availableParallelism() >= 16 ? 4 : 2 }, async () => {
       for (let i = next++; i < batches.length; i = next++) {
         const batch = batches[i] ?? [];
         const { stdout, stderr, exitCode } = await api.runCode(batchCode(batch), {
