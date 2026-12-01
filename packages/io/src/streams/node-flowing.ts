@@ -11,13 +11,11 @@
  */
 import { deferTick, loopStopped, tickRefused } from '../deferral.ts';
 import { EventEmitter } from '../event-emitter.ts';
-import { primordials } from '../primordials/node-primordials.ts';
-import { touch } from './once-exiting.ts';
+import { type SafeMapLike, primordials } from '../primordials/node-primordials.ts';
 import type { Readable, ReadableState } from './readable.ts';
 
 type Listener = (...args: unknown[]) => void;
 
-/** On `_readableState`, not enumerable. */
 export interface NodeFlow {
   /** Node's `kSync`: no `_read` has returned yet, or one is running. */
   sync: boolean;
@@ -41,7 +39,10 @@ export interface NodeFlow {
 }
 
 export const nodeFlow = {
-  create(state: object): void {
+  /** By the stream, and by the state it was born with: a `Proxy` of a stream is that stream. */
+  flows: null as SafeMapLike<object, NodeFlow> | null,
+
+  create(stream: object, state?: object): NodeFlow {
     const node: NodeFlow = {
       sync: true,
       eofTold: false,
@@ -56,27 +57,53 @@ export const nodeFlow = {
       owed: null,
       internal: null,
     };
-    primordials.ObjectDefineProperty(state, 'node', {
-      __proto__: null,
-      value: node,
-    } as PropertyDescriptor);
+    nodeFlow.flows ??= new primordials.SafeWeakMap<object, NodeFlow>();
+    nodeFlow.flows.set(stream, node);
+    if (state !== undefined) nodeFlow.flows.set(state, node);
+    return node;
+  },
+
+  /** Never read off `_readableState`: a guest may replace, copy or proxy it. */
+  of: (stream: Readable): NodeFlow =>
+    nodeFlow.flows?.get(stream) ??
+    nodeFlow.flows?.get(stream._readableState) ??
+    nodeFlow.create(stream),
+
+  touched: [] as [NodeFlow, ReadableState][],
+
+  /**
+   * Node's `kSync` clears with the first `read(0)` a tick makes (`resume_`, `maybeReadMore_`,
+   * `nReadingNextTick`); rifty's own steps need not read then. One microtask for all the streams
+   * first used in this turn.
+   */
+  touch(node: NodeFlow, state: ReadableState): void {
+    if (!node.sync || tickRefused()) return;
+    nodeFlow.touched.push([node, state]);
+    if (nodeFlow.touched.length > 1) return;
+    queueMicrotask(() => {
+      const states = nodeFlow.touched;
+      nodeFlow.touched = [];
+      for (const [n, s] of states)
+        if (!s.reading && !s.ended && s.length < s.highWaterMark) n.sync = false;
+    });
   },
 
   gone: (state: ReadableState): boolean => state.destroyed || state.endEmitted,
 
   readableCount: (stream: Readable): number =>
-    stream.listenerCount('readable') + stream._readableState.node.attached,
+    stream.listenerCount('readable') + nodeFlow.of(stream).attached,
 
   /** `Readable.prototype.resume`. */
   resume(stream: Readable): void {
     const state = stream._readableState;
-    const { node } = state;
     if (nodeFlow.gone(state)) return;
+    const node = nodeFlow.of(stream);
     if (!node.flowing) {
       node.flowing = !node.listening;
       if (!node.scheduled) {
         node.scheduled = true;
         node.emitted = false;
+        nodeFlow.touch(node, state);
         deferTick(() => nodeFlow.tick(stream));
       }
     }
@@ -85,7 +112,7 @@ export const nodeFlow = {
 
   /** `resume_`: Node emits `'resume'`; ours, unless an explicit `resume()` did, owes it. */
   tick(stream: Readable): void {
-    const { node } = stream._readableState;
+    const node = nodeFlow.of(stream);
     if (loopStopped() && tickRefused()) return;
     node.scheduled = false;
     if (!node.emitted)
@@ -94,7 +121,7 @@ export const nodeFlow = {
 
   /** Ours emitted it, or (ticks refused) those whom Node's tick told before the exit hear it now. */
   resumed(stream: Readable): void {
-    const { node } = stream._readableState;
+    const node = nodeFlow.of(stream);
     const { owed } = node;
     node.owed = null;
     if (!tickRefused()) {
@@ -105,25 +132,25 @@ export const nodeFlow = {
 
   /** `Readable.prototype.pause`. */
   pause(stream: Readable): void {
-    const state = stream._readableState;
-    if (state.node.internal === 'pause' || nodeFlow.gone(state)) return;
-    state.node.flowing = false;
-    state.node.paused = true;
+    const node = nodeFlow.of(stream);
+    if (node.internal === 'pause' || nodeFlow.gone(stream._readableState)) return;
+    node.flowing = false;
+    node.paused = true;
   },
 
   /** An async iterator's first `next()`: `stream.on('readable', next)`. */
   iterates(stream: Readable): void {
-    const { endEmitted, node } = stream._readableState;
+    const node = nodeFlow.of(stream);
     node.iterators += 1;
     node.attached += 1;
-    if (endEmitted || node.listening) return;
+    if (stream._readableState.endEmitted || node.listening) return;
     node.listening = true;
     node.flowing = false;
   },
 
   /** The iterator ends; Node's listener with it, unless a `next()` still waits. */
   iterated(stream: Readable, waits: boolean): void {
-    const { node } = stream._readableState;
+    const node = nodeFlow.of(stream);
     node.iterators -= 1;
     if (waits) return;
     if (node.attached > 0) node.attached -= 1;
@@ -133,23 +160,22 @@ export const nodeFlow = {
   /** `updateReadableListening`, on a tick. */
   update(stream: Readable): void {
     if (loopStopped() && tickRefused()) return;
-    const { node } = stream._readableState;
+    const node = nodeFlow.of(stream);
     node.listening = nodeFlow.readableCount(stream) > 0;
     if (node.scheduled && !node.paused) node.flowing = true;
-    else if (stream.listenerCount('data') > node.idle + node.iterators) {
-      nodeFlow.resume(stream);
-      touch(node, stream._readableState);
-    } else if (!node.listening) node.flowing = null;
+    else if (stream.listenerCount('data') > node.idle + node.iterators) nodeFlow.resume(stream);
+    else if (!node.listening) node.flowing = null;
   },
 
   /** Node's own `Readable.prototype` members for listeners, named as the emitter's they replace. */
   listenerMethods(): Readonly<Record<string, unknown>> {
     const methods = {
-      addListener(this: Readable, event: string | symbol, listener: Listener): Readable {
+      addListener: function (this: Readable, event: string | symbol, listener: Listener): Readable {
         EventEmitter.prototype.on.call(this, event, listener);
         const state = this._readableState;
-        if (state === undefined || state.node.internal === listener) return this;
-        const { node } = state;
+        if (state === undefined) return this;
+        const node = nodeFlow.of(this);
+        if (node.internal === listener) return this;
         if (event === 'data') {
           if (nodeFlow.readableCount(this) > 0) node.listening = true;
           if (node.flowing !== false) nodeFlow.resume(this);
@@ -159,17 +185,21 @@ export const nodeFlow = {
         }
         return this;
       },
-      removeListener(this: Readable, event: string | symbol, listener: Listener): Readable {
+      removeListener: function (
+        this: Readable,
+        event: string | symbol,
+        listener: Listener,
+      ): Readable {
         EventEmitter.prototype.removeListener.call(this, event, listener);
         if (event === 'readable' && this._readableState !== undefined)
           deferTick(() => nodeFlow.update(this));
         return this;
       },
-      removeAllListeners(this: Readable, event?: string | symbol): Readable {
+      removeAllListeners: function (this: Readable, event?: string | symbol): Readable {
         // biome-ignore lint/style/noArguments: no argument and `undefined` differ, and its length is 1.
         EventEmitter.prototype.removeAllListeners.apply(this, arguments as never);
         if ((event === 'readable' || event === undefined) && this._readableState !== undefined) {
-          this._readableState.node.attached = 0;
+          nodeFlow.of(this).attached = 0;
           deferTick(() => nodeFlow.update(this));
         }
         return this;

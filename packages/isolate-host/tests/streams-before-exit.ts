@@ -67,7 +67,11 @@ const WHEN: Readonly<Record<string, (act: string) => string>> = {
 const OBSERVE =
   "for (const e of ['resume', 'pause', 'end', 'close', 'finish', 'pipe', 'unpipe']) r.on(e, () => L(e)); r.on('error', (e) => L('error', e.message));";
 
-/** Single shapes: the reviews' (rounds 8 and 9) and what a program can read off the objects. */
+const MANUAL = SOURCES.manual;
+const PULLS = SOURCES.pulls;
+const READS = "r.on('data', (d) => L('d', d)); r.on('end', () => L('end'));";
+
+/** Single shapes: the reviews' (rounds 8 to 10) and what a program can read off the objects. */
 const SHAPES: Readonly<Record<string, string>> = {
   order:
     "const r = S.Readable.from(['a', 'b']); r.on('resume', () => L('resume')); r.on('data', (d) => L('d', d)); L('sync'); process.nextTick(() => L('tick')); queueMicrotask(() => L('mt')); setImmediate(() => L('im'));",
@@ -91,6 +95,28 @@ const SHAPES: Readonly<Record<string, string>> = {
     "for (const m of ['on', 'addListener', 'removeListener', 'off', 'removeAllListeners', 'resume', 'pause', 'push', 'read']) L(m, S.Readable.prototype[m].name, S.Readable.prototype[m].length);",
   forIn:
     'const k = []; for (const m in new S.Readable({ read() {} })) k.push(m); L(k.sort().join());',
+  ownKeys:
+    'for (const r of [new S.Readable({ read() {} }), new S.PassThrough(), new S.Writable({ write() {} })]) for (const o of [r, r._readableState, r._writableState]) L(o ? Reflect.ownKeys(o).map(String).join() : o);',
+  methodsMade:
+    "for (const m of ['on', 'addListener', 'removeListener', 'off', 'removeAllListeners']) { const f = S.Readable.prototype[m]; L(m, String(f).slice(0, 8), typeof f.prototype); try { new f('x', () => {}); L('made') } catch (e) { L(e.name) } }",
+  stateSpread: `${PULLS} r._readableState = { ...r._readableState }; ${READS}`,
+  stateAssigned: `${PULLS} r._readableState = Object.assign({}, r._readableState); ${READS}`,
+  stateCopiedLater: `${MANUAL} ${READS} r._readableState = { ...r._readableState }; r.push('a'); r.push(null);`,
+  stateCopiedWaiting: `${MANUAL} ${READS} later(2, () => { r._readableState = { ...r._readableState }; r.push('a'); r.push(null) });`,
+  stateCreated: `${MANUAL} r._readableState = Object.create(r._readableState); ${READS} r.push('a'); r.push(null);`,
+  stateProxied: `${MANUAL} r._readableState = new Proxy(r._readableState, {}); ${READS} r.push('a'); r.push(null);`,
+  stateMembrane: `${MANUAL} r._readableState = new Proxy(r._readableState, { get(t, k) { const v = t[k]; return typeof v === 'object' && v !== null ? new Proxy(v, {}) : v } }); ${READS} r.push('a'); r.push(null);`,
+  stateReads: `${MANUAL} const seen = new Set(); r._readableState = new Proxy(r._readableState, { get(t, k) { seen.add(String(k)); return t[k] } }); ${READS} r.push('a'); r.push(null); later(3, () => L([...seen].filter((k) => !(k in r._readableState)).join()));`,
+  stateIterated: `${PULLS} const it = r[Symbol.asyncIterator](); r._readableState = { ...r._readableState }; (async () => { for await (const x of it) L('i', x); L('done') })();`,
+  stateTransform: `const r = new S.PassThrough(); r._readableState = { ...r._readableState }; ${READS} r.write('a'); r.end();`,
+  stateSubclass: `function Q() { S.Readable.call(this, { read() {} }); this._readableState = { flowing: null, buffer: [], length: 0, objectMode: false, ended: false, endEmitted: false, reading: false, highWaterMark: 16 } } require('util').inherits(Q, S.Readable); const r = new Q(); ${READS} r.resume(); r.pause(); r.resume(); r.push('a'); r.push(null); r.removeAllListeners('readable');`,
+  stateClass: `class Q extends S.Readable { constructor() { super({ read() {} }); this._readableState = { ...this._readableState, mine: 1 } } } const r = new Q(); ${READS} r.push('a'); r.push(null);`,
+  stateNone: `class Q extends E {} Object.setPrototypeOf(Q.prototype, S.Readable.prototype); const r = Object.create(Q.prototype); E.call(r); for (const go of ["on('data', f)", "on('readable', f)", "off('readable', f)", "removeAllListeners('readable')", 'resume()', 'pause()', "push('a')", '[Symbol.asyncIterator]()']) try { new Function('r', 'f', 'r' + (go[0] === '[' ? '' : '.') + go)(r, () => {}); L(go, 'ok') } catch (e) { L(go, e.message) }`,
+  foreign:
+    "const e = new E(); const p = S.Readable.prototype; for (const go of [() => p.on.call(e, 'data', () => {}), () => p.on.call(e, 'readable', () => {}), () => p.off.call(e, 'readable', () => {}), () => p.removeAllListeners.call(e)]) try { L(go() === e) } catch (x) { L(x.name) }",
+  streamProxied: `const t = new S.Readable({ read() {} }); const r = new Proxy(t, {}); ${READS} r.pause(); r.resume(); r.push('a'); t.push('b'); t.push(null);`,
+  streamDerived: `const t = new S.Readable({ read() {} }); const r = Object.create(t); ${READS} r.push('a'); t.push(null);`,
+  stateShared: `const t = new S.Readable({ read() {} }); const r = new S.Readable({ read() {} }); r._readableState = t._readableState; ${READS} r.push('a'); t.push(null);`,
   aliases:
     'L(S.Readable.prototype.on === S.Readable.prototype.addListener, S.Readable.prototype.off === S.Readable.prototype.removeListener);',
   resumeThrows:

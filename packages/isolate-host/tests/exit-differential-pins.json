@@ -7607,6 +7607,390 @@
     },
     "main": "same"
   },
+  "attached:natural:sync:iteratorUnasked/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnasked/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnasked/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnasked/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnasked/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnasked/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnasked/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnasked/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnasked/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnasked/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnasked/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnasked/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnasked/offPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnasked/offPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnasked/offPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnasked/offPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnasked/removeAllPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnasked/removeAllPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnasked/removeAllPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnasked/removeAllPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnasked/prependPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnasked/prependPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnasked/prependPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnasked/prependPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnaskedListened/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnaskedListened/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnaskedListened/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnaskedListened/push [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnaskedListened/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnaskedListened/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnaskedListened/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnaskedListened/pushTwice [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnaskedListened/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnaskedListened/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnaskedListened/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnaskedListened/pushEnd [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnaskedListened/offPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnaskedListened/offPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnaskedListened/offPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnaskedListened/offPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnaskedListened/removeAllPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnaskedListened/removeAllPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnaskedListened/removeAllPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnaskedListened/removeAllPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:sync:iteratorUnaskedListened/prependPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:explicit:sync:iteratorUnaskedListened/prependPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:microtask:iteratorUnaskedListened/prependPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "attached:natural:await:iteratorUnaskedListened/prependPush [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
   "resumed:explicit:microtask/listenedBefore [e]": {
     "observed": {
       "stdout": "",

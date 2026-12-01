@@ -101,6 +101,12 @@ round 8's `'resume'` on a tick (93 `stream` pins and 4 `resumed` back, `main`'s)
 | exitThrow | 120 | 48 | 120 | 0 | 120 | 0 | 0 |
 | all | 6698 | 3616 | 5759 | 77 | 5725 | 32 | 973 |
 
+**Round 10**: Node's flags left `_readableState` (a `WeakMap` by the stream). `attached` gained 5 ways (a replaced, copied or proxied
+`_readableState`; a never asked `iterator({ destroyOnReturn: false })` returned before and after `on('data')`): 360 cells, RED =
+`ec665bdb6` 147 blocker cells (and 156 = Node), then 0 and 312 (`main` 164; the 48 pins are `main`'s: rifty's returned iterator leaves the
+stream paused). `streams-before-exit` gained 19 shapes (2629; the 2610 recorded values unchanged): RED 12, then 0. All: 7058 cells,
+`main` = Node 3780, head 6037, 32 blocker cells (B), 1021 pins.
+
 **Summary (round 6):** per-sink blockers — a sink `main` has as Node and the build does not. RED = the same cells on the
 head before the round (`94457ab44`, before PR #482 was merged). `main` `1368f9c92` (with PR #482), head merged with it.
 

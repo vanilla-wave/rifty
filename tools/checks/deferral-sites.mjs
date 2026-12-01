@@ -207,9 +207,9 @@ export const SITES = [
   },
   {
     file: 'packages/io/src/streams/node-flowing.ts',
-    site: 'resume_, updateReadableListening',
+    site: 'resume_, updateReadableListening, kSync',
     node: 'process.nextTick; a listener’s way in and out decides, the flags are Node’s',
-    gates: 9,
+    gates: 10,
     family: 'stream',
   },
   {

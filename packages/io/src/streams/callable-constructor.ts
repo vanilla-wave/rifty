@@ -1,7 +1,6 @@
 import { deferTick } from '../deferral.ts';
 import { getDefaultHighWaterMark } from './default-highwatermark.ts';
 import { nodeFlow } from './node-flowing.ts';
-import { touch } from './once-exiting.ts';
 import type { Readable, ReadableOptions, ReadableState } from './readable.ts';
 import type { Writable, WritableOptions, WritableState, WriteChunk } from './writable.ts';
 
@@ -77,16 +76,10 @@ interface ReadableInitializationTarget {
   on(event: 'newListener', listener: (event: string | symbol) => void): unknown;
   rawListeners(event: 'newListener'): Array<(event: string | symbol) => void>;
   setEncoding(encoding: string): unknown;
-  listenerCount(event: 'data'): number;
   scheduleFlow(resumed?: boolean): void;
   scheduleReadable(): void;
   maybeRead(): void;
 }
-
-/** A listener joins the idle iterators' own, whose `'data'` rifty already flows for. */
-const listensBesideIdle = (stream: ReadableInitializationTarget): boolean =>
-  stream._readableState.node.idle > 0 &&
-  stream.listenerCount('data') >= stream._readableState.node.idle;
 
 function handleReadableNewListener(
   this: ReadableInitializationTarget,
@@ -96,13 +89,12 @@ function handleReadableNewListener(
   if (event === 'data' && this._readableState.flowing === null) {
     this._readableState.flowing = true;
     this.scheduleFlow(true);
-  } else if (event === 'data' && this._readableState.flowing && listensBesideIdle(this)) {
-    touch(this._readableState.node, this._readableState);
   } else if (event === 'readable' && !this._readableState.endEmitted) {
-    const told = this._readableState.node.eofTold;
+    const node = nodeFlow.of(this as unknown as Readable);
+    const told = node.eofTold;
     deferTick(() => {
       const state = this._readableState;
-      if (state.destroyed || state.endEmitted || state.node.eofTold !== told) return;
+      if (state.destroyed || state.endEmitted || node.eofTold !== told) return;
       if (state.buffer.length > 0 || state.ended) this.scheduleReadable();
       if (!state.ended) this.maybeRead();
     });
@@ -126,7 +118,7 @@ export function initializeReadable(receiver: Readable, options: ReadableOptions 
     disturbed: false,
     flowScheduled: false,
   } as unknown as ReadableState;
-  nodeFlow.create(target._readableState);
+  nodeFlow.create(receiver, target._readableState);
   target.readMoreScheduled = false;
   target.readableScheduled = false;
   target.endScheduled = false;

@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: Readable defers its steps on microtasks where Node uses process.nextTick
 created: 2026-11-29
-why: Node's Readable runs flow, 'readable', 'end', read-more and 'close' on process.nextTick, ahead of promise jobs, and emits a push's 'data' synchronously; rifty runs all of them as microtasks, so their order against promises differs, a stream written after exit() or a fatal loses its output, and its async iterator depends on the microtasks.
+why: Node's Readable runs flow, 'readable', 'end', read-more and 'close' on process.nextTick, ahead of promise jobs, and emits a push's 'data' synchronously; until the exit rifty runs all of them as microtasks, so their order against promises differs, and its async iterator depends on the microtasks.
 sources: [docs/public/compat/streams.md, docs/adr/distribution/0557-run-guest-code-in-a-disposable-child-process-holding-a-rifty-v8-isolate-isolated-vm.md]
 code: [packages/io/src/streams/readable.ts, packages/io/src/streams/once-exiting.ts, packages/io/src/deferral.ts, packages/io/src/streams/callable-constructor.ts]
 ---
@@ -22,21 +22,15 @@ run out of heap (CI `unit-and-conformance (parity)`, 4 GB, ~25 min; locally `run
 iterator (`createAsyncIterator`) consumes in flowing `'data'` mode and stops the source from a promise reaction
 (`break` → `return()` → `pause()`); with every flow step a tick, a source pushing synchronously forever
 (`new Readable({ read() { this.push('a') } })` + `for await … break` with `destroyOnReturn: false`) never lets
-that reaction run. Node's iterator pulls through `'readable'`/`read()` instead. The steps were kept microtasks.
-Review round 2 then showed that dropping every deferred step once exiting (`dae60e94d`'s successor) lost output Node
-prints (a push to a flowing stream, a `PassThrough` piped to stdout written in an `'exit'` listener). Now only the
-steps Node puts on a tick are skipped once `process._exiting` (`node-tick.ts`: a resume — `'data'` listener,
-`resume()`, `Readable.from`'s start —, `'readable'`, `'end'`, read-more, `destroy()`'s `'error'`/`'close'`); a push's
-flow and the iterator's start (Node reads directly) still run. Measured by the isolate host's exit differential
-(`distribution/reference/isolate-host-exit-differential.md`): 0 cells where `main` equals Node and head does not.
-Its declared stream cells are this item's: a stream written in an `'exit'` listener after `exit()` or a fatal loses
-its output (the microtask runs after the terminal; Node emits synchronously), and a stream first piped there flows
-(Node's fresh stream has `kSync` set and only buffers).
+that reaction run. Node's iterator pulls through `'readable'`/`read()` instead. The steps were kept microtasks. Once
+the process is exiting a stream does what Node's does with no tick (PR #486 rounds 5 to 10: `once-exiting.ts`,
+`node-flowing.ts`, the exit differential's stream families; a push to a flowing stream after `exit()` prints, a stream
+first piped there does not flow) — not this item's any more.
 
-A refused step latches nothing (PR #486 review round 3, not worse than `main`): Node's `resume()` sets
-`resumeScheduled` before its refused tick, so a later `push` after `_exiting` is cleared emits no `'data'`;
-`process._exiting = true; const r = new (require('stream').Readable)({ read() {} }); r.on('data', (d) => console.log('d', String(d)));
-process._exiting = false; r.push('a')` → Node prints nothing, `main` and this branch `d a`.
+Left at the exit (`main` the same): a refused step latches nothing. Node's `resume()` sets `resumeScheduled` before its
+refused tick, so a later `push` after `_exiting` is cleared emits no `'data'`: `process._exiting = true;
+const r = new (require('stream').Readable)({ read() {} }); r.on('data', (d) => console.log('d', String(d)));
+process._exiting = false; r.push('a')` → Node prints nothing, here `d a` (re-run 2026-12-01).
 
 Open: the order of a `Readable` step against promise jobs is not measured against Node; the iterator would have
 to pull as Node's before the steps can move. Tick-vs-microtask order is `runtime-js/next-tick-order-as-node` (PR #491, merged:

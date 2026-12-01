@@ -22,7 +22,7 @@ export function createAsyncIterator(
   let error: unknown = null;
   let cleanedUp = false;
   let asked = false;
-  const state = stream._readableState;
+  const node = nodeFlow.of(stream);
   /** Set only when `next()` returns `{done:true}` because the consumer fully
    *  drained the stream — distinguishes natural completion from early
    *  termination (break/return/throw before draining). */
@@ -30,7 +30,7 @@ export function createAsyncIterator(
 
   const onData = (chunk: unknown): void => {
     // Node's iterator reads on its own `'readable'` listener, which a guest may have removed.
-    if (loopStopped() && asked && state.node.attached === 0) return;
+    if (loopStopped() && asked && node.attached === 0) return;
     if (resolveNext) {
       const r = resolveNext;
       resolveNext = null;
@@ -41,7 +41,7 @@ export function createAsyncIterator(
     }
   };
   const onReadable = (): void => {
-    const chunk = state.destroyed ? null : stream.read();
+    const chunk = stream._readableState.destroyed ? null : stream.read();
     if (chunk !== null) onData(chunk);
   };
   const onEnd = (): void => {
@@ -70,7 +70,7 @@ export function createAsyncIterator(
     if (cleanedUp) return;
     cleanedUp = true;
     if (asked) nodeFlow.iterated(stream, resolveNext !== null);
-    else if (attached) state.node.idle -= 1;
+    else if (attached) node.idle -= 1;
     stream.removeListener('data', onData);
     stream.removeListener('end', onEnd);
     stream.removeListener('error', onError);
@@ -78,9 +78,9 @@ export function createAsyncIterator(
     // also destroy — Node's iterator return() does this so the producer
     // learns the consumer is gone. `destroyOnReturn:false` skips the destroy
     // (the stream stays resumable), but still detaches the listeners above.
-    state.node.internal = 'pause';
+    node.internal = 'pause';
     stream.pause();
-    state.node.internal = null;
+    node.internal = null;
     if (destroyOnReturn && !naturallyDrained && !error && !stream._readableState.destroyed) {
       stream.destroy();
     }
@@ -89,11 +89,11 @@ export function createAsyncIterator(
   // Once exiting Node's way: `read()`, then a `'readable'` to wait for.
   const attached = !exiting();
   if (attached) {
-    state.node.idle += 1;
+    node.idle += 1;
     // Not Node's: its iterator listens on its first `next()`, to `'readable'` (`nodeFlow.iterates`).
-    state.node.internal = onData;
+    node.internal = onData;
     stream.on('data', onData);
-    state.node.internal = null;
+    node.internal = null;
   }
   stream.on('end', onEnd);
   stream.on('error', onError);
@@ -102,7 +102,7 @@ export function createAsyncIterator(
     next: (): Promise<IteratorResult<unknown>> => {
       if (!asked) {
         asked = true;
-        if (attached) state.node.idle -= 1;
+        if (attached) node.idle -= 1;
         nodeFlow.iterates(stream);
       }
       if (error) {
@@ -122,7 +122,7 @@ export function createAsyncIterator(
       if (exiting()) {
         // Node's generator answers one `next()` at a time.
         if (resolveNext !== null) return new Promise(() => {});
-        const chunk = state.destroyed ? null : stream.read();
+        const chunk = stream._readableState.destroyed ? null : stream.read();
         if (chunk !== null) return Promise.resolve({ value: chunk, done: false });
         stream.once('readable', onReadable);
       }

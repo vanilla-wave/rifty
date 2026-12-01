@@ -39,7 +39,7 @@ export const ALLOWED = [
     4,
     'Node’s `task_queues.queueMicrotask` handed to its generated source; its `nextTick` with no registered `process`',
   ],
-  ['packages/io/src/streams/once-exiting.ts', 1, 'clears rifty’s own flag; runs no guest code'],
+  ['packages/io/src/streams/node-flowing.ts', 1, 'clears rifty’s own flag; runs no guest code'],
   [
     'packages/isolate-guest/src/guest/node-blob/bindings.ts',
     2,
