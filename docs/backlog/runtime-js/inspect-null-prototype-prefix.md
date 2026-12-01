@@ -33,3 +33,17 @@ formatter): `new StringDecoder(Object.create(null))` and `readable.setEncoding(O
 ## Challenge
 
 challenge: 2026-11-24 — none yet (factual capture, unit distribution/isolate-host-egress-modules-load)
+
+Tried and withdrawn, PR #482 (rounds 1–3): printing `[Object: null prototype]` for an own `null`
+prototype. It also prefixed `process.env` (rifty's default-realm env has a null prototype, Node's does
+not: `runtime-js/process-env-node-prototype`) and a Proxy whose `getPrototypeOf` trap returns `null`
+(Node inspects the target). Both first, then the prefix. In `node:events` a null-prototype listener or
+signal reads `Received [Object: null prototype]` (its own namer; Node adds ` {}` to a key-less one).
+
+Sweep 2026-11-29 (PR #482 review round 2; `-e` in-process vs live Node v24.16.0, prototype of each
+guest-visible value): equal — `require.cache`, `require.extensions`, `querystring.parse`,
+`url.parse(…, true).query`, `vm.constants`, `zlib.constants`, `new EventEmitter()._events`,
+`res.getHeaders()` (null in both), `module.paths`, `process.versions`/`release`/`features`,
+`util.types`, `path.parse`, `http.STATUS_CODES`, `fs.statSync` (`Stats`). Differs, rifty
+`Object.prototype` where Node's is `null`: `os.userInfo()`, `os.constants` (its
+`signals`/`errno`/`priority`/`dlopen` too), `fs.constants`, `crypto.constants`.

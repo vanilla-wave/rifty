@@ -1,4 +1,4 @@
-import { parentPort, workerData } from 'node:worker_threads';
+import { type MessagePort, parentPort, workerData } from 'node:worker_threads';
 import { runInRiftyInCurrentRealm } from './run-in-rifty.ts';
 import type {
   NodeCliEvalBootstrapFault,
@@ -7,6 +7,7 @@ import type {
   NodeCliEvalVfsProbe,
   PhysicalStdioDeliveryFault,
 } from './run-in-rifty.ts';
+import { tapWorkerStdout } from './run-stdout.ts';
 import type { ParityCase } from './types.ts';
 
 interface WorkerRequest {
@@ -17,6 +18,7 @@ interface WorkerRequest {
   readonly nodeCliEvalBootstrapFault?: NodeCliEvalBootstrapFault;
   readonly nodeCliEvalPreEntryFault?: NodeCliEvalPreEntryFault;
   readonly physicalStdioDeliveryFault?: PhysicalStdioDeliveryFault;
+  readonly stdoutPort?: MessagePort;
 }
 
 function serializeError(error: unknown): {
@@ -36,16 +38,23 @@ function serializeError(error: unknown): {
 
 if (parentPort === null) throw new Error('rifty parity Worker has no parent port');
 const request = workerData as WorkerRequest;
+const port = parentPort;
+tapWorkerStdout(request.stdoutPort);
 
 try {
-  const stdout = await runInRiftyInCurrentRealm(request.testCase, {
-    stdinTimeoutMs: request.stdinTimeoutMs,
-    nodeCliEvalVfsProbe: request.nodeCliEvalVfsProbe,
-    nodeCliEvalPreviewProbe: request.nodeCliEvalPreviewProbe,
-    nodeCliEvalBootstrapFault: request.nodeCliEvalBootstrapFault,
-    nodeCliEvalPreEntryFault: request.nodeCliEvalPreEntryFault,
-    physicalStdioDeliveryFault: request.physicalStdioDeliveryFault,
-  });
+  const stdout = await runInRiftyInCurrentRealm(
+    request.testCase,
+    {
+      stdinTimeoutMs: request.stdinTimeoutMs,
+      nodeCliEvalVfsProbe: request.nodeCliEvalVfsProbe,
+      nodeCliEvalPreviewProbe: request.nodeCliEvalPreviewProbe,
+      nodeCliEvalBootstrapFault: request.nodeCliEvalBootstrapFault,
+      nodeCliEvalPreEntryFault: request.nodeCliEvalPreEntryFault,
+      physicalStdioDeliveryFault: request.physicalStdioDeliveryFault,
+    },
+    // Heartbeat: re-arms the parent's case deadline (case-bounds.ts).
+    (progress) => port.postMessage(progress),
+  );
   parentPort.postMessage({ ok: true, stdout });
 } catch (error) {
   parentPort.postMessage({ ok: false, error: serializeError(error) });

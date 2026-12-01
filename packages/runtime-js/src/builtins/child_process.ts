@@ -15,7 +15,13 @@
  * no shell. `spawn('node', [script])` runs `script` through our loader.
  */
 
-import { EventEmitter, NotImplementedError, Readable, type Writable } from '@riftydev/io';
+import {
+  EventEmitter,
+  NotImplementedError,
+  Readable,
+  type Writable,
+  retireEventEmitterListeners,
+} from '@riftydev/io';
 import {
   type ProcessHandle,
   type ProcessIO,
@@ -182,8 +188,8 @@ class ChildProcess extends EventEmitter {
       this.#releaseKeepalive();
       const parentEnded = readNodeProcessTerminal(this.ownerProcess) !== null;
       if (parentEnded) {
-        streams.stdout.removeAllListeners();
-        streams.stderr.removeAllListeners();
+        retireEventEmitterListeners(streams.stdout);
+        retireEventEmitterListeners(streams.stderr);
       }
       if (!streams.stdout._readableState.ended) streams.stdout.push(null);
       if (!streams.stderr._readableState.ended) streams.stderr.push(null);

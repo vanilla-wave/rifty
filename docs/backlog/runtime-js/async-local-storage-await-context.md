@@ -33,7 +33,7 @@ Standing builtin hook-stub draft explicitly excludes ALS; this capture records
 its separate continuation boundary, not duplicate createHook work.
 
 Dedup: runtime-js titles/code, goal maps, traps and ADR declined concepts had
-no ALS continuation item; events-static-surface notes separate ALS ceiling.
+no ALS continuation item; ADR-0580 §Declared rows notes a separate ALS ceiling.
 Boundary: owned async continuation→builtin context, observable-order/torn-state;
 no transport event loss/replay assertion, no proposed new coordination mechanism.
 

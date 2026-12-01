@@ -33,6 +33,158 @@ subtle.importKey('raw', Buffer.from('password'), 'PBKDF2', false, ['deriveBits']
   .then((bits) => done('derive-bits', Buffer.from(bits).toString('hex')), (e) => fail('derive-bits', e));
 `;
 
+/**
+ * Microtask order of each `WebAssembly.compile`/`instantiate` shape against a 3-step chain: V8
+ * settles argument errors and a `Module`'s instantiation inside the call (`wasm p1 p2 p3`), a
+ * compile job after it; a hold must not move either (ADR-0529 2026-11-29).
+ */
+export const wasmSettleOrderSource = `const bytes = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
+const mod = new WebAssembly.Module(bytes);
+const detached = new Uint8Array(8);
+detached.buffer.transfer();
+const resizable = new ArrayBuffer(8, { maxByteLength: 16 });
+new Uint8Array(resizable).set(bytes);
+const shapes = {
+  'instantiate(Module)': () => WebAssembly.instantiate(mod),
+  'instantiate(Module, {})': () => WebAssembly.instantiate(mod, {}),
+  'instantiate(Module, 5)': () => WebAssembly.instantiate(mod, 5),
+  'instantiate()': () => WebAssembly.instantiate(),
+  'instantiate(5)': () => WebAssembly.instantiate(5),
+  'instantiate(bytes, 5)': () => WebAssembly.instantiate(bytes, 5),
+  'instantiate(bytes, null)': () => WebAssembly.instantiate(bytes, null),
+  'instantiate(bytes, function)': () => WebAssembly.instantiate(bytes, () => {}),
+  'instantiate(bytes)': () => WebAssembly.instantiate(bytes),
+  'compile()': () => WebAssembly.compile(),
+  'compile(5)': () => WebAssembly.compile(5),
+  'compile({})': () => WebAssembly.compile({}),
+  'compile(empty)': () => WebAssembly.compile(new Uint8Array(0)),
+  'compile(detached)': () => WebAssembly.compile(detached),
+  'compile(DataView)': () => WebAssembly.compile(new DataView(bytes.buffer.slice(0))),
+  'compile(SharedArrayBuffer)': () => WebAssembly.compile(new SharedArrayBuffer(8)),
+  'compile(bytes)': () => WebAssembly.compile(bytes),
+  'compile(ArrayBuffer)': () => WebAssembly.compile(bytes.buffer.slice(0)),
+  'compile(resizable ArrayBuffer)': () => WebAssembly.compile(resizable),
+  'compile(Float64Array)': () => WebAssembly.compile(new Float64Array(1)),
+};
+(async () => {
+  for (const [name, call] of Object.entries(shapes)) {
+    const log = [];
+    const settled = call().then(() => log.push('wasm'), (e) => log.push('wasm:' + e.name));
+    await Promise.resolve().then(() => log.push('p1')).then(() => log.push('p2')).then(() => log.push('p3'));
+    await settled;
+    console.log('HA|order:' + name + '=' + log.join(' '));
+  }
+})();
+`;
+
+/**
+ * The WebAssembly hold is a post-guest path (ADR-0529 2026-11-29): its decision and its ref run
+ * on captured primordials only. Around each call every prototype method, well-known symbol and
+ * inherited index its syntax could reach counts each read (data members become counting
+ * accessors; accessors count their getter), restored right after: `HA|poison:` touch count and
+ * `HA|settle:` outcome equal Node's; `REFS|` (rifty's ref delta, 0 in Node) is 1 for a held
+ * shape, 0 for one V8 settles inside the call. Which rows guard what: an intrinsic reached in
+ * the decision, `hold` or `ref()` (a prototype walk, the lazy slot, a species read) — these;
+ * deciding after the call — the `… builtins getter …` rows; `globalThis` read per `ref()` — the
+ * `… globalThis rebound …` rows; the species per Node method — `held-promise-species`; rifty's
+ * own keepalive slot tampered — not guarded (compat «Guest code replacing JS intrinsics»).
+ */
+export const wasmPoisonContractSource = `const bytes = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
+const mod = new WebAssembly.Module(bytes);
+const resizable = new ArrayBuffer(8, { maxByteLength: 16 });
+new Uint8Array(resizable).set(bytes);
+const STATE = Symbol.for('rifty.runtime-js.event-loop-keepalive.v1');
+const refs = () => { const state = globalThis[STATE]; return state === undefined ? 0 : state.refCount; };
+const RA = Reflect.apply;
+const DP = Object.defineProperty;
+const GOPD = Object.getOwnPropertyDescriptor;
+const TA = Object.getPrototypeOf(Uint8Array.prototype);
+const AIP = Object.getPrototypeOf([][Symbol.iterator]());
+const TARGETS = [
+  [Array.prototype, Symbol.iterator], [AIP, 'next'], [AIP, 'return'], [Array.prototype, 0],
+  [Array.prototype, 1], [Array.prototype, 2], [Array, Symbol.species], [Array.prototype, 'push'],
+  [Object.prototype, Symbol.toPrimitive], [Object.prototype, 'valueOf'], [Object.prototype, 'toString'],
+  [Object.prototype, 'then'], [Function.prototype, 'call'], [Function.prototype, 'apply'],
+  [Function.prototype, 'bind'], [Promise.prototype, 'then'], [Promise.prototype, 'catch'],
+  [Promise.prototype, 'finally'], [Promise.prototype, 'constructor'], [Promise, Symbol.species],
+  [Promise, 'resolve'], [Reflect, 'apply'], [Reflect, 'construct'], [Reflect, 'defineProperty'],
+  [Reflect, 'get'], [Reflect, 'getOwnPropertyDescriptor'], [Object, 'defineProperty'],
+  [Object, 'getOwnPropertyDescriptor'], [Object, 'getPrototypeOf'], [TA, 'byteLength'],
+  [ArrayBuffer.prototype, 'byteLength'], [WeakMap.prototype, 'get'], [WeakMap.prototype, 'set'],
+  [Map.prototype, 'get'], [String.prototype, Symbol.iterator], [Symbol.prototype, 'toString'],
+];
+let touched = 0;
+const saved = [];
+function counting(original) {
+  return function (...args) { touched += 1; return RA(original, this, args); };
+}
+// Data members become counting accessors: a read counts (a call needs one), not only a call.
+function reading(owner, key, desc) {
+  return { configurable: true, enumerable: desc.enumerable, get() { touched += 1; return desc.value; }, set(v) { DP(this, key, { value: v, writable: true, enumerable: true, configurable: true }); } };
+}
+function poison() {
+  for (let i = 0; i < TARGETS.length; i++) {
+    const owner = TARGETS[i][0];
+    const key = TARGETS[i][1];
+    const desc = GOPD(owner, key);
+    saved[i] = desc;
+    if (desc === undefined) {
+      DP(owner, key, { configurable: true, get() { touched += 1; return undefined; }, set(v) { DP(this, key, { value: v, writable: true, enumerable: true, configurable: true }); } });
+    } else if ('value' in desc) {
+      DP(owner, key, reading(owner, key, desc));
+    } else {
+      DP(owner, key, { configurable: true, enumerable: desc.enumerable, get: desc.get === undefined ? undefined : counting(desc.get), set: desc.set });
+    }
+  }
+  touched = 0;
+}
+function restore() {
+  for (let i = TARGETS.length - 1; i >= 0; i--) {
+    const owner = TARGETS[i][0];
+    const key = TARGETS[i][1];
+    if (saved[i] === undefined) delete owner[key];
+    else DP(owner, key, saved[i]);
+  }
+}
+const SHAPES = [
+  ['compile(bytes)', () => WebAssembly.compile(bytes)],
+  ['compile(ArrayBuffer)', () => WebAssembly.compile(bytes.buffer.slice(0))],
+  ['compile(bytes, options)', () => WebAssembly.compile(bytes, { builtins: [] })],
+  ['instantiate(bytes)', () => WebAssembly.instantiate(bytes)],
+  ['instantiate(bytes, {})', () => WebAssembly.instantiate(bytes, {})],
+  ['instantiate(resizable)', () => WebAssembly.instantiate(resizable)],
+  ['instantiate(Module)', () => WebAssembly.instantiate(mod)],
+  ['instantiate(Module, {})', () => WebAssembly.instantiate(mod, {})],
+  ['instantiate(bytes, 5)', () => WebAssembly.instantiate(bytes, 5)],
+  ['compile()', () => WebAssembly.compile()],
+  ['compile(5)', () => WebAssembly.compile(5)],
+  ['compile(empty)', () => WebAssembly.compile(new Uint8Array(0))],
+  ['compile(DataView)', () => WebAssembly.compile(new DataView(bytes.buffer.slice(0)))],
+];
+const pending = [];
+for (let i = 0; i < SHAPES.length; i++) {
+  const name = SHAPES[i][0];
+  const call = SHAPES[i][1];
+  const before = refs();
+  let promise;
+  let threw = 'returned';
+  poison();
+  try {
+    promise = call();
+  } catch (error) {
+    threw = 'threw';
+  }
+  const t = touched;
+  restore();
+  console.log('HA|poison:' + name + '=' + threw + ',' + t);
+  console.log('REFS|' + name + '=' + (refs() - before));
+  pending.push([name, promise.then(() => 'fulfilled', (e) => 'rejected ' + e.name)]);
+}
+(async () => {
+  for (const [name, outcome] of pending) console.log('HA|settle:' + name + '=' + (await outcome));
+})();
+`;
+
 export const hostAsyncCases: readonly HostAsyncCase[] = [
   {
     // The counted globals keep Node's observable shape (identity, names, instanceof).
@@ -129,6 +281,62 @@ step().catch((e) => fail('digest-chain', e));
     name: 'request-blob-body',
     source: `${report}new Request('http://localhost/upload', { method: 'POST', body: new Blob([Buffer.alloc(32 * 1024 * 1024, 72)]) }).text()
   .then((t) => done('request', t.length + ':' + t.slice(0, 2)), (e) => fail('request', e));
+`,
+  },
+  { name: 'webassembly-settle-order', source: wasmSettleOrderSource },
+  { name: 'webassembly-poison-contract', source: wasmPoisonContractSource },
+  {
+    // A held copy reads the guest's species where Node's own method does (Blob text/bytes) and
+    // not where Node returns a plain %Promise% (Blob arrayBuffer, SubtleCrypto, WebAssembly).
+    name: 'held-promise-species',
+    source: `${report}${wasmBytes}const species = Object.getOwnPropertyDescriptor(Promise, Symbol.species);
+let reads = 0;
+function NotAPromise(executor) { executor(() => {}, () => {}); }
+const calls = {
+  'blob.text': () => new Blob(['abc']).text(),
+  'blob.bytes': () => new Blob(['abc']).bytes(),
+  'blob.arrayBuffer': () => new Blob(['abc']).arrayBuffer(),
+  'subtle.digest': () => crypto.subtle.digest('SHA-256', new Uint8Array(1)),
+  'WebAssembly.compile': () => WebAssembly.compile(bytes),
+};
+const rows = [];
+for (const [name, call] of Object.entries(calls)) {
+  reads = 0;
+  Object.defineProperty(Promise, Symbol.species, { configurable: true, get() { reads += 1; return NotAPromise; } });
+  const p = call();
+  const seen = [reads, p instanceof Promise, p.constructor === NotAPromise, Object.hasOwn(p, 'constructor')];
+  Object.defineProperty(Promise, Symbol.species, species);
+  rows.push([name, seen.join(',')]);
+}
+for (const [name, seen] of rows) done('species:' + name, seen);
+`,
+  },
+  {
+    // Guest code inside the call: V8 copied the bytes, then the getter detaches them (ADR-0529 2026-11-29).
+    name: 'webassembly-compile-options-detach',
+    source: `${report}${wasmBytes}WebAssembly.compile(bytes, { get builtins() { bytes.buffer.transfer(); return []; } })
+  .then((m) => done('compile-options-detach', m instanceof WebAssembly.Module), (e) => fail('compile-options-detach', e));
+`,
+  },
+  {
+    name: 'webassembly-instantiate-options-resize',
+    source: `${report}${wasmBytes}const rb = new ArrayBuffer(bytes.length, { maxByteLength: bytes.length });
+new Uint8Array(rb).set(bytes);
+WebAssembly.instantiate(rb, {}, { get builtins() { rb.resize(0); return []; } })
+  .then(({ instance }) => done('instantiate-options-resize', typeof instance.exports.f), (e) => fail('instantiate-options-resize', e));
+`,
+  },
+  {
+    // The hold reads no `Promise[Symbol.species]` and returns a real Promise.
+    name: 'webassembly-species-untouched',
+    source: `${report}${wasmBytes}const species = Object.getOwnPropertyDescriptor(Promise, Symbol.species);
+let reads = 0;
+function NotAPromise(executor) { executor(() => {}, () => {}); }
+Object.defineProperty(Promise, Symbol.species, { configurable: true, get() { reads += 1; return NotAPromise; } });
+const held = WebAssembly.compile(bytes);
+const seen = [reads, held instanceof Promise];
+Object.defineProperty(Promise, Symbol.species, species);
+held.then(() => done('species', seen.join(',')), (e) => fail('species', e));
 `,
   },
   {

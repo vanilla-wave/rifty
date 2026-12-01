@@ -25,6 +25,11 @@ code: [packages/runtime-js/src/builtins/events.ts]
   Without the symbol the key is the string `'undefined'` (`Reflect.ownKeys(d)` → `['undefined']`);
   derived from the language, not run on a Chromium below 125 (PR #455 review).
 
+2026-11-29 (unit E, ADR-0580): `node:events` is Node's file; its `SymbolDispose` primordial is
+`Symbol.dispose || Symbol.for('nodejs.dispose')` (Node v20's `internal/util.js:919`), so
+`addAbortListener`'s disposable and `events.on`'s iterator key on `Symbol.for('nodejs.dispose')` below
+125, not `'undefined'`; the guest realm's `Symbol.dispose` stays undefined (this item).
+
 Who it reaches (below the floor):
 - `events.addAbortListener`'s `Disposable` (compat `process.md` row `events.addAbortListener`): a
   direct `d[Symbol.dispose]()` works only because both sides read `'undefined'`; `Reflect.ownKeys(d)`

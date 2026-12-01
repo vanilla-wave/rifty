@@ -4,6 +4,7 @@
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { esbuildMatrix } from './esbuild-matrix.js';
 import { fsMatrix } from './fs-matrix.js';
+import { httpMatrix } from './http-inventory.js';
 import { lightningcssMatrix } from './lightningcss-matrix.js';
 import { renderReadme } from './readme.js';
 import { streamsMatrix } from './streams-inventory.js';
@@ -206,139 +207,7 @@ const viteCommandMatrix = {
 const matrices = [
   fsMatrix,
   streamsMatrix,
-  {
-    file: 'http.md',
-    title: 'Compatibility matrix — `node:http` / `node:https`',
-    intro: 'Public claim surface for rifty HTTP servers and browser-local loopback.',
-    rows: [
-      ['`http.createServer`', '✅', 'Request handler, `listen(port)`, registered port dispatch'],
-      [
-        "`server.on('upgrade')` WebSocket",
-        '✅',
-        'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin.',
-      ],
-      ['Basic GET response', '✅', '`writeHead`, headers, status, body'],
-      [
-        'POST request body',
-        '✅',
-        'Readable streaming request body, chunk boundaries, `drain`, and `end`',
-      ],
-      ['204 / 304 null-body statuses', '✅', 'No invalid fetch `Response` body'],
-      [
-        'Length-less bodied request framing',
-        '✅',
-        'Adds Node-shaped body framing for body parsers',
-      ],
-      ['`server.close()`', '✅', 'Unregisters port and callback fires'],
-      [
-        '`listen` on a bound port',
-        '✅',
-        'Emits an async `error` `EADDRINUSE` (errno -98, syscall `listen`) — server not bound, no `listening`. Catches an intra-realm double-listen (ADR-0157) AND a cross-realm one (ADR-0186): a bind-claim broadcast over the per-port BroadcastChannel refuses a port a sibling Worker realm already owns',
-      ],
-      [
-        '`listen(0)` / `listen({ port: 0 })` ephemeral',
-        '✅',
-        'Allocates a free virtual port from the realm registry; `address().port` reflects it until `close()`; distinct per concurrent server (parity-pinned)',
-      ],
-      [
-        '`http.Server.address()` / `net.Server.address()`',
-        '⚠️',
-        'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315)',
-      ],
-      ['Missing port dispatch', '✅', 'Returns 502 through registry dispatch'],
-      ['`http.get` loopback', '✅', 'Client request to own registered port'],
-      [
-        'Cross-realm `http.request` loopback',
-        '✅',
-        'A loopback request to a port owned by ANOTHER Worker realm reaches it via the preview broker — an `accept` ownership probe over the per-port BroadcastChannel separates a live owner from no-listener; streamed replies (SSE/NDJSON) stay live chunk-by-chunk; no owner → Node `ECONNREFUSED`; the same-realm registry is consulted first (ADR-0180)',
-      ],
-      [
-        'Cross-realm `EADDRINUSE` at `listen()`',
-        '✅',
-        'Two supervised-child realms cannot silently double-bind a port: `listen(port)` broadcasts a bind-claim on the per-port BroadcastChannel and the existing owner (or a lower-id concurrent claimant) wins, the loser gets Node-shaped `EADDRINUSE` (ADR-0186). Explicit ports only — ephemeral `listen(0)` and non-`listen` owners (the Vite preview) stay unclaimed',
-      ],
-      [
-        'External WebSocket client egress',
-        '✅',
-        'Non-local `ws` client upgrades use the native worker/browser `WebSocket` primitive',
-      ],
-      ['Streaming responses', '✅', 'SSE chunks, long-poll delay, one chunk per `write()`'],
-      [
-        'Unbounded preview bodies',
-        '⚠️',
-        'Delivered only where true stream transfer exists; buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) instead of hanging on unending SSE/NDJSON bodies',
-      ],
-      ['Header reassignment / status codes', '✅', 'Pinned by parity cases'],
-      [
-        'Request headers / `rawHeaders`',
-        '⚠️',
-        'Shape-compatible request headers, but `rawHeaders` is derived from Fetch-normalized headers; raw casing/order/duplicates are not claimed',
-      ],
-      [
-        '`IncomingMessage.socket` attachment surface',
-        '⚠️',
-        'EventEmitter listeners plus active `readable`/`writable`/`destroyed` shape (parity-pinned); addresses are virtual loopback values and `destroy()` is a loud gap because no per-request TCP transport exists',
-      ],
-      [
-        'Response header introspection',
-        '✅',
-        '`getHeaders` (null-proto, value types preserved), `getHeaderNames`, `hasHeader`, `appendHeader` (array-merge); post-send `ERR_HTTP_HEADERS_SENT` (parity-pinned)',
-      ],
-      ['`http.METHODS`', '✅', 'Static verb list beside `STATUS_CODES` for per-verb routers'],
-      [
-        '`http.maxHeaderSize`',
-        '⚠️',
-        'Exposes the 16384 default but ADVISORY ONLY — header framing is the SW/fetch bridge’s, never enforced from this value',
-      ],
-      [
-        '`writeContinue` / `writeEarlyHints` / `addTrailers`',
-        '❌',
-        'Interim 100/103 + trailers are unmodelable over the single-status fetch/SW Response bridge — throw `NotImplementedError` (never fake-ack)',
-      ],
-      [
-        '`https.request` / `https.get` client',
-        '✅',
-        'Client `request`/`get` over a normal `https:` URL route through the browser-validated `fetch` (reuses the `node:http` external-`https` path); POST body, `drain` backpressure, 3-arg merge, 204/304 null-body; `globalAgent` is a readable config object (ADR-0181)',
-      ],
-      [
-        '`https` TLS server / socket surface',
-        '❌',
-        '`createServer`, `new Agent()`, TLS/socket options (`cert`/`key`/`ca`/`rejectUnauthorized:false`/custom `agent`), and loopback `https:` throw `NotImplementedError` — no in-browser TLS server/socket layer (ADR-0010 ceiling, ADR-0181)',
-      ],
-      [
-        '`http.Agent`',
-        '❌',
-        "Present with Node's shape (subclassable, parity-pinned); `new Agent()` throws `NotImplementedError('node:http.Agent')` — no socket pool to manage (ADR-0464)",
-      ],
-      ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
-      ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],
-    ],
-    tests: [
-      '`tests/conformance/builtins/http.test.ts`',
-      '`tests/conformance/builtins/http-incoming-body.test.ts`',
-      '`tests/conformance/builtins/https.test.ts`',
-      '`packages/net/src/https.test.ts`',
-      '`packages/net/src/http/agent.test.ts`',
-      '`tools/node-parity-runner/cases/http/*.case.ts`',
-      '`tools/node-parity-runner/cases/http2/surface.case.ts`',
-      '`packages/net/src/http/client.test.ts`',
-      '`packages/net/src/http/server.test.ts`',
-      '`packages/net/src/ws/browser-client-script.test.ts`',
-      '`packages/net/src/http/cross-realm-request.test.ts`',
-      '`packages/net/src/server-address.test.ts`',
-      '`packages/service-worker/src/body-transport.test.ts`',
-      '`packages/net/src/cross-realm/preview-port.test.ts`',
-      '`packages/net/src/cross-realm/cross-realm-loopback.test.ts`',
-      '`packages/net/src/cross-realm/port-claim.test.ts`',
-      '`packages/net/src/cross-realm/listen-eaddrinuse.test.ts`',
-    ],
-    limitations: [
-      'Networking is browser-local: servers bind a rifty port registry and preview dispatch, not native sockets.',
-      'Raw TCP connect APIs throw directed `NotImplementedError`s; external WebSocket egress is supported through the browser WebSocket primitive, not TCP.',
-      'Preview delivery needs true `ReadableStream` transfer for unbounded bodies. Buffered cross-realm paths fail loud (HTTP 502 naming the ceiling) rather than silently buffering forever.',
-      '`node:https` client `request`/`get` egress runs over the browser-validated `fetch`; TLS server/socket controls (`createServer`/`Agent`/cert material/`rejectUnauthorized:false`) and loopback `https:` remain out of reach and throw.',
-    ],
-  },
+  httpMatrix,
   {
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
@@ -361,6 +230,11 @@ const matrices = [
         "`'deflate-raw'` — RFC-1951 raw; both-direction wire-compat. `inflateRaw` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end`",
       ],
       ['`util.promisify(zlib.gzip)`', '✅', 'Standard `(err, Buffer)` callback convention'],
+      [
+        "`createGzip()` stream with nothing else pending (the parity runner's in-process host)",
+        '⚠️',
+        "The `CompressionStream` work holds no event-loop ref: on that harness host the run can end before the pipeline's output (38 of 50 runs; data loss); Workbench and SDK complete — backlog `runtime-js/zlib-gzip-stream-lost-output-at-exit`; program `g-gzip-alone` (unit 8b)",
+      ],
       [
         'String / Buffer / TypedArray / ArrayBuffer input',
         '✅',

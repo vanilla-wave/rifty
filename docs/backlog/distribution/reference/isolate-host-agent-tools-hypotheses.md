@@ -53,7 +53,14 @@ ready set adds beyond those lines.
   `stateRefused` is unmeasured; the false successes no text can see (compat «Unhandled rejection
   whose promise the GC collects …»: exit 0, stderr empty) stay with the README's «check the output
   file» advice (goal Decisions 2026-11-25).
-- Experiment: E1 below.
+- Experiment: E1 below — run 2026-11-29/30, `isolate-host-agent-tools-e1/README.md`.
+- Status after E1: **not confirmed, not killed; narrowed.** gpt-6.2-sol, ~10 per cell, false
+  successes naive vs honest: no fault 0/9 vs 0/10; `timeout` 0/9 vs 0/10 — dead for that kind;
+  `maxFsBytes` 4/10 vs 0/10 — suggestive, under the bar set before the runs (a difference of 5).
+  Post hoc: the file made 3/10 vs 10/10; all four false successes are a generator that printed its
+  file's size in the run, with `exitCode: 0`. What lives is the `exitCode: 0` + `stateRefused` case.
+  Not shown: that a text is needed rather than `stateRefused` passed as a field, or that the gain is
+  the honesty and not the remedy.
 - Cost: the text follows the semantics (`distribution/isolate-host-sandbox-killed-run-partial-writes`,
   lifecycle rows closing, PRs #485/#486) — one text test per outcome over a real sandbox, owned
   where the semantics live.
@@ -72,6 +79,8 @@ ready set adds beyond those lines.
   paths and at the sandbox» (https://github.com/modelcontextprotocol/servers, `src/filesystem/server.ts`).
 - Against: it is prompt material, not a tool; the facts can come from the host API (a template's
   package list, a limits/gaps description) and the consumer composes its own prompt.
+- E1 does not speak to it: both arms had the same short hand-written description (CommonJS, the
+  packages, no network), and no valid trial's first run failed.
 - Experiment: E2 — E1's harness, prompt with vs without the generated block; count first-run
   failure classes.
 - Cost: generated from the guest/compat sources with a drift check, or it lies.
@@ -83,6 +92,9 @@ ready set adds beyond those lines.
 - For: requirements «Найдено дополнительно» (`distribution/isolate-host-exec-changed-paths`); a
   consumer cannot get it cheaply — a before/after walk misses same-size content changes without
   reading bytes.
+- E1 (post hoc, consistent, not a test): in the `maxFsBytes` fault every naive trial that listed the
+  files after its run saw the loss; the four that did not claimed success. A run's changed paths would
+  put that in the result itself.
 - Against the tools owning it: it is a host API feature (that item). Here the user's hypothesis
   holds: the host API should give it.
 
@@ -137,6 +149,8 @@ SDK). The adapter is a few lines either way; the shape saves little.
   2026-11-25); E2B ships no tool definitions — «The easiest way to connect an LLM to E2B is to use
   the tool use capabilities of the LLM», hand-written examples per provider; the AI SDK points to
   a third-party `bash-tool` package.
+- E1: the honest text is one function over `exec`'s fields (`isolate-host-agent-tools-e1/outcome-text.mjs`,
+  under 80 lines, both arms and comments included) — a helper's size, not a package's.
 - Against: copied recipes drift — a text fix reaches consumers only through the helpers. A recipe
   that re-implements the file tools may be the «second implementation» the 2026-11-17 decision
   rules out — the user's call.
@@ -148,7 +162,23 @@ argument shapes (PR #483 `map.md` Out of scope: the tool set «may pass function
 `run_node`»). Against: the consumer defines the functions and so writes their description; rifty
 could only offer a convention. Re-check after that FIT.
 
+## E1 result (2026-11-29/30)
+
+User (manager session, 2026-11-29), on the manager's «Эксперимент на реальной модели — запускать?»:
+«запускай. В окружении есть codex можешь использовать его напрямую или  есть какой-то npm пакет
+который api для модели дает. В общем запускай сессию».
+
+Harness, pre-registration, transcripts, counts, limits: `isolate-host-agent-tools-e1/README.md`. 60
+trials spent (58 valid). Reading: the only place a naive text misled this model is
+`exitCode: 0` + `stateRefused`, and there only when the guest's own stdout claimed the file. That
+supports a small host-side helper or the field passed along at most; it says nothing for a package. A
+second pass, if the user wants one: `maxFsBytes` only, and a third arm — `exec`'s whole result as
+JSON — to separate the field from the text.
+
 ## Ranking
+
+Written before E1; H1's first place now rests on the `stateRefused` case alone.
+
 
 1. H1 — the only claim whose content is rifty's own semantics, with a falsifiable symptom.
 2. H2 — rifty's knowledge that drifts per release.

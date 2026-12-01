@@ -102,9 +102,8 @@ describe("EventEmitter 'newListener' meta-event", () => {
     ee.prependOnceListener('foo', handler);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.[0]).toBe('foo');
-    // The wrapper is registered, but it carries `.listener` pointing at the
-    // original handler — same shape Node passes to the newListener hook.
-    expect((seen[0]?.[1] as { listener?: typeof handler }).listener).toBe(handler);
+    // Node passes the original, not the wrapper (events.js `listener.listener ?? listener`).
+    expect(seen[0]?.[1]).toBe(handler);
   });
 
   it('does not re-emit when adding a `newListener` handler itself', () => {

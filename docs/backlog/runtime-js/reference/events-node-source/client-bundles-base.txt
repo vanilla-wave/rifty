@@ -1,0 +1,4 @@
+main: min 92462/128000 B; gzip 28955/40000 B
+sw: min 16765/23000 B; gzip 5879/8000 B
+generic: min 975140/1124000 B; gzip 294735/332000 B
+toolchain: min 1105045/1284000 B; gzip 338966/386000 B

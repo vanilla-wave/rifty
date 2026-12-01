@@ -4,7 +4,7 @@
  * `runNodeEntry({kind:'eval'})` → `awaitDrain` → natural `exit()`; a
  * `RIFTY_PROCESS_EXIT` carries its code, any other throw is stderr + 1.
  */
-import { NotImplementedError, bindNodeEventTargetSymbols } from '@riftydev/io';
+import { NotImplementedError, bindNodeEventTarget, bindNodeEventTargetSymbols } from '@riftydev/io';
 import { awaitDrain, registerBuiltin } from '@riftydev/runtime-js';
 import nodeBuffer, { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import nodeConsole from '@riftydev/runtime-js/builtins/console';
@@ -23,6 +23,7 @@ import {
   inspect,
   installNodeFatalReport,
   installRealmStackHook,
+  installWebAssemblyHold,
   invalidArgTypeMessage,
   readNodeProcessTerminal,
   setDefaultProcessOutputSink,
@@ -406,6 +407,8 @@ function setUp(): void {
       return hostGap[name];
     });
   installCeilingGlobals();
+  // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
+  installWebAssemblyHold({ Function, WebAssembly });
   const { webidl } = installBlobGlobals();
   // Node's EventTarget/Event/CustomEvent/AbortController/AbortSignal (ADR-0579), over the same
   // `internal/webidl` as `Blob`, as in Node.
@@ -415,6 +418,9 @@ function setUp(): void {
   bindNodeEventTargetSymbols({
     kResistStopPropagation: events.eventTarget.kResistStopPropagation as symbol,
   });
+  // Node's `events` reads its `internal/event_target` (statics on an EventTarget, `once`/`on`/
+  // `addAbortListener` with `kResistStopPropagation`): this one, before any read.
+  bindNodeEventTarget(events.eventTarget as unknown as Parameters<typeof bindNodeEventTarget>[0]);
   const g = globalThis as unknown as PortGlobals;
   portGlobals = {
     MessagePort: g.MessagePort,

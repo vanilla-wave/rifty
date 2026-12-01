@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runCode } from '../src/index.ts';
+import { createSandbox, runCode } from '../src/index.ts';
 import { childPids, rssKb, waitFor } from './support.ts';
 
 /** Max main-thread lag of this process while `work` runs. */
@@ -91,6 +91,35 @@ describe('runCode limits (I4)', () => {
       exitCode: 0,
     });
   }, 120_000);
+
+  // README §API's number. The guest bundle's text alone is ~7.5 MiB of it (one byte a character:
+  // `isolate-guest/tests/bundle-one-byte.test.ts`); at two it was 16. ~136 KiB more guest source
+  // moves it to 10 (measured with comments): then change the README with it. The exec limit keeps
+  // a MiB off its edge, which is not static: at 11 a run is refused now and then on two CPUs (not on
+  // 1, 4 or 20) while 384 KiB more files still fit, so a transient peak (cause not established).
+  // Runs that passed, 2026-11-30, linux-x64, the same on `main` 4f5ef7884 and on PR #485:
+  //   runCode  8: 0/100   9: 300/300  10: 300/300
+  //   exec    10: 0/100  11: 477/480 (the 3 among 260 on two CPUs)  12: 300/300  13: 300/300
+  it('the rifty runtime and console.log fit in memoryLimitMb 9; a sandbox exec of it in 13', async () => {
+    for (let i = 0; i < 3; i++)
+      expect(await runCode('console.log(1)', { memoryLimitMb: 9 })).toEqual({
+        stdout: '1\n',
+        stderr: '',
+        exitCode: 0,
+      });
+    const sb = await createSandbox();
+    try {
+      await sb.writeFile('a.js', 'console.log(1)');
+      for (let i = 0; i < 3; i++)
+        expect(await sb.exec('a.js', { memoryLimitMb: 13 })).toEqual({
+          stdout: '1\n',
+          stderr: '',
+          exitCode: 0,
+        });
+    } finally {
+      await sb.destroy();
+    }
+  });
 
   it('a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit', async () => {
     const started = Date.now();

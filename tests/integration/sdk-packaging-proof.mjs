@@ -70,7 +70,11 @@ export async function proveSdkPackaging(root, report) {
   } catch (error) {
     failures.push(error);
   }
-  if (failures.length) throw new AggregateError(failures, 'SDK packaging failures');
+  if (failures.length)
+    throw new AggregateError(
+      failures,
+      `SDK packaging failures: ${failures.map((e) => e.message).join(' | ')}`,
+    );
   await proveBackendDeferral(root, report);
   await proveSourceWorker(root);
 }

@@ -18,6 +18,10 @@ instance, which applies `util.format`; its corpus row `console-format` passes.
 Not executed on the browser path in this capture — read from code; settle with
 a node-cli-eval parity case.
 
+Observed 2026-11-29 (unit E carrier, no-COI SDK `project.run('node a.cjs')`, Chromium 148):
+`console.log('main %s %d', 'b', 1)` → `main %s %d b 1` (Node `main b 1`), at top level and in an
+`'exit'` listener; Node's own `test/common` `mustCall` mismatch report prints the same way.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

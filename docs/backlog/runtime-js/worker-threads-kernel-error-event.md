@@ -26,6 +26,10 @@ Rifty divergence by path:
 Why not just synthesize an `Error` from exit code 1: that would LIE about the
 cause (Fidelity — no fake impls). The real Error must cross the realm boundary.
 
+Unit 8b row (2026-11-29, `packages/isolate-host/tests/fixtures/streams-scenario/g-worker-stdio.cjs`, «a worker
+that throws», in-process `worker-env` kind): Node `error Error:wboom, exit 1`, rifty `exit 1` with no
+`'error'`. Owner of that 8b pin: this item.
+
 ## Options or Next
 
 Real cross-realm propagation (additive, no public-API break):

@@ -81,3 +81,4 @@ export type {
 } from '../protocol.ts';
 
 export type { RuntimeProgressEvent, SnapshotProgress } from '../protocol.ts';
+export { installWebAssemblyHold } from '../builtins/host-async-hold.ts';

@@ -4,6 +4,7 @@
  * rifty runtime from workspace source + guest entry — that an embedder
  * evaluates as a classic script inside its V8 isolate.
  */
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import {
@@ -11,6 +12,7 @@ import {
   metafileInputs,
   recordBundleInputs,
 } from '../../../tools/publishing/third-party-notices.mjs';
+import { asciiComments } from './ascii-comments.mjs';
 
 const cwd = fileURLToPath(new URL('..', import.meta.url));
 const result = await build({
@@ -32,4 +34,7 @@ const result = await build({
   // the isolate that import rejects ("Not supported") — node:vm is a ceiling here.
   external: ['node:module'],
 });
+// One byte a character in every isolate that holds it.
+const outfile = `${cwd}dist/guest.js`;
+writeFileSync(outfile, asciiComments(readFileSync(outfile, 'utf8')));
 recordBundleInputs(cwd, metafileInputs(result.metafile, cwd), { reset: true });

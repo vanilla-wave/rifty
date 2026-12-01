@@ -1,3 +1,5 @@
+import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
+
 export const childProcessFiles: Readonly<Record<string, string>> = {
   'parent.cjs': `
 const fs = require('node:fs');
@@ -54,6 +56,14 @@ const fs = require('node:fs');
 try { fs.readFileSync('absent.txt'); } catch (error) { console.log(error.code); }
 process.exitCode = 7;
 `,
+  'fs-signal.cjs': `
+const { spawn } = require('node:child_process');
+const child = spawn(process.execPath, ['node_modules/helper/fs-signal.cjs']);
+child.stdout.on('data', chunk => process.stdout.write(chunk));
+child.stderr.on('data', chunk => process.stderr.write(chunk));
+child.on('close', code => console.log('close', code));
+`,
+  'node_modules/helper/fs-signal.cjs': signalChildDirectory,
   'kill.cjs': `
 const { spawn } = require('node:child_process');
 const child = spawn(process.execPath, ['node_modules/helper/forever.cjs']);

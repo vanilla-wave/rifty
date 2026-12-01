@@ -1,0 +1,64 @@
+# 3 runs back to back, 2026-11-29 14:25, load average ~10.5 on 20 CPUs (shared machine)
+## run 1
+node v24.16.0 isolated-vm 7.0.2
+inproc  small sequential           {"meanUs":232,"p50Us":203,"p99Us":701}
+inproc  small 1000 concurrent      {"calls":1000,"ms":225,"perSec":4438}
+inproc  bytes up (isolate copy only) {"mib":16,"ms":165,"echoedLength":16777216}
+inproc  bytes up (isolate copy only) {"mib":64,"ms":481,"echoedLength":67108864}
+inproc  bytes down (isolate copy only) {"mib":16,"ms":105,"ok":true}
+inproc  bytes down (isolate copy only) {"mib":64,"ms":856,"ok":true}
+worker  small sequential           {"meanUs":392,"p50Us":366,"p99Us":911}
+worker  small 1000 concurrent      {"calls":1000,"ms":116,"perSec":8623}
+worker  bytes up (guest→host) raw  {"mib":1,"ms":4,"echoedLength":1048576}
+worker  bytes up (guest→host) raw  {"mib":16,"ms":94,"echoedLength":16777216}
+worker  bytes up (guest→host) raw  {"mib":64,"ms":1150,"echoedLength":67108864}
+worker  bytes down raw             {"mib":1,"ms":4,"ok":true}
+worker  bytes down raw             {"mib":16,"ms":67,"ok":true}
+worker  bytes down raw             {"mib":64,"ms":1637,"ok":true}
+worker  bytes down base64-in-JSON  {"mib":1,"ms":18,"ok":true}
+worker  bytes down base64-in-JSON  {"mib":16,"ms":171,"ok":true}
+worker  bytes down base64-in-JSON  {"mib":64,"ms":8743,"ok":true}
+worker  blocking sequential        {"meanUs":560,"p50Us":582,"p99Us":1023}
+worker  blocked A, neighbour B     {"neighbourEvals":38,"neighbourMaxMs":3.48,"blockedMs":502}
+## run 2
+node v24.16.0 isolated-vm 7.0.2
+inproc  small sequential           {"meanUs":359,"p50Us":344,"p99Us":666}
+inproc  small 1000 concurrent      {"calls":1000,"ms":197,"perSec":5087}
+inproc  bytes up (isolate copy only) {"mib":16,"ms":41,"echoedLength":16777216}
+inproc  bytes up (isolate copy only) {"mib":64,"ms":88,"echoedLength":67108864}
+inproc  bytes down (isolate copy only) {"mib":16,"ms":54,"ok":true}
+inproc  bytes down (isolate copy only) {"mib":64,"ms":175,"ok":true}
+worker  small sequential           {"meanUs":628,"p50Us":616,"p99Us":1113}
+worker  small 1000 concurrent      {"calls":1000,"ms":158,"perSec":6340}
+worker  bytes up (guest→host) raw  {"mib":1,"ms":5,"echoedLength":1048576}
+worker  bytes up (guest→host) raw  {"mib":16,"ms":356,"echoedLength":16777216}
+worker  bytes up (guest→host) raw  {"mib":64,"ms":512,"echoedLength":67108864}
+worker  bytes down raw             {"mib":1,"ms":6,"ok":true}
+worker  bytes down raw             {"mib":16,"ms":99,"ok":true}
+worker  bytes down raw             {"mib":64,"ms":1885,"ok":true}
+worker  bytes down base64-in-JSON  {"mib":1,"ms":17,"ok":true}
+worker  bytes down base64-in-JSON  {"mib":16,"ms":190,"ok":true}
+worker  bytes down base64-in-JSON  {"mib":64,"ms":3486,"ok":true}
+worker  blocking sequential        {"meanUs":545,"p50Us":559,"p99Us":1061}
+worker  blocked A, neighbour B     {"neighbourEvals":37,"neighbourMaxMs":7.71,"blockedMs":502}
+## run 3
+node v24.16.0 isolated-vm 7.0.2
+inproc  small sequential           {"meanUs":289,"p50Us":289,"p99Us":661}
+inproc  small 1000 concurrent      {"calls":1000,"ms":167,"perSec":5989}
+inproc  bytes up (isolate copy only) {"mib":16,"ms":38,"echoedLength":16777216}
+inproc  bytes up (isolate copy only) {"mib":64,"ms":1180,"echoedLength":67108864}
+inproc  bytes down (isolate copy only) {"mib":16,"ms":56,"ok":true}
+inproc  bytes down (isolate copy only) {"mib":64,"ms":300,"ok":true}
+worker  small sequential           {"meanUs":624,"p50Us":622,"p99Us":1869}
+worker  small 1000 concurrent      {"calls":1000,"ms":185,"perSec":5409}
+worker  bytes up (guest→host) raw  {"mib":1,"ms":7,"echoedLength":1048576}
+worker  bytes up (guest→host) raw  {"mib":16,"ms":109,"echoedLength":16777216}
+worker  bytes up (guest→host) raw  {"mib":64,"ms":394,"echoedLength":67108864}
+worker  bytes down raw             {"mib":1,"ms":7,"ok":true}
+worker  bytes down raw             {"mib":16,"ms":98,"ok":true}
+worker  bytes down raw             {"mib":64,"ms":508,"ok":true}
+worker  bytes down base64-in-JSON  {"mib":1,"ms":24,"ok":true}
+worker  bytes down base64-in-JSON  {"mib":16,"ms":575,"ok":true}
+worker  bytes down base64-in-JSON  {"mib":64,"ms":1514,"ok":true}
+worker  blocking sequential        {"meanUs":331,"p50Us":254,"p99Us":1825}
+worker  blocked A, neighbour B     {"neighbourEvals":27,"neighbourMaxMs":20.42,"blockedMs":505}

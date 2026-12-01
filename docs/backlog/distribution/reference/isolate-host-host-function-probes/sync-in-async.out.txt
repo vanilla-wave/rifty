@@ -1,0 +1,5 @@
+top level            answer:a
+after an await       answer:b
+in a then callback   answer:c
+host error           {"name":"Error","message":"host not allowed","hostPathInStack":true}
+from a host timer    answer:d

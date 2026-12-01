@@ -38,3 +38,32 @@ every generated Node module (built once before guest code), and the hosts' load 
 ## Challenge
 
 challenge: 2026-11-26 — finding capture; no premise critic (README §Challenge)
+
+## Unit E (PR #482): the shared object starts in `@riftydev/io`
+
+Manager decision, 2026-11-29 (PR #482 review round 1, B1): unit E builds Node's own
+`lib/internal/per_context/primordials.js` (v24.16.0, sha256
+`6c9fc969aabdb7403f89eb44545a5aa0e90bec8385c71d4b2f70f54a0a8591f8`) as io's shared module
+`packages/io/src/primordials/`, one object per io copy, evaluated before guest code; `node:events`'
+bindings take it, its hand-built `primordials.ts` goes; PR #471's stream core switches to it after
+#482 lands (an import change: same per-context wrapper shape). url-legacy, node-blob, node-encoding
+and the event-target unit keep their own primordials for now — one shared object per realm for all
+of them stays this item's question.
+
+Per-host probe of the file run unedited in its per-context wrapper (`exports, primordials,
+privateSymbols, perIsolateSymbols`) on a fresh `{}` (PR #471's author, 2026-11-29):
+
+| host | keys | one build (cold / median) | missing among the 51 builtins it enumerates |
+|---|---|---|---|
+| Node main realm | 814 | 2.4 / 1.2 ms | none |
+| Node `vm` context | 813 | 2 / 1 ms | none |
+| isolated-vm 7.0.2 isolate | 813 | 2 / 1 ms; compiled once, 30 fresh contexts: 1.82 ms median, p90 2.24 | none |
+| Chromium 148 page / worker | 825 | 5 / 1.1 ms; 2.5 / 1.0 ms | none |
+| Chromium 108.0.5359.29 page / worker | 777 | 2.1 / 1.2 ms; 3.5 / 1.4 ms | none |
+
+It copies what exists: on 108 `PromiseWithResolvers`, `SymbolAsyncDispose`, `SymbolDispose` are
+absent (the same three a hand-built object lacks). 21 700 B raw / 5 141 B gzip unminified. Compare
+against Node only under `--no-node-snapshot`: the snapshot-built object lacks 9 keys (`PromiseTry`,
+`ErrorIsError`, `RegExpEscape`, `MathF16round`, `AtomicsPause`, the Float16 `DataView` pair,
+`ErrorStackTraceLimit`, `ErrorPrepareStackTrace`); a rebuilt one has one extra, `ErrorPrepareStackTrace`.
+In #471 the conversion removed 296 of 502 generated binding mutants.

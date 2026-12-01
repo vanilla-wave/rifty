@@ -1,0 +1,36 @@
+artifact: 18.9 MiB
+`registerTemplate` (decode, first): 728 ms
+`registerTemplate` again (same bytes): 12 ms
+`createSandbox({ template })`: 158 ms [145 ms–167 ms–167 ms, n 5]
+idle sandbox, your process: 86.3 MiB
+4 at once, empty.cjs, 10 rounds: exec 4598 ms [2863 ms–6468 ms–6546 ms, n 40], lost 0/40, reruns 0/40, workers' RSS peak 1348 MiB, your RSS peak 1798 MiB, your event loop busy 91 %
+| phase | median ms | p95 | max |
+|---|---|---|---|
+| consumer: waits for its thread (other sandboxes encoding / writing) | 505 | 734 | 764 |
+| consumer: encodes the state (`snapshotFs`) | 156 | 166 | 180 |
+| consumer: writes the request (JSON, base64, into the stream) | 73 | 85 | 91 |
+| worker process starting (a fresh worker: until it listens on stdin) | 0.0 | 0.0 | 0.0 |
+| pipe → worker, until the worker has read the whole line | 1729 | 3937 | 4017 |
+| worker: joins + parses the line (`toString`, `JSON.parse`) | 176 | 184 | 189 |
+| worker: isolate + context | 2.7 | 5.5 | 75 |
+| worker: bridge + compile + bundle boot | 22 | 142 | 143 |
+| worker: decodes the base64 state | 75 | 84 | 90 |
+| isolate: restore | 257 | 345 | 380 |
+| isolate: the guest run | 12 | 19 | 191 |
+| isolate: capture (copy out included) | 234 | 261 | 365 |
+| worker: frames the state | 36 | 41 | 46 |
+| pipe → consumer, until it has read the exit frame | 704 | 1440 | 1512 |
+| consumer: waits for its thread | 31 | 37 | 39 |
+| consumer: decodes the end state (`restoreFs`) | 167 | 176 | 182 |
+| consumer: applies it, `exec` settles | 0.1 | 0.2 | 0.3 |
+| **wall (exec called → settled)** | **4598** | 6468 | 6546 |
+
+40 calls (0 dropped); Σ phase medians 4180 vs median wall 4598; per call |Σ phases − wall| ≤ 0.000 ms
+workers spawned during the rounds 10 (spawn() 38 ms), retire frames 10, calls on a worker spawned for them 40
+CPU of the span's own thread, median ms: enc 159, dec 169, parse 73, b64 32, ctx 0.5, compile 2.5, boot 15, restore 220, runFile 6.6, snapshot 197
+isolate wall (isolated-vm wallTime), median ms: boot 15, restore 220, runFile 7.2, snapshot 197
+JSON.parse 73, base64 decode 33, state 87545983 B, state frame on the pipe 669, request's first byte read after its tail write 909, stdin buffered at tail 350184352 B, the pool's frame handling 132 ms
+label s1-ph-empty-4
+before:  13:05:32 up 13:32,  1 user,  load average: 1.75, 2.81, 3.46
+after:   13:06:42 up 13:33,  1 user,  load average: 2.82, 2.90, 3.44
+wall 70.2537 s; own CPU 2.05 cores avg; rest of machine 0.53 cores avg
