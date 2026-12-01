@@ -741,14 +741,14 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          "process.stdout chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=1 null, 1 calls\ncompose(process.stdout): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stderr chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=1 null, 1 calls\ncompose(process.stderr): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stdin chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => (none)\nfinished(process.stdin): TIMEOUT => 10000 ms, no finished cb\nReadable.from(process.stdin): values => threw NotImplementedError process.stdin[Symbol.asyncIterator]\nprocess.stdin: read, pipe, readable, iterate: calls => read threw NotImplementedError process.stdin.read, pipe threw NotImplementedError process.stdin.pipe, on('readable') threw NotImplementedError process.stdin.readable, iterator threw NotImplementedError process.stdin[Symbol.asyncIterator]\ncompose(process.stdin): duplex => threw ERR_INVALID_ARG_TYPE\naddAbortSignal(process.stdin) then abort: events => uncaught TypeError:stream2.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stderr) then abort: events => uncaught TypeError:stream2.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stdout) then abort: events => uncaught TypeError:stream2.destroy is not a function, destroyed=undefined writable=undefined\nuncaught: TypeError:stream2.destroy is not a function => seen\nuncaught: TypeError:stream2.destroy is not a function => seen\nuncaught: TypeError:stream2.destroy is not a function => seen\ntail => done\n",
+          "process.stdout chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=0, 1 calls\ncompose(process.stdout): duplex => same=false Stream:true Readable:true Writable:true isReadable:false isWritable:false\nprocess.stderr chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=0, 1 calls\ncompose(process.stderr): duplex => same=false Stream:true Readable:true Writable:true isReadable:false isWritable:false\nprocess.stdin chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => (none)\nfinished(process.stdin): TIMEOUT => 10000 ms, no finished cb\nReadable.from(process.stdin): values => threw NotImplementedError process.stdin[Symbol.asyncIterator]\nprocess.stdin: read, pipe, readable, iterate: calls => read threw NotImplementedError process.stdin.read, pipe threw NotImplementedError process.stdin.pipe, on('readable') threw NotImplementedError process.stdin.readable, iterator threw NotImplementedError process.stdin[Symbol.asyncIterator]\ncompose(process.stdin): duplex => same=false Stream:true Readable:true Writable:true isReadable:false isWritable:false\naddAbortSignal(process.stdin) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stderr) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stdout) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\nuncaught: TypeError:stream.destroy is not a function => seen\nuncaught: TypeError:stream.destroy is not a function => seen\nuncaught: TypeError:stream.destroy is not a function => seen\ntail => done\n",
         stderr: '',
         output: null,
       },
       rows: {
         'Readable.from(process.stdin): values': 'runtime-js/process-stdio-writable-end-surface',
-        'Readable.pipe(process.stdout): stdout':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
+        // `writableEnded` is a member rifty's `process.stdout` lacks, not the core's (re-owned, 8c-i).
+        'Readable.pipe(process.stdout): stdout': 'runtime-js/process-stdio-writable-end-surface',
         'addAbortSignal(process.stderr) then abort: events':
           'runtime-js/process-stdio-writable-end-surface',
         'addAbortSignal(process.stdin) then abort: events':
@@ -758,12 +758,8 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
         'compose(process.stdin): duplex': 'runtime-js/process-stdio-writable-end-surface',
         'compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        "finished(process.stderr): on 'finish'":
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'finished(process.stdin): TIMEOUT': 'runtime-js/process-stdin-no-input-never-ends',
         'finished(process.stdin): cb': 'runtime-js/process-stdin-no-input-never-ends',
-        "finished(process.stdout): on 'finish'":
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'late: compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
         'late: compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
@@ -772,11 +768,11 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'process.stdin: read, pipe, readable, iterate: calls':
           'declared: process.stdin pull APIs (NotImplementedError; compat process.md «Flowing stdin»)',
         'process.stdout chain: chain': 'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream2.destroy is not a function':
+        'uncaught: TypeError:stream.destroy is not a function':
           'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream2.destroy is not a function #2':
+        'uncaught: TypeError:stream.destroy is not a function #2':
           'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream2.destroy is not a function #3':
+        'uncaught: TypeError:stream.destroy is not a function #3':
           'runtime-js/process-stdio-writable-end-surface',
       },
     },
@@ -801,7 +797,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:false\nzlib.Gzip: construct => threw NotImplementedError isolate-host.zlib.Gzip\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:false\nzlib.Gunzip: construct => threw NotImplementedError isolate-host.zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:false\nzlib.Deflate: construct => threw NotImplementedError isolate-host.zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:false\nzlib.Inflate: construct => threw NotImplementedError isolate-host.zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:false\nnet.Socket: construct => threw NotImplementedError isolate-host.net.Socket\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:false\nhttp.IncomingMessage: construct => threw NotImplementedError isolate-host.http.IncomingMessage\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => threw NotImplementedError isolate-host.http.OutgoingMessage\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => threw NotImplementedError isolate-host.http.ServerResponse\nhttp.ClientRequest: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ClientRequest: construct => threw NotImplementedError isolate-host.http.ClientRequest\npipeline(Readable.from, createHash(sha256)): cb => threw TypeError:pipeline: argument must be a stream (index 1 received a non-stream value)\ntail => done\n',
+          'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => threw NotImplementedError isolate-host.zlib.Gzip\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => threw NotImplementedError isolate-host.zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => threw NotImplementedError isolate-host.zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => threw NotImplementedError isolate-host.zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => threw NotImplementedError isolate-host.net.Socket\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw NotImplementedError isolate-host.http.IncomingMessage\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => threw NotImplementedError isolate-host.http.OutgoingMessage\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => threw NotImplementedError isolate-host.http.ServerResponse\nhttp.ClientRequest: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ClientRequest: construct => threw NotImplementedError isolate-host.http.ClientRequest\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n',
         stderr: '',
         output: null,
       },
@@ -812,33 +808,21 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'crypto.Hmac: construct': 'runtime-js/crypto-hash-not-transform',
         'http.ClientRequest: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'http.IncomingMessage: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'http.IncomingMessage: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         'http.OutgoingMessage: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         'http.ServerResponse: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'net.Socket: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'net.Socket: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
-        'zlib.Deflate: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'zlib.Deflate: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'zlib.Gunzip: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'zlib.Gunzip: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'zlib.Gzip: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'zlib.Gzip: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'zlib.Inflate: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'zlib.Inflate: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
       },
@@ -847,7 +831,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'Readable.fromWeb(new Response(...).body): threw => NotImplementedError isolate-host.Response\nReadable.fromWeb(new Response(...).body): values => (none)\nReadable.fromWeb(blob.stream()): threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb(blob.stream()): values => (none)\nReadable.fromWeb: a reader error: threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb: a reader error: events => (none)\nReadable.toWeb: threw => NotImplementedError isolate-host.ReadableStream\nReadable.toWeb: values => (none)\nWritable.fromWeb: threw => NotImplementedError isolate-host.WritableStream\nWritable.fromWeb: events => (none)\nWritable.fromWeb: sink => (none)\npipeline(webReadable, sink): cb => threw NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): threw => NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): cb => (none)\na Readable as a Fetch body: Response => threw NotImplementedError isolate-host.Response\na Readable as a Fetch body: Request => threw NotImplementedError isolate-host.Request\na Readable as a Fetch body: disturbed => fresh false\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\ntail => done\n',
+          'Readable.fromWeb(new Response(...).body): threw => NotImplementedError isolate-host.Response\nReadable.fromWeb(new Response(...).body): values => (none)\nReadable.fromWeb(blob.stream()): threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb(blob.stream()): values => (none)\nReadable.fromWeb: a reader error: threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb: a reader error: events => (none)\nReadable.toWeb: threw => NotImplementedError isolate-host.CountQueuingStrategy\nReadable.toWeb: values => (none)\nWritable.fromWeb: threw => NotImplementedError isolate-host.WritableStream\nWritable.fromWeb: events => (none)\nWritable.fromWeb: sink => (none)\npipeline(webReadable, sink): cb => threw NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): threw => NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): cb => (none)\na Readable as a Fetch body: Response => threw NotImplementedError isolate-host.Response\na Readable as a Fetch body: Request => threw NotImplementedError isolate-host.Request\na Readable as a Fetch body: disturbed => fresh false\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\ntail => done\n',
         stderr: '',
         output: null,
       },

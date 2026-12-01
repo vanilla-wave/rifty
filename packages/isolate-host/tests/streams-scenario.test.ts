@@ -136,23 +136,24 @@ Node.js v24.0.0
     output: `in.txt sha256 24f3158d242f72ab36abd6ff23fa6b7c05c338c77a2666b97ac123d76b661f46
 `,
   },
+  // The 8c window: Node's `pipe` forwards no error, so the `Transform`'s own has no listener.
   'c-transform-big': {
-    exitCode: 0,
-    stdout: `ws error ${NO_RS}
-`,
-    stderr: '',
-    output: `big.bin sha256 6027b5bbeb7704477c7cdb74d484a7ce6491512887f6385b1f3eb6550c75858b
-big.out sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-`,
-  },
-  'c-pipeline-asyncgen': {
     exitCode: 1,
-    stdout: `pipeline threw TypeError: pipeline: argument must be a stream (index 1 received a non-stream value)
-`,
+    stdout: '',
     stderr: `${NO_RS}
 
 Node.js v24.0.0
 `,
+    output: `big.bin sha256 6027b5bbeb7704477c7cdb74d484a7ce6491512887f6385b1f3eb6550c75858b
+big.out sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+`,
+  },
+  // The 8c window: the stage is taken; the source's ceiling is the pipeline's error.
+  'c-pipeline-asyncgen': {
+    exitCode: 0,
+    stdout: `pipeline threw ${NO_RS}
+`,
+    stderr: '',
     output: `in.txt sha256 dc77b5b303347f6c9ee23a7acd7f618144e8d318df793b27017c9afff9a031f5
 out.txt sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 `,

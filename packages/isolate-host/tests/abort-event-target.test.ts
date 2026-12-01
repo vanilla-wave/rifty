@@ -141,7 +141,7 @@ for (const [name, declared] of [
   });
 }
 
-// `fs` `signal` (unit Acceptance 5a): the parity case, every printed row Node's.
+// `fs` `signal` (docs/backlog/runtime-js/reference/fs-async-op-io-rounds/unit-7-fs-signal.md): the parity case, every printed row Node's.
 describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
   const node = inNode('file-signal.cjs', fileSignal.code);
   it('Node runs it cleanly', () => {
@@ -248,57 +248,30 @@ describe('lifecycle', () => {
   );
 });
 
-/** The streams goal's matrices (`fixtures/streams-scenario/`), isolate: unit 7's rows. */
+/** The streams goal's matrices (`fixtures/streams-scenario/`) over Node's core and its own signals. */
 const STREAMS = join(here, 'fixtures/streams-scenario');
-const MATRIX: Readonly<Record<string, Declared>> = {
-  // rifty's `stream` until unit 8c: no function/async-generator stages, `finished`'s 0-argument
-  // success callback; unchanged by unit 7 (was the same).
-  'm7-pipeline-stages.cjs': {
-    'promises.pipeline(Readable, async gen, Writable)':
-      'threw pipeline: argument must be a stream (index 1 received a non-',
-    'promises.pipeline(async gen source, Writable)':
-      'threw pipeline: argument must be a stream (index 0 received a non-',
-    'promises.pipeline(Readable, async fn sink) returns value': 'no settle in 3s',
-    'callback pipeline(Readable, async gen, Writable)':
-      'threw pipeline: argument must be a stream (index 1 received a non-',
-    'async gen stage throws: error reaches callback':
-      'threw pipeline: argument must be a stream (index 1 received a non-',
-    'pipeline(Readable, PassThrough, Writable) success cb args': 'w z,cb args=1 null',
-    'finished(readable) success cb args': 'cb args=1',
-    'finished on a Writable destroyed before any write': 'cb args=1 ',
-    'finished on a Readable destroyed before end': 'cb args=1 ',
-    'finished on a Transform destroyed after a write': 'cb args=1 ',
-    'close(cb)-shape (finished + destroy) on a Transform that already errored': '',
-  },
-  // rifty's `stream` until 8c: `pipeline` takes no options object, `finished` no options.
-  'm9-abort-stop-propagation.cjs': {
-    'promises.pipeline(r, w, {signal}), abort after a stopping listener': 'threw TypeError',
-    'finished(r, {signal}) after a stopping listener': 'pending',
-  },
-};
-describe('streams matrices m7, m9 in the isolate (sandbox exec)', () => {
-  for (const [name, declared] of Object.entries(MATRIX)) {
+const matrix = (name: string): string => readFileSync(join(STREAMS, name), 'utf8');
+describe('streams matrices m7, m9, m10 in the isolate (sandbox exec)', () => {
+  const rows = (s: string) => parse(s.replaceAll(' => ', '\t'));
+  for (const name of ['m7-pipeline-stages.cjs', 'm9-abort-stop-propagation.cjs'])
     it(name, { timeout: 120_000 }, async () => {
-      const source = readFileSync(join(STREAMS, name), 'utf8');
-      const node = inNode(name, source);
-      const r = await inSandbox(name, source);
-      const rows = (s: string) => parse(s.replaceAll(' => ', '\t'));
-      expect(r.exitCode).toBe(node.exitCode);
-      compare(rows(r.stdout), rows(node.stdout), declared);
+      const node = inNode(name, matrix(name));
+      const r = await inSandbox(name, matrix(name));
+      expect({ stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stderr: '', exitCode: 0 });
+      compare(rows(r.stdout), rows(node.stdout), {});
     });
-  }
-  // m10: rifty's `finished(r, {signal}, cb)` calls the options object (every host, until 8c);
-  // `getEventListeners` comes from `process.getBuiltinModule('events')`, rifty's lacks it.
-  it('m10-abort-order-leak.cjs', { timeout: 120_000 }, async () => {
-    const r = await inSandbox(
-      'm10-abort-order-leak.cjs',
-      readFileSync(join(STREAMS, 'm10-abort-order-leak.cjs'), 'utf8'),
-    );
-    expect(r).toMatchObject({
-      exitCode: 1,
-      stdout:
-        'a guest abort listener added after pipeline sees the source destroyed => threw TypeError\nlisteners left on the signal after 10000 completed reduce({signal}) => listeners=n/a\n',
-    });
-    expect(r.stderr).toContain('TypeError: cb is not a function');
+  // The program counts through `process.getBuiltinModule('events')`, which the guest lacks
+  // (runtime-js/process-get-builtin-module); here through `require`.
+  const M10 = 'm10-abort-order-leak.cjs';
+  const counted = matrix(M10).replace(
+    "typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule('events') : null",
+    "require('node:events')",
+  );
+  it(M10, { timeout: 120_000 }, async () => {
+    expect(counted).not.toBe(matrix(M10));
+    const node = inNode(M10, counted);
+    const r = await inSandbox(M10, counted);
+    expect({ stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stderr: '', exitCode: 0 });
+    compare(rows(r.stdout), rows(node.stdout), {});
   });
 });

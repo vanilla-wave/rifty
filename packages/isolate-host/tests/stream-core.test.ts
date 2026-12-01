@@ -398,3 +398,100 @@ describe('every parity cases/stream case', async () => {
   it('each declared ceiling names a case', () =>
     expect(Object.keys(ceilings).filter((name) => !names.includes(name))).toEqual([]));
 });
+
+const own = (id: string, more: Partial<Item> = {}): Item =>
+  one(id, readFileSync(join(here, `fixtures/stream-core/${id}.cjs`), 'utf8'), more);
+const HOOK =
+  'runtime-js/node-source-error-text-lost-without-stack-hook (declared, the manager 2026-12-01)';
+const TEXT = "The property 'options.highWaterMark' is invalid. Received -1";
+const BAD = "new (require('stream').Readable)({ highWaterMark: -1 })";
+/** A caught error by `String`, message and code, first stack line, first inspect line. */
+const KEYED =
+  "console.log('s =>', String(e)); console.log('m =>', e.message, e.code); console.log('k =>', e.stack.split('\\n')[0]); console.log('i =>', require('util').inspect(e).split('\\n')[0]);";
+/** An uncaught core error's report below `head`: Node's excerpt and blank line are its loader's. */
+const reported = (head: string): string =>
+  `${head}\n  code: 'ERR_INVALID_ARG_VALUE'\n}\n\nNode.js <version>\n`;
+const WRITE_AFTER_END = (head: string, at: string): string =>
+  `${head}: write after end\nEmitted 'error' event${at}\n  code: 'ERR_STREAM_WRITE_AFTER_END'\n}\n\nNode.js <version>\n`;
+
+describe('the core in this realm', () => {
+  all([
+    // Node's `Buffer` reads no species; rifty's does, live.
+    own('captured', {
+      pins: [
+        row(
+          INTRINSICS,
+          'bytes',
+          'Bufferhi',
+          'threw TypeError|undefined|object.constructor[Symbol.species] is not a constructor',
+        ),
+      ],
+    }),
+    own('functions', {
+      pins: [
+        row(
+          '8a’s binding `internal/util/types` (PR #471)',
+          'stream._isUint8Array',
+          String.raw`["isUint8Array",1,"function isUint8Array(value) {\n  return TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array';\n}"]`,
+          String.raw`["isUint8Array",1,"(value) => toStringTag(value) === \"Uint8Array\""]`,
+        ),
+      ],
+    }),
+    own('members'),
+    own('consumers'),
+    own('own-web-streams'),
+    one('an uncaught core error, a function in the slot', BAD, {
+      exit: 1,
+      pins: [
+        REPORT_LINE(
+          `\n${reported(`TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`)}`,
+          reported(`TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`),
+        ),
+      ],
+    }),
+    // Node's inspect wraps a stack with no frame in brackets.
+    one(
+      'a guest’s own hook',
+      `Error.prepareStackTrace = (e, f) => 'HOOK ' + e.message + (f.length > 0); try { ${BAD} } catch (e) { ${KEYED} }`,
+      {
+        pins: [row(INSPECT, 'i', `[HOOK ${TEXT}true] {`, `HOOK ${TEXT}true`)],
+      },
+    ),
+    one(
+      'the hook emptied: a caught core error',
+      `Error.prepareStackTrace = undefined; try { ${BAD} } catch (e) { ${KEYED} }`,
+      {
+        pins: [
+          row(HOOK, 'k', `TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`, 'TypeError'),
+          row(HOOK, 'i', `TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`, 'TypeError'),
+        ],
+      },
+    ),
+    one('the hook emptied: an uncaught core error', `Error.prepareStackTrace = undefined; ${BAD}`, {
+      exit: 1,
+      pins: [
+        {
+          owner: HOOK,
+          at: 'stderr',
+          node: `\n${reported(`TypeError [ERR_INVALID_ARG_VALUE]: ${TEXT}`)}`,
+          rifty: [reported('TypeError')],
+        },
+      ],
+    }),
+    one(
+      'the hook deleted: a string message keeps its text',
+      "delete Error.prepareStackTrace; const w = new (require('stream').Writable)({ write() {} }); w.end(); w.write('x');",
+      {
+        exit: 1,
+        pins: [
+          {
+            owner: HOOK,
+            at: 'stderr',
+            node: `\n${WRITE_AFTER_END('Error [ERR_STREAM_WRITE_AFTER_END]', ' on Writable instance at:')}`,
+            rifty: [WRITE_AFTER_END('Error', ' on Writable instance at: {')],
+          },
+        ],
+      },
+    ),
+  ]);
+});

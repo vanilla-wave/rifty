@@ -3,9 +3,10 @@
  * place of io's hand-written streams, that each replacement fails the build rather than go unmet, and
  * that the text it ships is the generated file's.
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { type BuildOptions, type Plugin, build } from 'esbuild';
@@ -55,12 +56,21 @@ const fails = async (run: Promise<unknown>): Promise<string> =>
     () => 'built',
     (e: Error) => e.message,
   );
+/** The entry with `extra` after it: the package's `sideEffects: false` drops a bare import of it. */
+const entryWith = (extra: string): Plugin =>
+  instead(
+    'isolate-guest/src/guest/entry.ts',
+    `${read('isolate-guest/src/guest/entry.ts')}\n${extra}`,
+    'ts',
+  );
 /** A module of the build replaced before the selection sees it. */
 const instead = (path: string, contents: string, loader: 'js' | 'ts' = 'js'): Plugin => ({
   name: 'instead',
   setup(b) {
     b.onLoad({ filter: /\.[jt]s$/ }, (a) =>
-      a.path === join(PACKAGES, path) ? { contents, loader, resolveDir: PACKAGE } : undefined,
+      a.path === join(PACKAGES, path)
+        ? { contents, loader, resolveDir: dirname(a.path) }
+        : undefined,
     );
   },
 });
@@ -225,22 +235,36 @@ it('the replacement exports every value io takes from its streams', () => {
   expect([...NAMES].sort()).toEqual(taken.sort());
 });
 
-describe('no module of the bundle reads a stream class while it loads', () => {
+describe('no module of the bundle reads a stream class before the core is created', () => {
   /** The bundle over streams whose every read throws, evaluated as an embedder does, up to `run`. */
   async function load(extra = ''): Promise<string> {
+    // CommonJS, so that each use is a property read when it runs, not a binding resolved at build.
     const throwing = `const g = (k) => { throw new Error('read at load: ' + k) };
-module.exports = { createStreamCore() { require('@riftydev/io/streams/node') }, ${NAMES.map((n) => `get ${n}() { return g('${n}') }`).join(', ')} };`;
-    const text = await guestBuild(
-      [instead('isolate-guest/src/guest/node-streams.ts', throwing), nodeStreamCore],
-      {
-        entryPoints: undefined,
-        stdin: {
-          contents: `import './src/guest/entry.ts';\n${extra}`,
+module.exports = { createStreamCore() { globalThis.__created = true; return require('@riftydev/io/streams/node') }, ${NAMES.map((n) => `get ${n}() { return g('${n}') }`).join(', ')} };`;
+    const stub: Plugin = {
+      name: 'stub',
+      setup(b) {
+        b.onResolve({ filter: /^stub:streams$/ }, () => ({
+          path: 'streams.cjs',
+          namespace: 'stub',
+        }));
+        b.onLoad({ filter: /./, namespace: 'stub' }, () => ({
+          contents: throwing,
+          loader: 'js',
           resolveDir: PACKAGE,
-          loader: 'ts',
-        },
+        }));
       },
-    );
+    };
+    const text = await guestBuild([
+      stub,
+      instead(
+        'isolate-guest/src/guest/node-streams.ts',
+        `export { createStreamCore, ${NAMES.join(', ')} } from 'stub:streams';`,
+      ),
+      entryWith(extra),
+      nodeStreamCore,
+    ]);
+    expect(text.match(/read at load/g)).toHaveLength(1);
     const bridge = {
       write() {},
       timerStart() {},
@@ -250,14 +274,25 @@ module.exports = { createStreamCore() { require('@riftydev/io/streams/node') }, 
       timeOrigin: 0,
     };
     try {
-      runInNewContext(text, { __riftyIsolateHost: bridge, __RIFTY_NODE_STREAM_CORE__: undefined });
-      return 'loaded';
+      const realm: { __riftyGuest?: { run(code: string): unknown }; __created?: true } = {};
+      Object.assign(realm, { __riftyIsolateHost: bridge, __RIFTY_NODE_STREAM_CORE__: undefined });
+      runInNewContext(text, realm);
+      // `run` sets up, up to the core's creation (the mark's `undefined` factory: no run follows).
+      realm.__riftyGuest?.run('');
+      return realm.__created === true ? 'set up' : 'no setUp';
     } catch (e) {
       return (e as Error).message;
     }
   }
-  it('loads', async () => {
-    expect(await load()).toBe('loaded');
+  it('loads, and sets up to the core’s creation', async () => {
+    expect(await load()).toBe('set up');
+  });
+  it('control: a read in setUp is seen', async () => {
+    expect(
+      await load(
+        "import { Transform as late } from '@riftydev/io';\nconst freeze = Object.defineProperty;\nObject.defineProperty = function (...a) { if (a[1] === 'AbortController') void late; return freeze(...a); };",
+      ),
+    ).toBe('no setUp');
   });
   it('control: a read at load throws', async () => {
     expect(
@@ -265,5 +300,64 @@ module.exports = { createStreamCore() { require('@riftydev/io/streams/node') }, 
         "import { Transform } from '@riftydev/io';\nglobalThis.x = class extends Transform {};",
       ),
     ).toBe('read at load: Transform');
+  });
+});
+
+describe('io’s primordials in the isolate', () => {
+  const FILE = join(PACKAGES, 'io/src/primordials/generated/primordials.js');
+  /** `expression` of the bundle's realm after the bundle loaded, in isolated-vm. */
+  async function inIsolate(expression: string): Promise<unknown> {
+    const text = await guestBuild([
+      entryWith(`import { primordials as probed } from '@riftydev/io';
+import nodePrimordials from '${FILE}';
+globalThis.__probe = () => JSON.stringify(${expression});`),
+      nodeStreamCore,
+    ]);
+    const ivm = createRequire(join(PACKAGES, 'isolate-host/package.json')).resolve('isolated-vm');
+    const child = `const ivm = require(${JSON.stringify(ivm)});
+const isolate = new ivm.Isolate({ memoryLimit: 256 });
+const context = isolate.createContextSync();
+context.evalClosureSync('globalThis.__riftyIsolateHost = { timeOrigin: 0, now: () => 0, random: (n) => new Uint8Array(n), write() {}, timerStart() {}, timerClear() {} }');
+isolate.compileScriptSync(require('node:fs').readFileSync(0, 'utf8')).runSync(context);
+process.stdout.write(context.evalSync('__probe()'));`;
+    return JSON.parse(
+      execFileSync(process.execPath, ['--no-node-snapshot', '-e', child], {
+        input: withStreamCore(text),
+        encoding: 'utf8',
+        maxBuffer: 1 << 28,
+      }),
+    );
+  }
+  // No `ErrorPrepareStackTrace`: the realm's hook (ADR-0581) is installed in `setUp()`, after io built
+  // the object; so the keys are Node's own, not the one more the in-process realms have.
+  it('have the keys of a fresh run of Node’s file there, and Node’s own', async () => {
+    const [built, fresh, slot, frozen] = (await inIsolate(
+      `(() => {
+        const keys = (o) => Reflect.ownKeys(o).map(String);
+        const again = {};
+        nodePrimordials(undefined, again);
+        return [keys(probed), keys(again), 'prepareStackTrace' in Error, Object.isFrozen(probed)];
+      })()`,
+    )) as [string[], string[], boolean, boolean];
+    const node = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          '--no-node-snapshot',
+          '--expose-internals',
+          '-e',
+          "const { primordials } = require('internal/test/binding'); process.stdout.write(JSON.stringify(Reflect.ownKeys(primordials).map(String)))",
+        ],
+        { encoding: 'utf8' },
+      ),
+    ) as string[];
+    expect({
+      built: built.length,
+      fresh: fresh.filter((k) => !built.includes(k)),
+      extra: built.filter((k) => !node.includes(k)),
+      lacking: node.filter((k) => !built.includes(k)),
+      slot,
+      frozen,
+    }).toEqual({ built: 813, fresh: [], extra: [], lacking: [], slot: false, frozen: true });
   });
 });
