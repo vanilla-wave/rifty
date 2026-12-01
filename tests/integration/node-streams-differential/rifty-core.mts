@@ -152,7 +152,11 @@ const onFatal = (outcome: { kind: string; signal?: { exitCode: number }; error?:
 nodeProcess.on('uncaughtException', (error) =>
   life.isRiftyProcessExit(error)
     ? finish(error.exitCode)
-    : onFatal(life.dispatchUncaughtException(error, 'uncaughtException', riftyProcess)),
+    : // A tick's throw rifty dispatched itself comes here once more, marked: as in the hosts' trap
+      // (`handleRealmUncaughtError`), no second dispatch.
+      life.takeUndispatchedRethrow(error)
+      ? onFatal({ kind: 'unhandled', error })
+      : onFatal(life.dispatchUncaughtException(error, 'uncaughtException', riftyProcess)),
 );
 nodeProcess.on('unhandledRejection', (reason, promise) =>
   life.isRiftyProcessExit(reason)

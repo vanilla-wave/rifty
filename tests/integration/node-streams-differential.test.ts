@@ -66,11 +66,6 @@ const NOT_RUN: Readonly<Record<string, string>> = {
   'g-worker-stdio': CONSUMER_PROGRAM,
   'stream/pipe-process-stdio-exit.case.ts':
     'node-cli-eval case: process exit through the CLI, not the core',
-  // Declared, not pinned (a pin is rifty's value): owner runtime-js/post-guest-paths-use-replaceable-intrinsics.
-  'p1-intrinsics-replaced: Map.prototype.delete throws':
-    "timers.ts clearImmediate deletes from a live Map, reached by the process end of fs-io-turn.ts: this harness's run ends through its own failure path (exit 7, Node's uncaughtException listener throwing inside rifty's lifecycle, no exit handler), not a host's; a real host is not measured",
-  'p1-intrinsics-replaced: Set.prototype.delete throws':
-    "fs's in-flight set deletes live (fs-io-turn.ts), also at the process end: this harness's run then ends through its own failure path (exit 7, Node's uncaughtException listener throwing inside rifty's lifecycle, no exit handler), not a host's; a real host is not measured",
 };
 /**
  * Owners of the rows where rifty's bindings differ from Node's today (each a backlog item; the
@@ -155,14 +150,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced then called',
-    ),
-  },
-  // fs's in-flight set: its realm slot is made on the first async fs call, a live `defineProperty`.
-  'p1-intrinsics-replaced: Object statics throw': {
-    'Object statics throw': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced defineProperty called',
     ),
   },
   'm10-abort-order-leak': {
@@ -264,6 +251,16 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     exit: pin(LIVE, '0', '1'),
     stderr: pin(LIVE, '', 'Error: replaced get called\n'),
     stdout: pin(LIVE, 'Map.prototype.get throws => A.B.C. 12 hello intrinsics finished:ok\n', ''),
+  },
+  // The same turn's live `Map.prototype.delete`.
+  'p1-intrinsics-replaced: Map.prototype.delete throws': {
+    exit: pin(LIVE, '0', '1'),
+    stderr: pin(LIVE, '', 'Error: replaced delete called\n'),
+    stdout: pin(
+      LIVE,
+      'Map.prototype.delete throws => A.B.C. 12 hello intrinsics finished:ok\n',
+      '',
+    ),
   },
   'p1-intrinsics-replaced: Map.prototype.set throws': {
     'Map.prototype.set throws': pin(

@@ -45,8 +45,7 @@ review of PR #471 round 1):
   Throwing replacements where live Node completes; where Node's own code reads it live too (`push`,
   `shift`, `unshift`, `splice`, `filter`, `forEach`, `@@iterator`, `call`, `bind`), a marking one that
   delegates and names each caller in the core or in a rifty module (review round 2). The bindings
-  capture; the rifty modules behind them do not: 20 rows differ (`Set.prototype.delete` and
-  `Map.prototype.delete` are declared in `NOT_RUN`, the harness's own failure path, not pinned), owner
+  capture; the rifty modules behind them do not: 20 rows differ, owner
   `runtime-js/post-guest-paths-use-replaceable-intrinsics` (each read site listed there; one a silently
   lost run: `queueMicrotask` no-op → exit 0, no output); the uncaught report of `shift`/`splice`
   (throwing rows kept for it; owner `runtime-js/browser-host-realm-uncaught-fatal-report`); `bind`
