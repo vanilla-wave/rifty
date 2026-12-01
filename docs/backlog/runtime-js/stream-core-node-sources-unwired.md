@@ -130,6 +130,10 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    (constructors included: `Function`, `WeakMap`, `Blob`, …); brand inputs derived from the type
    (every TypedArray kind, `DataView`, both buffers, `Blob`/`File`, the web streams; each real, a
    subclass, another realm's, `Object.create(prototype)`, a forged tag, a Proxy: 121 samples);
+   The same probe runs over the bindings out of a bundle whose other module declares each of their
+   top-level names (`--collide`): `name`/`length` of the hand-written ones stay Node's (RED for a top-level
+   `function isUint8Array`: `isUint8Array2`, the author of 8c-i, 2026-12-01). Their text is not Node's
+   (a bundler prints it): declared.
    Two real `NodeProcess` objects in one realm, a core over each: its calls reach its own process with
    the receiver its call site gives. Declared: `internalBinding('types')`'s brand tests; the `AbortError`
    of `events.once` and of `addAbortSignal` are two classes (Node: one `internal/errors`; owner

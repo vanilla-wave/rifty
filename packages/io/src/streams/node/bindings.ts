@@ -159,10 +159,6 @@ function rifty(id: string): Mod {
   if (m === null) throw new ErrorCtor(`node-streams: node:${id} is not registered in this realm`);
   return m;
 }
-/** Named, as Node's `internal/util/types` one (`stream._isUint8Array`). */
-function isUint8Array(value: unknown): boolean {
-  return TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array';
-}
 /** `require(id)` of an id outside the generated set (the generator's `EXPECTED.bindings`). */
 const MODULES = {
   __proto__: null,
@@ -217,7 +213,9 @@ const MODULES = {
         branded(sharedArrayBufferByteLength, args[0]),
     ),
     isArrayBufferView: ArrayBufferIsView,
-    isUint8Array,
+    // `stream._isUint8Array`. Named by its key: a bundler renames a top-level function on a collision.
+    isUint8Array: (value: unknown) =>
+      TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array',
   }),
   // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
   'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),

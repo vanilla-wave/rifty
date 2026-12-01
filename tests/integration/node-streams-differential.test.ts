@@ -649,20 +649,28 @@ describe('stream core 8a differential: Node v24.16.0 core on Node bindings = on 
     expect(coverageProblems()).toEqual([]);
   });
 
-  it("every binding behaves as Node's own on the same inputs (bindings-vs-node.mts)", () => {
-    const r = spawnSync(
-      process.execPath,
-      [
-        '--expose-internals',
-        '--import',
-        join(repo, 'node_modules/tsx/dist/loader.mjs'),
-        join(here, 'node-streams-differential/bindings-vs-node.mts'),
-      ],
-      { encoding: 'utf8' },
-    );
-    expect(r.status, r.stderr).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual([]);
-  }, 60_000);
+  it.each([
+    ["every binding behaves as Node's own on the same inputs (bindings-vs-node.mts)", []],
+    ['the same out of a bundle that renames their top-level names (--collide)', ['--collide']],
+  ])(
+    '%s',
+    (_, args) => {
+      const r = spawnSync(
+        process.execPath,
+        [
+          '--expose-internals',
+          '--import',
+          join(repo, 'node_modules/tsx/dist/loader.mjs'),
+          join(here, 'node-streams-differential/bindings-vs-node.mts'),
+          ...args,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(r.status, r.stderr).toBe(0);
+      expect(JSON.parse(r.stdout)).toEqual([]);
+    },
+    60_000,
+  );
 
   // `it.concurrent` runs fifteen processes at once (five items): only where the cores carry them. On a
   // four-core CI runner they nearly doubled the time of `installer.contract.test.ts` beside them, past its

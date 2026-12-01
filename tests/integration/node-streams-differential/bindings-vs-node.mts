@@ -7,9 +7,13 @@
 // guest replaced every global Node's primordials and the bindings capture (each read through a
 // getter that marks it, the value a delegating marker), its statics, prototype and iterator
 // prototypes; the marks compare too. Prints the differences as JSON.
-// usage: node --expose-internals --import tsx bindings-vs-node.mts [--list | --mutant ID]
+// usage: node --expose-internals --import tsx bindings-vs-node.mts [--list | --mutant ID | --collide]
 //   (mutate-bindings.mts: --list prints the mutants this table yields, --mutant runs on one)
+//   --collide: the bindings out of a bundle whose first module declares each of their top-level names,
+//   so the bundler renames every one of them: a binding named by a declaration loses Node's name
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { types } from 'node:util';
@@ -58,9 +62,68 @@ const HOST_INSTALLED = [
 const installed = HOST_INSTALLED.map((n) => [n, getOwnPropertyDescriptor(globalThis, n)] as const);
 for (const [n] of installed) deleteProperty(globalThis, n);
 const bindingsAt = process.argv.indexOf('--bindings');
-const real = await (bindingsAt < 0
-  ? load('packages/io/src/streams/node/bindings.ts')
-  : import(pathToFileURL(process.argv[bindingsAt + 1] as string).href));
+const collide = process.argv.includes('--collide');
+/** See `--collide`; io's other modules stay outside the bundle, the realm's own. */
+async function collidingBundle(): Promise<string> {
+  const requireHere = createRequire(import.meta.url);
+  const esbuild = requireHere('esbuild') as typeof import('esbuild');
+  const acorn = createRequire(join(repo, 'packages/runtime-js/package.json'))('acorn') as {
+    parse(text: string, o: object): { body: { type: string; [k: string]: unknown }[] };
+  };
+  const source = join(repo, 'packages/io/src/streams/node/bindings.ts');
+  const { code } = await esbuild.transform(readFileSync(source, 'utf8'), { loader: 'ts' });
+  const names: string[] = [];
+  const declare = (p: { type: string; [k: string]: unknown }): void => {
+    if (p.type === 'Identifier') names.push(p.name as string);
+    if (p.type === 'ObjectPattern')
+      for (const q of p.properties as { value: typeof p }[]) declare(q.value);
+  };
+  for (const st of acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module' }).body) {
+    const d = (st.declaration ?? st) as typeof st;
+    if (d.type === 'FunctionDeclaration' || d.type === 'ClassDeclaration')
+      declare(d.id as typeof st);
+    if (d.type === 'VariableDeclaration')
+      for (const v of d.declarations as { id: typeof st }[]) declare(v.id);
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'node-streams-collide-'));
+  const first = join(dir, 'first.mjs');
+  writeFileSync(
+    first,
+    `${names.map((n) => `function ${n}() {}`).join('\n')}\nexport const kept = [${names.join()}];\n`,
+  );
+  const out = join(dir, 'bundle.mjs');
+  const built = await esbuild.build({
+    stdin: {
+      contents: `export { kept } from ${JSON.stringify(first)};\nexport * from ${JSON.stringify(source)};`,
+      resolveDir: dir,
+    },
+    bundle: true,
+    format: 'esm',
+    target: 'es2022',
+    write: false,
+    plugins: [
+      {
+        name: 'io-outside',
+        setup: (b) =>
+          b.onResolve({ filter: /^\.\.\/\.\.\// }, ({ path, resolveDir }) => ({
+            path: pathToFileURL(join(resolveDir, path)).href,
+            external: true,
+          })),
+      },
+    ],
+  });
+  const text = (built.outputFiles[0] as { text: string }).text;
+  const unrenamed = names.filter((n) => !new RegExp(`\\b${n}\\d+\\b`).test(text));
+  if (names.length < 30 || unrenamed.length > 0)
+    throw new Error(`--collide: ${names.length} names, not renamed: ${unrenamed.join()}`);
+  writeFileSync(out, text);
+  return out;
+}
+const real = await (collide
+  ? import(pathToFileURL(await collidingBundle()).href)
+  : bindingsAt < 0
+    ? load('packages/io/src/streams/node/bindings.ts')
+    : import(pathToFileURL(process.argv[bindingsAt + 1] as string).href));
 for (const [n, d] of installed) if (d) defineProperty(globalThis, n, d);
 /** The message `coreBindings()` throws while `name` is absent from the realm (N6, review round 5). */
 const withoutGlobal = (name: string): string => {
