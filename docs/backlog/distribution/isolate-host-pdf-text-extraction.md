@@ -62,7 +62,7 @@ fake worker `isolate-host.esm`, chain ends (`out/chain-pdfparse2.txt`). No trace
 | missing in the guest | needed by | backlog owner |
 |---|---|---|
 | ES modules; `URL`/`URLSearchParams` | pdfjs-dist 6.5.438, unpdf, pdf.js-extract, mupdf; pdf-parse 2, pdfjs-dist 3 | `epics/isolate-guest-modern-code` (draft goal, start is the user's) |
-| `AbortController`/`EventTarget` | pdfjs-dist 6.5.438, unpdf fake worker | unit 7 of `epics/node-streams-as-in-node`: `distribution/isolate-stream-core-abort-controller` (PR #472, draft) |
+| `AbortController`/`EventTarget` | pdfjs-dist 6.5.438, unpdf fake worker | unit 7 of `epics/node-streams-as-in-node`, delivered (PRs #472, #494; ADR-0579) |
 | `structuredClone` | pdfjs-dist 6.5.438, unpdf `LoopbackPort` | no unit (out of scope in `epics/isolate-guest-web-api/map.md`) |
 | web streams (`ReadableStream`) | pdfjs-dist 3.11.174, 6.5.438, unpdf `getTextContent` | `distribution/isolate-guest-web-streams` (draft, outside both goals) |
 | async WebAssembly held until settled | @hyzyla/pdfium (mupdf behind ESM, not reached) | done, PR #485; error reports, PR #486 |

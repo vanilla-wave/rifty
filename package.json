@@ -87,6 +87,7 @@
     "check:publish-config-drift": "node tools/publishing/sync-publish-config.mjs --check",
     "check:compat-drift": "node tools/compat-matrix-generator/cli.js && git diff --exit-code -- docs/public/compat",
     "adr:new": "node tools/adr/new.mjs",
+    "changes:fold": "node tools/publishing/fold-changes.mjs",
     "backlog:check": "node tools/backlog/check.mjs",
     "refs:check": "node tools/refs/check.mjs",
     "docs:check": "pnpm backlog:check && pnpm refs:check",

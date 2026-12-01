@@ -29,9 +29,9 @@ Variants:
 - (D) Node's `AbortController`/`AbortSignal`/`EventTarget`/`Event`/`CustomEvent` as guest globals on
   the browser hosts too, as in the isolate; (Df) the same plus one bridge at rifty's own `fetch`.
 
-**No decision is recorded here; the choice is the user's.** The probe (route B product bindings)
-runs (A) as the measurement base. On browser hosts 8c stands on this unit (edge 8c ← AL in
-`results/ownership.txt`).
+**No variant is chosen; the choice is the user's** (the order is answered, 2026-12-01: §Candidates,
+«Answered in part»). The probe (route B product bindings) runs (A) as the measurement base. On browser
+hosts 8c-b stands on this unit (edge 8c ← AL in `results/ownership.txt`); 8c-i (the isolate) does not.
 
 ## Measured in Chromium (2026-11-29)
 
@@ -586,6 +586,10 @@ the core rows Node's, D and Df alone carry no hand-written listener bookkeeping.
 Open fork — owner: user, for browser hosts only (map §Open questions): the candidates above and what
 each row means for a program. The isolate globals question is answered (unit 7: Node's classes as
 isolate globals); it does not decide (D) on browser hosts.
+
+Answered in part — the user, 2026-12-01 (goal §Decisions holds the words): the core is wired in the
+isolate first; Workbench and SDK keep today's hand-written streams meanwhile; the choice between the
+patch family and Node's own classes is taken up after the isolate units. No variant is chosen.
 
 ## Rows on the browser hosts
 

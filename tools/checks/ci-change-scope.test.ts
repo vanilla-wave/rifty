@@ -43,6 +43,10 @@ describe('CI change scope', () => {
       'docs/landing/handoff/Rifty.dc.html',
       'README.md',
       'packages/runtime-js/CHANGELOG.md',
+      'packages/runtime-js/changes/vm-offsets.md',
+      'tools/shadow-registry/changes/vm-offsets.md',
+      'examples/vite-like-dev/changes/vm-offsets.md',
+      'changes/vm-offsets.md',
       'packages/vfs/LICENSE',
       'AGENTS.md',
       'CLAUDE.md',
@@ -57,12 +61,20 @@ describe('CI change scope', () => {
       'pnpm-lock.yaml',
       'packages/runtime-js/src/index.ts',
       'packages/runtime-js/src/content.md',
+      'packages/runtime-js/src/changes/notes.md',
+      'packages/runtime-js/changes/vm-offsets.ts',
+      'packages/runtime-js/changes/nested/x.md',
+      'changes/codex/foo.md',
+      'tests/changes/x.md',
       'tests/e2e/m0-boot.spec.ts',
     ]) {
       expect(isDocumentationOnlyPath(path), path).toBe(false);
     }
 
     expect(requiresHeavyCi(['docs/ROADMAP.md', 'packages/vfs/README.md'])).toBe(false);
+    expect(requiresHeavyCi(['docs/ROADMAP.md', 'packages/vfs/changes/x.md', 'changes/x.md'])).toBe(
+      false,
+    );
     expect(requiresHeavyCi(['docs/ROADMAP.md', 'packages/vfs/src/index.ts'])).toBe(true);
     expect(requiresHeavyCi([])).toBe(true);
   });
