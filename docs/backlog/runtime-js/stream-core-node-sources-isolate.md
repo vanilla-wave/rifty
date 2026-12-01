@@ -31,7 +31,7 @@ line wrong by measurement; a line that cannot hold is reported to the manager, n
   - `packages/isolate-guest/scripts/build-guest.mjs` is a bare esbuild call — no alias, plugin or
     define; `packages/io/src/index.ts` imports `./streams/index.ts` for every host;
   - `packages/runtime-js/src/builtins/zlib.ts` evaluates `class Gzip extends Transform` at load
-    (through `builtins/index.ts`), while #471 creates its core lazily (`nodeStreamModule()`), from host
+    (through `builtins/index.ts`), while #471's core is created by the host (`createNodeStreamCore(b.internalBinding, b.bind, process)`, `b = coreBindings()`), from host
     bindings captured after `setUp()` and before guest code: the class is not there when `Gzip` needs it;
   - `stream/promises` is registered from `streamModule` in `builtins/index.ts`: a second wired point;
   - `check:arch`'s rule for `io/src/streams/node/` names «unit 8c» as what removes it.
@@ -56,6 +56,25 @@ To compile into acceptance:
 - the plain-stream rows of `m1`–`m3`, `m6`–`m8` and the hook matrix equal Node in the isolate: rows
   this unit brings there, but their fs-stream rows (9r/9w's, as `streams-scenario.ts` owns them) and
   the rows pinned to `runtime-js/next-tick-order-as-node`;
+- from 8a (PR #471, moved here 2026-12-01), the core's creation in the isolate guest: the bindings
+  capture JS intrinsics and io's primordials at module evaluation; at core creation the host-provided
+  globals (`HOST_GLOBALS`: `Blob`, `AbortController`/`AbortSignal`, web streams, `TextEncoder`,
+  `queueMicrotask`, …) and the rifty members re-bound as Node internals (`util.inspect`/`format`/
+  `debuglog`, the `util/types` brands, `Buffer[Symbol.species]`). The guest installs Node's `Blob`/`File`/
+  `EventTarget`/`AbortController`/`AbortSignal` in `setUp()` (`isolate-guest/src/guest/entry.ts:441`, `installBlobGlobals` `:474`), after the bundle's module code: so the core is created after `setUp()` and before guest
+  code (review round 4 of PR #471 measured the wrong order, host capture at load: `Readable.from([1]).map(x => x).toArray()` →
+  `Cannot read properties of undefined (reading 'any')`, `globalThis.Blob` `undefined` in the capture);
+  a guest's `util.inspect = …`/`globalThis.Blob = …` before its first `require('stream')` reaches nothing.
+  `coreBindings()` throws by name for a host global or rifty member the realm lacks then
+  (`node-streams: this realm has no AbortController when the core is created`) and captures nothing from
+  that call; the primordials are the generated file's own import, no parameter;
+- the primordials' key set in the isolate realm: compared with a fresh run of Node's file there (in
+  Node the built object has one key Node's own lacks, `ErrorPrepareStackTrace`; in the isolate the slot is
+  set in `setUp()`, after io built its object, so no extra key: Node's 813, PR #516); 8a's comparison with Node's own object is in-process only;
+- an uncaught core `ERR_*` error's header in the isolate (8a binds the generated `internal/errors`'
+  `kIsNodeError` to `@riftydev/io/errors`, ADR-0581 §3): a function in the `Error.prepareStackTrace`
+  slot → Node's `Name [CODE]: message`; none → the declared `Name: message`. The in-process differential
+  cannot show it (Node's realm hook keys on Node's own symbol);
 - unit 7's leftovers (§Unit 7's measurement): `m7` 11/11, `m9`'s `pipeline`/`finished` options rows,
   `m10` rows 1, 2 and 3. Row 2 is not observable through the program as it is: it reads listeners
   through `process.getBuiltinModule('events')`, which the guest lacks

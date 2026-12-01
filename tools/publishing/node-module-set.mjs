@@ -351,15 +351,25 @@ function rootName(node) {
  * after a module's own text, in its scope (a module-local value onto its \`module\` record, never
  * onto its exports: \`require(id)\` keeps Node's shape). The factory's own parameters
  * are named apart from the wrapper's, so a bundler never renames an identifier in Node's text.
+ * `primordialsFrom`: the module that exports `primordials`, imported by the output itself — a factory
+ * without it takes them as its first parameter. `head`: more lines before the factory;
+ * `guard`: lines it starts with.
  */
-export function loaderSource(label, factory, { modules, found, primordials }, epilogues = {}) {
-  return `export const PRIMORDIALS = ${JSON.stringify(primordials)};
+export function loaderSource(
+  label,
+  factory,
+  { modules, found, primordials },
+  epilogues = {},
+  { primordialsFrom, head = '', guard = '' } = {},
+) {
+  const own = primordialsFrom !== undefined;
+  return `${own ? `import { primordials as setPrimordials } from '${primordialsFrom}';\n` : ''}export const PRIMORDIALS = ${JSON.stringify(primordials)};
 export const BINDINGS = ${JSON.stringify(Object.keys(found.bindings))};
 export const INTERNAL_BINDINGS = ${JSON.stringify(found.internalBindings)};
-export default function ${factory}(setPrimordials, setInternalBinding, bind, setProcess) {
+${head}export default function ${factory}(${own ? '' : 'setPrimordials, '}setInternalBinding, bind, setProcess) {
   for (let i = 0; i < PRIMORDIALS.length; i++)
     if (setPrimordials[PRIMORDIALS[i]] === undefined) throw new TypeError('${label}: no primordial ' + PRIMORDIALS[i]);
-  const defs = {
+${guard}  const defs = {
     __proto__: null,
 ${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, require, module, process, internalBinding, primordials) {\n${text}${epilogues[id] === undefined ? '' : `\n${epilogues[id]}`}\n}`).join(',\n')}
   };

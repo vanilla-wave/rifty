@@ -1,5 +1,8 @@
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+
+const { nodeStreamCoreLiteralImporters } = createRequire(import.meta.url)('./arch-rules.cjs');
 
 const DEPCRUISE = fileURLToPath(
   new URL('../../node_modules/dependency-cruiser/bin/dependency-cruise.mjs', import.meta.url),
@@ -33,7 +36,11 @@ function cruise(config) {
 
 const runtime = cruise(CONFIGS[0]);
 const policy = cruise(CONFIGS[1]);
-const violations = [...runtime.summary.violations, ...policy.summary.violations];
+const violations = [
+  ...runtime.summary.violations,
+  ...policy.summary.violations,
+  ...nodeStreamCoreLiteralImporters(args),
+];
 const result = {
   ...policy,
   summary: {

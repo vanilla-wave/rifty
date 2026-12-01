@@ -199,6 +199,7 @@ const STAGES = {
     'check:url-legacy-drift',
     'check:node-encoding-drift',
     'check:node-blob-drift',
+    'check:node-streams-drift',
     'check:node-events-drift',
     'check:node-primordials-drift',
     'check:primordials-only',

@@ -124,6 +124,7 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    That is 28 modules: 23 whole files and 5 cut down.
 
    Minify keeps identifiers: renaming changes V8's own `TypeError` text (parity `from-web-options`).
+   (8a: no minifier in the generator at all, §2 note 2026-11-26.)
    The Workbench consumer build renames, and that was measured: renamed, 1 of 105 parity cases run
    changes, `from-web-options` (5 more skipped on both builds; `results/route-b-minify.txt`). Map 8c
    keeps identifiers there or declares the row, with one guard row on the consumer bundle. The generator needs `acorn` as a dev dependency.
@@ -136,7 +137,8 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    - `internal/errors`: the 26 codes the files use, `AbortError`, `aggregateTwoErrors`; Node's `E()`
      texts;
    - `internal/validators` (10 functions);
-   - `internal/util` (`deprecate`, `kEmptyObject`, `once`, `constructSharedArrayBuffer`);
+   - `internal/util` (as generated, 8a: `deprecate`, `isWindows`, `kEmptyObject`, `normalizeEncoding`,
+     `once`, `promisify`, `setOwnProperty`);
    - `internal/util/types`, `debuglog`, `assert`;
    - `internal/buffer.FastBuffer`, which is rifty's `Buffer`;
    - `internal/event_target` symbols;
@@ -171,6 +173,64 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    rifty modules (`events`, `buffer`, `string_decoder`, `timers`, `async_hooks`, `fs`) are reached
    through the builtin registry's lazy lookup, as `io` streams do today (`readBuiltinUncached`). No
    new layer edge; `check:arch` unchanged.
+
+   2026-11-26 (8a, PR #471): primordials and the host globals are captured when the bindings module
+   evaluates, each primordial built as `per_context/primordials.js` builds it; a rifty module not
+   registered throws by name (no fallback); the zlib constants are a data module in io. `check:arch`
+   gains `node-stream-core-has-no-production-importer` for 8a's window; 8c removes it. `acorn` is runtime-js's
+   own dependency (8.16.0, pinned by the generator), not a root one: a root `node_modules/acorn`
+   changed the playground bundle (measured). The generated module is committed unminified: esbuild's
+   `minifySyntax` dropped 9 of Node's function names and renamed a class (review of PR #471); the
+   test holds every function reachable from the exports to Node's `name`/`length`.
+
+   2026-11-29 (8a, PR #471 review round 3): `primordials` are Node's own: `lib/internal/per_context/
+   primordials.js` vendored (sha256-pinned), generated unedited in its per-context wrapper and run
+   when the bindings module evaluates (the same moment: before guest code). Hand-built primordials
+   kept producing plausible-but-wrong mutants no probe set closes (3 review rounds). Measured,
+   unedited: Node main realm and `vm`, an `isolated-vm` isolate, Chromium 148 and 108 page + worker
+   all build it; the core's 79 are present everywhere but Chromium 108's `PromiseWithResolvers`,
+   `SymbolAsyncDispose`, `SymbolDispose` (as before: the floor is 8c's). Cost: 21 700 B raw / 5 141 B
+   gzip (unminified), ~1–2 ms per realm build (isolate: 1.8 ms per fresh context against a 29 ms warm
+   `runCode('1')`). The rifty-own bindings (`internalBinding` members, `processBinding`, bound
+   `require` ids) stay hand-written, probed and mutated. The core's modules receive the very object
+   the file built (`bindings-vs-node.mts`). Comparing it with Node's own: run Node with
+   `--no-node-snapshot` (its snapshot-built object lacks 9 keys: `PromiseTry`, `ErrorIsError`,
+   `RegExpEscape`, `MathF16round`, `AtomicsPause`, the Float16 `DataView` pair,
+   `ErrorStackTraceLimit`, `ErrorPrepareStackTrace`); a rebuild has one key Node's lacks,
+   `ErrorPrepareStackTrace` (Node runs the file before its bootstrap sets it; every rifty realm sets the
+   slot before guest code since PR #487, ADR-0581, so the key exists on every host). Chromium 108's three
+   absent keys stay 8c's floor row; `SymbolDispose`/`SymbolAsyncDispose` there follow PR #482's rule
+   (Node v20's `Symbol.for('nodejs.dispose')`), no second rule here. When the shared primordials of
+   `toolchain-build/node-source-generators-one-pipeline` land, 8a imports them and drops its copy.
+
+   2026-11-29 (8a, review round 4): one core per active process. The core's `process` is the active
+   rifty `NodeProcess` itself (ADR-0458: resolved uncached through the registry at each
+   `nodeStreamModule` read; the cores kept in a `SafeWeakMap` keyed by that object), as in Node, where
+   each process has its own core: member call sites (`process.nextTick(…)`) get the process as their
+   receiver, unbound ones (deprecate's `emitWarning(…)`) none, a throw propagates; no forwarding layer
+   is left to differ. A same-realm child gets its own core while it is active (cost: one core
+   evaluation per such child, 8c measures it). Two capture moments: JS intrinsics and Node's
+   primordials at module evaluation; host-provided globals (`HOST_GLOBALS`) and the rifty members
+   re-bound as Node internals at the first core creation (after a host's install, before guest code).
+
+   2026-12-01 (8a, after #482 merged): the swap. The bindings take io's one primordials object
+   (`packages/io/src/primordials/node-primordials.ts`, ADR-0580); the vendored copy, its generator
+   emission and `generated/primordials.js` are gone, and `internal/errors`' `kIsNodeError` is the
+   realm's (`rifty-io/errors` → `@riftydev/io/errors`, ADR-0581). `check:primordials-only` covers the
+   bindings. `events` being Node's text (ADR-0580), the rows the core's emitter owned equal Node.
+
+   2026-12-01 (8a, review round 5) corrects the note of 2026-11-29. 8a ships no registry of cores and
+   does not look up the active process: `createNodeStreamCore(internalBinding, bind, process)` over
+   `coreBindings()`, called by the host once per process it creates (the isolate: one process, 8c-i). «Over
+   the active rifty `NodeProcess`, a same-realm child gets its own core» was false: a same-realm `node`
+   child of `child_process-exec.ts` makes a plain object with no `nextTick`/`emitWarning`/`platform` the
+   active process, so a core over it threw at some call sites and was silent at others, and a cached
+   registry read kept it for the parent; the factory now refuses by name a process without a member the
+   core reads (`PROCESS_MEMBERS`). Which process a same-realm child's core gets, and what caches it, is 8c-b's
+   (`runtime-js/stream-core-node-sources`). The primordials are no parameter: the generated file imports
+   io's one object (a frozen clone with one function swapped passed the whole differential). The
+   loader is the shared `loaderSource` (Node's `compileForInternalLoader`: a throwing module is
+   evaluated again). A host global or rifty member the realm lacks makes `coreBindings()` throw by name.
 3. `fs.ReadStream`/`fs.WriteStream` read and write through fds on every host. This replaces
    ADR-0020's «`createReadStream` rebuilds on `Vfs.openReadable`». The condition: positional fd I/O
    by range (map 4b/4c).

@@ -5,10 +5,39 @@ title: Runtime lifecycle work after guest code uses guest-replaceable intrinsics
 created: 2026-11-18
 why: The drain, keepalive and exit paths call `Map.prototype.get`, `Function.prototype.bind`, `Promise.prototype.constructor` and `process.emit` through the live globals, so guest code can change or hang its own run's outcome.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts]
+code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, packages/runtime-js/src/builtins/fs.ts, packages/vfs/src/path.ts, packages/runtime-js/src/builtins/fs-path.ts, packages/runtime-js/src/builtins/os.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/process-lifecycle-events.ts]
 ---
 
 ## Context
+
+**A silently lost run** (PR #471 review round 2, S3; 2026-11-29, Node v24.16.0, in-process, the
+stream-core differential's `p1`): `globalThis.queueMicrotask = () => {}` after load → rifty's
+`process.nextTick` schedules its drain with the live global (`builtins/process.ts`
+`ensureDrainScheduled`), so no tick ever runs: the program ends with exit 0 and no output; Node
+completes (its tick queue reads no global). A throwing replacement makes every `nextTick` throw
+(`pipeline` throws synchronously).
+
+Read sites behind the stream core's bindings (same run; each row a guest replacement after load,
+then a pipeline, `Readable.map/reduce`, an `fs.ReadStream` and `finished`; live Node and the core on
+Node's bindings complete every one; pinned in `tests/integration/node-streams-differential.test.ts`):
+(`node:events` is Node's own text since PR #482: its live reads are Node's, in every column)
+- `Array.prototype.push`: `process.nextTick` (`process.ts`); `Array.prototype[Symbol.iterator]`:
+  `fs.ts` `open`/`read`, `vfs` `normalizePath`/`MemoryBackend.resolveStrict`,
+  `process-lifecycle-events.ts` `runNodeCallback` (marking replacements);
+- `Function.prototype.call`: the hosts' `Promise.prototype.then` patch (`process.ts`
+  `patchPromiseForNextTick`, `origThen.call`);
+- `TextEncoder.prototype.encode`: io `Buffer.from(string)` (`buffer-codec.ts` `encode`), from the
+  core's `Writable.write` string path; `%TypedArray%.prototype.set`: `Buffer.from` (`buffer.ts`);
+  `%TypedArray%.prototype.subarray`: `Buffer#toString` (`buffer-prototype.ts`);
+- `Map.prototype.get`: `timers.ts` `runImmediateTurn` (`immediates.get`), an uncaught throw in an
+  immediate: exit 1, the row lost;
+- `Map.prototype.delete`: the same turn (`immediates.delete`), exit 1, the row lost; also
+  `clearImmediate`. `Set.prototype.delete` is equal (fs's in-flight set captures it). Both measured
+  2026-12-01 on main `8a80fcb67`; before #486 the in-process run of either ended with exit 7;
+- `Math.min`: the vfs range read (`vfs/src/fs-sync.ts` `sliceReadRange`).
+Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill`,
+`JSON.stringify`, `Array.isArray`, `ArrayBuffer.isView`, `Symbol.for`,
+`String.prototype.toLowerCase/indexOf/charCodeAt`, `RegExp.prototype.exec`, `Object.assign/entries`.
 
 PR #486 round 5 (2026-11-30): on the isolate host the exit signal, the exit code's coercion, the pool join, the lifecycle
 slot and `nextTick` read captured primordials; a fatal's status is Node's under every replacement measured
@@ -135,6 +164,28 @@ decodeReply: unknown frame discriminator 0x5`, `offset is out of bounds`, `guest
 no-COI SDK — the run passes but OPFS write-through fails afterwards (`SandboxPersistenceError: OPFS
 persistence failed (7 unhealed): … guest Uint8Array called; … guest DataView called`). Node writes the
 bytes. Compat: `fs.md` row on write data.
+
+Modules Node's stream core binds to (PR #471, stream core 8a differential, 2026-11-26; the core
+and its bindings capture theirs at load and equal Node on the other rows): a guest replaces an
+intrinsic after load, then runs a pipeline, `Readable.map/reduce`, an `fs.ReadStream` and
+`finished` (`tests/integration/node-streams-differential/programs/p1-intrinsics-replaced.cjs`,
+in-process vs the same core on Node's bindings, Node v24.16.0):
+- `Array.prototype.slice` throwing: `fs.open` cuts its callback off the arguments with a live
+  `slice` (`builtins/fs.ts` `open`), so `fs.ReadStream` cannot open; Node reads the file.
+- `Promise.prototype.then` throwing: `fs.open`'s callback is delivered through a live `then`
+  (`builtins/fs-callback.ts` `deliver`), so `fs.ReadStream` cannot open (`threw replaced then
+  called`); Node reads the file. `globalThis.Promise` replaced is equal since PR #468 (the I/O turn
+  captures `Promise`).
+- fs's I/O turn (PR #468): equal since PR #486 (its in-flight set's realm slot is made with Node's
+  `ObjectDefineProperty`; measured 2026-12-01 on main `8a80fcb67`: `Object` statics throwing, Node's
+  row). `Function.prototype.bind` throwing: the keepalive's first creation (below, PR #472).
+- `String.prototype.slice/includes/startsWith/endsWith/split` throwing: the vfs path layer
+  (`vfs/src/path.ts` `normalizePath`/`isAbsolute`, `builtins/fs-path.ts` `pathToString`/`resolvePath`)
+  reads them live, so `fs.createReadStream` throws where Node reads; `Number.isInteger` likewise in
+  `fs.ts` `parseOpenFlags`.
+- io's builtin registry reads no live intrinsic since PR #482 (`check:primordials-only`);
+  `Map.prototype.set` throwing: `timers.ts` `setImmediate` reads it live (fs's I/O turn's first
+  call rejects, `threw replaced set called`); Node completes.
 
 Global `Promise` (2026-11-29, `runtime-js/next-tick-order-as-node` probes, main `41e7d5af3`):
 `const P = Promise; globalThis.Promise = function Fake() { throw new Error('fake') }; process.nextTick(…); P.resolve().then(…); (async () => { await null; … })()`

@@ -33,12 +33,41 @@ Acceptance:
 - plain-stream rows of `m1`–`m3`, `m6`–`m8` and the hook matrix = Node in the isolate and Chromium;
 - parity `cases/stream` 66/66 and each absorbed draft's repro (map §Absorption, 21 drafts);
 - `check:es-floor` lists extended with `AbortSignal.any`, `Symbol.dispose`/`asyncDispose` and
-  `Promise.withResolvers`, and/or the Chromium 108 lane on those rows;
+  `Promise.withResolvers`, and/or the Chromium 108 lane on those rows (8a's primordials are Node's
+  file: on 108 `PromiseWithResolvers`, `SymbolAsyncDispose`, `SymbolDispose` are absent and creating
+  the core throws by name; the two symbols follow PR #482's rule, Node v20's
+  `Symbol.for('nodejs.dispose')`);
 - identifier renaming changes 1 of 105 parity cases run (5 more skipped on both builds:
   stdin/eval/esm kinds; `results/route-b-minify.txt`): `stream/from-web-options`, whose V8 `TypeError`
   text names Node's `signal` inside `abort_listener` (variant A). The Workbench consumer bundle renames,
   so 8c either keeps identifiers in the module there or declares the row; a guard row runs
   `from-web-options` on that bundle. AL's variant can change this.
+- the core is created after the host installed its globals and before guest code runs (PR #471 reviews
+  N10, round 4 S3), on the browser hosts: the bindings capture JS intrinsics and Node's primordials at
+  module evaluation and, at core creation, the host-provided globals (`HOST_GLOBALS`: `Blob`,
+  `AbortController`/`AbortSignal`, web streams, `TextEncoder`, `queueMicrotask`, …) and the rifty members
+  re-bound as Node internals. Kernel Workers (Workbench, SDK) have the browser's classes before module
+  code, and the pre-entry hook (`installNodeRuntime`) then replaces `fetch`, `global` and (COI)
+  `TextDecoder` — none captured. So creation goes after the pre-entry hook and before the guest entry
+  (the isolate guest's `setUp()`: `runtime-js/stream-core-node-sources-isolate`);
+- which core a same-realm `node` child gets, and what caches it (PR #471 review round 5, S1, at its
+  `8846056be`; 8a's registry, `nodeStreamModule` keyed by the active process, is gone with it).
+  `child_process-exec.ts`'s child process object (no `nextTick`, `emitWarning`, `platform`) is the active
+  bootstrap while it runs (`child_process.ts`, `setActiveNodeProcessBootstrap`): a core created over it
+  (at `8846056be`) threw where a call site reached a missing member (`Writable.end`) and was silent
+  elsewhere (`destroy(new Error('boom'))` emitted nothing); when the child read `stream` first, a cached
+  registry read (io's `loadBuiltin`) kept its core, and the parent's `Readable.from` failed
+  afterwards. Now creation over it throws by name (`node-streams: the process has no emitWarning`). Hosts switch the active process by `setActiveNodeProcessBootstrap`, not by
+  `registerBuiltin`, which also drops the cache: the test switches as they do. Node: one process, one core
+  per child;
+- a host's globals are captured once per realm, at the first `coreBindings()` (N10): a second core in the
+  realm does not capture again. A host that replaces one between two cores is this unit's to rule on;
+- the primordials' key set in the browser realms: compared with a fresh run of Node's file there (the
+  built object has one key Node's own lacks, `ErrorPrepareStackTrace`, ADR-0580/ADR-0581); on
+  Chromium 108 `PromiseWithResolvers` and `SymbolAsyncDispose` are absent;
+- an uncaught core `ERR_*` error's header on the browser hosts (8a binds the core's `kIsNodeError` to
+  `@riftydev/io/errors`, ADR-0581): `Name [CODE]: message` with a function in the
+  `Error.prepareStackTrace` slot, the declared `Name: message` without;
 
 - the bundle caps: if `pnpm test:client-bundles` crosses a cap, the PR recomputes it by
   `tools/checks/client-bundle-budget.mjs`'s rule (cleaned size × 1.5, rounded up to 1000 B), with the new

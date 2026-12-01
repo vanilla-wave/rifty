@@ -26,6 +26,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /** The files on the paths Node's events reaches; per file, the top-level names that capture intrinsics. */
 export const FILES = {
   'packages/io/src/events/bindings.ts': ['captureHost'],
+  'packages/io/src/streams/node/bindings.ts': ['captureHost', 'sharedArrayBufferByteLength'],
   'packages/io/src/builtin-registry.ts': [],
   'packages/runtime-js/src/builtins/process-bootstrap-identity.ts': [],
   'packages/runtime-js/src/builtins/process-public.ts': ['realm'],
