@@ -1,6 +1,7 @@
 /**
- * Printing a value that holds a long typed array costs its printed output on the isolate host:
- * no index key is listed. 16 and 64 MiB under the default 256 MiB: on V8 13.6 `Object.keys`,
+ * Printing a value that holds a long typed array on the isolate host: no index key is listed. What
+ * the memory rows hold is the memory of a listing, not the time of a walk (that is
+ * `packages/runtime-js/src/repl/inspect-typed-array-cost.test.ts`). 16 and 64 MiB under the default 256 MiB: on V8 13.6 `Object.keys`,
  * `for…in` and `Reflect.ownKeys` end the run by memory from 8 MiB, `Object.values` from 64 MiB.
  */
 import { describe, expect, it } from 'vitest';
@@ -58,6 +59,30 @@ describe('isolate: a value holding a long typed array', () => {
     const [line, length] = guest.stdout.split('\n');
     expect(line).toBe(`{ v: ${kind} { ${items}, ... ${Number(length) - 30} more keys } }`);
   });
+
+  it.each([
+    ['Array.from throws', "Array.from = () => { throw new Error('pf'); };"],
+    ['Array.from lies', "Array.from = () => ['0', '1'];"],
+    // Values print through the live `String` at any length, as before
+    // (`runtime-js/post-guest-paths-use-replaceable-intrinsics`); keys do not.
+    ['String lies', "globalThis.String = function () { return 'zz'; };", 'zz'],
+    ['every object iterable', 'Object.prototype[Symbol.iterator] = function* () { yield 7; };'],
+  ])(
+    'a guest’s replaced intrinsic (%s): the same line',
+    { timeout: 60_000 },
+    async (_, poison, value = '0') => {
+      const print = 'console.log(new Uint8Array(65537)); console.log(Buffer.alloc(65537));';
+      const plain = await runCode(print);
+      expect(plain.stdout).toMatch(
+        /^Uint8Array \{ 0: 0, .*, 29: 0, \.\.\. 65507 more keys \}\n<Buffer 00 /u,
+      );
+      expect(await runCode(`${poison} ${print}`)).toMatchObject({
+        stdout: plain.stdout.replace(/(?<=\d: )0/gu, value),
+        stderr: '',
+        exitCode: 0,
+      });
+    },
+  );
 
   it('a fatal error holding one: the run ends by the error', { timeout: 60_000 }, async () => {
     const guest = await runCode(

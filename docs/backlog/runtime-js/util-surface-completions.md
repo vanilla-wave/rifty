@@ -59,4 +59,5 @@ as a plain object (Node: `Uint8Array(3) [ 1, 2, 3 ]`).
 | `new Uint8Array(40)`, `foo = 1` | no `foo` (the 30-key cap) | `foo: 1` |
 | `new String('abc')` | `String { 0: 'a', 1: 'b', 2: 'c' }` | `[String: 'abc']` |
 
-Symbols cost nothing at any length (`runtime-js/inspect-long-typed-array-extra-keys`).
+Symbols cost nothing at any length (`runtime-js/inspect-long-typed-array-extra-keys`). `showHidden` is accepted and
+adds nothing on any Buffer or typed array, a long one included.

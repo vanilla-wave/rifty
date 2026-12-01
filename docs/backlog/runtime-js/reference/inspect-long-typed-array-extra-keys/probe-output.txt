@@ -1,0 +1,215 @@
+# 2026-12-01, linux-x64, 20 cores, load 3-7, no lock; isolate = isolated-vm 7.0.2, 256 MiB
+v24.16.0 N=65536
+Object.keys                           7.21 / 2.56 / 3.87            65537
+Object.getOwnPropertyNames            8.61 / 8.05 / 7.49            65537
+Reflect.ownKeys                       7.49 / 6.70 / 7.08            65538
+Object.getOwnPropertySymbols          0.06 / 0.00 / 0.00            1
+for-in                                2.95 / 2.81 / 2.86            65537
+for-in, break at the first key        2.60 / 2.46 / 2.57            0
+for-in over Object.create(t), break   7.28 / 12.47 / 6.17           0
+Object.entries                        6.10 / 5.69 / 5.07            65537
+Object.values (presence)              0.33 / 0.29 / 0.29            1
+spread                                11.20 / 11.59 / 11.41         true
+rest                                  12.17 / 11.55 / 12.49         true
+Object.assign([], t)                  11.56 / 12.33 / 12.77         3
+Object.assign(Uint8Array(0), t)       9.80 / 9.06 / 10.16           2
+Object.defineProperties               5.76 / 5.55 / 6.12            Property description must be an object: 0
+Object.getOwnPropertyDescriptors      12.82 / 13.01 / 13.87         true
+Proxy, no trap                        18.43 / 18.03 / 21.86         65537
+Proxy, ownKeys trap                   8.20 / 8.05 / 8.09            1
+JSON.stringify                        4.78 / 10.27 / 4.37           644259
+structuredClone                       0.13 / 0.01 / 0.01            false
+Object.seal                           0.06 / 0.01 / 0.00            Cannot seal array buffer views with elements
+v24.16.0 N=1048576
+Object.keys                           29.14 / 41.17 / 56.26         1048577
+Object.getOwnPropertyNames            214.79 / 167.71 / 161.10      1048577
+Reflect.ownKeys                       147.33 / 148.58 / 150.49      1048578
+Object.getOwnPropertySymbols          0.06 / 0.00 / 0.00            1
+for-in                                32.02 / 60.35 / 33.29         1048577
+for-in, break at the first key        63.51 / 23.86 / 58.58         0
+for-in over Object.create(t), break   242.35 / 148.99 / 150.42      0
+Object.entries                        207.25 / 147.94 / 177.95      1048577
+Object.values (presence)              5.20 / 5.01 / 4.80            1
+spread                                234.41 / 254.85 / 265.99      true
+rest                                  278.89 / 237.81 / 228.97      true
+Object.assign([], t)                  241.12 / 238.37 / 264.93      3
+Object.assign(Uint8Array(0), t)       188.27 / 190.95 / 188.62      2
+Object.defineProperties               142.27 / 153.14 / 142.67      Property description must be an object: 0
+Object.getOwnPropertyDescriptors      321.80 / 373.60 / 473.52      true
+Proxy, no trap                        371.05 / 438.29 / 405.63      1048577
+Proxy, ownKeys trap                   214.97 / 252.34 / 165.71      1
+JSON.stringify                        71.77 / 68.74 / 64.37         11471811
+structuredClone                       0.40 / 0.14 / 0.14            false
+Object.seal                           0.06 / 0.01 / 0.00            Cannot seal array buffer views with elements
+isolate N=65536
+Object.keys                           4.00 / 4.00 / 5.00            65537
+Object.getOwnPropertyNames            8.00 / 7.00 / 7.00            65537
+Reflect.ownKeys                       7.00 / 8.00 / 7.00            65538
+Object.getOwnPropertySymbols          0.00 / 0.00 / 0.00            1
+for-in                                3.00 / 3.00 / 8.00            65537
+for-in, break at the first key        2.00 / 3.00 / 3.00            0
+for-in over Object.create(t), break   8.00 / 7.00 / 10.00           0
+Object.entries                        12.00 / 13.00 / 11.00         65537
+Object.values (presence)              0.00 / 0.00 / 4.00            1
+spread                                12.00 / 11.00 / 14.00         true
+rest                                  11.00 / 11.00 / 12.00         true
+Object.assign([], t)                  15.00 / 12.00 / 12.00         3
+Object.assign(Uint8Array(0), t)       10.00 / 10.00 / 10.00         2
+Object.defineProperties               8.00 / 5.00 / 6.00            Property description must be an object: 0
+Object.getOwnPropertyDescriptors      25.00 / 19.00 / 23.00         true
+Proxy, no trap                        24.00 / 23.00 / 22.00         65537
+Proxy, ownKeys trap                   11.00 / 8.00 / 8.00           1
+JSON.stringify                        5.00 / 8.00 / 4.00            644259
+Object.seal                           0.00 / 0.00 / 0.00            Cannot seal array buffer views with elements
+isolate N=1048576
+Object.keys                           103.00 / 110.00 / 104.00      1048577
+Object.getOwnPropertyNames            289.00 / 284.00 / 300.00      1048577
+Reflect.ownKeys                       303.00 / 316.00 / 279.00      1048578
+Object.getOwnPropertySymbols          0.00 / 0.00 / 0.00            1
+for-in                                66.00 / 65.00 / 71.00         1048577
+for-in, break at the first key        53.00 / 49.00 / 52.00         0
+for-in over Object.create(t), break   292.00 / 287.00 / 297.00      0
+Object.entries                        338.00 / 267.00 / 279.00      1048577
+Object.values (presence)              6.00 / 6.00 / 5.00            1
+spread                                276.00 / 255.00 / 255.00      true
+rest                                  259.00 / 256.00 / 250.00      true
+Object.assign([], t)                  279.00 / 277.00 / 268.00      3
+Object.assign(Uint8Array(0), t)       246.00 / 223.00 / 251.00      2
+Object.defineProperties               190.00 / 186.00 / 192.00      Property description must be an object: 0
+Object.getOwnPropertyDescriptors      789.00 / 808.00 / 830.00      true
+Proxy, no trap                        1275.00 / 1199.00 / 1199.00   1048577
+Proxy, ownKeys trap                   365.00 / 368.00 / 346.00      1
+JSON.stringify                        124.00 / 112.00 / 109.00      11471811
+Object.seal                           0.00 / 0.00 / 0.00            Cannot seal array buffer views with elements
+isolate Object.keys 2^22: 769
+isolate Object.keys 2^23: Isolate was disposed during execution due to memory limit
+isolate Object.values 2^24: 92
+isolate Object.values 2^25: 304
+isolate Object.values 2^26: 639
+isolate Object.getOwnPropertySymbols 2^27: 0
+chromium 148.0.7778.96 N=65536
+Object.keys                           2.60 / 2.60 / 2.40            65537
+Object.getOwnPropertyNames            8.00 / 6.90 / 7.00            65537
+Reflect.ownKeys                       6.40 / 5.40 / 8.90            65538
+Object.getOwnPropertySymbols          0.00 / 0.00 / 0.00            1
+for-in                                3.00 / 3.00 / 2.60            65537
+for-in, break at the first key        2.40 / 2.30 / 2.40            0
+for-in over Object.create(t), break   6.60 / 5.50 / 5.80            0
+Object.entries                        5.60 / 12.30 / 5.30           65537
+Object.values (presence)              0.30 / 0.20 / 0.30            1
+spread                                9.50 / 9.60 / 11.50           true
+rest                                  8.00 / 8.90 / 7.90            true
+Object.assign([], t)                  9.70 / 10.10 / 8.80           3
+Object.assign(Uint8Array(0), t)       7.40 / 7.90 / 7.20            2
+Object.defineProperties               4.80 / 5.70 / 3.60            Property description must be an object: 0
+Object.getOwnPropertyDescriptors      10.20 / 11.70 / 10.40         true
+Proxy, no trap                        18.60 / 16.50 / 25.20         65537
+Proxy, ownKeys trap                   6.50 / 6.10 / 6.00            1
+JSON.stringify                        4.80 / 4.80 / 4.80            644259
+structuredClone                       0.20 / 0.00 / 0.10            false
+Object.seal                           0.00 / 0.00 / 0.10            Cannot seal array buffer views with elements
+chromium 148.0.7778.96 N=1048576
+Object.keys                           46.60 / 45.00 / 42.00         1048577
+Object.getOwnPropertyNames            157.00 / 146.50 / 135.00      1048577
+Reflect.ownKeys                       143.50 / 139.30 / 147.20      1048578
+Object.getOwnPropertySymbols          0.00 / 0.00 / 0.00            1
+for-in                                63.40 / 43.80 / 36.50         1048577
+for-in, break at the first key        30.30 / 30.80 / 31.50         0
+for-in over Object.create(t), break   133.40 / 136.40 / 155.70      0
+Object.entries                        193.40 / 200.80 / 219.70      1048577
+Object.values (presence)              7.40 / 7.30 / 7.80            1
+spread                                213.20 / 211.70 / 188.10      true
+rest                                  185.60 / 191.60 / 192.00      true
+Object.assign([], t)                  219.90 / 213.60 / 244.20      3
+Object.assign(Uint8Array(0), t)       185.10 / 168.10 / 187.60      2
+Object.defineProperties               113.50 / 120.40 / 115.40      Property description must be an object: 0
+Object.getOwnPropertyDescriptors      243.10 / 294.00 / 243.20      true
+Proxy, no trap                        358.80 / 340.80 / 342.90      1048577
+Proxy, ownKeys trap                   170.20 / 153.70 / 152.10      1
+JSON.stringify                        87.40 / 113.00 / 88.40        11471811
+structuredClone                       1.00 / 1.00 / 0.90            false
+Object.seal                           0.10 / 0.00 / 0.00            Cannot seal array buffer views with elements
+chromium 108.0.5359.29 N=65536
+Object.keys                           3.00 / 3.80 / 6.30            65537
+Object.getOwnPropertyNames            7.70 / 7.40 / 7.20            65537
+Reflect.ownKeys                       6.40 / 6.70 / 6.90            65538
+Object.getOwnPropertySymbols          0.10 / 0.00 / 0.00            1
+for-in                                3.10 / 3.00 / 2.50            65537
+for-in, break at the first key        2.70 / 4.40 / 2.20            0
+for-in over Object.create(t), break   6.90 / 8.90 / 6.70            0
+Object.entries                        6.40 / 6.90 / 7.30            65537
+Object.values (presence)              0.40 / 0.30 / 0.30            1
+spread                                12.70 / 11.50 / 12.20         true
+rest                                  11.50 / 12.30 / 11.70         true
+Object.assign([], t)                  12.20 / 13.40 / 12.20         3
+Object.assign(Uint8Array(0), t)       8.90 / 10.50 / 9.70           2
+Object.defineProperties               5.50 / 5.60 / 5.20            Property description must be an object: 0
+Object.getOwnPropertyDescriptors      15.20 / 15.30 / 15.50         true
+Proxy, no trap                        22.40 / 18.60 / 21.50         65537
+Proxy, ownKeys trap                   8.70 / 10.00 / 9.40           1
+JSON.stringify                        5.50 / 5.40 / 5.50            644259
+structuredClone                       0.10 / 0.10 / 0.10            false
+Object.seal                           0.00 / 0.00 / 0.00            undefined
+chromium 108.0.5359.29 N=1048576
+Object.keys                           98.30 / 119.50 / 93.50        1048577
+Object.getOwnPropertyNames            221.80 / 224.80 / 228.20      1048577
+Reflect.ownKeys                       237.60 / 199.50 / 215.70      1048578
+Object.getOwnPropertySymbols          0.10 / 0.00 / 0.00            1
+for-in                                183.50 / 103.00 / 121.80      1048577
+for-in, break at the first key        94.60 / 119.00 / 94.20        0
+for-in over Object.create(t), break   242.20 / 213.60 / 209.70      0
+Object.entries                        274.60 / 380.80 / 275.90      1048577
+Object.values (presence)              7.60 / 9.70 / 9.40            1
+spread                                213.00 / 221.90 / 215.50      true
+rest                                  220.00 / 227.20 / 226.30      true
+Object.assign([], t)                  256.60 / 240.50 / 269.90      3
+Object.assign(Uint8Array(0), t)       178.60 / 178.80 / 177.50      2
+Object.defineProperties               112.30 / 113.70 / 114.70      Property description must be an object: 0
+Object.getOwnPropertyDescriptors      716.00 / 507.10 / 501.30      true
+Proxy, no trap                        798.20 / 638.30 / 611.10      1048577
+Proxy, ownKeys trap                   338.00 / 263.00 / 302.90      1
+JSON.stringify                        174.70 / 194.40 / 179.40      11471811
+structuredClone                       1.10 / 0.90 / 0.90            false
+Object.seal                           0.10 / 0.00 / 0.00            undefined
+firefox 150.0.2 N=65536
+Object.keys                           6.00 / 6.00 / 2.00            65537
+Object.getOwnPropertyNames            2.00 / 1.00 / 2.00            65537
+Reflect.ownKeys                       1.00 / 2.00 / 2.00            65538
+Object.getOwnPropertySymbols          0.00 / 0.00 / 0.00            1
+for-in                                2.00 / 3.00 / 2.00            65537
+for-in, break at the first key        1.00 / 2.00 / 2.00            0
+for-in over Object.create(t), break   4.00 / 4.00 / 5.00            0
+Object.entries                        5.00 / 4.00 / 3.00            65537
+Object.values (presence)              1.00 / 1.00 / 0.00            1
+spread                                14.00 / 9.00 / 10.00          true
+rest                                  7.00 / 7.00 / 8.00            true
+Object.assign([], t)                  5.00 / 4.00 / 4.00            3
+Object.assign(Uint8Array(0), t)       2.00 / 2.00 / 2.00            2
+Object.defineProperties               1.00 / 0.00 / 0.00            Property descriptor must be an object, got 0
+Object.getOwnPropertyDescriptors      11.00 / 8.00 / 9.00           true
+Proxy, no trap                        3.00 / 4.00 / 3.00            65537
+Proxy, ownKeys trap                   1.00 / 2.00 / 1.00            1
+JSON.stringify                        4.00 / 3.00 / 3.00            644259
+structuredClone                       0.00 / 0.00 / 0.00            false
+Object.seal                           0.00 / 0.00 / 0.00            can't redefine non-configurable property 0
+firefox 150.0.2 N=1048576
+Object.keys                           35.00 / 45.00 / 26.00         1048577
+Object.getOwnPropertyNames            32.00 / 37.00 / 24.00         1048577
+Reflect.ownKeys                       34.00 / 33.00 / 25.00         1048578
+Object.getOwnPropertySymbols          0.00 / 0.00 / 0.00            1
+for-in                                25.00 / 33.00 / 26.00         1048577
+for-in, break at the first key        24.00 / 30.00 / 26.00         0
+for-in over Object.create(t), break   82.00 / 92.00 / 83.00         0
+Object.entries                        59.00 / 69.00 / 55.00         1048577
+Object.values (presence)              12.00 / 13.00 / 13.00         1
+spread                                229.00 / 240.00 / 239.00      true
+rest                                  239.00 / 243.00 / 236.00      true
+Object.assign([], t)                  81.00 / 79.00 / 79.00         3
+Object.assign(Uint8Array(0), t)       38.00 / 39.00 / 37.00         2
+Object.defineProperties               10.00 / 9.00 / 9.00           Property descriptor must be an object, got 0
+Object.getOwnPropertyDescriptors      305.00 / 337.00 / 328.00      true
+Proxy, no trap                        85.00 / 69.00 / 66.00         1048577
+Proxy, ownKeys trap                   33.00 / 34.00 / 34.00         1
+JSON.stringify                        63.00 / 58.00 / 60.00         11471811
+structuredClone                       1.00 / 1.00 / 0.00            false
+Object.seal                           10.00 / 10.00 / 8.00          can't redefine non-configurable property 0

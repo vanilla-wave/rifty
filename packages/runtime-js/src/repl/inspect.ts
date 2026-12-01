@@ -340,11 +340,10 @@ function formatObject(
   if (depth > maxDepth) return '[Object]';
   context.ancestors.add(obj);
   const long = longTypedArrayLength(obj);
+  let keys: string[] = [];
+  if (long === null) keys = Object.keys(obj);
   // A long typed array's first keys are its indices, its count its length.
-  const keys =
-    long === null
-      ? Object.keys(obj)
-      : Array.from({ length: MAX_OBJECT_KEYS }, (_, index) => String(index));
+  else for (let index = 0; index < MAX_OBJECT_KEYS; index += 1) keys[index] = `${index}`;
   const count = long ?? keys.length;
   const name = constructorNameOf(obj);
   const ctor = name !== 'Object' ? name : '';

@@ -1,8 +1,7 @@
 /**
  * A typed array longer than the dense limit (2^16 elements) is never asked for its string keys: V8
  * lists them only with one string per index. Enumerators are counted from before `inspect.ts` loads
- * (its load-time captures included); `for…in` and an uncountable route are held by the isolate rows
- * (`packages/isolate-host/tests/inspect-typed-arrays.test.ts`: 64 MiB under a 256 MiB limit).
+ * (its load-time captures included); what no counter sees is held by `inspect-typed-array-cost.test.ts`.
  */
 import { inspect as nodeInspect } from 'node:util';
 import { runInNewContext } from 'node:vm';
@@ -183,6 +182,65 @@ describe('at and below the limit: own extra keys print', () => {
       expect(inspect(make(LIMIT))).toBe(declaredLine(name, zero, LIMIT));
     },
   );
+});
+
+describe('what is no long typed array prints what it printed', () => {
+  const resizable = (length: number, max: number): ArrayBuffer =>
+    Reflect.construct(ArrayBuffer, [length, { maxByteLength: max }]) as ArrayBuffer;
+  const resize = (buffer: ArrayBuffer, length: number): void =>
+    (buffer as unknown as { resize(n: number): void }).resize(length);
+
+  it('DataView, ArrayBuffer, SharedArrayBuffer of 2^20 bytes', () => {
+    expect(inspect(new DataView(new ArrayBuffer(2 ** 20)))).toBe('DataView {}');
+    expect(inspect(new ArrayBuffer(2 ** 20))).toBe('ArrayBuffer {}');
+    expect(inspect(new SharedArrayBuffer(2 ** 20))).toBe('SharedArrayBuffer {}');
+    const view = Object.assign(new DataView(new ArrayBuffer(2 ** 20)), { foo: 1 });
+    expect(inspect({ view })).toBe('{ view: DataView { foo: 1 } }');
+  });
+
+  it('a Proxy of a typed array: its traps run', () => {
+    const traps: string[] = [];
+    const proxy = new Proxy(new Uint8Array(LIMIT + 1), {
+      ownKeys: (target) => {
+        traps.push('ownKeys');
+        return Reflect.ownKeys(target);
+      },
+    });
+    expect(inspect(proxy)).toBe(declaredLine('Uint8Array', '0', LIMIT + 1));
+    expect(traps).toEqual(['ownKeys']);
+    expect(inspect(new Proxy(new Uint8Array(2), {}))).toBe('Uint8Array { 0: 0, 1: 0 }');
+  });
+
+  it('a detached and an out-of-bounds view have no length', () => {
+    const detached = Object.assign(new Uint8Array(LIMIT + 1), { foo: 1 });
+    structuredClone(detached.buffer, { transfer: [detached.buffer] });
+    expect(inspect(detached)).toBe('Uint8Array { foo: 1 }');
+    const buffer = resizable(LIMIT + 1, LIMIT + 1);
+    const fixed = Object.assign(new Uint8Array(buffer, 0, LIMIT + 1), { foo: 1 });
+    resize(buffer, 8);
+    expect(inspect(fixed)).toBe('Uint8Array { foo: 1 }');
+  });
+
+  it('a length-tracking view: its length now', () => {
+    const buffer = resizable(LIMIT, LIMIT + 1);
+    const tracking = Object.assign(new Uint8Array(buffer), { foo: 1 });
+    expect(inspect(tracking)).toBe(declaredLine('Uint8Array', '0', LIMIT + 1));
+    resize(buffer, LIMIT + 1);
+    watch(tracking);
+    expect(inspect(tracking)).toBe(declaredLine('Uint8Array', '0', LIMIT + 1));
+    expect(spy.calls).toEqual([]);
+    resize(buffer, 2);
+    expect(inspect(tracking)).toBe('Uint8Array { 0: 0, 1: 0, foo: 1 }');
+  });
+
+  it('a view of shared memory, as of any', () => {
+    const shared = watch(new Uint8Array(new SharedArrayBuffer(LIMIT + 1)));
+    expect(inspect(shared)).toBe(declaredLine('Uint8Array', '0', LIMIT + 1));
+    expect(spy.calls).toEqual([]);
+    expect(inspect(Object.assign(new Uint8Array(new SharedArrayBuffer(1)), { foo: 1 }))).toBe(
+      'Uint8Array { 0: 0, foo: 1 }',
+    );
+  });
 });
 
 it('an object that only inherits from a Buffer prints what it printed', () => {
