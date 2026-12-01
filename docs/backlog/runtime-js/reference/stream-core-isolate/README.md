@@ -22,6 +22,7 @@ text's size, not V8's table of names (which #486 met) and not the core's evaluat
 
 - `runCode('console.log(1)')`, 100 runs a limit: 8 MiB 0 → 0, 9 MiB 100 → 0, 10 and 11 MiB 100 → 100.
 - sandbox `exec` of it: 10 MiB 0 → 0, 11 MiB 99 → 100, 12–14 MiB 100 → 100. Two CPUs not measured.
+- again after #471's last change (`guest.js` 7 748 568 B), 8c-i alone: `runCode` 8 and 9: 0, 10 and 11: 100; `exec` 10: 0, 11–14: 100.
 - warm `runCode('1')`, 100 timed calls, median, three alternating runs: 34.88 / 34.99 / 34.92 → 35.32 / 35.57 / 35.53 ms.
 
 ## Embedding: verbatim or `node:events`' route
