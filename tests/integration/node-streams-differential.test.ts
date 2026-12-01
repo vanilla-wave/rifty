@@ -489,14 +489,15 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
   ],
 };
 
-/** Rows a fixture program skips (`--skip=`), each run by a local program instead, with why. */
+/** Rows a fixture program skips (`--skip=`), each printed by the local program `by` instead, with why. */
 const MOVED_ROWS: Readonly<
-  Record<string, readonly { readonly row: string; readonly why: string }[]>
+  Record<string, readonly { readonly row: string; readonly by: string; readonly why: string }[]>
 > = {
   'm5-writestream': [
     {
       row: 'timers run while a WriteStream writes 16 MiB in 64 KiB chunks',
-      why: "programs/m5b-write-16mib.cjs: the fixture's 3 s verdict measures the machine here (review round 6, S1)",
+      by: 'm5b-write-16mib.cjs',
+      why: "the fixture's 3 s verdict measures the machine here (review round 6, S1)",
     },
   ],
 };
@@ -625,6 +626,17 @@ function coverageProblems(): string[] {
     ]
       .filter((k) => !ITEMS.some((i) => i.id === k))
       .map((k) => `PINNED/RACES/EXIT/MOVED_ROWS names an item not run: ${k}`),
+    // A skipped row is printed by its local program: both texts name it.
+    ...Object.entries(MOVED_ROWS).flatMap(([id, moved]) =>
+      moved
+        .filter(
+          ({ row, by }) =>
+            !readFileSync(join(FIXTURES, `${id}.cjs`), 'utf8').includes(`row('${row}'`) ||
+            !locals.includes(by) ||
+            !readFileSync(join(LOCAL, by), 'utf8').includes(`${row} => `),
+        )
+        .map(({ row, by }) => `MOVED_ROWS: ${id}'s «${row}» is no row of it, or ${by} prints none`),
+    ),
     ...[...all]
       .filter((k) => !(k in NOT_RUN) && !ITEMS.some((i) => i.id === k))
       .map((k) => `neither run nor listed: ${k}`),
