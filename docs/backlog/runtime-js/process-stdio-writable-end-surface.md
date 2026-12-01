@@ -67,6 +67,8 @@ cases (end calls, cb args, post-pipeline writability, write-after-end error).
 - New lines of 8b's isolate rows: `compose(process.std*)` threw `ERR_INVALID_ARG_TYPE` → Node's Duplex for a file stdout (`same=false`;
   Node's pipe `same=true` needs a real Duplex), stdin → `NotImplementedError process.stdin.readable`; `isWritable`/`isReadable` null → true;
   `addAbortSignal` then abort `stream2.destroy…` → `stream.destroy is not a function`, `writable=true`.
+- The missing `end` under Node's core: `compose`/`pipeline` into stdout or stderr throws uncaught (`throws uncaught, unsettled` in the table).
+  New against main: `compose(new PassThrough(), process.stdout|stderr)` then `end()` (main threw `ERR_INVALID_ARG_TYPE` at the call).
 - Still not Node's: `end`, `destroy`, `pipe` of stdout, `isReadable(stdout)` (null, Node false), stdin's pull APIs — its three cells that
   left Node's value: `finished(compose(stdin))` and `Duplex.from({ readable, writable: process.stdin })` shape and write.
 - The SDK (no-COI): `process.stdout.write(chunk, cb)` never calls `cb` (`no-coi-project-command.ts` replaces `write` with one that takes the

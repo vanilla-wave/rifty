@@ -89,8 +89,8 @@ pin that turns equal is red.
     `runtime-js/next-tick-order-as-node`. → I8
 
 15. **The class «a stream in Node, none of the core's here»** (no 8b row held it: main's working `Duplex.from({ readable, writable:
-    process.stdout | fs.WriteStream })` lost its writes under the core). Inventory from live Node (59 entries), each classified in
-    the guest; rifty's own 7 objects get one operation table (182 cells) against live Node: no case main has is lost, no silent hang Node does
+    process.stdout | fs.WriteStream })` lost its writes under the core). Inventory from live Node (59 entries; an object only a call gives is
+    in a list of 17 calls kept by hand, how to add one: the test's header), each classified in the guest; rifty's own 7 objects get one operation table (182 cells) against live Node: no case main has is lost, no silent hang Node does
     not have; the accessor and its list: 8b README §Decisions (`stream-objects.test.ts`; 4 of 4 mutants killed). `g-duplex-from-writable` on four hosts. → I7
 
 8a's differential stays green and 8a merges adjacent (ADR-0575 §7). A line that cannot hold is reported to the manager.

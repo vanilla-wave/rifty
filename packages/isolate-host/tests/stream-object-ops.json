@@ -5,7 +5,7 @@
   },
   "pipelineInto process.stdout": {
     "node": "",
-    "here": "does not settle [uncaught TypeError]"
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
   },
   "pipeFrom process.stdout": {
     "node": "sink finished",
@@ -37,7 +37,7 @@
   },
   "composeIntoEnd process.stdout": {
     "node": "",
-    "here": "does not settle [uncaught TypeError]"
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
   },
   "fromEnd process.stdout": {
     "node": "same",
@@ -61,7 +61,7 @@
   },
   "pipelineInto process.stderr": {
     "node": "cb undefined",
-    "here": "does not settle [uncaught TypeError]"
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
   },
   "pipeFrom process.stderr": {
     "node": "sink finished",
@@ -93,7 +93,7 @@
   },
   "composeIntoEnd process.stderr": {
     "node": "cb null",
-    "here": "does not settle [uncaught TypeError]"
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
   },
   "fromEnd process.stderr": {
     "node": "same",
@@ -121,7 +121,7 @@
   },
   "pipelineInto process.stdin": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END",
-    "here": "does not settle [uncaught TypeError; uncaught TypeError]"
+    "here": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]"
   },
   "pipeFrom process.stdin": {
     "node": "sink finished",
@@ -212,7 +212,7 @@
     "here": "same=true [close] file=\"\""
   },
   "pipeFrom fs.WriteStream": {
-    "node": "does not settle [uncaught ERR_STREAM_CANNOT_PIPE] file=\"\"",
+    "node": "throws uncaught, unsettled [uncaught ERR_STREAM_CANNOT_PIPE] file=\"\"",
     "here": "threw TypeError file=\"\""
   },
   "composeRead fs.WriteStream": {
@@ -245,7 +245,7 @@
   },
   "pipelineInto fs.ReadStream": {
     "node": "cb TypeError [uncaught TypeError]",
-    "here": "does not settle [uncaught TypeError]"
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
   },
   "writableToWeb fs.ReadStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
@@ -273,7 +273,7 @@
   },
   "pipeFrom fs.ReadStream": {
     "node": "sink finished",
-    "here": "does not settle [uncaught Error]"
+    "here": "throws uncaught, unsettled [uncaught Error]"
   },
   "composeInto fs.ReadStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",

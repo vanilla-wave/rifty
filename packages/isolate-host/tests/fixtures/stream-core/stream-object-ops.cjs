@@ -19,6 +19,7 @@ const OBJECTS = {
 };
 const e2s = (e) => (e ? (e.code ?? (e.feature ? `${e.name} ${e.feature}` : e.name)) : String(e));
 const L = [];
+const UNSETTLED = 'does not settle';
 const say = (v) => fs.writeSync(1, `${op} ${name} => ${v}\n`);
 process.on('uncaughtException', (e) => L.push(`uncaught ${e2s(e)}`));
 const heard = (d) => {
@@ -97,12 +98,15 @@ else
     try {
       v = await Promise.race([
         OPS[op](OBJECTS[name]()),
-        new Promise((done) => setTimeout(done, 1500, 'does not settle')),
+        new Promise((done) => setTimeout(done, 1500, UNSETTLED)),
       ]);
     } catch (e) {
       v = `threw ${e2s(e)}`;
     }
     await new Promise((done) => setTimeout(done, 40));
+    // Loud: by default the uncaught throw ends the process; only a program with a handler waits on.
+    if (v === UNSETTLED && L.some((l) => l.startsWith('uncaught ')))
+      v = 'throws uncaught, unsettled';
     const file = fs.existsSync('ws.txt')
       ? ` file=${JSON.stringify(fs.readFileSync('ws.txt', 'utf8'))}`
       : '';
