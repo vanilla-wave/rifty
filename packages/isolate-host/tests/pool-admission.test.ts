@@ -319,6 +319,31 @@ describe('what a worker holds of a state still arriving is its bytes and nothing
   }, 60_000);
 });
 
+describe('what one request line costs its worker while it is parsed (README §API, Q)', () => {
+  /** A `cancel` line of `mib` MiB: parsed, then nothing runs. The worker's peak RSS over what it held before, per line byte. */
+  async function cost(pad: string): Promise<number> {
+    const wire = new Wire();
+    wires.push(wire);
+    await sleep(1200);
+    const base = rssBytes(wire);
+    const line = `${JSON.stringify({ type: 'cancel', call: 99, pad })}\n`;
+    wire.write(line);
+    let peak = base;
+    const end = Date.now() + 6000;
+    while (Date.now() < end) {
+      peak = Math.max(peak, rssBytes(wire));
+      await sleep(1);
+    }
+    return (peak - base) / Buffer.byteLength(line);
+  }
+
+  it('a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less', async () => {
+    const mib = 48;
+    expect(await cost(`${'x'.repeat(mib * MiB)}中`)).toBeGreaterThan(5);
+    expect(await cost('x'.repeat(mib * MiB))).toBeLessThan(5);
+  }, 60_000);
+});
+
 describe('a request cut by the end of stdin (its consumer gone)', () => {
   it("a sandbox run whose state's bytes stop midway never runs: no frame, the worker ends", async () => {
     const sb = await createSandbox();

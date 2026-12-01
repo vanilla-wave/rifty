@@ -19,18 +19,9 @@ for (const mib of [50, 150, 300, 600]) {
     c.stdio[3].on('data', () => {});
     await sleep(1500);
     const p = Buffer.alloc(M, 0x78);
+    // The state comes before its line: the pieces are pending, no line ever ends the request.
     if (mode === 'state')
-      c.stdin.write(
-        `${JSON.stringify({
-          type: 'run',
-          call: 1,
-          code: '',
-          memoryLimitMb: 4096,
-          maxOutputBytes: M,
-          bytes: mib * M + 1,
-          sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: mib * M * 2 },
-        })}\n`,
-      );
+      c.stdin.write(`${JSON.stringify({ type: 'bytes', bytes: mib * M + 1 })}\n`);
     else c.stdin.write('{"type":"run","call":1,"code":"1//');
     for (let i = 0; i < mib; i++)
       if (!c.stdin.write(p)) await new Promise((r) => c.stdin.once('drain', r));

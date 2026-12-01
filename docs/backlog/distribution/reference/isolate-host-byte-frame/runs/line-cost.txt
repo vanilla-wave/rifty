@@ -1,0 +1,11 @@
+line-cost.mjs (head, the worker alone, a `cancel` line: parsed and nothing run; peak RSS over what it held before, per byte of the line), 3 runs
+ascii 30 MiB line: 4.0× 4.0× 4.0× (of 30 MiB)
+cjk 30 MiB line: 6.0× 6.0× 6.0× (of 30 MiB)
+empties 30 MiB line: 8.4× 8.3× 8.3× (of 30 MiB)
+one 30 MiB line: 7.0× 7.0× 7.0× (of 30 MiB)
+two 30 MiB line: 7.8× 7.8× 7.8× (of 30 MiB)
+twocjk 30 MiB line: 8.9× 8.9× 8.9× (of 30 MiB)
+big 30 MiB line: 4.1× 4.1× 4.0× (of 30 MiB)
+cjk 100 MiB line: 6.0× 6.0× 6.0× (of 100 MiB)
+ascii 100 MiB line: 4.0× 4.0× 4.0× (of 100 MiB)
+empties 60 MiB line: 8.3× 8.4× 8.4× (of 60 MiB)

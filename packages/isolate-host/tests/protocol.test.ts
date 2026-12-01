@@ -651,7 +651,8 @@ describe("the worker's stdin: a JSON line per request, its state's raw bytes bef
   it('counts exactly what it holds of a request still arriving, the state until its line: nothing once whole', () => {
     const last = line(sandboxed(2));
     const { pending } = read([
-      bytesLine(state.byteLength),
+      bytesLine(state.byteLength).subarray(0, 10),
+      bytesLine(state.byteLength).subarray(10),
       state.subarray(0, 1000),
       state.subarray(1000, 50_000),
       state.subarray(50_000),
@@ -659,7 +660,7 @@ describe("the worker's stdin: a JSON line per request, its state's raw bytes bef
       last.subarray(10),
     ]);
     // Parsed and handed over in one step: none of it is ever parsed and still no call's.
-    expect(pending).toEqual([0, 1000, 50_000, 70_000, 70_010, 0]);
+    expect(pending).toEqual([10, 0, 1000, 50_000, 70_000, 70_010, 0]);
   });
 
   for (const n of [0, -1, 1.5, true, null, '3', 2 ** 60, undefined])

@@ -112,11 +112,14 @@ ends. So one worker's RSS stays below
 - A: as above, for the busy period in which it retired, if it did.
 - R: 0, or for a retired worker the sum of `memoryLimitMb` of those up to 4 calls.
 - Q: the request it is receiving or parsing, not yet any call's: the bytes of a
-  sandbox run's state (held once, as read; the samples leave them out) and up to 5 ×
-  its line (a `runCode` line: its `code`; a sandbox run's: its `args`). While a line is parsed, its
-  bytes, their join, the decoded text and the parsed request are alive at once, in
-  one synchronous turn no sample sees. Measured here (linux-x64): 4.3–5.0 × for 64–256
-  MiB lines, over the worker's RSS before the line, its call's start included.
+  sandbox run's state (held once, as read; the samples leave them out) and what its
+  line costs while it is parsed (a `runCode` line: its `code`; a sandbox run's: its
+  `args`). That is a multiple of the line: its bytes, their join, the decoded text and
+  the parsed request are alive at once, in one synchronous turn no sample sees.
+  Measured (linux-x64, 3 runs each, the line alone on a worker): 4.0 × for an ASCII
+  line, 6.0 × when one character of it is above U+00FF (the whole decoded text is
+  then two bytes a character), 7.0–8.9 × for a line of many short strings (8.9 ×: the
+  most reached, 30 MiB of two-character CJK strings; not proven to be the most there is).
 - S: what a guest allocates within one 25 ms sample. Measured here (linux-x64): up to
   216 MiB over a 448 MiB ceiling (wasm growing 10 MiB per ms); `limits.test.ts` bounds
   the peak at 2 × the ceiling.
@@ -130,6 +133,11 @@ The pool runs at most (calls in flight + 1) workers at once: every worker but on
 warm idle one holds a call. A call that timed out counts as in flight until its
 isolate stops (at most ~1 s more for a guest that ignores termination). Size the
 cgroup for your peak of concurrent calls times their workers' bounds.
+Known band (PR #504 review, round 2): an `exec` with ≥ ~90 MiB of `args` and `memoryLimitMb` within ~100 MiB
+of what it needs loses its worker, its call and its neighbour's rerun, and ends `memory`, more often than when its
+state was inside its line: 120 MiB / limit 200 over a 30 MiB state, beside a `runCode` at 16: here 15 of 16 rounds against 0 of 16
+(review: 5 of 8 and 9 of 10 against 1 of 8 and 1 of 10); at 60 / 80 equal, at limit 1500 none. Node refuses one argv above 128 KiB. Backlog
+`distribution/isolate-host-exec-args-near-memory-limit`.
 
 ## Sandbox: files and `node <path>` runs (ADR-0568)
 
@@ -228,7 +236,7 @@ its own but its files were not kept. What survives a run:
 | exits (any code, `process.exit`, an uncaught throw or rejection) | as the run left them — work the realm still runs before the run's status is out included (compat Sandbox row "A run's lifecycle and exit status"); a guest that replaced intrinsics the capture uses can leave another tree (compat Sandbox row "The guest's realm while its state is captured") |
 | `termination: 'timeout'` or `'memory'`, or aborted by its `signal` (`exec` rejects `AbortError`) | as before the run: a killed run's writes are rolled back (Node keeps them) |
 | its worker lost (rerun once, alone; then `ERR_ISOLATE_HOST_WORKER_LOST`) | as before the run; the rerun starts from the same files |
-| its state could not be sent whole (a throw while writing it to the worker, e.g. out of memory, or a write the worker's stdin refuses after the request's first write called back done): `exec` rejects with that error (a rerun's: `ERR_ISOLATE_HOST_WORKER_LOST` naming it), no rerun; that worker ends, its other calls rerun (among them a refused request whose first write did not call back done, also one whose head went in a `writev` batch that then failed counts as not sent and reruns — safe, its line never completes and the worker is killed) | as before the run |
+| its state could not be sent whole (a throw while writing it to the worker, e.g. out of memory, or a write the worker's stdin refuses after the request's first write called back done): `exec` rejects with that error (a rerun's: `ERR_ISOLATE_HOST_WORKER_LOST` naming it), no rerun — also when the request had already reached the worker whole, in a `writev` batch with later requests that then failed: its run ends with the worker; that worker ends, its other calls rerun (among them a refused request whose first write did not call back done, also one whose head went in a `writev` batch that then failed counts as not sent and reruns — safe, its line never completes and the worker is killed) | as before the run |
 | `stateRefused` (`ERR_FS_SNAPSHOT_TOO_LARGE`: the run's files are over `maxFsBytes` (write fewer or smaller files, or raise `maxFsBytes` with `memoryLimitMb`); `ERR_ISOLATE_HOST_SANDBOX_CAPTURE`: the end state could not be captured — most often the files did not fit the run's isolate memory (same remedies), else the run hit the `import()` gap or broke its own capture (rewrite that code); another `ERR_FS_SNAPSHOT_*`: the consumer's codec refused the bytes; `ERR_ISOLATE_HOST_SANDBOX_RESTORE`: the files did not fit the run's isolate or its worker, no guest code ran, `exitCode: null`; an isolate too small for the runtime itself is `termination: 'memory'`, as for `runCode`) | as before the run |
 
 Each run is a fresh isolate, like a new `node` process: only files carry over.
@@ -347,7 +355,7 @@ await sandbox.destroy();
   Pass a lower `memoryLimitMb` only with that in mind. The workers' RSS ceiling follows the limits
   (B + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB for one run at 503,
   6 292 MiB + Q + S for a full worker of four, a retired one 256 + 3 × (4 + 4) × 503 =
-  12 328 MiB + Q + S (Q: the state in flight, up to its cap, ~110 MiB here, and 5 × its line: §API); measured worker RSS 1.0–1.35 GiB per run,
+  12 328 MiB + Q + S (Q: the state in flight, up to its cap, ~110 MiB here, and a multiple of its line: §API); measured worker RSS 1.0–1.35 GiB per run,
   ~2.0 GiB near the cap. A run's own request, its state included, counts against its own allowance.
 - **Not kept.** `snapshot()` of a sandbox over a template and `createSandbox({ template, snapshot })`
   throw `NotImplementedError('isolate-host.sandbox-template-snapshot')`: a turn's sandbox is

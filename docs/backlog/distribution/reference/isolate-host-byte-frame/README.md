@@ -1,6 +1,6 @@
 # The byte request frame, before / after (PR #504)
 
-What a sandbox run's state costs as base64 inside the request line, against the raw bytes after it. Paired
+What a sandbox run's state costs as base64 inside the request line, against the raw bytes before it. Paired
 differences on a shared machine, not new absolute numbers: those are
 `../isolate-host-exec-phases/` (PR #500) and the README §Sandbox template x64 column, taken at
 `d57f31f18`; the absolute rows are re-taken with the template layer.
@@ -39,16 +39,16 @@ one (empty: 83–88 in 10 of 14 runs, 159–167 in 3; pdf: 75–171), so the per
 machine (rest 0.1–3.8 cores, load1 6.9–46): empty 426 [−5…712] (12 of 13), pdf 407 [152…610] (13 of 13), pdf 8 at once
 1 502 [1 113…2 024] (6 of 6); kept 13 of 14, 13 of 14, 6 of 6. Same direction, wider; the phase runs below are from it.
 
-**The order on the wire (outside review of PR #504, F1).** The state came after its line; the worker parsed the line and gave the call its bytes only with the last of them, so the parsed request and its garbage were nobody's, and paid by whoever ran there. Now the state, then the line: whole, parsed and entered in one step. Review's probe (a neighbour at limit 16, an `exec` of 60 / 120 MiB of `args` over a 30 MiB state): both calls rerun in 3 of 3 rounds at either size on the first head, none on main; `pool-admission.test.ts` holds it at 120 (RED on the first head: one round of three at 60). Grid on the fixed head against main 1a538e145 (`f1grid.mjs`, `runs/f1-reruns.txt`): a neighbour at limit 64 holding 0, 120, 250 or 320 MiB, args 30 / 60 / 120 MiB: 0 reruns everywhere, both builds. Not measured: closer than 320 of its ceiling of 448, or a neighbour growing while it arrives.
+**The order on the wire (outside review of PR #504, F1).** The state came after its line; the worker parsed the line and gave the call its bytes only with the last of them, so the parsed request and its garbage were nobody's, and paid by whoever ran there. Now the state, then the line: whole, parsed and entered in one step. Review's probe (a neighbour at limit 16, an `exec` of 60 / 120 MiB of `args` over a 30 MiB state): both calls rerun in 3 of 3 rounds at either size on the first head, none on main; `pool-admission.test.ts` holds it at 120 (RED on the first head: one round of three at 60). Grid on the fixed head against main 1a538e145 (`f1grid.mjs`, `runs/f1-reruns.txt`): a neighbour at limit 64 holding 0, 120, 250 or 320 MiB, args 30 / 60 / 120 MiB, the `exec` at limit 1500 (the only limit the script has): 0 reruns, both builds. Not general: near its own limit an `exec` with large `args` loses its worker more often than on main (R1, backlog `isolate-host-exec-args-near-memory-limit`).
 
-**What a worker holds until the call enters** (`peak2.mjs`, `runs/peak-to-entry.txt`; a live call at 16 asleep, so the stated bound is 304 + Q): state 336 MiB 507–519 (bound 645), 100 MiB 278–280 (409), args 60 MiB 283–295 over a 1 MiB state (605), 100 + 60 388–394 (704). The 60 MiB line's own share is about 4 ×.
+**What a worker holds until the call enters** (`peak2.mjs`, `runs/peak-to-entry.txt`; a live call at 16 asleep, so the stated bound is 304 + Q): state 336 MiB 507–519, 100 MiB 278–280, args 60 MiB 283–295 over a 1 MiB state, 100 + 60 388–394; the line's multiple is measured apart (`line-cost.mjs`, `runs/line-cost.txt`: 4.0 × ASCII, 6.0 × with one character above U+00FF, 7.0–8.9 × for many short strings — the most reached, not a proven maximum).
 
 **The largest state** (`upper.mjs`, `runs/state-size.txt`): 410, 512, 768, 1 024, 1 536 and 2 048 MiB run through the public API, exit 0, 0 reruns (6.6 s … 79 s). No refusal was found; above 2 GiB was not run (27 GB machine). The review's 410 MiB on main ended `ERR_ISOLATE_HOST_WORKER_LOST` after one rerun.
 
 **What a worker holds while a state arrives** (`arrive.mjs`, `arrive-instrument.py`; own RSS − `pendingBytes` over its idle
 level, 3 runs each at 50 / 150 / 300 / 600 MiB; raw: `runs/arrive-1-*.txt`, `runs/arrive-2-*.txt`). The first form of this PR read stdin into a new buffer a chunk and left the spent
 ones beside the state: 25–75 MiB, counted as no request's and as a neighbour's; the line reader of main and this PR's lines, 3–14.
-It reads into one 64 KiB buffer now (`onread`) and copies a line's pieces: 1–7 MiB beside a state, 1–11 beside a line.
+It reads into one 64 KiB buffer now (`onread`) and copies a line's pieces: 1–7 MiB beside a state (`runs/arrive-2-*.txt`: taken with the state after its line; re-taken on the final order, `runs/arrive-3-*.txt`), 1–11 beside a line.
 
 **Phases** (series 1's hold; `ph.sh`, pdf alone, 5 rounds each, order before, after, after, before; rest of the machine
 1.50–1.58 cores; `scripts/exec-phases`, adapted to the frame in this PR). Two runs a side, so shapes, not

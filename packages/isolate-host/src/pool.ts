@@ -51,7 +51,7 @@ export interface CallSpec {
   /**
    * A sandbox run. `state()` encodes the state again for each attempt (the sandbox's
    * files do not change while its run is in flight), so the call holds no copy of it
-   * between writes; on the wire its bytes follow the request's line.
+   * between writes; on the wire its bytes come before the request's line.
    */
   readonly sandbox?: SandboxRun & { readonly state: () => Uint8Array };
 }
@@ -352,6 +352,8 @@ class Worker {
     // worker, the rest not) when its first write called back done; otherwise it is lost with the
     // worker (rerun). One callback answers a whole `writev` batch: a line inside a batch written in
     // part and then failed counts as not sent — the request never completes, so the rerun is safe.
+    // The other way round, a batch [this line, later requests] failing after this line is whole: this
+    // call is rejected all the same (its first write had called back done), no rerun, its run ended with the worker.
     let reached = false;
     const first = (error?: Error | null) => {
       reached = error == null;

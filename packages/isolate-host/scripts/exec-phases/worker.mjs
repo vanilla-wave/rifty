@@ -33,12 +33,10 @@ registerHooks({
 });
 
 // A request on stdin: a sandbox run's state comes first (a `bytes` line and its raw bytes), its
-// own line last (`RequestReader`). `in0`: the first chunk of the request; `in1`: the chunk its
-// line ended in, the request whole.
+// own line last (`RequestReader`). `in1`: the chunk its line ended in, the request whole.
 let body = 0;
-/** The line so far (its first 256 characters), and when its request began. */
+/** The line so far (its first 256 characters). */
 let head = '';
-let began;
 const onChunk = (chunk) => {
   const t = now();
   for (let from = 0; from < chunk.length; ) {
@@ -48,7 +46,6 @@ const onChunk = (chunk) => {
       from += n;
       continue;
     }
-    began ??= t;
     const nl = chunk.indexOf(10, from);
     const end = nl < 0 ? chunk.length : nl;
     head += chunk.subarray(from, Math.min(end, from + 256 - head.length)).toString('latin1');
@@ -62,10 +59,8 @@ const onChunk = (chunk) => {
       continue;
     }
     if (run) {
-      emit(Number(run[1]), 'in0', { t: began });
       emit(Number(run[1]), 'in1', { t, tcpu: tcpu() });
     }
-    began = undefined;
   }
 };
 // The worker reads fd 0 through its own `Socket`'s `onread` (one reused buffer): seen before it.

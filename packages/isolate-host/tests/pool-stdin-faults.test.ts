@@ -214,21 +214,28 @@ describe("a write the worker's stdin refuses", () => {
     await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
   });
 
-  it('rejects the call whose state it cut midway: part of the bytes on the worker, then a failure', async () => {
+  /** A run whose worker's `k`-th handle write fails (1: the bytes line, 2: the state, 3: the line); `half`: after part of it went out. */
+  async function failingAt(k: number, half = false) {
     const { run } = await bigState();
     const pool = new Pool();
     const before = childPids();
     let writes = 0;
     const real = proto.spawn;
+    let first = true;
     proto.spawn = function (this: ChildProcess, ...args: unknown[]) {
       const r = real.apply(this, args);
+      if (!first) return r;
+      first = false;
       const handle = (this.stdin as unknown as { _handle: Handle })._handle;
       const writeBuffer = handle.writeBuffer.bind(handle);
       handle.writeBuffer = (req: unknown, bytes: unknown, ...rest: unknown[]) => {
-        // The second write is the state: half of it goes to the worker, then the pipe fails.
-        if (++writes !== 2) return writeBuffer(req, bytes, ...rest);
-        const half = (bytes as Uint8Array).subarray(0, (bytes as Uint8Array).byteLength >> 1);
-        writeBuffer(req, half, ...rest);
+        if (++writes !== k) return writeBuffer(req, bytes, ...rest);
+        if (half)
+          writeBuffer(
+            req,
+            (bytes as Uint8Array).subarray(0, (bytes as Uint8Array).byteLength >> 1),
+            ...rest,
+          );
         return -constants.errno.ENOBUFS;
       };
       return r;
@@ -239,12 +246,33 @@ describe("a write the worker's stdin refuses", () => {
     } finally {
       proto.spawn = real;
     }
+    return { pool, run, call, before, writes: () => writes };
+  }
+
+  it('rejects the call whose state it cut midway: part of the bytes on the worker, then a failure', async () => {
+    const { pool, run, call, before } = await failingAt(2, true);
     await expect(call).rejects.toMatchObject(ENOBUFS);
     await sleep(300);
     // Its worker ended (half a request on its stdin); no solo rerun was spawned.
-    expect(writes).toBeGreaterThanOrEqual(2);
     expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
     await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
+  });
+
+  it('rejects the call whose last write, its line, alone failed: its state is on the worker, its request is not', async () => {
+    const { pool, run, call, before, writes } = await failingAt(3);
+    await expect(call).rejects.toMatchObject(ENOBUFS);
+    expect(writes()).toBeGreaterThanOrEqual(3);
+    await sleep(300);
+    expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
+    await expect(pool.run(run)).resolves.toMatchObject(BIG_RUN);
+  });
+
+  it('reruns a sandbox run whose first write, the bytes line, alone failed: nothing of it reached the worker', async () => {
+    const { pool, call, before } = await failingAt(1);
+    await expect(call).resolves.toMatchObject(BIG_RUN);
+    expect(pool.reruns).toBe(1);
+    await sleep(300);
+    expect(childPids().filter((p) => !before.includes(p)).length).toBeLessThanOrEqual(1);
   });
 
   it('only the call it cut rejects: one sent whole and one not sent at all rerun, each its own result once', async () => {
