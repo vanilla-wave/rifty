@@ -109,4 +109,9 @@ every implementation decide.
   read is `ENOENT` or sees the new file.
 - A breaking change of the public `FsSync` interface: every implementation, in tests and outside
   rifty, gains the method.
+- `cp` over a file (2026-12): where Node unlinks it first, the realm's own fds on it are `ENOENT`
+  (`fs-fd.ts` `replacingFiles`, by path and content, no store change), never the new file; another
+  realm's fd sees the new file (`runtime-js/fs-cp-replaced-file-identity`).
+- §2, measured 2026-12 on Node v24.16.0/Linux: fs.ts sends no zero-length write, and on an append fd takes
+  the returned offset only for a call without a position (a `pwrite` leaves the fd's offset).
 - 4c adds `writeFileRangeSync` as above; base64 write inflation stays `perf/fs-rpc-chunk-perf`.

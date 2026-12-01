@@ -1,8 +1,9 @@
 /** `fs.cpSync` and the copy behind `fs.promises.cp`. */
 import { NotImplementedError } from '@riftydev/io';
 import { fsError, withSyscall } from './fs-errors.ts';
+import { replacingFiles } from './fs-fd.ts';
 import { resolvePath } from './fs-path.ts';
-import { syncMirror } from './fs-sync-mirror.ts';
+import { joinPath, syncMirror } from './fs-sync-mirror.ts';
 
 export interface CpOptions {
   recursive?: boolean;
@@ -17,6 +18,20 @@ export interface CpOptions {
 }
 
 export function cpSync(src: string, dst: string, opts?: CpOptions): void {
+  copyPaths(src, dst, opts, false);
+}
+
+/**
+ * Node's `cp` unlinks a file before it copies over it, so an fd on it keeps the old one — except in a
+ * directory `cpSync` copies without a `filter` (its C++ walk), written in place. rifty writes in place
+ * and takes the file from the fd (`replacingFiles`; the file's identity stays, declared).
+ */
+export function copyPaths(
+  src: string,
+  dst: string,
+  opts: CpOptions | undefined,
+  async: boolean,
+): void {
   if (opts?.dereference) {
     // Node SUPPORTS dereference; rifty has no symlinks (ADR-0050) so there's
     // nothing to follow — loud gap, never a silent same-as-without.
@@ -37,13 +52,14 @@ export function cpSync(src: string, dst: string, opts?: CpOptions): void {
     const srcAbs = resolvePath(src);
     const dstAbs = resolvePath(dst);
     // Node's cp lstats the source first: a missing src reports `lstat` on src.
-    withSyscall('lstat', src, () => syncMirror().statSync(srcAbs));
-    withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dst, () =>
+    const { isFile } = withSyscall('lstat', src, () => syncMirror().statSync(srcAbs));
+    copyInStore(srcAbs, dstAbs, dst, async || isFile, () =>
       syncMirror().cpSync(srcAbs, dstAbs, { recursive: opts?.recursive }),
     );
     return;
   }
-  cpEntry(resolvePath(src), resolvePath(dst), src, dst, opts as CpOptions);
+  const inTree = async || opts.filter !== undefined;
+  cpEntry(resolvePath(src), resolvePath(dst), src, dst, opts, true, inTree);
 }
 
 /** Recursive copy honoring the cp edge options, in the runtime-js layer over VFS sync primitives. */
@@ -53,6 +69,8 @@ function cpEntry(
   srcDisplay: string,
   dstDisplay: string,
   opts: CpOptions,
+  replaces: boolean,
+  replacesInTree: boolean,
 ): void {
   if (opts.filter && !opts.filter(srcDisplay, dstDisplay)) return; // skip entry (+ subtree for a dir)
   const st = withSyscall('lstat', srcDisplay, () => syncMirror().statSync(srcAbs));
@@ -63,11 +81,13 @@ function cpEntry(
       syncMirror().readdirSync(srcAbs),
     )) {
       cpEntry(
-        `${srcAbs}/${child.name}`,
-        `${dstAbs}/${child.name}`,
+        joinPath(srcAbs, child.name),
+        joinPath(dstAbs, child.name),
         `${srcDisplay}/${child.name}`,
         `${dstDisplay}/${child.name}`,
         opts,
+        replacesInTree,
+        replacesInTree,
       );
     }
     return;
@@ -84,11 +104,23 @@ function cpEntry(
     }
     return; // force:false → skip an existing file
   }
-  withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dstDisplay, () =>
+  copyInStore(srcAbs, dstAbs, dstDisplay, replaces, () =>
     syncMirror().copyFileSync(srcAbs, dstAbs),
   );
   if (opts.preserveTimestamps) {
     const m = withSyscall('stat', srcDisplay, () => syncMirror().statSync(srcAbs)).mtime ?? 0;
     withSyscall('utime', dstDisplay, () => syncMirror().utimes(dstAbs, m, m));
   }
+}
+
+function copyInStore(
+  src: string,
+  dst: string,
+  dstDisplay: string,
+  replaces: boolean,
+  copy: () => void,
+): void {
+  withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dstDisplay, () =>
+    replaces ? replacingFiles(src, dst, copy) : copy(),
+  );
 }

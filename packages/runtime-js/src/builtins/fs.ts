@@ -15,10 +15,10 @@ import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { at, getOptions, readTwice, validatedPath } from './fs-arguments.ts';
 import { type AnyCallback, cbOf, deliver, optional } from './fs-callback.ts';
-import { type CpOptions, cpSync } from './fs-cp.ts';
+import { type CpOptions, copyPaths, cpSync } from './fs-cp.ts';
 import { Dir } from './fs-dir.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
-import { type FdRecord, fdTable } from './fs-fd.ts';
+import { type FdRecord, fdTable, onFdFile } from './fs-fd.ts';
 import { fileBackedBlob } from './fs-file-backed-blob.ts';
 import { apply, inTurn, ioTurn, rejected } from './fs-io-turn.ts';
 import { type PathLike, pathToString, resolvePath } from './fs-path.ts';
@@ -28,6 +28,7 @@ import {
   assertNonNegativeInteger,
   checkedSliceBounds,
   readPositionOf,
+  writePositionOf,
 } from './fs-read-arguments.ts';
 import { STORE_BYTES, calledBack, ownedBuffer } from './fs-signal.ts';
 import { readChecks, unaborted, writeChecks } from './fs-signal.ts';
@@ -355,20 +356,19 @@ function resizeFile(path: string, len: number): void {
 
 function writeBytesAt(record: FdRecord, bytes: Uint8Array, position: number | null): number {
   if (!record.writable) throw fsError('EBADF', undefined, 'write');
-  const stat = withSyscall('write', record.path, () => syncMirror().statSync(record.path));
-  if (stat.isDirectory) throw fsError('EISDIR', undefined, 'write');
-
-  const existing = withSyscall('write', record.path, () =>
-    syncMirror().readFileBytesSync(record.path),
-  );
-  const start = record.append ? existing.byteLength : (position ?? record.position);
-  assertNonNegativeInteger(start, 'position');
-
-  const next = new Uint8Array(Math.max(existing.byteLength, start + bytes.byteLength));
-  next.set(existing);
-  next.set(bytes, start);
-  withSyscall('write', record.path, () => syncMirror().writeFileSync(record.path, next));
-  if (position === null || record.append) record.position = start + bytes.byteLength;
+  if (bytes.byteLength === 0) return 0; // write(2): neither the file nor the offset changes
+  const end = onFdFile(record, 'write', (path) => {
+    if (syncMirror().statSync(path).isDirectory) throw new VfsError('EISDIR', path);
+    const existing = syncMirror().readFileBytesSync(path);
+    // O_APPEND: at the end, whatever the position (Linux pwrite).
+    const start = record.append ? existing.byteLength : (position ?? record.position);
+    const next = new Uint8Array(Math.max(existing.byteLength, start + bytes.byteLength));
+    next.set(existing);
+    next.set(bytes, start);
+    syncMirror().writeFileSync(path, next);
+    return start + bytes.byteLength;
+  });
+  if (position === null) record.position = end;
   return bytes.byteLength;
 }
 
@@ -818,8 +818,8 @@ export function readSync(
   if (record === null) return readStdinSync(buffer, offset, count, pos);
   const start = pos ?? record.position;
   // One positional store call (ADR-0576); EISDIR comes from the store.
-  const bytes = withSyscall('read', record.path, () =>
-    syncMirror().readFileRangeSync(record.path, start, count),
+  const bytes = onFdFile(record, 'read', (path) =>
+    syncMirror().readFileRangeSync(path, start, count),
   );
   buffer.set(bytes, offset);
   if (pos === null) record.position += bytes.byteLength;
@@ -848,20 +848,15 @@ export function writeSync(
 ): number {
   const record = fd === 1 || fd === 2 ? null : getFd(fd, 'write');
   if (typeof data === 'string') {
-    const rawPos =
-      typeof offsetOrPosition === 'number' || offsetOrPosition === null ? offsetOrPosition : null;
+    const pos = writePositionOf(offsetOrPosition);
     const enc = typeof lengthOrEncoding === 'string' ? lengthOrEncoding : 'utf8';
     const bytes = Buffer.from(data, enc);
-    return record === null
-      ? writeStdio(fd, bytes, rawPos === -1 ? null : rawPos)
-      : writeBytesAt(record, bytes, rawPos === -1 ? null : rawPos);
+    return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
   }
   if (!isView(data)) throw new TypeError('data must be a string or Uint8Array');
   const offset = offsetOrPosition ?? 0;
   const length = typeof lengthOrEncoding === 'number' ? lengthOrEncoding : data.byteLength - offset;
-  // Node: position -1 (and null) means "write at the current fd position".
-  const rawPos = position ?? null;
-  const pos = rawPos === -1 ? null : rawPos;
+  const pos = writePositionOf(position);
   checkedSliceBounds(data, offset, length);
   const bytes = bytesOf(data, offset, length);
   return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
@@ -871,7 +866,7 @@ export function fstatSync(fd: number, options?: StatOptions): Stats {
   if (fd === 0) return statStdin(options);
   // EBADF first — Node reports the bad fd before any bigint shaping.
   const record = getFd(fd, 'fstat');
-  const vs = withSyscall('fstat', record.path, () => syncMirror().statSync(record.path));
+  const vs = onFdFile(record, 'fstat', (path) => syncMirror().statSync(path));
   return shapeStats(vs, options, 'fs.fstatSync.bigint');
 }
 
@@ -880,7 +875,7 @@ export function ftruncateSync(fd: number, len = 0): void {
   // Node: ftruncate on a non-writable fd (read-only file OR directory) is
   // EINVAL, not EBADF (probed v24, review 2026-07-05 handoff #3).
   if (!record.writable) throw fsError('EINVAL', undefined, 'ftruncate');
-  withSyscall('ftruncate', record.path, () => resizeFile(record.path, len));
+  onFdFile(record, 'ftruncate', (path) => resizeFile(path, len));
 }
 
 export function truncateSync(p: PathLike, len = 0): void {
@@ -947,7 +942,7 @@ export function lutimesSync(p: string, atime: number | Date, mtime: number | Dat
 export function futimesSync(fd: number, atime: number | Date, mtime: number | Date): void {
   const record = getFd(fd, 'futime');
   const times = utimesArgs(atime, mtime);
-  withSyscall('futime', record.path, () => setTimes(record.path, times));
+  onFdFile(record, 'futime', (path) => setTimes(path, times));
 }
 
 export function futimes(fd: number, atime: unknown, mtime: unknown, cb: unknown) {
@@ -1026,7 +1021,7 @@ const op = {
     return stats;
   },
   realpath: (r: ReturnType<typeof at.realpath>) => () => r.encode(realpathSync(r.path)),
-  cp: (r: ReturnType<typeof at.cp>) => () => cpSync(r.src, r.dest, r.options as CpOptions),
+  cp: (r: ReturnType<typeof at.cp>) => () => copyPaths(r.src, r.dest, r.options as CpOptions, true),
   utimes: (r: ReturnType<typeof at.utimes>) => () =>
     withSyscall('utime', r.path, () => setTimes(resolvePath(r.path), r.times)),
 };
@@ -1217,7 +1212,7 @@ export function write(fd: number, data: Uint8Array | string, ...args: unknown[])
       } = offset as FdReadOptions);
     const at = typeof offset === 'number' ? offset : 0;
     const len = typeof length === 'number' ? length : data.byteLength - at;
-    const pos = typeof position === 'number' ? position : null;
+    const pos = writePositionOf(position);
     run = () => writeSync(fd, data, at, len, pos);
   } else {
     if (typeof position !== 'function') {
@@ -1226,7 +1221,7 @@ export function write(fd: number, data: Uint8Array | string, ...args: unknown[])
       length = 'utf8';
     }
     callback = position;
-    const pos = typeof offset === 'number' ? offset : null;
+    const pos = writePositionOf(offset);
     const encoding = (typeof length === 'string' ? length : 'utf8') as Encoding;
     run = () => writeSync(fd, data, pos, encoding);
   }
