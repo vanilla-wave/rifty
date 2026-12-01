@@ -627,14 +627,21 @@ let api = made;
 let secondCall = 'the same';
 {
   const util = loadBuiltin('util') as object;
-  const held: [object, string, PropertyDescriptor][] = [
+  const utilTypes = loadBuiltin('util/types') as object;
+  const B = (loadBuiltin('buffer') as Record<string, object>).Buffer as object;
+  const keys: (readonly [object, PropertyKey])[] = [
     ...(real.HOST_GLOBALS as readonly string[]).map((n) => [globalThis, n] as const),
     ...['inspect', 'format', 'debuglog'].map((n) => [util, n] as const),
-  ].map(([o, n]) => [o, n, getOwnPropertyDescriptor(o, n) as PropertyDescriptor]);
+    ...['isPromise', 'isNativeError'].map((n) => [utilTypes, n] as const),
+    [B, Symbol.species],
+  ];
+  const held = keys.map(([o, n]) => [o, n, getOwnPropertyDescriptor(o, n)] as const);
   for (const [o, n] of held)
     defineProperty(o, n, { value: class Replaced {}, configurable: true, writable: true });
   if (real.coreBindings() !== made) secondCall = 'another object';
-  for (const [o, n, d] of held) defineProperty(o, n, d);
+  for (const [o, n, d] of held)
+    if (d === undefined) deleteProperty(o, n);
+    else defineProperty(o, n, d);
 }
 if (mode === '--mutant') {
   const { applyMutant } = await import('./mutate-bindings.mts');
