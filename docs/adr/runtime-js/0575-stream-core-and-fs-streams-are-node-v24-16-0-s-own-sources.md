@@ -216,7 +216,7 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    2026-12-01 (8a, after #482 merged): the swap. The bindings take io's one primordials object
    (`packages/io/src/primordials/node-primordials.ts`, ADR-0580); the vendored copy, its generator
    emission and `generated/primordials.js` are gone, and `internal/errors`' `kIsNodeError` is the
-   realm's (`rifty/io-errors` → `@riftydev/io/errors`, ADR-0581). `check:primordials-only` covers the
+   realm's (`rifty-io/errors` → `@riftydev/io/errors`, ADR-0581). `check:primordials-only` covers the
    bindings. `events` being Node's text (ADR-0580), the rows the core's emitter owned equal Node.
 3. `fs.ReadStream`/`fs.WriteStream` read and write through fds on every host. This replaces
    ADR-0020's «`createReadStream` rebuilds on `Vfs.openReadable`». The condition: positional fd I/O

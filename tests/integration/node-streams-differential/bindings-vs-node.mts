@@ -373,7 +373,7 @@ const cases = (...t: (() => unknown[])[]) => t;
 /** Every bound member (`process` is no binding: each process has its own core, probed below). */
 export const PROBES: Readonly<Record<string, Probe>> = {
   // rifty modules: the registry's module object (their behaviour is the differential's).
-  'bind(rifty/io-errors).kIsNodeError': { own: true },
+  'bind(rifty-io/errors).kIsNodeError': { own: true },
   'bind(async_hooks)': { rifty: true },
   'bind(buffer)': { rifty: true },
   'bind(events)': { rifty: true },

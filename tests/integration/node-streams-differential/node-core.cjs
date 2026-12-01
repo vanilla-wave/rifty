@@ -16,9 +16,9 @@ const { default: createNodeStreamCore } = require(
   join(__dirname, '../../../packages/io/src/streams/node/generated/node-streams.js'),
 );
 const nodeRequire = Module.createRequire(__filename);
-// `rifty/io-errors` (generate-node-streams.mjs PRELUDE): Node's own `kIsNodeError` here.
+// `rifty-io/errors` (generate-node-streams.mjs PRELUDE): Node's own `kIsNodeError` here.
 const bind = (id) =>
-  id === 'rifty/io-errors'
+  id === 'rifty-io/errors'
     ? { kIsNodeError: nodeRequire('internal/errors').kIsNodeError }
     : nodeRequire(id);
 const load = createNodeStreamCore(primordials, internalBinding, bind, process);

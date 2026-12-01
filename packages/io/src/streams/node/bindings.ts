@@ -25,7 +25,7 @@
  * none. The rifty code behind the bindings does not capture: io's builtin registry (`startsWith`),
  * `buffer`, `events`, `fs`, process' `nextTick`, vfs, …
  * (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
- * - `rifty/io-errors`: the realm's one `kIsNodeError` (ADR-0581), in place of `internal/errors`' own.
+ * - `rifty-io/errors`: the realm's one `kIsNodeError` (ADR-0581), in place of `internal/errors`' own.
  * - rifty modules (`buffer`, `events`, `fs`, `string_decoder`, `url`, `util`, `util/types`,
  *   `async_hooks`, `process`) through the builtin registry, when the core first reads them; one
  *   not registered throws by name.
@@ -62,7 +62,7 @@ const {
   SymbolSpecies,
   TypedArrayPrototypeGetSymbolToStringTag: toStringTag,
   uncurryThis,
-} = primordials as {
+} = primordials as unknown as {
   ArrayBufferIsView: (v: unknown) => boolean;
   ArrayBufferPrototypeGetByteLength: Uncurried;
   ArrayPrototypeSort: (self: string[]) => string[];
@@ -169,7 +169,7 @@ const MODULES = {
   events: () => rifty('events'),
   fs: () => rifty('fs'),
   // ADR-0581: this realm's `kIsNodeError`, in place of `internal/errors`' module-local one.
-  'rifty/io-errors': () => ({ kIsNodeError }),
+  'rifty-io/errors': () => ({ kIsNodeError }),
   string_decoder: () => rifty('string_decoder'),
   url: () => rifty('url'),
   util: () => rifty('util'),

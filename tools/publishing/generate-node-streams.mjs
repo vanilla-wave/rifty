@@ -111,7 +111,7 @@ const isWhole = (id) =>
 export const PRELUDE = {
   // ADR-0581 §3: the realm's one `kIsNodeError` (`@riftydev/io/errors`) in place of Node's module-local
   // `Symbol('kIsNodeError')`, as in generate-node-events.mjs: the slicer then takes no upstream declaration.
-  'internal/errors': "const { kIsNodeError } = require('rifty/io-errors');\n",
+  'internal/errors': "const { kIsNodeError } = require('rifty-io/errors');\n",
   'internal/validators': '',
   'internal/util': '',
   // Narrowed upstream requires (fs/utils.js:28,45): the selection reads only these two names.
@@ -147,7 +147,7 @@ const EXPECTED = {
     'internal/webstreams/queuingstrategies': ['ByteLengthQueuingStrategy', 'CountQueuingStrategy'],
     'internal/webstreams/readablestream': ['ReadableStream', 'isReadableStream'],
     'internal/webstreams/writablestream': ['WritableStream', 'isWritableStream'],
-    'rifty/io-errors': ['kIsNodeError'],
+    'rifty-io/errors': ['kIsNodeError'],
     string_decoder: ['StringDecoder'],
     url: ['fileURLToPath'],
     util: ['getSystemErrorName'],

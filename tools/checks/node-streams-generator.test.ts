@@ -70,14 +70,15 @@ describe('node-streams generator', () => {
       expect(rest.startsWith(prelude), id).toBe(true);
       // Each prelude line narrows an upstream require of the same id to names it destructures.
       for (const line of prelude.split('\n').filter(Boolean)) {
-        const [, names, from] = /^const \{ ([\w, ]+) \} = require\('([\w/-]+)'\);$/.exec(line) ?? [];
+        const [, names, from] =
+          /^const \{ ([\w, ]+) \} = require\('([\w/-]+)'\);$/.exec(line) ?? [];
         expect(from, line).toBeDefined();
         const upstreamNames = [
           ...upstream.matchAll(new RegExp(`const \\{([^}]*)\\} = require\\('${from}'\\)`, 'g')),
         ].flatMap((m) => (m[1] as string).split(',').map((n) => n.trim()));
         // The one id that is no upstream require: rifty's realm symbol (ADR-0581) in place of the
         // module's own top-level declaration of the name.
-        if (from === 'rifty/io-errors')
+        if (from === 'rifty-io/errors')
           for (const n of (names as string).split(', '))
             expect(upstream, line).toMatch(new RegExp(`^const ${n} = `, 'm'));
         else if (id !== 'internal/url')
