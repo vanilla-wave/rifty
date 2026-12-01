@@ -54,3 +54,6 @@ the text of another file, the text sloppy: 4 of 4 killed. `stream-members.ts`, `
   untouched, and no unpinned cell differs.
 - before exit (2629 programs): equal to live Node 326 → 2510; 118 pinned to the tick order, 1 to inspect; none that equalled Node differs.
   The recorded `main` column is gone: the oracle is live Node.
+- `next-tick-order.test.ts`, the two rows that run streams: `review-map` (`exec`, `runCode`) and `review-pipeline` (`runCode`) hold the
+  line live Node gives with rifty's ticks; `review-pipeline` by `exec` has `done` one link earlier, as on main. Live Node with rifty's
+  ticks gives that line when one promise callback runs at the second link, at no other of 1–7; the callback is not identified.
