@@ -1,19 +1,4 @@
-HOLD 10:04:36 load 1.06
-before build 0
- 7575592 packages/isolate-host/dist/guest.js
- 7575592 packages/isolate-guest/dist/guest.js
-layer build 0
- 7597536 packages/isolate-host/dist/guest.js
- 7597536 packages/isolate-guest/dist/guest.js
--- before
-runCode 8: 0/100
-runCode 9: 100/100
-runCode 10: 100/100
-exec 10: 0/100
-exec 11: 100/100
-exec 12: 100/100
-exec 13: 100/100
--- layer
+-- floors
 runCode 8: 0/100
 runCode 9: 0/100
 runCode 10: 100/100
@@ -21,4 +6,10 @@ exec 10: 0/100
 exec 11: 0/100
 exec 12: 100/100
 exec 13: 100/100
-HOLD end 10:06:20 load 1.21
+-- two CPUs
+runCode 9: 0/100
+runCode 10: 100/100
+exec 11: 0/100
+exec 12: 100/100
+exec 13: 100/100
+MEND 13:50:01 load 1.56

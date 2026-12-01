@@ -172,7 +172,7 @@ await sandbox.destroy();
 | `snapshot` | — | bytes of `sandbox.snapshot()`: the new sandbox starts with those files |
 | `maxFileBytes` | 32 MiB | largest file one `readFile`/`writeFile` moves (`ERR_FS_FILE_TOO_LARGE`) |
 | `maxFsBytes` | 64 MiB | largest state, in the snapshot codec's budget units (ADR-0567: blob bytes + 384 per entry + 8 per path code unit + 80 per depth level): a host write past it rejects `ERR_ISOLATE_HOST_SANDBOX_FULL` and leaves the files as they were, times included, a run whose end state is past it gets `stateRefused`. Without a template a run needs an isolate of at least 2 × `maxFsBytes` + 16 MiB (the default 256 holds the default 64 MiB); raise both together. Below the budget of an empty sandbox (its two directories) `createSandbox` rejects `ERR_OUT_OF_RANGE` |
-| `template` | — | a `produceDependencySnapshot` artifact (bytes) or the `{ id, version }` `registerTemplate` returned: its `node_modules` are the sandbox's `/node_modules` (§Sandbox template). `maxFsBytes` still bounds the sandbox's own files, never the template's |
+| `template` | — | a `produceDependencySnapshot` artifact (bytes) or the `{ id, version }` `registerTemplate` returned: its `node_modules` are the sandbox's `/node_modules` (§Sandbox template). `maxFsBytes` still bounds the sandbox's own files: the template's budget comes on top |
 
 A fresh sandbox holds the empty directories `/workspace` (the cwd) and `/tmp`
 (rifty's `os.tmpdir()`). Paths: a relative path resolves against
@@ -346,21 +346,21 @@ await sandbox.destroy();
   each distinct artifact holds ~1× its encoded state). A broken, truncated or unsupported artifact
   rejects `ERR_ISOLATE_HOST_TEMPLATE_ARTIFACT` (the reason in its message), an identity never
   registered `ERR_ISOLATE_HOST_TEMPLATE_UNKNOWN` — before any sandbox exists.
-- **Limits.** `maxFsBytes` (default 64 MiB) bounds the sandbox's own files as without a template; the
-  template's bytes are never counted. A template directory you change lists its children in the state
-  (a row each: 384 + 8 per path unit + 80 per level; a write in `pdf-lib` ~190 rows, 0.2 % of the
-  default). Removing or replacing template files frees no room (before the layer it did: after
-  `remove('/node_modules')` ~150 MiB of your own fitted under 64; the difference was named in
-  ADR-0568 Corrections 2026-11-25). Each run's isolate holds the template once (its bytes and index)
-  beside your files; over a template a run's default `memoryLimitMb` is unchanged — max(256, 3 × (your
-  `maxFsBytes` + the template's files) + 32 MiB), ≈ 503 MiB for the four libraries at the default —
+- **Limits.** `maxFsBytes` (default 64 MiB) bounds the sandbox's own files as without a template: the
+  template's budget is added on top of it, and its entries count in it where they are, as your own would —
+  so the default holds, the refusals name your number, and removing or replacing template files frees
+  their room (after `remove('/node_modules')` ~150 MiB of your own files fit under 64). What an untouched
+  entry counts is not carried: a run's state holds your files and a row per untouched entry of the directories
+  you changed. Each run's isolate holds the template once (its bytes and index)
+  beside your files; over a template a run's default `memoryLimitMb` is max(256, 3 × (your
+  `maxFsBytes` + the template's budget) + 32 MiB), ≈ 503 MiB for the four libraries at the default —
   so your guest has more of it: 0 of 500 runs lost (five files, 100 each, linux-x64), the smallest limit
   one run passes with 96–108 MiB (a bisection, not a reliable limit). The workers' RSS ceiling follows
   the limits (B + 3 × the sum of the live runs' `memoryLimitMb`, §API): 1 765 MiB + H for one run at 503,
   6 292 MiB + H + Q + S for a full worker of four, a retired one 256 + 3 × (4 + 4) × 503 =
   12 328 MiB + H + Q + S (H: 84 MiB for these libraries; Q: what is being received, the template once per
-  worker, your state, and a multiple of its line: §API); measured worker RSS (medians of the runs' peaks) 336–405 MiB for one
-  run, 747 MiB for one worker with four.
+  worker, your state, and a multiple of its line: §API); measured worker RSS (medians of the runs' peaks) 337–396 MiB for one
+  run, 741 MiB for one worker with four.
 - **Not kept.** `snapshot()` of a sandbox over a template and `createSandbox({ template, snapshot })`
   throw `NotImplementedError('isolate-host.sandbox-template-snapshot')`: a turn's sandbox is
   destroyed, the host keeps the files it took.
@@ -368,33 +368,33 @@ await sandbox.destroy();
 What it costs: an `exec` carries and restores what the sandbox holds of its own; the template goes to
 a worker once (its first run over it) and into each run's isolate as one copy; a host op touches the
 layer lazily. Measured on linux-x64 (WSL2, i5-13600KF, 20 threads, 27 GB, Node 24.16.0, isolated-vm 7.0.2;
-the four libraries' `frozen` gzip artifact, 18.9 MiB), every run under a machine lock, its hold started at load1 ≤ 3
+the four libraries' `frozen` gzip artifact, 18.9 MiB), every run under a machine lock, its hold started at load1 ≤ 3 (the reference names them)
 (`docs/backlog/distribution/reference/isolate-host-template-layer/`: raw runs, scripts, rules). Paired,
-before = main `851b2c8b8` (PR #504), after = this layer, the two builds alternating, 14 / 14 / 14 / 6 of
+before = main `851b2c8b8` (PR #504), after = this layer, the two builds alternating, 13 / 14 / 14 / 5 of
 14 / 14 / 14 / 6 pairs kept; a difference is before − after, median [min…max]:
 
 | | before | after | before − after |
 |---|---|---|---|
-| warm `exec`, empty file | 1 340 ms | 96 | 1 243 [1 152…1 481] ms |
-| pdf | 1 694 ms | 419 | 1 262 [1 174…1 420] ms |
-| xlsx | 2 002 ms | 816 | 1 186 [1 145…1 324] ms |
-| pdf, 8 at once, per `exec` | 4 947 ms | 852 | 4 128 [3 640…4 302] ms |
-| your process's CPU per `exec`, empty / pdf / xlsx / pdf 8 at once | 1 095 / 1 147 / 1 109 / 1 010 ms | 4 / 8 / 13 / 20 | 1 091 / 1 139 / 1 096 / 990 ms |
-| your process's peak over idle, empty / pdf / xlsx / pdf 8 at once | 148 / 147 / 147 / 584 MiB | 0 / 0 / 0 / 0 | |
-| workers' peak RSS, empty / pdf / xlsx / pdf 8 at once (sum) | 615 / 628 / 637 / 3 472 MiB | 336 / 366 / 405 / 1 368 | |
-| workers spawned, 14 / 14 / 14 / 48 execs | 14 / 14 / 14 / 12 | 0 / 0 / 0 / 8 | |
+| warm `exec`, empty file | 1 264 ms | 93 | 1 167 [1 125…1 216] ms |
+| pdf | 1 586 ms | 421 | 1 165 [794…1 392] ms |
+| xlsx | 1 999 ms | 826 | 1 173 [1 130…1 356] ms |
+| pdf, 8 at once, per `exec` | 4 742 ms | 729 | 4 003 [3 471…4 333] ms |
+| your process's CPU per `exec`, empty / pdf / xlsx / pdf 8 at once | 1 015 / 1 088 / 1 115 / 975 ms | 4 / 9 / 14 / 10 | 1 011 / 1 078 / 1 102 / 966 ms |
+| your process's peak over idle, empty / pdf / xlsx / pdf 8 at once | 147 / 148 / 147 / 602 MiB | 0 / 0 / 0 / 0 | |
+| workers' peak RSS, empty / pdf / xlsx / pdf 8 at once (sum) | 611 / 696 / 635 / 3 496 MiB | 337 / 346 / 396 / 1 404 | |
+| workers spawned, 13 / 14 / 14 / 40 execs | 13 / 14 / 14 / 10 | 0 / 1 / 0 / 7 | |
 
 On the layer alone (not paired): `exec` of a new worker (spawn, the template received, a cold compile)
-369 / 701 / 1 114 ms empty / pdf / xlsx alone, 930 [868…1 186] ms pdf 8 at once; docx / pptx warm 363 / 362;
-xlsx 8 at once 1 476 [1 421…1 557], n 80, reruns and lost 0. `registerTemplate` 640 / 12 ms (first / the same bytes);
-`createSandbox({ template })` 0.02 ms; an idle sandbox 14 KiB (after a `list` of everything 4.7 MiB, after the next
-run 0.24 MiB); host `writeFile` 10 KiB 0.15 ms (into `pdf-lib` 0.83), `list('/node_modules')` 0.02 ms.
-A worker keeps its templates: one worker served all of 120 pdf and 120 empty runs in a row, 80 xlsx runs took 2
-workers in each of three series (the second from run 9, 71 and 54). At 8 at once (two workers of 4) the pool keeps one idle worker, so half of
-a round runs on a new one: 515–662 ms on the kept worker, 874–1 092 on the new; 852 is that mixture.
+376 / 712 / 1 108 ms empty / pdf / xlsx alone, 919 [868…978] ms pdf 8 at once; docx / pptx warm 366 / 364;
+`registerTemplate` 649 / 12 ms (first / the same bytes);
+`createSandbox({ template })` 0.02 ms; an idle sandbox 14 KiB (after a `list` of everything 3.6 MiB, after the next
+run 0.24 MiB); host `writeFile` 10 KiB 0.07 ms (into `pdf-lib` 0.38), `list('/node_modules')` 0.02 ms.
+A worker keeps its templates: one worker served 120 empty runs in a row, two 120 pdf runs (the second from run 103), two 80 xlsx runs
+(from run 17). At 8 at once (two workers of 4) a worker retires over 256 MiB after 21 of 32
+rounds of four, so one or both workers of a round are new: 513–569 ms on a kept worker, 865–984 on a new; 729 is that mixture (backlog `distribution/isolate-host-worker-retires-after-each-template-run`).
 The bound that stands (ADR-0572): a host op's cost and an idle sandbox's memory grow with the template entries touched since
-the last run and those of every directory you changed. At the worst, all 8 748 entries: a walk 54 ms and 4.7 MiB; a file written into each
-of 789 directories (14.8 s, 33 ms each at the last of them): the next host write ~40 ms, an empty `exec` 351–435 ms (trigger: backlog
+the last run and those of every directory you changed. At the worst, all 8 748 entries: a walk 37 ms and 3.6 MiB; a file written into each
+of 789 directories (4.3 s, 10 ms each at the last of them): the next host write ~13 ms, an empty `exec` 288–320 ms (trigger: backlog
 `distribution/isolate-host-template-layer-touched-entries`).
 
 The numbers before the layer, kept for macOS and arm64, which are not re-measured on it (x64 here is also main `d57f31f18`, whose requests carried the state as base64):

@@ -1,0 +1,2 @@
+8 rounds of 8 pdf: spawned 10, retired by a frame 10, ended without one 0; own RSS at the retire frame 263 269 269 270 272 274 274 279 280 284 MiB; latency median 880 ms; reruns 0
+8 rounds of 8 pdf: spawned 12, retired by a frame 11, ended without one 1; own RSS at the retire frame 258 263 263 265 271 273 273 274 275 279 284 MiB; latency median 894 ms; reruns 0

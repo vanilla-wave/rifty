@@ -1,65 +1,65 @@
 # The template layer, measured (ADR-0572)
 
 **Machine:** WSL2, i5-13600KF, 20 threads, 27 GB; Node 24.16.0, isolated-vm 7.0.2. **Artifact:** the four libraries' frozen gzip.
-**Builds:** before = main `851b2c8b8` (PR #504), after = this branch at `9753c9b79`; the guest bundle 7 575 592 → 7 597 536 B.
-Every run under `/tmp/rifty-heavy.lock`; holds started at load1 ≤ 3 (the runs' own work raises it), except `floor-margin.txt` (5.54, a pass/fail count). `runs/retire-concurrent-table.txt`
-opens with a first attempt of `bound.mjs` that did not end in its 120 s (its marks over 8 sandboxes; the script now uses one): not counted.
+**Builds:** before = main `851b2c8b8` (PR #504); after = PR #517 at `d99679ad6` (after its review, round 1), `guest.js` 7 575 592 → 7 597 390 B.
+Every run under `/tmp/rifty-heavy.lock`; holds started at load1 ≤ 3 (the runs' own work raises it; 1.92 the hold of `pair-2`, `bound`, `floors`, 1.56 of `retire-cold`, `table`, `retire-count`), except `floor-margin.txt` (5.54, a pass/fail count).
+`floors.txt` and `bound.txt` do not name their build: it is the hold's, `d99679ad6`.
+`runs/dab5881b3/` and `runs/pair-1.jsonl`: the same on the PR before its review; `pair-1`: empty 1 340 → 96, pdf 1 694 → 419, xlsx 2 002 → 816, pdf×8 4 947 → 852 ms.
+`runs/dab5881b3/retire-concurrent-table.txt` opens with a `bound.mjs` attempt that did not end in its 120 s (its marks over 8 sandboxes; the script now uses one): not counted.
 
-**Paired** (`pair.mjs`, `side.mjs`, `report.mjs`; one hold, 2026-12-01, `runs/pair-1.jsonl`): the method and the keep rule of
+**Paired** (`pair.mjs`, `side.mjs`, `report.mjs`; one hold, 2026-12-01, `runs/pair-2.jsonl`): the method and the keep rule of
 `../isolate-host-byte-frame/` (a pair is kept iff the rest of the machine averaged within 1.0 core over the two runs and ≤ 4.0 in both). Rest of the machine
-0.1–0.4 cores (medians), load1 1.2–1.9, 48 of 48 pairs kept. xlsx and the workers are added: their RSS and pids are sampled by the driver
+0.1–0.4 cores (medians), load1 1.2–4.0, 46 of 48 pairs kept. xlsx and the workers are added: their RSS and pids are sampled by the driver
 process, not the consumer. Difference = before − after, median [min…max].
 
 | | before | after | difference |
 |---|---|---|---|
-| empty, ms | 1 340 | 96 | 1 243 [1 152…1 481] |
-| pdf, ms | 1 694 | 419 | 1 262 [1 174…1 420] |
-| xlsx, ms | 2 002 | 816 | 1 186 [1 145…1 324] |
-| pdf 8 at once, per `exec`, ms (the round) | 4 947 (6 088) | 852 (996) | 4 128 [3 640…4 302] (5 089) |
-| consumer CPU per `exec`, empty / pdf / xlsx / pdf×8, ms | 1 095 / 1 147 / 1 109 / 1 010 | 4.2 / 8.0 / 13 / 20 | 1 091 / 1 139 / 1 096 / 990 |
-| consumer peak RSS over idle, MiB | 148 / 147 / 147 / 584 | 0 / 0 / 0 / 0 | |
-| workers' peak RSS, sum (largest), MiB | 615 / 628 / 637 / 3 472 (1 809) | 336 / 366 / 405 / 1 368 (747) | |
-| workers spawned over 14 / 14 / 14 / 48 execs | 14 / 14 / 14 / 12 | 0 / 0 / 0 / 8 | |
+| empty, ms (13 of 14 kept) | 1 264 | 93 | 1 167 [1 125…1 216] |
+| pdf, ms (14 of 14) | 1 586 | 421 | 1 165 [794…1 392] |
+| xlsx, ms (14 of 14) | 1 999 | 826 | 1 173 [1 130…1 356] |
+| pdf 8 at once, per `exec`, ms (the round) (5 of 6) | 4 742 (5 867) | 729 (908) | 4 003 [3 471…4 333] (4 924) |
+| consumer CPU per `exec`, empty / pdf / xlsx / pdf×8, ms | 1 015 / 1 088 / 1 115 / 975 | 4.2 / 8.7 / 14 / 9.7 | 1 011 / 1 078 / 1 102 / 966 |
+| consumer peak RSS over idle, MiB | 147 / 148 / 147 / 602 | 0 / 0 / 0 / 0 | |
+| workers' peak RSS, sum (largest), MiB | 611 / 696 / 635 / 3 496 (1 881) | 337 / 346 / 396 / 1 404 (741) | |
+| workers spawned over 13 / 14 / 14 / 40 execs | 13 / 14 / 14 / 10 | 0 / 1 / 0 / 7 | |
 
-The «1» `report.mjs` prints for empty after is the warm-up's worker, first seen in the first counted run (129 ms, warm).
+(`report.mjs` prints 1 for empty after: the warm-up's worker, first seen in the first counted run. Medians of runs' peaks for RSS.)
 
-The before column is slower than #504's after (1 263 / 1 613 / 4 861, an earlier hold). A paired difference is what is claimed, not a total.
+**New worker** (`cold.mjs`, `runs/retire-cold.txt`; workers killed idle before each run): empty 376 [368…395], pdf 712 [697…750], xlsx 1 108 [1 091…1 127] ms
+(n 15 each); pdf 8 at once 919 [868…978] (n 48).
 
-**Cold worker** (`cold.mjs`, `runs/retire-cold-repeat.txt`; workers killed idle before each run): empty 369 [359…410], pdf 701 [691…806], xlsx 1 114 [1 089…1 198] ms
-(n 15 each); pdf 8 at once 930 [868…1 186] (n 48).
-
-**Retirement** (`retire.mjs`; one sandbox, runs 60 ms apart; the line is own RSS 256 MiB, 340 with the 84 MiB template):
-empty 120 runs — 1 worker (RSS to 243); pdf 120 — 1 (311–314 from run 80 on); xlsx 80 runs, three series — 2 workers in each, the second from run 9, 71
-and 54 (largest RSS seen 335, 340, 341; in the first series the replaced worker's was not recorded, and its successor ran 72 runs). n = 3: a frequency
-of this size, not a rate; xlsx still grows by ~3 MiB per ten runs near the line.
-
-**8 at once.** The pool keeps one idle worker (`pool.ts` `settleWorker`), so a round of 8 (two workers of 4) spawns at least one, in both builds. After: 1, 1, 1, 1, 2, 2
-spawns a round: at most 2 of the 8 are retirements. In the first four rounds the latencies fall in two groups of four, 515–662 ms (the kept worker; the projected
-warm 540–720) and 874–1 092 (the new one); in the last two all eight are 878–1 047. The median 852 is that mixture (grouped by latency: the record has no worker per call).
+**Retirement, alone** (`retire.mjs`, same file; one sandbox, runs 60 ms apart; the line is own RSS 256 MiB, 340 with the 84 MiB template held):
+empty 120 runs — 1 worker (RSS to 234); pdf 120 — 2 (the second from run 103; RSS to 306); xlsx 80 — 2 (the second from run 17). On the build before the review:
+1, 1, and three xlsx series of 80 with the second from run 9, 71 and 54; the review: 4 workers over 130 xlsx runs, RSS to 328. Counts of one series each, no rate; whether xlsx has a plateau below the line is open.
 ADR-0572 Corrections 2026-11-30 («around 50 pdf runs, every ~15 xlsx runs»: its log and longer series, load 3.5–4.5, before #486) is superseded for frequency.
+
+**Retirement, 8 at once** (`retire-count.mjs`, `runs/retire-count.txt`; the page before the review said the pool's one idle worker explained it: wrong). A worker retires over the
+256 MiB line after 21 of 32 rounds of four pdf at once (2 processes × 8 rounds × 2 workers): 10 of 10 and 11 of 12 workers ended by a retire frame, 1 without one, own RSS 258–284 MiB (VmRSS read by the
+consumer as the frame arrived − 84: not the value the worker judged); the review: 24 of 32, 257–281, and a patch keeping two idle workers changes nothing (873 / 907 ms against 892 / 945). In `pair-2` each round that spawned one
+worker has four latencies of 513–569 ms (a kept worker; the projected warm 540–720) and four of 865–908 (a new one); each that spawned two, all eight 930–984. The median 729
+is that mixture (grouped by latency: the record has no worker per call). Open: `distribution/isolate-host-worker-retires-after-each-template-run`.
 
 **Projection** (`../isolate-host-exec-phases/` §Projections: arithmetic, not measured) against this:
 
 | | projected | measured |
 |---|---|---|
-| pdf alone, warm (b) | 380–435 | 419 |
-| pdf alone, cold (a) | 710–755 | 701: 9 ms under the low end |
-| empty, warm (b) / cold (a) | 50–90 / 385–420 | 96 (96–102 over the runs here) / 369 (16 under the low end) |
-| pdf, 8 at once, warm (b) | 540–720 | 852 (905 median over 80 in a run of its own): **missed**, because (b) does not hold at 8: the pool keeps one idle worker, half of every round is on a new one (above); the warm half alone is inside it (515–662) |
-| pdf, 8 at once, cold (a) | 890–1 190 | 930 |
-| idle sandbox in the consumer (after a run boundary … after a whole walk) | 3 KiB … 4 290 KiB (macOS probe) | 240 KiB (two 10 KiB own files, `pdf-lib` changed; 14 KiB new) … 4 786 KiB |
+| pdf alone, warm (b) / new worker (a) | 380–435 / 710–755 | 421 / 712 |
+| empty, warm (b) / new worker (a) | 50–90 / 385–420 | 93 (93–101 over the runs here): missed by 3–11 / 376: 9 under |
+| pdf, 8 at once, warm (b) | 540–720 | 729 (852 in `pair-1`, 880–905 in runs of their own): **missed**, (b) does not hold at 8 (above); the calls on a kept worker alone are inside it or under (513–569) |
+| pdf, 8 at once, new workers (a) | 890–1 190 | 919 |
+| idle sandbox in the consumer (after a run boundary … after a whole walk) | 3 KiB … 4 290 KiB (macOS probe) | 248 KiB (two 10 KiB own files, `pdf-lib` changed; 14 KiB new) … 3 731 KiB |
 
-No per-phase probe was run on this branch: which term is off by how much is not measured (the warm empty run is 6–12 ms over its range, the cold ones 9 and 16 under).
+No per-phase probe was run on this branch: which term is off by how much is not measured.
 
-**Other** (`runs/retire-concurrent-table.txt`, `measure-template.mjs --n 15`): `registerTemplate` 640 / 12 ms, `createSandbox` 0.02, host `writeFile` 10 KiB 0.15 [0.09…2.90]
-(0.07, and 0.83 into `pdf-lib`, in `bound.mjs`), `list` 0.02; least `memoryLimitMb` 96 / 108 / 104 / 104 / 108 (empty / docx / pdf / pptx / xlsx; one bisection, 4 MiB steps; not a reliable floor);
-at the default 0 of 500 runs lost (100 each). 8 at once, 10 rounds: pdf 905 [477…994], xlsx 1 476 [1 421…1 557], reruns 0 of 80 each, workers' RSS peak 1 443 / 1 558 MiB.
+**Other** (`runs/table.txt`, `measure-template.mjs --n 15`): `registerTemplate` 649 / 12 ms, `createSandbox` 0.02, host `writeFile` 10 KiB 0.07 [0.04…2.24]
+(0.38 into `pdf-lib`, `bound.mjs`), `list` 0.02; docx / pptx warm 366 / 364; least `memoryLimitMb` 96 / 108 / 104 / 104 / 108 (empty / docx / pdf / pptx / xlsx; one bisection, 4 MiB steps; not a reliable floor);
+at the default 0 of 500 runs lost (100 each, `runs/repeat.txt`).
 
-**The floors** (`floors.mjs`, `runs/floors.txt`, 100 runs each, one hold): before `runCode` 8 0, 9 100, 10 100; `exec` 10 0, 11 100, 12 100, 13 100. Now `runCode` 8 0, 9 **0**, 10 100;
-`exec` 10 0, 11 **0**, 12 100, 13 100. On two CPUs (`runs/floors-two-cpus.txt`): `runCode` 10 100, `exec` 11 1, 12 100, 13 100. `runCode` 9 → 10
-is the 22 KB of guest source: main's own margin at 9 was 8–16 KiB of text (`runs/floor-margin.txt`: +8 KiB of comment 20/20, +16 and +22 0/20). `exec` 11 → 12 is not text
-(main + 22 KiB of comment: `exec` 11 20/20): cause not established.
+**The floors** (`floors.mjs`, 100 runs each): before (`runs/dab5881b3/floors.txt`, one hold with that build) `runCode` 8 0, 9 100, 10 100; `exec` 10 0, 11 100, 12 100, 13 100. Now (`runs/floors.txt`)
+`runCode` 8 0, 9 **0**, 10 100; `exec` 10 0, 11 **0**, 12 100, 13 100; on two CPUs `runCode` 9 0, 10 100, `exec` 11 0, 12 100, 13 100. 22 KB of guest source: `main`'s own
+margin at 9 was 8–16 KiB of text (`runs/floor-margin.txt`: +8 KiB of comment 20/20, +16 and +22 0/20). `exec` 11 → 12 is not text (main + 22 KiB of comment:
+`exec` 11 20/20): cause not established (the names' step of `perf/isolate-guest-bundle-minify-whitespace` not separated).
 
-**The bound** (`bound.mjs`, `runs/bound.txt`): a whole walk 789 directories, 8 748 entries, 54 ms, idle 4 786 KiB (240 after a run boundary); a file
-written into each of 789 directories 14.8 s (2.4 ms each in the first hundred, 32.7 in the last: each host write counts the whole state); after it a host write 39 ms, an empty
-`exec` 351–360 ms (102 untouched), +5 005 KiB. (An earlier pass, same script: 55 ms, 15.5 s, 41 ms, 355–435 ms.)
+**The bound** (`bound.mjs`, `runs/bound.txt`): a whole walk 789 directories, 8 748 entries, 37 ms, idle 3 731 KiB (248 after a run boundary); a file
+written into each of 789 directories 4.3 s (0.8 ms each in the first hundred, 9.9 in the last: each host write counts the whole state); after it a host write 12–13 ms, an empty
+`exec` 288–320 ms (101 untouched), +3 342 KiB. Before the review: 54 ms, 4 786 KiB, 14.8 s, 39 ms, 351–360 ms.
