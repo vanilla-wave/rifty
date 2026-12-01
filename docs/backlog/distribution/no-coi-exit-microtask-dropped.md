@@ -35,10 +35,10 @@ listener; whether a tick queued there runs at all is visible only by a crash
 Compat: `docs/public/compat/process.md` row «Work an `'exit'` listener queues …» ⚠️ (and the
 `'exit'` event row, now ⚠️).
 
-Dedup (2026-11-29): `distribution/isolate-host-natural-exit-listener-queued-work` (the isolate host
-keeps only the first hop — here the SDK keeps none), `runtime-js/process-exit-listener-effects`
-(throw / `exitCode` in a listener), `distribution/no-coi-command-natural-exit-reassigned-exit`
-(the natural exit's status), `runtime-js/node-eval-work-queued-at-exit-runs` (the opposite: work
+Dedup (2026-11-29): the isolate host runs such a job to the end since PR #486 (here the SDK
+drops it), `runtime-js/process-exit-listener-effects`
+(throw / `exitCode` in a listener), PR #486 (a reassigned `process.exit` at
+the natural exit, done), `runtime-js/node-eval-work-queued-at-exit-runs` (the opposite: work
 that should not run): none owns this. No match in traps / declined concepts.
 
 ## Question

@@ -457,7 +457,7 @@ Known differences:
   `.catch` attached from a later timer may still run first. A rejection whose
   handler comes from a timer or immediate already due, or that is chained after
   an `fs.promises` call, can go unreported (exit 0; Node exits 1).
-- An unhandled rejection is lost when the GC collects its promise before the
+- An unhandled rejection is lost when a GC an allocation triggers collects its promise before the
   task ends (isolated-vm keeps it by weak handle,
   https://github.com/laverdet/isolated-vm/issues/589): `Promise.reject(err)`
   or an un-awaited `async` call followed by allocating work (a few ms can be enough) gives

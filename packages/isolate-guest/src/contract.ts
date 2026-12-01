@@ -28,18 +28,28 @@ export interface GuestHost extends HostFunctions {
 
 /** `globalThis.__riftyGuest`, defined by the bundle; the embedder takes it before `run`. */
 export interface GuestEntry {
-  /** Run `code` like `node -e`, once. Resolves with the exit status (judge it with `exitStatus`). */
-  run(code: string): Promise<number>;
+  /**
+   * Run `code` like `node -e`, once. Resolves with the exit status (judge it with
+   * `exitStatus`), or `NATURAL_EXIT`: then ask `status`.
+   */
+  run(code: string): Promise<number | typeof NATURAL_EXIT>;
   /**
    * `node <path> [args]` over this realm's FS, cwd `/workspace`, once, instead
-   * of `run` (ADR-0568). Resolves with the exit status (judge it with `exitStatus`).
+   * of `run` (ADR-0568). Resolves as `run`.
    */
-  runFile(path: string, args: readonly string[]): Promise<number>;
+  runFile(path: string, args: readonly string[]): Promise<number | typeof NATURAL_EXIT>;
+  /**
+   * After `NATURAL_EXIT`: the exit status, or `NATURAL_EXIT` again while the
+   * rejections reported before this call may still run. Call it as its own task
+   * (isolated-vm: `Reference.apply`, whose result follows the task's rejection
+   * reports) until it returns a status.
+   */
+  status(): number | typeof NATURAL_EXIT;
   /** Host timer `id` expired; once the run leaves `running` (its status out, a natural exit included) it runs nothing. */
   fire(id: number): void;
   /**
    * An unhandled rejection the embedder saw: a copy of the reason, or `UNCOPYABLE_REJECTION`;
-   * like `fire`, it runs nothing once the run leaves `running`.
+   * it runs until the run's status is out (a natural exit's `'exit'` listeners' included).
    */
   rejection(reason: unknown): void;
   /** The realm's whole FS as a snapshot (ADR-0567); whenever no guest code runs, after `run` included. */
@@ -51,6 +61,12 @@ export interface GuestEntry {
    */
   restore(bytes: Uint8Array, options: SnapshotOptions): void;
 }
+
+/**
+ * `run` reached a natural exit: its `'exit'` listeners ran, and Node still processes
+ * what they queued — rejections included — before it reads the status (`status`).
+ */
+export const NATURAL_EXIT = 'isolate-host:natural-exit';
 
 /** Sent to `rejection` when the reason cannot be copied out of the isolate. */
 export const UNCOPYABLE_REJECTION = 'isolate-host:uncopyable-rejection-reason';

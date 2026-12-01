@@ -45,4 +45,4 @@ Only publish, spend, delete user data. Everything else: decide and continue.
 - [ ] merged only on a green PR CI at HEAD (`gh pr checks`, not a local gate; cancelled ≠ green — read states/`--json bucket`, never the exit code)
 - [ ] touches cache/persistence/network/concurrency → covered by fault tests (`docs/process/rules/fault-classes.md`)
 - [ ] shipped capability carries observable acceptance proof (e2e/parity) in the same PR — source greps, fakes, and opt-in lanes do not close acceptance
-- [ ] `CHANGELOG.md` in affected packages
+- [ ] changelog fragment per affected package: `<pkg dir>/changes/<slug>.md` (root `changes/` = root CHANGELOG; slug = branch, `t3/` dropped, `/`→`-`) holding the Unreleased bullet(s); release folds them (`pnpm changes:fold`)

@@ -1,6 +1,8 @@
 import { NotImplementedError, bytesToString } from '@riftydev/io';
-/** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
+import { invalidCallback } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
+/** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
+import { deferDraw, deferFill, takeCachedDraw } from './crypto-random-cache.ts';
 
 // `latin1` is Node's alias for `binary` (identical single-byte codec).
 type Encoding = 'hex' | 'base64' | 'base64url' | 'binary' | 'latin1' | 'utf8';
@@ -132,9 +134,8 @@ export function hash(
   return encodeBytes(digest, outputEncoding);
 }
 
-// Largest `randomBytes` size Node accepts (INT32_MAX); larger throws
-// ERR_OUT_OF_RANGE. The Web Crypto `getRandomValues` cap is far lower (65536
-// bytes/call), so the fill core below chunks to stay faithful for big sizes.
+// Largest `randomBytes` size Node accepts (INT32_MAX); larger throws ERR_OUT_OF_RANGE.
+// Web Crypto's `getRandomValues` cap is 65536 bytes/call: the fill core below chunks.
 // Node random sources do not follow a guest replacement of globalThis.crypto.
 const platformCrypto = globalThis.crypto;
 const platformRandom = platformCrypto?.getRandomValues.bind(platformCrypto);
@@ -248,7 +249,8 @@ export function randomBytes(
     fillRandom(buf);
     return buf;
   }
-  queueMicrotask(() => {
+  if (typeof callback !== 'function') throw invalidCallback(callback);
+  deferFill(len, () => {
     const buf = Buffer.alloc(len);
     fillRandom(buf);
     callback(null, buf);
@@ -293,7 +295,7 @@ export function randomFill<T extends Uint8Array>(
   // the fill itself is deferred over the shared microtask seam.
   const win = resolveFillWindow(buf, offset, size);
   const fn = callback;
-  queueMicrotask(() => {
+  deferFill(win.size, () => {
     fillRandom(fillTargetView(buf, win.offset, win.size));
     fn(null, buf);
   });
@@ -363,10 +365,11 @@ export function randomInt(
   if (range > RAND_MAX) {
     throw outOfRange('max - min', `<= ${RAND_MAX}`, range);
   }
+  const cached = takeCachedDraw(callback === undefined);
   if (callback === undefined) return min + sampleBelow(range);
   const fn = callback;
   const base = min;
-  queueMicrotask(() => fn(undefined, base + sampleBelow(range)));
+  deferDraw(cached, () => fn(undefined, base + sampleBelow(range)));
 }
 
 export function randomUUID(): string {

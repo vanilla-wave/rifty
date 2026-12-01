@@ -179,9 +179,8 @@ challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge). T
    (PR #452's mechanism, carried here): unused it is green, a package shipping it is red until 8c
    drops the mark; `pnpm check:third-party-notices` green. → ADR-0575 §1
 
-Merge: 8b landed (PR #496). 8c is split (manager, 2026-12-01): 8c-i wires the isolate guest first, the
-browser hosts later. #471 merges once 8c-i's PR is open and its CI differential is green (ADR-0575 §7
-and its correction of 2026-11-30); it stays open meanwhile, titled `[hold: merges with stream-core 8c]`. A pin whose owner lands first turns
+Merge order: 8a merges once 8c-i's PR (`runtime-js/stream-core-node-sources-isolate`) is open with its differential green. 8b is on main already
+(PR #496, 2026-11-30; the manager's change, the goal's map §Items «Merge order» and ADR-0575 §7's correction); until then the PR stays open, titled `[hold: merges with stream-core 8c]`. A pin whose owner lands first turns
 red here: the PR merging second drops it (unit 4, PR #468: its 3 pins dropped at the merge of main
 `7dca73539`).
 

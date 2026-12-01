@@ -74,6 +74,15 @@ export {
   type TransformOptions,
 } from './streams/index.ts';
 export {
+  admitPool,
+  admitTick,
+  deferPool,
+  deferTask,
+  deferTick,
+  deferTickThenPool,
+  setProcessEndingProbe,
+} from './deferral.ts';
+export {
   registerBuiltin,
   isBuiltinSpecifier,
   loadBuiltin,

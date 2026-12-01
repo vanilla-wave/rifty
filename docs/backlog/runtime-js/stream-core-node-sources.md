@@ -10,8 +10,16 @@ sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-
 
 ## Context
 
-Unit 8c «Core wiring» of goal node-streams-as-in-node (map item 8c, ADR-0575 §7). Stands on 8a, 8b, the
-bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and 7 (the isolate's pipeline rows; `results/ownership.txt`).
+Unit 8c-b «Core wiring, browser hosts and removal» of goal node-streams-as-in-node (map item 8c-b, ADR-0575 §7). Stands on 8c-i, 8a, 8b, the
+bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and `toolchain-build/worker-bundle-shared-runtime-dedup`.
+
+Split 2026-12-01 (the user's order, goal §Decisions: the isolate first): the isolate guest's wiring is
+8c-i, `runtime-js/stream-core-node-sources-isolate`. Whatever below names the isolate (its rows, its 9 pins,
+S1/S7's isolate share, the nextTick data for the office libraries, and what PR #471 adds to this text
+for the wiring: core creation after `setUp()`, the primordials key-set, `kIsNodeError`'s binding) is
+8c-i's in the isolate; this unit keeps
+in-process, Workbench, SDK, the consumer moves and the removal of the hand-written core. Not yet
+re-cut line by line: done when this unit is taken.
 
 Scope:
 - wire the generated core into `@riftydev/io` and `node:stream`;
@@ -60,7 +68,13 @@ Acceptance:
   measurement and its cause in that file, and publishes the breakdown of the growth; the cap is not a
   stop condition (map §Open questions, the caps).
 
-zlib unit 3 starts after this unit.
+Rows found by PR #486 rounds 7 to 10 (Node v24.16.0, isolate): `stream.finished(stream, 5)` and `stream.finished(new EventEmitter(), cb)` are accepted
+(Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`; an error of that emitter: Node throws at the call, exit 1; `main` 1; here the callback alone, 0), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Node's `'resume'` on `on('data')`'s tick is missing (93 + 4 exit
+differential pins). A returned async iterator nobody asked leaves the stream paused (48 pins). `isolate-host/tests/streams-before-exit-main.json` is `main`'s column: record it again here. Emulation to drop with
+this unit: `packages/io/src/streams/node-flowing.ts`, `once-exiting.ts`.
+
+zlib unit 3 starts after 8c-i in the isolate and after this unit on the other hosts (the manager,
+2026-12-01; both maps).
 
 Row to close (PR #462 review N4): `new Readable({ encoding: 'UTF-8' }).readableEncoding` — Node keeps the option
 value (`'UTF-8'`, `'Binary'`; also Duplex/Transform), rifty normalises (`utf8`): `callable-constructor.ts`
@@ -125,7 +139,8 @@ regressions are in that item).
 
 2026-11-30 (manager): `runtime-js/node-source-error-text-lost-without-stack-hook` (with no function in
 `Error.prepareStackTrace`, `console.log` and the fatal print lose these errors' text; measured on
-`node:events`, PR #482) is decided before this unit wires the core.
+`node:events`, PR #482) is decided before this unit wires the core. 2026-12-01: decided for 8c-i (declared;
+that item); this unit re-reads it for browser hosts.
 
 2026-11-30 (from the absorbed `runtime-js/events-prototype-shape`): `require('stream').toString()` starts
 `function() {` (Node `function Stream(opts) {`; isolate, PR #482 head) — Node's file here gives it.

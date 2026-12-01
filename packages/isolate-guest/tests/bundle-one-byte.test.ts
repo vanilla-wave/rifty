@@ -38,6 +38,16 @@ describe('asciiComments', () => {
     expect(asciiComments(src)).toBe(src);
   });
 
+  it("empties esbuild's module path lines and moves no line", () => {
+    const src =
+      '(() => {\n  // ../io/src/a.ts\n  var x = 1; // ../io/src/b.ts\n  // note.ts here\n})();\n';
+    expect(asciiComments(src)).toBe(
+      '(() => {\n\n  var x = 1; // ../io/src/b.ts\n  // note.ts here\n})();\n',
+    );
+    const template = 'var s = `\n  // ../io/src/a.ts\n`;\n';
+    expect(asciiComments(template)).toBe(template);
+  });
+
   // esbuild escapes these; one that came through is code whose text must not be rewritten.
   for (const [where, src] of [
     ['a string', "var a = '→';\n"],

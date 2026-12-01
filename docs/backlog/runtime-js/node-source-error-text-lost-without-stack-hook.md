@@ -52,11 +52,36 @@ Dedup: `node-error-code-label` (rifty's hand-built errors), `fatal-report-node-s
 Does rifty print the text in this state, and where? Candidate (manager, 2026-11-30; not a design,
 not probed): rifty's own display paths — `util.inspect` of an error, `console.log`, the fatal print —
 take the header from the error's `name`/`message` when the stack's first line lacks the message;
-`.stack` itself stays declared. To settle first: what Node's inspect does with a stack whose first
-line lacks the message (a guest's own edited `stack`), so the candidate adds nothing Node omits there.
+`.stack` itself stays declared. Settled below: Node's inspect omits the message there, so this candidate
+is not adopted as stated.
 
 Decided before 8c wires the core (manager, 2026-11-30). PR #482 ships it declared: the manager's
 decision, reversible; no machinery there.
+
+Settled 2026-12-01 (manager), Node v24.16.0, `node p.cjs`:
+
+```js
+const util = require('util');
+const mk = () => Object.assign(new TypeError('the text'), { code: 'ERR_X' });
+let e = mk(); e.stack = 'TypeError\n    at f (file.js:1:1)'; console.log(util.inspect(e));
+e = mk(); e.stack = 'TypeError'; console.log(util.inspect(e));
+```
+
+prints `TypeError\n    at f (file.js:1:1) {\n  code: 'ERR_X'\n}` and `[TypeError] { code: 'ERR_X' }`: Node's
+inspect shows a stack whose first line lacks the message as it is, without the message. So the candidate
+above (the header from `name`/`message`) would print text Node omits for a guest's own edited `stack`:
+not adopted as stated. Node itself, in the state of this item (`delete Error.prepareStackTrace`, then a
+class that defines `message` after `super()`), prints `Name [TypeError]: text` — its stack is formatted
+at first read; rifty's realms take V8's header as of construction.
+
+Decision for 8c-i (`runtime-js/stream-core-node-sources-isolate`; manager, 2026-12-01, reversible): the
+isolate wiring ships this declared, as PR #482 did, its rows pinned beside Node's lines with this item as
+owner; the text stays in `err.message` and `String(err)`. Reason: the state needs a guest that empties
+the slot (whether a carrier or office-library program does is not measured), and no route is measured for
+rifty's display paths — `util.inspect`, `console.log`, the fatal print; ADR-0581 measured the routes for
+`.stack`'s own header with no function in the slot (`header-routes.js`) and chose none that restores it.
+8c-b re-reads it for browser hosts. Open after this: the Question above without its candidate — a route
+for the display paths that prints nothing Node omits.
 
 ## Challenge
 

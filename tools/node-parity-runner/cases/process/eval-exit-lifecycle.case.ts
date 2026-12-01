@@ -31,6 +31,27 @@ const invocations: readonly NodeCliEvalInvocation[] = [
     'nexttick-handler',
     "process.on('uncaughtException',(e,o)=>process.stdout.write('caught '+e.message+' '+o+'\\n'));process.nextTick(()=>{throw new Error('tick')});setTimeout(()=>process.stdout.write('after\\n'),20)",
   ),
+  // Node queues no nextTick once exiting (`_exiting`); a non-function is refused first.
+  evalRow(
+    'nexttick-in-exit-natural',
+    "process.on('exit',()=>process.nextTick(()=>{process.stdout.write('tick\\n');process.exitCode=4}))",
+  ),
+  evalRow(
+    'nexttick-in-exit-explicit',
+    "process.on('exit',()=>process.nextTick(()=>process.stdout.write('tick\\n')));process.exit(3)",
+  ),
+  // `_exiting` reads and coerces as Node's. A tick it re-enables when cleared is queued, as in
+  // Node, but races the kernel child's end, its output mostly lost
+  // (runtime-js/kernel-child-exit-listener-queued-output-lost); the isolate host runs it as Node
+  // (corpus exit-listener-clears-exiting-flag-natural).
+  evalRow(
+    'exiting-flag',
+    "process.stdout.write(String(process._exiting)+'\\n');process.on('exit',()=>{process.stdout.write(String(process._exiting)+'\\n');process._exiting=0;process.stdout.write(String(process._exiting)+'\\n')})",
+  ),
+  evalRow(
+    'nexttick-non-function',
+    "try{process.nextTick(5)}catch(e){process.stdout.write(e.code+' '+e.message+'\\n')}",
+  ),
 ];
 
 const c: ParityCase = {

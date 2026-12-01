@@ -119,8 +119,8 @@ Each gap is a named row in `docs/public/compat/process.md`:
   listeners before `'exit'` and every listener after.
 - **No-COI in-process project command.** Not a node-entry owner: its natural
   exit still calls the reassignable `process.exit` (`no-coi-project-command.ts:145`;
-  compat ⚠️ "Handler dispatch in no-COI in-process project commands"; draft
-  `distribution/no-coi-command-natural-exit-reassigned-exit`).
+  compat ⚠️ "Handler dispatch in no-COI in-process project commands").
+  Corrected (2026-11-29, PR #486): it is `exitNodeProcessNaturally`.
 
 ## Rejected
 

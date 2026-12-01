@@ -38,6 +38,11 @@ export function setActiveNodeProcessBootstrap(process: object | null, federated 
   activeProcessFederated = process === null ? false : federated;
 }
 
+/** The active process alone: no intrinsic a guest can replace (`nextTick`'s `_exiting` read). */
+export function readActiveNodeProcess(): object | null {
+  return activeProcess;
+}
+
 export function readActiveNodeProcessBootstrap(): ActiveNodeProcessBootstrap | null {
   if (activeProcess === null) return null;
   return {

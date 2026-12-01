@@ -847,7 +847,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'Readable.fromWeb(new Response(...).body): threw => NotImplementedError isolate-host.Response\nReadable.fromWeb(new Response(...).body): values => (none)\nReadable.fromWeb(blob.stream()): threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb(blob.stream()): values => (none)\nReadable.fromWeb: a reader error: threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb: a reader error: events => (none)\nReadable.toWeb: threw => NotImplementedError isolate-host.ReadableStream\nReadable.toWeb: values => (none)\nWritable.fromWeb: threw => NotImplementedError isolate-host.WritableStream\nWritable.fromWeb: events => (none)\nWritable.fromWeb: sink => (none)\npipeline(webReadable, sink): cb => threw NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): threw => NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): cb => (none)\na Readable as a Fetch body: Response => threw NotImplementedError isolate-host.Response\na Readable as a Fetch body: Request => threw NotImplementedError isolate-host.Request\na Readable as a Fetch body: disturbed => fresh false\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\nuncaught: Error:ferr => seen\ntail => done\n',
+          'Readable.fromWeb(new Response(...).body): threw => NotImplementedError isolate-host.Response\nReadable.fromWeb(new Response(...).body): values => (none)\nReadable.fromWeb(blob.stream()): threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb(blob.stream()): values => (none)\nReadable.fromWeb: a reader error: threw => NotImplementedError isolate-host.ReadableStream\nReadable.fromWeb: a reader error: events => (none)\nReadable.toWeb: threw => NotImplementedError isolate-host.ReadableStream\nReadable.toWeb: values => (none)\nWritable.fromWeb: threw => NotImplementedError isolate-host.WritableStream\nWritable.fromWeb: events => (none)\nWritable.fromWeb: sink => (none)\npipeline(webReadable, sink): cb => threw NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): threw => NotImplementedError isolate-host.ReadableStream\nfinished(webReadable): cb => (none)\na Readable as a Fetch body: Response => threw NotImplementedError isolate-host.Response\na Readable as a Fetch body: Request => threw NotImplementedError isolate-host.Request\na Readable as a Fetch body: disturbed => fresh false\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\ntail => done\n',
         stderr: '',
         output: null,
       },
@@ -886,8 +886,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
         'pipeline(webReadable, sink): cb':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'uncaught: Error:ferr':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
       },
     },
@@ -1422,7 +1420,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'Readable.fromWeb(new Response(...).body): values => "response body" chunks Buffer\nReadable.fromWeb(blob.stream()): values => "blob body" chunks Buffer\nReadable.fromWeb: a reader error: events => error Error:werr, close\nReadable.toWeb: values => "toweb" chunks Buffer\nWritable.fromWeb: events => finish, close\nWritable.fromWeb: sink => close "ab" chunks Buffer\npipeline(webReadable, sink): cb => threw TypeError:pipeline: argument must be a stream (index 0 received a non-stream value)\nfinished(webReadable): cb => (none)\nfinished(webReadable): TIMEOUT => 3000 ms, no finished cb\na Readable as a Fetch body: Response => text "ab"\na Readable as a Fetch body: Request => text "q"\na Readable as a Fetch body: disturbed => fresh false, read true\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\nuncaught: Error:ferr => seen\nuncaught: TypeError:stream.on is not a function => seen\ntail => done\n',
+          'Readable.fromWeb(new Response(...).body): values => "response body" chunks Buffer\nReadable.fromWeb(blob.stream()): values => "blob body" chunks Buffer\nReadable.fromWeb: a reader error: events => error Error:werr, close\nReadable.toWeb: values => "toweb" chunks Buffer\nWritable.fromWeb: events => finish, close\nWritable.fromWeb: sink => close "ab" chunks Buffer\npipeline(webReadable, sink): cb => threw TypeError:pipeline: argument must be a stream (index 0 received a non-stream value)\nfinished(webReadable): cb => (none)\nfinished(webReadable): TIMEOUT => 3000 ms, no finished cb\na Readable as a Fetch body: Response => text "ab"\na Readable as a Fetch body: Request => text "q"\na Readable as a Fetch body: disturbed => fresh false, read true\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\nuncaught: TypeError:stream.on is not a function => seen\ntail => done\n',
         stderr: '',
         output: null,
       },
@@ -1433,8 +1431,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
         'pipeline(webReadable, sink): cb':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'uncaught: Error:ferr':
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'uncaught: TypeError:stream.on is not a function':
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
@@ -1854,7 +1850,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'Readable.fromWeb(new Response(...).body): values => "response body" chunks Buffer\nReadable.fromWeb(blob.stream()): values => "blob body" chunks Buffer\nReadable.fromWeb: a reader error: events => error Error:werr, close\nReadable.toWeb: values => "toweb" chunks Buffer\nWritable.fromWeb: events => finish, close\nWritable.fromWeb: sink => close "ab" chunks Buffer\npipeline(webReadable, sink): cb => threw TypeError:pipeline: argument must be a stream (index 0 received a non-stream value)\nfinished(webReadable): cb => (none)\nfinished(webReadable): TIMEOUT => 3000 ms, no finished cb\na Readable as a Fetch body: Response => text "ab"\na Readable as a Fetch body: Request => text "q"\na Readable as a Fetch body: disturbed => fresh false, read true\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\nuncaught: Error:ferr => seen\nuncaught: TypeError:stream.on is not a function => seen\ntail => done\n',
+          'Readable.fromWeb(new Response(...).body): values => "response body" chunks Buffer\nReadable.fromWeb(blob.stream()): values => "blob body" chunks Buffer\nReadable.fromWeb: a reader error: events => error Error:werr, close\nReadable.toWeb: values => "toweb" chunks Buffer\nWritable.fromWeb: events => finish, close\nWritable.fromWeb: sink => close "ab" chunks Buffer\npipeline(webReadable, sink): cb => threw TypeError:pipeline: argument must be a stream (index 0 received a non-stream value)\nfinished(webReadable): cb => (none)\nfinished(webReadable): TIMEOUT => 3000 ms, no finished cb\na Readable as a Fetch body: Response => text "ab"\na Readable as a Fetch body: Request => text "q"\na Readable as a Fetch body: disturbed => fresh false, read true\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\nuncaught: TypeError:stream.on is not a function => seen\ntail => done\n',
         stderr: '',
         output: null,
         status: 'exited',
@@ -1869,8 +1865,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
         'pipeline(webReadable, sink): cb':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'uncaught: Error:ferr':
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'uncaught: TypeError:stream.on is not a function':
           "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",

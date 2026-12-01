@@ -13,13 +13,15 @@
  * matrix).
  */
 
-import { setKernelDrainHook } from '@riftydev/kernel';
+import { setKernelDrainHook, setKernelFatalStatusHook } from '@riftydev/kernel';
+import { projectFatalEvalRejection } from '../builtins/fatal-report.ts';
 import {
   dispatchUncaughtException,
   dispatchUnhandledRejection,
   isDrainOnlyNodeProcess,
   isRiftyProcessExit,
   nodeFatalReportInstalled,
+  readActiveProcessFatalStatus,
   readNodeProcessTerminal,
   takeUndispatchedRethrow,
   terminateFatal,
@@ -298,10 +300,9 @@ function terminateNodeEvalWithoutDrain(
 
 /** Claim the first post-evaluation error/rejection and flush before it terminates. */
 export function beginNodeEvalUnhandled(reason: unknown, origin: NodeEvalUnhandledOrigin): boolean {
-  if (isRiftyProcessExit(reason)) return false;
   const state = keepaliveState();
   const record = state.nodeEvalLifecycle;
-  if (record === null) return false;
+  if (record === null || isRiftyProcessExit(reason)) return false;
   if (record.terminalClaimed) return true;
   record.terminalClaimed = true;
   const pending = { kind: 'unhandled', reason, origin } satisfies NodeEvalPendingTerminal;
@@ -502,11 +503,12 @@ interface ErrorTarget {
 /**
  * A realm-uncaught error (ADR-0445): process listeners first; unhandled → the
  * eval terminal claim, else the default Worker report. True = cancel the report.
+ * `guestValue`: the host knows it is no exit signal, so its brand is not read (guest getters).
  */
-export function handleRealmUncaughtError(reason: unknown): boolean {
-  if (isRiftyProcessExit(reason)) return true;
+export function handleRealmUncaughtError(reason: unknown, guestValue = false): boolean {
+  if (!guestValue && isRiftyProcessExit(reason)) return true;
   if (!takeUndispatchedRethrow(reason)) {
-    const { kind } = dispatchUncaughtException(reason, 'uncaughtException');
+    const { kind } = dispatchUncaughtException(reason, 'uncaughtException', undefined, guestValue);
     if (kind === 'handled' || kind === 'exited') return true;
   }
   return beginNodeEvalUnhandled(reason, 'uncaught-error');
@@ -530,7 +532,15 @@ export function handleRealmUnhandledRejection(reason: unknown, promise: unknown)
   const fatalReason =
     outcome?.kind === 'unhandled' && nodeFatalReportInstalled() ? outcome.error : reason;
   if (beginNodeEvalUnhandled(fatalReason, 'rejection')) return true;
-  const fatal = outcome?.kind === 'unhandled' ? terminateFatal(outcome.error) : null;
+  // No claim: past an eval's drain (a natural exit's 'exit' listeners) it still decorates.
+  const fatal =
+    outcome?.kind === 'unhandled'
+      ? terminateFatal(
+          readNodeProcessTerminal() === null
+            ? projectFatalEvalRejection(outcome.error)
+            : outcome.error,
+        )
+      : null;
   recordRejection(fatal ?? reason);
   // A current exit signal still settles the drain, but is never a guest error.
   return isRiftyProcessExit(reason) || fatal !== null;
@@ -579,4 +589,6 @@ export function installEventLoopKeepalive(): void {
   installUnhandledRejectionTrap();
   installUnhandledErrorTrap();
   setKernelDrainHook(() => awaitDrain());
+  // A kernel child's entry throw ends with Node's fatal status, not always 1.
+  setKernelFatalStatusHook(readActiveProcessFatalStatus);
 }

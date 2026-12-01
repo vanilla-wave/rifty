@@ -2,6 +2,9 @@
  * Node-compatible `node:util` (subset). `inspect` is backed by our REPL
  * inspector; `format` shims the printf-style %s/%d/%j specifiers.
  */
+import { admitTick } from '@riftydev/io';
+import { invalidArgTypeMessage } from '../internal/node-received.ts';
+import { withCode } from '../internal/primordial-error.ts';
 import { type InspectOptions, inspect as inspectImpl } from '../repl/inspect.ts';
 import { deepStrictEqual } from './assert.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
@@ -630,14 +633,26 @@ Object.defineProperty(promisify, 'custom', {
   writable: true,
 });
 
+/** Node's `callbackifyOnRejected`: a callback's error is truthy. */
+function falsyRejection(reason: unknown): Error {
+  const error = new Error('Promise was rejected with falsy value');
+  return Object.assign(error, { code: 'ERR_FALSY_VALUE_REJECTION', reason });
+}
+
+const notFunction = (name: string, value: unknown): TypeError =>
+  withCode(new TypeError(invalidArgTypeMessage(name, 'function', value)), 'ERR_INVALID_ARG_TYPE');
+
 export function callbackify<T extends (...a: unknown[]) => Promise<unknown>>(
   fn: T,
 ): (...args: unknown[]) => void {
+  if (typeof fn !== 'function') throw notFunction('original', fn);
   return (...args: unknown[]) => {
     const cb = args.pop() as (err: unknown, value?: unknown) => void;
+    if (typeof cb !== 'function') throw notFunction('last argument', cb);
+    // Node calls back on a tick.
     fn(...args).then(
-      (v) => runNodeCallback(cb, null, v),
-      (e) => runNodeCallback(cb, e),
+      (v) => admitTick(() => runNodeCallback(cb, null, v)),
+      (e) => admitTick(() => runNodeCallback(cb, e || falsyRejection(e))),
     );
   };
 }

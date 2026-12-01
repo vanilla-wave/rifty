@@ -48,6 +48,22 @@ const FAITHFUL: readonly { readonly label: string; readonly code: string }[] = [
     code: "process.stderr = { write: () => { throw new Error('boom') } }; throw new Error('x')",
   },
   { label: 'process.exit replaced', code: 'process.exit = () => {}; console.log(1)' },
+  // Were BROKEN_RUNTIME (exit 1; a forged terminal exit 0) until the runtime read its lifecycle
+  // slot and the active process directly, not through `Reflect.get` (PR #486 review round 4).
+  { label: 'Reflect.get poisoned', code: 'Reflect.get = () => undefined; console.log(1)' },
+  // Until the exit signal was built from captured primordials (round 5).
+  {
+    label: 'Object.assign poisoned',
+    code: "Object.assign = () => { throw new Error('boom') }; console.log(1)",
+  },
+  {
+    label: 'lifecycle slot forged through Reflect.get',
+    code: "const rg = Reflect.get; Reflect.get = (t, k, r) => (typeof k === 'symbol' && String(k).includes('lifecycle') ? { terminal: { exitCode: 0 } } : rg(t, k, r)); throw new Error('x')",
+  },
+  {
+    label: 'lifecycle slot forged with a thenable status',
+    code: "const rg = Reflect.get; Reflect.get = (t, k, r) => (typeof k === 'symbol' && String(k).includes('lifecycle') ? { terminal: { exitCode: { then: (ok) => ok(0) } } } : rg(t, k, r)); throw new Error('x')",
+  },
   {
     label: 'process.exit throws',
     code: "process.exit = () => { throw new Error('boom') }; console.log(1)",
@@ -234,28 +250,12 @@ const BROKEN_RUNTIME: readonly {
   readonly cleanForAFailure?: true;
 }[] = [
   {
-    label: 'Reflect.get poisoned',
-    code: 'Reflect.get = () => undefined; console.log(1)',
-    reads: { exitCode: 1 },
-  },
-  {
-    label: 'Object.assign poisoned',
-    code: "Object.assign = () => { throw new Error('boom') }; console.log(1)",
-    reads: { exitCode: 1 },
-  },
-  {
     label: 'status read during the diagnostic',
     code: 'throw { get stack() { process.exit(0) } }',
     reads: { exitCode: 1 },
   },
   // The guest forged the runtime's own exit signal or terminal: the run reads
   // as the exit the guest chose.
-  {
-    label: 'lifecycle slot forged through Reflect.get',
-    code: "const rg = Reflect.get; Reflect.get = (t, k, r) => (typeof k === 'symbol' && String(k).includes('lifecycle') ? { terminal: { exitCode: 0 } } : rg(t, k, r)); throw new Error('x')",
-    reads: { exitCode: 0 },
-    cleanForAFailure: true,
-  },
   {
     label: 'exit signal caught and mutated',
     code: 'try { process.exit(3) } catch (e) { e.exitCode = 0 }',
@@ -291,13 +291,6 @@ const BROKEN_RUNTIME: readonly {
     label: 'Promise species broken, pending rejection',
     code: "Promise.prototype.constructor = 0; Promise.prototype.then = (f) => f(); Promise.reject(new Error('x'))",
     reads: { exitCode: 1, stderr: '' },
-  },
-  // The runtime's terminal forged with a non-number status: not a primitive,
-  // so it never crosses (resolving with an object would look up its `then`).
-  {
-    label: 'lifecycle slot forged with a thenable status',
-    code: "const rg = Reflect.get; Reflect.get = (t, k, r) => (typeof k === 'symbol' && String(k).includes('lifecycle') ? { terminal: { exitCode: { then: (ok) => ok(0) } } } : rg(t, k, r)); throw new Error('x')",
-    reads: { exitCode: 1 },
   },
   // The runtime's timer wrapper spreads the arguments through the iterator.
   {
@@ -380,10 +373,10 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
     const natural = await runCode(
       "process.on('exit', () => queueMicrotask(() => { throw new Error('L') }))",
     );
-    // Node: the same report after its `[eval]:1` header, status 1 (status: declared ceiling).
+    // Node: the same report after its `[eval]:1` header, status 1 (PR #486 round 7; the header is missing).
     expect(natural).toMatchObject({
       stderr: 'Error: L\n    at [eval]:1:55\n\nNode.js v24.0.0\n',
-      exitCode: 0,
+      exitCode: 1,
     });
     const explicit = await runCode(
       "queueMicrotask(() => { throw new Error('AFTER') }); process.exit(3)",

@@ -81,6 +81,20 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
     });
   }
 
+  // In Node the call is a pool or child request whose completion never comes; a gap is loud at
+  // the call, and its rejection is an `'exit'` listener's own (PR #486; compat isolate-host.md).
+  for (const [api, call] of [
+    ['child_process.exec', "require('util').promisify(require('child_process').exec)('true')"],
+    ['zlib.gzip', "require('util').promisify(require('zlib').gzip)('a')"],
+  ] as const)
+    it(`a gap that rejects in an 'exit' listener fails the run: ${api}`, async () => {
+      const code = `process.on('exit', () => { ${call} })`;
+      expect(nodeEval(code)).toMatchObject({ code: 0, stdout: '', stderr: '' });
+      const result = await runCode(code);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(`NotImplementedError: Not implemented: isolate-host.${api}`);
+    });
+
   it('every global and member of the closed ceiling list (ADR-0557 §5) throws its named gap', async () => {
     const globals = [
       'URL',

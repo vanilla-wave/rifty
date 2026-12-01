@@ -4,8 +4,10 @@
  * boundary is V8's compile timing: the target's `compile`/`instantiate` return promises this test
  * settles. The wrapper, the ref count and `awaitDrain` are the real ones.
  */
+import { setProcessEndingProbe } from '@riftydev/io';
 import { afterEach, describe, expect, it } from 'vitest';
 import { activeRefs, awaitDrain, resetKeepalive } from '../internal/event-loop-keepalive.ts';
+import { installWebAssemblyHold } from './host-async-hold.ts';
 import { installHostAsyncKeepalive } from './host-async-keepalive.ts';
 
 afterEach(() => resetKeepalive());
@@ -90,5 +92,53 @@ describe('WebAssembly hold accounting (ADR-0529)', () => {
     // Held: `compile(bytes(), 5)` and `compile(bytes(), null)` — V8 compiles them as a job (Node: async).
     expect(activeRefs()).toBe(2);
     expect(pending).toHaveLength(18);
+  });
+});
+
+describe('a call begun once the process is ending', () => {
+  afterEach(() => setProcessEndingProbe(() => false));
+
+  it('settles on a shared realm: rifty’s own digest and compile run there after a command’s exit()', async () => {
+    setProcessEndingProbe(() => true);
+    const subtle = {
+      prototype: { constructor: null, digest: async (): Promise<string> => 'sha' },
+    };
+    installHostAsyncKeepalive({ SubtleCrypto: subtle } as never);
+    await expect(subtle.prototype.digest()).resolves.toBe('sha');
+    const { wasm, pending } = wasmTarget();
+    const module = wasm.compile(bytes());
+    pending[0]?.resolve('module');
+    await expect(module).resolves.toBe('module');
+    expect(activeRefs()).toBe(0);
+  });
+
+  // The call itself runs, as Node's (its option getters are read); only V8's platform task is late.
+  it('is made; a platform task’s completion never comes, and holds nothing, where every call is the guest’s', async () => {
+    const { wasm, pending } = wasmTarget();
+    let ending = false;
+    installWebAssemblyHold({ WebAssembly: wasm } as never, () => ending);
+    const before = wasm.compile(bytes());
+    pending[0]?.resolve('module 1');
+    await expect(before).resolves.toBe('module 1');
+    ending = true;
+    const seen: unknown[] = [];
+    for (const call of [wasm.compile(bytes()), wasm.instantiate(bytes())])
+      call.then((value) => seen.push(value));
+    expect(pending).toHaveLength(3);
+    await turn();
+    for (const late of pending.slice(1)) late.resolve('late');
+    await turn();
+    expect({ seen, refs: activeRefs() }).toEqual({ seen: [], refs: 0 });
+  });
+
+  it('is answered where V8 settles it inside the call (a throwing option getter)', async () => {
+    const refused = async (_source: unknown): Promise<string> => {
+      throw new Error('getter');
+    };
+    const WebAssembly = { compile: refused, instantiate: refused };
+    installWebAssemblyHold({ WebAssembly } as never, () => true);
+    await expect(WebAssembly.compile(bytes())).rejects.toThrow('getter');
+    await expect(WebAssembly.instantiate(bytes())).rejects.toThrow('getter');
+    expect(activeRefs()).toBe(0);
   });
 });

@@ -4,7 +4,7 @@ status: draft
 title: Capture a sandbox run's state at the process terminal, not after the realm runs what it already queued
 created: 2026-11-23
 why: A lead (manager, PR #419 round 4) that may close two declared ⚠️ divergences in one point — work queued at `process.exit()` and an `'exit'`-listener microtask after an explicit `exit()` both write files Node never writes.
-sources: [ADR-0568, PR-419-external-review, docs/backlog/runtime-js/node-eval-work-queued-at-exit-runs.md, docs/backlog/distribution/isolate-host-natural-exit-listener-queued-work.md]
+sources: [ADR-0568, PR-419-external-review, docs/backlog/runtime-js/node-eval-work-queued-at-exit-runs.md]
 code: [packages/isolate-guest/src/guest/entry.ts, packages/isolate-host/src/child/main.ts]
 ---
 

@@ -9,10 +9,12 @@
  * another bundle than the process: they reach its state through the
  * `Symbol.for` slot, never a module-local import.
  */
-import { kEnhanceStackBeforeInspector } from '@riftydev/io';
+import { kEnhanceStackBeforeInspector, primordials, setProcessEndingProbe } from '@riftydev/io';
+import { defineData } from '../internal/primordial-error.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
-import { readActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
+import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
+import { toUint8ExitCode } from './process-exit-code.ts';
 
 const NODE_PROCESS_LIFECYCLE = Symbol.for('rifty.runtime-js.process-lifecycle.v1');
 const UNDISPATCHED_RETHROW = Symbol.for('rifty.runtime-js.process-undispatched-rethrow.v1');
@@ -51,17 +53,17 @@ export interface RiftyProcessExitSignal extends Error {
 }
 
 export function isRiftyProcessExit(value: unknown): value is RiftyProcessExitSignal {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { readonly code?: unknown }).code === RIFTY_PROCESS_EXIT &&
-    typeof (value as { readonly exitCode?: unknown }).exitCode === 'number'
-  );
-}
-
-/** Wrap an exit code to Node's unsigned 8-bit range (e.g. 257 → 1, -1 → 255). */
-export function toUint8ExitCode(n: number): number {
-  return ((Math.trunc(n) % 256) + 256) % 256;
+  try {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      (value as { readonly code?: unknown }).code === RIFTY_PROCESS_EXIT &&
+      typeof (value as { readonly exitCode?: unknown }).exitCode === 'number'
+    );
+  } catch {
+    // A guest's value that cannot be read (a revoked Proxy, a throwing getter) is none of ours.
+    return false;
+  }
 }
 
 interface LifecycleEmitter {
@@ -80,10 +82,32 @@ export interface NodeProcessExitHost {
   hasExitControl(): boolean;
 }
 
-/** One process's exit state: Node's `_exiting`. */
+/**
+ * One process's exit state. `exiting` is rifty's own (the process is ending: no queue
+ * of its runs); `_exiting` is Node's guest-visible flag, read where Node reads it
+ * (`exit()`, the fatal handler, `nextTick`) — a guest may write it, as in Node.
+ *
+ * Member notes sit here: a comment inside a class ships in the isolate guest's bundle.
+ * - `exiting`: an `exit()`, a fatal or a natural exit has begun — rifty's own state.
+ * - `nodeExiting`: the slot behind `process._exiting` (its setter coerces); `#claimNodeExiting`
+ *   is Node's `if (!process._exiting) { process._exiting = true; … }`, through the property.
+ * - `beginNatural` (Node `EmitProcessExitInternal`): the field set directly, `'exit'` emitted
+ *   unless the end already began, no terminal; the pool is joined before and after the
+ *   listeners, where `exit()` joins it — an fs call queued after them is not completed.
+ * - `terminateAsIs`: the status as it stands with no `'exit'`, `exitCode ?? fallback` (0 after a
+ *   natural exit's drain, 1 in a fatal handler); once a fatal began, always its status.
+ * - `beginFatal` writes 1 before anything that can throw, so no code set earlier is the fatal's
+ *   status; `fatalStatus` is `exitCode ?? 1` as its `'exit'` listeners left it, null before one.
+ *   It joins the pool itself: hosts that print the report never reach `#terminate`.
+ *   The first fatal's stays: a second uncaught error finds Node's process gone (`dispatch*`).
+ * - `forgetFatal`: a new entry on a reused process is another program; its fatal is its first.
+ * - `afterReport`: Node reads the status after its report, whose own guest code (a
+ *   `prepareStackTrace` hook) may set it; what ran since the `'exit'` listeners may not.
+ */
 export class NodeProcessExit {
   readonly #host: NodeProcessExitHost;
   #exiting = false;
+  #nodeExiting = false;
   /** The first requested terminal: after it the process is gone for Node. */
   #terminal: RiftyProcessExitSignal | null = null;
   /** `exitCode` as the fatal `'exit'` listeners left it; null before `beginFatal`. */
@@ -93,9 +117,27 @@ export class NodeProcessExit {
     this.#host = host;
   }
 
-  /** Node `process._exiting`: an `exit()` or the fatal `'exit'` has begun. */
   get exiting(): boolean {
     return this.#exiting;
+  }
+
+  get fatalStatus(): number | null {
+    return this.#fatalExitCode === null ? null : (this.#fatalExitCode.value ?? 1);
+  }
+
+  get nodeExiting(): boolean {
+    return this.#nodeExiting;
+  }
+
+  set nodeExiting(value: unknown) {
+    this.#nodeExiting = !!value;
+  }
+
+  #claimNodeExiting(): boolean {
+    const process = this.#host.process as unknown as Record<string, unknown>;
+    if (process._exiting) return false;
+    process._exiting = true;
+    return true;
   }
 
   /** The first requested terminal; null while the process lives. */
@@ -110,8 +152,8 @@ export class NodeProcessExit {
   /** Node `per_thread.js` `exit()`: the status is read after the listeners. */
   exit(hasCode: boolean, code: unknown): never {
     if (hasCode) this.#host.writeExitCode(code);
-    if (!this.#exiting) {
-      this.#exiting = true;
+    this.#exiting = true;
+    if (this.#claimNodeExiting()) {
       // Node's pool has finished what was submitted before its 'exit' listeners run.
       completeSubmittedIo();
       this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
@@ -119,19 +161,38 @@ export class NodeProcessExit {
     return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0));
   }
 
-  /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
-  beginFatal(): void {
+  beginNatural(): void {
+    this.#nodeExiting = true;
     if (this.#exiting) return;
     this.#exiting = true;
     completeSubmittedIo();
+    this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
+    completeSubmittedIo();
+  }
+
+  terminateAsIs(fallback: number, joinPool: boolean): never {
+    if (this.#terminal !== null) throw this.#terminal;
+    const code = this.fatalStatus ?? this.#host.readExitCode() ?? fallback;
+    return this.#terminate(toUint8ExitCode(code), undefined, joinPool);
+  }
+
+  /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
+  beginFatal(): void {
+    // The first one's: Node's process is gone before a second uncaught error.
+    if (this.#fatalExitCode !== null || this.#terminal !== null) return;
+    this.#exiting = true;
+    let claimed = false;
     try {
-      this.#host.writeExitCode(1);
-      this.#host.process.emit('exit', 1);
+      claimed = this.#claimNodeExiting();
+      if (claimed) {
+        this.#host.writeExitCode(1);
+        completeSubmittedIo();
+        this.#host.process.emit('exit', 1);
+      }
     } catch {
       // Node: "Nothing to be done about it at this point."
     }
-    // The process is dying: hosts that print the report themselves never reach `#terminate`.
-    completeSubmittedIo();
+    if (claimed) completeSubmittedIo();
     this.#fatalExitCode = { value: this.#host.readExitCode() };
   }
 
@@ -144,9 +205,23 @@ export class NodeProcessExit {
    */
   fatal(error: unknown): never {
     if (this.#terminal !== null) throw this.#terminal;
-    if (this.#fatalExitCode !== null) this.#host.writeExitCode(this.#fatalExitCode.value);
-    this.#host.writeStderr(fatalReportText(error));
-    return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 1), { cause: error });
+    const status = this.afterReport(() => this.#host.writeStderr(fatalReportText(error)));
+    return this.#terminate(status, { cause: error });
+  }
+
+  forgetFatal(): void {
+    this.#fatalExitCode = null;
+  }
+
+  afterReport(report: () => void): number {
+    const begun = this.#fatalExitCode !== null;
+    if (begun) this.#host.writeExitCode(this.#fatalExitCode?.value);
+    report();
+    // No fatal began (an exit-shaped value): nothing read the status.
+    if (!begun && !this.#exiting) return 1;
+    const value = this.#host.readExitCode();
+    if (begun) this.#fatalExitCode = { value };
+    return toUint8ExitCode(value ?? 1);
   }
 
   /** A throwing `uncaughtException` listener: stderr, status 7, no `'exit'`. */
@@ -160,6 +235,7 @@ export class NodeProcessExit {
   reset(): void {
     this.#host.writeExitCode(undefined);
     this.#exiting = false;
+    this.#nodeExiting = false;
     this.#terminal = null;
     this.#fatalExitCode = null;
   }
@@ -168,12 +244,15 @@ export class NodeProcessExit {
    * `died.cause`: the error a runtime terminal ended the process for; an
    * in-process host (no-COI runBin) reads a declared gap from it.
    */
-  #terminate(status: number, died?: { readonly cause: unknown }): never {
-    completeSubmittedIo();
-    const signal = Object.assign(new Error(`process.exit(${status})`, died), {
-      code: RIFTY_PROCESS_EXIT,
-      exitCode: status,
-    }) as RiftyProcessExitSignal;
+  #terminate(status: number, died?: { readonly cause: unknown }, joinPool = true): never {
+    if (joinPool) completeSubmittedIo();
+    const signal = (
+      died === undefined
+        ? new primordials.Error(`process.exit(${status})`)
+        : new primordials.Error(`process.exit(${status})`, died)
+    ) as RiftyProcessExitSignal;
+    defineData(signal, 'code', RIFTY_PROCESS_EXIT);
+    defineData(signal, 'exitCode', status);
     this.#host.requestExit(signal);
     this.#terminal ??= signal;
     throw signal;
@@ -182,7 +261,19 @@ export class NodeProcessExit {
 
 type NodeProcessExitLike = Pick<
   NodeProcessExit,
-  'exiting' | 'terminal' | 'hasExitControl' | 'beginFatal' | 'fatal' | 'listenerThrew' | 'reset'
+  | 'exiting'
+  | 'terminal'
+  | 'hasExitControl'
+  | 'nodeExiting'
+  | 'fatalStatus'
+  | 'afterReport'
+  | 'forgetFatal'
+  | 'beginNatural'
+  | 'terminateAsIs'
+  | 'beginFatal'
+  | 'fatal'
+  | 'listenerThrew'
+  | 'reset'
 >;
 
 export function attachNodeProcessExit(process: object, exit: NodeProcessExit): void {
@@ -192,15 +283,31 @@ export function attachNodeProcessExit(process: object, exit: NodeProcessExit): v
     configurable: false,
     writable: false,
   });
+  // Node's own enumerable accessor (`nextTick` and the streams' ticks read it).
+  Object.defineProperty(process, '_exiting', {
+    get: () => exit.nodeExiting,
+    set: (value: unknown) => {
+      exit.nodeExiting = value;
+    },
+    enumerable: true,
+    configurable: true,
+  });
 }
 
 function exitStateOf(process: unknown): NodeProcessExitLike | null {
   if ((typeof process !== 'object' && typeof process !== 'function') || process === null) {
     return null;
   }
-  const exit = Reflect.get(process, NODE_PROCESS_LIFECYCLE) as NodeProcessExitLike | undefined;
+  // A non-configurable own slot (`attachNodeProcessExit`): read directly, no replaceable intrinsic.
+  const exit = (process as { [NODE_PROCESS_LIFECYCLE]?: NodeProcessExitLike })[
+    NODE_PROCESS_LIFECYCLE
+  ];
   return exit === undefined ? null : exit;
 }
+
+setProcessEndingProbe((owner) =>
+  owner === undefined ? isActiveProcessExiting() : isNodeProcessExiting(owner),
+);
 
 /** True once `process`'s exit has begun (Node `_exiting`); false for a non-runtime process. */
 export function isNodeProcessExiting(process: unknown): boolean {
@@ -228,6 +335,75 @@ export function isDrainOnlyNodeProcess(): boolean {
   return lifecycleTarget(undefined)?.exit.hasExitControl === false;
 }
 
+/**
+ * A drain-only host's natural exit (isolate guest): `'exit'` behind `_exiting`; its
+ * listeners' queued work and rejections then run, and `process.exit()` takes the status.
+ */
+export function beginNodeProcessNaturalExit(process: unknown): void {
+  naturalExitState(process).beginNatural();
+}
+
+/**
+ * End a drain-only host's process with `exitCode ?? fallback` (0 after a natural exit,
+ * 1 for a fatal), thrown as `process.exit()` throws it — never through `exit()`, which
+ * re-emits `'exit'` once a guest cleared `_exiting`.
+ */
+export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
+  // A natural exit joined the pool at its `'exit'` (`beginNatural`); a fatal joins it now.
+  return naturalExitState(process).terminateAsIs(fallback, fallback === 1);
+}
+
+/**
+ * A host's natural exit once its loop drained (Node `EmitProcessExitInternal`, then
+ * `exitCode ?? 0`): never the guest-visible `exit()`, whose `'exit'` a guest's write
+ * of `_exiting` gates. Throws the terminal as `process.exit()` does.
+ */
+export function exitNodeProcessNaturally(process: unknown): never {
+  const exit = naturalExitState(process);
+  exit.beginNatural();
+  return exit.terminateAsIs(0, false);
+}
+
+function naturalExitState(process: unknown): NodeProcessExitLike {
+  const exit = exitStateOf(process);
+  if (exit === null)
+    throw new TypeError('process exit state target is not a runtime-owned NodeProcess');
+  return exit;
+}
+
+/**
+ * The active process's fatal status, Node's `exitCode ?? 1`: as the fatal's `'exit'`
+ * listeners left it, else as it stands (a throw no fatal handled); 1 without a process.
+ */
+export function readActiveProcessFatalStatus(): number {
+  const active = lifecycleTarget(undefined);
+  if (active === null) return 1;
+  const code = active.exit.fatalStatus ?? (active.process as { exitCode?: unknown }).exitCode;
+  return typeof code === 'number' ? toUint8ExitCode(code) : 1;
+}
+
+/** A new entry begins: a previous program's fatal is not this one's. */
+export function forgetNodeProcessFatal(): void {
+  lifecycleTarget(undefined)?.exit.forgetFatal();
+}
+
+/** The active process's fatal status once `report` wrote its report (Node's order). */
+export function fatalStatusAfterReport(report: () => void): number {
+  const active = lifecycleTarget(undefined);
+  if (active !== null) return active.exit.afterReport(report);
+  report();
+  return 1;
+}
+
+/**
+ * Node `nextTick`'s check: the active process's own `_exiting`, read through the property
+ * as Node reads it — no intrinsic a guest can replace.
+ */
+export function isActiveProcessNodeExiting(): boolean {
+  const process = readActiveNodeProcess() as { _exiting?: unknown } | null;
+  return process !== null && !!process._exiting;
+}
+
 /** Reset a reused in-process `NodeProcess` to an unset, not-exiting invocation. */
 export function resetNodeProcessExit(process: unknown): void {
   const exit = exitStateOf(process);
@@ -239,9 +415,18 @@ export function resetNodeProcessExit(process: unknown): void {
 function lifecycleTarget(
   target: unknown,
 ): { readonly process: LifecycleEmitter; readonly exit: NodeProcessExitLike } | null {
-  const process = target ?? readActiveNodeProcessBootstrap()?.process;
+  const process = target ?? readActiveNodeProcess() ?? undefined;
   const exit = exitStateOf(process);
   return exit === null ? null : { process: process as LifecycleEmitter, exit };
+}
+
+/**
+ * The first fatal has ended the process for Node, and a drain-only host ends it with its drain. One
+ * with a control port ends it with a terminal alone, so a throw inside the first report (a throwing
+ * `stack` getter) is delivered there.
+ */
+function alreadyDead(exit: NodeProcessExitLike): boolean {
+  return exit.fatalStatus !== null && !exit.hasExitControl;
 }
 
 /**
@@ -253,10 +438,12 @@ export function dispatchUncaughtException(
   error: unknown,
   origin: UncaughtOrigin,
   target?: unknown,
+  guestValue = false,
 ): LifecycleDispatch {
-  if (isRiftyProcessExit(error)) return { kind: 'exited', signal: error };
+  if (!guestValue && isRiftyProcessExit(error)) return { kind: 'exited', signal: error };
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
+  if (alreadyDead(active.exit)) return HANDLED;
   try {
     active.process.emit('uncaughtExceptionMonitor', error, origin);
     if (active.process.emit('uncaughtException', error, origin)) return HANDLED;
@@ -286,6 +473,7 @@ export function dispatchUnhandledRejection(
   if (isRiftyProcessExit(reason)) return { kind: 'exited', signal: reason };
   const active = lifecycleTarget(target);
   if (active === null) return NO_PROCESS;
+  if (alreadyDead(active.exit)) return HANDLED;
   try {
     if (active.process.emit('unhandledRejection', reason, promise)) return HANDLED;
   } catch (thrown) {
@@ -338,12 +526,14 @@ function undispatchedRethrowSlot(): UndispatchedRethrowSlot {
     [UNDISPATCHED_RETHROW]?: UndispatchedRethrowSlot;
   };
   if (realm[UNDISPATCHED_RETHROW] === undefined) {
-    Object.defineProperty(realm, UNDISPATCHED_RETHROW, {
-      value: { pending: null } satisfies UndispatchedRethrowSlot,
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
+    defineData(
+      realm,
+      UNDISPATCHED_RETHROW,
+      {
+        pending: null,
+      } satisfies UndispatchedRethrowSlot,
+      false,
+    );
   }
   return realm[UNDISPATCHED_RETHROW] as UndispatchedRethrowSlot;
 }
@@ -362,7 +552,7 @@ export function rethrowUndispatched(error: unknown): void {
 /** True once for the error `rethrowUndispatched` handed over. */
 export function takeUndispatchedRethrow(error: unknown): boolean {
   const slot = undispatchedRethrowSlot();
-  if (slot.pending === null || slot.pending.error !== error) return false;
+  if (slot.pending === null || !primordials.ObjectIs(slot.pending.error, error)) return false;
   slot.pending = null;
   return true;
 }

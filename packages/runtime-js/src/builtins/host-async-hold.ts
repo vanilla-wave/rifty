@@ -3,11 +3,13 @@
  * (`installHostAsyncKeepalive`) builds on it; the isolate guest loads this alone, so its heap
  * carries no Blob/WebSocket/BroadcastChannel code.
  */
+import { primordials } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 
 export type AnyFunction = (...args: unknown[]) => unknown;
 
+const enqueueMicrotask = queueMicrotask;
 const promiseThen = Promise.prototype.then;
 const reflectApply = Reflect.apply;
 const defineProperty = Object.defineProperty;
@@ -55,6 +57,29 @@ export function hold<T>(value: T, plain: boolean): T {
   return tracked;
 }
 
+/**
+ * A call begun once the process is ending: what V8 settled inside it (a throwing option getter),
+ * as Node; a completion its platform task delivers, never — Node's loop has stopped.
+ */
+function settledInCall(result: Promise<unknown>): Promise<unknown> {
+  defineProperty(result, 'constructor', OWN_UNDEFINED);
+  return new primordials.Promise((resolve, reject) => {
+    let late = false;
+    reflectApply(promiseThen, result, [
+      (value: unknown) => {
+        if (!late) resolve(value);
+      },
+      (error: unknown) => {
+        if (!late) reject(error);
+      },
+    ]);
+    // After the reaction of a promise already settled, before any later task.
+    enqueueMicrotask(() => {
+      late = true;
+    });
+  });
+}
+
 export function wrapFunction<F extends object>(original: F, handler: ProxyHandler<F>): F {
   const proxy = runtimeProxy(original, handler);
   originals.set(proxy, original);
@@ -79,12 +104,14 @@ export function holdMethod(
   name: PropertyKey,
   counts: (self: unknown, args: unknown[]) => boolean,
   plain = false,
+  ended = (): boolean => false,
 ): void {
   wrapMethod(owner, name, (original, self, args) => {
     // Before the call: inside it guest code can run (a compile's `options.builtins` getter)
     // and detach or shrink the bytes V8 already copied into its job.
     const held = counts(self, args);
     const result = reflectApply(original, self, args);
+    if (held && ended()) return settledInCall(result as Promise<unknown>);
     return held ? hold(result, plain) : result;
   });
 }
@@ -127,11 +154,18 @@ export function installToStringMask(target: WebAssemblyHoldTarget): void {
   );
 }
 
-/** Hold async WebAssembly on `target.WebAssembly`, and mask the wrappers' `Function#toString`. */
-export function installWebAssemblyHold(target: WebAssemblyHoldTarget): void {
+/**
+ * Hold async WebAssembly on `target.WebAssembly`, and mask the wrappers' `Function#toString`.
+ * `ended`: calls begun then never settle. Only for a realm whose every call is the guest's: a
+ * shared one (no-COI) also runs rifty's own after a command's `exit()`.
+ */
+export function installWebAssemblyHold(
+  target: WebAssemblyHoldTarget,
+  ended = (): boolean => false,
+): void {
   installToStringMask(target);
   const wasm = target.WebAssembly;
   if (wasm === undefined) return;
-  holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(arg(args, 0)), true);
-  holdMethod(wasm, 'instantiate', instantiatesOnHost, true);
+  holdMethod(wasm, 'compile', (_self, args) => compilesOnHost(arg(args, 0)), true, ended);
+  holdMethod(wasm, 'instantiate', instantiatesOnHost, true, ended);
 }

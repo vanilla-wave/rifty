@@ -4,15 +4,17 @@
  * U+00FF makes V8 hold the whole text at two bytes a character, in every isolate. Each non-ASCII
  * UTF-16 unit of a comment becomes one `?`, so no line or column moves; one outside a comment
  * fails the build: its replacement could change what the code does (a raw template, a regex).
+ * esbuild's own `// <module path>` lines become empty: no guest function holds one, no line moves,
+ * 16 KB less in every isolate (the `memoryLimitMb` floor, `isolate-host/tests/limits.test.ts`).
  */
 import { createRequire } from 'node:module';
 
 const ts = createRequire(new URL('../../../package.json', import.meta.url))('typescript');
 const NON_ASCII = /[^\0-\x7f]/;
+const MODULE_PATH = /^ {2}\/\/ \S+\.[cm]?[jt]s$/gm;
 
 /** @param {string} text A script. */
 export function asciiComments(text) {
-  if (!NON_ASCII.test(text)) return text;
   const file = ts.createSourceFile(
     'guest.js',
     text,
@@ -34,7 +36,12 @@ export function asciiComments(text) {
   const out = [];
   let at = 0;
   const between = (end) => {
-    out.push(text.slice(at, end).replace(/[^\0-\x7f]/g, '?'));
+    out.push(
+      text
+        .slice(at, end)
+        .replace(MODULE_PATH, '')
+        .replace(/[^\0-\x7f]/g, '?'),
+    );
   };
   for (const [start, end] of tokens) {
     if (end <= start) continue;
