@@ -1,6 +1,6 @@
 # mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind
-# node v24.16.0, 2026-12-01, HEAD 48267a596, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
-# generated 212, killed 212, declared 0, survived or stale 0; controls 3/3 unchanged
+# node v24.16.0, 2026-12-01, HEAD 274f18609, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
+# generated 209, killed 209, declared 0, survived or stale 0; controls 3/3 unchanged
 killed    bind(rifty-io/errors).kIsNodeError~fresh-symbol  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
 killed    bind(rifty-io/errors).kIsNodeError~registered  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
 killed    bind(rifty-io/errors).kIsNodeError~undefined  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
@@ -207,12 +207,9 @@ killed    internalBinding(uv).errname~undefined  by  internalBinding(uv).errname
 killed    internalBinding(uv).getErrorMap~noop  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (no throw)
 killed    internalBinding(uv).getErrorMap~plain-error  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (Error: uv.getErrorMap)
 killed    internalBinding(uv).getErrorMap~undefined  by  internalBinding(uv).getErrorMap: not the named gap uv.getErrorMap (TypeError: v is not a function)
-killed    source~primordials-rebuilt  by  primordials: not the generated module’s object
-killed    source~primordials-rebuilt-finally-swallows  by  primordials: not the generated module’s object
-killed    source~host-at-load  by  host installed after load Readable.from([1]).map(x => x).toArray(): rifty threw TypeError: Cannot read properties of undefined (reading 'any') / Node [number 1]
-killed    source~stale-process  by  process #2 core's nextTick receiver: rifty none / Node the process
-killed    source~forwarding-object  by  process #1 core's nextTick receiver: rifty object / Node the process
-killed    source~cores-keyed-by-pid  by  process #2 core's nextTick receiver: rifty none / Node the process
+killed    source~host-at-load  by  without AbortController core bindings: rifty created / Node node-streams: this realm has no AbortController when the core is created
+killed    source~absent-host-global-undefined  by  without AbortController core bindings: rifty created / Node node-streams: this realm has no AbortController when the core is created
+killed    source~absent-rifty-member-undefined  by  without AbortController core bindings: rifty created / Node node-streams: this realm has no AbortController when the core is created
 control   bind(internal/blob).isBlob~control
 control   internalBinding(uv).UV_EOF~control
 control   bind(buffer)~control
