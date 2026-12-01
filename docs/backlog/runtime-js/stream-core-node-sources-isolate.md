@@ -103,6 +103,7 @@ Changes to 8a's bindings and generated text.
   workspace-only subpath `./streams/node` (`dropExports`) and its `index.ts`; the core's text inserted verbatim
   (ADR-0575, the note of that date: 228 of 229 functions read as Node's against 1 on `node:events`' route).
 - 2026-12-01 — the manager: the memory floor 9 → 10 MiB is this unit's declared cost; the pin moves with the locked measurement.
+- 2026-12-01 — the manager: the guest gives `process.stdout`/`stderr` Node's `writable` (8b README §Decisions, exception).
 - 2026-12-01 — the manager: errors whose text is lost with the stack hook emptied ship declared.
 - 2026-12-01 — author: `internal/event_target` is answered by the guest's module over `coreBindings().bind`, so 8a's
   bindings are not edited; one core per isolate, one process per isolate (`nodeStreamModule`'s map is not used).

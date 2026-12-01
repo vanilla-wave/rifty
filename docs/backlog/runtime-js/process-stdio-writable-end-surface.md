@@ -57,14 +57,16 @@ Owner runtime-js; trigger: a claimed program calling `process.stdout.end()` or
 `pipeline(…, process.stdout|stderr)`. Parity first: P8–P11 shapes as seeded
 cases (end calls, cb args, post-pipeline writability, write-after-end error).
 
-2026-12-01 (unit 8c-i, PR #516, isolate): `Readable.pipe(process.stdout)`'s `writableEnded` row of 8b is this item's (a member
-the object lacks). New lines of 8b's rows under Node's core:
-- `compose(process.std*)` / `Duplex.from(process.std*)`: threw `ERR_INVALID_ARG_TYPE` → a Duplex with both sides off
-  (`readable=false writable=false`): a write emits `ERR_STREAM_WRITE_AFTER_END`; **a read (`for await`) and `finished` never settle**
-  (measured 60 ms and 200 ms; with nothing else holding the loop the program ends, exit 0). Node: a pipe's stdout is the same object (a
-  `Socket`), a file's a Duplex that writes; both reads end at once.
-- What Node's core checks: `duplexify` takes the object as a writable node stream (`write` and `on` functions), then `_duplexify` asks
-  `isWritable(w)`, which is null unless `typeof w.writable === 'boolean'`. With `process.stdout.writable = true` set by the program, the
-  isolate prints live Node's lines for a file stdout, all of them (`same=false`, `writable=true`, read ended, write, `finished`); so
-  that one property closes the silent half, and real stdio streams Node's pipe case (`same=true` needs a Duplex).
-- `addAbortSignal(process.std*)` then abort: `stream2.destroy is not a function` → `stream.destroy is not a function`.
+2026-12-01 (unit 8c-i, PR #516; table `reference/stream-core-isolate/stdio.md`). `Readable.pipe(process.stdout)`'s `writableEnded` row of
+8b is this item's (a member the object lacks).
+- rifty's stdio objects lack `writable`/`readable` on every host. Node's core takes stdout as writable (`write` and `on`), then asks
+  `isWritable`, null unless `typeof w.writable === 'boolean'`: a Duplex with no writable side, whose read never settles and whose write
+  is `ERR_STREAM_WRITE_AFTER_END`. The isolate guest gives stdout and stderr Node's accessor (8b README §Decisions, exception); a host
+  that takes the core in 8c-b needs the same or real streams.
+- New lines of 8b's isolate rows: `compose(process.std*)` threw `ERR_INVALID_ARG_TYPE` → Node's Duplex for a file stdout (`same=false`;
+  Node's pipe `same=true` needs a real Duplex); `isWritable` null → true; `addAbortSignal` then abort `stream2.destroy…` →
+  `stream.destroy is not a function`, `writable=true`.
+- Still not Node's: `end`, `destroy`, `isReadable` (null, Node false).
+- stdin, isolate: `compose(process.stdin)` (main `ERR_INVALID_ARG_TYPE`) and `Duplex.from(process.stdin)` (main `NotImplementedError
+  process.stdin[Symbol.asyncIterator]`) give a Duplex whose read never settles. `readable: true` turns both into the loud
+  `process.stdin.readable` gap and takes two rows off Node's value.

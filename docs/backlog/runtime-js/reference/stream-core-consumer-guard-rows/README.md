@@ -264,6 +264,12 @@ drain cap). The runner's bounds are not this unit's.
   «a pin moves to Node's value»; unit 8c-i): it may move only when the new value is what Node's own code produces over rifty's
   unchanged object; each is listed in the PR body with its old line, new line and Node's line; the owner item gets the new line; a
   move that loses loudness is called out in compat. Never a change in the rifty object to get there.
+- Named exception to the line above (the manager, 2026-12-01, reversible): the isolate guest gives `process.stdout`/`stderr` Node's
+  `writable`. Without it Node's core has no writable side for them: a read of `compose(process.stdout)` never settled where main threw
+  (a hang is not declarable), and `Duplex.from({ readable, writable: process.stdout })`, which main takes as Node does, refused its writes.
+  It does not bend the object to a pin: Node's own stdout and stderr have it. An accessor of a prototype of the object's own
+  (`isolate-guest/src/guest/node-streams.ts` `defineWritable`), so a `delete` and a set behave as Node's; table and rows:
+  `docs/backlog/runtime-js/reference/stream-core-isolate/`, `stream-core.test.ts` «process.stdout under the core». `stdin` is not covered.
 
 ## The mutation table (the gate)
 

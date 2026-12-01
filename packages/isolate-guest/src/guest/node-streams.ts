@@ -93,3 +93,25 @@ export function createStreamCore(eventTarget: object): Module {
   } = Stream as Module);
   return load('stream/promises') as Module;
 }
+
+/**
+ * `process.stdout`/`stderr` are no Node streams here (`runtime-js/process-stdio-writable-end-surface`),
+ * but Node's core asks a stream it is given for `writable`; without it `Duplex.from({ writable:
+ * process.stdout })`, which rifty's streams took, has no writable side, and a read of
+ * `compose(process.stdout)` never settles. Node's is an accessor of the class: so is this, on a prototype
+ * of the object's own (a `delete` finds nothing, a set coerces).
+ */
+export function defineWritable(stream: object): void {
+  let writable = true;
+  Object.setPrototypeOf(
+    stream,
+    Object.create(Object.getPrototypeOf(stream), {
+      writable: {
+        get: () => writable,
+        set: (value: unknown) => {
+          writable = !!value;
+        },
+      },
+    }),
+  );
+}

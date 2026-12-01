@@ -419,6 +419,8 @@ const reported = (head: string): string =>
 const WRITE_AFTER_END = (head: string, at: string): string =>
   `${head}: write after end\nEmitted 'error' event${at}\n  code: 'ERR_STREAM_WRITE_AFTER_END'\n}\n\nNode.js <version>\n`;
 
+const STDIO = readFileSync(join(here, 'fixtures/stream-core/stdio-writable.cjs'), 'utf8');
+
 describe('the core in this realm', () => {
   all([
     // Node's `Buffer` reads no species; rifty's does, live.
@@ -444,6 +446,18 @@ describe('the core in this realm', () => {
     }),
     own('members'),
     own('collisions'),
+    ...['stdout', 'stderr'].flatMap((name) =>
+      [
+        'pairShape',
+        'pairWrite',
+        'composeRead',
+        'fromRead',
+        'composeWrite',
+        'composeTwo',
+        'isWritable',
+        'member',
+      ].map((op) => one(`process.${name} under the core: ${op}`, STDIO, { args: [op, name] })),
+    ),
     // Node takes no third value; live Node with rifty's ticks does (`fixtures/rifty-ticks.cjs`).
     own('absorbed-drafts', {
       pins: [
