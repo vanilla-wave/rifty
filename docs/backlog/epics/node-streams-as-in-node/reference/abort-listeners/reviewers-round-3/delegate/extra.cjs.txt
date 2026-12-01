@@ -1,0 +1,62 @@
+module.exports = async (al) => {
+ const opt = (more={}) => ({...more,...(al.sym ? {[al.sym.resist]:true} : {})});
+ const rows = [
+ ['signals collected before registered listeners removed', async () => {
+   const t=new AbortController().signal; const fs=[]; const signals=[];
+   for(let i=0;i<100;i++) {const ac=new AbortController();const f=()=>{};
+     signals.push(new WeakRef(ac.signal));fs.push(new WeakRef(f));t.addEventListener('x',f,opt({signal:ac.signal}));}
+   await al.gc(); const aliveSignals=signals.filter(x=>x.deref()).length;
+   for(const ref of fs) {const f=ref.deref();if(f)t.removeEventListener('x',f);}
+   await al.gc();
+   return `signals before remove=${aliveSignals},callbacks after remove=${fs.filter(x=>x.deref()).length},listeners=${await al.count(t,'x')}`;
+ }],
+ ['signals collected before once listeners fire', async () => {
+   const t=new AbortController().signal;const fs=[];const signals=[];let calls=0;
+   for(let i=0;i<100;i++) {const ac=new AbortController();const f=()=>{calls++;};
+    signals.push(new WeakRef(ac.signal));fs.push(new WeakRef(f));t.addEventListener('x',f,opt({signal:ac.signal,once:true}));}
+   await al.gc();const aliveSignals=signals.filter(x=>x.deref()).length;
+   t.dispatchEvent(new Event('x'));await al.gc();
+   return `signals before fire=${aliveSignals},calls=${calls},callbacks after fire=${fs.filter(x=>x.deref()).length},listeners=${await al.count(t,'x')}`;
+ }],
+ ['removed event types on a kept target', async () => {
+  const t = new AbortController().signal;
+  const refs=[];
+  const original=Map.prototype.set;
+  Map.prototype.set=function(k,v) {
+   if (typeof k==='string' && k.startsWith('review-unique-') && v && typeof v==='object') refs.push(new WeakRef(v));
+   return Reflect.apply(original,this,[k,v]);
+  };
+  try {for(let i=0;i<100;i++) {const f=()=>{}; const type='review-unique-'+i; t.addEventListener(type,f,opt()); t.removeEventListener(type,f);}}
+  finally {Map.prototype.set=original;}
+  await al.gc();
+  return `tracked type buckets=${refs.length},alive=${refs.filter(x=>x.deref()).length},listeners=${await al.count(t,'review-unique-0')}`;
+ }],
+ ['saved stopped events after removing all listeners',async () => {
+  const events=[]; const refs=[];
+  for(let i=0;i<100;i++) {
+   const t=new EventTarget(); const f=e=>{events.push(e);e.stopImmediatePropagation();}; const g=()=>{};
+   refs.push(new WeakRef(f),new WeakRef(g));
+   t.addEventListener('x',f);t.addEventListener('x',g,opt());t.dispatchEvent(new Event('x'));
+   t.removeEventListener('x',f);t.removeEventListener('x',g);
+  }
+  await al.gc(); return `callbacks=${refs.filter(x=>x.deref()).length},events=${events.length}`;
+ }],
+ ['kept weak owners and controllers after GC, abort and removal', async () => {
+  let calls=0, removedCalls=0; const owners=[], cs=[];
+  for(let i=0;i<100;i++) {
+   const ac=new AbortController();const owner={};owners.push(owner);cs.push(ac);
+   ac.signal.addEventListener('abort',()=>calls++,opt(al.sym?{[al.sym.weak]:owner}:{}));
+   const f=()=>removedCalls++;ac.signal.addEventListener('abort',f,opt());ac.signal.removeEventListener('abort',f);
+  }
+  await al.gc(); for(const ac of cs) ac.abort();
+  return `calls=${calls},removedCalls=${removedCalls},owners=${owners.length}`;
+ }],
+ ['dropped signals leave registered callbacks active',async () => {
+  const t=new EventTarget();let calls=0;const refs=[];
+  for(let i=0;i<100;i++) {const ac=new AbortController();refs.push(new WeakRef(ac.signal));t.addEventListener('x',()=>calls++,opt({signal:ac.signal}));}
+  await al.gc();t.dispatchEvent(new Event('x'));
+  return `signals=${refs.filter(x=>x.deref()).length},calls=${calls}`;
+ }]
+ ];
+ for(const [name,fn] of rows) {try{al.out(name+' => '+await fn());}catch(e){al.out(name+' => threw '+e.name+': '+e.message);}}
+};

@@ -3,6 +3,8 @@
 Not a priority (user 2026-11-29, goal Decisions): deferred behind the host-functions goal. What a
 tool set adds over the host API, as hypotheses with experiments and a ranking:
 `distribution/reference/isolate-host-agent-tools-hypotheses.md`.
+E1 ran on a real model 2026-11-29/30 (H1 narrowed to `exitCode: 0` + `stateRefused`, suggestive
+only): §E1 result there; `distribution/reference/isolate-host-agent-tools-e1/README.md`.
 
 ## Items
 

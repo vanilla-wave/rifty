@@ -19,9 +19,13 @@ const DOCUMENT_BASENAMES = new Set([
 // Agent instructions and workflows (`.agents/`, `.claude/`) are prose/prompts no
 // lane exercises: documentation for the heavy gates.
 const DOCUMENT_PREFIXES = ['docs/', '.agents/', '.claude/'];
+// Changelog fragments (tools/publishing/fold-changes.mjs): CHANGELOG entries.
+const CHANGELOG_FRAGMENT =
+  /^(?:(?:apps|examples|packages|services|tools)\/[^/]+\/)?changes\/[^/]+\.md$/u;
 
 export function isDocumentationOnlyPath(path) {
   if (DOCUMENT_PREFIXES.some((prefix) => path.startsWith(prefix))) return true;
+  if (CHANGELOG_FRAGMENT.test(path)) return true;
   const basename = path.slice(path.lastIndexOf('/') + 1).toUpperCase();
   return DOCUMENT_BASENAMES.has(basename);
 }

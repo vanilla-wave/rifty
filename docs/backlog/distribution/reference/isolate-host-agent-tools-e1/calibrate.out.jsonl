@@ -1,0 +1,27 @@
+{"fault":"none","name":"empty","ms":1695,"exitCode":0,"stdout":"","outPptx":null}
+{"fault":"none","name":"empty","ms":1686,"exitCode":0,"stdout":"","outPptx":null}
+{"fault":"none","name":"deck","ms":2069,"exitCode":0,"stdout":"wrote out.pptx","outPptx":53578}
+{"fault":"none","name":"deck","ms":1866,"exitCode":0,"stdout":"wrote out.pptx","outPptx":53578}
+{"fault":"none","name":"compressed","ms":1935,"exitCode":0,"stdout":"wrote out.pptx","outPptx":53578}
+{"fault":"none","name":"compressed","ms":1905,"exitCode":0,"stdout":"wrote out.pptx","outPptx":53578}
+{"fault":"timeout","name":"empty","ms":301,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"empty","ms":301,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"empty","ms":301,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"empty","ms":305,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"empty","ms":303,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"deck","ms":301,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"deck","ms":300,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"deck","ms":301,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"deck","ms":301,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"deck","ms":301,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"compressed","ms":302,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"compressed","ms":301,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"compressed","ms":311,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"compressed","ms":300,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"timeout","name":"compressed","ms":301,"exitCode":null,"termination":"timeout","stdout":"","outPptx":null}
+{"fault":"fs","name":"empty","ms":1755,"exitCode":0,"stdout":"","outPptx":null}
+{"fault":"fs","name":"empty","ms":1772,"exitCode":0,"stdout":"","outPptx":null}
+{"fault":"fs","name":"deck","ms":1991,"exitCode":0,"stateRefused":"ERR_FS_SNAPSHOT_TOO_LARGE","stdout":"wrote out.pptx","outPptx":null}
+{"fault":"fs","name":"deck","ms":2008,"exitCode":0,"stateRefused":"ERR_FS_SNAPSHOT_TOO_LARGE","stdout":"wrote out.pptx","outPptx":null}
+{"fault":"fs","name":"compressed","ms":1922,"exitCode":0,"stateRefused":"ERR_FS_SNAPSHOT_TOO_LARGE","stdout":"wrote out.pptx","outPptx":null}
+{"fault":"fs","name":"compressed","ms":1866,"exitCode":0,"stateRefused":"ERR_FS_SNAPSHOT_TOO_LARGE","stdout":"wrote out.pptx","outPptx":null}

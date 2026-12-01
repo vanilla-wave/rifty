@@ -31,6 +31,8 @@ repair belongs with the same-realm lifecycle owner (one error boundary around
 every guest callback that also routes the failure into the child's exit), not
 bolted onto individual wrappers.
 
+Other lifecycle gaps of the same-realm route (stdin hold, `exec` exit code, missing command, `kill`): `runtime-js/child-lifecycle-gaps`.
+
 ## Fork to settle
 
 Whether the same-realm path keeps its own boundary or the fallback is retired

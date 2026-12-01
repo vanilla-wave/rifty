@@ -32,6 +32,10 @@ Similarly `versions` is a writable data property on `NodeProcess` and the
 same-realm child; Node's is `{ writable: false, enumerable: true, configurable:
 true }` (`node -e`, v24.16.0). Advisory: no known consumer.
 
+2026-11-29 (unit E, ADR-0580): the emitter is Node's `lib/events.js`; an instance's own keys are
+Node's `_events`/`_eventsCount`/`_maxListeners`, `_listenersMap`/`_warned` are gone — re-measure the
+named-import list.
+
 ## Next
 
 Owner runtime-js; trigger: a consumer that feature-detects IPC by a

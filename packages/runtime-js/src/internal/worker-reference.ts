@@ -50,12 +50,6 @@ type ReferenceSlots = Record<typeof kHandle | typeof kPublicPort, Reference | nu
 export interface WorkerReferences {
   /** Node's `kDispose`: release both, then both slots read `null`. */
   dispose(): void;
-  /**
-   * Run the emitter's `removeAllListeners`. Node's emits `'removeListener'` per
-   * dropped listener, so a still-installed referencing listener unrefs
-   * `kPublicPort`; `@riftydev/io`'s clears silently.
-   */
-  removeAll(event: string | symbol | undefined, clear: () => void): void;
 }
 
 /**
@@ -82,14 +76,6 @@ export function attachWorkerReferences(worker: EventEmitter): WorkerReferences {
       WorkerReference.dispose(publicPort);
       slots[kHandle] = null;
       slots[kPublicPort] = null;
-    },
-    removeAll(event, clear) {
-      const referencing = worker.listeners('removeListener').includes(onRemoveListener);
-      const listened = worker.listenerCount('message') > 0;
-      clear();
-      if (referencing && listened && (event === undefined || event === 'message')) {
-        onRemoveListener('message');
-      }
     },
   };
 }
@@ -119,8 +105,8 @@ const REMOVERS = ['removeListener', 'off'] as const;
 /**
  * A worker realm's `parentPort` as Node's MessagePort: its first `'message'`
  * listener (or `onmessage` function) references it, removing the last one
- * unreferences it; `removeAllListeners` (silent here, `kRemoveListener`-free in
- * Node's NodeEventTarget) leaves it as is; `close()` releases it for good.
+ * unreferences it; `removeAllListeners` (`kRemoveListener`-free in Node's
+ * NodeEventTarget) leaves it as is; `close()` releases it for good.
  */
 export function referenceParentPort(port: ParentPort): void {
   const reference = new WorkerReference();

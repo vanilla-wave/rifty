@@ -8,8 +8,8 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 ## Items
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457).
-**Draft** — 4c, 5, P, 7, AL, 8a, 8b, 8c, 9r, 9w; each carries «Open findings (review round 4)»
+**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 8b (PR #496), E (PR #482).
+**Draft** — 4c, 5, P, 7, AL, 8a, 8c, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work.
 
 - **0** `runtime-js/node-streams-acceptance-carrier` — **done**: PR #467. The 10 `c-*` programs on the
@@ -64,10 +64,11 @@ against Node:
   decision on the Web API goal's question; the «private to the core» option is dropped and 7g is
   merged in). Without them, Node's `pipeline` fails in the isolate (`m7` 5/11 on the product build).
   The unit lives in this goal (manager's decision; its first consumer is Node's `pipeline`). Its
-  acceptance includes invariant I3 of goal isolate-guest-web-api (with `runtime-js/events-static-surface`
+  acceptance includes invariant I3 of goal isolate-guest-web-api (with unit E, done, ADR-0580,
   and `runtime-js/signal-apis-as-node`, the other carriers, manager 2026-11-26): WPT `dom/abort` and
   `dom/events`, the statics, `signal.reason instanceof DOMException`, Node APIs taking `signal`.
-  **ready**, PR #472. Its isolate `m7`/`m9`/`m10` rows are measured and pinned there. → I7 (isolate).
+  **done** (PRs #472, #494; the contract is kept, its §State). Its isolate `m7`/`m9`/`m10` rows are
+  measured and pinned there. → I7 (isolate).
 - **AL** `runtime-js/stream-core-abort-listeners-host-event-target` — Node's core attaches abort
   listeners with `kResistStopPropagation`/`kWeakHandler`, which a host `EventTarget` ignores (browser
   hosts only; the isolate gets Node's own `EventTarget` from 7). Variants: (A) the direct listener as in
@@ -76,12 +77,14 @@ against Node:
   **No default candidate; the choice is open.** (A) is worse than today on two rows (a hang where today
   throws `TypeError`; strong listeners where Node's are weak), and a hang is not a declarable outcome
   (`docs/process/rules/fault-classes.md`). The probe runs (A) only as the measurement base. Rows `m9`,
-  `m10` (`results/abort-variants/`). On browser hosts 8c stands on AL (edge 8c ← AL). The whole
-  variants table is the user's question for browser hosts (§Open questions). → I1, I3.
+  `m10` (`results/abort-variants/`); in Chromium 148 and 108, page and worker, with (C) and (D)
+  prototyped: `reference/abort-listeners/` (2026-11-29; the item carries the table, D's boundaries,
+  costs). On browser hosts 8c stands on AL (edge 8c ← AL). The whole variants table is the user's
+  question for browser hosts (§Open questions). → I1, I3.
 
-- **E** `runtime-js/events-static-surface` — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings (dependency table in that item, PR #471). Draft; not started.
+- **E** ~~events-static-surface~~ **done** (PR #482; item file deleted; ADR-0580 holds its declared rows with their owners, decisions and proof) — `node:events` is Node's `lib/events.js` whole, same conveyor, rifty owns the bindings (the user 2026-11-29, goal §Decisions). Before 8c: the core reads `EventEmitter`'s store, `captureRejections`, the unhandled-`'error'` path and the listener warnings. 8c also waits on `runtime-js/node-source-error-text-lost-without-stack-hook` (decided before the core is wired) and, on browser hosts, `toolchain-build/worker-bundle-shared-runtime-dedup`.
 
-Core, three adjacent PRs (ADR-0575 §7):
+Core, three PRs (ADR-0575 §7 and its correction of 2026-11-30):
 
 - **8a** `runtime-js/stream-core-node-sources-unwired`:
   - vendored sources, license manifest entry, generator, bindings, zlib constants without the zlib
@@ -91,8 +94,11 @@ Core, three adjacent PRs (ADR-0575 §7):
   - a CI differential «Node's bindings = rifty's» over the rows `results/ownership.txt` gives to the
     core. Rows of later owners stay pinned on their window's outcome (S7 open, see the unit). `zlib-diff`
     is not part of 8a: it is zlib unit 3's entry criterion, measured there after 8c.
-- **8b** `runtime-js/stream-core-consumer-guard-rows`: regression rows for internal consumers
-  and non-stream objects, green on today's core (§Regression risk).
+- **8b** ~~stream-core-consumer-guard-rows~~ **done** (PR #496; item file deleted; its rows' documentation, inventory and mutation
+  table: `docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md`): regression rows
+  for internal consumers and non-stream objects, green on today's core (§Regression risk): 28 consumers
+  from the code, 14 programs on four hosts (`packages/isolate-host/tests/stream-consumers.ts`), each
+  differing row pinned with its owner. What it leaves 8c: that item's «What 8b leaves this unit».
 - **8c** `runtime-js/stream-core-node-sources`:
   - wiring and consumer moves (`ServerResponse.write` → `false`; a stream shape `finished`
     accepts for `PortRegistrySocket`), and removal of `packages/io/src/streams`;
@@ -106,8 +112,14 @@ Core, three adjacent PRs (ADR-0575 §7):
   Stands on 8a, 8b, 1, 2, E, AL and, in the isolate, 7. Absorbs 21 drafts. → I1–I3, I6, I7.
   nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker: the user's answer of 2026-11-29, that item's Decisions; 8c's close owes the user the data).
 
-  Merge order: 8a and 8b merge only once 8c's PR is open and its CI differential is green, so the
-  arrow 8a → 8b → 8c is the build order and the three merges are adjacent.
+  Merge order: 8a merges only once 8c's PR is open and its CI differential is green, so 8a and 8c
+  merge adjacent; the arrow 8a → 8b → 8c is the build order. 8b was merged ahead of them (PR #496,
+  2026-11-30; the manager's change of the earlier «8a and 8b merge only with 8c»): it is tests only,
+  green on today's core, it guards main against consumer regressions from then on, and a long-lived test branch had to be
+  re-merged with every main change. This departs from ADR-0575 §7 as first written (corrected there).
+  What 8c may do with these rows is unchanged: it moves a pin to Node's value, it changes no guard
+  (README §Mechanism, §Decisions); a row or pin found faulty is corrected in review with its
+  mutant, never changed to match the core's output.
 
 fs streams, split by side:
 
@@ -183,7 +195,7 @@ written by hand. It is an auxiliary tool, not the full source:
   `compose` and signal-taking operators → 7; a guest that makes one → 7 too), because no row-level
   isolate run on route B exists.
   Unit 7 (PR #472) measured the isolate's `m7`/`m9`/`m10` on today's stream and pinned them; the
-  rows left after it belong to 8c (`m10` row 2 to `runtime-js/events-static-surface` and 8c).
+  rows left after it belong to 8c (`m10` row 2 too: unit E's statics are Node's, ADR-0580).
 
 Rules:
 - each row, on each host, gets the units it needs before it equals Node, read from the window
@@ -237,11 +249,11 @@ So the graph is:
 - 9r ← 1, 4, 4b, 7, 8c;
 - 9w ← 4, 4c, 5, 7, 8c, P; «9w ← 9r» is the last-owner rule's artefact, kept as order only;
 - 7 now includes the isolate guest globals (the user's answer; 7g merged into 7): by its
-  measurement (PR #472) it closes 3 isolate `m9` rows, the rest of `m9`/`m10` are 8c's (`m10` row 2
-  also `runtime-js/events-static-surface`); AL does not apply in the isolate;
+  measurement (PR #472) it closes 3 isolate `m9` rows, the rest of `m9`/`m10` are 8c's (`m10` row 2:
+  unit E's statics are Node's, ADR-0580); AL does not apply in the isolate;
 - 3 has no edge; P owns no row (review S4, open there).
 
-8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned.
+8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned (8b: on main since PR #496).
 
 ## Absorption
 
@@ -466,7 +478,9 @@ Each outcome must still be honest, never a silent truncation. Durability after `
   - the abort-listener variants table of
     `runtime-js/stream-core-abort-listeners-host-event-target` (today / A / B / C / D, with what each
     row means for a program), D being Node's `AbortController`/`AbortSignal`/`EventTarget`/`Event` as
-    guest globals on browser hosts too.
+    guest globals on browser hosts too. Measured in Chromium 148 and 108 on 2026-11-29
+    (`reference/abort-listeners/`); the item states the candidates as trade-offs and the agent's
+    recommendation.
   - Browser hosts bind the host globals today. On the SDK, route B equals Node; on Workbench, the 7 programs run equal Node. None calls
     `AbortSignal`/`EventTarget` directly.
 - Web adapters — settled: Node's `internal/webstreams/adapters` verbatim over the host globals

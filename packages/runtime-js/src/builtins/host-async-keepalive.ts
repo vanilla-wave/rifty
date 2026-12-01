@@ -1,12 +1,20 @@
-import { runtimeProxy } from '../internal/proxy-identity.ts';
 /** Host-I/O keepalive: Blob reads, WebAssembly, crypto, WebSocket and BroadcastChannel.
  * Fetch classes/bodies are JS-owned (ADR-0541); only actual host requests hold refs.
  */
 
 import { HOST_BROADCAST_CHANNEL } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import {
+  type AnyFunction,
+  type WebAssemblyHoldTarget,
+  hold,
+  holdMethod,
+  installWebAssemblyHold,
+  isObject,
+  wrapFunction,
+  wrapMethod,
+} from './host-async-hold.ts';
 
-type AnyFunction = (...args: unknown[]) => unknown;
 type Construct = new (...args: unknown[]) => object;
 
 const promiseThen = Promise.prototype.then;
@@ -28,66 +36,12 @@ const broadcastChannelName =
     ? Object.getOwnPropertyDescriptor(BroadcastChannel.prototype, 'name')?.get
     : undefined;
 
-interface HostAsyncTarget {
-  Function?: typeof Function;
+interface HostAsyncTarget extends WebAssemblyHoldTarget {
   Blob?: typeof Blob;
   ReadableStream?: typeof ReadableStream;
-  WebAssembly?: Pick<typeof WebAssembly, 'compile' | 'instantiate'>;
   SubtleCrypto?: typeof SubtleCrypto;
   WebSocket?: typeof WebSocket;
   BroadcastChannel?: typeof BroadcastChannel;
-}
-
-/** Wrapper → wrapped native function, for `Function#toString`. */
-const originals = new WeakMap<object, object>();
-const isObject = (value: unknown): value is object =>
-  (typeof value === 'object' || typeof value === 'function') && value !== null;
-
-/** One ref until the native promise settles; returns the tracked copy (rejection stays unhandled if unobserved). */
-function hold<T>(value: T): T {
-  let tracked: T;
-  try {
-    tracked = reflectApply(promiseThen, value, [
-      (result: unknown) => {
-        keepaliveUnref();
-        return result;
-      },
-      (error: unknown) => {
-        keepaliveUnref();
-        throw error;
-      },
-    ]) as T;
-  } catch {
-    return value; // not a promise: nothing pending
-  }
-  keepaliveRef();
-  return tracked;
-}
-
-function wrapFunction<F extends object>(original: F, handler: ProxyHandler<F>): F {
-  const proxy = runtimeProxy(original, handler);
-  originals.set(proxy, original);
-  return proxy;
-}
-
-function wrapMethod(
-  owner: object,
-  name: PropertyKey,
-  apply: (original: AnyFunction, self: unknown, args: unknown[]) => unknown,
-): void {
-  const descriptor = Object.getOwnPropertyDescriptor(owner, name);
-  if (typeof descriptor?.value !== 'function') return;
-  Object.defineProperty(owner, name, {
-    ...descriptor,
-    value: wrapFunction(descriptor.value as AnyFunction, { apply }),
-  });
-}
-
-function holdMethod(owner: object, name: PropertyKey, counts: (self: unknown) => boolean): void {
-  wrapMethod(owner, name, (original, self, args) => {
-    const result = reflectApply(original, self, args);
-    return counts(self) ? hold(result) : result;
-  });
 }
 
 /** Proxy a global constructor; `X.prototype.constructor === X` stays true, as in Node. */
@@ -106,14 +60,6 @@ function wrapConstructor(
   const descriptor = Object.getOwnPropertyDescriptor(prototype, 'constructor');
   Object.defineProperty(prototype, 'constructor', { ...descriptor, value: proxy });
   return prototype;
-}
-
-function installToStringMask(target: HostAsyncTarget): void {
-  const prototype = target.Function?.prototype;
-  if (prototype === undefined) return;
-  wrapMethod(prototype, 'toString', (original, self, args) =>
-    reflectApply(original, (isObject(self) && originals.get(self)) || self, args),
-  );
 }
 
 /** Brand checks run no Proxy traps or guest accessors. */
@@ -138,19 +84,23 @@ function holdReads(
   let reader: object | null = null;
   const pull = (controller: ReadableByteStreamController): Promise<void> => {
     reader ??= reflectApply(nativeGetReader as AnyFunction, source, []) as object;
-    return reflectApply(promiseThen, hold(reflectApply(nativeRead as AnyFunction, reader, [])), [
-      ({ done, value }: ReadableStreamReadResult<Uint8Array<ArrayBuffer>>) => {
-        if (done) {
-          controller.close();
-          controller.byobRequest?.respond(0);
+    return reflectApply(
+      promiseThen,
+      hold(reflectApply(nativeRead as AnyFunction, reader, []), false),
+      [
+        ({ done, value }: ReadableStreamReadResult<Uint8Array<ArrayBuffer>>) => {
+          if (done) {
+            controller.close();
+            controller.byobRequest?.respond(0);
+            return undefined;
+          }
+          if (value.byteLength === 0) return pull(controller);
+          controller.enqueue(value);
           return undefined;
-        }
-        if (value.byteLength === 0) return pull(controller);
-        controller.enqueue(value);
-        return undefined;
-      },
-      (error: unknown) => controller.error(error),
-    ]) as Promise<void>;
+        },
+        (error: unknown) => controller.error(error),
+      ],
+    ) as Promise<void>;
   };
   const stream = new ReadableStreamCtor({
     type: 'bytes',
@@ -167,7 +117,9 @@ function installBlobKeepalive(target: HostAsyncTarget): void {
   const blob = target.Blob?.prototype;
   const ReadableStreamCtor = target.ReadableStream;
   if (blob === undefined) return;
-  for (const read of BLOB_READS) holdMethod(blob, read, () => true);
+  // Node's `arrayBuffer` returns a plain %Promise%; its `text`/`bytes` chain through `then`
+  // (the guest's species), as the held copy does.
+  for (const read of BLOB_READS) holdMethod(blob, read, () => true, read === 'arrayBuffer');
   if (ReadableStreamCtor === undefined) return;
   wrapMethod(blob, 'stream', (original, self, args) => {
     const native = reflectApply(original, self, args) as ReadableStream<Uint8Array<ArrayBuffer>>;
@@ -176,6 +128,8 @@ function installBlobKeepalive(target: HostAsyncTarget): void {
 }
 
 function installWebSocketKeepalive(target: HostAsyncTarget): void {
+  // No WebSocket, no hold: a realm may install its EventTarget later (the isolate guest).
+  if (typeof target.WebSocket !== 'function') return;
   const addEventListener = EventTarget.prototype.addEventListener;
   const removeEventListener = EventTarget.prototype.removeEventListener;
   wrapConstructor(target, 'WebSocket', (original, args, newTarget) => {
@@ -260,18 +214,14 @@ function installBroadcastChannelKeepalive(target: HostAsyncTarget): void {
 export function installHostAsyncKeepalive(
   target: HostAsyncTarget = globalThis as HostAsyncTarget,
 ): void {
-  installToStringMask(target);
+  installWebAssemblyHold(target);
   installBlobKeepalive(target);
   const always = (): boolean => true;
-  const wasm = target.WebAssembly;
-  if (wasm !== undefined) {
-    holdMethod(wasm, 'compile', always);
-    holdMethod(wasm, 'instantiate', always);
-  }
   const subtle = target.SubtleCrypto?.prototype;
   if (subtle !== undefined) {
     for (const name of Object.getOwnPropertyNames(subtle)) {
-      if (name !== 'constructor') holdMethod(subtle, name, always);
+      // Node's SubtleCrypto methods are async functions: a plain %Promise%.
+      if (name !== 'constructor') holdMethod(subtle, name, always, true);
     }
   }
   installWebSocketKeepalive(target);

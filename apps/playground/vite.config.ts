@@ -169,6 +169,10 @@ export default defineConfig({
     __dirname: '"/"',
   },
   optimizeDeps: {
+    // Pre-bundle at the shipped ES2022 floor (ADR-0469), not Vite's es2020 default: esbuild's
+    // class-field lowering moves `super()` into Node's `NodeError` `get ["constructor"]()`
+    // (generated node:events, ADR-0580) — a SyntaxError in every pre-bundled graph reaching io.
+    esbuildOptions: { target: 'es2022' },
     exclude: ['monaco-editor'],
     // Pre-bundle deps first seen from Worker/child graphs. Late discovery makes
     // dev Vite re-optimize and FULL-RELOAD the page mid-session (drops owner state).

@@ -20,6 +20,12 @@ v24.16.0 vs rifty src via `tsx`): `net.createServer((s) => s.once('data', () => 
 observable-order (listener readiness after first delivery) at the framed
 socket. Compat: no `node:net` row. Dedup: as the sibling draft (no match).
 
+Unit 8b discovery (2026-11-29, program `packages/isolate-host/tests/fixtures/streams-scenario/g-net-server.cjs`,
+an `http.get` to a `net.Server` in the same program): the reply written in `'data'` never reaches the
+client (row `TIMEOUT`, Node `200 hi`), as above; also the socket's `'data'` chunks are `Uint8Array`,
+Node's `Buffer` (`Buffer.isBuffer` false), and `destroy(err)` emits `'close'` with no `'error'`
+(Node `error`, `close`, client `ECONNRESET`). Owner of those 8b pins: this item.
+
 ## Next
 
 Owner net; trigger: a guest raw `net` server answering in its `'data'`
