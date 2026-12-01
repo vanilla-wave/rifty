@@ -38,16 +38,18 @@ and owner, and is red when it turns equal. Tests: `isolate-host/tests/fs-streams
 4. **Classes** (`classes.cjs`): names, `length`, text and descriptors of both classes and their prototypes; every call shape (`new`, without,
    `apply`, `extends`, a legacy subclass, `open` overridden as graceful-fs does); option errors; pinned: `Buffer` path, `FileHandle`. → I4, I5
 5. **Batches and flush** (`batches.cjs`): bytes, positions, callback order and arguments of a batch, at a start, appended, over a
-   fd mid-way, short, failing after a short one, on a bad or read-only fd; `flush`. `writev` and `fsync` are bound for these streams alone;
-   the public members are pinned absent to unit 5, which deletes the two bindings. → I5, I10
+   fd mid-way, short, failing after a short one, on a bad or read-only fd; `flush`, its file renamed or removed in `'finish'`; a program
+   that replaces `fs` members. `writev` and `fsync` are bound for these streams alone; unit 5 deletes the two bindings and their three
+   pinned rows. What the streams reach of the shared `fs` (`shared-fs.cjs`: a zero-length write, a short write, an appending fd's offset)
+   is red until `t3/fs-fd-write-cp-as-node` merges: this unit does not merge before it. Streams over fd 0, 1, 2 (`fds.cjs`): Node's or loud. → I5, I10
 6. **The window rows and the carrier.** `w1`, `m2`–`m5` wholly Node's (`stream-core.test.ts`); the 10 carrier programs are
    Node's with their files (`streams-scenario.test.ts`), among them exceljs reading xlsx and csv from a file, `c-unzip-stored`, `c-graceful-fs`. → I4, I5, I8
 7. **Absorbed drafts** (`drafts.cjs`, 34 rows) and PR #437's and #434's cases (`read-stream*`, `write-stream-close`) as Node-oracle
-   programs; the 11 parity `cases/fs` over an fs stream. The outcome is noted in each draft. → I4, I5
-8. **A descriptor whose file is changed under it** (`open-file.cjs`, 17 changes × 11 moments: both streams open and mid-way, and
-   seven sync calls by descriptor): in place (append, truncate, rewrite, `copyFile` over, a write by another descriptor, `utimes`, renamed away and
+   programs; the 12 parity cases over an fs stream outside `cases/stream`. The outcome is noted in each draft. → I4, I5
+8. **A descriptor whose file is changed under it** (`open-file.cjs`, 16 changes and none × 16 moments: both streams open and mid-way,
+   twelve calls by descriptor, sync and callback; each differing row pinned whole, the directory included): in place (append, truncate, rewrite, `copyFile` over, a write by another descriptor, `utimes`, renamed away and
    back) Node's; no file there: today's `ENOENT`; another file there: `NotImplementedError isolate-host.fs.replaced-open-file`,
-   from `getFd`, in the I/O turn, the other file's bytes neither given nor touched. Two exact-once anchors in
+   from `getFd`, in the I/O turn, the other file's bytes neither given nor touched. `cp` over it (3 forms × 16: Node unlinks first): the same. Two exact-once anchors in
    `fs.ts`'s text at the guest's build. On a templated sandbox too. → I4, I5
 9. **Open flags** (28 × 3 targets × 2 classes) and **a program's end** around a stream (15: uncaught, natural exit, `exit()`, a throw in a
    listener): Node's, or loud with its owner. → I4, I5
@@ -80,11 +82,16 @@ costs, the durability guard is OPFS's, the timers rows are unit 4's, done.
 
 - 2026-12-01 — the manager: both sides at once, #516 and this unit merge adjacent; the design; a replaced open file is a named gap in the guest
   alone, by two anchors in `fs.ts`'s text at its build (reversible); `writev`/`fsync` private to the streams; ≈ +0.6 µs a sync call by descriptor
-  accepted, no counter in the store; the 12 tick-order cells pinned with the Node-with-rifty's-ticks column live. Whether the six hangs ship
+  accepted, no counter in the store; four bugs of the shared `fs.ts` the streams reach are a PR of their own (`t3/fs-fd-write-cp-as-node`),
+  merged before; a read stream over fd 0 is a named gap; the 12 tick-order cells pinned with the Node-with-rifty's-ticks column live. Whether the six hangs ship
   is the user's (`runtime-js/next-tick-order-as-node`).
 - 2026-12-01 — author: a batch goes through the program's own `fs.write`, so a program that replaced the members it found (`fs.open`, `fs.write`,
   `fs.close`) keeps its descriptors; Node calls `fs.writev` there (pinned row, unit 5).
 
 ## Challenge
 
-challenge: 2026-12-01 — none (child of a goal; premise in goal §Challenge).
+challenge: 2026-12-01 — none (child of a goal; premise in goal §Challenge). The contract: one fresh critic, by measurement, 11 findings
+and 10 holes in the proof. Fixed here: `fsync` asked the path; the program's `fs` was not the one its members saw; a batch that is no view;
+fd 0 silent; the open-file rows checked parts; `cp`, callback calls and standard descriptors had no rows; failure detection missed shapes.
+Shared `fs`, its own PR: zero-length writes, `cp` in place, a non-integer position, an appending fd's offset. Named: fd 1/2 at close, the
+tick-order hangs (two of them were loud on main).

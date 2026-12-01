@@ -258,6 +258,12 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    (map 9r) can ship before `fs.WriteStream` (9w): until 9w, `fs` keeps today's write class, and Node's
    `WriteStream` sits in the file unused. `Vfs.openReadable` stays a VFS
    API for its other users (shell `_sync-vfs`, workbench glue).
+   2026-12-01 (9-i; the manager's decision): the isolate takes both classes at once, in the unit after 8c-i, the two
+   merged adjacent. Today's write class under Node's core is not shippable there: the core duck-types an object without
+   stream state, and over rifty's classes 262 of 4085 lifecycle cells hang and 200 report a success Node does not. «`fs`
+   keeps today's write class until 9w» stands for the browser hosts. Selection: §7's plugin, two more exact paths
+   (`fs-streams.ts` → `node-fs-streams.ts`; `fs.ts` with two exact-once anchors: a descriptor knows its file, ADR-0576's note).
+   The file's `fs` is the realm's own object but for `writev`/`fsync`, private until map 5, and stdin, a named gap.
 4. Each binding gap the probe found is fixed against Node as its own unit, before the unit that needs it
    (goal `map.md` order):
    - `string_decoder` encodings;

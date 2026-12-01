@@ -47,3 +47,6 @@ or any graceful-fs stream call.
 ## Challenge
 
 challenge: 2026-11-24 — none (factual capture)
+
+Isolate, unit 9-i (2026-12-01): this repro equals live Node (`isolate-host/tests/fs-streams.test.ts`, rows of this name in
+`fixtures/fs-streams/drafts.cjs`). The other hosts: 9r, 9w.

@@ -31,3 +31,6 @@ piped to `process.stdout`, to a Writable with `{end: false}`, and listener
 deltas after end, vs the `stream/pipe-*` cases.
 
 2026-11-17: same root also leaves `setEncoding` absent — `runtime-js/fs-readstream-set-encoding`.
+
+Isolate, unit 9-i (2026-12-01): this repro equals live Node (`isolate-host/tests/fs-streams.test.ts`, rows of this name in
+`fixtures/fs-streams/drafts.cjs`). The other hosts: 9r, 9w.
