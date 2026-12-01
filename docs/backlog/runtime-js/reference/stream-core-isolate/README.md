@@ -1,0 +1,36 @@
+# Unit 8c-i: measurements and probes (PR #516)
+
+Node v24.16.0, linux-x64, 2026-12-01. «Main» is `0c56bb4d6` (`guest.js` byte-identical on PR #471's `8846056be`).
+
+## What the memory limit is charged for (`floor.mjs`, 4 runs a row, `memoryLimitMb: 9`)
+
+| `guest.js` | captured top-level names | bytes | runs |
+|---|---|---|---|
+| main | 2937 | 7 575 592 | 4/4 |
+| main + a comment of 1 024 / 4 096 / 8 192 B | 2937 | 7 583 784 the last | 4/4 each |
+| main + 12 288 / 16 384 B, 32–192 KiB | 2937 | 7 587 880 the first | 0/4 each |
+| the core, verbatim | 2884 | 7 745 447 | 0/4 |
+| the core whitespace-minified | — | 7 642 876 | 0/4 |
+| the core, `createStreamCore` not called | 2884 | — | 0/4 |
+| the core, whole bundle whitespace-minified | 2884 | 5 267 418 | 4/4 (and 4/4 at 8) |
+| the same padded to 7 575 592 and 7 591 976 | 2884 | | 4/4 each |
+
+After the compile: `used_heap_size` 2 025 624 → 2 007 760, `externally_allocated_size` = the file's bytes. So the step is the
+text's size, not V8's table of names (which #486 met) and not the core's evaluation.
+
+## Cost (under the shared lock, main → 8c-i, `guest.js` 7 575 592 → 7 746 221 B)
+
+- `runCode('console.log(1)')`, 100 runs a limit: 8 MiB 0 → 0, 9 MiB 100 → 0, 10 and 11 MiB 100 → 100.
+- sandbox `exec` of it: 10 MiB 0 → 0, 11 MiB 99 → 100, 12–14 MiB 100 → 100. Two CPUs not measured.
+- warm `runCode('1')`, 100 timed calls, median, three alternating runs: 34.88 / 34.99 / 34.92 → 35.32 / 35.57 / 35.53 ms.
+
+## Embedding: verbatim or `node:events`' route
+
+ADR-0575 §7's table (229 functions reachable from `require('stream')`). The comparison is a test row now:
+`isolate-host/tests/fixtures/stream-core/functions.cjs`. The other route was built once: `esbuild.transform(text, { keepNames: true })`
+in the plugin's `onLoad`, then bundled.
+
+## Tick order and the libraries (`tick-libraries.mts`)
+
+10 carrier programs and 14 office-library programs: live Node with rifty's ticks gives live Node's exit, stdout, stderr and files on all
+24, three runs each. `exceljs typed-arrays.cjs` exits 1 on both.

@@ -37,3 +37,6 @@ publish in Node order. Internal `needDrain` exists, but the read-only public
 ## Decisions
 
 The projection is reversible and derives from the ADR-0240 state owner.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

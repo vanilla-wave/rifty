@@ -41,3 +41,7 @@ demand, HWM, error, and iterator teardown across two state owners.
 ## Decisions
 
 Build on the refined `Readable.from` iterable-source owner; no event bridge.
+
+Isolate, unit 8c-i (2026-12-01): the source is cold and owned by one state, as Node; after a `break` one more value
+is taken (`next2`), as live Node with rifty's ticks takes it (pinned, `runtime-js/next-tick-order-as-node`;
+`isolate-host/tests/stream-core.test.ts`, row of this name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

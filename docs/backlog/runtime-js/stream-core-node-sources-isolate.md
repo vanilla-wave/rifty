@@ -25,62 +25,68 @@ point at build, no switch a guest can reach. It holds as written (design accepte
 ## Acceptance
 
 Oracle: live Node v24.16.0, the same program as `node <file>` (`node -e` for `runCode`), whole outcome
-(exit, stdout, stderr without frames, files); a row that differs is pinned beside Node's value with its owner.
+(exit, stdout, stderr without frames, files); a row that differs is pinned beside Node's value with its owner, and a
+pin that turns equal is red.
 
-1. **Selection.** `isolate-guest/scripts/node-stream-core.mjs`, loaded by the guest build alone,
-   replaces four modules by exact path: `io/src/streams/index.ts` (as `io/src/index.ts` imports it) →
-   `isolate-guest/src/guest/node-streams.ts`; the one load-time statement of
-   `runtime-js/src/builtins/stream.ts`; `runtime-js/src/builtins/zlib.ts` → no class; the generated core →
-   its own text, verbatim. Tests (`isolate-guest/tests/stream-core-selection.test.ts`):
-   an anchor found zero or two times and a path the build does not reach each fail the build; the
-   bundle's inputs hold no `io/src/streams/*` but `node/`; the inserted text is the generated file byte for
-   byte (so the drift check covers what ships); it has no free name but its loader's `TypeError` and
-   `undefined`, and no bundle name is bound to either; it is strict, as Node's files are; an import by
-   name from the emptied `zlib.ts` fails the build; nothing reads a stream class while the bundle loads
-   (the build over throwing getters evaluates; a control that reads one throws). → ADR-0575 §7, I1–I3
-2. **Other hosts.** Workbench, SDK, every other `packages/*/dist`, `tools/shadow-registry/dist`,
-   `services/eddy/dist` byte-identical to the merge base (sha256, two worktrees at equal-length paths; the
-   playground by 8a's two-build comparison); no file under `packages/{io,runtime-js,net,kernel}/src` that another
-   host imports is changed; io's published exports unchanged (`sync-publish-config --check`, `publishConfig`
-   and `tsup.config.ts` unchanged). → boundary
-3. **Creation.** Once, at the end of `setUp()`: after the isolate's `Blob`/`EventTarget`/`Abort*` and before
-   guest code. Rows: `Readable.from([1]).map(x => x).toArray()` (review round 4's failure); a guest's
-   `util.inspect`, `util.format`, `globalThis.{Blob,AbortController,AbortSignal,TextEncoder,queueMicrotask}`
-   and `events`/`buffer` members replaced before its first `require('stream')` reach nothing Node's do not.
-   `internal/event_target` is the realm's own (`m9` 5/5, the weak listener count). `stream/promises` and
-   `stream.promises` are Node's one object. → I1, I7
-4. **Primordials in the realm.** io's object in the isolate has the keys of a fresh run of Node's file there, measured
-   (the key `ErrorPrepareStackTrace` in either direction is stated, not assumed). → ADR-0580
-5. **Core rows equal Node in the isolate** (`isolate-host/tests/stream-core.test.ts`): `m1`, hook
-   matrix, `m2`, `m3`, `m6`, `m7`, `m8`, `m9`, `m10`, `p2`, `p3`, `e1`–`e4`, `t1` and every parity
-   `cases/stream` case (S7: yes, they run here). Pinned: fs-stream rows (9r/9w), `t1`
-   (`runtime-js/next-tick-order-as-node`), the web-stream cases (ADR-0557 ceilings), inspect and identity rows
-   (8a's owners). `require('stream').toString()` and every function reachable from `stream` (depth 4) read as
-   Node's text; `_isUint8Array` pinned to 8a. `new Readable({ encoding: 'UTF-8' }).readableEncoding` = Node's. → I1, I2, I3, I6, I7
-6. **Error headers.** An uncaught core `ERR_*` error: `Name [CODE]: message` with a function in
-   `Error.prepareStackTrace`; none → the declared `Name: message`; with the hook emptied the lost texts are
-   pinned beside Node's lines (`runtime-js/node-source-error-text-lost-without-stack-hook`). → ADR-0581
-7. **8b's isolate rows.** No guard changes. The 9 isolate pins owned by `runtime-js/stream-core-node-sources`:
-   8 go; `Readable.pipe(process.stdout): stdout` (`writableEnded`, a member of rifty's stdout object)
-   is re-owned to `runtime-js/process-stdio-writable-end-surface`. Pins whose rifty side is the core's other text
-   move, each shown. `node-events-suite.ts`: `Stream.prototype.pipe` row equal here. `ceiling-modules`:
-   chains hold `Stream`. → I3, I7
-8. **Exit.** The exit path reads Node's state: `node-flowing.ts` and `once-exiting.ts` are not in the bundle.
-   `exit-differential-pins.json`: the stream rows whose isolate value is now Node's lose their pin; what stays has its
-   owner, renamed after the split. `streams-before-exit`: the column becomes live Node's, program by program, and what
-   differs is pinned by class with its owner; no class accepted without live Node beside it. → I1, I7
-9. **The 8c window** (map §Regression risk): `c-unzip-stored`, `c-pipeline-asyncgen`, `c-transform-big`, `m4`
-   `Readable.from(fs.ReadStream)`, `w1` measured in the isolate and pinned on the measured outcome. → B5
-10. **The guest's own modules over the core.** Loud classes: throw unchanged, chain Node's. Reachable consumers get
-    a normal and an error row; `process-file-stdout`, `child_process*`, `worker_threads*`, `zlib.Gzip`
-    shown unreachable. → I3
-11. **Static.** `check:arch`: the core's only importer outside its directory is the guest's selection
-    module; a mutant importer elsewhere is red. `third-party-manifest`: the `unshipped` mark goes.
-    `check:deferrals` sites restated. ADR-0575 dated lines; ADR-0579's pointer; compat; changelog.
-12. **Cost, measured under the lock**: `guest.js` bytes, warm `runCode('1')`, the lowest `memoryLimitMb` of `runCode` and
-    of `exec` (×100), the 56 MiB sandbox edge, base and head; the cause of 9 → 10 MiB.
-13. **Absorbed drafts** (map §Absorption, 21): each repro run in the isolate, its outcome noted in the draft (they stay for 8c-b).
-14. **Owed to the user**: whether the carrier programs and the office libraries observe the nextTick-order difference.
+1. **Selection.** `isolate-guest/scripts/node-stream-core.mjs`, loaded by the guest build alone, replaces four modules
+   by exact path: `io/src/streams/index.ts` (as `io/src/index.ts` imports it) → `isolate-guest/src/guest/node-streams.ts`;
+   the one load-time statement of `runtime-js/src/builtins/stream.ts`; `runtime-js/src/builtins/zlib.ts` → no class;
+   the generated core → its own text, verbatim. `isolate-guest/tests/stream-core-selection.test.ts`: an anchor found zero or
+   two times and a path the build does not reach each fail the build; the bundle's inputs hold no `io/src/streams/*` but
+   `node/`; the inserted text is the generated file byte for byte but its five `export` spellings (reversed in the test: the
+   drift check covers what ships), strict, with the free names `Infinity`, `NaN`, `TypeError` and no bundle name bound to one;
+   an import by name from the emptied `zlib.ts` fails the build; the replacement exports every value io takes; no stream class is
+   read from load through `setUp()` up to the creation (throwing getters; two controls). → ADR-0575, I1
+2. **Other hosts.** Byte-identical to the merge base (sha256, two worktrees at equal-length paths): every `packages/*/dist`,
+   `tools/shadow-registry/dist`, `services/eddy/dist`, except the guest bundle itself (`isolate-guest/dist/guest.js`, its copy in
+   `isolate-host/dist`, their notices); the playground by 8a's two-build comparison; `test:client-bundles`. No file another host
+   imports is changed (`git diff` over `packages/{io,runtime-js,net,kernel,vfs}/src`: one new file, `io/src/streams/node/index.ts`);
+   io's published exports unchanged (`sync-publish-config --check`; `publishConfig`, `tsup.config.ts` untouched). → ADR-0575
+3. **Creation.** At the end of `setUp()`: after the isolate's `Blob`/`EventTarget`/`Abort*`, before guest code. Row `captured`:
+   `Readable.from([1]).map(…).toArray()` (review round 4's failure), `pipeline`, `Duplex.from(blob)`, `addAbortSignal` with
+   `util.inspect`/`format`/`debuglog`, `util/types` brands, `Buffer[Symbol.species]`, `Blob`, `Abort*`, `Event*`, `TextEncoder`, the
+   web-stream classes and `events` statics replaced before the first `require('stream')`; `m9` 5/5 and `m10` 3/3 over the realm's own
+   `internal/event_target`; `stream.promises` one object with `require('stream/promises')` (`members`). A guest's own web
+   streams work under `toWeb` as before the core (`own-web-streams`). → I1, I7
+4. **Primordials in the realm**: 813 keys, those of a fresh run there and of Node's own `--no-node-snapshot` object;
+   `ErrorPrepareStackTrace` is absent (the slot is set in `setUp()`, after io): ADR-0575's note corrected. → ADR-0580
+5. **Core rows** (`isolate-host/tests/stream-core.test.ts`): `m1`, hook matrix, `m2`, `m3`, `m6`, `m8`, `p1` (46 rows, without its
+   fs stream, from a timer; the `marked` rows name callers by file and are not run), `p2`, `p3`, `p4`'s four core rows, `e1`–`e4`,
+   `t1`, and 69 of the 70 parity `cases/stream` (not run: `pipe-process-stdio-exit`, a CLI `-e` case); `m7`, `m9`, `m10` in
+   `abort-event-target.test.ts`. Equal but the pinned rows: fs streams (9r, 9w), `t1` ×4 (`runtime-js/next-tick-order-as-node`),
+   15 cases that meet a web-stream ceiling (each whole outcome in `stream-core-ceilings.json`, ADR-0557), inspect, the warning's
+   `rifty` hint, io's `Buffer` (3 + 1). 229 functions reachable from `stream`: name, `length`, text (`functions`; `_isUint8Array`
+   pinned to 8a). 8c-b's and #486's shapes (`members`). S1: the isolate's `ownership.txt` rows are these and item 9's. → I1, I2, I3, I6, I7
+6. **Error headers.** A core `ERR_*` error uncaught and caught with a function in `Error.prepareStackTrace`, a guest's own, and
+   none: Node's header, or the declared loss pinned beside Node's lines (`runtime-js/node-source-error-text-lost-without-stack-hook`).
+   → ADR-0581
+7. **8b's isolate rows.** No guard changes. The 9 isolate pins owned by `runtime-js/stream-core-node-sources`: 8 are Node's
+   values, `Readable.pipe(process.stdout): stdout` is re-owned (`writableEnded`, a member rifty's stdout lacks). Pins of other owners whose
+   rifty side the core changes without reaching Node, each a review item: `compose(process.std*)` ×3 (threw → an ended Duplex),
+   `addAbortSignal(process.std*)` ×3 with their uncaught lines (`stream2.destroy` → `stream.destroy`), `pipeline(…, createHash)`
+   (`TypeError` → `ERR_INVALID_ARG_TYPE`), `Readable.toWeb` (the ceiling's other name). `Stream.prototype.pipe` in
+   `node-events-suite.ts` is equal here, its declared row the browser hosts'; its two fs rows are 9r/9w's; `ceiling-modules`: chains hold `Stream`.
+   → I3, I7
+8. **Exit.** `node-flowing.ts` and `once-exiting.ts` are not in the bundle. Exit differential, 7058 cells: no unpinned cell becomes
+   pinned; the 420 stream pins → 2, each with its own cause. Before exit, 2629 programs against live Node: 118 pinned one by one,
+   each equal to live Node with rifty's ticks (`fixtures/rifty-ticks.cjs`), 1 inspect row. → I1, I7
+9. **The 8c window**, measured and pinned, against the map's in-process values: `c-pipeline-asyncgen` and `w1` `promises.pipeline`
+   → the source's ceiling (`NotImplementedError isolate-host.ReadableStream`; map `ERR_STREAM_PREMATURE_CLOSE`), loud; `c-unzip-stored`
+   unchanged (the ceiling; map: `FileWriteStream` TypeError); `m4` `Readable.from(fs.ReadStream)` → Node's `ERR_INVALID_ARG_TYPE` (as the map) beside the ceiling; `c-transform-big`: `ws error` → uncaught, exit 1
+   (Node's `pipe` forwards no error), not in the map's list. No hang, no silent exit 0. → I8
+10. **The guest's own modules over the core.** Loud classes: throw unchanged, chain Node's (`g-class-chain`, `ceiling-modules`).
+    Reachable: `stream/consumers`, `readline`, `events.once`/`on`, `console.Console`, pipe into `process.stdout` (`consumers`: a normal
+    and an error or destroy row). Unreachable: `zlib.Gzip` (not in the bundle), `child_process*`/`worker_threads*` (their
+    builtins are the guest's loud ones), `process-file-stdout.ts` (a file stdout is plumbed on the kernel-Worker route alone). → I3
+11. **Static.** `check:arch`: the core's one importer outside its directory is the guest's selection module; mutants elsewhere
+    are red (`arch-boundaries.test.ts`). `third-party-manifest`: the `unshipped` mark is gone. ADR-0575 and ADR-0579 notes; compat; changelog. → ADR-0575
+12. **Cost**, under the lock, 100 runs a cell: `limits.test.ts` (`runCode` 9 → 10 MiB, `exec` unchanged), warm `runCode('1')`,
+    `guest.js` bytes, the cause (`reference/stream-core-isolate/`). → ADR-0575
+13. **Absorbed drafts** (21): each repro a row of `absorbed-drafts.cjs` (20) or stated not run (web adapters); outcome noted in each. → I1
+14. **Owed to the user**: whether the carrier and the office libraries observe the nextTick-order difference: `tick-libraries.mts`,
+    `runtime-js/next-tick-order-as-node`. → I8
+
+8a's differential stays green and 8a merges adjacent (ADR-0575 §7). A line that cannot hold is reported to the manager.
 
 ## Out of scope
 
@@ -122,4 +128,7 @@ Verbatim from `distribution/isolate-stream-core-abort-controller` (deleted 2026-
 
 ## Challenge
 
-challenge: 2026-12-01 — none (child of a goal; premise in goal §Challenge). The compiled contract: one fresh critic, below.
+challenge: 2026-12-01 — none (child of a goal; premise in goal §Challenge). The compiled contract: one fresh critic, 2 blocker,
+11 major, 2 minor; all folded in above. Confirmed and fixed in code: a guest's own web streams under `toWeb` threw where main
+works. Two of its test findings were confirmed by the author: the «nothing reads a class at load» build was empty (`sideEffects:
+false` dropped the entry), then not CommonJS; both fixed, with controls.

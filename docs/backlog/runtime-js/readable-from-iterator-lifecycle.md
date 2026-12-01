@@ -44,3 +44,6 @@ cleanup, reject null with `ERR_STREAM_NULL_VALUES`, or serialize a pending async
 ## Decisions
 
 Refinement must choose one reusable iterable-source owner before `ready`.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

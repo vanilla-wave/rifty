@@ -44,3 +44,6 @@ arrays into a Transform that sets only that option.
 ## Decisions
 
 Refinement must pin Node's copy-versus-shared-backing behavior for each view.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

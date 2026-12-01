@@ -36,3 +36,6 @@ Owner runtime-js (io streams). Trigger: a consumer testing
 `err === undefined` or callback arity, or the next pipeline unit. Parity
 first: the probe above plus the error path (one `Error` argument) and
 `stream/promises` resolution values.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

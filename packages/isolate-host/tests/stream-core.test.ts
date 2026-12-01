@@ -41,6 +41,19 @@ const INTRINSICS = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 const REPORT =
   "a thrown value's report (compat isolate-host.md): Node prints the throw's source line above it";
 
+/** `text` with the only occurrence of `from` as `to`. */
+function swap(text: string, from: string, to: string): string {
+  const parts = text.split(from);
+  if (parts.length !== 2) throw new Error(`${parts.length - 1} of ${from}`);
+  return parts.join(to);
+}
+/** A program's rows `names` alone (its `const row = (name, fn) => rows.push([name, fn]);`). */
+const onlyRows = (text: string, names: readonly string[]): string =>
+  swap(
+    text,
+    'const row = (name, fn) => rows.push([name, fn]);',
+    `const row = (name, fn) => ${JSON.stringify(names)}.includes(name) && rows.push([name, fn]);`,
+  );
 /** A case that meets a web-stream ceiling: the guest's whole outcome. */
 interface Ceiling {
   readonly exit: string;
@@ -168,12 +181,6 @@ describe('the goal’s matrices on plain streams', () => {
   ]);
 });
 
-/** `text` with the only occurrence of `from` as `to`. */
-function swap(text: string, from: string, to: string): string {
-  const parts = text.split(from);
-  if (parts.length !== 2) throw new Error(`${parts.length - 1} of ${from}`);
-  return parts.join(to);
-}
 // 8a's programs without their fs streams (today's classes here until 9r and 9w); the rows run from a
 // timer: while the main module's promise is pending, rifty's loader reads live intrinsics itself.
 const P1 = swap(
@@ -217,11 +224,7 @@ const P4_ROWS = [
   'destroy(err) on an errored stream: aggregate',
   "a guest's util.inspect/format after load: an ERR_* text",
 ];
-const P4 = swap(
-  program('p4-binding-paths.cjs'),
-  'const row = (name, fn) => rows.push([name, fn]);',
-  `const row = (name, fn) => ${JSON.stringify(P4_ROWS)}.includes(name) && rows.push([name, fn]);`,
-);
+const P4 = onlyRows(program('p4-binding-paths.cjs'), P4_ROWS);
 const warned = (event: string): string =>
   `(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 ${event} listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n`;
 const E3 = (argv0: string): string =>
@@ -438,6 +441,17 @@ describe('the core in this realm', () => {
       ],
     }),
     own('members'),
+    // Node takes no third value; live Node with rifty's ticks does (`fixtures/rifty-ticks.cjs`).
+    own('absorbed-drafts', {
+      pins: [
+        row(
+          TICK,
+          'duplex-from-source-ownership',
+          'cold,1,true,false,next0,next1,16,0',
+          'cold,1,true,false,next0,next1,next2,16,0',
+        ),
+      ],
+    }),
     own('consumers'),
     own('own-web-streams'),
     one('an uncaught core error, a function in the slot', BAD, {
@@ -493,5 +507,59 @@ describe('the core in this realm', () => {
         ],
       },
     ),
+  ]);
+});
+
+/** Node's core over today's fs streams (map §Regression risk, windows): loud, each value measured. */
+describe('the window until 9r and 9w', () => {
+  const FS_READ = 'Readable.from(fs.ReadStream) / toArray';
+  all([
+    one(
+      'm4 Readable.from(fs.ReadStream)',
+      onlyRows(readFileSync(join(FIXTURES, 'm4-readstream.cjs'), 'utf8'), [FS_READ]),
+      {
+        pins: [
+          {
+            owner: READ,
+            at: 'stdout',
+            node: `${FS_READ} => hello\n`,
+            rifty: [
+              // The class is no iterable for Node's `from`; its read path is the ceiling.
+              `uncaught 1 => Not implemented: isolate-host.ReadableStream (not available \n${FS_READ} => threw ERR_INVALID_ARG_TYPE:The "iterable" argument must be an instance of Iterable. Rec\n`,
+            ],
+          },
+        ],
+      },
+    ),
+    fixture('w1-fs-windows', {
+      pins: [
+        row(WRITE, 'ws instanceof Writable / isWritable', 'true,true', 'false,'),
+        row(
+          READ,
+          'callback pipeline(rs, ws): cb, destroyed/closed, bytes',
+          'cb none,destroyed=true,closed=true,bytes=100000',
+          'cb NotImplementedError,destroyed=true,closed=undefined,bytes=0',
+        ),
+        row(
+          READ,
+          'callback pipeline(rs, PassThrough, ws): cb, bytes',
+          'cb none,bytes=100000',
+          'cb NotImplementedError,bytes=0',
+        ),
+        row(
+          READ,
+          'promises.pipeline(rs, async gen, ws)',
+          'resolved,bytes=100000',
+          'threw NotImplementedError',
+        ),
+        row(
+          READ,
+          'ws.destroy(err) mid-pipe: error event on ws',
+          'ws error EX',
+          'ws error NotImplementedError',
+        ),
+        row(WRITE, 'late finished(ws) after close', 'cb none', 'no cb'),
+      ],
+    }),
   ]);
 });

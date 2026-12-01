@@ -92,17 +92,19 @@ describe('runCode limits (I4)', () => {
     });
   }, 120_000);
 
-  // README §API's number. The guest bundle's text alone is ~7.5 MiB of it (one byte a character:
-  // `isolate-guest/tests/bundle-one-byte.test.ts`); at two it was 16. ~136 KiB more guest source
-  // moves it to 10 (measured with comments): then change the README with it. The exec limit keeps
-  // a MiB off its edge, which is not static: at 11 a run is refused now and then on two CPUs (not on
-  // 1, 4 or 20) while 384 KiB more files still fit, so a transient peak (cause not established).
-  // Runs that passed, 2026-11-30, linux-x64, the same on `main` 4f5ef7884 and on PR #485:
-  //   runCode  8: 0/100   9: 300/300  10: 300/300
-  //   exec    10: 0/100  11: 477/480 (the 3 among 260 on two CPUs)  12: 300/300  13: 300/300
-  it('the rifty runtime and console.log fit in memoryLimitMb 9; a sandbox exec of it in 13', async () => {
+  // README §API's number. The limit is charged for the guest bundle's text (one byte a character:
+  // `isolate-guest/tests/bundle-one-byte.test.ts`; V8 holds it as an external string), so the step is
+  // `guest.js`'s size: 7 583 784 B ran at 9, 7 587 880 B did not; 7.39 MiB now (Node's stream core,
+  // unit 8c-i). A bundle of that much less text returns 9 (whitespace-minified it runs at 8: backlog
+  // perf/isolate-guest-bundle-minify-whitespace). The exec limit keeps a MiB off its edge, which is not
+  // static: at 11 a run is refused now and then on two CPUs (not on 1, 4 or 20) while 384 KiB more
+  // files still fit, so a transient peak (cause not established).
+  // Runs that passed, 2026-12-01, linux-x64, under the shared lock, 100 a cell, main 0c56bb4d6 → 8c-i:
+  //   runCode  8: 0 → 0      9: 100 → 0    10: 100 → 100  11: 100 → 100
+  //   exec    10: 0 → 0     11: 99 → 100   12: 100 → 100  13: 100 → 100  14: 100 → 100
+  it('the rifty runtime and console.log fit in memoryLimitMb 10; a sandbox exec of it in 13', async () => {
     for (let i = 0; i < 3; i++)
-      expect(await runCode('console.log(1)', { memoryLimitMb: 9 })).toEqual({
+      expect(await runCode('console.log(1)', { memoryLimitMb: 10 })).toEqual({
         stdout: '1\n',
         stderr: '',
         exitCode: 0,

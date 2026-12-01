@@ -20,6 +20,9 @@ for the wiring: core creation after `setUp()`, the primordials key-set, `kIsNode
 8c-i's in the isolate; this unit keeps
 in-process, Workbench, SDK, the consumer moves and the removal of the hand-written core. Not yet
 re-cut line by line: done when this unit is taken.
+After 8c-i (PR #516): the isolate's rows here are closed or pinned there. The 2629 before-exit programs and the exit
+differential run on the isolate alone, now over Node's core: nothing runs them on the hand-written core any more, so
+`node-flowing.ts`/`once-exiting.ts` have no such guard on Workbench and SDK until this unit drops them.
 
 Scope:
 - wire the generated core into `@riftydev/io` and `node:stream`;
@@ -64,7 +67,7 @@ Acceptance:
 
 Rows found by PR #486 rounds 7 to 10 (Node v24.16.0, isolate): `stream.finished(stream, 5)` and `stream.finished(new EventEmitter(), cb)` are accepted
 (Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`; an error of that emitter: Node throws at the call, exit 1; `main` 1; here the callback alone, 0), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Node's `'resume'` on `on('data')`'s tick is missing (93 + 4 exit
-differential pins). A returned async iterator nobody asked leaves the stream paused (48 pins). `isolate-host/tests/streams-before-exit-main.json` is `main`'s column: record it again here. Emulation to drop with
+differential pins). A returned async iterator nobody asked leaves the stream paused (48 pins). (In the isolate all of these equal Node since 8c-i, `stream-core.test.ts` `members`; the before-exit column is live Node's.) Emulation to drop with
 this unit: `packages/io/src/streams/node-flowing.ts`, `once-exiting.ts`.
 
 zlib unit 3 starts after 8c-i in the isolate and after this unit on the other hosts (the manager,

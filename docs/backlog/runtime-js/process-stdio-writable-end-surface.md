@@ -56,3 +56,8 @@ no error while the bytes never reach the file — a silent loss (Node writes `af
 Owner runtime-js; trigger: a claimed program calling `process.stdout.end()` or
 `pipeline(…, process.stdout|stderr)`. Parity first: P8–P11 shapes as seeded
 cases (end calls, cb args, post-pipeline writability, write-after-end error).
+
+2026-12-01 (unit 8c-i, PR #516, isolate): `Readable.pipe(process.stdout)`'s `writableEnded` row of 8b is this item's (a member
+the object lacks). Under Node's core `compose(process.stdout)` / `Duplex.from(process.stdout)` no longer throw
+`ERR_INVALID_ARG_TYPE`: `isWritable(process.stdout)` is null, so they return a Duplex ended on both sides whose write emits
+`ERR_STREAM_WRITE_AFTER_END` (Node's `compose` writes to stdout).

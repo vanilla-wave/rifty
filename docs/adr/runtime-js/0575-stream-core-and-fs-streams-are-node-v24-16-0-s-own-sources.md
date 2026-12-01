@@ -272,6 +272,29 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    потоков»). «None holds an unwired core for an open-ended time» stands: 8a merges adjacent to
    8c-i. The «8c» bullet below is 8c-b's, less the isolate's wiring; supersession (below) takes
    effect at 8c-b.
+   2026-12-01 (8c-i, PR #516; the manager's decisions, reversible):
+   - Selection: the guest build replaces four modules by exact path
+     (`packages/isolate-guest/scripts/node-stream-core.mjs`); no shared source changes; the core is
+     created at the end of the guest's `setUp()`. `bindings.ts` is not edited: the guest answers
+     `internal/event_target` (its own module) and the four web-stream constructors (the globals at the
+     call: ceilings, or a guest's polyfill, as rifty's streams read them) over `coreBindings().bind`.
+   - Embedding: the generated file's text is inserted into `guest.js` verbatim after bundling. It is
+     code pasted in the isolate's own bundle, no source loaded as a string: ADR-0580's answer for the
+     browser build (the ES2022 print) stands, and 8c-b cannot reuse it for bundles a consumer builds.
+     Functions reachable from `require('stream')` (229, depth 4) against live Node:
+
+     | | verbatim | `node:events`' route (`keepNames` print, then the bundler) |
+     |---|---|---|
+     | `String(fn)` = Node's | 228 | 1 |
+     | `name`, `length` = Node's | 229 | 229 |
+     | `guest.js` | 7 745 447 B | 7 779 114 B |
+     | suffixed declarations from the core (`Stream2`, `Readable3`, …) | 0 | 10 |
+
+     Probes: `docs/backlog/runtime-js/reference/stream-core-isolate/`.
+   - Correction to §2's notes of 2026-11-29 («every rifty realm sets the slot before guest code, so the
+     key exists on every host»): the isolate's slot is set in `setUp()`, after io built its
+     primordials, so `ErrorPrepareStackTrace` is absent there and the keys are Node's own 813
+     (measured, `isolate-guest/tests/stream-core-selection.test.ts`).
    - 8a: generator, vendored sources and bindings, not wired. `check:arch` has no product importer,
      every bundle artifact gains 0 B, and a CI differential checks Node's bindings = rifty's over the
      rows `results/ownership.txt` gives to the core. Rows of later units stay pinned RED with their

@@ -360,3 +360,12 @@ check Node's side — is `toolchain-build/node-file-pinned-rows-unchecked-node-s
 ## Challenge
 
 challenge: 2026-11-29 — finding capture; no premise critic (README §Challenge)
+
+Owed at 8c-i's close (Decisions, 2026-11-29), measured 2026-12-01 (PR #516). Live Node run with rifty's ticks
+(`isolate-host/tests/fixtures/rifty-ticks.cjs`) against live Node, 3 runs each: the goal's 10 carrier programs and the office
+programs the repository holds (exceljs 7, pptxgenjs 3, docx 2, pdf-lib, pdfkit) give the same exit, stdout, stderr and files:
+none observes the order (`runtime-js/reference/stream-core-isolate/tick-libraries.mts`; a pdf's bytes are not compared,
+pdfkit's streams are). In the isolate, what runs there today (the library tests) equals Node. What does observe it there:
+118 of 2629 generated programs (`isolate-host/tests/streams-before-exit-ticks.json`), each exactly what Node gives with
+rifty's ticks — an async iterator beside `'data'`/`'readable'` listeners or left by `break`, and a listener attached after
+`it.return()` that misses a chunk Node delivers it (`from/data/iteratorKeep/sync`); 2 exit cells; `t1`'s 4 rows.
