@@ -55,21 +55,24 @@ function accessorText(
 }
 
 /**
- * The length of a typed array past {@link DENSE_KEYS_LIMIT}, else null. Its string keys are not
- * listed: V8 gives JS no list of them without one string per index (`getOwnNonIndexProperties` is
- * native), so its non-index keys do not print (`backlog/runtime-js/inspect-long-typed-array-extra-keys`).
- * One top-level name: each costs `guest.js` heap (`backlog/perf/isolate-guest-bundle-minify-whitespace`).
+ * A typed array past {@link DENSE_KEYS_LIMIT}: its length and its first keys, else null. Its string
+ * keys are not listed: V8 gives JS no list of them without one string per index
+ * (`getOwnNonIndexProperties` is native), so its non-index keys do not print
+ * (`backlog/runtime-js/inspect-long-typed-array-extra-keys`). One top-level name: each costs
+ * `guest.js` heap (`backlog/perf/isolate-guest-bundle-minify-whitespace`).
  */
-const longTypedArrayLength = (() => {
+const longTypedArray = (() => {
   const prototype = getPrototypeOfPrimordial(Uint8Array.prototype) as object;
   const getter = (key: PropertyKey) =>
     getOwnPropertyDescriptorPrimordial(prototype, key)?.get as () => unknown;
   const tag = getter(Symbol.toStringTag);
   const lengthOf = getter('length');
-  return (value: object): number | null => {
+  // Made at load and frozen: no guest setter or replaced intrinsic builds it, none can alter it.
+  const firstKeys = Object.freeze(Object.keys(new Uint8Array(MAX_OBJECT_KEYS)));
+  return (value: object): { length: number; firstKeys: readonly string[] } | null => {
     if (reflectApplyPrimordial(tag, value, []) === undefined) return null;
     const length = reflectApplyPrimordial(lengthOf, value, []) as number;
-    return length > DENSE_KEYS_LIMIT ? length : null;
+    return length > DENSE_KEYS_LIMIT ? { length, firstKeys } : null;
   };
 })();
 
@@ -228,7 +231,7 @@ function formatBuffer(
   const more = buf.length > max ? `${hex ? ' ' : ''}... ${buf.length - max} more bytes` : '';
   // Node appends own ENUMERABLE non-index properties after the hex
   // (`<Buffer 01 02, foo: 'bar'>`); the integer indices are not shown.
-  const extra = (longTypedArrayLength(buf) === null ? Object.keys(buf) : [])
+  const extra = (longTypedArray(buf) === null ? Object.keys(buf) : [])
     .filter((k) => !/^\d+$/.test(k))
     .map((k) => {
       // Node's Buffer custom inspect reads each by value (a getter runs).
@@ -339,12 +342,9 @@ function formatObject(
   if (circular !== null) return circular;
   if (depth > maxDepth) return '[Object]';
   context.ancestors.add(obj);
-  const long = longTypedArrayLength(obj);
-  let keys: string[] = [];
-  if (long === null) keys = Object.keys(obj);
-  // A long typed array's first keys are its indices, its count its length.
-  else for (let index = 0; index < MAX_OBJECT_KEYS; index += 1) keys[index] = `${index}`;
-  const count = long ?? keys.length;
+  const long = longTypedArray(obj);
+  const keys = long === null ? Object.keys(obj) : long.firstKeys;
+  const count = long === null ? keys.length : long.length;
   const name = constructorNameOf(obj);
   const ctor = name !== 'Object' ? name : '';
   const items = keys.slice(0, MAX_OBJECT_KEYS).map((k) => {

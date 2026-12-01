@@ -66,6 +66,10 @@ describe('isolate: a value holding a long typed array', () => {
     // Values print through the live `String` at any length, as before
     // (`runtime-js/post-guest-paths-use-replaceable-intrinsics`); keys do not.
     ['String lies', "globalThis.String = function () { return 'zz'; };", 'zz'],
+    [
+      'an accessor at an index of Array.prototype',
+      "Object.defineProperty(Array.prototype, '3', { configurable: true, get: () => 'x', set() {} });",
+    ],
     ['every object iterable', 'Object.prototype[Symbol.iterator] = function* () { yield 7; };'],
   ])(
     'a guest’s replaced intrinsic (%s): the same line',

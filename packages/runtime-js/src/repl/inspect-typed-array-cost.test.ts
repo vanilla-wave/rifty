@@ -1,16 +1,18 @@
 /**
- * The cost of printing a long typed array, without a clock. V8 counts every block of rifty's code
- * (precise coverage, on before `inspect.ts` loads: a per-index walk in JS is a block or a callback run `length`
- * times) and samples what is allocated (collected objects too: a listing allocates by length). Not
- * seen: a native scan that calls back nothing and allocates nothing (`value.indexOf(x)`).
+ * The cost of printing a long typed array, without a clock: V8 counts every block of rifty's code
+ * (precise coverage, on before `inspect.ts` loads: a per-index walk in JS is a block or a callback run
+ * `length` times), and samples what is allocated on the JS heap (collected objects too: a listing
+ * allocates by length). Held: no JS walk by length and nothing on the JS heap by length, at the two
+ * lengths below. Not seen: a native scan or copy off that heap (`indexOf`, `slice`, `toSorted`,
+ * `Buffer#toString`), a walk guarded to other lengths.
  */
 import { Session } from 'node:inspector';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-const LENGTH = 2 ** 20;
-/** Blocks of one print: 30 keys or 50 hex bytes, a few per entry. */
-const MAX_RUNS = 400;
-const MAX_ALLOCATED = 2 ** 20;
+const LENGTHS = [2 ** 16 + 1, 2 ** 20];
+/** Bounds by the largest of 2400 prints (10 runs of this file, Node 24.16.0): 50 runs, 43 552 B; 4 and 3 times it. */
+const MAX_RUNS = 200;
+const MAX_ALLOCATED = 2 ** 17;
 
 const session = new Session();
 const post = <T>(method: string, params: object = {}): T => {
@@ -92,10 +94,10 @@ const KINDS = [
   BigUint64Array,
 ] as const;
 
-describe('2^20 elements', () => {
+describe.each(LENGTHS)('%i elements', (length) => {
   it.each([
-    ...KINDS.map((Kind) => [Kind.name, () => new Kind(LENGTH)] as const),
-    ['Buffer', () => makeBuffer(LENGTH)] as const,
+    ...KINDS.map((Kind) => [Kind.name, () => new Kind(length)] as const),
+    ['Buffer', () => makeBuffer(length)] as const,
   ])('%s: what its printed output costs', (_, make) => {
     const value = make();
     for (const held of [value, { value }, [value], new Map([['k', value]]), new Set([value])])
