@@ -169,6 +169,7 @@ export const ROW_PROGRAMS = [
   'capture-rejections',
   'on-iterator',
   'unhandled-error',
+  'unhandled-typed-array',
   'max-listeners-warning',
   'remove-all-listeners',
   'intrinsics-replaced',
