@@ -5,10 +5,34 @@
  * once, at the end of `setUp()`, over the globals the host has installed and before guest code. No
  * module of the bundle reads them while it loads.
  */
-import { loadBuiltin } from '@riftydev/io';
+import { primordials as intrinsics, loadBuiltin } from '@riftydev/io';
 import { coreBindings, createNodeStreamCore } from '@riftydev/io/streams/node';
 
 type Module = Record<string, unknown>;
+
+const { ReflectConstruct } = intrinsics as unknown as {
+  ReflectConstruct: typeof Reflect.construct;
+};
+/**
+ * Web streams are ceilings here (ADR-0557): `toWeb` constructs the global as it is at the call — the
+ * ceiling, or the guest's own (a polyfill) — as rifty's streams did. Node's are captured at creation.
+ */
+const WEB: Readonly<Record<string, readonly string[] | undefined>> = {
+  __proto__: null as never,
+  'internal/webstreams/readablestream': ['ReadableStream'],
+  'internal/webstreams/writablestream': ['WritableStream'],
+  'internal/webstreams/queuingstrategies': ['ByteLengthQueuingStrategy', 'CountQueuingStrategy'],
+};
+const live = (name: string): unknown =>
+  class {
+    constructor(...args: unknown[]) {
+      // biome-ignore lint/correctness/noConstructorReturn: the instance is the global's own.
+      return ReflectConstruct(
+        (globalThis as unknown as Record<string, never>)[name] as never,
+        args,
+      );
+    }
+  };
 
 export let Readable: unknown;
 export let Writable: unknown;
@@ -33,10 +57,20 @@ export let isDisturbed: unknown;
  */
 export function createStreamCore(eventTarget: object): Module {
   const { primordials, internalBinding, bind } = coreBindings();
+  const bindHere = (id: string): unknown => {
+    if (id === 'internal/event_target') return eventTarget;
+    const bound = bind(id) as Module;
+    const classes = WEB[id];
+    if (classes === undefined) return bound;
+    const here: Module = { ...bound };
+    for (let i = 0; i < classes.length; i++)
+      here[classes[i] as string] = live(classes[i] as string);
+    return here;
+  };
   const load = createNodeStreamCore(
     primordials,
     internalBinding,
-    (id) => (id === 'internal/event_target' ? eventTarget : bind(id)),
+    bindHere,
     loadBuiltin('process') as object,
   );
   Stream = load('stream');

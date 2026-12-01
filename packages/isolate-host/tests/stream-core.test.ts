@@ -1,0 +1,400 @@
+/**
+ * The isolate guest's `node:stream` is Node v24.16.0's generated core (unit 8c-i,
+ * docs/backlog/runtime-js/stream-core-node-sources-isolate.md): the goal's matrices, 8a's programs and
+ * every parity `cases/stream` case, each by live `node <file>` and a sandbox `exec` of the same file,
+ * compared whole by 8a's comparator (`tests/integration/node-streams-differential/compare.ts`): exit,
+ * stderr without frames and the version line, every stdout line. What differs is pinned beside Node's
+ * value with its owner; a pin that turns equal is red. `m7`, `m9`, `m10`: `abort-event-target.test.ts`;
+ * 8b's consumer programs and the carrier: `streams-scenario.test.ts`.
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  type Observation,
+  type Pin,
+  type Race,
+  compareColumns,
+  stderrWithoutFrames,
+} from '../../../tests/integration/node-streams-differential/compare.ts';
+import { createSandbox } from '../src/index.ts';
+import ceilings from './stream-core-ceilings.json' with { type: 'json' };
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = join(here, '../../..');
+const FIXTURES = join(here, 'fixtures/streams-scenario');
+const PROGRAMS = join(repo, 'tests/integration/node-streams-differential/programs');
+const CASES = join(repo, 'tools/node-parity-runner/cases/stream');
+const program = (file: string): string => readFileSync(join(PROGRAMS, file), 'utf8');
+
+// Owners (backlog items and ADR-0557's ceilings).
+const TICK = 'runtime-js/next-tick-order-as-node';
+const READ = '9r runtime-js/fs-read-stream-node-source';
+const WRITE = '9w runtime-js/fs-write-stream-node-source';
+const INSPECT = 'runtime-js/inspect-default-format-gaps';
+const IDENTITY = 'runtime-js/process-versions-node-honesty';
+const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
+const INTRINSICS = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
+const REPORT =
+  "a thrown value's report (compat isolate-host.md): Node prints the throw's source line above it";
+
+/** A case that meets a web-stream ceiling: the guest's whole outcome. */
+interface Ceiling {
+  readonly exit: string;
+  readonly stderr: string;
+  readonly lines: readonly string[];
+}
+interface Item {
+  readonly id: string;
+  readonly files: Readonly<Record<string, string>>;
+  readonly entry: string;
+  readonly args?: readonly string[];
+  readonly exit?: number;
+  readonly pins?: readonly Pin[];
+  readonly races?: readonly Race[];
+}
+const one = (id: string, text: string, more: Partial<Item> = {}): Item => ({
+  id,
+  files: { 'main.cjs': text },
+  entry: 'main.cjs',
+  ...more,
+});
+/** A pin of one `<row> => <value>` line. */
+const row = (owner: string, name: string, node: string, rifty: string): Pin => ({
+  owner,
+  at: 'line',
+  node: `${name} => ${node}`,
+  rifty: [`${name} => ${rifty}`],
+});
+
+const at = (o: { exit: string; stderr: string; stdout: string }): Observation => ({
+  exit: o.exit,
+  // Node's version line, the last of a fatal report: the guest names its own version.
+  stderr: stderrWithoutFrames(o.stderr).replace(/^Node\.js v\d+\.\d+\.\d+$/m, 'Node.js <version>'),
+  stdout: o.stdout.split('\n'),
+  files: [],
+});
+function inNode(item: Item): Observation {
+  const dir = mkdtempSync(join(tmpdir(), 'stream-core-'));
+  try {
+    for (const [name, text] of Object.entries(item.files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), text);
+    }
+    const r = spawnSync(process.execPath, [item.entry, ...(item.args ?? [])], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: { PATH: '/usr/bin:/bin' },
+    });
+    return at({ exit: String(r.status), stderr: r.stderr, stdout: r.stdout });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+async function inIsolate(item: Item): Promise<Observation> {
+  const sb = await createSandbox();
+  try {
+    for (const [name, text] of Object.entries(item.files))
+      await sb.writeFile(`/workspace/${name}`, text);
+    const r = await sb.exec(item.entry, { args: [...(item.args ?? [])], timeoutMs: 60_000 });
+    return at({
+      exit: String(r.termination ?? r.exitCode),
+      stderr: r.stderr,
+      stdout: r.stdout,
+    });
+  } finally {
+    await sb.destroy();
+  }
+}
+async function check(item: Item): Promise<void> {
+  const node = inNode(item);
+  const verdict = compareColumns(
+    { node, nodeCore: node, rifty: await inIsolate(item) },
+    { exit: String(item.exit ?? 0), races: item.races ?? [], pins: item.pins ?? [] },
+  );
+  expect(verdict, JSON.stringify(verdict, null, 1)).toEqual({
+    oracle: [],
+    differs: [],
+    unpinnedEqual: [],
+  });
+}
+const all = (items: readonly Item[]): void => {
+  for (const item of items) it.concurrent(item.id, { timeout: 180_000 }, () => check(item));
+};
+
+const fixture = (id: string, more: Partial<Item> = {}): Item =>
+  one(id, readFileSync(join(FIXTURES, `${id}.cjs`), 'utf8'), more);
+
+describe('the goal’s matrices on plain streams', () => {
+  all([
+    fixture('m1-lifecycle'),
+    one('m1-hooks-matrix', program('m1-hooks-matrix.cjs'), {
+      races: [
+        {
+          id: 'destroy-timers',
+          why: 'a 1 ms and a 3 ms timer fire in one loop turn or two (8a’s differential)',
+          outcomes: [
+            'D,sync errored=e,t1,Dcb,error e,close',
+            'D,sync errored=e,Dcb,error e,close,t1',
+          ].map((v) => ({ lines: [`Writable async _destroy callback => ${v}`] })),
+        },
+      ],
+    }),
+    fixture('m2-core-members', {
+      pins: [
+        row(
+          READ,
+          'fs.ReadStream readableFlowing/isPaused: new, on(data), pause, resume',
+          'new null/false,on(data) true/false,pause false/true,resume true/false',
+          'new undefined/no isPaused,on(data) undefined/no isPaused,threw r.pause is not a function',
+        ),
+        row(
+          WRITE,
+          'fs.WriteStream writableNeedDrain',
+          'start false,below false,over true,drain false',
+          'start undefined,below undefined,over undefined,drain undefined',
+        ),
+      ],
+    }),
+    fixture('m3-legacy-stream', {
+      pins: [row(WRITE, 'fs streams instanceof Stream', 'true,true', 'false,false')],
+    }),
+    fixture('m6-transform-duplex'),
+    fixture('m8-constructor-options'),
+  ]);
+});
+
+/** `text` with the only occurrence of `from` as `to`. */
+function swap(text: string, from: string, to: string): string {
+  const parts = text.split(from);
+  if (parts.length !== 2) throw new Error(`${parts.length - 1} of ${from}`);
+  return parts.join(to);
+}
+// 8a's programs without their fs streams (today's classes here until 9r and 9w); the rows run from a
+// timer: while the main module's promise is pending, rifty's loader reads live intrinsics itself.
+const P1 = swap(
+  swap(
+    swap(
+      program('p1-intrinsics-replaced.cjs'),
+      `  const rs = fs.createReadStream(file, { encoding: 'utf8', highWaterMark: 4 });
+  for await (const c of rs) read += c;
+`,
+      '',
+    ),
+    'else\n  (async () => {',
+    'else\n  setTimeout(async () => {',
+  ),
+  '    }\n  })();\n',
+  '    }\n  }, 5);\n',
+);
+/** A program's `--list`, run by Node from a directory of its own. */
+function listed(text: string): string[] {
+  const dir = mkdtempSync(join(tmpdir(), 'stream-core-list-'));
+  try {
+    writeFileSync(join(dir, 'main.cjs'), text);
+    return spawnSync(process.execPath, ['main.cjs', '--list'], { cwd: dir, encoding: 'utf8' })
+      .stdout.split('\n')
+      .filter((name) => name !== '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+// A `marked` row names the caller by its file: the guest's frames are all the bundle's.
+const P1_ROWS = listed(P1).filter((name) => !name.endsWith(' marked'));
+/** io's `Buffer` reads these live. */
+const P1_PINS: Readonly<Record<string, string>> = {
+  'TextEncoder.prototype.encode throws': 'threw replaced encode called',
+  '%TypedArray%.prototype.set throws': 'threw replaced set called',
+  '%TypedArray%.prototype.subarray throws': 'threw replaced subarray called',
+};
+const P4_ROWS = [
+  'Duplex.from(Blob): text',
+  'validator error: first stack frame (hidden validator frames)',
+  'destroy(err) on an errored stream: aggregate',
+  "a guest's util.inspect/format after load: an ERR_* text",
+];
+const P4 = swap(
+  program('p4-binding-paths.cjs'),
+  'const row = (name, fn) => rows.push([name, fn]);',
+  `const row = (name, fn) => ${JSON.stringify(P4_ROWS)}.includes(name) && rows.push([name, fn]);`,
+);
+const warned = (event: string): string =>
+  `(node:<pid>) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 ${event} listeners added to [PassThrough]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit\n`;
+const E3 = (argv0: string): string =>
+  `${warned('end')}(Use \`${argv0} --trace-warnings ...\` to show where the warning was created)\n${warned('data')}`;
+const REPORT_LINE = (node: string, rifty: string): Pin => ({
+  owner: REPORT,
+  at: 'stderr',
+  node,
+  rifty: [rifty],
+});
+
+const p1Pins = (name: string): Pin[] => {
+  const ended = /^Array\.prototype\.(shift|splice) throws$/.exec(name)?.[1];
+  if (ended !== undefined) {
+    const report = `Error: replaced ${ended} called\n\nNode.js <version>\n`;
+    return [REPORT_LINE(`\n${report}`, report)];
+  }
+  const rifty = P1_PINS[name];
+  return rifty === undefined ? [] : [row(INTRINSICS, name, 'A.B.C. 12  finished:ok', rifty)];
+};
+
+describe('8a’s programs', () => {
+  it('p1 has its rows', () => expect(P1_ROWS).toHaveLength(46));
+  all([
+    one('p2 emitter store', program('p2-emitter-store.cjs')),
+    one('p3 function names', program('p3-function-names.cjs'), {
+      pins: [
+        row(
+          INSPECT,
+          'Readable',
+          '"Readable"/1 [Function: Readable] { ReadableState: [Function: ReadableState], _fromList: [Function: fromList], from: [Function (anonymous)], fromWeb: [Function (anonymous)], toWeb: [Function (anonymous)], wrap: [Function (anonymous)] }',
+          '"Readable"/1 [Function: Readable]',
+        ),
+        row(
+          INSPECT,
+          'pipeline',
+          '"pipeline"/0 [Function: pipeline] { Symbol(nodejs.util.promisify.custom): [Getter] }',
+          '"pipeline"/0 [Function: pipeline]',
+        ),
+        row(
+          READ,
+          'fs.ReadStream',
+          '"ReadStream"/2 [Function: ReadStream]',
+          '"FileReadStream"/1 [Function: FileReadStream]',
+        ),
+        row(
+          WRITE,
+          'fs.WriteStream',
+          '"WriteStream"/2 [Function: WriteStream]',
+          '"FileWriteStream"/1 [Function: FileWriteStream]',
+        ),
+      ],
+    }),
+    one('p4 binding paths (core rows)', P4),
+    one('e1 unhandled error', program('e1-unhandled-error.cjs'), {
+      exit: 1,
+      pins: [
+        REPORT_LINE(
+          "\nError: boom\nEmitted 'error' event on Readable instance at:\n\nNode.js <version>\n",
+          "Error: boom\nEmitted 'error' event on Readable instance at:\n\nNode.js <version>\n",
+        ),
+      ],
+    }),
+    one('e2 unhandled non-error', program('e2-unhandled-non-error.cjs'), {
+      exit: 1,
+      pins: [
+        REPORT_LINE(
+          "\nError [ERR_UNHANDLED_ERROR]: Unhandled error. ('str')\n  code: 'ERR_UNHANDLED_ERROR',\n  context: 'str'\n}\n\nNode.js <version>\n",
+          "Error [ERR_UNHANDLED_ERROR]: Unhandled error. ('str') {\n  code: 'ERR_UNHANDLED_ERROR',\n  context: 'str'\n}\n\nNode.js <version>\n",
+        ),
+      ],
+    }),
+    one('e3 max listeners', program('e3-max-listeners.cjs'), {
+      pins: [
+        // `process.argv0` is rifty's in the hint; the warnings are Node's.
+        { owner: IDENTITY, at: 'stderr', node: E3('node'), rifty: [E3('rifty')] },
+      ],
+    }),
+    one('e4 emitter surface', program('e4-emitter-surface.cjs')),
+    ...P1_ROWS.map((name) =>
+      one(`p1 ${name}`, P1, {
+        args: [`--only=${name}`],
+        exit: /^Array\.prototype\.(?:shift|splice) throws$/.test(name) ? 1 : 0,
+        pins: p1Pins(name),
+      }),
+    ),
+    ...(
+      [
+        [
+          'Readable.map().toArray() beside 12 promise jobs',
+          'c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,m2,done1,2',
+          'c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2',
+        ],
+        [
+          'stream/promises.pipeline beside 12 promise jobs',
+          'got x,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,done',
+          'c0,got x,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11',
+        ],
+        [
+          'ticks and promise jobs queued in a for await body',
+          'ita,pAa,itb,pAb,tickAa,tickAb,loop end',
+          'ita,tickAa,pAa,itb,tickAb,pAb,loop end',
+        ],
+        [
+          'a tick queued from a microtask, beside a promise job and a stream end',
+          'm,p,tick,end',
+          'm,tick,end,p',
+        ],
+      ] as const
+    ).map(([name, node, rifty]) =>
+      one(`t1 ${name}`, program('t1-tick-order.cjs'), {
+        args: [`--only=${name}`],
+        pins: [row(TICK, name, node, rifty)],
+      }),
+    ),
+    ...listed(program('t1-tick-order.cjs'))
+      .filter((name) => name.startsWith('main'))
+      .map((name) => one(`t1 ${name}`, program('t1-tick-order.cjs'), { args: [`--only=${name}`] })),
+  ]);
+});
+
+interface ParityCase {
+  readonly code: string;
+  readonly kind?: string;
+  readonly stdin?: readonly Uint8Array[];
+  readonly setup?: { readonly files?: Readonly<Record<string, string>> };
+}
+/** Not run: `pipe-process-stdio-exit`, a CLI `-e` case (`node -e`'s exit, not the core). */
+const NOT_RUN = ['pipe-process-stdio-exit.case.ts'];
+/**
+ * Its rejection, the first `toWeb`'s ceiling, is lost when its promise is collected before the task
+ * ends (exit 0, no output: compat isolate-host.md "An unhandled rejection…"); here it is handled.
+ */
+const HANDLED = 'duplex-web-bridge.case.ts';
+const handled = (name: string, code: string): string => {
+  if (name !== HANDLED) return code;
+  const at = code.lastIndexOf('})();');
+  return `${code.slice(0, at)}})().catch((e) => { console.error(e.message); process.exitCode = 1; });`;
+};
+describe('every parity cases/stream case', async () => {
+  const names = readdirSync(CASES).filter((n) => n.endsWith('.case.ts') && !NOT_RUN.includes(n));
+  it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([69, 1]));
+  const cases = await Promise.all(
+    names.map(
+      async (name) =>
+        [
+          name,
+          (await import(pathToFileURL(join(CASES, name)).href)).default as ParityCase,
+        ] as const,
+    ),
+  );
+  for (const [name, c] of cases)
+    it.concurrent(name, { timeout: 180_000 }, async () => {
+      expect(c.kind ?? 'cjs', 'a plain CommonJS case').toBe('cjs');
+      expect(c.stdin?.length ?? 0, 'no input').toBe(0);
+      const item: Item = {
+        id: name,
+        files: { ...c.setup?.files, 'main.js': handled(name, c.code) },
+        entry: 'main.js',
+      };
+      const ceiling = (ceilings as Readonly<Record<string, Ceiling>>)[name];
+      if (ceiling === undefined) return check(item);
+      const node = inNode(item);
+      expect(node.exit).toBe('0');
+      const rifty = await inIsolate(item);
+      // A loud ceiling is the whole difference: rifty's lines are Node's up to it.
+      expect({
+        exit: rifty.exit,
+        stderr: rifty.stderr,
+        lines: rifty.stdout.filter((l) => l !== ''),
+      }).toEqual(ceiling);
+      expect(rifty.stderr).toContain('Not implemented: ');
+    });
+  it('each declared ceiling names a case', () =>
+    expect(Object.keys(ceilings).filter((name) => !names.includes(name))).toEqual([]));
+});

@@ -1,8 +1,7 @@
 /**
  * The guest build's stream core selection (ADR-0575 §7): Node's generated core in place of io's
  * hand-written streams, in this bundle alone. One realm, one core. Four modules, by exact path; a
- * path the build did not reach, an anchor it did not find exactly once or a name io reads that the
- * replacement lacks fails the build.
+ * path the build did not reach or an anchor it did not find exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -28,12 +27,12 @@ function cut(text, anchor, where) {
   return parts;
 }
 
+/** Node's `require('stream')` is the constructor with its members; `streamConsumers` below it stays. */
+export const withoutAssembly = (text) =>
+  cut(text, ASSEMBLY, STREAM).join('export { Stream as default };\n');
+
 const LOADS = {
-  // Node's module is the constructor with its members; `streamConsumers` below stays.
-  [STREAM]: (text) => ({
-    contents: cut(text, ASSEMBLY, STREAM).join('export { Stream as default };\n'),
-    loader: 'ts',
-  }),
+  [STREAM]: (text) => ({ contents: withoutAssembly(text), loader: 'ts' }),
   // Its `class Gzip extends Transform` evaluates at load. The guest registers its own `zlib`
   // (`ceiling-zlib.ts`) before guest code, and this module's only importer registers it.
   [ZLIB]: () => ({ contents: 'export default undefined;\n', loader: 'ts' }),
@@ -65,13 +64,12 @@ export const nodeStreamCore = {
   },
 };
 
-/** The bundle with the generated core's text, as generated, in place of the mark. */
-export function withStreamCore(bundle) {
-  const [head, body] = cut(
-    readFileSync(CORE, 'utf8'),
-    /^export default (?=function createNodeStreamCore\()/m,
-    CORE,
-  );
-  const core = `(() => {\n'use strict';\n${head.replace(/^export (?=const )/gm, '')}return ${body}})()`;
-  return cut(bundle, MARK, 'the bundle').join(core);
+/** The generated module (strict, as an ES module is) as one expression: its factory. */
+export function coreExpression(text) {
+  const [head, body] = cut(text, /^export default (?=function createNodeStreamCore\()/m, CORE);
+  return `(() => {\n'use strict';\n${head.replace(/^export (?=const )/gm, '')}return ${body}})()`;
 }
+
+/** The bundle with the generated core's text, as generated, in place of the mark. */
+export const withStreamCore = (bundle) =>
+  cut(bundle, MARK, 'the bundle').join(coreExpression(readFileSync(CORE, 'utf8')));

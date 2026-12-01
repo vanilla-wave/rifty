@@ -64,6 +64,9 @@ const runtimeTopologyRules = [
 ];
 
 const NODE_STREAM_CORE = '(?:^|/)io/src/streams/node/';
+/** Its one importer until 8c-b: the isolate guest's selection module. */
+const NODE_STREAM_CORE_WIRING = '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$';
+const NODE_STREAM_CORE_SUBPATH = '@riftydev/io/streams/node';
 const NODE_STREAM_CORE_RULE = 'node-stream-core-has-no-production-importer';
 
 const dependencyPolicyRules = [
@@ -99,8 +102,8 @@ const dependencyPolicyRules = [
     name: NODE_STREAM_CORE_RULE,
     severity: 'error',
     comment:
-      'ADR-0575 §7 unit 8a: the generated Node stream core and its bindings reach no product module and no bundle — only their tests and the differential (literal-reach edges: nodeStreamCoreLiteralImporters); unit 8c (runtime-js/stream-core-node-sources) wires them and removes this rule',
-    from: { pathNot: NODE_STREAM_CORE },
+      'ADR-0575 §7 unit 8c-i: the generated Node stream core and its bindings reach one product module, the isolate guest’s selection, and its bundle alone — else their tests and the differential (literal-reach edges: nodeStreamCoreLiteralImporters); unit 8c-b (runtime-js/stream-core-node-sources) wires the other hosts and removes this rule',
+    from: { pathNot: [NODE_STREAM_CORE, NODE_STREAM_CORE_WIRING] },
     to: { path: NODE_STREAM_CORE },
   },
   {
@@ -200,6 +203,7 @@ function nodeStreamCoreLiteralImporters(paths) {
   const path = require('node:path');
   const ts = require('typescript');
   const core = new RegExp(NODE_STREAM_CORE);
+  const wiring = new RegExp(NODE_STREAM_CORE_WIRING);
   const production = new RegExp(`(?:^|/)(?:${[...ALL, ...SERVICES].join('|')})/src/`);
   const exclude = new RegExp(runtimeOptions.exclude.path);
   const violations = [];
@@ -211,12 +215,13 @@ function nodeStreamCoreLiteralImporters(paths) {
       for (const e of fs.readdirSync(abs)) visit(path.join(abs, e));
       return;
     }
-    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(rel) || !production.test(rel) || core.test(rel)) return;
+    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(rel) || !production.test(rel)) return;
+    if (core.test(rel) || wiring.test(rel)) return;
     const from = path.posix.dirname(rel);
     const scan = (n) => {
       if (
         (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n)) &&
-        core.test(`${path.posix.join(from, n.text)}/`)
+        (n.text === NODE_STREAM_CORE_SUBPATH || core.test(`${path.posix.join(from, n.text)}/`))
       )
         violations.push({
           rule: { name: NODE_STREAM_CORE_RULE, severity: 'error' },
