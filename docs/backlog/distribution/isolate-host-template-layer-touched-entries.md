@@ -4,7 +4,7 @@ status: draft
 title: A host op over a template costs the entries touched and changed, not the bytes it writes
 created: 2026-12-01
 why: The layer (ADR-0572) counts and walks the template entries a sandbox touched since its last run plus those of every template directory it changed; the user accepted that bound 2026-11-29 («ок») with this trigger item.
-sources: [ADR-0572, docs/backlog/distribution/reference/isolate-host-template-layer/README.md, docs/backlog/distribution/isolate-host-sandbox-template-layer.md]
+sources: [ADR-0572, docs/backlog/distribution/reference/isolate-host-template-layer/README.md]
 code: [packages/isolate-host/src/sandbox.ts, packages/vfs/src/layered-fs-sync.ts, packages/isolate-guest/src/template-layer.ts]
 ---
 
@@ -19,7 +19,7 @@ the cap); then a host write 7.6–7.8 ms and an empty `exec` 236–247 ms, 2.4�
 Ordinary use (the review of PR #517): pdf, docx, pptx and xlsx, two runs each, touch 0 template entries (state 540 B … 84 KB); a full walk by the guest adds 0 (reads are not
 state); a write into `/node_modules/.cache` 182 rows, 27 KB.
 
-Against what the user was shown (§Question of the layer's item; a macOS probe): «Потолок для четырёх библиотек — 32 мс и 4,3 МБ на песочницу» — the walk and the idle
+Against what the user was shown (ADR-0572 §The user's words; a macOS probe): «Потолок для четырёх библиотек — 32 мс и 4,3 МБ на песочницу» — the walk and the idle
 memory here are 43 ms and 3.6 MiB. The `exec`'s growth and the writes' were not in that question; the manager takes them to the user (2026-12-01). Before the layer a host write
 took ~168 ms, every `exec` ≥ 1.2 s and an idle sandbox 86 MiB, so for those no case is worse than it was; a whole walk by `list` was not measured before (0.03 ms a directory then).
 

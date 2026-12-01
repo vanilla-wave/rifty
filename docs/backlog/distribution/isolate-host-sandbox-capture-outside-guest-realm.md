@@ -24,7 +24,7 @@ Open, for PICKUP (`RDY-1`/`RDY-2`), not a design: where can the end state be cap
 guest's code never runs in it — a fresh realm over the guest's FS records, the worker reading the
 isolate's FS through copies, or a codec that uses no guest-replaceable intrinsic? The `runCode`
 goal kept the same class open for the runtime's own paths
-(`runtime-js/post-guest-paths-use-replaceable-intrinsics`). Owner: the goal `isolate-host-live-sandbox` (its I1; it closes when this lands) — back from `isolate-host-sandbox-template` 2026-11-25: that goal's simple form (the template as the sandbox's own files) rewrites no capture. Trigger: picked up for `isolate-host-live-sandbox`, or with `distribution/isolate-host-sandbox-template-layer` (which rewrites the capture for the difference).
+(`runtime-js/post-guest-paths-use-replaceable-intrinsics`). Owner: the goal `isolate-host-live-sandbox` (its I1; it closes when this lands) — back from `isolate-host-sandbox-template` 2026-11-25: that goal's simple form (the template as the sandbox's own files) rewrites no capture. Trigger: picked up for `isolate-host-live-sandbox`, (the template layer, PR #517, rewrote the capture for the difference and left this open).
 
 ## Challenge
 

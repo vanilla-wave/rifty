@@ -47,8 +47,8 @@ before its contract.
 
 Strategy — owner: user — open, deferred «until real load» (the manager's words, 2026-11-25): is an isolate a runtime for one agent turn
 (a live isolate per sandbox) or for one `node` run (a fresh isolate per `exec`, today)? Trigger:
-whichever hurts the consumer first — `exec` latency (this item, or the template layer
-`distribution/isolate-host-sandbox-template-layer`, which also cuts it) or memory held by open
+whichever hurts the consumer first — `exec` latency (this item; the template layer,
+ADR-0572, PR #517, has cut it) or memory held by open
 turns (stays with fresh isolates). The isolate-host README §Sandbox template cost table is the baseline to compare
 against.
 

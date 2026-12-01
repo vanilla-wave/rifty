@@ -180,8 +180,8 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   killed run's writes (`distribution/isolate-host-sandbox-killed-run-partial-writes`).
 - C — library template: delivered (PR #460; a `produceDependencySnapshot`
   artifact's `node_modules` as the sandbox's own files at `/node_modules`, user 2026-11-25 «начать с
-  самого простого»; the layer outside the state, ADR-0572 Accepted, in progress:
-  `distribution/isolate-host-sandbox-template-layer`; snapshot and lazy reads deferred). D — agent tool set over the host: goal
+  самого простого»; the layer outside the state, ADR-0572: delivered,
+  PR #517; snapshot and lazy reads deferred). D — agent tool set over the host: goal
   `isolate-host-agent-tools` (draft). npm publication of the host: goal `isolate-host-npm-delivery`
   (draft, user-deferred).
 - Directions (not fitted): D's sandbox `env`/`cwd`/`stdin` and shell syntax; E — guest
@@ -203,14 +203,14 @@ hypervisor and deploy stay outside rifty; the consumer supplies the outer bounda
   `distribution/isolate-host-pool-stdin-write-error-swallowed`, done in PR #489), two false successes (a rejection in an `'exit'`
   listener; an error in the turn an async WebAssembly compile settles, whose hold landed in PR #485; both
   done in PR #486); then the template layer
-  (`distribution/isolate-host-sandbox-template-layer`, its fork answered 2026-11-29 below). Host function
+  (ADR-0572, PR #517; its fork answered 2026-11-29 below). Host function
   calls from the guest — «ок», fitted 2026-11-30
   (`epics/isolate-host-guest-calls-host-functions`). Whether an isolate lives a turn or one
   `node` run stays open (deferred 2026-11-25, the manager's «until real load»:
   `distribution/isolate-host-sandbox-live-isolate-per-turn`).
 - Second batch (user 2026-11-29, manager session; each answer verbatim after the manager's line, at
   its record): the template layer's bound — «ок» to accepting it
-  (`distribution/isolate-host-sandbox-template-layer` §Question; the manager's reading: option (1);
+  (ADR-0572 §The user's words; the manager's reading: option (1);
   layer first or not, after the Linux x64 cost table, branch `t3/isolate-linux-x64-cost-table`); D —
   not a priority, behind host functions (`epics/isolate-host-agent-tools` goal Decisions; hypotheses:
   `distribution/reference/isolate-host-agent-tools-hypotheses.md`); the red `process/exit-lifecycle-child` — «ок», to the other manager's track

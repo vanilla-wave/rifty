@@ -3,11 +3,11 @@
 Status: Accepted
 Date: 2026-11
 
-2026-11-25 — deferred, not accepted, not withdrawn: the user, on the lifecycle revisit, «Как будто можно начать с самого простого и дальше оптимизировать. Что в данном случае будет самым простым?», then «ок» to «Начинаем с „библиотеки = файлы песочницы"? Да — оформляю это целью и запускаю реализацию; слой шаблона и живой изолят уходят в backlog следующими ступенями». The goal `isolate-host-sandbox-template` now starts with the template as the sandbox's own files (ADR-0568 as merged); this layer is the next step `distribution/isolate-host-sandbox-template-layer`, with its open user fork (the touched-entries bound) unanswered and probe G as its acceptance. F2–F4 stay the user's answers and hold in the simple start; F1 applies only to this layer. The «Goal … verbatim» sections below quote the goal's layer draft; that goal closed with the simple form (PR #460, its final invariants: ADR-0568 Corrections 2026-11-25) and its directory is deleted — every «goal Decisions», «goal I#», «`map.md`» and «map item N» below means that layer draft, the backlog's `epics/isolate-host-sandbox-template/` (`goal.md`, `map.md`) at commit `3d16cb7b8`.
+2026-11-25 — deferred, not accepted, not withdrawn: the user, on the lifecycle revisit, «Как будто можно начать с самого простого и дальше оптимизировать. Что в данном случае будет самым простым?», then «ок» to «Начинаем с „библиотеки = файлы песочницы"? Да — оформляю это целью и запускаю реализацию; слой шаблона и живой изолят уходят в backlog следующими ступенями». The goal `isolate-host-sandbox-template` now starts with the template as the sandbox's own files (ADR-0568 as merged); this layer is the next step (done: PR #517), with its open user fork (the touched-entries bound) unanswered and probe G as its acceptance. F2–F4 stay the user's answers and hold in the simple start; F1 applies only to this layer. The «Goal … verbatim» sections below quote the goal's layer draft; that goal closed with the simple form (PR #460, its final invariants: ADR-0568 Corrections 2026-11-25) and its directory is deleted — every «goal Decisions», «goal I#», «`map.md`» and «map item N» below means that layer draft, the backlog's `epics/isolate-host-sandbox-template/` (`goal.md`, `map.md`) at commit `3d16cb7b8`.
 
-2026-11-29 — the open user fork (the touched-entries bound) answered: «ок» to the manager's recommendation to accept it; the manager's reading: option (1), a declared narrowing of requirements §3 with a trigger item; whether the layer goes first is decided after the Linux x64 cost table. Verbatim: `distribution/isolate-host-sandbox-template-layer` §Question. Status stays Proposed; «Open dependency» and «a narrowing until the user accepts it» below read as accepted.
+2026-11-29 — the open user fork (the touched-entries bound) answered: «ок» to the manager's recommendation to accept it; the manager's reading: option (1), a declared narrowing of requirements §3 with a trigger item; whether the layer goes first is decided after the Linux x64 cost table. Verbatim: §The user's words. Status stays Proposed; «Open dependency» and «a narrowing until the user accepts it» below read as accepted.
 
-2026-11-29 — accepted: the manager, after the re-measured Linux x64 cost table (PR #500), «Порядок кандидатов не изменился: слой шаблона первым»; the user: «ок, согласен». The manager's reading: the layer is the first step of the «resources» theme; this ADR moves from Proposed to Accepted on that word. Implementation: the byte request frame first (PR #504), then the layer (`distribution/isolate-host-sandbox-template-layer`).
+2026-11-29 — accepted: the manager, after the re-measured Linux x64 cost table (PR #500), «Порядок кандидатов не изменился: слой шаблона первым»; the user: «ок, согласен». The manager's reading: the layer is the first step of the «resources» theme; this ADR moves from Proposed to Accepted on that word. Implementation: the byte request frame first (PR #504), then the layer (PR #517).
 
 > TL;DR: A sandbox's template (`produceDependencySnapshot` artifact) is decoded once per consumer process and once per worker and never enters the per-run state; one layered FS class (rifty's `MemoryFsSync` with template entries materialized lazily; its state by node identity — an untouched template node is one row, anything else explicit) runs a sandbox's host ops in the consumer and its `fs` in each run, over one shared template index (host ops and idle memory independent of the template's bytes, bounded by the template entries touched since the last run plus those of the template directories marked — the open user fork); each run's fresh isolate gets the template copied in (F1 (a), user 2026-11-25); writable or read-only per sandbox; persisting a template sandbox is deferred.
 
@@ -442,6 +442,47 @@ the user's words»).
   per-run cost); the rows beside a v1 blob and their validation (§5); the isolate rule and the restore refusal for a template that does not fit (§6, not
   probed); the definition of `changed` (§7, probed in S); the binary frame; the worker cache
   policy; the read-only refusal table (its oracle: goal I3 / `map.md`, not probed).
+
+## The user's words
+
+Moved verbatim from the backlog item `isolate-host-sandbox-template-layer` (deleted with PR #517, its work done).
+
+User, 2026-11-25, on the lifecycle fork: «Как будто можно начать с самого простого и дальше
+оптимизировать. Что в данном случае будет самым простым?»; «ок» to starting with «библиотеки =
+файлы песочницы» while «слой шаблона и живой изолят уходят в backlog следующими ступенями»; the
+accepted description named what is deferred: «своё требование §3 „стоимость не зависит от размера
+шаблона"» (ADR-0568 Corrections 2026-11-25). The contract the template goal publishes stays; this step only
+lowers its numbers (ADR-0568 Corrections 2026-11-25, «contract stability»).
+
+The layer's bound — owner: user, answered 2026-11-29 (below); asked 2026-11-25 by the manager,
+unanswered then when the user chose the simple start: a host op's cost and an idle sandbox's memory are bounded by the entries of
+the template directories touched since the sandbox's last run plus those of every template
+directory marked since its creation (touching a directory — first read, `list`, `stat`, a write,
+removal, rename or copy in it — touches all its entries; a mutating call marks it, a failed one
+too, a read-only refusal not; a mark persists through runs; a run boundary resets what only reading
+touched); ceiling the whole index (≈0.5 KiB idle per entry, growing with path length:
+four-library template 8 793 entries, a whole walk 32 ms and 4 290 KiB per idle sandbox, 3 KiB after
+a run boundary; 35 001 synthetic entries 127 ms / 17 983 KiB); never by bytes; a marked directory
+carries a row per entry on the wire and in the cap (384 + 8 × path length + 80 × depth units; a
+write in `pdf-lib` 189 rows, 0.2 % of the 64 MiB cap) (probe W). Options as asked: (1) accept as a
+declared narrowing of §3 + an item with trigger «touched + marked entries above N or idle memory
+per sandbox above M»; (2) redesign — a directory delta (`lazy(O)` + changed children + removed
+names) with per-entry lazy lookup, checked by probe G's generator and mutants before it lands.
+
+Answer, user 2026-11-29 (manager session), on the manager's «Слой шаблона — принять ограничение или
+переделать. Со слоем цена растёт с числом записей в папках шаблона, которых коснулась песочница.
+Потолок для четырёх библиотек — 32 мс и 4,3 МБ на песочницу против 88 МБ сегодня. Рекомендую принять;
+окончательно разумно решать после таблицы Linux x64.» — «ок» (on the last clause the user also wrote
+«и вот тут напомни, что мы меряем и зачем» — a request to the manager, not a decision). The
+manager's reading: option (1) accepted — the bound as a declared narrowing of requirements §3, with
+the trigger item; whether the layer is the first step of the «resources» theme is decided after the
+Linux x64 cost table (thread on branch `t3/isolate-linux-x64-cost-table`). The agent's note: the
+trigger item's N and M come from the layer's own measurements, so it is filed with the layer's PR.
+
+Answer, user 2026-11-29 (manager session), on the manager's «Порядок кандидатов не изменился: слой
+шаблона первым» (said after the re-measured Linux x64 numbers, PR #500): «ок, согласен». The
+manager's reading: the layer is the first step of the «resources» theme; ADR-0572 moves from
+Proposed to Accepted on that word.
 
 ## Corrections
 
