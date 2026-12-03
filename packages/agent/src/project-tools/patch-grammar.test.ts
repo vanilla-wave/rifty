@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { ProjectToolError } from './files.ts';
 import { planUnifiedPatch } from './patch.ts';
 
-// Review round 2 (S2): the parser consumes every line; a line the grammar does not consume rejects
-// the whole patch. Proven by construction over a two-file, two-hunk patch.
+// P1 (ADR-0582 §3): no edit is lost. In every gap after a hunk, a stray line that could be an edit
+// rejects the whole patch; one that cannot be an edit leaves the result unchanged. Proven by
+// construction over a two-file, two-hunk patch.
 const files: Record<string, string> = { 'x.txt': 'a\nb\nc\nd\ne\nf\n', 'y.txt': 'p\nq\nr\ns\n' };
 const read = (path: string) => files[path] ?? null;
 const sections = [
@@ -18,7 +19,16 @@ const sections = [
 const join = (parts: readonly (readonly string[])[]) => `${parts.flat().join('\n')}\n`;
 const valid = join(sections);
 const hunkEnds = [2, 3, 5, 6]; // section indexes after which a hunk body is complete
-const strays = ['', 'text', ' x', '-x', '+x', '@@ bad', '@@ -1 +1 @@', '--- a/z.txt'];
+const editLike = [' x', '-x', '+x', '@@ bad', '@@ -1 +1 @@', '--- a/z.txt'];
+const prose = [
+  '',
+  'text',
+  '```',
+  'Index: x.txt',
+  '=====',
+  'index 1..2 100644',
+  'similarity index 90%',
+];
 
 function rejection(patch: string): unknown {
   try {
@@ -37,19 +47,36 @@ describe('patch grammar', () => {
     ]);
   });
 
-  const placements = hunkEnds.flatMap((end) =>
-    strays
-      // Blank lines after the last hunk at end of input are consumed (a trailing newline).
-      .filter((stray) => !(end === sections.length && stray === ''))
-      .map((stray) => [end, stray] as const),
+  const place = (end: number, stray: string) =>
+    join([...sections.slice(0, end), [stray], ...sections.slice(end)]);
+  it.each(hunkEnds.flatMap((end) => editLike.map((stray) => [end, stray] as const)))(
+    'an edit-like stray line after section %i (%j) rejects',
+    (end, stray) => {
+      // Rejected whole; a stray valid header may parse the next lines as its body and then fail
+      // to match, so any patch-* code.
+      const error = rejection(place(end, stray));
+      expect(error).toBeInstanceOf(ProjectToolError);
+      expect((error as ProjectToolError).code).toMatch(/^patch-/);
+    },
   );
-  it.each(placements)('a stray line after section %i (%j) rejects', (end, stray) => {
-    const patch = join([...sections.slice(0, end), [stray], ...sections.slice(end)]);
-    // Rejected whole; a stray valid header may parse the next lines as its body and then fail to
-    // match, so any patch-* code.
-    const error = rejection(patch);
-    expect(error).toBeInstanceOf(ProjectToolError);
-    expect((error as ProjectToolError).code).toMatch(/^patch-/);
+
+  it.each(hunkEnds.flatMap((end) => prose.map((stray) => [end, stray] as const)))(
+    'a prose stray line after section %i (%j) changes nothing',
+    (end, stray) => {
+      expect(planUnifiedPatch(place(end, stray), read)).toEqual(planUnifiedPatch(valid, read));
+    },
+  );
+
+  it('takes a diff line between file diffs as prose', () => {
+    expect(planUnifiedPatch(place(3, 'diff --git a/y.txt b/y.txt'), read)).toEqual(
+      planUnifiedPatch(valid, read),
+    );
+  });
+
+  it('rejects a hunk after a diff line that has no file header', () => {
+    expect(rejection(place(2, 'diff --git a/x.txt b/x.txt'))).toMatchObject({
+      code: 'patch-malformed',
+    });
   });
 
   it('consumes blank lines at end of input', () => {
@@ -131,21 +158,26 @@ describe('patch structure gates (S3)', () => {
   });
 
   it.each([
-    ['plain paths that differ', renameBody],
-    ['an unknown git header', git('bogus header\n', renameBody)],
     [
       'rename headers that disagree with ---/+++',
       git('rename from q.txt\nrename to n.txt\n', renameBody),
     ],
-    [
-      'a path without a/ or b/ and with a directory',
-      '--- src/x.txt\n+++ src/x.txt\n@@ -1 +1 @@\n-s\n+S\n',
-    ],
-    ['an absolute path', '--- /x.txt\n+++ /x.txt\n@@ -1 +1 @@\n-a\n+A\n'],
     ['a quoted path that is not UTF-8', '--- "a/\\377"\n+++ "b/\\377"\n@@ -1 +1 @@\n-a\n+A\n'],
   ])('%s → patch-malformed', (_name, patch) => {
     const error = rejection(patch);
     expect(error).toBeInstanceOf(ProjectToolError);
     expect(error).toMatchObject({ code: 'patch-malformed' });
+  });
+
+  it('takes paths as main did: differing ---/+++ rename, a path without a/ is literal', () => {
+    expect(planUnifiedPatch(renameBody, read)).toEqual([
+      { path: 'n.txt', action: 'write', content: 'A\nb\nc\nd\ne\nf\n' },
+      { path: 'x.txt', action: 'delete' },
+    ]);
+    expect(
+      planUnifiedPatch('--- src/x.txt\n+++ src/x.txt\n@@ -1 +1 @@\n-s\n+S\n', (path) =>
+        path === 'src/x.txt' ? 's\n' : null,
+      ),
+    ).toEqual([{ path: 'src/x.txt', action: 'write', content: 'S\n' }]);
   });
 });

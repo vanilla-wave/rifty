@@ -1,14 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { memoryProject } from '../fixtures/memory-project.ts';
 import { applyPatch } from './index.ts';
 
-// Oracle: `git apply` (no flags) in a scratch repo, same tree, same patch. rifty is a strict
-// subset (ADR-0582 §3): where it applies a patch, the tree equals git's; the divergence rows below
-// are patches git applies and rifty rejects, each asserting both behaviours.
+// Oracle, not gate (ADR-0582 §3): `git apply` (no flags) in a scratch repo, same tree, same
+// patch. Rows: both apply with the same tree; both reject; git applies and rifty rejects (an edit
+// could be lost or a file damaged); rifty applies and git rejects or reads it differently (main's
+// placement and paths, kept: P2). Each row asserts both sides.
 const tree: Record<string, string> = {
   'x.txt': 'a\nb\nc\nd\ne\nf\n',
   'y.txt': 'p\nq\n',
@@ -16,14 +17,17 @@ const tree: Record<string, string> = {
   'crlf.txt': 'u\r\nv\r\n',
   'dup.txt': 'm\nz\nm\nz\n',
   'ü.txt': 'w\n',
+  'dir/y.txt': 'd\n',
 };
 
 function git(patch: string): Record<string, string> | 'rejected' {
   const directory = mkdtempSync(join(tmpdir(), 'rifty-git-apply-'));
   try {
     execFileSync('git', ['init', '-q'], { cwd: directory });
-    for (const [name, content] of Object.entries(tree))
+    for (const [name, content] of Object.entries(tree)) {
+      mkdirSync(dirname(join(directory, name)), { recursive: true });
       writeFileSync(join(directory, name), content);
+    }
     writeFileSync(join(directory, '.patch'), patch);
     try {
       execFileSync('git', ['apply', '.patch'], { cwd: directory, stdio: 'pipe' });
@@ -31,11 +35,12 @@ function git(patch: string): Record<string, string> | 'rejected' {
       return 'rejected';
     }
     const files: Record<string, string> = {};
-    for (const name of readdirSync(directory)
-      .filter((name) => !name.startsWith('.'))
-      .sort())
-      files[name] = readFileSync(join(directory, name), 'utf8');
-    return files;
+    for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+      const path = join(entry.parentPath, entry.name).slice(directory.length + 1);
+      if (entry.isFile() && !path.split('/').some((part) => part.startsWith('.')))
+        files[path] = readFileSync(join(directory, path), 'utf8');
+    }
+    return Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -47,9 +52,14 @@ async function rifty(patch: string): Promise<Record<string, string> | 'rejected'
   );
   const files = async () => {
     const result: Record<string, string> = {};
-    for (const name of (await vfs.readdir('/work')).map((entry) => entry.name).sort())
-      result[name] = await vfs.readFileText(`/work/${name}`);
-    return result;
+    const pending = ['/work'];
+    for (let next = pending.pop(); next !== undefined; next = pending.pop())
+      for (const entry of await vfs.readdir(next)) {
+        const path = `${next}/${entry.name}`;
+        if (entry.isDirectory) pending.push(path);
+        else result[path.slice('/work/'.length)] = await vfs.readFileText(path);
+      }
+    return Object.fromEntries(Object.entries(result).sort(([a], [b]) => a.localeCompare(b)));
   };
   const original = await files();
   try {
@@ -72,7 +82,8 @@ const equal: readonly (readonly [string, string])[] = [
   ['an edit', edit('x.txt', '@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n')],
   ['two hunks', edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n')],
   ['stale line numbers', edit('x.txt', '@@ -9,3 +9,3 @@\n c\n-d\n+D\n e\n')],
-  ['an end-anchored hunk', edit('x.txt', '@@ -5,2 +5,2 @@\n e\n-f\n+F\n')],
+  ['a unique match away from its header', edit('x.txt', '@@ -4,3 +4,3 @@\n b\n-c\n+C\n d\n')],
+  ['an end-anchored hunk at the end', edit('x.txt', '@@ -5,2 +5,2 @@\n e\n-f\n+F\n')],
   ['an insertion at end of file', edit('x.txt', '@@ -6,0 +7 @@\n+g\n')],
   ['a creation', '--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,2 @@\n+n\n+o\n'],
   ['a deletion', '--- a/y.txt\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-p\n-q\n'],
@@ -91,7 +102,6 @@ const equal: readonly (readonly [string, string])[] = [
   ],
   ['CRLF lines', edit('crlf.txt', '@@ -1,2 +1,2 @@\n-u\r\n+U\r\n v\r\n')],
   ['a quoted path', '--- "a/\\303\\274.txt"\n+++ "b/\\303\\274.txt"\n@@ -1 +1 @@\n-w\n+W\n'],
-  ['a unique match away from its header', edit('x.txt', '@@ -4,3 +4,3 @@\n b\n-c\n+C\n d\n')],
   ['a repeated preimage at its header line', edit('dup.txt', '@@ -1,3 +1,3 @@\n m\n-z\n+Z\n m\n')],
   [
     'git headers on a creation and a deletion',
@@ -105,31 +115,19 @@ const equal: readonly (readonly [string, string])[] = [
     `Subject: change\n\ndiff -u a/x.txt b/x.txt\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}diff -u a/y.txt b/y.txt\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
   ],
   [
-    'hunks out of order',
-    edit('x.txt', '@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n'),
+    'text between file diffs',
+    `${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}note\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
+  ],
+  [
+    'Index: lines between file diffs',
+    `Index: x.txt\n===\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}Index: y.txt\n===\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
   ],
   ['a single-component path without a/', '--- y.txt\n+++ y.txt\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n'],
 ];
 
 // git rejects; so does rifty.
 const bothReject: readonly (readonly [string, string])[] = [
-  ['a context-free change mid-file', edit('x.txt', '@@ -2 +2 @@\n-b\n+B\n')],
-  ['no trailing context away from the end', edit('x.txt', '@@ -1,2 +1,2 @@\n a\n-b\n+B\n')],
-  ['a hunk at line 1 matching elsewhere', edit('x.txt', '@@ -1,2 +1,2 @@\n b\n-c\n+C\n')],
-  ['an insertion at line 1 of a non-empty file', edit('x.txt', '@@ -1,0 +2 @@\n+g\n')],
-  [
-    'an old side without newline on a file with one',
-    edit('y.txt', '@@ -1,2 +1,2 @@\n p\n-q\n\\ No newline at end of file\n+Q\n'),
-  ],
-  [
-    'the last line of a file without newline, unmarked',
-    edit('nonl.txt', '@@ -1,2 +1,2 @@\n k\n-l\n+L\n'),
-  ],
   ['a truncated hunk', edit('x.txt', '@@ -1,3 +1,3 @@\n-a\n+A\n b\n')],
-  [
-    'a blank line between hunks',
-    edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n'),
-  ],
   ['counts smaller than the body', edit('x.txt', '@@ -1,1 +1,1 @@\n-a\n+A\n b\n')],
   ['a rename onto an existing file', renamed('x.txt', 'y.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')],
   ['an empty creation hunk', '--- /dev/null\n+++ b/n.txt\n@@ -0,0 +0,0 @@\n'],
@@ -148,19 +146,11 @@ const bothReject: readonly (readonly [string, string])[] = [
   ],
 ];
 
-// git applies; rifty rejects (declared divergences, ADR-0582 §3).
-const divergent: readonly (readonly [string, string])[] = [
+// git applies; rifty rejects: an edit could be lost or a file damaged, or a feature is not built.
+const gitOnly: readonly (readonly [string, string])[] = [
   [
     'an invalid @@ line after a valid hunk',
     edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n@@ invalid @@\n-e\n+E\n'),
-  ],
-  [
-    'text between file diffs',
-    `${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}note\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
-  ],
-  [
-    'Index: lines between file diffs',
-    `Index: x.txt\n===\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}Index: y.txt\n===\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
   ],
   [
     'two diffs of one file',
@@ -190,17 +180,38 @@ const divergent: readonly (readonly [string, string])[] = [
     'diff --git a/n.txt b/n.txt\nnew file mode 100644\nindex 0000000..e69de29\n',
   ],
   ['a mode change', 'diff --git a/y.txt b/y.txt\nold mode 100644\nnew mode 100755\n'],
-  ['plain paths that differ', '--- a/x.txt\n+++ b/y.txt\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n'],
   [
-    'a path without a/ and with a directory',
-    '--- dir/y.txt\n+++ dir/y.txt\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n',
+    'hunks out of order',
+    edit('x.txt', '@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n'),
   ],
   [
     'an end-anchored hunk whose text repeats, wrong header',
     edit('dup.txt', '@@ -2,2 +2,2 @@\n m\n-z\n+Z\n'),
   ],
   ['an ambiguous match with a wrong header', edit('dup.txt', '@@ -9,2 +9,2 @@\n-m\n+M\n z\n')],
+];
+
+// rifty applies (as main did); git rejects or reads it differently.
+const riftyOnly: readonly (readonly [string, string])[] = [
+  ['a context-free change mid-file', edit('x.txt', '@@ -2 +2 @@\n-b\n+B\n')],
+  ['no trailing context away from the end', edit('x.txt', '@@ -1,2 +1,2 @@\n a\n-b\n+B\n')],
+  ['a hunk at line 1 matching elsewhere', edit('x.txt', '@@ -1,2 +1,2 @@\n b\n-c\n+C\n')],
   ['a context-free insertion mid-file', edit('x.txt', '@@ -2,0 +3 @@\n+g\n')],
+  ['an insertion at line 1 of a non-empty file', edit('x.txt', '@@ -1,0 +2 @@\n+g\n')],
+  [
+    'an old side without newline on a file with one',
+    edit('y.txt', '@@ -1,2 +1,2 @@\n p\n-q\n\\ No newline at end of file\n+Q\n'),
+  ],
+  [
+    'the last line of a file without newline, unmarked',
+    edit('nonl.txt', '@@ -1,2 +1,2 @@\n k\n-l\n+L\n'),
+  ],
+  [
+    'a blank line between hunks',
+    edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n'),
+  ],
+  ['plain paths that differ (rename)', '--- a/x.txt\n+++ b/n.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n'],
+  ['a path without a/ and with a directory', '--- dir/y.txt\n+++ dir/y.txt\n@@ -1 +1 @@\n-d\n+D\n'],
 ];
 
 describe('applyPatch against git apply', () => {
@@ -215,8 +226,14 @@ describe('applyPatch against git apply', () => {
     expect(await rifty(patch)).toBe('rejected');
   });
 
-  it.each(divergent)('divergence, git applies and rifty rejects: %s', async (_name, patch) => {
+  it.each(gitOnly)('git applies, rifty rejects: %s', async (_name, patch) => {
     expect(git(patch)).not.toBe('rejected');
     expect(await rifty(patch)).toBe('rejected');
+  });
+
+  it.each(riftyOnly)('rifty applies, git differs: %s', async (_name, patch) => {
+    const applied = await rifty(patch);
+    expect(applied).not.toBe('rejected');
+    expect(git(patch)).not.toEqual(applied);
   });
 });
