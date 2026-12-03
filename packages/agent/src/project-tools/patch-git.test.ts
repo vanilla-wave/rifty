@@ -6,10 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { memoryProject } from '../fixtures/memory-project.ts';
 import { applyPatch } from './index.ts';
 
-// Oracle, not gate (ADR-0582 §3): `git apply` (no flags) in a scratch repo, same tree, same
-// patch. Rows: both apply with the same tree; both reject; git applies and rifty rejects (an edit
-// could be lost or a file damaged); rifty applies and git rejects or reads it differently (main's
-// placement and paths, kept: P2). Each row asserts both sides.
+// `git apply` (no flags) as an oracle, row by row — no general claim (ADR-0582 §3). Same tree,
+// same patch in a scratch repo; each row asserts both sides: both apply with the same tree, both
+// reject, git applies and rifty rejects, or rifty applies and git rejects or reads it differently.
 const tree: Record<string, string> = {
   'x.txt': 'a\nb\nc\nd\ne\nf\n',
   'y.txt': 'p\nq\n',
@@ -128,10 +127,7 @@ const equal: readonly (readonly [string, string])[] = [
 // git rejects; so does rifty.
 const bothReject: readonly (readonly [string, string])[] = [
   ['a truncated hunk', edit('x.txt', '@@ -1,3 +1,3 @@\n-a\n+A\n b\n')],
-  ['counts smaller than the body', edit('x.txt', '@@ -1,1 +1,1 @@\n-a\n+A\n b\n')],
   ['a rename onto an existing file', renamed('x.txt', 'y.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')],
-  ['an empty creation hunk', '--- /dev/null\n+++ b/n.txt\n@@ -0,0 +0,0 @@\n'],
-  ['an empty hunk', edit('x.txt', '@@ -1,0 +1,0 @@\n')],
   ['creating an existing file', '--- /dev/null\n+++ b/y.txt\n@@ -0,0 +1 @@\n+y\n'],
   ['a deletion leaving content', '--- a/y.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-p\n'],
   ['a missing file', edit('gone.txt', '@@ -1 +1 @@\n-a\n+A\n')],
@@ -148,10 +144,6 @@ const bothReject: readonly (readonly [string, string])[] = [
 
 // git applies; rifty rejects: an edit could be lost or a file damaged, or a feature is not built.
 const gitOnly: readonly (readonly [string, string])[] = [
-  [
-    'an invalid @@ line after a valid hunk',
-    edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n@@ invalid @@\n-e\n+E\n'),
-  ],
   [
     'two diffs of one file',
     edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n') +

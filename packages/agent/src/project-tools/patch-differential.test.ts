@@ -1,15 +1,15 @@
-import { NotImplementedError } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import * as main from '../fixtures/main-apply-patch-004c01d4a.ts';
 import { ProjectToolError } from './files.ts';
-import { canonicalPatchPath, patchLineRoles, planUnifiedPatch } from './patch.ts';
+import { canonicalPatchPath, planUnifiedPatch } from './patch.ts';
 
-// Class A chokepoint (ADR-0582 §3, P2): generated patches — valid ones plus the distortions the
-// reviews used — through main's engine (frozen copy) and this one. Every input where the two
-// differ is claimed by the first P3 class whose tag the input carries; the class asserts this
-// engine's outcome. A difference without a claiming tag fails: a regression against main.
-const SEED = 522;
-const COUNT = 4000;
+// The contract of the patch engine (ADR-0582 §3): main's engine (frozen copy) and this one over
+// generated patches — valid ones plus the distortions four review rounds used — from many seeds.
+// Both agree on accept/reject, on the planned changes and on the text the agent tool shows, except
+// inputs in one of the four classes; each class states this engine's exact result, and an input in
+// several classes satisfies all of them. A difference outside the classes fails.
+const SEEDS = Array.from({ length: 40 }, (_, k) => k + 1);
+const COUNT = 1000;
 
 function random(seed: number) {
   let state = seed >>> 0;
@@ -162,7 +162,8 @@ function generate(rand: ReturnType<typeof random>): Input {
     first.hunks.reverse();
     tags.add(kind);
   } else if (kind === 'rename') {
-    first.new = `b/${rand.pick(['n.ts', 'g.ts'])}`;
+    // h.ts exists and has no diff of its own.
+    first.new = `b/${rand.pick(['n.ts', 'h.ts'])}`;
     first.head = [];
     tags.add(kind);
   } else if (kind === 'repeated-path') {
@@ -260,7 +261,16 @@ function generate(rand: ReturnType<typeof random>): Input {
   return { patch, clean: cleanText, files, tags };
 }
 
-type Outcome = { changes: readonly unknown[] } | { rejected: string };
+type Outcome = { changes: readonly unknown[] } | { text: string };
+
+/** What the agent tool shows for a rejection (`tools.ts` `legacyError`, `wrapTool`). */
+function toolText(error: unknown): string {
+  if (error instanceof ProjectToolError) {
+    if (error.cause instanceof Error) return `${error.cause.name}: ${error.cause.message}`;
+    return `Error: ${error.code.startsWith('patch-') ? 'apply_patch: ' : ''}${error.message}`;
+  }
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
 
 function run(
   plan: typeof planUnifiedPatch | typeof main.planUnifiedPatch,
@@ -268,130 +278,180 @@ function run(
   patch = input.patch,
 ): Outcome {
   try {
-    const changes = plan(patch, (path) => input.files[canonicalPatchPath(path)] ?? null);
-    // Compare files, not spellings: main reports a path as the diff spells it.
-    return {
-      changes: changes.map((change) => ({ ...change, path: canonicalPatchPath(change.path) })),
-    };
+    // A file is found however the diff spells it, as on a real file system.
+    return { changes: plan(patch, (path) => input.files[canonicalPatchPath(path)] ?? null) };
   } catch (error) {
-    if (error instanceof ProjectToolError) return { rejected: error.code };
-    if (error instanceof NotImplementedError) return { rejected: 'not-implemented' };
-    return { rejected: (error as Error).message };
+    return { text: toolText(error) };
   }
 }
 
-const rejected = (outcome: Outcome) => 'rejected' in outcome;
+/** File headers of a patch as written: the `---`/`+++` values with `a/`/`b/` stripped. */
+function pairs(patch: string): { old: string | null; new: string | null; copy: boolean }[] {
+  const lines = patch.replaceAll('\r', '').split('\n');
+  const found: { old: string | null; new: string | null; copy: boolean }[] = [];
+  let copy = false;
+  for (const [k, line] of lines.entries()) {
+    if (line.startsWith('diff --git ')) copy = false;
+    if (/^copy (?:from|to) /.test(line)) copy = true;
+    const next = lines[k + 1] ?? '';
+    if (!line.startsWith('--- ') || !next.startsWith('+++ ')) continue;
+    const strip = (raw: string) => {
+      const path = raw.split('\t')[0] ?? '';
+      return path === '/dev/null' ? null : path.replace(/^[ab]\//, '');
+    };
+    found.push({ old: strip(line.slice(4)), new: strip(next.slice(4)), copy });
+    copy = false;
+  }
+  return found;
+}
 
-/** P3 classes, in claim order: the input tag that claims a difference and what this engine does. */
-const P3: readonly { tag: Tag; expect: (head: Outcome, input: Input) => void }[] = [
+const canonical = (path: string | null) => (path === null ? null : canonicalPatchPath(path));
+const changed = (outcome: Outcome) =>
+  'changes' in outcome
+    ? {
+        changes: (outcome.changes as { path: string }[]).map((change) => ({
+          ...change,
+          path: canonicalPatchPath(change.path),
+        })),
+      }
+    : outcome;
+
+/** Every `---`/`+++` path written `a/<canonical>` / `b/<canonical>`. */
+function plainPaths(patch: string): string {
+  return patch.replace(/^(---|\+\+\+) (\S+)/gm, (_, side: string, raw: string) => {
+    if (raw === '/dev/null') return `${side} ${raw}`;
+    const path = canonicalPatchPath(raw.replace(/^[ab]\//, ''));
+    return `${side} ${side === '---' ? 'a' : 'b'}/${path}`;
+  });
+}
+
+/**
+ * The four classes: membership from the input alone, and this engine's exact result — the class's
+ * own, or main's rejection when main rejects (a failure the input has besides; the gate may come
+ * after it).
+ */
+const CLASSES: readonly {
+  name: string;
+  member: (input: Input) => boolean;
+  expect: (head: Outcome, input: Input) => void;
+}[] = [
   {
-    tag: 'path-spelling',
-    // Two spellings of one file on ---/+++: main renamed the file onto itself — wrote it, then
-    // deleted it. Now one canonical path: a plain edit.
-    expect: (head) => {
-      expect(rejected(head)).toBe(false);
-      if ('changes' in head)
-        expect((head.changes as { action: string }[]).map((change) => change.action)).not.toContain(
-          'delete',
-        );
-    },
-  },
-  { tag: 'mode-header', expect: (head) => expect(head).toEqual({ rejected: 'not-implemented' }) },
-  { tag: 'copy', expect: (head) => expect(head).toEqual({ rejected: 'not-implemented' }) },
-  {
-    tag: 'line-in-header-zone',
-    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
-  },
-  { tag: 'empty-hunk', expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }) },
-  {
-    tag: 'invalid-hunk-header',
-    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
-  },
-  {
-    tag: 'diff-line-between-hunks',
-    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
-  },
-  {
-    tag: 'misplaced-marker',
-    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
-  },
-  { tag: 'counts-smaller', expect: (head) => expect(rejected(head)).toBe(true) },
-  {
-    tag: 'edit-like-after-hunk',
-    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
-  },
-  {
-    tag: 'repeated-path',
-    expect: (head) => expect(head).toEqual({ rejected: 'patch-path-repeated' }),
-  },
-  {
-    tag: 'rename',
+    name: 'copy',
+    // main read a copy as a rename and deleted the source.
+    member: (input) => pairs(input.patch).some((pair) => pair.copy),
     expect: (head) =>
       expect(head).toEqual({
-        rejected: expect.stringMatching(/^patch-(?:file-exists|path-repeated)$/),
+        text: 'NotImplementedError: Not implemented: agent.apply_patch.copy',
       }),
   },
   {
-    tag: 'prose-after-hunk',
-    // main stopped at the prose; now prose changes nothing.
-    expect: (head, input) => expect(head).toEqual(run(planUnifiedPatch, input, input.clean)),
+    name: 'repeated-path',
+    // main planned two writes of one file: a partial write when the second fails.
+    member: (input) => {
+      const keys = pairs(input.patch).flatMap((pair) => [
+        ...new Set([canonical(pair.old), canonical(pair.new)].filter((key) => key !== null)),
+      ]);
+      return new Set(keys).size < keys.length;
+    },
+    expect: (head, input) => {
+      const keys = pairs(input.patch).flatMap((pair) => [
+        ...new Set([canonical(pair.old), canonical(pair.new)].filter((key) => key !== null)),
+      ]);
+      const repeated = keys.find((key, k) => keys.indexOf(key) !== k);
+      exactOrMainRejection(head, input, {
+        text: `Error: apply_patch: ${repeated} appears twice in the patch`,
+      });
+    },
   },
   {
-    tag: 'swapped-hunks',
-    expect: (head) => expect(head).toEqual({ rejected: 'patch-hunk-order' }),
+    name: 'rename-onto-existing',
+    // main overwrote the target.
+    member: (input) =>
+      pairs(input.patch).some(
+        (pair) =>
+          pair.old !== null &&
+          pair.new !== null &&
+          canonical(pair.old) !== canonical(pair.new) &&
+          input.files[canonical(pair.new) ?? ''] !== undefined,
+      ),
+    expect: (head, input) => {
+      const target = pairs(input.patch).find(
+        (pair) =>
+          pair.old !== null &&
+          pair.new !== null &&
+          canonical(pair.old) !== canonical(pair.new) &&
+          input.files[canonical(pair.new) ?? ''] !== undefined,
+      )?.new;
+      exactOrMainRejection(head, input, {
+        text: `Error: apply_patch: cannot create ${target} — it already exists`,
+      });
+    },
   },
   {
-    tag: 'garbage-numbers',
-    expect: (head) => expect(head).toEqual({ rejected: 'patch-hunk-order' }),
+    name: 'path-spelling',
+    // main read one file spelled two ways as a rename onto itself: wrote it, then deleted it.
+    member: (input) =>
+      pairs(input.patch).some(
+        (pair) =>
+          pair.old !== null &&
+          pair.new !== null &&
+          pair.old !== pair.new &&
+          canonical(pair.old) === canonical(pair.new),
+      ),
+    // Exactly this engine's result for the patch with every path spelled plainly — itself held
+    // to main (or its own classes) by `check`.
+    expect: (head, input) => {
+      const plain = { ...input, patch: plainPaths(input.patch) };
+      exactOrMainRejection(head, input, run(planUnifiedPatch, plain));
+      check(plain, 'respelled');
+    },
   },
 ];
 
+/** `head` is `exact`, or main's rejection of the same input. */
+function exactOrMainRejection(head: Outcome, input: Input, exact: Outcome): void {
+  const before = run(main.planUnifiedPatch, input);
+  if ('text' in before && JSON.stringify(head) === JSON.stringify(before)) return;
+  expect(changed(head)).toEqual(changed(exact));
+}
+
+const failures: string[] = [];
+const claims = new Map<string, number>();
+
+/** One input against the contract; class expectations may check a derived input the same way. */
+function check(input: Input, label: string): void {
+  const head = run(planUnifiedPatch, input);
+  const classes = CLASSES.filter((entry) => entry.member(input));
+  if (classes.length === 0) {
+    const before = run(main.planUnifiedPatch, input);
+    if (JSON.stringify(head) !== JSON.stringify(before))
+      failures.push(
+        `${label}: ${JSON.stringify(input.patch)} head=${JSON.stringify(head).slice(0, 200)} main=${JSON.stringify(before).slice(0, 200)}`,
+      );
+    return;
+  }
+  for (const entry of classes) {
+    try {
+      entry.expect(head, input);
+      claims.set(entry.name, (claims.get(entry.name) ?? 0) + 1);
+    } catch {
+      failures.push(
+        `${label} ${entry.name}: ${JSON.stringify(input.patch)} head=${JSON.stringify(head).slice(0, 200)}`,
+      );
+    }
+  }
+}
+
 describe('patch engine against main (differential)', () => {
-  const rand = random(SEED);
-  const inputs = Array.from({ length: COUNT }, () => generate(rand));
-  const claims = new Map<string, number>();
-
-  it(`seed ${SEED}: every difference from main is a P3 class`, () => {
-    const unclaimed: string[] = [];
-    for (const input of inputs) {
-      const head = run(planUnifiedPatch, input);
-      const before = run(main.planUnifiedPatch, input);
-      const same =
-        rejected(head) && rejected(before) ? true : JSON.stringify(head) === JSON.stringify(before);
-      if (same) continue;
-      const claim = P3.find((entry) => input.tags.has(entry.tag));
-      if (!claim) {
-        unclaimed.push(
-          `${JSON.stringify(input.patch)} tags=${[...input.tags]} head=${JSON.stringify(head)} main=${JSON.stringify(before)}`,
-        );
-        continue;
-      }
-      try {
-        claim.expect(head, input);
-      } catch {
-        unclaimed.push(
-          `${claim.tag} predicted wrong: ${JSON.stringify(input.patch)} tags=${[...input.tags]} head=${JSON.stringify(head).slice(0, 160)} main=${JSON.stringify(before).slice(0, 160)}`,
-        );
-        continue;
-      }
-      claims.set(claim.tag, (claims.get(claim.tag) ?? 0) + 1);
+  it(`seeds ${SEEDS[0]}–${SEEDS.at(-1)}, ${COUNT} inputs each: main's results outside the four classes`, () => {
+    for (const seed of SEEDS) {
+      const rand = random(seed);
+      for (let k = 0; k < COUNT; k++) check(generate(rand), `seed ${seed} #${k}`);
     }
-    expect(unclaimed.slice(0, 8)).toEqual([]);
-    // No class without a row: each claims at least one generated input.
-    expect(P3.filter((entry) => !claims.has(entry.tag)).map((entry) => entry.tag)).toEqual([]);
-    console.log(`differential seed ${SEED}, ${COUNT} inputs, claims:`, Object.fromEntries(claims));
-  });
-
-  it('never skips a line that reads as an edit (class B property)', () => {
-    for (const input of inputs) {
-      if (rejected(run(planUnifiedPatch, input))) continue;
-      const roles = patchLineRoles(input.patch);
-      const lines = input.patch.split('\n');
-      for (const [k, line] of lines.entries()) {
-        if (roles[k] === 'preamble' || !/^[+-]/.test(line)) continue;
-        expect([k, roles[k]]).toEqual([k, expect.stringMatching(/^(?:body|file-header|prose)$/)]);
-        if (roles[k] === 'prose') expect(line).toBe('-- ');
-      }
-    }
+    expect(failures.slice(0, 6)).toEqual([]);
+    expect(CLASSES.filter((entry) => !claims.has(entry.name)).map((entry) => entry.name)).toEqual(
+      [],
+    );
+    console.log('differential claims per class:', Object.fromEntries(claims));
   });
 });

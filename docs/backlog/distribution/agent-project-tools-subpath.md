@@ -45,7 +45,7 @@ naming `code`, `path` and the failing `hunk` with nothing written.
    imports `@riftydev/io` and `minimatch` only (static and dynamic); its declaration chunks import
    nothing bare (incl. `import("x")`); no session code reachable; the built entry runs glob, grep
    and applyPatch — `entry-graph.test.ts` → scenario (user decision 2026-12-03)
-3. `applyPatch`: every hunk validated before the first write; each path once; a file changed
+3. `applyPatch`: every hunk the engine reads is checked before the first write; each file once; a file changed
    between validation and write is not overwritten; a host failure returns
    `{ ok: false, applied, path, written, error }` — `written: 'no'` only for rifty's own refusal,
    else `'unknown'`, the host error untouched; fault test on the real Workbench composition
@@ -56,9 +56,8 @@ naming `code`, `path` and the failing `hunk` with nothing written.
    `patch-file-missing`, `patch-file-exists`, `patch-new-file-context`, `patch-delete-leftover`,
    `patch-changed`, `patch-path-repeated`, `path-missing`, `path-outside-root`, `path-invalid`,
    `not-a-file`, `not-a-directory`, `glob-pattern-invalid`, `grep-pattern-invalid` (`cause` where
-   wrapped); tool name not in the message. Host errors pass through; git features not implemented
-   are `NotImplementedError('agent.apply_patch.<binary|copy|mode|rename-without-hunks|empty-file>')`
-   → ADR-0582
+   wrapped); tool name not in the message, main's message text otherwise. Host errors pass
+   through; `NotImplementedError('agent.apply_patch.<binary|copy>')` → ADR-0582
 5. `glob`/`grep`/`list` return structured results; exclusions (`node_modules`, `.git`, `dist` by
    basename at any depth) and caps tested; `capped` only when something was left out (exactly
    2000 entries / 500 matches → not capped; both bounds → `'matches'`) → ADR-0582
@@ -70,19 +69,17 @@ naming `code`, `path` and the failing `hunk` with nothing written.
    move; its host fixture moved to `decodeText`, a `read_file` pin and host-error `list_files`
    pins were added), except the strings ADR-0582 Consequences lists: the `glob` description, the
    cap note at exactly 2000 entries / 500 matches, `glob` results and minimatch errors for patterns
-   with glob syntax, and `apply_patch` text for the P3 corpus rows only (ADR-0582 §3); every
-   applying corpus row plans as on main → ADR-0434, ADR-0582
+   with glob syntax, and `apply_patch` text for the four gate classes only (ADR-0582 §3) →
+   ADR-0434, ADR-0582
 8. Glob supports brace lists `{a,b}` (nested) and character classes `[ab]`, `[a-z]`, `[!a]`, `[^a]`
    (and the rest of Node's dialect) per Parity cases; `src/**/*.{ts,tsx}` and `src/[ab].ts` match
    in the `glob` tool → scenario (user decision 2026-12-03)
-9. Patches, one mechanism per class (ADR-0582 §3): regressions against main — in-tree
-   differential against main's frozen engine over 4000 generated patches (seed 522), every
-   difference claimed by a P3 class that asserts the outcome (`patch-differential.test.ts`), plus
-   the readable corpus (`patch-corpus.test.ts`, 75 rows); lost or misplaced edits — one reader
-   assigns every line a role, property over the generated inputs, out-of-order hunks reject
-   (`patch-grammar.test.ts`); partial writes — one canonical path per file (`apply.test.ts`, every
-   pair of 16 spellings); `git apply` an oracle, rows both ways (`patch-git.test.ts`) → ADR-0424,
-   ADR-0582
+9. Patches: main's engine with four gates (copy, rename onto an existing file, a file in two
+   diffs by canonical path, one file spelled two ways); the in-tree differential against main's
+   frozen engine (seeds 1–40 × 1000) shows equal accept/reject, changes and rejection text outside
+   the four classes, each class asserting its exact result (`patch-differential.test.ts`); readable
+   corpus (`patch-corpus.test.ts`); known limitations listed in ADR-0582 §3 and the README, their
+   fix in `distribution/agent-apply-patch-grammar-hardening` → ADR-0424, ADR-0582
 
 ## Reference contract
 
@@ -132,7 +129,8 @@ naming `code`, `path` and the failing `hunk` with nothing written.
 - 2026-12-03 — manager (review round 1): keep `NonTextFileError`, no `TypeError`/`'Binary file'` sniff; changelog migration line; sandbox host proven in repo.
 - 2026-12-03 — manager (review round 1): `capped` truthful (supersedes the agent's earlier "imprecision kept"); `decodeText`, `list` stay exported.
 - 2026-12-03 — agent: patch authority `git apply`; reject (not drop) an invalid `@@` line after a valid hunk. Decisions durable in ADR-0582.
-- 2026-12-03 — manager (review round 2): one chokepoint per class — the grammar consumes every line; each path once (replaces in-order composition of one file's diffs); git headers an allow-list, `copy` etc. `NotImplementedError`; the git claim narrowed to a strict subset with the full divergence list; `written` from rifty's own knowledge only (`mutationOutcome` not read), fault test on the real Workbench composition.
+- 2026-12-03 — manager (review round 2, superseded by round 5): one chokepoint per class — the grammar consumes every line; each path once (replaces in-order composition of one file's diffs); git headers an allow-list, `copy` etc. `NotImplementedError`; the git claim narrowed to a strict subset with the full divergence list; `written` from rifty's own knowledge only (`mutationOutcome` not read), fault test on the real Workbench composition.
 - 2026-12-03 — manager (round 3, overturns the round-2 git gate): P1 never lose an edit, P2 never regress main, P1 wins a collision (listed); main's placement and literal paths restored; git an oracle, not a gate.
 - 2026-12-03 — agent: a blank/prose line between hunks keeps the later hunks in the same file (a prose stray must not change the result); a `diff` line ends the file, so a later `@@` without a file header rejects; a final `-- ` signature is prose.
-- 2026-12-03 — manager (round 4): one enforcing mechanism per class — in-tree differential against main's frozen engine (reverses "no copy of main's engine"), one line-role reader with zones, one canonical path; main's final-newline reading restored (B1); out-of-order hunks reject.
+- 2026-12-03 — manager (round 5): PR split — this PR is the export on main's patch engine plus four gates (copy, rename onto existing, repeated canonical path, two spellings of one file); the grammar work moves to `distribution/agent-apply-patch-grammar-hardening`, branch `t3/agent-apply-patch-hardening`.
+- 2026-12-03 — manager (round 4, superseded by round 5 for the reader): one enforcing mechanism per class — in-tree differential against main's frozen engine (reverses "no copy of main's engine"), one line-role reader with zones, one canonical path; main's final-newline reading restored (B1); out-of-order hunks reject.

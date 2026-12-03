@@ -233,27 +233,31 @@ const outcome = await applyPatch(project, diff);
 // { ok: true, changes } | { ok: false, applied, path, written: 'no' | 'unknown', error }
 ```
 
-- `applyPatch` never loses an edit and keeps main's results otherwise (ADR-0582
-  §3). Every `@@` line and every line that reads as hunk body must belong to a
-  hunk whose body is exactly its counted lines (the patch's final newline may be
-  the last hunk's one missing context line), or the whole patch is rejected.
-  Prose before the first file and between hunks (fences, blank lines, `Index:`)
-  is skipped; after a hunk, a line starting with `-`, `+`, space or `\` is
-  rejected — it cannot be told from a miscounted body line. Between a `diff`
-  line and `---` only git's extended headers are accepted. Each file may appear
-  once, however its path is spelled. Placement is exact (no fuzz): the header
-  line if the old text is there, else the one place it occurs after the previous
-  hunk; ambiguity and out-of-order hunks reject. Paths: `a/`/`b/` stripped,
-  others literal; differing `---`/`+++` paths rename. A validation failure
-  throws `ProjectToolError` (`code`, `path`, `hunk`) with nothing written; copy,
-  mode, pure-rename, empty-file and binary patches throw
-  `NotImplementedError('agent.apply_patch.<feature>')`. `git apply` differs in
-  the cases ADR-0582 §3 lists. A host write failure, or a file changed since
-  validation, returns `ok: false`: `applied` were written; `written` is `'no'`
-  only when rifty refused the write (`patch-changed`), else `'unknown'` — the
-  host's own error is in `error`. `AgentFiles.change` must call the transform
-  again only if its last result was not written. `parseUnifiedPatch` /
-  `planUnifiedPatch` are the pure engine.
+- `applyPatch` is the agent's `apply_patch` engine (ADR-0424 §7): exact
+  matching, no fuzz; a hunk applies at its header line if the old text is there,
+  else at the one place it occurs after the previous hunk; ambiguity rejects;
+  `a/`/`b/` stripped; differing `---`/`+++` paths rename. Four gates against data
+  loss (ADR-0582 §3): `copy` throws `NotImplementedError('agent.apply_patch.copy')`,
+  a rename onto an existing file rejects, a file in two diffs (however spelled)
+  rejects, one file spelled two ways on `---`/`+++` is one edit. Every hunk the
+  engine reads is checked before the first write; a failure throws
+  `ProjectToolError` (`code`, `path`, `hunk`) with nothing written. A host write
+  failure, or a file changed since validation, returns `ok: false`: `applied`
+  were written; `written` is `'no'` only when rifty refused the write
+  (`patch-changed`), else `'unknown'` — the host's own error is in `error`.
+  `AgentFiles.change` must call the transform again only if its last result was
+  not written. `parseUnifiedPatch` / `planUnifiedPatch` are the pure engine.
+- Known limitations of the patch engine (main's, each wrong with `ok: true`;
+  ADR-0582 §3, follow-up `distribution/agent-apply-patch-grammar-hardening`):
+  later hunks are dropped after a blank or prose line between hunks, after a
+  header whose counts are smaller than its body, after an invalid `@@` line or a
+  `diff` line; a line after a hunk starting with `-`, `+` or a space is skipped;
+  lines between `diff --git` and `---` are skipped (`deleted file mode` over an
+  edit, pure renames, empty files and mode changes are lost; an executable new
+  file loses its bit); an out-of-order hunk can edit a later copy of its text;
+  a pure insertion goes where its header number says; an empty creation hunk
+  writes `"\n"`; a `\ No newline` marker anywhere strips the final newline,
+  old-side markers are not checked; CRLF patches on LF files add `\r` lines.
 - `glob`: Node's `path.matchesGlob` dialect (`**`, `*`, `?`, `{a,b}`, `[abc]`,
   extglob), except that dot names match; case-sensitive. Glob syntax is never
   literal: match `app/[slug]/page.tsx` as `app/[[]slug[]]/page.tsx`, a lone `{`

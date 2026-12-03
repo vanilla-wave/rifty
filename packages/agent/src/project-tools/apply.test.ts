@@ -143,10 +143,11 @@ describe('applyPatch keys every spelling of a file to one path', () => {
 
   it.each(pairs)('--- %s / +++ %s: one edit of src/x.ts', async (one, two) => {
     const { project, vfs } = await memoryProject({ '/work/src/x.ts': 'x\n' });
-    expect(await applyPatch(project, `--- ${one}\n+++ ${two}\n${body('x', 'y')}`)).toEqual({
-      ok: true,
-      changes: [{ path: 'src/x.ts', action: 'write', content: 'y\n' }],
-    });
+    const outcome = await applyPatch(project, `--- ${one}\n+++ ${two}\n${body('x', 'y')}`);
+    // The change keeps the diff's spelling of the new path, as main reported it.
+    expect(outcome).toMatchObject({ ok: true, changes: [{ action: 'write', content: 'y\n' }] });
+    expect(outcome.ok && outcome.changes).toHaveLength(1);
     expect(await vfs.readFileText('/work/src/x.ts')).toBe('y\n');
+    expect((await vfs.readdir('/work/src')).map((entry) => entry.name)).toEqual(['x.ts']);
   });
 });

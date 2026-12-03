@@ -84,7 +84,7 @@ describe('patch error shapes', () => {
       { code: 'patch-hunk-mismatch', path: 'a.txt', hunk: '@@ -9 +9 @@' },
     ],
     [
-      '--- a/a.txt\n+++ b/a.txt\n@@ -9,2 +9,2 @@\n-x\n+z\n y\n',
+      '--- a/a.txt\n+++ b/a.txt\n@@ -9,2 +9,2 @@\n x\n-y\n+z\n',
       { code: 'patch-hunk-ambiguous', path: 'a.txt', hunk: '@@ -9,2 +9,2 @@' },
     ],
     [
@@ -92,7 +92,7 @@ describe('patch error shapes', () => {
       { code: 'patch-new-file-context', path: 'n.txt', hunk: '@@ -1 +1 @@' },
     ],
     [
-      '--- a/a.txt\n+++ /dev/null\n@@ -4 +4,0 @@\n-y\n',
+      '--- a/a.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n',
       { code: 'patch-delete-leftover', path: 'a.txt', hunk: undefined },
     ],
     [

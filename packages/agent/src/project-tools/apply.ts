@@ -30,18 +30,18 @@ export async function applyPatch(project: Project, patch: string): Promise<Patch
   const before = new Map<string, string | null>();
   for (const file of parseUnifiedPatch(patch, canonical)) {
     for (const name of [file.oldPath, file.newPath]) {
-      if (name === null || before.has(name)) continue;
+      if (name === null || before.has(canonical(name))) continue;
       const path = resolve(root, name);
       const kind = await lookup(project, path);
       if (kind === 'dir') throw new ProjectToolError('not-a-file', `Not a file: ${path}`, { path });
-      before.set(name, kind === null ? null : await files.read(path));
+      before.set(canonical(name), kind === null ? null : await files.read(path));
     }
   }
   const changes = planUnifiedPatch(
     patch,
     (name) => {
-      if (!before.has(name)) throw new Error(`Unplanned patch read: ${name}`);
-      return before.get(name) ?? null;
+      if (!before.has(canonical(name))) throw new Error(`Unplanned patch read: ${name}`);
+      return before.get(canonical(name)) ?? null;
     },
     canonical,
   );
@@ -52,7 +52,7 @@ export async function applyPatch(project: Project, patch: string): Promise<Patch
       await files.change(resolve(root, change.path), (current) => {
         // A throwing transform gives the host nothing to write.
         refused = true;
-        if (current !== before.get(change.path))
+        if (current !== before.get(canonical(change.path)))
           throw new ProjectToolError(
             'patch-changed',
             `Patch file changed since validation: ${change.path}`,
