@@ -6,6 +6,7 @@ import { defineConfig } from 'tsup';
 export default defineConfig({
   entry: {
     index: 'src/index.ts',
+    'project-tools': 'src/project-tools/index.ts',
   },
   format: ['esm'],
   dts: true,
