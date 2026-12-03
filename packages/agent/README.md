@@ -214,6 +214,35 @@ throw `NotImplementedError('agent.tool-image-result')`.
 | Non-image binary prompt input | ❌ `NotImplementedError('agent.prompt-binary-input')` |
 | Image tool results | ❌ `NotImplementedError('agent.tool-image-result')` |
 
+### Project tools for your own agent loop
+
+`@riftydev/agent/project-tools` exposes the file-editing primitives behind
+`apply_patch`, `glob`, `grep`, `list_files` as plain functions over an
+`AgentFiles` and a root (`Project`). It imports neither Pi nor the session.
+
+```ts
+import { applyPatch, glob, grep, ProjectToolError } from '@riftydev/agent/project-tools';
+
+const project = { files, root: '/project' };
+await glob(project, 'src/**/*.{ts,tsx}'); // { paths, capped }
+await grep(project, { pattern: 'TODO', path: 'src', ignoreCase: true }); // { matches: [{ path, line, text }], capped }
+const outcome = await applyPatch(project, diff); // { ok: true, changes } | { ok: false, applied, path, error }
+```
+
+- `applyPatch` validates every hunk before the first write; a validation
+  failure throws `ProjectToolError` (`code`, `path`, `hunk`), nothing written.
+  A host write failure, or a file changed since validation (`patch-changed`),
+  returns `ok: false` with the files already written. `parseUnifiedPatch` /
+  `planUnifiedPatch` are the pure engine.
+- `glob`: Node's `path.matchesGlob` dialect (braces, classes, extglob), except
+  that `*`, `?`, `**` match dot names; case-sensitive.
+- `list`/`glob`/`grep` skip `node_modules`, `.git`, `dist` at any depth; walks stop
+  at 2000 entries (`capped: true` / `'entries'`), `grep` at 500 matches
+  (`'matches'`). Paths in results are relative to the root.
+- `AgentFiles.read` rejects a non-text file (NUL byte, invalid UTF-8) with
+  `NonTextFileError`; `grep` skips exactly those files. `decodeText(bytes)`
+  implements that contract for a host.
+
 An aborted partial model proposal was never dispatched: it stays an aborted
 assistant message. Only skipped calls from an accepted batch receive tool
 results. Those results precede `agent_end`; its messages describe this run only.

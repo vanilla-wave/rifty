@@ -1,12 +1,13 @@
 import { NotImplementedError } from '@riftydev/io';
+import { ProjectToolError } from './files.ts';
 
 /**
- * Strict unified-diff engine for the `apply_patch` tool (ADR-0424):
+ * Strict unified-diff engine behind `apply_patch` (ADR-0424):
  * accepts standard unified diffs (what models emit), rejects on ANY hunk
  * mismatch (no fuzz — every context/deletion line must match exactly),
  * reporting the failing hunk. Position drift alone is tolerated: a hunk whose
  * line numbers are stale still applies when its exact old text matches at
- * exactly one position. Pure module — unit-tested without a browser.
+ * exactly one position. Pure module. Failures: `ProjectToolError` (`patch-*`).
  */
 
 export interface PatchHunk {
@@ -36,6 +37,10 @@ export interface PlannedChange {
   readonly content?: string;
 }
 
+function malformed(message: string, detail: { path?: string; hunk?: string } = {}) {
+  return new ProjectToolError('patch-malformed', message, detail);
+}
+
 const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 function stripDiffPath(raw: string): string | null {
@@ -47,7 +52,7 @@ function stripDiffPath(raw: string): string | null {
 function diffPath(raw: string): string {
   if (!raw.startsWith('"')) {
     const path = raw.split('\t')[0] ?? '';
-    if (!path) throw new Error('apply_patch: empty file path');
+    if (!path) throw malformed('empty file path');
     return path;
   }
   const bytes: number[] = [];
@@ -69,7 +74,7 @@ function diffPath(raw: string): string {
     const char = raw[index];
     if (char === '"') {
       if (index + 1 < raw.length && raw[index + 1] !== '\t')
-        throw new Error('apply_patch: invalid quoted path suffix');
+        throw malformed('invalid quoted path suffix');
       return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
         Uint8Array.from(bytes),
       );
@@ -79,24 +84,24 @@ function diffPath(raw: string): string {
       const octal = /^[0-7]{1,3}/.exec(raw.slice(index))?.[0];
       if (octal) {
         const value = Number.parseInt(octal, 8);
-        if (value > 255) throw new Error('apply_patch: invalid quoted path byte');
+        if (value > 255) throw malformed('invalid quoted path byte');
         bytes.push(value);
         index += octal.length;
       } else {
         const value = escapes[raw[index] ?? ''];
-        if (value === undefined) throw new Error('apply_patch: invalid quoted path escape');
+        if (value === undefined) throw malformed('invalid quoted path escape');
         bytes.push(value);
         index++;
       }
     } else {
       const value = raw.codePointAt(index);
-      if (value === undefined) throw new Error('apply_patch: incomplete quoted path');
+      if (value === undefined) throw malformed('incomplete quoted path');
       const text = String.fromCodePoint(value);
       bytes.push(...encoder.encode(text));
       index += text.length;
     }
   }
-  throw new Error('apply_patch: unterminated quoted path');
+  throw malformed('unterminated quoted path');
 }
 
 /** Parse a unified diff into per-file patches. Throws on malformed input. */
@@ -115,11 +120,11 @@ export function parseUnifiedPatch(patch: string): FilePatch[] {
     const oldPath = stripDiffPath(line.slice(4));
     const plusLine = lines[i + 1] ?? '';
     if (!plusLine.startsWith('+++ ')) {
-      throw new Error(`apply_patch: malformed patch — "${line}" is not followed by a +++ line`);
+      throw malformed(`malformed patch — "${line}" is not followed by a +++ line`);
     }
     const newPath = stripDiffPath(plusLine.slice(4));
     if (oldPath === null && newPath === null) {
-      throw new Error('apply_patch: malformed patch — both sides are /dev/null');
+      throw malformed('malformed patch — both sides are /dev/null');
     }
     i += 2;
     const hunks: PatchHunk[] = [];
@@ -157,9 +162,10 @@ export function parseUnifiedPatch(patch: string): FilePatch[] {
           newLines.push('');
           lastSide = 'both';
         } else {
-          throw new Error(
-            `apply_patch: malformed patch — unexpected line "${body}" inside hunk ${header}`,
-          );
+          throw malformed(`malformed patch — unexpected line "${body}" inside hunk ${header}`, {
+            path: newPath ?? oldPath ?? undefined,
+            hunk: header,
+          });
         }
         i += 1;
       }
@@ -169,21 +175,25 @@ export function parseUnifiedPatch(patch: string): FilePatch[] {
         i += 1;
       }
       if (oldLines.length !== oldCount || newLines.length !== newCount) {
-        throw new Error(
-          `apply_patch: malformed patch — hunk ${header} body does not match its declared counts`,
+        throw malformed(
+          `malformed patch — hunk ${header} body does not match its declared counts`,
+          {
+            path: newPath ?? oldPath ?? undefined,
+            hunk: header,
+          },
         );
       }
       hunks.push({ header, oldStart, oldLines, newLines });
     }
     if (hunks.length === 0) {
-      throw new Error(
-        `apply_patch: malformed patch — no hunks for ${newPath ?? oldPath ?? '(unknown)'}`,
-      );
+      throw malformed(`malformed patch — no hunks for ${newPath ?? oldPath ?? '(unknown)'}`, {
+        path: newPath ?? oldPath ?? undefined,
+      });
     }
     files.push({ oldPath, newPath, hunks, newNoTrailingNewline });
   }
   if (files.length === 0) {
-    throw new Error('apply_patch: no file diffs found — expected a standard unified diff');
+    throw malformed('no file diffs found — expected a standard unified diff');
   }
   return files;
 }
@@ -213,12 +223,16 @@ function locateHunk(
   }
   if (matches.length === 1) return matches[0] ?? 0;
   if (matches.length === 0) {
-    throw new Error(
-      `apply_patch: hunk ${hunk.header} does not match the current content of ${path}`,
+    throw new ProjectToolError(
+      'patch-hunk-mismatch',
+      `hunk ${hunk.header} does not match the current content of ${path}`,
+      { path, hunk: hunk.header },
     );
   }
-  throw new Error(
-    `apply_patch: hunk ${hunk.header} matches ${matches.length} positions in ${path} — ambiguous`,
+  throw new ProjectToolError(
+    'patch-hunk-ambiguous',
+    `hunk ${hunk.header} matches ${matches.length} positions in ${path} — ambiguous`,
+    { path, hunk: hunk.header },
   );
 }
 
@@ -264,14 +278,22 @@ export function planUnifiedPatch(
   for (const filePatch of files) {
     if (filePatch.oldPath === null) {
       const path = filePatch.newPath;
-      if (path === null) throw new Error('apply_patch: malformed patch — both sides /dev/null');
+      if (path === null) throw malformed('malformed patch — both sides /dev/null');
       if (read(path) !== null) {
-        throw new Error(`apply_patch: cannot create ${path} — it already exists`);
+        throw new ProjectToolError(
+          'patch-file-exists',
+          `cannot create ${path} — it already exists`,
+          {
+            path,
+          },
+        );
       }
       const badHunk = filePatch.hunks.find((hunk) => hunk.oldLines.length > 0);
       if (badHunk) {
-        throw new Error(
-          `apply_patch: hunk ${badHunk.header} deletes/keeps lines in new file ${path}`,
+        throw new ProjectToolError(
+          'patch-new-file-context',
+          `hunk ${badHunk.header} deletes/keeps lines in new file ${path}`,
+          { path, hunk: badHunk.header },
         );
       }
       const body = filePatch.hunks.flatMap((hunk) => [...hunk.newLines]).join('\n');
@@ -281,11 +303,19 @@ export function planUnifiedPatch(
     }
     const current = read(filePatch.oldPath);
     if (current === null) {
-      throw new Error(`apply_patch: ${filePatch.oldPath} does not exist in the workspace`);
+      throw new ProjectToolError(
+        'patch-file-missing',
+        `${filePatch.oldPath} does not exist in the workspace`,
+        { path: filePatch.oldPath },
+      );
     }
     if (filePatch.newPath === null) {
       if (applyHunks(current, filePatch, filePatch.oldPath) !== '') {
-        throw new Error(`apply_patch: deletion leaves unmentioned content in ${filePatch.oldPath}`);
+        throw new ProjectToolError(
+          'patch-delete-leftover',
+          `deletion leaves unmentioned content in ${filePatch.oldPath}`,
+          { path: filePatch.oldPath },
+        );
       }
       changes.push({ path: filePatch.oldPath, action: 'delete' });
       continue;

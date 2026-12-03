@@ -6,7 +6,7 @@ created: 2026-12-03
 why: issue #521 — a host with its own agent loop cannot reuse rifty's unified-diff engine and project search; they exist only as Pi tools inside `createAgentSession`
 user_story: As a host running my own model client and tool registry over a rifty project, I want to call rifty's patch apply, glob and grep directly, but today `@riftydev/agent` exports none of them and its only entry pulls in Pi and the session runtime
 sources: [https://github.com/vanilla-wave/rifty/issues/521, docs/adr/distribution/0424-headless-pi-agent-over-public-project-hosts.md]
-code: [packages/agent/src/tools.ts, packages/agent/src/apply-patch.ts, packages/agent/src/types.ts]
+code: [packages/agent/src/tools.ts, packages/agent/src/project-tools/index.ts, packages/agent/src/types.ts]
 ---
 
 ## Context
@@ -17,8 +17,8 @@ code: [packages/agent/src/tools.ts, packages/agent/src/apply-patch.ts, packages/
 Non-text detection in `grep` keys on `TypeError` or a `'Binary file'` message substring.
 
 Observed defect (live for the current agent): `globPattern` escapes `{}[]`, so
-`src/**/*.{ts,tsx}` and `src/[ab].ts` silently match nothing — RED in
-`packages/agent/src/project-tools/glob.test.ts` before the fix.
+`src/**/*.{ts,tsx}` and `src/[ab].ts` silently match nothing — RED: `tools.test.ts`
+«glob braces and character classes» (commit 2abe73a12, received `''`).
 
 ## Challenge
 
@@ -50,7 +50,8 @@ naming `code`, `path` and the failing `hunk` with nothing written.
    verbatim `@@` header, and `path`), `patch-file-missing`, `patch-file-exists`,
    `patch-new-file-context`, `patch-delete-leftover`, `patch-changed`, `path-missing` (search
    path), `not-a-file`, `not-a-directory` (each with `path`); tool name not baked into the
-   message → scenario
+   message. Stay native/plain: root escape and NUL in a path (`Error` from the shared
+   `projectPath`), an invalid grep regexp (`SyntaxError`), host errors → scenario
 5. `glob`/`grep`/`list` return structured results; exclusions (`node_modules`, `.git`, `dist` by
    basename at any depth), the 2000-entry and 500-match caps and the `capped` value have direct
    tests → scenario
@@ -61,7 +62,7 @@ naming `code`, `path` and the failing `hunk` with nothing written.
    binary read) — is byte-identical, pinned by `tools.test.ts` committed before the move
    → ADR-0434
 8. Glob supports brace lists `{a,b}` (nested) and character classes `[ab]`, `[a-z]`, `[!a]`, `[^a]`
-   per Parity cases; `src/**/*.{ts,tsx}` and `src/[ab].ts` match in the `glob` tool → scenario
+   (and the rest of Node's dialect) per Parity cases; `src/**/*.{ts,tsx}` and `src/[ab].ts` match in the `glob` tool → scenario
    (user decision 2026-12-03)
 
 ## Reference contract
@@ -70,14 +71,16 @@ naming `code`, `path` and the failing `hunk` with nothing written.
   `windowsPathsNoEscape`; case-sensitive on Linux; on macOS Node folds case for magic segments
   only — `a.TS` ~ `*.ts` true, `a.ts` ~ `[A].ts` false). Differential rows carry no case
   difference, so the table is platform-independent; case-sensitivity is pinned separately.
-- Mechanism: own matcher (no dependency); `dot` differs by decision below.
+- Mechanism: `minimatch@11.0.3` (Node vendors its own minimatch copy; the differential table is the agreement proof) with Node's `matchesGlob` options
+  plus `dot: true` (Decisions).
 
 ## Parity cases
 
 1. Differential table in `glob.test.ts`: every non-dot row's result equals
    `path.posix.matchesGlob(path, pattern)` under the running Node (braces incl. nested, empty
-   alternative, single-item `{a}` literal, unbalanced `{`/`[` literal; classes incl. ranges,
-   negation, `]` first; `**` segment semantics; `a**b` = `a*b`; `\` as separator) → scenario
+   alternative, single-item `{a}` literal, unbalanced `{`/`[` literal, `${`, sequences; classes
+   incl. ranges, negation, `]` first, POSIX; extglob; `**` segment semantics; `a**b` = `a*b`;
+   `\` as separator) — `project-tools/glob.test.ts` → scenario
 2. Dot rows pinned to today's matcher (`*`, `?`, `**` match dot names) → scenario
 
 ## Fault matrix
@@ -91,9 +94,6 @@ naming `code`, `path` and the failing `hunk` with nothing written.
 ## Out of scope
 
 - Tool names, descriptions, schemas, prompt text (issue #521).
-- Glob extglob `@(…)`/`!(…)`/`+(…)`/`*(…)`/`?(…)` → `NotImplementedError('agent.glob.extglob')`;
-  brace sequences `{1..3}` → `NotImplementedError('agent.glob.brace-sequence')`; POSIX classes
-  `[[:alpha:]]` → `NotImplementedError('agent.glob.posix-class')`.
 - A neutral cross-host tool package (`epics/isolate-host-agent-tools`, deferred by the user).
 
 ## Decisions
@@ -106,4 +106,6 @@ naming `code`, `path` and the failing `hunk` with nothing written.
 - 2026-12-03 — agent: `capped` is `false | 'entries' | 'matches'` — the tools' text names which bound hit.
 - 2026-12-03 — agent: non-text contract = `NonTextFileError` class; tool text renders it as before (cause, else `Error`) to keep model text byte-identical. Narrowing for published custom hosts: a host whose `read` throws a bare `TypeError`/`'Binary file'` error now fails `grep` loudly instead of the file being skipped (any `TypeError` was skipped silently, hiding host bugs); changelog names it.
 - 2026-12-03 — agent: matcher is case-sensitive (Linux Node, today's matcher, case-sensitive VFS); macOS Node's partial case folding not followed.
-- 2026-12-03 — agent: Node-mandated narrowing recorded: `a**b` no longer crosses `/`; `\` is a separator; `X(`-extglob and sequences throw instead of matching literally.
+- 2026-12-03 — agent: glob engine = `minimatch@11.0.3` dependency, not an own matcher: same engine as the oracle, the whole dialect (no NotImplementedError rows), no hand-copied edge rules; pure JS, browser-safe (`platform` passed). Rejected: own brace/class matcher — every unlisted edge (sequences, `${`, `optimizationLevel` `..` folding) a silent divergence or a throw.
+- 2026-12-03 — agent: Node-mandated narrowing (matched before, not now — Node agrees): `a**b`/`**a`/`a**` stay within one segment; `\` is a separator; names spelled with glob syntax (`{a,b}`, `[ab]`, `@(a|b).ts`, `a.{1..3}`, `[[:alpha:]].ts`) no longer match literally.
+- 2026-12-03 — agent: pre-existing imprecision kept (byte-identical text): the walk reports `capped` when the 2000th entry is reached even if nothing follows (`search.test.ts`).

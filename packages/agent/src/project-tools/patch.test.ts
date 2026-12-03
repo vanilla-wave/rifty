@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { planUnifiedPatch } from './apply-patch.ts';
+import { ProjectToolError } from './files.ts';
+import { planUnifiedPatch } from './patch.ts';
 
 describe('unified patch validation', () => {
   const read = (path: string) => (path === 'sample.txt' ? 'alpha\nbeta\n' : null);
@@ -62,5 +63,55 @@ describe('unified patch validation', () => {
         read,
       ),
     ).toThrow(/binary/i);
+  });
+});
+
+describe('patch error shapes', () => {
+  const read = (path: string) => (path === 'a.txt' ? 'x\ny\nx\ny\n' : null);
+  it.each([
+    ['not a diff', { code: 'patch-malformed', path: undefined, hunk: undefined }],
+    ['--- a/a.txt\n+++ b/a.txt\n', { code: 'patch-malformed', path: 'a.txt', hunk: undefined }],
+    [
+      '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n?x\n',
+      { code: 'patch-malformed', path: 'a.txt', hunk: '@@ -1 +1 @@' },
+    ],
+    [
+      '--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n x\n',
+      { code: 'patch-malformed', path: 'a.txt', hunk: '@@ -1,3 +1,3 @@' },
+    ],
+    [
+      '--- a/a.txt\n+++ b/a.txt\n@@ -9 +9 @@\n-q\n+z\n',
+      { code: 'patch-hunk-mismatch', path: 'a.txt', hunk: '@@ -9 +9 @@' },
+    ],
+    [
+      '--- a/a.txt\n+++ b/a.txt\n@@ -9,2 +9,2 @@\n x\n-y\n+z\n',
+      { code: 'patch-hunk-ambiguous', path: 'a.txt', hunk: '@@ -9,2 +9,2 @@' },
+    ],
+    [
+      '--- /dev/null\n+++ b/n.txt\n@@ -1 +1 @@\n-a\n+b\n',
+      { code: 'patch-new-file-context', path: 'n.txt', hunk: '@@ -1 +1 @@' },
+    ],
+    [
+      '--- a/a.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n',
+      { code: 'patch-delete-leftover', path: 'a.txt', hunk: undefined },
+    ],
+    [
+      '--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1 @@\n+a\n',
+      { code: 'patch-file-exists', path: 'a.txt' },
+    ],
+    [
+      '--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-a\n+b\n',
+      { code: 'patch-file-missing', path: 'b.txt' },
+    ],
+  ])('%j', (patch, shape) => {
+    let error: unknown;
+    try {
+      planUnifiedPatch(patch, read);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ProjectToolError);
+    expect(error).toMatchObject({ name: 'ProjectToolError', ...shape });
+    expect((error as Error).message).not.toContain('apply_patch');
   });
 });

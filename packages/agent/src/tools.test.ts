@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryVfs } from '../../vfs/src/index.ts';
+import { decodeText } from './project-tools/files.ts';
 import { standardTools, wrapTool } from './tools.ts';
 import type { AgentFiles } from './types.ts';
+import { hostError } from './workbench-host.ts';
 
 // Pins the model-visible text of the project file tools (ADR-0434: prompt/bench stability).
-const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-function memoryFiles(vfs: MemoryVfs, hooks: { beforeChange?: (path: string) => Promise<void> } = {}) {
+function memoryFiles(
+  vfs: MemoryVfs,
+  hooks: { beforeChange?: (path: string) => Promise<void> } = {},
+) {
   const files: AgentFiles = {
     async read(path) {
-      const bytes = await vfs.readFile(path);
-      if (bytes.includes(0)) throw new Error('Binary file is not supported by text tools');
-      return decoder.decode(bytes);
+      // The in-repo hosts' decoding (`AgentFiles.read` non-text contract).
+      return decodeText(await vfs.readFile(path));
     },
     list: async (path) =>
       (await vfs.readdir(path)).map((entry) => ({
@@ -128,6 +131,24 @@ describe('project file tool text', () => {
     expect(await run('glob', { pattern: 'src/[ab].ts*' })).toBe('src/a.ts\nsrc/b.tsx');
   });
 
+  it('read_file on a non-text file', async () => {
+    const { run } = await project(tree);
+    expect(await run('read_file', { path: 'bin.dat' })).toBe(
+      '{"name":"Error","message":"Binary file is not supported by text tools"}',
+    );
+    // Before NonTextFileError the host threw the decoder's own error.
+    let decoderError: unknown;
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.of(0xff));
+    } catch (error) {
+      decoderError = error;
+    }
+    expect(decoderError).toBeInstanceOf(TypeError);
+    expect(await run('read_file', { path: 'latin1.txt' })).toBe(
+      JSON.stringify(hostError(decoderError)),
+    );
+  });
+
   it('grep', async () => {
     const { run } = await project(tree);
     expect(await run('grep', { pattern: 'TODO' })).toMatchInlineSnapshot(`
@@ -136,15 +157,25 @@ describe('project file tool text', () => {
       src/a.ts:2: // TODO one
       src/nested/c.ts:1: const c = "TODO";"
     `);
-    expect(await run('grep', { pattern: 'todo', ignoreCase: true, path: 'src' })).toMatchInlineSnapshot(`
+    expect(
+      await run('grep', { pattern: 'todo', ignoreCase: true, path: 'src' }),
+    ).toMatchInlineSnapshot(`
       "src/a.ts:2: // TODO one
       src/b.tsx:1: todo two
       src/nested/c.ts:1: const c = "TODO";"
     `);
-    expect(await run('grep', { pattern: 'TODO', path: 'src/a.ts' })).toMatchInlineSnapshot(`"src/a.ts:2: // TODO one"`);
-    expect(await run('grep', { pattern: 'TODO', path: 'missing' })).toMatchInlineSnapshot(`"{"name":"Error","message":"Search path does not exist: /work/missing"}"`);
-    expect(await run('grep', { pattern: 'TODO', path: 'src/a.ts/x' })).toMatchInlineSnapshot(`"{"name":"Error","message":"Not a directory: /work/src/a.ts"}"`);
-    expect(await run('grep', { pattern: '(' })).toMatchInlineSnapshot(`"{"name":"SyntaxError","message":"Invalid regular expression: /(/: Unterminated group"}"`);
+    expect(await run('grep', { pattern: 'TODO', path: 'src/a.ts' })).toMatchInlineSnapshot(
+      `"src/a.ts:2: // TODO one"`,
+    );
+    expect(await run('grep', { pattern: 'TODO', path: 'missing' })).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"Search path does not exist: /work/missing"}"`,
+    );
+    expect(await run('grep', { pattern: 'TODO', path: 'src/a.ts/x' })).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"Not a directory: /work/src/a.ts"}"`,
+    );
+    expect(await run('grep', { pattern: '(' })).toMatchInlineSnapshot(
+      `"{"name":"SyntaxError","message":"Invalid regular expression: /(/: Unterminated group"}"`,
+    );
     expect(await run('grep', { pattern: 'absent' })).toBe('');
   });
 
@@ -196,20 +227,56 @@ describe('project file tool text', () => {
     expect(await vfs.readFileText('/work/a.txt')).toBe('alpha\nBETA\ngamma\n');
     expect(await vfs.readFileText('/work/new/c.txt')).toBe('created\n');
     expect(await vfs.exists('/work/b.txt')).toBe(false);
-    expect(await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-nope\n+x\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: hunk @@ -1 +1 @@ does not match the current content of a.txt"}"`);
-    expect(await patch('--- a/dup.txt\n+++ b/dup.txt\n@@ -9,2 +9,2 @@\n x\n-y\n+z\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: hunk @@ -9,2 +9,2 @@ matches 2 positions in dup.txt — ambiguous"}"`);
-    expect(await patch('--- a/gone.txt\n+++ b/gone.txt\n@@ -1 +1 @@\n-a\n+b\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: gone.txt does not exist in the workspace"}"`);
-    expect(await patch('--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1 @@\n+a\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: cannot create a.txt — it already exists"}"`);
-    expect(await patch('not a diff')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: no file diffs found — expected a standard unified diff"}"`);
-    expect(await patch('--- a/a.txt\nnope')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: malformed patch — \\"--- a/a.txt\\" is not followed by a +++ line"}"`);
-    expect(await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n alpha\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: hunk @@ -1,2 +1,2 @@ does not match the current content of a.txt"}"`);
-    expect(await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n?x\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: malformed patch — unexpected line \\"?x\\" inside hunk @@ -1 +1 @@"}"`);
-    expect(await patch('--- a/a.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-alpha\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: deletion leaves unmentioned content in a.txt"}"`);
-    expect(await patch('--- /dev/null\n+++ b/n.txt\n@@ -1 +1 @@\n-a\n+b\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"apply_patch: hunk @@ -1 +1 @@ deletes/keeps lines in new file n.txt"}"`);
-    expect(await patch('--- a/a.txt/x\n+++ b/a.txt/x\n@@ -1 +1 @@\n-a\n+b\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"Not a directory: /work/a.txt"}"`);
-    expect(await patch('--- a/new\n+++ b/new\n@@ -1 +1 @@\n-a\n+b\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"Not a file: /work/new"}"`);
-    expect(await patch('--- a/../x\n+++ b/../x\n@@ -1 +1 @@\n-a\n+b\n')).toMatchInlineSnapshot(`"{"name":"Error","message":"File path escapes project root"}"`);
-    expect(await patch('GIT binary patch\n')).toMatchInlineSnapshot(`"{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.binary"}"`);
+    expect(await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-nope\n+x\n')).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: hunk @@ -1 +1 @@ does not match the current content of a.txt"}"`,
+    );
+    expect(
+      await patch('--- a/dup.txt\n+++ b/dup.txt\n@@ -9,2 +9,2 @@\n x\n-y\n+z\n'),
+    ).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: hunk @@ -9,2 +9,2 @@ matches 2 positions in dup.txt — ambiguous"}"`,
+    );
+    expect(
+      await patch('--- a/gone.txt\n+++ b/gone.txt\n@@ -1 +1 @@\n-a\n+b\n'),
+    ).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: gone.txt does not exist in the workspace"}"`,
+    );
+    expect(await patch('--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1 @@\n+a\n')).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: cannot create a.txt — it already exists"}"`,
+    );
+    expect(await patch('not a diff')).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: no file diffs found — expected a standard unified diff"}"`,
+    );
+    expect(await patch('--- a/a.txt\nnope')).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: malformed patch — \\"--- a/a.txt\\" is not followed by a +++ line"}"`,
+    );
+    expect(
+      await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n alpha\n'),
+    ).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: hunk @@ -1,2 +1,2 @@ does not match the current content of a.txt"}"`,
+    );
+    expect(await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n?x\n')).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: malformed patch — unexpected line \\"?x\\" inside hunk @@ -1 +1 @@"}"`,
+    );
+    expect(
+      await patch('--- a/a.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-alpha\n'),
+    ).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: deletion leaves unmentioned content in a.txt"}"`,
+    );
+    expect(await patch('--- /dev/null\n+++ b/n.txt\n@@ -1 +1 @@\n-a\n+b\n')).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: hunk @@ -1 +1 @@ deletes/keeps lines in new file n.txt"}"`,
+    );
+    expect(
+      await patch('--- a/a.txt/x\n+++ b/a.txt/x\n@@ -1 +1 @@\n-a\n+b\n'),
+    ).toMatchInlineSnapshot(`"{"name":"Error","message":"Not a directory: /work/a.txt"}"`);
+    expect(await patch('--- a/new\n+++ b/new\n@@ -1 +1 @@\n-a\n+b\n')).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"Not a file: /work/new"}"`,
+    );
+    expect(await patch('--- a/../x\n+++ b/../x\n@@ -1 +1 @@\n-a\n+b\n')).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"File path escapes project root"}"`,
+    );
+    expect(await patch('GIT binary patch\n')).toMatchInlineSnapshot(
+      `"{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.binary"}"`,
+    );
   });
 
   it('apply_patch reports partial writes', async () => {
@@ -220,14 +287,17 @@ describe('project file tool text', () => {
         async beforeChange(path) {
           calls++;
           if (path === '/work/b.txt') await host.vfs.writeFile('/work/b.txt', 'edited\n');
-          if (path === '/work/c.txt') throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+          if (path === '/work/c.txt')
+            throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
         },
       },
     );
     const body =
       '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+A\n' +
       '--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-b\n+B\n';
-    expect(await host.run('apply_patch', { patch: body })).toMatchInlineSnapshot(`"Patch failed after 1 file changes: {"name":"Error","message":"Patch file changed since validation: b.txt"}"`);
+    expect(await host.run('apply_patch', { patch: body })).toMatchInlineSnapshot(
+      `"Patch failed after 1 file changes: {"name":"Error","message":"Patch file changed since validation: b.txt"}"`,
+    );
     expect(await host.vfs.readFileText('/work/b.txt')).toBe('edited\n');
     await host.vfs.writeFile('/work/a.txt', 'a\n');
     expect(
@@ -236,7 +306,9 @@ describe('project file tool text', () => {
           '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+A\n' +
           '--- a/c.txt\n+++ b/c.txt\n@@ -1 +1 @@\n-c\n+C\n',
       }),
-    ).toMatchInlineSnapshot(`"Patch failed after 1 file changes: {"name":"Error","message":"disk full","code":"ENOSPC"}"`);
+    ).toMatchInlineSnapshot(
+      `"Patch failed after 1 file changes: {"name":"Error","message":"disk full","code":"ENOSPC"}"`,
+    );
     expect(calls).toBe(4);
   });
 });
