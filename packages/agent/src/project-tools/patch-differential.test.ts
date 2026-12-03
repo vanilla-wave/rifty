@@ -216,6 +216,18 @@ function generate(rand: ReturnType<typeof random>): Input {
   } else if (kind === 'line-in-header-zone' && first.head.length === 0) {
     first.head = [`diff --git ${first.old} ${first.new}`];
   }
+  // Copy-looking prose before a single-path diff (preamble, between files): main read it as prose.
+  if (rand.chance(0.1)) {
+    const target = rand.pick(sections);
+    target.head = [
+      rand.pick([
+        'copy from the helper below into it:',
+        'copy to clipboard and also:',
+        `copy from ${target.name}`,
+      ]),
+      ...target.head,
+    ];
+  }
   // Gate classes combined: a second section carries a second gate.
   const last = sections.at(-1);
   if (last && rand.chance(0.15)) {
@@ -361,16 +373,21 @@ function plainPaths(patch: string): string {
   });
 }
 
+/** Main wrote the new path and deleted the old one only for these. */
+const renameShaped = (pair: { old: string | null; new: string | null }) =>
+  pair.old !== null && pair.new !== null && canonical(pair.old) !== canonical(pair.new);
+
 /**
  * The gates in priority order (ADR-0582 §3): while parsing, at each file header in patch order, a
- * copy line before it, then a path already seen; then while planning, in file order, a rename onto
+ * copy line before a rename-shaped diff, then a path already seen; then while planning, in file order, a rename onto
  * an existing file. Undefined when no gate fires.
  */
 function gateResult(input: Input): Outcome | undefined {
   const seen = new Set<string>();
   const found = pairs(input.patch);
   for (const pair of found) {
-    if (pair.copy) return { text: 'NotImplementedError: Not implemented: agent.apply_patch.copy' };
+    if (pair.copy && renameShaped(pair))
+      return { text: 'NotImplementedError: Not implemented: agent.apply_patch.copy' };
     for (const key of new Set([canonical(pair.old), canonical(pair.new)])) {
       if (key === null) continue;
       if (seen.has(key)) return { text: `Error: apply_patch: ${key} appears twice in the patch` };
@@ -402,7 +419,7 @@ const CLASSES: readonly {
   {
     name: 'copy',
     // main read a copy as a rename and deleted the source.
-    member: (input) => pairs(input.patch).some((pair) => pair.copy),
+    member: (input) => pairs(input.patch).some((pair) => pair.copy && renameShaped(pair)),
     expect: (head, input) => exactOrMainRejection(head, input, gateResult(input)),
   },
   {

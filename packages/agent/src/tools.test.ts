@@ -343,6 +343,14 @@ describe('project file tool text', () => {
     expect(await broken('/etc/x.txt')).toBe(counts);
   });
 
+  it('apply_patch keys two spellings of an unresolvable path as written, as main did', async () => {
+    const { run } = await project({ '/work/a.txt': 'a\n' });
+    const diff = (path: string) => `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n+A\n`;
+    expect(await run('apply_patch', { patch: diff('../x.txt') + diff('./../x.txt') })).toBe(
+      '{"name":"Error","message":"File path escapes project root"}',
+    );
+  });
+
   it('apply_patch reports partial writes', async () => {
     let calls = 0;
     const host = await project(

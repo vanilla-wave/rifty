@@ -85,4 +85,44 @@ describe('patch gates', () => {
       code: 'patch-path-repeated',
     });
   });
+
+  // Review round 6 (B1): a copy line before a diff of one path is prose, as on main.
+  it('a copy-looking line before a single-path diff is prose', () => {
+    const read2 = (path: string) => ({ 'x.txt': 'a\nb\n', 'y.txt': 'p\n' })[path] ?? null;
+    expect(
+      planUnifiedPatch(
+        'copy from the helper below into x:\n--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n',
+        read2,
+      ),
+    ).toEqual([{ path: 'x.txt', action: 'write', content: 'A\nb\n' }]);
+    expect(
+      planUnifiedPatch(
+        '--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\ncopy to clipboard and also:\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n',
+        read2,
+      ),
+    ).toEqual([
+      { path: 'x.txt', action: 'write', content: 'A\nb\n' },
+      { path: 'y.txt', action: 'write', content: 'P\n' },
+    ]);
+  });
+
+  it('a copy line belongs to the next file diff only', () => {
+    expect(
+      planUnifiedPatch(
+        `copy from x.txt\n--- a/x.txt\n+++ b/x.txt\n${body}--- a/y.txt\n+++ b/n.txt\n@@ -1 +1 @@\n-p\n+P\n`,
+        read,
+      ),
+    ).toEqual([
+      { path: 'x.txt', action: 'write', content: 'A\nb\n' },
+      { path: 'n.txt', action: 'write', content: 'P\n' },
+      { path: 'y.txt', action: 'delete' },
+    ]);
+  });
+
+  it("main's missing +++ error comes before the copy gate", () => {
+    expect(rejection('copy from x.txt\n--- a/x.txt\nnope\n')).toMatchObject({
+      code: 'patch-malformed',
+      message: 'malformed patch — "--- a/x.txt" is not followed by a +++ line',
+    });
+  });
 });
