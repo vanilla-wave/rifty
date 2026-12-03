@@ -31,7 +31,8 @@
  *   only a `packages/agent` dependency): value plain or quoted without escapes, non-empty, on the
  *   key's line. Escape, tag, anchor, alias, block scalar, explicit key, value off the key line,
  *   continuation, mapping as value → red "non-canonical: regenerate the lock".
- * - exemptions pin path + sha256 of the bytes (= corpus `inputsSha256`), not a git blob id.
+ * - no exemptions (2026-12-03, ADR-0583): recorded evidence with a foreign address is redacted to a
+ *   `.test` placeholder, a seed is rewritten to the npmjs origin; nothing passes by path.
  * Declared limits (not read): yarn berry `patch:` nested descriptors; `gitlab:` / `bitbucket:` /
  * `gist:` red as unreadable while `github:` passes; pnpm git `repo: file:///…` passes (no host);
  * bun.lock(b), deno.lock; `.yarnrc.yml` / `.npmrc` registry settings; `.jsonl`, `.zip`/`.tar`;
@@ -43,7 +44,6 @@
  * Bytes are read from the working tree at index paths: see trap `lockfile-mirror-host`.
  */
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,98 +89,6 @@ const NON_NETWORK = new Set([
 ]);
 const NON_NETWORK_NOTE =
   '(neither a URL nor a declared non-network form: file:, link:, workspace:, github:, rifty:, relative path)';
-
-/**
- * Declared exemptions: frozen bytes that already carry mirror addresses and must not be
- * rewritten here. A row covers one file at one sha256 of its bytes; a changed, moved or deleted
- * file fails its row (the list cannot rot or cover new bytes).
- * - Bench corpus seeds: sha256 = the case's `inputsSha256` in `tools/agent-bench/corpus/*-v1.json`
- *   (eval-v18 bytes). Kill: next corpus version or a user decision to rewrite —
- *   `docs/backlog/distribution/agent-bench-corpus-mirror-lockfiles.md`.
- * - Evidence archives: recorded runs, never rewritten. Kill: the archive's deletion.
- * @type {{ path: string, sha256: string }[]}
- */
-export const EXEMPT = [
-  // Bench corpus seeds, core-v1.
-  {
-    path: 'tools/agent-bench/corpus/cases/ms-negative/project.json',
-    sha256: '8e6c3e45f53934852c5491d5c9235b74703fa2631bae6bcfc466bc3c13eeb662',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/ms-weeks/project.json',
-    sha256: '511d5cffcc9d46f1878ba6e3c6ea1c762eb5e62a975a6ea7e3fc38e29530ee8c',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/stringify-boxed/project.json',
-    sha256: '56435b258fa513f1b7a286e39bf859d10086c392ca63fdc96b1c2d96002c9c4f',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/queue-clear/project.json',
-    sha256: '12926c572f5533e146262093a307c39205a0353f885e0103fe38a31ec26cb6be',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/csv-workflow-v5/project.json',
-    sha256: '47d757f705e07a8ff71b955e01a1b515fdb3186aba247d1dc417d84149166ba7',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/markdown-notes-v4/project.json',
-    sha256: 'c0e1cfcbc93efcd9859f716af641b5eaba8929bbb2fbb31341c4cb40c8fdd893',
-  },
-  // Bench corpus seeds, boundary-v1.
-  {
-    path: 'tools/agent-bench/corpus/cases/linked-import-1/project.json',
-    sha256: 'ec57cb2619e6b821e0778a336a347fdd8a8e0c68a21afbcde28077fc7fc51927',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/linked-import-2/project.json',
-    sha256: 'ec57cb2619e6b821e0778a336a347fdd8a8e0c68a21afbcde28077fc7fc51927',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/async-search-1/project.json',
-    sha256: '9e3bc090bb67911cc91c6c55f1b712f3181610ce23723a10ad7267b2edab4a3e',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/async-search-2/project.json',
-    sha256: '9e3bc090bb67911cc91c6c55f1b712f3181610ce23723a10ad7267b2edab4a3e',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/compiler-dependency-1/project.json',
-    sha256: '0ce74bdf9dd4c11176f85cac0df3373318e1cc7f4eb2c4a3aebdc276cfb4235f',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/compiler-dependency-2/project.json',
-    sha256: '2ee34b3d9b9f1879b6fdaf8abc75c42bc40193cb7d23d41f8c9d3c4c8ebe42e6',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/indexed-data-1/project.json',
-    sha256: '944701a6ac9a51b857f5919d713defb7cc39dd163ee95ba612fe46a4e1e61447',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/indexed-data-2/project.json',
-    sha256: 'e2e45d0c18730721ae08cf7533572e7719ed3222a8a04a52a24c5934f2170257',
-  },
-  // Evidence archives.
-  {
-    path: 'docs/backlog/distribution/reference/agent-bench-baseline-native.json.gz',
-    sha256: '0b122fe916dfc7d24167ae3cfc1f355d24272b68da5b3d59fdab90f2fb3c4677',
-  },
-  {
-    path: 'docs/backlog/distribution/reference/agent-eval-csv-export-controls-data.json.gz',
-    sha256: 'a55d74e69cf33016fd3c1da98c0926f7c1fe3d345e72fa6b43f496d781976636',
-  },
-  {
-    path: 'tools/agent-bench/reports/summaries/2026-09-13-gpt-5.6-sol/source-artifacts.json.gz',
-    sha256: '501a2feccc1440c287abcb2de37362a396df41498f42ce7ccc35b7ab15bb8e8b',
-  },
-  {
-    path: 'tools/agent-bench/reports/summaries/2026-09-27-gpt-6-luna-baseline/source-artifacts.json.gz',
-    sha256: '8e82df4ea1f13d20b4c2316c4c2bf4928ba9d7d4efc4085a2aced84ea7698ebe',
-  },
-  {
-    path: 'tools/agent-bench/reports/summaries/2026-09-28-gpt-6-luna-rerun/source-artifacts.json.gz',
-    sha256: '6fab272bd4ba98758f6ff41e27acd997485f8d81cdd9c1c84fd59228fb9fcd8a',
-  },
-];
 
 const basename = (/** @type {string} */ p) => p.slice(p.lastIndexOf('/') + 1);
 const stripBom = (/** @type {string} */ t) => (t.charCodeAt(0) === 0xfeff ? t.slice(1) : t);
@@ -439,16 +347,12 @@ function refusal(kind, label, count) {
 /**
  * @param {string} root
  * @param {string[]} paths repo-relative
- * @param {{ path: string, sha256: string }[]} [exempt]
- * @returns {{ violations: string[], carriers: number, exempted: number }}
+ * @returns {{ violations: string[], carriers: number }}
  */
-export function checkLockfileRegistry(root, paths, exempt = EXEMPT) {
+export function checkLockfileRegistry(root, paths) {
   /** @type {string[]} */
   const violations = [];
-  const rows = new Map(exempt.map((row) => [row.path, row]));
-  const present = new Set();
   let carriers = 0;
-  let exempted = 0;
   const message = (/** @type {unknown} */ error) =>
     error instanceof Error ? error.message : String(error);
   for (const path of paths) {
@@ -457,19 +361,7 @@ export function checkLockfileRegistry(root, paths, exempt = EXEMPT) {
       continue;
     const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
     if (!stat?.isFile()) continue; // deleted in the working tree, a directory or a symlink
-    present.add(path);
     const bytes = readFileSync(join(root, path));
-    const row = rows.get(path);
-    if (row) {
-      const sha256 = createHash('sha256').update(bytes).digest('hex');
-      if (sha256 === row.sha256) {
-        exempted += 1;
-        continue;
-      }
-      violations.push(
-        `${path}: exemption pinned sha256 ${row.sha256.slice(0, 12)}…, file is ${sha256.slice(0, 12)}… — changed bytes are not exempt; drop the row`,
-      );
-    }
     let found;
     try {
       found = lockCarriers(path, bytes);
@@ -506,10 +398,7 @@ export function checkLockfileRegistry(root, paths, exempt = EXEMPT) {
         violations.push(`${lock.carrier}: ${refusal(kind, label, count)}`);
     }
   }
-  for (const row of exempt)
-    if (!present.has(row.path))
-      violations.push(`${row.path}: exemption row for a missing file — drop the row`);
-  return { violations, carriers, exempted };
+  return { violations, carriers };
 }
 
 /** Tracked paths (staged included): the same answer locally and in CI. */
@@ -525,8 +414,8 @@ export function repoPaths(root = process.cwd()) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = process.cwd();
-  const { violations, carriers, exempted } = checkLockfileRegistry(root, repoPaths(root));
-  const summary = `${carriers} lock carrier(s) scanned; ${exempted}/${EXEMPT.length} declared exemption(s) (tools/checks/lockfile-registry.mjs EXEMPT)`;
+  const { violations, carriers } = checkLockfileRegistry(root, repoPaths(root));
+  const summary = `${carriers} lock carrier(s) scanned`;
   if (violations.length) {
     console.error(`✗ lockfile-registry: ${violations.length} violation(s); ${summary}`);
     for (const v of violations) console.error(`  ${v}`);

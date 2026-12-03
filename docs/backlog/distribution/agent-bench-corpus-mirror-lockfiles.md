@@ -3,9 +3,9 @@ area: distribution
 status: draft
 title: Frozen bench corpus seeds and evidence archives pin locks on an internal mirror
 created: 2026-11-25
-why: 19 frozen files embed package-locks whose `resolved` sits on an internal npm mirror — host leaked, replay outside that network unverified; the lockfile guard exempts them by sha256 until the user decides.
+why: 19 frozen files embed package-locks whose `resolved` sits on an internal npm mirror — host leaked, replay outside that network unverified. Answered 2026-12-03 (fix now); done in the PR of branch t3/bench-corpus-public-registry, delete after its review.
 sources: [PR #465, tools/checks/lockfile-registry.mjs]
-code: [tools/checks/lockfile-registry.mjs, tools/agent-bench/corpus/core-v1.json, tools/agent-bench/corpus/boundary-v1.json]
+code: [tools/checks/lockfile-registry.mjs, tools/checks/internal-hosts.mjs, tools/agent-bench/src/lanes/local-reference.ts, tools/agent-bench/corpus/core-v1.json, tools/agent-bench/corpus/boundary-v1.json]
 ---
 
 ## Context
@@ -72,3 +72,30 @@ Whoever rewrites must measure, not assume:
   lanes' install source changes either way. Probe the native `npm install`
   with both lock forms, with and without a mirror `.npmrc`, before landing.
 - Drop the matching `EXEMPT` rows in the same change (the guard refuses a stale row).
+
+## Answer — 2026-12-03
+
+The user, relayed by manager thread 68fb44e2 (T3) on 2026-12-03: fix it now. This overturns the
+2026-11-29 reading above («wait for the next corpus version»); the scope is every place above,
+seeds, archives, report archives and prose. The manager's defaults (reversible): seeds rewritten,
+recorded archives redacted (not rewritten to the public registry), prose reworded, guard without
+exemptions, the wider class (host in any committed byte) checked.
+
+Done (PR of branch `t3/bench-corpus-public-registry`, decision ADR-0583):
+
+- Seeds: canonical npmjs `resolved` (the mirror's URLs also carried an encoded scope and a
+  mirror-only query: not a host swap but the URL npm writes against npmjs), integrity untouched;
+  new hashes in both manifests, their `purpose` says why. Measured: 1060/1060 distinct tarballs
+  200 from npmjs with matching integrity; `npm ci --cache <empty> --registry=…npmjs…` green for
+  all 14, every fetch on npmjs.
+- Open fork closed, measured (csv-workflow-v5, `--userconfig` with a mirror registry vs npmjs):
+  mirror-pinned seed → tarballs from the mirror under both configs (`replace-registry-host=npmjs`
+  does not touch a non-npmjs host); npmjs seed → npmjs under npmjs config, the mirror under the
+  mirror config, lock unchanged; a package added under the mirror config gets the mirror in
+  `resolved` — the source of the recorded hosts. Native lanes now set `npm_config_registry`
+  (`nativeLaneEnv`): npmjs seed + mirror config → npmjs fetches, added package on npmjs.
+- 8 archives redacted to `redacted-mirror.test` (table in ADR-0583, manifests keep
+  `redactedFrom`); 2 prose lines reworded; `EXEMPT` removed; `check:internal-hosts` added.
+- Consequence: reports before 2026-12-03 cite the previous `lockSha256` and are no `compare`
+  baseline for later runs.
+

@@ -18,6 +18,16 @@ import { runCodex } from './native-codex.ts';
 import { nativeExtension } from './native-extension.ts';
 import type { Input, Observation, Prepared } from './types.ts';
 
+/**
+ * Native lane env. Package-manager launchers can inject checkout modules into every child Node
+ * process (NODE_PATH). The registry is the origin the corpus locks pin (ADR-0583): the workspace
+ * sits outside the checkout, so its `.npmrc` does not apply, and a developer's mirror `~/.npmrc`
+ * would serve the lane's and the agent's installs and write its host into recorded locks.
+ */
+export function nativeLaneEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return { ...env, NODE_PATH: undefined, npm_config_registry: 'https://registry.npmjs.org/' };
+}
+
 export async function prepareLocal(
   input: Input,
   participant: 'pi' | 'codex' = 'pi',
@@ -27,8 +37,7 @@ export async function prepareLocal(
     throw new Error('native-codex requires explicit config.codex');
   const secrets = secretValues(endpoint, key);
   const workspace = await mkdtemp(join(tmpdir(), 'rifty-agent-bench-native-'));
-  // Package-manager launchers can inject checkout modules into every child Node process.
-  const nativeEnv = { ...process.env, NODE_PATH: undefined };
+  const nativeEnv = nativeLaneEnv();
   const home = join(dir, 'pi-home');
   await mkdir(home, { recursive: true });
   await writeTree(workspace, task.files);

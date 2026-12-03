@@ -1,11 +1,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { EXEMPT, checkLockfileRegistry, repoPaths } from './lockfile-registry.mjs';
+import { checkLockfileRegistry, repoPaths } from './lockfile-registry.mjs';
 
 const FOREIGN = 'https://registry.example.invalid';
 const NPM = 'https://registry.npmjs.org';
@@ -76,9 +75,6 @@ const snapshot = (origin: string) =>
     }),
   );
 
-const corpusSeed = (origin: string) =>
-  JSON.stringify({ 'package.json': '{"name":"seed"}', 'package-lock.json': packageLock(origin) });
-
 let root: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'lockfile-registry-'));
@@ -93,13 +89,8 @@ function put(path: string, bytes: string | Buffer) {
   return path;
 }
 
-const sha256 = (path: string) =>
-  createHash('sha256')
-    .update(readFileSync(join(root, path)))
-    .digest('hex');
-
-function check(paths: string[], exempt: { path: string; sha256: string }[] = []) {
-  return checkLockfileRegistry(root, paths, exempt);
+function check(paths: string[]) {
+  return checkLockfileRegistry(root, paths);
 }
 
 describe('committed lockfiles pin only registry.npmjs.org', () => {
@@ -112,7 +103,7 @@ describe('committed lockfiles pin only registry.npmjs.org', () => {
       put('apps/playground/public/snapshots/x-node-modules.json.gz', snapshot(NPM)),
       put('tsconfig.json', '{ // jsonc\n "compilerOptions": {} }'),
     ];
-    expect(check(paths)).toEqual({ violations: [], carriers: 5, exempted: 0 });
+    expect(check(paths)).toEqual({ violations: [], carriers: 5 });
   });
 
   it.each([
@@ -569,72 +560,18 @@ describe('robustness', () => {
     expect(check(['gone/package-lock.json'])).toEqual({
       violations: [],
       carriers: 0,
-      exempted: 0,
     });
-  });
-});
-
-describe('declared exemptions cover exact bytes only', () => {
-  const CASES = 'tools/agent-bench/corpus/cases';
-
-  it('an exempt frozen seed passes and is counted; a new 15th case is refused', () => {
-    const frozen = put(`${CASES}/frozen/project.json`, corpusSeed(FOREIGN));
-    const added = put(`${CASES}/added/project.json`, corpusSeed(FOREIGN));
-    const result = check([frozen, added], [{ path: frozen, sha256: sha256(frozen) }]);
-    expect(result.exempted).toBe(1);
-    expect(result.violations).toEqual([onHost(`${added}#/package-lock.json`, 2)]);
-  });
-
-  it('a changed exempt seed fails its row even when its new lock is clean', () => {
-    const path = put(`${CASES}/frozen/project.json`, corpusSeed(FOREIGN));
-    const row = { path, sha256: sha256(path) };
-    put(path, corpusSeed(NPM));
-    const { violations, exempted } = check([path], [row]);
-    expect(exempted).toBe(0);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toMatch(/exemption pinned sha256 .* changed bytes are not exempt/u);
-  });
-
-  it('a changed exempt seed that is still foreign reports both the row and the lock', () => {
-    const path = put(`${CASES}/frozen/project.json`, corpusSeed(FOREIGN));
-    const row = { path, sha256: sha256(path) };
-    put(path, corpusSeed(`${FOREIGN}/x`));
-    expect(check([path], [row]).violations).toHaveLength(2);
-  });
-
-  it('a row for a deleted file is refused (the list cannot rot)', () => {
-    expect(check([], [{ path: `${CASES}/gone/project.json`, sha256: '0'.repeat(64) }])).toEqual({
-      violations: [`${CASES}/gone/project.json: exemption row for a missing file — drop the row`],
-      carriers: 0,
-      exempted: 0,
-    });
-  });
-
-  it('every corpus seed row pins the frozen inputsSha256 of its manifest case', () => {
-    const manifests = ['core-v1', 'boundary-v1'].flatMap(
-      (name) =>
-        (
-          JSON.parse(readFileSync(`tools/agent-bench/corpus/${name}.json`, 'utf8')) as {
-            cases: { id: string; inputsSha256: string }[];
-          }
-        ).cases,
-    );
-    const pinned = new Map(manifests.map((c) => [`${CASES}/${c.id}/project.json`, c.inputsSha256]));
-    const seeds = EXEMPT.filter((row) => row.path.startsWith(`${CASES}/`));
-    expect(seeds).toHaveLength(14);
-    for (const row of seeds) expect(row.sha256, row.path).toBe(pinned.get(row.path));
   });
 });
 
 describe('the repository tree', () => {
-  it('passes with all 19 declared exemptions matching (14 corpus seeds, 5 evidence archives)', () => {
-    const { violations, exempted } = checkLockfileRegistry(process.cwd(), repoPaths());
+  it('passes with no exemption: corpus seeds on npmjs, recorded evidence redacted (ADR-0583)', () => {
+    const { violations, carriers } = checkLockfileRegistry(process.cwd(), repoPaths());
     expect(violations).toEqual([]);
-    expect(EXEMPT).toHaveLength(19);
-    expect(exempted).toBe(19);
+    expect(carriers).toBeGreaterThan(0);
   });
 
-  it('the CLI names the exemption count on green and carrier, count, host on red', () => {
+  it('the CLI names the carrier count on green and carrier, count, host on red', () => {
     const run = (cwd: string) =>
       spawnSync(process.execPath, [join(process.cwd(), 'tools/checks/lockfile-registry.mjs')], {
         cwd,
@@ -642,7 +579,7 @@ describe('the repository tree', () => {
       });
     const green = run(process.cwd());
     expect(green.status).toBe(0);
-    expect(green.stdout).toMatch(/19\/19 declared exemption\(s\)/u);
+    expect(green.stdout).toMatch(/\d+ lock carrier\(s\) scanned/u);
 
     // Tracked only (staged counts): an untracked lock is ignored, the same answer as CI.
     execFileSync('git', ['init', '-q'], { cwd: root });
@@ -652,6 +589,6 @@ describe('the repository tree', () => {
     const red = run(root);
     expect(red.status).toBe(1);
     expect(red.stderr).toContain(onHost('docs/backlog/x/reference/probe/package-lock.json', 2));
-    expect(red.stderr).toMatch(/0\/19 declared exemption\(s\)/u);
+    expect(red.stderr).toMatch(/1 violation\(s\); 1 lock carrier\(s\) scanned/u);
   });
 });

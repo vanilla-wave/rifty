@@ -1,0 +1,1 @@
+- `check:internal-hosts` (pr:check + CI `lint-and-typecheck`, docs-only diffs too): no tracked byte — `.gz`/`.tgz` decompressed — names a denied internal DNS label; labels listed as length + sha256, failures print path, line and digest prefix only (ADR-0583). `check:lockfile-registry` has no exemption list any more: the 19 rows are gone with the bytes they covered.
