@@ -23,6 +23,16 @@ four libraries, Node 24.16.0 (2026-12-01):
 - xlsx alone: 2 workers over 80 runs in each series here (the second from run 9, 71 and 54 on PR #517's `dab5881b3`, 17 on `d99679ad6`); 4 workers over 130 runs, RSS up to 328 MiB, in the review. Whether
   it has a plateau below the line is open.
 
+- 2026-12-03 (PR #524): part of the retirements above were not what stays. isolated-vm frees a disposed isolate on the pool
+  thread that last held it, after `dispose()` returns; the judgement read in between ~85–100 MiB high (the run's heap and
+  template copy). Logged in the worker on CI (linux-x64, run 47153596907, the retire frame and RSS at the judgement, one sandbox,
+  40 docx + exceljs runs): retired at own 277, 268, 288 MiB on its 3rd, 2nd and 23rd run, each ~95 above the run before; between
+  them own RSS sat at 164–192, a plateau of 190–192 from run ~10 to ~25; one retirement measured: own 271 at the judgement,
+  205 5.8 ms later. Linux-arm64 (docker, two busy threads a core): freed 1–26 ms late in 27 of 140 disposals; plateau ~190–195 over 40 runs.
+  Now a read over the line is re-read for up to 100 ms. Not re-measured with it: xlsx alone over 80–130 runs (the review's
+  «RSS up to 328» is own 244, under the line: those retirements may be this one), 8 at once (four isolates of a worker
+  live: own RSS there is not a plateau of one).
+
 Not measured: where what stays lives (allocator retention or live memory), and whether it returns; other artifacts; macOS.
 
 ## Question

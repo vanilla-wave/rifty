@@ -6,6 +6,8 @@
  */
 import { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
 import {
   packTemplate,
   snapshotFs,
@@ -129,6 +131,13 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
 
   it('a worker that ran over a template is not retired for holding it', LONG, async () => {
     const id = await identity();
+    // The CPU oversubscribed (2 busy threads a core), as on a loaded CI runner: isolated-vm frees a
+    // disposed isolate (its template copy) on the pool thread that last held it, after `dispose()`
+    // returns — late when that thread is not scheduled. Threads, not processes: none is a spawn.
+    const hogs = Array.from(
+      { length: 2 * availableParallelism() },
+      () => new Worker('for (;;);', { eval: true }),
+    );
     const watch = watchWorkers();
     try {
       const sb = await createSandbox({ template: id });
@@ -141,6 +150,7 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
       for (const w of watch.workers) expect(w.child.exitCode).toBeNull();
     } finally {
       watch.restore();
+      await Promise.all(hogs.map((h) => h.terminate()));
     }
   });
 

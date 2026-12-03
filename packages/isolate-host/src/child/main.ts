@@ -102,9 +102,30 @@ const ownRss = (): number => process.memoryUsage.rss() - heldBytes;
 let idleCeilingBytes = Number.POSITIVE_INFINITY;
 /** What finished calls left, sampled while idle: never a request still arriving, never over their ceiling. */
 let leftBytes = 0;
+/**
+ * How long an own RSS over 256 MiB is re-read before it retires the worker. `dispose()` returns before
+ * isolated-vm frees the isolate when its pool thread still holds it (freed there, after): a read in
+ * between counts the run's heap and template copy (~85–100 MiB over four libraries; freed 1–26 ms late
+ * at two busy threads a core, linux-arm64; 5.8 ms on CI, linux-x64). A real crossing costs this once, before the worker retires.
+ */
+const RELEASE_WAIT_MS = 100;
+const pause = new Int32Array(new SharedArrayBuffer(4));
+/**
+ * Own RSS once disposed isolates are freed: over the line, re-read until under it or the wait is
+ * out. This thread blocks, so no request is read and no isolate made meanwhile; only the free lowers it.
+ */
+const settledOwnRss = (): number => {
+  let rss = ownRss();
+  const end = performance.now() + RELEASE_WAIT_MS;
+  while (rss > RECYCLE_RSS_BYTES && !retiring && performance.now() < end) {
+    Atomics.wait(pause, 0, 0, 1);
+    rss = ownRss();
+  }
+  return rss;
+};
 /** One RSS read (templates left out): what finished calls left, and the retirement above 256 MiB (B > 256 MiB ⇒ retired). */
 const sampleLeft = (): void => {
-  const rss = ownRss();
+  const rss = settledOwnRss();
   leftBytes = Math.min(rss - pendingBytes(), idleCeilingBytes);
   if (rss > RECYCLE_RSS_BYTES) retire();
 };
@@ -271,7 +292,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         isolate.dispose();
       }
       const idle = [...live.values()].every((c) => c === state || c.reported);
-      if (state.unwound && idle && ownRss() > RECYCLE_RSS_BYTES) retire();
+      if (state.unwound && idle && settledOwnRss() > RECYCLE_RSS_BYTES) retire();
       if (state.unwound) {
         // Already stopped: the terminal frame and `gone` in one write, so the consumer reads
         // the slot free with the result (a separate `gone` chunk made it spawn a worker).
