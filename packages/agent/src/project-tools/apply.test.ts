@@ -117,3 +117,36 @@ describe('applyPatch', () => {
     expect(await vfs.readFileText('/work/a.txt')).toBe('a\n');
   });
 });
+
+// Class C (review round 3): one canonical path per file, however a diff spells it — generated
+// from one path, every pair of spellings.
+describe('applyPatch keys every spelling of a file to one path', () => {
+  const spellings = [
+    ...['src/x.ts', 'src/./x.ts', 'src//x.ts', 'd/../src/x.ts', 'src/x.ts/'].flatMap((path) => [
+      path,
+      `./${path}`,
+      `a/${path}`,
+    ]),
+    '/work/src/x.ts',
+  ];
+  const body = (from: string, to: string) => `@@ -1 +1 @@\n-${from}\n+${to}\n`;
+  const pairs = spellings.flatMap((one) =>
+    spellings.filter((two) => two !== one).map((two) => [one, two] as const),
+  );
+
+  it.each(pairs)('%s and %s in two diffs: rejected, nothing written', async (one, two) => {
+    const { project, vfs } = await memoryProject({ '/work/src/x.ts': 'x\n' });
+    const patch = `--- ${one}\n+++ ${one}\n${body('x', 'y')}--- ${two}\n+++ ${two}\n${body('y', 'z')}`;
+    await expect(applyPatch(project, patch)).rejects.toMatchObject({ code: 'patch-path-repeated' });
+    expect(await vfs.readFileText('/work/src/x.ts')).toBe('x\n');
+  });
+
+  it.each(pairs)('--- %s / +++ %s: one edit of src/x.ts', async (one, two) => {
+    const { project, vfs } = await memoryProject({ '/work/src/x.ts': 'x\n' });
+    expect(await applyPatch(project, `--- ${one}\n+++ ${two}\n${body('x', 'y')}`)).toEqual({
+      ok: true,
+      changes: [{ path: 'src/x.ts', action: 'write', content: 'y\n' }],
+    });
+    expect(await vfs.readFileText('/work/src/x.ts')).toBe('y\n');
+  });
+});

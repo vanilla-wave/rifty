@@ -303,9 +303,7 @@ describe('project file tool text', () => {
     expect(
       await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n alpha\n'),
     ).toMatchInlineSnapshot(
-      // Changed on purpose (review round 2, S2): a hunk shorter than its counts is malformed; main
-      // padded it with the patch's final newline and reported a mismatch.
-      `"{"name":"Error","message":"apply_patch: malformed patch — hunk @@ -1,2 +1,2 @@ body does not match its declared counts"}"`,
+      `"{"name":"Error","message":"apply_patch: hunk @@ -1,2 +1,2 @@ does not match the current content of a.txt"}"`,
     );
     expect(await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n?x\n')).toMatchInlineSnapshot(
       `"{"name":"Error","message":"apply_patch: malformed patch — unexpected line \\"?x\\" inside hunk @@ -1 +1 @@"}"`,

@@ -1,0 +1,398 @@
+import { NotImplementedError } from '@riftydev/io';
+import { describe, expect, it } from 'vitest';
+import * as main from '../fixtures/main-apply-patch-004c01d4a.ts';
+import { ProjectToolError } from './files.ts';
+import { canonicalPatchPath, patchLineRoles, planUnifiedPatch } from './patch.ts';
+
+// Class A chokepoint (ADR-0582 §3, P2): generated patches — valid ones plus the distortions the
+// reviews used — through main's engine (frozen copy) and this one. Every input where the two
+// differ is claimed by the first P3 class whose tag the input carries; the class asserts this
+// engine's outcome. A difference without a claiming tag fails: a regression against main.
+const SEED = 522;
+const COUNT = 4000;
+
+function random(seed: number) {
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    chance: (p: number) => next() < p,
+    int: (min: number, max: number) => min + Math.floor(next() * (max - min + 1)),
+    pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T,
+  };
+}
+
+type Tag =
+  | 'counts-smaller'
+  | 'counts-larger'
+  | 'blank-context-stripped'
+  | 'no-final-newline'
+  | 'crlf'
+  | 'stale-numbers'
+  | 'garbage-numbers'
+  | 'preamble-prose'
+  | 'prose-after-hunk'
+  | 'edit-like-after-hunk'
+  | 'line-in-header-zone'
+  | 'diff-line-between-hunks'
+  | 'invalid-hunk-header'
+  | 'rename'
+  | 'path-spelling'
+  | 'repeated-path'
+  | 'swapped-hunks'
+  | 'misplaced-marker'
+  | 'mode-header'
+  | 'copy'
+  | 'empty-hunk';
+
+interface Input {
+  readonly patch: string;
+  /** The same patch without its inserted prose — what prose must not change. */
+  readonly clean: string;
+  readonly files: Record<string, string>;
+  readonly tags: ReadonlySet<Tag>;
+}
+
+const WORDS = ['a', 'b', 'c', 'x', 'y', '', 'if (x) {', '}', 'return 1;', '  z'];
+const PROSE = ['', 'text', '```', 'Index: f.ts', '=====', 'Now the second file:'];
+const EDIT_LIKE = ['- note', '---', '  indented', '+ plus'];
+
+function generate(rand: ReturnType<typeof random>): Input {
+  const tags = new Set<Tag>();
+  const files: Record<string, string> = {};
+  const names = ['f.ts', 'g.ts', 'h.ts'];
+  for (const name of names) {
+    const length = rand.int(4, 14);
+    files[name] = `${Array.from({ length }, () => rand.pick(WORDS)).join('\n')}\n`;
+  }
+  const sections: { name: string; old: string; new: string; head: string[]; hunks: string[][] }[] =
+    [];
+  for (const name of names.slice(0, rand.int(1, 2))) {
+    const lines = (files[name] ?? '').split('\n').slice(0, -1);
+    const hunks: string[][] = [];
+    let cursor = 0;
+    let delta = 0;
+    for (let count = rand.int(1, 3); count > 0 && cursor < lines.length; count--) {
+      const start = rand.int(cursor, Math.min(lines.length - 1, cursor + 4));
+      const before = rand.int(0, Math.min(3, start - cursor));
+      const changed = rand.int(0, Math.min(2, lines.length - start));
+      const after = rand.int(0, Math.min(3, lines.length - start - changed));
+      const added = rand.int(changed === 0 ? 1 : 0, 2);
+      const from = start - before;
+      const body = [
+        ...lines.slice(from, start).map((line) => ` ${line}`),
+        ...lines.slice(start, start + changed).map((line) => `-${line}`),
+        ...Array.from({ length: added }, (_, k) => `+new${k}`),
+        ...lines.slice(start + changed, start + changed + after).map((line) => ` ${line}`),
+      ];
+      const oldCount = before + changed + after;
+      const newCount = before + added + after;
+      const oldStart = oldCount === 0 ? from : from + 1;
+      const newStart = newCount === 0 ? from + delta : from + 1 + delta;
+      hunks.push([`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`, ...body]);
+      delta += added - changed;
+      cursor = start + changed + after + 1;
+    }
+    if (hunks.length) sections.push({ name, old: `a/${name}`, new: `b/${name}`, head: [], hunks });
+  }
+  if (sections.length === 0) return generate(rand);
+  const first = sections[0];
+  if (!first) throw new Error('unreachable');
+  const firstHunk = first.hunks[0] ?? [];
+  const counts = (hunk: string[], change: number) => {
+    hunk[0] = (hunk[0] ?? '').replace(
+      /-(\d+),(\d+) \+(\d+),(\d+)/,
+      (_, a, b, c, d) =>
+        `-${a},${Math.max(0, Number(b) + change)} +${c},${Math.max(0, Number(d) + change)}`,
+    );
+  };
+  // Neutral distortions, any combination: main's reading must hold.
+  if (rand.chance(0.1)) {
+    counts(rand.pick(first.hunks), 1);
+    tags.add('counts-larger');
+  }
+  if (rand.chance(0.15)) {
+    for (const hunk of first.hunks)
+      for (const [k, line] of hunk.entries()) if (line === ' ') hunk[k] = '';
+    tags.add('blank-context-stripped');
+  }
+  if (rand.chance(0.2))
+    first.head = [`diff --git ${first.old} ${first.new}`, 'index 1111111..2222222 100644'];
+  // At most one distortion that may change the outcome, so its class predicts it exactly.
+  const kind = rand.pick([
+    'none',
+    'none',
+    'none',
+    'stale-numbers',
+    'garbage-numbers',
+    'counts-smaller',
+    'swapped-hunks',
+    'rename',
+    'repeated-path',
+    'misplaced-marker',
+    'mode-header',
+    'copy',
+    'empty-hunk',
+    'prose-after-hunk',
+    'edit-like-after-hunk',
+    'line-in-header-zone',
+    'diff-line-between-hunks',
+    'invalid-hunk-header',
+    'path-spelling',
+  ] as const);
+  if (kind === 'stale-numbers' || kind === 'garbage-numbers') {
+    const shift = rand.pick([-3, -1, 2, 7, 40]);
+    for (const hunk of first.hunks)
+      hunk[0] = (hunk[0] ?? '').replace(/-(\d+)(,\d+)? \+(\d+)/, (_, a, b, c) => {
+        const garbage = rand.int(1, 30);
+        const old = kind === 'stale-numbers' ? Math.max(1, Number(a) + shift) : garbage;
+        const fresh = kind === 'stale-numbers' ? Math.max(1, Number(c) + shift) : garbage;
+        return `-${old}${b ?? ''} +${fresh}`;
+      });
+    tags.add(kind);
+  } else if (kind === 'counts-smaller') {
+    counts(rand.pick(first.hunks), -1);
+    tags.add(kind);
+  } else if (kind === 'swapped-hunks' && first.hunks.length > 1) {
+    first.hunks.reverse();
+    tags.add(kind);
+  } else if (kind === 'rename') {
+    first.new = `b/${rand.pick(['n.ts', 'g.ts'])}`;
+    first.head = [];
+    tags.add(kind);
+  } else if (kind === 'repeated-path') {
+    sections.push({
+      ...first,
+      old: `a/./${first.name}`,
+      new: `b/${first.name}`,
+      head: [],
+      hunks: [[...firstHunk]],
+    });
+    tags.add(kind);
+  } else if (kind === 'misplaced-marker') {
+    const hunk = rand.pick(first.hunks);
+    hunk.splice(rand.int(1, Math.max(1, hunk.length - 1)), 0, '\\ No newline at end of file');
+    tags.add(kind);
+  } else if (kind === 'mode-header') {
+    const mode = rand.pick([['old mode 100644', 'new mode 100755'], ['new file mode 100755']]);
+    first.head = [`diff --git ${first.old} ${first.new}`, ...mode];
+    tags.add(kind);
+  } else if (kind === 'copy') {
+    first.head = [`diff --git ${first.old} b/n.ts`, `copy from ${first.name}`, 'copy to n.ts'];
+    first.new = 'b/n.ts';
+    tags.add(kind);
+  } else if (kind === 'empty-hunk') {
+    first.hunks.push(['@@ -1,0 +1,0 @@']);
+    tags.add(kind);
+  } else if (kind === 'path-spelling') {
+    first.old = `${rand.pick(['./', 'a/./', 'd/../', '', 'a/'])}${first.name}`;
+    first.new = `${rand.pick(['b/', './', '', 'b/d/../'])}${first.name}${rand.pick(['', '/'])}`;
+    first.head = [];
+    tags.add(kind);
+  } else if (kind === 'line-in-header-zone' && first.head.length === 0) {
+    first.head = [`diff --git ${first.old} ${first.new}`];
+  }
+  // Text, then prose inserted into zones.
+  const lines: string[] = [];
+  const slots: { at: number; zone: 'header' | 'after-hunk' | 'between-hunks' }[] = [];
+  for (const section of sections) {
+    for (const line of section.head) {
+      lines.push(line);
+      slots.push({ at: lines.length, zone: 'header' });
+    }
+    lines.push(`--- ${section.old}`, `+++ ${section.new}`);
+    for (const [k, hunk] of section.hunks.entries()) {
+      lines.push(...hunk);
+      slots.push({
+        at: lines.length,
+        zone: k < section.hunks.length - 1 ? 'between-hunks' : 'after-hunk',
+      });
+    }
+  }
+  const inserts: { at: number; line: string }[] = [];
+  if (rand.chance(0.15)) {
+    inserts.push({ at: 0, line: rand.pick([...PROSE, ...EDIT_LIKE, 'Subject: fix']) });
+    tags.add('preamble-prose');
+  }
+  const zone = (zones: readonly string[]) => slots.filter((slot) => zones.includes(slot.zone));
+  const insert = (zones: readonly string[], line: string, tag: Tag) => {
+    const choices = zone(zones);
+    if (!choices.length) return;
+    inserts.push({ at: rand.pick(choices).at, line });
+    tags.add(tag);
+  };
+  if (kind === 'prose-after-hunk') insert(['after-hunk', 'between-hunks'], rand.pick(PROSE), kind);
+  if (kind === 'edit-like-after-hunk')
+    insert(['after-hunk', 'between-hunks'], rand.pick(EDIT_LIKE), kind);
+  if (kind === 'line-in-header-zone')
+    insert(['header'], rand.pick(['- note', 'bogus header', '']), kind);
+  if (kind === 'diff-line-between-hunks')
+    insert(['between-hunks'], 'diff --git a/f.ts b/f.ts', kind);
+  if (kind === 'invalid-hunk-header')
+    insert(['between-hunks', 'after-hunk'], '@@ invalid @@', kind);
+  const prose = new Set(
+    inserts.filter((insert) => !insert.line.startsWith('diff') && !insert.line.startsWith('@@')),
+  );
+  const withInserts = [...lines];
+  const cleanLines = [...lines];
+  for (const insert of [...inserts].sort((x, y) => y.at - x.at)) {
+    withInserts.splice(insert.at, 0, insert.line);
+    if (!prose.has(insert)) cleanLines.splice(insert.at, 0, insert.line);
+  }
+  const clean = cleanLines;
+  let patch = `${withInserts.join('\n')}\n`;
+  let cleanText = `${clean.join('\n')}\n`;
+  if (rand.chance(0.1)) {
+    patch = patch.replace(/\n+$/, '');
+    cleanText = cleanText.replace(/\n+$/, '');
+    tags.add('no-final-newline');
+  }
+  if (rand.chance(0.05)) {
+    patch = patch.replaceAll('\n', '\r\n');
+    cleanText = cleanText.replaceAll('\n', '\r\n');
+    tags.add('crlf');
+  }
+  return { patch, clean: cleanText, files, tags };
+}
+
+type Outcome = { changes: readonly unknown[] } | { rejected: string };
+
+function run(
+  plan: typeof planUnifiedPatch | typeof main.planUnifiedPatch,
+  input: Input,
+  patch = input.patch,
+): Outcome {
+  try {
+    const changes = plan(patch, (path) => input.files[canonicalPatchPath(path)] ?? null);
+    // Compare files, not spellings: main reports a path as the diff spells it.
+    return {
+      changes: changes.map((change) => ({ ...change, path: canonicalPatchPath(change.path) })),
+    };
+  } catch (error) {
+    if (error instanceof ProjectToolError) return { rejected: error.code };
+    if (error instanceof NotImplementedError) return { rejected: 'not-implemented' };
+    return { rejected: (error as Error).message };
+  }
+}
+
+const rejected = (outcome: Outcome) => 'rejected' in outcome;
+
+/** P3 classes, in claim order: the input tag that claims a difference and what this engine does. */
+const P3: readonly { tag: Tag; expect: (head: Outcome, input: Input) => void }[] = [
+  {
+    tag: 'path-spelling',
+    // Two spellings of one file on ---/+++: main renamed the file onto itself — wrote it, then
+    // deleted it. Now one canonical path: a plain edit.
+    expect: (head) => {
+      expect(rejected(head)).toBe(false);
+      if ('changes' in head)
+        expect((head.changes as { action: string }[]).map((change) => change.action)).not.toContain(
+          'delete',
+        );
+    },
+  },
+  { tag: 'mode-header', expect: (head) => expect(head).toEqual({ rejected: 'not-implemented' }) },
+  { tag: 'copy', expect: (head) => expect(head).toEqual({ rejected: 'not-implemented' }) },
+  {
+    tag: 'line-in-header-zone',
+    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
+  },
+  { tag: 'empty-hunk', expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }) },
+  {
+    tag: 'invalid-hunk-header',
+    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
+  },
+  {
+    tag: 'diff-line-between-hunks',
+    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
+  },
+  {
+    tag: 'misplaced-marker',
+    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
+  },
+  { tag: 'counts-smaller', expect: (head) => expect(rejected(head)).toBe(true) },
+  {
+    tag: 'edit-like-after-hunk',
+    expect: (head) => expect(head).toEqual({ rejected: 'patch-malformed' }),
+  },
+  {
+    tag: 'repeated-path',
+    expect: (head) => expect(head).toEqual({ rejected: 'patch-path-repeated' }),
+  },
+  {
+    tag: 'rename',
+    expect: (head) =>
+      expect(head).toEqual({
+        rejected: expect.stringMatching(/^patch-(?:file-exists|path-repeated)$/),
+      }),
+  },
+  {
+    tag: 'prose-after-hunk',
+    // main stopped at the prose; now prose changes nothing.
+    expect: (head, input) => expect(head).toEqual(run(planUnifiedPatch, input, input.clean)),
+  },
+  {
+    tag: 'swapped-hunks',
+    expect: (head) => expect(head).toEqual({ rejected: 'patch-hunk-order' }),
+  },
+  {
+    tag: 'garbage-numbers',
+    expect: (head) => expect(head).toEqual({ rejected: 'patch-hunk-order' }),
+  },
+];
+
+describe('patch engine against main (differential)', () => {
+  const rand = random(SEED);
+  const inputs = Array.from({ length: COUNT }, () => generate(rand));
+  const claims = new Map<string, number>();
+
+  it(`seed ${SEED}: every difference from main is a P3 class`, () => {
+    const unclaimed: string[] = [];
+    for (const input of inputs) {
+      const head = run(planUnifiedPatch, input);
+      const before = run(main.planUnifiedPatch, input);
+      const same =
+        rejected(head) && rejected(before) ? true : JSON.stringify(head) === JSON.stringify(before);
+      if (same) continue;
+      const claim = P3.find((entry) => input.tags.has(entry.tag));
+      if (!claim) {
+        unclaimed.push(
+          `${JSON.stringify(input.patch)} tags=${[...input.tags]} head=${JSON.stringify(head)} main=${JSON.stringify(before)}`,
+        );
+        continue;
+      }
+      try {
+        claim.expect(head, input);
+      } catch {
+        unclaimed.push(
+          `${claim.tag} predicted wrong: ${JSON.stringify(input.patch)} tags=${[...input.tags]} head=${JSON.stringify(head).slice(0, 160)} main=${JSON.stringify(before).slice(0, 160)}`,
+        );
+        continue;
+      }
+      claims.set(claim.tag, (claims.get(claim.tag) ?? 0) + 1);
+    }
+    expect(unclaimed.slice(0, 8)).toEqual([]);
+    // No class without a row: each claims at least one generated input.
+    expect(P3.filter((entry) => !claims.has(entry.tag)).map((entry) => entry.tag)).toEqual([]);
+    // biome-ignore lint/suspicious/noConsole: the differential's class counts, for the record.
+    console.log(`differential seed ${SEED}, ${COUNT} inputs, claims:`, Object.fromEntries(claims));
+  });
+
+  it('never skips a line that reads as an edit (class B property)', () => {
+    for (const input of inputs) {
+      if (rejected(run(planUnifiedPatch, input))) continue;
+      const roles = patchLineRoles(input.patch);
+      const lines = input.patch.split('\n');
+      for (const [k, line] of lines.entries()) {
+        if (roles[k] === 'preamble' || !/^[+-]/.test(line)) continue;
+        expect([k, roles[k]]).toEqual([k, expect.stringMatching(/^(?:body|file-header|prose)$/)]);
+        if (roles[k] === 'prose') expect(line).toBe('-- ');
+      }
+    }
+  });
+});

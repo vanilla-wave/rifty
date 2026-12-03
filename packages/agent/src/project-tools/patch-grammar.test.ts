@@ -49,16 +49,21 @@ describe('patch grammar', () => {
 
   const place = (end: number, stray: string) =>
     join([...sections.slice(0, end), [stray], ...sections.slice(end)]);
-  it.each(hunkEnds.flatMap((end) => editLike.map((stray) => [end, stray] as const)))(
-    'an edit-like stray line after section %i (%j) rejects',
-    (end, stray) => {
-      // Rejected whole; a stray valid header may parse the next lines as its body and then fail
-      // to match, so any patch-* code.
-      const error = rejection(place(end, stray));
-      expect(error).toBeInstanceOf(ProjectToolError);
-      expect((error as ProjectToolError).code).toMatch(/^patch-/);
-    },
-  );
+  // A last `@@ -1 +1 @@` with no body: main read the patch text's final newline as its one context
+  // line (a no-op hunk), so that placement is not a lost edit.
+  const lastHeader = (end: number, stray: string) =>
+    end === sections.length && stray === '@@ -1 +1 @@';
+  it.each(
+    hunkEnds.flatMap((end) =>
+      editLike.filter((stray) => !lastHeader(end, stray)).map((stray) => [end, stray] as const),
+    ),
+  )('an edit-like stray line after section %i (%j) rejects', (end, stray) => {
+    // Rejected whole; a stray valid header may parse the next lines as its body and then fail
+    // to match, so any patch-* code.
+    const error = rejection(place(end, stray));
+    expect(error).toBeInstanceOf(ProjectToolError);
+    expect((error as ProjectToolError).code).toMatch(/^patch-/);
+  });
 
   it.each(hunkEnds.flatMap((end) => prose.map((stray) => [end, stray] as const)))(
     'a prose stray line after section %i (%j) changes nothing',
@@ -93,21 +98,24 @@ describe('patch grammar', () => {
     expect(rejection(patch)).toMatchObject({ code: 'patch-malformed' });
   });
 
-  it.each(hunks.flatMap((index) => [1, 2, 3].map((line) => [index, line] as const)))(
-    'hunk in section %i truncated at body line %i rejects',
-    (index, line) => {
-      const patch = join(
-        sections.map((section, at) =>
-          at === index ? section.filter((_, k) => k !== line) : section,
-        ),
-      );
-      // The next lines may parse as the rest of the body (`--- a/y.txt` as a deletion); the
-      // whole patch is rejected either way.
-      const error = rejection(patch);
-      expect(error).toBeInstanceOf(ProjectToolError);
-      expect((error as ProjectToolError).code).toMatch(/^patch-/);
-    },
-  );
+  // The last hunk missing its leading context line is completed by the patch text's final newline
+  // read as an empty context line (main's reading, B1) — not a truncation.
+  it.each(
+    hunks
+      .flatMap((index) => [1, 2, 3].map((line) => [index, line] as const))
+      .filter(([index, line]) => !(index === 5 && line === 1)),
+  )('hunk in section %i truncated at body line %i rejects', (index, line) => {
+    const patch = join(
+      sections.map((section, at) =>
+        at === index ? section.filter((_, k) => k !== line) : section,
+      ),
+    );
+    // The next lines may parse as the rest of the body (`--- a/y.txt` as a deletion); the
+    // whole patch is rejected either way.
+    const error = rejection(patch);
+    expect(error).toBeInstanceOf(ProjectToolError);
+    expect((error as ProjectToolError).code).toMatch(/^patch-/);
+  });
 
   it('rejects a hunk header before any file header', () => {
     expect(rejection(`@@ -1 +1 @@\n-a\n+A\n${valid}`)).toMatchObject({ code: 'patch-malformed' });
@@ -179,5 +187,67 @@ describe('patch structure gates (S3)', () => {
         path === 'src/x.txt' ? 's\n' : null,
       ),
     ).toEqual([{ path: 'src/x.txt', action: 'write', content: 'S\n' }]);
+  });
+
+  // B1: main read the patch text's final newline as the last hunk's one missing context line.
+  it.each([
+    ['a\nb\n\nc\n', '@@ -1,3 +1,3 @@\n a\n-b\n+B\n', 'a\nB\n\nc\n'],
+    ['a\nb\nc\nd\ne\nf\ng\nh\n', '@@ -7,3 +7,3 @@\n g\n-h\n+H\n', 'a\nb\nc\nd\ne\nf\ng\nH\n'],
+  ])('reads the final newline as the missing context line, as main did', (file, hunk, result) => {
+    expect(planUnifiedPatch(`--- a/b.txt\n+++ b/b.txt\n${hunk}`, () => file)).toEqual([
+      { path: 'b.txt', action: 'write', content: result },
+    ]);
+  });
+
+  it('reads an empty body line as an empty context line', () => {
+    expect(
+      planUnifiedPatch(
+        '--- a/b.txt\n+++ b/b.txt\n@@ -1,4 +1,4 @@\n a\n\n-b\n+B\n c\n',
+        () => 'a\n\nb\nc\n',
+      ),
+    ).toEqual([{ path: 'b.txt', action: 'write', content: 'a\n\nB\nc\n' }]);
+  });
+
+  it('rejects a deleted-file header over a non-deletion and a new-file header over a modification', () => {
+    expect(
+      rejection(
+        'diff --git a/x.txt b/x.txt\ndeleted file mode 100644\n--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n',
+      ),
+    ).toMatchObject({ code: 'patch-malformed' });
+    expect(
+      rejection(
+        'diff --git a/x.txt b/x.txt\nnew file mode 100644\n--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n',
+      ),
+    ).toMatchObject({ code: 'patch-malformed' });
+  });
+
+  it('takes rename old/new as rename from/to, and one rename header that agrees', () => {
+    const body = '--- a/x.txt\n+++ b/n.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n';
+    const renamed = [
+      { path: 'n.txt', action: 'write', content: 'A\nb\nc\nd\ne\nf\n' },
+      { path: 'x.txt', action: 'delete' },
+    ];
+    expect(
+      planUnifiedPatch(
+        `diff --git a/x.txt b/n.txt\nrename old x.txt\nrename new n.txt\n${body}`,
+        read,
+      ),
+    ).toEqual(renamed);
+    expect(
+      planUnifiedPatch(`diff --git a/x.txt b/n.txt\nrename from x.txt\n${body}`, read),
+    ).toEqual(renamed);
+  });
+
+  it('rejects a no-newline marker that does not end its side, or before another hunk', () => {
+    expect(
+      rejection(
+        '--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n-a\n\\ No newline at end of file\n+A\n b\n',
+      ),
+    ).toMatchObject({ code: 'patch-malformed' });
+    expect(
+      rejection(
+        '--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n\\ No newline at end of file\n b\n',
+      ),
+    ).toMatchObject({ code: 'patch-malformed' });
   });
 });

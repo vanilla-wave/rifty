@@ -38,13 +38,10 @@ describe('unified patch validation', () => {
     ).toEqual([{ path: 'sample.txt', action: 'write', content: 'new\n' }]);
   });
 
-  // Was a context-free pair (`@@ -1 +1,2 @@ a +added`, `@@ -3 +4 @@ -same +changed`), which
-  // git apply rejects (a hunk at line 1 without trailing context must span the whole file); the
-  // engine is a strict subset of git (review round 2, S3), so the case carries context now.
   it('carries earlier hunk offsets when later target lines are identical', () => {
     expect(
       planUnifiedPatch(
-        '--- a/sample.txt\n+++ b/sample.txt\n@@ -1,2 +1,3 @@\n a\n+added\n same\n@@ -3,2 +4,2 @@\n-same\n+changed\n z\n',
+        '--- a/sample.txt\n+++ b/sample.txt\n@@ -1 +1,2 @@\n a\n+added\n@@ -3 +4 @@\n-same\n+changed\n',
         () => 'a\nsame\nsame\nz\n',
       ),
     ).toEqual([{ path: 'sample.txt', action: 'write', content: 'a\nadded\nsame\nchanged\nz\n' }]);
