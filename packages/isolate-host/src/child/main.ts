@@ -304,9 +304,10 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       }
       const idle = [...live.values()].every((c) => c === state || c.reported);
       const rss = state.unwound && idle ? ownRss() : 0;
-      // Over the line beside a request still arriving: maybe the isolate just disposed is not freed
-      // yet. Judged once it settles, after this run's frames (it pays nothing; a call placed
-      // meanwhile runs before the retire). Over only by that request: retired first, as ever.
+      // Over the line beside a request still arriving: maybe the isolate just ended (run or heap
+      // limit) is not freed yet. Judged once it settles, after this run's frames: it pays nothing; a
+      // call placed meanwhile waits up to the bound, then runs here (ADR-0563 Corrections
+      // 2026-12-03). Over only by that request: retired first, as ever.
       const unsettled = !retiring && !settling && rss - pendingBytes() > RECYCLE_RSS_BYTES;
       if (!unsettled && rss > RECYCLE_RSS_BYTES) retire();
       if (state.unwound) {

@@ -29,7 +29,7 @@ four libraries, Node 24.16.0 (2026-12-01):
   re-read it; one sandbox, 40 docx + exceljs runs): retired at own 277, 268, 288 MiB on its 3rd, 2nd and 23rd run, 96–119 over the
   run before; reads 66–75 MiB lower 2.9–5.8 ms after a judgement; one worker held 190–192 from run ~10 to ~25 (one worker, one run).
   Now a read over the line right after the worker's own `dispose()` is re-read for up to 100 ms: a guess, not a measured bound
-  (no free later than 5.8 ms was seen; a later one retires as before). Not re-measured with it: xlsx alone over 80–130 runs (the
+  (no free later than 5.8 ms seen, linux-x64 CI, one run; a later one retires as before). Not re-measured with it: xlsx alone over 80–130 runs (the
   review's «RSS up to 328» is own 244, under the line: those retirements may be this one), 8 at once (four isolates of a worker
   live: own RSS there is not a plateau of one).
 - Open options for the free, not started: a completion signal from isolated-vm (`IsolateDisposeWait::Join` exists natively, not

@@ -18,6 +18,13 @@ What it would cost if broken: a call placed in that window lands on a worker alr
 a carrier that splits the two frames across reads (a large output flush before the terminal frame, measured), or a hostile-worker
 test of the consumer's side only.
 
+2026-12-03 (PR #524, ADR-0563 Corrections 2026-12-03): one path now has the opposite order, by decision. When the worker's last
+isolate ended and its own RSS reads over the line with no arriving request to explain it, `report()` sends the terminal frame and
+`gone`, then re-reads for up to 100 ms (a disposed isolate may be freed late) and only then sends `retire`: retire first would
+delay the run's result or `gone`. `tests/retire-after-dispose.test.ts` pins that order (`exit, gone, retire` after a run;
+`memory, gone, retire` after a heap limit). Retire before the terminal frame stays the rule when the read is over the line by an
+arriving request alone; that case is still uncarried.
+
 ## Challenge
 
 challenge: 2026-11-19 — finding capture; no premise critic (README §Challenge)

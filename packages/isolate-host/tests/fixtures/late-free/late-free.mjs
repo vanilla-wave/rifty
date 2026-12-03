@@ -2,7 +2,8 @@
 // before it): its RSS reads as isolated-vm and the OS would show them in two cases.
 // `from=dispose&holdMs=H`: a disposed isolate freed H ms after `dispose()` returned — every read in that
 // window E MiB higher (`holdMs=forever`: never freed). `from=signal`: on SIGUSR1 the next read is E MiB
-// higher and the watchdog samples once (as on SIGUSR2). `log`: one line per read, ms since the last `dispose()`.
+// higher and the watchdog samples once (as on SIGUSR2). `from=start&holdMs=forever`: every read E MiB
+// higher, however its isolates end (a heap limit's too). `log`: one line per read, ms since the last `dispose()`.
 import { appendFileSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
 
@@ -11,7 +12,7 @@ const extra = Number(q.get('extraMiB') ?? 0) * 2 ** 20;
 const hold =
   q.get('holdMs') === 'forever' ? Number.POSITIVE_INFINITY : Number(q.get('holdMs') ?? 0);
 const log = q.get('log');
-let since;
+let since = q.get('from') === 'start' ? performance.now() : undefined;
 let disposedAt;
 
 // isolated-vm is frozen: the worker's `import ivm from 'isolated-vm'` gets a view of it whose

@@ -62,6 +62,14 @@ describe('a read over 256 MiB right after the worker disposed an isolate (ADR-05
     ]);
   }, 30_000);
 
+  it('after a heap limit ended the isolate too: memory and gone first, then the retire', async () => {
+    const wire = worker({ extraMiB: '512', holdMs: 'forever', from: 'start' });
+    wire.run(1, 'const a = []; for (;;) a.push(new Array(1e5).fill(1));', 16);
+    await wire.left(1);
+    await wire.until(KIND.retire, 0);
+    expect(order(wire)).toEqual(['memory:1', 'gone:1', 'retire:0']);
+  }, 30_000);
+
   it('under the line: no re-read', async () => {
     const log = join(mkdtempSync(join(tmpdir(), 'late-free-')), 'reads');
     const wire = worker({ extraMiB: '0', holdMs: '0', from: 'dispose', log });

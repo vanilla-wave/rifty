@@ -98,9 +98,9 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
   sampled while idle, after the last isolate is disposed, never above
   the ceiling those calls ran under. isolated-vm gives no signal that a disposed isolate is
   freed (it may be, on another thread, after `dispose()` returns): a read over 256 MiB right
-  after the worker disposed its last isolate is re-read for up to 100 ms — a guess, not a
-  measured bound — after the run's result went out, no request read meanwhile; over the
-  line then (or freed later than that) the worker retires as before. Every RSS read leaves out H: the bytes of the sandbox
+  after the worker's last isolate ended (its run, or its heap limit) is re-read for up to
+  100 ms — a guess, not a measured bound — after the run's result went out, no request read
+  meanwhile; over the line then (or freed later than that) the worker retires as before. Every RSS read leaves out H: the bytes of the sandbox
   templates the worker holds (each template it was sent, for its life; held by design, no
   call's). A call's own request counts against its own
   allowance. A request still arriving — a sandbox run's state or a template, then its line —
@@ -111,7 +111,11 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
 B is above 256 MiB only on a worker that has retired (idle, its last isolate disposed, above 256 MiB + H, judged on
 the same RSS read): it takes no new call, runs the calls already placed on it (at
 most 4: placed before it read its retirement, their requests on their way) and then
-ends. So one worker's RSS stays below
+ends. After a read over the line right after its last isolate ended (the re-read above), `retire`
+comes after the run's result and `gone`: a call placed meanwhile waits up to the 100 ms for the
+stdin, then runs on that worker, which ends after it (measured, RSS held over the line: next call
+to its exit median 140 ms, max 251, against 41 ms without the re-read; a call whose `timeoutMs`
+is below ~115 ms placed then times out without running). So one worker's RSS stays below
 
   256 MiB + H + 3 × (A + R) + Q + S
 
