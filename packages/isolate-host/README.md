@@ -111,11 +111,14 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
 B is above 256 MiB only on a worker that has retired (idle, its last isolate disposed, above 256 MiB + H, judged on
 the same RSS read): it takes no new call, runs the calls already placed on it (at
 most 4: placed before it read its retirement, their requests on their way) and then
-ends. After a read over the line right after its last isolate ended (the re-read above), `retire`
-comes after the run's result and `gone`: a call placed meanwhile waits up to the 100 ms for the
-stdin, then runs on that worker, which ends after it (measured, RSS held over the line: next call
-to its exit median 140 ms, max 251, against 41 ms without the re-read; a call whose `timeoutMs`
-is below ~115 ms placed then times out without running). So one worker's RSS stays below
+ends. After a read over the line right after its last isolate ended (the re-read above), the
+run's result and `gone` go out first, and a call placed meanwhile waits up to the 100 ms for the
+stdin. Freed in time, the worker stays and runs it; still over the line, `retire` follows (after
+`gone`), the call runs on that worker, which ends after it. Measured in this change's outside
+review (linux-arm64 docker, RSS held over the line, next call written straight to that worker;
+not a committed benchmark): next call to its exit median 140 ms, max 251, against 41 ms for the
+same direct write without the re-read (through the pool it would go to another worker or a cold
+spawn); a call whose `timeoutMs` is below ~115 ms placed then can time out without running. So one worker's RSS stays below
 
   256 MiB + H + 3 × (A + R) + Q + S
 

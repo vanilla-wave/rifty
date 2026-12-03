@@ -103,14 +103,14 @@ let idleCeilingBytes = Number.POSITIVE_INFINITY;
 /** What finished calls left, sampled while idle: never a request still arriving, never over their ceiling. */
 let leftBytes = 0;
 /**
- * A guess, not a measured bound: how long a read over 256 MiB taken right after this worker's own
- * `dispose()` is re-read before it retires the worker. isolated-vm (7.0.2) gives no signal that a
+ * A guess, not a measured bound: how long a read over 256 MiB taken right after the worker's last
+ * isolate ended (disposed here, or by its heap limit) is re-read before it retires the worker. isolated-vm (7.0.2) gives no signal that a
  * disposed isolate is freed: the pool thread that ran its last task frees it when it lets go, after
  * `dispose()` returns. Seen on CI (linux-x64, one run, PR #524): the read in between 96–119 MiB over
  * the run before, settled 66–75 MiB lower 2.9–5.8 ms later. A free later than this retires as before.
  */
 const RELEASE_WAIT_MS = 100;
-/** A read after this worker's own `dispose()` was over the line: until it settles, nothing else judges. */
+/** A read after the last isolate ended was over the line: until it settles, the idle sample does not judge. */
 let settling = false;
 /**
  * Re-read until under the line or the wait is out, then judge as `report` would have. No request is
@@ -294,8 +294,8 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       }
       state.reported = true;
       closeBridge();
-      // Retire first (call 0, order-free): the consumer stops placing calls here
-      // before this slot frees, however the bytes are split into chunks.
+      // Retire first (call 0, order-free): no call is placed here once this slot frees, however the
+      // bytes are split — except on the settle path below, where `retire` may follow `gone`.
       // A run that unwound is in no isolate callback: its isolate goes now, so the judgement
       // below (and `leave`) reads what stays, not what is about to go (a template's copy).
       if (state.unwound && !isolate.isDisposed) {

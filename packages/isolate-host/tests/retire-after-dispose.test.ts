@@ -1,7 +1,7 @@
 /**
- * The retire judgement right after a worker's own `dispose()` (ADR-0572 §1, Corrections 2026-12-03):
- * isolated-vm may free the disposed isolate later, on its pool thread, so a read then is high by what
- * is about to go. The real worker over its wire; the OS boundary (its RSS reads and when the isolate is
+ * The retire judgement right after a worker's last isolate ended — disposed after its run, or by its
+ * heap limit (ADR-0572 §1, Corrections 2026-12-03): isolated-vm may free it later, on its pool thread,
+ * so a read then is high by what is about to go. The real worker over its wire; the OS boundary (its RSS reads and when the isolate is
  * freed) supplied by a preload (`fixtures/late-free`), the watchdog only on SIGUSR2.
  */
 import { mkdtempSync, readFileSync } from 'node:fs';
