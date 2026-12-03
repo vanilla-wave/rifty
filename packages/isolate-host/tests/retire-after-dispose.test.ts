@@ -13,11 +13,10 @@ import { KIND } from '../src/protocol.ts';
 import { MANUAL_CLOCK, Wire } from './wire.ts';
 
 const LATE_FREE = new URL('./fixtures/late-free/late-free.mjs', import.meta.url);
-/** A worker whose RSS reads are `extraMiB` higher for `holdMs` after each `dispose()` (or a SIGUSR1). */
+/** A real worker, its watchdog on SIGUSR2 only, its RSS reads as `fixtures/late-free` makes them. */
 function worker(params: Record<string, string>): Wire {
   const preload = new URL(LATE_FREE);
   for (const [k, v] of Object.entries(params)) preload.searchParams.set(k, v);
-  console.log('PRELOAD', preload.href, MANUAL_CLOCK);
   const wire = new Wire(['--import', pathToFileURL(MANUAL_CLOCK).href, '--import', preload.href]);
   wires.push(wire);
   return wire;
@@ -76,14 +75,13 @@ describe('a read over 256 MiB right after the worker disposed an isolate (ADR-05
 });
 
 describe('a watchdog sample of an idle worker over 256 MiB, not after a dispose (ADR-0563 §5)', () => {
-  it('retires it at once, even if the read would fall a moment later', async () => {
-    const wire = worker({ extraMiB: '512', holdMs: '60', from: 'signal' });
+  it('retires it on that read, without a second one', async () => {
+    const wire = worker({ extraMiB: '512', from: 'signal' });
     wire.run(1, 'console.log(1)', 32);
     await wire.left(1);
     await sleep(300);
-    const pid = wire.child.pid as number;
-    process.kill(pid, 'SIGUSR1');
-    process.kill(pid, 'SIGUSR2');
+    // One watchdog sample whose first read is over the line, every later one under it.
+    process.kill(wire.child.pid as number, 'SIGUSR1');
     await Promise.race([wire.until(KIND.retire, 0), sleep(5_000)]);
     expect(order(wire)).toEqual(['output:1', 'exit:1', 'gone:1', 'retire:0']);
   }, 30_000);

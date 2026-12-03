@@ -1,7 +1,8 @@
-// Preload (`--import <this>?extraMiB=E&holdMs=H&from=dispose|signal&log=<file>`) for a real worker: what
-// isolated-vm and the OS would show if a disposed isolate were freed H ms after `dispose()` returned
-// (`from=dispose`), or for H ms after a SIGUSR1 (`from=signal`): every RSS read in that window is E MiB
-// higher. `holdMs=forever`: never freed. `log`: one line per RSS read, ms since the last `dispose()`.
+// Preload (`--import <this>?extraMiB=E&…&log=<file>`) for a real worker (with `watchdog-clock/manual.mjs`
+// before it): its RSS reads as isolated-vm and the OS would show them in two cases.
+// `from=dispose&holdMs=H`: a disposed isolate freed H ms after `dispose()` returned — every read in that
+// window E MiB higher (`holdMs=forever`: never freed). `from=signal`: on SIGUSR1 the next read is E MiB
+// higher and the watchdog samples once (as on SIGUSR2). `log`: one line per read, ms since the last `dispose()`.
 import { appendFileSync } from 'node:fs';
 import { createRequire, registerHooks } from 'node:module';
 
@@ -48,13 +49,19 @@ registerHooks({
       : next(url, context),
 });
 
+let high = 0;
 if (q.get('from') === 'signal')
   process.on('SIGUSR1', () => {
-    since = performance.now();
+    high = 1;
+    process.emit('SIGUSR2');
   });
 const rss = process.memoryUsage.rss;
 process.memoryUsage.rss = () => {
   const now = performance.now();
   if (log && disposedAt !== undefined) appendFileSync(log, `${(now - disposedAt).toFixed(2)}\n`);
+  if (high > 0) {
+    high--;
+    return rss() + extra;
+  }
   return rss() + (since !== undefined && now - since < hold ? extra : 0);
 };
