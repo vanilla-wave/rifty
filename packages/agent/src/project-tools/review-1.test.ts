@@ -14,13 +14,13 @@ async function caught(promise: Promise<unknown>): Promise<unknown> {
   );
 }
 
-describe('applyPatch reports what the host says about the failed write (№3)', () => {
-  // The public Workbench error, thrown where Workbench throws it: after the write ('applied', or
-  // 'unknown' on a timeout) or before it (null).
+describe('applyPatch says only what it knows about the failed write (№3, round 2 S1)', () => {
+  // A host's `mutationOutcome` may describe another operation (a parent mkdir): never read it.
+  // `written` is 'unknown' for any host failure; the host's error stays in `error`.
   it.each([
-    ['applied', 'yes', 'B\n'],
+    ['applied', 'unknown', 'B\n'],
     ['unknown', 'unknown', 'B\n'],
-    [null, 'no', 'b\n'],
+    [null, 'unknown', 'b\n'],
   ] as const)('Workbench mutationOutcome %s → written %s', async (mutationOutcome, written, b) => {
     const fail = async (path: string) => {
       if (path === '/work/b.txt')
@@ -36,6 +36,9 @@ describe('applyPatch reports what the host says about the failed write (№3)', 
     );
     const outcome = await applyPatch(project, edit('a.txt', 'a', 'A') + edit('b.txt', 'b', 'B'));
     expect(outcome).toMatchObject({ ok: false, applied: ['a.txt'], path: 'b.txt', written });
+    if (outcome.ok) throw new Error('unreachable');
+    expect(outcome.error).toBeInstanceOf(ProjectFileOperationError);
+    expect(outcome.error).toMatchObject({ mutationOutcome });
     expect(await vfs.readFileText('/work/b.txt')).toBe(b);
   });
 

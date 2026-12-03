@@ -9,18 +9,23 @@ import { hostError } from './workbench-host.ts';
 
 function memoryFiles(
   vfs: MemoryVfs,
-  hooks: { beforeChange?: (path: string) => Promise<void> } = {},
+  hooks: {
+    beforeChange?: (path: string) => Promise<void>;
+    beforeList?: (path: string) => Promise<void>;
+  } = {},
 ) {
   const files: AgentFiles = {
     async read(path) {
       // The in-repo hosts' decoding (`AgentFiles.read` non-text contract).
       return decodeText(await vfs.readFile(path));
     },
-    list: async (path) =>
-      (await vfs.readdir(path)).map((entry) => ({
+    list: async (path) => {
+      await hooks.beforeList?.(path);
+      return (await vfs.readdir(path)).map((entry) => ({
         path: `${path === '/' ? '' : path}/${entry.name}`,
         kind: entry.isDirectory ? ('dir' as const) : ('file' as const),
-      })),
+      }));
+    },
     async change(path, transform) {
       await hooks.beforeChange?.(path);
       const next = transform((await vfs.exists(path)) ? await files.read(path) : null);
@@ -93,6 +98,42 @@ describe('project file tool text', () => {
       src/nested/c.ts
       .github/ci.ts"
     `);
+  });
+
+  // Review round 2 N3: a failed listing renders the host's own error, as on main.
+  it('list_files host errors', async () => {
+    const vfs = new MemoryVfs();
+    await vfs.mkdir('/work/src', { recursive: true });
+    await vfs.writeFile('/work/a.txt', 'a\n');
+    const legacy = async (path: string) =>
+      JSON.stringify(
+        hostError(
+          await vfs.readdir(path).then(
+            () => undefined,
+            (error: unknown) => error,
+          ),
+        ),
+      );
+    const { run } = await project({ '/work/a.txt': 'a\n', '/work/src/b.ts': 'b\n' });
+    expect(await run('list_files', { path: 'a.txt/x' })).toBe(await legacy('/work/a.txt/x'));
+    expect(await run('list_files', { path: 'missing' })).toBe(await legacy('/work/missing'));
+    expect(await run('list_files', { path: 'a.txt' })).toBe(await legacy('/work/a.txt'));
+    const denied = (path: string) =>
+      Object.assign(new Error(`EACCES: permission denied, scandir '${path}'`), {
+        code: 'EACCES',
+        path,
+      });
+    const locked = await project(
+      { '/work/src/b.ts': 'b\n' },
+      {
+        async beforeList(path) {
+          if (path === '/work' || path === '/work/src') throw denied(path);
+        },
+      },
+    );
+    expect(await locked.run('list_files', { path: 'src' })).toBe(
+      JSON.stringify(hostError(denied('/work/src'))),
+    );
   });
 
   it('glob', async () => {
