@@ -13,9 +13,9 @@ Date: 2026-12-03
 Issue #521: a host running its own model loop cannot reuse the `apply_patch`/`glob`/`grep`
 engines — they exist only as Pi tools inside `createAgentSession`. User (2026-12-03): a subpath
 of `@riftydev/agent`, its entry importing neither Pi nor the session; glob implements `{a,b}`
-and `[ab]` (they silently matched nothing). Review of PR #522 (round 1) found the patch
-guarantee "every hunk validated before any write" false in four cases and the failure shapes
-loose.
+and `[ab]` (they silently matched nothing). Review of PR #522 found hunks silently dropped by
+the parser and the failure shapes loose; round 3 restored main's placement after a git-gated
+engine rejected patches main applied correctly.
 
 ## Decision
 
@@ -27,30 +27,39 @@ loose.
    `glob-pattern-invalid`, `grep-pattern-invalid`), `path`, `hunk`, `cause`. Host errors pass
    through. Git features the engine does not implement: `NotImplementedError('agent.apply_patch.
    <binary|copy|mode|rename-without-hunks|empty-file>')`.
-3. Patches: a strict subset of `git apply` (no flags) — where rifty applies a patch, the tree
-   equals git's (`patch-git.test.ts`: every accepted construct, both-reject rows, each divergence
-   asserting both). Chokepoints: the grammar consumes every line (preamble before the first file;
-   then per file a `diff` line + allowed git headers, `---`/`+++`, hunks of exactly their counted
-   lines, `\ No newline` markers; trailing blank lines) or rejects (`patch-grammar.test.ts`, every
-   gap); each path appears once (`patch-path-repeated`); git extended headers are an allow-list
-   (`index`, `similarity`, `dissimilarity`, `rename from/to` with hunks, `new file mode 100644`,
-   `deleted file mode`). Placement as git: a hunk at line ≤1 anchors at the start, one without
-   trailing context at the end, else the header's new-side line, else the one place its text
-   occurs; the old side's final newline must match. A rename writes the new path, then deletes
-   the old. git applies, rifty rejects:
-   - an invalid `@@` line after a valid hunk (git drops it and what follows);
-   - text between file diffs, incl. `Index:`/`===` lines;
-   - a path in two file diffs (two diffs of one file, create then delete, swap or edit + rename);
-   - `copy from/to`, a rename without hunks, an empty new/deleted file, a mode change or an
-     executable new file, a binary patch (NotImplementedError);
-   - plain `---`/`+++` whose paths differ (git patches one of them in place);
-   - a path with a directory but no `a/`/`b/` prefix (git strips its first directory), an
-     absolute path, a quoted path that is not UTF-8;
-   - an anchored hunk whose old text also occurs elsewhere when the header does not point at the
-     anchor (git takes the anchor); old text occurring more than once, none at the header line
-     (git takes the nearest);
-   - a context-free insertion before end of file (git appends it at the end).
-   rifty applies, git rejects: none known.
+3. Patches. Order of principles: P1 never lose an edit; P2 never regress main; P1 wins a
+   collision (P3, listed). P1: every `@@` line and every line that reads as hunk body (` `, `+`,
+   `-`, `\`) belongs to a hunk whose body is exactly its counted lines, or the whole patch
+   rejects; lines that cannot be an edit — fences, blank lines, `diff`/`index`/`Index:`/`===`
+   lines, prose, a trailing `-- ` signature — are skipped before, between and after file diffs
+   (`patch-grammar.test.ts`: every gap, both kinds). Each path appears once
+   (`patch-path-repeated`). Git extended headers: `rename from/to` (with hunks), `new file mode
+   100644`, `deleted file mode` are used; `copy`, modes, a rename without hunks, an empty file
+   throw `NotImplementedError` (main ignored them — the change was lost). P2: ADR-0424 §7 placement
+   (exact text at the header line with the carried offset, else the single place at/after the
+   previous hunk; ambiguity rejects), `a/`/`b/` stripped, other paths literal, differing
+   `---`/`+++` rename (new path written, then old deleted). Proof: `fixtures/patch-corpus.json`,
+   58 model-style patches with main's results (engine at 004c01d4a, generated once) — every row
+   equal (`patch-corpus.test.ts`) except P3, where main's result was wrong:
+   - counts smaller than the body: main applied the counted lines and dropped the rest;
+   - a blank or prose line between hunks: main dropped the later hunks (now applied);
+   - an invalid `@@` line after a hunk: main dropped the hunk after it (now rejects);
+   - a rename onto an existing file: main overwrote it; a `copy` with a hunk: main deleted the
+     source (now reject);
+   - two diffs of one file: main planned two writes — a partial write (now rejects);
+   - an empty hunk (`@@ -0,0 +0,0 @@`): main wrote `"\n"` (now rejects);
+   - a pure rename, an empty file, a mode change: main reported "no file diffs" (now names the
+     feature); a truncated hunk: main padded it with the patch's final newline and reported a
+     mismatch (now "body does not match its declared counts").
+   `git apply` is an oracle, not a gate (`patch-git.test.ts`): where both apply, the same tree.
+   git applies, rifty rejects: an invalid `@@` line after a hunk, a path in two file diffs (two
+   diffs of one file, swap, create then delete), copy / pure rename / empty file / mode,
+   hunks out of order, repeated text with a header pointing elsewhere (git takes the anchor or the
+   nearest). rifty applies, git rejects or reads differently: context-free or trailing-context-
+   free hunks away from the file's start/end and a hunk at line 1 whose text is elsewhere (git
+   anchors them), a context-free insertion mid-file (git appends at the end), an old-side final
+   newline that disagrees with the file, a blank line between hunks, plain differing paths (git
+   patches one file in place), a path with a directory but no `a/`/`b/` (git strips it, `-p1`).
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's
    own outcome field (Workbench `mutationOutcome`) is not read — it may describe another operation
@@ -84,13 +93,12 @@ bug throwing `TypeError` silently dropped files. A new package — the user chos
   subpath is light (`entry-graph.test.ts`).
 - Breaking for published custom hosts: a `read` throwing a bare `TypeError`/`'Binary file'` error
   now fails `grep`; migration: throw `NonTextFileError` or use `decodeText`.
-- Model-visible text changed on purpose (everything else pinned byte-identical, `tools.test.ts`):
-  the `glob` description; no cap note at exactly 2000 entries / 500 matches; `glob` results for
-  patterns with glob syntax and its minimatch errors (were an empty result); `apply_patch` errors
-  for every patch main applied and rifty now rejects — §3's divergences and git's own rejections
-  (anchoring, final newline, stray or blank lines, counts smaller than the body, differing plain
-  paths): `malformed patch — …`, `… appears twice in the patch`, `NotImplementedError` features,
-  `… (final newline)`, `hunk … does not match …`; a truncated hunk
-  (`ends before its declared counts`, was a mismatch), a rename onto an existing file and an empty
-  creation hunk (rejected; were an overwrite and a `"\n"` file).
+- Model-visible text changed on purpose (everything else pinned byte-identical, `tools.test.ts`;
+  every applying corpus row plans as on main): the `glob` description; no cap note at exactly
+  2000 entries / 500 matches; `glob` results and minimatch errors for patterns with glob syntax;
+  `apply_patch` text for the P3 rows (§3) — now applied (blank/prose between hunks) or rejected
+  (`… appears twice in the patch`, `malformed patch — invalid hunk header …`, `malformed patch —
+  unexpected line … after hunk …`, `cannot create … — it already exists`, `malformed patch — hunk …
+  has no lines`, `NotImplementedError` features, `body does not match its declared counts` for a
+  truncated hunk).
 - The entry-graph proof sees static and literal dynamic imports; `import(variable)` it cannot.

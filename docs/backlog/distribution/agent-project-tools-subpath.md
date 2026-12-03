@@ -70,17 +70,17 @@ naming `code`, `path` and the failing `hunk` with nothing written.
    move; its host fixture moved to `decodeText`, a `read_file` pin and host-error `list_files`
    pins were added), except the strings ADR-0582 Consequences lists: the `glob` description, the
    cap note at exactly 2000 entries / 500 matches, `glob` results and minimatch errors for patterns
-   with glob syntax, `apply_patch` errors for every patch now rejected that main applied, and the
-   truncated-hunk message → ADR-0434, ADR-0582
+   with glob syntax, and `apply_patch` text for the P3 corpus rows only (ADR-0582 §3); every
+   applying corpus row plans as on main → ADR-0434, ADR-0582
 8. Glob supports brace lists `{a,b}` (nested) and character classes `[ab]`, `[a-z]`, `[!a]`, `[^a]`
    (and the rest of Node's dialect) per Parity cases; `src/**/*.{ts,tsx}` and `src/[ab].ts` match
    in the `glob` tool → scenario (user decision 2026-12-03)
-9. Patches are a strict subset of `git apply`: every accepted construct (edit, multi-hunk, stale
-   numbers, anchored hunks, insertion at end, create, delete, rename with hunks, no-newline on
-   either side, CRLF, quoted path, git headers, `diff -u` lines, preamble, out-of-order hunks)
-   equals git's tree; both-reject rows; each listed divergence asserts git applies and rifty
-   rejects (`patch-git.test.ts`); the grammar rejects a stray line in every gap, smaller counts and
-   truncation (`patch-grammar.test.ts`) → ADR-0582
+9. Patches: P1 never lose an edit (every `@@`/body-like line belongs to an exactly counted hunk
+   or the patch rejects; prose skipped — `patch-grammar.test.ts`, every gap); P2 never regress
+   main (`fixtures/patch-corpus.json`, 58 model-style patches with main's results, all equal
+   except the P3 list in ADR-0582 §3 — `patch-corpus.test.ts`); `git apply` as oracle: same tree
+   where both apply, divergences both ways listed and asserted (`patch-git.test.ts`) → ADR-0424,
+   ADR-0582
 
 ## Reference contract
 
@@ -131,4 +131,5 @@ naming `code`, `path` and the failing `hunk` with nothing written.
 - 2026-12-03 — manager (review round 1): `capped` truthful (supersedes the agent's earlier "imprecision kept"); `decodeText`, `list` stay exported.
 - 2026-12-03 — agent: patch authority `git apply`; reject (not drop) an invalid `@@` line after a valid hunk. Decisions durable in ADR-0582.
 - 2026-12-03 — manager (review round 2): one chokepoint per class — the grammar consumes every line; each path once (replaces in-order composition of one file's diffs); git headers an allow-list, `copy` etc. `NotImplementedError`; the git claim narrowed to a strict subset with the full divergence list; `written` from rifty's own knowledge only (`mutationOutcome` not read), fault test on the real Workbench composition.
-- 2026-12-03 — agent: placement follows git's anchoring (start for line ≤1, end without trailing context, header line, unique text) plus two stricter rejects (anchored text repeating with a wrong header; context-free insertion before end of file) to keep main's ambiguous-hunk text and avoid git's append-at-end surprise.
+- 2026-12-03 — manager (round 3, overturns the round-2 git gate): P1 never lose an edit, P2 never regress main, P1 wins a collision (listed); main's placement and literal paths restored; git an oracle, not a gate.
+- 2026-12-03 — agent: a blank/prose line between hunks keeps the later hunks in the same file (a prose stray must not change the result); a `diff` line ends the file, so a later `@@` without a file header rejects; a final `-- ` signature is prose.

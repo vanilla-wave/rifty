@@ -233,19 +233,22 @@ const outcome = await applyPatch(project, diff);
 // { ok: true, changes } | { ok: false, applied, path, written: 'no' | 'yes' | 'unknown', error }
 ```
 
-- `applyPatch` is a strict subset of `git apply`: where it applies a patch the
-  tree equals git's; the patches git applies and rifty rejects are listed in
-  ADR-0582 §3 (rifty applies nothing git rejects, as far as tested). Every line
-  must belong to the grammar, each path may appear once, git extended headers
-  are an allow-list; every hunk is validated before the first write. A
-  validation failure throws `ProjectToolError` (`code`, `path`, `hunk`) with
-  nothing written; copy, mode, pure-rename, empty-file and binary patches throw
-  `NotImplementedError('agent.apply_patch.<feature>')`. A host write failure, or
-  a file changed since validation, returns `ok: false`: `applied` were written;
-  `written` is `'no'` only when rifty refused the write (`patch-changed`), else
-  `'unknown'` — the host's own error is in `error`. `AgentFiles.change` must call
-  the transform again only if its last result was not written.
-  `parseUnifiedPatch` / `planUnifiedPatch` are the pure engine.
+- `applyPatch` never loses an edit: every `@@` line and every line that reads as
+  hunk body must belong to a hunk whose body is exactly its counted lines, or the
+  whole patch is rejected; prose around and between file diffs (fences, blank
+  lines, `diff`/`index`/`Index:` lines) is skipped. Each path may appear once.
+  Placement is exact (no fuzz): the header line if the old text is there, else
+  the one place it occurs; ambiguity rejects. Paths: `a/`/`b/` stripped, others
+  literal; differing `---`/`+++` paths rename. Every hunk is validated before the
+  first write; a validation failure throws `ProjectToolError` (`code`, `path`,
+  `hunk`) with nothing written; copy, mode, pure-rename, empty-file and binary
+  patches throw `NotImplementedError('agent.apply_patch.<feature>')`. `git apply`
+  agrees where both apply; ADR-0582 §3 lists the differences both ways. A host
+  write failure, or a file changed since validation, returns `ok: false`:
+  `applied` were written; `written` is `'no'` only when rifty refused the write
+  (`patch-changed`), else `'unknown'` — the host's own error is in `error`.
+  `AgentFiles.change` must call the transform again only if its last result was
+  not written. `parseUnifiedPatch` / `planUnifiedPatch` are the pure engine.
 - `glob`: Node's `path.matchesGlob` dialect (`**`, `*`, `?`, `{a,b}`, `[abc]`,
   extglob), except that dot names match; case-sensitive. Glob syntax is never
   literal: match `app/[slug]/page.tsx` as `app/[[]slug[]]/page.tsx`, a lone `{`
