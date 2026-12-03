@@ -8,6 +8,8 @@ export async function memoryProject(
     readonly root?: string;
     readonly read?: (path: string, next: () => Promise<string>) => Promise<string>;
     readonly beforeChange?: (path: string) => Promise<void>;
+    /** Runs after the write: a host failure that applied. */
+    readonly afterChange?: (path: string) => Promise<void>;
   } = {},
 ): Promise<{ project: Project; vfs: MemoryVfs }> {
   const vfs = new MemoryVfs();
@@ -32,6 +34,7 @@ export async function memoryProject(
         await vfs.mkdir(parent(path), { recursive: true });
         await vfs.writeFile(path, next);
       }
+      await options.afterChange?.(path);
     },
   };
   return { project: { files, root: options.root ?? '/work' }, vfs };
