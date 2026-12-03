@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# One-time FIRST publish of the rifty packages with a token (17: the 16 libs +
-# the @riftydev/eddy service). Do not rerun the unfiltered command on a live
-# scope. Pass --only <filter> for each newly added name.
+# One-time FIRST publish of the rifty packages with a token (the tag's 17: 16
+# libs + the @riftydev/eddy service). Do not rerun the unfiltered command on a
+# live scope. Pass --only <filter> for each newly added name, and for the
+# isolate packages' hand draft (they are out of the unfiltered set).
 #
 # Why a token (just this once): npm OIDC trusted publishing cannot create a
 # package name that does not exist yet (npm/cli#8544). After this initial
@@ -10,10 +11,12 @@
 # (see docs/public/publishing.md) and every subsequent release is TOKENLESS via
 # .github/workflows/release.yml on a `v*` tag.
 #
-# The publish set: ./packages/* (15, incl. agent and the sdk umbrella),
-# @riftydev/shadow-registry, and the @riftydev/eddy service (services/eddy).
-# apps/playground + test fixtures stay private and are never matched by the
-# filter.
+# The publish set = release.yml's: ./packages/* minus @riftydev/isolate-* (15,
+# incl. agent and the sdk umbrella), @riftydev/shadow-registry, and the
+# @riftydev/eddy service (services/eddy). The isolate packages are a manual
+# draft channel until their goal is release-ready (docs/public/publishing.md
+# §Isolate packages). apps/playground + test fixtures stay private and are
+# never matched by the filter.
 #
 # Usage:
 #   NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh
@@ -78,7 +81,7 @@ if [ -n "$ONLY" ]; then
   FILTERS=(--filter "$ONLY")
   echo "▶ publishing ONLY $ONLY (access public)…"
 else
-  FILTERS=(--filter "./packages/*" --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy")
+  FILTERS=(--filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy")
   echo "▶ publishing @riftydev/* (incl. the @riftydev/sdk umbrella + eddy, access public)…"
 fi
 NPM_CONFIG_USERCONFIG="$NPMRC" \

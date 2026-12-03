@@ -1,8 +1,12 @@
 name: Release
 
-# Publishes all 17 public @riftydev/* packages (incl. agent, sdk + eddy) to npm
+# Publishes 17 public @riftydev/* packages (incl. agent, sdk + eddy) to npm
 # when a vX.Y.Z tag is pushed — TOKENLESS via npm OIDC trusted publishing
 # (ADR-0070, ADR-0071). There is NO NPM_TOKEN / NODE_AUTH_TOKEN secret anywhere.
+# @riftydev/isolate-host + isolate-guest are excluded (manual draft channel)
+# until the isolate goal is release-ready — docs/public/publishing.md §Isolate
+# packages. The filter is copied in several places;
+# tools/checks/release-set.test.ts fails on drift.
 #
 # One-time prerequisites (out of repo — see docs/public/publishing.md):
 #   1. Own the `@riftydev` org/scope on npmjs.com and bootstrap-publish each of the
@@ -71,7 +75,7 @@ jobs:
 
       - name: Set package versions to the tag
         run: >-
-          pnpm -r --filter "./packages/*" --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
+          pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
           exec npm version "$RIFTY_VERSION" --no-git-tag-version --allow-same-version
 
       - name: Build libraries
@@ -86,7 +90,7 @@ jobs:
             cp LICENSE "$d/LICENSE"
           done
 
-      # Publishes ONLY ./packages/* (incl. `@riftydev/sdk`) + shadow-registry + eddy —
+      # Publishes ONLY ./packages/* minus isolate-* (incl. `@riftydev/sdk`) + shadow-registry + eddy —
       # never a bare `pnpm -r publish`, which would also pick up non-private
       # integration fixtures under tests/ and tools/. pnpm rewrites workspace:* to
       # the tag version (createExportableManifest, BEFORE the OIDC handshake) and
@@ -95,5 +99,5 @@ jobs:
       # build (needs this repo to be public).
       - name: Publish to npm (OIDC trusted publishing)
         run: >-
-          pnpm -r --filter "./packages/*" --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
+          pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
           publish --access public --no-git-checks --provenance

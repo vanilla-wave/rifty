@@ -1,0 +1,1 @@
+- Release: a `v*` tag no longer versions or publishes `@riftydev/isolate-host` / `@riftydev/isolate-guest` (manual draft channel until the isolate goal is release-ready); `setup-trusted-publishers.sh` takes the same set; `tools/checks/release-set.test.ts` fails on a drifted copy of the release filter.
