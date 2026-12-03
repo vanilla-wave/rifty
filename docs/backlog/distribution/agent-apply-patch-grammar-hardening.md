@@ -11,9 +11,10 @@ code: [packages/agent/src/project-tools/patch.ts, packages/agent/src/fixtures/ma
 
 ## Context
 
-Starting point: branch `t3/agent-apply-patch-hardening` (head 0dc25f835 of PR #522, pushed by the
-manager), and `/tmp/rifty-review-522/report-1.md` … `report-4.md` (copy their evidence in when the
-item is picked up — `/tmp` does not last). The known limitations it removes are ADR-0582 §3's.
+Starting point: branch `t3/agent-apply-patch-hardening` (head 0dc25f835 of PR #522). Evidence:
+`reference/agent-apply-patch-grammar-hardening.md` — every case below as a minimal reproduction
+(file, patch, main's result, expected, `git apply`). The known limitations it removes are
+ADR-0582 §3's (cases L1–L17 there).
 
 Principles, in order: P1 never lose an edit — every `@@` line and every line that reads as hunk
 body belongs to a hunk whose body is exactly its counted lines, or the whole patch rejects before
@@ -28,18 +29,18 @@ claimed by a named class that asserts the exact result; lost/misplaced edit (bla
 zone, `-- `, out of order) — mechanism: one reader that gives every line one role; partial write
 (two spellings of one file) — mechanism: one canonical path (landed in PR #522).
 
-Open findings of round 4 (report-4) with their proposed structural fixes:
-- F1 out of order after a hunk that changes the line count lands in the wrong place — check order
-  in the original file's coordinates (original `oldStart` vs the previous hunk's original start),
-  no accumulated offset; compare with the previous hunk's start, not its end (N1).
-- F2 classes wider than their reasons — an empty hunk in an edit (main right), an old-side `\`
-  marker mid-hunk (main right), a CRLF `-- \r` signature: narrow each predicate to where its
-  reason holds.
-- F3 a prose line starting with `diff ` opens the header zone — open it only on `diff --git ` (and
-  real `diff -…` forms); blank lines and fences inside it are prose.
-- F4 the differential held for one seed only, and its class predicates did not assert results —
-  many seeds; each class asserts the exact expected result; inputs in several classes satisfy all.
-- F5 the `-- ` signature exception loses a deletion — reject or document.
+Open findings of the branch's last review, with their proposed structural fixes:
+- F1 (cases F1a–F1e) an out-of-order hunk after a hunk that changes the line count lands in the
+  wrong place — check order in the original file's coordinates (original `oldStart` vs the
+  previous hunk's original start), no accumulated offset; F1e is the guard.
+- F2 (guards F2a–F2c) classes wider than their reasons — narrow each to where its reason holds: an
+  empty hunk only as a whole creation, old-side markers as main, a `-- \r` signature.
+- F3 (guards F3a–F3c) a prose line starting with `diff ` opened the header zone — open it only on
+  `diff --git ` (and real `diff -…` lines); blank lines and fences inside it are prose.
+- F4 the branch's differential held for one seed only, and its class predicates did not assert
+  results — many seeds; each class asserts the exact result; an input in several classes satisfies
+  all (as PR #522's `patch-differential.test.ts` now does).
+- F5 (case F5) the `-- ` signature exception loses a deletion — reject or document.
 
 Review bar (manager): blocking — (1) a patch main applied correctly that the head rejects or
 applies differently, outside a class with a true reason; (2) an edit lost or misplaced with
