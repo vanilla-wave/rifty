@@ -473,6 +473,8 @@ function check(input: Input, label: string): void {
       );
     return;
   }
+  if (classes.length > 1)
+    claims.set('in several classes', (claims.get('in several classes') ?? 0) + 1);
   for (const entry of classes) {
     try {
       entry.expect(head, input);

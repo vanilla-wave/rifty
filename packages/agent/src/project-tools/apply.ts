@@ -23,8 +23,15 @@ export async function applyPatch(project: Project, patch: string): Promise<Patch
   const { files, root } = project;
   // One key per file, with the write's own path semantics: the repeat gate, the pre-read, the
   // plan and the write all see the same path however the diff spells it.
+  // A path that cannot be resolved keys as written; its error comes at the pre-read, after any
+  // parse error main reported first.
   const canonical = (name: string) => {
-    const path = resolve(root, name);
+    let path: string;
+    try {
+      path = resolve(root, name);
+    } catch {
+      return name;
+    }
     return path === root ? '' : path.slice(root === '/' ? 1 : root.length + 1);
   };
   const before = new Map<string, string | null>();

@@ -29,33 +29,43 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    through. `NotImplementedError('agent.apply_patch.binary')` and `…copy` as main's convention.
 3. Patches: main's engine (ADR-0424 §7: reading, placement, results, rejection texts) with four
    gates, each on the parsed patch or its paths, each a case where main destroyed data:
-   - `copy from`/`copy to` in a git header: main read a rename and deleted the source →
-     `NotImplementedError('agent.apply_patch.copy')`;
+   - a `copy from`/`copy to` line anywhere before a file header (with or without `diff --git`):
+     main read a rename and deleted the source → `NotImplementedError('agent.apply_patch.copy')`;
    - a rename onto an existing file: main overwrote it → `patch-file-exists`;
    - a file in two file diffs, compared as canonical paths: main planned two writes, a partial
      write when the second failed → `patch-path-repeated`, nothing written;
    - one file spelled two ways on `---`/`+++`: main renamed it onto itself, writing then deleting
      it → one edit.
+   Priority: while parsing, at each file header in patch order — a copy line before it, then a
+   path already seen; while planning, in file order, after that file's hunks — a rename onto an
+   existing file. Any error main raises earlier in the same order comes first, with main's text.
    The canonical path is computed once with the write's semantics (`projectPath` under the root)
-   and keys the gate, the pre-read and the write; results keep the diff's spelling, as main's.
+   and keys the gate, the pre-read and the write; a path that cannot be resolved keys as written
+   and fails at the pre-read, after any parse error, as on main. Results keep the diff's spelling.
    Errors carry codes (`ProjectToolError`); their messages are main's, so the agent tool's text is
    byte-identical (a quoted path that is not UTF-8 keeps the decoder's error as its cause).
    Contract and proof: `patch-differential.test.ts` — main's engine frozen at 004c01d4a
    (`fixtures/main-apply-patch-004c01d4a.ts`, test-only) and this one over generated patches
    (valid ones plus the distortions four review rounds used) from seeds 1–40, 1000 each: equal
-   accept/reject, planned changes and rejection text, except inputs in the four classes, each
-   asserting its exact result (or main's rejection, when the input fails besides); an input in
-   several classes satisfies all. Readable examples: `fixtures/patch-corpus.json`, 75 rows.
+   accept/reject, planned changes and rejection text, except inputs in the four classes, whose
+   exact result follows the priority (or is main's rejection, when the input fails before the
+   gate); inputs are generated in several classes at once. Path errors and changes' spelling are
+   pinned at the tool and VFS level (`tools.test.ts`, `apply.test.ts`). Readable examples:
+   `fixtures/patch-corpus.json`, 75 rows.
    `git apply` is an oracle row by row (`patch-git.test.ts`), no general claim.
-   Known limitations — main's engine, unchanged here, each wrong with `ok: true`; the follow-up is
-   `distribution/agent-apply-patch-grammar-hardening`:
+   Known limitations — main's engine, unchanged here; each an edit lost, misplaced or not done,
+   with `ok: true` unless marked "rejected"; the follow-up is
+   `distribution/agent-apply-patch-grammar-hardening` (reproductions in its `reference/`). The
+   `apply_patch` tool description ("All hunks are checked before writes…") predates this list
+   and is main's text; it is not changed here — the follow-up makes it true or rewords it:
    - later hunks dropped after a blank or prose line between hunks, after a hunk whose header
      counts are smaller than its body (the rest of that body too), after an invalid `@@` line,
      after a `diff` line;
    - a line after a hunk that starts with `-`, `+` or a space (a miscounted body line, or `-- `)
      is skipped;
    - lines between `diff --git` and `---` are skipped, edit-like or not: `deleted file mode` over a
-     modification is ignored; a pure rename, an empty file or a mode change are "no file diffs";
+     modification is ignored; a pure rename, an empty file or a mode change are rejected as "no
+     file diffs";
      `new file mode 100755` creates the file without its executable bit;
    - a hunk out of order is searched after the previous hunk and can edit a later copy of its
      text; a top-of-file insertion after a later hunk is clamped below it;

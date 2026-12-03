@@ -128,7 +128,8 @@ export function canonicalPatchPath(path: string): string {
 
 /**
  * Parse a unified diff into per-file patches. Throws on malformed input, on `copy from`/`copy to`
- * in a git header, and on a file (by `canonical` path) in two file diffs.
+ * before a file header, and on a file (by `canonical` path) in two file diffs — the gates in
+ * patch order, copy before repeat at one header.
  */
 export function parseUnifiedPatch(
   patch: string,
@@ -139,19 +140,17 @@ export function parseUnifiedPatch(
     throw new NotImplementedError('agent.apply_patch.binary');
   const files: FilePatch[] = [];
   const seen = new Set<string>();
-  let gitHeader = false;
+  // A copy line wherever main skipped it before a file header: main read that diff as a rename
+  // and deleted the source.
+  let copy = false;
   let i = 0;
   while (i < lines.length) {
     const line = lines[i] ?? '';
     if (!line.startsWith('--- ')) {
-      if (line.startsWith('diff --git ')) gitHeader = true;
-      // main read a copy as a rename and deleted the source.
-      else if (gitHeader && /^copy (?:from|to) /.test(line))
-        throw new NotImplementedError('agent.apply_patch.copy');
+      if (/^copy (?:from|to) /.test(line)) copy = true;
       i += 1;
       continue;
     }
-    gitHeader = false;
     const oldPath = stripDiffPath(line.slice(4));
     const plusLine = lines[i + 1] ?? '';
     if (!plusLine.startsWith('+++ ')) {
@@ -161,6 +160,7 @@ export function parseUnifiedPatch(
     if (oldPath === null && newPath === null) {
       throw malformed('malformed patch — both sides are /dev/null');
     }
+    if (copy) throw new NotImplementedError('agent.apply_patch.copy');
     // main planned two writes of one file: a partial write when the second fails.
     for (const key of new Set(
       [oldPath, newPath].flatMap((path) => (path === null ? [] : [canonical(path)])),
@@ -311,8 +311,10 @@ function applyHunks(content: string, filePatch: FilePatch, path: string): string
 
 /**
  * Plan the writes/deletes a patch produces against the current tree. `read`
- * returns a file's text or null when absent. Fully validated before anything
- * is returned — a failing hunk rejects the WHOLE patch (no partial apply).
+ * returns a file's text or null when absent. Every hunk the parser reads is
+ * matched before anything is returned; lines it skips are not read at all
+ * (ADR-0582 §3 known limitations). `canonical` keys a path: two spellings of
+ * one file must map to one key.
  */
 export function planUnifiedPatch(
   patch: string,

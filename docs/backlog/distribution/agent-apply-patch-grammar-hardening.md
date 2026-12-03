@@ -14,7 +14,7 @@ code: [packages/agent/src/project-tools/patch.ts, packages/agent/src/fixtures/ma
 Starting point: branch `t3/agent-apply-patch-hardening` (head 0dc25f835 of PR #522). Evidence:
 `reference/agent-apply-patch-grammar-hardening.md` — every case below as a minimal reproduction
 (file, patch, main's result, expected, `git apply`). The known limitations it removes are
-ADR-0582 §3's (cases L1–L17 there).
+ADR-0582 §3's (cases L1–L17 in the reference file).
 
 Principles, in order: P1 never lose an edit — every `@@` line and every line that reads as hunk
 body belongs to a hunk whose body is exactly its counted lines, or the whole patch rejects before
@@ -39,8 +39,12 @@ Open findings of the branch's last review, with their proposed structural fixes:
   `diff --git ` (and real `diff -…` lines); blank lines and fences inside it are prose.
 - F4 the branch's differential held for one seed only, and its class predicates did not assert
   results — many seeds; each class asserts the exact result; an input in several classes satisfies
-  all (as PR #522's `patch-differential.test.ts` now does).
+  all; PR #522's `patch-differential.test.ts` asserts the gates by priority and generates inputs in
+  several classes.
 - F5 (case F5) the `-- ` signature exception loses a deletion — reject or document.
+
+Acceptance carried from PR #522: the `apply_patch` tool description ("All hunks are checked before
+writes…", main's text, unchanged there) is true when this lands, or reworded with it.
 
 Review bar (manager): blocking — (1) a patch main applied correctly that the head rejects or
 applies differently, outside a class with a true reason; (2) an edit lost or misplaced with

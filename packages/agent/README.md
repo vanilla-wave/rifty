@@ -246,7 +246,12 @@ const outcome = await applyPatch(project, diff);
   were written; `written` is `'no'` only when rifty refused the write
   (`patch-changed`), else `'unknown'` — the host's own error is in `error`.
   `AgentFiles.change` must call the transform again only if its last result was
-  not written. `parseUnifiedPatch` / `planUnifiedPatch` are the pure engine.
+  not written. `parseUnifiedPatch` / `planUnifiedPatch` are the pure engine;
+  their optional last argument `canonical(path)` keys a path for the repeat and
+  spelling gates — the default drops `.` and empty segments and folds `..` but
+  knows no root; `applyPatch` passes one built from `project.root`. Gate order:
+  a copy line, then a repeated path (while parsing, per file header), then a
+  rename onto an existing file (while planning).
 - Known limitations of the patch engine (main's, each wrong with `ok: true`;
   ADR-0582 §3, follow-up `distribution/agent-apply-patch-grammar-hardening`):
   later hunks are dropped after a blank or prose line between hunks, after a
@@ -257,7 +262,9 @@ const outcome = await applyPatch(project, diff);
   file loses its bit); an out-of-order hunk can edit a later copy of its text;
   a pure insertion goes where its header number says; an empty creation hunk
   writes `"\n"`; a `\ No newline` marker anywhere strips the final newline,
-  old-side markers are not checked; CRLF patches on LF files add `\r` lines.
+  old-side markers are not checked; CRLF patches on LF files add `\r` lines, and
+  on a CRLF file a patch without its final line ending leaves the last added line
+  with `\n`. The `apply_patch` tool description is main's and predates this list.
 - `glob`: Node's `path.matchesGlob` dialect (`**`, `*`, `?`, `{a,b}`, `[abc]`,
   extglob), except that dot names match; case-sensitive. Glob syntax is never
   literal: match `app/[slug]/page.tsx` as `app/[[]slug[]]/page.tsx`, a lone `{`

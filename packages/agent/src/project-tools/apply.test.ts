@@ -38,7 +38,7 @@ describe('applyPatch', () => {
     expect(await vfs.exists('/work/b.txt')).toBe(false);
   });
 
-  it('validates every hunk before the first write', async () => {
+  it('checks every hunk it reads before the first write', async () => {
     const { project, vfs } = await memoryProject({ '/work/a.txt': 'a\n', '/work/b.txt': 'b\n' });
     const error = await rejection(
       applyPatch(project, edit('a.txt', 'a', 'A') + edit('b.txt', 'nope', 'B')),
