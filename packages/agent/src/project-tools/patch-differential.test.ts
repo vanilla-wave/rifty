@@ -337,18 +337,30 @@ function run(
 function pairs(patch: string): { old: string | null; new: string | null; copy: boolean }[] {
   const lines = patch.replaceAll('\r', '').split('\n');
   const found: { old: string | null; new: string | null; copy: boolean }[] = [];
-  let copy = false;
+  // Paths named by copy lines main skipped; dropped at each `diff --git` line and file header.
+  let from = new Set<string>();
+  let to = new Set<string>();
   for (const [k, line] of lines.entries()) {
-    // A copy line anywhere main skips it, before the file header it would belong to.
-    if (/^copy (?:from|to) /.test(line)) copy = true;
+    if (line.startsWith('diff --git ')) {
+      from = new Set();
+      to = new Set();
+    }
+    const named = /^copy (from|to) (.*)$/.exec(line);
+    if (named) (named[1] === 'from' ? from : to).add(canonicalPatchPath(named[2] ?? ''));
     const next = lines[k + 1] ?? '';
     if (!line.startsWith('--- ') || !next.startsWith('+++ ')) continue;
     const strip = (raw: string) => {
       const path = raw.split('\t')[0] ?? '';
       return path === '/dev/null' ? null : path.replace(/^[ab]\//, '');
     };
-    found.push({ old: strip(line.slice(4)), new: strip(next.slice(4)), copy });
-    copy = false;
+    const old = strip(line.slice(4));
+    const fresh = strip(next.slice(4));
+    const copy =
+      (old !== null && from.has(canonicalPatchPath(old))) ||
+      (fresh !== null && to.has(canonicalPatchPath(fresh)));
+    found.push({ old, new: fresh, copy });
+    from = new Set();
+    to = new Set();
   }
   return found;
 }

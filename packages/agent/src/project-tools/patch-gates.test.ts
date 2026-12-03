@@ -125,4 +125,53 @@ describe('patch gates', () => {
       message: 'malformed patch — "--- a/x.txt" is not followed by a +++ line',
     });
   });
+
+  // Review round 7 (F1): the gate fires only when a copy line names this diff's paths.
+  describe('copy lines that do not name the diff', () => {
+    const plainRename = '--- a/x.txt\n+++ b/n.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n';
+    const renamed = [
+      { path: 'n.txt', action: 'write', content: 'A\nb\n' },
+      { path: 'x.txt', action: 'delete' },
+    ];
+    it.each([
+      ['prose above a plain rename', `copy to the new name:\n${plainRename}`],
+      [
+        'prose above a git rename',
+        `copy from the old one:\ndiff --git a/x.txt b/n.txt\nsimilarity index 90%\nrename from x.txt\nrename to n.txt\n${plainRename}`,
+      ],
+      [
+        'a pure copy of another file before a git rename',
+        `diff --git a/y.txt b/m.txt\nsimilarity index 100%\ncopy from y.txt\ncopy to m.txt\ndiff --git a/x.txt b/n.txt\nrename from x.txt\nrename to n.txt\n${plainRename}`,
+      ],
+      ['a copy line naming other paths', `copy from y.txt\ncopy to m.txt\n${plainRename}`],
+    ])('%s: as main', (_name, patch) => {
+      expect(planUnifiedPatch(patch, read)).toEqual(renamed);
+    });
+
+    it.each([
+      [
+        'a create',
+        'copy from x.txt\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+n\n',
+        [{ path: 'n.txt', action: 'write', content: 'n\n' }],
+      ],
+      [
+        'a delete',
+        'copy to x.txt\n--- a/y.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-p\n',
+        [{ path: 'y.txt', action: 'delete' }],
+      ],
+    ])('a copy line above %s: as main', (_name, patch, result) => {
+      expect(planUnifiedPatch(patch, read)).toEqual(result);
+    });
+
+    it('a copy line naming the diff still throws, one line suffices', () => {
+      for (const lines of [
+        'copy from x.txt\n',
+        'copy to n.txt\n',
+        'copy from ./x.txt\ncopy to d/../n.txt\n',
+      ]) {
+        const error = rejection(`${lines}--- a/x.txt\n+++ b/n.txt\n${body}`);
+        expect(error).toBeInstanceOf(NotImplementedError);
+      }
+    });
+  });
 });
