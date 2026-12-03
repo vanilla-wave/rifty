@@ -1,5 +1,6 @@
 import { ProjectFileOperationError } from '@riftydev/workbench';
 import type { ProjectFileEntry, ProjectFiles, ProjectTerminalRun } from '@riftydev/workbench';
+import { NonTextFileError, decodeText } from './project-tools/files.ts';
 import type {
   AgentCommandResult,
   AgentFiles,
@@ -8,12 +9,6 @@ import type {
 } from './types.ts';
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
-function text(bytes: Uint8Array): string {
-  if (bytes.includes(0)) throw new Error('Binary file is not supported by text tools');
-  return decoder.decode(bytes);
-}
 
 async function entryAt(files: ProjectFiles, path: string): Promise<ProjectFileEntry | undefined> {
   const parts = path.split('/').filter(Boolean);
@@ -46,14 +41,14 @@ export function createWorkbenchAgentHost(options: WorkbenchAgentHostOptions): Ag
   const terminal = options.terminal ?? session.terminals.open();
   const files: AgentFiles = {
     async read(path) {
-      return text((await session.files.readFile(path)).bytes);
+      return decodeText((await session.files.readFile(path)).bytes);
     },
     list: (path) => session.files.readdir(path),
     async change(path, transform) {
       const entry = await entryAt(session.files, path);
       if (entry && entry.kind !== 'file') throw new Error(`Not a file: ${path}`);
       const prior = entry ? await session.files.readFile(path) : null;
-      const next = transform(prior ? text(prior.bytes) : null);
+      const next = transform(prior ? decodeText(prior.bytes) : null);
       if (next === null) {
         if (!prior) throw new Error(`File does not exist: ${path}`);
         await session.files.remove(path, { expectedVersion: prior.version });
@@ -131,8 +126,8 @@ export function createWorkbenchAgentHost(options: WorkbenchAgentHostOptions): Ag
                     const diff = await companion.scm.diff(change);
                     return {
                       path: change.path,
-                      original: text(diff.original.bytes),
-                      modified: text(diff.modified.bytes),
+                      original: decodeText(diff.original.bytes),
+                      modified: decodeText(diff.modified.bytes),
                     };
                   }),
                 );
@@ -151,6 +146,9 @@ export function createWorkbenchAgentHost(options: WorkbenchAgentHostOptions): Ag
 }
 
 export function hostError(error: unknown): Record<string, unknown> {
+  // Model text of a non-text read predates NonTextFileError: the decoder's error, else a plain Error.
+  if (error instanceof NonTextFileError)
+    return hostError(error.cause instanceof Error ? error.cause : new Error(error.message));
   const inspected = error instanceof Error ? error : new Error(String(error));
   const fields = inspected as Error & { code?: unknown; path?: unknown };
   return {

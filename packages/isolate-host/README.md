@@ -279,7 +279,7 @@ If your result type has `exitCode: number`, map a killed run yourself from
 
 ## Sandbox template: libraries from a dependency artifact
 
-Not in the published `0.1.0-draft.1` (`@next`): the next release (CHANGELOG «Unreleased»).
+Not in the published `0.1.0-draft.1` (`@next`): the next hand draft (CHANGELOG «Unreleased»). A `v*` tag does not publish this package yet ([publishing](../../docs/public/publishing.md#isolate-packages-manual-draft-channel-not-in-the-tag)).
 
 The libraries your agent's code `require`s come prebuilt: in CI, `produceDependencySnapshot`
 (`@riftydev/workbench`, runs in plain Node ≥ 24 from the published package) turns your

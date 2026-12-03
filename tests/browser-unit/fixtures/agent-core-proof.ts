@@ -252,6 +252,14 @@ export async function proveFileTools() {
     new TextEncoder().encode('repeat repeat'),
     { expectedVersion: null },
   );
+  // Non-text files grep must skip (NonTextFileError from the Workbench host's read).
+  await currentProject().files.mkdir('/nested', { expectedVersion: null });
+  await currentProject().files.writeFile('/nested/blob.bin', Uint8Array.of(103, 97, 109, 0), {
+    expectedVersion: null,
+  });
+  await currentProject().files.writeFile('/nested/latin1.txt', Uint8Array.of(103, 97, 0xff), {
+    expectedVersion: null,
+  });
   const { session } = setup([
     [{ name: 'write_file', args: { path: 'nested/source.txt', content: 'alpha\nbeta\n' } }],
     [{ name: 'edit_file', args: { path: 'nested/source.txt', old: 'missing', new: 'wrong' } }],

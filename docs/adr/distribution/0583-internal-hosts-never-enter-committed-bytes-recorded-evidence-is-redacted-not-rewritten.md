@@ -88,10 +88,12 @@ before 2026-12-03 cite the recorded hashes and point here.
   integrity.
 - Declared limits: git history and earlier tags keep the host (no rewrite); published tarballs are
   outside a tree check (`docs/backlog/toolchain-build/packed-tarball-registry-host-guard.md`);
-  `check:internal-hosts` reads a token after a JSON escape letter or an ANSI code as separate, but
-  not one glued to other label chars, escaped (`%2d`,
-  `\u002d`), base64, UTF-16, in nested compression or gzip under another extension, in path names
-  or symlink targets; scoped-registry settings (`@scope:registry`) still apply to native lanes.
+  `check:internal-hosts` reads a token after the JSON escapes `\n` `\r` `\t` `\b` `\f` or after a
+  CSI `ESC[` + digits/`;` + letter (ESC raw or `\u001b`) as separate, but not one glued to other
+  label chars, after textual `\x1b[` / `\033[` / `\e[`, a private CSI (`ESC[?25h`), a
+  colon-parameter SGR (`ESC[38:5:2m`), a non-CSI escape (`ESC(B`) or `\u000a`, nor one escaped
+  (`%2d`, `\u002d`), base64, UTF-16, in nested compression or gzip under another extension, in
+  path names or symlink targets; scoped-registry settings (`@scope:registry`) still apply to native lanes.
 - The `.test` placeholder passes `check:lockfile-registry` anywhere: the guard does not tell a
   redacted record from a seed, so a seed "redacted" instead of rewritten passes both guards and
   fails only at install (the corpus loader and a native run).

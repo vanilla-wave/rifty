@@ -9,8 +9,11 @@
  * secret (a guess confirms it); it keeps the name out of grep, search and review.
  * Scope: tracked paths (`git ls-files --cached`, staged included), regular files, working-tree
  * bytes; `.gz` / `.tgz` read decompressed. Token = maximal run of `[a-z0-9-]`, case-folded: the
- * label alone in a host, reverse-DNS name, e-mail or prose; also right after a JSON escape letter
- * (`\n`, `\t`, …) or an ANSI code (raw or `\u001b`-escaped), as recorded terminal output has it.
+ * label alone in a host, reverse-DNS name, e-mail or prose; also right after the JSON escapes
+ * `\n` `\r` `\t` `\b` `\f`, or after a CSI sequence `ESC[` + digits/`;` + a letter (ESC raw or as
+ * `\u001b`), as recorded terminal output has it. Not after other forms: textual `\x1b[` / `\033[` /
+ * `\e[`, private CSI (`ESC[?25h`), colon-parameter SGR (`ESC[38:5:2m`), non-CSI escapes (`ESC(B`),
+ * `\u000a` and other `\uXXXX` escapes.
  * Declared limits (not read): the label glued to other label chars (`x-label`), split by escapes
  * (`%2d`, `\u002d`), base64, UTF-16, inside nested or non-gzip compression (zip, a `.gz` inside a
  * tarball), gzip under another extension, path names, symlink targets, rendered as pixels; git
@@ -50,7 +53,7 @@ export function checkInternalHosts(root, paths, denied = DENIED) {
   const violations = [];
   const digests = new Set(denied.map((row) => row.sha256));
   // A token of a denied length, not glued to other label chars. A JSON escape (`\n`, `\t`, …) or
-  // an ANSI code (raw or `\u001b`-escaped) counts as a separator: recorded terminal output.
+  // a CSI `ESC[<digits;>letter` (ESC raw or `\u001b`) counts as a separator: recorded terminal output.
   const tokens = [...new Set(denied.map((row) => row.length))].flatMap((n) => [
     new RegExp(`(?<![a-z0-9-])([a-z0-9-]{${n}})(?![a-z0-9-])`, 'giu'),
     new RegExp(

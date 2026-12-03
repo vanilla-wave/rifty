@@ -1,16 +1,17 @@
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { NotImplementedError } from '@riftydev/io';
 import { type Static, type TSchema, Type } from 'typebox';
-import { parseUnifiedPatch, planUnifiedPatch } from './apply-patch.ts';
 import { editMatchFailure } from './edit-hint.ts';
 import { mutationDiagnostics } from './mutation-diagnostics.ts';
+import { applyPatch } from './project-tools/apply.ts';
+import { type Project, ProjectToolError } from './project-tools/files.ts';
+import { glob, grep, list } from './project-tools/search.ts';
 import { capToolText, projectPath } from './text.ts';
 import { assertPiValidates } from './typebox-guard.ts';
-import type { AgentCapabilities, AgentFiles, AgentSessionEvent } from './types.ts';
+import type { AgentCapabilities, AgentSessionEvent } from './types.ts';
 import { hostError } from './workbench-host.ts';
 
 type Tool = AgentTool<TSchema, unknown>;
-const excluded = new Set(['node_modules', '.git', 'dist']);
 const failure = Symbol('agent tool failure');
 const outcome = Symbol('agent mutation outcome without host diagnostics');
 
@@ -70,70 +71,16 @@ function tool<S extends TSchema>(
   return value as unknown as Tool;
 }
 
-async function walk(
-  files: AgentFiles,
-  root: string,
-): Promise<{ paths: string[]; files: string[]; capped: boolean }> {
-  const paths: string[] = [];
-  const selected: string[] = [];
-  const pending = [root];
-  while (pending.length && paths.length < 2000) {
-    const directory = pending.pop();
-    if (directory === undefined) break;
-    for (const entry of await files.list(directory)) {
-      if (excluded.has(entry.path.split('/').at(-1) ?? '')) continue;
-      paths.push(entry.kind === 'dir' ? `${entry.path}/` : entry.path);
-      if (entry.kind === 'dir') pending.push(entry.path);
-      else selected.push(entry.path);
-      if (paths.length >= 2000) return { paths, files: selected, capped: true };
-    }
-  }
-  return { paths, files: selected, capped: false };
-}
-
-async function lookup(
-  files: AgentFiles,
-  root: string,
-  path: string,
-): Promise<'file' | 'dir' | null> {
-  if (path === root) return 'dir';
-  let directory = root;
-  const parts = path.slice(root === '/' ? 1 : root.length + 1).split('/');
-  for (const [index, name] of parts.entries()) {
-    const selected = `${directory === '/' ? '' : directory}/${name}`;
-    const entry = (await files.list(directory)).find((candidate) => candidate.path === selected);
-    if (!entry) return null;
-    if (index === parts.length - 1) return entry.kind;
-    if (entry.kind !== 'dir') throw new Error(`Not a directory: ${selected}`);
-    directory = selected;
-  }
-  throw new Error(`Invalid file path: ${path}`);
-}
-
-async function readOptional(files: AgentFiles, root: string, path: string): Promise<string | null> {
-  const kind = await lookup(files, root, path);
-  if (kind === null) return null;
-  if (kind !== 'file') throw new Error(`Not a file: ${path}`);
-  return files.read(path);
-}
-
-function globPattern(pattern: string): RegExp {
-  let source = '';
-  for (let index = 0; index < pattern.length; index++) {
-    const char = pattern[index] ?? '';
-    if (char === '*' && pattern[index + 1] === '*') {
-      if (pattern[index + 2] === '/') {
-        source += '(?:.*/)?';
-        index += 2;
-      } else {
-        source += '.*';
-        index++;
-      }
-    } else if (char === '*') source += '[^/]*';
-    else if (char === '?') source += '[^/]';
-    else source += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${source}$`);
+/**
+ * Tool text predates ProjectToolError: a wrapped error (host, RegExp, path) renders as itself,
+ * the rest as a plain Error, engine messages prefixed with the tool name.
+ */
+function legacyError(error: unknown): never {
+  if (!(error instanceof ProjectToolError)) throw error;
+  if (error.cause !== undefined) throw error.cause;
+  throw new Error(
+    error.code.startsWith('patch-') ? `apply_patch: ${error.message}` : error.message,
+  );
 }
 
 export function standardTools(
@@ -143,9 +90,9 @@ export function standardTools(
 ): Tool[] {
   const tools: Tool[] = [];
   const path = (input: string) => projectPath(root, input);
-  const relative = (input: string) => input.slice(root === '/' ? 1 : root.length + 1);
   const files = capabilities.files;
   if (files) {
+    const project: Project = { files, root };
     tools.push(
       tool(
         'read_file',
@@ -204,41 +151,24 @@ export function standardTools(
         'Apply a standard unified diff. All hunks are checked before writes; no fuzzy matching. A host failure may leave explicitly reported partial writes.',
         Type.Object({ patch: Type.String() }),
         async (args, signal) => {
-          const before = new Map<string, string | null>();
-          for (const patch of parseUnifiedPatch(args.patch)) {
-            for (const name of [patch.oldPath, patch.newPath]) {
-              if (name !== null && !before.has(name))
-                before.set(name, await readOptional(files, root, path(name)));
-            }
-          }
-          const changes = planUnifiedPatch(args.patch, (name) => {
-            if (!before.has(name)) throw new Error(`Unplanned patch read: ${name}`);
-            return before.get(name) ?? null;
-          });
-          const applied: string[] = [];
-          try {
-            for (const change of changes) {
-              await files.change(path(change.path), (current) => {
-                if (current !== before.get(change.path))
-                  throw new Error(`Patch file changed since validation: ${change.path}`);
-                if (change.action === 'delete') return null;
-                if (change.content === undefined)
-                  throw new Error(`Patch content absent: ${change.path}`);
-                return change.content;
-              });
-              applied.push(change.path);
-            }
-          } catch (error) {
+          const outcome = await applyPatch(project, args.patch).catch(legacyError);
+          if (!outcome.ok) {
+            const error = hostError(
+              outcome.error instanceof ProjectToolError
+                ? new Error(outcome.error.message)
+                : outcome.error,
+            );
             return failedResult(
-              `Patch failed after ${applied.length} file changes: ${JSON.stringify(hostError(error))}`,
-              { status: 'failed', applied, error: hostError(error) },
+              `Patch failed after ${outcome.applied.length} file changes: ${JSON.stringify(error)}`,
+              { status: 'failed', applied: outcome.applied, error },
             );
           }
+          const applied = outcome.changes.map((change) => change.path);
           return mutationResult(
             `patched ${applied.join(', ')}`,
             await mutationDiagnostics(
               capabilities,
-              changes.map((change) => ({
+              outcome.changes.map((change) => ({
                 path: path(change.path),
                 deleted: change.action === 'delete',
               })),
@@ -253,25 +183,22 @@ export function standardTools(
         'List project paths recursively; node_modules/.git/dist excluded; 2000-entry bound.',
         Type.Object({ path: Type.Optional(Type.String()) }),
         async (args) => {
-          const tree = await walk(files, path(args.path || '.'));
+          const tree = await list(project, args.path || '.').catch(legacyError);
           return result(
-            tree.paths.map(relative).join('\n') +
-              (tree.capped ? '\n[listing capped at 2000 entries]' : ''),
+            tree.entries
+              .map((entry) => (entry.kind === 'dir' ? `${entry.path}/` : entry.path))
+              .join('\n') + (tree.capped ? '\n[listing capped at 2000 entries]' : ''),
           );
         },
       ),
       tool(
         'glob',
-        'Match project-relative paths using **, * and ?; node_modules/.git/dist excluded.',
+        "Match project-relative file paths with Node's path.matchesGlob syntax: **, *, ?, {a,b}, [abc]; dot files match; node_modules/.git/dist excluded. Write a literal [ as [[], e.g. app/[[]slug[]]/page.tsx; braces around a comma always expand, so match such a name with ? in their place (?a,b?.ts).",
         Type.Object({ pattern: Type.String() }),
         async (args) => {
-          const tree = await walk(files, root);
-          const pattern = globPattern(args.pattern);
+          const found = await glob(project, args.pattern).catch(legacyError);
           return result(
-            tree.files
-              .map(relative)
-              .filter((name) => pattern.test(name))
-              .join('\n') + (tree.capped ? '\n[search capped at 2000 entries]' : ''),
+            found.paths.join('\n') + (found.capped ? '\n[search capped at 2000 entries]' : ''),
           );
         },
       ),
@@ -284,39 +211,13 @@ export function standardTools(
           ignoreCase: Type.Optional(Type.Boolean()),
         }),
         async (args) => {
-          const pattern = new RegExp(args.pattern, args.ignoreCase ? 'i' : '');
-          const base = path(args.path || '.');
-          let selected: string[];
-          let capped = false;
-          const kind = await lookup(files, root, base);
-          if (kind === null) throw new Error(`Search path does not exist: ${base}`);
-          if (kind === 'file') selected = [base];
-          else {
-            const tree = await walk(files, base);
-            selected = tree.files;
-            capped = tree.capped;
-          }
-          const matches: string[] = [];
-          for (const name of selected) {
-            let text: string;
-            try {
-              text = await files.read(name);
-            } catch (error) {
-              if (
-                error instanceof TypeError ||
-                (error instanceof Error && error.message.includes('Binary file'))
-              )
-                continue;
-              throw error;
-            }
-            for (const [index, line] of text.split('\n').entries()) {
-              if (!pattern.test(line)) continue;
-              matches.push(`${relative(name)}:${index + 1}: ${line}`);
-              if (matches.length === 500)
-                return result(`${matches.join('\n')}\n[matches capped at 500]`);
-            }
-          }
-          return result(matches.join('\n') + (capped ? '\n[search capped at 2000 entries]' : ''));
+          const found = await grep(project, args).catch(legacyError);
+          const lines = found.matches.map((match) => `${match.path}:${match.line}: ${match.text}`);
+          if (found.capped === 'matches')
+            return result(`${lines.join('\n')}\n[matches capped at 500]`);
+          return result(
+            lines.join('\n') + (found.capped ? '\n[search capped at 2000 entries]' : ''),
+          );
         },
       ),
     );
