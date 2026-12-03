@@ -12,6 +12,8 @@ const ALLOWED = '(allowed: registry.npmjs.org, loopback, *.test)';
 const lines = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const HOST_ADVICE =
   'a registry mirror: rewrite the host to https://registry.npmjs.org (keep integrity; npm ci verifies); a git/URL dependency: not allowed in committed locks, use a registry version';
+const lineIn = (text: string, needle: string) =>
+  text.slice(0, text.indexOf(needle)).split('\n').length;
 const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 // A refusal names carrier, digest of the refused origin/host/value and its first location —
 // never the value itself (public CI logs, ADR-0583). `at` unchecked here: own tests below.
@@ -155,13 +157,13 @@ describe('committed lockfiles pin only registry.npmjs.org', () => {
       'apps/playground/public/snapshots/next-node-modules.json.gz',
       snapshot(FOREIGN),
     );
-    expect(check([path]).violations).toEqual([onHost(`${path}#/lockfile`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('finds a lock by content form in a new .json.gz anywhere, whatever its key', () => {
     const doc = { runs: [{ diff: { before: packageLock(FOREIGN), after: 'plain text' } }] };
     const path = put('some/new/dir/evidence.json.gz', gzipSync(JSON.stringify(doc)));
-    expect(check([path]).violations).toEqual([onHost(`${path}#/runs/0/diff/before`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('finds a text lock embedded under a lockfile-named key', () => {
@@ -169,7 +171,7 @@ describe('committed lockfiles pin only registry.npmjs.org', () => {
       'seed/project.json',
       JSON.stringify({ 'app/pnpm-lock.yaml': pnpmLock(FOREIGN) }),
     );
-    expect(check([path]).violations).toEqual([onHost(`${path}#/app~1pnpm-lock.yaml`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('a foreign host on a non-https scheme or a git dependency is refused too', () => {
@@ -191,7 +193,7 @@ describe('a lock written as a JSON object is a carrier too (B1)', () => {
   it('an object with lockfileVersion at any depth', () => {
     const doc = { cases: [{ name: 'empty', lock: lockObject(FOREIGN) }] };
     const path = put('docs/backlog/x/reference/native-output.json', JSON.stringify(doc));
-    expect(check([path]).violations).toEqual([onHost(`${path}#/cases/0/lock`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('a whole lock under a non-lock file name', () => {
@@ -202,7 +204,7 @@ describe('a lock written as a JSON object is a carrier too (B1)', () => {
   it('a baked snapshot whose lockfile is an object', () => {
     const bytes = gzipSync(JSON.stringify({ version: 3, lockfile: lockObject(FOREIGN) }));
     const path = put('apps/playground/public/snapshots/obj-node-modules.json.gz', bytes);
-    expect(check([path]).violations).toEqual([onHost(`${path}#/lockfile`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('an object under a lockfile-named key, even without lockfileVersion', () => {
@@ -212,7 +214,7 @@ describe('a lock written as a JSON object is a carrier too (B1)', () => {
       },
     };
     const path = put('seed/project.json', JSON.stringify(doc));
-    expect(check([path]).violations).toEqual([onHost(`${path}#/files/package-lock.json`, 1)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 1)]);
   });
 
   it('npm v1 nested dependencies are walked', () => {
@@ -614,12 +616,30 @@ describe('a refusal never prints the refused address (public CI logs, ADR-0583)'
     for (const v of violations) expect(v).not.toContain(HOST);
     expect(violations).toEqual([
       expect.stringContaining(
-        `(${fingerprint(`https://${HOST}`)}, first at /packages/node_modules~1ms/resolved)`,
+        `(${fingerprint(`https://${HOST}`)}, first at line ${lineIn(packageLock(`https://${HOST}`), `https://${HOST}/ms`)})`,
       ),
       expect.stringContaining(`(${fingerprint(`https://${HOST}`)}, first at line 6)`),
       expect.stringContaining(`(${fingerprint(`https://${HOST}`)}, first at line `),
-      expect.stringContaining(`(${fingerprint(HOST)}, first at /packages/x/resolved)`),
-      expect.stringContaining(`(${fingerprint(`//${HOST}/y.tgz`)}, first at /packages/y/resolved)`),
+      `d/run.json.gz (embedded lock 1): 1 git dependency address on a host (${fingerprint(HOST)}, first at line 1) (git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)`,
+      expect.stringMatching(
+        new RegExp(
+          `^${esc(`d/run.json.gz (embedded lock 1): 1 unreadable address value (${fingerprint(`//${HOST}/y.tgz`)}, first at line 1)`)}`,
+          'u',
+        ),
+      ),
+    ]);
+  });
+
+  it('a parse error names its line, even when V8 gives no position', () => {
+    const path = put('g/package-lock.json', '{\n  "lockfileVersion": 3,\n  "x": oops\n}\n');
+    const doc = put('g/doc.json', '{\n  "lockfileVersion": 3,\n\n  "y": [1,,2]\n}\n');
+    expect(check([path, doc]).violations).toEqual([
+      expect.stringMatching(
+        /^g\/package-lock\.json: unparseable lock \(syntax error at line 3\) — /u,
+      ),
+      expect.stringMatching(
+        /^g\/doc\.json: \.json with lock markers does not parse \(syntax error at line 4\) — /u,
+      ),
     ]);
   });
 
@@ -635,12 +655,114 @@ describe('a refusal never prints the refused address (public CI logs, ADR-0583)'
     // V8 quotes ~10 chars around the error (`..."x": https://np"...`): only the position stays.
     expect(violations).toEqual([
       expect.stringMatching(
-        /^e\/package-lock\.json: unparseable lock \(syntax error( at position \d+)?\) — /u,
+        /^e\/package-lock\.json: unparseable lock \(syntax error at line 1\) — /u,
       ),
       expect.stringMatching(
-        /^f\/data\.json: \.json with lock markers does not parse \(syntax error( at position \d+)?\) — /u,
+        /^f\/data\.json: \.json with lock markers does not parse \(syntax error at line 1\) — /u,
       ),
     ]);
+  });
+});
+
+describe('a refusal carries no bytes of the scanned content (public CI logs, ADR-0583)', () => {
+  // Planted wherever the guard reads: values, keys at each depth, embedded-carrier names, YAML
+  // keys, malformed fragments. Only the tracked path, positions, counts and digests may show.
+  const M = 'zqplantedzq';
+  const lockWith = (resolved: Record<string, string>) =>
+    JSON.stringify(
+      {
+        name: M,
+        lockfileVersion: 3,
+        packages: Object.fromEntries(
+          Object.entries(resolved).map(([key, value]) => [
+            key,
+            { version: '1.0.0', resolved: value },
+          ]),
+        ),
+        dependencies: {
+          [M]: {
+            version: '1.0.0',
+            resolved: `https://${M}.example/x.tgz`,
+            dependencies: {
+              [`@${M}/deep`]: { version: '1.0.0', resolved: `https://${M}.example/deep.tgz` },
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+  it.each([
+    [
+      'package-lock.json',
+      'p/package-lock.json',
+      lockWith({
+        [`node_modules/@${M}/x`]: `https://npm.${M}.example/x.tgz`,
+        [`node_modules/${M}-git`]: `git+ssh://git@${M}.example/o/r.git`,
+        [`node_modules/${M}-odd`]: `//${M}.example/y.tgz`,
+      }),
+    ],
+    [
+      'embedded in a .json document',
+      'e/doc.json',
+      JSON.stringify({
+        [M]: {
+          [`${M}/package-lock.json`]: lockWith({
+            [`node_modules/@${M}/x`]: `https://npm.${M}.example/x.tgz`,
+          }),
+        },
+        runs: [
+          { [M]: JSON.parse(lockWith({ [`node_modules/${M}`]: `https://${M}.example/z.tgz` })) },
+        ],
+      }),
+    ],
+    [
+      'embedded in a .json.gz document',
+      'e/run.json.gz',
+      gzipSync(
+        JSON.stringify({
+          after: {
+            [`${M}/package-lock.json`]: lockWith({
+              [`node_modules/${M}`]: `https://${M}.example/z.tgz`,
+            }),
+          },
+        }),
+      ),
+    ],
+    [
+      'pnpm-lock.yaml',
+      'y/pnpm-lock.yaml',
+      `lockfileVersion: '9.0'\n\npackages:\n\n  '@${M}/x@1.0.0':\n    resolution: {integrity: sha512-x, tarball: https://npm.${M}.example/x.tgz}\n\n  ${M}@1.0.0:\n    resolution:\n      tarball: |\n        https://${M}.example/y.tgz\n  ${M}-b@1.0.0:\n    resolution: {tarball: !!str ${M}}\n    ? resolved\n  ${M}-c@1.0.0:\n    resolution:\n      tarball: https://${M}.example/c.tgz\n        ${M}\n`,
+    ],
+    [
+      'yarn.lock',
+      'y/yarn.lock',
+      `# yarn lockfile v1\n\n"@${M}/x@^1.0.0":\n  version "1.0.0"\n  resolved "https://npm.${M}.example/x.tgz#abc"\n\n${M}@^1.0.0:\n  version "1.0.0"\n  resolved "https://${M}:pw@registry.npmjs.org/${M}.tgz"\n`,
+    ],
+    [
+      'malformed package-lock.json',
+      'm/package-lock.json',
+      `{"lockfileVersion": 3, "packages": {"node_modules/${M}": {"resolved": https://${M}.example/x.tgz}}}`,
+    ],
+    [
+      'malformed .json with lock markers',
+      'm/doc.json',
+      `{"lockfileVersion": 3, "${M}": "https://${M}.example" ${M}}`,
+    ],
+    [
+      'malformed lock string inside a .json document',
+      'm/emb.json',
+      JSON.stringify({ [`${M}/package-lock.json`]: `{"lockfileVersion": 3, "${M}": ${M}}` }),
+    ],
+  ])('%s', (_, path, bytes) => {
+    put(path, bytes);
+    const { violations } = check([path]);
+    expect(violations.length).toBeGreaterThan(0);
+    for (const v of violations) {
+      expect(v.startsWith(`${path}`)).toBe(true);
+      expect(v).not.toContain(M);
+      expect(v).not.toMatch(/first at \)|at \)/u);
+    }
   });
 });
 
@@ -669,7 +791,7 @@ describe('the repository tree', () => {
     const red = run(root);
     expect(red.status).toBe(1);
     expect(red.stderr).toContain(
-      `docs/backlog/x/reference/probe/package-lock.json: 2 address lines on a foreign origin (${fingerprint(FOREIGN)}, first at /packages/node_modules~1ms/resolved)`,
+      `docs/backlog/x/reference/probe/package-lock.json: 2 address lines on a foreign origin (${fingerprint(FOREIGN)}, first at line ${lineIn(packageLock(FOREIGN), `${FOREIGN}/ms`)})`,
     );
     expect(red.stderr).not.toContain('example.invalid');
     expect(red.stderr).toMatch(/1 violation\(s\); 1 lock carrier\(s\) scanned/u);

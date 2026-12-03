@@ -20,8 +20,9 @@ prose or terminal text. Source, measured: the native lanes install in a temp wor
 checkout, so the repo `.npmrc` (npmjs, PR #81) does not apply; a mirror `~/.npmrc` serves the
 install, and any package the agent adds gets the mirror in `resolved`, which the run records.
 npm's default `replace-registry-host=npmjs` keeps a mirror-pinned seed on the mirror even when the
-registry is npmjs. The user decided 2026-12-03 to fix it now (backlog
-`agent-bench-corpus-mirror-lockfiles`), overturning «wait for the next corpus version».
+registry is npmjs. The user decided 2026-12-03 to fix it now (relayed by the manager; the backlog item that
+tracked it is deleted, delivered here), overturning their 2026-11-29 «wait for the next corpus
+version».
 
 ## Decision
 
@@ -45,7 +46,9 @@ registry is npmjs. The user decided 2026-12-03 to fix it now (backlog
    hash as `redactedFrom` and a top-level `redaction` record. Corrects ADR-0532 §1 «immutable».
 4. **Guards**: `check:lockfile-registry` loses its exemption list — a lock in tracked bytes passes
    only on its own addresses — and its refusals print carrier, first location and a sha256
-   prefix of the refused origin/host/value, never the value or a parser's quote of the text.
+   prefix of the refused origin/host/value — no bytes of the scanned content: no value, key,
+   embedded-carrier name or parser quote; positions are lines in the decoded file (a binary
+   search finds a JSON syntax error's line) or ordinals.
    `check:internal-hosts` scans every tracked byte for denied tokens (the domain label, the
    mirror's query key) listed as length + sha256, never plaintext; failures print path, line and
    digest prefix only. CI logs are public. Both in `pr:check` static and CI `lint-and-typecheck`
@@ -79,9 +82,14 @@ before 2026-12-03 cite the recorded hashes and point here.
   is a new run.
 - On a machine whose user config points at a mirror, native lanes now fetch from npmjs: one more
   network dependency, the same bytes.
+- Not measured: a native install of the old mirror-pinned seeds from outside the mirror's network
+  (the probes ran inside it; they showed only that such a seed fetches from the mirror under any
+  registry config). No full bench run followed the change; "scoring unchanged" rests on identical
+  integrity.
 - Declared limits: git history and earlier tags keep the host (no rewrite); published tarballs are
   outside a tree check (`docs/backlog/toolchain-build/packed-tarball-registry-host-guard.md`);
-  `check:internal-hosts` does not read a token glued to other label chars, escaped (`%2d`,
+  `check:internal-hosts` reads a token after a JSON escape letter or an ANSI code as separate, but
+  not one glued to other label chars, escaped (`%2d`,
   `\u002d`), base64, UTF-16, in nested compression or gzip under another extension, in path names
   or symlink targets; scoped-registry settings (`@scope:registry`) still apply to native lanes.
 - The `.test` placeholder passes `check:lockfile-registry` anywhere: the guard does not tell a

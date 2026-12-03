@@ -44,9 +44,10 @@
  * memory/time; past V8's string limit it fails red). Packed tarballs of published packages:
  * `docs/backlog/toolchain-build/packed-tarball-registry-host-guard.md`.
  * Bytes are read from the working tree at index paths: see trap `lockfile-mirror-host`.
- * A refusal never prints the refused origin, host or value, nor a parser's quote of the text: CI
- * logs are public (ADR-0583). It names carrier, first location (JSON pointer or line) and the
- * sha256 prefix of the refused origin/host/value; the developer reads the bytes locally.
+ * A refusal carries no bytes of the scanned content — no value, key, embedded-carrier name or
+ * parser quote: CI logs are public (ADR-0583). It names the tracked path, the embedded lock's
+ * ordinal, a position (line in the decoded file, else the address ordinal) and the sha256 prefix
+ * of the refused origin/host/value; the developer reads the bytes locally.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -99,22 +100,21 @@ const NON_NETWORK_NOTE =
 const basename = (/** @type {string} */ p) => p.slice(p.lastIndexOf('/') + 1);
 const stripBom = (/** @type {string} */ t) => (t.charCodeAt(0) === 0xfeff ? t.slice(1) : t);
 
-/** @typedef {{ key: string, value: string, odd?: string, at?: string }} Address — the whole value of an address key; `odd` = non-canonical notation; `at` = JSON pointer or `line N` */
-/** @typedef {{ carrier: string, value: unknown, format: 'object' | 'json' | 'text' }} Lock */
+/** @typedef {{ key: string, value: string, odd?: string, line?: number }} Address — the whole value of an address key; `odd` = non-canonical notation; `line` = line in a text lock */
+/** @typedef {{ carrier: string, value: unknown, format: 'object' | 'json' | 'text', text: string, whole: boolean }} Lock — `text` = the decoded file; `whole` = the file is the lock */
 
 /** @param {unknown} lock @returns {Address[]} */
 function objectAddresses(lock) {
   /** @type {Address[]} */
   const out = [];
-  const walk = (/** @type {unknown} */ node, /** @type {string} */ pointer) => {
+  const walk = (/** @type {unknown} */ node) => {
     if (!node || typeof node !== 'object') return;
     for (const [key, value] of Object.entries(node)) {
-      const at = `${pointer}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
-      if (ADDRESS_KEYS.has(key) && typeof value === 'string') out.push({ key, value, at });
-      else walk(value, at);
+      if (ADDRESS_KEYS.has(key) && typeof value === 'string') out.push({ key, value });
+      else walk(value);
     }
   };
-  walk(lock, '');
+  walk(lock);
   return out;
 }
 
@@ -154,26 +154,27 @@ function textAddresses(text) {
   const out = [];
   // pnpm marks a git-hosted tarball with `gitHosted: true` in the same `resolution: {…}`.
   let gitHosted = false;
-  let at = '';
+  let lineNo = 0;
+  const odd = (/** @type {string} */ why) =>
+    out.push({ key: '', value: '', odd: why, line: lineNo });
   const push = (/** @type {string} */ key, /** @type {ReturnType<typeof textValue>} */ v) => {
     const as = gitHosted && key === 'tarball' ? 'repo' : key;
-    if (v && 'odd' in v) out.push({ key: as, value: '', odd: v.odd, at });
-    else if (v) out.push({ key: as, value: v.value, at });
+    if (v && 'odd' in v) out.push({ key: as, value: '', odd: v.odd, line: lineNo });
+    else if (v) out.push({ key: as, value: v.value, line: lineNo });
   };
   const lines = text.split('\n');
   /** Indent of the last block-scalar address key: a deeper line under it is a continuation. */
   let scalarIndent = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
-    at = `line ${i + 1}`;
+    lineNo = i + 1;
     gitHosted = /[{,]\s*gitHosted:\s*true\s*[,}]/u.test(line);
     const indent = line.length - line.trimStart().length;
     if (line.trim() && scalarIndent >= 0) {
-      if (indent > scalarIndent) out.push({ key: '', value: '', odd: 'continuation line' });
+      if (indent > scalarIndent) odd('continuation line');
       scalarIndent = -1;
     }
-    if (ODD_KEY.test(line))
-      out.push({ key: '', value: '', odd: 'explicit key, tag or anchor on the key' });
+    if (ODD_KEY.test(line)) odd('explicit key, tag or anchor on the key');
     const lead = LINE_KEY.exec(line);
     if (lead) {
       const key = lead[3] ?? '';
@@ -194,8 +195,7 @@ function textAddresses(text) {
       else if (c === '{' || (c === ',' && depth > 0)) {
         if (c === '{') depth += 1;
         const after = line.slice(p + 1);
-        if (ODD_KEY.test(after))
-          out.push({ key: '', value: '', odd: 'explicit key, tag or anchor on the key' });
+        if (ODD_KEY.test(after)) odd('explicit key, tag or anchor on the key');
         const m = FLOW_KEY.exec(after);
         if (m) push(m[2] ?? '', textValue(m[2] ?? '', after.slice(m[0].length), true));
       }
@@ -314,7 +314,8 @@ export function lockCarriers(path, bytes) {
   const name = basename(path);
   if (LOCK_BASENAMES.has(name)) {
     const value = stripBom(bytes.toString('utf8'));
-    return [{ carrier: path, value, format: JSON_LOCKS.has(name) ? 'json' : 'text' }];
+    const format = JSON_LOCKS.has(name) ? 'json' : 'text';
+    return [{ carrier: path, value, format, text: value, whole: true }];
   }
   let text;
   if (name.endsWith('.json')) text = bytes.toString('utf8');
@@ -326,12 +327,16 @@ export function lockCarriers(path, bytes) {
   try {
     doc = JSON.parse(text);
   } catch (error) {
-    throw new UnparseableDocument(error instanceof Error ? error.message : String(error));
+    throw new UnparseableDocument(`syntax error at ${syntaxErrorAt(text)}`);
   }
-  return embeddedLocks(doc).map((e) => ({
-    carrier: e.pointer ? `${path}#${e.pointer}` : path,
+  const found = embeddedLocks(doc);
+  // Carrier names come from the file's keys: an ordinal instead (ADR-0583).
+  return found.map((e, i) => ({
+    carrier: e.pointer ? `${path} (embedded lock ${i + 1})` : path,
     value: e.value,
     format: e.format,
+    text,
+    whole: !e.pointer,
   }));
 }
 
@@ -341,6 +346,60 @@ const HOST_ADVICE = `a registry mirror: rewrite the host to ${ALLOWED_ORIGIN} (k
 // Manager decision 2026-11-26: yarn v1's default registry is not a second allowed host.
 const YARNPKG = 'https://registry.yarnpkg.com';
 const YARNPKG_ADVICE = `yarn v1 writes registry.yarnpkg.com by default: set registry "${ALLOWED_ORIGIN}" in .yarnrc and regenerate the lock`;
+
+/**
+ * Where a JSON text stops parsing, as `line N` — V8's message quotes the text and often has no
+ * position. A prefix with an error before its end stays bad when extended: binary search.
+ * @param {string} text
+ */
+function syntaxErrorAt(text) {
+  const bad = (/** @type {number} */ n) => {
+    try {
+      JSON.parse(text.slice(0, n));
+      return false;
+    } catch (error) {
+      // Incomplete, not wrong: input ends early, or the error sits at the prefix's end.
+      const why = error instanceof Error ? error.message : '';
+      if (/Unexpected end of JSON input|Unterminated string/u.test(why)) return false;
+      const at = /at position (\d+)/u.exec(why)?.[1];
+      return at === undefined || Number(at) < n;
+    }
+  };
+  let lo = 0;
+  let hi = text.length;
+  if (!bad(hi)) return 'end of input';
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (bad(mid)) hi = mid;
+    else lo = mid + 1;
+  }
+  return lineOf(text, Math.max(0, lo - 1));
+}
+
+const lineOf = (/** @type {string} */ text, /** @type {number} */ index) => {
+  let n = 1;
+  for (let i = text.indexOf('\n'); i >= 0 && i < index; i = text.indexOf('\n', i + 1)) n += 1;
+  return `line ${n}`;
+};
+
+/**
+ * Position of an address: its line in the decoded file (a text lock's own line when the file is
+ * the lock; else the first occurrence of the value, raw or JSON-escaped once or twice), or its
+ * ordinal among the lock's addresses.
+ * @param {Lock} lock @param {Address} address @param {number} ordinal
+ */
+function position(lock, address, ordinal) {
+  if (address.line !== undefined)
+    return lock.whole ? `line ${address.line}` : `line ${address.line} of the lock`;
+  if (address.value) {
+    const once = JSON.stringify(address.value).slice(1, -1);
+    for (const form of [address.value, once, JSON.stringify(once).slice(1, -1)]) {
+      const index = lock.text.indexOf(form);
+      if (index >= 0) return lineOf(lock.text, index);
+    }
+  }
+  return `address ${ordinal + 1} of the lock`;
+}
 
 /** sha256 prefix naming a refused origin/host/value without printing it. */
 export const fingerprint = (/** @type {string} */ label) =>
@@ -367,13 +426,9 @@ export function checkLockfileRegistry(root, paths) {
   /** @type {string[]} */
   const violations = [];
   let carriers = 0;
-  // V8's JSON errors quote the text around the error: keep only the position.
-  const message = (/** @type {unknown} */ error) => {
-    const text = error instanceof Error ? error.message : String(error);
-    if (!(error instanceof SyntaxError) && !(error instanceof UnparseableDocument)) return text;
-    const position = /position (\d+)/u.exec(text)?.[1];
-    return position === undefined ? 'syntax error' : `syntax error at position ${position}`;
-  };
+  // Only messages the guard writes itself or zlib's (no content) reach the output.
+  const message = (/** @type {unknown} */ error) =>
+    error instanceof Error ? error.message : String(error);
   for (const path of paths) {
     const name = basename(path);
     if (!LOCK_BASENAMES.has(name) && !name.endsWith('.json') && !name.endsWith('.json.gz'))
@@ -397,19 +452,26 @@ export function checkLockfileRegistry(root, paths) {
       let addresses;
       try {
         addresses = lockAddresses(lock);
-      } catch (error) {
+      } catch {
+        const where = lock.whole
+          ? syntaxErrorAt(String(lock.value))
+          : `${syntaxErrorAt(String(lock.value))} of the lock`;
         violations.push(
-          `${lock.carrier}: unparseable lock (${message(error)}) — regenerate it with its package manager; the guard cannot read its addresses`,
+          `${lock.carrier}: unparseable lock (syntax error at ${where}) — regenerate it with its package manager; the guard cannot read its addresses`,
         );
         continue;
       }
       /** @type {Map<string, { kind: string, label: string, count: number, at: string }>} */
       const refused = new Map();
-      for (const address of addresses) {
+      for (const [ordinal, address] of addresses.entries()) {
         const verdict = classifyAddress(address);
         if (!verdict) continue;
         const id = `${verdict.kind} ${verdict.label}`;
-        const entry = refused.get(id) ?? { ...verdict, count: 0, at: address.at ?? '' };
+        const entry = refused.get(id) ?? {
+          ...verdict,
+          count: 0,
+          at: position(lock, address, ordinal),
+        };
         entry.count += 1;
         refused.set(id, entry);
       }

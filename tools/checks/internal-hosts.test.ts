@@ -47,6 +47,17 @@ describe('a denied label in committed bytes', () => {
     ]);
   });
 
+  it('is found glued to a JSON escape letter or an ANSI colour code (recorded terminal output)', () => {
+    put('t.json', `{"tail":"GET x\\n${LABEL}.example/a\\t${LABEL}\\r\\n\\\\n${LABEL}"}\n`);
+    put('a.json', `{"tail":"\\u001b[31m${LABEL}.example\\u001b[0m"}\n`);
+    put('raw.log', `\u001b[1;32m${LABEL}\u001b[0m\n`);
+    expect(check(['t.json', 'a.json', 'raw.log']).violations).toEqual([
+      hit('t.json:1', 3),
+      hit('a.json:1', 1),
+      hit('raw.log:1', 1),
+    ]);
+  });
+
   it('a placeholder, a longer label and a public registry pass (declared: glued labels unread)', () => {
     put(
       'ok.json',

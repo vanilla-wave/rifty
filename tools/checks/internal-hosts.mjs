@@ -9,7 +9,8 @@
  * secret (a guess confirms it); it keeps the name out of grep, search and review.
  * Scope: tracked paths (`git ls-files --cached`, staged included), regular files, working-tree
  * bytes; `.gz` / `.tgz` read decompressed. Token = maximal run of `[a-z0-9-]`, case-folded: the
- * label alone in a host, reverse-DNS name, e-mail or prose.
+ * label alone in a host, reverse-DNS name, e-mail or prose; also right after a JSON escape letter
+ * (`\n`, `\t`, …) or an ANSI code (raw or `\u001b`-escaped), as recorded terminal output has it.
  * Declared limits (not read): the label glued to other label chars (`x-label`), split by escapes
  * (`%2d`, `\u002d`), base64, UTF-16, inside nested or non-gzip compression (zip, a `.gz` inside a
  * tarball), gzip under another extension, path names, symlink targets, rendered as pixels; git
@@ -48,10 +49,15 @@ export function checkInternalHosts(root, paths, denied = DENIED) {
   /** @type {string[]} */
   const violations = [];
   const digests = new Set(denied.map((row) => row.sha256));
-  // A token of a denied length, not glued to other label chars.
-  const tokens = [...new Set(denied.map((row) => row.length))].map(
-    (n) => new RegExp(`(?<![a-z0-9-])[a-z0-9-]{${n}}(?![a-z0-9-])`, 'giu'),
-  );
+  // A token of a denied length, not glued to other label chars. A JSON escape (`\n`, `\t`, …) or
+  // an ANSI code (raw or `\u001b`-escaped) counts as a separator: recorded terminal output.
+  const tokens = [...new Set(denied.map((row) => row.length))].flatMap((n) => [
+    new RegExp(`(?<![a-z0-9-])([a-z0-9-]{${n}})(?![a-z0-9-])`, 'giu'),
+    new RegExp(
+      String.raw`(?:\\[nrtbf]|(?:\x1b|\\u001b)\[[0-9;]*[a-z])([a-z0-9-]{${n}})(?![a-z0-9-])`,
+      'giu',
+    ),
+  ]);
   /** token → its digest if denied, else null; each distinct token hashed once per run */
   const seen = new Map();
   let scanned = 0;
@@ -74,7 +80,7 @@ export function checkInternalHosts(root, paths, denied = DENIED) {
     const hits = new Map();
     for (const token of tokens)
       for (const match of text.matchAll(token)) {
-        const lower = match[0].toLowerCase();
+        const lower = (match[1] ?? '').toLowerCase();
         let hit = seen.get(lower);
         if (hit === undefined) {
           hit = digests.has(digest(lower)) ? digest(lower) : null;
