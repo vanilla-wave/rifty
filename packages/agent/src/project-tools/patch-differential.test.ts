@@ -6,8 +6,9 @@ import { canonicalPatchPath, planUnifiedPatch } from './patch.ts';
 // The contract of the patch engine (ADR-0582 §3): main's engine (frozen copy) and this one over
 // generated patches — valid ones plus the distortions four review rounds used — from many seeds.
 // Both agree on accept/reject, on the planned changes and on the text the agent tool shows, except
-// inputs in one of the four classes; each class states this engine's exact result, and an input in
-// several classes satisfies all of them. A difference outside the classes fails.
+// inputs in the four gate classes, whose expected result follows the gates' priority (one input
+// may be in several). A difference outside the classes fails. Output paths are compared after
+// canonicalising: that a change keeps the diff's own spelling is `apply.test.ts`'s, on a real VFS.
 const SEEDS = Array.from({ length: 40 }, (_, k) => k + 1);
 const COUNT = 1000;
 
@@ -48,7 +49,8 @@ type Tag =
   | 'misplaced-marker'
   | 'mode-header'
   | 'copy'
-  | 'empty-hunk';
+  | 'empty-hunk'
+  | 'missing-file';
 
 interface Input {
   readonly patch: string;
@@ -144,6 +146,7 @@ function generate(rand: ReturnType<typeof random>): Input {
     'diff-line-between-hunks',
     'invalid-hunk-header',
     'path-spelling',
+    'missing-file',
   ] as const);
   if (kind === 'stale-numbers' || kind === 'garbage-numbers') {
     const shift = rand.pick([-3, -1, 2, 7, 40]);
@@ -184,9 +187,24 @@ function generate(rand: ReturnType<typeof random>): Input {
     first.head = [`diff --git ${first.old} ${first.new}`, ...mode];
     tags.add(kind);
   } else if (kind === 'copy') {
-    first.head = [`diff --git ${first.old} b/n.ts`, `copy from ${first.name}`, 'copy to n.ts'];
+    // Every form main read a copy in: with or without `diff --git`, one or both copy lines.
+    const prefix = rand.pick(['diff --git', 'diff -u', 'diff -git', '']);
+    const lines = rand.pick([
+      [`copy from ${first.name}`, 'copy to n.ts'],
+      [`copy from ${first.name}`],
+      ['copy to n.ts'],
+    ]);
+    first.head = [...(prefix ? [`${prefix} ${first.old} b/n.ts`] : []), ...lines];
     first.new = 'b/n.ts';
     tags.add(kind);
+  } else if (kind === 'missing-file') {
+    sections.push({
+      name: 'z.ts',
+      old: 'a/z.ts',
+      new: 'b/z.ts',
+      head: [],
+      hunks: [['@@ -1 +1 @@', '-z', '+Z']],
+    });
   } else if (kind === 'empty-hunk') {
     first.hunks.push(['@@ -1,0 +1,0 @@']);
     tags.add(kind);
@@ -197,6 +215,24 @@ function generate(rand: ReturnType<typeof random>): Input {
     tags.add(kind);
   } else if (kind === 'line-in-header-zone' && first.head.length === 0) {
     first.head = [`diff --git ${first.old} ${first.new}`];
+  }
+  // Gate classes combined: a second section carries a second gate.
+  const last = sections.at(-1);
+  if (last && rand.chance(0.15)) {
+    const extra = rand.pick(['repeat', 'rename', 'copy', 'spelling'] as const);
+    if (extra === 'repeat')
+      sections.push({
+        ...last,
+        old: `a/${last.name}`,
+        new: `b/${last.name}`,
+        head: [],
+        hunks: [[...(last.hunks[0] ?? [])]],
+      });
+    else if (extra === 'rename') last.new = 'b/h.ts';
+    else if (extra === 'copy') {
+      last.head = [`copy from ${last.name}`, 'copy to m.ts'];
+      last.new = 'b/m.ts';
+    } else last.old = `./${last.name}`;
   }
   // Text, then prose inserted into zones.
   const lines: string[] = [];
@@ -291,7 +327,7 @@ function pairs(patch: string): { old: string | null; new: string | null; copy: b
   const found: { old: string | null; new: string | null; copy: boolean }[] = [];
   let copy = false;
   for (const [k, line] of lines.entries()) {
-    if (line.startsWith('diff --git ')) copy = false;
+    // A copy line anywhere main skips it, before the file header it would belong to.
     if (/^copy (?:from|to) /.test(line)) copy = true;
     const next = lines[k + 1] ?? '';
     if (!line.startsWith('--- ') || !next.startsWith('+++ ')) continue;
@@ -326,9 +362,37 @@ function plainPaths(patch: string): string {
 }
 
 /**
- * The four classes: membership from the input alone, and this engine's exact result — the class's
- * own, or main's rejection when main rejects (a failure the input has besides; the gate may come
- * after it).
+ * The gates in priority order (ADR-0582 §3): while parsing, at each file header in patch order, a
+ * copy line before it, then a path already seen; then while planning, in file order, a rename onto
+ * an existing file. Undefined when no gate fires.
+ */
+function gateResult(input: Input): Outcome | undefined {
+  const seen = new Set<string>();
+  const found = pairs(input.patch);
+  for (const pair of found) {
+    if (pair.copy) return { text: 'NotImplementedError: Not implemented: agent.apply_patch.copy' };
+    for (const key of new Set([canonical(pair.old), canonical(pair.new)])) {
+      if (key === null) continue;
+      if (seen.has(key)) return { text: `Error: apply_patch: ${key} appears twice in the patch` };
+      seen.add(key);
+    }
+  }
+  const rename = found.find(
+    (pair) =>
+      pair.old !== null &&
+      pair.new !== null &&
+      canonical(pair.old) !== canonical(pair.new) &&
+      input.files[canonical(pair.new) ?? ''] !== undefined,
+  );
+  if (rename)
+    return { text: `Error: apply_patch: cannot create ${rename.new} — it already exists` };
+  return undefined;
+}
+
+/**
+ * The four classes: membership from the input alone; this engine's exact result is the gates'
+ * (`gateResult`, by priority, the same for every class an input is in), or main's rejection when
+ * main rejects (a failure the input has besides, met before the gate).
  */
 const CLASSES: readonly {
   name: string;
@@ -339,10 +403,7 @@ const CLASSES: readonly {
     name: 'copy',
     // main read a copy as a rename and deleted the source.
     member: (input) => pairs(input.patch).some((pair) => pair.copy),
-    expect: (head) =>
-      expect(head).toEqual({
-        text: 'NotImplementedError: Not implemented: agent.apply_patch.copy',
-      }),
+    expect: (head, input) => exactOrMainRejection(head, input, gateResult(input)),
   },
   {
     name: 'repeated-path',
@@ -353,15 +414,7 @@ const CLASSES: readonly {
       ]);
       return new Set(keys).size < keys.length;
     },
-    expect: (head, input) => {
-      const keys = pairs(input.patch).flatMap((pair) => [
-        ...new Set([canonical(pair.old), canonical(pair.new)].filter((key) => key !== null)),
-      ]);
-      const repeated = keys.find((key, k) => keys.indexOf(key) !== k);
-      exactOrMainRejection(head, input, {
-        text: `Error: apply_patch: ${repeated} appears twice in the patch`,
-      });
-    },
+    expect: (head, input) => exactOrMainRejection(head, input, gateResult(input)),
   },
   {
     name: 'rename-onto-existing',
@@ -374,18 +427,7 @@ const CLASSES: readonly {
           canonical(pair.old) !== canonical(pair.new) &&
           input.files[canonical(pair.new) ?? ''] !== undefined,
       ),
-    expect: (head, input) => {
-      const target = pairs(input.patch).find(
-        (pair) =>
-          pair.old !== null &&
-          pair.new !== null &&
-          canonical(pair.old) !== canonical(pair.new) &&
-          input.files[canonical(pair.new) ?? ''] !== undefined,
-      )?.new;
-      exactOrMainRejection(head, input, {
-        text: `Error: apply_patch: cannot create ${target} — it already exists`,
-      });
-    },
+    expect: (head, input) => exactOrMainRejection(head, input, gateResult(input)),
   },
   {
     name: 'path-spelling',
@@ -402,16 +444,17 @@ const CLASSES: readonly {
     // to main (or its own classes) by `check`.
     expect: (head, input) => {
       const plain = { ...input, patch: plainPaths(input.patch) };
-      exactOrMainRejection(head, input, run(planUnifiedPatch, plain));
+      exactOrMainRejection(head, input, gateResult(input) ?? run(planUnifiedPatch, plain));
       check(plain, 'respelled');
     },
   },
 ];
 
 /** `head` is `exact`, or main's rejection of the same input. */
-function exactOrMainRejection(head: Outcome, input: Input, exact: Outcome): void {
+function exactOrMainRejection(head: Outcome, input: Input, exact: Outcome | undefined): void {
   const before = run(main.planUnifiedPatch, input);
   if ('text' in before && JSON.stringify(head) === JSON.stringify(before)) return;
+  if (exact === undefined) throw new Error('a class member with no gate result');
   expect(changed(head)).toEqual(changed(exact));
 }
 

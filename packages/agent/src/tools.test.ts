@@ -330,6 +330,19 @@ describe('project file tool text', () => {
     );
   });
 
+  // Review round 5 (F2): a path rifty cannot resolve does not fail the parse; main's parse error
+  // comes first, with main's text.
+  it('apply_patch reports a broken hunk before an unresolvable path, as main did', async () => {
+    const { run } = await project({ '/work/a.txt': 'a\n' });
+    const broken = (path: string) =>
+      run('apply_patch', { patch: `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n` });
+    const counts =
+      '{"name":"Error","message":"apply_patch: malformed patch — hunk @@ -1 +1 @@ body does not match its declared counts"}';
+    expect(await broken('../x.txt')).toBe(counts);
+    expect(await broken('x\0y.txt')).toBe(counts);
+    expect(await broken('/etc/x.txt')).toBe(counts);
+  });
+
   it('apply_patch reports partial writes', async () => {
     let calls = 0;
     const host = await project(

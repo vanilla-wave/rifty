@@ -1,7 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { ProjectToolError } from './files.ts';
-import { planUnifiedPatch } from './patch.ts';
+import { canonicalPatchPath, planUnifiedPatch } from './patch.ts';
 
 // The four gates on main's engine (ADR-0582 §3); everything else is main's (`patch-differential`).
 const files: Record<string, string> = { 'x.txt': 'a\nb\n', 'y.txt': 'p\n' };
@@ -58,5 +58,31 @@ describe('patch gates', () => {
     expect(error).toBeInstanceOf(ProjectToolError);
     expect(error).toMatchObject({ code: 'patch-malformed' });
     expect((error as Error).cause).toBeInstanceOf(TypeError);
+  });
+
+  // Review round 5 (F1): main deleted the source in every form it read a copy in.
+  it.each(
+    ['', 'diff -u a/x.txt b/n.txt\n', 'diff -git a/x.txt b/n.txt\n'].flatMap((prefix) =>
+      ['copy from x.txt\ncopy to n.txt\n', 'copy from x.txt\n', 'copy to n.txt\n'].flatMap((copy) =>
+        [false, true].map((crlf) => [prefix, copy, crlf] as const),
+      ),
+    ),
+  )('copy without diff --git (%j %j crlf %s) throws', (prefix, copy, crlf) => {
+    const patch = `${prefix}${copy}--- a/x.txt\n+++ b/n.txt\n${body}`;
+    const error = rejection(crlf ? patch.replaceAll('\n', '\r\n') : patch);
+    expect(error).toBeInstanceOf(NotImplementedError);
+    expect((error as Error).message).toContain('agent.apply_patch.copy');
+  });
+
+  it('canonicalises a path: `.` and empty segments dropped, `..` folded', () => {
+    expect(canonicalPatchPath('d/../src/./x.ts/')).toBe('src/x.ts');
+    expect(canonicalPatchPath('a//b/../c')).toBe('a/c');
+    expect(canonicalPatchPath('../x')).toBe('../x');
+    expect(canonicalPatchPath('/work/./x')).toBe('/work/x');
+    expect(
+      rejection(`--- a/x.txt\n+++ b/x.txt\n${body}--- a/d/../x.txt\n+++ b/d/../x.txt\n${body}`),
+    ).toMatchObject({
+      code: 'patch-path-repeated',
+    });
   });
 });
