@@ -31,7 +31,10 @@
  *   only a `packages/agent` dependency): value plain or quoted without escapes, non-empty, on the
  *   key's line. Escape, tag, anchor, alias, block scalar, explicit key, value off the key line,
  *   continuation, mapping as value → red "non-canonical: regenerate the lock".
- * - exemptions pin path + sha256 of the bytes (= corpus `inputsSha256`), not a git blob id.
+ * - no exemptions (2026-12-03, ADR-0583): recorded evidence with a foreign address is redacted to a
+ *   `.test` placeholder, a seed is rewritten to the npmjs origin; nothing passes by path. The
+ *   guard does not tell a redacted record from a seed: a seed "redacted" to `.test` passes and
+ *   fails only at install.
  * Declared limits (not read): yarn berry `patch:` nested descriptors; `gitlab:` / `bitbucket:` /
  * `gist:` red as unreadable while `github:` passes; pnpm git `repo: file:///…` passes (no host);
  * bun.lock(b), deno.lock; `.yarnrc.yml` / `.npmrc` registry settings; `.jsonl`, `.zip`/`.tar`;
@@ -41,6 +44,10 @@
  * memory/time; past V8's string limit it fails red). Packed tarballs of published packages:
  * `docs/backlog/toolchain-build/packed-tarball-registry-host-guard.md`.
  * Bytes are read from the working tree at index paths: see trap `lockfile-mirror-host`.
+ * A refusal carries no bytes of the scanned content — no value, key, embedded-carrier name or
+ * parser quote: CI logs are public (ADR-0583). It names the tracked path, the embedded lock's
+ * ordinal, a position (line in the decoded file, else the address ordinal) and the sha256 prefix
+ * of the refused origin/host/value; the developer reads the bytes locally.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -90,103 +97,11 @@ const NON_NETWORK = new Set([
 const NON_NETWORK_NOTE =
   '(neither a URL nor a declared non-network form: file:, link:, workspace:, github:, rifty:, relative path)';
 
-/**
- * Declared exemptions: frozen bytes that already carry mirror addresses and must not be
- * rewritten here. A row covers one file at one sha256 of its bytes; a changed, moved or deleted
- * file fails its row (the list cannot rot or cover new bytes).
- * - Bench corpus seeds: sha256 = the case's `inputsSha256` in `tools/agent-bench/corpus/*-v1.json`
- *   (eval-v18 bytes). Kill: next corpus version or a user decision to rewrite —
- *   `docs/backlog/distribution/agent-bench-corpus-mirror-lockfiles.md`.
- * - Evidence archives: recorded runs, never rewritten. Kill: the archive's deletion.
- * @type {{ path: string, sha256: string }[]}
- */
-export const EXEMPT = [
-  // Bench corpus seeds, core-v1.
-  {
-    path: 'tools/agent-bench/corpus/cases/ms-negative/project.json',
-    sha256: '8e6c3e45f53934852c5491d5c9235b74703fa2631bae6bcfc466bc3c13eeb662',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/ms-weeks/project.json',
-    sha256: '511d5cffcc9d46f1878ba6e3c6ea1c762eb5e62a975a6ea7e3fc38e29530ee8c',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/stringify-boxed/project.json',
-    sha256: '56435b258fa513f1b7a286e39bf859d10086c392ca63fdc96b1c2d96002c9c4f',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/queue-clear/project.json',
-    sha256: '12926c572f5533e146262093a307c39205a0353f885e0103fe38a31ec26cb6be',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/csv-workflow-v5/project.json',
-    sha256: '47d757f705e07a8ff71b955e01a1b515fdb3186aba247d1dc417d84149166ba7',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/markdown-notes-v4/project.json',
-    sha256: 'c0e1cfcbc93efcd9859f716af641b5eaba8929bbb2fbb31341c4cb40c8fdd893',
-  },
-  // Bench corpus seeds, boundary-v1.
-  {
-    path: 'tools/agent-bench/corpus/cases/linked-import-1/project.json',
-    sha256: 'ec57cb2619e6b821e0778a336a347fdd8a8e0c68a21afbcde28077fc7fc51927',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/linked-import-2/project.json',
-    sha256: 'ec57cb2619e6b821e0778a336a347fdd8a8e0c68a21afbcde28077fc7fc51927',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/async-search-1/project.json',
-    sha256: '9e3bc090bb67911cc91c6c55f1b712f3181610ce23723a10ad7267b2edab4a3e',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/async-search-2/project.json',
-    sha256: '9e3bc090bb67911cc91c6c55f1b712f3181610ce23723a10ad7267b2edab4a3e',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/compiler-dependency-1/project.json',
-    sha256: '0ce74bdf9dd4c11176f85cac0df3373318e1cc7f4eb2c4a3aebdc276cfb4235f',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/compiler-dependency-2/project.json',
-    sha256: '2ee34b3d9b9f1879b6fdaf8abc75c42bc40193cb7d23d41f8c9d3c4c8ebe42e6',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/indexed-data-1/project.json',
-    sha256: '944701a6ac9a51b857f5919d713defb7cc39dd163ee95ba612fe46a4e1e61447',
-  },
-  {
-    path: 'tools/agent-bench/corpus/cases/indexed-data-2/project.json',
-    sha256: 'e2e45d0c18730721ae08cf7533572e7719ed3222a8a04a52a24c5934f2170257',
-  },
-  // Evidence archives.
-  {
-    path: 'docs/backlog/distribution/reference/agent-bench-baseline-native.json.gz',
-    sha256: '0b122fe916dfc7d24167ae3cfc1f355d24272b68da5b3d59fdab90f2fb3c4677',
-  },
-  {
-    path: 'docs/backlog/distribution/reference/agent-eval-csv-export-controls-data.json.gz',
-    sha256: 'a55d74e69cf33016fd3c1da98c0926f7c1fe3d345e72fa6b43f496d781976636',
-  },
-  {
-    path: 'tools/agent-bench/reports/summaries/2026-09-13-gpt-5.6-sol/source-artifacts.json.gz',
-    sha256: '501a2feccc1440c287abcb2de37362a396df41498f42ce7ccc35b7ab15bb8e8b',
-  },
-  {
-    path: 'tools/agent-bench/reports/summaries/2026-09-27-gpt-6-luna-baseline/source-artifacts.json.gz',
-    sha256: '8e82df4ea1f13d20b4c2316c4c2bf4928ba9d7d4efc4085a2aced84ea7698ebe',
-  },
-  {
-    path: 'tools/agent-bench/reports/summaries/2026-09-28-gpt-6-luna-rerun/source-artifacts.json.gz',
-    sha256: '6fab272bd4ba98758f6ff41e27acd997485f8d81cdd9c1c84fd59228fb9fcd8a',
-  },
-];
-
 const basename = (/** @type {string} */ p) => p.slice(p.lastIndexOf('/') + 1);
 const stripBom = (/** @type {string} */ t) => (t.charCodeAt(0) === 0xfeff ? t.slice(1) : t);
 
-/** @typedef {{ key: string, value: string, odd?: string }} Address — the whole value of an address key; `odd` = non-canonical notation */
-/** @typedef {{ carrier: string, value: unknown, format: 'object' | 'json' | 'text' }} Lock */
+/** @typedef {{ key: string, value: string, odd?: string, line?: number }} Address — the whole value of an address key; `odd` = non-canonical notation; `line` = line in a text lock */
+/** @typedef {{ carrier: string, value: unknown, format: 'object' | 'json' | 'text', text: string, whole: boolean }} Lock — `text` = the decoded file; `whole` = the file is the lock */
 
 /** @param {unknown} lock @returns {Address[]} */
 function objectAddresses(lock) {
@@ -239,24 +154,27 @@ function textAddresses(text) {
   const out = [];
   // pnpm marks a git-hosted tarball with `gitHosted: true` in the same `resolution: {…}`.
   let gitHosted = false;
+  let lineNo = 0;
+  const odd = (/** @type {string} */ why) =>
+    out.push({ key: '', value: '', odd: why, line: lineNo });
   const push = (/** @type {string} */ key, /** @type {ReturnType<typeof textValue>} */ v) => {
     const as = gitHosted && key === 'tarball' ? 'repo' : key;
-    if (v && 'odd' in v) out.push({ key: as, value: '', odd: v.odd });
-    else if (v) out.push({ key: as, value: v.value });
+    if (v && 'odd' in v) out.push({ key: as, value: '', odd: v.odd, line: lineNo });
+    else if (v) out.push({ key: as, value: v.value, line: lineNo });
   };
   const lines = text.split('\n');
   /** Indent of the last block-scalar address key: a deeper line under it is a continuation. */
   let scalarIndent = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
+    lineNo = i + 1;
     gitHosted = /[{,]\s*gitHosted:\s*true\s*[,}]/u.test(line);
     const indent = line.length - line.trimStart().length;
     if (line.trim() && scalarIndent >= 0) {
-      if (indent > scalarIndent) out.push({ key: '', value: '', odd: 'continuation line' });
+      if (indent > scalarIndent) odd('continuation line');
       scalarIndent = -1;
     }
-    if (ODD_KEY.test(line))
-      out.push({ key: '', value: '', odd: 'explicit key, tag or anchor on the key' });
+    if (ODD_KEY.test(line)) odd('explicit key, tag or anchor on the key');
     const lead = LINE_KEY.exec(line);
     if (lead) {
       const key = lead[3] ?? '';
@@ -277,8 +195,7 @@ function textAddresses(text) {
       else if (c === '{' || (c === ',' && depth > 0)) {
         if (c === '{') depth += 1;
         const after = line.slice(p + 1);
-        if (ODD_KEY.test(after))
-          out.push({ key: '', value: '', odd: 'explicit key, tag or anchor on the key' });
+        if (ODD_KEY.test(after)) odd('explicit key, tag or anchor on the key');
         const m = FLOW_KEY.exec(after);
         if (m) push(m[2] ?? '', textValue(m[2] ?? '', after.slice(m[0].length), true));
       }
@@ -397,7 +314,8 @@ export function lockCarriers(path, bytes) {
   const name = basename(path);
   if (LOCK_BASENAMES.has(name)) {
     const value = stripBom(bytes.toString('utf8'));
-    return [{ carrier: path, value, format: JSON_LOCKS.has(name) ? 'json' : 'text' }];
+    const format = JSON_LOCKS.has(name) ? 'json' : 'text';
+    return [{ carrier: path, value, format, text: value, whole: true }];
   }
   let text;
   if (name.endsWith('.json')) text = bytes.toString('utf8');
@@ -409,12 +327,16 @@ export function lockCarriers(path, bytes) {
   try {
     doc = JSON.parse(text);
   } catch (error) {
-    throw new UnparseableDocument(error instanceof Error ? error.message : String(error));
+    throw new UnparseableDocument(`syntax error at ${syntaxErrorAt(text)}`);
   }
-  return embeddedLocks(doc).map((e) => ({
-    carrier: e.pointer ? `${path}#${e.pointer}` : path,
+  const found = embeddedLocks(doc);
+  // Carrier names come from the file's keys: an ordinal instead (ADR-0583).
+  return found.map((e, i) => ({
+    carrier: e.pointer ? `${path} (embedded lock ${i + 1})` : path,
     value: e.value,
     format: e.format,
+    text,
+    whole: !e.pointer,
   }));
 }
 
@@ -425,30 +347,86 @@ const HOST_ADVICE = `a registry mirror: rewrite the host to ${ALLOWED_ORIGIN} (k
 const YARNPKG = 'https://registry.yarnpkg.com';
 const YARNPKG_ADVICE = `yarn v1 writes registry.yarnpkg.com by default: set registry "${ALLOWED_ORIGIN}" in .yarnrc and regenerate the lock`;
 
-/** @param {string} kind @param {string} label @param {number} count */
-function refusal(kind, label, count) {
+/**
+ * Where a JSON text stops parsing, as `line N` — V8's message quotes the text and often has no
+ * position. A prefix with an error before its end stays bad when extended: binary search.
+ * @param {string} text
+ */
+function syntaxErrorAt(text) {
+  const bad = (/** @type {number} */ n) => {
+    try {
+      JSON.parse(text.slice(0, n));
+      return false;
+    } catch (error) {
+      // Incomplete, not wrong: input ends early, or the error sits at the prefix's end.
+      const why = error instanceof Error ? error.message : '';
+      if (/Unexpected end of JSON input|Unterminated string/u.test(why)) return false;
+      const at = /at position (\d+)/u.exec(why)?.[1];
+      return at === undefined || Number(at) < n;
+    }
+  };
+  let lo = 0;
+  let hi = text.length;
+  if (!bad(hi)) return 'end of input';
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (bad(mid)) hi = mid;
+    else lo = mid + 1;
+  }
+  return lineOf(text, Math.max(0, lo - 1));
+}
+
+const lineOf = (/** @type {string} */ text, /** @type {number} */ index) => {
+  let n = 1;
+  for (let i = text.indexOf('\n'); i >= 0 && i < index; i = text.indexOf('\n', i + 1)) n += 1;
+  return `line ${n}`;
+};
+
+/**
+ * Position of an address: its line in the decoded file (a text lock's own line when the file is
+ * the lock; else the first occurrence of the value, raw or JSON-escaped once or twice), or its
+ * ordinal among the lock's addresses.
+ * @param {Lock} lock @param {Address} address @param {number} ordinal
+ */
+function position(lock, address, ordinal) {
+  if (address.line !== undefined)
+    return lock.whole ? `line ${address.line}` : `line ${address.line} of the lock`;
+  if (address.value) {
+    const once = JSON.stringify(address.value).slice(1, -1);
+    for (const form of [address.value, once, JSON.stringify(once).slice(1, -1)]) {
+      const index = lock.text.indexOf(form);
+      if (index >= 0) return lineOf(lock.text, index);
+    }
+  }
+  return `address ${ordinal + 1} of the lock`;
+}
+
+/** sha256 prefix naming a refused origin/host/value without printing it. */
+export const fingerprint = (/** @type {string} */ label) =>
+  `sha256 ${createHash('sha256').update(label).digest('hex').slice(0, 12)}…`;
+
+/** @param {string} kind @param {string} label @param {number} count @param {string} at */
+function refusal(kind, label, count, at) {
+  const where = `(${fingerprint(label)}, first at ${at})`;
   if (kind === 'git')
-    return `${counted(count, 'git dependency address', 'git dependency addresses')} on ${label} (git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)`;
+    return `${counted(count, 'git dependency address', 'git dependency addresses')} on a host ${where} (git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)`;
   if (kind === 'noncanonical')
-    return `${counted(count, 'non-canonical address entry', 'non-canonical address entries')} (${label}) — regenerate the lock with its package manager`;
+    return `${counted(count, 'non-canonical address entry', 'non-canonical address entries')} (${label}, first at ${at}) — regenerate the lock with its package manager`;
   if (kind === 'unreadable')
-    return `${counted(count, 'unreadable address value', 'unreadable address values')} ${JSON.stringify(label)} ${NON_NETWORK_NOTE}`;
-  return `${counted(count, 'address line', 'address lines')} on ${label} ${ALLOWED_NOTE} — ${label === YARNPKG ? YARNPKG_ADVICE : HOST_ADVICE}`;
+    return `${counted(count, 'unreadable address value', 'unreadable address values')} ${where} ${NON_NETWORK_NOTE}`;
+  return `${counted(count, 'address line', 'address lines')} on a foreign origin ${where} ${ALLOWED_NOTE} — ${label === YARNPKG ? YARNPKG_ADVICE : HOST_ADVICE}`;
 }
 
 /**
  * @param {string} root
  * @param {string[]} paths repo-relative
- * @param {{ path: string, sha256: string }[]} [exempt]
- * @returns {{ violations: string[], carriers: number, exempted: number }}
+ * @returns {{ violations: string[], carriers: number }}
  */
-export function checkLockfileRegistry(root, paths, exempt = EXEMPT) {
+export function checkLockfileRegistry(root, paths) {
   /** @type {string[]} */
   const violations = [];
-  const rows = new Map(exempt.map((row) => [row.path, row]));
-  const present = new Set();
   let carriers = 0;
-  let exempted = 0;
+  // Only messages the guard writes itself or zlib's (no content) reach the output.
   const message = (/** @type {unknown} */ error) =>
     error instanceof Error ? error.message : String(error);
   for (const path of paths) {
@@ -457,19 +435,7 @@ export function checkLockfileRegistry(root, paths, exempt = EXEMPT) {
       continue;
     const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
     if (!stat?.isFile()) continue; // deleted in the working tree, a directory or a symlink
-    present.add(path);
     const bytes = readFileSync(join(root, path));
-    const row = rows.get(path);
-    if (row) {
-      const sha256 = createHash('sha256').update(bytes).digest('hex');
-      if (sha256 === row.sha256) {
-        exempted += 1;
-        continue;
-      }
-      violations.push(
-        `${path}: exemption pinned sha256 ${row.sha256.slice(0, 12)}…, file is ${sha256.slice(0, 12)}… — changed bytes are not exempt; drop the row`,
-      );
-    }
     let found;
     try {
       found = lockCarriers(path, bytes);
@@ -486,30 +452,34 @@ export function checkLockfileRegistry(root, paths, exempt = EXEMPT) {
       let addresses;
       try {
         addresses = lockAddresses(lock);
-      } catch (error) {
+      } catch {
+        const where = lock.whole
+          ? syntaxErrorAt(String(lock.value))
+          : `${syntaxErrorAt(String(lock.value))} of the lock`;
         violations.push(
-          `${lock.carrier}: unparseable lock (${message(error)}) — regenerate it with its package manager; the guard cannot read its addresses`,
+          `${lock.carrier}: unparseable lock (syntax error at ${where}) — regenerate it with its package manager; the guard cannot read its addresses`,
         );
         continue;
       }
-      /** @type {Map<string, { kind: string, label: string, count: number }>} */
+      /** @type {Map<string, { kind: string, label: string, count: number, at: string }>} */
       const refused = new Map();
-      for (const address of addresses) {
+      for (const [ordinal, address] of addresses.entries()) {
         const verdict = classifyAddress(address);
         if (!verdict) continue;
         const id = `${verdict.kind} ${verdict.label}`;
-        const entry = refused.get(id) ?? { ...verdict, count: 0 };
+        const entry = refused.get(id) ?? {
+          ...verdict,
+          count: 0,
+          at: position(lock, address, ordinal),
+        };
         entry.count += 1;
         refused.set(id, entry);
       }
-      for (const { kind, label, count } of refused.values())
-        violations.push(`${lock.carrier}: ${refusal(kind, label, count)}`);
+      for (const { kind, label, count, at } of refused.values())
+        violations.push(`${lock.carrier}: ${refusal(kind, label, count, at)}`);
     }
   }
-  for (const row of exempt)
-    if (!present.has(row.path))
-      violations.push(`${row.path}: exemption row for a missing file — drop the row`);
-  return { violations, carriers, exempted };
+  return { violations, carriers };
 }
 
 /** Tracked paths (staged included): the same answer locally and in CI. */
@@ -525,8 +495,8 @@ export function repoPaths(root = process.cwd()) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = process.cwd();
-  const { violations, carriers, exempted } = checkLockfileRegistry(root, repoPaths(root));
-  const summary = `${carriers} lock carrier(s) scanned; ${exempted}/${EXEMPT.length} declared exemption(s) (tools/checks/lockfile-registry.mjs EXEMPT)`;
+  const { violations, carriers } = checkLockfileRegistry(root, repoPaths(root));
+  const summary = `${carriers} lock carrier(s) scanned`;
   if (violations.length) {
     console.error(`✗ lockfile-registry: ${violations.length} violation(s); ${summary}`);
     for (const v of violations) console.error(`  ${v}`);

@@ -446,6 +446,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0578 | Isolate guest Blob and File are Node v24.16.0's blob.js and file.js over a JS byte store |
 | 0579 | Isolate guest EventTarget, Event, CustomEvent, AbortController and AbortSignal are Node v24.16.0's event_target.js and abort_controller.js |
 | 0582 | Project tools subpath: patch, glob and grep for hosts with their own loop |
+| 0583 | Internal hosts never enter committed bytes; recorded evidence is redacted, not rewritten |
 
 ## Superseded (removed)
 
@@ -509,6 +510,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0532 §1 «`report.json.gz` (producer report, immutable)» | 0583 / note 2026-12-03 | immutable bar redaction of internal names and developer-machine listings; previous hash kept in ADR-0583 |
 | 0424 §1 «Export only `src/index.ts`» | note 2026-12-03 | plus `@riftydev/agent/project-tools` (patch/glob/grep, no Pi, no session; issue #521; ADR-0582) |
 | 0580 Consequences «An unhandled `'error'` … 8 MiB or more ends an isolate run by memory» and its Declared row | note 2026-12-01 | closed by PR #515: inspect lists no string keys of a typed array past 2^16 elements; own extra keys there not printed (declared, `runtime-js/inspect-long-typed-array-extra-keys`) |
 | 0450 §3 owner of `Error.prepareStackTrace` and its default; Consequences «Chromium's `undefined` default» | 0581 / note 2026-11-29 | one realm owner (`internal/error-stack-hook.ts`) holds Node's default from realm boot and ADR-0450's accessor; projection unchanged |
