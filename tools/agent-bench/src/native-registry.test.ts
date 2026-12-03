@@ -27,6 +27,21 @@ it('native lane npm resolves the npmjs registry over a mirror user .npmrc', () =
   expect(registry(nativeLaneEnv(user))).toBe('https://registry.npmjs.org/');
 });
 
+// npm reads `npm_config_*` case-insensitively; with several spellings the last in env order wins.
+it.each([['NPM_CONFIG_REGISTRY'], ['Npm_Config_Registry'], ['npm_config_REGISTRY']])(
+  'a %s mirror in the developer env does not survive the pin',
+  (spelling) => {
+    const user = {
+      ...process.env,
+      npm_config_userconfig: join(dir, 'mirror.npmrc'),
+      npm_config_registry: 'https://registry.npmjs.org/',
+      [spelling]: 'https://env-mirror.example.test/',
+    };
+    expect(registry(user)).toBe('https://env-mirror.example.test/');
+    expect(registry(nativeLaneEnv(user))).toBe('https://registry.npmjs.org/');
+  },
+);
+
 it('native lane env drops NODE_PATH and keeps the rest', () => {
   const env = nativeLaneEnv({ NODE_PATH: '/checkout/node_modules', PATH: '/bin', X: '1' });
   expect(env).toEqual({

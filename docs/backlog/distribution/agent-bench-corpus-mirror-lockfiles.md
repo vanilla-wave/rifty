@@ -51,7 +51,7 @@ becomes historical), or wait for the next corpus version
 (`docs/backlog/distribution/agent-bench-contract-first-corpus.md`) and drop the
 rows then? Owner: user.
 
-Answered in part 2026-11-29 — the user (manager thread 846de647), «ок, продолжай» to the manager's
+Answered in part 2026-11-29 — the user (relayed by the manager), «ок, продолжай» to the manager's
 list introduced with «Открыты три небольших вопроса; «ок» означает мою рекомендацию по всем трём.»;
 the second: «Корпус бенча с адресами внутреннего зеркала (19 lock-файлов в исключениях проверки).
 Варианты: переписать адреса сейчас или дождаться следующей версии корпуса. Рекомендую ждать: файлы
@@ -75,7 +75,7 @@ Whoever rewrites must measure, not assume:
 
 ## Answer — 2026-12-03
 
-The user, relayed by manager thread 68fb44e2 (T3) on 2026-12-03: fix it now. This overturns the
+The user, relayed by the manager on 2026-12-03: fix it now. This overturns the
 2026-11-29 reading above («wait for the next corpus version»); the scope is every place above,
 seeds, archives, report archives and prose. The manager's defaults (reversible): seeds rewritten,
 recorded archives redacted (not rewritten to the public registry), prose reworded, guard without
@@ -94,8 +94,11 @@ Done (PR of branch `t3/bench-corpus-public-registry`, decision ADR-0583):
   mirror config, lock unchanged; a package added under the mirror config gets the mirror in
   `resolved` — the source of the recorded hosts. Native lanes now set `npm_config_registry`
   (`nativeLaneEnv`): npmjs seed + mirror config → npmjs fetches, added package on npmjs.
-- 8 archives redacted to `redacted-mirror.test` (table in ADR-0583, manifests keep
-  `redactedFrom`); 2 prose lines reworded; `EXEMPT` removed; `check:internal-hosts` added.
+- 10 archives redacted (round 2 after review: mirror URL query dropped, a developer-machine
+  directory listing and process list replaced by markers; table in ADR-0583, manifests keep
+  `redactedFrom`); 2 prose lines reworded; `EXEMPT` removed; `check:internal-hosts` added
+  (host label and query key as digests); `check:lockfile-registry` prints no refused host;
+  `nativeLaneEnv` drops every spelling of the registry env key before pinning.
 - Consequence: reports before 2026-12-03 cite the previous `lockSha256` and are no `compare`
   baseline for later runs.
 

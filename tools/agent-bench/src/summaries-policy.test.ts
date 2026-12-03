@@ -110,10 +110,10 @@ it('commits only text-core files below the size ceiling', async () => {
 });
 
 // The producer report of a frozen campaign never changes after its recording (ADR-0532 §2), bar
-// redaction of an internal host (ADR-0583: recorded 25e93c3b…f56f, redacted 2026-12-03).
+// redaction of internal names (ADR-0583: recorded 25e93c3b…f56f, redacted 2026-12-03).
 const frozenReports: Record<string, string> = {
   '2026-10-15-eval-v18-corrected/report.json.gz':
-    '93158ee8b9a6e4d7a55ed4a5cca0540505dc96b0abb774e858a2377163227511',
+    '797b70419e27928dee486e882c3415f8a3ad0073c9adf73a789156c6b6c293f4',
 };
 it.each(Object.entries(frozenReports))(
   'keeps the frozen producer report exact: %s',

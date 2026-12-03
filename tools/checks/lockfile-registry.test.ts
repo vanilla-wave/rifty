@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkLockfileRegistry, repoPaths } from './lockfile-registry.mjs';
+import { checkLockfileRegistry, fingerprint, repoPaths } from './lockfile-registry.mjs';
 
 const FOREIGN = 'https://registry.example.invalid';
 const NPM = 'https://registry.npmjs.org';
@@ -12,12 +12,35 @@ const ALLOWED = '(allowed: registry.npmjs.org, loopback, *.test)';
 const lines = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const HOST_ADVICE =
   'a registry mirror: rewrite the host to https://registry.npmjs.org (keep integrity; npm ci verifies); a git/URL dependency: not allowed in committed locks, use a registry version';
+const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+// A refusal names carrier, digest of the refused origin/host/value and its first location —
+// never the value itself (public CI logs, ADR-0583). `at` unchecked here: own tests below.
+const refusalOf = (head: string, label: string, tail: string) =>
+  new RegExp(`^${esc(`${head} (${fingerprint(label)}, first at `)}[^)]+\\) ${esc(tail)}$`, 'u');
 const onHost = (carrier: string, n: number, host = 'https://registry.example.invalid') =>
-  `${carrier}: ${lines(n, 'address line', 'address lines')} on ${host} ${ALLOWED} — ${HOST_ADVICE}`;
+  expect.stringMatching(
+    refusalOf(
+      `${carrier}: ${lines(n, 'address line', 'address lines')} on a foreign origin`,
+      host,
+      `${ALLOWED} — ${HOST_ADVICE}`,
+    ),
+  );
 const unreadable = (carrier: string, n: number, value: string) =>
-  `${carrier}: ${lines(n, 'unreadable address value', 'unreadable address values')} ${JSON.stringify(value)} (neither a URL nor a declared non-network form: file:, link:, workspace:, github:, rifty:, relative path)`;
+  expect.stringMatching(
+    refusalOf(
+      `${carrier}: ${lines(n, 'unreadable address value', 'unreadable address values')}`,
+      value,
+      '(neither a URL nor a declared non-network form: file:, link:, workspace:, github:, rifty:, relative path)',
+    ),
+  );
 const gitDep = (carrier: string, n: number, host: string) =>
-  `${carrier}: ${lines(n, 'git dependency address', 'git dependency addresses')} on ${host} (git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)`;
+  expect.stringMatching(
+    refusalOf(
+      `${carrier}: ${lines(n, 'git dependency address', 'git dependency addresses')} on a host`,
+      host,
+      '(git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)',
+    ),
+  );
 
 const packageLock = (origin: string, minified = false) => {
   const lock = {
@@ -237,7 +260,7 @@ describe('allowed hosts: npmjs origin by parsed URL, loopback and .test (manager
     ['https://registry.example.invalid/ms.tgz', 'https://registry.example.invalid'],
   ])('%s is refused', (url, host) => {
     const [violation] = verdict(url);
-    expect(violation).toBe(onHost('x/package-lock.json', 1, host));
+    expect(violation).toEqual(onHost('x/package-lock.json', 1, host));
   });
 
   it.each([
@@ -388,7 +411,7 @@ packages:
     const violations = check([path]).violations;
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain(
-      kind === 'host' ? 'on https://<userinfo>@evil.invalid' : 'non-canonical address',
+      kind === 'host' ? fingerprint('https://<userinfo>@evil.invalid') : 'non-canonical address',
     );
   });
 
@@ -466,7 +489,7 @@ packages:
     const violations = check([path]).violations;
     expect(violations.length).toBeGreaterThan(0);
     expect(violations[0]).toBe(
-      'u/pnpm-lock.yaml: 1 non-canonical address entry (unterminated quote) — regenerate the lock with its package manager',
+      'u/pnpm-lock.yaml: 1 non-canonical address entry (unterminated quote, first at line 4) — regenerate the lock with its package manager',
     );
   });
 
@@ -485,7 +508,7 @@ packages:
       'ms@^2.1.3:\n  version "2.1.3"\n  resolved "https://registry.yarnpkg.com/ms/-/ms-2.1.3.tgz#abc"\n',
     );
     expect(check([path]).violations).toEqual([
-      `${path}: 1 address line on https://registry.yarnpkg.com ${ALLOWED} — yarn v1 writes registry.yarnpkg.com by default: set registry "https://registry.npmjs.org" in .yarnrc and regenerate the lock`,
+      `${path}: 1 address line on a foreign origin (${fingerprint('https://registry.yarnpkg.com')}, first at line 3) ${ALLOWED} — yarn v1 writes registry.yarnpkg.com by default: set registry "https://registry.npmjs.org" in .yarnrc and regenerate the lock`,
     ]);
   });
 
@@ -564,6 +587,63 @@ describe('robustness', () => {
   });
 });
 
+describe('a refusal never prints the refused address (public CI logs, ADR-0583)', () => {
+  const HOST = 'npm.corp-only.example';
+  it('host, git and unreadable values: digest and first location only, any lock form', () => {
+    const paths = [
+      put('a/package-lock.json', packageLock(`https://${HOST}`)),
+      put('b/pnpm-lock.yaml', pnpmLock(`https://${HOST}`)),
+      put('c/yarn.lock', yarnLock(`https://${HOST}`)),
+      put(
+        'd/run.json.gz',
+        gzipSync(
+          JSON.stringify({
+            after: {
+              lockfileVersion: 3,
+              packages: {
+                x: { resolved: `git+ssh://git@${HOST}/o/r.git` },
+                y: { resolved: `//${HOST}/y.tgz` },
+              },
+            },
+          }),
+        ),
+      ),
+    ];
+    const { violations } = check(paths);
+    expect(violations).toHaveLength(5);
+    for (const v of violations) expect(v).not.toContain(HOST);
+    expect(violations).toEqual([
+      expect.stringContaining(
+        `(${fingerprint(`https://${HOST}`)}, first at /packages/node_modules~1ms/resolved)`,
+      ),
+      expect.stringContaining(`(${fingerprint(`https://${HOST}`)}, first at line 6)`),
+      expect.stringContaining(`(${fingerprint(`https://${HOST}`)}, first at line `),
+      expect.stringContaining(`(${fingerprint(HOST)}, first at /packages/x/resolved)`),
+      expect.stringContaining(`(${fingerprint(`//${HOST}/y.tgz`)}, first at /packages/y/resolved)`),
+    ]);
+  });
+
+  it('a parse error does not quote the text around it', () => {
+    const paths = [
+      put(
+        'e/package-lock.json',
+        `{"lockfileVersion": 3, "packages": {"x": https://${HOST}/x.tgz}}`,
+      ),
+      put('f/data.json', `{"lockfileVersion": 3, "resolved": https://${HOST}/x.tgz}`),
+    ];
+    const { violations } = check(paths);
+    // V8 quotes ~10 chars around the error (`..."x": https://np"...`): only the position stays.
+    expect(violations).toEqual([
+      expect.stringMatching(
+        /^e\/package-lock\.json: unparseable lock \(syntax error( at position \d+)?\) — /u,
+      ),
+      expect.stringMatching(
+        /^f\/data\.json: \.json with lock markers does not parse \(syntax error( at position \d+)?\) — /u,
+      ),
+    ]);
+  });
+});
+
 describe('the repository tree', () => {
   it('passes with no exemption: corpus seeds on npmjs, recorded evidence redacted (ADR-0583)', () => {
     const { violations, carriers } = checkLockfileRegistry(process.cwd(), repoPaths());
@@ -588,7 +668,10 @@ describe('the repository tree', () => {
     execFileSync('git', ['add', '.'], { cwd: root });
     const red = run(root);
     expect(red.status).toBe(1);
-    expect(red.stderr).toContain(onHost('docs/backlog/x/reference/probe/package-lock.json', 2));
+    expect(red.stderr).toContain(
+      `docs/backlog/x/reference/probe/package-lock.json: 2 address lines on a foreign origin (${fingerprint(FOREIGN)}, first at /packages/node_modules~1ms/resolved)`,
+    );
+    expect(red.stderr).not.toContain('example.invalid');
     expect(red.stderr).toMatch(/1 violation\(s\); 1 lock carrier\(s\) scanned/u);
   });
 });

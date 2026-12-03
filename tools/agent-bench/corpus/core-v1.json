@@ -1,7 +1,7 @@
 {
   "version": "core-v1",
   "stage": "evaluation",
-  "purpose": "Runnable core after the record-observation judge engine was retired (ADR-0535): four library cases with command judges plus the CSV and notes app cases whose browser judges are calibrated; booking/expense left with their engine. Same inputs/locks/prompts/judges as eval-v18 for these six cases. Seed locks' `resolved` moved from an internal npm mirror to registry.npmjs.org on 2026-12-03 (integrity unchanged; ADR-0583): reports before that date cite the previous inputsSha256/lockSha256 and cannot be a `compare` baseline for later runs.",
+  "purpose": "Runnable core after the record-observation judge engine was retired (ADR-0535): four library cases with command judges plus the CSV and notes app cases whose browser judges are calibrated; booking/expense left with their engine. Same prompts/judges and package versions/integrity as eval-v18 for these six cases; since 2026-12-03 the seed locks' `resolved` point at registry.npmjs.org instead of an internal npm mirror (ADR-0583), so inputsSha256/lockSha256 differ from eval-v18 and reports before that date cannot be a `compare` baseline for later runs.",
   "cases": [
     {
       "id": "ms-negative",

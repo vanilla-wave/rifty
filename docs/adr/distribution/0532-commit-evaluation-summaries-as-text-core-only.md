@@ -39,4 +39,4 @@ code reads `browser.zip`; humans opened it twice for `pageerror` text.
 
 ## Corrections (active)
 
-- 2026-12-03 — ADR-0583: §1 «producer report, immutable» admits one change, redaction of an internal host to a `.test` placeholder, recorded in ADR-0583 with the previous hash; all other decisions remain active.
+- 2026-12-03 — ADR-0583: §1 «producer report, immutable» admits one change, redaction of internal names and developer-machine listings (ADR-0583), recorded there with the previous hash; all other decisions remain active.

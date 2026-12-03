@@ -32,7 +32,9 @@
  *   key's line. Escape, tag, anchor, alias, block scalar, explicit key, value off the key line,
  *   continuation, mapping as value → red "non-canonical: regenerate the lock".
  * - no exemptions (2026-12-03, ADR-0583): recorded evidence with a foreign address is redacted to a
- *   `.test` placeholder, a seed is rewritten to the npmjs origin; nothing passes by path.
+ *   `.test` placeholder, a seed is rewritten to the npmjs origin; nothing passes by path. The
+ *   guard does not tell a redacted record from a seed: a seed "redacted" to `.test` passes and
+ *   fails only at install.
  * Declared limits (not read): yarn berry `patch:` nested descriptors; `gitlab:` / `bitbucket:` /
  * `gist:` red as unreadable while `github:` passes; pnpm git `repo: file:///…` passes (no host);
  * bun.lock(b), deno.lock; `.yarnrc.yml` / `.npmrc` registry settings; `.jsonl`, `.zip`/`.tar`;
@@ -42,8 +44,12 @@
  * memory/time; past V8's string limit it fails red). Packed tarballs of published packages:
  * `docs/backlog/toolchain-build/packed-tarball-registry-host-guard.md`.
  * Bytes are read from the working tree at index paths: see trap `lockfile-mirror-host`.
+ * A refusal never prints the refused origin, host or value, nor a parser's quote of the text: CI
+ * logs are public (ADR-0583). It names carrier, first location (JSON pointer or line) and the
+ * sha256 prefix of the refused origin/host/value; the developer reads the bytes locally.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,21 +99,22 @@ const NON_NETWORK_NOTE =
 const basename = (/** @type {string} */ p) => p.slice(p.lastIndexOf('/') + 1);
 const stripBom = (/** @type {string} */ t) => (t.charCodeAt(0) === 0xfeff ? t.slice(1) : t);
 
-/** @typedef {{ key: string, value: string, odd?: string }} Address — the whole value of an address key; `odd` = non-canonical notation */
+/** @typedef {{ key: string, value: string, odd?: string, at?: string }} Address — the whole value of an address key; `odd` = non-canonical notation; `at` = JSON pointer or `line N` */
 /** @typedef {{ carrier: string, value: unknown, format: 'object' | 'json' | 'text' }} Lock */
 
 /** @param {unknown} lock @returns {Address[]} */
 function objectAddresses(lock) {
   /** @type {Address[]} */
   const out = [];
-  const walk = (/** @type {unknown} */ node) => {
+  const walk = (/** @type {unknown} */ node, /** @type {string} */ pointer) => {
     if (!node || typeof node !== 'object') return;
     for (const [key, value] of Object.entries(node)) {
-      if (ADDRESS_KEYS.has(key) && typeof value === 'string') out.push({ key, value });
-      else walk(value);
+      const at = `${pointer}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
+      if (ADDRESS_KEYS.has(key) && typeof value === 'string') out.push({ key, value, at });
+      else walk(value, at);
     }
   };
-  walk(lock);
+  walk(lock, '');
   return out;
 }
 
@@ -147,16 +154,18 @@ function textAddresses(text) {
   const out = [];
   // pnpm marks a git-hosted tarball with `gitHosted: true` in the same `resolution: {…}`.
   let gitHosted = false;
+  let at = '';
   const push = (/** @type {string} */ key, /** @type {ReturnType<typeof textValue>} */ v) => {
     const as = gitHosted && key === 'tarball' ? 'repo' : key;
-    if (v && 'odd' in v) out.push({ key: as, value: '', odd: v.odd });
-    else if (v) out.push({ key: as, value: v.value });
+    if (v && 'odd' in v) out.push({ key: as, value: '', odd: v.odd, at });
+    else if (v) out.push({ key: as, value: v.value, at });
   };
   const lines = text.split('\n');
   /** Indent of the last block-scalar address key: a deeper line under it is a continuation. */
   let scalarIndent = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
+    at = `line ${i + 1}`;
     gitHosted = /[{,]\s*gitHosted:\s*true\s*[,}]/u.test(line);
     const indent = line.length - line.trimStart().length;
     if (line.trim() && scalarIndent >= 0) {
@@ -333,15 +342,20 @@ const HOST_ADVICE = `a registry mirror: rewrite the host to ${ALLOWED_ORIGIN} (k
 const YARNPKG = 'https://registry.yarnpkg.com';
 const YARNPKG_ADVICE = `yarn v1 writes registry.yarnpkg.com by default: set registry "${ALLOWED_ORIGIN}" in .yarnrc and regenerate the lock`;
 
-/** @param {string} kind @param {string} label @param {number} count */
-function refusal(kind, label, count) {
+/** sha256 prefix naming a refused origin/host/value without printing it. */
+export const fingerprint = (/** @type {string} */ label) =>
+  `sha256 ${createHash('sha256').update(label).digest('hex').slice(0, 12)}…`;
+
+/** @param {string} kind @param {string} label @param {number} count @param {string} at */
+function refusal(kind, label, count, at) {
+  const where = `(${fingerprint(label)}, first at ${at})`;
   if (kind === 'git')
-    return `${counted(count, 'git dependency address', 'git dependency addresses')} on ${label} (git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)`;
+    return `${counted(count, 'git dependency address', 'git dependency addresses')} on a host ${where} (git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)`;
   if (kind === 'noncanonical')
-    return `${counted(count, 'non-canonical address entry', 'non-canonical address entries')} (${label}) — regenerate the lock with its package manager`;
+    return `${counted(count, 'non-canonical address entry', 'non-canonical address entries')} (${label}, first at ${at}) — regenerate the lock with its package manager`;
   if (kind === 'unreadable')
-    return `${counted(count, 'unreadable address value', 'unreadable address values')} ${JSON.stringify(label)} ${NON_NETWORK_NOTE}`;
-  return `${counted(count, 'address line', 'address lines')} on ${label} ${ALLOWED_NOTE} — ${label === YARNPKG ? YARNPKG_ADVICE : HOST_ADVICE}`;
+    return `${counted(count, 'unreadable address value', 'unreadable address values')} ${where} ${NON_NETWORK_NOTE}`;
+  return `${counted(count, 'address line', 'address lines')} on a foreign origin ${where} ${ALLOWED_NOTE} — ${label === YARNPKG ? YARNPKG_ADVICE : HOST_ADVICE}`;
 }
 
 /**
@@ -353,8 +367,13 @@ export function checkLockfileRegistry(root, paths) {
   /** @type {string[]} */
   const violations = [];
   let carriers = 0;
-  const message = (/** @type {unknown} */ error) =>
-    error instanceof Error ? error.message : String(error);
+  // V8's JSON errors quote the text around the error: keep only the position.
+  const message = (/** @type {unknown} */ error) => {
+    const text = error instanceof Error ? error.message : String(error);
+    if (!(error instanceof SyntaxError) && !(error instanceof UnparseableDocument)) return text;
+    const position = /position (\d+)/u.exec(text)?.[1];
+    return position === undefined ? 'syntax error' : `syntax error at position ${position}`;
+  };
   for (const path of paths) {
     const name = basename(path);
     if (!LOCK_BASENAMES.has(name) && !name.endsWith('.json') && !name.endsWith('.json.gz'))
@@ -384,18 +403,18 @@ export function checkLockfileRegistry(root, paths) {
         );
         continue;
       }
-      /** @type {Map<string, { kind: string, label: string, count: number }>} */
+      /** @type {Map<string, { kind: string, label: string, count: number, at: string }>} */
       const refused = new Map();
       for (const address of addresses) {
         const verdict = classifyAddress(address);
         if (!verdict) continue;
         const id = `${verdict.kind} ${verdict.label}`;
-        const entry = refused.get(id) ?? { ...verdict, count: 0 };
+        const entry = refused.get(id) ?? { ...verdict, count: 0, at: address.at ?? '' };
         entry.count += 1;
         refused.set(id, entry);
       }
-      for (const { kind, label, count } of refused.values())
-        violations.push(`${lock.carrier}: ${refusal(kind, label, count)}`);
+      for (const { kind, label, count, at } of refused.values())
+        violations.push(`${lock.carrier}: ${refusal(kind, label, count, at)}`);
     }
   }
   return { violations, carriers };

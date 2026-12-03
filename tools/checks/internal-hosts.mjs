@@ -3,15 +3,18 @@
  * Committed bytes never name an internal host. The repo is public; a developer's network (npm
  * mirror, internal services) reaches it through recorded runs, locks, terminal output and prose —
  * `check:lockfile-registry` sees only lock addresses (ADR-0583).
- * Denied = a DNS label (e.g. an internal domain's second level), listed as the sha256 of its
+ * Denied = a DNS label (e.g. an internal domain's second level) or another identifying token,
+ * listed as the sha256 of its
  * lowercase text, never in plaintext: the list must not leak what it guards. A digest is no
  * secret (a guess confirms it); it keeps the name out of grep, search and review.
  * Scope: tracked paths (`git ls-files --cached`, staged included), regular files, working-tree
  * bytes; `.gz` / `.tgz` read decompressed. Token = maximal run of `[a-z0-9-]`, case-folded: the
  * label alone in a host, reverse-DNS name, e-mail or prose.
  * Declared limits (not read): the label glued to other label chars (`x-label`), split by escapes
- * (`%2d`, `\u002d`), inside nested or non-gzip compression (zip, a `.gz` inside a tarball),
- * rendered as pixels; git history and published tarballs (a tree check sees neither).
+ * (`%2d`, `\u002d`), base64, UTF-16, inside nested or non-gzip compression (zip, a `.gz` inside a
+ * tarball), gzip under another extension, path names, symlink targets, rendered as pixels; git
+ * history and published tarballs (a tree check sees neither). Writers that leaked (npm, JSON
+ * serializers, terminals) emit it plain.
  * Failures name path, line and digest prefix, never the token: CI logs are public too.
  */
 import { execFileSync } from 'node:child_process';
@@ -29,6 +32,8 @@ import { gunzipSync } from 'node:zlib';
 export const DENIED = [
   // An internal company domain's label; its npm mirror leaked via bench corpus locks (ADR-0583).
   { length: 11, sha256: '124ad587e9b1d39af0a6df148e7fe56c43469c7e386ec9b778c6d0e18e81b895' },
+  // That mirror's URL query key: names the vendor; its values point at blobs in an internal store.
+  { length: 9, sha256: '2917785281deb87e7b272467e7c1715eee64184386c7bd88382cee19d796a1b5' },
 ];
 
 const digest = (/** @type {string} */ text) => createHash('sha256').update(text).digest('hex');
