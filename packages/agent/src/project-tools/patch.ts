@@ -128,8 +128,8 @@ export function canonicalPatchPath(path: string): string {
 
 /**
  * Parse a unified diff into per-file patches. Throws on malformed input, on `copy from`/`copy to`
- * before a file header, and on a file (by `canonical` path) in two file diffs — the gates in
- * patch order, copy before repeat at one header.
+ * before a rename-shaped file diff, and on a file (by `canonical` path) in two file diffs — the
+ * gates in patch order, copy before repeat at one header.
  */
 export function parseUnifiedPatch(
   patch: string,
@@ -140,8 +140,7 @@ export function parseUnifiedPatch(
     throw new NotImplementedError('agent.apply_patch.binary');
   const files: FilePatch[] = [];
   const seen = new Set<string>();
-  // A copy line wherever main skipped it before a file header: main read that diff as a rename
-  // and deleted the source.
+  // A copy line main skipped before a file header belongs to that file diff only.
   let copy = false;
   let i = 0;
   while (i < lines.length) {
@@ -160,7 +159,11 @@ export function parseUnifiedPatch(
     if (oldPath === null && newPath === null) {
       throw malformed('malformed patch — both sides are /dev/null');
     }
-    if (copy) throw new NotImplementedError('agent.apply_patch.copy');
+    // Before a rename-shaped diff main wrote the new path and deleted the source; before a diff of
+    // one path the line is prose.
+    if (copy && oldPath !== null && newPath !== null && canonical(oldPath) !== canonical(newPath))
+      throw new NotImplementedError('agent.apply_patch.copy');
+    copy = false;
     // main planned two writes of one file: a partial write when the second fails.
     for (const key of new Set(
       [oldPath, newPath].flatMap((path) => (path === null ? [] : [canonical(path)])),

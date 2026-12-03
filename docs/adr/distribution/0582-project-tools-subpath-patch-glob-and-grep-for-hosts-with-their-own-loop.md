@@ -29,14 +29,17 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    through. `NotImplementedError('agent.apply_patch.binary')` and `…copy` as main's convention.
 3. Patches: main's engine (ADR-0424 §7: reading, placement, results, rejection texts) with four
    gates, each on the parsed patch or its paths, each a case where main destroyed data:
-   - a `copy from`/`copy to` line anywhere before a file header (with or without `diff --git`):
-     main read a rename and deleted the source → `NotImplementedError('agent.apply_patch.copy')`;
+   - a `copy from`/`copy to` line before a file diff that is rename-shaped (canonical old path ≠
+     canonical new path, neither side `/dev/null`), with or without `diff --git`: main wrote the
+     new path and deleted the source → `NotImplementedError('agent.apply_patch.copy')`. The line
+     belongs to that one file diff; before a diff of one path it is prose, as on main;
    - a rename onto an existing file: main overwrote it → `patch-file-exists`;
    - a file in two file diffs, compared as canonical paths: main planned two writes, a partial
      write when the second failed → `patch-path-repeated`, nothing written;
    - one file spelled two ways on `---`/`+++`: main renamed it onto itself, writing then deleting
      it → one edit.
-   Priority: while parsing, at each file header in patch order — a copy line before it, then a
+   Priority: while parsing, at each file header in patch order — a copy line before a
+   rename-shaped diff, then a
    path already seen; while planning, in file order, after that file's hunks — a rename onto an
    existing file. Any error main raises earlier in the same order comes first, with main's text.
    The canonical path is computed once with the write's semantics (`projectPath` under the root)
