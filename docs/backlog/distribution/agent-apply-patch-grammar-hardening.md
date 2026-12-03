@@ -14,7 +14,7 @@ code: [packages/agent/src/project-tools/patch.ts, packages/agent/src/fixtures/ma
 Starting point: branch `t3/agent-apply-patch-hardening` (head 0dc25f835 of PR #522). Evidence:
 `reference/agent-apply-patch-grammar-hardening.md` — every case below as a minimal reproduction
 (file, patch, main's result, expected, `git apply`). The known limitations it removes are
-ADR-0582 §3's (cases L1–L17 in the reference file).
+ADR-0582 §3's (cases L1–L22 in the reference file).
 
 Principles, in order: P1 never lose an edit — every `@@` line and every line that reads as hunk
 body belongs to a hunk whose body is exactly its counted lines, or the whole patch rejects before

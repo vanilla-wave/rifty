@@ -29,16 +29,18 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    through. `NotImplementedError('agent.apply_patch.binary')` and `…copy` as main's convention.
 3. Patches: main's engine (ADR-0424 §7: reading, placement, results, rejection texts) with four
    gates, each on the parsed patch or its paths, each a case where main destroyed data:
-   - a `copy from`/`copy to` line before a file diff that is rename-shaped (canonical old path ≠
-     canonical new path, neither side `/dev/null`), with or without `diff --git`: main wrote the
-     new path and deleted the source → `NotImplementedError('agent.apply_patch.copy')`. The line
-     belongs to that one file diff; before a diff of one path it is prose, as on main;
+   - a copy that names a rename-shaped file diff (canonical old path ≠ canonical new path,
+     neither side `/dev/null`): a `copy from <p>` line with canonical `p` equal to the diff's old
+     path, or `copy to <p>` equal to its new path, before that diff's header — main wrote the new
+     path and deleted the source → `NotImplementedError('agent.apply_patch.copy')`. The named
+     paths are dropped at every `diff --git` line and file header; a copy-looking line that names
+     other paths, or comes before a diff of one path, is prose, as on main;
    - a rename onto an existing file: main overwrote it → `patch-file-exists`;
    - a file in two file diffs, compared as canonical paths: main planned two writes, a partial
      write when the second failed → `patch-path-repeated`, nothing written;
    - one file spelled two ways on `---`/`+++`: main renamed it onto itself, writing then deleting
      it → one edit.
-   Priority: while parsing, at each file header in patch order — a copy line before a
+   Priority: while parsing, at each file header in patch order — a copy naming that
    rename-shaped diff, then a
    path already seen; while planning, in file order, after that file's hunks — a rename onto an
    existing file. Any error main raises earlier in the same order comes first, with main's text.
@@ -67,8 +69,9 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    - a line after a hunk that starts with `-`, `+` or a space (a miscounted body line, or `-- `)
      is skipped;
    - lines between `diff --git` and `---` are skipped, edit-like or not: `deleted file mode` over a
-     modification is ignored; a pure rename, an empty file or a mode change are rejected as "no
-     file diffs";
+     modification is ignored; a pure rename, a pure copy, an empty file or a mode change (no
+     hunks) is rejected as "no file diffs" when alone in the patch, and lost with `ok: true` beside
+     another file diff (only the other diff is written);
      `new file mode 100755` creates the file without its executable bit;
    - a hunk out of order is searched after the previous hunk and can edit a later copy of its
      text; a top-of-file insertion after a later hunk is clamped below it;
@@ -77,6 +80,8 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    - `\ No newline at end of file`: a new-side marker anywhere strips the file's final newline
      (inside a hunk, or on a hunk that does not end the file); an old-side marker is not checked
      against the file; any line starting with `\` is taken as a marker;
+   - copy lines separated from their diff by another file diff are not read as a copy (the gate
+     reads them for the next file diff only): the later rename deletes the source;
    - CRLF mixes: a CRLF patch adds `\r` lines to an LF file; on a CRLF file, a patch without its
      final newline leaves the last added line with `\n`.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;

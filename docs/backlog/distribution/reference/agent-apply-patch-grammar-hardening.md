@@ -266,3 +266,48 @@ case where main is right and a hardening must keep it.
 - Expected: reject, or the header's place with a recorded reason
 - git: rejects: error: patch failed: x.txt:1
 - Known limitation: a context-free insertion is placed by its header alone (git anchors it at the start or end).
+
+### L18 — Pure rename beside another file diff is lost
+
+- Files: `x.txt` = `"a\nb\n"`, `y.txt` = `"p\n"`
+- Patch: `"diff --git a/x.txt b/n.txt\nsimilarity index 100%\nrename from x.txt\nrename to n.txt\ndiff --git a/y.txt b/y.txt\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n"`
+- main: `y.txt = "P\n"`
+- Expected: n.txt = "a\nb\n", x.txt gone, y.txt = "P\n" — or NotImplementedError
+- git: `n.txt = "a\nb\n"; y.txt = "P\n"`
+- Known limitation: the rename is lost; rejected ("no file diffs") only when alone.
+
+### L19 — Empty new file beside another file diff is not created
+
+- Files: `x.txt` = `"a\nb\n"`, `y.txt` = `"p\n"`
+- Patch: `"diff --git a/e.txt b/e.txt\nnew file mode 100644\nindex 0000000..e69de29\ndiff --git a/y.txt b/y.txt\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n"`
+- main: `y.txt = "P\n"`
+- Expected: e.txt = "", y.txt = "P\n" — or NotImplementedError
+- git: `e.txt = ""; x.txt = "a\nb\n"; y.txt = "P\n"`
+- Known limitation: the file is not created; rejected only when alone.
+
+### L20 — Mode change beside another file diff is lost
+
+- Files: `x.txt` = `"a\nb\n"`, `y.txt` = `"p\n"`
+- Patch: `"diff --git a/x.txt b/x.txt\nold mode 100644\nnew mode 100755\ndiff --git a/y.txt b/y.txt\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n"`
+- main: `y.txt = "P\n"`
+- Expected: x.txt executable, y.txt = "P\n" — or NotImplementedError
+- git: `x.txt = "a\nb\n" (executable); y.txt = "P\n"`
+- Known limitation: the mode is lost; rejected only when alone.
+
+### L21 — Pure copy beside another file diff is not done
+
+- Files: `x.txt` = `"a\nb\n"`, `y.txt` = `"p\n"`
+- Patch: `"diff --git a/x.txt b/n.txt\nsimilarity index 100%\ncopy from x.txt\ncopy to n.txt\ndiff --git a/y.txt b/y.txt\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n"`
+- main: `y.txt = "P\n"`
+- Expected: n.txt = "a\nb\n", x.txt kept, y.txt = "P\n" — or NotImplementedError
+- git: `n.txt = "a\nb\n"; x.txt = "a\nb\n"; y.txt = "P\n"`
+- Known limitation: no copy is made; rejected only when alone.
+
+### L22 — Copy lines separated from their diff by another file diff
+
+- Files: `x.txt` = `"a\nb\n"`, `y.txt` = `"p\n"`
+- Patch: `"copy from x.txt\ncopy to n.txt\ndiff --git a/y.txt b/y.txt\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n--- a/x.txt\n+++ b/n.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n"`
+- main: `y.txt = "P\n"; n.txt = "A\nb\n"; delete x.txt`
+- Expected: reject (NotImplementedError), x.txt kept
+- git: rejects: error: n.txt: No such file or directory
+- Known limitation of the copy gate (it reads copy lines for the next file diff only): the later rename deletes the source, as on main.

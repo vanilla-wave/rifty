@@ -127,9 +127,9 @@ export function canonicalPatchPath(path: string): string {
 }
 
 /**
- * Parse a unified diff into per-file patches. Throws on malformed input, on `copy from`/`copy to`
- * before a rename-shaped file diff, and on a file (by `canonical` path) in two file diffs — the
- * gates in patch order, copy before repeat at one header.
+ * Parse a unified diff into per-file patches. Throws on malformed input, on a `copy from`/`copy
+ * to` line naming the rename-shaped file diff right after it, and on a file (by `canonical` path)
+ * in two file diffs — the gates in patch order, copy before repeat at one header.
  */
 export function parseUnifiedPatch(
   patch: string,
@@ -140,13 +140,27 @@ export function parseUnifiedPatch(
     throw new NotImplementedError('agent.apply_patch.binary');
   const files: FilePatch[] = [];
   const seen = new Set<string>();
-  // A copy line main skipped before a file header belongs to that file diff only.
-  let copy = false;
+  // Paths named by `copy from`/`copy to` lines main skipped; dropped at each `diff --git` line and
+  // file header, so they apply only to the file diff right after them.
+  let copyFrom = new Set<string>();
+  let copyTo = new Set<string>();
   let i = 0;
   while (i < lines.length) {
     const line = lines[i] ?? '';
     if (!line.startsWith('--- ')) {
-      if (/^copy (?:from|to) /.test(line)) copy = true;
+      if (line.startsWith('diff --git ')) {
+        copyFrom = new Set();
+        copyTo = new Set();
+      }
+      const named = /^copy (from|to) (.*?)\r?$/.exec(line);
+      if (named) {
+        // git quotes unusual names; a line that does not unquote is prose.
+        let path = named[2] ?? '';
+        try {
+          path = diffPath(path);
+        } catch {}
+        (named[1] === 'from' ? copyFrom : copyTo).add(canonical(path));
+      }
       i += 1;
       continue;
     }
@@ -159,11 +173,16 @@ export function parseUnifiedPatch(
     if (oldPath === null && newPath === null) {
       throw malformed('malformed patch — both sides are /dev/null');
     }
-    // Before a rename-shaped diff main wrote the new path and deleted the source; before a diff of
-    // one path the line is prose.
-    if (copy && oldPath !== null && newPath !== null && canonical(oldPath) !== canonical(newPath))
-      throw new NotImplementedError('agent.apply_patch.copy');
-    copy = false;
+    // A copy that names this rename-shaped diff: main wrote the new path and deleted the source.
+    // A copy line naming other paths, or before a diff of one path, is prose.
+    const renameShaped =
+      oldPath !== null && newPath !== null && canonical(oldPath) !== canonical(newPath);
+    const named =
+      (oldPath !== null && copyFrom.has(canonical(oldPath))) ||
+      (newPath !== null && copyTo.has(canonical(newPath)));
+    if (renameShaped && named) throw new NotImplementedError('agent.apply_patch.copy');
+    copyFrom = new Set();
+    copyTo = new Set();
     // main planned two writes of one file: a partial write when the second fails.
     for (const key of new Set(
       [oldPath, newPath].flatMap((path) => (path === null ? [] : [canonical(path)])),

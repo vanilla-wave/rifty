@@ -163,6 +163,17 @@ describe('patch gates', () => {
       expect(planUnifiedPatch(patch, read)).toEqual(result);
     });
 
+    // Known limitation (ADR-0582 §3): a copy whose lines are separated from its diff by another
+    // file diff is not seen; the later rename deletes the source, as on main.
+    it('copy lines apply to the next file diff only', () => {
+      expect(
+        planUnifiedPatch(
+          `copy from x.txt\ncopy to n.txt\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n${plainRename}`,
+          read,
+        ),
+      ).toEqual([{ path: 'y.txt', action: 'write', content: 'P\n' }, ...renamed]);
+    });
+
     it('a copy line naming the diff still throws, one line suffices', () => {
       for (const lines of [
         'copy from x.txt\n',
