@@ -38,10 +38,13 @@ describe('unified patch validation', () => {
     ).toEqual([{ path: 'sample.txt', action: 'write', content: 'new\n' }]);
   });
 
+  // Was a context-free pair (`@@ -1 +1,2 @@ a +added`, `@@ -3 +4 @@ -same +changed`), which
+  // git apply rejects (a hunk at line 1 without trailing context must span the whole file); the
+  // engine is a strict subset of git (review round 2, S3), so the case carries context now.
   it('carries earlier hunk offsets when later target lines are identical', () => {
     expect(
       planUnifiedPatch(
-        '--- a/sample.txt\n+++ b/sample.txt\n@@ -1 +1,2 @@\n a\n+added\n@@ -3 +4 @@\n-same\n+changed\n',
+        '--- a/sample.txt\n+++ b/sample.txt\n@@ -1,2 +1,3 @@\n a\n+added\n same\n@@ -3,2 +4,2 @@\n-same\n+changed\n z\n',
         () => 'a\nsame\nsame\nz\n',
       ),
     ).toEqual([{ path: 'sample.txt', action: 'write', content: 'a\nadded\nsame\nchanged\nz\n' }]);
@@ -84,7 +87,7 @@ describe('patch error shapes', () => {
       { code: 'patch-hunk-mismatch', path: 'a.txt', hunk: '@@ -9 +9 @@' },
     ],
     [
-      '--- a/a.txt\n+++ b/a.txt\n@@ -9,2 +9,2 @@\n x\n-y\n+z\n',
+      '--- a/a.txt\n+++ b/a.txt\n@@ -9,2 +9,2 @@\n-x\n+z\n y\n',
       { code: 'patch-hunk-ambiguous', path: 'a.txt', hunk: '@@ -9,2 +9,2 @@' },
     ],
     [
@@ -92,7 +95,7 @@ describe('patch error shapes', () => {
       { code: 'patch-new-file-context', path: 'n.txt', hunk: '@@ -1 +1 @@' },
     ],
     [
-      '--- a/a.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n',
+      '--- a/a.txt\n+++ /dev/null\n@@ -4 +4,0 @@\n-y\n',
       { code: 'patch-delete-leftover', path: 'a.txt', hunk: undefined },
     ],
     [

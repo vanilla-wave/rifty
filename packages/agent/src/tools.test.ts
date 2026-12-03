@@ -178,7 +178,7 @@ describe('project file tool text', () => {
       (tool) => tool.name === 'glob',
     );
     expect(glob?.description).toBe(
-      "Match project-relative file paths with Node's path.matchesGlob syntax: **, *, ?, {a,b}, [abc]; dot files match; node_modules/.git/dist excluded. Match a literal [ or { as [[] or [{], e.g. app/[[]slug[]]/page.tsx.",
+      "Match project-relative file paths with Node's path.matchesGlob syntax: **, *, ?, {a,b}, [abc]; dot files match; node_modules/.git/dist excluded. Write a literal [ as [[], e.g. app/[[]slug[]]/page.tsx; braces around a comma always expand, so match such a name with ? in their place (?a,b?.ts).",
     );
   });
 
@@ -303,7 +303,9 @@ describe('project file tool text', () => {
     expect(
       await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n alpha\n'),
     ).toMatchInlineSnapshot(
-      `"{"name":"Error","message":"apply_patch: hunk @@ -1,2 +1,2 @@ does not match the current content of a.txt"}"`,
+      // Changed on purpose (review round 2, S2): a hunk shorter than its counts is malformed; main
+      // padded it with the patch's final newline and reported a mismatch.
+      `"{"name":"Error","message":"apply_patch: malformed patch — hunk @@ -1,2 +1,2 @@ ends before its declared counts"}"`,
     );
     expect(await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n?x\n')).toMatchInlineSnapshot(
       `"{"name":"Error","message":"apply_patch: malformed patch — unexpected line \\"?x\\" inside hunk @@ -1 +1 @@"}"`,

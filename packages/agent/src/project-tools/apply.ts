@@ -6,32 +6,19 @@ export type PatchResult =
   | { readonly ok: true; readonly changes: readonly PlannedChange[] }
   /**
    * Writes stopped at `path`: a host write failed, or the file changed after validation. `applied`
-   * were written; `written` is what is known of `path` — `'no'` when rifty refused it (stale file)
-   * or the host said nothing was applied, `'yes'`/`'unknown'` from the host's `mutationOutcome`,
-   * `'unknown'` when the host did not say.
+   * were written. `written` is what rifty itself knows of `path`: `'no'` when it refused the write
+   * (`patch-changed`), else `'unknown'` — the host's own error, kept in `error`, may say more.
+   * Rests on `AgentFiles.change` calling the transform again only if its last result was not
+   * written.
    */
   | {
       readonly ok: false;
       readonly applied: readonly string[];
       readonly path: string;
-      readonly written: 'no' | 'yes' | 'unknown';
+      readonly written: 'no' | 'unknown';
       readonly error: unknown;
     };
 
-function hostOutcome(error: unknown): 'no' | 'yes' | 'unknown' {
-  const outcome =
-    error !== null && typeof error === 'object' && 'mutationOutcome' in error
-      ? error.mutationOutcome
-      : undefined;
-  if (outcome === 'applied') return 'yes';
-  return outcome === null ? 'no' : 'unknown';
-}
-
-/**
- * Apply a unified diff (paths relative to `project.root`). Every touched file is read and every
- * hunk validated before the first write — a validation failure throws, nothing written. Each write
- * refuses a file that changed since validation (`patch-changed`); writes stop at the first failure.
- */
 export async function applyPatch(project: Project, patch: string): Promise<PatchResult> {
   const { files, root } = project;
   const before = new Map<string, string | null>();
@@ -67,7 +54,7 @@ export async function applyPatch(project: Project, patch: string): Promise<Patch
         return change.action === 'delete' ? null : (change.content ?? null);
       });
     } catch (error) {
-      const written = refused ? 'no' : hostOutcome(error);
+      const written = refused ? 'no' : 'unknown';
       return { ok: false, applied, path: change.path, written, error };
     }
     applied.push(change.path);

@@ -7,9 +7,8 @@ export interface AgentFiles {
   /** Entries carry `${path}/${name}`; resource discovery reports and skips other entries. */
   list(path: string): Promise<readonly { readonly path: string; readonly kind: 'file' | 'dir' }[]>;
   /**
-   * Host owns read/transform/write. Workbench retains the read's CAS version. A rejection may say
-   * whether the write happened via `mutationOutcome` (`'applied' | 'unknown' | null` = not
-   * written), as Workbench's `ProjectFileOperationError` does; without it the outcome is unknown.
+   * Host owns read/transform/write. Workbench retains the read's CAS version. A throwing transform
+   * writes nothing; the transform is called again only if its last result was not written.
    */
   change(path: string, transform: (current: string | null) => string | null): Promise<void>;
 }
@@ -34,6 +33,7 @@ export type ProjectToolErrorCode =
   | 'patch-new-file-context'
   | 'patch-delete-leftover'
   | 'patch-changed'
+  | 'patch-path-repeated'
   | 'path-missing'
   | 'path-outside-root'
   | 'path-invalid'

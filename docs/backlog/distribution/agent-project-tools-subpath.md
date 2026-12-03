@@ -45,17 +45,20 @@ naming `code`, `path` and the failing `hunk` with nothing written.
    imports `@riftydev/io` and `minimatch` only (static and dynamic); its declaration chunks import
    nothing bare (incl. `import("x")`); no session code reachable; the built entry runs glob, grep
    and applyPatch — `entry-graph.test.ts` → scenario (user decision 2026-12-03)
-3. `applyPatch`: every hunk validated before the first write; diffs of one file apply in order;
-   a file changed between validation and write is not overwritten; a host failure returns
-   `{ ok: false, applied, path, written, error }` — `written` from the host's `mutationOutcome`
-   (`'yes'`/`'unknown'`/`'no'`), `'no'` for rifty's refusal, else `'unknown'` → ADR-0582
+3. `applyPatch`: every hunk validated before the first write; each path once; a file changed
+   between validation and write is not overwritten; a host failure returns
+   `{ ok: false, applied, path, written, error }` — `written: 'no'` only for rifty's own refusal,
+   else `'unknown'`, the host error untouched; fault test on the real Workbench composition
+   (`tests/integration/agent-project-tools-workbench.test.ts`, parent `mkdir` and target write
+   failing at the durability boundary) → ADR-0582
 4. Every caller-provoked failure is a `ProjectToolError` with a stable `code`, each tested:
    `patch-malformed`, `patch-hunk-mismatch`, `patch-hunk-ambiguous` (with `hunk` and `path`),
    `patch-file-missing`, `patch-file-exists`, `patch-new-file-context`, `patch-delete-leftover`,
-   `patch-changed`, `path-missing`, `path-outside-root`, `path-invalid`, `not-a-file`,
-   `not-a-directory`, `glob-pattern-invalid`, `grep-pattern-invalid` (`cause` where wrapped);
-   tool name not in the message. Host errors pass through; a binary patch stays
-   `NotImplementedError` → ADR-0582
+   `patch-changed`, `patch-path-repeated`, `path-missing`, `path-outside-root`, `path-invalid`,
+   `not-a-file`, `not-a-directory`, `glob-pattern-invalid`, `grep-pattern-invalid` (`cause` where
+   wrapped); tool name not in the message. Host errors pass through; git features not implemented
+   are `NotImplementedError('agent.apply_patch.<binary|copy|mode|rename-without-hunks|empty-file>')`
+   → ADR-0582
 5. `glob`/`grep`/`list` return structured results; exclusions (`node_modules`, `.git`, `dist` by
    basename at any depth) and caps tested; `capped` only when something was left out (exactly
    2000 entries / 500 matches → not capped; both bounds → `'matches'`) → ADR-0582
@@ -63,15 +66,21 @@ naming `code`, `path` and the failing `hunk` with nothing written.
    throw it for NUL bytes and invalid UTF-8 — Workbench in Chromium (`agent-core.spec.ts`), the
    sandbox host in no-COI Chromium/Firefox/WebKit (`agent-project-tools.spec.ts`) → scenario
 7. `apply_patch`, `glob`, `grep`, `list_files` tools format the new functions; model-visible
-   text — results and error texts — is byte-identical, pinned by `tools.test.ts` (expectations
-   committed before the move; its host fixture moved to `decodeText` and a `read_file` pin was
-   added with the move), except the `glob` description (manager decision, re-pinned) and the
-   cap note at exactly 2000 entries / 500 matches (Acceptance 5) → ADR-0434
+   text is byte-identical to main, pinned by `tools.test.ts` (expectations committed before the
+   move; its host fixture moved to `decodeText`, a `read_file` pin and host-error `list_files`
+   pins were added), except the strings ADR-0582 Consequences lists: the `glob` description, the
+   cap note at exactly 2000 entries / 500 matches, `glob` results and minimatch errors for patterns
+   with glob syntax, `apply_patch` errors for every patch now rejected that main applied, and the
+   truncated-hunk message → ADR-0434, ADR-0582
 8. Glob supports brace lists `{a,b}` (nested) and character classes `[ab]`, `[a-z]`, `[!a]`, `[^a]`
    (and the rest of Node's dialect) per Parity cases; `src/**/*.{ts,tsx}` and `src/[ab].ts` match
    in the `glob` tool → scenario (user decision 2026-12-03)
-9. Patch semantics agree with `git apply` where it has an answer (`patch-git.test.ts`); declared
-   divergence: an invalid `@@` line after a valid hunk rejects → ADR-0582
+9. Patches are a strict subset of `git apply`: every accepted construct (edit, multi-hunk, stale
+   numbers, anchored hunks, insertion at end, create, delete, rename with hunks, no-newline on
+   either side, CRLF, quoted path, git headers, `diff -u` lines, preamble, out-of-order hunks)
+   equals git's tree; both-reject rows; each listed divergence asserts git applies and rifty
+   rejects (`patch-git.test.ts`); the grammar rejects a stray line in every gap, smaller counts and
+   truncation (`patch-grammar.test.ts`) → ADR-0582
 
 ## Reference contract
 
@@ -98,7 +107,7 @@ naming `code`, `path` and the failing `hunk` with nothing written.
 | host `change` rejects on file k of n | `{ ok:false, applied: first k-1, path, error }` | `apply.test.ts` host failure | → ADR-0424 |
 | file edited between validation and write | that write refused (`patch-changed`), earlier writes reported | `apply.test.ts` concurrent edit | → ADR-0424 |
 | host `read` rejects (non-NonText) during grep/patch | error propagates, nothing written | `search.test.ts`, `apply.test.ts` | → ADR-0424 |
-| host `change` rejects after/before writing (`mutationOutcome`) | `written: 'yes' \| 'unknown' \| 'no'` | `review-1.test.ts` (public `ProjectFileOperationError`) | → ADR-0582 |
+| host `change` rejects after/before writing (Workbench durability failure at the parent `mkdir` or the target write) | `written: 'unknown'`, host error kept, files on disk as the host left them | `tests/integration/agent-project-tools-workbench.test.ts` | → ADR-0582 |
 
 ## Out of scope
 
@@ -121,3 +130,5 @@ naming `code`, `path` and the failing `hunk` with nothing written.
 - 2026-12-03 — manager (review round 1): keep `NonTextFileError`, no `TypeError`/`'Binary file'` sniff; changelog migration line; sandbox host proven in repo.
 - 2026-12-03 — manager (review round 1): `capped` truthful (supersedes the agent's earlier "imprecision kept"); `decodeText`, `list` stay exported.
 - 2026-12-03 — agent: patch authority `git apply`; reject (not drop) an invalid `@@` line after a valid hunk. Decisions durable in ADR-0582.
+- 2026-12-03 — manager (review round 2): one chokepoint per class — the grammar consumes every line; each path once (replaces in-order composition of one file's diffs); git headers an allow-list, `copy` etc. `NotImplementedError`; the git claim narrowed to a strict subset with the full divergence list; `written` from rifty's own knowledge only (`mutationOutcome` not read), fault test on the real Workbench composition.
+- 2026-12-03 — agent: placement follows git's anchoring (start for line ≤1, end without trailing context, header line, unique text) plus two stricter rejects (anchored text repeating with a wrong header; context-free insertion before end of file) to keep main's ambiguous-hunk text and avoid git's append-at-end surprise.

@@ -193,7 +193,7 @@ export function standardTools(
       ),
       tool(
         'glob',
-        "Match project-relative file paths with Node's path.matchesGlob syntax: **, *, ?, {a,b}, [abc]; dot files match; node_modules/.git/dist excluded. Match a literal [ or { as [[] or [{], e.g. app/[[]slug[]]/page.tsx.",
+        "Match project-relative file paths with Node's path.matchesGlob syntax: **, *, ?, {a,b}, [abc]; dot files match; node_modules/.git/dist excluded. Write a literal [ as [[], e.g. app/[[]slug[]]/page.tsx; braces around a comma always expand, so match such a name with ? in their place (?a,b?.ts).",
         Type.Object({ pattern: Type.String() }),
         async (args) => {
           const found = await glob(project, args.pattern).catch(legacyError);

@@ -233,24 +233,33 @@ const outcome = await applyPatch(project, diff);
 // { ok: true, changes } | { ok: false, applied, path, written: 'no' | 'yes' | 'unknown', error }
 ```
 
-- `applyPatch` follows `git apply`: file diffs apply in order, one write per
-  path. Every hunk is validated before the first write; a validation failure
-  throws `ProjectToolError` (`code`, `path`, `hunk`) with nothing written. Unlike
-  git, an invalid `@@` line after a valid hunk rejects the patch. A binary patch
-  throws `NotImplementedError('agent.apply_patch.binary')`. A host write failure,
-  or a file changed since validation, returns `ok: false`: `applied` were
-  written; `written` says what is known of `path`, from the host error's
-  `mutationOutcome` (`'applied'`, `'unknown'`, `null`) as Workbench reports it,
-  else `'unknown'`. `parseUnifiedPatch` / `planUnifiedPatch` are the pure engine.
+- `applyPatch` is a strict subset of `git apply`: where it applies a patch the
+  tree equals git's; the patches git applies and rifty rejects are listed in
+  ADR-0582 §3 (rifty applies nothing git rejects, as far as tested). Every line
+  must belong to the grammar, each path may appear once, git extended headers
+  are an allow-list; every hunk is validated before the first write. A
+  validation failure throws `ProjectToolError` (`code`, `path`, `hunk`) with
+  nothing written; copy, mode, pure-rename, empty-file and binary patches throw
+  `NotImplementedError('agent.apply_patch.<feature>')`. A host write failure, or
+  a file changed since validation, returns `ok: false`: `applied` were written;
+  `written` is `'no'` only when rifty refused the write (`patch-changed`), else
+  `'unknown'` — the host's own error is in `error`. `AgentFiles.change` must call
+  the transform again only if its last result was not written.
+  `parseUnifiedPatch` / `planUnifiedPatch` are the pure engine.
 - `glob`: Node's `path.matchesGlob` dialect (`**`, `*`, `?`, `{a,b}`, `[abc]`,
   extglob), except that dot names match; case-sensitive. Glob syntax is never
-  literal: match `app/[slug]/page.tsx` as `app/[[]slug[]]/page.tsx`, a literal
-  `{` as `[{]`; `\` is a path separator. Brace expansion runs synchronously and
-  stops at 100000 alternatives, as in Node.
+  literal: match `app/[slug]/page.tsx` as `app/[[]slug[]]/page.tsx`, a lone `{`
+  as `[{]`; braces around a comma always expand, so `{a,b}.ts` is matched with
+  `?` in their place (`?a,b?.ts`); `\` is a path separator. Limits are
+  minimatch's and the engine's, as in Node: patterns up to 64 KiB, extglob
+  nesting up to the JS stack (varies by environment), brace expansion runs
+  synchronously and stops at 100000 alternatives.
 - `list`/`glob`/`grep` skip `node_modules`, `.git`, `dist` at any depth. Walks
   return at most 2000 entries, `grep` at most 500 matches; `capped` is set only
   when something was left out (`true` / `'entries'`; `'matches'` when a 501st
-  match exists, whatever the walk). `GrepMatch.text` is the whole line, unbounded.
+  match exists, whatever the walk) — an entry past the bound may be an empty
+  directory, so `capped` can hold with no file left out. `GrepMatch.text` is the
+  whole line, unbounded.
   Paths in results are relative to the root.
 - Errors: caller-provoked failures are `ProjectToolError` — `patch-*`,
   `path-missing`, `path-outside-root`, `path-invalid`, `not-a-file`,
@@ -259,6 +268,8 @@ const outcome = await applyPatch(project, diff);
 - `AgentFiles.read` rejects a non-text file (NUL byte, invalid UTF-8) with
   `NonTextFileError`; `grep` skips exactly those files. `decodeText(bytes)`
   implements that contract for a host.
+- The entry's import-graph proof (`entry-graph.test.ts`) sees static and literal
+  dynamic imports, not `import(variable)`.
 
 An aborted partial model proposal was never dispatched: it stays an aborted
 assistant message. Only skipped calls from an accepted batch receive tool

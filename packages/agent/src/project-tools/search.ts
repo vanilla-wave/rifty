@@ -37,7 +37,12 @@ async function walk(
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const listing = await project.files.list(next).catch(async (error: unknown) => {
       if (next !== directory) throw error;
-      const kind = await lookup(project, directory);
+      // Classify a failed listing of the walk's own root; the host's error stays the cause.
+      const kind = await lookup(project, directory).catch((failure: unknown) =>
+        failure instanceof ProjectToolError && failure.code === 'not-a-directory'
+          ? ('file' as const)
+          : undefined,
+      );
       if (kind === null)
         throw new ProjectToolError('path-missing', `Path does not exist: ${directory}`, {
           path: directory,

@@ -102,10 +102,11 @@ const equal: readonly (readonly [string, string])[] = [
   ],
   [
     '`diff -u` lines and a preamble',
-    'Subject: change\n\ndiff -u a/x.txt b/x.txt\n' +
-      edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n') +
-      'diff -u a/y.txt b/y.txt\n' +
-      edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n'),
+    `Subject: change\n\ndiff -u a/x.txt b/x.txt\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}diff -u a/y.txt b/y.txt\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
+  ],
+  [
+    'hunks out of order',
+    edit('x.txt', '@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n'),
   ],
   ['a single-component path without a/', '--- y.txt\n+++ y.txt\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n'],
 ];
@@ -143,8 +144,7 @@ const bothReject: readonly (readonly [string, string])[] = [
   ],
   [
     'a diff of a deleted file',
-    '--- a/y.txt\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-p\n-q\n' +
-      edit('y.txt', '@@ -1 +1 @@\n-p\n+P\n'),
+    `--- a/y.txt\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-p\n-q\n${edit('y.txt', '@@ -1 +1 @@\n-p\n+P\n')}`,
   ],
 ];
 
@@ -196,10 +196,10 @@ const divergent: readonly (readonly [string, string])[] = [
     '--- dir/y.txt\n+++ dir/y.txt\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n',
   ],
   [
-    'hunks out of order',
-    edit('x.txt', '@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n'),
+    'an end-anchored hunk whose text repeats, wrong header',
+    edit('dup.txt', '@@ -2,2 +2,2 @@\n m\n-z\n+Z\n'),
   ],
-  ['an ambiguous match with a wrong header', edit('dup.txt', '@@ -2,2 +2,2 @@\n m\n-z\n+Z\n')],
+  ['an ambiguous match with a wrong header', edit('dup.txt', '@@ -9,2 +9,2 @@\n-m\n+M\n z\n')],
   ['a context-free insertion mid-file', edit('x.txt', '@@ -2,0 +3 @@\n+g\n')],
 ];
 

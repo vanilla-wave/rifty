@@ -74,7 +74,11 @@ describe('patch grammar', () => {
           at === index ? section.filter((_, k) => k !== line) : section,
         ),
       );
-      expect(rejection(patch)).toMatchObject({ code: 'patch-malformed' });
+      // The next lines may parse as the rest of the body (`--- a/y.txt` as a deletion); the
+      // whole patch is rejected either way.
+      const error = rejection(patch);
+      expect(error).toBeInstanceOf(ProjectToolError);
+      expect((error as ProjectToolError).code).toMatch(/^patch-/);
     },
   );
 
@@ -96,8 +100,7 @@ describe('patch structure gates (S3)', () => {
     ],
     [
       'a rename target created too',
-      git('rename from x.txt\nrename to n.txt\n', renameBody) +
-        '--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+n\n',
+      `${git('rename from x.txt\nrename to n.txt\n', renameBody)}--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+n\n`,
     ],
   ])('%s → patch-path-repeated', (_name, patch) => {
     expect(rejection(patch)).toMatchObject({ code: 'patch-path-repeated' });

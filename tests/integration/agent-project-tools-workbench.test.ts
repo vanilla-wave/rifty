@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { applyPatch } from '../../packages/agent/src/project-tools/index.ts';
 import { standardTools, wrapTool } from '../../packages/agent/src/tools.ts';
 import { createWorkbenchAgentHost } from '../../packages/agent/src/workbench-host.ts';
-import { applyPatch } from '../../packages/agent/src/project-tools/index.ts';
 import { MemoryFsSync } from '../../packages/vfs/src/internal/index.ts';
 import { createVfsCommitCoordinator } from '../../packages/workbench/src/glue/vfs-commit-coordinator.ts';
 import { collectSnapshot } from '../../packages/workbench/src/glue/vfs-snapshot-port.ts';
