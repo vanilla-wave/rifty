@@ -71,9 +71,13 @@ function tool<S extends TSchema>(
   return value as unknown as Tool;
 }
 
-/** Tool text predates ProjectToolError: a plain Error, engine messages prefixed with the tool name. */
+/**
+ * Tool text predates ProjectToolError: a wrapped error (host, RegExp, path) renders as itself,
+ * the rest as a plain Error, engine messages prefixed with the tool name.
+ */
 function legacyError(error: unknown): never {
   if (!(error instanceof ProjectToolError)) throw error;
+  if (error.cause !== undefined) throw error.cause;
   throw new Error(
     error.code.startsWith('patch-') ? `apply_patch: ${error.message}` : error.message,
   );
@@ -179,7 +183,7 @@ export function standardTools(
         'List project paths recursively; node_modules/.git/dist excluded; 2000-entry bound.',
         Type.Object({ path: Type.Optional(Type.String()) }),
         async (args) => {
-          const tree = await list(project, args.path || '.');
+          const tree = await list(project, args.path || '.').catch(legacyError);
           return result(
             tree.entries
               .map((entry) => (entry.kind === 'dir' ? `${entry.path}/` : entry.path))
@@ -189,10 +193,10 @@ export function standardTools(
       ),
       tool(
         'glob',
-        'Match project-relative paths using **, * and ?; node_modules/.git/dist excluded.',
+        "Match project-relative file paths with Node's path.matchesGlob syntax: **, *, ?, {a,b}, [abc]; dot files match; node_modules/.git/dist excluded. Match a literal [ or { as [[] or [{], e.g. app/[[]slug[]]/page.tsx.",
         Type.Object({ pattern: Type.String() }),
         async (args) => {
-          const found = await glob(project, args.pattern);
+          const found = await glob(project, args.pattern).catch(legacyError);
           return result(
             found.paths.join('\n') + (found.capped ? '\n[search capped at 2000 entries]' : ''),
           );

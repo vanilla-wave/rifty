@@ -1,17 +1,31 @@
-import { projectPath } from '../text.ts';
-import { type Project, ProjectToolError } from './files.ts';
+import { type Project, ProjectToolError, resolve } from './files.ts';
 import { type PlannedChange, parseUnifiedPatch, planUnifiedPatch } from './patch.ts';
 import { lookup } from './search.ts';
 
 export type PatchResult =
   | { readonly ok: true; readonly changes: readonly PlannedChange[] }
-  /** A host write failed or a file changed after validation: `applied` were written, `path` was not. */
+  /**
+   * Writes stopped at `path`: a host write failed, or the file changed after validation. `applied`
+   * were written; `written` is what is known of `path` — `'no'` when rifty refused it (stale file)
+   * or the host said nothing was applied, `'yes'`/`'unknown'` from the host's `mutationOutcome`,
+   * `'unknown'` when the host did not say.
+   */
   | {
       readonly ok: false;
       readonly applied: readonly string[];
       readonly path: string;
+      readonly written: 'no' | 'yes' | 'unknown';
       readonly error: unknown;
     };
+
+function hostOutcome(error: unknown): 'no' | 'yes' | 'unknown' {
+  const outcome =
+    error !== null && typeof error === 'object' && 'mutationOutcome' in error
+      ? error.mutationOutcome
+      : undefined;
+  if (outcome === 'applied') return 'yes';
+  return outcome === null ? 'no' : 'unknown';
+}
 
 /**
  * Apply a unified diff (paths relative to `project.root`). Every touched file is read and every
@@ -24,7 +38,7 @@ export async function applyPatch(project: Project, patch: string): Promise<Patch
   for (const file of parseUnifiedPatch(patch)) {
     for (const name of [file.oldPath, file.newPath]) {
       if (name === null || before.has(name)) continue;
-      const path = projectPath(root, name);
+      const path = resolve(root, name);
       const kind = await lookup(project, path);
       if (kind === 'dir') throw new ProjectToolError('not-a-file', `Not a file: ${path}`, { path });
       before.set(name, kind === null ? null : await files.read(path));
@@ -36,20 +50,25 @@ export async function applyPatch(project: Project, patch: string): Promise<Patch
   });
   const applied: string[] = [];
   for (const change of changes) {
+    let refused = false;
     try {
-      await files.change(projectPath(root, change.path), (current) => {
+      await files.change(resolve(root, change.path), (current) => {
+        // A throwing transform gives the host nothing to write.
+        refused = true;
         if (current !== before.get(change.path))
           throw new ProjectToolError(
             'patch-changed',
             `Patch file changed since validation: ${change.path}`,
             { path: change.path },
           );
-        if (change.action === 'delete') return null;
-        if (change.content === undefined) throw new Error(`Patch content absent: ${change.path}`);
-        return change.content;
+        if (change.action !== 'delete' && change.content === undefined)
+          throw new Error(`Patch content absent: ${change.path}`);
+        refused = false;
+        return change.action === 'delete' ? null : (change.content ?? null);
       });
     } catch (error) {
-      return { ok: false, applied, path: change.path, error };
+      const written = refused ? 'no' : hostOutcome(error);
+      return { ok: false, applied, path: change.path, written, error };
     }
     applied.push(change.path);
   }

@@ -1,6 +1,5 @@
 import { Minimatch } from 'minimatch';
-import { projectPath } from '../text.ts';
-import { type AgentFiles, NonTextFileError, type Project, ProjectToolError } from './files.ts';
+import { NonTextFileError, type Project, ProjectToolError, resolve } from './files.ts';
 
 const excluded = new Set(['node_modules', '.git', 'dist']);
 const ENTRY_CAP = 2000;
@@ -16,7 +15,7 @@ export interface GrepMatch {
   readonly path: string;
   /** 1-based. */
   readonly line: number;
-  /** The line without its `\n`. */
+  /** The whole line without its `\n` — unbounded; a host caps what it renders. */
   readonly text: string;
 }
 
@@ -24,19 +23,38 @@ function relative(root: string, path: string): string {
   return path.slice(root === '/' ? 1 : root.length + 1);
 }
 
-/** Depth-first; `node_modules`/`.git`/`dist` skipped by basename; stops at 2000 entries. */
+/**
+ * Depth-first; `node_modules`/`.git`/`dist` skipped by basename. Stops at 2000 entries; `capped`
+ * only when a further entry exists. A failing listing of `directory` itself is classified
+ * (`path-missing`, `not-a-directory`, the host error as `cause`).
+ */
 async function walk(
-  files: AgentFiles,
+  project: Project,
   directory: string,
 ): Promise<{ entries: { path: string; kind: 'file' | 'dir' }[]; capped: boolean }> {
   const entries: { path: string; kind: 'file' | 'dir' }[] = [];
   const pending = [directory];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    for (const entry of await files.list(next)) {
+    const listing = await project.files.list(next).catch(async (error: unknown) => {
+      if (next !== directory) throw error;
+      const kind = await lookup(project, directory);
+      if (kind === null)
+        throw new ProjectToolError('path-missing', `Path does not exist: ${directory}`, {
+          path: directory,
+          cause: error,
+        });
+      if (kind === 'file')
+        throw new ProjectToolError('not-a-directory', `Not a directory: ${directory}`, {
+          path: directory,
+          cause: error,
+        });
+      throw error;
+    });
+    for (const entry of listing) {
       if (excluded.has(entry.path.split('/').at(-1) ?? '')) continue;
+      if (entries.length === ENTRY_CAP) return { entries, capped: true };
       entries.push({ path: entry.path, kind: entry.kind });
       if (entry.kind === 'dir') pending.push(entry.path);
-      if (entries.length >= ENTRY_CAP) return { entries, capped: true };
     }
   }
   return { entries, capped: false };
@@ -67,7 +85,7 @@ export async function list(
   project: Project,
   path = '.',
 ): Promise<{ entries: ProjectEntry[]; capped: boolean }> {
-  const tree = await walk(project.files, projectPath(project.root, path));
+  const tree = await walk(project, resolve(project.root, path));
   return {
     entries: tree.entries.map((entry) => ({
       path: relative(project.root, entry.path),
@@ -85,35 +103,61 @@ export async function glob(
   project: Project,
   pattern: string,
 ): Promise<{ paths: string[]; capped: boolean }> {
-  const matcher = new Minimatch(pattern, {
-    dot: true,
-    nonegate: true,
-    nocomment: true,
-    windowsPathsNoEscape: true,
-    optimizationLevel: 2,
-    platform: 'linux', // only 'win32' changes minimatch; Node passes 'posix' (untyped)
-  });
-  const tree = await walk(project.files, project.root);
-  return {
-    paths: tree.entries
-      .filter((entry) => entry.kind === 'file')
-      .map((entry) => relative(project.root, entry.path))
-      .filter((path) => matcher.match(path)),
-    capped: tree.capped,
-  };
+  const invalid = (error: unknown) =>
+    new ProjectToolError(
+      'glob-pattern-invalid',
+      `Invalid glob pattern: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  let matcher: Minimatch;
+  try {
+    matcher = new Minimatch(pattern, {
+      dot: true,
+      nonegate: true,
+      nocomment: true,
+      windowsPathsNoEscape: true,
+      optimizationLevel: 2,
+      platform: 'linux', // only 'win32' changes minimatch; Node passes 'posix' (untyped)
+    });
+  } catch (error) {
+    throw invalid(error);
+  }
+  const tree = await walk(project, project.root);
+  const paths: string[] = [];
+  for (const entry of tree.entries) {
+    if (entry.kind !== 'file') continue;
+    const path = relative(project.root, entry.path);
+    let match: boolean;
+    try {
+      match = matcher.match(path);
+    } catch (error) {
+      throw invalid(error);
+    }
+    if (match) paths.push(path);
+  }
+  return { paths, capped: tree.capped };
 }
 
 /**
  * Lines matching a JavaScript regexp in text files under `path` (a file or directory, default the
- * root). Files whose `read` rejects with `NonTextFileError` are skipped. `capped`: the 2000-entry
- * walk or the 500-match bound stopped the search.
+ * root). Files whose `read` rejects with `NonTextFileError` are skipped. `capped`: `'matches'` —
+ * a 501st match exists (the walk may also be bounded); `'entries'` — the walk left entries out.
  */
 export async function grep(
   project: Project,
   options: { readonly pattern: string; readonly path?: string; readonly ignoreCase?: boolean },
 ): Promise<{ matches: GrepMatch[]; capped: false | 'entries' | 'matches' }> {
-  const pattern = new RegExp(options.pattern, options.ignoreCase ? 'i' : '');
-  const base = projectPath(project.root, options.path || '.');
+  let pattern: RegExp;
+  try {
+    pattern = new RegExp(options.pattern, options.ignoreCase ? 'i' : '');
+  } catch (error) {
+    throw new ProjectToolError(
+      'grep-pattern-invalid',
+      error instanceof Error ? error.message : String(error),
+      { cause: error },
+    );
+  }
+  const base = resolve(project.root, options.path || '.');
   const kind = await lookup(project, base);
   if (kind === null)
     throw new ProjectToolError('path-missing', `Search path does not exist: ${base}`, {
@@ -122,7 +166,7 @@ export async function grep(
   let selected = [base];
   let capped = false;
   if (kind === 'dir') {
-    const tree = await walk(project.files, base);
+    const tree = await walk(project, base);
     selected = tree.entries.filter((entry) => entry.kind === 'file').map((entry) => entry.path);
     capped = tree.capped;
   }
@@ -137,8 +181,8 @@ export async function grep(
     }
     for (const [index, line] of text.split('\n').entries()) {
       if (!pattern.test(line)) continue;
-      matches.push({ path: relative(project.root, name), line: index + 1, text: line });
       if (matches.length === MATCH_CAP) return { matches, capped: 'matches' };
+      matches.push({ path: relative(project.root, name), line: index + 1, text: line });
     }
   }
   return { matches, capped: capped ? 'entries' : false };

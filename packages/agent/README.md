@@ -218,27 +218,44 @@ throw `NotImplementedError('agent.tool-image-result')`.
 
 `@riftydev/agent/project-tools` exposes the file-editing primitives behind
 `apply_patch`, `glob`, `grep`, `list_files` as plain functions over an
-`AgentFiles` and a root (`Project`). It imports neither Pi nor the session.
+`AgentFiles` and a root (`Project`); decisions: ADR-0582. Its import graph has
+neither Pi nor the session; installing `@riftydev/agent` still installs Pi,
+`@riftydev/workbench` and `@riftydev/sdk` (package dependencies).
 
 ```ts
-import { applyPatch, glob, grep, ProjectToolError } from '@riftydev/agent/project-tools';
+import { applyPatch, glob, grep, list, ProjectToolError } from '@riftydev/agent/project-tools';
 
 const project = { files, root: '/project' };
 await glob(project, 'src/**/*.{ts,tsx}'); // { paths, capped }
 await grep(project, { pattern: 'TODO', path: 'src', ignoreCase: true }); // { matches: [{ path, line, text }], capped }
-const outcome = await applyPatch(project, diff); // { ok: true, changes } | { ok: false, applied, path, error }
+await list(project, 'src'); // { entries: [{ path, kind }], capped }
+const outcome = await applyPatch(project, diff);
+// { ok: true, changes } | { ok: false, applied, path, written: 'no' | 'yes' | 'unknown', error }
 ```
 
-- `applyPatch` validates every hunk before the first write; a validation
-  failure throws `ProjectToolError` (`code`, `path`, `hunk`), nothing written.
-  A host write failure, or a file changed since validation (`patch-changed`),
-  returns `ok: false` with the files already written. `parseUnifiedPatch` /
-  `planUnifiedPatch` are the pure engine.
-- `glob`: Node's `path.matchesGlob` dialect (braces, classes, extglob), except
-  that `*`, `?`, `**` match dot names; case-sensitive.
-- `list`/`glob`/`grep` skip `node_modules`, `.git`, `dist` at any depth; walks stop
-  at 2000 entries (`capped: true` / `'entries'`), `grep` at 500 matches
-  (`'matches'`). Paths in results are relative to the root.
+- `applyPatch` follows `git apply`: file diffs apply in order, one write per
+  path. Every hunk is validated before the first write; a validation failure
+  throws `ProjectToolError` (`code`, `path`, `hunk`) with nothing written. Unlike
+  git, an invalid `@@` line after a valid hunk rejects the patch. A binary patch
+  throws `NotImplementedError('agent.apply_patch.binary')`. A host write failure,
+  or a file changed since validation, returns `ok: false`: `applied` were
+  written; `written` says what is known of `path`, from the host error's
+  `mutationOutcome` (`'applied'`, `'unknown'`, `null`) as Workbench reports it,
+  else `'unknown'`. `parseUnifiedPatch` / `planUnifiedPatch` are the pure engine.
+- `glob`: Node's `path.matchesGlob` dialect (`**`, `*`, `?`, `{a,b}`, `[abc]`,
+  extglob), except that dot names match; case-sensitive. Glob syntax is never
+  literal: match `app/[slug]/page.tsx` as `app/[[]slug[]]/page.tsx`, a literal
+  `{` as `[{]`; `\` is a path separator. Brace expansion runs synchronously and
+  stops at 100000 alternatives, as in Node.
+- `list`/`glob`/`grep` skip `node_modules`, `.git`, `dist` at any depth. Walks
+  return at most 2000 entries, `grep` at most 500 matches; `capped` is set only
+  when something was left out (`true` / `'entries'`; `'matches'` when a 501st
+  match exists, whatever the walk). `GrepMatch.text` is the whole line, unbounded.
+  Paths in results are relative to the root.
+- Errors: caller-provoked failures are `ProjectToolError` — `patch-*`,
+  `path-missing`, `path-outside-root`, `path-invalid`, `not-a-file`,
+  `not-a-directory`, `glob-pattern-invalid`, `grep-pattern-invalid` (`cause`:
+  the underlying error). Errors of the host's `AgentFiles` pass through.
 - `AgentFiles.read` rejects a non-text file (NUL byte, invalid UTF-8) with
   `NonTextFileError`; `grep` skips exactly those files. `decodeText(bytes)`
   implements that contract for a host.

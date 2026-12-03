@@ -1,10 +1,16 @@
+import { projectPath } from '../text.ts';
+
 /** Host file access over absolute paths. Pi-free: shared by the session and `./project-tools`. */
 export interface AgentFiles {
   /** UTF-8 text; rejects with `NonTextFileError` for a file that is not (NUL byte, invalid UTF-8). */
   read(path: string): Promise<string>;
   /** Entries carry `${path}/${name}`; resource discovery reports and skips other entries. */
   list(path: string): Promise<readonly { readonly path: string; readonly kind: 'file' | 'dir' }[]>;
-  /** Host owns read/transform/write. Workbench retains the read's CAS version. */
+  /**
+   * Host owns read/transform/write. Workbench retains the read's CAS version. A rejection may say
+   * whether the write happened via `mutationOutcome` (`'applied' | 'unknown' | null` = not
+   * written), as Workbench's `ProjectFileOperationError` does; without it the outcome is unknown.
+   */
   change(path: string, transform: (current: string | null) => string | null): Promise<void>;
 }
 
@@ -29,12 +35,17 @@ export type ProjectToolErrorCode =
   | 'patch-delete-leftover'
   | 'patch-changed'
   | 'path-missing'
+  | 'path-outside-root'
+  | 'path-invalid'
   | 'not-a-file'
-  | 'not-a-directory';
+  | 'not-a-directory'
+  | 'glob-pattern-invalid'
+  | 'grep-pattern-invalid';
 
 /**
- * Stable failure shape. `path`: the diff's name for `patch-*`, the absolute host path otherwise;
- * `hunk`: the verbatim `@@` header.
+ * Stable failure shape. `path`: the diff's name for `patch-*`, the caller's input for
+ * `path-outside-root`/`path-invalid`, the absolute host path otherwise; `hunk`: the verbatim `@@`
+ * header; `cause`: the underlying error (host, `RegExp`, minimatch), when there is one.
  */
 export class ProjectToolError extends Error {
   override name = 'ProjectToolError';
@@ -44,12 +55,25 @@ export class ProjectToolError extends Error {
   constructor(
     code: ProjectToolErrorCode,
     message: string,
-    detail: { readonly path?: string; readonly hunk?: string } = {},
+    detail: { readonly path?: string; readonly hunk?: string; readonly cause?: unknown } = {},
   ) {
-    super(message);
+    super(message, 'cause' in detail ? { cause: detail.cause } : undefined);
     this.code = code;
     this.path = detail.path;
     this.hunk = detail.hunk;
+  }
+}
+
+/** `projectPath` (shared with the session tools) with its two failures as stable codes. */
+export function resolve(root: string, input: string): string {
+  try {
+    return projectPath(root, input);
+  } catch (error) {
+    throw new ProjectToolError(
+      input.includes('\0') ? 'path-invalid' : 'path-outside-root',
+      error instanceof Error ? error.message : String(error),
+      { path: input, cause: error },
+    );
   }
 }
 

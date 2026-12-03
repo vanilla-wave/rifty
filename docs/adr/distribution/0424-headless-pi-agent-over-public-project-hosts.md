@@ -81,4 +81,4 @@ not enforce its `replay` declaration.
 
 2026-11-23 — Pi core/ai pin 0.85.1 → 1.6.0 (DEC-2, PR #423). §6: Pi 1.6.0 records every call skipped by an abort as an "Operation aborted" error result (#9986; `ai-agent-pi-oracle.mjs` updated and rerun); rifty's synthetic completion is removed, receipts still map it to `cancelled/applied:no`. §5 re-proved: Chromium `tests/browser-unit/agent-core.spec.ts` on 1.6.0; guarded `require('node:fs')` byte-identical. Compaction utilities: ADR-0569.
 
-2026-12-03 — §1 «Export only `src/index.ts`»: plus subpath `./project-tools` (`src/project-tools/index.ts`, issue #521, user's choice of a subpath): patch/glob/grep for hosts with their own loop; it imports neither Pi nor the session (built-graph test `entry-graph.test.ts`). §7 unchanged; the tools format its results.
+2026-12-03 — §1 «Export only `src/index.ts`»: plus subpath `./project-tools` (`src/project-tools/index.ts`, issue #521, user's choice of a subpath): patch/glob/grep for hosts with their own loop; it imports neither Pi nor the session (built-graph test `entry-graph.test.ts`). §7 unchanged; the tools format its results. Decisions: ADR-0582.

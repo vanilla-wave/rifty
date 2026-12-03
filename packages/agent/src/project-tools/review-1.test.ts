@@ -76,8 +76,12 @@ describe('every caller-provoked failure is a ProjectToolError (№5)', () => {
     ['grep with an invalid regexp', (p) => grep(p, { pattern: '(' }), 'grep-pattern-invalid'],
     ['patch outside the root', (p) => applyPatch(p, edit('../x', 'a', 'b')), 'path-outside-root'],
     ['a path with NUL', (p) => list(p, 'a\0b'), 'path-invalid'],
-    ['glob with 17 brace sets', (p) => glob(p, '{a,b}'.repeat(17)), 'glob-pattern-invalid'],
-    ['glob nesting extglob deeply', (p) => glob(p, '+('.repeat(2000)), 'glob-pattern-invalid'],
+    ['glob over 64 KiB', (p) => glob(p, 'a'.repeat(70_000)), 'glob-pattern-invalid'],
+    [
+      'glob nesting extglob deeply',
+      (p) => glob(p, `${'+('.repeat(2000)}a${')'.repeat(2000)}`),
+      'glob-pattern-invalid',
+    ],
   ] as const satisfies readonly (readonly [
     string,
     (project: Awaited<ReturnType<typeof memoryProject>>['project']) => Promise<unknown>,

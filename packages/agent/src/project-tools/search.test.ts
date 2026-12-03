@@ -34,10 +34,10 @@ describe('list', () => {
     const { project: under } = await memoryProject(many);
     expect(await list(under)).toMatchObject({ capped: false });
     expect((await list(under)).entries).toHaveLength(1999);
-    // The bound is reached at the 2000th entry, whether or not more follow (pre-#521 behavior).
+    // Exactly 2000 entries leave nothing out: not capped (review №7; was `true` before).
     many['/work/z'] = '';
     const { project: exact } = await memoryProject(many);
-    expect(await list(exact)).toMatchObject({ capped: true });
+    expect(await list(exact)).toMatchObject({ capped: false });
     many['/work/y'] = '';
     const { project: over } = await memoryProject(many);
     const capped = await list(over);

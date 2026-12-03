@@ -4,12 +4,34 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { build } from 'esbuild';
 import { expect, it } from 'vitest';
 import { MemoryVfs } from '../../../vfs/src/index.ts';
 import type * as ProjectTools from './index.ts';
 
 // The published `./project-tools` entry (the package's own tsup config) reaches neither Pi nor
-// the session runtime: walk its JS and declaration chunks, collect every bare import.
+// the session runtime. JS: esbuild metafile over the built chunks — every bare import, static or
+// dynamic, is an external import record. Declarations: walk the chunks, incl. `import("x")` types.
+async function jsGraph(directory: string, entry: string) {
+  const result = await build({
+    entryPoints: [join(directory, entry)],
+    bundle: true,
+    packages: 'external',
+    write: false,
+    metafile: true,
+    format: 'esm',
+    outdir: join(directory, 'graph'),
+    logLevel: 'silent',
+  });
+  const external = new Set<string>();
+  let text = '';
+  for (const [input, value] of Object.entries(result.metafile.inputs)) {
+    text += await readFile(input, 'utf8');
+    for (const record of value.imports) if (record.external) external.add(record.path);
+  }
+  return { bare: [...external].sort(), text, inputs: Object.keys(result.metafile.inputs) };
+}
+
 async function reach(directory: string, entry: string) {
   const bare = new Set<string>();
   let text = '';
@@ -20,7 +42,7 @@ async function reach(directory: string, entry: string) {
     seen.add(file);
     const source = await readFile(join(directory, file), 'utf8');
     text += source;
-    for (const [, specifier] of source.matchAll(/(?:from|import)\s*['"]([^'"]+)['"]/g)) {
+    for (const [, specifier] of source.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
       if (!specifier) continue;
       if (!specifier.startsWith('.')) bare.add(specifier);
       // Declaration chunks import `./x.js` for `./x.d.ts`.
@@ -40,13 +62,14 @@ it(
     try {
       const cli = createRequire(import.meta.url).resolve('tsup/dist/cli-default.js');
       await promisify(execFile)(process.execPath, [cli, '--out-dir', outDir], { cwd: packageDir });
-      const js = await reach(outDir, 'project-tools.js');
+      const js = await jsGraph(outDir, 'project-tools.js');
+      expect(js.inputs.some((input) => input.endsWith('/index.js'))).toBe(false);
       const dts = await reach(outDir, 'project-tools.d.ts');
       expect(js.bare).toEqual(['@riftydev/io', 'minimatch']);
       expect(dts.bare).toEqual([]);
       for (const text of [js.text, dts.text]) expect(text).not.toContain('createAgentSession');
       // Control: the root entry reaches both, so the walk would see them.
-      const root = await reach(outDir, 'index.js');
+      const root = await jsGraph(outDir, 'index.js');
       expect(root.bare).toContain('@earendil-works/pi-agent-core');
       expect(root.text).toContain('createAgentSession');
 

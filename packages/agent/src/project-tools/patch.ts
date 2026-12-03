@@ -132,11 +132,26 @@ export function parseUnifiedPatch(patch: string): FilePatch[] {
     while (i < lines.length) {
       const hunkHead = lines[i] ?? '';
       const match = HUNK_RE.exec(hunkHead);
-      if (!match) break;
+      if (!match) {
+        // git apply drops an invalid `@@` line and what follows as trailing garbage; a model's
+        // later hunk would vanish silently, so reject (ADR declared divergence).
+        if (hunkHead.startsWith('@@'))
+          throw malformed(`malformed patch — invalid hunk header "${hunkHead}"`, {
+            path: newPath ?? oldPath ?? undefined,
+            hunk: hunkHead,
+          });
+        break;
+      }
       const header = hunkHead;
       const oldStart = Number(match[1]);
       const oldCount = match[2] === undefined ? 1 : Number(match[2]);
       const newCount = match[4] === undefined ? 1 : Number(match[4]);
+      // git apply: "corrupt patch".
+      if (oldCount === 0 && newCount === 0)
+        throw malformed(`malformed patch — hunk ${header} has no lines`, {
+          path: newPath ?? oldPath ?? undefined,
+          hunk: header,
+        });
       i += 1;
       const oldLines: string[] = [];
       const newLines: string[] = [];
@@ -265,29 +280,29 @@ function applyHunks(content: string, filePatch: FilePatch, path: string): string
 }
 
 /**
- * Plan the writes/deletes a patch produces against the current tree. `read`
- * returns a file's text or null when absent. Fully validated before anything
- * is returned — a failing hunk rejects the WHOLE patch (no partial apply).
+ * Plan the writes/deletes a patch produces against the current tree. `read` returns a file's
+ * text or null when absent. File diffs apply in order, each against the result of the earlier ones
+ * (git apply); one change per path. Fully validated before anything is returned — a failing hunk
+ * rejects the WHOLE patch (no partial apply).
  */
 export function planUnifiedPatch(
   patch: string,
   read: (path: string) => string | null,
 ): PlannedChange[] {
   const files = parseUnifiedPatch(patch);
-  const changes: PlannedChange[] = [];
+  const planned = new Map<string, string | null>();
+  const current = (path: string) => (planned.has(path) ? (planned.get(path) ?? null) : read(path));
+  const absent = (path: string) => {
+    if (current(path) !== null)
+      throw new ProjectToolError('patch-file-exists', `cannot create ${path} — it already exists`, {
+        path,
+      });
+  };
   for (const filePatch of files) {
     if (filePatch.oldPath === null) {
       const path = filePatch.newPath;
       if (path === null) throw malformed('malformed patch — both sides /dev/null');
-      if (read(path) !== null) {
-        throw new ProjectToolError(
-          'patch-file-exists',
-          `cannot create ${path} — it already exists`,
-          {
-            path,
-          },
-        );
-      }
+      absent(path);
       const badHunk = filePatch.hunks.find((hunk) => hunk.oldLines.length > 0);
       if (badHunk) {
         throw new ProjectToolError(
@@ -297,12 +312,11 @@ export function planUnifiedPatch(
         );
       }
       const body = filePatch.hunks.flatMap((hunk) => [...hunk.newLines]).join('\n');
-      const content = filePatch.newNoTrailingNewline ? body : `${body}\n`;
-      changes.push({ path, action: 'write', content });
+      planned.set(path, filePatch.newNoTrailingNewline ? body : `${body}\n`);
       continue;
     }
-    const current = read(filePatch.oldPath);
-    if (current === null) {
+    const text = current(filePatch.oldPath);
+    if (text === null) {
       throw new ProjectToolError(
         'patch-file-missing',
         `${filePatch.oldPath} does not exist in the workspace`,
@@ -310,21 +324,26 @@ export function planUnifiedPatch(
       );
     }
     if (filePatch.newPath === null) {
-      if (applyHunks(current, filePatch, filePatch.oldPath) !== '') {
+      if (applyHunks(text, filePatch, filePatch.oldPath) !== '') {
         throw new ProjectToolError(
           'patch-delete-leftover',
           `deletion leaves unmentioned content in ${filePatch.oldPath}`,
           { path: filePatch.oldPath },
         );
       }
-      changes.push({ path: filePatch.oldPath, action: 'delete' });
+      planned.set(filePatch.oldPath, null);
       continue;
     }
-    const content = applyHunks(current, filePatch, filePatch.oldPath);
-    changes.push({ path: filePatch.newPath, action: 'write', content });
-    if (filePatch.newPath !== filePatch.oldPath) {
-      changes.push({ path: filePatch.oldPath, action: 'delete' });
-    }
+    const content = applyHunks(text, filePatch, filePatch.oldPath);
+    // A rename onto an existing file: git apply "already exists in working directory".
+    if (filePatch.newPath !== filePatch.oldPath) absent(filePatch.newPath);
+    planned.set(filePatch.newPath, content);
+    if (filePatch.newPath !== filePatch.oldPath) planned.set(filePatch.oldPath, null);
+  }
+  const changes: PlannedChange[] = [];
+  for (const [path, content] of planned) {
+    if (content !== null) changes.push({ path, action: 'write', content });
+    else if (read(path) !== null) changes.push({ path, action: 'delete' });
   }
   return changes;
 }

@@ -131,6 +131,16 @@ describe('project file tool text', () => {
     expect(await run('glob', { pattern: 'src/[ab].ts*' })).toBe('src/a.ts\nsrc/b.tsx');
   });
 
+  // Review №1 (manager): the description states the dialect and the literal-bracket form.
+  it('glob description', () => {
+    const glob = standardTools('/work', { files: memoryFiles(new MemoryVfs()) }, () => {}).find(
+      (tool) => tool.name === 'glob',
+    );
+    expect(glob?.description).toBe(
+      "Match project-relative file paths with Node's path.matchesGlob syntax: **, *, ?, {a,b}, [abc]; dot files match; node_modules/.git/dist excluded. Match a literal [ or { as [[] or [{], e.g. app/[[]slug[]]/page.tsx.",
+    );
+  });
+
   it('read_file on a non-text file', async () => {
     const { run } = await project(tree);
     expect(await run('read_file', { path: 'bin.dat' })).toBe(

@@ -95,7 +95,13 @@ describe('applyPatch', () => {
       },
     );
     const outcome = await applyPatch(project, edit('a.txt', 'a', 'A') + edit('b.txt', 'b', 'B'));
-    expect(outcome).toEqual({ ok: false, applied: ['a.txt'], path: 'b.txt', error: failure });
+    expect(outcome).toEqual({
+      ok: false,
+      applied: ['a.txt'],
+      path: 'b.txt',
+      written: 'unknown',
+      error: failure,
+    });
     expect(await vfs.readFileText('/work/b.txt')).toBe('b\n');
   });
 
