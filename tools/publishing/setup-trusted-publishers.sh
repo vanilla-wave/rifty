@@ -76,13 +76,14 @@ npm trust github --help 2>&1 | grep -q -- --allow-publish || {
 if [ -n "$ONLY" ]; then
   PKGS=("$ONLY")
 else
+  # Captured first: a failing pnpm/node aborts here (set -e) instead of
+  # yielding a partial list through a pipe or process substitution.
+  LISTED="$(pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" ls --depth -1 --json)"
+  NAMES="$(LISTED="$LISTED" node -e 'for (const p of JSON.parse(process.env.LISTED)) if (!p.private) console.log(p.name)')"
   PKGS=()
   while IFS= read -r name; do
-    PKGS+=("$name")
-  done < <(
-    pnpm -r --filter "./packages/*" --filter "!@riftydev/isolate-*" --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" ls --depth -1 --json |
-      node -e 'let s = ""; process.stdin.on("data", d => (s += d)).on("end", () => { for (const p of JSON.parse(s)) if (!p.private) console.log(p.name) })'
-  )
+    [ -n "$name" ] && PKGS+=("$name")
+  done <<<"$NAMES"
   [ "${#PKGS[@]}" -gt 0 ] || { echo "✗ the release filter selected no package" >&2; exit 1; }
 fi
 echo "▶ target: ${#PKGS[@]} package(s), publisher = $REPO / $WORKFLOW"

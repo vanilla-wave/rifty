@@ -75,7 +75,7 @@ jobs:
 
       - name: Set package versions to the tag
         run: >-
-          pnpm -r --filter "./packages/*" --filter "!@riftydev/isolate-*" --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
+          pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
           exec npm version "$RIFTY_VERSION" --no-git-tag-version --allow-same-version
 
       - name: Build libraries
@@ -99,5 +99,5 @@ jobs:
       # build (needs this repo to be public).
       - name: Publish to npm (OIDC trusted publishing)
         run: >-
-          pnpm -r --filter "./packages/*" --filter "!@riftydev/isolate-*" --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
+          pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy"
           publish --access public --no-git-checks --provenance

@@ -11,16 +11,17 @@ const COPIES: Record<string, number> = {
   'docs/public/publishing.md': 1, // manual publish form
 };
 // Manual draft channel until the isolate goal is release-ready
-// (docs/public/publishing.md §Isolate packages). Ending it edits every copy + this.
+// (docs/public/publishing.md §Isolate packages). Ending it edits every copy and
+// empties this list (host only: keeps isolate-guest).
 const EXCLUDED = ['@riftydev/isolate-guest', '@riftydev/isolate-host'];
 
 const filterArgs = (line: string) =>
-  [...line.matchAll(/--filter "([^"]+)"/g)].map((m) => m[1] as string);
+  [...line.matchAll(/--filter (["'])(.+?)\1/g)].map((m) => m[2] as string);
 
 function copiesIn(file: string): string[][] {
   return readFileSync(file, 'utf8')
     .split('\n')
-    .filter((line) => line.includes('--filter "./packages/*"'))
+    .filter((line) => /--filter (["'])\.\/packages\/\*\1/.test(line))
     .map(filterArgs);
 }
 

@@ -81,7 +81,7 @@ if [ -n "$ONLY" ]; then
   FILTERS=(--filter "$ONLY")
   echo "▶ publishing ONLY $ONLY (access public)…"
 else
-  FILTERS=(--filter "./packages/*" --filter "!@riftydev/isolate-*" --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy")
+  FILTERS=(--filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy")
   echo "▶ publishing @riftydev/* (incl. the @riftydev/sdk umbrella + eddy, access public)…"
 fi
 NPM_CONFIG_USERCONFIG="$NPMRC" \

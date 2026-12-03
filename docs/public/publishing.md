@@ -21,7 +21,7 @@ Build is `tsup` (`pnpm build:libs`). First-party `@riftydev/*` and external deps
 
 ### Isolate packages: manual draft channel, not in the tag
 
-`@riftydev/isolate-host` and `@riftydev/isolate-guest` are built and gated like the rest (`build:libs`, `check:third-party-notices`, `sync:publish` + `check:publish-config-drift`), but the tag's filter excludes them (`--filter "!@riftydev/isolate-*"`) until the isolate goal is release-ready — user's decision, relayed by the manager thread 2026-12-03 (kill condition: `docs/backlog/epics/isolate-host-npm-delivery/map.md`). Without it a tag would version and publish both. `pnpm -r publish` (pnpm 11.5.2, `recursivePublish`) publishes one package at a time in dependency order and stops at the first failure; names already out stay out. `isolate-guest` is 14th of 19 and not on npm, OIDC cannot create a name: the first 13 publish, then it fails, and `ts-language-service`, `sdk`, `workbench`, `agent`, `isolate-host` stay at the old version — a partial release. Once `isolate-guest` exists, `isolate-host` (19th) would go out as a stable `latest` over its hand draft. On npm today: `isolate-host` only as the hand draft `0.1.0-draft.1` (`latest` + `next`), `isolate-guest` absent. Drafts go by hand with `--only` (below, «A single package's draft prerelease by hand»); `first-publish.sh` without `--only` and `setup-trusted-publishers.sh` without `--only` skip both.
+`@riftydev/isolate-host` and `@riftydev/isolate-guest` are built and gated like the rest (`build:libs`, `check:third-party-notices`, `sync:publish` + `check:publish-config-drift`), but the tag's filter excludes them (`--filter '!@riftydev/isolate-*'`) until the isolate goal is release-ready — user's decision, relayed by the manager thread 2026-12-03 (kill condition: `docs/backlog/epics/isolate-host-npm-delivery/map.md`). Without it a tag would version and publish both. `pnpm -r publish` (pnpm 11.5.2, `recursivePublish`) publishes one package at a time in dependency order and stops at the first failure; names already out stay out. `isolate-guest` is 14th of 19 and not on npm, OIDC cannot create a name: the first 13 publish, then it fails, and `ts-language-service`, `sdk`, `workbench`, `agent`, `isolate-host` stay at the old version — a partial release. Once `isolate-guest` exists, `isolate-host` (19th) would go out as a stable `latest` over its hand draft. On npm today: `isolate-host` only as the hand draft `0.1.0-draft.1` (`latest` + `next`), `isolate-guest` absent. Drafts go by hand with `--only` (below, «A single package's draft prerelease by hand»); `first-publish.sh` without `--only` and `setup-trusted-publishers.sh` without `--only` skip both.
 
 The filter is copied in `release.yml` (version + publish steps), `first-publish.sh`, `setup-trusted-publishers.sh` and the manual form below; `tools/checks/release-set.test.ts` runs it through `pnpm ls` and fails on a drifted copy, on a selection other than the built public packages minus the two, and on a released package depending on either.
 
@@ -29,10 +29,12 @@ To end the exclusion (each step before the next):
 
 1. Bootstrap `isolate-guest` with a token: `NPM_TOKEN=<granular-token> bash tools/publishing/first-publish.sh --only @riftydev/isolate-guest` (`--dry-run` first). `isolate-host` already exists.
 2. Trusted publisher on both: `bash tools/publishing/setup-trusted-publishers.sh --only @riftydev/isolate-guest`, then `--only @riftydev/isolate-host`.
-3. Remove `--filter "!@riftydev/isolate-*"` from every copy and `EXCLUDED` from `tools/checks/release-set.test.ts`; update the counts here and in the comments of `release.yml` / `first-publish.sh` (19 names per tag).
+3. Remove `--filter '!@riftydev/isolate-*'` from every copy (the test names them in `COPIES`) and empty `EXCLUDED` (`= []`) in `tools/checks/release-set.test.ts`; update the counts and the isolate mentions here, in `README.md` §Packages («Seventeen names … in lockstep»), in the header comments of `release.yml`, `first-publish.sh`, `setup-trusted-publishers.sh`, in `packages/isolate-host/README.md` §Sandbox template, and in `tools/publishing/third-party-notices.mjs` (`PUBLISH_ROOTS`) — 19 names per tag.
 4. The next tag publishes both at the tag version on `latest`.
 
-Host only (the epic's 2026-11-25 decision keeps `isolate-guest` off npm): skip step 1 and guest's half of step 2, narrow the filter to `!@riftydev/isolate-guest` and `EXCLUDED` to it (18 names per tag).
+Host only (the epic's 2026-11-25 decision keeps `isolate-guest` off npm): skip step 1 and guest's half of step 2, narrow every copy to `--filter '!@riftydev/isolate-guest'` and `EXCLUDED` to `['@riftydev/isolate-guest']` (18 names per tag).
+
+Release notes: the `rifty-release` skill writes a tag's notes from the CHANGELOGs; the isolate packages' entries are not part of a tag's release, so they stay out of its notes while excluded.
 
 ## Single source of truth
 
@@ -153,12 +155,13 @@ The script runs `build:libs`, bundles `LICENSE` into each package, and publishes
 ```bash
 pnpm build:libs
 for d in packages/*/ tools/shadow-registry/ services/eddy/; do cp LICENSE "$d/LICENSE"; done
-# auth via `npm login` or ~/.npmrc //registry.npmjs.org/:_authToken=..., then:
-pnpm -r --filter "./packages/*" --filter "!@riftydev/isolate-*" --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" \
-  publish --access public --no-git-checks   # --access public is mandatory for @riftydev/*
+# auth via `npm login` or ~/.npmrc //registry.npmjs.org/:_authToken=..., then
+# (--access public is mandatory for @riftydev/*):
+pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" \
+  publish --access public --no-git-checks
 ```
 
-The tag's 17 names now exist on the registry (`isolate-host` as a hand draft; `isolate-guest` not yet — §Isolate packages). Revoke the token after Phase 2.
+The tag's 17 names now exist on the registry. Of the excluded two, `isolate-host` exists as a hand draft and `isolate-guest` not yet (§Isolate packages). Revoke the token after Phase 2.
 
 ### Phase 2 — add a GitHub Actions trusted publisher to EACH package
 
