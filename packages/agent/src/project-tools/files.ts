@@ -34,6 +34,7 @@ export type ProjectToolErrorCode =
   | 'patch-delete-leftover'
   | 'patch-changed'
   | 'patch-path-repeated'
+  | 'patch-hunk-order'
   | 'path-missing'
   | 'path-outside-root'
   | 'path-invalid'

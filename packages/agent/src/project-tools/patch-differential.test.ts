@@ -379,7 +379,6 @@ describe('patch engine against main (differential)', () => {
     expect(unclaimed.slice(0, 8)).toEqual([]);
     // No class without a row: each claims at least one generated input.
     expect(P3.filter((entry) => !claims.has(entry.tag)).map((entry) => entry.tag)).toEqual([]);
-    // biome-ignore lint/suspicious/noConsole: the differential's class counts, for the record.
     console.log(`differential seed ${SEED}, ${COUNT} inputs, claims:`, Object.fromEntries(claims));
   });
 

@@ -75,11 +75,13 @@ naming `code`, `path` and the failing `hunk` with nothing written.
 8. Glob supports brace lists `{a,b}` (nested) and character classes `[ab]`, `[a-z]`, `[!a]`, `[^a]`
    (and the rest of Node's dialect) per Parity cases; `src/**/*.{ts,tsx}` and `src/[ab].ts` match
    in the `glob` tool → scenario (user decision 2026-12-03)
-9. Patches: P1 never lose an edit (every `@@`/body-like line belongs to an exactly counted hunk
-   or the patch rejects; prose skipped — `patch-grammar.test.ts`, every gap); P2 never regress
-   main (`fixtures/patch-corpus.json`, 58 model-style patches with main's results, all equal
-   except the P3 list in ADR-0582 §3 — `patch-corpus.test.ts`); `git apply` as oracle: same tree
-   where both apply, divergences both ways listed and asserted (`patch-git.test.ts`) → ADR-0424,
+9. Patches, one mechanism per class (ADR-0582 §3): regressions against main — in-tree
+   differential against main's frozen engine over 4000 generated patches (seed 522), every
+   difference claimed by a P3 class that asserts the outcome (`patch-differential.test.ts`), plus
+   the readable corpus (`patch-corpus.test.ts`, 75 rows); lost or misplaced edits — one reader
+   assigns every line a role, property over the generated inputs, out-of-order hunks reject
+   (`patch-grammar.test.ts`); partial writes — one canonical path per file (`apply.test.ts`, every
+   pair of 16 spellings); `git apply` an oracle, rows both ways (`patch-git.test.ts`) → ADR-0424,
    ADR-0582
 
 ## Reference contract
@@ -133,3 +135,4 @@ naming `code`, `path` and the failing `hunk` with nothing written.
 - 2026-12-03 — manager (review round 2): one chokepoint per class — the grammar consumes every line; each path once (replaces in-order composition of one file's diffs); git headers an allow-list, `copy` etc. `NotImplementedError`; the git claim narrowed to a strict subset with the full divergence list; `written` from rifty's own knowledge only (`mutationOutcome` not read), fault test on the real Workbench composition.
 - 2026-12-03 — manager (round 3, overturns the round-2 git gate): P1 never lose an edit, P2 never regress main, P1 wins a collision (listed); main's placement and literal paths restored; git an oracle, not a gate.
 - 2026-12-03 — agent: a blank/prose line between hunks keeps the later hunks in the same file (a prose stray must not change the result); a `diff` line ends the file, so a later `@@` without a file header rejects; a final `-- ` signature is prose.
+- 2026-12-03 — manager (round 4): one enforcing mechanism per class — in-tree differential against main's frozen engine (reverses "no copy of main's engine"), one line-role reader with zones, one canonical path; main's final-newline reading restored (B1); out-of-order hunks reject.

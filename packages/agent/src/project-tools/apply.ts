@@ -21,8 +21,14 @@ export type PatchResult =
 
 export async function applyPatch(project: Project, patch: string): Promise<PatchResult> {
   const { files, root } = project;
+  // One key per file, with the write's own path semantics: the repeat gate, the pre-read, the
+  // plan and the write all see the same path however the diff spells it.
+  const canonical = (name: string) => {
+    const path = resolve(root, name);
+    return path === root ? '' : path.slice(root === '/' ? 1 : root.length + 1);
+  };
   const before = new Map<string, string | null>();
-  for (const file of parseUnifiedPatch(patch)) {
+  for (const file of parseUnifiedPatch(patch, canonical)) {
     for (const name of [file.oldPath, file.newPath]) {
       if (name === null || before.has(name)) continue;
       const path = resolve(root, name);
@@ -31,10 +37,14 @@ export async function applyPatch(project: Project, patch: string): Promise<Patch
       before.set(name, kind === null ? null : await files.read(path));
     }
   }
-  const changes = planUnifiedPatch(patch, (name) => {
-    if (!before.has(name)) throw new Error(`Unplanned patch read: ${name}`);
-    return before.get(name) ?? null;
-  });
+  const changes = planUnifiedPatch(
+    patch,
+    (name) => {
+      if (!before.has(name)) throw new Error(`Unplanned patch read: ${name}`);
+      return before.get(name) ?? null;
+    },
+    canonical,
+  );
   const applied: string[] = [];
   for (const change of changes) {
     let refused = false;

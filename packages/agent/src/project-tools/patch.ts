@@ -114,7 +114,19 @@ function editLike(line: string): boolean {
   return /^[@ +\-\\]/.test(line);
 }
 
-/** Git extended headers of the next file diff; the ones the engine does not implement throw. */
+/** What each input line of a patch is; `readPatch` gives every line exactly one. */
+export type PatchLineRole =
+  | 'preamble'
+  | 'diff'
+  | 'header'
+  | 'file-header'
+  | 'hunk-header'
+  | 'body'
+  | 'marker'
+  | 'prose'
+  | 'end';
+
+/** Git extended headers of the next file diff. */
 interface GitHeaders {
   renameFrom?: string;
   renameTo?: string;
@@ -122,9 +134,10 @@ interface GitHeaders {
   deleted?: boolean;
 }
 
-/** Returns false for a line that is not a git extended header (prose). */
-function gitHeader(line: string, headers: GitHeaders): boolean {
+/** The allow-list; an unimplemented header throws, a line that is no header is malformed. */
+function gitHeader(line: string, headers: GitHeaders): void {
   const value = (prefix: string) => diffPath(line.slice(prefix.length).replace(/\r$/, ''));
+  if (/^(?:index |similarity index |dissimilarity index )/.test(line)) return;
   if (line.startsWith('copy from ') || line.startsWith('copy to '))
     throw new NotImplementedError('agent.apply_patch.copy');
   if (line.startsWith('old mode ') || line.startsWith('new mode '))
@@ -135,9 +148,10 @@ function gitHeader(line: string, headers: GitHeaders): boolean {
     headers.created = true;
   } else if (line.startsWith('deleted file mode ')) headers.deleted = true;
   else if (line.startsWith('rename from ')) headers.renameFrom = value('rename from ');
+  else if (line.startsWith('rename old ')) headers.renameFrom = value('rename old ');
   else if (line.startsWith('rename to ')) headers.renameTo = value('rename to ');
-  else return false;
-  return true;
+  else if (line.startsWith('rename new ')) headers.renameTo = value('rename new ');
+  else throw malformed(`malformed patch — "${line}" is not a supported git header`);
 }
 
 /** Headers no file diff consumed: the change they describe would be lost. */
@@ -148,38 +162,71 @@ function unconsumed(headers: GitHeaders): void {
     throw new NotImplementedError('agent.apply_patch.empty-file');
 }
 
-/** Parse a unified diff into per-file patches. Throws rather than skip anything that may be an edit. */
-export function parseUnifiedPatch(patch: string): FilePatch[] {
+/** A diff path as one project-relative key: `.`/empty segments dropped, `..` folded. */
+export function canonicalPatchPath(path: string): string {
+  const parts: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..' && parts.length > 0 && parts.at(-1) !== '..') parts.pop();
+    else parts.push(part);
+  }
+  return (path.startsWith('/') ? '/' : '') + parts.join('/');
+}
+
+interface ReadFile {
+  oldPath: string | null;
+  newPath: string | null;
+  name: string | undefined;
+  hunks: PatchHunk[];
+  newNoTrailingNewline: boolean;
+  marked: boolean;
+}
+
+/**
+ * The one reader: assigns every line a role (zones: preamble before the first `diff`/`---` line,
+ * only allow-listed headers between a `diff` line and `---`, hunks of exactly their counted
+ * lines, prose after a hunk unless it reads as hunk body) and throws rather than skip a line that
+ * may be an edit. `canonical` keys each path once for the repeat gate and everything after it.
+ */
+function readPatch(
+  patch: string,
+  canonical: (path: string) => string,
+): { files: ReadFile[]; roles: PatchLineRole[] } {
   const lines = patch.split('\n');
-  if (lines.at(-1) === '') lines.pop();
   if (lines.some((line) => /^(?:GIT binary patch|Binary files .+ differ)\r?$/.test(line)))
     throw new NotImplementedError('agent.apply_patch.binary');
-  const at = (index: number) => lines[index] ?? '';
-  const files: {
-    oldPath: string | null;
-    newPath: string | null;
-    name: string | undefined;
-    hunks: PatchHunk[];
-    newNoTrailingNewline: boolean;
-  }[] = [];
+  // The patch text's final newline leaves an empty last element.
+  const end = lines.at(-1) === '' ? lines.length - 1 : lines.length;
+  const roles: PatchLineRole[] = lines.map(() => 'end');
+  const at = (index: number) => (index < end ? (lines[index] ?? '') : '');
+  const files: ReadFile[] = [];
   const seen = new Set<string>();
   let headers: GitHeaders = {};
-  // The file diff whose hunks may still continue (none before the first, none after a `diff` line).
-  let current: (typeof files)[number] | undefined;
+  let zone: 'preamble' | 'header' | 'after-hunk' | 'between' = 'preamble';
+  let current: ReadFile | undefined;
   let i = 0;
-  while (i < lines.length) {
+  while (i < end) {
     const line = at(i);
     if (line.startsWith('--- ')) {
-      if (!at(i + 1).startsWith('+++ '))
+      if (i + 1 >= end || !at(i + 1).startsWith('+++ '))
         throw malformed(`malformed patch — "${line}" is not followed by a +++ line`);
-      const oldPath = stripDiffPath(line.slice(4));
-      const newPath = stripDiffPath(at(i + 1).slice(4));
+      const strip = (raw: string) => {
+        const path = stripDiffPath(raw);
+        return path === null ? null : canonical(path);
+      };
+      const oldPath = strip(line.slice(4));
+      const newPath = strip(at(i + 1).slice(4));
       const name = newPath ?? oldPath ?? undefined;
       if (oldPath === null && newPath === null)
         throw malformed('malformed patch — both sides are /dev/null');
-      const rename = headers.renameFrom !== undefined || headers.renameTo !== undefined;
-      if (rename && (headers.renameFrom !== oldPath || headers.renameTo !== newPath))
+      const disagree = (header: string | undefined, path: string | null) =>
+        header !== undefined && (path === null || canonical(header) !== path);
+      if (disagree(headers.renameFrom, oldPath) || disagree(headers.renameTo, newPath))
         throw malformed(`malformed patch — rename headers disagree with "${line}"`, { path: name });
+      if ((headers.created && oldPath !== null) || (headers.deleted && newPath !== null))
+        throw malformed(`malformed patch — file mode header disagrees with "${line}"`, {
+          path: name,
+        });
       for (const path of new Set([oldPath, newPath])) {
         if (path === null) continue;
         if (seen.has(path))
@@ -188,57 +235,72 @@ export function parseUnifiedPatch(patch: string): FilePatch[] {
           });
         seen.add(path);
       }
+      roles[i] = 'file-header';
+      roles[i + 1] = 'file-header';
       headers = {};
       i += 2;
       if (!at(i).startsWith('@@'))
         throw malformed(`malformed patch — no hunks for ${name ?? '(unknown)'}`, { path: name });
-      current = { oldPath, newPath, name, hunks: [], newNoTrailingNewline: false };
+      current = { oldPath, newPath, name, hunks: [], newNoTrailingNewline: false, marked: false };
       files.push(current);
-      continue;
-    }
-    if (line.startsWith('@@')) {
-      if (!current) throw malformed(`malformed patch — hunk "${line}" without a file header`);
-      i = parseHunk(lines, i, current);
-      const file = files.at(-1);
-      if (file)
-        files[files.length - 1] = { ...file, newNoTrailingNewline: current.newNoTrailingNewline };
       continue;
     }
     if (line.startsWith('diff ')) {
       unconsumed(headers);
       headers = {};
       current = undefined;
-    } else if (!gitHeader(line, headers) && current && editLike(line) && !signature(lines, i))
-      // After a hunk: a body line its counts did not take, or a stray marker.
+      zone = 'header';
+      roles[i] = 'diff';
+      i += 1;
+      continue;
+    }
+    if (line.startsWith('@@')) {
+      if (!current) throw malformed(`malformed patch — hunk "${line}" without a file header`);
+      if (current.marked)
+        throw malformed(
+          `malformed patch — "\\ No newline at end of file" before hunk ${line} of ${current.name}`,
+          { path: current.name, hunk: line },
+        );
+      i = readHunk(lines, end, i, current, roles);
+      zone = 'after-hunk';
+      continue;
+    }
+    if (zone === 'header') {
+      if (editLike(line))
+        throw malformed(`malformed patch — unexpected line "${line}" in a git header`);
+      gitHeader(line, headers);
+      roles[i] = 'header';
+    } else if (zone === 'preamble') roles[i] = 'preamble';
+    else if (editLike(line) && !signature(lines, end, i))
+      // It cannot be told from a hunk body line the counts did not take.
       throw malformed(
-        `malformed patch — unexpected line "${line}" after hunk ${current.hunks.at(-1)?.header}`,
-        {
-          path: current.name,
-          hunk: current.hunks.at(-1)?.header,
-        },
+        `malformed patch — unexpected line "${line}" after hunk ${current?.hunks.at(-1)?.header}`,
+        { path: current?.name, hunk: current?.hunks.at(-1)?.header },
       );
+    else roles[i] = 'prose';
     i += 1;
   }
   unconsumed(headers);
   if (files.length === 0) throw malformed('no file diffs found — expected a standard unified diff');
-  return files.map(({ oldPath, newPath, hunks, newNoTrailingNewline }) => ({
-    oldPath,
-    newPath,
-    hunks,
-    newNoTrailingNewline,
-  }));
+  return { files, roles };
 }
 
 /** `git format-patch`'s `-- ` signature: nothing edit-like follows it. */
-function signature(lines: readonly string[], index: number): boolean {
-  return lines[index] === '-- ' && lines.slice(index + 1).every((line) => !editLike(line));
+function signature(lines: readonly string[], end: number, index: number): boolean {
+  return lines[index] === '-- ' && lines.slice(index + 1, end).every((line) => !editLike(line));
 }
 
-/** One hunk at `lines[start]`; its body is exactly its counted lines. Returns the next index. */
-function parseHunk(
+/**
+ * One hunk at `lines[start]`; its body is exactly its counted lines. The patch text's final empty
+ * line is an empty context line when that is the one line the last hunk lacks (as main read it).
+ * A `\ No newline` marker must close its side. Returns the next index.
+ */
+function readHunk(
   lines: readonly string[],
+  end: number,
   start: number,
-  file: { name: string | undefined; hunks: PatchHunk[]; newNoTrailingNewline: boolean },
+  file: ReadFile,
+  roles: PatchLineRole[],
 ): number {
   const header = lines[start] ?? '';
   const detail = { path: file.name, hunk: header };
@@ -254,23 +316,27 @@ function parseHunk(
   const newCount = match[4] === undefined ? 1 : Number(match[4]);
   if (oldCount === 0 && newCount === 0)
     throw malformed(`malformed patch — hunk ${header} has no lines`, detail);
+  roles[start] = 'hunk-header';
+  const counts = () =>
+    malformed(`malformed patch — hunk ${header} body does not match its declared counts`, detail);
   const oldLines: string[] = [];
   const newLines: string[] = [];
-  let lastSide: 'old' | 'new' | 'both' = 'both';
+  const sides: ('old' | 'new' | 'both')[] = [];
+  const markers: { side: 'old' | 'new' | 'both'; after: number }[] = [];
   let i = start + 1;
   const marker = () => {
+    const side = sides.at(-1) ?? 'both';
+    markers.push({ side, after: sides.length });
     // "\ No newline at end of file" — only the NEW side changes output.
-    if (lastSide !== 'old') file.newNoTrailingNewline = true;
+    if (side !== 'old') file.newNoTrailingNewline = true;
+    roles[i] = 'marker';
     i += 1;
   };
   while (oldLines.length < oldCount || newLines.length < newCount) {
-    if (i >= lines.length)
-      throw malformed(
-        `malformed patch — hunk ${header} body does not match its declared counts`,
-        detail,
-      );
+    const short = oldLines.length === oldCount - 1 && newLines.length === newCount - 1;
+    if (i > end || (i === end && !(short && end < lines.length))) throw counts();
     const body = lines[i] ?? '';
-    if (body.startsWith('\\')) {
+    if (i < end && body.startsWith('\\')) {
       marker();
       continue;
     }
@@ -281,17 +347,43 @@ function parseHunk(
       throw malformed(`malformed patch — unexpected line "${body}" inside hunk ${header}`, detail);
     if (side !== 'new') oldLines.push(body.slice(1));
     if (side !== 'old') newLines.push(body.slice(1));
-    if (oldLines.length > oldCount || newLines.length > newCount)
-      throw malformed(
-        `malformed patch — hunk ${header} body does not match its declared counts`,
-        detail,
-      );
-    lastSide = side;
+    if (oldLines.length > oldCount || newLines.length > newCount) throw counts();
+    sides.push(side);
+    roles[i] = 'body';
     i += 1;
   }
-  if ((lines[i] ?? '').startsWith('\\')) marker();
+  if (i < end && (lines[i] ?? '').startsWith('\\')) marker();
+  for (const { side, after } of markers) {
+    const later = sides.slice(after);
+    if (later.some((next) => next === 'both' || side === 'both' || next === side))
+      throw malformed(
+        `malformed patch — "\\ No newline at end of file" inside hunk ${header} does not end its side`,
+        detail,
+      );
+  }
+  file.marked ||= markers.length > 0;
   file.hunks.push({ header, oldStart: Number(match[1]), oldLines, newLines });
   return i;
+}
+
+/** Parse a unified diff into per-file patches. Throws rather than skip anything that may be an edit. */
+export function parseUnifiedPatch(
+  patch: string,
+  canonical: (path: string) => string = canonicalPatchPath,
+): FilePatch[] {
+  return readPatch(patch, canonical).files.map(
+    ({ oldPath, newPath, hunks, newNoTrailingNewline }) => ({
+      oldPath,
+      newPath,
+      hunks,
+      newNoTrailingNewline,
+    }),
+  );
+}
+
+/** Every line's role in a patch the reader accepts (throws as `parseUnifiedPatch` does). */
+export function patchLineRoles(patch: string): PatchLineRole[] {
+  return readPatch(patch, canonicalPatchPath).roles;
 }
 
 function sliceMatches(lines: readonly string[], at: number, expected: readonly string[]): boolean {
@@ -339,15 +431,25 @@ function applyHunks(content: string, filePatch: FilePatch, path: string): string
   let touchesEnd = false;
   for (const hunk of filePatch.hunks) {
     const lineCount = lines.length - (lines.at(-1) === '' ? 1 : 0);
+    const order = () =>
+      new ProjectToolError(
+        'patch-hunk-order',
+        `hunk ${hunk.header} lies before the previous hunk in ${path} — hunks must be in file order`,
+        { path, hunk: hunk.header },
+      );
     if (hunk.oldLines.length === 0) {
       // Pure insertion into an empty region: anchor by header position.
-      const at = Math.min(Math.max(hunk.oldStart + offset, searchFrom), lineCount);
+      if (hunk.oldStart + offset < searchFrom) throw order();
+      const at = Math.min(hunk.oldStart + offset, lineCount);
       touchesEnd ||= at === lineCount;
       lines = [...lines.slice(0, at), ...hunk.newLines, ...lines.slice(at)];
       searchFrom = at + hunk.newLines.length;
       offset = at - hunk.oldStart + hunk.newLines.length;
       continue;
     }
+    // Its text at its own header line, before the previous hunk's end: out of order, not stale.
+    const headerAt = hunk.oldStart - 1 + offset;
+    if (headerAt < searchFrom && sliceMatches(lines, headerAt, hunk.oldLines)) throw order();
     const at = locateHunk(lines, hunk, searchFrom, path, offset);
     touchesEnd ||= at + hunk.oldLines.length === lineCount;
     lines = [...lines.slice(0, at), ...hunk.newLines, ...lines.slice(at + hunk.oldLines.length)];
@@ -369,6 +471,7 @@ function applyHunks(content: string, filePatch: FilePatch, path: string): string
 export function planUnifiedPatch(
   patch: string,
   read: (path: string) => string | null,
+  canonical: (path: string) => string = canonicalPatchPath,
 ): PlannedChange[] {
   const changes: PlannedChange[] = [];
   const absent = (path: string) => {
@@ -377,7 +480,7 @@ export function planUnifiedPatch(
         path,
       });
   };
-  for (const filePatch of parseUnifiedPatch(patch)) {
+  for (const filePatch of parseUnifiedPatch(patch, canonical)) {
     if (filePatch.oldPath === null) {
       const path = filePatch.newPath;
       if (path === null) throw malformed('malformed patch — both sides /dev/null');

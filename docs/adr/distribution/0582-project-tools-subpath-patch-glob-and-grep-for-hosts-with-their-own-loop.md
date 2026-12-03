@@ -27,39 +27,62 @@ engine rejected patches main applied correctly.
    `glob-pattern-invalid`, `grep-pattern-invalid`), `path`, `hunk`, `cause`. Host errors pass
    through. Git features the engine does not implement: `NotImplementedError('agent.apply_patch.
    <binary|copy|mode|rename-without-hunks|empty-file>')`.
-3. Patches. Order of principles: P1 never lose an edit; P2 never regress main; P1 wins a
-   collision (P3, listed). P1: every `@@` line and every line that reads as hunk body (` `, `+`,
-   `-`, `\`) belongs to a hunk whose body is exactly its counted lines, or the whole patch
-   rejects; lines that cannot be an edit — fences, blank lines, `diff`/`index`/`Index:`/`===`
-   lines, prose, a trailing `-- ` signature — are skipped before, between and after file diffs
-   (`patch-grammar.test.ts`: every gap, both kinds). Each path appears once
-   (`patch-path-repeated`). Git extended headers: `rename from/to` (with hunks), `new file mode
-   100644`, `deleted file mode` are used; `copy`, modes, a rename without hunks, an empty file
-   throw `NotImplementedError` (main ignored them — the change was lost). P2: ADR-0424 §7 placement
-   (exact text at the header line with the carried offset, else the single place at/after the
-   previous hunk; ambiguity rejects), `a/`/`b/` stripped, other paths literal, differing
-   `---`/`+++` rename (new path written, then old deleted). Proof: `fixtures/patch-corpus.json`,
-   58 model-style patches with main's results (engine at 004c01d4a, generated once) — every row
-   equal (`patch-corpus.test.ts`) except P3, where main's result was wrong:
-   - counts smaller than the body: main applied the counted lines and dropped the rest;
-   - a blank or prose line between hunks: main dropped the later hunks (now applied);
-   - an invalid `@@` line after a hunk: main dropped the hunk after it (now rejects);
-   - a rename onto an existing file: main overwrote it; a `copy` with a hunk: main deleted the
-     source (now reject);
-   - two diffs of one file: main planned two writes — a partial write (now rejects);
-   - an empty hunk (`@@ -0,0 +0,0 @@`): main wrote `"\n"` (now rejects);
-   - a pure rename, an empty file, a mode change: main reported "no file diffs" (now names the
-     feature); a truncated hunk: main padded it with the patch's final newline and reported a
-     mismatch (now "body does not match its declared counts").
-   `git apply` is an oracle, not a gate (`patch-git.test.ts`): where both apply, the same tree.
-   git applies, rifty rejects: an invalid `@@` line after a hunk, a path in two file diffs (two
-   diffs of one file, swap, create then delete), copy / pure rename / empty file / mode,
-   hunks out of order, repeated text with a header pointing elsewhere (git takes the anchor or the
-   nearest). rifty applies, git rejects or reads differently: context-free or trailing-context-
-   free hunks away from the file's start/end and a hunk at line 1 whose text is elsewhere (git
-   anchors them), a context-free insertion mid-file (git appends at the end), an old-side final
-   newline that disagrees with the file, a blank line between hunks, plain differing paths (git
-   patches one file in place), a path with a directory but no `a/`/`b/` (git strips it, `-p1`).
+3. Patches. P1 never lose an edit, P2 never regress main, P1 wins a collision (P3). One
+   enforcing mechanism per class:
+   - Regression against main — an in-tree differential: main's engine frozen at 004c01d4a
+     (`fixtures/main-apply-patch-004c01d4a.ts`, test-only) and this one over 4000 generated
+     patches (seed 522: valid ones plus counts ±1, stripped blank context, no final newline, CRLF,
+     stale/garbage numbers, prose/fences/bullets per zone, path spellings, renames, repeats).
+     Every difference is claimed by one P3 class below, which asserts the outcome; an unclaimed
+     difference fails, a class without a claim fails (`patch-differential.test.ts`). Readable
+     examples: `fixtures/patch-corpus.json`, 75 rows with main's results (`patch-corpus.test.ts`).
+   - Lost or misplaced edit — one reader gives every line one role (`readPatch`): preamble before
+     the first `diff`/`---` line (anything but `@@`); between a `diff` line and `---` only the
+     allow-listed git headers (`index`, `similarity`, `dissimilarity`, `rename from/to/old/new`,
+     `new file mode 100644`, `deleted file mode`; `copy`, modes → `NotImplementedError`; anything
+     else, edit-like or not, `patch-malformed`); hunks of exactly their counted lines — the patch
+     text's final newline is the last hunk's one missing context line, as main read it; after a
+     hunk, prose unless it starts with `-`, `+`, space or `\` (rejected: it cannot be told from a
+     body line the counts did not take). Property: in every accepted patch each `+`/`-` line
+     outside the preamble is body or a file header. Placement is ADR-0424 §7's; a hunk whose text
+     is at its own header line before the previous hunk's end, or an insertion whose header is
+     there, is out of order (`patch-hunk-order`). A `\ No newline` marker must end its side of
+     the file's last hunk.
+   - Partial write — one canonical path per file, computed once with the write's semantics
+     (`projectPath` under the root): the repeat gate, pre-read, plan and write share it
+     (`apply.test.ts`, every pair of 16 spellings).
+   P3 classes (the differential's, with the corpus rows), main's result and why it was wrong:
+   - counts smaller than the body: applied the counted lines, dropped the rest → reject;
+   - a body-like line after a hunk (`- note`, `---`, an indented line, `+…`): applied, dropping
+     it — could be a miscounted body line → reject;
+   - prose between hunks (blank, text, fence, `Index:`): dropped the later hunks → applies all;
+   - an invalid `@@` line, a `diff` line, then hunks: dropped them → reject;
+   - a line in a git header that is no allow-listed header: skipped → reject;
+   - an empty hunk: wrote `"\n"` → reject;
+   - a rename onto an existing file: overwrote it → reject; `copy`: deleted the source →
+     `NotImplementedError`; a mode header (also `new file mode 100755` with a hunk: created the
+     file without its executable bit) → `NotImplementedError`; `deleted file mode` over a
+     modification: ignored → reject;
+   - a path in two file diffs, however spelled: planned two writes — a partial write → reject;
+   - one file spelled differently on `---`/`+++`: renamed it onto itself, writing then deleting
+     it → one edit;
+   - a hunk before the previous one whose text is at its header line, an insertion clamped below
+     the previous hunk: edited the wrong place → reject (`patch-hunk-order`);
+   - a `\ No newline` marker inside a hunk: stripped the file's final newline → reject.
+   Both reject, text changed: a pure rename, an empty file, a mode change (named features, were
+   "no file diffs"), a repeated path, hunks out of order.
+   `git apply` is an oracle (`patch-git.test.ts`), row by row, no general claim. git applies,
+   rifty rejects: an invalid `@@` after a hunk, a path in two diffs, copy / pure rename / empty
+   file / mode, hunks out of order, repeated text whose header points elsewhere. rifty applies,
+   git rejects or reads differently: hunks without (trailing) context away from the file's
+   start/end, a hunk at line 1 whose text is elsewhere, a context-free insertion mid-file (git
+   appends at the end), an old-side no-newline marker on a file with a final newline, the last
+   line of a file without a newline unmarked, a blank line between hunks, plain differing paths
+   (rename; git patches one file in place), a path with a directory but no `a/`/`b/` (git strips
+   it).
+   Known limitations (main identical, no promise otherwise; backlog
+   `distribution/agent-apply-patch-old-side-newline`): an old-side `\ No newline` marker is not
+   checked against the file.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's
    own outcome field (Workbench `mutationOutcome`) is not read — it may describe another operation
@@ -94,11 +117,13 @@ bug throwing `TypeError` silently dropped files. A new package — the user chos
 - Breaking for published custom hosts: a `read` throwing a bare `TypeError`/`'Binary file'` error
   now fails `grep`; migration: throw `NonTextFileError` or use `decodeText`.
 - Model-visible text changed on purpose (everything else pinned byte-identical, `tools.test.ts`;
-  every applying corpus row plans as on main): the `glob` description; no cap note at exactly
+  every corpus row outside P3 plans as on main): the `glob` description; no cap note at exactly
   2000 entries / 500 matches; `glob` results and minimatch errors for patterns with glob syntax;
-  `apply_patch` text for the P3 rows (§3) — now applied (blank/prose between hunks) or rejected
-  (`… appears twice in the patch`, `malformed patch — invalid hunk header …`, `malformed patch —
-  unexpected line … after hunk …`, `cannot create … — it already exists`, `malformed patch — hunk …
-  has no lines`, `NotImplementedError` features, `body does not match its declared counts` for a
-  truncated hunk).
+  `apply_patch` text for the P3 classes and the changed rejection texts of §3 —
+  `malformed patch — unexpected line … after hunk …` / `… in a git header` / `… is not a
+  supported git header` / `invalid hunk header …` / `hunk … without a file header` / `hunk … has
+  no lines` / `file mode header disagrees …` / `rename headers disagree …` / `"\ No newline at
+  end of file" …` / `quoted path is not UTF-8`, `… appears twice in the patch`, `hunk … lies
+  before the previous hunk …`, `cannot create … — it already exists` for a rename,
+  `NotImplementedError` features; reported paths are canonical (`./x.ts` → `x.ts`).
 - The entry-graph proof sees static and literal dynamic imports; `import(variable)` it cannot.
