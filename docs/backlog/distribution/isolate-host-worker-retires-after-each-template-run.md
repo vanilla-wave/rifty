@@ -23,6 +23,21 @@ four libraries, Node 24.16.0 (2026-12-01):
 - xlsx alone: 2 workers over 80 runs in each series here (the second from run 9, 71 and 54 on PR #517's `dab5881b3`, 17 on `d99679ad6`); 4 workers over 130 runs, RSS up to 328 MiB, in the review. Whether
   it has a plateau below the line is open.
 
+- 2026-12-03 (PR #524): part of the retirements above may not be what stays. isolated-vm frees a disposed isolate on the pool
+  thread that last held it, after `dispose()` returns, with no JS signal; a judgement read in between counts the run's heap and
+  template copy. Inferred from one diagnostic CI run (linux-x64, run 47153596907; the worker logged its RSS at the judgement and
+  re-read it; one sandbox, 40 docx + exceljs runs): retired at own 277, 268, 288 MiB on its 3rd, 2nd and 23rd run, 96–119 over the
+  run before; reads 66–75 MiB lower 2.9–5.8 ms after a judgement; one worker held 190–192 from run ~10 to ~25 (one worker, one run).
+  Now a read over the line right after the worker's last isolate ended (its run, or its heap limit) is re-read for up to 100 ms:
+  a guess, not a measured bound (no free later than 5.8 ms seen, linux-x64 CI, one run; a later one retires as before, now after
+  the run's `gone`: ADR-0563 Corrections 2026-12-03). Not re-measured with it: xlsx alone over 80–130 runs (the
+  review's «RSS up to 328» is own 244, under the line: those retirements may be this one), 8 at once (four isolates of a worker
+  live: own RSS there is not a plateau of one).
+- Open options for the free, not started: a completion signal from isolated-vm (`IsolateDisposeWait::Join` exists natively, not
+  exposed: a patch to or an upstream change in isolated-vm); detaching the template copy's backing store in the guest before
+  dispose (unverified: V8 would free it at once, taking ~84 MiB out of the window; the heap left stays timed; touches the guest
+  contract, `isolate-guest/src/guest/entry.ts`).
+
 Not measured: where what stays lives (allocator retention or live memory), and whether it returns; other artifacts; macOS.
 
 ## Question
