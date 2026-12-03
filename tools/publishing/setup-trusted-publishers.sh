@@ -11,7 +11,9 @@
 # next 5 minutes"** — every remaining package then passes without re-auth.
 # Run this in a real terminal (it prompts), NOT headless.
 #
-# Set: all non-private packages/* + shadow-registry + eddy. A name must already
+# Set: release.yml's publish filter (non-private packages/* minus isolate-*,
+# shadow-registry, eddy); the isolate packages go through --only once their
+# exclusion ends (docs/public/publishing.md §Isolate packages). A name must already
 # exist on the registry (Phase 1, first-publish.sh) — attaching trust to a missing
 # name 404s; bootstrap it first, then re-run (or --only <name>).
 #
@@ -75,10 +77,13 @@ if [ -n "$ONLY" ]; then
   PKGS=("$ONLY")
 else
   PKGS=()
-  for f in packages/*/package.json tools/shadow-registry/package.json services/eddy/package.json; do
-    name="$(node -e 'const p=require(require("path").resolve(process.argv[1])); if (!p.private) console.log(p.name)' "$f")"
-    [ -n "$name" ] && PKGS+=("$name")
-  done
+  while IFS= read -r name; do
+    PKGS+=("$name")
+  done < <(
+    pnpm -r --filter "./packages/*" --filter "!@riftydev/isolate-*" --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" ls --depth -1 --json |
+      node -e 'let s = ""; process.stdin.on("data", d => (s += d)).on("end", () => { for (const p of JSON.parse(s)) if (!p.private) console.log(p.name) })'
+  )
+  [ "${#PKGS[@]}" -gt 0 ] || { echo "✗ the release filter selected no package" >&2; exit 1; }
 fi
 echo "▶ target: ${#PKGS[@]} package(s), publisher = $REPO / $WORKFLOW"
 echo "▶ on the FIRST browser 2FA prompt tick 'skip 2FA for 5 minutes'"
