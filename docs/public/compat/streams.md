@@ -8,6 +8,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 
 | Feature | Status | Notes |
 |---|---|---|
+| Which core, by host | ⚠️ | The isolate guest runs Node v24.16.0's own stream core (ADR-0575 §7, 2026-12-01): its rows are in [isolate-host.md](./isolate-host.md) («`node:stream`, `stream/promises`»). Every row below is Workbench's, the SDK's and the in-process host's: rifty's own streams, until `runtime-js/stream-core-node-sources` |
 | `Readable` push/data/end | ⚠️ | Late-bound `_read`, bounded refill, object identity, string/Buffer/plain-Uint8Array admission, byte no-ops, and coded EOF failure are parity-tested; other views and invalid byte values remain — backlog `runtime-js/stream-byte-chunk-kinds`; a non-function `read` option makes the stream emit a `TypeError` error event (Node: option ignored, error event `ERR_METHOD_NOT_IMPLEMENTED`) — backlog `runtime-js/readable-read-option-non-function` |
 | `Readable.read(n)` | ⚠️ | Exact byte slicing works; sized reads do not raise `readableHighWaterMark` to Node's next-power-of-two projection or pass that projected HWM to `_read` — backlog `runtime-js/readable-sized-read-hwm-growth` |
 | Readable async iteration | ✅ | `for await` over readable chunks |

@@ -1,11 +1,11 @@
 /**
- * `Readable` before the exit (PR #486 round 9): that PR is about the exit, so until a process is
- * exiting a stream behaves as on `main`. Programs are generated (source × listeners × act × when,
- * and single shapes the reviews found), run many to an isolate, and compared with the column
- * recorded from `main` (`streams-before-exit-main.json`; record: `recordBeforeExit(build)` through
- * `docs/backlog/distribution/reference/isolate-host-exit-differential-probe.mjs before <dist>`).
- * The core is replaced by Node's in `backlog/runtime-js/stream-core-node-sources`: record again there.
+ * `Readable` before the exit (PR #486 round 9): until a process is exiting a stream behaves as live
+ * Node's. Programs are generated (source × listeners × act × when, and single shapes the reviews
+ * found) and run many to a process: `streams-before-exit.test.ts` compares the isolate's, over Node's
+ * core (unit 8c-i), with live Node's; until then the column was `main`'s hand-written core's.
  */
+import { availableParallelism } from 'node:os';
+
 interface Api {
   runCode(
     code: string,
@@ -168,7 +168,7 @@ export async function runBeforeExit(api: Api): Promise<Record<string, string>> {
   for (let i = 0; i < programs.length; i += PER_RUN) batches.push(programs.slice(i, i + PER_RUN));
   let next = 0;
   await Promise.all(
-    Array.from({ length: 4 }, async () => {
+    Array.from({ length: availableParallelism() >= 16 ? 4 : 2 }, async () => {
       for (let i = next++; i < batches.length; i = next++) {
         const batch = batches[i] ?? [];
         const { stdout, stderr, exitCode } = await api.runCode(batchCode(batch), {

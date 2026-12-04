@@ -34,3 +34,6 @@ ended source (late `pipe()` after `'end'`), or the next `Readable.pipe`
 unit (`runtime-js/pipe-unpipe-destination-events` touches the same
 method). Parity first: the probe above, with `{end: false}` and with a
 `process.stdout|stderr` destination (unpipe only).
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

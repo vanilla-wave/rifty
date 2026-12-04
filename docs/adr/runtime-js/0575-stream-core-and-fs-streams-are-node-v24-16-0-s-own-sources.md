@@ -231,6 +231,20 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    io's one object (a frozen clone with one function swapped passed the whole differential). The
    loader is the shared `loaderSource` (Node's `compileForInternalLoader`: a throwing module is
    evaluated again). A host global or rifty member the realm lacks makes `coreBindings()` throw by name.
+
+   2026-12-01 (8a merged, PR #471, with 8c-i's PR #516 open). Declared, against Node's bindings
+   (`bindings-vs-node.mts`; a declared line no longer observed is red):
+   - `internalBinding('types')` is rifty's `util/types`: C++ `IsPromise`/`IsNativeError` read internal slots
+     no JS check can. The core reads `isPromise` only in `promisify`'s DEP0174 test, `isNativeError` nowhere;
+   - the hand-written bindings have Node's `name` and `length`, not its text (a bundler prints
+     `bindings.ts`): `stream._isUint8Array` is the one a program reaches. They are named by their property
+     key: a top-level function is renamed when another module of the bundle has its name;
+   - the core and `events` each select their own `internal/errors`
+     (`runtime-js/stream-core-and-events-two-internal-errors`).
+
+   The slicer's refusal of a dropped statement is by form (`DROPPED` of `generate-node-streams.mjs`), not by
+   effect. The rows of the differential and their owners:
+   `docs/backlog/runtime-js/reference/stream-core-differential/README.md`.
 3. `fs.ReadStream`/`fs.WriteStream` read and write through fds on every host. This replaces
    ADR-0020's «`createReadStream` rebuilds on `Vfs.openReadable`». The condition: positional fd I/O
    by range (map 4b/4c).
@@ -285,6 +299,30 @@ The earlier `b1270101a` record is `results/route-b-product-build.txt`.
    потоков»). «None holds an unwired core for an open-ended time» stands: 8a merges adjacent to
    8c-i. The «8c» bullet below is 8c-b's, less the isolate's wiring; supersession (below) takes
    effect at 8c-b.
+   2026-12-01 (8c-i, PR #516; the manager's decisions, reversible):
+   - Selection: the guest build replaces four modules by exact path
+     (`packages/isolate-guest/scripts/node-stream-core.mjs`); no shared source changes; the core is
+     created at the end of the guest's `setUp()`. `bindings.ts` is not edited: the guest answers
+     `internal/event_target` (its own module) and the four web-stream constructors (the globals at the
+     call: ceilings, or a guest's polyfill, as rifty's streams read them) over `coreBindings().bind`.
+   - Embedding: the generated file's text is inserted into `guest.js` verbatim after bundling; its one import, io's
+     primordials, is the insertion's one argument (identity tested). It is
+     code pasted in the isolate's own bundle, no source loaded as a string: ADR-0580's answer for the
+     browser build (the ES2022 print) stands, and 8c-b cannot reuse it for bundles a consumer builds.
+     Functions reachable from `require('stream')` (229, depth 4) against live Node:
+
+     | | verbatim | `node:events`' route (`keepNames` print, then the bundler) |
+     |---|---|---|
+     | `String(fn)` = Node's | 228 | 1 |
+     | `name`, `length` = Node's | 229 | 229 |
+     | `guest.js` | 7 745 447 B | 7 779 114 B |
+     | suffixed declarations from the core (`Stream2`, `Readable3`, …) | 0 | 10 |
+
+     Probes: `docs/backlog/runtime-js/reference/stream-core-isolate/`.
+   - Correction to §2's notes of 2026-11-29 («every rifty realm sets the slot before guest code, so the
+     key exists on every host»): the isolate's slot is set in `setUp()`, after io built its
+     primordials, so `ErrorPrepareStackTrace` is absent there and the keys are Node's own 813
+     (measured, `isolate-guest/tests/stream-core-selection.test.ts`).
    - 8a: generator, vendored sources and bindings, not wired. `check:arch` has no product importer,
      every bundle artifact gains 0 B, and a CI differential checks Node's bindings = rifty's over the
      rows `results/ownership.txt` gives to the core. Rows of later units stay pinned RED with their

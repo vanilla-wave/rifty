@@ -234,12 +234,51 @@ describe('check:arch layer boundaries', () => {
         'kernel/src/a.ts',
         'const target = "../../io/src/streams/node/bindings.ts";\nexport const load = () => import(target);\n',
       ],
+      // Unit 8c-i: io's workspace subpath has one importer, and no other module of that package is it.
+      ['runtime-js/src/builtins/a.ts', "export * from '@riftydev/io/streams/node';\n"],
+      ['isolate-guest/src/guest/a.ts', "export * from '@riftydev/io/streams/node';\n"],
+      ['io/src/index.ts', "export * from './streams/node/bindings.ts';\n"],
     ] as const) {
       const root = fixture({ ...core, [file]: src });
       expect(ruleNames([root]), `${file}: ${src}`).toContain(
         'node-stream-core-has-no-production-importer',
       );
     }
+  });
+
+  it('flags an importer of the selection module other than the guest entry (a re-export is a second way to the core)', () => {
+    const selection = {
+      'isolate-guest/src/guest/node-streams.ts': 'export const createStreamCore = 1;\n',
+    };
+    for (const [file, src] of [
+      [
+        'workbench/src/a.ts',
+        "export { createStreamCore } from '../../isolate-guest/src/guest/node-streams.ts';\n",
+      ],
+      [
+        'isolate-guest/src/index.ts',
+        "export { createStreamCore } from './guest/node-streams.ts';\n",
+      ],
+      [
+        'isolate-guest/src/guest/entry-streams.ts',
+        "const target = './node-streams.ts';\nexport const load = () => import(target);\n",
+      ],
+      [
+        'kernel/src/a.ts',
+        "export const url = new URL('../../isolate-guest/src/guest/node-streams.ts', import.meta.url);\n",
+      ],
+    ] as const) {
+      const root = fixture({ ...selection, [file]: src });
+      expect(ruleNames([root]), `${file}: ${src}`).toContain(
+        'node-stream-core-selection-has-one-importer',
+      );
+    }
+    const root = fixture({
+      ...selection,
+      'isolate-guest/src/guest/entry.ts':
+        "import { createStreamCore } from './node-streams.ts';\nexport const c = createStreamCore;\n",
+    });
+    expect(ruleNames([root])).not.toContain('node-stream-core-selection-has-one-importer');
   });
 
   it('allows computed import() / new URL elsewhere, the core reaching itself, and its tests', () => {
@@ -250,6 +289,8 @@ describe('check:arch layer boundaries', () => {
         "export const g = new URL('./generated/node-streams.js', import.meta.url);\n",
       'io/src/streams/node/generated/node-streams.js': 'export default 1;\n',
       'io/tests/core.test.ts': "export const t = import('../src/streams/node/bindings.ts');\n",
+      'isolate-guest/src/guest/node-streams.ts':
+        "export * from '../../../io/src/streams/node/bindings.ts';\nexport const id = '@riftydev/io/streams/node';\n",
     });
     expect(ruleNames([root])).not.toContain('node-stream-core-has-no-production-importer');
   });

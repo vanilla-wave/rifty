@@ -173,6 +173,9 @@ Node's `pipe`/`pipeline`/`finished`/`addAbortSignal`/`Readable.from`/`compose` d
   APIs (`read`, `pipe`, `'readable'`, async iteration: what each returns or the loud throw); `readline`
   over a `Readable`: lines (the last without `\n`), input listeners after `close`. `g-process-stderr-
   pipeline` (C13): `pipeline(src, process.stderr)` callback and `writableEnded` (rows on stdout).
+- `g-duplex-from-writable` (C13, the fs write stream; unit 8c-i): `Duplex.from({ readable, writable })` over `process.stdout`,
+  `process.stderr` and `fs.createWriteStream`: the Duplex's `writable`, the write's callback, the file. Equal to Node in-process, in the
+  isolate and on Workbench; on the SDK the stdio writes' callbacks never come (`process.stdout.write` there takes none).
 - `g-class-chain` (C15, C24, C27): `zlib.*` streams, `net.Socket`, `http.IncomingMessage`/
   `OutgoingMessage`/`ServerResponse`/`ClientRequest`, `crypto.Hash`/`Hmac`: prototype chain against
   `stream.*`, what constructing one does; `pipeline(src, createHash('sha256'))` digest.
@@ -260,6 +263,29 @@ drain cap). The runner's bounds are not this unit's.
   (`finished(webReadable)`: `stream.on is not a function`) stays loud and declared.
 - IP runs seeded: in the runner's default mode the program's `process` is the host's real one
   (`docs/process/traps.md` parity-runner-in-process), so its stderr, exit and handlers would be Node's.
+- A pin of another owner that the core moves between two non-Node values (the manager, 2026-12-01, an extension of the rule
+  «a pin moves to Node's value»; unit 8c-i): it may move only when the new value is what Node's own code produces over rifty's
+  unchanged object; each is listed in the PR body with its old line, new line and Node's line; the owner item gets the new line; a
+  move that loses loudness is called out in compat. Never a change in the rifty object to get there.
+- Named exception to the line above (the manager, 2026-12-01, reversible), as a rule: **an object that is a stream in Node and none of
+  the core's in the isolate guest gets members of Node's names there, read from its existing fields; what the core then concludes is
+  proven by the lifecycle table, not assumed** (`isolate-host/tests/stream-lifecycle.test.ts`: each object × each state of its life × each
+  operation, live Node; a false success, a success before the effect and a hang are tokens of their own). No state object, no method of the
+  object changed. The list: `process.stdout`/`stderr` (`writable`), `process.stdin` (`readable`), `fs.WriteStream.prototype` (`writable`,
+  `closed`, `writableFinished`; until Node's class is there, 9-i); `isolate-guest/src/guest/stream-members.ts`. Not the property's value
+  alone: Node's `eos` on an object with no `_writableState` takes `writable === false` for «already finished» (PR #516, review round 1, B1),
+  so of a file write stream it is false only once closed and undefined from `end()`, a failure or `destroy()` until then (Node: false; a
+  declared field difference). Measured forms (1044 cells): the reference of unit 8c-i. Why: Node's core duck-types what it is given and asks for that member. Without it a
+  read of `compose(process.stdout)` or of `compose(process.stdin)` never settled where main threw (a hang is not declarable), and
+  `Duplex.from({ readable, writable })` over `process.stdout` or a file write stream, which main takes as Node does, refused its writes
+  and lost the file. It does not bend an object to a pin: Node's own have it, as an accessor of the class. Each field that moved is
+  Node's value (`isWritable` null → true, `writable` undefined → true; `compose`'s `isWritable` false → true); the rows stay pinned for
+  their other fields. stdin's: three cells leave Node's value for the named gap of its pull APIs (`finished(compose(stdin))`, the pair
+  `{ writable: process.stdin }` ×2), each loud on main; and `Duplex.from({ readable: process.stdin, writable })`, which main constructs and
+  whose write side works there, throws that gap at construction (20 cells, `lost`; the manager, 2026-12-01: without the member 20 reads of
+  `compose`/`from` over stdin hang silently); owner `process-stdio-writable-end-surface`. Not in the list, with the same
+  table: `fs.ReadStream` (every read is the loud ceiling), `crypto.Hash`/`Hmac` (no `on`: every operation is refused).
+  Inventory from live Node, operation table and their tests: `isolate-host/tests/stream-objects.test.ts`.
 
 ## The mutation table (the gate)
 
@@ -283,7 +309,9 @@ node docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/run.mjs t
 lines; a run recorded as `runFails` left no outcome and counts any failure of its test. It restores the
 files on failure, time-out and interruption, stops only the processes it started, and gives each browser
 run its own free ports. Once 8c removes `packages/io/src/streams` the swaps of that directory no longer apply:
-the table dates from this unit.
+the table dates from this unit. Unit 8c-i: the isolate's bundle does not hold that directory, so its 10 isolate runs are gone (what reds a
+core change there: `isolate-host/tests/stream-core.test.ts` and 8a's differential); 4 runs of `g-duplex-from-writable` are added (145–148, 4
+of 4 killed 2026-12-01). 4 swaps do not apply to the tree (`run.mjs check`), as before this unit.
 
 77 of the 154 runs were re-run through the script on 2026-11-30, on the branch with main merged (after
 #485 and #510), every recorded key red: runs 1–61 (in-process and isolate), Workbench 68, 73, 88, 91, 95,

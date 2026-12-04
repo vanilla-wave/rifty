@@ -20,6 +20,17 @@ for the wiring: core creation after `setUp()`, the primordials key-set, `kIsNode
 8c-i's in the isolate; this unit keeps
 in-process, Workbench, SDK, the consumer moves and the removal of the hand-written core. Not yet
 re-cut line by line: done when this unit is taken.
+After 8c-i (PR #516): the isolate's rows here are closed or pinned there. #486's two guards (2629 before-exit programs, the exit
+differential) run over Node's core now. The emulation (`node-flowing.ts`, `once-exiting.ts`, `Readable.prototype`'s listener methods) is
+read on every other host (the probe and `process._exiting` are runtime-js's), so a sample stays on the hand-written core in-process:
+`tools/node-parity-runner/cases/stream/hand-written-core.test.ts` (360 programs against `main`'s column, 15 exit cells against live
+Node). It goes with the core here. Workbench and SDK have no such rows, as before.
+
+Before Node's core sees a host's own objects (8c-i's finding, no 8b row held it): every object that is a stream in Node and none of the
+core's there needs Node's `writable`/`readable` — stdio on every host, `fs` streams until 9r/9w, and on these hosts also
+`ServerResponse`, `ClientRequest`, `PortRegistrySocket`, the upgrade sockets, child stdio, `createHash` where real. What to pass first: the
+inventory and operation table of `isolate-host/tests/stream-objects.test.ts` run on the host (`stream-object-ops.json` is the isolate's
+column), and `g-duplex-from-writable`, a guard on all four hosts (the SDK's stdio callbacks excepted).
 
 Scope:
 - wire the generated core into `@riftydev/io` and `node:stream`;
@@ -76,7 +87,7 @@ Acceptance:
 
 Rows found by PR #486 rounds 7 to 10 (Node v24.16.0, isolate): `stream.finished(stream, 5)` and `stream.finished(new EventEmitter(), cb)` are accepted
 (Node `ERR_INVALID_ARG_TYPE`; rifty's own sockets are emitters with no `write` / `pipe`; an error of that emitter: Node throws at the call, exit 1; `main` 1; here the callback alone, 0), and a `destroy()` without an error calls the callback with `null` (Node `Premature close`). Node's `'resume'` on `on('data')`'s tick is missing (93 + 4 exit
-differential pins). A returned async iterator nobody asked leaves the stream paused (48 pins). `isolate-host/tests/streams-before-exit-main.json` is `main`'s column: record it again here. Emulation to drop with
+differential pins). A returned async iterator nobody asked leaves the stream paused (48 pins). (In the isolate all of these equal Node since 8c-i, `stream-core.test.ts` `members`; the before-exit column is live Node's.) Emulation to drop with
 this unit: `packages/io/src/streams/node-flowing.ts`, `once-exiting.ts`.
 
 zlib unit 3 starts after 8c-i in the isolate and after this unit on the other hosts (the manager,

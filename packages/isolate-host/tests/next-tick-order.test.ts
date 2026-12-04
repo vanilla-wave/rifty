@@ -52,8 +52,11 @@ const EXEC: Readonly<Record<string, Pin>> = {
   'exit-in-tick': 't1,exit witness=before,p',
   // A tick queued in an `'exit'` listener runs nothing, as Node (`_exiting`; PR #486).
   'tick-in-exit-listener': 'node',
-  'review-map': 'c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2',
-  'review-pipeline': 'c0,c1,got,c2,c3,c4,done,c5,c6,c7,c8,c9,c10,c11',
+  // Node's stream core over rifty's ticks (unit 8c-i): what live Node gives with them
+  // (`fixtures/rifty-ticks.cjs`), `exec`'s `done` one link earlier. One promise callback at the second
+  // link gives that line there too; which callback of the entry's it is was not established.
+  'review-map': 'c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2',
+  'review-pipeline': 'c0,got,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11',
   'review-for-await': 'ita,tickaA,paA,itb,tickbA,pbA,end',
   'promise-surface': PATCHED_THEN,
   'then-surface':
@@ -65,7 +68,7 @@ const EXEC: Readonly<Record<string, Pin>> = {
 const RUN_CODE: Readonly<Record<string, Pin>> = {
   ...EXEC,
   'exit-in-tick': 'node',
-  'review-pipeline': 'c0,c1,got,c2,c3,c4,c5,done,c6,c7,c8,c9,c10,c11',
+  'review-pipeline': 'c0,got,c1,c2,c3,done,c4,c5,c6,c7,c8,c9,c10,c11',
 };
 
 const program = (name: string) => {

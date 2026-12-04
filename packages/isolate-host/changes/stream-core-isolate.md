@@ -1,0 +1,2 @@
+- `node:stream` in a run is Node v24.16.0's own stream core (see `@riftydev/isolate-guest`). `runCode` needs `memoryLimitMb` 10 (was 9); a sandbox `exec` as before. Warm `runCode('1')` +0.4–0.6 ms of 35.
+- Tests: `stream-core.test.ts` (the goal's matrices, 8a's programs, parity `cases/stream`), `streams-before-exit.test.ts` against live Node (118 of 2629 pinned to the tick order), the exit differential's stream pins 420 → 2, `abort-event-target.test.ts` `m7`/`m9`/`m10` equal to Node.

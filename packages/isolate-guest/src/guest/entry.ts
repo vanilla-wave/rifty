@@ -60,7 +60,9 @@ import { createBlobClasses } from './node-blob/bindings.ts';
 import { asFileBacked } from './node-blob/byte-store.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
+import { Readable, Writable, createStreamCore } from './node-streams.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
+import { defineStreamMembers } from './stream-members.ts';
 import {
   bindEventClasses,
   bridge,
@@ -498,6 +500,10 @@ function setUp(): void {
     BroadcastChannel: g.BroadcastChannel,
   };
   setProcessCwd(CWD);
+  // Last: the core captures what the host installed above.
+  const streamPromises = createStreamCore(events.eventTarget);
+  registerBuiltin('stream/promises', () => streamPromises);
+  defineStreamMembers(riftyProcess, { Readable, Writable });
 }
 
 /**

@@ -64,6 +64,11 @@ const runtimeTopologyRules = [
 ];
 
 const NODE_STREAM_CORE = '(?:^|/)io/src/streams/node/';
+/** Its one importer until 8c-b: the isolate guest's selection module. */
+const NODE_STREAM_CORE_WIRING = '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$';
+const NODE_STREAM_CORE_WIRING_IMPORTER = '(?:^|/)isolate-guest/src/guest/entry\\.ts$';
+const NODE_STREAM_CORE_WIRING_RULE = 'node-stream-core-selection-has-one-importer';
+const NODE_STREAM_CORE_SUBPATH = '@riftydev/io/streams/node';
 const NODE_STREAM_CORE_RULE = 'node-stream-core-has-no-production-importer';
 
 const dependencyPolicyRules = [
@@ -99,9 +104,17 @@ const dependencyPolicyRules = [
     name: NODE_STREAM_CORE_RULE,
     severity: 'error',
     comment:
-      'ADR-0575 §7 unit 8a: the generated Node stream core and its bindings reach no product module and no bundle — only their tests and the differential (literal-reach edges: nodeStreamCoreLiteralImporters); unit 8c (runtime-js/stream-core-node-sources) wires them and removes this rule',
-    from: { pathNot: NODE_STREAM_CORE },
+      'ADR-0575 §7 unit 8c-i: the generated Node stream core and its bindings reach one product module, the isolate guest’s selection, and its bundle alone — else their tests and the differential (literal-reach edges: nodeStreamCoreLiteralImporters); unit 8c-b (runtime-js/stream-core-node-sources) wires the other hosts and removes this rule',
+    from: { pathNot: [NODE_STREAM_CORE, NODE_STREAM_CORE_WIRING] },
     to: { path: NODE_STREAM_CORE },
+  },
+  {
+    name: NODE_STREAM_CORE_WIRING_RULE,
+    severity: 'error',
+    comment:
+      'ADR-0575 §7 unit 8c-i: the guest’s selection module re-exports the core, so its one importer is the guest entry; goes with the rule above',
+    from: { pathNot: NODE_STREAM_CORE_WIRING_IMPORTER },
+    to: { path: NODE_STREAM_CORE_WIRING },
   },
   {
     name: 'no-browser-imports-agent-bench',
@@ -188,9 +201,9 @@ const dependencyPolicyRules = [
 ];
 
 /**
- * NODE_STREAM_CORE_RULE's edges depcruise does not extract (it reads literal specifiers only):
+ * NODE_STREAM_CORE_RULE's and NODE_STREAM_CORE_WIRING_RULE's edges depcruise does not extract (it reads literal specifiers only):
  * a computed `import(x)`, `new URL(x, import.meta.url)`. Under `paths`, a production module whose
- * string literal (or template head) resolves from its directory into the core is an importer.
+ * string literal (or template head) resolves from its directory into the core (the selection module) is an importer.
  * Not seen: a path built at runtime (`'./streams/' + x`, `` `./streams/${x}` ``, `join(…)`): no
  * literal names the core, and flagging every non-literal `import()` reds legitimate ones
  * (isolate-host codec-loader, workbench support-worker, playground presets).
@@ -200,6 +213,8 @@ function nodeStreamCoreLiteralImporters(paths) {
   const path = require('node:path');
   const ts = require('typescript');
   const core = new RegExp(NODE_STREAM_CORE);
+  const wiring = new RegExp(NODE_STREAM_CORE_WIRING);
+  const wiringImporter = new RegExp(NODE_STREAM_CORE_WIRING_IMPORTER);
   const production = new RegExp(`(?:^|/)(?:${[...ALL, ...SERVICES].join('|')})/src/`);
   const exclude = new RegExp(runtimeOptions.exclude.path);
   const violations = [];
@@ -211,18 +226,18 @@ function nodeStreamCoreLiteralImporters(paths) {
       for (const e of fs.readdirSync(abs)) visit(path.join(abs, e));
       return;
     }
-    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(rel) || !production.test(rel) || core.test(rel)) return;
+    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(rel) || !production.test(rel)) return;
+    if (core.test(rel) || wiring.test(rel)) return;
     const from = path.posix.dirname(rel);
     const scan = (n) => {
-      if (
-        (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n)) &&
-        core.test(`${path.posix.join(from, n.text)}/`)
-      )
-        violations.push({
-          rule: { name: NODE_STREAM_CORE_RULE, severity: 'error' },
-          from: rel,
-          to: n.text,
-        });
+      if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n)) {
+        const target = path.posix.join(from, n.text);
+        const red = (name) =>
+          violations.push({ rule: { name, severity: 'error' }, from: rel, to: n.text });
+        if (n.text === NODE_STREAM_CORE_SUBPATH || core.test(`${target}/`))
+          red(NODE_STREAM_CORE_RULE);
+        if (wiring.test(target) && !wiringImporter.test(rel)) red(NODE_STREAM_CORE_WIRING_RULE);
+      }
       ts.forEachChild(n, scan);
     };
     scan(ts.createSourceFile(rel, fs.readFileSync(abs, 'utf8'), ts.ScriptTarget.Latest));

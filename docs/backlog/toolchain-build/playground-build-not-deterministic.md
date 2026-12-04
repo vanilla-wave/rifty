@@ -4,7 +4,7 @@ status: draft
 title: Two `build:playground` runs of one tree can differ in one chunk and the hashed names that follow
 created: 2026-12-01
 why: "A byte comparison of `apps/playground/dist` between two trees (the 0 B check of unwired units) can fail with no difference in sources: the same tree's own two builds differed in `workbench-owner-bootstrap-*.js`"
-sources: ["PR #471 0 B checks of 2026-11-30 and 2026-12-01 (measurements in Context)", docs/backlog/runtime-js/stream-core-node-sources-unwired.md]
+sources: ["PR #471 0 B checks of 2026-11-30 and 2026-12-01 (measurements in Context)", docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-s-own-sources.md]
 code: [apps/playground/vite.config.ts, tools/checks/pr-check.mjs]
 ---
 

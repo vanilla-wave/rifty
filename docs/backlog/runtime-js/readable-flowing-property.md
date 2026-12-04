@@ -31,3 +31,6 @@ defines these members; this draft's repro is an acceptance row there.
 Owner runtime-js. Trigger: a consumer reading `readableFlowing` (stream
 adapters, `child_process` stdio callers). Parity first: `null` → `true` on
 `'data'`/`resume()`, `false` on `pause()`/`unpipe()`.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

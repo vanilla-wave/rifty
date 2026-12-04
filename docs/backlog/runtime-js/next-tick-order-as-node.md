@@ -360,3 +360,22 @@ check Node's side — is `toolchain-build/node-file-pinned-rows-unchecked-node-s
 ## Challenge
 
 challenge: 2026-11-29 — finding capture; no premise critic (README §Challenge)
+
+Owed at 8c-i's close (Decisions, 2026-11-29), measured 2026-12-01 (PR #516). Live Node run with rifty's ticks
+(`isolate-host/tests/fixtures/rifty-ticks.cjs`) against live Node, 3 runs each: the goal's 10 carrier programs and the office
+programs the repository holds (exceljs 7, pptxgenjs 3, docx 2, pdf-lib, pdfkit) give the same exit, stdout, stderr and files:
+none observes the order (`runtime-js/reference/stream-core-isolate/tick-libraries.mts`; a pdf's bytes are not compared,
+pdfkit's streams are). In the isolate, what runs there today (the library tests) equals Node. What does observe it there:
+118 of 2629 generated programs (`isolate-host/tests/streams-before-exit-ticks.json`), each exactly what Node gives with
+rifty's ticks — an async iterator beside `'data'`/`'readable'` listeners or left by `break`, and a listener attached after
+`it.return()` that misses a chunk Node delivers it (`from/data/iteratorKeep/sync`); 2 exit cells; `t1`'s 4 rows.
+
+Corrected 2026-12-01 (PR #516, review round 1; found by unit 9-i): the carrier and library programs do not observe the order, but under it
+Node's core does not call back at all where Node's does — live Node with rifty's ticks gives the same. On plain core streams, pinned as hangs with
+that column live beside them (`isolate-host/tests/stream-core.test.ts` «hangs of the tick order», `fixtures/stream-core/tick-order-hangs.cjs`):
+- `pipeline(failing async generator, writable, cb)` into a writable that has closed or finished (`autoDestroy: false`), and
+  `promises.pipeline` of it: Node `EX` / `ERR_STREAM_WRITE_AFTER_END`. Main threw `TypeError` at a generator stage.
+- `for await` over `new Readable().wrap(source)` of an aborted `Readable.from`, a few promise turns after the abort: Node throws `ABORT_ERR`; main hung too.
+- Inside a promise job: a writable with an asynchronous `construct`, `write(); destroy()`, a promise turn, `end('E'); end(cb)`: Node `cb
+  ERR_STREAM_DESTROYED`. (From the script's synchronous part Node does not call back either.) `destroy()`'s tick, which fails the buffered
+  write, runs before the next promise job under rifty's ticks and after it in Node (unit 9-i's reading). Main hung too.
