@@ -414,3 +414,50 @@ describe('review round 2', () => {
     expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
   });
 });
+
+// Outside review of #527, round 3 (D, S-2, N-a).
+describe('review round 3', () => {
+  const files3: Record<string, string> = {
+    x: 'a\nb\n\nc\nd\ne\n',
+    'o.txt': 'a\n',
+  };
+  function outcome(patch: string) {
+    try {
+      return { changes: planUnifiedPatch(patch, (path) => files3[path] ?? null) };
+    } catch (error) {
+      if (error instanceof ProjectToolError) return { error: error.code };
+      return { error: `${(error as Error).name}: ${(error as Error).message}` };
+    }
+  }
+  const head = '--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n';
+  it.each<[string, string, unknown]>([
+    ['D blank, context, edit', `${head}\n c\n-d\n+D\n`, { error: 'patch-malformed' }],
+    ['D context, blank, context, edit', `${head} \n\n c\n-d\n+D\n`, { error: 'patch-malformed' }],
+    ['D blank, blank, context, edit', `${head}\n\n c\n-d\n+D\n`, { error: 'patch-malformed' }],
+    ['D blank, context, context, addition', `${head}\n c\n d\n+X\n`, { error: 'patch-malformed' }],
+    [
+      'D blank, marker, edit',
+      `${head}\n\\ No newline at end of file\n-d\n`,
+      { error: 'patch-malformed' },
+    ],
+    ['N-a blank, blank, edit', `${head}\n\n-d\n`, { error: 'patch-malformed' }],
+    ['N-a blank, blank, hunk', `${head}\n\n@@ -5 +5 @@\n-d\n+D\n`, { error: 'patch-malformed' }],
+    [
+      'S-2 git log -p: a pure-rename commit, then another commit',
+      'commit 1111\nAuthor: A <a@b>\nDate:   Mon\n\n    rename\n\ndiff --git a/o.txt b/r.txt\nsimilarity index 100%\nrename from o.txt\nrename to r.txt\n\ncommit 2222\nAuthor: A <a@b>\nDate:   Mon\n\n    edit x\n\ndiff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n',
+      { error: 'NotImplementedError: Not implemented: agent.apply_patch.rename' },
+    ],
+    [
+      'S-2 commit lines right after the header, then a blank line',
+      'diff --git a/o.txt b/r.txt\nsimilarity index 100%\nrename from o.txt\nrename to r.txt\ncommit 2222\nAuthor: A <a@b>\nDate:   Mon\n\n    edit x\n\ndiff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n',
+      { error: 'NotImplementedError: Not implemented: agent.apply_patch.rename' },
+    ],
+    [
+      'S-2 real git log -p of three header-only commits (git 2.50.1)',
+      'commit fbabe1d35af2c9e3ae734209dce7c5aa6ff95b53\nAuthor: A <a@b>\nDate:   Fri Dec 4 15:45:18 2026 +0100\n\n    empty\n\ndiff --git a/e.txt b/e.txt\nnew file mode 100644\nindex 0000000..e69de29\n\ncommit c7740c56a562a60eddf525de39111bc772d4617f\nAuthor: A <a@b>\nDate:   Fri Dec 4 15:45:18 2026 +0100\n\n    mode\n\ndiff --git a/m.sh b/m.sh\nold mode 100644\nnew mode 100755\n\ncommit 122bafb28ee9abfaeb10e9906d496ff35cfccc00\nAuthor: A <a@b>\nDate:   Fri Dec 4 15:45:18 2026 +0100\n\n    mv\n\ndiff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n',
+      { error: 'NotImplementedError: Not implemented: agent.apply_patch.empty-file' },
+    ],
+  ])('%s', (_name, patch, expected) => {
+    expect(outcome(patch)).toEqual(expected);
+  });
+});
