@@ -781,7 +781,8 @@ function scan(patch: string): Scan {
       if (violation) return result(violation);
       zone = { kind: 'free' };
       continue;
-    } else if (zone.kind === 'hunks') {
+    }
+    if (zone.kind === 'hunks') {
       if (/^[-+]/.test(line) && !signature)
         return result({
           name: 'miscounted-edit',
