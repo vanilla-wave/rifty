@@ -36,9 +36,9 @@ Slices:
    the hunks of one file follow one another directly — or the patch rejects; (2) a body is
    exactly its counts, and its tail — the maximal run of lines after it that read as body (space,
    `-`, `+`, `\`, empty) — holds no edit (`-`/`+`, bare `-- `) and no `@@` follows it; (3) a git
-   header admits what the engine implements, skips prose and blank lines right before its pair,
-   ends at a signature or a blank line not followed by its pair, and with no `---`/`+++` pair
-   before that, the next diff, an `@@` or the end throws its feature; (4) everything else is prose, as on main. L1–L8, L18–L21, F5 rejected or applied
+   header's own lines are the allow-listed ones right after `diff --git`; it keeps the next
+   `---`/`+++` pair (checked against it) if that comes before the next `diff --git`, `@@` or the
+   end — prose between is skipped, an edit-like line rejects — and otherwise throws its feature; (4) everything else is prose, as on main. L1–L8, L18–L21, F5 rejected or applied
    whole (L1 and L2 rejected); F2a, F2c, F3a–c guards kept; the `--no-prefix` copy under
    `a/`/`b/` closed. ADR-0582 §3.
 2. **Hunk order** — F1a–F1e, L17-adjacent clamp (F1d): check order in the original file's
@@ -108,6 +108,6 @@ applies as on main.
 - Slice 1 (manager, round 2): nothing may stand between hunks of one file — a blank line, prose or a mangled or dropped header makes the next `@@` an orphan (B1, A); reference L1/L2 now reject: main dropped the hunk and nothing says which file it belongs to.
 - Slice 1 (manager, round 3): a body's tail is the maximal run of lines after it that read as body (space, `-`, `+`, `\`, empty); a `-`/`+` in it rejects, an `@@` after it rejects (B2, C, D); accepted cost: an unfenced patch, a blank line (or an indented note), then a `- bullet` or `---` rule rejects.
 - Slice 1: a `git format-patch` signature is `-- ` or `--` followed by a git version line; a bare `-- ` right after a body rejects (F5); a custom signature there rejects.
-- Slice 1 (manager, rounds 2–4): prose inside a git header is skipped and the header goes on (B); a signature ends it, and a blank line unless the next non-blank line opens its `---`/`+++` pair (S-2: `git log -p`; round 4 B1: main's result for a blank line before the pair); an edit-like line rejects; the header is header-only when it ends, or the next diff, an `@@` line or the end comes, before a `---`/`+++` pair. Checked over 1,797 `git log -p` windows of this repo's history: no reject of real output beyond header-only commits.
-- Slice 1: only `diff --git` opens a git header; another `diff -…` line ends the file's hunks and is prose.
-- Slice 1: any `copy` header inside a git header throws; outside, the gate also compares the path as written (`--no-prefix` under `a/`).
+- Slice 1 (manager, rounds 2–5): header-only is decided by the next pair, not by what ends the header's own lines — the first of a `---`/`+++` pair, `diff --git`, `@@` or the end; a pair keeps the header (B, B1, B1′: main's result), anything else throws its feature (S-2: `git log -p`); an edit-like line between the header and its pair rejects. Checked over 1,797 `git log -p` windows of this repo's history: no reject of real output beyond header-only commits.
+- Slice 1: only `diff --git` opens a git header; another `diff -…` line ends the file's hunks and is prose (between a git header and its pair it is skipped).
+- Slice 1: any `copy` header among a git header's own lines throws; outside, the gate also compares the path as written (`--no-prefix` under `a/`).

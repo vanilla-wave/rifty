@@ -265,11 +265,11 @@ const outcome = await applyPatch(project, diff);
   body (space, `-`, `+`, `\`, empty) — so an unfenced patch followed by a blank
   line and a `- bullet` rejects; a tail of context, markers and empty lines
   keeps main's result; an edit-like line in a git header (`diff --git` to
-  `---`), or a header contradicting its `---`/`+++`. A git header with no
-  `---`/`+++` pair before a signature, a blank line not followed by its pair,
-  the next diff, an `@@` line or the end — pure rename, empty file, mode change —
-  and any `copy` header throw `NotImplementedError`; prose inside a git header
-  is skipped. A `---`/`+++` pair or a signature ends a hunk's tail. Everything
+  `---`), or a header contradicting the next `---`/`+++` pair. A git header with
+  no `---`/`+++` pair before the next `diff --git`, an `@@` line or the end —
+  pure rename, empty file, mode change — and any `copy` header throw
+  `NotImplementedError`; prose, blank lines and a signature between a git header
+  and its pair are skipped. A `---`/`+++` pair or a signature ends a hunk's tail. Everything
   else is prose, as on main: text before the patch, after a line that ends a
   hunk's tail (a fence, a commit header, a sentence), after a `git format-patch`
   signature (`-- ` + git's version line), after a non-git `diff -…` line.

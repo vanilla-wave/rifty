@@ -67,19 +67,25 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
       rejects (rule 1). A tail of context, markers and empty lines keeps main's result. A
       `---`/`+++` pair and a signature end the tail first (so `--- a/y` after a hunk of `x` opens
       the next file); otherwise the first line that does not read as body ends it.
-   3. A git header (`diff --git` up to `---`) admits `index`, `[dis]similarity index`, `old`/`new
-      mode`, `new file mode`, `deleted file mode`, `rename from`/`to` (`old`/`new`); prose in it
-      (a sentence, a fence, a `commit` line) is skipped and the header goes on, and so are blank
-      lines right before its `---`/`+++` pair (as on main). A signature ends it, and a blank line
-      not followed by its pair — git writes neither inside one (`git log -p` puts a blank line
-      between a header-only commit and the next). An edit-like line in it rejects (`patch-malformed`); a
-      `copy from`/`copy to` header throws `NotImplementedError('agent.apply_patch.copy')`
-      whatever it names; at `---`/`+++` a header contradicting the pair (`rename from`/`to`
-      naming other paths, `new file mode` over an existing old side, `deleted file mode` over an
-      existing new side) rejects. A header that ends, or reaches the next diff line, an `@@` line
-      or the end, without a `---`/`+++` pair and names a change throws `…rename` (pure rename),
-      `…empty-file` (new or deleted empty file) or `…mode` (mode change). A non-git `diff -…`
-      line (`diff -u a b`, hg's `diff -r x -r y f`) ends the previous file's hunks and is prose.
+   3. A git header's own lines are the allow-listed lines right after `diff --git`: `index`,
+      `[dis]similarity index`, `old`/`new mode`, `new file mode`, `deleted file mode`, `rename
+      from`/`to` (`old`/`new`); a `copy from`/`copy to` among them throws
+      `NotImplementedError('agent.apply_patch.copy')` whatever it names. The first other line ends
+      them. Header-only is decided by what comes next — the first of a `---`/`+++` pair, a `diff
+      --git` line, an `@@` line, the end:
+      - a pair → the header keeps it, as on main: the next pair, checked against the header (a
+        `rename from`/`to` naming other paths, `new file mode` over an existing old side,
+        `deleted file mode` over an existing new side rejects as a contradiction — so another
+        file's pair rejects). Between the header and that pair, blank and whitespace-only lines,
+        prose, fences, a signature and non-git `diff -…` lines are skipped; a line that reads as
+        an edit (`-`, `+`, `\`, a leading space with content) rejects (`patch-malformed`);
+      - anything else → a header that names a change throws `…rename` (pure rename),
+        `…empty-file` (new or deleted empty file) or `…mode` (mode change), whatever stands in
+        between: it belongs to the next section (a `git log -p` commit, a `format-patch` mail).
+        A second `diff --git` before the pair counts here — git itself reads the first header as
+        header-only.
+      A non-git `diff -…` line outside a git header (`diff -u a b`, hg's `diff -r x -r y f`) ends
+      the previous file's hunks and is prose.
    4. Everything else is prose, as on main — including edit-like text after a line that ended a
       hunk's tail, with no `@@` before it: it cannot be told from a `git log -p` message, the next
       mail of a series or notes after a fenced answer (known limitation below).
@@ -148,9 +154,10 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    line in a git header (rule 3: main skipped it); a git header contradicting its `---`/`+++`
    (rule 3: main ignored the header, which says the diff does something else); any `copy` header
    in a git header (rule 3: main made no copy, or deleted the source); a git header naming a
-   change and ended — by a signature, a blank line not followed by a `---`/`+++` pair, another
-   `diff` line, an `@@` line or the end — with no pair of its own (rule 3: main lost the change
-   the header names, with `ok` when another diff follows). Rejected where main
+   change with no `---`/`+++` pair before the next `diff --git`, `@@` line or the end (rule 3:
+   main lost the change the header names, with `ok` when another diff follows; a second `diff
+   --git` before the pair — git reads the first header as header-only too); an edit-like line
+   between a git header and its pair (rule 3: main skipped it). Rejected where main
    also failed to apply what was asked (a different result, not a regression): a hunk after a
    blank or prose line — main dropped it.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;

@@ -216,9 +216,19 @@ function generate(rand: ReturnType<typeof random>): Input {
         `rename old ${first.name}`,
       ]),
       rand.pick(['rename to n.ts', 'rename new n.ts']),
-      // Prose or blank lines inside a git header that has its pair: skipped (main renamed and
-      // edited).
-      ...(rand.chance(0.4) ? [rand.pick(['Renamed and edited:', '', ''])] : []),
+      // Prose, blank or whitespace-only lines, a signature or a `diff -u` line inside a git
+      // header that has its pair: skipped (main renamed and edited).
+      ...(rand.chance(0.4)
+        ? rand.pick([
+            ['Renamed and edited:'],
+            [''],
+            ['', 'Renamed:'],
+            ['', '   '],
+            ['-- ', '2.50.0'],
+            ['diff -u o r'],
+            ['', '    note'],
+          ])
+        : []),
     ];
   } else if (kind === 'repeated-path') {
     sections.push({
@@ -637,13 +647,6 @@ interface HunkZone {
   clean: boolean;
 }
 
-/** After blank lines from `at`, a `---` line and a `+++` line. */
-function pairNext(lines: readonly string[], at: number): boolean {
-  const next = lines.slice(at).findIndex((line) => line.replace(/\r$/, '') !== '');
-  if (next < 0) return false;
-  return /^--- /.test(lines[at + next] ?? '') && /^\+\+\+ /.test(lines[at + next + 1] ?? '');
-}
-
 /** The four rules over one patch, read line by line. */
 function scan(patch: string): Scan {
   const lines = patch.split('\n');
@@ -693,7 +696,7 @@ function scan(patch: string): Scan {
       k += 2;
       continue;
     }
-    if (/^diff -\S/.test(line)) {
+    if (/^diff -\S/.test(line) && !(zone.kind === 'git' && !line.startsWith('diff --git '))) {
       const violation = headerOnly();
       if (violation) return result(violation);
       zone = line.startsWith('diff --git ')
@@ -730,25 +733,54 @@ function scan(patch: string): Scan {
     const signature = /^--( )?$/.test(bare) && /^\d+\.\d+(\.[\w-]+)*( \([^)]*\))?$/.test(version);
     if (zone.kind === 'git') {
       const rename = /^rename (from|old|to|new) (.*)$/.exec(bare);
-      if (/^[-+ \\]/.test(line) && !signature)
-        return result({
-          name: 'header-line',
-          cut: zone.at,
-          text: malformedText(`"${line}" is not a git header line`),
-        });
-      if (/^copy (from|to) /.test(line))
-        return result({ name: 'copy-header', cut: zone.at, text: notImplemented('copy') });
-      if (rename && !signature) {
-        const from = rename[1] === 'from' || rename[1] === 'old';
-        zone.renames.push({ from, path: canonicalPatchPath(unquote(rename[2] ?? '')), line });
-      } else if (line.startsWith('new file mode ')) zone.created = line;
-      else if (line.startsWith('deleted file mode ')) zone.deleted = line;
-      else if (/^(old|new) mode /.test(line)) zone.mode = true;
-      else if (signature || (bare === '' && !pairNext(lines, k))) {
-        const violation = headerOnly();
-        if (violation) return result(violation);
-        zone = { kind: 'free' };
+      // The header's own lines: allow-listed, right after `diff --git`.
+      if (!signature) {
+        if (/^copy (from|to) /.test(line))
+          return result({ name: 'copy-header', cut: zone.at, text: notImplemented('copy') });
+        let own = true;
+        if (rename) {
+          const from = rename[1] === 'from' || rename[1] === 'old';
+          zone.renames.push({ from, path: canonicalPatchPath(unquote(rename[2] ?? '')), line });
+        } else if (line.startsWith('new file mode ')) zone.created = line;
+        else if (line.startsWith('deleted file mode ')) zone.deleted = line;
+        else if (/^(old|new) mode /.test(line)) zone.mode = true;
+        else own = /^(index|similarity index|dissimilarity index) /.test(line);
+        if (own) {
+          k += 1;
+          continue;
+        }
       }
+      // The next pair, `diff --git`, `@@` or the end decides: a pair keeps the header.
+      const isPair = (at: number) =>
+        /^--- /.test(lines[at] ?? '') && /^\+\+\+ /.test(lines[at + 1] ?? '');
+      let anchor = k;
+      while (
+        anchor < lines.length &&
+        !isPair(anchor) &&
+        !/^(diff --git |@@)/.test(lines[anchor] ?? '')
+      )
+        anchor += 1;
+      if (isPair(anchor)) {
+        for (let j = k; j < anchor; j++) {
+          const between = lines[j] ?? '';
+          const sig =
+            /^--( )?\r?$/.test(between) &&
+            /^\d+\.\d+(\.[\w-]+)*( \([^)]*\))?\r?$/.test(lines[j + 1] ?? '');
+          if (sig) j += 1;
+          else if (/^([-+\\]| [ \t]*\S)/.test(between))
+            return result({
+              name: 'header-line',
+              cut: zone.at,
+              text: malformedText(`"${between}" is not a git header line`),
+            });
+        }
+        k = anchor;
+        continue;
+      }
+      const violation = headerOnly();
+      if (violation) return result(violation);
+      zone = { kind: 'free' };
+      continue;
     } else if (zone.kind === 'hunks') {
       if (/^[-+]/.test(line) && !signature)
         return result({

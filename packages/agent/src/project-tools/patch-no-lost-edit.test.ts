@@ -540,6 +540,12 @@ describe('review round 5', () => {
     ['B1′ blank, whitespace-only line, pair (n6)', `${rename}\n   \n${pair}`, renamed],
     ['B1′ a signature before the pair', `${rename}-- \n2.50.0\n\n${pair}`, renamed],
     ['B1′ a diff -u line before the pair', `${rename}diff -u o r\n${pair}`, renamed],
+    // Only the allow-listed lines right after `diff --git` are the header; later ones are prose.
+    [
+      'a header-looking line after the header ended is prose',
+      'diff --git a/o b/o\n\nrename to q\n--- a/o\n+++ b/o\n@@ -1 +1 @@\n-a\n+A\n',
+      { changes: [{ path: 'o', action: 'write', content: 'A\n' }] },
+    ],
     [
       'B1′ new file mode, blank, index, pair',
       'diff --git a/n b/n\nnew file mode 100644\n\nindex 0000000..1111111\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+n\n',
