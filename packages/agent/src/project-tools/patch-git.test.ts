@@ -126,6 +126,10 @@ const equal: readonly (readonly [string, string])[] = [
 
 // git rejects; so does rifty.
 const bothReject: readonly (readonly [string, string])[] = [
+  [
+    'a blank line between hunks',
+    edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n'),
+  ],
   ['a truncated hunk', edit('x.txt', '@@ -1,3 +1,3 @@\n-a\n+A\n b\n')],
   ['a rename onto an existing file', renamed('x.txt', 'y.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')],
   ['creating an existing file', '--- /dev/null\n+++ b/y.txt\n@@ -0,0 +1 @@\n+y\n'],
@@ -197,10 +201,6 @@ const riftyOnly: readonly (readonly [string, string])[] = [
   [
     'the last line of a file without newline, unmarked',
     edit('nonl.txt', '@@ -1,2 +1,2 @@\n k\n-l\n+L\n'),
-  ],
-  [
-    'a blank line between hunks',
-    edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n'),
   ],
   ['plain paths that differ (rename)', '--- a/x.txt\n+++ b/n.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n'],
   ['a path without a/ and with a directory', '--- dir/y.txt\n+++ dir/y.txt\n@@ -1 +1 @@\n-d\n+D\n'],

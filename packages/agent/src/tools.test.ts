@@ -330,6 +330,116 @@ describe('project file tool text', () => {
     );
   });
 
+  // No hunk lost or misapplied, no miscounted edit dropped (ADR-0582 §3): each class through the
+  // agent tool on a Memory VFS — the tool text names the rejection and nothing is written.
+  describe('apply_patch loses or misapplies no hunk, drops no miscounted edit', () => {
+    const start = { '/work/x.txt': 'a\nb\nc\nd\ne\nf\n', '/work/y.txt': 'p\n' };
+    const two = (between: string) =>
+      `--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n${between}@@ -5,2 +5,2 @@\n-e\n+E\n f\n`;
+    const yP = '--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n';
+    const error = (message: string) =>
+      `{"name":"Error","message":${JSON.stringify(`apply_patch: malformed patch — ${message}`)}}`;
+    const missing = (feature: string) =>
+      `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}"}`;
+    const orphan = (hunk: string) =>
+      error(
+        `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
+      );
+
+    it.each([
+      [
+        'an edit right after a hunk (counts smaller than the body)',
+        `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n`,
+        error(
+          'line "-c" after hunk @@ -2,1 +2,1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
+      ],
+      [
+        'invalid hunk header',
+        `${yP}${two('@@ invalid @@\n')}`,
+        error('invalid hunk header "@@ invalid @@"'),
+      ],
+      ['a prose line between hunks', `${yP}${two('and then\n')}`, orphan('@@ -5,2 +5,2 @@')],
+      ['a blank line between hunks', `${yP}${two('\n')}`, orphan('@@ -5,2 +5,2 @@')],
+      [
+        'a dropped header of the next file, a blank line in its place',
+        `${yP}\n@@ -0,0 +1 @@\n+y\n`,
+        orphan('@@ -0,0 +1 @@'),
+      ],
+      [
+        'an edit behind a blank and a context line (undercount)',
+        `${yP}\n q\n-r\n`,
+        error(
+          'line "-r" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
+      ],
+      [
+        'an edit after a blank line (undercount)',
+        `${yP}\n-q\n`,
+        error(
+          'line "-q" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
+      ],
+      [
+        'hunk with no file header (after a diff line)',
+        `${yP}${two('diff --git a/x.txt b/x.txt\n')}`,
+        orphan('@@ -5,2 +5,2 @@'),
+      ],
+      [
+        'a mangled header of the next file (never into the previous one)',
+        `${yP}Now x.txt:\n---a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n`,
+        orphan('@@ -1 +1 @@'),
+      ],
+      [
+        'line in a git header that is no header',
+        `${yP}diff --git a/x.txt b/x.txt\n+LOST\n--- a/x.txt\n+++ b/x.txt\n@@ -2 +2 @@\n-b\n+B\n`,
+        error('"+LOST" is not a git header line'),
+      ],
+      [
+        'git header contradicting ---/+++',
+        `${yP}diff --git a/x.txt b/x.txt\ndeleted file mode 100644\n--- a/x.txt\n+++ b/x.txt\n@@ -2 +2 @@\n-b\n+B\n`,
+        error('"--- a/x.txt" contradicts "deleted file mode 100644"'),
+      ],
+      [
+        'pure rename beside another diff, then a signature',
+        `${yP}diff --git a/x.txt b/n.txt\nsimilarity index 100%\nrename from x.txt\nrename to n.txt\n-- \n2.50.1\n`,
+        missing('rename'),
+      ],
+      [
+        'empty new file beside another diff',
+        `diff --git a/e.txt b/e.txt\nnew file mode 100644\nindex 0000000..e69de29\ndiff --git a/y.txt b/y.txt\n${yP}`,
+        missing('empty-file'),
+      ],
+      [
+        'mode change beside another diff',
+        `diff --git a/x.txt b/x.txt\nold mode 100644\nnew mode 100755\ndiff --git a/y.txt b/y.txt\n${yP}`,
+        missing('mode'),
+      ],
+      [
+        'pure copy beside another diff',
+        `diff --git a/x.txt b/n.txt\nsimilarity index 100%\ncopy from x.txt\ncopy to n.txt\ndiff --git a/y.txt b/y.txt\n${yP}`,
+        missing('copy'),
+      ],
+      [
+        'a copy header after a blank line (round 6, B-C: the source must stay)',
+        'diff --git a/y.txt b/n.txt\nsimilarity index 50%\n\ncopy from y.txt\ncopy to n.txt\n--- a/y.txt\n+++ b/n.txt\n@@ -1 +1 @@\n-p\n+P\n',
+        missing('copy'),
+      ],
+      [
+        'a copy header after a prose line (round 6, B-C: the source must stay)',
+        'diff --git a/y.txt b/n.txt\nsimilarity index 50%\nCopied:\ncopy from y.txt\ncopy to n.txt\n--- a/y.txt\n+++ b/n.txt\n@@ -1 +1 @@\n-p\n+P\n',
+        missing('copy'),
+      ],
+    ])('%s: rejected, nothing written', async (_name, body, text) => {
+      const { run, vfs } = await project(start);
+      expect(await run('apply_patch', { patch: body })).toBe(text);
+      expect(await vfs.readFileText('/work/x.txt')).toBe(start['/work/x.txt']);
+      expect(await vfs.readFileText('/work/y.txt')).toBe('p\n');
+      expect(await vfs.exists('/work/n.txt')).toBe(false);
+      expect(await vfs.exists('/work/e.txt')).toBe(false);
+    });
+  });
+
   // Review round 5 (F2): a path rifty cannot resolve does not fail the parse; main's parse error
   // comes first, with main's text.
   it('apply_patch reports a broken hunk before an unresolvable path, as main did', async () => {

@@ -5,7 +5,8 @@ import { canonicalPatchPath, planUnifiedPatch } from './patch.ts';
 // Readable examples next to the generated differential (`patch-differential.test.ts`):
 // model-style patches with the result main's engine (`generatedFrom`, the frozen copy in
 // `fixtures/`) produced. Every row equals main — changes and rejection text — except the rows of
-// the four classes (ADR-0582 §3), which state the result now and why main's was wrong.
+// the four gate classes and of the no-lost-edit classes (ADR-0582 §3), which state the result now
+// and why main's was wrong.
 type Result = { changes: unknown[] } | { error: string };
 
 const P3: Record<string, { readonly why: string; readonly now: Result }> = {
@@ -28,6 +29,55 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
   'one file spelled differently on --- and +++': {
     why: 'main renamed the file onto itself: wrote src/x.ts, then deleted ./src/x.ts — the same file',
     now: { changes: [{ path: 'src/x.ts', action: 'write', content: 'a\nb\nC\nd\ne\nf\ng\nh\n' }] },
+  },
+  // No hunk lost or misapplied, no miscounted edit dropped (ADR-0582 §3).
+  'wrong counts in header, too small (body continues)': {
+    why: 'main dropped `-c +C d` after the counted body: a no-op with ok',
+    now: { error: 'patch-malformed' },
+  },
+  'blank line between hunks': {
+    why: 'main dropped the hunk after the blank line; nothing says which file it belongs to',
+    now: { error: 'patch-malformed' },
+  },
+  'prose line between hunks': {
+    why: 'main dropped the hunk after the prose line; nothing says which file it belongs to',
+    now: { error: 'patch-malformed' },
+  },
+  'invalid @@ line after a valid hunk': {
+    why: 'main dropped the hunk under the invalid header',
+    now: { error: 'patch-malformed' },
+  },
+  'hunk after a diff line with no file header': {
+    why: 'main dropped the hunk after the diff line',
+    now: { error: 'patch-malformed' },
+  },
+  'markdown bullet after the patch': {
+    why: '`- done` right after the hunk reads as a deletion its counts did not take; main skipped it',
+    now: { error: 'patch-malformed' },
+  },
+  'horizontal rule after the patch': {
+    why: '`---` right after the hunk reads as a deletion of `--` its counts did not take; main skipped it',
+    now: { error: 'patch-malformed' },
+  },
+  'edit-like line in a git header': {
+    why: 'main skipped `+LOST` in the git header',
+    now: { error: 'patch-malformed' },
+  },
+  'deleted-file header over a modification': {
+    why: 'main ignored `deleted file mode` and edited the file',
+    now: { error: 'patch-malformed' },
+  },
+  'pure rename, no hunks': {
+    why: 'main said "no file diffs" alone and lost the rename with ok beside another diff',
+    now: { error: 'agent.apply_patch.rename' },
+  },
+  'empty new file, no hunks': {
+    why: 'main said "no file diffs" alone and lost the file with ok beside another diff',
+    now: { error: 'agent.apply_patch.empty-file' },
+  },
+  'mode change only': {
+    why: 'main said "no file diffs" alone and lost the mode with ok beside another diff',
+    now: { error: 'agent.apply_patch.mode' },
   },
 };
 
