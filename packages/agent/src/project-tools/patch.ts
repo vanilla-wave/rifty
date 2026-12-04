@@ -182,6 +182,13 @@ function gitHeaderLine(
   return true;
 }
 
+/** The first non-blank line from `at` opens a `---`/`+++` pair. */
+function pairAfterBlanks(lines: readonly string[], at: number): boolean {
+  let k = at;
+  while (k < lines.length && /^\r?$/.test(lines[k] ?? '')) k += 1;
+  return (lines[k] ?? '').startsWith('--- ') && (lines[k + 1] ?? '').startsWith('+++ ');
+}
+
 /** A git header no `---`/`+++` pair followed: the change it names would be lost. */
 function headerOnly(header: GitHeader): void {
   if (header.renameFrom || header.renameTo)
@@ -224,8 +231,9 @@ interface FileBuilder {
  * of one file follow one another directly. (2) A body is exactly its counts, read as main read it;
  * the lines after it that read as body (space, `-`, `+`, `\`, empty) must hold no edit (`-`/`+`,
  * no signature), and no `@@` may follow them. (3) A git header (`diff --git` to `---`) admits only
- * what the engine implements, skips prose, and ends at a blank line or a signature; with no pair
- * before that, the next diff, an `@@` line or the end, what it names throws. (4) Everything else is
+ * what the engine implements, skips prose, and ends at a signature or at a blank line not followed
+ * by its pair; with no pair before that, the next diff, an `@@` line or the end, what it names
+ * throws. (4) Everything else is
  * prose. Throws in patch order: main's errors and the gates (copy before repeat, at each file
  * header) where main raised them.
  */
@@ -331,14 +339,15 @@ function readPatch(
     if (zone === 'header') {
       if (EDIT_LIKE.test(line) && !signature)
         throw malformed(`malformed patch — "${line}" is not a git header line`);
-      if (!signature && !BLANK.test(line)) {
-        // Prose inside a git header is skipped; the header goes on to its ---/+++.
+      if (!signature && (!BLANK.test(line) || pairAfterBlanks(lines, i))) {
+        // Prose inside a git header is skipped, and blank lines right before its ---/+++ pair: the
+        // header goes on to that pair.
         if (gitHeaderLine(line, header, canonical)) roles[i] = 'header';
         i += 1;
         continue;
       }
-      // A blank line or a signature ends the header (git writes neither inside one): with no
-      // ---/+++, what it named is not done.
+      // Otherwise a blank line or a signature ends the header (git writes neither inside one):
+      // with no ---/+++, what it named is not done.
       headerOnly(header);
       zone = 'prose';
     }

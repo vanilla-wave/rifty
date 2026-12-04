@@ -506,4 +506,11 @@ describe('review round 4', () => {
     expect(outcome(main.planUnifiedPatch, patch)).toEqual(expected);
     expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
   });
+
+  it('a blank line then a --- with no +++ is no pair: the header ends there', () => {
+    const patch = 'diff --git a/o b/r\nrename from o\nrename to r\n\n--- a/o\nnope\n';
+    expect(outcome(planUnifiedPatch, patch)).toEqual({
+      error: 'NotImplementedError: Not implemented: agent.apply_patch.rename',
+    });
+  });
 });

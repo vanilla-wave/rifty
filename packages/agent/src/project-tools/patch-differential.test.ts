@@ -216,8 +216,9 @@ function generate(rand: ReturnType<typeof random>): Input {
         `rename old ${first.name}`,
       ]),
       rand.pick(['rename to n.ts', 'rename new n.ts']),
-      // Prose inside a git header that has its pair: skipped (main renamed and edited).
-      ...(rand.chance(0.4) ? ['Renamed and edited:'] : []),
+      // Prose or blank lines inside a git header that has its pair: skipped (main renamed and
+      // edited).
+      ...(rand.chance(0.4) ? [rand.pick(['Renamed and edited:', '', ''])] : []),
     ];
   } else if (kind === 'repeated-path') {
     sections.push({
@@ -636,6 +637,13 @@ interface HunkZone {
   clean: boolean;
 }
 
+/** After blank lines from `at`, a `---` line and a `+++` line. */
+function pairNext(lines: readonly string[], at: number): boolean {
+  const next = lines.slice(at).findIndex((line) => line.replace(/\r$/, '') !== '');
+  if (next < 0) return false;
+  return /^--- /.test(lines[at + next] ?? '') && /^\+\+\+ /.test(lines[at + next + 1] ?? '');
+}
+
 /** The four rules over one patch, read line by line. */
 function scan(patch: string): Scan {
   const lines = patch.split('\n');
@@ -736,7 +744,7 @@ function scan(patch: string): Scan {
       } else if (line.startsWith('new file mode ')) zone.created = line;
       else if (line.startsWith('deleted file mode ')) zone.deleted = line;
       else if (/^(old|new) mode /.test(line)) zone.mode = true;
-      else if (signature || bare === '') {
+      else if (signature || (bare === '' && !pairNext(lines, k))) {
         const violation = headerOnly();
         if (violation) return result(violation);
         zone = { kind: 'free' };

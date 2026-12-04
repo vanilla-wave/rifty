@@ -266,9 +266,10 @@ const outcome = await applyPatch(project, diff);
   line and a `- bullet` rejects; a tail of context, markers and empty lines
   keeps main's result; an edit-like line in a git header (`diff --git` to
   `---`), or a header contradicting its `---`/`+++`. A git header with no
-  `---`/`+++` pair before a blank line, a signature, the next diff, an `@@` line
-  or the end — pure rename, empty file, mode change — and any `copy` header
-  throw `NotImplementedError`; prose inside a git header is skipped. Everything
+  `---`/`+++` pair before a signature, a blank line not followed by its pair,
+  the next diff, an `@@` line or the end — pure rename, empty file, mode change —
+  and any `copy` header throw `NotImplementedError`; prose inside a git header
+  is skipped. A `---`/`+++` pair or a signature ends a hunk's tail. Everything
   else is prose, as on main: text before the patch, after a line that ends a
   hunk's tail (a fence, a commit header, a sentence), after a `git format-patch`
   signature (`-- ` + git's version line), after a non-git `diff -…` line.
@@ -276,7 +277,9 @@ const outcome = await applyPatch(project, diff);
   done, with `ok: true`; ADR-0582 §3, follow-up
   `distribution/agent-apply-patch-grammar-hardening`): an edit after a line that
   ended a hunk's tail, with no `@@` before it, is prose; a second file's header
-  dropped with nothing in its place reads as the previous file's next hunk; an executable new file
+  dropped with nothing in its place reads as the previous file's next hunk; a
+  header-only change (pure rename, empty file, mode) followed by prose and
+  another file's `---`/`+++` is read as that file's header and lost; an executable new file
   loses its bit and a mode change beside hunks is dropped; git header lines
   with no `diff --git` line before them are prose (a rename there is lost); copy lines outside a
   git header separated from their diff by another file diff are not seen, so the

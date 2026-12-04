@@ -63,14 +63,16 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
       maximal run of lines after it that read as body: a space, `-`, `+` or `\` first, or an
       empty line — holds no edit: a `-`/`+` line in it, a bare `-- ` included (F5), that is no
       `format-patch` signature (`-- ` or `--` followed by a git version line) rejects, one its
-      counts did not take; an `@@` line right after a non-empty tail rejects (rule 1). A tail of
-      context, markers and empty lines keeps main's result. The first line that does not read as
-      body ends the tail.
+      counts did not take — a lone `+++` line included; an `@@` line right after a non-empty tail
+      rejects (rule 1). A tail of context, markers and empty lines keeps main's result. A
+      `---`/`+++` pair and a signature end the tail first (so `--- a/y` after a hunk of `x` opens
+      the next file); otherwise the first line that does not read as body ends it.
    3. A git header (`diff --git` up to `---`) admits `index`, `[dis]similarity index`, `old`/`new
       mode`, `new file mode`, `deleted file mode`, `rename from`/`to` (`old`/`new`); prose in it
-      (a sentence, a fence, a `commit` line) is skipped and the header goes on. A blank line or a
-      signature ends it — git writes neither inside one (`git log -p` puts a blank line between a
-      header-only commit and the next). An edit-like line in it rejects (`patch-malformed`); a
+      (a sentence, a fence, a `commit` line) is skipped and the header goes on, and so are blank
+      lines right before its `---`/`+++` pair (as on main). A signature ends it, and a blank line
+      not followed by its pair — git writes neither inside one (`git log -p` puts a blank line
+      between a header-only commit and the next). An edit-like line in it rejects (`patch-malformed`); a
       `copy from`/`copy to` header throws `NotImplementedError('agent.apply_patch.copy')`
       whatever it names; at `---`/`+++` a header contradicting the pair (`rename from`/`to`
       naming other paths, `new file mode` over an existing old side, `deleted file mode` over an
@@ -146,8 +148,9 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    line in a git header (rule 3: main skipped it); a git header contradicting its `---`/`+++`
    (rule 3: main ignored the header, which says the diff does something else); any `copy` header
    in a git header (rule 3: main made no copy, or deleted the source); a git header naming a
-   change, ended by a blank line, a signature or another `diff` line before its pair (rule 3:
-   main read the pair as a plain diff and lost the change the header names). Rejected where main
+   change and ended — by a signature, a blank line not followed by a `---`/`+++` pair, another
+   `diff` line, an `@@` line or the end — with no pair of its own (rule 3: main lost the change
+   the header names, with `ok` when another diff follows). Rejected where main
    also failed to apply what was asked (a different result, not a regression): a hunk after a
    blank or prose line — main dropped it.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
