@@ -340,3 +340,65 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
     );
   });
 });
+
+// Outside review of #527, round 2 (A, B, C, mutants R1e, R2k).
+describe('review round 2', () => {
+  const files2: Record<string, string> = {
+    'x.ts': 'export const a = 1;\n',
+    'o.txt': 'a\n',
+    'w.txt': 'a\nb\nc\nd\n',
+  };
+  function outcome(plan: typeof planUnifiedPatch | typeof main.planUnifiedPatch, patch: string) {
+    try {
+      return { changes: plan(patch, (path) => files2[path] ?? null) };
+    } catch (error) {
+      if (error instanceof ProjectToolError) return { error: error.code };
+      return { error: `${(error as Error).name}: ${(error as Error).message}` };
+    }
+  }
+  const xA = '--- a/x.ts\n+++ b/x.ts\n@@ -1 +1 @@\n-export const a = 1;\n+export const a = 2;\n';
+  it.each<[string, string, unknown]>([
+    [
+      'A a dropped header, a blank line in its place',
+      `${xA}\n@@ -0,0 +1,2 @@\n+export const y = 1;\n+export default y;\n`,
+      { error: 'patch-malformed' },
+    ],
+    [
+      'B prose inside a git rename header that has its pair',
+      'diff --git a/o.txt b/r.txt\nsimilarity index 50%\nrename from o.txt\nrename to r.txt\nRenamed and edited:\n--- a/o.txt\n+++ b/r.txt\n@@ -1 +1 @@\n-a\n+A\n',
+      {
+        changes: [
+          { path: 'r.txt', action: 'write', content: 'A\n' },
+          { path: 'o.txt', action: 'delete' },
+        ],
+      },
+    ],
+    [
+      'B prose inside a new-file header that has its pair',
+      'diff --git a/n.txt b/n.txt\nnew file mode 100644\nThe new file:\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+n\n',
+      { changes: [{ path: 'n.txt', action: 'write', content: 'n\n' }] },
+    ],
+    [
+      'C undercount, a blank line, an edit',
+      '--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n\n-d\n+D\n',
+      { error: 'patch-malformed' },
+    ],
+    [
+      'C uncounted context, a blank line, an addition',
+      '--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n c\n\n+X\n',
+      { error: 'patch-malformed' },
+    ],
+    [
+      'R1e a second marker between hunks',
+      '--- a/w.txt\n+++ b/w.txt\n@@ -1 +1 @@\n-a\n+A\n\\ No newline at end of file\n\\ No newline at end of file\n@@ -4 +4 @@\n-d\n+D\n',
+      { error: 'patch-malformed' },
+    ],
+    [
+      'R2k a rule then a version-looking line is no signature',
+      `${xA}---\n2.50.0\n`,
+      { error: 'patch-malformed' },
+    ],
+  ])('%s', (_name, patch, expected) => {
+    expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
+  });
+});
