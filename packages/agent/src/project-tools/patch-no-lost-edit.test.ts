@@ -246,3 +246,101 @@ describe('no edit lost: applied whole, or rejected before any write', () => {
     );
   });
 });
+
+// Outside review of #527, round 1: rows main and this engine are held to (B1, B2, S2, N2, N3).
+describe('review round 1', () => {
+  const tree: Record<string, string> = {
+    'x.txt': 'a\nb\nc\nd\n',
+    'y.txt': 'b\n',
+    'old.txt': 'a\nb\n',
+    'm.sh': 'p\n',
+  };
+  function outcome(plan: typeof planUnifiedPatch | typeof main.planUnifiedPatch, patch: string) {
+    try {
+      return { changes: plan(patch, (path) => tree[path] ?? null) };
+    } catch (error) {
+      if (error instanceof ProjectToolError) return { error: error.code };
+      return { error: `${(error as Error).name}: ${(error as Error).message}` };
+    }
+  }
+  const xA = '--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n';
+  const xEdit = { changes: [{ path: 'x.txt', action: 'write', content: 'A\nb\nc\nd\n' }] };
+  const fp = (subject: string, body: string) =>
+    `From 1 Mon Sep 17 00:00:00 2001\nFrom: A <a@b>\nSubject: [PATCH] ${subject}\n\n---\n x | 0\n\n${body}-- \n2.50.1 (Apple Git-155)\n\n`;
+  const missing = (feature: string) => ({
+    error: `NotImplementedError: Not implemented: agent.apply_patch.${feature}`,
+  });
+  it.each<[string, string, unknown]>([
+    // B1: a hunk of another file must never land in the previous one.
+    [
+      'B1 prose and a mangled header between files',
+      `${xA}Now y.txt:\n---a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-b\n+B\n`,
+      { error: 'patch-malformed' },
+    ],
+    [
+      'B1 a header-less second fence',
+      `\`\`\`diff\n${xA}\`\`\`\nIn y.txt:\n\`\`\`diff\n@@ -1,0 +1,1 @@\n+import z\n\`\`\`\n`,
+      { error: 'patch-malformed' },
+    ],
+    // B2: uncounted context only — main's result.
+    [
+      'B2 one context line over the count',
+      '--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n c\n',
+      { changes: [{ path: 'x.txt', action: 'write', content: 'a\nB\nc\nd\n' }] },
+    ],
+    ['B2 an indented note right after the hunk', `${xA}    note\n`, xEdit],
+    ['B2 a whitespace-only line right after the hunk', `${xA}  \n`, xEdit],
+    ['a bullet after a blank line', `${xA}\n- done\n`, xEdit],
+    ['a rule after a blank line', `${xA}\n---\n`, xEdit],
+    ['a markdown heading after the hunk', `${xA}## Notes\n- done\n`, xEdit],
+    ['a markdown heading before the patch', `## Fix\n\n${xA}`, xEdit],
+    ['a bullet right after the hunk', `${xA}- done\n`, { error: 'patch-malformed' }],
+    ['a rule right after the hunk', `${xA}---\n`, { error: 'patch-malformed' }],
+    ['an addition right after the hunk', `${xA}+B\n`, { error: 'patch-malformed' }],
+    // N2: `-- ` then a line that is no git version is no signature.
+    ['a bare -- then a digit line', `${xA}-- \n1 more thing\n`, { error: 'patch-malformed' }],
+    // N3: a second marker after a hunk — main's result.
+    [
+      'N3 a duplicate no-newline marker',
+      `${xA}\\ No newline at end of file\n\\ No newline at end of file\n`,
+      { changes: [{ path: 'x.txt', action: 'write', content: 'A\nb\nc\nd' }] },
+    ],
+    // S2: a header-only diff followed by text names its own feature.
+    [
+      'S2 real format-patch of git mv',
+      fp(
+        'mv',
+        'diff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n',
+      ),
+      missing('rename'),
+    ],
+    [
+      'real format-patch of a mode change',
+      fp('mode', 'diff --git a/m.sh b/m.sh\nold mode 100644\nnew mode 100755\n'),
+      missing('mode'),
+    ],
+    [
+      'real format-patch of an empty file',
+      fp('empty', 'diff --git a/e.txt b/e.txt\nnew file mode 100644\nindex 0000000..e69de29\n'),
+      missing('empty-file'),
+    ],
+    [
+      'S2 a fenced rename followed by a sentence',
+      '```diff\ndiff --git a/old.txt b/new.txt\nrename from old.txt\nrename to new.txt\n```\nThat renames it.\n',
+      missing('rename'),
+    ],
+    // N2/N4: a prose line ends a git header; what it named is judged there.
+    [
+      'a prose line inside a git header ends it',
+      `diff --git a/x.txt b/x.txt\n# note\n${xA}`,
+      xEdit,
+    ],
+    [
+      'a deleted-file header ended by a prose line',
+      `diff --git a/x.txt b/x.txt\ndeleted file mode 100644\n# note\n${xA}`,
+      missing('empty-file'),
+    ],
+  ])('%s', (_name, patch, expected) => {
+    expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
+  });
+});
