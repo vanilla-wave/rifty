@@ -49,11 +49,11 @@ const noFileDiffs = {
 };
 const counts = (line: string, hunk: string) =>
   malformed(
-    `line "${line}" right after hunk ${hunk} is outside its declared counts: fix the counts if it belongs to the hunk, or remove it`,
+    `line "${line}" after hunk ${hunk} is outside its declared counts: fix the counts if it belongs to the hunk, or remove it`,
   );
 const orphan = (hunk: string) =>
   malformed(
-    `hunk "${hunk}" has no file header (--- / +++) right before it; only blank lines may separate the hunks of one file`,
+    `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
   );
 
 describe('P2: what main applied as asked still applies, the same', () => {
@@ -77,8 +77,9 @@ describe('P2: what main applied as asked still applies, the same', () => {
       `${yP}\\ No newline at end of file\n\\ No newline at end of file\n`,
       write('y.txt', 'P'),
     ],
-    ['a bullet after a blank line', `${edit}\n- done\n`, sB],
-    ['a rule after a blank line', `${edit}\n---\n`, sB],
+    ['a sentence after a blank line', `${edit}\nThat fixes it.\n- done\n`, sB],
+    ['an indented note after a blank line', `${edit}\n    note\n`, sB],
+    ['an indented note after a blank line, then a bullet', `${edit}\n    note\n- done\n`, sB],
     ['a markdown heading and bullets after the hunk', `${edit}## Notes\n- done\n`, sB],
     ['a markdown heading before the patch', `## Fix\n\n${edit}`, sB],
     [
@@ -158,12 +159,8 @@ describe('P2: what main applied as asked still applies, the same', () => {
 describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
   it.each<[string, string, Result, Result]>([
     // Rule 1: every @@ line is a hunk of a file whose header was read, or the patch rejects.
-    [
-      'L1 blank line between hunks: applied',
-      two('\n'),
-      xFirst,
-      write('x.txt', 'A\nb\nc\nd\nE\nf\n'),
-    ],
+    // A blank line between hunks: main dropped the next hunk, and nothing says whose it is (A).
+    ['L1 blank line between hunks', two('\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     ['L2 prose line between hunks', two('and then\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     ['context over the count, then the next hunk', two(' c\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     [
@@ -216,6 +213,15 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       counts('-- ', '@@ -1 +1 @@'),
     ],
     ['a bullet right after the hunk', `${yP}- done\n`, yPWritten, counts('- done', '@@ -1 +1 @@')],
+    // Known cost (manager, round 2): an edit-like line after blank lines alone rejects too.
+    ['a bullet after a blank line', `${yP}\n- done\n`, yPWritten, counts('- done', '@@ -1 +1 @@')],
+    ['a rule after a blank line', `${yP}\n---\n`, yPWritten, counts('---', '@@ -1 +1 @@')],
+    [
+      'C an edit after uncounted context and a blank line',
+      `${yP} q\n\n+Q\n`,
+      yPWritten,
+      counts('+Q', '@@ -1 +1 @@'),
+    ],
     ['a rule right after the hunk', `${yP}---\n`, yPWritten, counts('---', '@@ -1 +1 @@')],
     [
       'an addition after uncounted context',
@@ -243,10 +249,16 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       malformed('"--- a/y.txt" contradicts "rename to n.txt"'),
     ],
     [
-      'a deleted-file header ended by a prose line',
-      `diff --git a/x.txt b/x.txt\ndeleted file mode 100644\n# note\n${yP}`,
+      'a deleted-file header with a prose line, then a pair that contradicts it',
+      `diff --git a/y.txt b/y.txt\ndeleted file mode 100644\n# note\n${yP}`,
       yPWritten,
-      notImplemented('empty-file'),
+      malformed('"--- a/y.txt" contradicts "deleted file mode 100644"'),
+    ],
+    [
+      'a rename header that reaches a hunk with no ---/+++',
+      'diff --git a/x.txt b/n.txt\nrename from x.txt\nrename to n.txt\n@@ -1 +1 @@\n-a\n+A\n',
+      noFileDiffs,
+      notImplemented('rename'),
     ],
     [
       'L8 pure rename alone',
@@ -321,7 +333,7 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
     expect(patchLineRoles(`Fix:\ndiff --git a/s.txt b/s.txt\n\n${edit} c\n-- \n2.50.0\n`)).toEqual([
       'prose',
       'header',
-      'header',
+      'prose',
       'file-header',
       'file-header',
       'hunk-header',

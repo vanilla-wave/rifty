@@ -330,8 +330,8 @@ describe('project file tool text', () => {
     );
   });
 
-  // No edit lost with ok (ADR-0582 §3): each class through the agent tool on a Memory VFS — the
-  // whole patch applied, or the tool text names the rejection and nothing is written.
+  // No hunk lost or misapplied, no miscounted edit dropped (ADR-0582 §3): each class through the
+  // agent tool on a Memory VFS — the tool text names the rejection and nothing is written.
   describe('apply_patch loses or misapplies no hunk, drops no miscounted edit', () => {
     const start = { '/work/x.txt': 'a\nb\nc\nd\ne\nf\n', '/work/y.txt': 'p\n' };
     const two = (between: string) =>
@@ -343,23 +343,15 @@ describe('project file tool text', () => {
       `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}"}`;
     const orphan = (hunk: string) =>
       error(
-        `hunk "${hunk}" has no file header (--- / +++) right before it; only blank lines may separate the hunks of one file`,
+        `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
       );
-
-    it('a blank line between hunks: both applied', async () => {
-      const { run, vfs } = await project(start);
-      expect(await run('apply_patch', { patch: two('\n') })).toBe(
-        'patched x.txt\ndiagnostics: unavailable',
-      );
-      expect(await vfs.readFileText('/work/x.txt')).toBe('A\nb\nc\nd\nE\nf\n');
-    });
 
     it.each([
       [
         'an edit right after a hunk (counts smaller than the body)',
         `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n`,
         error(
-          'line "-c" right after hunk @@ -2,1 +2,1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+          'line "-c" after hunk @@ -2,1 +2,1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
         ),
       ],
       [
@@ -368,6 +360,19 @@ describe('project file tool text', () => {
         error('invalid hunk header "@@ invalid @@"'),
       ],
       ['a prose line between hunks', `${yP}${two('and then\n')}`, orphan('@@ -5,2 +5,2 @@')],
+      ['a blank line between hunks', `${yP}${two('\n')}`, orphan('@@ -5,2 +5,2 @@')],
+      [
+        'a dropped header of the next file, a blank line in its place',
+        `${yP}\n@@ -0,0 +1 @@\n+y\n`,
+        orphan('@@ -0,0 +1 @@'),
+      ],
+      [
+        'an edit after a blank line (undercount)',
+        `${yP}\n-q\n`,
+        error(
+          'line "-q" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
+      ],
       [
         'hunk with no file header (after a diff line)',
         `${yP}${two('diff --git a/x.txt b/x.txt\n')}`,

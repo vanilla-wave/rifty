@@ -30,17 +30,17 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
     why: 'main renamed the file onto itself: wrote src/x.ts, then deleted ./src/x.ts — the same file',
     now: { changes: [{ path: 'src/x.ts', action: 'write', content: 'a\nb\nC\nd\ne\nf\ng\nh\n' }] },
   },
-  // No edit lost (ADR-0582 §3): a line that may be an edit but belongs to no hunk rejects.
+  // No hunk lost or misapplied, no miscounted edit dropped (ADR-0582 §3).
   'wrong counts in header, too small (body continues)': {
     why: 'main dropped `-c +C d` after the counted body: a no-op with ok',
     now: { error: 'patch-malformed' },
   },
   'blank line between hunks': {
-    why: 'main dropped the hunk after the blank line',
-    now: { changes: [{ path: 'src/x.ts', action: 'write', content: 'A\nb\nc\nd\ne\nf\nG\nh\n' }] },
+    why: 'main dropped the hunk after the blank line; nothing says which file it belongs to',
+    now: { error: 'patch-malformed' },
   },
   'prose line between hunks': {
-    why: 'main dropped the hunk after the prose line: only blank lines may separate hunks of one file',
+    why: 'main dropped the hunk after the prose line; nothing says which file it belongs to',
     now: { error: 'patch-malformed' },
   },
   'invalid @@ line after a valid hunk': {

@@ -53,30 +53,31 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    No hunk lost or misapplied, no miscounted edit dropped (hardening slice 1, 2026-12-04): one
    reader (`readPatch`) gives every line one role and rejects the whole patch, before any write:
    1. Every `@@` line is a hunk of a file whose header was read, or the patch rejects: an invalid
-      `@@` line anywhere; a valid one with no `---`/`+++` before it, or with anything but blank
-      lines between it and the previous hunk of its file (prose, a `diff` line, a mangled header
-      of the next file — main dropped such a hunk, and reading it as the previous file's would
-      write it into the wrong file). A hunk after blank lines continues the file.
+      `@@` line anywhere; a valid one with no `---`/`+++` before it, or with anything between it
+      and the previous hunk of its file — a blank line, prose, a `diff` line, a mangled or
+      dropped header of the next file (main dropped such a hunk; nothing in the patch says which
+      file it belongs to, and reading it as the previous file's would write it there). The hunks
+      of one file follow one another directly.
    2. A hunk's body is exactly its counted lines, read as main read them (a blank line as empty
-      context, the patch text's final empty line, one trailing `\` marker). The uncounted lines
-      right after it that read as body (space, `\`, `-`, `+`; no blank line between) reject only
-      when one is an edit — `-`/`+`, a bare `-- ` included (F5) — and is no `format-patch`
-      signature (`-- ` or `--` followed by a git version line). Uncounted context and markers
-      keep main's result.
+      context, the patch text's final empty line, one trailing `\` marker). After it may stand
+      uncounted context and markers, then blank lines; an edit there — a `-`/`+` line, a bare
+      `-- ` included (F5), that is no `format-patch` signature (`-- ` or `--` followed by a git
+      version line) — rejects: one its counts did not take. Uncounted context and markers keep
+      main's result; the first other line ends what follows a hunk.
    3. A git header (`diff --git` up to `---`) admits `index`, `[dis]similarity index`, `old`/`new
-      mode`, `new file mode`, `deleted file mode`, `rename from`/`to` (`old`/`new`), blank lines
-      and fences. An edit-like line in it rejects (`patch-malformed`); a `copy from`/`copy to`
-      header throws `NotImplementedError('agent.apply_patch.copy')` whatever it names; at
-      `---`/`+++` a header contradicting the pair (`rename from`/`to` naming other paths, `new
-      file mode` over an existing old side, `deleted file mode` over an existing new side)
-      rejects. Any other line — prose, a signature — ends the header; a header ended with no
-      `---`/`+++` that names a change throws `…rename` (pure rename), `…empty-file` (new or
-      deleted empty file) or `…mode` (mode change), whatever follows it. A non-git `diff -…` line
-      (`diff -u a b`, hg's `diff -r x -r y f`) ends the previous file's hunks and is prose.
-   4. Everything else is prose, as on main — including edit-like text after a line that ended a
-      hunk's run (a blank line, a fence, a sentence, a commit header) with no `@@` before it: it
-      cannot be told from a `git log -p` message, the next mail of a series or notes after a
-      fenced answer (known limitation below).
+      mode`, `new file mode`, `deleted file mode`, `rename from`/`to` (`old`/`new`); prose in it
+      (a sentence, a fence, a blank line) is skipped and the header goes on. An edit-like line in
+      it rejects (`patch-malformed`); a `copy from`/`copy to` header throws
+      `NotImplementedError('agent.apply_patch.copy')` whatever it names; at `---`/`+++` a header
+      contradicting the pair (`rename from`/`to` naming other paths, `new file mode` over an
+      existing old side, `deleted file mode` over an existing new side) rejects. A header that
+      reaches the next diff line, a signature, an `@@` line or the end without a `---`/`+++` pair
+      and names a change throws `…rename` (pure rename), `…empty-file` (new or deleted empty
+      file) or `…mode` (mode change). A non-git `diff -…` line (`diff -u a b`, hg's `diff -r x -r
+      y f`) ends the previous file's hunks and is prose.
+   4. Everything else is prose, as on main — including edit-like text after a prose line that
+      followed a hunk, with no `@@` before it: it cannot be told from a `git log -p` message, the
+      next mail of a series or notes after a fenced answer (known limitation below).
    Priority, in patch order: at a file header main's errors, then a contradiction, the copy gate,
    the repeat gate, then main's "no hunks"; a rejected line before a later header's gates. The
    copy gate outside a git header also matches the `---`/`+++` path as written: under `git diff
@@ -96,12 +97,12 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    patch order: a class (`miscounted-edit`, `invalid-hunk-header`, `orphan-hunk`, `header-line`,
    `copy-header`, `header-contradiction`, `header-only`) asserts that line's exact rejection, or
    the engine's rejection of the patch cut before it when that fails first (the cut patch itself
-   held to the contract); `hunk-after-blank` asserts this engine's result for the patch without
-   the blank lines between hunks (held to main); the four gate classes then assert the gates'
+   held to the contract); the four gate classes then assert the gates'
    priority (or main's rejection, when the input fails before the gate). An unclaimed difference
    fails; each class must claim one. A property over the same inputs, independent of zones: in
    every accepted patch each `@@` line is a hunk header whose body took exactly its counts, and
-   no `-`/`+` line stands right after that body. Path errors and changes' spelling are pinned at
+   after a body, its uncounted context and blank lines, the next line is no `@@` and no `-`/`+`
+   line. Path errors and changes' spelling are pinned at
    the tool and VFS level (`tools.test.ts`, `apply.test.ts`), the classes through the agent tool
    on a Memory VFS (`tools.test.ts`), the P2 guards, real `git format-patch` output and reference
    cases in `patch-no-lost-edit.test.ts`. Readable examples: `fixtures/patch-corpus.json`, 75
@@ -123,17 +124,22 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
      the source;
    - CRLF mixes: a CRLF patch adds `\r` lines to an LF file; on a CRLF file, a patch without its
      final newline leaves the last added line with `\n`;
-   - an edit after a line that ended a hunk's run (rule 4) — `...` then `-h`/`+H`, a context line
-     without its leading space then more body — is prose: lost with `ok`, as on main;
+   - an edit after a prose line that followed a hunk (rule 4) — `...` then `-h`/`+H`, a context
+     line without its leading space then more body — is prose: lost with `ok`, as on main;
    - git header lines with no `diff --git` line before them (a dropped diff line, or after a
      hunk's run) are prose: a rename, empty file or mode there is lost with `ok`, as on main;
    - a `diff --git` line's own paths are not compared with `---`/`+++`; a git header naming no
      change (only `index`) and no `---` is skipped.
    Rejected since slice 1 where main applied what was asked, each true per input: a `-`/`+`
-   line right after a hunk body — a bullet, a `---` rule, a custom `-- ` signature — reads as a
-   deletion or addition its counts did not take (rule 2); an `@@` line that is no valid hunk
-   header, prose starting `@@` included (rule 1: main could not read it as a hunk); an edit-like
-   line in a git header (rule 3).
+   line after a hunk body with only uncounted context, markers or blank lines before it — a
+   bullet, a `---` rule, a custom `-- ` signature, an unfenced patch followed by a blank line and
+   a bullet (accepted cost) — reads as a deletion or addition its counts did not take (rule 2);
+   an `@@` line that is no valid hunk header, prose starting `@@` included (rule 1: main could not
+   read it as a hunk); an edit-like line in a git header (rule 3: main skipped it); a git header
+   contradicting its `---`/`+++` (rule 3: main ignored the header, which says the diff does
+   something else); any `copy` header in a git header (rule 3: main made no copy, or deleted the
+   source). Rejected where main also failed to apply what was asked (a different result, not a
+   regression): a hunk after a blank line — main dropped it.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's
    own outcome field (Workbench `mutationOutcome`) is not read — it may describe another operation
@@ -174,12 +180,12 @@ bug throwing `TypeError` silently dropped files. A new package — the user chos
   errors for patterns with glob syntax; `apply_patch` for the four classes — `NotImplementedError:
   Not implemented: agent.apply_patch.copy`, `cannot create … — it already exists`, `… appears
   twice in the patch`, and a plain edit where main renamed a file onto itself; since slice 1 —
-  `malformed patch — line "<line>" right after hunk <header> is outside its declared counts: fix
+  `malformed patch — line "<line>" after hunk <header> is outside its declared counts: fix
   the counts if it belongs to the hunk, or remove it`, `malformed patch — invalid hunk header
   "<line>"`, `malformed patch — hunk "<line>" has no file header (--- / +++) right before it;
-  only blank lines may separate the hunks of one file`, `malformed patch — "<line>" is not a git
+  the hunks of one file follow one another directly`, `malformed patch — "<line>" is not a git
   header line`, `malformed patch — "<--- line>" contradicts "<header line>"`, `Not implemented:
   agent.apply_patch.rename` / `.empty-file` / `.mode` (a header-only diff alone was `no file
-  diffs found`), `agent.apply_patch.copy` for any copy header; and the hunk after blank lines
-  between hunks applied. The `apply_patch` description is unchanged.
+  diffs found`), `agent.apply_patch.copy` for any copy header. The `apply_patch` description is
+  unchanged.
 - The entry-graph proof sees static and literal dynamic imports; `import(variable)` it cannot.

@@ -260,20 +260,22 @@ const outcome = await applyPatch(project, diff);
 - The patch engine loses or misapplies no hunk and drops no miscounted edit
   (ADR-0582 §3); rejected (`patch-malformed`), nothing written: an `@@` line
   that is no valid hunk header, or has no `---`/`+++` before it, or has anything
-  but blank lines between it and the previous hunk of its file; a `-`/`+` line
-  (a bare `-- ` included) right after a hunk body, uncounted context and markers
-  aside — uncounted context alone keeps main's result; an edit-like line in a
-  git header (`diff --git` to `---`), or a header contradicting its `---`/`+++`.
-  A git header ended with no `---`/`+++` — pure rename, empty file, mode change —
-  and any `copy` header throw `NotImplementedError`. A hunk after blank lines
-  continues its file. Everything else is prose, as on main: text before the
-  patch, after a line that ends a hunk's run (a blank line, a fence, a commit
-  header, a sentence), after a `git format-patch` signature (`-- ` + git's
-  version line), after a non-git `diff -…` line.
+  — a blank line included — between it and the previous hunk of its file; a
+  `-`/`+` line (a bare `-- ` included) after a hunk body with only uncounted
+  context, markers or blank lines before it — so an unfenced patch followed by a
+  blank line and a `- bullet` rejects; uncounted context alone keeps main's
+  result; an edit-like line in a git header (`diff --git` to `---`), or a header
+  contradicting its `---`/`+++`. A git header with no `---`/`+++` pair before
+  the next diff, a signature, an `@@` line or the end — pure rename, empty file,
+  mode change — and any `copy` header throw `NotImplementedError`; prose inside
+  a git header is skipped. Everything else is prose, as on main: text before
+  the patch, after a prose line that follows a hunk (a fence, a commit header, a
+  sentence), after a `git format-patch` signature (`-- ` + git's version line),
+  after a non-git `diff -…` line.
 - Known limitations of the patch engine (main's; each an edit misplaced or not
   done, with `ok: true`; ADR-0582 §3, follow-up
-  `distribution/agent-apply-patch-grammar-hardening`): an edit after a line that
-  ended a hunk's run, with no `@@` before it, is prose; an executable new file
+  `distribution/agent-apply-patch-grammar-hardening`): an edit after a prose
+  line that followed a hunk, with no `@@` before it, is prose; an executable new file
   loses its bit and a mode change beside hunks is dropped; git header lines
   with no `diff --git` line before them are prose (a rename there is lost); copy lines outside a
   git header separated from their diff by another file diff are not seen, so the
