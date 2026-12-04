@@ -237,12 +237,14 @@ const outcome = await applyPatch(project, diff);
   matching, no fuzz; a hunk applies at its header line if the old text is there,
   else at the one place it occurs after the previous hunk; ambiguity rejects;
   `a/`/`b/` stripped; differing `---`/`+++` paths rename. Four gates against data
-  loss (ADR-0582 §3): a copy that names a rename-shaped file diff — `copy from
-  <p>` equal to its old path or `copy to <p>` equal to its new path (canonical,
-  with or without the `a/`/`b/` prefix, neither `/dev/null`), before its header — throws
-  `NotImplementedError('agent.apply_patch.copy')`; the named paths are dropped at
-  every `diff --git` line and file header, and a copy-looking line naming other
-  paths is prose; a rename onto an existing file rejects; a file in two diffs
+  loss (ADR-0582 §3): a copy — any `copy from`/`copy to` line in a git header
+  zone, wherever it stands there, or, outside one, a copy line naming a
+  rename-shaped file diff (`copy from <p>` equal to its old path or `copy to <p>`
+  equal to its new path, canonical, with or without the `a/`/`b/` prefix,
+  neither `/dev/null`) before its header — throws
+  `NotImplementedError('agent.apply_patch.copy')`; outside a zone the named paths
+  are dropped at every `diff --git` line and file header, and a copy-looking line
+  naming other paths is prose; a rename onto an existing file rejects; a file in two diffs
   (however spelled) rejects; one file spelled two ways on `---`/`+++` is one edit. Every hunk in
   the patch is checked before the first write; a failure throws
   `ProjectToolError` (`code`, `path`, `hunk`) with nothing written. A host write
@@ -264,12 +266,13 @@ const outcome = await applyPatch(project, diff);
   included) in a hunk's tail — the lines after its counted body that read as
   body (space, `-`, `+`, `\`, empty) — so an unfenced patch followed by a blank
   line and a `- bullet` rejects; a tail of context, markers and empty lines
-  keeps main's result; an edit-like line in a git header (`diff --git` to
-  `---`), or a header contradicting the next `---`/`+++` pair. A git header with
-  no `---`/`+++` pair before the next `diff --git`, an `@@` line or the end —
-  pure rename, empty file, mode change — and any `copy` header throw
-  `NotImplementedError`; prose, blank lines and a signature between a git header
-  and its pair are skipped. A `---`/`+++` pair or a signature ends a hunk's tail. Everything
+  keeps main's result. A git header is one zone from `diff --git` to the next
+  `---`/`+++` pair, git diff header (`diff --git`/`--cc`/`--combined`), `@@`
+  line or end: header lines anywhere in it are the header's (a `copy` throws
+  `NotImplementedError`), prose, blank lines and a signature are skipped. A pair
+  keeps the header, checked against it (a contradiction rejects), and an
+  edit-like line in the zone then rejects; anything else ends a header-only
+  diff — pure rename, empty file, mode change throw `NotImplementedError`. A `---`/`+++` pair or a signature ends a hunk's tail. Everything
   else is prose, as on main: text before the patch, after a line that ends a
   hunk's tail (a fence, a commit header, a sentence), after a `git format-patch`
   signature (`-- ` + git's version line), after a non-git `diff -…` line.

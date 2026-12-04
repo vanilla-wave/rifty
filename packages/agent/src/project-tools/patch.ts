@@ -128,12 +128,12 @@ export function canonicalPatchPath(path: string): string {
 }
 
 /**
- * A diff command: `diff --git` opens a git header (allow-listed lines up to `---`); another
- * (`diff -u a b`, hg's `diff -r x -r y f`, or prose like it) only ends the previous file's hunks.
+ * A diff command: `diff --git` opens a git header (up to the next pair); another (`diff -u a b`,
+ * hg's `diff -r x -r y f`, or prose like it) only ends the previous file's hunks.
  */
 const DIFF_COMMAND = /^diff -\S/;
-/** Reads as hunk body: never a git header line. */
-const EDIT_LIKE = /^[-+ \\]/;
+/** A git diff header: it ends a git header zone (`git show` of a merge prints `diff --cc`). */
+const GIT_DIFF = /^diff --(?:git|cc|combined) /;
 /** An edit: a deletion or an addition. */
 const EDIT = /^[-+]/;
 /** `git format-patch`'s signature (its space possibly trimmed) then git's version: a trailer. */
@@ -183,21 +183,6 @@ function gitHeaderLine(
   return true;
 }
 
-function pairAt(lines: readonly string[], at: number): boolean {
-  return (lines[at] ?? '').startsWith('--- ') && (lines[at + 1] ?? '').startsWith('+++ ');
-}
-
-/** From `at`, the first `---`/`+++` pair, `diff --git` line or `@@` line (or the end). */
-function nextAnchor(lines: readonly string[], at: number): number {
-  let k = at;
-  while (k < lines.length) {
-    const line = lines[k] ?? '';
-    if (pairAt(lines, k) || line.startsWith('diff --git ') || line.startsWith('@@')) break;
-    k += 1;
-  }
-  return k;
-}
-
 /** `-- ` (or `--`) then git's version: `git format-patch`'s signature. */
 function signatureAt(lines: readonly string[], at: number): boolean {
   return SIGNATURE.test(lines[at] ?? '') && GIT_VERSION.test(lines[at + 1] ?? '');
@@ -244,12 +229,12 @@ interface FileBuilder {
  * lose or misapply a hunk. (1) Every `@@` line is a hunk of a file whose header was read; the hunks
  * of one file follow one another directly. (2) A body is exactly its counts, read as main read it;
  * the lines after it that read as body (space, `-`, `+`, `\`, empty) must hold no edit (`-`/`+`,
- * no signature), and no `@@` may follow them. (3) A git header (`diff --git` to `---`) admits only
- * what the engine implements in its own lines; it keeps the next `---`/`+++` pair (checked
- * against it) if that comes before the next `diff --git`, `@@` line or the end — prose between is
- * skipped, an edit-like line rejects — and otherwise what it names throws. (4) Everything else is
- * prose. Throws in patch order: main's errors and the gates (copy before repeat, at each file
- * header) where main raised them.
+ * no signature), and no `@@` may follow them. (3) A git header is one zone from `diff --git` to the
+ * next `---`/`+++` pair, git diff header, `@@` line or end: header lines in it are the header's,
+ * prose is skipped, an edit-like line rejects; a pair keeps the header (checked against it),
+ * anything else makes it header-only and what it names throws. (4) Everything else is prose.
+ * Throws in patch order: main's errors and the gates (copy before repeat, at each file header)
+ * where main raised them.
  */
 function readPatch(
   patch: string,
@@ -266,6 +251,8 @@ function readPatch(
   let copyFrom = new Set<string>();
   let copyTo = new Set<string>();
   let zone: 'prose' | 'header' | 'hunks' = 'prose';
+  // In 'header': the first line that reads as an edit, judged where the zone ends.
+  let editInHeader: string | undefined;
   // 'hunks' lasts while the lines after a hunk's counted body read as body (space, `\`, empty);
   // `clean` — nothing since the body: the next `@@` continues the file only then.
   let clean = false;
@@ -280,6 +267,8 @@ function readPatch(
       if (!plusLine.startsWith('+++ ')) {
         throw malformed(`malformed patch — "${line}" is not followed by a +++ line`);
       }
+      if (zone === 'header' && editInHeader !== undefined)
+        throw malformed(`malformed patch — "${editInHeader}" is not a git header line`);
       const newPath = stripDiffPath(plusLine.slice(4));
       if (oldPath === null && newPath === null) {
         throw malformed('malformed patch — both sides are /dev/null');
@@ -322,8 +311,8 @@ function readPatch(
       i += 2;
       continue;
     }
-    // In a git header, a non-git `diff -…` line is prose like any other (see below).
-    if (DIFF_COMMAND.test(line) && !(zone === 'header' && !line.startsWith('diff --git '))) {
+    // In a git header zone, a non-git `diff -…` line is prose like any other (see below).
+    if (DIFF_COMMAND.test(line) && !(zone === 'header' && !GIT_DIFF.test(line))) {
       if (zone === 'header') headerOnly(header);
       const git = line.startsWith('diff --git ');
       if (git) {
@@ -332,6 +321,7 @@ function readPatch(
       }
       roles[i] = git ? 'header' : 'prose';
       zone = git ? 'header' : 'prose';
+      editInHeader = undefined;
       header = {};
       i += 1;
       continue;
@@ -352,28 +342,20 @@ function readPatch(
     }
     const signature = signatureAt(lines, i);
     if (zone === 'header') {
-      // The header's own lines: the allow-listed lines right after `diff --git`.
-      if (!signature && !EDIT_LIKE.test(line) && gitHeaderLine(line, header, canonical)) {
-        roles[i] = 'header';
-        i += 1;
+      // One zone from `diff --git` to the next pair, git diff header, `@@` line or end: a header
+      // line of a kind the engine knows is the header's wherever it stands (a copy throws); blank
+      // lines, prose and a signature are skipped; a line that reads as an edit rejects if the zone
+      // ends at a pair (it stands between the header and its pair) — otherwise it belongs to the
+      // next section (a `git log -p` message).
+      if (signature) {
+        roles[i] = 'signature';
+        roles[i + 1] = 'signature';
+        i += 2;
         continue;
       }
-      // The first other line ends them. Header-only is decided by what comes next: the next ---/+++ pair (checked against the
-      // header at the file header), or a `diff --git` line, an `@@` line or the end.
-      const anchor = nextAnchor(lines, i);
-      if (pairAt(lines, anchor)) {
-        // Between the header and its pair: prose is skipped, a line that reads as an edit rejects.
-        for (let k = i; k < anchor; k += 1) {
-          const between = lines[k] ?? '';
-          if (signatureAt(lines, k)) k += 1;
-          else if (HEADER_EDIT.test(between))
-            throw malformed(`malformed patch — "${between}" is not a git header line`);
-        }
-        i = anchor;
-        continue;
-      }
-      headerOnly(header);
-      zone = 'prose';
+      if (HEADER_EDIT.test(line)) editInHeader ??= line;
+      else if (gitHeaderLine(line, header, canonical)) roles[i] = 'header';
+      i += 1;
       continue;
     }
     if (zone === 'hunks') {

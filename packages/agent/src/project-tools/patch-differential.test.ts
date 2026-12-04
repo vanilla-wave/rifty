@@ -217,7 +217,7 @@ function generate(rand: ReturnType<typeof random>): Input {
       ]),
       rand.pick(['rename to n.ts', 'rename new n.ts']),
       // Prose, blank or whitespace-only lines, a signature or a `diff -u` line inside a git
-      // header that has its pair: skipped (main renamed and edited).
+      // header that has its pair: skipped (main renamed and edited); an indented line rejects.
       ...(rand.chance(0.4)
         ? rand.pick([
             ['Renamed and edited:'],
@@ -245,15 +245,20 @@ function generate(rand: ReturnType<typeof random>): Input {
     const mode = rand.pick([['old mode 100644', 'new mode 100755'], ['new file mode 100755']]);
     first.head = [`diff --git ${first.old} ${first.new}`, ...mode];
   } else if (kind === 'copy') {
-    // Every form main read a copy in: with or without `diff --git`, one or both copy lines.
-    const prefix = rand.pick(['diff --git', 'diff -u', 'diff -git', '']);
+    // Every form main read a copy in: with or without `diff --git`, one or both copy lines; and
+    // as `git show -C -C` prints it, with a blank or prose line inserted before the copy lines.
+    const prefix = rand.pick(['diff --git', 'diff -u', 'diff -git', '', 'diff --git']);
     const from = rand.pick([first.name, `"${first.name}"`]);
     const lines = rand.pick([
       [`copy from ${from}`, 'copy to n.ts'],
       [`copy from ${from}`],
       ['copy to n.ts'],
     ]);
-    first.head = [...(prefix ? [`${prefix} ${first.old} b/n.ts`] : []), ...lines];
+    const inserted =
+      prefix === 'diff --git' && rand.chance(0.5)
+        ? ['similarity index 50%', rand.pick(['', 'Copied:', '```'])]
+        : [];
+    first.head = [...(prefix ? [`${prefix} ${first.old} b/n.ts`] : []), ...inserted, ...lines];
     first.new = 'b/n.ts';
   } else if (kind === 'missing-file') {
     sections.push({
@@ -277,11 +282,34 @@ function generate(rand: ReturnType<typeof random>): Input {
       ['diff --git a/e.ts b/e.ts', 'new file mode 100644', 'index 0000000..e69de29'],
       ['diff --git a/h.ts b/h.ts', 'deleted file mode 100644', 'index e69de29..0000000'],
       ['diff --git a/h.ts b/h.ts', 'old mode 100644', 'new mode 100755'],
+      // A header line after a blank or prose line is still the header's.
+      [
+        'diff --git a/h.ts b/n.ts',
+        'similarity index 100%',
+        '',
+        'rename from h.ts',
+        'rename to n.ts',
+      ],
+      ['diff --git a/h.ts b/n.ts', 'Renamed:', 'rename from h.ts', 'rename to n.ts'],
+      ['diff --git a/h.ts b/h.ts', '', 'deleted file mode 100644'],
+      ['diff --git a/h.ts b/m.ts', 'similarity index 100%', '', 'copy from h.ts', 'copy to m.ts'],
       ['diff --git a/h.ts b/m.ts', 'similarity index 100%', 'copy from h.ts', 'copy to m.ts'],
       ['diff --git a/h.ts b/h.ts', 'index 1111111..2222222 100644'],
     ]);
-    // As `git log -p` prints a header-only commit: a blank line, then the next commit.
+    // As `git log -p` / `git show` print a header-only commit: a blank line, then the next one
+    // (its message read as prose up to its git diff header).
     if (rand.chance(0.4)) head.push('', 'commit 2222', 'Author: A <a@b>', '', '    - edit x', '');
+    else if (rand.chance(0.2))
+      head.push(
+        '',
+        'commit 3333',
+        'Merge: 1 2',
+        '',
+        '    Merge side',
+        '',
+        'diff --cc x',
+        'index 1,2..3',
+      );
     const section = { name: 'h.ts', old: '', new: '', head, hunks: [], headerOnly: true };
     if (rand.chance(0.5)) sections.unshift(section);
     else sections.push(section);
@@ -635,6 +663,8 @@ function hunkEnd(lines: readonly string[], at: number): number | undefined {
 interface GitZone {
   kind: 'git';
   at: number;
+  /** The first edit-like line in the zone. */
+  edit?: string;
   renames: { from: boolean; path: string; line: string }[];
   created?: string;
   deleted?: string;
@@ -679,6 +709,12 @@ function scan(patch: string): Scan {
       };
       const [old, fresh] = [path(line.slice(4)), path(next.slice(4))];
       if (old === null && fresh === null) return result();
+      if (zone.kind === 'git' && zone.edit !== undefined)
+        return result({
+          name: 'header-line',
+          cut: zone.at,
+          text: malformedText(`"${zone.edit}" is not a git header line`),
+        });
       if (zone.kind === 'git') {
         const against =
           zone.renames.find((rename) => rename.path !== (rename.from ? old : fresh))?.line ??
@@ -696,7 +732,10 @@ function scan(patch: string): Scan {
       k += 2;
       continue;
     }
-    if (/^diff -\S/.test(line) && !(zone.kind === 'git' && !line.startsWith('diff --git '))) {
+    if (
+      /^diff -\S/.test(line) &&
+      !(zone.kind === 'git' && !/^diff --(git|cc|combined) /.test(line))
+    ) {
       const violation = headerOnly();
       if (violation) return result(violation);
       zone = line.startsWith('diff --git ')
@@ -732,54 +771,23 @@ function scan(patch: string): Scan {
     const version = (lines[k + 1] ?? '').replace(/\r$/, '');
     const signature = /^--( )?$/.test(bare) && /^\d+\.\d+(\.[\w-]+)*( \([^)]*\))?$/.test(version);
     if (zone.kind === 'git') {
-      const rename = /^rename (from|old|to|new) (.*)$/.exec(bare);
-      // The header's own lines: allow-listed, right after `diff --git`.
-      if (!signature) {
-        if (/^copy (from|to) /.test(line))
-          return result({ name: 'copy-header', cut: zone.at, text: notImplemented('copy') });
-        let own = true;
-        if (rename) {
-          const from = rename[1] === 'from' || rename[1] === 'old';
-          zone.renames.push({ from, path: canonicalPatchPath(unquote(rename[2] ?? '')), line });
-        } else if (line.startsWith('new file mode ')) zone.created = line;
-        else if (line.startsWith('deleted file mode ')) zone.deleted = line;
-        else if (/^(old|new) mode /.test(line)) zone.mode = true;
-        else own = /^(index|similarity index|dissimilarity index) /.test(line);
-        if (own) {
-          k += 1;
-          continue;
-        }
-      }
-      // The next pair, `diff --git`, `@@` or the end decides: a pair keeps the header.
-      const isPair = (at: number) =>
-        /^--- /.test(lines[at] ?? '') && /^\+\+\+ /.test(lines[at + 1] ?? '');
-      let anchor = k;
-      while (
-        anchor < lines.length &&
-        !isPair(anchor) &&
-        !/^(diff --git |@@)/.test(lines[anchor] ?? '')
-      )
-        anchor += 1;
-      if (isPair(anchor)) {
-        for (let j = k; j < anchor; j++) {
-          const between = lines[j] ?? '';
-          const sig =
-            /^--( )?\r?$/.test(between) &&
-            /^\d+\.\d+(\.[\w-]+)*( \([^)]*\))?\r?$/.test(lines[j + 1] ?? '');
-          if (sig) j += 1;
-          else if (/^([-+\\]| [ \t]*\S)/.test(between))
-            return result({
-              name: 'header-line',
-              cut: zone.at,
-              text: malformedText(`"${between}" is not a git header line`),
-            });
-        }
-        k = anchor;
+      // One zone up to the next pair, git diff header, `@@` or end: header lines are the
+      // header's wherever they stand; an edit-like line counts only if a pair ends the zone.
+      if (signature) {
+        k += 2;
         continue;
       }
-      const violation = headerOnly();
-      if (violation) return result(violation);
-      zone = { kind: 'free' };
+      const rename = /^rename (from|old|to|new) (.*)$/.exec(bare);
+      if (/^([-+\\]| [ \t]*\S)/.test(line)) zone.edit ??= line;
+      else if (/^copy (from|to) /.test(line))
+        return result({ name: 'copy-header', cut: zone.at, text: notImplemented('copy') });
+      else if (rename) {
+        const from = rename[1] === 'from' || rename[1] === 'old';
+        zone.renames.push({ from, path: canonicalPatchPath(unquote(rename[2] ?? '')), line });
+      } else if (line.startsWith('new file mode ')) zone.created = line;
+      else if (line.startsWith('deleted file mode ')) zone.deleted = line;
+      else if (/^(old|new) mode /.test(line)) zone.mode = true;
+      k += 1;
       continue;
     }
     if (zone.kind === 'hunks') {

@@ -507,10 +507,10 @@ describe('review round 4', () => {
     expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
   });
 
-  it('a blank line then a --- with no +++ is no pair: the header ends there', () => {
+  it("a --- with no +++ in a git header is no pair: main's error", () => {
     const patch = 'diff --git a/o b/r\nrename from o\nrename to r\n\n--- a/o\nnope\n';
     expect(outcome(planUnifiedPatch, patch)).toEqual({
-      error: 'NotImplementedError: Not implemented: agent.apply_patch.rename',
+      error: 'ProjectToolError: malformed patch — "--- a/o" is not followed by a +++ line',
     });
   });
 });
@@ -540,12 +540,6 @@ describe('review round 5', () => {
     ['B1′ blank, whitespace-only line, pair (n6)', `${rename}\n   \n${pair}`, renamed],
     ['B1′ a signature before the pair', `${rename}-- \n2.50.0\n\n${pair}`, renamed],
     ['B1′ a diff -u line before the pair', `${rename}diff -u o r\n${pair}`, renamed],
-    // Only the allow-listed lines right after `diff --git` are the header; later ones are prose.
-    [
-      'a header-looking line after the header ended is prose',
-      'diff --git a/o b/o\n\nrename to q\n--- a/o\n+++ b/o\n@@ -1 +1 @@\n-a\n+A\n',
-      { changes: [{ path: 'o', action: 'write', content: 'A\n' }] },
-    ],
     [
       'B1′ new file mode, blank, index, pair',
       'diff --git a/n b/n\nnew file mode 100644\n\nindex 0000000..1111111\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+n\n',
@@ -557,6 +551,12 @@ describe('review round 5', () => {
   });
 
   it.each<[string, string, unknown]>([
+    // Round 6: a header line anywhere in the zone is the header's; here it contradicts the pair.
+    [
+      'a rename line after a blank line in a git header contradicts the pair',
+      'diff --git a/o b/o\n\nrename to q\n--- a/o\n+++ b/o\n@@ -1 +1 @@\n-a\n+A\n',
+      { error: 'ProjectToolError: malformed patch — "--- a/o" contradicts "rename to q"' },
+    ],
     // A second diff --git before the pair: git itself reads the first header as header-only.
     [
       'a second diff --git before the pair',
