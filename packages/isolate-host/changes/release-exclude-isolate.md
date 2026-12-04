@@ -1,1 +1,0 @@
-- README: the sandbox template ships with the next hand draft; a `v*` tag does not publish this package until the isolate goal is release-ready.
