@@ -210,12 +210,15 @@ function generate(rand: ReturnType<typeof random>): Input {
     first.head = [
       `diff --git ${first.old} b/n.ts`,
       'similarity index 90%',
+      // Duplicate rename lines: the last counts (as in git), whichever order.
+      ...(rand.chance(0.2) ? [rand.pick(['rename from wrong.ts', 'rename to wrong.ts'])] : []),
       rand.pick([
         `rename from ${first.name}`,
         `rename from "${first.name}"`,
         `rename old ${first.name}`,
       ]),
       rand.pick(['rename to n.ts', 'rename new n.ts']),
+      ...(rand.chance(0.1) ? [rand.pick(['rename from wrong.ts', 'rename to wrong.ts'])] : []),
       // Prose, blank or whitespace-only lines, a signature or a `diff -u` line inside a git
       // header that has its pair: skipped (main renamed and edited); an indented line rejects.
       ...(rand.chance(0.4)
@@ -717,7 +720,10 @@ function scan(patch: string): Scan {
         });
       if (zone.kind === 'git') {
         const against =
-          zone.renames.find((rename) => rename.path !== (rename.from ? old : fresh))?.line ??
+          // `rename from` is checked before `rename to`.
+          [...zone.renames]
+            .sort((x, y) => Number(y.from) - Number(x.from))
+            .find((rename) => rename.path !== (rename.from ? old : fresh))?.line ??
           (old !== null ? zone.created : undefined) ??
           (fresh !== null ? zone.deleted : undefined);
         if (against !== undefined)
@@ -783,6 +789,8 @@ function scan(patch: string): Scan {
         return result({ name: 'copy-header', cut: zone.at, text: notImplemented('copy') });
       else if (rename) {
         const from = rename[1] === 'from' || rename[1] === 'old';
+        // Of duplicates the last counts, as in git.
+        zone.renames = zone.renames.filter((earlier) => earlier.from !== from);
         zone.renames.push({ from, path: canonicalPatchPath(unquote(rename[2] ?? '')), line });
       } else if (line.startsWith('new file mode ')) zone.created = line;
       else if (line.startsWith('deleted file mode ')) zone.deleted = line;

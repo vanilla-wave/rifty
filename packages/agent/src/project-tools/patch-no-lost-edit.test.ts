@@ -356,6 +356,9 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       'prose',
     ]);
     expect(() => patchLineRoles(`${edit}-- \n`)).toThrow(ProjectToolError);
+    expect(patchLineRoles(`diff --git a/s.txt b/s.txt\nindex 1..2 100644\n${edit}`)[1]).toBe(
+      'header',
+    );
     expect(() => patchLineRoles('diff --git a/x b/x\nold mode 100644\nnew mode 100755\n')).toThrow(
       NotImplementedError,
     );
@@ -604,6 +607,12 @@ describe('review round 6', () => {
       '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-x\n+X\ndiff --git a/o b/r\nsimilarity index 100%\nRenamed:\nrename from o\nrename to r\n',
       rename,
     ],
+    // S-b: `git show -c` prints `diff --combined`, which ends the zone as `diff --cc` does.
+    [
+      'S-1 real git show -c of a rename and a merge (git 2.50.1)',
+      'commit 6e4a9e20f93d6a3307b394286c04382f3bf5fc73\nAuthor: A <a@b>\nDate:   Fri Dec 4 19:05:05 2026 +0100\n\n    rename\n\ndiff --git a/o b/r\nsimilarity index 100%\nrename from o\nrename to r\n\ncommit f8a4113cd6d8ba5cf968eed0da5f318e4e252955\nMerge: 0fed3a4 4f448e2\nAuthor: A <a@b>\nDate:   Fri Dec 4 19:05:05 2026 +0100\n\n    Merge side into main\n\ndiff --combined x\nindex d735d34,62d8fe9..eb4d952\n--- a/x\n+++ b/x\n@@@ -1,1 -1,1 +1,1 @@@\n- x2\n -X\n++X2\n',
+      rename,
+    ],
     [
       'S-1 real git show of a rename and a merge (git 2.50.1)',
       'commit 6e4a9e20f93d6a3307b394286c04382f3bf5fc73\nAuthor: A <a@b>\nDate:   Fri Dec 4 19:05:05 2026 +0100\n\n    rename\n\ndiff --git a/o b/r\nsimilarity index 100%\nrename from o\nrename to r\n\ncommit f8a4113cd6d8ba5cf968eed0da5f318e4e252955\nMerge: 0fed3a4 4f448e2\nAuthor: A <a@b>\nDate:   Fri Dec 4 19:05:05 2026 +0100\n\n    Merge side into main\n\ndiff --cc x\nindex d735d34,62d8fe9..eb4d952\n--- a/x\n+++ b/x\n@@@ -1,1 -1,1 +1,1 @@@\n- x2\n -X\n++X2\n',
@@ -611,5 +620,35 @@ describe('review round 6', () => {
     ],
   ])('%s', (_name, patch, expected) => {
     expect(outcome(patch)).toEqual(expected);
+  });
+});
+
+// Review of #527, round 7 (B7): of duplicate `rename from` / `rename to` lines the last counts, as in
+// git; it is the one checked against the pair.
+describe('review round 7', () => {
+  const outcome = (patch: string) => {
+    try {
+      return { changes: planUnifiedPatch(patch, (path) => (path === 'a' ? 'a\n' : null)) };
+    } catch (error) {
+      return { error: `${(error as Error).name}: ${(error as Error).message}` };
+    }
+  };
+  const pair = '--- a/a\n+++ b/b\n@@ -1 +1 @@\n-a\n+A\n';
+  it('the last rename from agrees with the pair: applied, as the baseline and git apply do', () => {
+    expect(
+      outcome(`diff --git a/a b/b\nrename from wrong\nrename from a\nrename to b\n${pair}`),
+    ).toEqual({
+      changes: [
+        { path: 'b', action: 'write', content: 'A\n' },
+        { path: 'a', action: 'delete' },
+      ],
+    });
+  });
+  it('the last rename from contradicts the pair: rejected', () => {
+    expect(
+      outcome(`diff --git a/a b/b\nrename from a\nrename from wrong\nrename to b\n${pair}`),
+    ).toEqual({
+      error: 'ProjectToolError: malformed patch — "--- a/a" contradicts "rename from wrong"',
+    });
   });
 });

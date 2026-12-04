@@ -69,15 +69,16 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
       rejects (rule 1). A tail of context, markers and empty lines keeps main's result. A
       `---`/`+++` pair and a signature end the tail first (so `--- a/y` after a hunk of `x` opens
       the next file); otherwise the first line that does not read as body ends it.
-   3. A git header is one zone, from a `diff --git` line to the first of: a `---`/`+++` pair, a
-      git diff header (`diff --git`, `diff --cc`, `diff --combined`), an `@@` line, the end. Every
-      line in it is classified the same way wherever it stands: a header line of a kind the
-      engine knows (`index`, `[dis]similarity index`, `old`/`new mode`, `new file mode`,
-      `deleted file mode`, `rename from`/`to` (`old`/`new`), `copy from`/`to`) is the header's —
-      a copy throws `NotImplementedError('agent.apply_patch.copy')` whatever it names, the others
-      are recorded; blank and whitespace-only lines, prose, fences, a signature and non-git `diff
-      -…` lines are skipped; a line that reads as an edit (`-`, `+`, `\`, a leading space with
-      content) is judged where the zone ends. Then:
+   3. A git header is one zone, from a `diff --git` line to the first of: a `---`/`+++` pair, a git
+      diff header (`diff --git`, `diff --cc`, `diff --combined`), an `@@` line, the end. Every line
+      in it is classified the same way wherever it stands: a header line of a kind the engine knows
+      (`index`, `[dis]similarity index`, `old`/`new mode`, `new file mode`, `deleted file mode`,
+      `rename from`/`to` (`old`/`new`), `copy from`/`to`) is the header's — a copy throws
+      `NotImplementedError('agent.apply_patch.copy')` whatever it names, the others are recorded
+      (of duplicate `rename from` / `rename to` lines the last counts, as in git; it is the one
+      checked against the pair); blank and whitespace-only lines, prose, fences, a signature and
+      non-git `diff -…` lines are skipped; a line that reads as an edit (`-`, `+`, `\`, a leading
+      space with content) is judged where the zone ends. Then:
       - a pair ends it → the header keeps that pair, as on main: the next pair, checked against
         the header (a `rename from`/`to` naming other paths, `new file mode` over an existing old
         side, `deleted file mode` over an existing new side rejects as a contradiction — so
@@ -151,20 +152,21 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
      followed by prose and the `---`/`+++` pair of another file is read as that file's header and
      lost with `ok`, as on main; a git header naming no change (only `index`) and no `---` is
      skipped.
-   Rejected since slice 1 where main applied what was asked, each true per input: a `-`/`+`
-   line in a hunk's tail — a bullet, a `---` rule, a custom `-- ` signature; an unfenced patch
-   followed by a blank line and a `- bullet`, also behind an indented note (accepted cost) — reads
-   as a deletion or addition its counts did not take (rule 2); an `@@` line that is no valid hunk
-   header, prose starting `@@` included (rule 1: main could not read it as a hunk); an edit-like
-   line in a git header (rule 3: main skipped it); a git header contradicting its `---`/`+++`
-   (rule 3: main ignored the header, which says the diff does something else); any `copy` header
-   in a git header (rule 3: main made no copy, or deleted the source); a git header naming a
-   change with no `---`/`+++` pair before the next `diff --git`, `@@` line or the end (rule 3:
-   main lost the change the header names, with `ok` when another diff follows; a second `diff
-   --git` before the pair — git reads the first header as header-only too); an edit-like line in
-   a git header zone that ends at a pair (rule 3: main skipped it); a header line anywhere in the
-   zone contradicting the pair, e.g. `rename to q` after a blank line (rule 3: main ignored it). Rejected where main
-   also failed to apply what was asked (a different result, not a regression): a hunk after a
+   Rejected since slice 1 where main applied what was asked, each true per input: a `-`/`+` line in
+   a hunk's tail — a bullet, a `---` rule, a custom `-- ` signature; an unfenced patch followed by
+   a blank line and a `- bullet`, also behind an indented note (accepted cost) — reads as a
+   deletion or addition its counts did not take (rule 2); an `@@` line that is no valid hunk
+   header, prose starting `@@` included (rule 1: main could not read it as a hunk); a git header
+   contradicting the next `---`/`+++` pair (rule 3: main ignored the header, which says the diff
+   does something else); any `copy` header in a git header (rule 3: main made no copy, or deleted
+   the source); a git header naming a change with no `---`/`+++` pair before the next git diff
+   header (`diff --git`, `diff --cc`, `diff --combined`), `@@` line or the end (rule 3: main lost
+   the change the header names, with `ok` when another diff follows; a second `diff --git` before
+   the pair — git reads the first header as header-only too); an edit-like line in a git header
+   zone that ends at a pair (rule 3: main skipped it); a header line anywhere in the zone that
+   contradicts the pair — the last `rename from` / `rename to`, or a `new file mode` / `deleted
+   file mode` — e.g. `rename to q` after a blank line (rule 3: main ignored it). Rejected where
+   main also failed to apply what was asked (a different result, not a regression): a hunk after a
    blank or prose line — main dropped it.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's

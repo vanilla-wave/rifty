@@ -29,7 +29,7 @@ giving every line one role, one canonical path (landed in PR #522). Hence slices
 each, each its own PR with the differential extended by its classes.
 
 Slices:
-1. **No hunk lost or misapplied, no miscounted body drops an edit** — PR #527, under review.
+1. **No hunk lost or misapplied, no miscounted body drops an edit** — landed in PR #527.
    Narrowed by the manager after review rounds 1–3 (B1/A: a hunk read past prose or a blank line
    landed in the wrong file; B2: uncounted context is no edit; C/D: an edit behind blank or
    context lines was dropped): (1) every `@@` line is a hunk of a file whose header was read —
