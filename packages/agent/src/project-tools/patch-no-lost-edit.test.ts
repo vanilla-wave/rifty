@@ -470,3 +470,40 @@ describe('review round 3', () => {
     expect(outcome(patch)).toEqual(expected);
   });
 });
+
+// Outside review of #527, round 4 (B1): a blank line before a git header's pair keeps the header.
+describe('review round 4', () => {
+  const files4: Record<string, string> = { o: 'a\n', d: 'a\n' };
+  const outcome = (plan: typeof planUnifiedPatch | typeof main.planUnifiedPatch, patch: string) => {
+    try {
+      return { changes: plan(patch, (path) => files4[path] ?? null) };
+    } catch (error) {
+      return { error: `${(error as Error).name}: ${(error as Error).message}` };
+    }
+  };
+  it.each<[string, string, unknown]>([
+    [
+      'B1 a rename, a blank line, its pair',
+      'diff --git a/o b/r\nsimilarity index 50%\nrename from o\nrename to r\n\n--- a/o\n+++ b/r\n@@ -1 +1 @@\n-a\n+A\n',
+      {
+        changes: [
+          { path: 'r', action: 'write', content: 'A\n' },
+          { path: 'o', action: 'delete' },
+        ],
+      },
+    ],
+    [
+      'B1 a new file with content, a blank line, its pair',
+      'diff --git a/n b/n\nnew file mode 100644\nindex 0000000..1111111\n\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+n\n',
+      { changes: [{ path: 'n', action: 'write', content: 'n\n' }] },
+    ],
+    [
+      'B1 a deleted file, two blank lines, its pair',
+      'diff --git a/d b/d\ndeleted file mode 100644\n\n\n--- a/d\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\n',
+      { changes: [{ path: 'd', action: 'delete' }] },
+    ],
+  ])('%s', (_name, patch, expected) => {
+    expect(outcome(main.planUnifiedPatch, patch)).toEqual(expected);
+    expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
+  });
+});
