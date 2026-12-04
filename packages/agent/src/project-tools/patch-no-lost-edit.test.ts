@@ -514,3 +514,56 @@ describe('review round 4', () => {
     });
   });
 });
+
+// Outside review of #527, round 5 (B1'): header-only is decided by the next pair, not by what
+// ends the header's own lines.
+describe('review round 5', () => {
+  const files5: Record<string, string> = { o: 'a\n' };
+  const outcome = (plan: typeof planUnifiedPatch | typeof main.planUnifiedPatch, patch: string) => {
+    try {
+      return { changes: plan(patch, (path) => files5[path] ?? null) };
+    } catch (error) {
+      return { error: `${(error as Error).name}: ${(error as Error).message}` };
+    }
+  };
+  const rename = 'diff --git a/o b/r\nsimilarity index 50%\nrename from o\nrename to r\n';
+  const pair = '--- a/o\n+++ b/r\n@@ -1 +1 @@\n-a\n+A\n';
+  const renamed = {
+    changes: [
+      { path: 'r', action: 'write', content: 'A\n' },
+      { path: 'o', action: 'delete' },
+    ],
+  };
+  it.each<[string, string, unknown]>([
+    ['B1′ blank, prose, pair', `${rename}\nRenamed and edited:\n${pair}`, renamed],
+    ['B1′ blank, fence, pair', `${rename}\n\`\`\`\n${pair}`, renamed],
+    ['B1′ blank, whitespace-only line, pair (n6)', `${rename}\n   \n${pair}`, renamed],
+    ['B1′ a signature before the pair', `${rename}-- \n2.50.0\n\n${pair}`, renamed],
+    ['B1′ a diff -u line before the pair', `${rename}diff -u o r\n${pair}`, renamed],
+    [
+      'B1′ new file mode, blank, index, pair',
+      'diff --git a/n b/n\nnew file mode 100644\n\nindex 0000000..1111111\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+n\n',
+      { changes: [{ path: 'n', action: 'write', content: 'n\n' }] },
+    ],
+  ])('%s', (_name, patch, expected) => {
+    expect(outcome(main.planUnifiedPatch, patch)).toEqual(expected);
+    expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
+  });
+
+  it.each<[string, string, unknown]>([
+    // A second diff --git before the pair: git itself reads the first header as header-only.
+    [
+      'a second diff --git before the pair',
+      `${rename}\ndiff --git a/o b/r\n${pair}`,
+      { error: 'NotImplementedError: Not implemented: agent.apply_patch.rename' },
+    ],
+    // Between the header and its pair an edit-like line still rejects.
+    [
+      'an indented line between the header and its pair',
+      `${rename}\n    note\n${pair}`,
+      { error: 'ProjectToolError: malformed patch — "    note" is not a git header line' },
+    ],
+  ])('%s', (_name, patch, expected) => {
+    expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
+  });
+});
