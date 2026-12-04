@@ -88,12 +88,17 @@ export const fsMatrix = {
     [
       'fd table',
       '✅',
-      '`open`/`close`/`read`/`write`/`fstat`/`ftruncate`; sequential and positional IO; `read`/`readSync` move only their range on every host, `bigint` positions (ADR-0576, `fs/read-positional`)',
+      "`open`/`close`/`read`/`write`/`fstat`/`ftruncate`; sequential and positional IO; `read`/`readSync` move only their range on every host, `bigint` positions (ADR-0576, `fs/read-positional`). Writes as Node v24.16.0 on Linux: a position that is not a safe integer >= 0 (`NaN`, a bigint, a string, …) is the fd's offset (`fs/fd-position-values`); zero bytes change nothing (`fs/fd-write-zero-length`); an append fd writes at the end whatever the position, and a write at a position leaves the offset (`fs/fd-append-positional-write`)",
     ],
     [
       'fd reads after `unlink` / rename',
       '⚠️',
       'No open-file handle: a read through an fd after its file is unlinked or renamed away is `ENOENT`, after a rename-over it sees the new file (Node keeps reading the inode; ADR-0576).',
+    ],
+    [
+      '`cp` over an existing file',
+      '⚠️',
+      'Where Node unlinks it first (a file; a `promises.cp` tree; a `cpSync` tree with a `filter`; not `copyFile`, not a `cpSync` tree without a filter: in place, as Node), an fd of this process on the overwritten file is `ENOENT` for read, write, `fstat`, `ftruncate`, `futimes` (Node: the old file), never the new file (`fs/cp-replaces-file`). Declared: the destination keeps its `ino` and `birthtime` (Node: new), an fd of another process or worker realm sees the new file, a copy that fails leaves the old file (Node has unlinked it): `backlog/runtime-js/fs-cp-replaced-file-identity`.',
     ],
     [
       '`fs` on stdio descriptors 0–2',
