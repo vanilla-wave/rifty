@@ -420,6 +420,16 @@ describe('project file tool text', () => {
         `diff --git a/x.txt b/n.txt\nsimilarity index 100%\ncopy from x.txt\ncopy to n.txt\ndiff --git a/y.txt b/y.txt\n${yP}`,
         missing('copy'),
       ],
+      [
+        'a copy header after a blank line (round 6, B-C: the source must stay)',
+        'diff --git a/y.txt b/n.txt\nsimilarity index 50%\n\ncopy from y.txt\ncopy to n.txt\n--- a/y.txt\n+++ b/n.txt\n@@ -1 +1 @@\n-p\n+P\n',
+        missing('copy'),
+      ],
+      [
+        'a copy header after a prose line (round 6, B-C: the source must stay)',
+        'diff --git a/y.txt b/n.txt\nsimilarity index 50%\nCopied:\ncopy from y.txt\ncopy to n.txt\n--- a/y.txt\n+++ b/n.txt\n@@ -1 +1 @@\n-p\n+P\n',
+        missing('copy'),
+      ],
     ])('%s: rejected, nothing written', async (_name, body, text) => {
       const { run, vfs } = await project(start);
       expect(await run('apply_patch', { patch: body })).toBe(text);

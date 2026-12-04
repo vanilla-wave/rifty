@@ -573,3 +573,43 @@ describe('review round 5', () => {
     expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
   });
 });
+
+// Outside review of #527, round 6 (B-C, S-1, S-2): one zone from `diff --git` to the next pair,
+// git diff header, `@@` or the end; every header line in it is the header's.
+describe('review round 6', () => {
+  const files6: Record<string, string> = { a: 'a\n', o: 'a\n', x: 'x\n' };
+  const outcome = (patch: string) => {
+    try {
+      return { changes: planUnifiedPatch(patch, (path) => files6[path] ?? null) };
+    } catch (error) {
+      return { error: `${(error as Error).name}: ${(error as Error).message}` };
+    }
+  };
+  const copy = { error: 'NotImplementedError: Not implemented: agent.apply_patch.copy' };
+  const rename = { error: 'NotImplementedError: Not implemented: agent.apply_patch.rename' };
+  const body = '--- a/a\n+++ b/b\n@@ -1 +1 @@\n-a\n+A\n';
+  it.each<[string, string, unknown]>([
+    [
+      'B-C a blank line before copy lines',
+      `diff --git a/a b/b\nsimilarity index 50%\n\ncopy from a\ncopy to b\n${body}`,
+      copy,
+    ],
+    [
+      'B-C a prose line before copy lines',
+      `diff --git a/a b/b\nsimilarity index 50%\nCopied:\ncopy from a\ncopy to b\n${body}`,
+      copy,
+    ],
+    [
+      'S-2 rename lines after a prose line, no pair',
+      '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-x\n+X\ndiff --git a/o b/r\nsimilarity index 100%\nRenamed:\nrename from o\nrename to r\n',
+      rename,
+    ],
+    [
+      'S-1 real git show of a rename and a merge (git 2.50.1)',
+      'commit 6e4a9e20f93d6a3307b394286c04382f3bf5fc73\nAuthor: A <a@b>\nDate:   Fri Dec 4 19:05:05 2026 +0100\n\n    rename\n\ndiff --git a/o b/r\nsimilarity index 100%\nrename from o\nrename to r\n\ncommit f8a4113cd6d8ba5cf968eed0da5f318e4e252955\nMerge: 0fed3a4 4f448e2\nAuthor: A <a@b>\nDate:   Fri Dec 4 19:05:05 2026 +0100\n\n    Merge side into main\n\ndiff --cc x\nindex d735d34,62d8fe9..eb4d952\n--- a/x\n+++ b/x\n@@@ -1,1 -1,1 +1,1 @@@\n- x2\n -X\n++X2\n',
+      rename,
+    ],
+  ])('%s', (_name, patch, expected) => {
+    expect(outcome(patch)).toEqual(expected);
+  });
+});
