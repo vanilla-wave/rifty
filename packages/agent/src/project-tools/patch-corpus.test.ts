@@ -40,8 +40,8 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
     now: { changes: [{ path: 'src/x.ts', action: 'write', content: 'A\nb\nc\nd\ne\nf\nG\nh\n' }] },
   },
   'prose line between hunks': {
-    why: 'main dropped the hunk after the prose line',
-    now: { changes: [{ path: 'src/x.ts', action: 'write', content: 'A\nb\nc\nd\ne\nf\nG\nh\n' }] },
+    why: 'main dropped the hunk after the prose line: only blank lines may separate hunks of one file',
+    now: { error: 'patch-malformed' },
   },
   'invalid @@ line after a valid hunk': {
     why: 'main dropped the hunk under the invalid header',
@@ -52,23 +52,15 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
     now: { error: 'patch-malformed' },
   },
   'markdown bullet after the patch': {
-    why: '`- done` reads as a deletion the counts did not take; main skipped it unread',
+    why: '`- done` right after the hunk reads as a deletion its counts did not take; main skipped it',
     now: { error: 'patch-malformed' },
   },
   'horizontal rule after the patch': {
-    why: '`---` reads as a deletion of `--` the counts did not take; main skipped it unread',
-    now: { error: 'patch-malformed' },
-  },
-  'indented note after the patch': {
-    why: '`  note` reads as a context line the counts did not take; main skipped it unread',
+    why: '`---` right after the hunk reads as a deletion of `--` its counts did not take; main skipped it',
     now: { error: 'patch-malformed' },
   },
   'edit-like line in a git header': {
     why: 'main skipped `+LOST` in the git header',
-    now: { error: 'patch-malformed' },
-  },
-  'unknown git header': {
-    why: 'main skipped a git header it does not know — it may change what the diff does',
     now: { error: 'patch-malformed' },
   },
   'deleted-file header over a modification': {

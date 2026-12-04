@@ -5,8 +5,9 @@ exact bytes), the result of main's engine (`packages/agent/src/fixtures/main-app
 `planUnifiedPatch`), the expected result, and `git apply` 2.50 (no flags) in a scratch repo.
 F = open findings of round 4; L = known limitations (ADR-0582 §3), identical on main. A guard is a
 case where main is right and a hardening must keep it.
-Slice 1 (no edit lost, 2026-12-04) closed L1–L8, L18–L21 and F5 and keeps the F2a, F2c, F3a–c
-guards (`patch-no-lost-edit.test.ts`); the "main" lines below stay main's results.
+Slice 1 (PR #527, no hunk lost or misapplied, no miscounted edit dropped) decides L1–L8,
+L18–L21 and F5 (L2 rejected: prose between hunks) and keeps the F2a, F2c, F3a–c guards
+(`patch-no-lost-edit.test.ts`); the "main" lines below stay main's results.
 
 ### F1a — Out-of-order hunk after a hunk that adds a line
 

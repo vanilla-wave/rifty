@@ -12,17 +12,18 @@ import {
 // generated patches — valid ones plus the distortions the review rounds used — from many seeds.
 // Both agree on accept/reject, on the planned changes and on the text the agent tool shows, except
 // inputs in the classes below, each asserting this engine's exact result:
-// - no lost edit: `scan` (a reader written apart from the engine, to the same zone rules — it
-//   proves the engine keeps those rules; that they keep main's results is this generator's
-//   inputs agreeing with main) finds the first line, in patch order, that may be an edit but
-//   belongs to no hunk, or a git header the engine does not implement; the result is that line's rejection, unless the patch before it already fails;
-// - hunk after prose: main dropped a hunk that prose separates from the previous hunk of its file;
-//   the result is this engine's for the patch with that prose moved after the file's hunks;
+// - no hunk lost or misapplied, no miscounted edit dropped: `scan` (the four rules, read apart from
+//   the engine — it proves the engine keeps them; that they keep main's results elsewhere is these
+//   inputs agreeing with main) finds the first line, in patch order, that rejects; the result is
+//   its rejection, unless the patch cut before it already fails;
+// - hunk after blank lines: main dropped it; the result is this engine's for the patch without
+//   those blank lines (itself held to main);
 // - the four gates (copy, repeated path, rename onto an existing file, path spelling), by their
 //   priority, for inputs in neither of the above.
-// An input in several classes follows patch order: the first line that decides it. A difference no
-// class claims fails. Output paths are compared after canonicalising: that a change keeps the
-// diff's own spelling is `apply.test.ts`'s, on a real VFS.
+// A difference no class claims fails. Output paths are compared after canonicalising: that a
+// change keeps the diff's own spelling is `apply.test.ts`'s, on a real VFS. The property below is
+// independent of zones: every `@@` line of an accepted patch is a hunk that took exactly its counts,
+// and no `-`/`+` line stands right after a hunk's body.
 const SEEDS = Array.from({ length: 40 }, (_, k) => k + 1);
 const COUNT = 1000;
 
@@ -60,12 +61,16 @@ const PROSE = [
   'diff applies cleanly.',
   'copy from the helper below into it:',
   'copy to clipboard and also:',
+  '## Notes',
+  '- a bullet',
+  'Now y.txt:',
   'diff -u is what I used',
   'diff -u old new',
   'diff -r 111 -r 222 f.ts',
   'diff --stat shows:',
 ];
-const EDIT_LIKE = ['- note', '---', '  indented', '+ plus', '-- ', '\\ trailing'];
+// Right after a hunk: `-`/`+` lines are edits its counts did not take; the others are not.
+const EDIT_LIKE = ['- note', '---', '+ plus', '-- ', ' c', '  indented', '\\ trailing', '  '];
 const IN_HEADER = [
   '- note',
   '+LOST',
@@ -76,6 +81,8 @@ const IN_HEADER = [
   'diff for the fix:',
   'copy to clipboard and also:',
   '@@ -1 +1 @@',
+  '# note',
+  'That renames it.',
 ];
 
 interface Section {
@@ -86,6 +93,8 @@ interface Section {
   hunks: string[][];
   /** A git header with no `---`/`+++` (pure rename, empty file, mode, copy). */
   headerOnly?: boolean;
+  /** Its file header dropped or mangled, prose before it (the next file of a model's answer). */
+  mangled?: 'dropped' | 'no-space' | 'fence';
 }
 
 function generate(rand: ReturnType<typeof random>): Input {
@@ -177,6 +186,7 @@ function generate(rand: ReturnType<typeof random>): Input {
     'signature',
     'header-only',
     'contradiction',
+    'mangled-header',
   ] as const);
   if (kind === 'stale-numbers' || kind === 'garbage-numbers') {
     const shift = rand.pick([-3, -1, 2, 7, 40]);
@@ -271,7 +281,31 @@ function generate(rand: ReturnType<typeof random>): Input {
         'rename to q.ts',
         `rename from a/${first.name}`,
       ]),
+      // A prose line ends the header: what it named is judged there.
+      ...(rand.chance(0.4) ? [rand.pick(['# note', 'That is all.'])] : []),
     ];
+  } else if (kind === 'mangled-header') {
+    // The next file's hunk with a dropped or mangled header: never into the previous file.
+    if (sections.length === 1) {
+      const top = (files['g.ts'] ?? '').split('\n')[0] ?? '';
+      sections.push({
+        name: 'g.ts',
+        old: 'a/g.ts',
+        new: 'b/g.ts',
+        head: [],
+        hunks: [
+          rand.pick([
+            ['@@ -1 +1 @@', `-${top}`, '+G'],
+            ['@@ -1,0 +1,1 @@', '+import z'],
+          ]),
+        ],
+      });
+    }
+    const next = sections[1];
+    if (next) {
+      next.mangled = rand.pick(['dropped', 'no-space', 'fence'] as const);
+      next.head = [rand.pick(['Now g.ts:', '', 'And then:', '```']), ...next.head];
+    }
   }
   // Copy-looking prose before a single-path diff (preamble, between files): main read it as prose.
   if (rand.chance(0.1)) {
@@ -305,14 +339,20 @@ function generate(rand: ReturnType<typeof random>): Input {
   }
   // Text, then prose inserted into zones.
   const lines: string[] = [];
-  const slots: { at: number; zone: 'header' | 'after-hunk' | 'between-hunks' }[] = [];
-  for (const section of sections) {
+  const slots: {
+    at: number;
+    zone: 'header' | 'after-hunk' | 'between-hunks' | 'between-files';
+  }[] = [];
+  for (const [index, section] of sections.entries()) {
+    if (index > 0) slots.push({ at: lines.length, zone: 'between-files' });
     for (const line of section.head) {
       lines.push(line);
       slots.push({ at: lines.length, zone: 'header' });
     }
     if (section.headerOnly) continue;
-    lines.push(`--- ${section.old}`, `+++ ${section.new}`);
+    if (section.mangled === 'no-space') lines.push(`---${section.old}`, `+++ ${section.new}`);
+    else if (section.mangled === 'fence') lines.push('```', `In ${section.name}:`, '```diff');
+    else if (section.mangled !== 'dropped') lines.push(`--- ${section.old}`, `+++ ${section.new}`);
     for (const [k, hunk] of section.hunks.entries()) {
       lines.push(...hunk);
       slots.push({
@@ -330,6 +370,7 @@ function generate(rand: ReturnType<typeof random>): Input {
   };
   if (kind === 'prose-after-hunk') insert(['after-hunk', 'between-hunks'], rand.pick(PROSE));
   if (rand.chance(0.05)) insert(['after-hunk', 'between-hunks'], rand.pick(PROSE));
+  if (rand.chance(0.1)) insert(['between-files'], rand.pick([...PROSE, ...EDIT_LIKE]));
   if (kind === 'edit-like-after-hunk')
     insert(['after-hunk', 'between-hunks'], rand.pick(EDIT_LIKE));
   if (kind === 'line-in-header-zone') insert(['header'], rand.pick(IN_HEADER));
@@ -371,6 +412,9 @@ function generate(rand: ReturnType<typeof random>): Input {
         ],
         ['-- '],
         ['-- ', 'Sent from my phone'],
+        ['-- ', '1 more thing'],
+        ['', '  '],
+        [' c', '', '- after a blank'],
       ]),
     );
   // A fenced patch: the closing fence after the last hunk.
@@ -428,7 +472,14 @@ function pairs(patch: string): { old: string | null; new: string | null; copy: b
   // Paths named by copy lines main skipped; dropped at each `diff --git` line and file header.
   let from = new Set<string>();
   let to = new Set<string>();
+  // Hunk bodies are skipped as main reads them: a `---`/`+++` pair inside one is body.
+  let skipTo = 0;
   for (const [k, line] of lines.entries()) {
+    if (k < skipTo) continue;
+    if (HUNK.test(line)) {
+      skipTo = hunkEnd(lines, k) ?? k + 1;
+      continue;
+    }
     if (line.startsWith('diff --git ')) {
       from = new Set();
       to = new Set();
@@ -518,32 +569,28 @@ const notImplemented = (feature: string) =>
   `NotImplementedError: Not implemented: agent.apply_patch.${feature}`;
 const malformedText = (message: string) => `Error: apply_patch: malformed patch — ${message}`;
 
-/** The no-lost-edit classes and why main's result was wrong for each. */
+/** The classes of this slice and why main's result was wrong for each input in one. */
 const REASONS = {
-  'edit-like-after-hunk':
-    'a line right after a hunk (blank lines between) reads as hunk body its counts did not take (`-`, `+`, space, `\\`); main skipped it unread',
-  'invalid-hunk-header': 'main dropped every hunk after an invalid `@@` line',
+  'miscounted-edit':
+    'a `-`/`+` line right after a hunk body (only uncounted context or markers before it) is an edit its counts did not take; main skipped it',
+  'invalid-hunk-header': 'an `@@` line main could not read as a hunk header: main skipped it',
   'orphan-hunk':
-    'a hunk with no file header before it (in the preamble, or after a diff line): main skipped it',
-  'header-line':
-    'a line in a git header that is no header the engine implements: main skipped it, edit-like or not',
+    'a hunk with no file header right before it (prose, a diff line or a mangled header between): main skipped it, or read the next file into nothing',
+  'header-line': 'an edit-like line inside a git header: main skipped it',
   'copy-header': 'a copy header in a git header: main made no copy (or deleted the source)',
   'header-contradiction':
     'a git header contradicting its ---/+++ pair (rename, new or deleted file): main ignored the header',
   'header-only':
-    'a git header with no ---/+++ (pure rename, empty file, mode change): main lost it with ok beside another diff',
-  'hunk-after-prose': 'main dropped the hunks after a blank or prose line between hunks of a file',
+    'a git header that ends with no ---/+++ (pure rename, empty file, mode change): main lost it',
+  'hunk-after-blank': 'main dropped the hunks after a blank line between hunks of a file',
 } as const;
 type Violation = keyof typeof REASONS;
 
 interface Scan {
   /** The first line that rejects the patch, where to cut it, and the tool text. */
   readonly violation?: { name: Violation; cut: number; text: string };
-  /** Prose lines between two hunks of one file, and the line each file's hunks end before. */
-  readonly gaps: { lines: number[]; end: number }[];
-  /** Lines in the preamble or after a format-patch signature (`-- ` then git's version). */
-  readonly free: Set<number>;
-  readonly fileHeaders: Set<number>;
+  /** Blank lines between two hunks of one file. */
+  readonly gaps: number[];
 }
 
 /** End of the hunk body at `at` as main reads it, or undefined where main's reading fails. */
@@ -577,27 +624,22 @@ interface GitZone {
 }
 interface HunkZone {
   kind: 'hunks';
-  /** Still in the lines right after a hunk (blank lines keep it). */
-  adjacent: boolean;
   header: string;
-  pending: number[];
-  gap: { lines: number[]; end: number };
+  /** In the uncounted lines right after a body, before any blank line. */
+  run: boolean;
+  /** Only blank lines since the body. */
+  clean: boolean;
+  blanks: number[];
 }
 
+/** The four rules over one patch, read line by line. */
 function scan(patch: string): Scan {
   const lines = patch.split('\n');
-  const gaps: { lines: number[]; end: number }[] = [];
-  const free = new Set<number>();
-  const fileHeaders = new Set<number>();
-  const result = (violation?: Scan['violation']): Scan => ({ violation, gaps, free, fileHeaders });
+  const gaps: number[] = [];
+  const result = (violation?: Scan['violation']): Scan => ({ violation, gaps });
   if (lines.some((line) => /^(?:GIT binary patch|Binary files .+ differ)\r?$/.test(line)))
     return result();
   let zone: { kind: 'free' } | GitZone | HunkZone = { kind: 'free' };
-  const endHunks = (at: number) => {
-    if (zone.kind !== 'hunks') return;
-    zone.gap.end = at;
-    if (zone.gap.lines.length) gaps.push(zone.gap);
-  };
   // A git header that ends without ---/+++.
   const headerOnly = (): Scan['violation'] => {
     if (zone.kind !== 'git') return undefined;
@@ -613,6 +655,7 @@ function scan(patch: string): Scan {
   for (let k = 0; k < lines.length; ) {
     const line = lines[k] ?? '';
     const bare = line.replace(/\r$/, '');
+    const cut = zone.kind === 'git' ? zone.at : k;
     if (line.startsWith('--- ')) {
       const next = lines[k + 1] ?? '';
       if (!next.startsWith('+++ ')) return result();
@@ -635,23 +678,13 @@ function scan(patch: string): Scan {
           });
       }
       if (!HUNK.test(lines[k + 2] ?? '')) return result();
-      endHunks(k);
-      fileHeaders.add(k).add(k + 1);
-      zone = {
-        kind: 'hunks',
-        adjacent: false,
-        header: '',
-        pending: [],
-        gap: { lines: [], end: lines.length },
-      };
+      zone = { kind: 'hunks', header: '', run: false, clean: true, blanks: [] };
       k += 2;
       continue;
     }
     if (/^diff -\S/.test(line)) {
       const violation = headerOnly();
       if (violation) return result(violation);
-      endHunks(k);
-      if (!line.startsWith('diff --git ')) free.add(k);
       zone = line.startsWith('diff --git ')
         ? { kind: 'git', at: k, renames: [] }
         : { kind: 'free' };
@@ -659,98 +692,82 @@ function scan(patch: string): Scan {
       continue;
     }
     if (line.startsWith('@@')) {
-      if (zone.kind === 'hunks' && HUNK.test(line)) {
-        zone.gap.lines.push(...zone.pending);
-        zone.pending = [];
-        const end = hunkEnd(lines, k);
-        // Main's reading fails here (once it reads this hunk), and so does the engine's.
-        if (end === undefined) {
-          endHunks(lines.length);
-          return result();
-        }
-        zone.header = line;
-        zone.adjacent = true;
-        k = end;
-        continue;
-      }
-      if (zone.kind === 'hunks')
+      if (!HUNK.test(line))
         return result({
           name: 'invalid-hunk-header',
-          cut: k,
+          cut,
           text: malformedText(`invalid hunk header "${line}"`),
         });
-      return result({
-        name: 'orphan-hunk',
-        cut: zone.kind === 'git' ? zone.at : k,
-        text: malformedText(`hunk "${line}" has no file header (--- / +++) before it`),
-      });
+      if (zone.kind !== 'hunks' || !zone.clean)
+        return result({
+          name: 'orphan-hunk',
+          cut,
+          text: malformedText(
+            `hunk "${line}" has no file header (--- / +++) right before it; only blank lines may separate the hunks of one file`,
+          ),
+        });
+      gaps.push(...zone.blanks);
+      const end = hunkEnd(lines, k);
+      // Main's reading fails here (once it reads this hunk), and so does the engine's.
+      if (end === undefined) return result();
+      zone = { kind: 'hunks', header: line, run: true, clean: true, blanks: [] };
+      k = end;
+      continue;
     }
+    const version = (lines[k + 1] ?? '').replace(/\r$/, '');
+    const signature = /^--( )?$/.test(bare) && /^\d+\.\d+(\.[\w-]+)*( \([^)]*\))?$/.test(version);
     if (zone.kind === 'git') {
       const rename = /^rename (from|old|to|new) (.*)$/.exec(bare);
+      if (/^[-+ \\]/.test(line) && !signature)
+        return result({
+          name: 'header-line',
+          cut: zone.at,
+          text: malformedText(`"${line}" is not a git header line`),
+        });
       if (/^copy (from|to) /.test(line))
         return result({ name: 'copy-header', cut: zone.at, text: notImplemented('copy') });
-      if (rename) {
+      if (rename && !signature) {
         const from = rename[1] === 'from' || rename[1] === 'old';
         zone.renames.push({ from, path: canonicalPatchPath(unquote(rename[2] ?? '')), line });
       } else if (line.startsWith('new file mode ')) zone.created = line;
       else if (line.startsWith('deleted file mode ')) zone.deleted = line;
       else if (/^(old|new) mode /.test(line)) zone.mode = true;
       else if (
-        !/^(index|similarity index|dissimilarity index) /.test(line) &&
-        !/^(```.*)?$/.test(bare)
-      )
-        return result({
-          name: 'header-line',
-          cut: zone.at,
-          text: malformedText(`"${line}" is not a git header line`),
-        });
-      k += 1;
-      continue;
-    }
-    if (zone.kind === 'hunks' && zone.adjacent) {
-      const version = (lines[k + 1] ?? '').replace(/\r$/, '');
-      if (/^-- ?$/.test(bare) && /^\d+\.\d+(\.[\w-]+)*( \([^)]*\))?$/.test(version)) {
-        endHunks(k);
+        signature ||
+        !(/^(index|similarity index|dissimilarity index) /.test(line) || /^(```.*)?$/.test(bare))
+      ) {
+        const violation = headerOnly();
+        if (violation) return result(violation);
         zone = { kind: 'free' };
-        free.add(k).add(k + 1);
-        k += 2;
-        continue;
       }
-      if (/^[-+ \\]/.test(line))
+    } else if (zone.kind === 'hunks') {
+      if (zone.run && /^[-+]/.test(line) && !signature)
         return result({
-          name: 'edit-like-after-hunk',
+          name: 'miscounted-edit',
           cut: k,
           text: malformedText(
-            `unexpected line "${line}" after hunk ${zone.header} (outside its declared counts)`,
+            `line "${line}" right after hunk ${zone.header} is outside its declared counts: fix the counts if it belongs to the hunk, or remove it`,
           ),
         });
-      if (bare !== '') zone.adjacent = false;
-      zone.pending.push(k);
-    } else if (zone.kind === 'hunks') {
-      // After a hunk and a line that ends its run: prose again, as the preamble.
-      free.add(k);
-      zone.pending.push(k);
-    } else free.add(k);
-    k += 1;
+      if (bare === '') {
+        zone.run = false;
+        zone.blanks.push(k);
+      } else if (zone.run && /^[ \\]/.test(line)) zone.clean = false;
+      else zone = { kind: 'free' };
+    }
+    k += signature ? 2 : 1;
+    if (signature) zone = { kind: 'free' };
   }
-  endHunks(lines.length);
   return result(headerOnly());
 }
 
-/**
- * The patch with each file's between-hunk prose moved to where its hunks end (dropped at the end
- * of the patch): main then reads every hunk, and copy lines still precede the same file header.
- */
-function closeGaps(patch: string, gaps: Scan['gaps']): string {
-  const lines = patch.split('\n');
-  const moved = new Map(gaps.map((gap) => [gap.end, gap.lines.map((k) => lines[k] ?? '')]));
-  const out: string[] = [];
-  const skip = new Set(gaps.flatMap((gap) => gap.lines));
-  for (const [k, line] of lines.entries()) {
-    out.push(...(moved.get(k) ?? []));
-    if (!skip.has(k)) out.push(line);
-  }
-  return out.join('\n');
+/** The patch without the blank lines between hunks of one file: main then reads every hunk. */
+function closeGaps(patch: string, gaps: readonly number[]): string {
+  const skip = new Set(gaps);
+  return patch
+    .split('\n')
+    .filter((_, k) => !skip.has(k))
+    .join('\n');
 }
 
 /** The engine's parse rejection of `patch`, or undefined (accepted, or no file diffs at all). */
@@ -879,8 +896,8 @@ function check(input: Input, label: string): void {
     const closed = { ...input, patch: closeGaps(input.patch, gaps) };
     derived(closed, `${label} gaps closed`);
     if (JSON.stringify(head) !== JSON.stringify(run(planUnifiedPatch, closed)))
-      failures.push(sample(label, input, head, ' hunk-after-prose'));
-    else if (differs) claim('hunk-after-prose');
+      failures.push(sample(label, input, head, ' hunk-after-blank'));
+    else if (differs) claim('hunk-after-blank');
     return;
   }
   const classes = CLASSES.filter((entry) => entry.member(input));
@@ -914,18 +931,45 @@ describe('patch engine against main (differential)', () => {
     console.log('differential claims per class:', Object.fromEntries(claims));
   });
 
-  // No exception carved for any line: a format-patch signature (`-- ` then git's version line)
-  // starts prose again, like the preamble — a bare `-- ` is an edit-like line and rejects.
-  it('every + or - line outside the preamble of an accepted patch is a file header or hunk body', () => {
+  // Independent of zones: every `@@` line of an accepted patch is a hunk header whose body took
+  // exactly its counts, and no `-`/`+` line stands right after that body (uncounted context and
+  // markers between allowed; a file header or a format-patch signature is not such a line).
+  it('every @@ line is a hunk that took its counts; no edit right after a hunk body', () => {
     let accepted = 0;
     for (const input of inputs) {
       if ('text' in run(planUnifiedPatch, input)) continue;
       accepted += 1;
       const roles = patchLineRoles(input.patch);
-      const { free, fileHeaders } = scan(input.patch);
-      for (const [k, line] of input.patch.split('\n').entries()) {
-        if (free.has(k) || !/^[+-]/.test(line)) continue;
-        expect([k, line, roles[k]]).toEqual([k, line, fileHeaders.has(k) ? 'file-header' : 'body']);
+      const lines = input.patch.split('\n');
+      for (const [k, line] of lines.entries()) {
+        if (!line.startsWith('@@')) continue;
+        expect([k, line, roles[k]]).toEqual([k, line, 'hunk-header']);
+        const match = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+        let old = 0;
+        let fresh = 0;
+        let j = k + 1;
+        for (; roles[j] === 'body' || roles[j] === 'marker'; j++) {
+          const lead = (lines[j] ?? '')[0];
+          if (roles[j] === 'marker') continue;
+          if (lead === '-') old += 1;
+          else if (lead === '+') fresh += 1;
+          else {
+            old += 1;
+            fresh += 1;
+          }
+        }
+        expect([line, old, fresh]).toEqual([
+          line,
+          Number(match?.[1] ?? 1),
+          Number(match?.[2] ?? 1),
+        ]);
+        for (; j < lines.length && /^[-+ \\]/.test(lines[j] ?? ''); j++) {
+          const at = lines[j] ?? '';
+          const header = at.startsWith('--- ') && (lines[j + 1] ?? '').startsWith('+++ ');
+          const signature = /^--( )?\r?$/.test(at) && /^\d+\.\d+/.test(lines[j + 1] ?? '');
+          if (header || signature) break;
+          expect([line, at]).toEqual([line, expect.stringMatching(/^[ \\]/)]);
+        }
       }
     }
     expect(accepted).toBeGreaterThan(COUNT);

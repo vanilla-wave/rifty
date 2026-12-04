@@ -257,22 +257,23 @@ const outcome = await applyPatch(project, diff);
   a header contradicting `---`/`+++`, a copy naming a rename-shaped diff, then a
   repeated path (while parsing, per file header, after any line rejected before
   it), then a rename onto an existing file (while planning).
-- The patch engine rejects rather than skip a line that may be an edit
-  (ADR-0582 §3). Rejected
-  (`patch-malformed`), nothing written: a line right after a hunk (blank lines
-  between allowed) starting `-`, `+`, space or `\` — a miscount, a bullet, a
-  `---` rule, a bare `-- `; a `@@` line that is no valid hunk header or has no
-  `---`/`+++` before it; a line in a git header (`diff --git` to `---`) that is
-  no header the engine implements, or one contradicting its `---`/`+++`. A pure
-  rename, empty file or mode change (a git header with no `---`/`+++`) and any
-  `copy` header throw `NotImplementedError`. A hunk after a blank or prose line
-  between hunks applies. Skipped as prose: text before the patch, after a line
-  that ends a hunk's run (a fence, a commit header, a sentence) — edit-like or
-  not — after a `git format-patch` signature (`-- ` + git's version line), and
-  after a non-git `diff -…` line.
+- The patch engine loses or misapplies no hunk and drops no miscounted edit
+  (ADR-0582 §3); rejected (`patch-malformed`), nothing written: an `@@` line
+  that is no valid hunk header, or has no `---`/`+++` before it, or has anything
+  but blank lines between it and the previous hunk of its file; a `-`/`+` line
+  (a bare `-- ` included) right after a hunk body, uncounted context and markers
+  aside — uncounted context alone keeps main's result; an edit-like line in a
+  git header (`diff --git` to `---`), or a header contradicting its `---`/`+++`.
+  A git header ended with no `---`/`+++` — pure rename, empty file, mode change —
+  and any `copy` header throw `NotImplementedError`. A hunk after blank lines
+  continues its file. Everything else is prose, as on main: text before the
+  patch, after a line that ends a hunk's run (a blank line, a fence, a commit
+  header, a sentence), after a `git format-patch` signature (`-- ` + git's
+  version line), after a non-git `diff -…` line.
 - Known limitations of the patch engine (main's; each an edit misplaced or not
   done, with `ok: true`; ADR-0582 §3, follow-up
-  `distribution/agent-apply-patch-grammar-hardening`): an executable new file
+  `distribution/agent-apply-patch-grammar-hardening`): an edit after a line that
+  ended a hunk's run, with no `@@` before it, is prose; an executable new file
   loses its bit and a mode change beside hunks is dropped; git header lines
   with no `diff --git` line before them are prose (a rename there is lost); copy lines outside a
   git header separated from their diff by another file diff are not seen, so the
@@ -282,7 +283,8 @@ const outcome = await applyPatch(project, diff);
   newline, old-side markers are not checked; CRLF patches on LF files add `\r`
   lines, and on a CRLF file a patch without its final line ending leaves the last
   added line with `\n`. The `apply_patch` description's "All hunks are checked
-  before writes" holds: every hunk is matched before the first write.
+  before writes" holds: every `@@` line is a hunk matched before the first write,
+  or the patch rejects.
 - `glob`: Node's `path.matchesGlob` dialect (`**`, `*`, `?`, `{a,b}`, `[abc]`,
   extglob), except that dot names match; case-sensitive. Glob syntax is never
   literal: match `app/[slug]/page.tsx` as `app/[[]slug[]]/page.tsx`, a lone `{`

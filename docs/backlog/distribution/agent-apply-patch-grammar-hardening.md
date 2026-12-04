@@ -1,7 +1,7 @@
 ---
 area: distribution
 status: ready
-title: apply_patch never loses an edit — harden how the patch engine reads a diff
+title: apply_patch never loses or misapplies an edit — harden how the patch engine reads a diff
 created: 2026-12-03
 why: PR #522 rounds 1–4 established that main's engine drops or misplaces edits with `ok: true` (ADR-0582 §3 known limitations); the fix did not converge inside the export PR and was split out
 user_story: As an agent (or a host on `@riftydev/agent/project-tools`), I want a patch either applied whole as written or rejected with nothing written, but today a miscounted header, an out-of-order hunk or a newline marker silently misplaces or changes part of the edit
@@ -29,8 +29,19 @@ giving every line one role, one canonical path (landed in PR #522). Hence slices
 each, each its own PR with the differential extended by its classes.
 
 Slices:
-1. **No edit lost with `ok`** — done (this item's first PR): L1–L8, L18–L21, F3a–c and F2a/F2c
-   guards, F5 rejected; the `--no-prefix` copy under a directory `a/`/`b/` closed. ADR-0582 §3.
+1. **No hunk lost or misapplied, no miscounted body drops an edit** — PR #527, under review.
+   Narrowed by the manager after review round 1 (B1: a hunk read past prose landed in the wrong
+   file; B2: uncounted context is no edit): (1) every `@@` line is a hunk of a file whose header
+   was read — only blank lines between hunks of one file — or the patch rejects; (2) a body is
+   exactly its counts, and uncounted lines right after it reject only when one is an edit
+   (`-`/`+`, bare `-- `); (3) a git header admits what the engine implements, ends at the first
+   other line, and a header ended without `---`/`+++` throws its feature; (4) everything else is
+   prose, as on main. L1, L3–L8, L18–L21, F5 rejected or applied whole; L2 rejected (prose between
+   hunks); F2a, F2c, F3a–c guards kept; the `--no-prefix` copy under `a/`/`b/` closed. ADR-0582 §3.
+8. **Edits after prose** — an edit-like line after a line that ended a hunk's run, with no `@@`
+   before it (review round 1, S1: `...` then `-h`/`+H`): prose today, lost with `ok` as on main;
+   telling it from `git log -p` messages, mail series and notes after a fence needs its own
+   evidence.
 2. **Hunk order** — F1a–F1e, L17-adjacent clamp (F1d): check order in the original file's
    coordinates, F1e as guard.
 3. **Pure insertion placement** — L17.
@@ -47,20 +58,23 @@ challenge: 2026-12-04 — clear (existing-baseline repair: no premise critic, RE
 
 ## User scenario
 
-A host on `@riftydev/agent/project-tools` (or the `apply_patch` agent tool) gets a model's patch
-with two hunks separated by a blank line, then a markdown bullet `- done` after the last hunk:
-`applyPatch(project, patch)` today returns `ok: true` with the second hunk dropped and the bullet
-skipped unread. After slice 1 it applies both hunks if the bullet is gone, and with the bullet it
-throws `ProjectToolError('patch-malformed')` naming the line, with nothing written.
+A host on `@riftydev/agent/project-tools` (or the `apply_patch` agent tool) gets a model's answer
+with a diff of `x.txt`, then `Now y.txt:`, then the next diff with its header mangled
+(`---a/y.txt`): `applyPatch(project, patch)` on main returns `ok: true` with y's hunk dropped.
+After slice 1 it throws `ProjectToolError('patch-malformed')` naming that hunk, nothing written —
+it never writes y's hunk into `x.txt`. A hunk whose counts are one context line short still
+applies as on main.
 
 ## Acceptance
 
 1. Slice 1: every reference case L1–L8, L18–L21, F5 rejected before any write or applied whole;
-   F2a, F2c, F3a–c and a format-patch series byte-identical to main — `patch-no-lost-edit.test.ts`,
+   review round 1's B1, B2, S2, N2, N3 rows and real `git format-patch` of a rename, a mode change
+   and an empty file as decided; F2a, F2c, F3a–c and a format-patch series byte-identical to main — `patch-no-lost-edit.test.ts`,
    through the agent tool on a Memory VFS in `tools.test.ts` → ADR-0582
 2. Slice 1: the differential (seeds 1–40 × 1000) — no difference from main outside a class; each
-   class asserts its exact result; the property "every `+`/`-` line outside the preamble of an
-   accepted patch is a file header or hunk body" holds → ADR-0582
+   class asserts its exact result; the property "every `@@` line of an accepted patch is a hunk
+   that took exactly its counts, and no `-`/`+` line stands right after a hunk body" holds →
+   ADR-0582
 3. Each later slice: its L/F cases decided (fixed, or rejected with a named reason), its classes
    added to the differential, the known-limitations list in ADR-0582 §3 and the README shrinking
    by exactly what it closes → ADR-0582
@@ -85,10 +99,10 @@ throws `ProjectToolError('patch-malformed')` naming the line, with nothing writt
 
 ## Decisions
 
-- Slice 1: a hunk after a blank or prose line between hunks of one file applies (reference L1/L2 expected), not rejected.
-- Slice 1: only the lines right after a hunk (blank ones included) can be body its counts did not take; the first other line ends that run and text after it is prose, edit-like or not (`git log -p`, mail series, notes after a fence — independent review of slice 1).
-- Slice 1: a `git format-patch` signature is `-- ` (or `--`) right after a hunk, followed by a git version line; prose follows; a bare `-- ` rejects (F5); a custom signature rejects. The property's prose zones include it.
-- Slice 1: only `diff --git` opens a git header (allow-list); another `diff -…` line ends the file's hunks and is prose (hg `diff -r`, GNU `diff -u`); prose merely starting with `diff ` is prose (F3a/F3c).
-- Slice 1: a `@@` line that is no valid hunk header, or has no file header, rejects wherever it is.
-- Slice 1: a header-only diff throws `NotImplementedError` (not "no file diffs found") whether alone or beside another diff.
-- Slice 1: any `copy` header inside a file diff header throws, whatever it names; outside a header the gate also compares the path as written (closes `--no-prefix` under `a/`).
+- Slice 1 claim (manager, after review round 1): no hunk lost or misapplied, no miscounted body drops an edit — rules 1–4 above; the strong "no edit lost" is not kept (slice 8).
+- Slice 1: only blank lines may separate hunks of one file; a prose line or a mangled header between makes the next `@@` an orphan (B1), replacing "a hunk after prose continues the file".
+- Slice 1: uncounted lines right after a body reject only when one is `-`/`+` (B2); a blank line ends that run.
+- Slice 1: a `git format-patch` signature is `-- ` or `--` followed by a git version line; a bare `-- ` right after a body rejects (F5); a custom signature there rejects.
+- Slice 1: a git header ends at its first non-header line; an edit-like line there rejects, any other line ends it and a header ended without `---`/`+++` throws its feature (S2).
+- Slice 1: only `diff --git` opens a git header; another `diff -…` line ends the file's hunks and is prose.
+- Slice 1: any `copy` header inside a git header throws; outside, the gate also compares the path as written (`--no-prefix` under `a/`).

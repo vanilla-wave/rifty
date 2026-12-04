@@ -332,7 +332,7 @@ describe('project file tool text', () => {
 
   // No edit lost with ok (ADR-0582 §3): each class through the agent tool on a Memory VFS — the
   // whole patch applied, or the tool text names the rejection and nothing is written.
-  describe('apply_patch never loses an edit', () => {
+  describe('apply_patch loses or misapplies no hunk, drops no miscounted edit', () => {
     const start = { '/work/x.txt': 'a\nb\nc\nd\ne\nf\n', '/work/y.txt': 'p\n' };
     const two = (between: string) =>
       `--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n${between}@@ -5,2 +5,2 @@\n-e\n+E\n f\n`;
@@ -341,13 +341,14 @@ describe('project file tool text', () => {
       `{"name":"Error","message":${JSON.stringify(`apply_patch: malformed patch — ${message}`)}}`;
     const missing = (feature: string) =>
       `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}"}`;
+    const orphan = (hunk: string) =>
+      error(
+        `hunk "${hunk}" has no file header (--- / +++) right before it; only blank lines may separate the hunks of one file`,
+      );
 
-    it.each([
-      ['blank line between hunks', two('\n')],
-      ['prose line between hunks', two('and then\n')],
-    ])('hunk after prose — %s: both hunks applied', async (_name, body) => {
+    it('a blank line between hunks: both applied', async () => {
       const { run, vfs } = await project(start);
-      expect(await run('apply_patch', { patch: body })).toBe(
+      expect(await run('apply_patch', { patch: two('\n') })).toBe(
         'patched x.txt\ndiagnostics: unavailable',
       );
       expect(await vfs.readFileText('/work/x.txt')).toBe('A\nb\nc\nd\nE\nf\n');
@@ -355,19 +356,27 @@ describe('project file tool text', () => {
 
     it.each([
       [
-        'edit-like line after a hunk (counts smaller than the body)',
+        'an edit right after a hunk (counts smaller than the body)',
         `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n`,
-        error('unexpected line "-c" after hunk @@ -2,1 +2,1 @@ (outside its declared counts)'),
+        error(
+          'line "-c" right after hunk @@ -2,1 +2,1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
       ],
       [
         'invalid hunk header',
         `${yP}${two('@@ invalid @@\n')}`,
         error('invalid hunk header "@@ invalid @@"'),
       ],
+      ['a prose line between hunks', `${yP}${two('and then\n')}`, orphan('@@ -5,2 +5,2 @@')],
       [
         'hunk with no file header (after a diff line)',
         `${yP}${two('diff --git a/x.txt b/x.txt\n')}`,
-        error('hunk "@@ -5,2 +5,2 @@" has no file header (--- / +++) before it'),
+        orphan('@@ -5,2 +5,2 @@'),
+      ],
+      [
+        'a mangled header of the next file (never into the previous one)',
+        `${yP}Now x.txt:\n---a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n`,
+        orphan('@@ -1 +1 @@'),
       ],
       [
         'line in a git header that is no header',
@@ -380,8 +389,8 @@ describe('project file tool text', () => {
         error('"--- a/x.txt" contradicts "deleted file mode 100644"'),
       ],
       [
-        'pure rename beside another diff',
-        `${yP}diff --git a/x.txt b/n.txt\nsimilarity index 100%\nrename from x.txt\nrename to n.txt\n`,
+        'pure rename beside another diff, then a signature',
+        `${yP}diff --git a/x.txt b/n.txt\nsimilarity index 100%\nrename from x.txt\nrename to n.txt\n-- \n2.50.1\n`,
         missing('rename'),
       ],
       [

@@ -4,23 +4,24 @@ import * as main from '../fixtures/main-apply-patch-004c01d4a.ts';
 import { ProjectToolError } from './files.ts';
 import { patchLineRoles, planUnifiedPatch } from './patch.ts';
 
-// No edit lost with ok (ADR-0582 §3): readable rows next to the generated differential. P2 rows:
-// patches main applied as they plainly ask — still applied, byte-identical. Class rows: main lost
-// or skipped part of the patch with ok — now applied whole or rejected before any write.
-const files: Record<string, string> = {
+// No hunk lost or misapplied, no miscounted body drops an edit (ADR-0582 §3): readable rows next
+// to the generated differential. P2 rows: patches main applied as they plainly ask — still
+// applied, byte-identical. Class rows: main's result, then this engine's.
+const tree: Record<string, string> = {
   'x.txt': 'a\nb\nc\nd\ne\nf\n',
   'y.txt': 'p\n',
   's.txt': 'a\nb\na\n',
   'm.txt': 'a\n- \nb\n',
   'c.txt': 'a\r\nb\r\n',
   'b.txt': 'a\nb\n\nc\n',
+  'old.txt': 'a\nb\n',
+  'm.sh': 'p\n',
 };
-const read = (path: string) => files[path] ?? null;
 type Result = { changes: unknown[] } | { error: string };
 
 function result(plan: typeof planUnifiedPatch | typeof main.planUnifiedPatch, patch: string) {
   try {
-    return { changes: plan(patch, read) };
+    return { changes: plan(patch, (path) => tree[path] ?? null) };
   } catch (error) {
     if (error instanceof ProjectToolError) return { error: `${error.code}: ${error.message}` };
     return { error: `${(error as Error).name}: ${(error as Error).message}` };
@@ -31,8 +32,29 @@ const write = (path: string, content: string) => ({
 });
 const edit = '--- a/s.txt\n+++ b/s.txt\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n a\n';
 const sB = write('s.txt', 'a\nB\na\n');
+const yP = '--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n';
+const yPWritten = write('y.txt', 'P\n');
+const both = { changes: [...sB.changes, ...yPWritten.changes] };
 const two = (between: string) =>
   `--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n${between}@@ -5,2 +5,2 @@\n-e\n+E\n f\n`;
+const xFirst = write('x.txt', 'A\nb\nc\nd\ne\nf\n');
+const fp = (subject: string, body: string) =>
+  `From 1 Mon Sep 17 00:00:00 2001\nFrom: A <a@b>\nSubject: [PATCH] ${subject}\n\n---\n x | 0\n\n${body}-- \n2.50.1 (Apple Git-155)\n\n`;
+const malformed = (message: string) => ({ error: `patch-malformed: malformed patch — ${message}` });
+const notImplemented = (feature: string) => ({
+  error: `NotImplementedError: Not implemented: agent.apply_patch.${feature}`,
+});
+const noFileDiffs = {
+  error: 'Error: apply_patch: no file diffs found — expected a standard unified diff',
+};
+const counts = (line: string, hunk: string) =>
+  malformed(
+    `line "${line}" right after hunk ${hunk} is outside its declared counts: fix the counts if it belongs to the hunk, or remove it`,
+  );
+const orphan = (hunk: string) =>
+  malformed(
+    `hunk "${hunk}" has no file header (--- / +++) right before it; only blank lines may separate the hunks of one file`,
+  );
 
 describe('P2: what main applied as asked still applies, the same', () => {
   it.each<[string, string, Result]>([
@@ -42,6 +64,28 @@ describe('P2: what main applied as asked still applies, the same', () => {
       write('b.txt', 'a\nB\n\nc\n'),
     ],
     ['an over-count by one at EOF', '--- a/s.txt\n+++ b/s.txt\n@@ -2,3 +2,3 @@\n-b\n+B\n a\n', sB],
+    // B2: uncounted lines that are no edit.
+    [
+      'one context line over the count',
+      '--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n c\n',
+      write('x.txt', 'a\nB\nc\nd\ne\nf\n'),
+    ],
+    ['an indented note right after the hunk', `${edit}    note\n`, sB],
+    ['a whitespace-only line right after the hunk', `${edit}  \n`, sB],
+    [
+      'a duplicate no-newline marker (N3)',
+      `${yP}\\ No newline at end of file\n\\ No newline at end of file\n`,
+      write('y.txt', 'P'),
+    ],
+    ['a bullet after a blank line', `${edit}\n- done\n`, sB],
+    ['a rule after a blank line', `${edit}\n---\n`, sB],
+    ['a markdown heading and bullets after the hunk', `${edit}## Notes\n- done\n`, sB],
+    ['a markdown heading before the patch', `## Fix\n\n${edit}`, sB],
+    [
+      'notes after the closing fence, bullets and rules included',
+      `\`\`\`diff\n${edit}\`\`\`\n\nChanges:\n- replaced b with B\n---\n    indented\n`,
+      sB,
+    ],
     [
       'prose starting with diff before the patch (F3a)',
       `diff for the fix:\n\`\`\`diff\n${edit}\`\`\`\n`,
@@ -49,11 +93,20 @@ describe('P2: what main applied as asked still applies, the same', () => {
     ],
     ['prose starting with diff after the patch (F3c)', `${edit}diff applies cleanly.\nDone.\n`, sB],
     [
+      'prose starting with diff -… that is no diff command',
+      `diff -u is what I used\nHere:\n${edit}`,
+      sB,
+    ],
+    [
       'a blank line and a fence after diff --git (F3b)',
       `\`\`\`diff\ndiff --git a/s.txt b/s.txt\n\n${edit}\`\`\`\n`,
       sB,
     ],
-    ['a closing markdown fence', `\`\`\`diff\n${edit}\`\`\`\n`, sB],
+    [
+      'a prose line inside a git header ends it (N4)',
+      `diff --git a/s.txt b/s.txt\n# note\n${edit}`,
+      sB,
+    ],
     [
       'a format-patch signature',
       `From 1 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] s\n---\n s.txt | 2 +-\n\ndiff --git a/s.txt b/s.txt\nindex 1..2 100644\n${edit}-- \n2.50.0\n\n`,
@@ -64,37 +117,28 @@ describe('P2: what main applied as asked still applies, the same', () => {
       '--- a/c.txt\r\n+++ b/c.txt\r\n@@ -1,2 +1,2 @@\r\n-a\r\n+A\r\n b\r\n-- \r\n2.50.0\r\n',
       write('c.txt', 'A\r\nb\r\n'),
     ],
-    [
-      'a format-patch series: the next mail’s diffstat after the signature',
-      `${edit}-- \n2.39.3 (Apple Git-146)\n\nFrom 2 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] y\n---\n y.txt | 2 +-\n 1 file changed\n\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n`,
-      { changes: [...sB.changes, ...write('y.txt', 'P\n').changes] },
-    ],
     ['a signature with its space trimmed', `${edit}--\n2.50.0\n`, sB],
     [
-      'git log -p of two commits: the second commit message after the first diff',
-      `commit 1111\nAuthor: A <a@b>\n\n    first\n\ndiff --git a/s.txt b/s.txt\n${edit}\ncommit 2222\nAuthor: A <a@b>\n\n    second\n    - bullet\n\ndiff --git a/y.txt b/y.txt\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n`,
-      { changes: [...sB.changes, ...write('y.txt', 'P\n').changes] },
+      'a format-patch series: the next mail’s diffstat after the signature',
+      `${edit}-- \n2.39.3 (Apple Git-146)\n\nFrom 2 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] y\n---\n y.txt | 2 +-\n 1 file changed\n\n${yP}`,
+      both,
     ],
     [
       'an unsigned format-patch series',
-      `${edit}From 2 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] y\n---\n y.txt | 2 +-\n\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n`,
-      { changes: [...sB.changes, ...write('y.txt', 'P\n').changes] },
+      `${edit}From 2 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] y\n---\n y.txt | 2 +-\n\n${yP}`,
+      both,
     ],
     [
-      'notes after the closing fence, bullets and rules included',
-      `\`\`\`diff\n${edit}\`\`\`\n\nChanges:\n- replaced b with B\n---\n    indented\n`,
-      sB,
-    ],
-    [
-      'prose starting with diff -… that is no diff command',
-      `diff -u is what I used\nHere:\n${edit}`,
-      sB,
+      'git log -p of two commits',
+      `commit 1111\nAuthor: A <a@b>\n\n    first\n\ndiff --git a/s.txt b/s.txt\n${edit}\ncommit 2222\nAuthor: A <a@b>\n\n    second\n    - bullet\n\ndiff --git a/y.txt b/y.txt\n${yP}`,
+      both,
     ],
     [
       'hg export: a diff -r line, then the file diff',
       `# HG changeset patch\n# User A\n\nmsg\n\ndiff -r 111 -r 222 s.txt\n${edit}`,
       sB,
     ],
+    ['a GNU diff -u line before its file diff', `diff -u a/s.txt b/s.txt\n${edit}`, sB],
     [
       'an empty hunk inside an edit (F2a)',
       '--- a/s.txt\n+++ b/s.txt\n@@ -2 +2 @@\n-b\n+B\n@@ -3,0 +3,0 @@\n',
@@ -105,70 +149,81 @@ describe('P2: what main applied as asked still applies, the same', () => {
       'diff --git a/y.txt b/n.txt\nsimilarity index 50%\nrename from y.txt\nrename to n.txt\n--- a/y.txt\n+++ b/n.txt\n@@ -1 +1 @@\n-p\n+P\n',
       { changes: [...write('n.txt', 'P\n').changes, { path: 'y.txt', action: 'delete' }] },
     ],
-    ['a GNU diff -u line before its file diff', `diff -u a/s.txt b/s.txt\n${edit}`, sB],
   ])('%s', (_name, patch, expected) => {
     expect(result(main.planUnifiedPatch, patch)).toEqual(expected);
     expect(result(planUnifiedPatch, patch)).toEqual(expected);
   });
 });
 
-describe('no edit lost: applied whole, or rejected before any write', () => {
-  const xE = write('x.txt', 'A\nb\nc\nd\nE\nf\n');
-  const malformed = (message: string) => ({
-    error: `patch-malformed: malformed patch — ${message}`,
-  });
-  const notImplemented = (feature: string) => ({
-    error: `NotImplementedError: Not implemented: agent.apply_patch.${feature}`,
-  });
-  const yP = '--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n';
+describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
   it.each<[string, string, Result, Result]>([
-    // main's result, then this engine's.
-    ['L1 blank line between hunks', two('\n'), write('x.txt', 'A\nb\nc\nd\ne\nf\n'), xE],
-    ['L2 prose line between hunks', two('and then\n'), write('x.txt', 'A\nb\nc\nd\ne\nf\n'), xE],
+    // Rule 1: every @@ line is a hunk of a file whose header was read, or the patch rejects.
     [
-      'L3 header counts smaller than the body',
-      '--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n',
-      write('x.txt', 'a\nb\nc\nd\ne\nf\n'),
-      malformed('unexpected line "-c" after hunk @@ -2,1 +2,1 @@ (outside its declared counts)'),
+      'L1 blank line between hunks: applied',
+      two('\n'),
+      xFirst,
+      write('x.txt', 'A\nb\nc\nd\nE\nf\n'),
     ],
+    ['L2 prose line between hunks', two('and then\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
+    ['context over the count, then the next hunk', two(' c\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     [
       'L4 invalid @@ line',
       two('@@ invalid @@\n'),
-      write('x.txt', 'A\nb\nc\nd\ne\nf\n'),
+      xFirst,
       malformed('invalid hunk header "@@ invalid @@"'),
     ],
     [
       'L5 diff line between hunks',
       two('diff --git a/x.txt b/x.txt\n'),
-      write('x.txt', 'A\nb\nc\nd\ne\nf\n'),
-      malformed('hunk "@@ -5,2 +5,2 @@" has no file header (--- / +++) before it'),
+      xFirst,
+      orphan('@@ -5,2 +5,2 @@'),
     ],
     [
       'a hunk before any file header',
       `@@ -1 +1 @@\n-z\n+Z\n${yP}`,
-      write('y.txt', 'P\n'),
-      malformed('hunk "@@ -1 +1 @@" has no file header (--- / +++) before it'),
+      yPWritten,
+      orphan('@@ -1 +1 @@'),
     ],
     [
-      'F5 a bare `-- ` after a hunk: a deletion of `- ` the counts did not take',
+      'B1 prose and a mangled header between files: never into the previous file',
+      `${yP}Now x.txt:\n---a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n`,
+      yPWritten,
+      orphan('@@ -1 +1 @@'),
+    ],
+    [
+      'B1 a header-less second fence',
+      `\`\`\`diff\n${yP}\`\`\`\nIn x.txt:\n\`\`\`diff\n@@ -1,0 +1,1 @@\n+import z\n\`\`\`\n`,
+      yPWritten,
+      orphan('@@ -1,0 +1,1 @@'),
+    ],
+    // Rule 2: an edit right after a hunk's counted body.
+    [
+      'L3 header counts smaller than the body',
+      '--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n',
+      write('x.txt', 'a\nb\nc\nd\ne\nf\n'),
+      counts('-c', '@@ -2,1 +2,1 @@'),
+    ],
+    [
+      'F5 a bare `-- ` right after a hunk: a deletion of `- `',
       '--- a/m.txt\n+++ b/m.txt\n@@ -1 +1 @@\n-a\n+A\n-- \n',
       write('m.txt', 'A\n- \nb\n'),
-      malformed('unexpected line "-- " after hunk @@ -1 +1 @@ (outside its declared counts)'),
+      counts('-- ', '@@ -1 +1 @@'),
     ],
     [
-      'a bullet after a blank line right after the hunk',
-      '--- a/m.txt\n+++ b/m.txt\n@@ -1 +1 @@\n-a\n+A\n\n- done\n',
+      'a bare `-- ` then a line that is no git version (N2)',
+      '--- a/m.txt\n+++ b/m.txt\n@@ -1 +1 @@\n-a\n+A\n-- \n1 more thing\n',
       write('m.txt', 'A\n- \nb\n'),
-      malformed('unexpected line "- done" after hunk @@ -1 +1 @@ (outside its declared counts)'),
+      counts('-- ', '@@ -1 +1 @@'),
     ],
+    ['a bullet right after the hunk', `${yP}- done\n`, yPWritten, counts('- done', '@@ -1 +1 @@')],
+    ['a rule right after the hunk', `${yP}---\n`, yPWritten, counts('---', '@@ -1 +1 @@')],
     [
-      'a `\\` line after the hunk’s marker',
-      `${yP}\\ No newline at end of file\n\\ No newline at end of file\n`,
-      write('y.txt', 'P'),
-      malformed(
-        'unexpected line "\\ No newline at end of file" after hunk @@ -1 +1 @@ (outside its declared counts)',
-      ),
+      'an addition after uncounted context',
+      `${yP} q\n+Q\n`,
+      yPWritten,
+      counts('+Q', '@@ -1 +1 @@'),
     ],
+    // Rule 3: a git header admits what the engine implements.
     [
       'L6 edit-like line in a git header',
       'diff --git a/x.txt b/x.txt\n+LOST\n--- a/x.txt\n+++ b/x.txt\n@@ -2 +2 @@\n-b\n+B\n',
@@ -183,47 +238,87 @@ describe('no edit lost: applied whole, or rejected before any write', () => {
     ],
     [
       'rename headers that disagree with ---/+++',
-      'diff --git a/y.txt b/n.txt\nrename from y.txt\nrename to n.txt\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n',
-      write('y.txt', 'P\n'),
+      `diff --git a/y.txt b/n.txt\nrename from y.txt\nrename to n.txt\n${yP}`,
+      yPWritten,
       malformed('"--- a/y.txt" contradicts "rename to n.txt"'),
+    ],
+    [
+      'a deleted-file header ended by a prose line',
+      `diff --git a/x.txt b/x.txt\ndeleted file mode 100644\n# note\n${yP}`,
+      yPWritten,
+      notImplemented('empty-file'),
     ],
     [
       'L8 pure rename alone',
       'diff --git a/x.txt b/n.txt\nsimilarity index 100%\nrename from x.txt\nrename to n.txt\n',
-      { error: 'Error: apply_patch: no file diffs found — expected a standard unified diff' },
+      noFileDiffs,
       notImplemented('rename'),
     ],
     [
       'L18 pure rename beside another file diff',
       `diff --git a/x.txt b/n.txt\nsimilarity index 100%\nrename from x.txt\nrename to n.txt\ndiff --git a/y.txt b/y.txt\n${yP}`,
-      write('y.txt', 'P\n'),
+      yPWritten,
       notImplemented('rename'),
     ],
     [
       'L19 empty new file beside another file diff',
       `diff --git a/e.txt b/e.txt\nnew file mode 100644\nindex 0000000..e69de29\ndiff --git a/y.txt b/y.txt\n${yP}`,
-      write('y.txt', 'P\n'),
+      yPWritten,
       notImplemented('empty-file'),
     ],
     [
       'L20 mode change beside another file diff',
       `diff --git a/x.txt b/x.txt\nold mode 100644\nnew mode 100755\ndiff --git a/y.txt b/y.txt\n${yP}`,
-      write('y.txt', 'P\n'),
+      yPWritten,
       notImplemented('mode'),
     ],
     [
       'L21 pure copy beside another file diff',
       `diff --git a/x.txt b/n.txt\nsimilarity index 100%\ncopy from x.txt\ncopy to n.txt\ndiff --git a/y.txt b/y.txt\n${yP}`,
-      write('y.txt', 'P\n'),
+      yPWritten,
       notImplemented('copy'),
+    ],
+    [
+      'S2 real format-patch of git mv (git 2.50.1)',
+      fp(
+        'mv',
+        'diff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n',
+      ),
+      noFileDiffs,
+      notImplemented('rename'),
+    ],
+    [
+      'real format-patch of a mode change (git 2.50.1)',
+      fp('mode', 'diff --git a/m.sh b/m.sh\nold mode 100644\nnew mode 100755\n'),
+      noFileDiffs,
+      notImplemented('mode'),
+    ],
+    [
+      'real format-patch of an empty file (git 2.50.1)',
+      fp('empty', 'diff --git a/e.txt b/e.txt\nnew file mode 100644\nindex 0000000..e69de29\n'),
+      noFileDiffs,
+      notImplemented('empty-file'),
+    ],
+    [
+      'S2 a fenced rename followed by a sentence',
+      '```diff\ndiff --git a/old.txt b/new.txt\nrename from old.txt\nrename to new.txt\n```\nThat renames it.\n',
+      noFileDiffs,
+      notImplemented('rename'),
     ],
   ])('%s', (_name, patch, before, now) => {
     expect(result(main.planUnifiedPatch, patch)).toEqual(before);
     expect(result(planUnifiedPatch, patch)).toEqual(now);
   });
 
-  it('gives every line one role: hunk body is body, prose is prose', () => {
-    expect(patchLineRoles(`Fix:\ndiff --git a/s.txt b/s.txt\n\n${edit}-- \n2.50.0\n`)).toEqual([
+  // Known limitation (rule 4): after a line that ends a hunk's run, edit-like text is prose.
+  it('an edit after a prose line, with no @@ before it, is prose — as on main', () => {
+    const patch = `${edit}...\n-a\n+A\n`;
+    expect(result(planUnifiedPatch, patch)).toEqual(sB);
+    expect(result(main.planUnifiedPatch, patch)).toEqual(sB);
+  });
+
+  it('gives every line one role', () => {
+    expect(patchLineRoles(`Fix:\ndiff --git a/s.txt b/s.txt\n\n${edit} c\n-- \n2.50.0\n`)).toEqual([
       'prose',
       'header',
       'header',
@@ -234,113 +329,14 @@ describe('no edit lost: applied whole, or rejected before any write', () => {
       'body',
       'body',
       'body',
+      'prose',
       'signature',
       'signature',
       'prose',
     ]);
-    expect(() => patchLineRoles('--- a/s.txt\n+++ b/s.txt\n@@ -1 +1 @@\n-a\n+A\n-- \n')).toThrow(
-      ProjectToolError,
-    );
+    expect(() => patchLineRoles(`${edit}-- \n`)).toThrow(ProjectToolError);
     expect(() => patchLineRoles('diff --git a/x b/x\nold mode 100644\nnew mode 100755\n')).toThrow(
       NotImplementedError,
     );
-  });
-});
-
-// Outside review of #527, round 1: rows main and this engine are held to (B1, B2, S2, N2, N3).
-describe('review round 1', () => {
-  const tree: Record<string, string> = {
-    'x.txt': 'a\nb\nc\nd\n',
-    'y.txt': 'b\n',
-    'old.txt': 'a\nb\n',
-    'm.sh': 'p\n',
-  };
-  function outcome(plan: typeof planUnifiedPatch | typeof main.planUnifiedPatch, patch: string) {
-    try {
-      return { changes: plan(patch, (path) => tree[path] ?? null) };
-    } catch (error) {
-      if (error instanceof ProjectToolError) return { error: error.code };
-      return { error: `${(error as Error).name}: ${(error as Error).message}` };
-    }
-  }
-  const xA = '--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n';
-  const xEdit = { changes: [{ path: 'x.txt', action: 'write', content: 'A\nb\nc\nd\n' }] };
-  const fp = (subject: string, body: string) =>
-    `From 1 Mon Sep 17 00:00:00 2001\nFrom: A <a@b>\nSubject: [PATCH] ${subject}\n\n---\n x | 0\n\n${body}-- \n2.50.1 (Apple Git-155)\n\n`;
-  const missing = (feature: string) => ({
-    error: `NotImplementedError: Not implemented: agent.apply_patch.${feature}`,
-  });
-  it.each<[string, string, unknown]>([
-    // B1: a hunk of another file must never land in the previous one.
-    [
-      'B1 prose and a mangled header between files',
-      `${xA}Now y.txt:\n---a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-b\n+B\n`,
-      { error: 'patch-malformed' },
-    ],
-    [
-      'B1 a header-less second fence',
-      `\`\`\`diff\n${xA}\`\`\`\nIn y.txt:\n\`\`\`diff\n@@ -1,0 +1,1 @@\n+import z\n\`\`\`\n`,
-      { error: 'patch-malformed' },
-    ],
-    // B2: uncounted context only — main's result.
-    [
-      'B2 one context line over the count',
-      '--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n c\n',
-      { changes: [{ path: 'x.txt', action: 'write', content: 'a\nB\nc\nd\n' }] },
-    ],
-    ['B2 an indented note right after the hunk', `${xA}    note\n`, xEdit],
-    ['B2 a whitespace-only line right after the hunk', `${xA}  \n`, xEdit],
-    ['a bullet after a blank line', `${xA}\n- done\n`, xEdit],
-    ['a rule after a blank line', `${xA}\n---\n`, xEdit],
-    ['a markdown heading after the hunk', `${xA}## Notes\n- done\n`, xEdit],
-    ['a markdown heading before the patch', `## Fix\n\n${xA}`, xEdit],
-    ['a bullet right after the hunk', `${xA}- done\n`, { error: 'patch-malformed' }],
-    ['a rule right after the hunk', `${xA}---\n`, { error: 'patch-malformed' }],
-    ['an addition right after the hunk', `${xA}+B\n`, { error: 'patch-malformed' }],
-    // N2: `-- ` then a line that is no git version is no signature.
-    ['a bare -- then a digit line', `${xA}-- \n1 more thing\n`, { error: 'patch-malformed' }],
-    // N3: a second marker after a hunk — main's result.
-    [
-      'N3 a duplicate no-newline marker',
-      `${xA}\\ No newline at end of file\n\\ No newline at end of file\n`,
-      { changes: [{ path: 'x.txt', action: 'write', content: 'A\nb\nc\nd' }] },
-    ],
-    // S2: a header-only diff followed by text names its own feature.
-    [
-      'S2 real format-patch of git mv',
-      fp(
-        'mv',
-        'diff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n',
-      ),
-      missing('rename'),
-    ],
-    [
-      'real format-patch of a mode change',
-      fp('mode', 'diff --git a/m.sh b/m.sh\nold mode 100644\nnew mode 100755\n'),
-      missing('mode'),
-    ],
-    [
-      'real format-patch of an empty file',
-      fp('empty', 'diff --git a/e.txt b/e.txt\nnew file mode 100644\nindex 0000000..e69de29\n'),
-      missing('empty-file'),
-    ],
-    [
-      'S2 a fenced rename followed by a sentence',
-      '```diff\ndiff --git a/old.txt b/new.txt\nrename from old.txt\nrename to new.txt\n```\nThat renames it.\n',
-      missing('rename'),
-    ],
-    // N2/N4: a prose line ends a git header; what it named is judged there.
-    [
-      'a prose line inside a git header ends it',
-      `diff --git a/x.txt b/x.txt\n# note\n${xA}`,
-      xEdit,
-    ],
-    [
-      'a deleted-file header ended by a prose line',
-      `diff --git a/x.txt b/x.txt\ndeleted file mode 100644\n# note\n${xA}`,
-      missing('empty-file'),
-    ],
-  ])('%s', (_name, patch, expected) => {
-    expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
   });
 });

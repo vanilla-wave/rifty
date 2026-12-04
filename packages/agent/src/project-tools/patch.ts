@@ -4,9 +4,8 @@ import { ProjectToolError } from './files.ts';
 /**
  * Unified-diff engine behind `apply_patch` — main's (ADR-0424) with four gates (ADR-0582 §3):
  * `copy` throws, a rename onto an existing file rejects, a file in two diffs rejects, and one file
- * spelled two ways on `---`/`+++` is one edit (paths compared canonically); and no edit lost: a
- * line that may be an edit but belongs to no hunk, or a git header it does not implement, rejects
- * the whole patch (`readPatch`). Otherwise:
+ * spelled two ways on `---`/`+++` is one edit (paths compared canonically); and no hunk lost or
+ * misapplied, no miscounted edit dropped — such a patch rejects whole (`readPatch`). Otherwise:
  * accepts standard unified diffs (what models emit), rejects on ANY hunk
  * mismatch (no fuzz — every context/deletion line must match exactly),
  * reporting the failing hunk. Position drift alone is tolerated: a hunk whose
@@ -133,8 +132,10 @@ export function canonicalPatchPath(path: string): string {
  * (`diff -u a b`, hg's `diff -r x -r y f`, or prose like it) only ends the previous file's hunks.
  */
 const DIFF_COMMAND = /^diff -\S/;
-/** Reads as hunk body: skipping it could lose an edit. */
+/** Reads as hunk body: never a git header line. */
 const EDIT_LIKE = /^[-+ \\]/;
+/** An edit: a deletion or an addition. */
+const EDIT = /^[-+]/;
 /** Blank lines and markdown fences: prose even inside a git header. */
 const BLANK_OR_FENCE = /^(?:```.*)?\r?$/;
 /** `git format-patch`'s signature (its space possibly trimmed) then git's version: a trailer. */
@@ -161,9 +162,14 @@ interface GitHeader {
   mode?: boolean;
 }
 
-function gitHeaderLine(line: string, header: GitHeader, canonical: (path: string) => string) {
+/** Records a git header line; false for a line that is no header (it ends the header). */
+function gitHeaderLine(
+  line: string,
+  header: GitHeader,
+  canonical: (path: string) => string,
+): boolean {
   const rename = /^rename (from|old|to|new) (.*?)\r?$/.exec(line);
-  if (/^(?:index|similarity index|dissimilarity index) /.test(line)) return;
+  if (/^(?:index|similarity index|dissimilarity index) /.test(line)) return true;
   if (/^copy (?:from|to) /.test(line)) throw new NotImplementedError('agent.apply_patch.copy');
   if (/^(?:old|new) mode /.test(line)) header.mode = true;
   else if (line.startsWith('new file mode ')) header.created = line;
@@ -172,8 +178,8 @@ function gitHeaderLine(line: string, header: GitHeader, canonical: (path: string
     const named = { path: canonical(diffPath(rename[2] ?? '')), line };
     if (rename[1] === 'from' || rename[1] === 'old') header.renameFrom = named;
     else header.renameTo = named;
-  } else if (!BLANK_OR_FENCE.test(line))
-    throw malformed(`malformed patch — "${line}" is not a git header line`);
+  } else return BLANK_OR_FENCE.test(line);
+  return true;
 }
 
 /** A git header no `---`/`+++` pair followed: the change it names would be lost. */
@@ -213,12 +219,12 @@ interface FileBuilder {
 }
 
 /**
- * The one reader: gives every line a role, and rejects the patch rather than skip a line that may
- * be an edit (ADR-0582 §3). Zones: prose before the first diff (and after a `format-patch`
- * signature or a non-git `diff -…` line) is skipped, except `@@`; a git header (`diff --git` to
- * `---`) admits only the headers the engine implements; hunks are read as main read them; the
- * lines right after a hunk (blank ones included) must not read as hunk body; after the first
- * other line, text is prose and the next `@@` continues the file. Throws in patch order: main's errors and
+ * The one reader (ADR-0582 §3): gives every line a role and rejects the whole patch rather than
+ * lose or misapply a hunk. (1) Every `@@` line is a hunk of a file whose header was read, with only
+ * blank lines between it and the previous hunk of that file. (2) A body is exactly its counts, read
+ * as main read it; an edit (`-`/`+`, no signature) among the uncounted lines right after it
+ * rejects. (3) A git header (`diff --git` to `---`) admits only what the engine implements and ends
+ * at its first other line. (4) Everything else is prose. Throws in patch order: main's errors and
  * the gates (copy before repeat, at each file header) where main raised them.
  */
 function readPatch(
@@ -236,9 +242,11 @@ function readPatch(
   let copyFrom = new Set<string>();
   let copyTo = new Set<string>();
   let zone: 'prose' | 'header' | 'hunks' = 'prose';
-  // In 'hunks': the lines right after a hunk, blank ones included, could be body its counts did
-  // not take; the first other line ends that (main's reader would have failed on it).
-  let adjacent = false;
+  // In 'hunks': `run` — still in the lines right after a hunk's body that read as body (no blank
+  // line yet): an edit among them is one its counts did not take. `clean` — only blank lines since
+  // the body: the next `@@` continues the file only then.
+  let run = false;
+  let clean = false;
   let header: GitHeader = {};
   let i = 0;
   while (i < lines.length) {
@@ -287,6 +295,7 @@ function readPatch(
       roles[i + 1] = 'file-header';
       files.push({ oldPath, newPath, hunks: [], newNoTrailingNewline: false });
       zone = 'hunks';
+      clean = true;
       header = {};
       i += 2;
       continue;
@@ -306,38 +315,48 @@ function readPatch(
     }
     if (line.startsWith('@@')) {
       const path = file?.newPath ?? file?.oldPath ?? undefined;
-      if (zone === 'hunks' && file && HUNK_RE.test(line)) {
-        i = readHunk(lines, i, file, roles);
-        adjacent = true;
-        continue;
-      }
-      if (zone === 'hunks')
+      if (!HUNK_RE.test(line))
         throw malformed(`malformed patch — invalid hunk header "${line}"`, { path, hunk: line });
-      throw malformed(`malformed patch — hunk "${line}" has no file header (--- / +++) before it`, {
-        hunk: line,
-      });
-    }
-    if (zone === 'header') {
-      gitHeaderLine(line, header, canonical);
-      roles[i] = 'header';
-      i += 1;
-      continue;
-    }
-    if (zone === 'hunks' && adjacent) {
-      if (SIGNATURE.test(line) && GIT_VERSION.test(lines[i + 1] ?? '')) {
-        roles[i] = 'signature';
-        roles[i + 1] = 'signature';
-        zone = 'prose';
-        i += 2;
+      if (zone === 'hunks' && clean && file) {
+        i = readHunk(lines, i, file, roles);
+        run = true;
         continue;
       }
+      throw malformed(
+        `malformed patch — hunk "${line}" has no file header (--- / +++) right before it; only blank lines may separate the hunks of one file`,
+        { hunk: line },
+      );
+    }
+    const signature = SIGNATURE.test(line) && GIT_VERSION.test(lines[i + 1] ?? '');
+    if (zone === 'header') {
+      if (EDIT_LIKE.test(line) && !signature)
+        throw malformed(`malformed patch — "${line}" is not a git header line`);
+      if (!signature && gitHeaderLine(line, header, canonical)) {
+        roles[i] = 'header';
+        i += 1;
+        continue;
+      }
+      // The header ends here, with no ---/+++: what it named is not done.
+      headerOnly(header);
+      zone = 'prose';
+    }
+    if (zone === 'hunks' && run) {
       const hunk = file?.hunks.at(-1)?.header;
-      if (EDIT_LIKE.test(line))
+      if (EDIT.test(line) && !signature)
         throw malformed(
-          `malformed patch — unexpected line "${line}" after hunk ${hunk} (outside its declared counts)`,
+          `malformed patch — line "${line}" right after hunk ${hunk} is outside its declared counts: fix the counts if it belongs to the hunk, or remove it`,
           { path: file?.newPath ?? file?.oldPath ?? undefined, hunk },
         );
-      if (!BLANK.test(line)) adjacent = false;
+      if (BLANK.test(line)) run = false;
+      else if (/^[ \\]/.test(line)) clean = false;
+      else zone = 'prose';
+    } else if (zone === 'hunks' && !BLANK.test(line)) zone = 'prose';
+    if (signature) {
+      roles[i] = 'signature';
+      roles[i + 1] = 'signature';
+      zone = 'prose';
+      i += 2;
+      continue;
     }
     const copy = /^copy (from|to) (.*?)\r?$/.exec(line);
     if (copy) {
