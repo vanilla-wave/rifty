@@ -139,6 +139,8 @@ const EDIT = /^[-+]/;
 /** `git format-patch`'s signature (its space possibly trimmed) then git's version: a trailer. */
 const SIGNATURE = /^-- ?\r?$/;
 const BLANK = /^\r?$/;
+/** Reads as hunk body other than an edit: context, a marker, an empty line. */
+const BODY_LIKE = /^(?:[ \\]|\r?$)/;
 const GIT_VERSION = /^\d+\.\d+(?:\.[\w-]+)*(?: \([^)]*\))?\r?$/;
 
 /** What each input line of a patch is (`patchLineRoles`); every line gets exactly one. */
@@ -220,12 +222,12 @@ interface FileBuilder {
  * The one reader (ADR-0582 §3): gives every line a role and rejects the whole patch rather than
  * lose or misapply a hunk. (1) Every `@@` line is a hunk of a file whose header was read; the hunks
  * of one file follow one another directly. (2) A body is exactly its counts, read as main read it;
- * after it, uncounted context or markers then blank lines may stand, and an edit (`-`/`+`, no
- * signature) or an `@@` line before any other line rejects. (3) A git header (`diff --git` to
- * `---`) admits only what the engine implements, skips prose, and is header-only when a
- * signature, an `@@` line, another diff or the end comes first. (4) Everything else is prose.
- * Throws in patch order: main's errors and the gates (copy before repeat, at each file header)
- * where main raised them.
+ * the lines after it that read as body (space, `-`, `+`, `\`, empty) must hold no edit (`-`/`+`,
+ * no signature), and no `@@` may follow them. (3) A git header (`diff --git` to `---`) admits only
+ * what the engine implements, skips prose, and ends at a blank line or a signature; with no pair
+ * before that, the next diff, an `@@` line or the end, what it names throws. (4) Everything else is
+ * prose. Throws in patch order: main's errors and the gates (copy before repeat, at each file
+ * header) where main raised them.
  */
 function readPatch(
   patch: string,
@@ -242,10 +244,8 @@ function readPatch(
   let copyFrom = new Set<string>();
   let copyTo = new Set<string>();
   let zone: 'prose' | 'header' | 'hunks' = 'prose';
-  // In 'hunks': `run` — still in the lines right after a hunk's body that read as body (no blank
-  // line yet): an edit among them is one its counts did not take. `clean` — only blank lines since
-  // the body: the next `@@` continues the file only then.
-  let run = false;
+  // 'hunks' lasts while the lines after a hunk's counted body read as body (space, `\`, empty);
+  // `clean` — nothing since the body: the next `@@` continues the file only then.
   let clean = false;
   let header: GitHeader = {};
   let i = 0;
@@ -319,7 +319,6 @@ function readPatch(
         throw malformed(`malformed patch — invalid hunk header "${line}"`, { path, hunk: line });
       if (zone === 'hunks' && clean && file) {
         i = readHunk(lines, i, file, roles);
-        run = true;
         continue;
       }
       if (zone === 'header') headerOnly(header);
@@ -332,19 +331,20 @@ function readPatch(
     if (zone === 'header') {
       if (EDIT_LIKE.test(line) && !signature)
         throw malformed(`malformed patch — "${line}" is not a git header line`);
-      if (!signature) {
+      if (!signature && !BLANK.test(line)) {
         // Prose inside a git header is skipped; the header goes on to its ---/+++.
         if (gitHeaderLine(line, header, canonical)) roles[i] = 'header';
         i += 1;
         continue;
       }
-      // A signature ends the header with no ---/+++: what it named is not done.
+      // A blank line or a signature ends the header (git writes neither inside one): with no
+      // ---/+++, what it named is not done.
       headerOnly(header);
       zone = 'prose';
     }
     if (zone === 'hunks') {
-      // After a hunk: uncounted context or markers, then blank lines; an edit before any other line
-      // is one its counts did not take, and nothing there tells a next file from this one.
+      // The lines after a hunk's counted body that read as body: an edit among them is one its
+      // counts did not take; the first other line ends them.
       const hunk = file?.hunks.at(-1)?.header;
       if (EDIT.test(line) && !signature)
         throw malformed(
@@ -352,8 +352,7 @@ function readPatch(
           { path: file?.newPath ?? file?.oldPath ?? undefined, hunk },
         );
       clean = false;
-      if (BLANK.test(line)) run = false;
-      else if (!(run && /^[ \\]/.test(line))) zone = 'prose';
+      if (!BODY_LIKE.test(line)) zone = 'prose';
     }
     if (signature) {
       roles[i] = 'signature';

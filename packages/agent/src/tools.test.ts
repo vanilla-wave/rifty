@@ -367,6 +367,13 @@ describe('project file tool text', () => {
         orphan('@@ -0,0 +1 @@'),
       ],
       [
+        'an edit behind a blank and a context line (undercount)',
+        `${yP}\n q\n-r\n`,
+        error(
+          'line "-r" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
+      ],
+      [
         'an edit after a blank line (undercount)',
         `${yP}\n-q\n`,
         error(

@@ -78,8 +78,9 @@ describe('P2: what main applied as asked still applies, the same', () => {
       write('y.txt', 'P'),
     ],
     ['a sentence after a blank line', `${edit}\nThat fixes it.\n- done\n`, sB],
+    // A tab-only line does not read as body: it ends the tail, what follows is prose.
+    ['a tab-only line after the hunk, then a bullet', `${edit}\t\n- done\n`, sB],
     ['an indented note after a blank line', `${edit}\n    note\n`, sB],
-    ['an indented note after a blank line, then a bullet', `${edit}\n    note\n- done\n`, sB],
     ['a markdown heading and bullets after the hunk', `${edit}## Notes\n- done\n`, sB],
     ['a markdown heading before the patch', `## Fix\n\n${edit}`, sB],
     [
@@ -216,6 +217,14 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
     // Known cost (manager, round 2): an edit-like line after blank lines alone rejects too.
     ['a bullet after a blank line', `${yP}\n- done\n`, yPWritten, counts('- done', '@@ -1 +1 @@')],
     ['a rule after a blank line', `${yP}\n---\n`, yPWritten, counts('---', '@@ -1 +1 @@')],
+    // Manager, round 3: the tail after a body is every line that reads as body; a bullet behind
+    // an indented note and a blank line cannot be told from an uncounted deletion.
+    [
+      'an indented note after a blank line, then a bullet',
+      `${yP}\n    note\n- done\n`,
+      yPWritten,
+      counts('- done', '@@ -1 +1 @@'),
+    ],
     [
       'C an edit after uncounted context and a blank line',
       `${yP} q\n\n+Q\n`,
