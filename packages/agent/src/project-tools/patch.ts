@@ -4,7 +4,9 @@ import { ProjectToolError } from './files.ts';
 /**
  * Unified-diff engine behind `apply_patch` — main's (ADR-0424) with four gates (ADR-0582 §3):
  * `copy` throws, a rename onto an existing file rejects, a file in two diffs rejects, and one file
- * spelled two ways on `---`/`+++` is one edit (paths compared canonically). Otherwise:
+ * spelled two ways on `---`/`+++` is one edit (paths compared canonically); and no edit lost: a
+ * line that may be an edit but belongs to no hunk, or a git header it does not implement, rejects
+ * the whole patch (`readPatch`). Otherwise:
  * accepts standard unified diffs (what models emit), rejects on ANY hunk
  * mismatch (no fuzz — every context/deletion line must match exactly),
  * reporting the failing hunk. Position drift alone is tolerated: a hunk whose
@@ -126,143 +128,312 @@ export function canonicalPatchPath(path: string): string {
   return (path.startsWith('/') ? '/' : '') + parts.join('/');
 }
 
+/** A diff command (`diff --git`, GNU `diff -u …`): the next file diff's header follows it. */
+const DIFF_COMMAND = /^diff -\S/;
+/** Reads as hunk body: skipping it could lose an edit. */
+const EDIT_LIKE = /^[-+ \\]/;
+/** Blank lines and markdown fences: prose even inside a git header. */
+const BLANK_OR_FENCE = /^(?:```.*)?\r?$/;
+/** `git format-patch`'s signature: `-- ` then git's version; an email trailer follows. */
+const SIGNATURE = /^-- \r?$/;
+const GIT_VERSION = /^\d+\.\d+(?:\.[\w-]+)*(?: \([^)]*\))?\r?$/;
+
+/** What each input line of a patch is (`patchLineRoles`); every line gets exactly one. */
+export type PatchLineRole =
+  | 'prose'
+  | 'header'
+  | 'file-header'
+  | 'hunk-header'
+  | 'body'
+  | 'marker'
+  | 'signature';
+
+/** The git header lines of one file diff that change what it does. */
+interface GitHeader {
+  renameFrom?: { path: string; line: string };
+  renameTo?: { path: string; line: string };
+  created?: string;
+  deleted?: string;
+  mode?: boolean;
+}
+
+function gitHeaderLine(line: string, header: GitHeader, canonical: (path: string) => string) {
+  const rename = /^rename (from|old|to|new) (.*?)\r?$/.exec(line);
+  if (/^(?:index|similarity index|dissimilarity index) /.test(line)) return;
+  if (/^copy (?:from|to) /.test(line)) throw new NotImplementedError('agent.apply_patch.copy');
+  if (/^(?:old|new) mode /.test(line)) header.mode = true;
+  else if (line.startsWith('new file mode ')) header.created = line;
+  else if (line.startsWith('deleted file mode ')) header.deleted = line;
+  else if (rename) {
+    const named = { path: canonical(diffPath(rename[2] ?? '')), line };
+    if (rename[1] === 'from' || rename[1] === 'old') header.renameFrom = named;
+    else header.renameTo = named;
+  } else if (!BLANK_OR_FENCE.test(line))
+    throw malformed(`malformed patch — "${line}" is not a git header line`);
+}
+
+/** A git header no `---`/`+++` pair followed: the change it names would be lost. */
+function headerOnly(header: GitHeader): void {
+  if (header.renameFrom || header.renameTo)
+    throw new NotImplementedError('agent.apply_patch.rename');
+  if (header.created || header.deleted)
+    throw new NotImplementedError('agent.apply_patch.empty-file');
+  if (header.mode) throw new NotImplementedError('agent.apply_patch.mode');
+}
+
+function contradiction(
+  header: GitHeader,
+  line: string,
+  oldPath: string | null,
+  newPath: string | null,
+  canonical: (path: string) => string,
+): void {
+  const differs = (named: { path: string } | undefined, path: string | null) =>
+    named !== undefined && (path === null || named.path !== canonical(path));
+  const against =
+    (differs(header.renameFrom, oldPath) && header.renameFrom?.line) ||
+    (differs(header.renameTo, newPath) && header.renameTo?.line) ||
+    (oldPath !== null && header.created) ||
+    (newPath !== null && header.deleted);
+  if (against)
+    throw malformed(`malformed patch — "${line}" contradicts "${against}"`, {
+      path: newPath ?? oldPath ?? undefined,
+    });
+}
+
+interface FileBuilder {
+  readonly oldPath: string | null;
+  readonly newPath: string | null;
+  readonly hunks: PatchHunk[];
+  newNoTrailingNewline: boolean;
+}
+
 /**
- * Parse a unified diff into per-file patches. Throws on malformed input, on a `copy from`/`copy
- * to` line naming the rename-shaped file diff right after it, and on a file (by `canonical` path)
- * in two file diffs — the gates in patch order, copy before repeat at one header.
+ * The one reader: gives every line a role, and rejects the patch rather than skip a line that may
+ * be an edit (ADR-0582 §3). Zones: prose before the first diff (and after a `format-patch`
+ * signature) is skipped, except `@@`; a git header (diff command to `---`) admits only the headers
+ * the engine implements; hunks are read as main read them; after a hunk, prose that cannot be hunk
+ * body is skipped and the next `@@` continues the file. Throws in patch order: main's errors and
+ * the gates (copy before repeat, at each file header) where main raised them.
+ */
+function readPatch(
+  patch: string,
+  canonical: (path: string) => string,
+): { files: FilePatch[]; roles: PatchLineRole[] } {
+  const lines = patch.split('\n');
+  if (lines.some((line) => /^(?:GIT binary patch|Binary files .+ differ)\r?$/.test(line)))
+    throw new NotImplementedError('agent.apply_patch.binary');
+  const roles: PatchLineRole[] = lines.map(() => 'prose');
+  const files: FileBuilder[] = [];
+  const seen = new Set<string>();
+  // Paths named by `copy from`/`copy to` prose (outside a git header), as main read them; dropped
+  // at each `diff --git` line and file header, so they apply only to the file diff right after.
+  let copyFrom = new Set<string>();
+  let copyTo = new Set<string>();
+  let zone: 'prose' | 'header' | 'hunks' = 'prose';
+  let header: GitHeader = {};
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i] ?? '';
+    const file = files.at(-1);
+    if (line.startsWith('--- ')) {
+      const oldPath = stripDiffPath(line.slice(4));
+      const plusLine = lines[i + 1] ?? '';
+      if (!plusLine.startsWith('+++ ')) {
+        throw malformed(`malformed patch — "${line}" is not followed by a +++ line`);
+      }
+      const newPath = stripDiffPath(plusLine.slice(4));
+      if (oldPath === null && newPath === null) {
+        throw malformed('malformed patch — both sides are /dev/null');
+      }
+      contradiction(header, line, oldPath, newPath, canonical);
+      // A copy that names this rename-shaped diff: main wrote the new path and deleted the source.
+      // A copy line naming other paths, or before a diff of one path, is prose.
+      const renameShaped =
+        oldPath !== null && newPath !== null && canonical(oldPath) !== canonical(newPath);
+      // Either spelling: under `git diff --no-prefix` a directory `a/` or `b/` is a real path.
+      const names = (raw: string, path: string | null, copied: Set<string>) =>
+        path !== null &&
+        (copied.has(canonical(path)) || copied.has(canonical(diffPath(raw.replace(/\r$/, '')))));
+      const named =
+        names(line.slice(4), oldPath, copyFrom) || names(plusLine.slice(4), newPath, copyTo);
+      if (renameShaped && named) throw new NotImplementedError('agent.apply_patch.copy');
+      copyFrom = new Set();
+      copyTo = new Set();
+      // main planned two writes of one file: a partial write when the second fails.
+      for (const key of new Set(
+        [oldPath, newPath].flatMap((path) => (path === null ? [] : [canonical(path)])),
+      )) {
+        if (seen.has(key))
+          throw new ProjectToolError('patch-path-repeated', `${key} appears twice in the patch`, {
+            path: key,
+          });
+        seen.add(key);
+      }
+      if (!HUNK_RE.test(lines[i + 2] ?? '')) {
+        throw malformed(`malformed patch — no hunks for ${newPath ?? oldPath ?? '(unknown)'}`, {
+          path: newPath ?? oldPath ?? undefined,
+        });
+      }
+      roles[i] = 'file-header';
+      roles[i + 1] = 'file-header';
+      files.push({ oldPath, newPath, hunks: [], newNoTrailingNewline: false });
+      zone = 'hunks';
+      header = {};
+      i += 2;
+      continue;
+    }
+    if (DIFF_COMMAND.test(line)) {
+      if (zone === 'header') headerOnly(header);
+      if (line.startsWith('diff --git ')) {
+        copyFrom = new Set();
+        copyTo = new Set();
+      }
+      roles[i] = 'header';
+      zone = 'header';
+      header = {};
+      i += 1;
+      continue;
+    }
+    if (line.startsWith('@@')) {
+      const path = file?.newPath ?? file?.oldPath ?? undefined;
+      if (zone === 'hunks' && file && HUNK_RE.test(line)) {
+        i = readHunk(lines, i, file, roles);
+        continue;
+      }
+      if (zone === 'hunks')
+        throw malformed(`malformed patch — invalid hunk header "${line}"`, { path, hunk: line });
+      throw malformed(`malformed patch — hunk "${line}" has no file header (--- / +++) before it`, {
+        hunk: line,
+      });
+    }
+    if (zone === 'header') {
+      gitHeaderLine(line, header, canonical);
+      roles[i] = 'header';
+      i += 1;
+      continue;
+    }
+    if (zone === 'hunks') {
+      if (SIGNATURE.test(line) && GIT_VERSION.test(lines[i + 1] ?? '')) {
+        roles[i] = 'signature';
+        roles[i + 1] = 'signature';
+        zone = 'prose';
+        i += 2;
+        continue;
+      }
+      const hunk = file?.hunks.at(-1)?.header;
+      if (EDIT_LIKE.test(line))
+        throw malformed(
+          `malformed patch — unexpected line "${line}" after hunk ${hunk} (outside its declared counts)`,
+          { path: file?.newPath ?? file?.oldPath ?? undefined, hunk },
+        );
+    }
+    const copy = /^copy (from|to) (.*?)\r?$/.exec(line);
+    if (copy) {
+      // git quotes unusual names; a line that does not unquote is prose.
+      let path = copy[2] ?? '';
+      try {
+        path = diffPath(path);
+      } catch {}
+      (copy[1] === 'from' ? copyFrom : copyTo).add(canonical(path));
+    }
+    i += 1;
+  }
+  if (zone === 'header') headerOnly(header);
+  if (files.length === 0) {
+    throw malformed('no file diffs found — expected a standard unified diff');
+  }
+  return {
+    files: files.map(({ oldPath, newPath, hunks, newNoTrailingNewline }) => ({
+      oldPath,
+      newPath,
+      hunks,
+      newNoTrailingNewline,
+    })),
+    roles,
+  };
+}
+
+/** One hunk at `lines[start]`, read as main read it (body, then one optional marker). */
+function readHunk(
+  lines: readonly string[],
+  start: number,
+  file: FileBuilder,
+  roles: PatchLineRole[],
+): number {
+  const header = lines[start] ?? '';
+  const match = HUNK_RE.exec(header);
+  if (!match) throw new Error('unreachable: readHunk without a hunk header');
+  const path = file.newPath ?? file.oldPath ?? undefined;
+  const oldStart = Number(match[1]);
+  const oldCount = match[2] === undefined ? 1 : Number(match[2]);
+  const newCount = match[4] === undefined ? 1 : Number(match[4]);
+  roles[start] = 'hunk-header';
+  let i = start + 1;
+  const oldLines: string[] = [];
+  const newLines: string[] = [];
+  let lastSide: 'old' | 'new' | 'both' = 'both';
+  while (i < lines.length && (oldLines.length < oldCount || newLines.length < newCount)) {
+    const body = lines[i] ?? '';
+    roles[i] = 'body';
+    if (body.startsWith(' ')) {
+      oldLines.push(body.slice(1));
+      newLines.push(body.slice(1));
+      lastSide = 'both';
+    } else if (body.startsWith('-')) {
+      oldLines.push(body.slice(1));
+      lastSide = 'old';
+    } else if (body.startsWith('+')) {
+      newLines.push(body.slice(1));
+      lastSide = 'new';
+    } else if (body.startsWith('\\')) {
+      // "\ No newline at end of file" — only the NEW side changes output.
+      if (lastSide !== 'old') file.newNoTrailingNewline = true;
+      roles[i] = 'marker';
+    } else if (body === '') {
+      // Tolerate a blank line models emit for an empty context line.
+      oldLines.push('');
+      newLines.push('');
+      lastSide = 'both';
+    } else {
+      throw malformed(`malformed patch — unexpected line "${body}" inside hunk ${header}`, {
+        path,
+        hunk: header,
+      });
+    }
+    i += 1;
+  }
+  // Trailing no-newline marker after the last counted line.
+  if (i < lines.length && (lines[i] ?? '').startsWith('\\')) {
+    if (lastSide !== 'old') file.newNoTrailingNewline = true;
+    roles[i] = 'marker';
+    i += 1;
+  }
+  if (oldLines.length !== oldCount || newLines.length !== newCount) {
+    throw malformed(`malformed patch — hunk ${header} body does not match its declared counts`, {
+      path,
+      hunk: header,
+    });
+  }
+  file.hunks.push({ header, oldStart, oldLines, newLines });
+  return i;
+}
+
+/**
+ * Parse a unified diff into per-file patches. Throws on malformed input, on a line that may be an
+ * edit but belongs to no hunk, on a git header the engine does not implement, and at the gates —
+ * in patch order (`readPatch`).
  */
 export function parseUnifiedPatch(
   patch: string,
   canonical: (path: string) => string = canonicalPatchPath,
 ): FilePatch[] {
-  const lines = patch.split('\n');
-  if (lines.some((line) => /^(?:GIT binary patch|Binary files .+ differ)\r?$/.test(line)))
-    throw new NotImplementedError('agent.apply_patch.binary');
-  const files: FilePatch[] = [];
-  const seen = new Set<string>();
-  // Paths named by `copy from`/`copy to` lines main skipped; dropped at each `diff --git` line and
-  // file header, so they apply only to the file diff right after them.
-  let copyFrom = new Set<string>();
-  let copyTo = new Set<string>();
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i] ?? '';
-    if (!line.startsWith('--- ')) {
-      if (line.startsWith('diff --git ')) {
-        copyFrom = new Set();
-        copyTo = new Set();
-      }
-      const named = /^copy (from|to) (.*?)\r?$/.exec(line);
-      if (named) {
-        // git quotes unusual names; a line that does not unquote is prose.
-        let path = named[2] ?? '';
-        try {
-          path = diffPath(path);
-        } catch {}
-        (named[1] === 'from' ? copyFrom : copyTo).add(canonical(path));
-      }
-      i += 1;
-      continue;
-    }
-    const oldPath = stripDiffPath(line.slice(4));
-    const plusLine = lines[i + 1] ?? '';
-    if (!plusLine.startsWith('+++ ')) {
-      throw malformed(`malformed patch — "${line}" is not followed by a +++ line`);
-    }
-    const newPath = stripDiffPath(plusLine.slice(4));
-    if (oldPath === null && newPath === null) {
-      throw malformed('malformed patch — both sides are /dev/null');
-    }
-    // A copy that names this rename-shaped diff: main wrote the new path and deleted the source.
-    // A copy line naming other paths, or before a diff of one path, is prose.
-    const renameShaped =
-      oldPath !== null && newPath !== null && canonical(oldPath) !== canonical(newPath);
-    const named =
-      (oldPath !== null && copyFrom.has(canonical(oldPath))) ||
-      (newPath !== null && copyTo.has(canonical(newPath)));
-    if (renameShaped && named) throw new NotImplementedError('agent.apply_patch.copy');
-    copyFrom = new Set();
-    copyTo = new Set();
-    // main planned two writes of one file: a partial write when the second fails.
-    for (const key of new Set(
-      [oldPath, newPath].flatMap((path) => (path === null ? [] : [canonical(path)])),
-    )) {
-      if (seen.has(key))
-        throw new ProjectToolError('patch-path-repeated', `${key} appears twice in the patch`, {
-          path: key,
-        });
-      seen.add(key);
-    }
-    i += 2;
-    const hunks: PatchHunk[] = [];
-    let newNoTrailingNewline = false;
-    while (i < lines.length) {
-      const hunkHead = lines[i] ?? '';
-      const match = HUNK_RE.exec(hunkHead);
-      if (!match) break;
-      const header = hunkHead;
-      const oldStart = Number(match[1]);
-      const oldCount = match[2] === undefined ? 1 : Number(match[2]);
-      const newCount = match[4] === undefined ? 1 : Number(match[4]);
-      i += 1;
-      const oldLines: string[] = [];
-      const newLines: string[] = [];
-      let lastSide: 'old' | 'new' | 'both' = 'both';
-      while (i < lines.length && (oldLines.length < oldCount || newLines.length < newCount)) {
-        const body = lines[i] ?? '';
-        if (body.startsWith(' ')) {
-          oldLines.push(body.slice(1));
-          newLines.push(body.slice(1));
-          lastSide = 'both';
-        } else if (body.startsWith('-')) {
-          oldLines.push(body.slice(1));
-          lastSide = 'old';
-        } else if (body.startsWith('+')) {
-          newLines.push(body.slice(1));
-          lastSide = 'new';
-        } else if (body.startsWith('\\')) {
-          // "\ No newline at end of file" — only the NEW side changes output.
-          if (lastSide !== 'old') newNoTrailingNewline = true;
-        } else if (body === '') {
-          // Tolerate a blank line models emit for an empty context line.
-          oldLines.push('');
-          newLines.push('');
-          lastSide = 'both';
-        } else {
-          throw malformed(`malformed patch — unexpected line "${body}" inside hunk ${header}`, {
-            path: newPath ?? oldPath ?? undefined,
-            hunk: header,
-          });
-        }
-        i += 1;
-      }
-      // Trailing no-newline marker after the last counted line.
-      if (i < lines.length && (lines[i] ?? '').startsWith('\\')) {
-        if (lastSide !== 'old') newNoTrailingNewline = true;
-        i += 1;
-      }
-      if (oldLines.length !== oldCount || newLines.length !== newCount) {
-        throw malformed(
-          `malformed patch — hunk ${header} body does not match its declared counts`,
-          {
-            path: newPath ?? oldPath ?? undefined,
-            hunk: header,
-          },
-        );
-      }
-      hunks.push({ header, oldStart, oldLines, newLines });
-    }
-    if (hunks.length === 0) {
-      throw malformed(`malformed patch — no hunks for ${newPath ?? oldPath ?? '(unknown)'}`, {
-        path: newPath ?? oldPath ?? undefined,
-      });
-    }
-    files.push({ oldPath, newPath, hunks, newNoTrailingNewline });
-  }
-  if (files.length === 0) {
-    throw malformed('no file diffs found — expected a standard unified diff');
-  }
-  return files;
+  return readPatch(patch, canonical).files;
+}
+
+/** Every line's role in a patch the reader accepts; throws as `parseUnifiedPatch` does. */
+export function patchLineRoles(patch: string): PatchLineRole[] {
+  return readPatch(patch, canonicalPatchPath).roles;
 }
 
 function sliceMatches(lines: readonly string[], at: number, expected: readonly string[]): boolean {
@@ -333,10 +504,10 @@ function applyHunks(content: string, filePatch: FilePatch, path: string): string
 
 /**
  * Plan the writes/deletes a patch produces against the current tree. `read`
- * returns a file's text or null when absent. Every hunk the parser reads is
- * matched before anything is returned; lines it skips are not read at all
- * (ADR-0582 §3 known limitations). `canonical` keys a path: two spellings of
- * one file must map to one key.
+ * returns a file's text or null when absent. Every hunk in the patch is
+ * matched before anything is returned (where it lands: ADR-0582 §3 known
+ * limitations). `canonical` keys a path: two spellings of one file must map
+ * to one key.
  */
 export function planUnifiedPatch(
   patch: string,

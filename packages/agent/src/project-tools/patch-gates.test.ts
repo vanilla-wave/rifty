@@ -139,15 +139,12 @@ describe('patch gates', () => {
         'prose above a git rename',
         `copy from the old one:\ndiff --git a/x.txt b/n.txt\nsimilarity index 90%\nrename from x.txt\nrename to n.txt\n${plainRename}`,
       ],
-      [
-        'a pure copy of another file before a git rename',
-        `diff --git a/y.txt b/m.txt\nsimilarity index 100%\ncopy from y.txt\ncopy to m.txt\ndiff --git a/x.txt b/n.txt\nrename from x.txt\nrename to n.txt\n${plainRename}`,
-      ],
       ['a copy line naming other paths', `copy from y.txt\ncopy to m.txt\n${plainRename}`],
     ])('%s: as main', (_name, patch) => {
       expect(planUnifiedPatch(patch, read)).toEqual(renamed);
     });
 
+    // `/dev/null` on either side: not rename-shaped, so a copy line naming the other side is prose.
     it.each([
       [
         'a create',
@@ -155,8 +152,18 @@ describe('patch gates', () => {
         [{ path: 'n.txt', action: 'write', content: 'n\n' }],
       ],
       [
+        'a create of the path a copy line names',
+        'copy to n.txt\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+n\n',
+        [{ path: 'n.txt', action: 'write', content: 'n\n' }],
+      ],
+      [
         'a delete',
         'copy to x.txt\n--- a/y.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-p\n',
+        [{ path: 'y.txt', action: 'delete' }],
+      ],
+      [
+        'a delete of the path a copy line names',
+        'copy from y.txt\n--- a/y.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-p\n',
         [{ path: 'y.txt', action: 'delete' }],
       ],
     ])('a copy line above %s: as main', (_name, patch, result) => {
@@ -174,15 +181,48 @@ describe('patch gates', () => {
       ).toEqual([{ path: 'y.txt', action: 'write', content: 'P\n' }, ...renamed]);
     });
 
-    it('a copy line naming the diff still throws, one line suffices', () => {
+    it('a copy line naming the diff still throws, one line suffices, quoted or not', () => {
       for (const lines of [
         'copy from x.txt\n',
         'copy to n.txt\n',
         'copy from ./x.txt\ncopy to d/../n.txt\n',
+        'copy from "x.txt"\n',
+        'copy to "\\156.txt"\n',
       ]) {
         const error = rejection(`${lines}--- a/x.txt\n+++ b/n.txt\n${body}`);
         expect(error).toBeInstanceOf(NotImplementedError);
       }
     });
+  });
+
+  // A pure copy beside another diff: main lost it with ok (ADR-0582 §3, no lost edit).
+  it('a copy header in a git header throws, whatever it names', () => {
+    for (const patch of [
+      `diff --git a/y.txt b/m.txt\nsimilarity index 100%\ncopy from y.txt\ncopy to m.txt\n--- a/x.txt\n+++ b/n.txt\n${body}`,
+      `diff --git a/x.txt b/x.txt\ncopy from somewhere else\n--- a/x.txt\n+++ b/x.txt\n${body}`,
+    ]) {
+      const error = rejection(patch);
+      expect(error).toBeInstanceOf(NotImplementedError);
+      expect((error as Error).message).toContain('agent.apply_patch.copy');
+    }
+  });
+
+  // `git diff --no-prefix` under a directory `a/`: main strips `a/` from the header, the copy line
+  // keeps it — the gate compares both spellings.
+  it('a --no-prefix copy under a directory a/ throws', () => {
+    const files2: Record<string, string> = { 'x.txt': 'a\nb\n', 'a/x.txt': 'a\nb\n' };
+    const tail = `--- a/x.txt\n+++ a/n.txt\n${body}`;
+    for (const patch of [
+      `diff --git a/x.txt a/n.txt\nsimilarity index 50%\ncopy from a/x.txt\ncopy to a/n.txt\n${tail}`,
+      `copy from a/x.txt\ncopy to a/n.txt\n${tail}`,
+    ]) {
+      let error: unknown;
+      try {
+        planUnifiedPatch(patch, (path) => files2[path] ?? null);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(NotImplementedError);
+    }
   });
 });

@@ -330,6 +330,85 @@ describe('project file tool text', () => {
     );
   });
 
+  // No edit lost with ok (ADR-0582 §3): each class through the agent tool on a Memory VFS — the
+  // whole patch applied, or the tool text names the rejection and nothing is written.
+  describe('apply_patch never loses an edit', () => {
+    const start = { '/work/x.txt': 'a\nb\nc\nd\ne\nf\n', '/work/y.txt': 'p\n' };
+    const two = (between: string) =>
+      `--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n${between}@@ -5,2 +5,2 @@\n-e\n+E\n f\n`;
+    const yP = '--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n';
+    const error = (message: string) =>
+      `{"name":"Error","message":${JSON.stringify(`apply_patch: malformed patch — ${message}`)}}`;
+    const missing = (feature: string) =>
+      `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}"}`;
+
+    it.each([
+      ['blank line between hunks', two('\n')],
+      ['prose line between hunks', two('and then\n')],
+    ])('hunk after prose — %s: both hunks applied', async (_name, body) => {
+      const { run, vfs } = await project(start);
+      expect(await run('apply_patch', { patch: body })).toBe(
+        'patched x.txt\ndiagnostics: unavailable',
+      );
+      expect(await vfs.readFileText('/work/x.txt')).toBe('A\nb\nc\nd\nE\nf\n');
+    });
+
+    it.each([
+      [
+        'edit-like line after a hunk (counts smaller than the body)',
+        `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n`,
+        error('unexpected line "-c" after hunk @@ -2,1 +2,1 @@ (outside its declared counts)'),
+      ],
+      [
+        'invalid hunk header',
+        `${yP}${two('@@ invalid @@\n')}`,
+        error('invalid hunk header "@@ invalid @@"'),
+      ],
+      [
+        'hunk with no file header (after a diff line)',
+        `${yP}${two('diff --git a/x.txt b/x.txt\n')}`,
+        error('hunk "@@ -5,2 +5,2 @@" has no file header (--- / +++) before it'),
+      ],
+      [
+        'line in a git header that is no header',
+        `${yP}diff --git a/x.txt b/x.txt\n+LOST\n--- a/x.txt\n+++ b/x.txt\n@@ -2 +2 @@\n-b\n+B\n`,
+        error('"+LOST" is not a git header line'),
+      ],
+      [
+        'git header contradicting ---/+++',
+        `${yP}diff --git a/x.txt b/x.txt\ndeleted file mode 100644\n--- a/x.txt\n+++ b/x.txt\n@@ -2 +2 @@\n-b\n+B\n`,
+        error('"--- a/x.txt" contradicts "deleted file mode 100644"'),
+      ],
+      [
+        'pure rename beside another diff',
+        `${yP}diff --git a/x.txt b/n.txt\nsimilarity index 100%\nrename from x.txt\nrename to n.txt\n`,
+        missing('rename'),
+      ],
+      [
+        'empty new file beside another diff',
+        `diff --git a/e.txt b/e.txt\nnew file mode 100644\nindex 0000000..e69de29\ndiff --git a/y.txt b/y.txt\n${yP}`,
+        missing('empty-file'),
+      ],
+      [
+        'mode change beside another diff',
+        `diff --git a/x.txt b/x.txt\nold mode 100644\nnew mode 100755\ndiff --git a/y.txt b/y.txt\n${yP}`,
+        missing('mode'),
+      ],
+      [
+        'pure copy beside another diff',
+        `diff --git a/x.txt b/n.txt\nsimilarity index 100%\ncopy from x.txt\ncopy to n.txt\ndiff --git a/y.txt b/y.txt\n${yP}`,
+        missing('copy'),
+      ],
+    ])('%s: rejected, nothing written', async (_name, body, text) => {
+      const { run, vfs } = await project(start);
+      expect(await run('apply_patch', { patch: body })).toBe(text);
+      expect(await vfs.readFileText('/work/x.txt')).toBe(start['/work/x.txt']);
+      expect(await vfs.readFileText('/work/y.txt')).toBe('p\n');
+      expect(await vfs.exists('/work/n.txt')).toBe(false);
+      expect(await vfs.exists('/work/e.txt')).toBe(false);
+    });
+  });
+
   // Review round 5 (F2): a path rifty cannot resolve does not fail the parse; main's parse error
   // comes first, with main's text.
   it('apply_patch reports a broken hunk before an unresolvable path, as main did', async () => {

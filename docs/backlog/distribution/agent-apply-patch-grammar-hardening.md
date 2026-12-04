@@ -1,57 +1,90 @@
 ---
 area: distribution
-status: draft
+status: ready
 title: apply_patch never loses an edit — harden how the patch engine reads a diff
 created: 2026-12-03
 why: PR #522 rounds 1–4 established that main's engine drops or misplaces edits with `ok: true` (ADR-0582 §3 known limitations); the fix did not converge inside the export PR and was split out
-user_story: As an agent (or a host on `@riftydev/agent/project-tools`), I want a patch either applied whole as written or rejected with nothing written, but today a blank line between hunks, a miscounted header or an out-of-order hunk silently loses or misplaces part of the edit
+user_story: As an agent (or a host on `@riftydev/agent/project-tools`), I want a patch either applied whole as written or rejected with nothing written, but today a miscounted header, an out-of-order hunk or a newline marker silently misplaces or changes part of the edit
 sources: [docs/adr/distribution/0582-project-tools-subpath-patch-glob-and-grep-for-hosts-with-their-own-loop.md, docs/adr/distribution/0424-headless-pi-agent-over-public-project-hosts.md]
 code: [packages/agent/src/project-tools/patch.ts, packages/agent/src/fixtures/main-apply-patch-004c01d4a.ts, packages/agent/src/project-tools/patch-differential.test.ts]
 ---
 
 ## Context
 
-Starting point: branch `t3/agent-apply-patch-hardening` (head 0dc25f835 of PR #522). Evidence:
-`reference/agent-apply-patch-grammar-hardening.md` — every case below as a minimal reproduction
-(file, patch, main's result, expected, `git apply`). The known limitations it removes are
-ADR-0582 §3's (cases L1–L22 in the reference file).
+Evidence: `reference/agent-apply-patch-grammar-hardening.md` — every case as a minimal
+reproduction (file, patch, main's result, expected, `git apply`); F = round-4 findings, L = ADR-0582
+§3 known limitations. The first attempt (branch `t3/agent-apply-patch-hardening`, 0dc25f835) is a
+quarry, not a base: anything taken from it is re-justified per slice.
 
 Principles, in order: P1 never lose an edit — every `@@` line and every line that reads as hunk
 body belongs to a hunk whose body is exactly its counted lines, or the whole patch rejects before
 any write; P2 never regress main — every patch main applied with the result it plainly asks for
-still applies with that result; P3 — where P1 and P2 collide P1 wins, each such case listed with
-why main's result was wrong.
+still applies with that result; P3 — where P1 and P2 collide P1 wins, each such case a named class
+with why main's result was wrong.
 
-Why instance fixes failed (rounds 1–4, each found a new instance of the same three classes):
-regression against main (round 2 gated on `git apply`, round 3 under-read the final newline) —
-mechanism: the in-tree differential against main's frozen engine, many seeds, every difference
-claimed by a named class that asserts the exact result; lost/misplaced edit (blank lines, header
-zone, `-- `, out of order) — mechanism: one reader that gives every line one role; partial write
-(two spellings of one file) — mechanism: one canonical path (landed in PR #522).
+Why the single PR failed (rounds 1–4, each a new instance of the same three classes): regression
+against main, lost/misplaced edit, partial write. Mechanisms: the in-tree differential against
+main's frozen engine (every difference claimed by a class asserting the exact result), one reader
+giving every line one role, one canonical path (landed in PR #522). Hence slices, one behavior
+each, each its own PR with the differential extended by its classes.
 
-Open findings of the branch's last review, with their proposed structural fixes:
-- F1 (cases F1a–F1e) an out-of-order hunk after a hunk that changes the line count lands in the
-  wrong place — check order in the original file's coordinates (original `oldStart` vs the
-  previous hunk's original start), no accumulated offset; F1e is the guard.
-- F2 (guards F2a–F2c) classes wider than their reasons — narrow each to where its reason holds: an
-  empty hunk only as a whole creation, old-side markers as main, a `-- \r` signature.
-- F3 (guards F3a–F3c) a prose line starting with `diff ` opened the header zone — open it only on
-  `diff --git ` (and real `diff -…` lines); blank lines and fences inside it are prose.
-- F4 the branch's differential held for one seed only, and its class predicates did not assert
-  results — many seeds; each class asserts the exact result; an input in several classes satisfies
-  all; PR #522's `patch-differential.test.ts` asserts the gates by priority and generates inputs in
-  several classes.
-- F5 (case F5) the `-- ` signature exception loses a deletion — reject or document.
-
-Acceptance carried from PR #522: the `apply_patch` tool description ("All hunks are checked before
-writes…", main's text, unchanged there) is true when this lands, or reworded with it.
-
-Review bar (manager): blocking — (1) a patch main applied correctly that the head rejects or
-applies differently, outside a class with a true reason; (2) an edit lost or misplaced with
-`ok: true`, or a partial write, the mechanisms should have caught; (3) a claim in ADR/README/
-changelog/tool text the code does not keep. Not blocking: a wrong result main produces identically
-that no document promises otherwise — listed as a known limitation.
+Slices:
+1. **No edit lost with `ok`** — done (this item's first PR): L1–L8, L18–L21, F3a–c and F2a/F2c
+   guards, F5 rejected; the `--no-prefix` copy under a directory `a/`/`b/` closed. ADR-0582 §3.
+2. **Hunk order** — F1a–F1e, L17-adjacent clamp (F1d): check order in the original file's
+   coordinates, F1e as guard.
+3. **Pure insertion placement** — L17.
+4. **`\ No newline` markers** — L11–L14, F2b as guard.
+5. **CRLF mixes** — L15, L16.
+6. **Mode and empty creation** — L9 (executable bit), `old`/`new mode` beside hunks, L10.
+7. **Copy lines outside a git header** — L22.
 
 ## Challenge
 
-challenge: 2026-12-03 — not run (draft)
+challenge: 2026-12-04 — clear (existing-baseline repair: no premise critic, README §Challenge)
+
+## User scenario
+
+A host on `@riftydev/agent/project-tools` (or the `apply_patch` agent tool) gets a model's patch
+with two hunks separated by a blank line, then a markdown bullet `- done` after the last hunk:
+`applyPatch(project, patch)` today returns `ok: true` with the second hunk dropped and the bullet
+skipped unread. After slice 1 it applies both hunks if the bullet is gone, and with the bullet it
+throws `ProjectToolError('patch-malformed')` naming the line, with nothing written.
+
+## Acceptance
+
+1. Slice 1: every reference case L1–L8, L18–L21, F5 rejected before any write or applied whole;
+   F2a, F2c, F3a–c and a format-patch series byte-identical to main — `patch-no-lost-edit.test.ts`,
+   through the agent tool on a Memory VFS in `tools.test.ts` → ADR-0582
+2. Slice 1: the differential (seeds 1–40 × 1000) — no difference from main outside a class; each
+   class asserts its exact result; the property "every `+`/`-` line outside the preamble of an
+   accepted patch is a file header or hunk body" holds → ADR-0582
+3. Each later slice: its L/F cases decided (fixed, or rejected with a named reason), its classes
+   added to the differential, the known-limitations list in ADR-0582 §3 and the README shrinking
+   by exactly what it closes → ADR-0582
+
+## Reference contract
+
+- Oracle: main's engine frozen at 004c01d4a (`fixtures/main-apply-patch-004c01d4a.ts`) for P2;
+  `git apply` 2.50 row by row (`patch-git.test.ts`), no general claim.
+- Mechanism: none reused; the engine is rifty's.
+
+## Parity cases
+
+1. Main's result for every generated input outside a class, seeds 1–40 (`patch-differential.test.ts`) → ADR-0582
+2. Main's result for the readable corpus rows outside the P3 rows (`patch-corpus.test.ts`) → ADR-0582
+
+## Out of scope
+
+- Pure rename (no hunks): `NotImplementedError('agent.apply_patch.rename')`.
+- Empty new/deleted file (no hunks): `NotImplementedError('agent.apply_patch.empty-file')`.
+- Mode change (no hunks): `NotImplementedError('agent.apply_patch.mode')`.
+- Copy: `NotImplementedError('agent.apply_patch.copy')`; binary: `…binary`.
+
+## Decisions
+
+- Slice 1: a hunk after a blank or prose line between hunks of one file applies (reference L1/L2 expected), not rejected.
+- Slice 1: a `git format-patch` signature is `-- ` followed by a git version line; prose follows it as in the preamble; a bare `-- ` rejects (F5). The property names this one zone.
+- Slice 1: a file diff header opens on any `diff -…` command line; prose merely starting with `diff ` is prose (F3a/F3c).
+- Slice 1: a header-only diff throws `NotImplementedError` (not "no file diffs found") whether alone or beside another diff.
+- Slice 1: any `copy` header inside a file diff header throws, whatever it names; outside a header the gate also compares the path as written (closes `--no-prefix` under `a/`).

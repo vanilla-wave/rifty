@@ -239,12 +239,12 @@ const outcome = await applyPatch(project, diff);
   `a/`/`b/` stripped; differing `---`/`+++` paths rename. Four gates against data
   loss (ADR-0582 §3): a copy that names a rename-shaped file diff — `copy from
   <p>` equal to its old path or `copy to <p>` equal to its new path (canonical,
-  neither `/dev/null`), before its header — throws
+  with or without the `a/`/`b/` prefix, neither `/dev/null`), before its header — throws
   `NotImplementedError('agent.apply_patch.copy')`; the named paths are dropped at
   every `diff --git` line and file header, and a copy-looking line naming other
   paths is prose; a rename onto an existing file rejects; a file in two diffs
-  (however spelled) rejects; one file spelled two ways on `---`/`+++` is one edit. Every hunk the
-  engine reads is checked before the first write; a failure throws
+  (however spelled) rejects; one file spelled two ways on `---`/`+++` is one edit. Every hunk in
+  the patch is checked before the first write; a failure throws
   `ProjectToolError` (`code`, `path`, `hunk`) with nothing written. A host write
   failure, or a file changed since validation, returns `ok: false`: `applied`
   were written; `written` is `'no'` only when rifty refused the write
@@ -254,25 +254,31 @@ const outcome = await applyPatch(project, diff);
   their optional last argument `canonical(path)` keys a path for the repeat and
   spelling gates — the default drops `.` and empty segments and folds `..` but
   knows no root; `applyPatch` passes one built from `project.root`. Gate order:
-  a copy naming a rename-shaped diff, then a repeated path (while parsing,
-  per file header), then a rename onto an existing file (while planning).
-- Known limitations of the patch engine (main's; each an edit lost, misplaced or
-  not done, with `ok: true` unless marked "rejected"; ADR-0582 §3, follow-up
-  `distribution/agent-apply-patch-grammar-hardening`):
-  later hunks are dropped after a blank or prose line between hunks, after a
-  header whose counts are smaller than its body, after an invalid `@@` line or a
-  `diff` line; a line after a hunk starting with `-`, `+` or a space is skipped;
-  lines between `diff --git` and `---` are skipped (`deleted file mode` over an
-  edit is ignored; a pure rename, pure copy, empty file or mode change is rejected
-  as "no file diffs" when alone and lost with `ok: true` beside another file
-  diff; an executable new file loses its bit); copy lines separated from their
-  diff by another file diff are not seen, so the later rename deletes the source;
-  an out-of-order hunk can edit a later copy of its text;
-  a pure insertion goes where its header number says; an empty creation hunk
-  writes `"\n"`; a `\ No newline` marker anywhere strips the final newline,
-  old-side markers are not checked; CRLF patches on LF files add `\r` lines, and
-  on a CRLF file a patch without its final line ending leaves the last added line
-  with `\n`. The `apply_patch` tool description is main's and predates this list.
+  a header contradicting `---`/`+++`, a copy naming a rename-shaped diff, then a
+  repeated path (while parsing, per file header, after any line rejected before
+  it), then a rename onto an existing file (while planning).
+- The patch engine never loses an edit with `ok` (ADR-0582 §3): a line that may
+  be an edit but belongs to no hunk — after a hunk (`-`, `+`, space, `\`, a bare
+  `-- `), an invalid `@@`, a hunk with no `---`/`+++` before it — or a line in a
+  file diff's header (`diff -…` to `---`) that is no header the engine
+  implements, or a header contradicting its `---`/`+++`, rejects the whole patch
+  (`patch-malformed`); a pure rename, empty file or mode change (a header with no
+  `---`/`+++`) and any `copy` header throw `NotImplementedError`. A hunk after a
+  blank or prose line between hunks applies. Prose before the patch, after it,
+  after a `git format-patch` signature (`-- ` + git's version line), and lines
+  merely starting with `diff ` are skipped.
+- Known limitations of the patch engine (main's; each an edit misplaced or not
+  done, with `ok: true`; ADR-0582 §3, follow-up
+  `distribution/agent-apply-patch-grammar-hardening`): an executable new file
+  loses its bit and a mode change beside hunks is dropped; copy lines outside a
+  git header separated from their diff by another file diff are not seen, so the
+  later rename deletes the source; an out-of-order hunk can edit a later copy of
+  its text; a pure insertion goes where its header number says; an empty
+  creation hunk writes `"\n"`; a `\ No newline` marker anywhere strips the final
+  newline, old-side markers are not checked; CRLF patches on LF files add `\r`
+  lines, and on a CRLF file a patch without its final line ending leaves the last
+  added line with `\n`. The `apply_patch` description's "All hunks are checked
+  before writes" holds: every hunk is matched before the first write.
 - `glob`: Node's `path.matchesGlob` dialect (`**`, `*`, `?`, `{a,b}`, `[abc]`,
   extglob), except that dot names match; case-sensitive. Glob syntax is never
   literal: match `app/[slug]/page.tsx` as `app/[[]slug[]]/page.tsx`, a lone `{`

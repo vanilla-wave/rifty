@@ -5,8 +5,9 @@ Date: 2026-12-03
 
 > TL;DR: `@riftydev/agent/project-tools` exports the agent's patch/glob/grep/list as plain
 > functions over `AgentFiles`; glob = Node's `path.matchesGlob` dialect via `minimatch` plus dot
-> names; the patch engine is main's with four gates against data loss; non-text files are an
-> explicit `NonTextFileError`.
+> names; the patch engine is main's with four gates against data loss, and since the first
+> hardening slice it never loses an edit with `ok`; non-text files are an explicit
+> `NonTextFileError`.
 
 ## Context
 
@@ -49,30 +50,58 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    and fails at the pre-read, after any parse error, as on main. Results keep the diff's spelling.
    Errors carry codes (`ProjectToolError`); their messages are main's, so the agent tool's text is
    byte-identical (a quoted path that is not UTF-8 keeps the decoder's error as its cause).
+   No lost edit (hardening slice 1, 2026-12-04): one reader (`readPatch`) gives every line one
+   role and rejects the whole patch, before any write, rather than skip a line that may be an
+   edit. Zones: the preamble (before the first `diff -…` command or `---` line) is prose, except a
+   line starting `@@` — a hunk with no file header rejects. A file diff's header (a `diff -…`
+   line, e.g. `diff --git` or `diff -u`, up to `---`) admits `index`, `[dis]similarity index`,
+   `old`/`new mode`, `new file mode`, `deleted file mode`, `rename from`/`to` (`old`/`new`),
+   blank lines and markdown fences; any other line rejects (`patch-malformed`, edit-like or
+   not); a `copy from`/`copy to` header throws `NotImplementedError('agent.apply_patch.copy')`
+   whatever it names; at `---`/`+++` a header contradicting the pair (`rename from`/`to` naming
+   other paths, `new file mode` over an existing old side, `deleted file mode` over an existing
+   new side) rejects; a header that ends with no `---`/`+++` and names a change throws —
+   `…rename` (pure rename), `…empty-file` (new or deleted empty file), `…mode` (mode change).
+   Hunks are read exactly as main read them (counts, a blank line as empty context, the patch
+   text's final empty line, one trailing `\` marker). After a hunk: a valid `@@` continues the
+   file — also after skipped prose (main dropped that hunk); an invalid `@@` line rejects; a
+   line starting `-`, `+`, space or `\` rejects (it reads as body the counts did not take); a
+   `git format-patch` signature — `-- ` immediately followed by a git version line — starts
+   prose again, as the preamble (the next mail of a series), so a bare `-- ` (F5: a deletion of
+   `- `) rejects; any other line is prose. `diff ` prose that is no `diff -…` command stays
+   prose in every zone. Priority, in patch order: at a file header main's errors, then a
+   contradiction, then the copy gate, then the repeat gate; a rejected line before a later
+   header's gates. The copy gate outside a git header also matches the `---`/`+++` path as
+   written: under `git diff --no-prefix` a directory `a/` or `b/` is a real path (main stripped
+   it and the copy line missed — closed here, with real git output caught already by the copy
+   header). The `apply_patch` tool description says "All hunks are checked before writes": now
+   true — every hunk in the patch is read and matched before the first write, none skipped; it
+   promises nothing about placement (below), so it is not reworded.
    Contract and proof: `patch-differential.test.ts` — main's engine frozen at 004c01d4a
    (`fixtures/main-apply-patch-004c01d4a.ts`, test-only) and this one over generated patches
-   (valid ones plus the distortions four review rounds used) from seeds 1–40, 1000 each: equal
-   accept/reject, planned changes and rejection text, except inputs in the four classes, whose
-   exact result follows the priority (or is main's rejection, when the input fails before the
-   gate); inputs are generated in several classes at once. Path errors and changes' spelling are
-   pinned at the tool and VFS level (`tools.test.ts`, `apply.test.ts`). Readable examples:
-   `fixtures/patch-corpus.json`, 75 rows.
-   `git apply` is an oracle row by row (`patch-git.test.ts`), no general claim.
-   Known limitations — main's engine, unchanged here; each an edit lost, misplaced or not done,
-   with `ok: true` unless marked "rejected"; the follow-up is
-   `distribution/agent-apply-patch-grammar-hardening` (reproductions in its `reference/`). The
-   `apply_patch` tool description ("All hunks are checked before writes…") predates this list
-   and is main's text; it is not changed here — the follow-up makes it true or rewords it:
-   - later hunks dropped after a blank or prose line between hunks, after a hunk whose header
-     counts are smaller than its body (the rest of that body too), after an invalid `@@` line,
-     after a `diff` line;
-   - a line after a hunk that starts with `-`, `+` or a space (a miscounted body line, or `-- `)
-     is skipped;
-   - lines between `diff --git` and `---` are skipped, edit-like or not: `deleted file mode` over a
-     modification is ignored; a pure rename, a pure copy, an empty file or a mode change (no
-     hunks) is rejected as "no file diffs" when alone in the patch, and lost with `ok: true` beside
-     another file diff (only the other diff is written);
-     `new file mode 100755` creates the file without its executable bit;
+   (valid ones, the distortions the review rounds used, prose — `diff`- and copy-looking
+   included — in every zone, header-only diffs, contradicting headers, signatures, fences) from
+   seeds 1–40, 1000 each: equal accept/reject, planned changes and rejection text, except inputs
+   in a class. A reader written apart from the engine (`scan`) finds the first line that decides
+   an input, in patch order: a no-lost-edit class (`edit-like-after-hunk`, `invalid-hunk-header`,
+   `orphan-hunk`, `header-line`, `copy-header`, `header-contradiction`, `header-only`) asserts
+   that line's exact rejection, or the engine's rejection of the patch cut before it when that
+   fails first (the cut patch itself held to the contract); `hunk-after-prose` asserts this
+   engine's result for the patch with the between-hunk prose moved after the file's hunks (held
+   to main); the four gate classes then assert the gates' priority (or main's rejection, when
+   the input fails before the gate). An unclaimed difference fails; each class must claim one.
+   A property over the same inputs: in every accepted patch each line starting `+` or `-`
+   outside the preamble (and a format-patch signature with the prose after it — the one
+   exception, by zone: a bare `-- ` is not in it) is a file header or hunk body. Path errors and changes' spelling are pinned at the tool and VFS level (`tools.test.ts`,
+   `apply.test.ts`), the classes through the agent tool on a Memory VFS (`tools.test.ts`), the
+   P2 guards and reference cases in `patch-no-lost-edit.test.ts`. Readable examples:
+   `fixtures/patch-corpus.json`, 75 rows. `git apply` is an oracle row by row
+   (`patch-git.test.ts`), no general claim.
+   Known limitations — main's engine, unchanged here; each an edit misplaced or not done, with
+   `ok: true` unless marked "rejected"; each a later slice of
+   `distribution/agent-apply-patch-grammar-hardening` (reproductions in its `reference/`):
+   - `new file mode 100755` creates the file without its executable bit, `old`/`new mode` beside
+     hunks is dropped (a mode change with no hunks throws, above);
    - a hunk out of order is searched after the previous hunk and can edit a later copy of its
      text; a top-of-file insertion after a later hunk is clamped below it;
    - a pure insertion is placed by its header number alone; a wrong number places it wrongly;
@@ -80,10 +109,13 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    - `\ No newline at end of file`: a new-side marker anywhere strips the file's final newline
      (inside a hunk, or on a hunk that does not end the file); an old-side marker is not checked
      against the file; any line starting with `\` is taken as a marker;
-   - copy lines separated from their diff by another file diff are not read as a copy (the gate
-     reads them for the next file diff only): the later rename deletes the source;
+   - copy lines outside a git header, separated from their diff by another file diff, are not
+     read as a copy (the gate reads them for the next file diff only): the later rename deletes
+     the source;
    - CRLF mixes: a CRLF patch adds `\r` lines to an LF file; on a CRLF file, a patch without its
-     final newline leaves the last added line with `\n`.
+     final newline leaves the last added line with `\n`;
+   - a `diff -…` line's own paths are not compared with `---`/`+++`; a file diff header naming no
+     change (only `index`) and no `---` is skipped.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's
    own outcome field (Workbench `mutationOutcome`) is not read — it may describe another operation
@@ -119,9 +151,16 @@ bug throwing `TypeError` silently dropped files. A new package — the user chos
 - Breaking for published custom hosts: a `read` throwing a bare `TypeError`/`'Binary file'` error
   now fails `grep`; migration: throw `NonTextFileError` or use `decodeText`.
 - Model-visible text changed on purpose (everything else pinned byte-identical, `tools.test.ts`;
-  every patch outside the four classes plans and rejects as on main, same text): the `glob`
+  every patch outside the classes plans and rejects as on main, same text): the `glob`
   description; no cap note at exactly 2000 entries / 500 matches; `glob` results and minimatch
   errors for patterns with glob syntax; `apply_patch` for the four classes — `NotImplementedError:
   Not implemented: agent.apply_patch.copy`, `cannot create … — it already exists`, `… appears
-  twice in the patch`, and a plain edit where main renamed a file onto itself.
+  twice in the patch`, and a plain edit where main renamed a file onto itself; since slice 1
+  (no lost edit) — `malformed patch — unexpected line "<line>" after hunk <header> (outside its
+  declared counts)`, `malformed patch — invalid hunk header "<line>"`, `malformed patch — hunk
+  "<line>" has no file header (--- / +++) before it`, `malformed patch — "<line>" is not a git
+  header line`, `malformed patch — "<--- line>" contradicts "<header line>"`, `Not implemented:
+  agent.apply_patch.rename` / `.empty-file` / `.mode` (a header-only diff alone was `no file
+  diffs found`), `agent.apply_patch.copy` for any copy header; and the hunk after between-hunk
+  prose applied. The `apply_patch` description is unchanged.
 - The entry-graph proof sees static and literal dynamic imports; `import(variable)` it cannot.
