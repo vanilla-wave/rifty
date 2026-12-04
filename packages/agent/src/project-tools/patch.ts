@@ -128,14 +128,18 @@ export function canonicalPatchPath(path: string): string {
   return (path.startsWith('/') ? '/' : '') + parts.join('/');
 }
 
-/** A diff command (`diff --git`, GNU `diff -u …`): the next file diff's header follows it. */
+/**
+ * A diff command: `diff --git` opens a git header (allow-listed lines up to `---`); another
+ * (`diff -u a b`, hg's `diff -r x -r y f`, or prose like it) only ends the previous file's hunks.
+ */
 const DIFF_COMMAND = /^diff -\S/;
 /** Reads as hunk body: skipping it could lose an edit. */
 const EDIT_LIKE = /^[-+ \\]/;
 /** Blank lines and markdown fences: prose even inside a git header. */
 const BLANK_OR_FENCE = /^(?:```.*)?\r?$/;
-/** `git format-patch`'s signature: `-- ` then git's version; an email trailer follows. */
-const SIGNATURE = /^-- \r?$/;
+/** `git format-patch`'s signature (its space possibly trimmed) then git's version: a trailer. */
+const SIGNATURE = /^-- ?\r?$/;
+const BLANK = /^\r?$/;
 const GIT_VERSION = /^\d+\.\d+(?:\.[\w-]+)*(?: \([^)]*\))?\r?$/;
 
 /** What each input line of a patch is (`patchLineRoles`); every line gets exactly one. */
@@ -211,9 +215,10 @@ interface FileBuilder {
 /**
  * The one reader: gives every line a role, and rejects the patch rather than skip a line that may
  * be an edit (ADR-0582 §3). Zones: prose before the first diff (and after a `format-patch`
- * signature) is skipped, except `@@`; a git header (diff command to `---`) admits only the headers
- * the engine implements; hunks are read as main read them; after a hunk, prose that cannot be hunk
- * body is skipped and the next `@@` continues the file. Throws in patch order: main's errors and
+ * signature or a non-git `diff -…` line) is skipped, except `@@`; a git header (`diff --git` to
+ * `---`) admits only the headers the engine implements; hunks are read as main read them; the
+ * lines right after a hunk (blank ones included) must not read as hunk body; after the first
+ * other line, text is prose and the next `@@` continues the file. Throws in patch order: main's errors and
  * the gates (copy before repeat, at each file header) where main raised them.
  */
 function readPatch(
@@ -231,6 +236,9 @@ function readPatch(
   let copyFrom = new Set<string>();
   let copyTo = new Set<string>();
   let zone: 'prose' | 'header' | 'hunks' = 'prose';
+  // In 'hunks': the lines right after a hunk, blank ones included, could be body its counts did
+  // not take; the first other line ends that (main's reader would have failed on it).
+  let adjacent = false;
   let header: GitHeader = {};
   let i = 0;
   while (i < lines.length) {
@@ -285,12 +293,13 @@ function readPatch(
     }
     if (DIFF_COMMAND.test(line)) {
       if (zone === 'header') headerOnly(header);
-      if (line.startsWith('diff --git ')) {
+      const git = line.startsWith('diff --git ');
+      if (git) {
         copyFrom = new Set();
         copyTo = new Set();
       }
-      roles[i] = 'header';
-      zone = 'header';
+      roles[i] = git ? 'header' : 'prose';
+      zone = git ? 'header' : 'prose';
       header = {};
       i += 1;
       continue;
@@ -299,6 +308,7 @@ function readPatch(
       const path = file?.newPath ?? file?.oldPath ?? undefined;
       if (zone === 'hunks' && file && HUNK_RE.test(line)) {
         i = readHunk(lines, i, file, roles);
+        adjacent = true;
         continue;
       }
       if (zone === 'hunks')
@@ -313,7 +323,7 @@ function readPatch(
       i += 1;
       continue;
     }
-    if (zone === 'hunks') {
+    if (zone === 'hunks' && adjacent) {
       if (SIGNATURE.test(line) && GIT_VERSION.test(lines[i + 1] ?? '')) {
         roles[i] = 'signature';
         roles[i + 1] = 'signature';
@@ -327,6 +337,7 @@ function readPatch(
           `malformed patch — unexpected line "${line}" after hunk ${hunk} (outside its declared counts)`,
           { path: file?.newPath ?? file?.oldPath ?? undefined, hunk },
         );
+      if (!BLANK.test(line)) adjacent = false;
     }
     const copy = /^copy (from|to) (.*?)\r?$/.exec(line);
     if (copy) {

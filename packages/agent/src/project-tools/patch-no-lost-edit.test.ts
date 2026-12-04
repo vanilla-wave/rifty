@@ -69,6 +69,32 @@ describe('P2: what main applied as asked still applies, the same', () => {
       `${edit}-- \n2.39.3 (Apple Git-146)\n\nFrom 2 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] y\n---\n y.txt | 2 +-\n 1 file changed\n\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n`,
       { changes: [...sB.changes, ...write('y.txt', 'P\n').changes] },
     ],
+    ['a signature with its space trimmed', `${edit}--\n2.50.0\n`, sB],
+    [
+      'git log -p of two commits: the second commit message after the first diff',
+      `commit 1111\nAuthor: A <a@b>\n\n    first\n\ndiff --git a/s.txt b/s.txt\n${edit}\ncommit 2222\nAuthor: A <a@b>\n\n    second\n    - bullet\n\ndiff --git a/y.txt b/y.txt\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n`,
+      { changes: [...sB.changes, ...write('y.txt', 'P\n').changes] },
+    ],
+    [
+      'an unsigned format-patch series',
+      `${edit}From 2 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] y\n---\n y.txt | 2 +-\n\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n`,
+      { changes: [...sB.changes, ...write('y.txt', 'P\n').changes] },
+    ],
+    [
+      'notes after the closing fence, bullets and rules included',
+      `\`\`\`diff\n${edit}\`\`\`\n\nChanges:\n- replaced b with B\n---\n    indented\n`,
+      sB,
+    ],
+    [
+      'prose starting with diff -… that is no diff command',
+      `diff -u is what I used\nHere:\n${edit}`,
+      sB,
+    ],
+    [
+      'hg export: a diff -r line, then the file diff',
+      `# HG changeset patch\n# User A\n\nmsg\n\ndiff -r 111 -r 222 s.txt\n${edit}`,
+      sB,
+    ],
     [
       'an empty hunk inside an edit (F2a)',
       '--- a/s.txt\n+++ b/s.txt\n@@ -2 +2 @@\n-b\n+B\n@@ -3,0 +3,0 @@\n',
@@ -128,6 +154,12 @@ describe('no edit lost: applied whole, or rejected before any write', () => {
       '--- a/m.txt\n+++ b/m.txt\n@@ -1 +1 @@\n-a\n+A\n-- \n',
       write('m.txt', 'A\n- \nb\n'),
       malformed('unexpected line "-- " after hunk @@ -1 +1 @@ (outside its declared counts)'),
+    ],
+    [
+      'a bullet after a blank line right after the hunk',
+      '--- a/m.txt\n+++ b/m.txt\n@@ -1 +1 @@\n-a\n+A\n\n- done\n',
+      write('m.txt', 'A\n- \nb\n'),
+      malformed('unexpected line "- done" after hunk @@ -1 +1 @@ (outside its declared counts)'),
     ],
     [
       'a `\\` line after the hunk’s marker',

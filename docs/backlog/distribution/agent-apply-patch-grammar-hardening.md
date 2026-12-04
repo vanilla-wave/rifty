@@ -37,7 +37,9 @@ Slices:
 4. **`\ No newline` markers** — L11–L14, F2b as guard.
 5. **CRLF mixes** — L15, L16.
 6. **Mode and empty creation** — L9 (executable bit), `old`/`new mode` beside hunks, L10.
-7. **Copy lines outside a git header** — L22.
+7. **Git header lines outside a git header** — L22 (copy lines separated from their diff), and
+   rename / new-file / mode lines with no `diff --git` before them (prose, lost with `ok` as on
+   main).
 
 ## Challenge
 
@@ -84,7 +86,9 @@ throws `ProjectToolError('patch-malformed')` naming the line, with nothing writt
 ## Decisions
 
 - Slice 1: a hunk after a blank or prose line between hunks of one file applies (reference L1/L2 expected), not rejected.
-- Slice 1: a `git format-patch` signature is `-- ` followed by a git version line; prose follows it as in the preamble; a bare `-- ` rejects (F5). The property names this one zone.
-- Slice 1: a file diff header opens on any `diff -…` command line; prose merely starting with `diff ` is prose (F3a/F3c).
+- Slice 1: only the lines right after a hunk (blank ones included) can be body its counts did not take; the first other line ends that run and text after it is prose, edit-like or not (`git log -p`, mail series, notes after a fence — independent review of slice 1).
+- Slice 1: a `git format-patch` signature is `-- ` (or `--`) right after a hunk, followed by a git version line; prose follows; a bare `-- ` rejects (F5); a custom signature rejects. The property's prose zones include it.
+- Slice 1: only `diff --git` opens a git header (allow-list); another `diff -…` line ends the file's hunks and is prose (hg `diff -r`, GNU `diff -u`); prose merely starting with `diff ` is prose (F3a/F3c).
+- Slice 1: a `@@` line that is no valid hunk header, or has no file header, rejects wherever it is.
 - Slice 1: a header-only diff throws `NotImplementedError` (not "no file diffs found") whether alone or beside another diff.
 - Slice 1: any `copy` header inside a file diff header throws, whatever it names; outside a header the gate also compares the path as written (closes `--no-prefix` under `a/`).
