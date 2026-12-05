@@ -24,13 +24,21 @@ export function onFdFile<T>(record: FdRecord, syscall: string, op: (path: string
 }
 
 /**
- * A store copy of `src` over `dst` that Node does by unlinking each file it overwrites. Held: the fds
- * on a file at or under `dst` whose counterpart in `src` is a file (a directory fd never). The copy's
- * outcome, never the files' content, says which lose their file: all held after a success; none after
- * a single file's store refusal (`VfsError`: one store call, one state, ADR-0576); all held after any
- * other failure (a tree stopped midway, a transport that did not answer: loud, never the new file).
+ * A store copy of `src` over `dst`. Held: the fds at or under `dst` whose counterpart in `src` is a file
+ * and whose path is not a directory — a file Node's `cp` unlinks first, or a path whose file the fd
+ * already lost (unlinked, renamed away), where the copy makes a new one. `inPlace` (a `cpSync` tree
+ * without a filter: Node writes over existing files): only the latter. The copy's outcome, never the
+ * files' content, says which lose their path: all held after a success; none after a refusal of one
+ * file by the realm's own store (a `VfsError` that crossed no transport: one store call, one state,
+ * ADR-0576); all held after any other failure (a tree stopped midway, a transport: the owner may have
+ * applied it).
  */
-export function replacingFiles(src: string, dst: string, single: boolean, copy: () => void): void {
+export function replacingFiles(
+  src: string,
+  dst: string,
+  { single, inPlace }: { single: boolean; inPlace: boolean },
+  copy: () => void,
+): void {
   const store = syncMirror();
   const held: FdRecord[] = [];
   const under = dst === '/' ? dst : `${dst}/`;
@@ -39,16 +47,20 @@ export function replacingFiles(src: string, dst: string, single: boolean, copy: 
     for (const record of fdTable.values()) {
       if (record.replaced || (record.path !== dst && !record.path.startsWith(under))) continue;
       const from = record.path === dst ? src : joinPath(src, record.path.slice(under.length));
-      if (store.statSyncOrNull(record.path)?.isFile && store.statSyncOrNull(from)?.isFile)
+      const at = store.statSyncOrNull(record.path);
+      if ((inPlace ? at === null : !at?.isDirectory) && store.statSyncOrNull(from)?.isFile)
         held.push(record);
     }
   let applied = true;
   try {
     copy();
   } catch (error) {
-    applied = !(single && error instanceof VfsError);
+    applied = !(single && error instanceof VfsError && !transported.has(error));
     throw error;
   } finally {
     if (applied) for (const record of held) record.replaced = true;
   }
 }
+
+/** Errors that crossed a transport to the store's owner: it may have applied the call before failing. */
+export const transported = new WeakSet<object>();

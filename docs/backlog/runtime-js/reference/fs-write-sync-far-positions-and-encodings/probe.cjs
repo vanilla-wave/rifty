@@ -16,6 +16,6 @@ show('2**40', () => {
   return n;
 });
 show('encoding bogus', () => fs.writeSync(fd, 'abcd', null, 'bogus'));
-show('encoding empty', () => fs.writeSync(fd, 'abcd', null, ''));
+show('encoding empty (as Node: 4)', () => fs.writeSync(fd, 'abcd', null, ''));
 show('empty string, encoding bogus', () => fs.writeSync(fd, '', null, 'bogus'));
 fs.write(fd, 'abcd', null, 'bogus', (e, n) => console.log('write callback bogus', e?.code, n));

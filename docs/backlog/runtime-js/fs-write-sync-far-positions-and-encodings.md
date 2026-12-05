@@ -18,7 +18,7 @@ Probe `probe.cjs`, Node v24.16.0 Linux x64 against rifty in-process (also on mai
 |---|---|---|
 | `writeSync(fd, 'XY', 2 ** 53 - 1)` | `EFBIG: file too large, write` | `RangeError: Invalid typed array length: 9007199254740992`, no code |
 | `writeSync(fd, 'XY', 2 ** 40)` | 2 (a sparse file) | `RangeError: Array buffer allocation failed`, no code |
-| `writeSync(fd, 'abcd', null, 'bogus')`, `…, '')`, callback `write` with `'bogus'` (review round 1 of PR #520) | 4 | `ERR_UNKNOWN_ENCODING` |
+| `writeSync(fd, 'abcd', null, 'bogus')`, callback `write` with `'bogus'` (review round 1 of PR #520) | 4 | `ERR_UNKNOWN_ENCODING` |
 | `writeSync(fd, '', null, 'bogus')` | 0 | `ERR_UNKNOWN_ENCODING` |
 
 All loud, none silent. Data checks of the write entries: `fs-write-data-argument-types`; reads:

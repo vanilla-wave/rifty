@@ -56,9 +56,10 @@ export function copyPaths(
     const copy = () => syncMirror().cpSync(srcAbs, dstAbs, { recursive: opts?.recursive });
     // A tree the store refuses before writing (not recursive, into itself) replaces nothing.
     const intoItself = dstAbs === srcAbs || dstAbs.startsWith(`${srcAbs}/`);
-    const replaces = isFile || (async && !!opts?.recursive && !intoItself);
+    const tree = !isFile && !!opts?.recursive && !intoItself;
+    const inPlace = tree && !async;
     withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dst, () =>
-      replaces ? replacingFiles(srcAbs, dstAbs, isFile, copy) : copy(),
+      isFile || tree ? replacingFiles(srcAbs, dstAbs, { single: isFile, inPlace }, copy) : copy(),
     );
     return;
   }
@@ -110,7 +111,7 @@ function cpEntry(
   }
   const copy = () => syncMirror().copyFileSync(srcAbs, dstAbs);
   withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dstDisplay, () =>
-    replaces ? replacingFiles(srcAbs, dstAbs, true, copy) : copy(),
+    replacingFiles(srcAbs, dstAbs, { single: true, inPlace: !replaces }, copy),
   );
   if (opts.preserveTimestamps) {
     const m = withSyscall('stat', srcDisplay, () => syncMirror().statSync(srcAbs)).mtime ?? 0;

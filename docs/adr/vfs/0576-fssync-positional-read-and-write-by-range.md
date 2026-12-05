@@ -80,14 +80,6 @@ every implementation decide.
    fd path (`fs.read`/`readSync` use `FsSync` only). Writes by fd go through `FsSync` too.
 5. **fs.ts** — `readSync` makes one `readFileRangeSync` call per call; `EISDIR` comes from the store,
    so the per-call `statSync` goes.
-6. Note 2026-12-05 (§2, fs.ts's side; measured on Node v24.16.0/Linux, PR #520): fs.ts sends no
-   zero-length write, and on an append fd takes the returned offset only for a call without a position
-   (a `pwrite` leaves the fd's offset). A position that is not a safe integer >= 0 is the fd's offset.
-7. Note 2026-12-05 (Consequences «Unlink, rename-away or rename-over while open», for `cp`; PR #520):
-   where Node's `cp` unlinks the file it overwrites, the realm's own fds on it are `ENOENT`, never the
-   new file — judged by the copy's outcome, no store change (`fs-fd.ts` `replacingFiles`); another
-   realm's fd sees the new file (`runtime-js/fs-cp-replaced-file-identity`).
-
 | implementation | read by range |
 |---|---|
 | `MemoryFsSync` | `subarray` of the store's bytes |
@@ -117,3 +109,14 @@ every implementation decide.
 - A breaking change of the public `FsSync` interface: every implementation, in tests and outside
   rifty, gains the method.
 - 4c adds `writeFileRangeSync` as above; base64 write inflation stays `perf/fs-rpc-chunk-perf`.
+
+## Corrections (active)
+
+- 2026-12-05 — §2, fs.ts's side (measured on Node v24.16.0/Linux, PR #520): fs.ts sends no zero-length
+  write, and on an append fd takes the returned offset only for a call without a position (a `pwrite`
+  leaves the fd's offset). A position that is not a safe integer >= 0 is the fd's offset.
+- 2026-12-05 — Consequences «Unlink, rename-away or rename-over while open», for `cp` (PR #520): the
+  realm's own fds on a file Node's `cp` unlinks, or on a path whose file they lost before the copy and
+  that it creates, are `ENOENT`, never the new file — judged by the copy's outcome, no store change
+  (`fs-fd.ts` `replacingFiles`); another realm's fd sees the new file
+  (`runtime-js/fs-cp-replaced-file-identity`).

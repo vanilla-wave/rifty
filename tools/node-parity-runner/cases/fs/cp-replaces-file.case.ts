@@ -82,6 +82,24 @@ const c: ParityCase = {
         fs.closeSync(fd);
       }
 
+      // The fd's file gone before the copy (unlinked, renamed away, its directory renamed away): the
+      // copy makes a new file at its path, which the fd must neither read nor write.
+      for (const [name, copy] of Object.entries({ sync, filtered, promise }))
+        for (const gone of ['unlink', 'rename', 'rename parent']) {
+          fs.rmSync('u', { recursive: true, force: true });
+          write({ 'u/s/f': 'NEWNEW', 'u/t/f': 'oldold' });
+          const fd = fs.openSync('u/t/f', 'r+');
+          if (gone === 'unlink') fs.unlinkSync('u/t/f');
+          else if (gone === 'rename') fs.renameSync('u/t/f', 'u/moved');
+          else { fs.renameSync('u/t', 'u/away'); fs.mkdirSync('u/t'); }
+          const tree = gone === 'rename parent';
+          await copy(tree ? 'u/s' : 'u/s/f', tree ? 'u/t' : 'u/t/f', tree ? { recursive: true } : undefined);
+          const seen = at(fd, () => fs.readFileSync(fd, 'latin1'));
+          at(fd, () => fs.writeSync(fd, 'Q', 0));
+          console.log('gone', name, gone, seen === 'NEWNEW' ? 'fd reads the new file' : 'fd does not', fs.readFileSync('u/t/f', 'latin1'));
+          fs.closeSync(fd);
+        }
+
       // Refused before any write: the fds stay on their files.
       for (const [name, copy] of Object.entries({ sync, filtered, promise })) {
         fs.rmSync('r', { recursive: true, force: true });

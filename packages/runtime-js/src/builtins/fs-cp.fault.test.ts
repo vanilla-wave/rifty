@@ -153,6 +153,41 @@ describe('cp against a store that fails', () => {
   }
 });
 
+describe('a store error that crossed the transport after the owner applied the copy', () => {
+  for (const [name, copy] of [
+    ['cpSync file', async () => cpSync('/s/f', '/t/f')],
+    ['cpSync file filter', async () => cpSync('/s/f', '/t/f', { filter: () => true })],
+    ['promises.cp file', () => promises.cp('/s/f', '/t/f')],
+  ] as const)
+    it(`${name}: a VfsError from the owner proves nothing: the fd is off the file`, async () => {
+      const owner = store();
+      const handlers = new Map<string, (payload: unknown) => unknown>();
+      installRuntimeJsFsHandlers(
+        { register: (m: string, h: (p: unknown) => unknown) => handlers.set(m, h) } as never,
+        () => owner,
+      );
+      setSyncMirror(
+        createTestSyncRpcFs((method, payload) => {
+          const reply = handlers.get(method)!(payload);
+          if (method === 'fs.cp' || method === 'fs.copyFile') throw new VfsError('EIO', '/t/f');
+          return reply;
+        }),
+      );
+      const fd = openSync('/t/f', 'r+');
+      expect(
+        await copy().then(
+          () => 'ok',
+          (e) => e.code,
+        ),
+      ).toBe('EIO');
+      expect([read(fd), code(() => writeSync(fd, enc.encode('X'), 0, 1, 0))]).toEqual([
+        'ENOENT read',
+        'ENOENT write',
+      ]);
+      expect(readFileSync('/t/f', 'utf8')).toBe('NEW');
+    });
+});
+
 describe('a write lands between the copy and the next fd call (the owner, same realm)', () => {
   const copies: readonly [string, () => Promise<void>][] = [
     ['cpSync file', async () => cpSync('/s/f', '/t/f')],

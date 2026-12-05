@@ -27,6 +27,8 @@ Left, pinned beside Node's line (`cp-replaced-fd-program.ts`, node-file rows on 
 | the same bytes copied again over a file an fd reads | `SAME` | `ENOENT` (the cost of Decision 3) |
 | a tree copy that fails midway in one store call (`promises.cp`, `cpSync` without a filter) | the files not reached keep their fds | every planned file's fd `ENOENT` (Decision 4) |
 | a tree copy the store refuses before its first write (a read-only path, an install claim, a read-only replica) | fds kept | planned fds `ENOENT` (Decision 4) |
+| a single file the owner refuses across sync-RPC (Workbench guest, no-COI child) | fd kept | `ENOENT`: an error that crossed the transport cannot prove nothing was applied (Decision 4, review round 2) |
+| an fd whose file was unlinked or renamed away before the copy | the old file | `ENOENT` (Decision 1; also for a `cpSync` tree without a filter, in place for existing files) |
 | an install-stamp file the owner's tree copy excludes, held by a guest fd | fd kept (no claims in Node) | `ENOENT` (Decision 3) |
 | a source file that another process creates during the copy | its fd keeps the old file | the fd stays on the path: the new file |
 | the old fd, another process (`cpOtherProcess`) or worker realm | the old bytes | the new file |
