@@ -656,7 +656,7 @@
       "exitCode": 0
     },
     "fs-cp-replaced-fd": {
-      "stdout": "cpSync file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\",\"NEW\"]\ncpSync tree filter [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\",\"NEW\"]\npromises.cp file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\",\"NEW\"]\npromises.cp tree [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\",\"NEW\"]\n",
+      "stdout": "cpSync file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\ncpSync tree filter [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\npromises.cp file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\npromises.cp tree [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\nidentical bytes ENOENT read\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -664,7 +664,8 @@
       "stdout": "cpSync file same ino same birthtime NEW\ncpSync tree filter same ino same birthtime NEW\npromises.cp file same ino same birthtime NEW\npromises.cp tree same ino same birthtime NEW\ncpSync tree same ino same birthtime NEW\ncopyFileSync same ino same birthtime NEW\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "fs-fd-write-offset-forms": "node"
   },
   "COI": {
     "entry-facts": "node",
@@ -1314,7 +1315,7 @@
     "fs-cp-replaces-file": "node",
     "fs-write-stdio-position-values": "node",
     "fs-cp-replaced-fd": {
-      "stdout": "cpSync file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\",\"NEW\"]\ncpSync tree filter [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\",\"NEW\"]\npromises.cp file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\",\"NEW\"]\npromises.cp tree [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\",\"NEW\"]\n",
+      "stdout": "cpSync file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\ncpSync tree filter [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\npromises.cp file [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\npromises.cp tree [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"0\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\",\"undefined\"] [\"ENOENT read\",\"ENOENT read\",\"ENOENT write\",\"ENOENT fstat\",\"ENOENT ftruncate\",\"ENOENT futime\"] NEW true\nidentical bytes ENOENT read\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1327,7 +1328,8 @@
       "stdout": "0 NEW\n",
       "stderr": "",
       "exitCode": 0
-    }
+    },
+    "fs-fd-write-offset-forms": "node"
   },
   "isolate": {
     "first-line-html-close": "node",

@@ -16,15 +16,27 @@ every single file copied with `force` (`cpSync`, `promises.cp`), every overwritt
 `promises.cp` tree, of a `cpSync` tree with a `filter`. In place: `cpSync` of a directory without a
 `filter` (C++ walk), `copyFile*`.
 
-That unit did the loud half in the realm's fd table: the fds on an overwritten file answer `ENOENT`
-(`replacingFiles`, `fs-fd.ts`), never the new file. Left, pinned beside Node's line:
+That unit did the loud half in the realm's fd table (`replacingFiles`, `fs-fd.ts`): the fds on a file
+the copy writes over answer `ENOENT`, never the new file, judged by the copy's outcome (Decisions).
+Left, pinned beside Node's line (`cp-replaced-fd-program.ts`, node-file rows on every host):
 
 | | Node | rifty |
 |---|---|---|
-| `ino` of the destination after each unlinking form (`cpIdentity`) | new | same |
-| its `birthtimeMs` | new | same |
-| the old fd, same realm (`cpReplacedFd`) | the old bytes | `ENOENT` (open-file handles: ADR-0576) |
+| `ino` / `birthtimeMs` of the destination after each unlinking form (`cpIdentity`) | new | same |
+| the old fd, same realm, sync and callback forms (`cpReplacedFd`) | the old bytes | `ENOENT` |
+| the same bytes copied again over a file an fd reads | `SAME` | `ENOENT` (the cost of Decision 3) |
+| a tree copy that fails midway in one store call (`promises.cp`, `cpSync` without a filter) | the files not reached keep their fds | every planned file's fd `ENOENT` (Decision 4) |
+| a tree copy the store refuses before its first write (a read-only path, an install claim, a read-only replica) | fds kept | planned fds `ENOENT` (Decision 4) |
+| an install-stamp file the owner's tree copy excludes, held by a guest fd | fd kept (no claims in Node) | `ENOENT` (Decision 3) |
+| a source file that another process creates during the copy | its fd keeps the old file | the fd stays on the path: the new file |
 | the old fd, another process (`cpOtherProcess`) or worker realm | the old bytes | the new file |
+| a failed copy | has unlinked the destination | leaves the old file |
+
+Kill condition of these pins: fds bound to a file identity, not a path — the open-file handle owned by
+`vfs/fs-sync-fd-api-and-fsync-durability` (descriptors surviving unlink and replacement, every
+operation). This item is narrower: the `cp` destination's identity (`ino`, `birthtime`) on every store
+and the planned-set residue above; the cross-realm fd and the identical-bytes `ENOENT` close only with
+that owner.
 
 A spiked direction, run green over every store and dropped from that unit (a store-contract change):
 
@@ -40,7 +52,7 @@ A spiked direction, run green over every store and dropped from that unit (a sto
   no removal event), `InstallClaimFs`. Forwarders that pass the options on as they are:
   `LayeredFsSync`, `NoCoiProjectFs`, `ProjectTerminalFsSync`. An implementation that ignores `replace`
   is silently in place: it needs one shared suite.
-- The realm's fds could then be marked by a changed `ino` instead of by content.
+- The realm's fds could then be marked by a changed `ino`, exact also for a tree stopped midway.
 - Fault rows: a tree stopped midway, the owner failing before and after it applied, OPFS write-through
   quota (`persist report`), a claim in the source and in the target.
 
@@ -50,6 +62,19 @@ round trip per call) or rifty gets open-file handles (ADR-0576's limit).
 Owner: runtime-js fs + vfs. Compat: `fs.md` «`cp` over an existing file». Dedup (2026-12-01): `cp`,
 «inode», «identity» in titles, `code:`, traps, ADR Declined concepts: no item
 (`fs-cp-type-mismatch-error-codes` is the error codes).
+
+## Decisions
+
+- 2026-12-05 (manager, review round 1 of PR #520; not the user's words): replacement is derived from the
+  copy's own outcome, never from file content (a content judgment read a new file through an old fd when
+  the source sat inside the destination or a write landed between copy and check, and invalidated fds a
+  refused copy never touched). 1) never the new file through an old fd, sync and callback forms, a write
+  racing the copy in the same realm included; 2) a copy that applied nothing marks nothing (refusals rifty
+  sees before the store call; a single file's store refusal; a directory fd is never held); 3) after a
+  success every held fd is marked, no content read — an identical-bytes re-copy with a reader open trades
+  Node's working read (`SAME`) for a loud `ENOENT`: a path-bound fd cannot tell the same bytes from a new
+  file, and main read the new file by path; 4) a failure the store cannot itemize (a tree in one store
+  call, a transport without an answer) marks the planned set, loud.
 
 ## Challenge
 

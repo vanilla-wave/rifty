@@ -15,6 +15,7 @@ import {
 import cpReplacesFile from '../../../tools/node-parity-runner/cases/fs/cp-replaces-file.case.ts';
 import append from '../../../tools/node-parity-runner/cases/fs/fd-append-positional-write.case.ts';
 import positions from '../../../tools/node-parity-runner/cases/fs/fd-position-values.case.ts';
+import offsetForms from '../../../tools/node-parity-runner/cases/fs/fd-write-offset-forms.case.ts';
 import zeroLength from '../../../tools/node-parity-runner/cases/fs/fd-write-zero-length.case.ts';
 import { createSandbox, registerTemplate, runCode } from '../src/index.ts';
 import { smallArtifact } from './small-template.ts';
@@ -31,6 +32,7 @@ const LONG = { timeoutMs: 30_000 };
 const programs = [
   ['zero-length writes', zeroLength.code],
   ['position values', positions.code],
+  ['view write offset forms', offsetForms.code],
   ['positional writes on an append fd', append.code],
   ['cp over an open file', cpReplacesFile.code],
 ] as const;

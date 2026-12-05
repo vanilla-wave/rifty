@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
 import { createTestSyncRpcFs } from '../ipc/sync-rpc-fs-test-api.ts';
 import { resetSyncMirror, setSyncMirror } from './fs-sync-mirror.ts';
-import { cpSync, openSync, promises, readFileSync, readSync, writeSync } from './fs.ts';
+import { cpSync, fstatSync, openSync, promises, readFileSync, readSync, writeSync } from './fs.ts';
 
 afterEach(() => resetSyncMirror());
 
@@ -110,15 +110,25 @@ describe('cp against a store that fails', () => {
       inner.rmSync('/t/f', {});
       inner.mkdirSync('/t/f', {}); // a file over a directory: EISDIR after /t/a is copied
       inner.writeFileSync('/t/z', enc.encode('Z'));
+      inner.writeFileSync('/s/g', enc.encode('G-NEW'));
+      inner.writeFileSync('/t/g', enc.encode('G-OLD'));
       setSyncMirror(inner);
-      const [a, z] = [openSync('/t/a', 'r'), openSync('/t/z', 'r')];
+      const [a, g, z] = [openSync('/t/a', 'r'), openSync('/t/g', 'r'), openSync('/t/z', 'r')];
+      const dir = openSync('/t/f', 'r'); // the directory the failing file met: never marked
       expect(await outcome(copy('/s', '/t'))).toBe('EISDIR');
-      expect([read(a), read(z)]).toEqual(['ENOENT read', 'Z']);
-      expect(readFileSync('/t/a', 'utf8')).toBe('A-NEW');
+      // /t/a was written over. /t/g was not reached: a filter's walk copies file by file and knows;
+      // one store call for the tree cannot say, so its planned files are all ENOENT.
+      const reached = name === 'cpSync' ? 'G-OLD' : 'ENOENT read';
+      expect([read(a), read(g), read(z)]).toEqual(['ENOENT read', reached, 'Z']);
+      expect(fstatSync(dir).isDirectory()).toBe(true);
+      expect([readFileSync('/t/a', 'utf8'), readFileSync('/t/g', 'utf8')]).toEqual([
+        'A-NEW',
+        'G-OLD',
+      ]);
     });
 
     for (const applied of [false, true])
-      it(`${name}: the owner fails ${applied ? 'after' : 'before'} applying — loud, no fd on the new file`, async () => {
+      it(`${name}: the owner fails ${applied ? 'after' : 'before'} applying — loud, the fd off the file either way`, async () => {
         const owner = store();
         const handlers = new Map<string, (payload: unknown) => unknown>();
         installRuntimeJsFsHandlers(
@@ -136,8 +146,47 @@ describe('cp against a store that fails', () => {
         );
         const fd = openSync('/t/f', 'r');
         expect(await outcome(copy('/s/f', '/t/f'))).toContain('owner gone');
-        expect(read(fd)).toBe(applied ? 'ENOENT read' : 'OLDER');
+        // The copy's outcome is unknown: the fd is ENOENT, also where nothing was applied.
+        expect(read(fd)).toBe('ENOENT read');
         expect(readFileSync('/t/f', 'utf8')).toBe(applied ? 'NEW' : 'OLDER');
       });
   }
+});
+
+describe('a write lands between the copy and the next fd call (the owner, same realm)', () => {
+  const copies: readonly [string, () => Promise<void>][] = [
+    ['cpSync file', async () => cpSync('/s/f', '/t/f')],
+    ['cpSync tree filter', async () => cpSync('/s', '/t', { recursive: true, filter: () => true })],
+    ['promises.cp file', () => promises.cp('/s/f', '/t/f')],
+    ['promises.cp tree', () => promises.cp('/s', '/t', { recursive: true })],
+  ];
+  for (const [name, copy] of copies)
+    for (const [written, bytes] of [
+      ['/t/f', 'RACE'],
+      ['/s/f', 'XEW'],
+    ] as const)
+      it(`${name}, then ${written} written: the fd reads and writes nothing of the new file`, async () => {
+        const owner = store();
+        const handlers = new Map<string, (payload: unknown) => unknown>();
+        installRuntimeJsFsHandlers(
+          { register: (m: string, h: (p: unknown) => unknown) => handlers.set(m, h) } as never,
+          () => owner,
+        );
+        setSyncMirror(
+          createTestSyncRpcFs((method, payload) => {
+            const reply = handlers.get(method)!(payload);
+            if (method === 'fs.cp' || method === 'fs.copyFile')
+              owner.writeFileSync(written, enc.encode(bytes));
+            return reply;
+          }),
+        );
+        const fd = openSync('/t/f', 'r+');
+        await copy();
+        const after = readFileSync('/t/f', 'utf8');
+        expect([read(fd), code(() => writeSync(fd, enc.encode('W'), 0, 1, 0))]).toEqual([
+          'ENOENT read',
+          'ENOENT write',
+        ]);
+        expect(readFileSync('/t/f', 'utf8')).toBe(after);
+      });
 });

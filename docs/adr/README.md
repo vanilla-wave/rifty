@@ -510,6 +510,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0576 §2 (fs.ts's side) and Consequences «rename-over … sees the new file», for `cp` | notes 2026-12-05 (Decision 6, 7) | zero-length and append-fd writes as Linux; `cp` over an open file leaves the realm's fd `ENOENT`, never the new file (PR #520) |
 | 0532 §1 «`report.json.gz` (producer report, immutable)» | 0583 / note 2026-12-03 | immutable bar redaction of internal names and developer-machine listings; previous hash kept in ADR-0583 |
 | 0424 §1 «Export only `src/index.ts`» | note 2026-12-03 | plus `@riftydev/agent/project-tools` (patch/glob/grep, no Pi, no session; issue #521; ADR-0582) |
 | 0580 Consequences «An unhandled `'error'` … 8 MiB or more ends an isolate run by memory» and its Declared row | note 2026-12-01 | closed by PR #515: inspect lists no string keys of a typed array past 2^16 elements; own extra keys there not printed (declared, `runtime-js/inspect-long-typed-array-extra-keys`) |

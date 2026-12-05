@@ -842,7 +842,7 @@ export function writeSync(
 export function writeSync(
   fd: number,
   data: Uint8Array | string,
-  offsetOrPosition?: number | null,
+  offsetOrPosition?: number | null | FdReadOptions,
   lengthOrEncoding?: number | Encoding,
   position?: number | null,
 ): number {
@@ -854,11 +854,19 @@ export function writeSync(
     return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
   }
   if (!isView(data)) throw new TypeError('data must be a string or Uint8Array');
-  const offset = offsetOrPosition ?? 0;
-  const length = typeof lengthOrEncoding === 'number' ? lengthOrEncoding : data.byteLength - offset;
-  const pos = writePositionOf(position);
-  checkedSliceBounds(data, offset, length);
-  const bytes = bytesOf(data, offset, length);
+  let [offset, length, at] = [offsetOrPosition, lengthOrEncoding as unknown, position as unknown];
+  // Node: an object — `null` too — is the options form; what follows it is not read.
+  if (typeof offset === 'object')
+    ({
+      offset = 0,
+      length = data.byteLength - (offset as number),
+      position: at = null,
+    } = offset ?? {});
+  const from = (offset ?? 0) as number;
+  const count = typeof length === 'number' ? length : data.byteLength - from;
+  const pos = writePositionOf(at);
+  checkedSliceBounds(data, from, count);
+  const bytes = bytesOf(data, from, count);
   return record === null ? writeStdio(fd, bytes, pos) : writeBytesAt(record, bytes, pos);
 }
 
@@ -950,11 +958,7 @@ export function futimes(fd: number, atime: unknown, mtime: unknown, cb: unknown)
   const done = cbOf(cb);
   deliver(
     done,
-    ioTurn(() =>
-      withSyscall('futime', getFd(fd, 'futime').path, () =>
-        setTimes(getFd(fd, 'futime').path, times),
-      ),
-    ),
+    ioTurn(() => onFdFile(getFd(fd, 'futime'), 'futime', (path) => setTimes(path, times))),
     true,
   );
 }
@@ -1204,12 +1208,12 @@ export function write(fd: number, data: Uint8Array | string, ...args: unknown[])
   let run: () => number;
   if (typeof data !== 'string') {
     callback = callback || position || length || offset;
-    if (typeof offset === 'object' && offset !== null)
+    if (typeof offset === 'object')
       ({
         offset = 0,
         length = data.byteLength - (offset as unknown as number),
         position = null,
-      } = offset as FdReadOptions);
+      } = (offset ?? {}) as FdReadOptions);
     const at = typeof offset === 'number' ? offset : 0;
     const len = typeof length === 'number' ? length : data.byteLength - at;
     const pos = writePositionOf(position);

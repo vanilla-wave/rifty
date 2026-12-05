@@ -53,8 +53,12 @@ export function copyPaths(
     const dstAbs = resolvePath(dst);
     // Node's cp lstats the source first: a missing src reports `lstat` on src.
     const { isFile } = withSyscall('lstat', src, () => syncMirror().statSync(srcAbs));
-    copyInStore(srcAbs, dstAbs, dst, async || isFile, () =>
-      syncMirror().cpSync(srcAbs, dstAbs, { recursive: opts?.recursive }),
+    const copy = () => syncMirror().cpSync(srcAbs, dstAbs, { recursive: opts?.recursive });
+    // A tree the store refuses before writing (not recursive, into itself) replaces nothing.
+    const intoItself = dstAbs === srcAbs || dstAbs.startsWith(`${srcAbs}/`);
+    const replaces = isFile || (async && !!opts?.recursive && !intoItself);
+    withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dst, () =>
+      replaces ? replacingFiles(srcAbs, dstAbs, isFile, copy) : copy(),
     );
     return;
   }
@@ -104,23 +108,12 @@ function cpEntry(
     }
     return; // force:false → skip an existing file
   }
-  copyInStore(srcAbs, dstAbs, dstDisplay, replaces, () =>
-    syncMirror().copyFileSync(srcAbs, dstAbs),
+  const copy = () => syncMirror().copyFileSync(srcAbs, dstAbs);
+  withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dstDisplay, () =>
+    replaces ? replacingFiles(srcAbs, dstAbs, true, copy) : copy(),
   );
   if (opts.preserveTimestamps) {
     const m = withSyscall('stat', srcDisplay, () => syncMirror().statSync(srcAbs)).mtime ?? 0;
     withSyscall('utime', dstDisplay, () => syncMirror().utimes(dstAbs, m, m));
   }
-}
-
-function copyInStore(
-  src: string,
-  dst: string,
-  dstDisplay: string,
-  replaces: boolean,
-  copy: () => void,
-): void {
-  withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dstDisplay, () =>
-    replaces ? replacingFiles(src, dst, copy) : copy(),
-  );
 }

@@ -62,6 +62,42 @@ const c: ParityCase = {
       const src = fs.openSync('a', 'r');
       fs.cpSync('a', 'b');
       console.log(fs.readFileSync(src, 'utf8'));
+
+      // The source inside the destination: n/a is written with n/n/a, then n/n/a with n/n/n/a.
+      const write = (files) => {
+        for (const [p, text] of Object.entries(files)) {
+          fs.mkdirSync(require('node:path').dirname(p), { recursive: true });
+          fs.writeFileSync(p, text);
+        }
+      };
+      const filtered = async (s, d, o) => fs.cpSync(s, d, { ...o, filter: () => true });
+      for (const [name, copy] of Object.entries({ sync, filtered, promise })) {
+        fs.rmSync('n', { recursive: true, force: true });
+        write({ 'n/a': 'LEVEL0', 'n/n/a': 'LEVEL1', 'n/n/n/a': 'LEVEL2' });
+        const fd = fs.openSync('n/a', 'r');
+        let outcome = 'ok';
+        try { await copy('n/n', 'n', { recursive: true }); } catch (e) { outcome = 'refused'; }
+        const seen = at(fd, () => fs.readFileSync(fd, 'latin1'));
+        console.log('nested', name, outcome, seen === fs.readFileSync('n/a', 'latin1') ? 'fd reads it' : 'fd does not');
+        fs.closeSync(fd);
+      }
+
+      // Refused before any write: the fds stay on their files.
+      for (const [name, copy] of Object.entries({ sync, filtered, promise })) {
+        fs.rmSync('r', { recursive: true, force: true });
+        write({ 'r/s/f': 'SAME', 'r/t/f': 'SAME', 'r/f': 'F', 'r/d/x': 'X', 'r/i/x': 'SAME', 'r/i/sub/x': 'SAME' });
+        const fds = ['r/t/f', 'r/d', 'r/i/sub/x'].map((p) => fs.openSync(p, 'r'));
+        const out = [];
+        // Into its own subtree with a filter: rifty copies until its stack overflows
+        // (backlog runtime-js/fs-generated-sequence-divergences-from-node).
+        const intoSelf = name === 'filtered' ? [] : [['r/i', 'r/i/sub', { recursive: true }]];
+        for (const [from, to, options] of [['r/s', 'r/t'], ['r/f', 'r/d'], ...intoSelf]) {
+          try { await copy(from, to, options); out.push('copied'); } catch (e) { out.push('refused'); }
+        }
+        out.push(at(fds[0], () => fs.readFileSync(fds[0], 'latin1')), at(fds[1], () => fs.fstatSync(fds[1]).isDirectory()), at(fds[2], () => fs.readFileSync(fds[2], 'latin1')));
+        console.log('refused', name, JSON.stringify(out));
+        for (const fd of fds) fs.closeSync(fd);
+      }
     })();
   `,
 };

@@ -17,6 +17,7 @@ import {
 import cpReplacesFileCase from '../../../tools/node-parity-runner/cases/fs/cp-replaces-file.case.ts';
 import fdAppendPositionalWriteCase from '../../../tools/node-parity-runner/cases/fs/fd-append-positional-write.case.ts';
 import fdPositionValuesCase from '../../../tools/node-parity-runner/cases/fs/fd-position-values.case.ts';
+import fdWriteOffsetFormsCase from '../../../tools/node-parity-runner/cases/fs/fd-write-offset-forms.case.ts';
 import fdWriteZeroLengthCase from '../../../tools/node-parity-runner/cases/fs/fd-write-zero-length.case.ts';
 import {
   FILE_SIGNAL_EXIT_CHILD,
@@ -301,6 +302,11 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'fs-fd-position-values',
     files: { 'main.js': fdPositionValuesCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-fd-write-offset-forms',
+    files: { 'main.js': fdWriteOffsetFormsCase.code },
     argv: ['main.js'],
   },
   {
