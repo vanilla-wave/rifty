@@ -32,7 +32,10 @@ or selected replacement measurements.
 - `source-artifacts.json.gz`: all42 full `{id,trace,before,after}` records,
   including provider requests and dependency locks. Every JSON value roundtripped
   against the original files; bundle SHA256
-  `6fab272bd4ba98758f6ff41e27acd997485f8d81cdd9c1c84fd59228fb9fcd8a`.
+  `6fab272bd4ba98758f6ff41e27acd997485f8d81cdd9c1c84fd59228fb9fcd8a` as recorded,
+  `705c96b94483ddd6b531bfea9fea97bc66e4c1c2115a181835f0a73281e860c8` after the
+  2026-12-03 redaction of an internal host and its URL query (30 records; manifest
+  `redactedFrom`, ADR-0583).
 - [Manifest](manifest.json.gz):210 original artifact sizes/hashes, config hash and
   one screenshot per lane. Original Playwright ZIPs remain local at
   `/private/tmp/rifty-pr359-luna-rerun`; hashes identify them. The gzip bundle

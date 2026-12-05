@@ -13,14 +13,9 @@ import type { SandboxProjectOptions, ToolchainSandbox } from '@riftydev/sdk';
 import type { ProjectSession, ProjectTerminal } from '@riftydev/workbench';
 import type { PlaygroundSessionTools } from '@riftydev/workbench/playground';
 import type { CompactionSettings } from './pi-cli/compaction.ts';
+import type { AgentFiles } from './project-tools/files.ts';
 
-export interface AgentFiles {
-  read(path: string): Promise<string>;
-  /** Entries carry `${path}/${name}`; resource discovery reports and skips other entries. */
-  list(path: string): Promise<readonly { readonly path: string; readonly kind: 'file' | 'dir' }[]>;
-  /** Host owns read/transform/write. Workbench retains the read's CAS version. */
-  change(path: string, transform: (current: string | null) => string | null): Promise<void>;
-}
+export type { AgentFiles };
 
 export interface AgentCommandResult {
   readonly status: 'exited' | 'cancelled' | 'failed';

@@ -1,3 +1,8 @@
+// FROZEN, TEST-ONLY: `origin/main:packages/agent/src/apply-patch.ts` at 004c01d4a, the engine before
+// PR #522, verbatim below this header. The oracle of `patch-differential.test.ts` (ADR-0582 §3:
+// main's results outside the four gate classes). Never edit below this header; delete it with that
+// test once the gates have shipped in a release and the differential is retired.
+
 import { NotImplementedError } from '@riftydev/io';
 
 /**

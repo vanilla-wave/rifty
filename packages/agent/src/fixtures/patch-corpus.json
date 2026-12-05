@@ -1,0 +1,960 @@
+{
+  "generatedFrom": "004c01d4a39ea0693a7e10803cd806ae4ef0ae2a",
+  "files": {
+    "src/x.ts": "a\nb\nc\nd\ne\nf\ng\nh\n",
+    "src/y.ts": "p\nq\nr\ns\n",
+    "src/dup.ts": "m\nz\nm\nz\n",
+    "src/crlf.ts": "u\r\nv\r\nw\r\n",
+    "src/nonl.ts": "k\nl",
+    "README.md": "# t\n",
+    "src/b.ts": "a\nb\n\nc\n",
+    "src/o.ts": "c\nX\nY\nq\nr\nc\nX\nY\n",
+    "src/i.ts": "import a\n\nfunction f() {\n  old\n}\n"
+  },
+  "rows": [
+    {
+      "name": "plain edit",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no a/b prefix, dir path",
+      "patch": "--- src/x.ts\n+++ src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "stale line numbers, header too high",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -40,3 +40,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "stale line numbers, header too low (drift up)",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,3 +1,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "drift down by two",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n e\n-f\n+F\n g\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nc\nd\ne\nF\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no trailing context mid-file",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,2 +2,2 @@\n b\n-c\n+C\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no leading context mid-file",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -3,2 +3,2 @@\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no context at all, replace line",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -3 +3 @@\n-c\n+C\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "bare @@ header without counts",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "error": "Error: apply_patch: malformed patch — no hunks for src/x.ts"
+      }
+    },
+    {
+      "name": "trailing blank line after patch",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "several trailing blank lines",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n\n\n\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "wrong counts in header, too large",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,5 +2,5 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "error": "Error: apply_patch: malformed patch — hunk @@ -2,5 +2,5 @@ body does not match its declared counts"
+      }
+    },
+    {
+      "name": "wrong counts in header, too small (body continues)",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nc\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "markdown fence around",
+      "patch": "```diff\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n```\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "leading fence only",
+      "patch": "```diff\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "trailing fence only",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n```\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "diff --git + index header",
+      "patch": "diff --git a/src/x.ts b/src/x.ts\nindex 123..456 100644\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two hunks",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n@@ -6,3 +6,3 @@\n f\n-g\n+G\n h\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "A\nb\nc\nd\ne\nf\nG\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two hunks, second drifted",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n@@ -2,3 +2,3 @@\n f\n-g\n+G\n h\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "A\nb\nc\nd\ne\nf\nG\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "blank line between hunks",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -6,3 +6,3 @@\n f\n-g\n+G\n h\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "A\nb\nc\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "prose line between hunks",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-a\n+A\n b\nand then\n@@ -6,3 +6,3 @@\n f\n-g\n+G\n h\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "A\nb\nc\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid @@ line after a valid hunk",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n@@ invalid @@\n f\n-g\n+G\n h\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "A\nb\nc\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two files",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n--- a/src/y.ts\n+++ b/src/y.ts\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/y.ts",
+            "action": "write",
+            "content": "P\nq\nr\ns\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "prose between file diffs",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\nNow the second file:\n--- a/src/y.ts\n+++ b/src/y.ts\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/y.ts",
+            "action": "write",
+            "content": "P\nq\nr\ns\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Index:/=== lines between file diffs",
+      "patch": "Index: src/x.ts\n===================================================================\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\nIndex: src/y.ts\n===================================================================\n--- a/src/y.ts\n+++ b/src/y.ts\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/y.ts",
+            "action": "write",
+            "content": "P\nq\nr\ns\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "diff --git headers on two files",
+      "patch": "diff --git a/src/x.ts b/src/x.ts\nindex 1..2 100644\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\ndiff --git a/src/y.ts b/src/y.ts\nindex 3..4 100644\n--- a/src/y.ts\n+++ b/src/y.ts\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/y.ts",
+            "action": "write",
+            "content": "P\nq\nr\ns\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "commit message preamble",
+      "patch": "Subject: fix\n\nExplain the change.\n---\n src/x.ts | 2 +-\n\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CRLF file",
+      "patch": "--- a/src/crlf.ts\n+++ b/src/crlf.ts\n@@ -1,2 +1,2 @@\n-u\r\n+U\r\n v\r\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/crlf.ts",
+            "action": "write",
+            "content": "U\r\nv\r\nw\r\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CRLF patch lines on an LF file",
+      "patch": "--- a/src/x.ts\r\n+++ b/src/x.ts\r\n@@ -2,3 +2,3 @@\r\n b\r\n-c\r\n+C\r\n d\r\n",
+      "main": {
+        "error": "Error: apply_patch: hunk @@ -2,3 +2,3 @@\r does not match the current content of src/x.ts"
+      }
+    },
+    {
+      "name": "new file",
+      "patch": "--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +1,2 @@\n+x\n+y\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/new.ts",
+            "action": "write",
+            "content": "x\ny\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "new file, git headers",
+      "patch": "diff --git a/src/new.ts b/src/new.ts\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +1,2 @@\n+x\n+y\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/new.ts",
+            "action": "write",
+            "content": "x\ny\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete file",
+      "patch": "--- a/src/y.ts\n+++ /dev/null\n@@ -1,4 +0,0 @@\n-p\n-q\n-r\n-s\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/y.ts",
+            "action": "delete"
+          }
+        ]
+      }
+    },
+    {
+      "name": "partial delete",
+      "patch": "--- a/src/y.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-p\n-q\n",
+      "main": {
+        "error": "Error: apply_patch: deletion leaves unmentioned content in src/y.ts"
+      }
+    },
+    {
+      "name": "rename by plain paths",
+      "patch": "--- a/src/x.ts\n+++ b/src/z.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/z.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/x.ts",
+            "action": "delete"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rename with git headers",
+      "patch": "diff --git a/src/x.ts b/src/z.ts\nsimilarity index 90%\nrename from src/x.ts\nrename to src/z.ts\n--- a/src/x.ts\n+++ b/src/z.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/z.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/x.ts",
+            "action": "delete"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rename onto an existing file",
+      "patch": "--- a/src/x.ts\n+++ b/src/y.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/y.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/x.ts",
+            "action": "delete"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pure rename, no hunks",
+      "patch": "diff --git a/src/y.ts b/src/z.ts\nsimilarity index 100%\nrename from src/y.ts\nrename to src/z.ts\n",
+      "main": {
+        "error": "Error: apply_patch: no file diffs found — expected a standard unified diff"
+      }
+    },
+    {
+      "name": "copy with a hunk",
+      "patch": "diff --git a/src/x.ts b/src/z.ts\nsimilarity index 90%\ncopy from src/x.ts\ncopy to src/z.ts\n--- a/src/x.ts\n+++ b/src/z.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/z.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/x.ts",
+            "action": "delete"
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty new file, no hunks",
+      "patch": "diff --git a/src/e.ts b/src/e.ts\nnew file mode 100644\nindex 0000000..e69de29\n",
+      "main": {
+        "error": "Error: apply_patch: no file diffs found — expected a standard unified diff"
+      }
+    },
+    {
+      "name": "mode change only",
+      "patch": "diff --git a/src/y.ts b/src/y.ts\nold mode 100644\nnew mode 100755\n",
+      "main": {
+        "error": "Error: apply_patch: no file diffs found — expected a standard unified diff"
+      }
+    },
+    {
+      "name": "empty hunk creation",
+      "patch": "--- /dev/null\n+++ b/src/new.ts\n@@ -0,0 +0,0 @@\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/new.ts",
+            "action": "write",
+            "content": "\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two diffs of one file, second against the original",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -6,3 +6,3 @@\n f\n-g\n+G\n h\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "A\nb\nc\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nc\nd\ne\nf\nG\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two diffs of one file, second against the first",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-A\n+AA\n b\n",
+      "main": {
+        "error": "Error: apply_patch: hunk @@ -1,2 +1,2 @@ does not match the current content of src/x.ts"
+      }
+    },
+    {
+      "name": "new side without newline",
+      "patch": "--- a/src/y.ts\n+++ b/src/y.ts\n@@ -3,2 +3,2 @@\n r\n-s\n+S\n\\ No newline at end of file\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/y.ts",
+            "action": "write",
+            "content": "p\nq\nr\nS"
+          }
+        ]
+      }
+    },
+    {
+      "name": "old side without newline",
+      "patch": "--- a/src/nonl.ts\n+++ b/src/nonl.ts\n@@ -1,2 +1,2 @@\n k\n-l\n\\ No newline at end of file\n+L\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/nonl.ts",
+            "action": "write",
+            "content": "k\nL\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "last line of a file without newline, unmarked",
+      "patch": "--- a/src/nonl.ts\n+++ b/src/nonl.ts\n@@ -1,2 +1,2 @@\n k\n-l\n+L\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/nonl.ts",
+            "action": "write",
+            "content": "k\nL\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "insertion with context",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,2 +2,3 @@\n b\n+b2\n c\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nb2\nc\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "context-free insertion mid-file",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,0 +3 @@\n+b2\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nb2\nc\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "append at end",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -8,0 +9 @@\n+i\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nc\nd\ne\nf\ng\nh\ni\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ambiguous hunk, wrong header",
+      "patch": "--- a/src/dup.ts\n+++ b/src/dup.ts\n@@ -9,2 +9,2 @@\n-m\n+M\n z\n",
+      "main": {
+        "error": "Error: apply_patch: hunk @@ -9,2 +9,2 @@ matches 2 positions in src/dup.ts — ambiguous"
+      }
+    },
+    {
+      "name": "repeated text at its header line",
+      "patch": "--- a/src/dup.ts\n+++ b/src/dup.ts\n@@ -3,2 +3,2 @@\n-m\n+M\n z\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/dup.ts",
+            "action": "write",
+            "content": "m\nz\nM\nz\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "hunk not matching",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-nope\n+C\n d\n",
+      "main": {
+        "error": "Error: apply_patch: hunk @@ -2,3 +2,3 @@ does not match the current content of src/x.ts"
+      }
+    },
+    {
+      "name": "missing file",
+      "patch": "--- a/src/gone.ts\n+++ b/src/gone.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "error": "Error: apply_patch: src/gone.ts does not exist in the workspace"
+      }
+    },
+    {
+      "name": "create existing file",
+      "patch": "--- /dev/null\n+++ b/src/y.ts\n@@ -0,0 +1 @@\n+p\n",
+      "main": {
+        "error": "Error: apply_patch: cannot create src/y.ts — it already exists"
+      }
+    },
+    {
+      "name": "quoted path",
+      "patch": "--- \"a/src/x.ts\"\n+++ \"b/src/x.ts\"\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "truncated hunk at end of patch",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n",
+      "main": {
+        "error": "Error: apply_patch: hunk @@ -2,3 +2,3 @@ does not match the current content of src/x.ts"
+      }
+    },
+    {
+      "name": "hunks out of order",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -6,3 +6,3 @@\n f\n-g\n+G\n h\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n",
+      "main": {
+        "error": "Error: apply_patch: hunk @@ -1,2 +1,2 @@ does not match the current content of src/x.ts"
+      }
+    },
+    {
+      "name": "format-patch signature",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n-- \n2.43.0\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "last context line blank, stripped with the final newline",
+      "patch": "--- a/src/b.ts\n+++ b/src/b.ts\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/b.ts",
+            "action": "write",
+            "content": "a\nB\n\nc\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "count one larger at end of file",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -7,3 +7,3 @@\n g\n-h\n+H\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nc\nd\ne\nf\ng\nH\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "blank context line without its space",
+      "patch": "--- a/src/b.ts\n+++ b/src/b.ts\n@@ -1,4 +1,4 @@\n a\n-b\n+B\n\n c\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/b.ts",
+            "action": "write",
+            "content": "a\nB\n\nc\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "markdown bullet after the patch",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n- done\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "horizontal rule after the patch",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n---\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "indented note after the patch",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n  note\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "new executable file with a hunk",
+      "patch": "diff --git a/src/run.sh b/src/run.sh\nnew file mode 100755\n--- /dev/null\n+++ b/src/run.sh\n@@ -0,0 +1 @@\n+echo\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/run.sh",
+            "action": "write",
+            "content": "echo\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rename from without rename to",
+      "patch": "diff --git a/src/x.ts b/src/z.ts\nrename from src/x.ts\n--- a/src/x.ts\n+++ b/src/z.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/z.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "src/x.ts",
+            "action": "delete"
+          }
+        ]
+      }
+    },
+    {
+      "name": "hunk before the previous one, text repeats",
+      "patch": "--- a/src/o.ts\n+++ b/src/o.ts\n@@ -4,2 +4,2 @@\n-q\n+Q\n r\n@@ -1,3 +1,3 @@\n c\n-X\n+Z\n Y\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/o.ts",
+            "action": "write",
+            "content": "c\nX\nY\nQ\nr\nc\nZ\nY\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "top-of-file insertion after a later hunk",
+      "patch": "--- a/src/i.ts\n+++ b/src/i.ts\n@@ -4,1 +4,1 @@\n-  old\n+  new\n@@ -0,0 +1 @@\n+import b\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/i.ts",
+            "action": "write",
+            "content": "import a\n\nfunction f() {\n  new\nimport b\n}\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two spellings of one file in two diffs",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n--- ./src/x.ts\n+++ ./src/x.ts\n@@ -6,3 +6,3 @@\n f\n-g\n+G\n h\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "A\nb\nc\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "./src/x.ts",
+            "action": "write",
+            "content": "a\nb\nc\nd\ne\nf\nG\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one file spelled differently on --- and +++",
+      "patch": "--- ./src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          },
+          {
+            "path": "./src/x.ts",
+            "action": "delete"
+          }
+        ]
+      }
+    },
+    {
+      "name": "hunk after a diff line with no file header",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1,2 +1,2 @@\n-a\n+A\n b\ndiff --git a/src/x.ts b/src/x.ts\n@@ -6,3 +6,3 @@\n f\n-g\n+G\n h\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "A\nb\nc\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "edit-like line in a git header",
+      "patch": "diff --git a/src/x.ts b/src/x.ts\n+LOST\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown git header",
+      "patch": "diff --git a/src/x.ts b/src/x.ts\nbogus header\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "deleted-file header over a modification",
+      "patch": "diff --git a/src/x.ts b/src/x.ts\ndeleted file mode 100644\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh\n"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no-newline marker inside a hunk",
+      "patch": "--- a/src/x.ts\n+++ b/src/x.ts\n@@ -2,3 +2,3 @@\n b\n-c\n+C\n\\ No newline at end of file\n d\n",
+      "main": {
+        "changes": [
+          {
+            "path": "src/x.ts",
+            "action": "write",
+            "content": "a\nb\nC\nd\ne\nf\ng\nh"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -36,3 +36,7 @@ code reads `browser.zip`; humans opened it twice for `pageerror` text.
   `docs/backlog/distribution/agent-bench-browser-trace-opt-in.md` makes the trace opt-in.
 - The eval-v18 result is a frozen recording of numbers and classifications; anyone who
   needs attempt-level detail runs a new series with the retained corpus/config.
+
+## Corrections (active)
+
+- 2026-12-03 — ADR-0583: §1 «producer report, immutable» admits one change, redaction of internal names and developer-machine listings (ADR-0583), recorded there with the previous hash; all other decisions remain active.

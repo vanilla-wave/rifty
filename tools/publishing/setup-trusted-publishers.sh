@@ -11,7 +11,9 @@
 # next 5 minutes"** — every remaining package then passes without re-auth.
 # Run this in a real terminal (it prompts), NOT headless.
 #
-# Set: all non-private packages/* + shadow-registry + eddy. A name must already
+# Set: release.yml's publish filter (non-private packages/* minus isolate-*,
+# shadow-registry, eddy); the isolate packages go through --only once their
+# exclusion ends (docs/public/publishing.md §Isolate packages). A name must already
 # exist on the registry (Phase 1, first-publish.sh) — attaching trust to a missing
 # name 404s; bootstrap it first, then re-run (or --only <name>).
 #
@@ -74,11 +76,15 @@ npm trust github --help 2>&1 | grep -q -- --allow-publish || {
 if [ -n "$ONLY" ]; then
   PKGS=("$ONLY")
 else
+  # Captured first: a failing pnpm/node aborts here (set -e) instead of
+  # yielding a partial list through a pipe or process substitution.
+  LISTED="$(pnpm -r --filter "./packages/*" --filter '!@riftydev/isolate-*' --filter "@riftydev/shadow-registry" --filter "@riftydev/eddy" ls --depth -1 --json)"
+  NAMES="$(LISTED="$LISTED" node -e 'for (const p of JSON.parse(process.env.LISTED)) if (!p.private) console.log(p.name)')"
   PKGS=()
-  for f in packages/*/package.json tools/shadow-registry/package.json services/eddy/package.json; do
-    name="$(node -e 'const p=require(require("path").resolve(process.argv[1])); if (!p.private) console.log(p.name)' "$f")"
+  while IFS= read -r name; do
     [ -n "$name" ] && PKGS+=("$name")
-  done
+  done <<<"$NAMES"
+  [ "${#PKGS[@]}" -gt 0 ] || { echo "✗ the release filter selected no package" >&2; exit 1; }
 fi
 echo "▶ target: ${#PKGS[@]} package(s), publisher = $REPO / $WORKFLOW"
 echo "▶ on the FIRST browser 2FA prompt tick 'skip 2FA for 5 minutes'"

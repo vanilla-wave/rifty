@@ -102,8 +102,40 @@ const ownRss = (): number => process.memoryUsage.rss() - heldBytes;
 let idleCeilingBytes = Number.POSITIVE_INFINITY;
 /** What finished calls left, sampled while idle: never a request still arriving, never over their ceiling. */
 let leftBytes = 0;
+/**
+ * A guess, not a measured bound: how long a read over 256 MiB taken right after the worker's last
+ * isolate ended (disposed here, or by its heap limit) is re-read before it retires the worker. isolated-vm (7.0.2) gives no signal that a
+ * disposed isolate is freed: the pool thread that ran its last task frees it when it lets go, after
+ * `dispose()` returns. Seen on CI (linux-x64, one run, PR #524): the read in between 96–119 MiB over
+ * the run before, settled 66–75 MiB lower 2.9–5.8 ms later. A free later than this retires as before.
+ */
+const RELEASE_WAIT_MS = 100;
+/** A read after the last isolate ended was over the line: until it settles, the idle sample does not judge. */
+let settling = false;
+/**
+ * Re-read until under the line or the wait is out, then judge as `report` would have. No request is
+ * read meanwhile (no isolate is made: only the free lowers the read); the run's frames are already out.
+ */
+const settle = (): void => {
+  settling = true;
+  stdin.pause();
+  const end = performance.now() + RELEASE_WAIT_MS;
+  const check = (): void => {
+    const rss = ownRss() - pendingBytes();
+    if (rss > RECYCLE_RSS_BYTES && performance.now() < end) {
+      setTimeout(check, 1);
+      return;
+    }
+    settling = false;
+    stdin.resume();
+    if (rss > RECYCLE_RSS_BYTES) retire();
+    if (live.size === 0) sampleLeft();
+  };
+  setTimeout(check, 1);
+};
 /** One RSS read (templates left out): what finished calls left, and the retirement above 256 MiB (B > 256 MiB ⇒ retired). */
 const sampleLeft = (): void => {
+  if (settling) return;
   const rss = ownRss();
   leftBytes = Math.min(rss - pendingBytes(), idleCeilingBytes);
   if (rss > RECYCLE_RSS_BYTES) retire();
@@ -262,8 +294,8 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       }
       state.reported = true;
       closeBridge();
-      // Retire first (call 0, order-free): the consumer stops placing calls here
-      // before this slot frees, however the bytes are split into chunks.
+      // Retire first (call 0, order-free): no call is placed here once this slot frees, however the
+      // bytes are split — except on the settle path below, where `retire` may follow `gone`.
       // A run that unwound is in no isolate callback: its isolate goes now, so the judgement
       // below (and `leave`) reads what stays, not what is about to go (a template's copy).
       if (state.unwound && !isolate.isDisposed) {
@@ -271,7 +303,13 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         isolate.dispose();
       }
       const idle = [...live.values()].every((c) => c === state || c.reported);
-      if (state.unwound && idle && ownRss() > RECYCLE_RSS_BYTES) retire();
+      const rss = state.unwound && idle ? ownRss() : 0;
+      // Over the line beside a request still arriving: maybe the isolate just ended (run or heap
+      // limit) is not freed yet. Judged once it settles, after this run's frames: it pays nothing; a
+      // call placed meanwhile waits up to the bound, then runs here (ADR-0563 Corrections
+      // 2026-12-03). Over only by that request: retired first, as ever.
+      const unsettled = !retiring && !settling && rss - pendingBytes() > RECYCLE_RSS_BYTES;
+      if (!unsettled && rss > RECYCLE_RSS_BYTES) retire();
       if (state.unwound) {
         // Already stopped: the terminal frame and `gone` in one write, so the consumer reads
         // the slot free with the result (a separate `gone` chunk made it spawn a worker).
@@ -285,6 +323,7 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         // Not inside an isolate callback (`importModuleDynamically` reports from one).
         setImmediate(() => isolate.isDisposed || isolate.dispose());
       }
+      if (unsettled) settle();
       if (state.unwound) leave(id);
       else {
         // Still running after dispose (a builtin that ignores termination): this
