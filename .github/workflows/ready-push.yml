@@ -12,8 +12,11 @@ on:
   pull_request:
     types: [synchronize]
 
+# convertPullRequestToDraft refuses a token without contents: write ("Resource not
+# accessible by integration", probe PR #545). A same-repo author already holds write;
+# a fork's token stays read-only.
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 # The newest push decides.

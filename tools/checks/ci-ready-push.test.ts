@@ -251,7 +251,7 @@ describe('ready-push workflow', () => {
     const workflow = readFileSync('.github/workflows/ready-push.yml', 'utf8');
     expect(workflow).toContain('  pull_request:\n    types: [synchronize]');
     expect(workflow).toContain('if: ${{ !github.event.pull_request.draft }}');
-    expect(workflow).toContain('pull-requests: write');
+    expect(workflow).toContain('contents: write\n  pull-requests: write'); // conversion needs both
     expect(workflow).toContain('fetch-depth: 0');
     expect(workflow).toContain('node tools/checks/ci-ready-push.mjs pull_request "$ACTION"');
     expect(workflow).toContain('gh pr ready --undo');
