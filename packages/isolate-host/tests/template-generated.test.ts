@@ -3,8 +3,11 @@
  * template sandbox was before the layer, ADR-0568 Corrections 2026-11-25 — its cap is
  * `maxFsBytes` + the files' budget − an empty sandbox's). Seeded sequences through the public API:
  * host ops and runs interleaved, `/` among the paths, sandboxes at and over the cap, operations
- * refused or failing before others, runs killed. Equal: every result and error, the tree at the end.
+ * refused or failing before others, runs killed (by their memory limit: a deadline's kill lands before
+ * or after the guest's writes as the machine pleases — its own row, killed once they ran). Equal: every
+ * result and error, the tree at the end.
  */
+import { execFileSync } from 'node:child_process';
 import { restoreFs, snapshotBudget, snapshotFs } from '@riftydev/isolate-guest';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -128,7 +131,7 @@ for (const [k, p, a] of ${JSON.stringify(inner)}) {
     console.log(e.code, e.message);
   }
 }
-${killed ? 'for (;;);' : ''}`;
+${killed ? 'const keep = []; for (;;) keep.push(new Array(1e6).fill(1.5));' : ''}`;
 
 /** Every op's outcome: a value, or the error's code and message. */
 async function apply(sb: Sandbox, [k, p, a]: Op): Promise<string> {
@@ -139,10 +142,7 @@ async function apply(sb: Sandbox, [k, p, a]: Op): Promise<string> {
     else if (k === 'read') return Buffer.from(await sb.readFile(p)).toString('latin1');
     else {
       await sb.writeFile('/tmp/p.cjs', program(a as Op[], k === 'kill'));
-      const r = await sb.exec('/tmp/p.cjs', {
-        memoryLimitMb: 64,
-        timeoutMs: k === 'kill' ? 300 : 30_000,
-      });
+      const r = await sb.exec('/tmp/p.cjs', { memoryLimitMb: 64, timeoutMs: 30_000 });
       return JSON.stringify({ ...r, stderr: r.stderr.slice(0, 200) });
     }
     return 'ok';
@@ -291,6 +291,60 @@ for (const p of ['/node_modules/a/index.js', '/node_modules/a', '/node_modules/n
     } finally {
       (index as { children: typeof real }).children = real;
     }
+  }, 60_000);
+
+  it('a run killed at its deadline once its writes ran: the same result, both trees as before it', async () => {
+    const [over, plain] = await pair();
+    // The deadline's moment is the test's (a manual clock, AGENTS.md §Fidelity): due once the
+    // guest's worker is filling its 768 MiB, i.e. past its writes. The guest prints nothing: a
+    // timeout keeps the output that reached the host by then. KiB of this process's workers.
+    const workers = (): number[] =>
+      execFileSync('ps', ['-o', 'rss=', '--ppid', String(process.pid)], { encoding: 'utf8' })
+        .split('\n')
+        .filter((l) => l.trim() !== '')
+        .map(Number);
+    const real = globalThis.setTimeout;
+    const until = async (ok: () => boolean): Promise<void> => {
+      while (!ok()) await new Promise((r) => real(r, 20));
+    };
+    const DEADLINE = 3_600_123;
+    const HELD = 400 << 10;
+    const due: (() => void)[] = [];
+    globalThis.setTimeout = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+      if (ms !== DEADLINE) return real(fn, ms, ...args);
+      due.push(() => fn(...args));
+      return real(() => {}, 2 ** 30);
+    }) as unknown as typeof setTimeout;
+    const seen: string[] = [];
+    try {
+      for (const sb of [over, plain]) {
+        await sb.writeFile(
+          '/tmp/k.cjs',
+          `const fs = require('fs');
+fs.rmSync('/node_modules/a', { recursive: true });
+fs.writeFileSync('/node_modules/big/new.js', 'x');
+fs.renameSync('/node_modules/b', '/workspace/b');
+fs.writeFileSync('/workspace/w.js', 'w');
+globalThis.hold = new Uint8Array(768 << 20).fill(1);
+for (;;);`,
+        );
+        const before = await tree(sb);
+        const run = sb.exec('/tmp/k.cjs', { memoryLimitMb: 1024, timeoutMs: DEADLINE });
+        // physical: observed ~900 MiB held, ~115 MiB before and once freed, margin 2× (HELD)
+        await until(() => workers().some((kib) => kib > HELD));
+        expect(due).toHaveLength(1);
+        due.pop()?.();
+        seen.push(JSON.stringify(await run));
+        expect(await tree(sb)).toEqual(before);
+        seen.push((await tree(sb)).join('\n'));
+        // Its memory leaves the worker (freed, or the worker ends) before the next run is read.
+        await until(() => workers().every((kib) => kib < HELD));
+      }
+    } finally {
+      globalThis.setTimeout = real;
+    }
+    expect(seen[0]).toBe('{"stdout":"","stderr":"","exitCode":null,"termination":"timeout"}');
+    expect(seen.slice(0, 2)).toEqual(seen.slice(2));
   }, 60_000);
 });
 
