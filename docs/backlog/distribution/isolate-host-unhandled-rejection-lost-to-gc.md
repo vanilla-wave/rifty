@@ -140,6 +140,15 @@ over the template layer (main `004c01d4a`). Not run outside `exec`; no GC was tr
   program's allocation with the core and at 1.2 MB without it, so a short program is exposed where it was not (eight ordinary programs at 14 preludes,
   2688 runs: main 0, the core and the layer 19).
 
+2026-12-06, PR #516's final head (8c-i and 9-i, `bf06d9f50`) against main `6b22538ae`, the same probe, `exec` (`lost.mjs`) and `runCode`
+(the same programs by `runCode`), one hold each:
+
+| mode | main `exec` | head `exec` | main `runCode` | head `runCode` |
+|---|---|---|---|---|
+| `form` (600) | 0 | 45 (`duplex-web-bridge` 37, `writable-from-web-errors` 8) | 0 | 0 |
+| `sweep` (2010) | 7 (1224–1332 KB) | 8 (132, 144; 1452–1488 KB) | 0 | 0 |
+| `ordinary 36` (4032) | 0 | 15 (at 64–128 KB preludes) | 0 | 0 |
+
 Upstream: https://github.com/laverdet/isolated-vm/issues/589 (filed 2026-11-19 by the manager with the user's consent).
 
 ## Decisions
