@@ -1,8 +1,10 @@
 # Lost rejections: the probe and its baselines
 
-`lost.mjs` (its header: how to run; about 30–60 s a mode). A `dist` is `pnpm --filter @riftydev/isolate-guest build && pnpm --filter
+`lost.mjs` (its header: how to run; about 30–60 s a mode). `rate.mjs`: the user rate of ordinary crashing programs, `exec` and
+`runCode`, and the zlib scenario's `6-ws.js`, no forced GC (its header; the 2026-12-06 counts are in the item). A `dist` is `pnpm --filter @riftydev/isolate-guest build && pnpm --filter
 @riftydev/isolate-host build` at the commit; to compare builds, copy each `packages/isolate-host/dist` to a directory of its own **inside**
-`packages/isolate-host` (it resolves `isolated-vm` from there). Each count is exit 0 with an empty stderr where Node exits 1 with its report.
+`packages/isolate-host` (it resolves `isolated-vm` from there). Each count is exit 0 with an empty stderr where Node exits 1 with its report
+(`rate.mjs ws`: where rifty exits 1 with its `zlib.createDeflateRaw` `NotImplementedError`; Node runs `6-ws.js` to exit 0).
 
 2026-12-01, linux-x64 (WSL2, 20 CPUs), Node v24.16.0, isolated-vm 7.0.2, 5 concurrent `exec`s through the pool (the worker's
 `--no-minor-gc-task` on), default `memoryLimitMb`. First run / rerun with the committed script (a library build of the same session ran

@@ -114,6 +114,9 @@ reports stock, 12/12 without `SetWeak()`, Node 24 12/12 on the same code. Also f
   the context's promises reports 12/12, but roots every promise (settled ones too) until the context dies and
   is still rifty-owned native code built per platform — a fork's cost with a leak on top.
 - Upstream: npm `latest` 7.0.2; `main` @ d180c553 has the same line; no issue or PR about GC loss.
+- Rejected 2026-12-06 (manager): a static rule refusing an isolate-host row that expects a rejection's report from an
+  unheld promise — blind to rejections born inside libraries (zlib scenario's `ws`/`unzipper` programs); a forced-GC
+  lane (the sweep below) would see them, at a whole suite's cost: not built either.
 
 No guest-realm or host-JS fix is causal: V8 creates the promises (async functions, `then`), only
 the embedder's `PromiseRejectCallback` sees them, and isolated-vm owns it. The fix is that one line
@@ -163,7 +166,28 @@ over the template layer (main `004c01d4a`). Not run outside `exec`; no GC was tr
 | `sweep` (2010) | 7 (1224–1332 KB) | 8 (132, 144; 1452–1488 KB) | 0 | 0 |
 | `ordinary 36` (4032) | 0 | 15 (at 64–128 KB preludes) | 0 | 0 |
 
+2026-12-06, the user rate and the sweep (CI red: `main` run 47642555668, `zlib-scenario.test.ts` step 6, exit 0, empty
+stderr; its program rejects in an async IIFE nobody holds). Roughly, measured not pinned (`main` `9dd518c8c`, linux-x64 WSL,
+Node v24.16.0, isolated-vm 7.0.2, 5 concurrent, load 8–25; `reference/isolate-host-unhandled-rejection-lost-to-gc/rate.mjs`,
+exit 0 with an empty stderr counted): with no prior allocation 0 of 2000 for each shape and lane below. With N KB of escaping
+garbage allocated first, N = 0..2400: `async function main() { throw … } main();` `exec` about 1 % (13 of 1020), first at
+about 130 KB, all at about 144 KB and 1.4–1.5 MB, there about 16 % (49 of 300); `runCode` 0 (`main()` is the completion
+value); with a statement after `main()` `exec` 12 of 1005, `runCode` about 0.7 % (7 of 1005); an async main parsing ~2 MB of
+JSON before it throws, and a `Promise.reject` in an EventEmitter `'request'` listener emitted from a timer: 0 of 1005 per lane.
+The zlib scenario's `6-ws.js` as written (`rate.mjs … ws`; its crash is rifty's own `NotImplementedError` for
+`zlib.createDeflateRaw` thrown in `ws`, rejecting the program's unheld async IIFE: a loud gap exits 0 silently), `exec`: about
+5 % (25 of 500, load 18–22; again 21 of 500, load 19–27; one batch 1 of 200). A forced GC (worker `--expose-gc`, a
+guest `gc()` after 200 microtasks at the end of each host call; a control run with the chain alone) reds 518 tests
+under `packages/isolate-host/tests` (`exit-differential` 486 cells, `parity` 16 rows, `node-file` 9, `sandbox-acceptance` 2,
+`fs-io-turn` 1, `zlib-scenario` 2, `node-events-suite` 2; the embedder lane not probed); their own rate unmeasured beyond the
+programs above (CI's step 6 is `6-ws.js`). Decided (manager, 2026-12-06): no mass hold; the rows keep the user's shape. A WriteStream `'drain'` missing
+under that probe did not reproduce: one forced GC at 7 points around a write over the high-water mark, 20 of 20 runs each,
+`fs.WriteStream` and a plain `Writable`, fired every time (the miss read as a 20 ms settle under the probe's per-call GC; not rerun with a longer one).
+
 Upstream: https://github.com/laverdet/isolated-vm/issues/589 (filed 2026-11-19 by the manager with the user's consent).
+State 2026-12-06: open; one comment (2026-12-02), a local patch of 7.0.2 bounding strong holds with a summary report
+past the budget, not a PR; no PR; `main` @ `552b6b3e` (2026-12-05) still `SetWeak()`s the record
+(`src/isolate/environment.cc:157`); `df7954f9` (2026-12-04, promise rejection fix, #314/#417/#577) leaves it.
 
 ## Decisions
 
