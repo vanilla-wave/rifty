@@ -1,0 +1,125 @@
+/**
+ * ADR-0573 unit 3, isolate half: real programs over `node:zlib`, each run by the sandbox (`exec`) and
+ * by live Node over the same files; stdout (every output file's size and sha256), stderr and the exit
+ * code compared whole. Programs: fixtures/zlib-programs.
+ */
+import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { closureFiles, inNode, inSandbox, inSandboxRuns } from './package-closure.ts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const DIR = join(here, 'fixtures/zlib-programs');
+const fromHost = createRequire(join(here, '../package.json'));
+const pkgDir = (req: NodeJS.Require, name: string): string =>
+  realpathSync(dirname(req.resolve(`${name}/package.json`)));
+const exceljs = pkgDir(fromHost, 'exceljs');
+/** archiver 5.3.2 is exceljs 4.4.0's; pdfkit the host's dev dependency. */
+const PACKAGES: Readonly<Record<string, string>> = {
+  archiver: pkgDir(createRequire(join(exceljs, 'package.json')), 'archiver'),
+  pdfkit: pkgDir(fromHost, 'pdfkit'),
+};
+const PROGRAMS: Readonly<Record<string, readonly string[]>> = {
+  'archive.js': ['archiver'],
+  'pdf.js': ['pdfkit'],
+  'fs-pipes.js': [],
+  'pipeline.js': [],
+  'large.js': [],
+  'one-shots.js': [],
+  'errors.js': [],
+  'dictionary.js': [],
+};
+/** Not compared whole: one row a run (`members.js`), a pinned gap (`gaps.js`). */
+const OWN = ['members.js', 'gaps.js'];
+
+const shape = (o: { stdout: string; stderr: string; exitCode: number | null }) => ({
+  exitCode: o.exitCode,
+  stdout: o.stdout,
+  stderr: o.stderr,
+});
+
+/**
+ * A run with its fatal report cut to the error's own lines (name, code, message): the report's source
+ * header, frames (Node's are `node:` builtins) and `Node.js` trailer are the report's, on every host
+ * (backlog runtime-js/fatal-report-node-shape, runtime-js/process-versions-node-honesty), not zlib's.
+ */
+const fatalShape = (o: { stdout: string; stderr: string; exitCode: number | null }) => ({
+  ...shape(o),
+  stderr:
+    o.exitCode === 0
+      ? o.stderr
+      : (/^\w*Error \[\w+\]: [^\n]*(?:\n(?!\n| {4}at | \{)[^\n]*)*/m.exec(o.stderr)?.[0] ?? o.stderr),
+});
+const FATAL = [
+  'Error [ERR_INTERNAL_ASSERTION]: zlib binding closed',
+  'This is caused by either a bug in Node.js or incorrect usage of Node.js internals.',
+  'Please open an issue with this stack trace at https://github.com/nodejs/node/issues',
+].join('\n');
+
+function filesOf(program: string): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>();
+  for (const name of PROGRAMS[program] ?? [])
+    for (const [path, data] of closureFiles(name, PACKAGES[name] as string)) files.set(path, data);
+  files.set('lib.js', readFileSync(join(DIR, 'lib.js')));
+  files.set(program, readFileSync(join(DIR, program)));
+  files.set('package.json', new TextEncoder().encode('{}\n'));
+  files.set('out/.keep', new Uint8Array());
+  return files;
+}
+
+describe('node:zlib programs vs Node (isolate host)', () => {
+  it('every fixture program is listed', () => {
+    expect(readdirSync(DIR).filter((f) => f !== 'lib.js').sort()).toEqual(
+      [...Object.keys(PROGRAMS), ...OWN].sort(),
+    );
+  });
+  for (const program of Object.keys(PROGRAMS))
+    it(`${program} = Node`, { timeout: 180_000 }, async () => {
+      const files = filesOf(program);
+      const node = inNode(files, program, 'out/none');
+      expect(node.exitCode, node.stderr).toBe(0);
+      const rifty = await inSandbox(files, program, 'out/none');
+      expect(shape(rifty)).toEqual(shape(node));
+    });
+});
+
+describe('flush, params, reset, close in every state vs Node (isolate host)', () => {
+  it('every row = Node', { timeout: 300_000 }, async () => {
+    const files = filesOf('members.js');
+    const rows = inNode(files, 'members.js', '').stdout.trim().split('\n');
+    expect(rows.length).toBe(35);
+    const node = rows.map((row) => fatalShape(inNode(files, 'members.js', row)));
+    const rifty = (await inSandboxRuns(files, 'members.js', rows.map((r) => [r]))).map(fatalShape);
+    expect(rifty).toEqual(node);
+    // Two rows end in Node's own uncaught ERR_INTERNAL_ASSERTION (params' flush callback after close).
+    expect(node.filter((r) => r.exitCode !== 0).map((r) => r.stderr)).toEqual([FATAL, FATAL]);
+  });
+});
+
+// Node's option validation runs first (ERR_BROTLI_INVALID_PARAM as Node); the handle is the gap.
+describe('brotli and zstd (isolate host): named gaps, pinned', () => {
+  it('gaps.js: NotImplementedError at the handle, owner runtime-js/zlib-brotli-zstd', { timeout: 60_000 }, async () => {
+    const rifty = await inSandbox(filesOf('gaps.js'), 'gaps.js', 'out/none');
+    expect(shape(rifty)).toEqual({
+      exitCode: 0,
+      stderr: '',
+      stdout: [
+        'brotliCompressSync threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliCompress',
+        'brotliDecompressSync threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliDecompress',
+        'zstdCompressSync threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdCompress',
+        'zstdDecompressSync threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdDecompress',
+        'createBrotliCompress threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliCompress',
+        'createBrotliDecompress threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliDecompress',
+        'createZstdCompress threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdCompress',
+        'createZstdDecompress threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdDecompress',
+        'new BrotliCompress threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliCompress',
+        'new ZstdDecompress threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdDecompress',
+        'brotliCompress invalid param threw RangeError ERR_BROTLI_INVALID_PARAM undefined \"9999 is not a valid Brotli parameter\" ',
+        'brotliCompress threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\"',
+        '',
+      ].join('\n'),
+    });
+  });
+});

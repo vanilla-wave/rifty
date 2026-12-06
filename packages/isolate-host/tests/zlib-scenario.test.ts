@@ -18,6 +18,37 @@ import {
   runOracle,
 } from './zlib-scenario.ts';
 
+/**
+ * Step 1's stop is not zlib's: archiver-utils 2.1.0 builds each string part with `new Buffer(string)`,
+ * which rifty's Buffer reads as a length (backlog runtime-js/buffer-legacy-constructor), so exceljs's
+ * nine XML parts given as strings are stored empty; its one streamed part, the deflated sheet, is
+ * Node's bytes (checked below). Pinned whole, measured 2026-12-06.
+ */
+const PINS: Partial<Record<StepId, ReturnType<typeof pinOf>>> = {
+  '1': {
+    exitCode: 0,
+    stdout: 'out/out.xlsx 106894 d49a1dfca651f0fcbf52c9eee9670245f661ddd5764b8e1be70335d69146c15a\n',
+    stderr: '',
+    output: 'd49a1dfca651f0fcbf52c9eee9670245f661ddd5764b8e1be70335d69146c15a',
+  },
+};
+
+/** A zip's entries from its central directory: name → compressed bytes. */
+function zipEntries(zip: Uint8Array): Map<string, Buffer> {
+  const b = Buffer.from(zip);
+  const eocd = b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const entries = new Map<string, Buffer>();
+  for (let at = b.readUInt32LE(eocd + 16), i = 0; i < b.readUInt16LE(eocd + 10); i++) {
+    const [size, nameLen] = [b.readUInt32LE(at + 20), b.readUInt16LE(at + 28)];
+    const local = b.readUInt32LE(at + 42);
+    const name = b.toString('utf8', at + 46, at + 46 + nameLen);
+    const data = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+    entries.set(name, b.subarray(data, data + size));
+    at += 46 + nameLen + b.readUInt16LE(at + 30) + b.readUInt16LE(at + 32);
+  }
+  return entries;
+}
+
 let oracle: ReadonlyMap<StepId, OracleStep>;
 beforeAll(() => {
   oracle = runOracle();
@@ -25,11 +56,20 @@ beforeAll(() => {
 
 describe('node:zlib goal scenario vs Node (isolate host)', () => {
   for (const step of STEPS) {
-    it(`${step.id} ${step.title} = Node`, { timeout: 120_000 }, async () => {
+    const verdict = PINS[step.id] ? 'pinned: runtime-js/buffer-legacy-constructor' : '= Node';
+    it(`${step.id} ${step.title} ${verdict}`, { timeout: 120_000 }, async () => {
       const s = oracle.get(step.id);
       if (s === undefined) throw new Error(`no oracle for ${step.id}`);
-      const rifty = pinOf(observed(await inSandbox(new Map(s.files), step.program, outPath(step))));
-      expect(rifty).toEqual(pinOf(observed(s.node)));
+      const run = await inSandbox(new Map(s.files), step.program, outPath(step));
+      const rifty = pinOf(observed(run));
+      const pin = PINS[step.id];
+      if (pin === undefined) return expect(rifty).toEqual(pinOf(observed(s.node)));
+      expect(rifty).toEqual(pin);
+      expect(rifty, 'the pin is a gap against live Node').not.toEqual(pinOf(observed(s.node)));
+      const sheet = 'xl/worksheets/sheet1.xml';
+      const deflated = zipEntries(run.file as Uint8Array).get(sheet);
+      expect(deflated?.length).toBe(105592);
+      expect(deflated?.equals(zipEntries(s.node.file as Uint8Array).get(sheet) as Buffer)).toBe(true);
     });
   }
 });

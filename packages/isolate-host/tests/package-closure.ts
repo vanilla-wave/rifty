@@ -46,6 +46,25 @@ export async function inSandboxWritten(
   }
 }
 
+/** One sandbox over `files`, `node <gen> <args>` once per entry of `runs`, in order. */
+export async function inSandboxRuns(
+  files: Map<string, Uint8Array>,
+  gen: string,
+  runs: readonly (readonly string[])[],
+): Promise<Omit<Outcome, 'file'>[]> {
+  const sb = await createSandbox({ snapshot: snapshotOf(files), maxFsBytes: MAX_FS_BYTES });
+  try {
+    const out: Omit<Outcome, 'file'>[] = [];
+    for (const args of runs) {
+      const r = await sb.exec(gen, { args: [...args], timeoutMs: 60_000, memoryLimitMb: 512 });
+      out.push({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode });
+    }
+    return out;
+  } finally {
+    await sb.destroy();
+  }
+}
+
 export async function inSandbox(
   files: Map<string, Uint8Array>,
   gen: string,

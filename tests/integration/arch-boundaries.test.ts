@@ -405,8 +405,6 @@ describe('check:arch layer boundaries', () => {
     });
     expect(ruleNames([root])).not.toContain('zlib-engine-reaches-the-isolate-guest-only');
   });
-    expect(ruleNames([root])).not.toContain('zlib-engine-has-no-production-importer');
-  });
 
   it('resolves cross-package subpath exports (madge blindspot regression)', () => {
     const edges = runArch(['packages/runtime-js/src/worker-entry.ts']).modules.flatMap(

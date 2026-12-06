@@ -3,7 +3,6 @@
 // `node:zlib` and `node:stream` — run by real Node and by the isolate guest, compared whole by
 // packages/isolate-host/tests/zlib-diff.test.ts. Prints { scenario: { group, value } } as JSON.
 // argv[2] `aborts`: also the group where Node aborts the process (run on rifty only).
-'use strict';
 const { createHash } = require('node:crypto');
 const realZlib = require('node:zlib');
 const nodeStream = require('node:stream');
