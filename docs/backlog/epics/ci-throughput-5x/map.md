@@ -35,14 +35,14 @@ Only choices the summary the user approved does not make (goal Decisions).
 
 In flight (one PR each):
 
-1. `t3/local-gate-static` — static `pr:check` default + `.githooks/pre-push`, local
+1. `t3/local-gate-static` (#535) — static `pr:check` default + `.githooks/pre-push`, local
    vitest worker cap, no auto rerun, DoD, `/tmp/rifty-heavy.lock` for measurements
    only (M1). Its worker cap answers the cap part
    of `process-meta/pr-check-vitest-resource-starvation` (its telemetry stays). → I1, I5
 2. `t3/ci-stages` (#531) — red static stops heavy lanes with `CI gate` red; Chromium-only
    CI install, loud on failure; e2e report always + retry count (counting week);
    Netlify off draft/docs-only. → I1, I5
-3. `t3/test-oracles-ratchet` — `tools/checks/test-oracles.mjs`: sleep-as-sync,
+3. `t3/test-oracles-ratchet` (#534) — `tools/checks/test-oracles.mjs`: sleep-as-sync,
    clock/RSS/heap asserted without ≥ 2× margin, race lists without Node invariant,
    in-test retry (M3). Its pin list = conversion scope of 6, 14, 18. → I5
 4. `t3/harness-races` (#530) — shadow-recipe `cache:put` order
@@ -50,7 +50,7 @@ In flight (one PR each):
    first. → I2
 5. `t3/registry-replay` — recorded real registry bytes in the gate, loud miss,
    freshness gate, ADR. → I2
-6. `t3/isolate-host-physics-seam` — AGENTS.md §Fidelity rule + OS-boundary seam,
+6. `t3/isolate-host-physics-seam` (#533) — AGENTS.md §Fidelity rule + OS-boundary seam,
    ≥ 1 real row per property at ≥ 2× margin kept in the blocking gate; first files: pool-admission, sandbox-faults, limits, pool-template-faults,
    pool-faults. → I2, I5
 7. `t3/ci-throughput-epic` — this goal/map. —
@@ -60,7 +60,7 @@ Next, in order (each its own item when started):
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
    flight; measures 1–6 after the fact): `tools/ci/` throughput report — I1–I5 from
    the Actions API with the goal's method: I2's re-execution as the last step of each
-   heavy job (only its failing test ids, retries 0, verdict unchanged; fault tests
+   test job, browser and node (only its failing test ids, retries 0, verdict unchanged; fault tests
    for cancel, step failure, no ids), I5's audit of merged diffs and re-rolls;
    RED on today's main. → all
 9. `ci.yml` shards: browser-unit 5 and no-coi 2 (LPT by recorded durations), e2e
