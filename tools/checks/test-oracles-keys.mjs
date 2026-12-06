@@ -88,7 +88,9 @@ export function createKeys(core, scanned) {
     const fn = ts.isCallExpression(x) && depth < 4 ? fnOf(x.expression) : null;
     if (!fn || !mine(fn) || v.env?.has(fn)) return [at(x, v.env)];
     const env = bind(fn, x, v.env);
-    return returnsOf(fn).flatMap((r) => project(at(r, env), name, depth + 1));
+    // What the call is handed is an input of what it returns (`consumer(guestScript)`).
+    const inputs = x.arguments.map((a) => at(a, v.env));
+    return [...returnsOf(fn).flatMap((r) => project(at(r, env), name, depth + 1)), ...inputs];
   }
 
   let callsByName = null;
@@ -232,6 +234,7 @@ export function createKeys(core, scanned) {
         if (!env?.has(fn) && once(n, env)) {
           const inner = bind(fn, n, env);
           for (const r of returnsOf(fn)) follow(`${norm(n.expression)}()`, at(r, inner), depth);
+          for (const a of n.arguments) follow(`${norm(n.expression)}(…)`, at(a, env), depth);
         }
         return;
       }

@@ -516,30 +516,30 @@
       "runCode limits (I4) › a 256 MiB flood past the cap is discarded, not buffered, by the host ⟫ expect(grownMb).toBeLessThan(64) #d1f93c3a",
       "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427",
       "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000) #80314427",
-      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250) #4ffded5e",
+      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250) #6f4c0407",
       "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000) #80314427",
-      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(maxLagMs).toBeLessThan(250) #4ffded5e",
+      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(maxLagMs).toBeLessThan(250) #39e902ee",
       "runCode limits (I4) › empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap) ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #5d6050d4",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #5d6050d4",
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #002f19ed",
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #002f19ed"
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #b6c9c199",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #b6c9c199",
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #638a00ec",
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #638a00ec"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
-      "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512) #23528a32"
+      "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512) #e7a9d198"
     ],
     "packages/isolate-host/tests/pool.test.ts": [
-      "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000) #500d53f7",
-      "worker lifecycle (ADR-0563 §1) › an idle worker does not keep the consumer alive, and does not outlive it ⟫ expect(ms).toBeLessThan(5000) #500d53f7"
+      "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000) #c369b5fb",
+      "worker lifecycle (ADR-0563 §1) › an idle worker does not keep the consumer alive, and does not outlive it ⟫ expect(ms).toBeLessThan(5000) #8ead5731"
     ],
     "packages/isolate-host/tests/protocol.test.ts": [
       "consumer treats the child channel as hostile › a channel closed without a result is its own outcome, not the deadline ⟫ expect(Date.now() - started).toBeLessThan(5000) #80314427"
     ],
     "packages/isolate-host/tests/sandbox-abort-table.test.ts": [
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50) #030d79c1"
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50) #8d8dbe0e"
     ],
     "packages/isolate-host/tests/sandbox-abort.test.ts": [
       "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ expect(performance.now() - at).toBeLessThan(50) #22570f0b"
@@ -607,26 +607,26 @@
   },
   "race": {
     "apps/playground/src/adapters/playground-project-plan.test.ts": [
-      " ⟫ expect([Object.prototype, null], path).toContain(prototype) #971414c0"
+      " ⟫ expect([Object.prototype, null], path).toContain(prototype) #9015af4e"
     ],
     "apps/playground/src/presets.test.ts": [
       "sandbox setup kinds (ADR-0135) › classifies every preset as instant or from-scratch, with both kinds present ⟫ expect(['instant', 'from-scratch']).toContain(preset.setup) #66cac370"
     ],
     "packages/git/tests/read-failure-identity.fault.test.ts": [
-      "[fault: observable-order][fault: provenance-lie] an abandoned parallel read never poisons the NEXT operation window ⟫ expect.soft([failureA, failureB]).toContain(diffRejection) #b318eb24"
+      "[fault: observable-order][fault: provenance-lie] an abandoned parallel read never poisons the NEXT operation window ⟫ expect.soft([failureA, failureB]).toContain(diffRejection) #c8fa7ffb"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
-      "host-side floods change a neighbour only by delay (ADR-0563 §7) › %s: the culprit ends, neighbours exact ⟫ expect(['timeout', 'memory']).toContain(v.culprit.termination) #618e0fc4"
+      "host-side floods change a neighbour only by delay (ADR-0563 §7) › %s: the culprit ends, neighbours exact ⟫ expect(['timeout', 'memory']).toContain(v.culprit.termination) #c56a10c6"
     ],
     "packages/workbench/src/glue/install-stamp-invalid-manifest.contract.test.ts": [
       "demotes prior=%s with a %s manifest before real replacement ⟫ expect(['absent', 'pending']).toContain((await createInstallStampAuthority(io).check(identity)).status) #410db69d"
     ],
     "packages/workbench/src/workers/playground-archive-integration.contract.test.ts": [
-      " ⟫ expect([originalPaths, []]).toContainEqual(publicPaths(h.content)) #9465b79d",
-      " ⟫ expect([originalPaths, []]).toContainEqual(snapshot) #2d961f39"
+      " ⟫ expect([originalPaths, []]).toContainEqual(publicPaths(h.content)) #98b5c49e",
+      " ⟫ expect([originalPaths, []]).toContainEqual(snapshot) #57bc33d2"
     ],
     "packages/workbench/src/workers/playground-legacy-catalog-migration.fault.test.ts": [
-      "legacy torn-state recovery › $name during lazy adoption › $name ⟫ expect(durableRef?.phase.kind === 'source-cleanup' || durableRef?.phase.kind === 'adopted', 'source may disappear only after the adopted catalog mark is durable').toBe(true) #da0b17ec"
+      "legacy torn-state recovery › $name during lazy adoption › $name ⟫ expect(durableRef?.phase.kind === 'source-cleanup' || durableRef?.phase.kind === 'adopted', 'source may disappear only after the adopted catalog mark is durable').toBe(true) #aef9bebc"
     ],
     "tests/browser-unit/esbuild-upstream-twin.spec.ts": [
       "`upstream twin ${requestedName}@${version}: install, stock entry, bundle and complete upstream bytes` ⟫ expect(['esbuild', 'esbuild-wasm']).toContain(name) #d0c819d8"
@@ -638,7 +638,7 @@
       "sass-embedded public compatibility contract › pins exact acquisition, the omitted watcher, and every named loud gap ⟫ expect(['contract-red', 'final-green']).toContain(value.state) #98737b4d"
     ],
     "tools/node-parity-runner/cases/process/next-tick-order.test.ts": [
-      "process.nextTick order vs promise jobs, in-process (owner runtime-js/next-tick-order-as-node) › node -e in a kernel Worker: exit-in-tick (declared race: the late promise runs or is cut off) ⟫ expect(['t1,exit,p', 'p cut off']).toContain(rifty) #71f92ff0"
+      "process.nextTick order vs promise jobs, in-process (owner runtime-js/next-tick-order-as-node) › node -e in a kernel Worker: exit-in-tick (declared race: the late promise runs or is cut off) ⟫ expect(['t1,exit,p', 'p cut off']).toContain(rifty) #c83ffc7f"
     ]
   }
 }

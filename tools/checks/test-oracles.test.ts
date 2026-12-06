@@ -487,6 +487,13 @@ describe('what is not a machine-dependent oracle stays green', () => {
     expect(rules(tree)).toEqual(['reading']);
   });
 
+  it('a result object forwarded to a function out of sight is read', () => {
+    const tree = withBody(
+      '  function fill(p: { elapsedMs: number }) {\n    opaque(p);\n  }\n  const r = { elapsedMs: 0 };\n  fill(r);\n  expect(r.elapsedMs).toBeLessThan(100);',
+    );
+    expect(rules(tree)).toEqual(['reading']);
+  });
+
   it('an object calling its own method on itself does not loop', () => {
     const tree = withBody(
       '  const o = { elapsedMs: 50, read(x: { elapsedMs: number }) { return x.elapsedMs; } };\n  o.read(o);\n  expect(o.elapsedMs).toBe(50);',
@@ -795,6 +802,19 @@ describe('the pin list cannot be laundered', () => {
     expect(scan(at(' const pid = 1;', 'Date.now() - started')).map(keyOf)).toEqual(base.map(keyOf));
     const weaker = compare(scan(at('', '(Date.now() - started) / 1000')), pinsOf(base));
     expect(weaker.filter((p) => /new reading/.test(p)).length).toBe(2);
+  });
+
+  it('weakening the guest script a helper call is handed is new', () => {
+    const at = (div: number) =>
+      withBody(
+        `  const { value } = await consumer(\`out({ rssMb: rss() / ${div} })\`);\n  const v = value as { rssMb: number };\n  expect(v.rssMb).toBeLessThanOrEqual(512);`,
+        {
+          'pkg/helpers/consumer.ts':
+            "export async function consumer(body: string) {\n  let stdout = '';\n  const child = spawn(`run(${body})`);\n  child.stdout.on('data', (d: string) => {\n    stdout += d;\n  });\n  await once(child, 'exit');\n  return { value: JSON.parse(stdout).value };\n}\n",
+        },
+        `import { consumer } from './helpers/consumer.ts';\n`,
+      );
+    expect(compare(scan(at(1048576)), pinsOf(scan(at(1024)))).join()).toMatch(/new reading/);
   });
 
   it("another file's call of a shared helper keeps this test's keys", () => {

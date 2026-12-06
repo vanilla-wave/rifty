@@ -362,7 +362,12 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
           isAssignment(w) ? w.left : ts.isCallExpression(w) ? w.expression.expression : w.operand,
         ),
       );
-    if (scopeOf(d).handed.some(({ call }) => !fnOf(call.expression))) out.add('*');
+    for (const { call, i } of scopeOf(d).handed) {
+      const fn = fnOf(call.expression);
+      if (!fn) out.add('*');
+      // What may change it through the parameter it is handed as (an opaque write there too).
+      else if (fn.parameters[i]) for (const x of writtenProps(fn.parameters[i])) out.add(x);
+    }
     return out;
   }
 
