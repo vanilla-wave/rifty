@@ -143,15 +143,15 @@ Workbench per-call cost of the no-signal path after this unit: not established, 
 ### Completion order (PR #586 review, 2026-12-06)
 
 The same root seen from another call's completion: a multi-round operation completes after
-one-round work queued beside it in Node, before it here. Node v24.16.0 linux-x64, 30/30, also on
-one CPU under load; guest = `exec`, every run:
+one-round work queued beside it in Node, before it here. Node v24.16.0 linux-x64, 100/100; guest =
+`exec`, every run:
 
 | from an fs callback | Node | guest |
 |---|---|---|
 | `fs.readFile(f, cb('readFile')); fs.stat(f, cb('stat'))` | `stat readFile` | `readFile stat` |
-| `fs.readFile(f, cb('readFile')); promisify(zlib.gzip)('x').then(cb('gzip'))` | `gzip readFile` | `readFile gzip` |
 
-The second is pinned: `zlib-programs.test.ts` row `gzip beside readFile` (`scheduling.js`).
+Not pinned (no fs row yet). Beside `promisify(zlib.gzip)('x')` Node races (`gzip readFile` 91/100 here,
+146/200 by a reviewer): the guest's `readFile gzip` is one of Node's orders.
 
 ## Question
 

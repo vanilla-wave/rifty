@@ -13,7 +13,9 @@ code: [packages/isolate-guest/src/guest/node-streams.ts, packages/runtime-js/src
 Found in the outside review of PR #586 (`node:zlib` in the isolate guest), 2026-12-06. Since that PR,
 zlib's async write takes async fs's turns (`fs-io-turn.ts`, manager decision 2026-12-06): its work in
 an immediate, its callback in the next I/O completion turn. Turn order is Node's where Node does not
-race (`scheduling.js` row `deflate beside immediates`); parallelism is not. Node v24.16.0 linux-x64,
+race (`scheduling.js` row `deflate beside immediates`); parallelism is not: work runs a round at a
+time (one per output chunk), in the order queued, so a long round delays the calls behind it (a job of
+many rounds interleaves with them: 4 MiB of noise gives Node's `short long`). Node v24.16.0 linux-x64,
 30/30 each, also on one CPU under load; guest = `exec`:
 
 | program | Node | guest |
@@ -41,8 +43,9 @@ Reviewer's runs: 3000 at `memoryLimitMb` 256 → 81 s, exit 0; 5000 at 512 → `
 0.2 s, 100 MB). Results are Node's bytes; no false success. Cause, measured: sequential is linear;
 concurrent holds every state at once — each write's work (the lazy `deflateInit2_` touches its
 ~250 KB) runs before any completion, so nothing closes until all have started; Node's pool has at most
-four in progress and closes each before more start. Row (a tenfold worsening, not the edge):
-`zlib-programs.test.ts` `concurrent.js 500` under 5 s (about 0.9 s).
+four in progress and closes each before more start. Watched, not pinned: `scripts/measure-edges.mjs`
+(nightly) times 500 concurrent one-shots (about 0.9 s, red past 5 s); their bytes: `zlib-programs.test.ts`
+`concurrent.js 500 = Node`.
 
 Open streams (state alive in Node too), reviewer's runs: 2000 `createGzip()` + `write('x')` took 16–39 s at
 `memoryLimitMb` 512, 99 s at 256, 0.9 s at 2048 (Node 26 ms): wasm memory growth inside the isolate
