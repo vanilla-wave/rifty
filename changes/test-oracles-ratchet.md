@@ -1,0 +1,1 @@
+- `check:test-oracles` (static stage, ADR-0585): tests may not add a sleep standing in for an event, a clock/RSS/heap amount asserted without a stated ≥2× margin, or a retry; today's 376 are pinned by rule + test title + code and only shrink against origin/main. Accepted-outcome lists without a Node invariant are reported (12), not gated.

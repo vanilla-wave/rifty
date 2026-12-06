@@ -1,0 +1,293 @@
+/**
+ * AST core of `check:test-oracles`: one TypeScript program over the scanned files (no type check,
+ * no lib), identifiers resolved to their declarations through relative imports, constants folded.
+ */
+import { dirname, join, normalize } from 'node:path';
+import ts from 'typescript';
+
+const RESOLVE_EXTS = [
+  '',
+  '.ts',
+  '.tsx',
+  '.mts',
+  '.mjs',
+  '.js',
+  '/index.ts',
+  '/index.mjs',
+  '/index.js',
+];
+const CODE_RE = /\.[cm]?[jt]sx?$/;
+
+/** Relative import → repo path, or null: package specifiers are not followed. */
+export function resolveImport(from, spec, exists) {
+  if (!spec.startsWith('.')) return null;
+  const base = normalize(join(dirname(from), spec)).replaceAll('\\', '/');
+  const candidates = [...RESOLVE_EXTS.map((e) => base + e), base.replace(/\.[cm]?js$/, '.ts')];
+  return candidates.find((p) => CODE_RE.test(p) && exists(p)) ?? null;
+}
+
+/** Module specifiers a file imports or re-exports. */
+export function importsOf(sf) {
+  const out = [];
+  for (const st of sf.statements)
+    if (
+      (ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) &&
+      st.moduleSpecifier &&
+      ts.isStringLiteral(st.moduleSpecifier)
+    )
+      out.push(st.moduleSpecifier.text);
+  return out;
+}
+
+export const parse = (fileName, text) =>
+  ts.createSourceFile(fileName, text, ts.ScriptTarget.ESNext, true);
+
+export const isFn = (n) =>
+  ts.isFunctionDeclaration(n) ||
+  ts.isFunctionExpression(n) ||
+  ts.isArrowFunction(n) ||
+  ts.isMethodDeclaration(n) ||
+  ts.isGetAccessorDeclaration(n);
+
+export const isLoop = (n) =>
+  ts.isWhileStatement(n) || ts.isDoStatement(n) || ts.isForStatement(n) || ts.isForOfStatement(n);
+
+export const isAssignment = (n) =>
+  ts.isBinaryExpression(n) &&
+  n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+  n.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+
+/** Visit `node`'s subtree without entering nested functions; `visit` returning false prunes. */
+export function walkBody(node, visit) {
+  const go = (n) => {
+    if (visit(n) === false || isFn(n)) return;
+    ts.forEachChild(n, go);
+  };
+  ts.forEachChild(node, go);
+}
+
+export function enclosingFn(node) {
+  for (let p = node.parent; p; p = p.parent) if (isFn(p)) return p;
+  return null;
+}
+
+export function strip(e) {
+  let x = e;
+  while (
+    x &&
+    (ts.isParenthesizedExpression(x) ||
+      ts.isAsExpression(x) ||
+      ts.isNonNullExpression(x) ||
+      ts.isSatisfiesExpression(x) ||
+      ts.isTypeAssertionExpression(x))
+  )
+    x = x.expression;
+  return x;
+}
+
+/** `a.b.c(` → `c`, `f(` → `f`. */
+export function calleeName(call) {
+  const c = strip(call.expression);
+  if (ts.isIdentifier(c)) return c.text;
+  if (ts.isPropertyAccessExpression(c)) return c.name.text;
+  return null;
+}
+
+/** Root identifier of a callee chain: `test.describe.configure(` → `test`, `it.each(t)(` → `it`. */
+export function chainRoot(e) {
+  for (let x = strip(e); x; ) {
+    if (ts.isIdentifier(x)) return x.text;
+    if (ts.isPropertyAccessExpression(x) || ts.isCallExpression(x)) x = strip(x.expression);
+    else if (ts.isTaggedTemplateExpression(x)) x = strip(x.tag);
+    else return null;
+  }
+  return null;
+}
+
+const printer = ts.createPrinter({ removeComments: true });
+/** Canonical one-line text of a node: formatting, comments and trailing commas do not count. */
+export const norm = (node) =>
+  printer
+    .printNode(ts.EmitHint.Unspecified, node, node.getSourceFile())
+    .replace(/\s+/g, ' ')
+    .replace(/,\s*(?=[)\]}])/g, '')
+    .replace(/([([]) /g, '$1')
+    .replace(/ (?=[)\]])/g, '')
+    .replace(/;$/, '')
+    .trim();
+
+/**
+ * @param {{ root: string, files: string[], readFile: (rel: string) => string | undefined,
+ *   parsed?: Map<string, ts.SourceFile> }} opts
+ */
+export function createCore({ root, files, readFile, parsed = new Map() }) {
+  const abs = (rel) => join(root, rel);
+  const relOf = (name) => (name.startsWith(`${root}/`) ? name.slice(root.length + 1) : name);
+  const exists = (rel) => parsed.has(rel) || readFile(rel) !== undefined;
+  const program = ts.createProgram({
+    rootNames: files.map(abs),
+    options: {
+      noResolve: true,
+      noLib: true,
+      allowJs: true,
+      types: [],
+      noEmit: true,
+      target: ts.ScriptTarget.ESNext,
+      module: ts.ModuleKind.ESNext,
+      jsx: ts.JsxEmit.Preserve,
+    },
+    host: {
+      ...ts.createCompilerHost({}),
+      getSourceFile: (name) => {
+        const rel = relOf(name);
+        if (!parsed.has(rel)) {
+          const text = readFile(rel);
+          if (text === undefined) return undefined;
+          parsed.set(rel, parse(name, text));
+        }
+        return parsed.get(rel);
+      },
+      fileExists: (name) => exists(relOf(name)),
+      readFile: (name) => readFile(relOf(name)),
+    },
+  });
+  const checker = program.getTypeChecker();
+  const sfOf = (rel) => program.getSourceFile(abs(rel));
+  const fileOf = (node) => relOf(node.getSourceFile().fileName);
+
+  /** The declaration `id` names in its own file (imports not followed). */
+  function localDecl(id) {
+    const sym = ts.isShorthandPropertyAssignment(id.parent)
+      ? checker.getShorthandAssignmentValueSymbol(id.parent)
+      : checker.getSymbolAtLocation(id);
+    return sym?.declarations?.[0] ?? null;
+  }
+
+  const declMemo = new Map();
+  /** The declaration `id` refers to, through imports and re-exports of scanned files. */
+  function declOf(id) {
+    if (!declMemo.has(id)) declMemo.set(id, follow(localDecl(id), 0));
+    return declMemo.get(id);
+  }
+
+  /** Module an import/re-export names, as `{ from, name }`, or null. */
+  function importOf(d) {
+    if (ts.isImportSpecifier(d))
+      return { decl: d.parent.parent.parent, name: (d.propertyName ?? d.name).text };
+    if (ts.isImportClause(d)) return { decl: d.parent, name: 'default' };
+    if (ts.isExportSpecifier(d) && d.parent.parent.moduleSpecifier)
+      return { decl: d.parent.parent, name: (d.propertyName ?? d.name).text };
+    return null;
+  }
+
+  /** Specifier text of the import that declares `d`, or null. */
+  function importSource(d) {
+    const decl = ts.isNamespaceImport(d) ? d.parent.parent : (importOf(d)?.decl ?? null);
+    return decl && ts.isStringLiteral(decl.moduleSpecifier) ? decl.moduleSpecifier.text : null;
+  }
+
+  function follow(d, depth) {
+    if (!d || depth > 8) return d ?? null;
+    const imp = importOf(d);
+    if (!imp) {
+      if (ts.isExportSpecifier(d))
+        return follow(checker.getExportSpecifierLocalTargetSymbol(d)?.declarations?.[0], depth + 1);
+      return d;
+    }
+    const spec = imp.decl.moduleSpecifier;
+    const target = ts.isStringLiteral(spec) ? resolveImport(fileOf(d), spec.text, exists) : null;
+    const sf = target && sfOf(target);
+    const mod = sf && checker.getSymbolAtLocation(sf);
+    if (!mod) return d;
+    const exp = checker.getExportsOfModule(mod).find((s) => s.escapedName === imp.name);
+    return exp ? follow(exp.declarations?.[0], depth + 1) : d;
+  }
+
+  /**
+   * The function a callee names, if we can read its body: `f(`, or `o.f(` where `o` is a namespace
+   * import or a const object literal. Other receivers would need type inference: not followed.
+   */
+  function fnOf(expr, depth = 0) {
+    const e = strip(expr);
+    if (depth > 8) return null;
+    let d = null;
+    if (ts.isIdentifier(e)) d = declOf(e);
+    else if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(strip(e.expression)))
+      d = memberOf(strip(e.expression), e.name.text);
+    if (!d) return null;
+    if (isFn(d)) return d;
+    const init = (ts.isVariableDeclaration(d) || ts.isPropertyAssignment(d)) && d.initializer;
+    if (!init) return null;
+    const x = strip(init);
+    // `const pause = sleep`, `const pause = helpers.sleep`
+    return isFn(x) ? x : fnOf(x, depth + 1);
+  }
+
+  function memberOf(objId, name) {
+    const local = localDecl(objId);
+    if (local && ts.isNamespaceImport(local)) {
+      const spec = local.parent.parent.moduleSpecifier;
+      const target = ts.isStringLiteral(spec)
+        ? resolveImport(fileOf(local), spec.text, exists)
+        : null;
+      const sf = target && sfOf(target);
+      const mod = sf && checker.getSymbolAtLocation(sf);
+      const exp = mod && checker.getExportsOfModule(mod).find((s) => s.escapedName === name);
+      return exp ? follow(exp.declarations?.[0], 0) : null;
+    }
+    const d = declOf(objId);
+    const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);
+    if (!init || !ts.isObjectLiteralExpression(init)) return null;
+    return (
+      init.properties.find(
+        (p) =>
+          (ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p)) && p.name.getText() === name,
+      ) ?? null
+    );
+  }
+
+  /** Numeric value of `e`; `params` binds parameter declarations to call-site values. */
+  function num(e, params, depth = 0) {
+    const x = strip(e);
+    if (!x || depth > 8) return undefined;
+    if (ts.isNumericLiteral(x)) return Number(x.text.replaceAll('_', ''));
+    if (ts.isBigIntLiteral(x)) return Number(x.text.replaceAll('_', '').slice(0, -1));
+    if (ts.isPrefixUnaryExpression(x) && x.operator === ts.SyntaxKind.MinusToken) {
+      const v = num(x.operand, params, depth + 1);
+      return v === undefined ? undefined : -v;
+    }
+    if (ts.isBinaryExpression(x)) {
+      const a = num(x.left, params, depth + 1);
+      const b = num(x.right, params, depth + 1);
+      if (a === undefined || b === undefined) return undefined;
+      switch (x.operatorToken.kind) {
+        case ts.SyntaxKind.PlusToken:
+          return a + b;
+        case ts.SyntaxKind.MinusToken:
+          return a - b;
+        case ts.SyntaxKind.AsteriskToken:
+          return a * b;
+        case ts.SyntaxKind.SlashToken:
+          return a / b;
+        case ts.SyntaxKind.LessThanLessThanToken:
+          return a * 2 ** b;
+        default:
+          return undefined;
+      }
+    }
+    if (ts.isIdentifier(x)) {
+      const d = declOf(x);
+      if (!d) return undefined;
+      if (params?.has(d)) return params.get(d);
+      if (
+        ts.isVariableDeclaration(d) &&
+        d.initializer &&
+        ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const
+      )
+        return num(d.initializer, params, depth + 1);
+    }
+    return undefined;
+  }
+
+  return { program, sfOf, fileOf, exists, localDecl, declOf, importSource, fnOf, num };
+}

@@ -1,0 +1,393 @@
+/**
+ * Readings of `check:test-oracles`: where a clock, RSS or heap reading flows, and whether a
+ * comparison it reaches makes the verdict depend on the machine.
+ *
+ * Abstract value of an expression: `false`, `'stamp'` (a clock reading: carries order only),
+ * `'qty'` (memory, a duration: carries an amount), or a Map field → kind for an object holding
+ * readings. Calls carry a value only through pure builtins, a reading's own methods, functions
+ * that return one and callbacks that return one (`page.evaluate(() => performance.now())`). A string
+ * built from a reading (a unique marker) carries none.
+ */
+import ts from 'typescript';
+import { calleeName, chainRoot, isAssignment, isFn, strip, walkBody } from './test-oracles-ast.mjs';
+
+const MEMORY_METHODS = new Set([
+  'getHeapStatistics',
+  'getHeapSpaceStatistics',
+  'measureUserAgentSpecificMemory',
+  'freemem',
+  'loadavg',
+]);
+const MEMORY_PROPS = new Set(['usedJSHeapSize', 'totalJSHeapSize', 'used_heap_size', 'maxRSS']);
+/** A name that says it holds a reading (`rssBytes`, `heapUsed`, `elapsedMs`), not a limit. */
+export const readingName = (name) =>
+  (MEMORY_PROPS.has(name) ||
+    /(?:^|[a-z_])(?:rss|Rss|RSS|heap|Heap)(?:[A-Z_]|$)|^elapsed|Elapsed/.test(name)) &&
+  !/[Ll]imit|[Cc]eiling|[Bb]udget|[Cc]ap(?:[A-Z]|$)|[Mm]ax(?!RSS)|[Ss]napshot/.test(name);
+
+const PURE = new Set(['Math', 'Number', 'BigInt', 'parseFloat', 'parseInt']);
+const STRINGIFY = new Set([
+  'toString',
+  'toFixed',
+  'toISOString',
+  'toLocaleString',
+  'toUTCString',
+  'toPrecision',
+  'join',
+]);
+const KEEP = new Set([
+  'filter',
+  'slice',
+  'sort',
+  'toSorted',
+  'reverse',
+  'concat',
+  'at',
+  'find',
+  'findLast',
+  'getTime',
+  'valueOf',
+]);
+const PREDICATES = new Set(['some', 'every', 'includes', 'indexOf', 'findIndex', 'has']);
+const RANK = { false: 0, stamp: 1, qty: 2 };
+
+export const CMP = new Map([
+  [ts.SyntaxKind.LessThanToken, '<'],
+  [ts.SyntaxKind.LessThanEqualsToken, '<='],
+  [ts.SyntaxKind.GreaterThanToken, '>'],
+  [ts.SyntaxKind.GreaterThanEqualsToken, '>='],
+  [ts.SyntaxKind.EqualsEqualsEqualsToken, '=='],
+  [ts.SyntaxKind.EqualsEqualsToken, '=='],
+  [ts.SyntaxKind.ExclamationEqualsEqualsToken, '!='],
+  [ts.SyntaxKind.ExclamationEqualsToken, '!='],
+]);
+const MATCHER_OP = new Map([
+  ['toBeLessThan', '<'],
+  ['toBeLessThanOrEqual', '<='],
+  ['toBeGreaterThan', '>'],
+  ['toBeGreaterThanOrEqual', '>='],
+  ['toBe', '=='],
+  ['toEqual', '=='],
+  ['toStrictEqual', '=='],
+  ['toBeCloseTo', '=='],
+]);
+/** `x > b` refuted is `x <= b`. */
+export const negate = (op) => ({ '<': '>=', '<=': '>', '>': '<=', '>=': '<' })[op] ?? '!=';
+
+/** Comparisons inside a condition, as `{ a, b, op }` (through `&&`, `||`, `!`). */
+export function comparisons(e) {
+  const x = strip(e);
+  if (ts.isPrefixUnaryExpression(x) && x.operator === ts.SyntaxKind.ExclamationToken)
+    return comparisons(x.operand).map((p) => ({ ...p, op: negate(p.op) }));
+  if (!ts.isBinaryExpression(x)) return [];
+  const k = x.operatorToken.kind;
+  if (k === ts.SyntaxKind.AmpersandAmpersandToken || k === ts.SyntaxKind.BarBarToken)
+    return [...comparisons(x.left), ...comparisons(x.right)];
+  return CMP.has(k) ? [{ a: x.left, b: x.right, op: CMP.get(k) }] : [];
+}
+
+/** `// physical: observed <n>[unit], margin <k>× (<reference>)` */
+export const PHYSICAL_RE =
+  /physical:\s*observed\s+([\d_.]+)[^,\n]*,\s*margin\s+([\d.]+)\s*×\s*\(([^)]*\S[^)]*)\)/;
+
+/** Comparisons an `expect(…)` chain asserts: `{ a, b, op }`. */
+export function expectComparisons(chain) {
+  const s = strip(chain.subject);
+  const cmp = comparisons(s);
+  const bool = ['toBe', 'toBeTruthy', 'toBeFalsy', 'toEqual'].includes(chain.matcher);
+  if (cmp.length > 0 && bool) {
+    const arg = chain.args[0] && strip(chain.args[0]);
+    const refuted =
+      chain.not !== (chain.matcher === 'toBeFalsy' || arg?.kind === ts.SyntaxKind.FalseKeyword);
+    return cmp.map((p) => ({ ...p, op: refuted ? negate(p.op) : p.op }));
+  }
+  const op = MATCHER_OP.get(chain.matcher);
+  if (!op) return [];
+  return [{ a: s, b: chain.args[0] ?? null, op: chain.not ? negate(op) : op }];
+}
+
+export function createReadings(core) {
+  const { declOf, fnOf, num } = core;
+  const declState = new Map();
+  const fnState = new Map();
+  const bound = new Set();
+
+  function sourceKind(n) {
+    if (ts.isCallExpression(n)) {
+      const c = strip(n.expression);
+      if (ts.isPropertyAccessExpression(c)) {
+        const name = c.name.text;
+        const obj = strip(c.expression);
+        const owner = ts.isIdentifier(obj)
+          ? obj.text
+          : ts.isPropertyAccessExpression(obj)
+            ? obj.name.text
+            : '';
+        if ((owner === 'Date' || owner === 'performance') && name === 'now') return 'stamp';
+        if (owner === 'process' && (name === 'hrtime' || name === 'uptime')) return 'stamp';
+        if (owner === 'hrtime' && name === 'bigint') return 'stamp';
+        if (owner === 'process' && /^(memoryUsage|resourceUsage|cpuUsage)$/.test(name))
+          return 'qty';
+        if (owner === 'memoryUsage' || MEMORY_METHODS.has(name)) return 'qty';
+      } else if (ts.isIdentifier(c) && MEMORY_METHODS.has(c.text)) return 'qty';
+      if (/^readFile(Sync)?$/.test(calleeName(n) ?? '')) {
+        const path = n.arguments[0] && strip(n.arguments[0]);
+        if (path && /\/proc\/.*\/(?:status|statm|smaps)/.test(path.getText())) return 'qty';
+      }
+    }
+    if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Date')
+      return (n.arguments?.length ?? 0) === 0 ? 'stamp' : null;
+    if (ts.isPropertyAccessExpression(n)) {
+      if (readingName(n.name.text)) return 'qty';
+      if (n.name.text === 'memory' && strip(n.expression).getText() === 'performance') return 'qty';
+    }
+    if (ts.isIdentifier(n) && readingName(n.text) && !ts.isPropertyAccessExpression(n.parent))
+      return 'qty';
+    return null;
+  }
+
+  function join2(a, b) {
+    if (a instanceof Map && b instanceof Map) {
+      const m = new Map(a);
+      for (const [k, v] of b) m.set(k, join2(m.get(k) ?? false, v));
+      return m;
+    }
+    if (a instanceof Map) return b === false ? a : b;
+    if (b instanceof Map) return a === false ? b : a;
+    return RANK[String(a)] >= RANK[String(b)] ? a : b;
+  }
+  const same = (a, b) =>
+    a === b ||
+    (a instanceof Map &&
+      b instanceof Map &&
+      a.size === b.size &&
+      [...a].every(([k, v]) => b.get(k) === v));
+  const scalar = (v) => (v instanceof Map ? false : v);
+
+  /** Fixpoint over the bindings of one file (once). */
+  function bindFile(sf) {
+    if (bound.has(sf)) return;
+    bound.add(sf);
+    const edges = [];
+    const collect = (n) => {
+      if (ts.isVariableDeclaration(n) && n.initializer) edges.push([n.name, n.initializer, true]);
+      else if (ts.isForOfStatement(n) && ts.isVariableDeclarationList(n.initializer))
+        for (const d of n.initializer.declarations) edges.push([d.name, n.expression, false]);
+      else if (isAssignment(n)) edges.push([n.left, n.right, true]);
+      else if (
+        ts.isCallExpression(n) &&
+        ts.isPropertyAccessExpression(n.expression) &&
+        /^(push|unshift)$/.test(n.expression.name.text)
+      )
+        for (const a of n.arguments) edges.push([n.expression.expression, a, false]);
+      ts.forEachChild(n, collect);
+    };
+    collect(sf);
+    for (let pass = 0; pass < 8; pass++) {
+      let grew = false;
+      for (const [target, value, whole] of edges) {
+        const v = whole ? valueOf(value) : scalar(valueOf(value));
+        if (assign(target, v)) grew = true;
+      }
+      if (!grew) break;
+    }
+  }
+
+  function assign(target, v) {
+    if (v === false) return false;
+    const t = strip(target);
+    const put = (d, val) => {
+      if (!d) return false;
+      const old = declState.get(d) ?? false;
+      const next = join2(old, val);
+      if (same(old, next)) return false;
+      declState.set(d, next);
+      return true;
+    };
+    if (ts.isIdentifier(t))
+      return put(
+        ts.isVariableDeclaration(t.parent) || ts.isBindingElement(t.parent) ? t.parent : declOf(t),
+        v,
+      );
+    if (ts.isPropertyAccessExpression(t) && ts.isIdentifier(strip(t.expression)))
+      return put(
+        declOf(strip(t.expression)),
+        v instanceof Map ? false : new Map([[t.name.text, v]]),
+      );
+    if (ts.isObjectBindingPattern(t)) {
+      let grew = false;
+      for (const el of t.elements) {
+        const key = (el.propertyName ?? el.name).getText();
+        const own = v instanceof Map ? (v.get(key) ?? false) : v;
+        if (own && (ts.isIdentifier(el.name) ? put(el, own) : assign(el.name, own))) grew = true;
+      }
+      return grew;
+    }
+    if (ts.isArrayBindingPattern(t) && !(v instanceof Map)) {
+      let grew = false;
+      for (const el of t.elements)
+        if (ts.isBindingElement(el) && ts.isIdentifier(el.name) && put(el, v)) grew = true;
+      return grew;
+    }
+    return false;
+  }
+
+  function fnValue(fn) {
+    if (fnState.has(fn)) return fnState.get(fn);
+    fnState.set(fn, false);
+    bindFile(fn.getSourceFile());
+    let v = false;
+    if (!ts.isBlock(fn.body)) v = valueOf(fn.body);
+    else
+      walkBody(fn.body, (n) => {
+        if (ts.isReturnStatement(n) && n.expression) v = join2(v, valueOf(n.expression));
+      });
+    fnState.set(fn, v);
+    return v;
+  }
+
+  function binaryValue(e) {
+    const k = e.operatorToken.kind;
+    if (k === ts.SyntaxKind.CommaToken || isAssignment(e)) return valueOf(e.right);
+    if (CMP.has(k) || k === ts.SyntaxKind.AmpersandAmpersandToken) return false;
+    const l = scalar(valueOf(e.left));
+    const r = scalar(valueOf(e.right));
+    if (!l && !r) return false;
+    if (k === ts.SyntaxKind.QuestionQuestionToken || k === ts.SyntaxKind.BarBarToken)
+      return join2(l, r);
+    const text = (x) => ts.isStringLiteralLike(strip(x)) || ts.isTemplateExpression(strip(x));
+    if (k === ts.SyntaxKind.PlusToken && (text(e.left) || text(e.right))) return false;
+    if (k === ts.SyntaxKind.MinusToken && l === 'stamp' && r === 'stamp') return 'qty';
+    // A reading shifted or scaled by a non-reading keeps its kind (`BigInt(Date.now()) * 1e6`).
+    const arith = [
+      ts.SyntaxKind.MinusToken,
+      ts.SyntaxKind.PlusToken,
+      ts.SyntaxKind.AsteriskToken,
+      ts.SyntaxKind.SlashToken,
+    ];
+    if (arith.includes(k) && (!l || !r)) return l || r;
+    return 'qty';
+  }
+
+  function callValue(e) {
+    const c = strip(e.expression);
+    const recv = ts.isPropertyAccessExpression(c) ? scalar(valueOf(c.expression)) : false;
+    if (recv) {
+      const m = c.name.text;
+      if (STRINGIFY.has(m) || PREDICATES.has(m)) return false;
+      return KEEP.has(m) ? recv : 'qty';
+    }
+    for (const a of e.arguments) {
+      const f = strip(a);
+      if (isFn(f) && fnValue(f)) return fnValue(f);
+    }
+    const root = chainRoot(c);
+    let left = c;
+    while (ts.isPropertyAccessExpression(left) || ts.isCallExpression(left))
+      left = strip(left.expression);
+    if (root && PURE.has(root) && ts.isIdentifier(left) && !declOf(left))
+      return e.arguments.reduce((v, a) => join2(v, scalar(valueOf(a))), false);
+    const fn = fnOf(c);
+    return fn ? fnValue(fn) : false;
+  }
+
+  function objectValue(e) {
+    const fields = new Map();
+    for (const p of e.properties) {
+      if (!p.name || ts.isComputedPropertyName(p.name)) continue;
+      const v = ts.isPropertyAssignment(p)
+        ? scalar(valueOf(p.initializer))
+        : ts.isShorthandPropertyAssignment(p)
+          ? scalar(valueOf(p.name))
+          : false;
+      if (v) fields.set(p.name.getText(), v);
+    }
+    return fields.size > 0 ? fields : false;
+  }
+
+  function valueOf(expr) {
+    const e = strip(expr);
+    if (!e) return false;
+    const src = sourceKind(e);
+    if (src) return src;
+    if (ts.isAwaitExpression(e) || ts.isSpreadElement(e)) return valueOf(e.expression);
+    if (ts.isIdentifier(e)) {
+      bindFile(e.getSourceFile());
+      const d = declOf(e);
+      return (d && declState.get(d)) ?? false;
+    }
+    if (ts.isPropertyAccessExpression(e)) {
+      const base = valueOf(e.expression);
+      if (base instanceof Map) return base.get(e.name.text) ?? false;
+      return e.name.text === 'length' ? false : base;
+    }
+    if (ts.isElementAccessExpression(e)) return scalar(valueOf(e.expression));
+    if (ts.isBinaryExpression(e)) return binaryValue(e);
+    if (ts.isPrefixUnaryExpression(e) || ts.isPostfixUnaryExpression(e))
+      return e.operator === ts.SyntaxKind.ExclamationToken ? false : scalar(valueOf(e.operand));
+    if (ts.isConditionalExpression(e)) return join2(valueOf(e.whenTrue), valueOf(e.whenFalse));
+    if (ts.isArrayLiteralExpression(e))
+      return e.elements.reduce((v, x) => join2(v, scalar(valueOf(x))), false);
+    if (ts.isObjectLiteralExpression(e)) return objectValue(e);
+    if (ts.isCallExpression(e)) return callValue(e);
+    if (isFn(e)) return fnValue(e);
+    return false;
+  }
+
+  /** 'qty' | 'stamp' | 'num' (a numeric constant) | 'other'. */
+  function operandKind(e) {
+    if (!e) return 'other';
+    const v = scalar(valueOf(e));
+    if (v) return v;
+    return num(e) !== undefined ? 'num' : 'other';
+  }
+
+  /**
+   * Machine-dependent verdicts among `pairs`, with why. A quantity (duration, memory) against
+   * anything, or a clock stamp against a numeric constant, depends on the machine; stamps against
+   * stamps or product times carry order only (`t0 ≤ mtime ≤ t1`), which no load breaks. Such a
+   * comparison passes only as an order (`<`, `<=`, `>`, `>=`) against a constant bound annotated
+   * `// physical: observed <n>, margin <k>× (<ref>)` with k ≥ 2 and bound/observed (an upper
+   * bound) or observed/bound (a lower one) at least k: equality, or a bound that is not a
+   * constant, has no margin to state.
+   */
+  function physicalProblems(pairs, annotation) {
+    const problems = [];
+    for (const p of pairs) {
+      const ka = operandKind(p.a);
+      const kb = operandKind(p.b);
+      const machine =
+        ka === 'qty' ||
+        kb === 'qty' ||
+        (ka === 'stamp' && kb === 'num') ||
+        (kb === 'stamp' && ka === 'num');
+      if (!machine) continue;
+      const flip = ka === 'num';
+      const limit = num(flip ? p.a : p.b);
+      if (!/^[<>]/.test(p.op) || limit === undefined || limit <= 0) {
+        problems.push(
+          'a clock/RSS/heap quantity reaches a verdict with no constant bound to carry a margin',
+        );
+        continue;
+      }
+      const note = PHYSICAL_RE.exec(annotation);
+      if (!note) {
+        problems.push(
+          'a clock/RSS/heap quantity against a bound with no `// physical: observed <n>, margin <k>× (<ref>)`',
+        );
+        continue;
+      }
+      const observed = Number(note[1].replaceAll('_', ''));
+      const claimed = Number(note[2]);
+      const upper = p.op.startsWith('<') !== flip;
+      const real = upper ? limit / observed : observed / limit;
+      if (!(claimed >= 2 && real >= claimed * 0.95))
+        problems.push(
+          `annotated margin ${claimed}× but bound ${limit} against observed ${observed} gives ${real.toFixed(2)}×`,
+        );
+    }
+    return problems;
+  }
+
+  return { valueOf, operandKind, physicalProblems };
+}

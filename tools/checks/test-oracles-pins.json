@@ -1,0 +1,612 @@
+{
+  "sleep": {
+    "apps/playground/src/glue/hmr-bridge.test.ts": [
+      "setupHmrBridge › broadcasts payloads to every connected iframe HMR client ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩"
+    ],
+    "packages/io/src/streams/compose-wrap-from.test.ts": [
+      "Duplex.from › array source → readable yields the items ⟫ await tick() ⟨30 ms⟩",
+      "Duplex.from › async-generator-function source: write drives the readable transform ⟫ await tick() ⟨30 ms⟩",
+      "Duplex.from › async-iterable source → readable yields the items ⟫ await tick() ⟨30 ms⟩",
+      "Readable.prototype.wrap › adapts a legacy data/end emitter and returns the Readable ⟫ await tick() ⟨30 ms⟩",
+      "Readable.prototype.wrap › honors pause/resume backpressure on the legacy source ⟫ await tick() ⟨30 ms⟩",
+      "stream.compose › a stage erroring destroys the composed Duplex AND every stage ⟫ await tick() ⟨30 ms⟩",
+      "stream.compose › accepts an async-generator-function stage (instanceof Duplex) ⟫ await tick() ⟨30 ms⟩",
+      "stream.compose › destroy() with no error aborts every stage with an AbortError ⟫ await tick() ⟨30 ms⟩",
+      "stream.compose › mixes a Transform and an async-generator-function stage ⟫ await tick() ⟨30 ms⟩",
+      "stream.compose › two Transforms → a Duplex that drains write→stage0→stageN→read ⟫ await tick() ⟨30 ms⟩"
+    ],
+    "packages/io/src/streams/duplex.web-bridge.test.ts": [
+      "Duplex allowHalfOpen › honors allowHalfOpen:false and auto-ends the writable when the readable ends ⟫ await tick() ⟨30 ms⟩",
+      "Duplex allowHalfOpen › leaves the writable open when the readable ends with allowHalfOpen:true ⟫ await tick() ⟨30 ms⟩",
+      "Duplex.fromWeb › round-trips: writes reach the web sink and web-readable chunks emit as data ⟫ await tick() ⟨30 ms⟩",
+      "Duplex.toWeb › rejects pending web writes when the Duplex is destroyed without an error ⟫ await tick() ⟨30 ms⟩"
+    ],
+    "packages/io/src/streams/readable.async-iter-helpers.test.ts": [
+      "Readable async-iterator helpers — placement + return types › stream-returning helpers do not pull from the source until consumed ⟫ await delay(20) ⟨20 ms⟩"
+    ],
+    "packages/io/src/streams/readable.to-web.test.ts": [
+      "Readable.toWeb › is pull-driven: a slow consumer does not eagerly drain the source ⟫ await new Promise((res) => setTimeout(res, 20)) ⟨20 ms⟩"
+    ],
+    "packages/io/src/streams/writable.to-web.test.ts": [
+      "Writable.fromWeb › node destroy(err) → web sink abort(reason === err) ⟫ await tick(30) ⟨30 ms⟩",
+      "Writable.fromWeb › returns a Node Writable whose writes reach the web sink in order, then close ⟫ await tick(30) ⟨30 ms⟩",
+      "Writable.fromWeb › web controller.error(err) → node writable emits error(err) and is destroyed ⟫ await tick(30) ⟨30 ms⟩"
+    ],
+    "packages/isolate-guest/tests/host-bridge.test.ts": [
+      "createHostBridge argument validation (ADR-0558 §3) ⟫ await sleep(30) ⟨30 ms⟩",
+      "createHostBridge argument validation (ADR-0558 §3) ⟫ await sleep(30) ⟨30 ms⟩",
+      "createHostBridge argument validation (ADR-0558 §3) ⟫ await sleep(40) ⟨40 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(100) ⟨100 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(100) ⟨100 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(30) ⟨30 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(30) ⟨30 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(50) ⟨50 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(50) ⟨50 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(50) ⟨50 ms⟩",
+      "per-guest host resources (ADR-0563 §7) ⟫ await sleep(50) ⟨50 ms⟩"
+    ],
+    "packages/isolate-host/tests/abort-event-target.test.ts": [
+      "lifecycle › a sandbox stopped with timeout signals and listeners pending ends, leaving no busy worker ⟫ await burnedAfter(300) ⟨25 ms⟩"
+    ],
+    "packages/isolate-host/tests/lifecycle.test.ts": [
+      "runCode lifecycle faults › a child whose consumer dies is not orphaned ⟫ await new Promise((resolve) => setTimeout(resolve, 1000)) ⟨1000 ms⟩"
+    ],
+    "packages/isolate-host/tests/pool-admission.test.ts": [
+      " ⟫ await sleep(300) ⟨300 ms⟩",
+      "a call pays for its own request, and only for it (ADR-0563 §5) › a request still arriving is no call’s: it does not lose its busy neighbour’s worker ⟫ await sleep(300) ⟨300 ms⟩",
+      "a call pays for its own request, and only for it (ADR-0563 §5) › a request still arriving is no call’s: it does not lose its busy neighbour’s worker ⟫ await sleep(300) ⟨300 ms⟩",
+      "a request cut by the end of stdin (its consumer gone) › a sandbox run whose state's bytes stop midway never runs: no frame, the worker ends ⟫ await sleep(500) ⟨500 ms⟩",
+      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › a fresh worker is lost when a call’s own state alone passes that call’s ceiling ⟫ await sleep(100) ⟨100 ms⟩",
+      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › a fresh worker is lost when a call’s own state alone passes that call’s ceiling ⟫ await sleep(40) ⟨40 ms⟩",
+      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ await sleep(300) ⟨300 ms⟩",
+      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ await sleep(300) ⟨300 ms⟩",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ await afterABigRequest() ⟨? ms⟩",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ await afterABigRequest() ⟨? ms⟩",
+      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sample() ⟨? ms⟩",
+      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sample() ⟨? ms⟩",
+      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sleep(200) ⟨200 ms⟩",
+      "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ await sleep(1500) ⟨1500 ms⟩",
+      "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ await sleep(500) ⟨500 ms⟩",
+      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ await cost('x'.repeat(mib * MiB)) ⟨? ms⟩",
+      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ await cost(`${'x'.repeat(mib * MiB)}中`) ⟨? ms⟩",
+      "what one request line costs its worker while it is parsed (README §API, Q) ⟫ await sleep(1200) ⟨1200 ms⟩",
+      "what one request line costs its worker while it is parsed (README §API, Q) ⟫ while (Date.now() < end) {…}"
+    ],
+    "packages/isolate-host/tests/pool-stdin-faults.test.ts": [
+      "a write the worker's stdin refuses › only the call it cut rejects: one sent whole and one not sent at all rerun, each its own result once ⟫ await sleep(100) ⟨100 ms⟩",
+      "a write the worker's stdin refuses › rejects the call it cut, by name: no silent rerun ⟫ await sleep(300) ⟨300 ms⟩",
+      "a write the worker's stdin refuses › rejects the call whose last write, its line, alone failed: its state is on the worker, its request is not ⟫ await sleep(300) ⟨300 ms⟩",
+      "a write the worker's stdin refuses › rejects the call whose state it cut midway: part of the bytes on the worker, then a failure ⟫ await sleep(300) ⟨300 ms⟩",
+      "a write the worker's stdin refuses › reruns a sandbox run whose first write, the bytes line, alone failed: nothing of it reached the worker ⟫ await sleep(300) ⟨300 ms⟩"
+    ],
+    "packages/isolate-host/tests/pool-template-faults.test.ts": [
+      "a template is no call’s memory (ADR-0563 §5, ADR-0572 §1) › one arriving at a busy worker does not lose the call already running there ⟫ await sleep(500) ⟨500 ms⟩"
+    ],
+    "packages/isolate-host/tests/retire-after-dispose.test.ts": [
+      "a read over 256 MiB right after the worker disposed an isolate (ADR-0572 §1) › is not a retirement when the isolate is freed within the wait ⟫ await sleep(300) ⟨300 ms⟩",
+      "a read over 256 MiB right after the worker disposed an isolate (ADR-0572 §1) › under the line: no re-read ⟫ await sleep(300) ⟨300 ms⟩",
+      "a watchdog sample of an idle worker over 256 MiB, not after a dispose (ADR-0563 §5) › retires it on that read, without a second one ⟫ await Promise.race([wire.until(KIND.retire, 0), sleep(5000)]) ⟨5000 ms⟩",
+      "a watchdog sample of an idle worker over 256 MiB, not after a dispose (ADR-0563 §5) › retires it on that read, without a second one ⟫ await sleep(300) ⟨300 ms⟩"
+    ],
+    "packages/isolate-host/tests/sandbox-abort-table.test.ts": [
+      " ⟫ await burnedAfter(500) ⟨25 ms⟩",
+      " ⟫ await sleep(200) ⟨200 ms⟩",
+      "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › abort, then destroy ⟫ await burnedAfter(500) ⟨25 ms⟩",
+      "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › abort, then destroy ⟫ await sleep(300) ⟨300 ms⟩",
+      "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › destroy, then abort ⟫ await burnedAfter(500) ⟨25 ms⟩",
+      "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › destroy, then abort ⟫ await sleep(300) ⟨300 ms⟩",
+      "an abort around the result: one outcome, files per the outcome reported › `${name} × abort ${typeof moment === 'number' ? `${moment} microtask(s) after the result` : moment}` ⟫ await usableThenGone(sb) ⟨? ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › before the call: no pool call ⟫ await usableThenGone(sb) ⟨? ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await burnedAfter(400) ⟨25 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await sleep(300) ⟨300 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await sleep(300) ⟨300 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await usableThenGone(sb) ⟨? ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await burnedAfter(500) ⟨25 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await sleep(250) ⟨250 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await usableThenGone(sb) ⟨? ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › queued behind another run: it never starts ⟫ await sleep(100) ⟨100 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › queued behind another run: it never starts ⟫ await usableThenGone(sb) ⟨? ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩"
+    ],
+    "packages/isolate-host/tests/sandbox-abort.test.ts": [
+      "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ await sleep(200) ⟨200 ms⟩",
+      "host ops: aborted at the call or while queued → AbortError, no effect; started → they complete › `${name}: aborted while queued behind a run, it rejects at the abort; later ops keep their order` ⟫ await sleep(150) ⟨150 ms⟩",
+      "the abort path's errors and listeners › every error it rejects with carries its first line as stack (no frame of this process) ⟫ await sleep(100) ⟨100 ms⟩",
+      "the abort path's errors and listeners › every error it rejects with carries its first line as stack (no frame of this process) ⟫ await sleep(100) ⟨100 ms⟩",
+      "the rejection is Node's AbortError (parity, Node fs.promises.readFile) › abort(reason) and abort() in flight, abort() before the call give the oracle shape ⟫ await sleep(100) ⟨100 ms⟩",
+      "the rejection is Node's AbortError (parity, Node fs.promises.readFile) › abort(reason) and abort() in flight, abort() before the call give the oracle shape ⟫ await sleep(100) ⟨100 ms⟩",
+      "the turn signal cancels a run without destroying the sandbox (scenario) › an endless run rejects AbortError at the abort; the files are those of before; the next exec runs ⟫ await sleep(200) ⟨200 ms⟩"
+    ],
+    "packages/isolate-host/tests/sandbox-destroy-table.test.ts": [
+      " ⟫ await burnedAfter(500) ⟨25 ms⟩",
+      " ⟫ await sleep(300) ⟨300 ms⟩",
+      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › `${name} × destroy ${typeof moment === 'number' ? `${moment} microtask(s) after the result` : moment}` ⟫ await destroyAt(end, moment) ⟨? ms⟩",
+      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › before the run starts: it never runs ⟫ await destroyAt(ENDS.timeout as End, 'before start') ⟨? ms⟩",
+      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ await destroyAt({ code: 'for (;;) {}', options: { timeoutMs: 20000 } }, 'in flight') ⟨? ms⟩"
+    ],
+    "packages/isolate-host/tests/sandbox-faults.test.ts": [
+      "a refused write leaves the state as it was, times included (Greptile, PR #419) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "external review round 2 (manager 2026-11-23) ⟫ await new Promise((r) => setTimeout(r, 300)) ⟨300 ms⟩"
+    ],
+    "packages/isolate-host/tests/sandbox-template-layer.test.ts": [
+      "the template layer on the wire (ADR-0572 §1, §5) › a lost worker’s run reruns on a worker that gets the template again ⟫ await new Promise((r) => setTimeout(r, 800)) ⟨800 ms⟩",
+      "the template layer on the wire (ADR-0572 §1, §5) › a worker that ran over a template is not retired for holding it ⟫ await new Promise((r) => setTimeout(r, 500)) ⟨500 ms⟩"
+    ],
+    "packages/isolate-host/tests/support.ts": [
+      " ⟫ await new Promise((r) => setTimeout(r, 25)) ⟨25 ms⟩",
+      " ⟫ for (const end = Date.now() + ms; Date.now() < end; ) {…}"
+    ],
+    "packages/kernel/src/ipc/sync-dispatch.test.ts": [
+      "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › a sync handler fires exactly once per request across many round-trips ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › detach cancels the pending waitAsync — no pump after detach ⟫ await new Promise((r) => setTimeout(r, 60)) ⟨60 ms⟩"
+    ],
+    "packages/kernel/tests/worker-terminal-drain.fault.test.ts": [
+      "Worker terminal drain fault matrix › SIGKILL physically terminates without waiting for a stranded output write ⟫ await closesWithin(observed.closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › abandons a poisoned raw-without-witness suffix and settles physical death finitely ⟫ await closesWithin(closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › closes the realm and throws when both sealed terminal transports fail ⟫ await closesWithin(observed.closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › preserves an accepted signal when abrupt worker death strands its active write ⟫ await closesWithin(observed.closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › releases a pending output waiter when unsealed death abandons an accepted signal ⟫ await Promise.race([waitersReleased.then(() => 'released' as const), new Promise<'pending'>((resolve) => { setTimeout(() => resolve('pending'), 25); })]) ⟨25 ms⟩",
+      "Worker terminal drain fault matrix › releases a pending output waiter when unsealed death abandons an accepted signal ⟫ await closesWithin(observed.closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › settles abrupt peer death once when its one process-wide active write is stranded ⟫ await closesWithin(observed.closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › settles an accepted signal when synchronous output-state validation fails ⟫ await closesWithin(observed.closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › settles the parent when posting the sealed exit frame fails ⟫ await closesWithin(observed.closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › settles the parent when posting the sealed peer-close attestation fails ⟫ await closesWithin(observed.closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › turns %s-port messageerror into one loud terminal failure ⟫ await closesWithin(observed.closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › turns corrupt output control on private peer-close into a finite loud failure ⟫ await closesWithin(closed) ⟨50 ms⟩",
+      "Worker terminal drain fault matrix › uses one child seal even when closing one raw output port fails ⟫ await closesWithin(observed.closed) ⟨50 ms⟩"
+    ],
+    "packages/net/src/cross-realm/cross-realm-loopback.test.ts": [
+      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › delivers a streamed SSE body chunk-by-chunk (readable before the server ends) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › emits an accept frame IMMEDIATELY on a request, before the (slow) reply ⟫ await new Promise((r) => setTimeout(r, 60)) ⟨60 ms⟩"
+    ],
+    "packages/net/src/cross-realm/preview-port.test.ts": [
+      "cross-realm preview port — ADR-0048 streaming › idle timer re-arms per chunk — a slow live stream does NOT time out ⟫ await delay(60) ⟨60 ms⟩",
+      "cross-realm preview port — ADR-0086 dispatchStruct fast-path › dispatchStruct ignores unscoped stale responders for scoped requests ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "cross-realm preview port — SSE ceiling (ADR-0048) › fails loud for an unending non-SSE body even while chunks keep arriving ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/feed'))).then((r) => ({ kind: 'response' as const, r})), delay(500).then(() => ({ kind: 'pending' as const }))]) ⟨500 ms⟩",
+      "cross-realm preview port — SSE ceiling (ADR-0048) › refuses to drain an unending text/event-stream body → fast 502 naming the ceiling (no silent hang) ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/events'))).then((r) => ({ kind: 'response' as const, r})), delay(300).then(() => ({ kind: 'pending' as const }))]) ⟨300 ms⟩"
+    ],
+    "packages/net/src/http/response.test.ts": [
+      "ServerResponse — Node-style 'drain' (F05-T3, Q-2026-05-30-102) › does NOT emit drain when no write was backpressured ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "ServerResponse — Node-style 'drain' (F05-T3, Q-2026-05-30-102) › emits drain after a backpressured write resolves on pull() ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "ServerResponse — backpressure (Item 5) › pauses write() when desiredSize <= 0 and resumes on pull() ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩"
+    ],
+    "packages/net/src/http/server.test.ts": [
+      "HttpServer — WebSocket upgrade bridge › accepts a remapped open frame whose URL keeps the page-origin port (ADR-0189) ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "HttpServer — WebSocket upgrade bridge › runs the real ws package in { server } mode over the bridge ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "HttpServer.listen — options-object overload (Q-2026-05-30-101) › listen(port, host, backlog, cb) fires the callback (npm ws { port } 4-arg form) ⟫ await Promise.race([new Promise<boolean>((resolve) => s.listen(4096, '127.0.0.1', 511, () => resolve(true))), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 200))]) ⟨200 ms⟩"
+    ],
+    "packages/net/src/http/upgrade-socket.test.ts": [
+      "WebSocketUpgradeSocket.setTimeout › fires a timeout event for a non-zero timeout ⟫ await Promise.race([new Promise<boolean>((resolve) => s.setTimeout(15, () => resolve(true))), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 300))]) ⟨300 ms⟩",
+      "WebSocketUpgradeSocket.setTimeout › setTimeout(0) disables the timer (no timeout event) ⟫ await new Promise((r) => setTimeout(r, 50)) ⟨50 ms⟩"
+    ],
+    "packages/net/src/ws/browser-client-script.test.ts": [
+      "webSocketBridgeClientScript › client close() resolves with 1006 when the peer realm never echoes the close frame ⟫ await Promise.race([new Promise<CloseEvent | null>((resolve) => ws.addEventListener('close', (e) => resolve(e as CloseEvent), { once: true })), new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000))]) ⟨2000 ms⟩",
+      "webSocketBridgeClientScript › does not surface bridge control-opcode msg frames to the browser WebSocket ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
+    ],
+    "packages/npm-client/src/eddy-prefetch.test.ts": [
+      "startEddyPrefetch › an UNTAKEN never-ending prefetch rejects quietly — no unhandled rejection ⟫ await new Promise((r) => setTimeout(r, 40)) ⟨40 ms⟩",
+      "startEddyPrefetch › drains the response body EAGERLY — an unread body left across the boot window stalls its h2 stream ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩"
+    ],
+    "packages/npm-client/src/installer-concurrency.test.ts": [
+      " ⟫ await new Promise((r) => setTimeout(r, 80)) ⟨80 ms⟩",
+      "install — optional-dep fetch failure stays non-fatal under concurrency (#24) › [fault: observable-order] a required fetch rejecting mid-walk is observed by the install, never an unhandled rejection ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩"
+    ],
+    "packages/npm-client/src/installer-sass-embedded-substitution.contract.test.ts": [
+      " ⟫ await Promise.race([reached.then(() => 'reached' as const), new Promise<'timeout'>((resolve) => { timeout = setTimeout(() => resolve('timeout'), 1000); })]) ⟨1000 ms⟩",
+      " ⟫ await Promise.race([settled(operation), new Promise<{ readonly kind: 'timeout'; }>((resolve) => { timeout = setTimeout(() => resolve({ kind: 'timeout' }), 1000); })]) ⟨1000 ms⟩",
+      "sass-embedded acquisition/cache failure publication › [fault: observable-order / provenance-lie] aborts a reached fresh %s tarball stall and reconciles on retry ⟫ await boundedReach(reached.promise, controller, release.resolve, `${packageName} tarball stall`) ⟨1000 ms⟩",
+      "sass-embedded acquisition/cache failure publication › [fault: observable-order / provenance-lie] aborts a reached fresh %s tarball stall and reconciles on retry ⟫ await boundedSettlement(installing, `${packageName} aborted stall cleanup`) ⟨1000 ms⟩",
+      "sass-embedded acquisition/cache failure publication › [fault: observable-order / provenance-lie] aborts a reached fresh %s tarball stall and reconciles on retry ⟫ await boundedSettlement(installing, `${packageName} aborted stall`) ⟨1000 ms⟩",
+      "sass-embedded facade/bin VFS fault publication › [fault: torn-state] aborts a parked facade write without lock/report and reconciles on retry ⟫ await boundedReach(started.promise, controller, release.resolve, 'Sass facade write') ⟨1000 ms⟩",
+      "sass-embedded facade/bin VFS fault publication › [fault: torn-state] aborts a parked facade write without lock/report and reconciles on retry ⟫ await boundedSettlement(installing, 'aborted Sass facade cleanup') ⟨1000 ms⟩",
+      "sass-embedded facade/bin VFS fault publication › [fault: torn-state] aborts a parked facade write without lock/report and reconciles on retry ⟫ await boundedSettlement(installing, 'aborted Sass facade write') ⟨1000 ms⟩",
+      "sass-embedded facade/bin VFS fault publication › [fault: torn-state] aborts a parked launcher write without lock/report and reconciles on retry ⟫ await boundedReach(started.promise, controller, release.resolve, 'Sass launcher write') ⟨1000 ms⟩",
+      "sass-embedded facade/bin VFS fault publication › [fault: torn-state] aborts a parked launcher write without lock/report and reconciles on retry ⟫ await boundedSettlement(installing, 'aborted Sass launcher cleanup') ⟨1000 ms⟩",
+      "sass-embedded facade/bin VFS fault publication › [fault: torn-state] aborts a parked launcher write without lock/report and reconciles on retry ⟫ await boundedSettlement(installing, 'aborted Sass launcher write') ⟨1000 ms⟩"
+    ],
+    "packages/npm-client/src/registry.fault.test.ts": [
+      " ⟫ await new Promise((r) => setTimeout(r, gapMs)) ⟨? ms⟩"
+    ],
+    "packages/runtime-js/src/builtins/fs-io-turn.fault.test.ts": [
+      "fs callbacks over a SAB sync-RPC ring (Workbench transport) › a responder dead at the process end: exit blocks on the submitted op (no exit request, no callback) ⟫ await quiet(500) ⟨500 ms⟩",
+      "fs callbacks over a SAB sync-RPC ring (Workbench transport) › a responder dead in HANDLING: the caller stays blocked, no callback runs ⟫ await quiet(500) ⟨500 ms⟩",
+      "fs callbacks over a SAB sync-RPC ring (Workbench transport) › an oversize reply reaches the callback as an error, in its I/O turn ⟫ await quiet(300) ⟨300 ms⟩"
+    ],
+    "packages/runtime-js/src/builtins/fs-io-turn.test.ts": [
+      "process end with fs operations in flight › an immediate queued before the process end does not run (a host turn can precede the terminal) ⟫ await turns() ⟨20 ms⟩",
+      "process end with fs operations in flight › an op submitted from an 'exit' listener that exits again runs once; nothing loops ⟫ await turns() ⟨20 ms⟩",
+      "process end with fs operations in flight › an operation's error at the process end neither surfaces nor changes the status ⟫ await turns() ⟨20 ms⟩",
+      "process end with fs operations in flight › runs a submitted write; neither its callback nor a promise settles; no turn is left ⟫ await turns() ⟨20 ms⟩"
+    ],
+    "packages/runtime-js/src/builtins/node-entry.test.ts": [
+      "runNodeEntry › does not treat a plain script exported Promise as a process-lifecycle handle ⟫ await Promise.race([runNodeEntry({ vfs, entryPath: '/work/script.cjs', cwd: '/work' }).then(() => 'resolved' as const), new Promise<'timed-out'>((resolve) => setTimeout(() => resolve('timed-out'), 50))]) ⟨50 ms⟩"
+    ],
+    "packages/runtime-js/src/builtins/worker_threads-keepalive.fault.test.ts": [
+      "worker_threads Worker keepalive holds (ADR-0446) › `${label}: an unlistened 'error' is the owner's uncaught exception, then 'exit' 1 releases every hold` ⟫ await settleWithin(exited, 500) ⟨500 ms⟩",
+      "worker_threads Worker keepalive holds (ADR-0446) › `${label}: an unlistened 'error' that ends the owner leaves no Worker 'exit'` ⟫ await new Promise((resolve) => setTimeout(resolve, 100)) ⟨100 ms⟩"
+    ],
+    "packages/service-worker/src/body-transport.test.ts": [
+      "packSerializedResponse body fallback › refuses to drain text/event-stream when ReadableStream transfer is unavailable ⟫ await settleWithin(packSerializedResponse({ status: 200, statusText: 'OK', headers: { 'Content-Type': 'text/event-stream; charset=utf-8' }, body}), 20) ⟨20 ms⟩"
+    ],
+    "packages/shell/tests/shell-signal.test.ts": [
+      "Shell.run — SIGINT cancellation contract (ADR-0089) › can keep the owner run pending until an aborted handler physically settles ⟫ await Promise.race([run.then(() => 'settled' as const), new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 50))]) ⟨50 ms⟩"
+    ],
+    "packages/shell/tests/shell.test.ts": [
+      "Shell — background jobs › dispose remains pending until an aborted background handler physically settles ⟫ await Promise.race([disposing.then(() => 'settled' as const), new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 50))]) ⟨50 ms⟩",
+      "Shell — pre-aborted signal (run cancelled before start) › a pre-aborted trailing background (`cmd &`) never starts the job ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
+    ],
+    "packages/vfs/src/opfs-sync.test.ts": [
+      "OpfsFsSync persist-failure ledger (ADR-0187 Corrected durability gate) › does not charge healthy FIFO queue wait against the active persist watchdog ⟫ await new Promise<void>((resolve) => setTimeout(resolve, 20000)) ⟨20000 ms⟩",
+      "OpfsFsSync write-through — per-path parallel drain (ADR-0358 replacement pins) › a later same-path write success owns the ledger entry over an earlier slow rejection ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "OpfsFsSync write-through — per-path parallel drain (ADR-0358 replacement pins) › a write under a recursive mkdir chain's INTERMEDIATE dir completes only after the chain persist resolves ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "OpfsFsSync write-through — per-path parallel drain (ADR-0358 replacement pins) › ancestor mkdir persist completes before its child write persist ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "OpfsFsSync write-through — per-path parallel drain (ADR-0358 replacement pins) › ledger heal is sequence-ordered, not completion-ordered — a fast child write success clears a slow ancestor mkdir rejection ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "OpfsFsSync write-through — per-path parallel drain (ADR-0358 replacement pins) › same-path ops complete in call order even when the later write could finish faster ⟫ await new Promise((r) => setTimeout(r, call === 1 ? 30 : 0)) ⟨? ms⟩"
+    ],
+    "packages/workbench/src/glue/eddy-learned-pins.test.ts": [
+      "revalidateLearnedPin — background manifest-only POST refresh › a revalidate abandoned mid-flight (tab closed) leaves the pin file intact — the write happens only after the compare ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩"
+    ],
+    "packages/workbench/src/glue/project-deps.test.ts": [
+      " ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "project-deps helpers and the authority ensure harness (ADR-0135) › an external newer claim landing during the held drain cannot be overwritten ⟫ await expectPending(running) ⟨20 ms⟩",
+      "project-deps helpers and the authority ensure harness (ADR-0135) › does not admit a newer restore until the older promotion settles in the shared FIFO ⟫ await expectPending(firstRun) ⟨20 ms⟩",
+      "project-deps helpers and the authority ensure harness (ADR-0135) › does not admit a newer restore until the older promotion settles in the shared FIFO ⟫ await expectPending(secondRun) ⟨20 ms⟩",
+      "project-deps helpers and the authority ensure harness (ADR-0135) › does not settle promotion as trusted after package.json drifts during the held drain ⟫ await expectPending(running) ⟨20 ms⟩",
+      "project-deps helpers and the authority ensure harness (ADR-0135) › keeps snapshot arrival pending while its durability proof is unsettled (ADR-0187) ⟫ await expectPending(running) ⟨20 ms⟩",
+      "project-deps helpers and the authority ensure harness (ADR-0135) › settles snapshot arrival only after a dirty proof leaves its claim untrusted ⟫ await expectPending(running) ⟨20 ms⟩"
+    ],
+    "packages/workbench/src/glue/pty-client.test.ts": [
+      "pty-client › disconnect rejects a pending openSession waiter loudly (owner died before pty:ready) ⟫ await expect(settledOr(outcome, 'pending')).resolves.toMatch(/ClosedHandleError.*owner died/i) ⟨50 ms⟩",
+      "pty-client › disconnect rejects pending and future setDevConfig loudly ⟫ await expect(settledOr(future, 'pending')).resolves.toMatch(/ClosedHandleError.*owner died/i) ⟨50 ms⟩",
+      "pty-client › disconnect rejects pending and future setDevConfig loudly ⟫ await expect(settledOr(outcome, 'pending')).resolves.toMatch(/ClosedHandleError.*owner died/i) ⟨50 ms⟩",
+      "pty-client › does not fabricate owner admission when synchronous pty:exit wins during exec send ⟫ await settledOr(client.exec('s1', 'fast-fail', { cols: 80, rows: 24, isTTY: true, onChunk: () => { }, onStart: (rid) => { startedRid = rid; }}), -999) ⟨50 ms⟩",
+      "pty-client › does not lose a synchronous pty:ready reply during openSession send ⟫ await settledOr(client.openSession('s1').then(() => 'resolved' as const), 'pending' as const) ⟨50 ms⟩",
+      "pty-client › future exec after owner death rejects loudly instead of inventing a process exit ⟫ await expect(settledOr(outcome, 'pending')).resolves.toMatch(/ClosedHandleError.*owner died/i) ⟨50 ms⟩",
+      "pty-client › future open and close after owner death reject loudly without posting doomed frames ⟫ await expect(settledOr(close, 'pending')).resolves.toMatch(/ClosedHandleError.*owner died/i) ⟨50 ms⟩",
+      "pty-client › future open and close after owner death reject loudly without posting doomed frames ⟫ await expect(settledOr(open, 'pending')).resolves.toMatch(/ClosedHandleError.*owner died/i) ⟨50 ms⟩",
+      "pty-client › keeps session state until idempotent close receives its owner ack ⟫ await expect(settledOr(first.then(() => 'resolved'), 'pending')).resolves.toBe('pending') ⟨50 ms⟩",
+      "pty-client › posts exact completion requests and settles two inverted replies by opId ⟫ await expect(settledOr(first.then(() => 'resolved'), 'pending')).resolves.toBe('pending') ⟨50 ms⟩",
+      "pty-client › registers dev config settlement before a synchronous owner reply ⟫ await settledOr(ready, 'pending' as const) ⟨50 ms⟩",
+      "pty-client › rejects a correlated completion with %s without settling its sibling ⟫ await expect(settledOr(sibling.then(() => 'settled' as const), 'pending' as const)).resolves.toBe('pending') ⟨50 ms⟩",
+      "pty-client › setDevConfig sends the current preset dev config and waits for owner readiness ⟫ await settledOr(ready.then(() => 'resolved' as const), 'pending' as const) ⟨50 ms⟩",
+      "pty-client › starting close rejects a pending open and every future open with ClosedHandleError ⟫ await settledOr(futureOpen, 'pending') ⟨50 ms⟩",
+      "pty-client › starting close rejects a pending open and every future open with ClosedHandleError ⟫ await settledOr(readyOutcome, 'pending') ⟨50 ms⟩",
+      "pty-client › validates idle resize before transport and settles only the matching session ACK ⟫ await expect(settledOr(rejected.then(() => 'resolved'), 'pending')).resolves.toBe('pending') ⟨50 ms⟩",
+      "pty-client › validates resize before transport and resolves only after matching owner ack ⟫ await expect(settledOr(resized.then(() => 'resolved'), 'pending')).resolves.toBe('pending') ⟨50 ms⟩"
+    ],
+    "packages/workbench/src/glue/run-foreground-child.test.ts": [
+      "foreground child stdin pump › abort-time kill that %s rejects terminally without waiting for an exit event ⟫ await settledOr(outcome, 'pending') ⟨50 ms⟩",
+      "foreground child stdin pump › rejects and runs kill/exit cleanup once when stdin %s fails ⟫ await settledOr(outcome, 'pending') ⟨50 ms⟩",
+      "foreground child stdin pump › rejects and runs kill/exit cleanup once when the stdin source fails ⟫ await settledOr(outcome, 'pending') ⟨50 ms⟩",
+      "foreground child stdin pump › stdin failure plus kill throw rejects both faults without waiting for exit ⟫ await settledOr<unknown>(outcome, 'pending') ⟨50 ms⟩"
+    ],
+    "packages/workbench/src/glue/vfs-snapshot-port.test.ts": [
+      "snapshot readiness handshake › owner publishes on a page snapshot-req (replaces the blind retry-storm) ⟫ await flush() ⟨20 ms⟩",
+      "snapshot readiness handshake › round-trips: page request → owner publishes → page receives the snapshot ⟫ await flush() ⟨20 ms⟩",
+      "snapshot readiness handshake › subscribeVfsSnapshot ignores the page→owner snapshot-req frame ⟫ await flush() ⟨20 ms⟩"
+    ],
+    "packages/workbench/src/workers/no-coi-project-esbuild-cwd.test.ts": [
+      "uses each fresh Node invocation cwd for esbuild, preserving its imported cwd after chdir ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
+    ],
+    "packages/workbench/src/workers/package-acquisition-authority.fault.test.ts": [
+      "package-acquisition authority faults › aborts a queued terminal waiter before the FIFO head releases ⟫ await Promise.race([settlement, new Promise<{ readonly status: 'pending'; }>((resolve) => setTimeout(() => resolve({ status: 'pending' }), 20))]) ⟨20 ms⟩",
+      "package-acquisition authority faults › returns terminal provenance after linking but holds same-root work and readiness until promotion settles ⟫ await Promise.race([install, new Promise<'timed-out'>((resolve) => setTimeout(() => resolve('timed-out'), 20))]) ⟨20 ms⟩",
+      "package-acquisition authority faults › returns terminal provenance after linking but holds same-root work and readiness until promotion settles ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
+    ],
+    "packages/workbench/src/workers/package-acquisition-authority.test.ts": [
+      "package-acquisition authority › fault: keeps promotion and readiness publication inside the owner FIFO ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › holds every later package mutation behind child admission ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › holds the owner-wide package FIFO across synchronous child spawn ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › keeps a failed post-spawn reservation when exit observation rejects without proving death ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › keeps sibling monorepo installs in owner admission order ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › keeps unrelated roots behind the existing owner-wide package FIFO ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › orders entry admission after publication and before every later mutation ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › orders entry admission after publication and before every later mutation ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › serializes caller-owned guarded mutations without a second scheduler ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › serializes non-tree package operations through the same owner FIFO ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "package-acquisition authority › serializes sibling nested and unrelated installs through the owner FIFO ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
+    ],
+    "packages/workbench/src/workers/pty-server.test.ts": [
+      "pty-server › beforeExit state-publication barrier › keeps the run active and emits its exit only after the published-state marker ⟫ await expect(settledOr(first.then(() => 'settled'), 'pending')).resolves.toBe('pending') ⟨50 ms⟩",
+      "pty-server › claims one run synchronously; the rejected concurrent run never executes ⟫ await settledOr(Promise.resolve(first).then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › corrupt-input fault: duplicate active rid cannot emit a false exit for run A ⟫ await settledOr(firstRun.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › does not emit pty:exit or close ACK until the killed foreground child physically exits ⟫ await settledOr(close.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › keeps active run A admission when concurrent run B is rejected ⟫ await settledOr(firstRun.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › returns a negative resize ACK when the foreground Node/.bin control closes ⟫ await settledOr(run.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › returns a negative resize ACK when the supervised dev-child resize control closes ⟫ await settledOr(spawned.promise.then(() => 'spawned' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › returns a negative resize ACK when the supervised dev-child resize control closes ⟫ await settledOr(started.promise.then(() => 'started' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › returns the exact immutable actor-minted admission only while the PTY run is active ⟫ await settledOr(run.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › round-trips idle resize through the real client and actor before the next exec ⟫ await expect(settledOr(resized.then(() => 'resolved'), 'pending')).resolves.toBe('pending') ⟨50 ms⟩",
+      "pty-server › server close aggregates every actor failure in stable session-id order ⟫ await settledOr(closing.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › server close aggregates every actor failure in stable session-id order ⟫ await settledOr(closing.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › server close fences late frames and awaits every real shell background child ⟫ await settledOr(closing.then(() => 'settled' as const), 'pending') ⟨50 ms⟩",
+      "pty-server › server close fences late frames and awaits every real shell background child ⟫ await settledOr(closing.then(() => 'settled' as const), 'pending') ⟨50 ms⟩"
+    ],
+    "packages/workbench/src/workers/workbench-first-materialization.contract.test.ts": [
+      " ⟫ await Promise.race([promise.then((value) => ({ status: 'resolved' as const, value }), (error: unknown) => ({ status: 'rejected' as const, error })), new Promise<{ readonly status: 'pending'; }>((resolve) => { timer = setTimeout(() => resolve({ status: 'pending' }), 25); })]) ⟨25 ms⟩",
+      "Workbench companion first materialization Contract+RED › queues a same-key prepare behind an active terminal install and returns its exact warm claim ⟫ await settlePromptly(concurrent) ⟨25 ms⟩",
+      "Workbench companion first materialization Contract+RED › queues an explicit terminal install behind snapshot prepare, then reconciles the restored tree ⟫ await settlePromptly(run.exited) ⟨25 ms⟩",
+      "Workbench companion first materialization Contract+RED › serializes two explicit consumers of one deferred install without a stamp-only skip ⟫ await settlePromptly(firstRun) ⟨25 ms⟩",
+      "Workbench companion first materialization Contract+RED › serializes two explicit consumers of one deferred install without a stamp-only skip ⟫ await settlePromptly(secondRun) ⟨25 ms⟩"
+    ],
+    "packages/workbench/src/workers/workbench-project-runtime.test.ts": [
+      "Workbench finite Node owner lifecycle Contract+RED › surfaces an unresolved nodemon launcher without a direct-node or dev-server fallback ⟫ await settledOr(running.then(() => 'settled'), 'pending') ⟨30 ms⟩",
+      "Workbench project runtime › joins the beforeExit barrier for a Shell command with no mutation ⟫ await expect(settledOr(entered.promise.then(() => 'entered'), 'not-entered')).resolves.toBe('entered') ⟨30 ms⟩",
+      "Workbench project runtime › joins the beforeExit barrier for a Shell command with no mutation ⟫ await expect(settledOr(run, 'pending')).resolves.toBe('pending') ⟨30 ms⟩",
+      "Workbench project runtime › project close aborts an npm install stalled at the real RegistryClient boundary ⟫ await expect(settledOr(closing, 'pending')).resolves.toBeUndefined() ⟨30 ms⟩",
+      "Workbench project runtime › uses project-rooted Shells and actor-minted preview provenance despite forged guest env ⟫ await expect(settledOr(closing, 'pending')).resolves.toBe('pending') ⟨30 ms⟩",
+      "Workbench project runtime › waits for package mutations admitted before close to quiesce ⟫ await expect(settledOr(closing, 'pending')).resolves.toBe('pending') ⟨30 ms⟩"
+    ],
+    "services/eddy/tests/bundle-store.test.ts": [
+      "EddyCache ↔ BundleStore contract (ADR-0194 §5) › resolve settles only AFTER the store put settles (durable-before-link is awaited, not fire-and-forget) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩"
+    ],
+    "tests/browser-unit/fixtures/message-port-ref-cases.ts": [
+      " ⟫ await Promise.race([run.exited.then((exit: { readonly code: number | null; }) => ({ timedOut: false, exit: exit.code})), new Promise<{ timedOut: true; exit: null; }>((resolve) => { timer = setTimeout(() => resolve({ timedOut: true, exit: null }), deadline); })]) ⟨? ms⟩"
+    ],
+    "tests/browser-unit/kernel-process-terminal-drain.spec.ts": [
+      "Chromium MessagePort close cannot attest output drain ⟫ await new Promise((resolve) => setTimeout(resolve, 25)) ⟨25 ms⟩",
+      "abrupt unsealed Worker error settles without claiming an exact drain ⟫ await Promise.race([closed.then(() => 'closed' as const), new Promise<'hung'>((resolve) => { setTimeout(() => resolve('hung'), 50); })]) ⟨50 ms⟩",
+      "natural Worker exit settles only after the final stdout byte reaches the consumer ⟫ await Promise.race([closed.then(({ code }) => ({ state: 'closed', code, stdout, controlFrames, userMessages, expectedOrderFrame})), new Promise<{ readonly state: 'hung'; readonly stdout: string; }>((resolve) => { setTimeout(() => resolve({ state: 'hung', stdout }), 50); })]) ⟨50 ms⟩"
+    ],
+    "tests/browser-unit/nodemon-session-close-race.spec.ts": [
+      "session close fences admitted nodemon restart and route ⟫ await new Promise((resolve) => setTimeout(resolve, 4000)) ⟨4000 ms⟩"
+    ],
+    "tests/browser-unit/owner-preview-provenance.spec.ts": [
+      "semantic preview stays owned by its launching terminal run ⟫ await new Promise((resolve) => setTimeout(resolve, 100)) ⟨100 ms⟩"
+    ],
+    "tests/browser-unit/owner-shell-routing.spec.ts": [
+      "instant preset open completes snapshot restore and template seeds before terminal use ⟫ await new Promise((resolve) => setTimeout(resolve, 600)) ⟨600 ms⟩"
+    ],
+    "tests/browser-unit/runtime-host-worker-error-containment.fault.spec.ts": [
+      "public spawnRuntime owns a real Worker crash exactly once ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩"
+    ],
+    "tests/browser-unit/sandbox-support.spec.ts": [
+      "[fault: unbounded-read] late native registration retains cleanup after timeout ⟫ await new Promise((resolve) => setTimeout(resolve, 1800)) ⟨1800 ms⟩",
+      "[fault: unbounded-read] late native scratch creation cannot escape cleanup ⟫ await new Promise((resolve) => setTimeout(resolve, 1800)) ⟨1800 ms⟩"
+    ],
+    "tests/browser-unit/streams-scenario.spec.ts": [
+      " ⟫ await Promise.race([r.exited, new Promise((res) => setTimeout(() => res('cap'), cap))]) ⟨? ms⟩"
+    ],
+    "tests/conformance/builtins/child-process-plan-ipc.test.ts": [
+      "child_process validated stdio + optional default-JSON IPC plan › uses Node default JSON both ways and recovers after a circular send ⟫ await new Promise((resolve) => setTimeout(resolve, 25)) ⟨25 ms⟩"
+    ],
+    "tests/conformance/builtins/event-loop.test.ts": [
+      "event loop › clearImmediate mid-drain removes the still-queued item (Map.delete) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "event loop › drains a large setImmediate burst FIFO with a mid-burst clear ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "event loop › nested setImmediate defers to the next check phase (tail-snapshot) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "event loop › runs a microtask checkpoint BETWEEN consecutive immediates (drain-one) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩"
+    ],
+    "tests/conformance/builtins/fork-ipc-worker.test.ts": [
+      "child_process.fork — Worker-backed IPC (ADR-0045) › explicit child.disconnect(): worker sees 'disconnect', subsequent child.send returns false ⟫ await new Promise((r) => setTimeout(r, 25)) ⟨25 ms⟩",
+      "child_process.fork — Worker-backed IPC (ADR-0045) › parent.send → child receives → child.send → parent receives (round-trip) ⟫ await new Promise((r) => setTimeout(r, 25)) ⟨25 ms⟩",
+      "child_process.fork — Worker-backed IPC (ADR-0045) › parent.send → child receives → child.send → parent receives (round-trip) ⟫ await new Promise((r) => setTimeout(r, 50)) ⟨50 ms⟩"
+    ],
+    "tests/conformance/builtins/fork-ipc.test.ts": [
+      "child_process.fork — IPC › child receives messages the parent sends via child.send ⟫ await new Promise((r) => setTimeout(r, 25)) ⟨25 ms⟩"
+    ],
+    "tests/conformance/builtins/fs-watch.test.ts": [
+      "fs.watch › emits `change` on EventEmitter interface as well ⟫ await nextTick() ⟨20 ms⟩",
+      "fs.watch › emits `change` on EventEmitter interface as well ⟫ await nextTick(60) ⟨60 ms⟩",
+      "fs.watch › fires `change` when a watched file is rewritten ⟫ await nextTick() ⟨20 ms⟩",
+      "fs.watch › fires `change` when a watched file is rewritten ⟫ await nextTick(60) ⟨60 ms⟩",
+      "fs.watch › fires `rename` when a watched file is deleted ⟫ await nextTick() ⟨20 ms⟩",
+      "fs.watch › fires `rename` when a watched file is deleted ⟫ await nextTick(60) ⟨60 ms⟩",
+      "fs.watch › stops firing after close() ⟫ await nextTick() ⟨20 ms⟩",
+      "fs.watch › stops firing after close() ⟫ await nextTick(60) ⟨60 ms⟩",
+      "fs.watch › watches a directory and reports filename of changed child ⟫ await nextTick() ⟨20 ms⟩",
+      "fs.watch › watches a directory and reports filename of changed child ⟫ await nextTick(60) ⟨60 ms⟩",
+      "fs.watchFile › does nothing observable when contents do not change between polls ⟫ await nextTick(40) ⟨40 ms⟩",
+      "fs.watchFile › polls and fires with current+previous Stats on change ⟫ await nextTick() ⟨20 ms⟩",
+      "fs.watchFile › polls and fires with current+previous Stats on change ⟫ await nextTick(60) ⟨60 ms⟩",
+      "fs.watchFile › unwatchFile stops polling ⟫ await nextTick(60) ⟨60 ms⟩"
+    ],
+    "tests/conformance/builtins/ws-package-loader.test.ts": [
+      "real ws package under the rifty module loader › runs WebSocketServer({ server }) against node:http over the bridge ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
+    ],
+    "tests/conformance/builtins/ws.test.ts": [
+      "WebSocketServer › exposes instance readyState constants and on* handler properties ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "client close() never hangs when the peer realm disappears › BridgedWebSocket client fires close(1006) after the close handshake times out ⟫ await raceCloseEvent(ws) ⟨2000 ms⟩",
+      "client close() never hangs when the peer realm disappears › default WebSocket client fires close(1006) after the close handshake times out ⟫ await raceCloseEvent(ws) ⟨2000 ms⟩",
+      "cross-realm WebSocket bridge (ADR-0017 phase 1) › BridgedWebSocket ignores control-opcode msg frames ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "cross-realm WebSocket bridge (ADR-0017 phase 1) › BridgedWebSocketServer treats duplicate open frames for a cid as one connection ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "cross-realm WebSocket bridge (ADR-0017 phase 1) › default WebSocket bridge fallback ignores control-opcode msg frames ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "cross-realm WebSocket bridge (ADR-0017 phase 1) › exchanges messages over BroadcastChannel with no shared registry ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "cross-realm WebSocket bridge (ADR-0017 phase 1) › propagates close across the bridge in both directions ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "default WebSocket surface crosses realms › lets a bridged client connect to the ordinary WebSocketServer surface ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "default WebSocket surface crosses realms › lets an ordinary WebSocket client connect to a bridged server ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "default WebSocket surface crosses realms › rejects port-channel bridge opens that omit the target URL ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
+      "default WebSocket surface crosses realms › routes bridged clients through wildcard WebSocketServer hosts ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
+    ],
+    "tests/conformance/kernel/fs-range-read-ring.fault.test.ts": [
+      "positional readSync over a real SAB ring — fault rows › owner death in HANDLING: a permanent wedge until teardown, a second caller fails at its claim, no bytes ⟫ await new Promise((resolve) => setTimeout(resolve, 300)) ⟨300 ms⟩"
+    ],
+    "tests/conformance/kernel/sab-ring.test.ts": [
+      "SabRing — real Worker round-trip (ADR-0011 phase 1) › two real responders race READY→HANDLING; one dispatcher wins ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
+    ],
+    "tests/e2e-hosted/npm-dev-server-node-ws.spec.ts": [
+      "npm-dev-server node-ws class-proof on a deployed hostname › serves and live-updates a non-webpack npm-dev-server on the exact page origin ⟫ await page.waitForTimeout(3000) ⟨3000 ms⟩"
+    ],
+    "tests/e2e-hosted/webpack-dev-server.spec.ts": [
+      "Webpack dev server on a deployed hostname › serves and hot-updates without navigation on the exact page hostname ⟫ await page.waitForTimeout(3000) ⟨3000 ms⟩"
+    ],
+    "tests/e2e/fullstack-demo.spec.ts": [
+      "Fullstack demo — Express + node:sqlite through the SW preview bridge › preset boots the server; API and client both round-trip ⟫ await page.waitForTimeout(2000) ⟨2000 ms⟩"
+    ],
+    "tests/e2e/hono-api.spec.ts": [
+      "Hono API template through the SW preview bridge › preset boots Hono; API and client both round-trip ⟫ await page.waitForTimeout(2000) ⟨2000 ms⟩"
+    ],
+    "tests/e2e/m0-boot.spec.ts": [
+      "M0 — Foundation › reset first-run chooser does not reveal starter files or the default program tab ⟫ await page.waitForTimeout(2000) ⟨2000 ms⟩"
+    ],
+    "tests/e2e/m1-terminal-shell.spec.ts": [
+      "M1 - terminal shell › empty Enter keeps the running Vite terminal quiet ⟫ await page.waitForTimeout(250) ⟨250 ms⟩"
+    ],
+    "tests/e2e/owner-editor-write-exec-read.spec.ts": [
+      "a page editor write is read back by exec in the owner › Monaco edit → cat reads the NEW bytes from the owner store ⟫ await page.waitForTimeout(1000) ⟨1000 ms⟩"
+    ],
+    "tests/e2e/owner-responsive-under-load.spec.ts": [
+      "page stays responsive while the owner does heavy read work › the command palette opens promptly during the co-resident dev-server boot ⟫ await page.waitForTimeout(600) ⟨600 ms⟩"
+    ],
+    "tests/e2e/pick-starter-readiness.spec.ts": [
+      "pickStarter picks after a slow owner Worker boot ⟫ await new Promise((resolve) => setTimeout(resolve, OWNER_BOOT_DELAY_MS)) ⟨4000 ms⟩"
+    ],
+    "tests/e2e/scm-file-manager.spec.ts": [
+      "GIT file manager › renaming and deleting an open file does not recreate the old path ⟫ await page.waitForTimeout(700) ⟨700 ms⟩"
+    ],
+    "tests/e2e/workbench-health-layout.spec.ts": [
+      "Workbench App recovery surfaces › owner crash keeps a persistent reload recovery surface ⟫ await page.waitForTimeout(250) ⟨250 ms⟩"
+    ],
+    "tests/integration/npm-shell-command.test.ts": [
+      "npm-shell-command — background durability with authority-held FIFO › a tree deleted at the trusted commit is not resurrected — the final write must not mkdir ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "npm-shell-command — background durability with authority-held FIFO › holds the root through the final manifest probe so no newer epoch can enter its write slot ⟫ await expectPending(secondRun) ⟨20 ms⟩",
+      "npm-shell-command — background durability with authority-held FIFO › one injected owner authority serializes separate terminal command instances ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "npm-shell-command — background durability with authority-held FIFO › one injected owner authority serializes the same tree across terminal command instances ⟫ await expectPending(b) ⟨20 ms⟩",
+      "npm-shell-command — background durability with authority-held FIFO › prepareInstall runs INSIDE the authority queue — terminal B’s clear/reseed cannot raze terminal A’s in-flight install ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "npm-shell-command — background durability with authority-held FIFO › serializes a newer install behind the older install’s durability and promotion ⟫ await expectPending(second) ⟨20 ms⟩",
+      "npm-shell-command — background durability with authority-held FIFO ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
+    ],
+    "tests/integration/vite-like-dev.test.ts": [
+      "examples/vite-like-dev › emits an HMR update over WebSocket when a watched file changes ⟫ await nextTick() ⟨30 ms⟩",
+      "examples/vite-like-dev › emits an HMR update over WebSocket when a watched file changes ⟫ await nextTick(80) ⟨80 ms⟩"
+    ],
+    "tests/no-coi/no-coi-agent-network.spec.ts": [
+      "a project Node HTTP listener retains command ownership until Stop closes it ⟫ await Promise.race([run.completion.then((result) => ({ settled: result })), new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 150))]) ⟨150 ms⟩"
+    ],
+    "tests/no-coi/no-coi-dev-hmr.spec.ts": [
+      "late createRequire cannot borrow resident ownership across prior loaders ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await Promise.race([pending.then(() => false, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 500))]) ⟨500 ms⟩",
+      "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await new Promise((resolve) => setTimeout(resolve, 500)) ⟨500 ms⟩",
+      "resident readiness ignores selected auxiliary ports and refuses a delayed rival ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      "resident readiness rejects HTTP and net bind-close before settlement ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      "resident readiness rejects native deferred target-port rivals ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩"
+    ],
+    "tests/no-coi/no-coi-process-exit-status.spec.ts": [
+      "`${host} ends each process's listeners with it` ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      "`runBin reports Node's status: ${testCase.name}` ⟫ await new Promise((resolve) => setTimeout(resolve, 150)) ⟨150 ms⟩"
+    ],
+    "tests/no-coi/streams-scenario.spec.ts": [
+      " ⟫ await Promise.race([run.completion, new Promise<'cap'>((res) => setTimeout(() => res('cap'), cap))]) ⟨? ms⟩"
+    ],
+    "tools/agent-bench/src/project-resources.test.ts": [
+      "expired run budget never dispatches $text after waiting for $phase resources ⟫ await new Promise((resolve) => setTimeout(resolve, 40)) ⟨40 ms⟩"
+    ]
+  },
+  "reading": {
+    "packages/isolate-guest/tests/host-bridge.test.ts": [
+      "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(Math.abs(timeOrigin + functions.now() - Date.now())).toBeLessThan(50)",
+      "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(kept).toBeLessThan(4 * 1024 * 1024)",
+      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ expect(starts.map((t) => t - t0)).toEqual([200, 400, 600, 800, 1000])"
+    ],
+    "packages/isolate-guest/tests/template-layer.test.ts": [
+      "the layered state reader (ADR-0572 §5) › reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files ⟫ expect(performance.now() - started).toBeLessThan(1500)",
+      "the layered state reader (ADR-0572 §5) › renames and removes a tree of 1 000 levels at the cost of one call, and 12 000 levels with no stack ⟫ expect(performance.now() - started).toBeLessThan(20)",
+      "the reader decodes nothing it has not counted (a guest authors these bytes) › paths longer than V8 hashes by content, 800 of them alike, cost what they weigh ⟫ expect(performance.now() - started).toBeLessThan(1500)",
+      "the reader decodes nothing it has not counted (a guest authors these bytes) › rows in their hundreds of thousands stop at the second of one template entry ⟫ expect(performance.now() - started).toBeLessThan(300)",
+      "the reader decodes nothing it has not counted (a guest authors these bytes) › rows stop at the cap, counted as what they stand for ⟫ expect(performance.now() - started).toBeLessThan(1500)"
+    ],
+    "packages/isolate-host/tests/guest-seam.test.ts": [
+      "post-guest paths: what the host owes whatever the guest replaced › `${label} — resolves, bounded, no host text, no host failure` ⟫ expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS)"
+    ],
+    "packages/isolate-host/tests/limits.test.ts": [
+      "runCode limits (I4) › 1e6 one-byte writes past a 512 KiB cap stay bounded in the consumer ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64)",
+      "runCode limits (I4) › a 256 MiB flood past the cap is discarded, not buffered, by the host ⟫ expect(grownMb).toBeLessThan(64)",
+      "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(Date.now() - started).toBeLessThan(61000)",
+      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeGreaterThanOrEqual(1000 - 5)",
+      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000)",
+      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250)",
+      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeGreaterThanOrEqual(1500 - 5)",
+      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000)",
+      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(maxLagMs).toBeLessThan(250)",
+      "runCode limits (I4) › empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap) ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64)",
+      "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000)"
+    ],
+    "packages/isolate-host/tests/pool-admission.test.ts": [
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB)",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB)",
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16))",
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16))"
+    ],
+    "packages/isolate-host/tests/pool-faults.test.ts": [
+      "bounded worker memory (ADR-0563 §5) ⟫ expect(mb).toBeLessThanOrEqual(512)"
+    ],
+    "packages/isolate-host/tests/pool.test.ts": [
+      "worker lifecycle (ADR-0563 §1) ⟫ expect(ms).toBeLessThan(5000)",
+      "worker lifecycle (ADR-0563 §1) ⟫ expect(ms).toBeLessThan(5000)"
+    ],
+    "packages/isolate-host/tests/protocol.test.ts": [
+      "consumer treats the child channel as hostile › a channel closed without a result is its own outcome, not the deadline ⟫ expect(Date.now() - started).toBeLessThan(5000)"
+    ],
+    "packages/isolate-host/tests/sandbox-abort-table.test.ts": [
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50)"
+    ],
+    "packages/isolate-host/tests/sandbox-abort.test.ts": [
+      "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ expect(performance.now() - at).toBeLessThan(50)"
+    ],
+    "packages/isolate-host/tests/sandbox-destroy-table.test.ts": [
+      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ expect(performance.now() - at).toBeLessThan(5000)"
+    ],
+    "packages/kernel/src/ipc/sync-dispatch.test.ts": [
+      "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › wakes on Atomics.notify, not on a timer tick (huge backstop) ⟫ expect(elapsed).toBeLessThan(2000)"
+    ],
+    "packages/net/src/cross-realm/cross-realm-loopback.test.ts": [
+      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › resolves null (→ ECONNREFUSED) when no realm owns the port, within the probe window ⟫ expect(elapsed).toBeGreaterThanOrEqual(70)",
+      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › resolves null (→ ECONNREFUSED) when no realm owns the port, within the probe window ⟫ expect(elapsed).toBeLessThan(2000)"
+    ],
+    "packages/net/src/cross-realm/preview-port.test.ts": [
+      "cross-realm preview port — error paths › times out with a 502 when no worker is listening ⟫ expect(elapsed).toBeGreaterThanOrEqual(40)",
+      "cross-realm preview port — error paths › times out with a 502 when no worker is listening ⟫ expect(elapsed).toBeLessThan(2000)"
+    ],
+    "packages/runtime-js/src/repl/inspect-sparse.test.ts": [
+      "%s: Node text, at once ⟫ expect(performance.now() - started).toBeLessThan(200)",
+      "a long dense array prints at once (no own-key walk past the shown items) ⟫ expect(performance.now() - started).toBeLessThan(50)"
+    ],
+    "tests/browser-unit/owner-silence-deadline-recovery.fault.spec.ts": [
+      "a silence-timeout fatality is recoverable in the same tab (#255) ⟫ expect(elapsedMs).toBeLessThan(STALL_MS)"
+    ],
+    "tests/browser-unit/sandbox-support.spec.ts": [
+      "[fault: quota-perm-fail] an observed cleanup rejection outranks a stalled disposer ⟫ expect(Date.now() - started).toBeLessThan(10000)",
+      "[fault: unbounded-read] cleanup stall is bounded and incomplete ⟫ expect(Date.now() - started).toBeLessThan(5000)",
+      "`[fault: concurrent-same-key] a lock outliving the cleanup deadline stays named, ${rejectAfterMs}ms rejection` ⟫ expect(Date.now() - started).toBeLessThan(5000)",
+      "`[fault: unbounded-read] ${variant} Worker settles with honest missing evidence` ⟫ expect(Date.now() - started).toBeLessThan(5000)"
+    ],
+    "tests/conformance/builtins/http.test.ts": [
+      "node:http streaming responses (ADR-0017 phase 1) › long-poll: write fires after setTimeout, reader sees chunk after the delay ⟫ expect(t1 - t0).toBeGreaterThanOrEqual(40)"
+    ]
+  },
+  "retry": {
+    "tests/e2e-prod/buffer-realm-identity.spec.ts": [
+      " ⟫ for (let attempt = 0; attempt < 3; attempt++) {…catch…}"
+    ],
+    "tests/e2e-prod/node-events-copies.spec.ts": [
+      " ⟫ for (let attempt = 0; attempt < 3; attempt++) {…catch…}"
+    ],
+    "tests/e2e-prod/node-events-names.spec.ts": [
+      " ⟫ for (let attempt = 0; attempt < 3; attempt++) {…catch…}"
+    ],
+    "tests/e2e-prod/worker-stdio-exec-argv.spec.ts": [
+      " ⟫ for (let attempt = 0; attempt < 3; attempt++) {…catch…}"
+    ],
+    "tests/e2e-prod/worker-threads-keepalive.spec.ts": [
+      " ⟫ for (let attempt = 0; attempt < 3; attempt++) {…catch…}"
+    ],
+    "tests/e2e/cross-realm-http-loopback.spec.ts": [
+      " ⟫ for (let attempt = 0; attempt < 3; attempt++) {…catch…}"
+    ],
+    "tests/e2e/cross-realm-listen-eaddrinuse.spec.ts": [
+      " ⟫ for (let attempt = 0; attempt < 3; attempt++) {…catch…}"
+    ],
+    "tests/e2e/generic-dev-server-lifecycle.spec.ts": [
+      " ⟫ for (let attempt = 0; attempt < 3; attempt++) {…catch…}"
+    ],
+    "tests/e2e/node-command.spec.ts": [
+      " ⟫ for (let attempt = 0; attempt < 3; attempt++) {…catch…}"
+    ],
+    "tests/e2e/terminal-persistence.spec.ts": [
+      " ⟫ expect .poll(async () => { if (await history.isVisible({ timeout: 0 }).catch(() => false)) return true; await terminal.click(); await textarea.focus(); await textarea.dispatchEvent('keydown', { key: 'r', code: 'KeyR', ctrlKey: true, bubbles: true, cancelable: true}); return history.isVisible({ timeout: 0 }).catch(() => false); }, { timeout: 30000 }) .toBe(true)"
+    ]
+  }
+}

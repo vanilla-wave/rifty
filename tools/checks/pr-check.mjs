@@ -209,6 +209,7 @@ const STAGES = {
     'check:snapshot-artifact-drift',
     'check:publish-config-drift',
     'check:source-grep',
+    'check:test-oracles',
     'check:deferrals',
     'check:dir-owner',
     'check:file-size',
