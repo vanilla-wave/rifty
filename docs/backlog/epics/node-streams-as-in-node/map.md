@@ -353,7 +353,7 @@ subclasses in 4 files.
   - `ipc/no-coi-child-process.ts:48-50` (stdin Writable);
   - `zlib.ts:243` (`Gzip extends Transform`, own `destroy()` at `:306`).
 - net: `http/request.ts:229,272` (`IncomingMessage`, `IncomingMessageFromFetch`).
-- isolate guest: `ceiling-zlib.ts:46`, `egress-net.ts:95`, `egress-http.ts:303-327` (loud classes on
+- isolate guest: `ceiling-zlib.ts:46` (gone 2026-12-06: Node's `lib/zlib.js`), `egress-net.ts:95`, `egress-http.ts:303-327` (loud classes on
   `Stream`/`Readable`).
 - io internal: `compose`, `Readable.from`, `Duplex.from`, web adapters.
 

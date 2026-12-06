@@ -1,0 +1,1 @@
+- The generated stream core (`@riftydev/io/streams/node`, workspace only) carries Node v24.16.0's `lib/zlib.js` whole; its `internalBinding('zlib')` is a host's (io names the gap). `internalBinding('constants').zlib` is Node's object: null prototype, read-only non-configurable keys. The core's `buffer` binding reads `Buffer` from the live module and gives Node's `kMaxLength`.

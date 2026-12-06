@@ -39,7 +39,7 @@ outside the isolate heap (wasm, `ArrayBuffer`) has no such cap. A 250 ms mutant 
 
 Today an operator must assume per worker 256 + H + 3 × (A + R) + Q + S with S about 500 MiB for
 this shape and no proven upper bound. Watched: nightly `isolate-host-edges` (red past ±100 MiB);
-a nightly red reaches no agent yet (`nightly.yml` header).
+a nightly red is filed by flake-sentry (signature `nightly:job:isolate-host-edges`, `tools/ci/src/sentry.mjs`).
 
 ## Question
 

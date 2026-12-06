@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { gunzipSync } from 'node:zlib';
 import { nativeSupported } from '../../../packages/npm-client/src/native-gate.ts';
 import { LANE_START_BUDGET_MS } from './registry-mode.ts';
 
@@ -68,8 +69,25 @@ function locksUnder(dir: string): string[] {
     if (entry.name === 'node_modules') return [];
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return locksUnder(path);
-    return entry.name === 'package-lock.json' ? [path] : [];
+    return entry.name === 'package-lock.json' || entry.name.endsWith('.json.gz') ? [path] : [];
   });
+}
+
+/** A lock's text; a baked snapshot (`*.json.gz`, ADR-0135) carries its committed lock in `lockfile`. */
+function lockText(file: string): string {
+  if (!file.endsWith('.json.gz')) return readFileSync(file, 'utf8');
+  let lockfile: unknown;
+  try {
+    lockfile = (
+      JSON.parse(gunzipSync(readFileSync(file)).toString('utf8')) as { lockfile?: unknown }
+    ).lockfile;
+  } catch (error) {
+    throw new LaneStartError(`${file}: baked snapshot unreadable: ${(error as Error).message}`);
+  }
+  if (typeof lockfile !== 'string' || lockfile.length === 0) {
+    throw new LaneStartError(`${file}: baked snapshot has no lockfile field`);
+  }
+  return lockfile;
 }
 
 /** Request path for a registry URL: decoded, so `%2f` and `/` name one tarball. */
@@ -89,7 +107,7 @@ export function collectLockTarballs(
 ): Map<string, LockTarball> {
   const tarballs = new Map<string, LockTarball>();
   for (const lock of roots.flatMap(locksUnder)) {
-    const parsed = JSON.parse(readFileSync(lock, 'utf8')) as {
+    const parsed = JSON.parse(lockText(lock)) as {
       packages?: Record<
         string,
         { resolved?: string; integrity?: string; link?: boolean } & Platform

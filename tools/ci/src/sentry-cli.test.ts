@@ -26,11 +26,12 @@ describe('ci:sentry runs where the workflow runs it', () => {
     expect(r.status).toBe(3);
   });
 
-  it("flake-sentry.yml wakes on every gating event's red run (a queue red reaches it)", () => {
+  it("flake-sentry.yml wakes on every gating event's red run (a queue red reaches it), and the nightly's", () => {
     const wf = readFileSync(join(tools, '..', '.github/workflows/flake-sentry.yml'), 'utf8');
     const named = [...wf.matchAll(/github\.event\.workflow_run\.event == '([a-z_]+)'/g)].map(
       (m) => m[1],
     );
-    expect(new Set(named)).toEqual(GATING_EVENTS);
+    // + `schedule`: a scheduled `nightly` run (flake-incidents §Nightly reds), never gating
+    expect(new Set(named)).toEqual(new Set([...GATING_EVENTS, 'schedule']));
   });
 });

@@ -32,6 +32,10 @@ core, shared strings, workbook). Not run: that writer end to end; its default de
 zip would get there. The library tests read and write through `JSZip` (`Buffer.from`) and do not reach it: their
 `WorkbookWriter` rows stop at the zlib ceiling. `unzipper` 0.10.14 and `fstream` 1.0.12 hold the call too: reach not checked.
 
+2026-12-06, the isolate guest has `node:zlib` (ADR-0573 unit 3): `exceljs`'s `WorkbookWriter` now runs end to end there and
+writes an xlsx whose nine string parts are empty (the node:zlib goal carrier's step 1, exit 0; its deflated sheet is Node's bytes).
+Pinned: `packages/isolate-host/tests/zlib-scenario.test.ts` step 1.
+
 Dedup 2026-12-01: no item on the legacy constructor (titles, `code:`, ADR-0030, `buffer-alloc-events-once-arg-errors`,
 `buffer-pending-statics`, traps); no declined concept.
 

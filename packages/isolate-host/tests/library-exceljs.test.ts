@@ -2,8 +2,8 @@
  * exceljs 4.4.0 in a sandbox (PR #438,
  * Acceptance 4): its installed closure laid out as `/workspace/node_modules` in the state
  * and in the oracle's temp dir — the same files — each fixture run as `node <file> <out>`
- * on both sides. The modules that load `node:zlib` load as in Node; the streaming writer,
- * which deflates, stops at the named gap; the CSV writer gives Node's bytes; the main entry
+ * on both sides. The modules that load `node:zlib` load as in Node; the streaming writer
+ * deflates with Node's zlib (ADR-0573) and its string parts are stored empty (pinned below); the CSV writer gives Node's bytes; the main entry
  * writes Node's xlsx (PR #440).
  */
 import { readFileSync, realpathSync } from 'node:fs';
@@ -155,8 +155,10 @@ describe('exceljs 4.4.0 loads node:zlib as in Node (Acceptance 4)', () => {
     },
   );
 
+  // archiver-utils 2.1.0 builds each string part with `new Buffer(string)`, which rifty's Buffer reads
+  // as a length (backlog runtime-js/buffer-legacy-constructor): the parts are empty, the run Node's.
   it(
-    'a streaming write deflates: the named gap where Node writes the file',
+    "a streaming write deflates through Node's zlib; its string parts are empty (pinned: runtime-js/buffer-legacy-constructor)",
     { timeout: 180_000 },
     async () => {
       const files = withFixture('stream-write.cjs');
@@ -169,10 +171,32 @@ describe('exceljs 4.4.0 loads node:zlib as in Node (Acceptance 4)', () => {
       });
       expect(oracle.file?.byteLength).toBeGreaterThan(0);
       const guest = await inSandbox(files, 'stream-write.cjs', out);
-      expect(guest.exitCode).toBe(1);
-      expect(guest.stdout).toBe('');
-      expect(guest.stderr).toMatch(
-        /^NotImplementedError: Not implemented: isolate-host\.zlib\.DeflateRaw \(no compression engine in the rifty isolate host/,
+      expect(guest).toMatchObject({ exitCode: 0, stdout: `wrote ${out}\n`, stderr: '' });
+      // A zip's entries (central directory): name and uncompressed size — the clock is not frozen here.
+      const entries = (zip: Uint8Array | null | undefined): string[] => {
+        const z = Buffer.from(zip ?? new Uint8Array());
+        const eocd = z.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+        const out: string[] = [];
+        for (let at = z.readUInt32LE(eocd + 16), i = 0; i < z.readUInt16LE(eocd + 10); i++) {
+          const nameLen = z.readUInt16LE(at + 28);
+          out.push(`${z.toString('utf8', at + 46, at + 46 + nameLen)} ${z.readUInt32LE(at + 24)}`);
+          at += 46 + nameLen + z.readUInt16LE(at + 30) + z.readUInt16LE(at + 32);
+        }
+        return out;
+      };
+      expect(entries(guest.file)).toEqual([
+        'xl/theme/theme1.xml 0',
+        '_rels/.rels 0',
+        'xl/worksheets/sheet1.xml 838',
+        '[Content_Types].xml 0',
+        'docProps/app.xml 0',
+        'docProps/core.xml 0',
+        'xl/styles.xml 0',
+        'xl/_rels/workbook.xml.rels 0',
+        'xl/workbook.xml 0',
+      ]);
+      expect(entries(guest.file), 'the pin is a gap against live Node').not.toEqual(
+        entries(oracle.file),
       );
     },
   );

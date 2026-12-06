@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { type Page, expect, test } from '@playwright/test';
-import { registryLock } from '../registry-locks/locks.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
 import {
   bootOwner,
   closeOwner,
@@ -76,7 +76,7 @@ const REACT_FILES = {
     null,
     2,
   )}\n`,
-  '/package-lock.json': registryLock('bu-vite-react'),
+  ...registryLockFile('/package-lock.json', 'bu-vite-react'),
   '/index.html':
     '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>\n',
   // Evidence run 5: the minimum that serves modules at `/` on real Node.

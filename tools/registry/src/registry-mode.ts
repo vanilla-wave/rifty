@@ -14,6 +14,8 @@ export const ALLOWLIST_PATH = join(REPO_ROOT, 'tools/registry/metadata-allowlist
 export const LANE_LOCK_ROOTS = [
   'tests/e2e/fixtures',
   'tests/registry-locks',
+  // Baked snapshots' `lockfile` (ADR-0135): committed locks, not registry answers.
+  'apps/playground/public/snapshots',
   'tools/perf/child-fs/scenario-lock.json',
 ].map((root) => join(REPO_ROOT, root));
 

@@ -212,7 +212,7 @@ const matrices = [
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
     intro:
-      'Public claim surface for the `node:zlib` web-compression-backed async subset (ADR-0159): one-shot gzip/deflate over the host `CompressionStream`/`DecompressionStream`, wire-compatible with real Node both directions (conformance-pinned).',
+      "Public claim surface for the `node:zlib` web-compression-backed async subset (ADR-0159) on the browser hosts (Workbench, SDK): one-shot gzip/deflate over the host `CompressionStream`/`DecompressionStream`, wire-compatible with real Node both directions (conformance-pinned). The isolate host runs Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib` instead (ADR-0573, 2026-12-06): the deflate family whole, Node's bytes — rows in [isolate-host.md](./isolate-host.md); brotli/zstd loud there too.",
     rows: [
       [
         '`gzip` / `gunzip` (async)',

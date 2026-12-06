@@ -1880,7 +1880,8 @@ test('exact nanoid manifest runs its installed bin without Vite authority', asyn
           dependencies: { nanoid: '3.3.18' },
         }),
       );
-      await sandbox.fs.writeFile(`${root}/package-lock.json`, packageLock);
+      if (packageLock !== undefined)
+        await sandbox.fs.writeFile(`${root}/package-lock.json`, packageLock);
       await sandbox.toolchain.install({ cwd: root, registryUrl: '/npm-registry' });
       const manifest = JSON.parse(
         await sandbox.fs.readFile(`${root}/node_modules/nanoid/package.json`, 'utf8'),
@@ -2484,7 +2485,8 @@ test('threaded-WASM: Vite 8 Rolldown fails at the unavailable Worker boundary', 
           },
         }),
       );
-      await sandbox.fs.writeFile(`${root}/package-lock.json`, packageLock);
+      if (packageLock !== undefined)
+        await sandbox.fs.writeFile(`${root}/package-lock.json`, packageLock);
       await sandbox.fs.writeFile(
         `${root}/index.html`,
         '<script type="module" src="/src.js"></script>',
@@ -2715,7 +2717,7 @@ test('host stays interactive while admitted install and run wait at network boun
 }) => {
   const { host, baseline } = await openHeaderlessHost(page);
   const context = host.context();
-  // Locked install: its one network read is the tarball (no packument).
+  // The tarball: a locked install's one network read, a live one's last (after the packument).
   const installPattern = '**/kleur/-/kleur-4.1.5.tgz';
   const runPattern = '**/favicon.svg?toolchain-run-boundary=*';
   let resolveInstallRoute: (route: Route) => void = () => {};

@@ -12,6 +12,8 @@
  *   and for one with a character above U+00FF (README §API, Q);
  * - S: how far a guest allocating as fast as it can gets past its worker's RSS ceiling before the
  *   watchdog's sample stops it (README §API, S): the most over 10 runs.
+ * - zlib: seconds a sandbox `exec` takes for 500 concurrent `gzip` one-shots (README §Cost; no thread
+ *   pool, every state alive at once: backlog runtime-js/isolate-guest-no-thread-pool), median of 3.
  *
  * Prints a markdown table (the `nightly` workflow puts it in its run summary) and exits 1 when a value
  * is further than its tolerance from what the README states: then the README changes, with this
@@ -21,10 +23,13 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-/** What README §API states; change both together. */
-const STATED = { runCode: 10, exec: 12, qAscii: 4.0, qWide: 6.0, s: 500 };
-/** How far a measurement may sit from it before it is drift (Q: half a copy of the line; S: 100 MiB). */
-const TOLERANCE = { floor: 1, q: 0.5, s: 100 };
+/** What README §API (zlib: §Cost) states; change both together. */
+const STATED = { runCode: 10, exec: 12, qAscii: 4.0, qWide: 6.0, s: 500, zlib500: 0.5 };
+/**
+ * How far a measurement may sit from it before it is drift (Q: half a copy of the line; S: 100 MiB;
+ * zlib: a fivefold worsening).
+ */
+const TOLERANCE = { floor: 1, q: 0.5, s: 100, zlib: 2 };
 const RUNS = 20;
 const MiB = 2 ** 20;
 
@@ -155,6 +160,21 @@ const sb = await createSandbox();
 await sb.writeFile('a.js', 'console.log(1)');
 const execFloor = await floor(async (mb) => ok(await sb.exec('a.js', { memoryLimitMb: mb })));
 await sb.destroy();
+const zlib = await createSandbox();
+await zlib.writeFile(
+  'z.js',
+  "const g = require('util').promisify(require('zlib').gzip);\n" +
+    "Promise.all(Array.from({ length: 500 }, (_, i) => g('hello ' + i))).then((a) => console.log(a.length));\n",
+);
+const zlibSeconds = [];
+for (let i = 0; i < 3; i++) {
+  const t = performance.now();
+  const r = await zlib.exec('z.js', { memoryLimitMb: 512, timeoutMs: 120_000 });
+  if (r.stdout !== '500\n' || r.exitCode !== 0)
+    throw new Error(`measure-edges: zlib run ${JSON.stringify(r)}`);
+  zlibSeconds.push((performance.now() - t) / 1000);
+}
+await zlib.destroy();
 const ascii = [];
 const wide = [];
 for (let i = 0; i < 3; i++) {
@@ -199,6 +219,13 @@ const rows = [
     Math.max(...over),
     TOLERANCE.s,
     over.map((x) => x.toFixed(0)).join(', '),
+  ],
+  [
+    'zlib: 500 concurrent `gzip` one-shots in `exec`, s',
+    STATED.zlib500,
+    median(zlibSeconds),
+    TOLERANCE.zlib,
+    zlibSeconds.map((x) => x.toFixed(2)).join(', '),
   ],
 ];
 let drift = false;

@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
 import { type Worker, expect, test } from '@playwright/test';
-import { registryLock } from '../registry-locks/locks.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 import { runOwnerCommand } from './fixtures/message-port-ref-cases.ts';
 
@@ -91,9 +91,9 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
     });
     const input = {
       id: `browser-unit-nested-worker-live-close-${round}`,
-      packageLock: registryLock('vite-7.3.6-dev'),
+      lockFile: registryLockFile('/package-lock.json', 'vite-7.3.6-dev'),
     };
-    const preview = await page.evaluate(async ({ id, packageLock }) => {
+    const preview = await page.evaluate(async ({ id, lockFile }) => {
       type Run = { readonly ready: Promise<{ readonly url: string }> };
       type Project = { run(): Run };
       type Workbench = {
@@ -139,7 +139,7 @@ test('Workbench close over a live Vite run retires every kernel Worker', async (
             viteVersion: '7.3.6',
             files: {
               '/index.html': '<!doctype html><h1>live-close</h1>',
-              '/package-lock.json': packageLock,
+              ...lockFile,
             },
           }),
         );

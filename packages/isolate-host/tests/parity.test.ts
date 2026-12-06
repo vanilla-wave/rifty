@@ -85,7 +85,7 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
   // the call, and its rejection is an `'exit'` listener's own (PR #486; compat isolate-host.md).
   for (const [api, call] of [
     ['child_process.exec', "require('util').promisify(require('child_process').exec)('true')"],
-    ['zlib.gzip', "require('util').promisify(require('zlib').gzip)('a')"],
+    ['zlib.BrotliCompress', "require('util').promisify(require('zlib').brotliCompress)('a')"],
   ] as const)
     it(`a gap that rejects in an 'exit' listener fails the run: ${api}`, async () => {
       const code = `process.on('exit', () => { ${call} })`;
@@ -209,8 +209,21 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
     });
   }
 
+  // Node's zlib in the guest (ADR-0573): an async one-shot in an 'exit' listener is Node's request
+  // whose completion the ended loop never delivers.
+  it("zlib.gzip in an 'exit' listener: exit 0, no callback, as Node", async () => {
+    const code = "process.on('exit', () => { require('zlib').gzip('a', () => console.log('cb')) })";
+    const node = nodeEval(code);
+    expect(node).toMatchObject({ code: 0, stdout: '', stderr: '' });
+    expect(await runCode(code)).toEqual({
+      stdout: node.stdout,
+      stderr: node.stderr,
+      exitCode: node.code,
+    });
+  });
+
   for (const [api, code] of [
-    ['zlib.gzip', "require('zlib').gzip('x', () => {})"],
+    ['zlib.BrotliCompress', "require('zlib').brotliCompress('x', () => {})"],
     ['child_process.execSync', "require('child_process').execSync('ls')"],
     ['worker_threads.Worker', "new (require('worker_threads').Worker)('1', { eval: true })"],
   ] as const) {

@@ -481,66 +481,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
       },
     },
-    'g-gzip': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'pipeline(src, createGzip(), sink): threw => NotImplementedError isolate-host.zlib.createGzip\npipeline(src, createGzip(), sink): cb => (none)\npipeline(src, createGzip(), sink): round trip => (none)\npipeline(src, createGzip(), sink): gz => (none)\nwrite() with no reader (backpressure): threw => NotImplementedError isolate-host.zlib.createGzip\nwrite() with no reader (backpressure): writes => (none)\ncreateGzip() shape: threw => NotImplementedError isolate-host.zlib.createGzip\ncreateGzip() shape: chain => (none)\ngz.destroy(err) after a write: threw => NotImplementedError isolate-host.zlib.createGzip\ngz.destroy(err) after a write: gz => (none)\npipeline(failing src, createGzip(), sink): threw => NotImplementedError isolate-host.zlib.createGzip\npipeline(failing src, createGzip(), sink): cb => (none)\npipeline(failing src, createGzip(), sink): gz => (none)\nfinished(gz) after end(): threw => NotImplementedError isolate-host.zlib.createGzip\nfinished(gz) after end(): cb => (none)\ntail => done\n',
-        stderr: '',
-        output: null,
-      },
-      rows: {
-        'createGzip() shape: chain':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'createGzip() shape: threw':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'finished(gz) after end(): cb':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'finished(gz) after end(): threw':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'gz.destroy(err) after a write: gz':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'gz.destroy(err) after a write: threw':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'pipeline(failing src, createGzip(), sink): cb':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'pipeline(failing src, createGzip(), sink): gz':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'pipeline(failing src, createGzip(), sink): threw':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'pipeline(src, createGzip(), sink): cb':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'pipeline(src, createGzip(), sink): gz':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'pipeline(src, createGzip(), sink): round trip':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'pipeline(src, createGzip(), sink): threw':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'write() with no reader (backpressure): threw':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'write() with no reader (backpressure): writes':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-      },
-    },
-    'g-gzip-alone': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'pipeline(src, createGzip(), sink) alone in the loop: threw => NotImplementedError isolate-host.zlib.createGzip\npipeline(src, createGzip(), sink) alone in the loop: cb => (none)\npipeline(src, createGzip(), sink) alone in the loop: round trip => (none)\ntail => done\n',
-        stderr: '',
-        output: null,
-      },
-      rows: {
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'pipeline(src, createGzip(), sink) alone in the loop: cb':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'pipeline(src, createGzip(), sink) alone in the loop: round trip':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'pipeline(src, createGzip(), sink) alone in the loop: threw':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-      },
-    },
     'g-http': {
       outcome: {
         exitCode: 0,
@@ -805,7 +745,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => threw NotImplementedError isolate-host.zlib.Gzip\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => threw NotImplementedError isolate-host.zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => threw NotImplementedError isolate-host.zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => threw NotImplementedError isolate-host.zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => threw NotImplementedError isolate-host.net.Socket\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw NotImplementedError isolate-host.http.IncomingMessage\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => threw NotImplementedError isolate-host.http.OutgoingMessage\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => threw NotImplementedError isolate-host.http.ServerResponse\nhttp.ClientRequest: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ClientRequest: construct => threw NotImplementedError isolate-host.http.ClientRequest\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n',
+          'zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => threw NotImplementedError isolate-host.net.Socket\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw NotImplementedError isolate-host.http.IncomingMessage\nhttp.OutgoingMessage: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.OutgoingMessage: construct => threw NotImplementedError isolate-host.http.OutgoingMessage\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ServerResponse: construct => threw NotImplementedError isolate-host.http.ServerResponse\nhttp.ClientRequest: chain => prototype instanceof stream.Stream:true Stream:true\nhttp.ClientRequest: construct => threw NotImplementedError isolate-host.http.ClientRequest\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n',
         stderr: '',
         output: null,
       },
@@ -825,14 +765,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'net.Socket: construct':
           "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
         'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
-        'zlib.Deflate: construct':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'zlib.Gunzip: construct':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'zlib.Gzip: construct':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
-        'zlib.Inflate: construct':
-          "ADR-0557: the isolate host's ceiling (loud NotImplementedError; compat isolate-host.md)",
       },
     },
     'g-web-streams': {

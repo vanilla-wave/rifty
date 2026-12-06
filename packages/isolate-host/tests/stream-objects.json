@@ -48,14 +48,14 @@
   "tty WriteStream": "ceiling NotImplementedError tty.WriteStream",
   "zlib BrotliCompress": "ceiling NotImplementedError isolate-host.zlib.BrotliCompress",
   "zlib BrotliDecompress": "ceiling NotImplementedError isolate-host.zlib.BrotliDecompress",
-  "zlib Deflate": "ceiling NotImplementedError isolate-host.zlib.Deflate",
-  "zlib DeflateRaw": "ceiling NotImplementedError isolate-host.zlib.DeflateRaw",
-  "zlib Gunzip": "ceiling NotImplementedError isolate-host.zlib.Gunzip",
-  "zlib Gzip": "ceiling NotImplementedError isolate-host.zlib.Gzip",
-  "zlib Inflate": "ceiling NotImplementedError isolate-host.zlib.Inflate",
-  "zlib InflateRaw": "ceiling NotImplementedError isolate-host.zlib.InflateRaw",
-  "zlib Unzip": "ceiling NotImplementedError isolate-host.zlib.Unzip",
+  "zlib Deflate": "core",
+  "zlib DeflateRaw": "core",
+  "zlib Gunzip": "core",
+  "zlib Gzip": "core",
+  "zlib Inflate": "core",
+  "zlib InflateRaw": "core",
+  "zlib Unzip": "core",
   "zlib ZstdCompress": "ceiling NotImplementedError isolate-host.zlib.ZstdCompress",
   "zlib ZstdDecompress": "ceiling NotImplementedError isolate-host.zlib.ZstdDecompress",
-  "zlib.createGzip()": "ceiling NotImplementedError isolate-host.zlib.createGzip"
+  "zlib.createGzip()": "core"
 }

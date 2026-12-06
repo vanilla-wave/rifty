@@ -16,20 +16,30 @@ The test keeps running in its blocking lane and every attempt counts. A red is n
 
 ## Incident rules
 
-- **Fix first.** Count in 7 days ≥ 2 (the issue says **fix first**) → the next PR touching that test's area is its fix; other work on that area waits.
+- **Fix first.** Count in 7 days ≥ 2 (the issue says **fix first**; never a `nightly` issue) → the next PR touching that test's area is its fix; other work on that area waits.
 - **Fix = remove the input**: product fix, OS-boundary seam, recorded registry, event wait (I5). Its PR carries `Fixes #<issue>` and the failing test reproduced first (AGENTS.md §Fidelity).
 - **Revert.** The issue names the PRs that changed the test file on `main` in the 72 h before first seen. When one of them brought the flaking test and no fix is on `main` 24 h after the issue opened → revert that PR (a revert PR, normal review and gate); its work returns together with the fix. Target time to repair: 2 h.
 - **Unclassified** (`log gone`, `no failing test id`, ancestry undecidable) → the manager names the cause (crash, OOM, lost runner) and routes it to its area; once a test is known, the rules above apply.
-- **Closed issue.** A red on a push to `main` created after the close reopens it (fix incomplete); any other red is recorded with a comment (a PR run may test a stale merge ref, or be PR-caused). Cost: a recurrence seen only on PR or queue runs lives in the closed issue's comments until the first red push to `main` — and a push the queue proved runs no test lane (ADR-0588), so the ejected PR's report (step 3) is what reopens it.
+- **Closed issue.** A red on a push to `main` (or a scheduled nightly) created after the close reopens it (fix incomplete); any other red is recorded with a comment (a PR run may test a stale merge ref, or be PR-caused). Cost: a recurrence seen only on PR or queue runs lives in the closed issue's comments until the first red push to `main` — and a push the queue proved runs no test lane (ADR-0588), so the ejected PR's report (step 3) is what reopens it.
 
 ## How flake-sentry decides
 
-`.github/workflows/flake-sentry.yml` runs `pnpm ci:sentry` after every CI run that is not green and re-files the whole 7-day window, so a missed or failed sentry run is healed by the next. Rules are the throughput report's (`tools/ci/src/invariants.mjs` `classifyReds`), per failing test id:
+`.github/workflows/flake-sentry.yml` runs `pnpm ci:sentry` after every CI run and scheduled nightly run that is not green and re-files the whole 7-day window of both, so a missed or failed sentry run is healed by the next. Rules are the throughput report's (`tools/ci/src/invariants.mjs` `classifyReds`), per failing test id:
 
 - red within 7 days on a tree without this run's diff (another run of the same PR never counts: its branch, or its queue candidates `gh-readonly-queue/main/pr-<N>-…`) → issue `flake: <test id>`, one per id across shards and projects;
 - log gone, no failing id, ancestry undecidable → issue `unclassified red: <reason> (<lane>)`;
 - red only on trees carrying this diff → not filed, listed in the run summary;
 - a fork's run → never filed, never evidence;
-- `pull_request`, `merge_group` (the merge queue's candidate) and `push` runs are read (gating): the throughput report's `GATING_EVENTS`.
+- `pull_request`, `merge_group` (the merge queue's candidate) and `push` runs are read (gating): the throughput report's `GATING_EVENTS`; scheduled `nightly` runs: next section.
+
+## Nightly reds
+
+`nightly.yml` (schedule) runs report-only lanes on `main`'s tree: a red there is registry drift or a regression on `main`, never a PR's. flake-sentry files every red job of a scheduled nightly run, no ancestry step:
+
+- each failing test id → issue `nightly red: <test id>` (signature `nightly:<test id>`); red on later nights → the same issue bumped (count, comment), never a second;
+- a failing test the lane reporter's registry-outage block names as running during an upstream failure (transport, 5xx, 429: its `during:` lines) → not filed per test but as the job's one issue `nightly red: job <job>: registry outage` (signature `nightly:job:<job>:registry-outage`, the first outage line as its assertion); the job's other failing ids are filed as themselves; an outage that reds no test (the client's retry saved it) files nothing;
+- a red job with no failing id (lane-start error, lost runner, a timeout, a non-Playwright job like `isolate-host-edges`) → issue `nightly red: job <job> (no failing test id)`, shard suffix dropped.
+
+Owner: whoever fixes the product, or updates the lock / compat matrix when the drift is real. No re-run, no hold (never **fix first**), no revert rule: the nightly gates nothing. **Closes by hand**, never on its own (the sentry has no close-on-green): with the fix's `Fixes #<issue>`, or when the drift is real, closed with a pointer to the compat ⚠️ row or backlog item the lane was updated to. A red of a scheduled nightly created after the close reopens it, as a push to `main` does: a close holds only once the night is green. A nightly run started by hand (`workflow_dispatch`) is not filed; one cancelled by hand files its jobs cancelled on a runner (no gate tells that from a timeout).
 
 Issues are public: test id, one assertion line, branch, run links; a field naming an internal host is withheld (ADR-0583). A sentry failure (API limit, lost logs) reds only the flake-sentry run, never a PR.

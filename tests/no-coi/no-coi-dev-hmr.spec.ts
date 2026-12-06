@@ -1,5 +1,5 @@
 import type { RuntimeEvent, ToolchainSandbox } from '../../packages/rifty/src/index.ts';
-import { registryLock } from '../registry-locks/locks.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
 import { type Page, type Request, expect, test } from './fixtures/test.ts';
 
 const workspacePath = process.cwd().replaceAll('\\', '/');
@@ -25,7 +25,7 @@ const realProjectFiles: Readonly<Record<string, string>> = {
     type: 'module',
     devDependencies: { vite: '7.3.6' },
   }),
-  [`${projectRoot}/package-lock.json`]: registryLock('vite-7.3.6-dev'),
+  ...registryLockFile(`${projectRoot}/package-lock.json`, 'vite-7.3.6-dev'),
   [`${projectRoot}/index.html`]:
     '<!doctype html><html><body><main id="app"></main><script type="module" src="/src/main.js"></script></body></html>',
   [`${projectRoot}/src/main.js`]: `import { marker } from './hmr-value.js';

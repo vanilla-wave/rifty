@@ -21,13 +21,24 @@ const scenarios = [
   },
   { name: 'pdf-parse', version: '2.4.5', api: 'getText', script: 'pdf-parse-text.cjs' },
 ];
-const manifest = (name: string, version: string) =>
-  JSON.stringify({
-    name: 'pdf-text',
-    version: '1.0.0',
-    private: true,
-    dependencies: { [name]: version },
-  });
+
+// Lock mode (ADR-0586): native `npm ci` and rifty's bare `npm install` replay one committed
+// lock. Live (nightly): both resolve the named spec fresh, as the user gets it.
+function npmProject(name: string, version: string) {
+  const spec = `${name}@${version}`;
+  const lock = registryLock(`nocoi-${name}`);
+  const manifest = (dependencies?: Record<string, string>) =>
+    JSON.stringify({ name: 'pdf-text', version: '1.0.0', private: true, dependencies });
+  return lock === undefined
+    ? {
+        manifest: manifest(),
+        lock,
+        native: ['install', spec, '--prefer-online'],
+        rifty: `npm install ${spec}`,
+      }
+    : { manifest: manifest({ [name]: version }), lock, native: ['ci'], rifty: 'npm install' };
+}
+type NpmProject = ReturnType<typeof npmProject>;
 
 // Declared residuals: no `process.getBuiltinModule` (backlog:
 // runtime-js/process-module-loader-surface), so pdfjs warns and never loads
@@ -36,22 +47,15 @@ const manifest = (name: string, version: string) =>
 const NO_GET_BUILTIN_MODULE =
   'Warning: Cannot access the `require` function: "TypeError: process.getBuiltinModule is not a function".\n';
 
-// Native and rifty install one committed lock (ADR-0586) through the lane's registry route.
-async function nativeRun(
-  registry: string,
-  files: { manifest: string; lock: string },
-  name: string,
-  script: string,
-) {
+// Native and rifty install through the lane's registry route.
+async function nativeRun(registry: string, project: NpmProject, name: string, script: string) {
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-pdf-text-'));
   try {
-    await writeFile(join(cwd, 'package.json'), files.manifest);
-    await writeFile(join(cwd, 'package-lock.json'), files.lock);
+    await writeFile(join(cwd, 'package.json'), project.manifest);
+    if (project.lock !== undefined) await writeFile(join(cwd, 'package-lock.json'), project.lock);
     const cache = join(cwd, '.npm-cache');
-    await exec('npm', ['ci', '--no-audit', '--no-fund', '--registry', registry, '--cache', cache], {
-      cwd,
-      timeout: 180_000,
-    });
+    const flags = ['--no-audit', '--no-fund', '--registry', registry, '--cache', cache];
+    await exec('npm', [...project.native, ...flags], { cwd, timeout: 180_000 });
     for (const file of [...pdfs, script]) await copyFile(join(fixtures, file), join(cwd, file));
     const { stdout, stderr } = await exec(process.execPath, [script], { cwd, timeout: 60_000 });
     const installed = JSON.parse(
@@ -67,10 +71,7 @@ for (const scenario of scenarios) {
   const spec = `${scenario.name}@${scenario.version}`;
   test(`${spec} ${scenario.api} extracts PDF text like native Node`, async ({ page, baseURL }) => {
     test.setTimeout(300_000);
-    const project = {
-      manifest: manifest(scenario.name, scenario.version),
-      lock: registryLock(`nocoi-${scenario.name}`),
-    };
+    const project = npmProject(scenario.name, scenario.version);
     const native = await nativeRun(
       `${baseURL}/npm-registry/`,
       project,
@@ -102,13 +103,14 @@ for (const scenario of scenarios) {
         try {
           const project = sandbox.project({ root: '/pdf-text' });
           await project.fs.writeFile('package.json', npmProject.manifest);
-          await project.fs.writeFile('package-lock.json', npmProject.lock);
+          if (npmProject.lock !== undefined)
+            await project.fs.writeFile('package-lock.json', npmProject.lock);
           for (const [file, base64] of Object.entries(files))
             await project.fs.writeFile(
               file,
               Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)),
             );
-          const install = await project.run('npm install').completion;
+          const install = await project.run(npmProject.rifty).completion;
           const installed = JSON.parse(
             await project.fs.readFile(`node_modules/${name}/package.json`, 'utf8'),
           ).version;
