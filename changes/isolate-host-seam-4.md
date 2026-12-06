@@ -1,0 +1,1 @@
+- `check:test-oracles` pins: seven RSS/lag/peak/time pins of `packages/isolate-host/tests/limits.test.ts` left with their readings (margined or replaced by exact assertions); compat matrix `isolate-host`: S and Q stated as approximate, watched.

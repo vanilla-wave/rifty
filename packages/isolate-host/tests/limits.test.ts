@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
-import { childPids, rssKb, waitFor } from './support.ts';
 
 /** Max main-thread lag of this process while `work` runs. */
 async function withLag<T>(work: () => Promise<T>): Promise<{ value: T; maxLagMs: number }> {
@@ -45,6 +44,8 @@ describe('runCode limits (I4)', () => {
     expect(value).toEqual({ stdout: 'spin\n', stderr: '', exitCode: null, termination: 'timeout' });
     expect(Date.now() - started).toBeGreaterThanOrEqual(1500 - 5);
     expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000);
+    // A consumer blocked by the run is blocked for its length (≥ 1000 ms here).
+    // physical: observed 16 ms, margin 15× (linux-x64, 20 cores under 40 busy shells, 2026-12-06)
     expect(maxLagMs).toBeLessThan(250);
   });
 
@@ -62,6 +63,7 @@ describe('runCode limits (I4)', () => {
     // libuv fires timers on its cached loop time, up to ~1 ms early by the wall clock.
     expect(Date.now() - started).toBeGreaterThanOrEqual(1000 - 5);
     expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000);
+    // physical: observed 16 ms, margin 15× (linux-x64, 20 cores under 40 busy shells, 2026-12-06)
     expect(maxLagMs).toBeLessThan(250);
   });
 
@@ -104,33 +106,17 @@ describe('runCode limits (I4)', () => {
     });
   });
 
-  it('a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit', async () => {
-    const started = Date.now();
-    const running = runCode("console.log('big'); new Array(2 ** 28).fill(0)", {
+  it('a catastrophic allocation ends with termination memory', async () => {
+    // isolated-vm lets this guest grow far past memoryLimit (probe: ~1.26 GB before its fatal-OOM
+    // callback); the RSS watchdog (ceiling 448 MiB here) stops it first, one sample late: how far
+    // past the ceiling (S) is a measured edge, watched by `scripts/measure-edges.mjs`, not pinned.
+    // A watchdog that never kills reds the real rows of pool-faults.test.ts (guest memory outside
+    // the isolate heap); here isolated-vm's own OOM would end it `memory` too.
+    const value = await runCode("console.log('big'); new Array(2 ** 28).fill(0)", {
       memoryLimitMb: 64,
       timeoutMs: 60_000,
     });
-    running.catch(() => {}); // asserted below
-    // isolated-vm lets this guest grow far past memoryLimit (probe: ~1.26 GB before
-    // its fatal-OOM callback); the RSS watchdog (ceiling 448 MiB here) must stop it
-    // first. A sampled watchdog overshoots by one backing-store doubling (measured
-    // 661–808 MiB on macOS arm64), so the bound is 2 × the ceiling.
-    // Every worker of this consumer: a warm one may retire as this call starts on a new one.
-    await waitFor(() => (childPids().length > 0 ? true : undefined), 2000);
-    let peakMb = 0;
-    const sample = (): void => {
-      for (const pid of childPids()) {
-        const kb = rssKb(pid);
-        if (kb !== null) peakMb = Math.max(peakMb, kb / 1024);
-      }
-    };
-    sample();
-    const sampler = setInterval(sample, 20);
-    const value = await running.finally(() => clearInterval(sampler));
     expect(value).toEqual({ stdout: 'big\n', stderr: '', exitCode: null, termination: 'memory' });
-    expect(Date.now() - started).toBeLessThan(61_000);
-    expect(peakMb).toBeGreaterThan(0);
-    expect(peakMb).toBeLessThan((256 + 3 * 64) * 2);
   }, 90_000);
 
   it('output past maxOutputBytes is truncated and the run continues to its own exit', async () => {
@@ -145,42 +131,43 @@ describe('runCode limits (I4)', () => {
     expect(value.stderr).toBe('');
   });
 
-  it('a 256 MiB flood past the cap is discarded, not buffered, by the host', async () => {
-    const before = process.memoryUsage().rss;
+  // The consumer refuses an output frame past the cap or with no new bytes (protocol.test.ts,
+  // 'output past the cap in two frames', 'output with no new bytes'): it holds at most the cap.
+  it('a 512 MiB flood past the cap is discarded, not buffered, by its worker', async () => {
     const value = await runCode(
-      "const s = 'z'.repeat(1 << 20); for (let i = 0; i < 256; i++) process.stdout.write(s); console.error('end')",
-      // memoryLimitMb 32 → worker RSS ceiling 352 MiB: a worker buffering the flood
-      // (≥ 256 MiB over its baseline) would be lost (ADR-0563 §5), not exit 0.
-      { maxOutputBytes: 1 << 20, timeoutMs: 60_000, memoryLimitMb: 32 },
+      "const s = 'z'.repeat(1 << 20); for (let i = 0; i < 512; i++) process.stdout.write(s); console.error('end')",
+      // memoryLimitMb 96 → worker RSS ceiling 544 MiB, ≥ 2 × the worker's peak through this run
+      // (238 MiB, VmHWM, linux-x64, 2026-12-06): a worker keeping the flood (≥ 750 MiB) is lost
+      // (ADR-0563 §5), and the call, rerun alone, ends `memory`, not exit 0.
+      { maxOutputBytes: 1 << 20, timeoutMs: 60_000, memoryLimitMb: 96 },
     );
-    const grownMb = (process.memoryUsage().rss - before) / (1 << 20);
-    expect(value.exitCode).toBe(0);
-    expect(value.truncated).toBe(true);
-    expect(value.stdout.length).toBe(1 << 20);
-    expect(value.stderr).toBe('');
-    expect(grownMb).toBeLessThan(64);
+    expect(value).toEqual({
+      stdout: 'z'.repeat(1 << 20),
+      stderr: '',
+      exitCode: 0,
+      truncated: true,
+    });
   }, 90_000);
 
-  it("empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap)", async () => {
-    const before = process.memoryUsage().rss;
+  it("empty writes count against nothing (1e6 × write('') at a 1 KiB cap)", async () => {
     const value = await runCode(
       "for (let i = 0; i < 1e6; i++) process.stdout.write(''); process.stdout.write('end')",
       { maxOutputBytes: 1024, timeoutMs: 120_000 },
     );
     expect(value).toEqual({ stdout: 'end', stderr: '', exitCode: 0 });
-    expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64);
   }, 150_000);
 
-  it('1e6 one-byte writes past a 512 KiB cap stay bounded in the consumer', async () => {
-    const before = process.memoryUsage().rss;
+  it('1e6 one-byte writes past a 512 KiB cap: the cap reaches the consumer, the rest is dropped', async () => {
     const value = await runCode(
       "for (let i = 0; i < 1e6; i++) process.stdout.write(i % 2 ? 'a' : 'b'); console.error('e')",
       { maxOutputBytes: 1 << 19, timeoutMs: 120_000 },
     );
-    expect(value.exitCode).toBe(0);
-    expect(value.truncated).toBe(true);
-    expect(value.stdout.length).toBe(1 << 19);
-    expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64);
+    expect(value).toEqual({
+      stdout: 'ba'.repeat(1 << 18),
+      stderr: '',
+      exitCode: 0,
+      truncated: true,
+    });
   }, 150_000);
 
   it('a flip to truncated with no new bytes still reaches the consumer', async () => {

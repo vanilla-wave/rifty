@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  # README §API's measured edges (memoryLimitMb floor, a request line's cost Q) are approximate:
+  # README §API's measured edges (memoryLimitMb floor, a request line's cost Q, overshoot S) are approximate:
   # measured here, never pinned in a blocking test (the user, 2026-12-06). The table goes to the run
   # summary; the job is red when one moved past its tolerance — then the README changes.
   isolate-host-edges:

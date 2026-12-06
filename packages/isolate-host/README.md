@@ -136,9 +136,10 @@ spawn); a call whose `timeoutMs` is below ~115 ms placed then can time out witho
   a line of many short strings (8.9 ×: the most reached, 30 MiB of two-character CJK strings;
   not proven to be the most there is). The first two are watched daily with the floor above
   (`scripts/measure-edges.mjs`, red when one moved more than 0.5 ×).
-- S: what a guest allocates within one 25 ms sample. Measured here (linux-x64): up to
-  216 MiB over a 448 MiB ceiling (wasm growing 10 MiB per ms); `limits.test.ts` bounds
-  the peak at 2 × the ceiling.
+- S: what a guest allocates within one 25 ms sample. Approximate, measured (linux-x64, peak RSS,
+  2026-12-06): about 500 MiB past a 448 MiB ceiling for `new Array(2 ** 28).fill(0)` (the most
+  of 10 runs; earlier, by sampled `ps`: 216 MiB for wasm growing 10 MiB per ms). Watched daily
+  with the floor and Q (`scripts/measure-edges.mjs`), not pinned.
 
 Example: a call at 1024 and a call at 64 run together (A = 1088); the 1024 one ends
 and the 64 one goes on alone — that worker may still reach 256 + 3 × 1088 = 3520 MiB

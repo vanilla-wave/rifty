@@ -9,7 +9,9 @@
  * - floor: the least `memoryLimitMb` at which every one of RUNS runs of `runCode('console.log(1)')`,
  *   and of a sandbox `exec` of that file, ends `1\n` exit 0 (it moves with `guest.js`'s size);
  * - Q: a request line's peak cost to its worker while it is parsed, × its bytes, for an ASCII line
- *   and for one with a character above U+00FF (README §API, Q).
+ *   and for one with a character above U+00FF (README §API, Q);
+ * - S: how far a guest allocating as fast as it can gets past its worker's RSS ceiling before the
+ *   watchdog's sample stops it (README §API, S): the most over RUNS runs.
  *
  * Prints a markdown table (the `nightly` workflow puts it in its run summary) and exits 1 when a value
  * is further than its tolerance from what the README states: then the README changes, with this
@@ -20,9 +22,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** What README §API states; change both together. */
-const STATED = { runCode: 10, exec: 12, qAscii: 4.0, qWide: 6.0 };
-/** How far a measurement may sit from it before it is drift (Q: half a copy of the line). */
-const TOLERANCE = { floor: 1, q: 0.5 };
+const STATED = { runCode: 10, exec: 12, qAscii: 4.0, qWide: 6.0, s: 500 };
+/** How far a measurement may sit from it before it is drift (Q: half a copy of the line; S: 100 MiB). */
+const TOLERANCE = { floor: 1, q: 0.5, s: 100 };
 const RUNS = 20;
 const MiB = 2 ** 20;
 
@@ -115,6 +117,35 @@ async function cost(pad) {
     worker.kill('SIGKILL');
   }
 }
+/**
+ * S: `new Array(2 ** 28).fill(0)` at memoryLimitMb 64 (worker ceiling 448 MiB): the peak RSS (VmHWM)
+ * any worker of this process reached during the call, over that ceiling, MiB. Each child's VmHWM is
+ * reset when first seen and read every turn until the call settles (a dying worker's last turn of
+ * growth may be missed: it reads low, never high).
+ */
+async function overshoot() {
+  await runCode('1');
+  const peaks = new Map();
+  let settled = false;
+  const call = runCode('new Array(2 ** 28).fill(0)', { memoryLimitMb: 64, timeoutMs: 60_000 });
+  call.finally(() => {
+    settled = true;
+  });
+  while (!settled) {
+    const kids = readFileSync(`/proc/self/task/${process.pid}/children`, 'utf8').split(' ');
+    for (const pid of kids.filter(Boolean)) {
+      try {
+        if (!peaks.has(pid)) writeFileSync(`/proc/${pid}/clear_refs`, '5');
+        peaks.set(pid, Math.max(peaks.get(pid) ?? 0, Number(field(pid, 'status', 'VmHWM')) / 1024));
+      } catch {} // gone between the list and the read
+    }
+    await new Promise((r) => setImmediate(r));
+  }
+  const r = await call;
+  if (r.termination !== 'memory')
+    throw new Error(`measure-edges: S run ended ${JSON.stringify(r)}`);
+  return Math.max(...peaks.values()) - (256 + 3 * 64);
+}
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
 const runCodeFloor = await floor(async (mb) =>
@@ -130,6 +161,8 @@ for (let i = 0; i < 3; i++) {
   ascii.push(await cost('x'.repeat(48 * MiB)));
   wide.push(await cost(`${'x'.repeat(48 * MiB)}中`));
 }
+const over = [];
+for (let i = 0; i < 10; i++) over.push(await overshoot());
 
 const rows = [
   [
@@ -159,6 +192,13 @@ const rows = [
     median(wide),
     TOLERANCE.q,
     wide.map((x) => x.toFixed(1)).join(', '),
+  ],
+  [
+    'S, past a 448 MiB ceiling, MiB (most of 10)',
+    STATED.s,
+    Math.max(...over),
+    TOLERANCE.s,
+    over.map((x) => x.toFixed(0)).join(', '),
   ],
 ];
 let drift = false;
