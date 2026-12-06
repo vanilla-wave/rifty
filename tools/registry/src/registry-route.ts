@@ -1,0 +1,139 @@
+/**
+ * `/npm-registry/*` for dev/preview servers and Node lanes (ADR-0586).
+ * live: pass-through to upstream.
+ * lock: a tarball a committed lock names comes from the verified lane-start
+ *       cache; a packument or tarball of an allowlisted package passes live;
+ *       anything else is a loud 410 logged for the lane reporter.
+ */
+import { appendFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { type LockTarball, readCached } from './lock-tarballs.ts';
+import type { RegistryMode } from './registry-mode.ts';
+
+export interface RouteOptions {
+  readonly mode: RegistryMode;
+  /** Registry origin from config (D-004). */
+  readonly upstream: string;
+  /** lock: tarballs of the committed gate locks, prefetched into `cacheDir`. */
+  readonly tarballs?: ReadonlyMap<string, LockTarball>;
+  readonly cacheDir?: string;
+  /** lock: package names whose metadata and tarballs pass live. */
+  readonly allowlist?: ReadonlySet<string>;
+  /** lock: one JSON line per refusal or upstream failure; the lane reporter reads it. */
+  readonly refusalLog?: string;
+}
+
+export type RouteEvent = {
+  readonly kind: 'metadata' | 'tarball' | 'method' | 'upstream';
+  readonly key: string;
+  readonly message: string;
+};
+
+export type RegistryRoute = (req: IncomingMessage, res: ServerResponse) => void;
+
+/** Package name a request path is about: `/@s%2fp`, `/@s/p/-/p-1.tgz` → `@s/p`. */
+export function packageOf(path: string): string | undefined {
+  const parts = path.split('/').filter((p) => p !== '');
+  if (parts.length === 0 || parts[0] === '-') return undefined;
+  return parts[0]!.startsWith('@') ? `${parts[0]}/${parts[1] ?? ''}` : parts[0];
+}
+
+const isTarball = (path: string) => path.includes('/-/') && path.endsWith('.tgz');
+const HOP_BY_HOP = new Set(['host', 'connection', 'keep-alive', 'transfer-encoding', 'upgrade']);
+
+export function createRegistryRoute(options: RouteOptions): RegistryRoute {
+  const upstream = new URL(options.upstream);
+  const log = (event: RouteEvent) => {
+    console.error(`[rifty-registry] ${event.message}`);
+    if (options.refusalLog !== undefined) {
+      appendFileSync(options.refusalLog, `${JSON.stringify(event)}\n`);
+    }
+  };
+  const refuse = (res: ServerResponse, event: RouteEvent) => {
+    log(event);
+    res.statusCode = 410;
+    res.setHeader('content-type', 'text/plain; charset=utf-8');
+    res.setHeader('x-rifty-registry', `refused-${event.kind}`);
+    res.end(`${event.message}\n`);
+  };
+
+  /** Same bytes, status and headers as upstream (what Vite's proxy did, changeOrigin). */
+  const forward = (req: IncomingMessage, res: ServerResponse, url: string, key: string) => {
+    const target = new URL(url.replace(/^\//, ''), upstream);
+    const headers: Record<string, string | string[]> = { host: target.host };
+    for (const [name, value] of Object.entries(req.headers)) {
+      if (value !== undefined && !HOP_BY_HOP.has(name)) headers[name] = value;
+    }
+    const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
+    const outgoing = send(target, { method: req.method, headers }, (answer) => {
+      const status = answer.statusCode ?? 502;
+      if (options.mode === 'lock' && status >= 400) {
+        log({ kind: 'upstream', key, message: `registry upstream answered ${status} for ${key}` });
+      }
+      res.writeHead(status, answer.headers);
+      answer.pipe(res);
+    });
+    outgoing.on('error', (error) => {
+      log({
+        kind: 'upstream',
+        key,
+        message: `registry upstream failed for ${key}: ${error.message}`,
+      });
+      if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(`registry upstream failed for ${key}: ${error.message}\n`);
+    });
+    req.pipe(outgoing);
+  };
+
+  const serveLock = (req: IncomingMessage, res: ServerResponse, path: string, key: string) => {
+    const name = packageOf(path);
+    if (isTarball(path)) {
+      const tarball = options.tarballs?.get(path);
+      if (tarball !== undefined) {
+        const bytes = readCached(options.cacheDir ?? '', tarball);
+        if (bytes === undefined) {
+          return refuse(res, {
+            kind: 'tarball',
+            key,
+            message: `registry lock lane: ${key} is not in the verified lane-start cache (restart the lane)`,
+          });
+        }
+        res.statusCode = 200;
+        res.setHeader('content-type', 'application/octet-stream');
+        res.setHeader('content-length', String(bytes.byteLength));
+        return res.end(req.method === 'HEAD' ? undefined : bytes);
+      }
+      if (name !== undefined && options.allowlist?.has(name))
+        return forward(req, res, req.url!, key);
+      return refuse(res, {
+        kind: 'tarball',
+        key,
+        message: `registry lock lane: tarball ${key} is in no committed gate lock. Install from a lock (ADR-0586)`,
+      });
+    }
+    if (name !== undefined && options.allowlist?.has(name)) return forward(req, res, req.url!, key);
+    refuse(res, {
+      kind: 'metadata',
+      key,
+      message: `registry lock lane: metadata request ${key} — a gate lane installs from a committed lock; ${name ?? 'this endpoint'} is not on tools/registry/metadata-allowlist.json (ADR-0586)`,
+    });
+  };
+
+  return (req, res) => {
+    const method = req.method ?? 'GET';
+    const url = req.url ?? '/';
+    const path = decodeURIComponent(new URL(url, 'http://route.invalid').pathname);
+    const key = `${method} ${path}`;
+    if (options.mode === 'live') return forward(req, res, url, key);
+    if (method !== 'GET' && method !== 'HEAD') {
+      return refuse(res, {
+        kind: 'method',
+        key,
+        message: `registry lock lane: ${key} is not a read; no gate lane depends on the registry write/audit API`,
+      });
+    }
+    serveLock(req, res, path, key);
+  };
+}

@@ -3,6 +3,7 @@ import { join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Plugin, createLogger, defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
+import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
 
@@ -108,28 +109,27 @@ const aiProxyTarget = process.env.RIFTY_AI_PROXY_TARGET;
 
 export default defineConfig({
   customLogger: quietLogger,
-  plugins: [solid(), rifySwPlugin(), e2eFixturesPlugin(), snapshotFaultPlugin()],
+  plugins: [
+    solid(),
+    rifySwPlugin(),
+    e2eFixturesPlugin(),
+    snapshotFaultPlugin(),
+    // `/npm-registry` (D-004, ADR-0586): dev + preview; mode from RIFTY_REGISTRY.
+    riftyRegistry(),
+  ],
   server: {
     port,
     strictPort: true,
     headers: crossOriginIsolationHeaders,
-    // Dev proxy for npm registry (D-004) — keeps M9 wiring testable from day 1.
-    proxy: {
-      ...(aiProxyTarget
-        ? {
-            '/ai-proxy': {
-              target: aiProxyTarget,
-              changeOrigin: true,
-              rewrite: (path: string) => path.replace(/^\/ai-proxy/, ''),
-            },
-          }
-        : {}),
-      '/npm-registry': {
-        target: 'https://registry.npmjs.org',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/npm-registry/, ''),
-      },
-    },
+    proxy: aiProxyTarget
+      ? {
+          '/ai-proxy': {
+            target: aiProxyTarget,
+            changeOrigin: true,
+            rewrite: (path: string) => path.replace(/^\/ai-proxy/, ''),
+          },
+        }
+      : {},
   },
   preview: {
     port,

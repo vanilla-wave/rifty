@@ -293,6 +293,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0477 | Pinned browser floor proof runners |
 | 0481 | Allow explicitly guarded Float16Array at the ES2022 floor |
 | 0585 | Test-oracle ratchet: machine-dependent verdicts pinned, only shrink |
+| 0586 | Gate lanes install from committed lockfiles; no stored registry answers |
 
 ### protocol
 
