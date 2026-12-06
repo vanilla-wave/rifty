@@ -32,4 +32,5 @@ Source: CI analysis 2026-12-05 (browser red classification, cluster C4).
 
 Unknown: where the build stops — rolldown WASI threads, the `@napi-rs/wasm-runtime` worker
 pool, the owner worker, or the command's exit? A RED needs the hang reproduced at
-will (an adverse order forced at the owner's boundary), not by looping.
+will (an adverse order forced at the owner's boundary), not by looping
+(`docs/process/traps.md` timer-judges-unread-io: reproduce by order, never by load).

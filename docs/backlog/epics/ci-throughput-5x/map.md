@@ -8,9 +8,11 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
 - Today: 12.6 runner-h/merged PR; full run 170 runner-min p50 (78% browser), wall
   p50 50 min; 5× ≈ 1200 runner-h/day vs ≈ 336 usable at 20 slots (U ≤ 0.7).
 - Hours are mostly granularity (what runs when): 63–81%; flakes directly ~19%.
-- After units 2–5 (est.): ~9.5 h/PR, wall p50 ≤ 25 min.
-- Endpoint without a merge train or native queue (this route): nearest analysed
-  variant ~7.3–8 h/PR (est.) — at S = 40 that is U ≈ 0.73–0.79, at the knee; at
+- After the analysis's phase 1 — units 1, 2, 4, 9, 10, 12 (est.): ~9.5 h/PR at
+  today's pace (10.4 at 5×), wall p50 ≤ 25 min.
+- Endpoint of this route (no train, no native queue): the plan's "candidate + full
+  main per code merge" variant, 6.76 h/PR, U40 0.67 — uncorrected, so a floor; its
+  corrected neighbour (native MQ) is ~7.3–8 → U40 ≈ 0.72–0.79, at the knee. At
   S = 20 no variant closes. I1 is open until S rises (Open questions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
 
@@ -20,7 +22,9 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   pre-push hook; test lanes on demand, not DoD; its auto isolated rerun goes.
 - M2. No own merge train (GitHub App) while the repo is user-owned: it pays only at
   ≥ 38 slots, and a later org move brings a native queue, making it throwaway.
-- M3. Review rounds run on a draft PR; ready is set once, after a clean review.
+  Pending the user's answer on Pro + own train (Open questions) — a yes overturns it.
+- M3. Review rounds run on a draft PR; ready is set once, after a clean review —
+  the mechanics of the user-approved candidate gate (goal Decisions).
 - M4. The oracle ratchet blocks new violations from day one; existing ones pinned.
 
 ## Items
@@ -28,28 +32,29 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
 In flight (one PR each):
 
 1. `t3/local-gate-static` — static `pr:check` default + `.githooks/pre-push`, local
-   vitest worker cap, no auto rerun, DoD (M1). Its worker cap answers the
-   remaining scope of `process-meta/pr-check-vitest-resource-starvation`. → I1, I5
+   vitest worker cap, no auto rerun, DoD (M1). Its worker cap answers the cap part
+   of `process-meta/pr-check-vitest-resource-starvation` (its telemetry stays). → I1, I5
 2. `t3/ci-stages` — red static stops heavy lanes with `CI gate` red; Chromium-only
    CI install, loud on failure; e2e report always + retry count (counting week);
    Netlify off draft/docs-only. → I1, I5
 3. `t3/test-oracles-ratchet` — `tools/checks/test-oracles.mjs`: sleep-as-sync,
    clock/RSS/heap asserted without ≥ 2× margin, race lists without Node invariant,
    in-test retry (M4). Its pin list = conversion scope of 6, 14, 18. → I5
-4. `t3/harness-races` — shadow-recipe `cache:put` order
+4. `t3/harness-races` (#530) — shadow-recipe `cache:put` order
    (`npm-client/installer-shadow-cache-put-order-flake`), git stdin `EPIPE`; RED
    first. → I2
 5. `t3/registry-replay` — recorded real registry bytes in the gate, loud miss,
    freshness gate, ADR. → I2
-6. `t3/isolate-host-physics-seam` — AGENTS.md §Fidelity rule + OS-boundary seam;
-   first files: pool-admission, sandbox-faults, limits, pool-template-faults,
+6. `t3/isolate-host-physics-seam` — AGENTS.md §Fidelity rule + OS-boundary seam,
+   ≥ 1 real row per property at ≥ 2× margin kept in the blocking gate; first files: pool-admission, sandbox-faults, limits, pool-template-faults,
    pool-faults. → I2, I5
 7. `t3/ci-throughput-epic` — this goal/map. —
 
 Next, in order (each its own item when started):
 
-8. **Acceptance carrier**: `tools/ci/` throughput report — I1–I5 from the Actions
-   API with the goal's method (redclass rules ported); RED on today's main. → all
+8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
+   flight; measures 1–6 after the fact): `tools/ci/` throughput report — I1–I5 from
+   the Actions API with the goal's method; RED on today's main. → all
 9. `ci.yml` shards: browser-unit 4–5 and no-coi 2 (LPT by recorded durations), e2e
    light 8 → 4–5, packed consumer apart, prod + hosted one job, node-isolate its own
    job; executed test-ids = `--list` checked by `CI gate`; Vite re-optimize reload
@@ -89,10 +94,14 @@ image is a lane input; drift = a non-PR class).
 
 ## Open questions
 
-- GitHub Pro (spend, ~40 slots per GitHub docs; not verified for a personal public
-  repo): at S = 20, I1 needs ≤ 3.54 h/PR and no analysed variant reaches it; I1 cannot
-  close without a higher S — owner: user — the user's decision; a saturation probe
-  (64 × `sleep 300`) then measures S.
+- Does «остальное делаем» cover summary §План 3 «≥ 40 slots mandatory» — GitHub Pro
+  (spend, ~40 slots per GitHub docs; not verified for a personal public repo) and
+  with it an own train (overturns M2)? At S = 20, I1 needs ≤ 3.54 h/PR and no
+  analysed variant reaches it; I1 cannot close without a higher S — owner: user —
+  the user's answer; a saturation probe (64 × `sleep 300`) then measures S.
+- Does closing need an observed window at 5× pace (queue wait, pace-dependent
+  h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (next
+  question) — owner: user — the user's answer.
 - Agent-session RAM at 5× (30–48 GB est. vs 27 GB; the local box is a separate 5×
   bottleneck): in this goal or separate? — owner: user — the user's decision.
 - M2 at S = 40: without a train the endpoint sits at the knee (est.) — owner: agent

@@ -58,28 +58,40 @@ green; the user reads it, nothing else.
 
 - I1. Runner-hours per merged PR × 95 ≤ 0.7 × 24 × S, where S is the account's
   concurrent-job cap measured by a saturation probe (S = 20 → ≤ 3.54 h/PR; S = 40 →
-  ≤ 7.07 h/PR).
-- I2. Non-PR reds ≤ 3% of completed heavy runs. Non-PR red: a red job whose failing
-  test signature reds on a tree without this PR's diff within the window, or on the
-  same SHA turns green with no commit (classifier rules of the analysis, ported by
-  the map's acceptance carrier).
+  ≤ 7.07 h/PR). An extrapolation: h/PR is measured at the window's pace (it grows
+  with pace — analysis phase 1: 9.24 at 1× → 10.41 at 5×) and U is modelled, so the
+  scenario's "wait on a CI queue" is not observed by it — map Open questions, owner user.
+- I2. Runs with ≥ 1 non-PR red job ≤ 3% of completed runs with test lanes, heavy
+  and node-only runs counted apart. Non-PR red: a red job whose failing test
+  signature reds on a tree without this PR's diff within the window, or on the same
+  SHA turns green with no commit. The definition is complete here; the carrier
+  implements it.
 - I3. Green full gate run (the candidate's run) wall time p50 ≤ 25 min, created → `CI
   gate` completed.
 - I4. Zero commits on `main` whose PR head lacked a green `CI gate` at merge time.
 - I5. A non-PR red is closed by removing its input (product fix, OS-boundary seam,
   recorded registry, event wait), never by retry, quarantine, raised bound or widened
-  outcome list: in the window CI test retries are 0, no merged diff raises a test
-  timeout/budget or adds an accepted outcome without a Node invariant and parity
-  reference, no test is skipped for flaking.
+  outcome list: in the window CI test-runner retries are 0, no merged diff raises a
+  test timeout/budget or adds an accepted outcome without a Node invariant and parity
+  reference (measured by the oracle ratchet, map unit 3), no test is skipped for
+  flaking. `ci:rerun` (map unit 12) closes nothing: it unblocks one job of a PR hit
+  by an open incident first seen outside it; the incident still counts in I2 until
+  its input is removed.
 
 ## Decisions
 
 - user 2026-12-06: no move to a GitHub organization for now ⇒ no native merge queue.
-- user 2026-12-06: the rest of the analysis plan is approved — browser gate once on the
-  candidate; OS-boundary seam for RSS/heap/clock with ≥ 1 real row per property at
-  ≥ 2× margin; registry replay in the gate with a live canary; wall-clock perf
-  thresholds leave the blocking gate only after count-based rows exist;
-  revert-not-stabilize for a newly flaky test.
+- user 2026-12-06: «остальное делаем» answers the analysis summary's plan §1–4 minus
+  the org move — browser gate once on the candidate (ready after a clean review, a
+  push to ready returns to draft); OS-boundary seam for RSS/heap/clock with ≥ 1 real
+  row per property at ≥ 2× margin; registry replay in the gate with a live canary;
+  wall-clock perf thresholds leave the blocking gate only after count-based rows
+  exist; revert-not-stabilize for a newly flaky test. Its §3 also reads «≥ 40 slots
+  mandatory», whose only non-org route was Pro + own train: whether «остальное»
+  covers that spend is unconfirmed (spend is confirm-first) — map Open questions,
+  owner user.
+- FIT reading (agent, reversible): «x5 от объема работы … в самые активные дни» =
+  5 × the peak day's merged PRs (19, 2026-11-29); a merged PR is the unit of work.
 - user 2026-12-06: local `pr:check` — decision delegated («реши сам»); the manager's
   choice is recorded in `map.md`.
 - `tier: robust` — the gate is fail-closed: every reachable gate/lane/store fault
@@ -87,7 +99,8 @@ green; the user reads it, nothing else.
   test; nothing spans crash/reload, so `production` buys nothing.
 - rejected route: raise timeouts / widen accepted outcomes / retry until green —
   violates I5 and the Outcome («радикальный фикс корня, а не "стабилизировать флаки"»).
-- rejected route: determinism alone at 20 slots — ≈ 10 h/PR at 5× (analysis 2026-12-06), violates I1.
+- rejected route: determinism without a topology change — ≈ 10.1 h/PR at 5×, U40 1.03
+  (analysis plan, uncorrected), violates I1 at 20 and 40 slots.
 - rejected route: self-hosted or spot runners in the blocking gate — RCE surface on a
   public repo / a new infra class of reds, violates I2.
 
