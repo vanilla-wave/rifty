@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { auditDiff, pullOf, retrySettings } from './audit.mjs';
+import { pullOf, retrySettings } from './audit.mjs';
+// @ts-expect-error plain .mjs module without type declarations
+import { auditDiff } from './diff-audit.mjs';
 
 const patch = (...lines: string[]) => ['@@ -1,4 +1,4 @@', ...lines].join('\n');
 const kinds = (r: { signals: Array<{ kind: string }> }) => r.signals.map((s) => s.kind);
@@ -1101,6 +1103,38 @@ describe('merged-diff audit', () => {
       '#39 tests/integration/workbench-packed-consumer.test.ts: numbers ≥ 1000 no bound name reads changed (820000 → none)',
       '#39 tests/e2e/b.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 150000)',
       '#39 tests/e2e/c.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 150000)',
+    ]);
+  });
+
+  it('a bound inside a string the harness runs, raised or replaced, is unreadable; lowered is not', () => {
+    const r = auditDiff(40, [
+      {
+        filename: 'packages/isolate-host/tests/pool-faults.test.ts',
+        patch: patch(
+          "-      const v = await withNeighbours(code, '{ timeoutMs: 1500 }', '{ timeoutMs: 5000 }', {",
+          "+      const v = await withNeighbours(code, '{ timeoutMs: 4000 }', '{ timeoutMs: 5000 }', {",
+          ' ',
+          "-  const SMALL = '{ memoryLimitMb: 64 }';",
+          "+  const SMALL = '{ memoryLimitMb: 32 }';",
+          ' ',
+          "-  const BIG = '{ memoryLimitMb: 64 }';",
+          '+  const BIG = options;',
+        ),
+      },
+      {
+        filename: 'packages/isolate-host/tests/b.test.ts',
+        // the same value outside and inside a string: the string's own is read
+        patch: patch(
+          "-  await run({ timeout: 4000 }, '{ timeoutMs: 4000 }');",
+          "+  await run({ timeout: 4000 }, '{ timeoutMs: 8000 }');",
+        ),
+      },
+    ]);
+    expect(r.unreadable).toEqual([
+      '#40 packages/isolate-host/tests/pool-faults.test.ts: bound lines changed form (3 removed / 2 added)',
+      '#40 packages/isolate-host/tests/pool-faults.test.ts: bound inside a string changed (1500 → 4000)',
+      '#40 packages/isolate-host/tests/pool-faults.test.ts: bound inside a string changed (64 → none)',
+      '#40 packages/isolate-host/tests/b.test.ts: bound inside a string changed (4000 → 8000)',
     ]);
   });
 

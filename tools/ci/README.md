@@ -29,7 +29,8 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
   patch GitHub omits for a large file, an expired run) → that invariant reads not computed, never
   green, and lists it as `! missing`. Never a shorter list, never a zero.
 - Rules are code: lanes and failing test ids (`src/lanes.mjs`), non-PR reds (`src/invariants.mjs`
-  `classifyReds`), I5 signals (`src/audit.mjs`). Each invariant prints its method's caveats.
+  `classifyReds`), I5 signals (`src/audit.mjs`, merged diffs `src/diff-audit.mjs`). Each invariant
+  prints its method's caveats.
 
 Not yet: I2's clause 1 (in-job re-execution step, a `ci.yml` change) — until it lands every red
 test job counts non-PR (goal fail-closed) and the clause-2-only figure is printed beside it; the
