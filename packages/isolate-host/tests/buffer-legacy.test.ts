@@ -1,16 +1,18 @@
 /**
- * `Buffer` as a constructor/callable in the isolate guest = live Node: the parity
+ * `Buffer` as a constructor/callable and `buf.slice` in the isolate guest = live Node: the parity
  * cases' programs (the in-process run is the parity runner's). Oracle: live `node`.
  */
 import { expect, it } from 'vitest';
 import nodeModules from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor-node-modules.case.ts';
 import legacy from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor.case.ts';
+import slice from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
 import { runCode } from '../src/index.ts';
 import { inNode, inSandboxRuns } from './package-closure.ts';
 import { nodeEval } from './support.ts';
 
 for (const [name, code] of [
   ['the legacy constructor', legacy.code],
+  ['buf.slice is a view', slice.code],
 ] as const) {
   it(`runCode: ${name} = node -e`, { timeout: 60_000 }, async () => {
     const oracle = nodeEval(code);

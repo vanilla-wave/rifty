@@ -1,3 +1,4 @@
+import { Buffer } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { WORKER_INPUT_CAPACITY, WorkerInput } from './worker-stdin.ts';
 
@@ -35,6 +36,13 @@ describe('physical worker input ownership', () => {
     expect(await input.read(2, false)).toEqual(new Uint8Array([3]));
     expect(input.read(1, false)).toBe(null);
     expect(signals).toBe(1);
+  });
+  it("a writer's Buffer is the writer's again once done runs: the queued bytes are a copy", async () => {
+    // `buf.slice` is a view (Node); a Buffer chunk reaches here as written (`child.stdin.write(buf)`).
+    const input = new WorkerInput(() => {});
+    const chunk = Buffer.from('abc');
+    input.write(chunk, () => chunk.fill(0x7a));
+    expect(Buffer.from(await input.read(3, true)).toString()).toBe('abc');
   });
   it('peer close settles both kinds of pending operation loudly', async () => {
     const reading = new WorkerInput(() => {});

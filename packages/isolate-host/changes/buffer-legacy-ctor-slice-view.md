@@ -1,1 +1,2 @@
 - The guest's `Buffer` constructor is Node's (`new Buffer(string)`, `Buffer(x)` without `new`): exceljs's streaming `WorkbookWriter` writes Node's bytes (its string parts were empty, exit 0); the zlib goal carrier is 10/10 = Node.
+- The guest's `buf.slice` is a view as Node: a zlib stream whose `data` chunk is transferred fails with `Z_STREAM_ERROR` as Node (`zlib-diff` rows now = Node).

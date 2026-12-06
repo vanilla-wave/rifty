@@ -170,8 +170,46 @@ function bufferCompare(
   );
 }
 
+// Captured at load, as Node's primordials: a guest patch of these globals reaches no slice.
+const mathTrunc = Math.trunc;
+const reflectApply = Reflect.apply;
+const typedArrayLength = /* @__PURE__ */ Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  'length',
+)?.get as (this: unknown) => number;
+
+/** Node's `adjustOffset`: `Math.trunc`, negative from the end, clamped to `[0, length]`, NaN → 0. */
+function adjustOffset(value: unknown, length: number): number {
+  let offset = mathTrunc(value as number);
+  if (offset === 0) return 0;
+  if (offset < 0) {
+    offset += length;
+    return offset > 0 ? offset : 0;
+  }
+  if (offset < length) return offset;
+  // biome-ignore lint/suspicious/noSelfCompare: Node's `NumberIsNaN`, without a live global.
+  return offset !== offset ? 0 : length;
+}
+
+/** Node's `Buffer.prototype.slice` (deprecated alias): `this.subarray`, a view, never a copy. */
+function slice(this: Uint8Array, start?: unknown, end?: unknown): Uint8Array {
+  return this.subarray(start as number, end as number);
+}
+
 export function installCoreMethods(BufferClass: BufferLikeCtor): void {
   const p = BufferClass.prototype as Record<string, unknown>;
+  /** Node's `Buffer.prototype.subarray`: a fixed-length FastBuffer view of the same memory. */
+  p.subarray = function subarray(this: Uint8Array, start?: unknown, end?: unknown): Uint8Array {
+    const srcLength = reflectApply(typedArrayLength, this, []);
+    const from = adjustOffset(start, srcLength);
+    const to = end !== undefined ? adjustOffset(end, srcLength) : srcLength;
+    return new BufferClass(this.buffer, this.byteOffset + from, to > from ? to - from : 0);
+  };
+  p.slice = slice;
+  // Node's names; a bundler may rename the functions (`subarray2`).
+  for (const name of ['subarray', 'slice']) {
+    Object.defineProperty(p[name] as () => unknown, 'name', { value: name });
+  }
   p.toString = bufferToString;
   p.equals = bufferEquals;
   p.write = bufferWrite;

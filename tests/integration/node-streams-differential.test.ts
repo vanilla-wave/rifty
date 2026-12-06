@@ -379,14 +379,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       'threw replaced set called',
     ),
   },
-  // io's `Buffer#toString` (`buffer-prototype.ts`) reads `subarray` live.
-  'p1-intrinsics-replaced: %TypedArray%.prototype.subarray throws': {
-    '%TypedArray%.prototype.subarray throws': pin(
-      LIVE,
-      'A.B.C. 12 hello intrinsics finished:ok',
-      'threw replaced subarray called',
-    ),
-  },
   // A SILENTLY LOST RUN: rifty's `process.nextTick` drains through the live `queueMicrotask`, so no
   // tick runs and the program ends with exit 0 and no output.
   'p1-intrinsics-replaced: globalThis.queueMicrotask is a no-op': {

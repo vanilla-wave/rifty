@@ -21,7 +21,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `Buffer.isBuffer(v)` | ✅ | Symbol-tag based |
 | `Buffer.compare(a, b)` (static) | ✅ | |
 | `buf.toString(encoding?, start?, end?)` | ✅ | utf8/utf16le/ascii/latin1/hex/base64/base64url |
-| `buf.slice(start?, end?)` | ⚠️ | Returns a copy, not a view (Node: `subarray`): a write through the slice does not reach the parent, silently — `backlog/runtime-js/buffer-slice-is-a-copy` |
+| `buf.slice(start?, end?)` | ✅ | `this.subarray(start, end)`, as Node: a view (writes reach both ways), Node's offset coercion; `Uint8Array.prototype.slice.call(buf)` copies. Parity `buffer/slice-view` |
 | `buf.equals(other)` | ✅ | |
 | `buf.write(s, offset?, length?, encoding?)` | ✅ | Honors `length` truncation (whole utf8 sequences / utf16 units, as Node) and `encoding`; flexible overloads |
 | `buf.compare(other, ...)` (instance) | ✅ | |
@@ -42,7 +42,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `buf.readFloat{BE,LE}` / `buf.writeFloat{BE,LE}` | ✅ | |
 | `buf.readDouble{BE,LE}` / `buf.writeDouble{BE,LE}` | ✅ | |
 | `buf.swap16/32/64` | ✅ | |
-| `buf.subarray(start?, end?)` | ✅ | Returns a `Buffer` via `Symbol.species` (ADR-0030) |
+| `buf.subarray(start?, end?)` | ✅ | Node's own: a fixed-length `FastBuffer` view (also over a resizable store) |
 | `buf.copyWithin(...)` | ✅ | Inherited from `Uint8Array`; operates on the Buffer in place |
 | `Buffer.poolSize`, `Buffer.constants` | ⚠️ | `Buffer.poolSize` is `8192`, as Node; rifty has no pool (`backlog/runtime-js/buffer-alloc-unsafe-pool`). Pending: `require('buffer').constants` is `undefined` — tar@8's `extractSync` throws a `TypeError` reading it (`backlog/runtime-js/buffer-pending-statics`) |
 | `Buffer.transcode(buffer, fromEnc, toEnc)` | ❌ | Pending |

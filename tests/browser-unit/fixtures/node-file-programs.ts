@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import legacyConstructorNodeModulesCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor-node-modules.case.ts';
 import legacyConstructorCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor.case.ts';
+import sliceViewCase from '../../../tools/node-parity-runner/cases/buffer/slice-view.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
@@ -307,6 +308,11 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
       'main.js': legacyConstructorNodeModulesCase.code,
       ...legacyConstructorNodeModulesCase.setup?.files,
     },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-slice-view',
+    files: { 'main.js': sliceViewCase.code },
     argv: ['main.js'],
   },
   {
