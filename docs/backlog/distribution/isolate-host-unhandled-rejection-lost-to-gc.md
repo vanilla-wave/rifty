@@ -117,6 +117,7 @@ reports stock, 12/12 without `SetWeak()`, Node 24 12/12 on the same code. Also f
 - Rejected 2026-12-06 (manager): a static rule refusing an isolate-host row that expects a rejection's report from an
   unheld promise — blind to rejections born inside libraries (zlib scenario's `ws`/`unzipper` programs); a forced-GC
   lane (the sweep below) would see them, at a whole suite's cost: not built either.
+- #553 checked 2026-12-06: not this ceiling — a race with the late delivery (`runtime-js/node-eval-unhandled-rejection-timing`).
 
 No guest-realm or host-JS fix is causal: V8 creates the promises (async functions, `then`), only
 the embedder's `PromiseRejectCallback` sees them, and isolated-vm owns it. The fix is that one line

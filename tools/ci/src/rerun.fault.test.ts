@@ -29,7 +29,6 @@ function github() {
   const pull = {
     number: 7,
     state: 'open',
-    draft: false,
     head: { sha: SHA, ref: BRANCH, repo: { full_name: REPO } },
   };
   const runs = new Map<number, Record<string, unknown>>();
@@ -380,16 +379,23 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
     expect(job.conclusion).toBe('failure');
   });
 
-  it('a closed PR, a draft, or one from a fork: refused', async () => {
+  it('a closed PR, or one from a fork: refused', async () => {
     const { gh, job } = await eligible();
     gh.pull.state = 'closed';
     await refused(run(gh, job.id), /PR #7 is closed/);
     gh.pull.state = 'open';
-    gh.pull.draft = true;
-    await refused(run(gh, job.id), /PR #7 is a draft/);
-    gh.pull.draft = false;
     gh.pull.head.repo.full_name = 'fork/r';
     await refused(run(gh, job.id), /from a fork/);
+    expect(gh.writes()).toEqual([]);
+  });
+
+  it('a red of the merge-queue candidate (the PR is out of the queue already): refused, nothing written', async () => {
+    const { gh, job } = await eligible();
+    Object.assign(gh.runs.get(900) as object, {
+      event: 'merge_group',
+      head_branch: `gh-readonly-queue/main/pr-7-${'c'.repeat(40)}`,
+    });
+    await refused(run(gh, job.id), /merge-queue candidate: its red already ejected #7/);
     expect(gh.writes()).toEqual([]);
   });
 

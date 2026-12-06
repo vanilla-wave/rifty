@@ -2,7 +2,7 @@
 // pnpm ci:rerun --pr <N> --job <job id> [--workflow ci.yml]
 // The one re-run allowed for a red the PR did not cause (user 2026-12-06, goal Decisions: one job,
 // open incident first seen outside this PR, ≤ 48 h, journaled; once per run and the run's only red:
-// map M7): a red test job of the newest CI run at a ready PR's head whose open flake-sentry issue
+// map M7): a red test job of the newest CI pull_request run at a PR's head whose open flake-sentry issue
 // records that very job. Journal first:
 // the comment on the incident is written before the re-run is requested, so no re-run goes
 // unrecorded; a re-run request that fails is noted with the attempt read back. Closes nothing: the
@@ -30,7 +30,7 @@ const refuse = (why) => {
 const RED = new Set(['failure', 'timed_out', 'cancelled']);
 
 /**
- * @typedef {{ state: string, draft: boolean, head_sha: string, head_ref: string, fork: boolean }} Pull
+ * @typedef {{ state: string, head_sha: string, head_ref: string, fork: boolean }} Pull
  * @typedef {{ id: number, name: string, run_id: number, conclusion: string | null }} Job
  * @typedef {{ id: number, event: string, head_sha: string, head_branch: string, path: string, status: string, run_attempt: number }} Run
  * @typedef {{
@@ -58,10 +58,13 @@ export async function check({ pr: n, jobId, workflow, now }, gh, issues) {
   const pr = await gh.pull(n);
   if (pr.state !== 'open') refuse(`PR #${n} is ${pr.state}`);
   if (pr.fork) refuse(`PR #${n} is from a fork: flake-sentry never files a fork's run`);
-  // a draft's gate is red by design and a re-run keeps the draft payload (traps ci-draft-light-run)
-  if (pr.draft) refuse(`PR #${n} is a draft: its gate stays red whatever re-runs`);
   const job = await gh.job(jobId);
   const run = await gh.run(job.run_id);
+  // the candidate's red ejected the PR from the queue (ADR-0588): a green re-run merges nothing
+  if (run.event === 'merge_group')
+    refuse(
+      `job ${jobId}: run ${run.id} is a merge-queue candidate: its red already ejected #${n}, a re-run merges nothing (re-enqueue: map Open questions)`,
+    );
   if (run.event !== 'pull_request' || !run.path.endsWith(`/${workflow}`))
     refuse(`job ${jobId}: run ${run.id} is not a ${workflow} pull_request run`);
   // two PRs can share a head commit: the branch is the PR's identity
@@ -266,7 +269,6 @@ export function githubActions({ apiUrl, token, repo, fetch = globalThis.fetch })
       const p = await get(`/pulls/${n}`);
       return {
         state: p.state,
-        draft: p.draft === true,
         head_sha: p.head.sha,
         head_ref: p.head.ref,
         fork: p.head.repo?.full_name !== repo,

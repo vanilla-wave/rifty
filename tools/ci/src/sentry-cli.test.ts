@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain .mjs module without type declarations
+import { GATING_EVENTS } from './model.mjs';
 
 const tools = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -22,5 +24,13 @@ describe('ci:sentry runs where the workflow runs it', () => {
     });
     expect(r.stderr).toContain('ci:sentry needs --run <id>');
     expect(r.status).toBe(3);
+  });
+
+  it("flake-sentry.yml wakes on every gating event's red run (a queue red reaches it)", () => {
+    const wf = readFileSync(join(tools, '..', '.github/workflows/flake-sentry.yml'), 'utf8');
+    const named = [...wf.matchAll(/github\.event\.workflow_run\.event == '([a-z_]+)'/g)].map(
+      (m) => m[1],
+    );
+    expect(new Set(named)).toEqual(GATING_EVENTS);
   });
 });

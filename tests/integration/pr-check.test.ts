@@ -156,6 +156,7 @@ describe('.githooks/pre-push on a real git push', () => {
       '.githooks/pre-push',
       'tools/checks/pr-check.mjs',
       'tools/checks/ci-change-scope.mjs',
+      'tools/checks/ci-gate.mjs', // ci-change-scope's queue proof reads its job list
     ]) {
       mkdirSync(join(work, dirname(f)), { recursive: true });
       cpSync(join(root, f), join(work, f));

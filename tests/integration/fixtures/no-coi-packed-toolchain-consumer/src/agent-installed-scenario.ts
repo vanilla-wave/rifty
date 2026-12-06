@@ -1,6 +1,10 @@
 import type { ToolchainSandbox } from '@riftydev/sdk';
 
-export async function agentInstalledBuildScenario(sandbox: ToolchainSandbox, registryUrl: string) {
+export async function agentInstalledBuildScenario(
+  sandbox: ToolchainSandbox,
+  registryUrl: string,
+  packageLock?: string,
+) {
   const project = sandbox.project({ root: '/agent-build', readonlyPaths: ['locked'] });
   await project.fs.writeFile(
     'package.json',
@@ -24,6 +28,7 @@ export async function agentInstalledBuildScenario(sandbox: ToolchainSandbox, reg
     'vite.config.js',
     'export default { build: { minify: false, sourcemap: false } };',
   );
+  if (packageLock !== undefined) await project.fs.writeFile('package-lock.json', packageLock);
   await sandbox.fs.writeFile('/agent-build/locked/keep.txt', 'keep');
   await sandbox.toolchain.install({ cwd: '/agent-build', registryUrl });
   const installed = JSON.parse(await project.fs.readFile('node_modules/vite/package.json', 'utf8'));

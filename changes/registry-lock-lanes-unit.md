@@ -1,0 +1,1 @@
+- The no-COI lane installs from committed lockfiles (`tests/registry-locks/`, ADR-0586) and runs `/npm-registry` in lock mode; browser-unit tests that can install from a lock do, the lane stays live until the five whose subject a lock would change (ADR-0586) move to the nightly run.

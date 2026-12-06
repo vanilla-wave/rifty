@@ -1,0 +1,6 @@
+{
+  "name": "bu-nodemon-session-close-race",
+  "private": true,
+  "type": "module",
+  "dependencies": { "nodemon": "3.1.14" }
+}

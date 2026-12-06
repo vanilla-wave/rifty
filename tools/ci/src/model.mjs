@@ -1,6 +1,7 @@
 // Window model: runs created in [from, to), their jobs, runner-hours. Goal measurement comment:
 // runner-hours = job completed − started, jobs with a runner only, rerun duplicates dropped;
-// gating run = `pull_request`/`push` run of the workflow carrying `CI gate`.
+// gating run = `pull_request`/`merge_group`/`push` run of the workflow carrying `CI gate`
+// (merge_group: the merge queue's candidate, ADR-0588).
 import { GATE_JOB, RED, gatingLane, isTestLane, reportLane } from './lanes.mjs';
 
 /**
@@ -39,7 +40,7 @@ export async function mapLimit(items, limit, fn) {
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return out;
 }
-export const GATING_EVENTS = new Set(['pull_request', 'push']);
+export const GATING_EVENTS = new Set(['pull_request', 'merge_group', 'push']);
 /** Final run conclusions that never get jobs: invalid workflow, fork run awaiting approval. */
 const NO_JOBS = new Set(['cancelled', 'skipped', 'startup_failure', 'action_required']);
 

@@ -1,0 +1,1 @@
+- Native gate (`assertNativeSupported`, ADR-0051) moved to `native-gate.ts` with a non-throwing `nativeSupported` predicate it is built on; no behaviour change. The lock-lane registry prefetch (`tools/registry`) reads the same predicate.

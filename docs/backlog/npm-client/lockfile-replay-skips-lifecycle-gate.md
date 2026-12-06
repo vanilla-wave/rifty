@@ -19,7 +19,7 @@ manifest declares `install: node-gyp rebuild`.
 - `npm ci` of the same lock on linux (Node 24.16): no `node_modules/fsevents`
   (fsevents is darwin-only; npm's skip reason not separately probed).
 - rifty lock-less resolve of the same manifest: no `fsevents`, but not by `os`.
-  `assertNativeSupported` (`installer-lockfile-replay.ts`) returns early without
+  `assertNativeSupported` (`native-gate.ts`) returns early without
   `cpu`, so an `os`-only constraint is admitted on both paths (ADR-0051: `os` is
   soft). The drop comes from `assertNoLifecycleScripts(…,
   REGISTRY_TARBALL_LIFECYCLE_SCRIPTS)` (`installer-sources.ts:511`,
