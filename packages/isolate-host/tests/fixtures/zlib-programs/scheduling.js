@@ -17,6 +17,30 @@ const rows = {
       setImmediate(() => log.push('imm1'));
       setImmediate(() => setImmediate(() => log.push('imm2')));
     }),
+  // reset() while a write of many rounds is in progress (between a round's work and its completion).
+  'reset during a multi-round write': () => {
+    const input = Buffer.from(
+      Array.from({ length: 200_000 }, (_, i) => (i * 7919 + (i >> 5)) & 255),
+    );
+    const d = zlib.createDeflate({ chunkSize: 1024 });
+    const out = [];
+    d.on('data', (c) => out.push(c));
+    d.write(input);
+    setImmediate(() => {
+      try {
+        d.reset();
+        log.push('reset');
+      } catch (e) {
+        log.push(`threw ${e.message}`);
+      }
+    });
+    d.end();
+    d.on('end', () => {
+      const b = Buffer.concat(out);
+      log.push(b.length, zlib.inflateSync(b).equals(input));
+      print();
+    });
+  },
   // Pinned: no thread pool, a long job's first round (its whole output: compressible) queued first
   // completes first (Node: the short one).
   'concurrent one-shots': () => {

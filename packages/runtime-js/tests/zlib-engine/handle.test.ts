@@ -42,6 +42,41 @@ const NODE_ERROR = (() => {
   throw new Error('BAD inflated');
 })();
 
+// Node's write_in_progress_ holds from write() to AfterThreadPoolWork; here from write() to the
+// completion turn — the work turn alone does not end it.
+describe('zlib-engine handle: an async write is in progress until its completion turn', () => {
+  it('between the work and the completion: reset, write, writeSync throw; close is pending', () => {
+    const work: (() => void)[] = [];
+    const complete: (() => void)[] = [];
+    const binding = createZlibBinding(
+      () => new ZlibEngine(zlibWasmBytes()),
+      (run) => work.push(run),
+      (run) => complete.push(run),
+    );
+    const h = new binding.Zlib(1); // DEFLATE
+    const seen: string[] = [];
+    h.init(15, -1, 8, 0, new Uint32Array(2), () => seen.push('callback'), undefined);
+    const out = Buffer.alloc(64);
+    h.write(Z_FINISH, Buffer.from('x'), 0, 1, out, 0, 64);
+    work.shift()?.();
+    expect(complete.length).toBe(1);
+    expect(() => h.reset()).toThrow('Cannot reset zlib stream while a write is in progress');
+    expect(() => h.writeSync(Z_FINISH, Buffer.from('y'), 0, 1, out, 0, 64)).toThrow(
+      /write in progress/,
+    );
+    expect(() => h.write(Z_FINISH, Buffer.from('y'), 0, 1, out, 0, 64)).toThrow(
+      /write in progress/,
+    );
+    h.close();
+    expect(seen).toEqual([]);
+    complete.shift()?.();
+    expect(seen).toEqual(['callback']);
+    expect(() => h.writeSync(Z_FINISH, Buffer.from('y'), 0, 1, out, 0, 64)).toThrow(
+      /already finalized/,
+    );
+  });
+});
+
 describe('zlib-engine handle frees zlib state on Node’s close paths', () => {
   it('onerror → close() during writeSync is deferred, then frees the state once', () => {
     const { engine, ends } = countingEngine();

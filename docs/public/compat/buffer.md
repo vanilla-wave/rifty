@@ -44,7 +44,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `buf.swap16/32/64` | ✅ | |
 | `buf.subarray(start?, end?)` | ✅ | Returns a `Buffer` via `Symbol.species` (ADR-0030) |
 | `buf.copyWithin(...)` | ✅ | Inherited from `Uint8Array`; operates on the Buffer in place |
-| `Buffer.poolSize`, `Buffer.constants` | ❌ | Pending — no real consumer hit yet |
+| `Buffer.poolSize`, `Buffer.constants` | ❌ | Pending: `require('buffer').constants` is `undefined` — tar@8's `extractSync` throws a `TypeError` reading it (`backlog/runtime-js/buffer-pending-statics`) |
 | `Buffer.transcode(buffer, fromEnc, toEnc)` | ❌ | Pending |
 | `kStringMaxLength` / `kMaxLength` | ❌ | Pending |
 | `node:buffer` `Blob` / `File` / `atob` / `btoa` | ✅ | Browser-native re-exports |

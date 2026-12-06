@@ -123,7 +123,11 @@ describe('async completion order vs Node (isolate host)', () => {
   it('every row = Node, but the pinned ones', { timeout: 120_000 }, async () => {
     const files = filesOf('scheduling.js');
     const rows = inNode(files, 'scheduling.js', '').stdout.trim().split('\n');
-    expect(rows).toEqual(['deflate beside immediates', ...Object.keys(PINNED)]);
+    expect(rows).toEqual([
+      'deflate beside immediates',
+      'reset during a multi-round write',
+      ...Object.keys(PINNED),
+    ]);
     const node = rows.map((row) => shape(inNode(files, 'scheduling.js', row)));
     const rifty = (
       await inSandboxRuns(

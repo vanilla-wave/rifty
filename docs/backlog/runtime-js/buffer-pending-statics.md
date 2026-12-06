@@ -12,6 +12,8 @@ Open ❌ rows in docs/public/compat/buffer.md (stable public matrix): `Buffer.po
 ## Options / Next
 2026-12-06, consumer: Node's `lib/zlib.js` in the isolate guest (ADR-0573 unit 3) reads `kMaxLength` from the stream core's `buffer` binding (Node's 2^53 - 1), not from `require('buffer')`: a patch made before zlib loads (Node's test-zlib-kmaxlength-rangeerror) bounds nothing; `require('buffer').kMaxLength` is `undefined`. Pinned: `packages/isolate-host/tests/zlib-programs.test.ts` (`kmaxlength.js`).
 
+2026-12-06, consumer (PR #586 review round 2, isolate guest, not run on other hosts): tar@8.1.3 `extractSync` of a gzip archive throws `TypeError: Cannot read properties of undefined (reading 'MAX_LENGTH')` — `require('node:buffer').constants` is `undefined`; its `createSync` equals Node's bytes.
+
 Next (per consumer that hits one): expose `Buffer.poolSize`/`Buffer.constants`/`kMaxLength`/`kStringMaxLength` with honest values for the rifty environment; implement `Buffer.transcode` over the existing codec path (or throw `NotImplementedError('buffer.transcode')` until needed — no fake value). Flip the relevant compat row to ✅ on landing. Add per-method coverage only when a real failure mode is articulable (don't bulk-implement to fill the matrix).
 ## Reversibility
 Reversible — additive statics on the existing Buffer surface, no cross-package API change, no dep. Gate: a real consumer. `transcode` must be loud-throw if deferred, never a placeholder.
