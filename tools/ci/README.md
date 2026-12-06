@@ -1,0 +1,49 @@
+# tools/ci — throughput report
+
+Acceptance carrier of `docs/backlog/epics/ci-throughput-5x` (map unit 8): goal I1–I5 over a
+window of GitHub Actions data, by the goal's measurement comment.
+
+```sh
+GITHUB_API_URL=<REST API root> GITHUB_REPOSITORY=<owner>/<repo> GH_TOKEN=$(gh auth token) \
+  pnpm ci:report [--from 2026-11-24T20:34:00Z] [--to 2026-12-04T19:30:00Z] [--days 14] [--slots 20]
+```
+
+Default window: the 14 whole UTC days before today. Exit 0 = I1–I5 green, 1 = an invariant red
+or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = the tool failed.
+
+- Snapshot: one cache for every worktree, `$RIFTY_CI_CACHE` or `~/.cache/rifty/ci-throughput`
+  (`--cache`). When a commit reached main is GitHub's activity log of `main` (each push or merge
+  with its before/after), never a commit date or a run's creation. Finished resources (a completed attempt's jobs, logs, merged diffs, commits, files
+  at a SHA) are fetched once, ever. Lists that change (runs, PRs, main, runs of a SHA, an open
+  PR's files, an unfinished attempt) are keyed by window; `--refresh` re-reads only those. The
+  report prints the snapshot's fingerprint; same snapshot → same report. Re-run attempts that
+  started after `--to` are ignored.
+- Shared token: a cold 14-day window costs ~2–3k calls. No request is sent while the token has
+  ≤ `--quota-floor` (default 1000 of 5000/h) left: the report stops with exit 2 and the next run
+  resumes from the snapshot. Rate limits wait (`retry-after`, reset, secondary ≥ 1 min) up to
+  `--max-wait`, then exit 2.
+- Loud: a main activity log with a gap (an update's `before` ≠ the older `after`), a rewrite
+  (force push: a first-parent walk that never reaches `before`) or that stops short of the window, a page short of `total_count`, a run whose jobs are gone, a job with a runner but no
+  times, a job of the gating workflow with no lane rule (`src/lanes.mjs` `GATING_LANES`), an
+  in-progress run → exit 2. A file/diff/run one invariant needs and the API does not serve (a
+  patch GitHub omits for a large file, an expired run) → that invariant reads not computed, never
+  green, and lists it as `! missing`. Never a shorter list, never a zero.
+- Rules are code: lanes and failing test ids (`src/lanes.mjs`), non-PR reds (`src/invariants.mjs`
+  `classifyReds`), I5 signals (`src/audit.mjs`, merged diffs `src/diff-audit.mjs`). Each invariant
+  prints its method's caveats.
+
+Not yet: I2's clause 1 (in-job re-execution step, a `ci.yml` change) — until it lands every red
+test job counts non-PR (goal fail-closed) and the clause-2-only figure is printed beside it; the
+saturation probe measuring S; I5's widened-outcome-list rule — I5 reads red or not computed,
+never green, until it lands.
+
+## Baseline vs the goal's figures
+
+Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `c1f4f65260dffb7d`, 2026-12-06):
+
+| | report | goal comment | gap |
+|---|---|---|---|
+| I1 | 13.31 h/PR, CI only 12.83 (78 PRs) | 13.08 / 12.6 | #492 (stacked, merged through #472) not counted: 79 → 78 PRs, +1.3%; rest = window edges |
+| I2 | 26.3% (96/365); clause 2 alone 18.4% | 20% | 26.3%: goal fail-closed, no clause-1 step yet. 18.4 vs 20: the analysis's rule is not recorded — unexplained |
+| I3 | p50 47, p90 66 min (n 183) | p50 50, p90 66 | unexplained: no variant (push runs, single attempt, all browser lanes, first green attempt) moves p50 past 47; the analysis's rule is not recorded |
+| I4 | 1 of 78 (#461) | #461 | none |
