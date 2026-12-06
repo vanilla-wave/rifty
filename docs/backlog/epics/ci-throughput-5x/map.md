@@ -56,9 +56,9 @@ Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
    flight; measures 1–6 after the fact): `tools/ci/` throughput report — I1–I5 from
-   the Actions API with the goal's method: I2's classify job in `ci.yml` (re-runs
-   only the failing test ids, retries 0, outside `CI gate`'s needs; fault tests for
-   cancel, failure, no ids), I5's audit of merged diffs and same-tree re-rolls;
+   the Actions API with the goal's method: I2's re-execution as the last step of each
+   heavy job (only its failing test ids, retries 0, verdict unchanged; fault tests
+   for cancel, step failure, no ids), I5's audit of merged diffs and re-rolls;
    RED on today's main. → all
 9. `ci.yml` shards: browser-unit 5 and no-coi 2 (LPT by recorded durations), e2e
    light 8 → 4–5, packed consumer apart, prod + hosted one job, node-isolate its own
@@ -70,7 +70,9 @@ Next, in order (each its own item when started):
     observable proof closes `toolchain-build/docs-only-ci-observable-acceptance`. → I1
 11. Draft rounds / candidate (goal Decisions): rounds = static + node, browser once
     on ready, a push to a ready PR returns it to draft, opt-in `probe.yml`; no
-    main→branch catch-up merge without a conflict; ADR-0323 amendment; skills. → I1, I3
+    main→branch catch-up merge without a conflict, except to bring the `main` fix
+    that closed a non-PR red's flake-sentry issue (the PR waits for it); ADR-0323
+    amendment; skills. → I1, I3
 12. flake-sentry (issue per non-PR red signature) + revert rule (a PR
     whose new test flakes, < 72 h old, unfixed in 24 h, is reverted; MTTR ≤ 2 h). → I2, I5
 13. e2e `retries` 2 → 0 after the counting week; `trace: retain-on-failure`. → I5
@@ -108,8 +110,9 @@ image is a lane input; drift = a non-PR class).
   against the peak day (19) or the top days' mean? — owner: user — the user's answer.
 - `ci:rerun` (plan decision 9: one failed job, open incident first seen outside the
   PR, ≤ 48 h, logged) vs the summary's «закрыть каналы ретраев»: closed until the
-  user allows it; a re-push of the same tree is the same channel (I5 signal) —
-  owner: user — the user's answer.
+  user allows it; a re-push without a fix is the same channel (I5 re-roll). Until
+  then a non-PR red with no removable input (runner lost, GitHub outage) leaves the
+  PR waiting — owner: user — the user's answer.
 - Does closing need an observed window at 5× pace (queue wait, pace-dependent
   h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (next
   question) — owner: user — the user's answer.
