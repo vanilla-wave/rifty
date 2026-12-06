@@ -3,11 +3,12 @@
  * tarball installs into a Node project by the README's install line and runCode
  * works under plain `node` (no flags).
  */
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { afterAll, expect, it } from 'vitest';
 import { registryLock } from '../../../tests/registry-locks/locks.ts';
 import {
@@ -16,6 +17,8 @@ import {
 } from '../../../tools/registry/src/registry-server.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
+// npm talks to the in-process route: a sync spawn would block the route's event loop.
+const exec = promisify(execFile);
 const work = mkdtempSync(join(tmpdir(), 'isolate-host-consumer-'));
 let registry: LocalRegistry | undefined;
 afterAll(async () => {
@@ -40,12 +43,14 @@ async function consumerApp(app: string): Promise<string[]> {
     );
     return flags;
   }
-  registry = await startRegistryServer();
-  flags.push('--registry', registry.url);
   const scenario = new URL('../../../tests/registry-locks/isolate-host-consumer/', import.meta.url);
+  // Only this scenario's tarballs: nothing else is admitted, nothing else prefetched.
+  registry = await startRegistryServer(process.env, { lockRoots: [fileURLToPath(scenario)] });
+  // A fresh cache: every tarball comes through the route, none from the host's.
+  flags.push('--registry', registry.url, '--cache', join(work, 'npm-cache'));
   writeFileSync(join(app, 'package.json'), readFileSync(new URL('package.json', scenario)));
   writeFileSync(join(app, 'package-lock.json'), lock);
-  execFileSync('npm', ['ci', ...flags], { cwd: app, stdio: 'pipe' });
+  await exec('npm', ['ci', ...flags], { cwd: app });
   return flags;
 }
 
@@ -59,10 +64,7 @@ it('packed tarball installs and runs under plain node', async () => {
   expect(tarball).toBeDefined();
   const app = join(work, 'app');
   const flags = await consumerApp(app);
-  execFileSync('npm', ['install', ...flags, join(packDir, tarball as string)], {
-    cwd: app,
-    stdio: 'pipe',
-  });
+  await exec('npm', ['install', ...flags, join(packDir, tarball as string)], { cwd: app });
   // The README's own install line and usage snippet, not a test-local variant.
   const readme = readFileSync(join(PACKAGE_DIR, 'README.md'), 'utf8');
   expect(readme).toContain(`npm install /path/to/${tarball}`);
