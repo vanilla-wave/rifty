@@ -457,6 +457,51 @@ describe('manifest records (review 3)', () => {
       'third-party-manifest generated pkg/src/generated: has sources.json but no sourcesKey',
     ]);
   });
+
+  it('a dotted sourcesKey names a nested pin of sources.json', () => {
+    put(
+      'pkg/src/generated/sources.json',
+      JSON.stringify({ node: { version: 'v24.16.0', sha256: 'ab' } }),
+    );
+    const at = (version: string) => ({
+      ...manifest,
+      generated: {
+        'pkg/src/generated': {
+          ...manifest.generated['pkg/src/generated'],
+          files: ['up.js', 'sources.json'],
+          version,
+          sourcesKey: 'node.version',
+        },
+      },
+    });
+    expect(validateManifest(root, at('v24.16.0'), [])).toEqual([]);
+    expect(validateManifest(root, at('v22.0.0'), [])).toEqual([
+      'third-party-manifest generated pkg/src/generated: version v22.0.0 is not sources.json "node.version" (v24.16.0)',
+    ]);
+  });
+
+  it('a dotted sourcesKey walks own keys of plain objects to a string only', () => {
+    put('pkg/src/generated/sources.json', JSON.stringify({ node: { version: 'v24.16.0' } }));
+    const at = (version: string, sourcesKey: string) => ({
+      ...manifest,
+      generated: {
+        'pkg/src/generated': {
+          ...manifest.generated['pkg/src/generated'],
+          files: ['up.js', 'sources.json'],
+          version,
+          sourcesKey,
+        },
+      },
+    });
+    for (const [version, key] of [
+      ['Object', 'constructor.name'],
+      ['v', 'node.version.0'],
+      ['[object Object]', 'node'],
+    ] as const)
+      expect(validateManifest(root, at(version, key), [])).toEqual([
+        `third-party-manifest generated pkg/src/generated: sources.json "${key}" is no string pin`,
+      ]);
+  });
 });
 
 describe('review 4', () => {

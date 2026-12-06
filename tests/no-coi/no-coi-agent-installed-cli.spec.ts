@@ -1,10 +1,11 @@
+import { registryLock } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
 test('agent project runs and rebuilds installed Vite with its file policy', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/no-coi-harness.html');
   const observed = await page.evaluate(
-    async (root) => {
+    async ({ root, packageLock }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const { agentInstalledBuildScenario } = await import(
         `/@fs${root}/tests/integration/fixtures/no-coi-packed-toolchain-consumer/src/agent-installed-scenario.ts`
@@ -19,13 +20,16 @@ test('agent project runs and rebuilds installed Vite with its file policy', asyn
       try {
         return {
           coi: crossOriginIsolated,
-          result: await agentInstalledBuildScenario(sandbox, '/npm-registry'),
+          result: await agentInstalledBuildScenario(sandbox, '/npm-registry', packageLock),
         };
       } finally {
         sandbox.dispose();
       }
     },
-    process.cwd().replaceAll('\\', '/'),
+    {
+      root: process.cwd().replaceAll('\\', '/'),
+      packageLock: registryLock('nocoi-vite-7.3.6'),
+    },
   );
   expect(observed.coi).toBe(false);
   expect(observed.result.version).toBe('7.3.6');

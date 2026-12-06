@@ -12,7 +12,7 @@ code: [packages/runtime-js/src/builtins/zlib.ts]
 
 ## Context
 
-Goal `node-zlib-on-every-host` (map, 2026-11-24): absorbed by unit 3 (`runtime-js/zlib-node-lib-port`) — the engine under Node's `lib/zlib.js` gives Node's tails, zero padding and members in every form (probe matrix); no `DecompressionStream` bisection; this item closes when unit 3 lands.
+Goal `node-zlib-on-every-host` (map, 2026-11-24): absorbed by unit 3 (`runtime-js/zlib-node-lib-port`) — the engine under Node's `lib/zlib.js` gives Node's tails, zero padding and members in every form (probe matrix); no `DecompressionStream` bisection; this item closes when unit 3's browser half lands. Isolate guest: Node's own since 2026-12-06 (PR t3/zlib-isolate; `packages/isolate-host/tests/zlib-programs.test.ts`).
 
 Source: the Final+GREEN Ecosystem-UX concern on PR #403
 (`reference/pr-403-final-green.json`). The PR's ceiling hint ("async `zlib.inflate`

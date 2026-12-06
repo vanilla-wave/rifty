@@ -28,6 +28,23 @@ Reproduce from repo root:
 `node docs/backlog/npm-client/reference/native-empty-probe.mjs`.
 Outputs alongside scripts; no mocked installer or tarball.
 
+Observed 2026-12-06 (ADR-0586 lock-lane conversion, not probed further):
+seeding an npm 11.17-written, up-to-date `package-lock.json` for `kleur@4.1.5`
+into a Workbench scratch (`tests/browser-unit/workbench-playground-companion.spec.ts:129`
+variant) and running `npm install` rewrote the lock — root gained
+`"version":"0.0.0"`, package entries lost `license`/`engines` — so the scratch
+reported `dirty:true` and `/package-lock.json` in its SCM changes.
+Probe 2026-12-06, npm 11.17.0 / Node v24.16.0: package.json
+`{"name":"companion-probe","private":true,"dependencies":{"kleur":"4.1.5"}}`,
+then `npm install --package-lock-only --ignore-scripts`, then sha256 of the lock,
+then `npm install --no-audit --no-fund` (cold: "added 1 package"), then
+`sha256sum -c` → OK, then a second `npm install` → OK. npm leaves the
+up-to-date lock byte-identical; it keeps root without `version` and the
+entry's `license`/`engines`. rifty rewrites the same lock, so a user with a
+committed npm lock gets a dirty working tree after a no-op `npm install`: a
+fidelity gap with a user-visible effect. That test stays unconverted (its
+subject is the clean scratch) until this is decided.
+
 Owner: npm-client/Workbench npm metadata owner. Trigger: exact npm project-file
 conformance pickup. No carrier prescribed; determine baseline field provenance
 and initialization semantics from the recorded native reference.

@@ -1,0 +1,1 @@
+- CI: native merge queue (ADR-0588) — PR runs are static + build + node, the browser lanes run once on the queue's candidate (`merge_group`), a push to `main` the queue proved skips node + browser; flake-sentry and `pnpm ci:report` read merge-queue runs.

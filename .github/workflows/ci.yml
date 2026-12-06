@@ -1,11 +1,12 @@
 name: CI
 
 on:
+  # Lanes by event (ADR-0588): a PR (draft or ready) runs static + build + node, its green
+  # `CI gate` admits it to the merge queue; the browser lanes run once, in `merge_group`, on
+  # the candidate; a push to main the queue proved skips node + browser. No
+  # `ready_for_review`: the ready mark would repeat the head's run with the same lanes.
   pull_request:
-    # ready_for_review: a draft (review rounds) runs static + node; turning ready
-    # runs the full gate on the candidate. A push to a ready PR withholds the
-    # browser lanes and ready-push.yml returns the PR to draft (ADR-0323 2026-12-06c).
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
   push:
@@ -27,7 +28,7 @@ jobs:
   # playwright-host-image).
   # Keep the workflow unconditional: path-filtered required workflows remain
   # pending. Gate jobs instead, then reduce matrix results into `CI gate`.
-  # Stages: change-scope + lint-and-typecheck (static) → heavy lanes. A static
+  # Stages: change-scope + lint-and-typecheck (static) → heavy lanes (node; browser off `pull_request`). A static
   # stage that is not green withholds every heavy lane (skipped, no runner) and
   # `CI gate` reads red (ADR-0323 correction 2026-12-06). Waiting, not
   # cancelling: a cancel would end the gate `cancelled`, not red.
@@ -40,11 +41,15 @@ jobs:
   change-scope:
     name: Change scope
     runs-on: ubuntu-24.04
+    # actions: read — a push to main reads the `merge_group` run that proved its SHA
+    permissions:
+      contents: read
+      actions: read
     outputs:
       code: ${{ steps.classify.outputs.code }}
-      # A push to a ready PR, or a PR opened ready, is a review round: ready-push.yml
-      # returns it to draft; the browser lanes wait for the ready mark.
-      bounce: ${{ !github.event.pull_request.draft && (github.event.action == 'opened' || github.event.action == 'synchronize') }}
+      # push only: id of the green `merge_group` run at this SHA (ci-change-scope.mjs queueProof);
+      # empty = the full gate (also when change-scope dies: the lanes fail open)
+      proof: ${{ steps.classify.outputs.proof }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,8 +59,10 @@ jobs:
         name: Classify changed paths
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # PR: base...head; merge_group: the queue's base..candidate; push: the pushed SHA
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node tools/checks/ci-change-scope.mjs "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
   lint-and-typecheck:
@@ -87,10 +94,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # launches no browser
+      # ADR-0573: the build stage's zlib-wasm:rebuild fetches the sha256-pinned Node tarball and
+      # wasi-sdk (generated/sources.json) into this cache, keyed by those pins.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/rifty-zlib-wasm/dl
+          key: ${{ runner.os }}-zlib-wasm-${{ hashFiles('packages/runtime-js/src/zlib-engine/generated/sources.json') }}
       - run: pnpm pr:check --stage build # build:playground among them; e2e-deploy serves this build
-      # One playground build per run: e2e-deploy downloads it. A review round (draft, or
-      # change-scope's `bounce`: a push to a ready PR) withholds it: none needed.
-      - if: ${{ !github.event.pull_request.draft && github.event.action != 'opened' && github.event.action != 'synchronize' }}
+      # One playground build per run: e2e-deploy downloads it. A PR runs no browser lane: none needed.
+      - if: ${{ github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@v4
         with:
           name: playground-dist
@@ -104,8 +116,9 @@ jobs:
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
-    # Node lane: runs on drafts too (review rounds = static + node, correction 2026-12-06c).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' }}
+    # Node lane: every PR run (draft or ready) and the queue's candidate; a push the queue
+    # proved (`proof`) skips it (ADR-0588).
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # run / isolate-host / parity as parallel matrix jobs: wall-clock = max(suite), not sum.
     # isolate-host (ADR-0557: real child processes + isolated-vm) carries ~31 of the run's
@@ -165,9 +178,9 @@ jobs:
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
-    # Draft PR or a push to a ready one: withheld until ready_for_review (no PR
-    # payload on push/merge_group: not draft, no bounce).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
+    # Browser lane: never on a PR — the merge queue's candidate runs it; a push the queue
+    # proved skips it (ADR-0588).
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
     # and heavy↔light never contend. heavy/light are sharded across machines, --workers=1
@@ -275,7 +288,7 @@ jobs:
     # As e2e-chromium, and it serves this run's playground-dist: a non-green build withholds it
     # (`CI gate` reds the build by name). prod + hosted + landing + cold-start smoke (~6 min
     # together; one setup instead of two). The only heavy lane that waits on `build`.
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     steps:
       # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
@@ -381,9 +394,9 @@ jobs:
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
-    # Draft PR or a push to a ready one: withheld until ready_for_review (no PR
-    # payload on push/merge_group: not draft, no bounce).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
+    # Browser lane: never on a PR — the merge queue's candidate runs it; a push the queue
+    # proved skips it (ADR-0588).
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     # Browser-unit lane (ADR-0196): worker-side playground modules behaviorally
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
@@ -440,7 +453,7 @@ jobs:
 
   no-coi-chromium:
     needs: [change-scope, lint-and-typecheck]
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # Sharded as browser-unit-chromium: 19.8 test-min (streams-scenario 7.1) → 2 × ≈ 9.9.
     strategy:
@@ -492,8 +505,8 @@ jobs:
     # then never starts, no runner (conclusion `cancelled`, not `skipped` —
     # a skipped required check would count as passed). A failed or individually
     # cancelled (timed-out) dependency in a live run still reaches the reducer
-    # and turns it red (ADR-0323 §4). A code-affecting draft or bounced ready push
-    # reds it too: withheld browser lanes are not a merge verdict.
+    # and turns it red (ADR-0323 §4). It prints which lanes its event expects (ADR-0588):
+    # on a PR it admits to the merge queue; on `merge_group` it is the merge verdict.
     if: ${{ !cancelled() }}
     needs:
       - change-scope
@@ -523,7 +536,7 @@ jobs:
           DEPLOY_RESULT: ${{ needs.e2e-deploy.result }}
           BROWSER_UNIT_RESULT: ${{ needs.browser-unit-chromium.result }}
           NO_COI_RESULT: ${{ needs.no-coi-chromium.result }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-          BOUNCE: ${{ needs.change-scope.outputs.bounce }}
+          EVENT: ${{ github.event_name }}
+          PROOF: ${{ needs.change-scope.outputs.proof }}
           TEST_IDS_DIR: test-ids
         run: node tools/checks/ci-gate.mjs

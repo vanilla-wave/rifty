@@ -6,11 +6,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { pinnedEntryForParent, readExistingLockfile } from './installer-lockfile-reader.ts';
-import {
-  assertNativeSupported,
-  lockfileStringArray,
-  lockfileStringMap,
-} from './installer-lockfile-replay.ts';
+import { lockfileStringArray, lockfileStringMap } from './installer-lockfile-replay.ts';
 import {
   REGISTRY_TARBALL_LIFECYCLE_SCRIPTS,
   assertNoLifecycleScripts,
@@ -39,6 +35,7 @@ import {
   syntheticResolvedIdentity,
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
+import { assertNativeSupported } from './native-gate.ts';
 import type { Packument, VersionManifest } from './registry.ts';
 import { matchesRange, pickBestVersion } from './semver.ts';
 import { resolveEffectivePackageRequest } from './shadow-shims.ts';

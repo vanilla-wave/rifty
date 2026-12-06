@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
-import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
+import {
+  REGISTRY_REPORTER,
+  laneServerTimeout,
+  registryLaneEnv,
+} from './tools/registry/src/lane-env.ts';
 
 // `/npm-registry` for this lane (ADR-0586): lock — presets open on committed locks
 // (`openPresetForLane`); any other registry request is red.
@@ -46,7 +50,7 @@ export default defineConfig({
     command: `${build}pnpm --filter @riftydev/playground preview`,
     url: `http://localhost:${port}`,
     reuseExistingServer: !process.env.CI,
-    timeout: 240_000,
+    timeout: laneServerTimeout(240_000),
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });

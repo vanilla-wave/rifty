@@ -145,136 +145,136 @@ function validateCommittedEvidence(): void {
   ).toEqual([]);
 }
 
-test('records matched cold Sass twin install bytes and wall time without a threshold', async ({
-  browser,
-  context,
-  page,
-}, testInfo) => {
-  test.setTimeout(240_000);
-  const mode = measurementMode();
-  if (mode === 'verify') {
-    validateCommittedEvidence();
-  }
-  const responses: RecordedResponse[] = [];
-  const failures: unknown[] = [];
-  const pending = new Set<Promise<void>>();
-  const onResponse = (response: Response): void => {
-    const path = registryPath(response.url());
-    if (path === null) return;
-    const capture = response
-      .body()
-      .then((body) => {
-        responses.push({
-          path,
-          status: response.status(),
-          contentType: response.headers()['content-type'] ?? null,
-          bodyBytes: body.byteLength,
-          bodySha256: createHash('sha256').update(body).digest('hex'),
-        });
-      })
-      .catch((error: unknown) => {
-        failures.push(error);
-      })
-      .finally(() => pending.delete(capture));
-    pending.add(capture);
-  };
-  context.on('response', onResponse);
-  let ownerOpen = false;
-
-  try {
-    await gotoHarness(page);
-    await bootOwner(page, {
-      workspaceId: 'bu-sass-network-measurement',
-      persistence: 'ephemeral',
-      plan: {
-        kind: 'node-cli',
-        id: 'scratch',
-        starterId: 'sass-network-measurement',
-        templateId: 'browser-unit:sass-network-measurement-v2',
-        files: {
-          '/package.json': '{"name":"sass-network-measurement","private":true,"type":"module"}\n',
-          '/noop.mjs': '',
-        },
-        dependencies: { 'sass-embedded': '1.100.0' },
-        firstMaterialization: { kind: 'install' },
-        entryPath: '/noop.mjs',
-      },
-    });
-    ownerOpen = true;
-    const startedAt = performance.now();
-    const install = await execLine(page, 'npm install');
-    const installWallTimeMs = Math.round(performance.now() - startedAt);
-    const installOutcome =
-      install.exit === 0
-        ? ('success' as const)
-        : install.exit === 1 &&
-            install.out.includes('Not implemented: npm-client.bin-collision-reify')
-          ? ("NotImplementedError('npm-client.bin-collision-reify')" as const)
-          : null;
-    if (installOutcome === null) {
-      throw new Error(`unexpected Sass measurement install outcome:\n${install.out}`);
+test(
+  'records matched cold Sass twin install bytes and wall time without a threshold',
+  { tag: '@registry-nightly' },
+  async ({ browser, context, page }, testInfo) => {
+    test.setTimeout(240_000);
+    const mode = measurementMode();
+    if (mode === 'verify') {
+      validateCommittedEvidence();
     }
-
-    while (pending.size > 0) await Promise.all([...pending]);
-    if (failures.length > 0) {
-      throw new AggregateError(failures, 'Sass response body capture failed');
-    }
-    responses.sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
-    const measurement: Measurement = {
-      schema: 1,
-      revision: measurementRevision(),
-      scenario: {
-        id: 'cold-sass-embedded-1.100.0-install',
-        persistence: 'ephemeral',
-        command: 'npm install',
-        instrumentation: 'BrowserContext.response+wall-clock',
-      },
-      environment: {
-        browserName: 'chromium',
-        browserVersion: browser.version(),
-        nodeVersion: process.version,
-        platform: process.platform,
-        architecture: process.arch,
-      },
-      responses,
-      totalBodyBytes: responses.reduce((sum, response) => sum + response.bodyBytes, 0),
-      installWallTimeMs,
-      install: { exit: install.exit, outcome: installOutcome },
+    const responses: RecordedResponse[] = [];
+    const failures: unknown[] = [];
+    const pending = new Set<Promise<void>>();
+    const onResponse = (response: Response): void => {
+      const path = registryPath(response.url());
+      if (path === null) return;
+      const capture = response
+        .body()
+        .then((body) => {
+          responses.push({
+            path,
+            status: response.status(),
+            contentType: response.headers()['content-type'] ?? null,
+            bodyBytes: body.byteLength,
+            bodySha256: createHash('sha256').update(body).digest('hex'),
+          });
+        })
+        .catch((error: unknown) => {
+          failures.push(error);
+        })
+        .finally(() => pending.delete(capture));
+      pending.add(capture);
     };
-    validateMeasurement(measurement);
-    await testInfo.attach('sass-network-measurement.json', {
-      body: Buffer.from(`${JSON.stringify(measurement, null, 2)}\n`),
-      contentType: 'application/json',
-    });
-    const output = process.env.RIFTY_SASS_NETWORK_OUTPUT;
-    if (output !== undefined) {
-      const absolute = resolve(output);
-      mkdirSync(dirname(absolute), { recursive: true });
-      writeFileSync(absolute, `${JSON.stringify(measurement, null, 2)}\n`);
-    }
+    context.on('response', onResponse);
+    let ownerOpen = false;
 
-    if (mode === 'capture-before') {
-      expect(measurement.install, install.out).toEqual({
-        exit: 1,
-        outcome: "NotImplementedError('npm-client.bin-collision-reify')",
+    try {
+      await gotoHarness(page);
+      await bootOwner(page, {
+        workspaceId: 'bu-sass-network-measurement',
+        persistence: 'ephemeral',
+        plan: {
+          kind: 'node-cli',
+          id: 'scratch',
+          starterId: 'sass-network-measurement',
+          templateId: 'browser-unit:sass-network-measurement-v2',
+          files: {
+            '/package.json': '{"name":"sass-network-measurement","private":true,"type":"module"}\n',
+            '/noop.mjs': '',
+          },
+          dependencies: { 'sass-embedded': '1.100.0' },
+          firstMaterialization: { kind: 'install' },
+          entryPath: '/noop.mjs',
+        },
       });
-      expect(responses.some(({ path }) => isTarballFor(path, 'sass-embedded'))).toBe(true);
-    } else {
-      expect(measurement.install, install.out).toEqual({ exit: 0, outcome: 'success' });
-      expect(responses.some(({ path }) => isTarballFor(path, 'sass'))).toBe(true);
-      expect(
-        responses.filter(
-          ({ path }) =>
-            path.includes('/sass-embedded') ||
-            path.includes('sass-embedded-') ||
-            path.includes('@parcel/watcher') ||
-            path.includes('@parcel%2Fwatcher'),
-        ),
-        'shadowed cold install must not acquire the native carrier or omitted watcher',
-      ).toEqual([]);
+      ownerOpen = true;
+      const startedAt = performance.now();
+      const install = await execLine(page, 'npm install');
+      const installWallTimeMs = Math.round(performance.now() - startedAt);
+      const installOutcome =
+        install.exit === 0
+          ? ('success' as const)
+          : install.exit === 1 &&
+              install.out.includes('Not implemented: npm-client.bin-collision-reify')
+            ? ("NotImplementedError('npm-client.bin-collision-reify')" as const)
+            : null;
+      if (installOutcome === null) {
+        throw new Error(`unexpected Sass measurement install outcome:\n${install.out}`);
+      }
+
+      while (pending.size > 0) await Promise.all([...pending]);
+      if (failures.length > 0) {
+        throw new AggregateError(failures, 'Sass response body capture failed');
+      }
+      responses.sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
+      const measurement: Measurement = {
+        schema: 1,
+        revision: measurementRevision(),
+        scenario: {
+          id: 'cold-sass-embedded-1.100.0-install',
+          persistence: 'ephemeral',
+          command: 'npm install',
+          instrumentation: 'BrowserContext.response+wall-clock',
+        },
+        environment: {
+          browserName: 'chromium',
+          browserVersion: browser.version(),
+          nodeVersion: process.version,
+          platform: process.platform,
+          architecture: process.arch,
+        },
+        responses,
+        totalBodyBytes: responses.reduce((sum, response) => sum + response.bodyBytes, 0),
+        installWallTimeMs,
+        install: { exit: install.exit, outcome: installOutcome },
+      };
+      validateMeasurement(measurement);
+      await testInfo.attach('sass-network-measurement.json', {
+        body: Buffer.from(`${JSON.stringify(measurement, null, 2)}\n`),
+        contentType: 'application/json',
+      });
+      const output = process.env.RIFTY_SASS_NETWORK_OUTPUT;
+      if (output !== undefined) {
+        const absolute = resolve(output);
+        mkdirSync(dirname(absolute), { recursive: true });
+        writeFileSync(absolute, `${JSON.stringify(measurement, null, 2)}\n`);
+      }
+
+      if (mode === 'capture-before') {
+        expect(measurement.install, install.out).toEqual({
+          exit: 1,
+          outcome: "NotImplementedError('npm-client.bin-collision-reify')",
+        });
+        expect(responses.some(({ path }) => isTarballFor(path, 'sass-embedded'))).toBe(true);
+      } else {
+        expect(measurement.install, install.out).toEqual({ exit: 0, outcome: 'success' });
+        expect(responses.some(({ path }) => isTarballFor(path, 'sass'))).toBe(true);
+        expect(
+          responses.filter(
+            ({ path }) =>
+              path.includes('/sass-embedded') ||
+              path.includes('sass-embedded-') ||
+              path.includes('@parcel/watcher') ||
+              path.includes('@parcel%2Fwatcher'),
+          ),
+          'shadowed cold install must not acquire the native carrier or omitted watcher',
+        ).toEqual([]);
+      }
+    } finally {
+      context.off('response', onResponse);
+      if (ownerOpen) await closeOwner(page);
     }
-  } finally {
-    context.off('response', onResponse);
-    if (ownerOpen) await closeOwner(page);
-  }
-});
+  },
+);

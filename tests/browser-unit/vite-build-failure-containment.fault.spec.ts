@@ -1,5 +1,6 @@
 import { type Page, type Worker, expect, test } from '@playwright/test';
 import { DEFAULT_VITE8_CONFIG_JS } from '../../apps/playground/src/vite-project-policy.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
 import {
   bootOwner,
   closeOwner,
@@ -93,6 +94,7 @@ test('Vite 8 unresolved imports stay command failures without killing the owner'
           type: 'module',
           overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
         }),
+        ...registryLockFile('/package-lock.json', 'bu-vite8'),
         '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>',
         '/src/main.js':
           "import { value } from './chain/0.js';\n\ndocument.getElementById('app').textContent = String(value);\n",

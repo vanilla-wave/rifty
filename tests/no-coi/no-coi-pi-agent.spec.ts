@@ -1,5 +1,6 @@
 import type { AgentTrace } from '../../packages/agent/src/index.ts';
 import type * as Proof from '../integration/fixtures/workbench-vite-consumer/src/sandbox-agent-proof.ts';
+import { registryLock } from '../registry-locks/locks.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 const root = process.cwd().replaceAll('\\', '/');
@@ -195,7 +196,7 @@ test('same Pi session edits/builds real React, observes preview mode, exits resi
   test.setTimeout(420_000);
   await page.goto('/no-coi-harness.html');
   const value = await page.evaluate(
-    async ({ root, fixture }) => {
+    async ({ root, fixture, packageLock }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const { createSandboxAgentHost } = await import(`/@fs${root}/packages/agent/src/index.ts`);
       const { REACT_VITE_TEMPLATE: spec } = await import(
@@ -231,6 +232,7 @@ test('same Pi session edits/builds real React, observes preview mode, exits resi
             devDependencies: { ...spec.devDependencies, vite: '7.3.6' },
           }),
         );
+        if (packageLock !== undefined) await project.fs.writeFile('package-lock.json', packageLock);
         await sandbox.toolchain.install({ cwd: '/agent-react', registryUrl: '/npm-registry' });
         const lock = await project.fs.readFile('package-lock.json', 'utf8');
         const observed = await proof.sandboxAgentCycle(sandbox, {
@@ -244,7 +246,7 @@ test('same Pi session edits/builds real React, observes preview mode, exits resi
         sandbox.dispose();
       }
     },
-    { root, fixture },
+    { root, fixture, packageLock: registryLock('nocoi-pi-react') },
   );
   expect(value.coi).toBe(false);
   expect(value.firstStatus).toBe('done');

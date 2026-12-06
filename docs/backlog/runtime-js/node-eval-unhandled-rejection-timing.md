@@ -47,6 +47,19 @@ exits 0 in 125 of 482 runs under load (review) (`main` 124 of 514; the one miss 
 `(c) => process.exit(c)` in 10 of 10 (rifty 0, stderr empty); Node 1 in each, `main` 0 with nothing printed; without `exitCode` in
 play the branch is Node's (1, the report). Read, not proven: the drain's `'exit'` ran first, with 0, and the listener wrote 0. Compat isolate-host.md «Async WebAssembly» ⚠️.
 
+2026-12-06, #553: `DECLARED_ROWS['captured-rejection-push-replaced']` (`isolate-host/tests/node-events-suite.ts`) printed at
+20 ms what its `unhandledRejection` listener collected and lost the race: `\n` for `unhandled guest push\n` in CI runs
+46696012453 (2026-12-01, main), 47208370725 and 47223019909 (2026-12-03, PR, main), 47680264688 (2026-12-06, PR). linux-x64
+WSL, main `c2b1ea7df`, `runCode`: `process.on('unhandledRejection', …); const h = Promise.reject(…); setTimeout(…, 0 / 5 / 10 / 30)`
+→ Node `U T0 T5 T10 T30` 20/20, isolate `T0 T5 T10 U T30` 19/20 (`U` last 1/20). The row's ms left between report and
+print (negative: after it): примерно 2–4 alone, median −14 at 8 concurrent, −39 (min −339) at 8 concurrent beside 20 CPU
+spinners; lost 9/50, 45/50, 49/50 — a held promise alike, a 2000 ms print 0 in each. Its listeners print themselves since
+(branch `t3/events-row-553`). Same class, left (its fix differs; `check:test-oracles` does not read guest code in strings):
+- `events/poison-all` (parity case, `node-events-rows.test.ts`): its two reports print with the rest at 200 ms; ms left
+  median примерно 150 under that load, min 92 over 200 reports, once −191 in a heavier mixed run.
+- `parity.test.ts` declared `Promise.reject(new Error('x')); setTimeout(() => process.exit(0))` (pins exit 0: the timer
+  must win): the report 0–127 ms after a 0 ms timer, never before it; exit 0 150/150 under that load.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

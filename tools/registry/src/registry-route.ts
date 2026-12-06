@@ -2,7 +2,7 @@
  * `/npm-registry/*` for dev/preview servers and Node lanes (ADR-0586).
  * live: pass-through to upstream.
  * lock: a tarball a committed lock names comes from the verified lane-start
- *       cache; a packument or tarball of an allowlisted package passes live;
+ *       cache (a native one no consumer installs is refused, never prefetched); a packument or tarball of an allowlisted package passes live;
  *       anything else is a loud 410 logged for the lane reporter.
  */
 import { appendFileSync } from 'node:fs';
@@ -80,7 +80,8 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
     };
     const outgoing = send(target, { method: req.method, headers }, (answer) => {
       const status = answer.statusCode ?? 502;
-      if (options.mode === 'lock' && status >= 400) {
+      // live: only an outage (5xx/429); a 404 there is an answer a test may assert
+      if (options.mode === 'lock' ? status >= 400 : status >= 500 || status === 429) {
         log({ kind: 'upstream', key, message: `registry upstream answered ${status} for ${key}` });
       }
       res.writeHead(status, answer.headers);
@@ -103,6 +104,14 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
     const name = packageOf(path);
     if (isTarball(path)) {
       const tarball = options.tarballs?.get(path);
+      if (tarball?.native !== undefined) {
+        const { cpu, os } = tarball.native;
+        return refuse(res, {
+          kind: 'tarball',
+          key,
+          message: `registry lock lane: ${key} is a native binary this lane does not prefetch (cpu: ${JSON.stringify(cpu ?? null)}, os: ${JSON.stringify(os ?? null)}): rifty's installer refuses it and npm on ${process.platform}-${process.arch} skips it (ADR-0586)`,
+        });
+      }
       if (tarball !== undefined) {
         const bytes = readCached(options.cacheDir ?? '', tarball);
         if (bytes === undefined) {

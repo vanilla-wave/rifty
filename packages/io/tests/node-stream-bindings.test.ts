@@ -38,6 +38,7 @@ const probe = JSON.parse(
   rows: { name: string; identical: boolean; rifty: Shape; node: Shape }[];
   built: { frozen: boolean; proto: null | object; keys: boolean; shapes: string[] };
   onlyRifty: string[];
+  zlibShape: { node: unknown; rifty: unknown };
   onlyNode: string[];
   zlib: [string, string][];
   streamWrap: Record<string, number>;
@@ -51,9 +52,9 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
       .filter((r) => !r.identical && JSON.stringify(r.rifty) !== JSON.stringify(r.node))
       .map((r) => `${r.name}: rifty ${JSON.stringify(r.rifty)}, Node ${JSON.stringify(r.node)}`);
     expect(off).toEqual([]);
-    expect(probe.rows.length).toBe(79);
+    expect(probe.rows.length).toBe(85);
     // Values Node keeps as the intrinsic itself are the same object here (one realm).
-    expect(probe.rows.filter((r) => r.identical).length).toBe(43);
+    expect(probe.rows.filter((r) => r.identical).length).toBe(49);
   });
 
   it("the primordials are the object Node's file builds, with Node's keys", () => {
@@ -69,6 +70,11 @@ describe('stream core bindings = Node v24.16.0 bindings', () => {
 
   it("internalBinding('constants').zlib: Node's table, key order included", () => {
     expect(Object.entries(ZLIB_CONSTANTS).map(([k, v]) => [k, String(v)])).toEqual(probe.zlib);
+  });
+
+  // Node's test-zlib-const: `zlib.constants.Z_OK = 1` throws in strict mode, `delete` fails.
+  it("internalBinding('constants').zlib: Node's object shape (null prototype, read-only keys)", () => {
+    expect(probe.zlibShape.rifty).toEqual(probe.zlibShape.node);
   });
 
   it("internalBinding('stream_wrap') indices and 'uv'.UV_EOF: Node's", () => {

@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
-import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
+import {
+  REGISTRY_REPORTER,
+  laneServerTimeout,
+  registryLaneEnv,
+} from './tools/registry/src/lane-env.ts';
 
 // `/npm-registry` for this lane (ADR-0586): lock — presets open on committed locks
 // (`openPresetForLane`); any other registry request is red.
@@ -31,7 +35,7 @@ export default defineConfig({
       'pnpm --filter @riftydev/playground exec vite --config ../../tests/e2e-hosted/vite.config.ts',
     port,
     reuseExistingServer: false,
-    timeout: 60_000,
+    timeout: laneServerTimeout(60_000),
   },
   projects: [
     {

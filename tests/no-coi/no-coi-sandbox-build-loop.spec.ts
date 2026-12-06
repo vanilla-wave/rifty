@@ -11,6 +11,7 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from '../browser-unit/fixtures.ts';
+import { registryLock } from '../registry-locks/locks.ts';
 import { type Page, type Route, expect, test, waitForBoundary } from './fixtures/test.ts';
 
 const workspacePath = process.cwd().replaceAll('\\', '/');
@@ -1854,7 +1855,7 @@ test('exact nanoid manifest runs its installed bin without Vite authority', asyn
   const { host } = await openHeaderlessHost(page);
   try {
     await createToolchainSandbox(host);
-    const outcome = await host.evaluate(async () => {
+    const outcome = await host.evaluate(async (packageLock) => {
       const sandbox = (
         globalThis as typeof globalThis & {
           __riftyNoCoiSandbox: {
@@ -1879,6 +1880,8 @@ test('exact nanoid manifest runs its installed bin without Vite authority', asyn
           dependencies: { nanoid: '3.3.18' },
         }),
       );
+      if (packageLock !== undefined)
+        await sandbox.fs.writeFile(`${root}/package-lock.json`, packageLock);
       await sandbox.toolchain.install({ cwd: root, registryUrl: '/npm-registry' });
       const manifest = JSON.parse(
         await sandbox.fs.readFile(`${root}/node_modules/nanoid/package.json`, 'utf8'),
@@ -1900,7 +1903,7 @@ test('exact nanoid manifest runs its installed bin without Vite authority', asyn
       } finally {
         off();
       }
-    });
+    }, registryLock('nocoi-nanoid'));
     expect(outcome.result).toEqual({ exitCode: 0 });
     expect(outcome.output.trim()).toMatch(/^[A-Za-z0-9_-]{7}$/u);
     expect(outcome.manifest).toMatchObject({
@@ -2448,7 +2451,7 @@ test('threaded-WASM: Vite 8 Rolldown fails at the unavailable Worker boundary', 
       installType: 'function',
       runBinType: 'function',
     });
-    const failure = await host.evaluate(async () => {
+    const failure = await host.evaluate(async (packageLock) => {
       const sandbox = (
         globalThis as typeof globalThis & {
           __riftyNoCoiSandbox: {
@@ -2482,6 +2485,8 @@ test('threaded-WASM: Vite 8 Rolldown fails at the unavailable Worker boundary', 
           },
         }),
       );
+      if (packageLock !== undefined)
+        await sandbox.fs.writeFile(`${root}/package-lock.json`, packageLock);
       await sandbox.fs.writeFile(
         `${root}/index.html`,
         '<script type="module" src="/src.js"></script>',
@@ -2553,7 +2558,7 @@ test('threaded-WASM: Vite 8 Rolldown fails at the unavailable Worker boundary', 
       } finally {
         off();
       }
-    });
+    }, registryLock('nocoi-vite8'));
     // ADR-0445: an unhandled dependency rejection ends runBin with status 1.
     // ADR-0470: preserve its original diagnostic and the earlier named Worker gap.
     expect(failure).toMatchObject({
@@ -2578,9 +2583,9 @@ test('threaded-WASM: Vite 8 Rolldown fails at the unavailable Worker boundary', 
   }
 });
 
-async function seedStalledInstall(page: Page, root: string): Promise<void> {
+async function seedStalledInstall(page: Page, root: string, packageLock?: string): Promise<void> {
   await page.evaluate(
-    async ({ projectRoot }) => {
+    async ({ projectRoot, packageLock }) => {
       const sandbox = (
         globalThis as typeof globalThis & {
           __riftyNoCoiSandbox: { fs: { writeFile(path: string, value: string): Promise<void> } };
@@ -2594,8 +2599,10 @@ async function seedStalledInstall(page: Page, root: string): Promise<void> {
           dependencies: { kleur: '4.1.5' },
         }),
       );
+      if (packageLock !== undefined)
+        await sandbox.fs.writeFile(`${projectRoot}/package-lock.json`, packageLock);
     },
-    { projectRoot: root },
+    { projectRoot: root, packageLock },
   );
 }
 
@@ -2710,7 +2717,8 @@ test('host stays interactive while admitted install and run wait at network boun
 }) => {
   const { host, baseline } = await openHeaderlessHost(page);
   const context = host.context();
-  const installPattern = '**/npm-registry/kleur*';
+  // The tarball: a locked install's one network read, a live one's last (after the packument).
+  const installPattern = '**/kleur/-/kleur-4.1.5.tgz';
   const runPattern = '**/favicon.svg?toolchain-run-boundary=*';
   let resolveInstallRoute: (route: Route) => void = () => {};
   let resolveRunRoute: (route: Route) => void = () => {};
@@ -2725,7 +2733,7 @@ test('host stays interactive while admitted install and run wait at network boun
   try {
     await assertCrossOriginSubresource(host, baseline, 'before-boot');
     await createToolchainSandbox(host);
-    await seedStalledInstall(host, '/interactive-install');
+    await seedStalledInstall(host, '/interactive-install', registryLock('nocoi-kleur'));
     await context.route(installPattern, holdInstall, { times: 1 });
     await host.evaluate(() => {
       const holder = globalThis as typeof globalThis & {

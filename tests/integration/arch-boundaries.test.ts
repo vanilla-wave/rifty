@@ -377,6 +377,35 @@ describe('check:arch layer boundaries', () => {
     expect(ruleNames([root])).not.toContain('node-stream-core-has-no-production-importer');
   });
 
+  it('flags a builtin module importing the zlib engine or handle (ADR-0573, until the browser half)', () => {
+    const root = fixture({
+      'runtime-js/src/builtins/zlib.ts': "import '../zlib-engine/handle';\nexport const a = 1;\n",
+      'runtime-js/src/zlib-engine/handle.ts': "import './engine';\nexport const h = 1;\n",
+      'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
+    });
+    expect(ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
+  });
+
+  it('flags an isolate guest module other than node-streams.ts importing the zlib engine', () => {
+    const root = fixture({
+      'isolate-guest/src/guest/entry.ts':
+        "import '../../../runtime-js/src/zlib-engine/engine';\nexport const a = 1;\n",
+      'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
+    });
+    expect(ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
+  });
+
+  it('allows the isolate guest stream core selection and the engine modules to import the engine', () => {
+    const root = fixture({
+      'isolate-guest/src/guest/node-streams.ts':
+        "import '../../../runtime-js/src/zlib-engine/index';\nexport const a = 1;\n",
+      'runtime-js/src/zlib-engine/index.ts': "import './handle';\nexport const i = 1;\n",
+      'runtime-js/src/zlib-engine/handle.ts': "import './engine';\nexport const h = 1;\n",
+      'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
+    });
+    expect(ruleNames([root])).not.toContain('zlib-engine-reaches-the-isolate-guest-only');
+  });
+
   it('resolves cross-package subpath exports (madge blindspot regression)', () => {
     const edges = runArch(['packages/runtime-js/src/worker-entry.ts']).modules.flatMap(
       (m) => m.dependencies,

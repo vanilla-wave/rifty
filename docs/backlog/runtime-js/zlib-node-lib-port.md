@@ -1,15 +1,23 @@
 ---
 area: runtime-js
 status: draft
-title: Node's lib/zlib.js, whole, with crc32 and the engine entering the bundles, runs on rifty once rifty's Transform equals Node's on every zlib path
+title: Node's lib/zlib.js, whole, with crc32 and the engine entering the browser bundles, runs on the browser hosts once their Transform equals Node's on every zlib path (isolate half delivered)
 created: 2026-11-24
 why: Node's zlib classes are Transform subclasses — option validation, errored/closed, destroy → _destroy, readableFlowing are Transform state — so lib/zlib.js is faithful in rifty only on a Node-equal Transform
 epic: node-zlib-on-every-host
 sources: [docs/adr/runtime-js/0573-compute-node-zlib-with-a-wasm-build-of-node-s-own-deps-zlib-on-every-host.md, docs/backlog/runtime-js/reference/zlib-engine-probe/README.md, docs/backlog/runtime-js/stream-destroy-construct-hooks.md, docs/backlog/runtime-js/zlib-crc32.md, docs/backlog/runtime-js/zlib-trailing-bytes-after-stream-end.md, docs/backlog/runtime-js/zlib-class-call-shape.md, docs/backlog/runtime-js/zlib-web-compression-subset.md]
-code: [packages/runtime-js/src/builtins/zlib.ts, packages/isolate-guest/src/guest/ceiling-zlib.ts, packages/io/src/streams/transform.ts]
+code: [packages/runtime-js/src/builtins/zlib.ts, packages/io/src/streams/transform.ts]
 ---
 
 ## Context
+
+**Isolate half delivered 2026-12-06** (PR t3/zlib-isolate, with unit 2): Node's `lib/zlib.js` whole in the
+stream core's generated set (ADR-0575), the engine bound by the isolate guest only (`check:arch`
+`zlib-engine-reaches-the-isolate-guest-only`; browser bundles byte-identical). Entry measured in the
+isolate: `zlib-diff` state 0/45, load 0/1 (`packages/isolate-host/tests/zlib-diff.test.ts`); exit there:
+`zlib-programs.test.ts`, carrier 9/10 (`zlib-scenario.test.ts`). Done there: Acceptance 1–2 (isolate),
+4 (isolate), 6's licence mark and compat ⚠️ memory-model row (`isolate-host.md`), 7. What remains below
+is the browser half: the engine entering the Workbench/SDK bundles and leaving `CompressionStream`.
 
 Unit 3 of the goal, after the streams goal's core (thread `t3/node-streams-goal`; the parts it needs
 are in the map) and merged right after unit 2. Node v24.16.0's `lib/zlib.js` whole — the 7 classes as
@@ -72,10 +80,30 @@ Draft until its dependency lands; seeds the compile:
 6. Before wiring, measured: whether `zlib` can leave the client generic eager graph with
    `require('zlib')` still synchronous; either way, a cap that `pnpm test:client-bundles` crosses is
    recomputed by `client-bundle-budget.mjs`'s rule (cleaned size × 1.5), with the new measurement and its
-   cause in that file and the growth breakdown in the PR; the cap is not a stop condition → ADR-0573
-7. The `FinalizationRegistry` frees dropped objects' handles: a GC-lane test (`--expose-gc`) sees the
-   allocator reuse their blocks → ADR-0573
+   cause in that file and the growth breakdown in the PR; the cap is not a stop condition; `check:esbuild-legacy-retirement` refuses any
+   inline `AGFzbQ` base64 in package outputs but exact pins, so the engine enters with an exact pin of
+   its base64 (bytes + sha256 of `zlib-engine/generated/sources.json`) and a line in ADR-0391 → ADR-0573
+   The engine's licence record (`third-party-manifest.json`, `zlib-engine/generated`): the `unshipped`
+   mark dropped 2026-12-06 (the isolate guest bundle carries the engine); the browser half adds its packages' notices.
+   Compat ⚠️ row (`zlib.md`), one class (ADR-0573 §1 memory model): rifty copies the caller's buffers
+   — input when a write is called, output when it ends — where Node uses them live: input changed
+   during one operation's continuation writes (async `'data'` listener) or before an async write
+   completes, `out` moved before completion, `SharedArrayBuffer`/resizable `ArrayBuffer`, `in`/`out`
+   overlap and `params()` after `out` moved (via `_handle`); where Node aborts on a transferred buffer
+   (`off + len > 0`), rifty reports `Z_STREAM_ERROR`. Listed in ADR-0573 §1, pinned in unit 2 where Node is deterministic.
+7. Done 2026-12-06 (every host: the handle's): `runtime-js/tests/zlib-engine/dropped-handles.test.ts`
+   — 5 × 300 dropped deflate handles hold 85.5 MB of wasm memory steady; without the registry 85.5 → 427 MB
 8. ADR-0159/0178 marked superseded; compat `zlib.md`/`isolate-host.md` rows rewritten → ADR-0573
+
+## Decisions
+
+- 2026-12-06 — manager (PR #586 review, option B of three: keep `setImmediate` and declare; this;
+  a worker pool): an async write takes async fs's turns (`fs-io-turn.ts`, Node's pool round trip) —
+  its work in an immediate, its callback in the next I/O completion turn; one mechanism for both.
+  Proven by `zlib-programs.test.ts` `async completion order` (`deflate beside immediates` = Node,
+  where the one-turn model was not). Serial work (no pool) declared: compat `isolate-host.md`, pinned
+  row `concurrent one-shots`, owner `runtime-js/isolate-guest-no-thread-pool` (the pool filed there,
+  not built).
 
 ## Challenge
 

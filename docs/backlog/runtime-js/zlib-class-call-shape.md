@@ -11,7 +11,7 @@ code: [packages/runtime-js/src/builtins/zlib.ts, packages/io/src/streams/callabl
 
 ## Context
 
-Goal `node-zlib-on-every-host` (map, 2026-11-24): absorbed by unit 3 (`runtime-js/zlib-node-lib-port`) — the classes become Node's own `lib/zlib.js` constructors in one step with the engine (the `Next` shapes below are superseded: no intermediate callable ceilings, no zlib-local publisher); this item closes when unit 3 lands.
+Goal `node-zlib-on-every-host` (map, 2026-11-24): absorbed by unit 3 (`runtime-js/zlib-node-lib-port`) — the classes become Node's own `lib/zlib.js` constructors in one step with the engine (the `Next` shapes below are superseded: no intermediate callable ceilings, no zlib-local publisher); this item closes when unit 3's browser half lands. Isolate guest: Node's own since 2026-12-06 (PR t3/zlib-isolate; `packages/isolate-host/tests/zlib-programs.test.ts`).
 
 This was found while PR #403 was being delivered: the PR body lists it as an outside finding.
 `http.Agent` has the same defect class (`net/http-agent-call-shape`).
@@ -62,5 +62,5 @@ classes chain through unexported bases — `Gzip` → `Zlib` (`params`) → `Zli
 `close`, `reset`, `_transform`, `_processChunk`, …) → `Transform`; `Brotli*` → `Brotli` → `Zlib`;
 `Zstd*` → `Zstd` (`class`) → `ZlibBase`. The `create*` members are named `value`, length 1,
 read-only (`EC-`); `constants`/`codes` are read-only and non-configurable. The isolate guest
-carries this shape (loud); browser hosts' `zlib.ts` does not (not measured there per member).
+carries Node's own (2026-12-06, `surface.js` = Node); browser hosts' `zlib.ts` does not (not measured there per member).
 

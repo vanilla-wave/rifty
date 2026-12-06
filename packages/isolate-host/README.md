@@ -43,7 +43,7 @@ workers.
 |---|---|---|
 | `allowSharedArrayBuffer` | true | false removes the global (`typeof SharedArrayBuffer === 'undefined'`), matching Node with `--enable-sharedarraybuffer-per-context`. Access to a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')` for this call. Ordinary buffers, wasm and Atomics keep their semantics. |
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
-| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 12) the rifty runtime itself does not fit and the run ends as `termination: 'memory'`. Approximate, not a promise: the isolate pays for the guest bundle's text (7.8 MB), so the floor moves with `guest.js`'s size — leave headroom over it (measured 2026-12-06, linux-x64, 100 runs each, all CPUs / two: `runCode('console.log(1)')` at 9 none ran, at 10 100 / 97; `exec` of the same file at 10 none, at 11 99 / 88, at 12 100 / 100). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
+| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 12) the rifty runtime itself does not fit and the run ends as `termination: 'memory'`. Approximate, not a promise: the isolate pays for the guest bundle's text (7.8 MB), so the floor moves with `guest.js`'s size — leave headroom over it (measured 2026-12-06, linux-x64, 100 runs each, all CPUs / two: `runCode('console.log(1)')` at 9 none ran, at 10 100 / 97; `exec` of the same file at 10 none, at 11 99 / 88, at 12 100 / 100). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). With `node:zlib` in the guest (7.9 MB, 2026-12-06, 20 runs each): `runCode` at 10 all, `exec` at 11 none, at 12 all (§Cost). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
 
 Result:
@@ -489,7 +489,8 @@ the cwd, and `/tmp`, rifty's `os.tmpdir()`; a sandbox run: the sandbox's files),
 `node <file>`), `TextEncoder`/`TextDecoder` (Node v24.16.0's `encoding.js`, ADR-0577: utf-8 and
 the 33 encodings where Node equals WHATWG; big5, euc-jp, iso-2022-jp, shift_jis, euc-kr throw
 `NotImplementedError` at construction),
-`atob`/`btoa`, `crypto.getRandomValues`/`randomUUID` and `performance.now`.
+`atob`/`btoa`, `crypto.getRandomValues`/`randomUUID` and `performance.now`, and `node:zlib`'s deflate family
+(Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib`, ADR-0573: Node's bytes).
 Parity with `node -e` on Node 24 is tested on a corpus of model-style
 snippets (`tests/parity.test.ts`).
 
@@ -510,7 +511,7 @@ Not available. Each of these throws `NotImplementedError` naming the API:
   `import()` ends the run: its named error goes to stderr and the run exits 1,
   whatever the code does with the returned promise (a `.catch` cannot keep the
   run alive). Use `require()`.
-- `zlib`, `child_process`, `worker_threads` (throw at require).
+- `child_process`, `worker_threads`, and `zlib`'s brotli and zstd: `NotImplementedError` at use, not at require.
 
 Known differences:
 
@@ -659,3 +660,12 @@ show it. 30 000 writes of 100 B through a write stream 6.9 s → 24 ms, with `dr
 needs `memoryLimitMb` 130 (128 before), the same with `drain` 89 (89). `guest.js` −25 KB; warm `runCode('1')` 35.4–35.7 → 35.6–36.3 ms.
 On main 52651805a: `guest.js` 7 599 810 → 7 749 335 B with Node's stream core and fs streams (8c-i and 9-i); floors ×100, under the lock:
 `runCode` 9: 0, 10 and 11: 100; `exec` 11 to 14: 100 (two CPUs: `exec` 11 83, 12 to 14 100).
+`node:zlib` (Node's `lib/zlib.js` and the wasm engine, ADR-0573), 2026-12-06, linux-x64, under the lock, approximate: `guest.js`
+7 750 554 → 7 886 425 B (+136 KB); floors ×20: `runCode` 9: 0, 10: 20 (unchanged); `exec` 11: 20 → 0, 12 and 13: 20; a
+`gzipSync`/`gunzipSync` one-shot runs at `memoryLimitMb` 10 (engine memory is wasm, outside the heap limit; the RSS ceiling bounds it).
+The engine compiles at the first call that needs it, about 9 ms (`gzipSync` of 1 byte; Node 0.8 ms), then about 0.2 ms (Node 0.05).
+16 MiB of text, best of 3: `gzipSync` 27 MB/s (Node 34), `gunzipSync` 235 (Node 365), a `createGzip` stream in 64 KiB writes 23 (Node 31);
+the bytes are Node's. An async write's work and its completion take two turns, as async `fs` (PR #586 review), 2026-12-06, two runs
+each: `gzip` one-shot 23 → 19–22 MB/s (Node 32), `gunzip` one-shot 54–59 → 37–46 (Node 132–140), the `createGzip` stream 19–21 → 18–19 (Node 30);
+`*Sync` unchanged. No thread pool: 500 concurrent `gzip` one-shots in an `exec` take about 0.5 s (Node 0.09), 1000 about 1.8 s, 3000 about 50 s
+(every state alive at once; compat `isolate-host.md`), watched by `scripts/measure-edges.mjs`.

@@ -1,0 +1,6 @@
+{
+  "name": "vite8-boundary",
+  "private": true,
+  "type": "module",
+  "dependencies": { "vite": "8.0.16", "@rolldown/binding-wasm32-wasi": "1.0.3" }
+}

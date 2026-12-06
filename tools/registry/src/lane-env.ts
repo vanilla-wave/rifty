@@ -7,7 +7,7 @@
  */
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { RegistryMode } from './registry-mode.ts';
+import { LANE_START_BUDGET_MS, type RegistryMode } from './registry-mode.ts';
 
 /**
  * Where a native package manager spawned without an explicit registry goes in
@@ -22,6 +22,15 @@ const GUARDED =
 
 export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = process.env): void {
   env.RIFTY_REGISTRY ??= mode;
+  // a nightly job that lost either would replay the gate's locks or drop the tagged tests, green
+  if (
+    env.GITHUB_WORKFLOW === 'nightly' &&
+    (env.RIFTY_REGISTRY !== 'live' || env.RIFTY_NIGHTLY !== '1')
+  ) {
+    throw new Error(
+      `nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1, got ${JSON.stringify(env.RIFTY_REGISTRY)} / ${JSON.stringify(env.RIFTY_NIGHTLY)}`,
+    );
+  }
   env.RIFTY_REGISTRY_REFUSALS ??= join(
     tmpdir(),
     `rifty-registry-refusals-${process.pid}-${Date.now()}.jsonl`,
@@ -36,4 +45,17 @@ export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = pro
   env.npm_config_update_notifier = 'false';
 }
 
+/** webServer timeout: the lane-start budget (a slow registry fails first, as LaneStartError) + the server's own boot. */
+export const laneServerTimeout = (bootMs: number): number => LANE_START_BUDGET_MS + bootMs;
+
 export const REGISTRY_REPORTER = './tools/registry/src/lane-reporter.ts';
+
+/**
+ * Tests whose subject is live resolution (ADR-0586 §What leaves): tagged `@registry-nightly`,
+ * out of the gate; the nightly (`RIFTY_NIGHTLY=1`) runs them.
+ */
+export function registryNightlyGrepInvert(
+  env: NodeJS.ProcessEnv = process.env,
+): RegExp | undefined {
+  return env.RIFTY_NIGHTLY === '1' ? undefined : /@registry-nightly/;
+}

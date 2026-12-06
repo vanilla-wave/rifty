@@ -7,8 +7,23 @@ export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..
 /** Local, never committed: verified copies of lock-named tarballs. */
 export const TARBALL_CACHE_DIR = join(REPO_ROOT, 'node_modules/.cache/rifty-registry/tarballs');
 export const ALLOWLIST_PATH = join(REPO_ROOT, 'tools/registry/metadata-allowlist.json');
-/** Every `package-lock.json` under these is a gate lock: its tarballs are fetched at lane start. */
-export const LANE_LOCK_ROOTS = ['tests/e2e/fixtures'].map((root) => join(REPO_ROOT, root));
+/**
+ * Gate locks: every `package-lock.json` under these dirs, or the named lock file
+ * (child-fs keeps its scenario lock beside its bench). Their tarballs are fetched at lane start.
+ */
+export const LANE_LOCK_ROOTS = [
+  'tests/e2e/fixtures',
+  'tests/registry-locks',
+  // Baked snapshots' `lockfile` (ADR-0135): committed locks, not registry answers.
+  'apps/playground/public/snapshots',
+  'tools/perf/child-fs/scenario-lock.json',
+].map((root) => join(REPO_ROOT, root));
+
+/**
+ * Whole lock-lane start (prefetch included): past it a slow registry fails as a
+ * named LaneStartError. CI 2026-12-06: ~16 s unfiltered, so ≥2× headroom.
+ */
+export const LANE_START_BUDGET_MS = 60_000;
 
 /**
  * lock: tarballs named by a committed lock only (fetched, verified, at start);

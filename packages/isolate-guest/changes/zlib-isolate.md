@@ -1,0 +1,1 @@
+- `node:zlib` is Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib` (ADR-0573): the deflate family whole — classes, one-shots, `*Sync`, `create*`, `crc32`, flush/params/reset/close — with Node's bytes. Brotli and zstd: Node's option validation, then `NotImplementedError('isolate-host.zlib.<Class>')`. `guest.js` +136 KB.

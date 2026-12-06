@@ -44,6 +44,7 @@ describe('pr:check lanes follow the diff class', () => {
       'check:arch',
       'check:sync-sha256-cores',
       'backlog:check',
+      'zlib-wasm:rebuild',
     ])
       expect(stageOf(lane)).toBe('build');
     for (const lane of ['lint', 'typecheck', 'check:dir-owner', 'check:compat-drift'])

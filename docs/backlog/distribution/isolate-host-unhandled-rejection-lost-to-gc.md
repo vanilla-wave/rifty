@@ -117,6 +117,7 @@ reports stock, 12/12 without `SetWeak()`, Node 24 12/12 on the same code. Also f
 - Rejected 2026-12-06 (manager): a static rule refusing an isolate-host row that expects a rejection's report from an
   unheld promise — blind to rejections born inside libraries (zlib scenario's `ws`/`unzipper` programs); a forced-GC
   lane (the sweep below) would see them, at a whole suite's cost: not built either.
+- #553 checked 2026-12-06: not this ceiling — a race with the late delivery (`runtime-js/node-eval-unhandled-rejection-timing`).
 
 No guest-realm or host-JS fix is causal: V8 creates the promises (async functions, `then`), only
 the embedder's `PromiseRejectCallback` sees them, and isolated-vm owns it. The fix is that one line
@@ -182,7 +183,7 @@ under `packages/isolate-host/tests` (`exit-differential` 486 cells, `parity` 16 
 `fs-io-turn` 1, `zlib-scenario` 2, `node-events-suite` 2; the embedder lane not probed); their own rate unmeasured beyond the
 programs above (CI's step 6 is `6-ws.js`). Decided (manager, 2026-12-06): no mass hold; the rows keep the user's shape. A WriteStream `'drain'` missing
 under that probe did not reproduce: one forced GC at 7 points around a write over the high-water mark, 20 of 20 runs each,
-`fs.WriteStream` and a plain `Writable`, fired every time (the miss read as a 20 ms settle under the probe's per-call GC; not rerun with a longer one).
+`fs.WriteStream` and a plain `Writable`, fired every time (the miss read as a 20 ms settle under the probe's per-call GC; not rerun with a longer one). (2026-12-06: `node:zlib` is Node's in the guest, so `ws` no longer throws there; `rate.mjs ws` measures history)
 
 Upstream: https://github.com/laverdet/isolated-vm/issues/589 (filed 2026-11-19 by the manager with the user's consent).
 State 2026-12-06: open; one comment (2026-12-02), a local patch of 7.0.2 bounding strong holds with a summary report

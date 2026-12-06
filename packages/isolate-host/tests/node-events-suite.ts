@@ -279,6 +279,14 @@ export const declaredRows = (host: 'isolate' | 'sdk' | 'workbench'): [string, De
       r.hosts.includes(host) ||
       (host !== 'isolate' && r.hosts.includes('browser')),
   );
+/**
+ * A captured rejection's `process.nextTick` under a replaced `push`. Each listener prints itself: the
+ * isolate delivers `unhandledRejection` late (compat isolate-host.md «Unhandled rejection with other
+ * timers pending»), so a print timer raced it (#553). `addCatch`'s `then` promise is held: isolated-vm
+ * reports an unheld one by weak handle (`distribution/isolate-host-unhandled-rejection-lost-to-gc`).
+ */
+const CAPTURED_REJECTION_PUSH_REPLACED =
+  "const EE = require('events');\nconst e = new EE({ captureRejections: true });\ne.on('error', (err) => console.log('error ' + err.message));\nprocess.on('uncaughtException', (err) => console.log('uncaught ' + err.message));\nprocess.on('unhandledRejection', (err) => console.log('unhandled ' + err.message));\ne.on('x', async () => { throw new Error('r'); });\nconst saved = Array.prototype.push;\nconst then = Promise.prototype.then;\nPromise.prototype.then = function (...a) { return (globalThis.held = then.apply(this, a)); };\ne.emit('x');\nPromise.prototype.then = then;\nArray.prototype.push = () => { throw new Error('guest push'); };\nsetTimeout(() => {}, 5);\nPromise.resolve().then(() => Promise.resolve()).then(() => {}).then(() => {}).then(() => { Array.prototype.push = saved; });\n";
 export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
   // The constructor names a MaxListeners warning prints (`[<Ctor>]`) of rifty's fs streams and
   // stdio (PR #482 review round 2, nit 4). Node's stdio class depends on the fd: the isolate's
@@ -342,7 +350,7 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
   'captured-rejection-push-replaced': {
     hosts: ['isolate', 'sdk'],
     owner: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (process.nextTick)',
-    code: "const EE = require('events');\nconst e = new EE({ captureRejections: true });\nconst out = [];\nlet n = 0;\ne.on('error', (err) => { out[n++] = 'error ' + err.message; });\nprocess.on('uncaughtException', (err) => { out[n++] = 'uncaught ' + err.message; });\nprocess.on('unhandledRejection', (err) => { out[n++] = 'unhandled ' + err.message; });\ne.on('x', async () => { throw new Error('r'); });\nconst saved = Array.prototype.push;\ne.emit('x');\nArray.prototype.push = () => { throw new Error('guest push'); };\nsetTimeout(() => {}, 5);\nPromise.resolve().then(() => Promise.resolve()).then(() => {}).then(() => {}).then(() => { Array.prototype.push = saved; });\nsetTimeout(() => console.log(out.join('; ')), 20);\n",
+    code: CAPTURED_REJECTION_PUSH_REPLACED,
     rifty: 'unhandled guest push\n',
     node: 'error r\n',
   },
@@ -351,7 +359,7 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     hosts: ['workbench'],
     owner:
       'runtime-js/post-guest-paths-use-replaceable-intrinsics (process.nextTick, node-program-lifecycle)',
-    code: "const EE = require('events');\nconst e = new EE({ captureRejections: true });\nconst out = [];\nlet n = 0;\ne.on('error', (err) => { out[n++] = 'error ' + err.message; });\nprocess.on('uncaughtException', (err) => { out[n++] = 'uncaught ' + err.message; });\nprocess.on('unhandledRejection', (err) => { out[n++] = 'unhandled ' + err.message; });\ne.on('x', async () => { throw new Error('r'); });\nconst saved = Array.prototype.push;\ne.emit('x');\nArray.prototype.push = () => { throw new Error('guest push'); };\nsetTimeout(() => {}, 5);\nPromise.resolve().then(() => Promise.resolve()).then(() => {}).then(() => {}).then(() => { Array.prototype.push = saved; });\nsetTimeout(() => console.log(out.join('; ')), 20);\n",
+    code: CAPTURED_REJECTION_PUSH_REPLACED,
     rifty: '',
     exitCode: 1,
     stderr: 'guest push',

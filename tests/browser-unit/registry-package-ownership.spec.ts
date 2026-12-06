@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { registryLockFile } from '../registry-locks/locks.ts';
 import { gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import type * as SealedFixture from './fixtures/sealed-playground-workbench.ts';
 
@@ -7,7 +8,11 @@ test('ordinary Express execution, diagnostics and .vite files survive archive an
 }) => {
   test.setTimeout(120_000);
   await gotoHarness(page);
-  const result = await page.evaluate(async (fixtureUrl) => {
+  const input = {
+    fixtureUrl: sealedWorkbenchFixtureUrl,
+    lockFile: registryLockFile('/package-lock.json', 'bu-express'),
+  };
+  const result = await page.evaluate(async ({ fixtureUrl, lockFile }) => {
     const fixture = (await import(/* @vite-ignore */ fixtureUrl)) as typeof SealedFixture;
     const options = {
       workspaceId: 'registry-owned-express',
@@ -20,6 +25,7 @@ test('ordinary Express execution, diagnostics and .vite files survive archive an
         files: {
           '/package.json':
             '{"name":"ordinary-express","private":true,"dependencies":{"express":"4.21.2"}}\n',
+          ...lockFile,
           '/.vite/notes.txt': 'initial notes',
           '/proof.cjs': `const express = require('express');
 const http = require('node:http');
@@ -78,7 +84,7 @@ const server = app.listen(4381, '127.0.0.1', () => {
     } finally {
       if (!closed) await fixture.closeSealedWorkbenchFixture();
     }
-  }, sealedWorkbenchFixtureUrl);
+  }, input);
   expect(result.firstInstall.exit).toBe(0);
   expect(result.first.exit).toBe(0);
   expect(result.first.out).toContain('200 EXPRESS_REGISTRY_OK');

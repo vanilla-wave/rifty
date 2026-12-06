@@ -36,6 +36,7 @@ export const SOURCE_LANES = new Set([
   'check:es-floor',
   'check:third-party-notices',
   'check:arch',
+  'zlib-wasm:rebuild',
   'test:run',
   'test:parity',
 ]);
@@ -287,6 +288,7 @@ export const STAGES = {
     'check:eval-compiler-drift',
     'check:fetch-classes-drift',
     'check:url-legacy-drift',
+    'check:zlib-wasm-drift',
     'check:node-encoding-drift',
     'check:node-blob-drift',
     'check:node-streams-drift',
@@ -316,6 +318,7 @@ export const STAGES = {
     'check:arch', // D-002; these three also read sw.js
     'check:sync-sha256-cores',
     'backlog:check',
+    'zlib-wasm:rebuild', // ADR-0573: the pinned toolchain rebuilds the committed zlib.wasm bytes
   ],
   test: ['test:run', 'test:parity'],
 };
