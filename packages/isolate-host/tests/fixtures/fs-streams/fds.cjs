@@ -60,6 +60,15 @@ const CASES = {
       say('threw', e.code ?? e.name);
     }
   },
+  // What rifty's read answers before stdin's input (round 4).
+  'fs.read of fd 0, length 0': () =>
+    fs.read(0, Buffer.alloc(4), 0, 0, null, (e, n) => say('cb', e ? (e.code ?? e.name) : e, n)),
+  'fs.read of fd 0, a position': () =>
+    fs.read(0, Buffer.alloc(4), 0, 4, 5, (e) => say('cb', e ? (e.code ?? e.name) : e)),
+  'fs.read of fd 0, closed': () => {
+    fs.closeSync(0);
+    fs.read(0, Buffer.alloc(4), 0, 4, null, (e) => say('cb', e ? (e.code ?? e.name) : e));
+  },
   'stdin, piped': () =>
     heard(fs.createReadStream(null, { fd: 0 })).pipe(heard(fs.createWriteStream('o'))),
   stdout: () => heard(fs.createWriteStream(null, { fd: 1 })).end('out\n'),

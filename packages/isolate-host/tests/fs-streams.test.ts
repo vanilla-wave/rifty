@@ -379,6 +379,8 @@ describe('a stream over a standard descriptor', async () => {
       owner: STDIN,
       here: { stderr: 'cb NotImplementedError \n' },
     },
+    // Node's empty stdin here is `/dev/null`, which takes a position; rifty's is a pipe.
+    'fs.read of fd 0, a position': { owner: STDIN, here: { stderr: 'cb ESPIPE\n' } },
     'stdin, piped': {
       owner: STDIN,
       here: {
@@ -387,7 +389,7 @@ describe('a stream over a standard descriptor', async () => {
     },
     stdout: { owner: STDIO_CLOSE, here: { stderr: 'finish \nerror EBADF/close\nclose \n' } },
   };
-  it('has its cases', () => expect(cases).toHaveLength(13));
+  it('has its cases', () => expect(cases).toHaveLength(16));
   for (const name of cases)
     test(name, { timeout: 60_000 }, async () => {
       const node = await inNode(text, [name]);

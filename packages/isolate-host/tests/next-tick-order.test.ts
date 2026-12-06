@@ -183,6 +183,8 @@ describe("rifty's ticks in live Node: a tick that throws (PR #516 review)", () =
     // Node's fatal, whole (round 4): an 'exit' listener's exit code, and one that throws.
     'unheard, an exit listener sets the code':
       "process.on('exit', (c) => { console.log('exit', c); process.exitCode = 23; });\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'unheard, a promise job pending':
+      "process.on('exit', (c) => console.log('exit', c));\nPromise.resolve().then(() => console.log('p1'));\nprocess.nextTick(() => { throw null; });\n",
     'unheard, an exit listener throws':
       "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.on('exit', (c) => { console.log('exit', c); throw new Error('y'); });\nprocess.nextTick(() => { throw new Error('x'); });\n",
     'monitored, unheard':
