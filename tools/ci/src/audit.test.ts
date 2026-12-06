@@ -1167,11 +1167,14 @@ describe('merged-diff audit', () => {
         '-  await closeLauncherIfOpen(page, 1_000);',
         '+  await closeLauncherIfOpen(page, 5_000);',
       ),
-      // lowered into a position: nothing raised
+      // lowered in place, no new name: nothing raised
+      one('lowered', "-  await go(page, 'a', 30_000);", "+  await go(page, 'a', 9_500);"),
+      // replaced by a new constant, a smaller check added beside: the smaller one is not its pair
       one(
-        'lowered',
-        '-  await expect(x).toBeVisible({ timeout: 30_000 });',
-        "+  await expectTerminalContains(page, 'ready', 10_000);",
+        'renamed',
+        "-await expectTerminalContains(page, 'ready', 30_000);",
+        "+await expectTerminalContains(page, 'ready', READY_TIMEOUT);",
+        "+await expectTerminalContains(page, 'response', 10_000);",
       ),
     ]);
     expect(r.unreadable).toEqual([
@@ -1179,6 +1182,7 @@ describe('merged-diff audit', () => {
       '#41 tests/e2e/named.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 120000)',
       '#41 tests/e2e/merge.spec.ts: numbers ≥ 1000 no bound name reads changed (5000, 60000 → 30000)',
       '#41 tests/e2e/edge.spec.ts: numbers ≥ 1000 no bound name reads changed (1000 → 5000)',
+      '#41 tests/e2e/renamed.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 10000)',
     ]);
   });
 

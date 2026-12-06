@@ -387,11 +387,13 @@ function orphanNumbers(lines) {
 
 /**
  * Removed and added numbers, equal ones cancelled one for one: `was → now` when a removed one is
- * left with no added one (replaced by a name) or a larger added one (grown), else ''.
+ * left with no added one or, `named` (the added side brings a new name), with any (replaced by a
+ * name, the added one another check's), or a larger added one is left (grown), else ''.
  * @param {number[]} was
  * @param {number[]} now
+ * @param {boolean} named
  */
-function grownOrGone(was, now) {
+function grownOrGone(was, now, named = false) {
   const rest = [...was];
   const left = now.filter((n) => {
     const i = rest.indexOf(n);
@@ -402,7 +404,7 @@ function grownOrGone(was, now) {
   // grown: over the smallest removed one, whichever added copy cancelled it (a new test copying
   // the old value must not hide the raise beside it)
   const min = Math.min(...was);
-  return (rest.length && !left.length) || left.some((n) => n > min)
+  return (rest.length && (named || !left.length)) || left.some((n) => n > min)
     ? `${was.join(', ')} → ${left.join(', ') || 'none'}`
     : '';
 }
@@ -603,15 +605,19 @@ export function auditDiff(pr, files) {
               .map((x) => Number(x.replace(/_/g, '')))
               .filter((n) => n >= 1000),
           );
+        const names = (/** @type {string} */ l) =>
+          noStrings(l).match(/(?<![\w$])[A-Za-z_$][\w$]*/g) ?? [];
         for (const b of blocks) {
           // a block only removing (a test deleted) raises nothing
           if (!b.plus.length) continue;
           // removed bound lines no added bound line takes over (`{ timeout: n }` → a helper's
           // position) count as unnamed: their numbers went somewhere
           const named = b.plus.some((l) => boundVals(l).length > 0);
+          const was = new Set(b.minus.flatMap(names));
           const left = grownOrGone(
             big(b.minus.filter((l) => !listed.has(`-${l}`) && (!named || unnamed('-')(l)))),
             big(b.plus.filter(unnamed('+'))),
+            b.plus.some((l) => names(l).some((x) => !was.has(x))),
           );
           if (left)
             unreadable.push(`${where}: numbers ≥ 1000 no bound name reads changed (${left})`);
