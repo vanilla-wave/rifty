@@ -120,6 +120,19 @@ describe('each forbidden construct added to a clean test turns it red', () => {
     'a duration compared as a boolean': [
       '  const t0 = Date.now();\n  await run();\n  expect(Date.now() - t0 < 1000).toBe(true);',
     ],
+    // `race` is report-only: a reading in an any-of list is still a reading.
+    'a duration in an any-of list': [
+      '  const t0 = Date.now();\n  await run();\n  expect([10, 20]).toContain(Date.now() - t0);',
+    ],
+    'a bucketed duration in an any-of list': [
+      '  const t0 = Date.now();\n  await run();\n  const elapsedMs = Date.now() - t0;\n  expect([0, 1]).toContain(Math.floor(elapsedMs / 100));',
+    ],
+    'a memory reading one of a list': [
+      '  await run();\n  expect(process.memoryUsage().rss).toBeOneOf([10_000_000, 20_000_000]);',
+    ],
+    'a duration in a const Set': [
+      '  const t0 = Date.now();\n  await run();\n  const d = Date.now() - t0;\n  expect(new Set([10, 20]).has(d)).toBe(true);',
+    ],
     'a retry loop': [
       '  for (let attempt = 0; attempt < 3; attempt++) {\n    try {\n      await flaky();\n      break;\n    } catch {}\n  }',
     ],

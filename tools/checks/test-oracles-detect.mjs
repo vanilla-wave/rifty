@@ -461,9 +461,12 @@ export function createAnalyzer(opts) {
         add('retry', call, 'a polled callback acts on the page');
       const pairs = expectComparisons(chain, heldCondition);
       const opts = { fake: fakeAt(call) };
-      for (const why of readings.physicalProblems(pairs, annotationOf(call), opts))
-        add('reading', call, why, keyText(norm(call), call));
       const value = anyOfValue(chain);
+      let whys = readings.physicalProblems(pairs, annotationOf(call), opts);
+      // An any-of value is an equality: a quantity there has no bound to carry a margin.
+      if (whys.length === 0 && value)
+        whys = readings.physicalProblems([{ a: value, b: null, op: '==' }], '', opts);
+      for (const why of whys) add('reading', call, why, keyText(norm(call), call));
       if (!value || isLiteral(value)) return;
       const note = /invariant:\s*\S.*?parity:\s*([^\s),;]+)/s.exec(annotationOf(call));
       const ref = note?.[1].split(':')[0];
