@@ -669,6 +669,26 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(nested(4096)), pinsOf(scan(nested(1024)))).join()).toMatch(/new reading/);
   });
 
+  it("raising a caller's argument for a helper's unknown delay is new", () => {
+    const at = (gap: number) =>
+      withBody(
+        `  function slowBody(parts: string[], gapMs: number) {\n    return new ReadableStream({\n      async pull(c) {\n        await new Promise((r) => setTimeout(r, gapMs));\n        c.enqueue(parts.shift());\n      },\n    });\n  }\n  await consume(slowBody(['a'], ${gap}));`,
+      );
+    expect(compare(scan(at(30)), pinsOf(scan(at(10)))).join()).toMatch(/new sleep/);
+  });
+
+  it('weakening a namespace-imported helper the reading comes from is new', () => {
+    const at = (div: string) =>
+      withBody(
+        '  timing.mark();\n  await run();\n  expect(timing.elapsed()).toBeLessThan(100);',
+        {
+          'pkg/helpers/time.ts': `let start = 0;\nexport function mark() { start = Date.now(); }\nexport function elapsed() { return (Date.now() - start)${div}; }\n`,
+        },
+        `import * as timing from './helpers/time.ts';\n`,
+      );
+    expect(compare(scan(at(' / 1000')), pinsOf(scan(at('')))).join()).toMatch(/new reading/);
+  });
+
   it('a product constant in a bound is the code under test: changing it keeps the key', () => {
     const at = (limit: number) =>
       withBody(
@@ -677,6 +697,13 @@ describe('the pin list cannot be laundered', () => {
         `import { CEILING } from './src/limits.ts';\n`,
       );
     expect(scan(at(200)).map(keyOf)).toEqual(scan(at(100)).map(keyOf));
+    const ns = (limit: number) =>
+      withBody(
+        '  const start = Date.now();\n  await run();\n  expect(Date.now() - start).toBeLessThan(limits.LIMIT);',
+        { 'pkg/src/limits.ts': `export const LIMIT = ${limit};\n` },
+        `import * as limits from './src/limits.ts';\n`,
+      );
+    expect(scan(ns(200)).map(keyOf)).toEqual(scan(ns(100)).map(keyOf));
   });
 
   it('a hook or fixture callback is no title', () => {

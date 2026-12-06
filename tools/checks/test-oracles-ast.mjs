@@ -284,7 +284,7 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
         while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x))
           x = strip(x.expression);
         const at = ts.isIdentifier(x) && declOf(x);
-        if (at) map.set(at, [...(map.get(at) ?? []), n]);
+        if (at) map.set(at, (map.get(at) ?? []).concat(n));
       };
       const go = (n) => {
         if (isAssignment(n)) note(n.left, n);

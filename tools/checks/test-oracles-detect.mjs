@@ -50,6 +50,7 @@ export function createAnalyzer(opts) {
     sfOf,
     exists,
     fileOf,
+    memberOf,
     resolveConst,
     writesOf,
   } = core;
@@ -433,7 +434,11 @@ export function createAnalyzer(opts) {
       const named =
         ts.isIdentifier(n) || (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression));
       // A product constant is the code under test, not the oracle (see `derivation`).
-      const at = named && declOf(ts.isIdentifier(n) ? n : n.expression);
+      const at =
+        named &&
+        (ts.isIdentifier(n)
+          ? declOf(n)
+          : (memberOf(n.expression, n.name.text) ?? declOf(n.expression)));
       const v = named && (!at || scanned.has(fileOf(at))) ? num(n) : undefined;
       if (v !== undefined && !out.includes(`${norm(n)}=${v}`)) out.push(`${norm(n)}=${v}`);
       if (v === undefined) ts.forEachChild(n, go);
@@ -455,8 +460,52 @@ export function createAnalyzer(opts) {
         ? list.expression
         : null;
     const init = (decl && ts.isVariableDeclaration(decl) && decl.initializer) || iterated;
-    const fn = init ? null : fnOf(id);
-    return [init, fn, ...writesOf(d)].filter((s) => s && scanned.has(fileOf(s))).map(strip);
+    const fn = init || ts.isParameter(d) ? null : fnOf(id);
+    // A parameter holds what its function's callers pass (and its default).
+    const passed = ts.isParameter(d) ? [d.initializer, ...argumentsFor(d)] : [];
+    return [init, fn, ...passed, ...writesOf(d)]
+      .filter((s) => s && scanned.has(fileOf(s)))
+      .map(strip);
+  }
+
+  let callsByName = null;
+  /** Arguments passed for parameter `p` at the calls of its (named) function in scanned files. */
+  function argumentsFor(p) {
+    const fn = p.parent;
+    const name =
+      fn.name && ts.isIdentifier(fn.name)
+        ? fn.name.text
+        : ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name)
+          ? fn.parent.name.text
+          : null;
+    if (!name) return [];
+    if (!callsByName) {
+      callsByName = new Map();
+      for (const rel of scanned) {
+        const go = (n) => {
+          if (ts.isCallExpression(n)) {
+            const c = strip(n.expression);
+            const k = ts.isIdentifier(c)
+              ? c.text
+              : ts.isPropertyAccessExpression(c)
+                ? c.name.text
+                : '';
+            if (k) {
+              if (!callsByName.has(k)) callsByName.set(k, []);
+              callsByName.get(k).push(n);
+            }
+          }
+          ts.forEachChild(n, go);
+        };
+        const sf = sfOf(rel);
+        if (sf) go(sf);
+      }
+    }
+    const i = fn.parameters.indexOf(p);
+    return (callsByName.get(name) ?? [])
+      .filter((c) => fnOf(c.expression) === fn)
+      .map((c) => c.arguments[i])
+      .filter(Boolean);
   }
 
   /**
@@ -468,16 +517,26 @@ export function createAnalyzer(opts) {
   function derivation(node) {
     const out = [];
     const seen = new Set();
+    const follow = (name, s, inFn) => {
+      out.push(`${name}=${norm(s)}`);
+      if (isFn(s)) ts.forEachChild(s, (c) => go(c, true));
+      else go(s, inFn);
+    };
     const go = (n, inFn) => {
       if (ts.isIdentifier(n)) {
         const d = declOf(n);
         if (d && !seen.has(d)) {
           seen.add(d);
-          for (const s of sourcesOf(d, n)) {
-            out.push(`${n.text}=${norm(s)}`);
-            if (isFn(s)) ts.forEachChild(s, (c) => go(c, true));
-            else go(s, inFn);
-          }
+          for (const s of sourcesOf(d, n)) follow(n.text, s, inFn);
+        }
+      }
+      // `timing.elapsed()`: a namespace import's member, by its own declaration.
+      if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression)) {
+        const m = memberOf(n.expression, n.name.text);
+        const s = m && (m.initializer ?? m);
+        if (s && !seen.has(m) && scanned.has(fileOf(m))) {
+          seen.add(m);
+          follow(norm(n), strip(s), inFn);
         }
       }
       if (inFn || !isFn(n)) ts.forEachChild(n, (c) => go(c, inFn));
