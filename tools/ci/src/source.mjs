@@ -1,0 +1,208 @@
+// The report's data source over the GitHub REST API. Returns plain records; a resource GitHub
+// no longer has comes back as `null` (the report lists it as missing data), never as empty.
+import { IncompleteDataError, MissingError } from './github.mjs';
+
+/**
+ * @typedef {{
+ *   id: number, workflow: string, event: string, head_sha: string, head_branch: string,
+ *   created_at: string, run_attempt: number, status: string, conclusion: string | null,
+ * }} Run
+ * @typedef {{
+ *   id: number, name: string, run_attempt: number, status: string, conclusion: string | null,
+ *   created_at: string, started_at: string | null, completed_at: string | null, runner_name: string | null,
+ * }} Job
+ * @typedef {{
+ *   number: number, head_ref: string, head_sha: string, created_at: string,
+ *   closed_at: string | null, merged_at: string | null, merge_commit_sha: string | null,
+ * }} Pull
+ * @typedef {{ filename: string, patch: string | null }} PullFile
+ * @typedef {{ sha: string, date: string, parents: string[] }} Commit
+ * @typedef {{ status: string, merge_base: string, files: string[] | null }} Compare
+ * @typedef {{
+ *   runs(from: string, to: string): Promise<Run[]>,
+ *   jobs(run: { id: number, run_attempt: number }): Promise<Job[] | null>,
+ *   log(jobId: number): Promise<string | null>,
+ *   pulls(since: string): Promise<Pull[]>,
+ *   pullFiles(n: number): Promise<PullFile[] | null>,
+ *   compare(base: string, head: string): Promise<Compare | null>,
+ *   mainCommits(since: string): Promise<{ head: string, commits: Commit[] }>,
+ *   commit(sha: string): Promise<Commit | null>,
+ *   runsForSha(sha: string): Promise<Run[]>,
+ *   rootFiles(ref: string, dir: string): Promise<string[]>,
+ *   file(path: string, ref: string): Promise<string | null>,
+ * }} Source
+ */
+
+const RUNS_CAP = 1000; // the runs list API serves at most 1000 results per filter
+
+/** @param {Record<string, any>} r @returns {Run} */
+const toRun = (r) => ({
+  id: r.id,
+  workflow: r.name,
+  event: r.event,
+  head_sha: r.head_sha,
+  head_branch: r.head_branch,
+  created_at: r.created_at,
+  run_attempt: r.run_attempt,
+  status: r.status,
+  conclusion: r.conclusion,
+});
+
+/** @param {Record<string, any>} c @returns {Commit} */
+const toCommit = (c) => ({
+  sha: c.sha,
+  date: c.commit.committer.date,
+  parents: c.parents.map((/** @type {{ sha: string }} */ p) => p.sha),
+});
+
+/**
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T | null>}
+ */
+async function orMissing(fn) {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof MissingError) return null;
+    throw error;
+  }
+}
+
+/**
+ * @param {import('./github.mjs').Client} client
+ * @param {string} repo `owner/name`
+ * @returns {Source}
+ */
+export function githubSource(client, repo) {
+  const base = `/repos/${repo}`;
+
+  /** @param {string} from @param {string} to @returns {Promise<Run[]>} */
+  async function runs(from, to) {
+    const q = `${base}/actions/runs?created=${encodeURIComponent(`${from}..${to}`)}`;
+    const head = JSON.parse((await client.get(`${q}&per_page=1&page=1`)).body);
+    if (Number(head.total_count) >= RUNS_CAP) {
+      const mid = new Date((Date.parse(from) + Date.parse(to)) / 2)
+        .toISOString()
+        .replace(/\.\d+Z$/, 'Z');
+      if (mid === from || mid === to)
+        throw new IncompleteDataError(`${q}: ≥ ${RUNS_CAP} runs in one second`);
+      const a = await runs(from, mid);
+      const b = await runs(mid, to);
+      return [...new Map([...a, ...b].map((r) => [r.id, r])).values()];
+    }
+    return (await client.list(q, 'workflow_runs')).map(toRun);
+  }
+
+  return {
+    runs,
+    // Per attempt, not `jobs?filter=all`: the latter 502s on some multi-attempt runs (run
+    // 45769582066, 95 jobs, every try) while each attempt's list serves.
+    jobs: (run) =>
+      orMissing(async () => {
+        /** @type {Job[]} */
+        const out = [];
+        for (let n = 1; n <= run.run_attempt; n++) {
+          const jobs = await client.list(
+            `${base}/actions/runs/${run.id}/attempts/${n}/jobs`,
+            'jobs',
+          );
+          for (const j of jobs) {
+            out.push({
+              id: /** @type {number} */ (j.id),
+              name: /** @type {string} */ (j.name),
+              run_attempt: /** @type {number} */ (j.run_attempt),
+              status: /** @type {string} */ (j.status),
+              conclusion: /** @type {string | null} */ (j.conclusion),
+              created_at: /** @type {string} */ (j.created_at),
+              started_at: /** @type {string | null} */ (j.started_at),
+              completed_at: /** @type {string | null} */ (j.completed_at),
+              runner_name: /** @type {string | null} */ (j.runner_name) || null,
+            });
+          }
+        }
+        return out;
+      }),
+    log: (jobId) =>
+      orMissing(async () => (await client.get(`${base}/actions/jobs/${jobId}/logs`)).body),
+    async pulls(since) {
+      // sorted by update: a PR created, merged or closed at or after `since` was updated then too
+      /** @type {Map<number, Pull>} */
+      const out = new Map();
+      const done = () => [...out.values()].sort((a, b) => a.number - b.number);
+      for (let page = 1; ; page++) {
+        const path = `${base}/pulls?state=all&sort=updated&direction=desc&per_page=100&page=${page}`;
+        const { body, link } = await client.get(path);
+        const items = JSON.parse(body);
+        for (const p of items) {
+          if (p.updated_at < since) return done();
+          out.set(p.number, {
+            number: p.number,
+            head_ref: p.head.ref,
+            head_sha: p.head.sha,
+            created_at: p.created_at,
+            closed_at: p.closed_at,
+            merged_at: p.merged_at,
+            merge_commit_sha: p.merge_commit_sha,
+          });
+        }
+        if (items.length < 100) {
+          if (link && /rel="next"/.test(link))
+            throw new IncompleteDataError(`${path}: short page links next`);
+          return done();
+        }
+      }
+    },
+    pullFiles: (n) =>
+      orMissing(async () => {
+        const files = await client.list(`${base}/pulls/${n}/files`);
+        // the API stops at 3000 files: a truncated list is missing data, not a smaller diff
+        if (files.length >= 3000) throw new MissingError(`PR #${n} files`, 206);
+        return files.map((f) => ({
+          filename: /** @type {string} */ (f.filename),
+          patch: typeof f.patch === 'string' ? f.patch : null,
+        }));
+      }),
+    compare: (a, b) =>
+      orMissing(async () => {
+        const json = JSON.parse(
+          (await client.get(`${base}/compare/${a}...${b}?per_page=100`)).body,
+        );
+        const files = json.files ?? [];
+        return {
+          status: json.status,
+          merge_base: json.merge_base_commit.sha,
+          // the API stops at 300 files: null = unknown, never a shorter diff
+          files:
+            files.length >= 300
+              ? null
+              : files.map((/** @type {{ filename: string }} */ f) => f.filename),
+        };
+      }),
+    async mainCommits(since) {
+      const head = JSON.parse((await client.get(`${base}/commits/main`)).body).sha;
+      const commits = (
+        await client.list(`${base}/commits?sha=main&since=${encodeURIComponent(since)}`)
+      ).map(toCommit);
+      return { head, commits };
+    },
+    commit: (sha) =>
+      orMissing(async () =>
+        toCommit(JSON.parse((await client.get(`${base}/commits/${sha}`)).body)),
+      ),
+    async runsForSha(sha) {
+      return (await client.list(`${base}/actions/runs?head_sha=${sha}`, 'workflow_runs')).map(
+        toRun,
+      );
+    },
+    async rootFiles(ref, dir) {
+      const items = JSON.parse((await client.get(`${base}/contents/${dir}?ref=${ref}`)).body);
+      return items.map((/** @type {{ name: string }} */ i) => i.name);
+    },
+    file: (path, ref) =>
+      orMissing(async () => {
+        const json = JSON.parse((await client.get(`${base}/contents/${path}?ref=${ref}`)).body);
+        return Buffer.from(json.content, 'base64').toString('utf8');
+      }),
+  };
+}

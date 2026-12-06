@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain .mjs module without type declarations
+import { auditDiff, retrySettings } from './audit.mjs';
+
+const patch = (...lines: string[]) => ['@@ -1,4 +1,4 @@', ...lines].join('\n');
+const kinds = (r: { signals: Array<{ kind: string }> }) => r.signals.map((s) => s.kind);
+
+describe('merged-diff audit', () => {
+  it('a raised test timeout with no measured line is a signal; a lowered one is not', () => {
+    const raised = auditDiff(1, [
+      {
+        filename: 'tests/e2e/m0-boot.spec.ts',
+        patch: patch('-  test.setTimeout(30_000);', '+  test.setTimeout(120_000);', ' })'),
+      },
+    ]);
+    expect(raised.signals).toEqual([
+      {
+        kind: 'raised bound',
+        where: '#1 tests/e2e/m0-boot.spec.ts',
+        text: 'test.setTimeout(30_000); → test.setTimeout(120_000);',
+      },
+    ]);
+    const bound = auditDiff(1, [
+      {
+        filename: 'a.test.ts',
+        patch: patch('-  const timeout = 5000;', '+  const timeout = 9000;'),
+      },
+    ]);
+    expect(kinds(bound)).toEqual(['raised bound']);
+    const lowered = auditDiff(1, [
+      { filename: 'a.test.ts', patch: patch('-  memoryLimitMb: 10,', '+  memoryLimitMb: 9,') },
+    ]);
+    expect(kinds(lowered)).toEqual([]);
+  });
+
+  it('memoryLimitMb 9 → 10 (the bound that came back) is a signal', () => {
+    const r = auditDiff(2, [
+      {
+        filename: 'packages/isolate-host/tests/limits.test.ts',
+        patch: patch('-    memoryLimitMb: 9,', '+    memoryLimitMb: 10,'),
+      },
+    ]);
+    expect(kinds(r)).toEqual(['raised bound']);
+  });
+
+  it('a raised bound is justified by a measured before/after line in the same diff', () => {
+    const r = auditDiff(3, [
+      {
+        filename: 'a.test.ts',
+        patch: patch('-  const timeout = 5000;', '+  const timeout = 9000;'),
+      },
+      {
+        filename: 'docs/x.md',
+        patch: patch('+work grew: before 2.1 s per run, after 4.3 s per run (new fixture)'),
+      },
+    ]);
+    expect(kinds(r)).toEqual([]);
+  });
+
+  it('a non-test file and an unrelated number change are not audited', () => {
+    const r = auditDiff(4, [
+      {
+        filename: 'packages/kernel/src/pool.ts',
+        patch: patch('-const timeout = 5;', '+const timeout = 9;'),
+      },
+      { filename: 'a.test.ts', patch: patch('-  expect(sum).toBe(5);', '+  expect(sum).toBe(9);') },
+    ]);
+    expect(kinds(r)).toEqual([]);
+  });
+
+  it('added skip/fixme/slow: capability-read skip passes, a CI-named skip, fixme and unmeasured slow do not', () => {
+    const r = auditDiff(5, [
+      {
+        filename: 'tests/e2e/a.spec.ts',
+        patch: patch(
+          "+  test.skip(({ browserName }) => browserName !== 'chromium', 'needs COI');",
+          "+  test.skip(!!process.env.CI, 'flaky on CI');",
+          '+  test.fixme();',
+          '+  test.slow();',
+          '+  it.skipIf(!crossOriginIsolated)("x", () => {});',
+        ),
+      },
+    ]);
+    expect(kinds(r)).toEqual(['added skip', 'added fixme', 'added slow']);
+  });
+
+  it('a skip moved, not added (same line removed in the hunk), is not a signal', () => {
+    const r = auditDiff(6, [
+      { filename: 'a.spec.ts', patch: patch('-  test.skip();', '+  test.skip();') },
+    ]);
+    expect(kinds(r)).toEqual([]);
+  });
+
+  it('a test file whose patch GitHub did not serve is listed unreadable', () => {
+    expect(auditDiff(7, [{ filename: 'big.test.ts', patch: null }]).unreadable).toEqual([
+      '#7 big.test.ts',
+    ]);
+    // fixture data and binaries carry no bound or skip: not audited, not unreadable
+    expect(
+      auditDiff(7, [{ filename: 'pkg/tests/fixtures/a.pdf', patch: null }]).unreadable,
+    ).toEqual([]);
+  });
+});
+
+describe('retry settings', () => {
+  const src = (files: Record<string, string>) => ({
+    rootFiles: async (_ref: string, dir: string) =>
+      Object.keys(files)
+        .filter((p) => (dir ? p.startsWith(`${dir}/`) : !p.includes('/')))
+        .map((p) => p.slice(dir ? dir.length + 1 : 0)),
+    file: async (p: string) => files[p] ?? null,
+  });
+
+  it('flags any retries other than literal 0 in configs, scripts and workflows', async () => {
+    const out = await retrySettings(
+      src({
+        'playwright.config.ts': 'export default {\n  retries: process.env.CI ? 2 : 0,\n};',
+        'playwright.no-coi.config.ts': 'export default { retries: 0 };',
+        'vitest.workspace.ts': 'test: { retry: 1 }',
+        'package.json': '{"scripts":{"e2e":"playwright test --retries=1"}}',
+        '.github/workflows/ci.yml': 'run: pnpm test:e2e',
+      }),
+      'abcdef1234',
+    );
+    expect(out.map((s: { where: string }) => s.where)).toEqual([
+      'playwright.config.ts:2@abcdef123',
+      'vitest.workspace.ts:1@abcdef123',
+      'package.json:1@abcdef123',
+    ]);
+  });
+});

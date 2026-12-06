@@ -1,0 +1,220 @@
+// Goal I5 audit: CI test-runner retries, re-rolls of red runs, and merged diffs that raise a
+// bound or skip a test without the justification line the goal names. Every rule is a regex
+// over API data; what a rule cannot read is listed, and an unbuilt rule keeps I5 from green.
+
+/**
+ * @typedef {import('./model.mjs').Model} Model
+ * @typedef {import('./model.mjs').RunX} RunX
+ * @typedef {import('./source.mjs').Source} Source
+ * @typedef {import('./source.mjs').Pull} Pull
+ * @typedef {import('./source.mjs').PullFile} PullFile
+ * @typedef {{ kind: string, where: string, text: string }} Signal
+ */
+
+const CONFIG_RE = /^(?:playwright[\w.-]*\.config|vitest\.(?:config|workspace))\.[cm]?[jt]s$/;
+const RETRY_RE = /\bretr(?:ies|y)\s*:\s*([^,}\n]+)/;
+const CLI_RETRY_RE = /--retr(?:ies|y)[= ](\S+)/;
+
+/**
+ * Retry settings at a main commit: root Playwright/Vitest configs (`retries:` / `retry:`) and
+ * `--retries` in package.json scripts and workflow files. Anything but literal 0 is a signal.
+ * @param {Source} source
+ * @param {string} ref
+ * @returns {Promise<Signal[]>}
+ */
+export async function retrySettings(source, ref) {
+  /** @type {Signal[]} */
+  const out = [];
+  const root = await source.rootFiles(ref, '');
+  const flows = (await source.rootFiles(ref, '.github/workflows')).map(
+    (n) => `.github/workflows/${n}`,
+  );
+  const paths = [...root.filter((n) => CONFIG_RE.test(n)), 'package.json', ...flows];
+  for (const path of paths) {
+    const text = await source.file(path, ref);
+    if (text === null) {
+      out.push({
+        kind: 'unreadable',
+        where: `${path}@${ref.slice(0, 9)}`,
+        text: 'file listed but not served',
+      });
+      continue;
+    }
+    text.split('\n').forEach((line, i) => {
+      const m = (CONFIG_RE.test(path) ? RETRY_RE : CLI_RETRY_RE).exec(line);
+      if (m && m[1].trim().replace(/['"]/g, '') !== '0') {
+        out.push({
+          kind: 'retries',
+          where: `${path}:${i + 1}@${ref.slice(0, 9)}`,
+          text: line.trim(),
+        });
+      }
+    });
+  }
+  return out;
+}
+
+/**
+ * Re-roll: attempt n > 1 of a gating run whose attempt n − 1 had a red test job.
+ * @param {Model} model
+ * @returns {Signal[]}
+ */
+export function reRolls(model) {
+  /** @type {Signal[]} */
+  const out = [];
+  for (const r of model.runs) {
+    if (!r.gating) continue;
+    for (const a of r.attempts) {
+      const prev = r.attempts.find((x) => x.n === a.n - 1);
+      if (prev?.jobs.some((j) => j.red && !j.duplicate)) {
+        out.push({
+          kind: 're-roll',
+          where: `run ${r.id} attempt ${a.n}`,
+          text: `${r.head_branch} @ ${r.head_sha.slice(0, 9)}`,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The PR whose branch a `pull_request` run ran for (branch names are reused: by time span).
+ * @param {Pull[]} pulls
+ * @param {RunX} run
+ */
+export function pullOf(pulls, run) {
+  if (run.event !== 'pull_request') return null;
+  return (
+    pulls.find(
+      (p) =>
+        p.head_ref === run.head_branch &&
+        p.created_at <= run.created_at &&
+        (p.closed_at === null || run.created_at <= p.closed_at),
+    ) ?? null
+  );
+}
+
+/**
+ * A PR's next gating run after its red run, when the diff since that red changes none of the
+ * PR's own files: a re-roll by push. flake-sentry (map unit 12) is not shipped, so no main
+ * commit closes a flake-sentry issue and its exception never applies.
+ * @param {Model} model
+ * @param {Source} source
+ * @param {Pull[]} pulls
+ * @returns {Promise<{ signals: Signal[], unknown: string[] }>}
+ */
+export async function nextRunsWithoutChange(model, source, pulls) {
+  /** @type {Signal[]} */
+  const signals = [];
+  /** @type {string[]} */
+  const unknown = [];
+  /** @type {Map<number, RunX[]>} */
+  const byPr = new Map();
+  for (const r of model.runs) {
+    const p = r.gating ? pullOf(pulls, r) : null;
+    if (p) byPr.set(p.number, [...(byPr.get(p.number) ?? []), r]);
+  }
+  for (const [n, runs] of [...byPr].sort((a, b) => a[0] - b[0])) {
+    /** @type {Set<string> | null | undefined} */
+    let own;
+    for (const red of runs) {
+      if (red.redTestJobs.length === 0) continue;
+      // "after its red": created once the red was out, not a run raced alongside it
+      const seen =
+        red.redTestJobs
+          .map((j) => String(j.completed_at))
+          .sort()
+          .at(-1) ?? red.created_at;
+      const next = runs.find((r) => r.created_at >= seen && r.id !== red.id);
+      if (!next) continue;
+      if (own === undefined) {
+        const files = await source.pullFiles(n);
+        own = files === null ? null : new Set(files.map((f) => f.filename));
+      }
+      const cmp = await source.compare(red.head_sha, next.head_sha);
+      if (own === null || cmp === null || cmp.files === null) {
+        unknown.push(`#${n}: run ${red.id} → ${next.id} (files unavailable)`);
+        continue;
+      }
+      const ownFiles = own;
+      if (!cmp.files.some((f) => ownFiles.has(f))) {
+        signals.push({
+          kind: 'next run, no own change',
+          where: `#${n} run ${red.id} → ${next.id}`,
+          text: `${red.head_sha.slice(0, 9)} → ${next.head_sha.slice(0, 9)}: ${cmp.files.length} file(s), none of the PR's`,
+        });
+      }
+    }
+  }
+  return { signals, unknown };
+}
+
+// test code only: bounds and skips live in JS/TS (fixtures' data and binaries carry none)
+const TEST_PATH_RE =
+  /\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)(?:tests?|__tests__|fixtures?)\/.*\.[cm]?[jt]sx?$/;
+const BOUND_RE = /timeout|budget|memoryLimitMb|deadline/i;
+const SKIP_RE =
+  /\b(?:test|it|describe)(?:\.(?:describe|serial|parallel|concurrent|only))*\.(skip|skipIf|fixme|slow|todo)\b/;
+const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
+const NAMES_RUNNER_RE = /\bCI\b|process\.env\.CI|\brunner\b|\blane\b/i;
+const MEASURED_RE =
+  /\bbefore\b[^\n]*?\d+(?:\.\d+)?\s*(?:ms|s|min)\b[^\n]*?\bafter\b[^\n]*?\d+(?:\.\d+)?\s*(?:ms|s|min)\b/i;
+const NUM_RE = /\d[\d_]*(?:\.\d+)?/g;
+
+const shape = (/** @type {string} */ s) => s.replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
+const nums = (/** @type {string} */ s) =>
+  (s.match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
+
+/**
+ * Merged-diff signals of one PR: a raised numeric timeout/budget/deadline/`memoryLimitMb` (a
+ * removed and an added line of one hunk, same shape, a number grown), an added
+ * `test.slow`/`skip`/`skipIf`/`fixme`/`todo`. Justified only by an added line of the same diff:
+ * a bound or slow by a measured `before … <n>ms … after … <n>ms`; a skip by its own line reading a
+ * capability and naming no CI/runner/lane. fixme/todo never.
+ * @param {number} pr
+ * @param {PullFile[]} files
+ * @returns {{ signals: Signal[], unreadable: string[] }}
+ */
+export function auditDiff(pr, files) {
+  /** @type {Signal[]} */
+  const signals = [];
+  /** @type {string[]} */
+  const unreadable = [];
+  const added = files.flatMap((f) => (f.patch ?? '').split('\n').filter((l) => l.startsWith('+')));
+  const measured = added.some((l) => MEASURED_RE.test(l));
+  for (const f of files) {
+    if (!TEST_PATH_RE.test(f.filename) && !CONFIG_RE.test(f.filename)) continue;
+    if (f.patch === null) {
+      unreadable.push(`#${pr} ${f.filename}`);
+      continue;
+    }
+    for (const hunk of f.patch.split(/^@@[^\n]*\n?/m)) {
+      const lines = hunk.split('\n');
+      const minus = lines.filter((l) => l.startsWith('-')).map((l) => l.slice(1));
+      const plus = lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1));
+      const minusShapes = new Set(minus.map(shape));
+      for (const line of plus) {
+        const where = `#${pr} ${f.filename}`;
+        if (BOUND_RE.test(line)) {
+          const old = minus.find((m) => shape(m) === shape(line));
+          if (old !== undefined && nums(line).some((v, i) => v > nums(old)[i]) && !measured) {
+            signals.push({ kind: 'raised bound', where, text: `${old.trim()} → ${line.trim()}` });
+          }
+        }
+        const s = SKIP_RE.exec(line);
+        if (s && !minusShapes.has(shape(line))) {
+          const kind = s[1];
+          const ok =
+            kind === 'slow'
+              ? measured
+              : (kind === 'skip' || kind === 'skipIf') &&
+                CAPABILITY_RE.test(line) &&
+                !NAMES_RUNNER_RE.test(line);
+          if (!ok) signals.push({ kind: `added ${kind}`, where, text: line.trim() });
+        }
+      }
+    }
+  }
+  return { signals, unreadable };
+}

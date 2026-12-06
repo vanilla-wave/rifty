@@ -1,0 +1,216 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain .mjs module without type declarations
+import { IncompleteDataError, MissingError, createClient } from './github.mjs';
+// @ts-expect-error plain .mjs module without type declarations
+import { githubSource } from './source.mjs';
+
+// The network is the one boundary faked here: a scripted GitHub that answers by path.
+type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
+type Script = (path: string, n: number) => Reply;
+
+function github(script: Script) {
+  const calls: string[] = [];
+  const counts = new Map<string, number>();
+  const fetch = async (url: string) => {
+    const path = url.replace('https://api.test', '');
+    calls.push(path);
+    const n = (counts.get(path) ?? 0) + 1;
+    counts.set(path, n);
+    const r = script(path, n);
+    const headers = new Map(Object.entries(r.headers ?? {}));
+    return {
+      status: r.status,
+      headers: { get: (k: string) => headers.get(k) ?? null },
+      text: async () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? null)),
+    };
+  };
+  const slept: number[] = [];
+  const cacheDir = mkdtempSync(join(tmpdir(), 'ci-report-'));
+  const client = (extra: Record<string, unknown> = {}) =>
+    createClient({
+      apiUrl: 'https://api.test',
+      token: 't',
+      cacheDir,
+      fetch,
+      sleep: async (ms: number) => {
+        slept.push(ms);
+      },
+      ...extra,
+    });
+  return { client, calls, slept };
+}
+
+const items = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: from + i }));
+const page = (p: string) => Number(/[?&]page=(\d+)/.exec(p)?.[1]);
+
+describe('pagination', () => {
+  it('collects every page against total_count and serves a re-read from the snapshot', async () => {
+    const g = github((p) => ({
+      status: 200,
+      body: { total_count: 150, jobs: page(p) === 1 ? items(0, 100) : items(100, 50) },
+    }));
+    const all = await g.client().list('/x', 'jobs');
+    expect(all).toHaveLength(150);
+    const before = g.calls.length;
+    const again = g.client();
+    expect(await again.list('/x', 'jobs')).toHaveLength(150);
+    expect(g.calls.length).toBe(before);
+    expect(again.fingerprint()).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('a page that comes back short of total_count is loud, not a shorter list', async () => {
+    const g = github((p) => ({
+      status: 200,
+      body: { total_count: 150, jobs: page(p) === 1 ? items(0, 100) : [] },
+    }));
+    await expect(g.client().list('/x', 'jobs')).rejects.toBeInstanceOf(IncompleteDataError);
+  });
+
+  it('total_count moving between pages is loud', async () => {
+    const g = github((p) => ({
+      status: 200,
+      body: {
+        total_count: page(p) === 1 ? 150 : 149,
+        jobs: page(p) === 1 ? items(0, 100) : items(100, 49),
+      },
+    }));
+    await expect(g.client().list('/x', 'jobs')).rejects.toThrow(/total_count moved/);
+  });
+
+  it('duplicates across pages leave fewer unique items than total_count: loud', async () => {
+    const g = github((p) => ({
+      status: 200,
+      body: { total_count: 101, jobs: page(p) === 1 ? items(0, 100) : items(99, 1) },
+    }));
+    await expect(g.client().list('/x', 'jobs')).rejects.toBeInstanceOf(IncompleteDataError);
+  });
+
+  it('a short page that still links next is loud (list without total_count)', async () => {
+    const g = github(() => ({
+      status: 200,
+      body: items(0, 40),
+      headers: { link: '<https://api.test/x?page=2>; rel="next"' },
+    }));
+    await expect(g.client().list('/x')).rejects.toThrow(/links next/);
+  });
+
+  it('runs: a filter at the API’s 1000-result cap is split until each half is under it', async () => {
+    const g = github((p) => {
+      const created = decodeURIComponent(/created=([^&]+)/.exec(p)?.[1] ?? '');
+      const whole = created === '2026-11-01T00:00:00Z..2026-11-03T00:00:00Z';
+      const total = whole ? 1000 : 2;
+      const first = created.startsWith('2026-11-01') ? 1 : 3;
+      const run = (id: number) => ({
+        id,
+        name: 'CI',
+        event: 'push',
+        head_sha: 's',
+        head_branch: 'main',
+        created_at: created.slice(0, 20),
+        run_attempt: 1,
+        status: 'completed',
+        conclusion: 'success',
+      });
+      return {
+        status: 200,
+        body: { total_count: total, workflow_runs: whole ? [] : [run(first), run(first + 1)] },
+      };
+    });
+    const runs = await githubSource(g.client(), 'o/r').runs(
+      '2026-11-01T00:00:00Z',
+      '2026-11-03T00:00:00Z',
+    );
+    expect(runs.map((r: { id: number }) => r.id)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('rate limits and server errors', () => {
+  it('secondary limit: waits retry-after, then reads', async () => {
+    const g = github((_p, n) =>
+      n === 1 ? { status: 403, headers: { 'retry-after': '7' } } : { status: 200, body: { ok: 1 } },
+    );
+    expect(JSON.parse((await g.client().get('/y')).body)).toEqual({ ok: 1 });
+    expect(g.slept).toEqual([7000]);
+  });
+
+  it('primary limit exhausted past --max-wait: no report, never a partial one', async () => {
+    const reset = String(Math.floor(Date.now() / 1000) + 3600);
+    const g = github(() => ({
+      status: 403,
+      headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset },
+    }));
+    await expect(g.client({ maxWaitMs: 60_000 }).get('/y')).rejects.toThrow(/rate limited/);
+  });
+
+  it('403 without a rate-limit sign (no access) is loud at once', async () => {
+    const g = github(() => ({ status: 403 }));
+    await expect(g.client().get('/y')).rejects.toThrow(/not retryable/);
+    expect(g.calls).toHaveLength(1);
+  });
+
+  it('a 5xx retries with back-off; a persistent one is loud', async () => {
+    const flaky = github((_p, n) => (n < 3 ? { status: 502 } : { status: 200, body: [] }));
+    expect((await flaky.client().get('/z')).body).toBe('[]');
+    const dead = github(() => ({ status: 500, body: { message: 'Server Error' } }));
+    await expect(dead.client().get('/z')).rejects.toBeInstanceOf(IncompleteDataError);
+    expect(dead.calls).toHaveLength(5);
+  });
+
+  it('a network error retries, then is loud', async () => {
+    const g = github(() => {
+      throw new Error('ECONNRESET');
+    });
+    await expect(g.client().get('/n')).rejects.toBeInstanceOf(IncompleteDataError);
+  });
+});
+
+describe('missing resources', () => {
+  it('a run whose jobs were deleted reads as null (missing), not as no jobs; the 404 stays in the snapshot', async () => {
+    const g = github(() => ({ status: 404, body: { message: 'Not Found' } }));
+    const source = githubSource(g.client(), 'o/r');
+    expect(await source.jobs({ id: 42, run_attempt: 1 })).toBeNull();
+    expect(await githubSource(g.client(), 'o/r').jobs({ id: 42, run_attempt: 1 })).toBeNull();
+    expect(g.calls).toHaveLength(1);
+    await expect(
+      g.client().get('/repos/o/r/actions/runs/42/attempts/1/jobs?per_page=100&page=1'),
+    ).rejects.toBeInstanceOf(MissingError);
+  });
+
+  it("a run's jobs are read attempt by attempt; one attempt gone makes the whole run missing", async () => {
+    const job = (id: number, n: number) => ({
+      id,
+      name: 'CI gate',
+      run_attempt: n,
+      status: 'completed',
+      conclusion: 'success',
+      created_at: 'x',
+      started_at: 'x',
+      completed_at: 'x',
+      runner_name: '',
+    });
+    const ok = github((p) => {
+      const n = Number(/attempts\/(\d+)/.exec(p)?.[1]);
+      return { status: 200, body: { total_count: 1, jobs: [job(n * 10, n)] } };
+    });
+    const jobs = await githubSource(ok.client(), 'o/r').jobs({ id: 9, run_attempt: 3 });
+    expect(jobs.map((j: { id: number; runner_name: null }) => [j.id, j.runner_name])).toEqual([
+      [10, null],
+      [20, null],
+      [30, null],
+    ]);
+    const gone = github((p) =>
+      /attempts\/2\//.test(p)
+        ? { status: 404 }
+        : { status: 200, body: { total_count: 1, jobs: [job(1, 1)] } },
+    );
+    expect(await githubSource(gone.client(), 'o/r').jobs({ id: 9, run_attempt: 2 })).toBeNull();
+  });
+
+  it('an expired log reads as null', async () => {
+    const g = github(() => ({ status: 410 }));
+    expect(await githubSource(g.client(), 'o/r').log(7)).toBeNull();
+  });
+});

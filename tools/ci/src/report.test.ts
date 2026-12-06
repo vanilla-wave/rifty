@@ -1,0 +1,399 @@
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain .mjs module without type declarations
+import { buildReport, exitCode, render } from './report.mjs';
+
+// An in-memory GitHub: the API boundary, not the report. Times are minutes after 2026-12-01T00:00Z.
+const t = (min: number) =>
+  new Date(Date.parse('2026-12-01T00:00:00Z') + min * 60_000).toISOString().replace('.000Z', 'Z');
+const FROM = t(0);
+const TO = t(24 * 60);
+
+type Job = {
+  id: number;
+  name: string;
+  run_attempt: number;
+  status: string;
+  conclusion: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  runner_name: string | null;
+};
+type Run = {
+  id: number;
+  workflow: string;
+  event: string;
+  head_sha: string;
+  head_branch: string;
+  created_at: string;
+  run_attempt: number;
+  status: string;
+  conclusion: string | null;
+};
+
+let nextJob = 1000;
+function job(
+  name: string,
+  start: number,
+  mins: number,
+  conclusion: string | null,
+  attempt = 1,
+  runner = true,
+): Job {
+  return {
+    id: nextJob++,
+    name,
+    run_attempt: attempt,
+    status: 'completed',
+    conclusion,
+    created_at: t(start),
+    started_at: runner ? t(start) : t(start + mins),
+    completed_at: t(start + mins),
+    runner_name: runner ? 'GitHub Actions 1' : null,
+  };
+}
+
+/** A full CI run: lint, node, one browser job, gate; overrides by job name. */
+function ciJobs(start: number, o: Record<string, string> = {}, attempt = 1): Job[] {
+  const c = (n: string, d: string) => o[n] ?? d;
+  return [
+    job('Change scope', start, 1, 'success', attempt),
+    job('lint-and-typecheck', start + 1, 5, c('lint-and-typecheck', 'success'), attempt),
+    job(
+      'unit-and-conformance (run)',
+      start + 1,
+      30,
+      c('unit-and-conformance (run)', 'success'),
+      attempt,
+    ),
+    job(
+      'browser-unit-chromium (suite)',
+      start + 1,
+      40,
+      c('browser-unit-chromium (suite)', 'success'),
+      attempt,
+    ),
+    job('CI gate', start + 41, 1, c('CI gate', 'success'), attempt),
+  ];
+}
+
+function world() {
+  const runs: Run[] = [];
+  const jobs = new Map<number, Job[] | null>();
+  const logs = new Map<number, string | null>();
+  const pulls: Array<Record<string, unknown>> = [];
+  const files = new Map<number, Array<{ filename: string; patch: string | null }> | null>();
+  // main: m0 (before the window) ← m1 (merge of #1) ← m2 (direct push)
+  const chain = [
+    { sha: 'm0', date: t(-60), parents: [] as string[] },
+    { sha: 'm1', date: t(100), parents: ['m0', 'p1'] },
+    { sha: 'm2', date: t(300), parents: ['m1'] },
+  ];
+  // ancestry: commit → its ancestors (itself included)
+  const anc: Record<string, string[]> = {
+    m0: ['m0'],
+    m1: ['m0', 'm1', 'p1'],
+    m2: ['m0', 'm1', 'm2', 'p1'],
+    p1: ['m0', 'p1'],
+    p2: ['m0', 'p2'],
+    p3: ['m0', 'm1', 'p1', 'p3'],
+  };
+  const mergeBase = (a: string, b: string) => {
+    const common = anc[a].filter((x) => anc[b].includes(x));
+    return common.find((c) => common.every((d) => anc[c].includes(d))) as string;
+  };
+  let sid = 1;
+  const add = (r: Partial<Run>, js: Job[] | null) => {
+    const run: Run = {
+      id: sid++,
+      workflow: 'CI',
+      event: 'pull_request',
+      head_sha: 'p1',
+      head_branch: 'b1',
+      created_at: js?.[0]?.created_at ?? FROM,
+      run_attempt: 1,
+      status: 'completed',
+      conclusion: 'success',
+      ...r,
+    };
+    runs.push(run);
+    jobs.set(run.id, js);
+    return run;
+  };
+  const source = {
+    runs: async () => runs,
+    jobs: async (r: { id: number }) => jobs.get(r.id) ?? null,
+    log: async (id: number) => (logs.has(id) ? logs.get(id) : null),
+    pulls: async () => pulls,
+    pullFiles: async (n: number) =>
+      files.has(n) ? files.get(n) : [{ filename: 'packages/x/src/a.ts', patch: '' }],
+    compare: async (a: string, b: string) => {
+      if (!anc[a] || !anc[b]) return null;
+      const st =
+        a === b
+          ? 'identical'
+          : anc[b].includes(a)
+            ? 'ahead'
+            : anc[a].includes(b)
+              ? 'behind'
+              : 'diverged';
+      return {
+        status: st,
+        merge_base: mergeBase(a, b),
+        files: anc[b].filter((x) => !anc[a].includes(x)).map((x) => `${x}.ts`),
+      };
+    },
+    mainCommits: async () => ({ head: 'm2', commits: chain.filter((c) => c.date >= FROM) }),
+    commit: async (sha: string) => chain.find((c) => c.sha === sha) ?? null,
+    runsForSha: async (sha: string) => runs.filter((r) => r.head_sha === sha),
+    rootFiles: async (_ref: string, dir: string) =>
+      dir === '' ? ['playwright.config.ts', 'package.json'] : ['ci.yml'],
+    file: async (path: string) =>
+      path === 'playwright.config.ts' ? 'export default { retries: 0 };' : '{}',
+  };
+  return { runs, jobs, logs, pulls, files, add, source };
+}
+
+const report = (w: ReturnType<typeof world>, slots = 20) =>
+  buildReport(w.source, { from: FROM, to: TO, slots });
+const inv = (r: { invariants: Array<{ id: string }> }, id: string) =>
+  r.invariants.find((i) => i.id === id) as { verdict: string; value: string; details: string[] };
+const FAIL = (id: string) => `  1 failed\n    ${id.replace(' > ', ':1:1 › ')} \n`;
+
+describe('runner-hours (I1)', () => {
+  it('counts every workflow, drops re-run copies and jobs that never got a runner', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    const a1 = ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' });
+    const copies = a1
+      .filter((j) => j.conclusion === 'success')
+      .map((j) => ({ ...j, id: nextJob++, run_attempt: 2 }));
+    w.add({}, [...a1, ...copies, job('unit-and-conformance (run)', 60, 30, 'success', 2)]);
+    w.add({ workflow: 'Netlify', head_sha: 'p1' }, [
+      job('deploy', 10, 6, 'success'),
+      job('queued', 10, 50, 'cancelled', 1, false),
+    ]);
+    const r = await report(w);
+    // CI 1+5+30+40+1 + rerun 30 = 107 min; Netlify 6 min; the queued job counts 0
+    expect(r.hours.total * 60).toBeCloseTo(113, 5);
+    expect(inv(r, 'I1').value).toMatch(
+      /^1\.88 h\/PR \(1\.9 h \/ 1 merged PRs\); CI workflow only 1\.78/,
+    );
+  });
+
+  it('a later re-run of a window run (attempt started after `to`) leaves the report unchanged', async () => {
+    const w = world();
+    w.add({}, [...ciJobs(10), ...ciJobs(24 * 60 + 5, {}, 2)]);
+    const r = await report(w);
+    expect(r.hours.total * 60).toBeCloseTo(77, 5);
+  });
+});
+
+describe('non-PR reds (I2)', () => {
+  const ID = 'tests/browser-unit/a.spec.ts > flips';
+
+  it('an id red on a tree without this diff makes the red non-PR; one red only on trees with it stays PR-caused', async () => {
+    const w = world();
+    const red1 = ciJobs(10, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    w.add({ head_sha: 'p1', head_branch: 'b1' }, red1);
+    w.logs.set(red1[3].id, FAIL(ID));
+    const red2 = ciJobs(20, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    w.add({ head_sha: 'p2', head_branch: 'b2' }, red2);
+    w.logs.set(red2[3].id, FAIL(ID));
+    // p3 carries p1's diff (branch on top of #1): its red is not evidence for p1
+    const red3 = ciJobs(30, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    w.add({ head_sha: 'p3', head_branch: 'b3', created_at: t(30) }, red3);
+    w.logs.set(red3[3].id, FAIL('tests/browser-unit/b.spec.ts > own'));
+    w.add({ head_sha: 'p1', head_branch: 'b4' }, ciJobs(40));
+    const r = await report(w);
+    const i2 = inv(r, 'I2');
+    expect(i2.value).toMatch(/^50\.0% \(2 \/ 4 heavy runs\)/);
+    expect(i2.details.filter((d) => d.startsWith('PR-caused'))).toHaveLength(1);
+  });
+
+  it('fail-closed: a red with no log, or with no failing id, is non-PR and listed apart', async () => {
+    const w = world();
+    const a = ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' });
+    w.add({}, a);
+    w.logs.set(
+      a[2].id,
+      'Test Files  930 passed (938)\n##[error]Process completed with exit code 1.',
+    );
+    const b = ciJobs(20, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    w.add({ head_sha: 'p2', head_branch: 'b2' }, b);
+    const r = await report(w);
+    expect(inv(r, 'I2').value).toMatch(/^100\.0% \(2 \/ 2/);
+    expect(inv(r, 'I2').details.join('\n')).toMatch(/no failing test id[\s\S]*log gone/);
+  });
+
+  it('a test job that timed out (cancelled while the gate ran) is red; a run-level cancel is not', async () => {
+    const w = world();
+    const timedOut = ciJobs(10, {
+      'browser-unit-chromium (suite)': 'cancelled',
+      'CI gate': 'failure',
+    });
+    w.add({ conclusion: 'cancelled' }, timedOut);
+    const superseded = ciJobs(20, {
+      'browser-unit-chromium (suite)': 'cancelled',
+      'CI gate': 'cancelled',
+    });
+    w.add({ head_sha: 'p2', conclusion: 'cancelled' }, superseded);
+    const r = await report(w);
+    // only the timed-out run concluded a test job red (fail-closed: no log); the superseded run
+    // still concluded its node job, so it is a heavy run in the denominator
+    expect(inv(r, 'I2').value).toMatch(/^50\.0% \(1 \/ 2/);
+  });
+
+  it('a re-run that turns green never adds a green: the run counts once, red', async () => {
+    const w = world();
+    const a1 = ciJobs(10, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    w.add({ run_attempt: 2 }, [...a1, ...ciJobs(60, {}, 2)]);
+    const r = await report(w);
+    expect(inv(r, 'I2').value).toMatch(/^100\.0% \(1 \/ 1/);
+    expect(inv(r, 'I5').details.join('\n')).toMatch(/re-roll: run \d+ attempt 2/);
+  });
+});
+
+describe('re-roll by push (I5)', () => {
+  it("a PR's next run after a red, whose diff changes none of the PR's files, is a signal; one that does is not", async () => {
+    const w = world();
+    w.pulls.push({
+      number: 2,
+      head_ref: 'b2',
+      head_sha: 'p2',
+      created_at: t(0),
+      closed_at: null,
+      merged_at: null,
+      merge_commit_sha: null,
+    });
+    w.files.set(2, [{ filename: 'p2.ts', patch: '' }]);
+    w.add(
+      { head_sha: 'p2', head_branch: 'b2' },
+      ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
+    );
+    w.add(
+      { head_sha: 'p2', head_branch: 'b2' },
+      ciJobs(60, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
+    );
+    w.files.set(3, [{ filename: 'p3.ts', patch: '' }]);
+    w.pulls.push({
+      number: 3,
+      head_ref: 'b3',
+      head_sha: 'p3',
+      created_at: t(0),
+      closed_at: null,
+      merged_at: null,
+      merge_commit_sha: null,
+    });
+    w.add(
+      { head_sha: 'p1', head_branch: 'b3' },
+      ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
+    );
+    w.add({ head_sha: 'p3', head_branch: 'b3' }, ciJobs(60));
+    // a run raced alongside the red (created before the red job finished) is not "after" it
+    w.pulls.push({
+      number: 4,
+      head_ref: 'b5',
+      head_sha: 'p2',
+      created_at: t(0),
+      closed_at: null,
+      merged_at: null,
+      merge_commit_sha: null,
+    });
+    w.add(
+      { head_sha: 'p2', head_branch: 'b5' },
+      ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
+    );
+    w.add({ head_sha: 'p2', head_branch: 'b5' }, ciJobs(12));
+    const details = inv(await report(w), 'I5').details.filter((d) => d.startsWith('next run'));
+    expect(details).toHaveLength(1);
+    expect(details[0]).toMatch(/^next run, no own change: #2 /);
+  });
+});
+
+describe('gate wall (I3) and main (I4)', () => {
+  it('I3: created → CI gate completed over green heavy runs', async () => {
+    const w = world();
+    w.add({}, ciJobs(10));
+    w.add({ head_sha: 'p2' }, ciJobs(20));
+    const r = await report(w);
+    expect(inv(r, 'I3').value).toBe('p50 42 min, p90 42 min (n = 2)');
+    expect(inv(r, 'I3').verdict).toBe('red');
+  });
+
+  it('I4: a PR merged before its gate went green, and a direct push without a run, are both named', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(30),
+      merged_at: t(30),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1', created_at: t(10) }, ciJobs(10)); // gate completes t(52) > merged t(30)
+    const r = await report(w);
+    expect(inv(r, 'I4').value).toBe('2 of 2 main commits without one');
+    expect(inv(r, 'I4').details.join('\n')).toMatch(/#1 merged[\s\S]*m2 pushed/);
+  });
+
+  it('I4 green: gate green on the final head before merge; direct push with its own green run', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10));
+    w.add({ head_sha: 'm2', event: 'push', head_branch: 'main' }, ciJobs(300));
+    expect(inv(await report(w), 'I4').verdict).toBe('green');
+  });
+});
+
+describe('incomplete data is loud', () => {
+  it('a run whose jobs were deleted: every verdict INCOMPLETE, exit 2', async () => {
+    const w = world();
+    w.add({}, ciJobs(10));
+    w.add({ head_sha: 'p2' }, null);
+    const r = await report(w);
+    expect(r.incomplete.join('\n')).toMatch(/jobs gone/);
+    expect(exitCode(r)).toBe(2);
+    const text = render(r, { fingerprint: 'f' });
+    expect(text).toMatch(/INCOMPLETE DATA/);
+    expect(text).not.toMatch(/GREEN/);
+  });
+
+  it('a job of the gating workflow with no lane rule is named, not dropped', async () => {
+    const w = world();
+    w.add({}, [...ciJobs(10), job('node-isolate', 10, 20, 'failure')]);
+    const r = await report(w);
+    expect(r.incomplete.join('\n')).toMatch(/'node-isolate'.*no lane rule/);
+  });
+
+  it('an in-progress run is incomplete', async () => {
+    const w = world();
+    w.add({ status: 'in_progress', conclusion: null }, ciJobs(10));
+    expect(exitCode(await report(w))).toBe(2);
+  });
+
+  it('I5 never reads green while the outcome-list rule is unbuilt', async () => {
+    const w = world();
+    w.add({}, ciJobs(10));
+    const r = await report(w);
+    expect(inv(r, 'I5').verdict).toBe('incomplete');
+    expect(exitCode(r)).toBe(1);
+  });
+});
