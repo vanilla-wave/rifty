@@ -1,6 +1,6 @@
 ---
 area: toolchain-build
-status: draft
+status: bogus-probe
 title: Burn down the remaining oversized source files pinned by check:file-size
 created: 2026-08-09
 why: 48 prod files exceed 800 lines; only the worst one has a settled decomposition contract so far

@@ -98,7 +98,7 @@ jobs:
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
     # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: false # PROBE: build-red case
     runs-on: ubuntu-24.04
     # run / isolate-host / parity as parallel matrix jobs: wall-clock = max(suite), not sum.
     # isolate-host (ADR-0557: real child processes + isolated-vm) carries ~31 of the run's
@@ -257,7 +257,7 @@ jobs:
     # As e2e-chromium, and it serves this run's playground-dist: a non-green build withholds it
     # (`CI gate` reds the build by name). prod + hosted + landing + cold-start smoke (~6 min
     # together; one setup instead of two). The only heavy lane that waits on `build`.
-    if: false # PROBE: node lanes only
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
