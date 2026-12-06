@@ -69,7 +69,12 @@ async function lateDiscovery(lateSource: string, printed: RegExp) {
     optimizeDeps: { entries: ['main.js'], force: true, holdUntilCrawlEnd: false },
   });
   try {
-    await server.transformRequest('/main.js');
+    // As the browser does: load main.js's optimized early-dep, which waits for the first
+    // optimizer run. late-dep then lands in a re-run, never in the scan (slow under load).
+    const main = await server.transformRequest('/main.js');
+    const early = /["']([^"']*\/deps\/early-dep\.js\?v=\w+)["']/.exec(main?.code ?? '');
+    if (!early) throw new Error(`main.js imports no optimized early-dep: ${main?.code}`);
+    await server.transformRequest(early[1]);
     await server.transformRequest('/late.js'); // a dep the scan never saw
     await logged;
   } finally {
