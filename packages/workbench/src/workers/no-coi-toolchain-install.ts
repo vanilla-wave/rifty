@@ -1,4 +1,4 @@
-import { type InstallResult, RegistryClient, install } from '@riftydev/npm-client';
+import { type InstallResult, install } from '@riftydev/npm-client';
 import {
   planShadowSubstitutionsFromLockfile,
   shadowSubstitutionPlanForInstallResult,
@@ -11,6 +11,7 @@ import {
   type ParsedNpmInstallRequest,
   executeNpmInstallOperation,
 } from '../glue/npm-shell-command.ts';
+import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { finalizePackageInstallFiles } from './package-install-finalizer.ts';
 
 /** Saved files remain accessible; invalid lock grants no adapter capability. */
@@ -46,7 +47,8 @@ export async function installToolchainPackages(
   readonly packages: number;
   readonly packageJsonText?: string;
 }> {
-  const registry = new RegistryClient({ baseUrl: input.registryUrl });
+  // Tarball URLs in packuments name the upstream host: route them through the configured registry too.
+  const registry = createProxiedRegistryClient({ proxyPrefix: input.registryUrl });
   let result: InstallResult;
   let packageJsonText: string | undefined;
   if (npm === undefined)

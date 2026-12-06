@@ -1939,6 +1939,17 @@
    "recordedAt": "2026-12-06T04:21:26.301Z",
    "integrity": "sha512-1/7y8Yx589PcQE8Xuvc0ZLRwEsjA1FonfV+ZWUS4s+pwI6Aa5i+VHUhAv+pR1692A+mIjuaH5FpH89+CFK0Nng=="
   },
+  "GET /@napi-rs/canvas/-/canvas-0.1.100.tgz": {
+   "status": 200,
+   "headers": {
+    "content-type": "application/octet-stream",
+    "cache-control": "public, must-revalidate, max-age=31557600"
+   },
+   "sha256": "ec7dc504d4ade7fd36846d16643e50eed5c914335f3a86b6a2a8d632391e5bfa",
+   "size": 32310,
+   "recordedAt": "2026-12-06T05:20:16.521Z",
+   "integrity": "sha512-xglYA6q3XO5P3BNJYxVZ1IV7DLVjp1Py6nwag88YntrS+3vKHyYcMqXVS4ZztJmwz2uGvz1FWhI/4LgbR5uQDA=="
+  },
   "GET /@napi-rs/canvas/-/canvas-0.1.80.tgz": {
    "status": 200,
    "headers": {
@@ -10352,6 +10363,17 @@
    "size": 5676,
    "recordedAt": "2026-12-06T02:48:52.787Z",
    "integrity": "sha512-xQLf0A3HOMlgHq0n247/LRuAOYmB7dXJ/DvAxGvsSBij45XtBSmQycu+F8ODbHwns/XyFZagyL1+J0Offw1E0g=="
+  },
+  "GET /nanoid/-/nanoid-3.3.18.tgz": {
+   "status": 200,
+   "headers": {
+    "content-type": "application/octet-stream",
+    "cache-control": "public, immutable, max-age=31557600"
+   },
+   "sha256": "b9dc81cb403ea2510314dd2d1ad8d71934f325db90c1b43805e781b87e3fb009",
+   "size": 5713,
+   "recordedAt": "2026-12-06T05:20:15.887Z",
+   "integrity": "sha512-DTg4MJbGMWkfi6VZFdNt2/caMbQy4Ou+Op/hJQvGEWcnVfoA1QA+xzRKAzw9jD6+GVOOeYr/mIcuDSdug6F6+w=="
   },
   "GET /nanoid/-/nanoid-3.3.19.tgz": {
    "status": 200,

@@ -5,6 +5,7 @@
  * servers (network egress is the mocked boundary); handler, store, journal,
  * bundles and checks are the real ones.
  */
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
@@ -30,7 +31,9 @@ const tarball = new Uint8Array([0x1f, 0x8b, 8, 0, 1, 2, 3, 4]);
 const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
 let upstreamStatus = 200;
 let upstreamHits: string[] = [];
-let tarballServed: Uint8Array | number = tarball;
+let tarballServed: Uint8Array | number | 'stall' = tarball;
+/** Transient answers the tarball path gives before its bytes. */
+let tarballTransient: { status: number; retryAfter?: string }[] = [];
 let upstreamHeaders: Record<string, unknown> = {};
 
 function packument(origin: string, tarballIntegrity = integrity) {
@@ -77,11 +80,13 @@ beforeEach(async () => {
   upstreamHits = [];
   packumentIntegrity = integrity;
   tarballServed = tarball;
+  tarballTransient = [];
   upstream = createServer((req, res) => {
     upstreamHits.push(`${req.url} ${req.headers.accept ?? ''}`);
     upstreamHeaders = req.headers;
     if (upstreamStatus !== 200) {
       res.statusCode = upstreamStatus;
+      if (upstreamStatus === 429) res.setHeader('retry-after', '120');
       return res.end('upstream says no');
     }
     if (req.url === '/@scope%2fpkg') {
@@ -92,6 +97,12 @@ beforeEach(async () => {
       return res.end(JSON.stringify(packument(upstreamOrigin, packumentIntegrity)));
     }
     if (req.url === '/@scope/pkg/-/pkg-1.0.0.tgz') {
+      const transient = tarballTransient.shift();
+      if (transient !== undefined) {
+        const headers = transient.retryAfter ? { 'retry-after': transient.retryAfter } : {};
+        return void res.writeHead(transient.status, headers).end();
+      }
+      if (tarballServed === 'stall') return void res.writeHead(200).write(tarball.slice(0, 2));
       if (typeof tarballServed === 'number') return void res.writeHead(tarballServed).end();
       res.setHeader('content-type', 'application/octet-stream');
       return res.end(tarballServed);
@@ -104,7 +115,12 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((s) => new Promise((r) => s.close(r))));
+  await Promise.all(
+    servers.splice(0).map((s) => {
+      s.closeAllConnections();
+      return new Promise((r) => s.close(r));
+    }),
+  );
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -115,6 +131,15 @@ async function recordAll(paths: string[]): Promise<SnapshotManifest> {
   for (const path of paths) await (await fetch(`${origin}${path}`)).arrayBuffer();
   const base = { ...empty, upstream: `${upstreamOrigin}/` };
   return mergeJournal(base, join(dir, 'journal'), join(dir, 'blobs')).manifest;
+}
+
+const CHECK_SNAPSHOT = new URL('./check-snapshot.ts', import.meta.url).pathname;
+
+/** A recorded, packed manifest whose store is named (no store server). */
+async function packedManifest() {
+  const manifest = await recordAll(['/@scope%2fpkg', '/@scope/pkg/-/pkg-1.0.0.tgz']);
+  const result = packPending(manifest, join(dir, 'blobs'), join(dir, 'outbox'));
+  return { manifest: { ...result.manifest, store: 'https://store.invalid/' } };
 }
 
 describe('record → replay', () => {
@@ -194,6 +219,14 @@ describe('replay faults are loud, never live', () => {
     expect(response.status).toBe(405);
     expect(upstreamHits).toEqual([]);
   });
+
+  it('a refused non-read in replay is a miss the teardown fails on, even if the client survives it', async () => {
+    const missLog = join(dir, 'misses');
+    const origin = await serve({ mode: 'replay', manifest: empty, missLog });
+    const response = await fetch(`${origin}/-/npm/v1/security/advisories/bulk`, { method: 'POST' });
+    expect(response.status).toBe(405);
+    expect(registryMisses(missLog)).toEqual([expect.stringContaining('is not a read')]);
+  });
 });
 
 describe('record faults keep nothing false', () => {
@@ -208,7 +241,8 @@ describe('record faults keep nothing false', () => {
     const origin = await serve({ mode: 'record' });
     expect((await fetch(`${origin}/@scope%2fpkg`)).status).toBe(503);
     upstreamStatus = 429;
-    expect((await fetch(`${origin}/@scope%2fpkg`)).status).toBe(429);
+    const limited = await fetch(`${origin}/@scope%2fpkg`);
+    expect([limited.status, limited.headers.get('retry-after')]).toEqual([429, '120']);
     expect(mergeJournal(empty, join(dir, 'journal'), join(dir, 'blobs')).manifest.entries).toEqual(
       {},
     );
@@ -259,6 +293,32 @@ describe('freshness and mode', () => {
     const age = (now: Date) => snapshotViolations(manifest, now).filter((v) => v.includes('old'));
     expect(age(later(6.9))).toEqual([]);
     expect(age(later(7.1))).toEqual([expect.stringContaining('days old (max 7)')]);
+  });
+
+  it('the gate reads the checked commit time, never the wall clock: one commit, one verdict', async () => {
+    const { manifest } = await packedManifest();
+    const path = join(dir, 'manifest.json');
+    writeManifest(path, manifest);
+    const check = (daysAfterRecord: number) => {
+      const repo = mkdtempSync(join(dir, 'repo-'));
+      const at = new Date(Date.now() + daysAfterRecord * 24 * 60 * 60 * 1000).toISOString();
+      const git = (...args: string[]) =>
+        execFileSync('git', args, {
+          cwd: repo,
+          env: { ...process.env, GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at },
+        });
+      git('init', '-q');
+      git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x');
+      return spawnSync(process.execPath, [CHECK_SNAPSHOT], {
+        cwd: repo,
+        env: { ...process.env, RIFTY_REGISTRY_MANIFEST: path },
+        encoding: 'utf8',
+      });
+    };
+    expect(check(1).status).toBe(0);
+    const late = check(8);
+    expect(late.status).toBe(1);
+    expect(late.stderr).toContain('days old (max 7)');
   });
 
   it('tarballs do not age: only mutable answers can drift', async () => {
@@ -351,10 +411,42 @@ describe('store bundles', () => {
     const { manifest } = await packed();
     tarballServed = 503;
     upstreamHits = [];
-    await expect(ensureBlobs(manifest, join(dir, 'fresh-blobs'))).rejects.toThrow(
-      'registry unavailable at lane start',
-    );
+    await expect(
+      ensureBlobs(manifest, join(dir, 'fresh-blobs'), { retryBaseMs: 1 }),
+    ).rejects.toThrow('registry unavailable at lane start');
     expect(tgzHits()).toBe(3);
+  });
+
+  it('a corrupt cached blob is replaced by verified bytes, not a red on every run', async () => {
+    const { manifest } = await packed();
+    const fresh = join(dir, 'fresh-blobs');
+    await ensureBlobs(manifest, fresh);
+    const sha = manifest.entries[tgzKey]?.sha256 ?? '';
+    writeFileSync(join(fresh, sha.slice(0, 2), sha), new Uint8Array([1, 2, 3]));
+    upstreamHits = [];
+    expect((await ensureBlobs(manifest, fresh)).fetched).toEqual(['1 tarball(s)']);
+    expect(tgzHits()).toBe(1);
+    expect(readFileSync(join(fresh, sha.slice(0, 2), sha))).toEqual(Buffer.from(tarball));
+  });
+
+  it('a stalled lane-start download fails as itself within its deadline', async () => {
+    const { manifest } = await packed();
+    tarballServed = 'stall';
+    upstreamHits = [];
+    await expect(
+      ensureBlobs(manifest, join(dir, 'fresh-blobs'), { deadlineMs: 100, retryBaseMs: 1 }),
+    ).rejects.toThrow('registry unavailable at lane start');
+    expect(tgzHits()).toBe(3);
+  });
+
+  it('a transient lane-start answer is retried after its Retry-After', async () => {
+    const { manifest } = await packed();
+    tarballTransient = [{ status: 429, retryAfter: '1' }];
+    upstreamHits = [];
+    const started = Date.now();
+    await ensureBlobs(manifest, join(dir, 'fresh-blobs'), { retryBaseMs: 1 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+    expect(tgzHits()).toBe(2);
   });
 
   it('a store asset whose bytes differ from its hash name is refused', async () => {

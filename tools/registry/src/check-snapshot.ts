@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
  * `pnpm check:registry-snapshot` (ADR-0584): static, no lane, no network.
- * Red when the oldest mutable answer is older than `MAX_AGE_DAYS`, when a
+ * Red when the oldest mutable answer is older than `MAX_AGE_DAYS` at the HEAD
+ * commit's time (never the wall clock: one commit, one verdict), when a
  * mutable entry is not in a store bundle, a tarball lacks its integrity or sits
  * in the store, or an entry carries a field or header the store may not publish. Blob bytes are proven where they are used: a
  * replay server verifies every blob before it starts.
  */
+import { execFileSync } from 'node:child_process';
 import { MANIFEST_PATH } from './registry-config.ts';
 import {
   KEPT_HEADERS,
@@ -68,9 +70,16 @@ export function snapshotViolations(manifest: SnapshotManifest, now: Date): strin
   return violations;
 }
 
+/** The checked commit's committer time: rerunning a commit's gate never flips its verdict. */
+export function commitTime(cwd = process.cwd()): Date {
+  return new Date(
+    execFileSync('git', ['log', '-1', '--format=%cI'], { cwd, encoding: 'utf8' }).trim(),
+  );
+}
+
 if (import.meta.main) {
   const manifest = readManifest(process.env.RIFTY_REGISTRY_MANIFEST ?? MANIFEST_PATH);
-  const violations = snapshotViolations(manifest, new Date());
+  const violations = snapshotViolations(manifest, commitTime());
   for (const v of violations) console.error(`check:registry-snapshot: ${v}`);
   if (violations.length > 0) process.exit(1);
   console.log(

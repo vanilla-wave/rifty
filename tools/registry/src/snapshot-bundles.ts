@@ -81,23 +81,49 @@ function walk(dir: string): string[] {
   );
 }
 
+/** Lane-start network policy; tests shrink the clocks. */
+export interface FetchPolicy {
+  readonly fetch?: typeof fetch;
+  /** Per attempt, body included: a stalled or trickling answer is a transport failure. */
+  readonly deadlineMs?: number;
+  /** Backoff `base × 2^attempt` when the answer names no `Retry-After`. */
+  readonly retryBaseMs?: number;
+}
+
+const ATTEMPTS = 3;
+const MAX_RETRY_AFTER_MS = 60_000;
+
+function backoffMs(response: Response | undefined, attempt: number, baseMs: number): number {
+  const seconds = Number(response?.headers.get('retry-after'));
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  return baseMs * 2 ** attempt;
+}
+
 /**
- * GET with retries for transport failures only. A definitive answer (404,
- * 410, other 4xx) is returned as is: the caller names what it means.
+ * GET with backed-off retries for transport failures, 5xx and 429 only. A
+ * definitive answer (404, 410, other 4xx) is returned as is: the caller names
+ * what it means.
  */
 async function download(
   url: string,
-  doFetch: typeof fetch,
+  policy: FetchPolicy,
 ): Promise<{ bytes: Uint8Array } | { status: number }> {
+  const { fetch: doFetch = fetch, deadlineMs = 300_000, retryBaseMs = 1_000 } = policy;
   let last: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    let response: Response | undefined;
     try {
-      const response = await doFetch(url);
+      response = await doFetch(url, { signal: AbortSignal.timeout(deadlineMs) });
       if (response.ok) return { bytes: new Uint8Array(await response.arrayBuffer()) };
       if (response.status < 500 && response.status !== 429) return { status: response.status };
       last = new Error(`${response.status} ${response.statusText}`);
     } catch (error) {
       last = error;
+    }
+    if (attempt + 1 < ATTEMPTS) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, backoffMs(response, attempt, retryBaseMs)),
+      );
     }
   }
   throw new SnapshotError(`registry unavailable at lane start: ${url}: ${(last as Error).message}`);
@@ -110,7 +136,7 @@ async function download(
 export async function ensureBlobs(
   manifest: SnapshotManifest,
   blobDir: string,
-  doFetch: typeof fetch = fetch,
+  policy: FetchPolicy = {},
 ): Promise<{ fetched: readonly string[] }> {
   const missing = Object.entries(manifest.entries).filter(([k, e]) => !blobIntact(blobDir, k, e));
   const tarballs = missing.filter(([k, e]) => isImmutableEntry(k, e));
@@ -127,7 +153,7 @@ export async function ensureBlobs(
   }
   for (const bundle of bundles) {
     const url = `${manifest.store}${bundle}${BUNDLE_SUFFIX}`;
-    const got = await download(url, doFetch);
+    const got = await download(url, policy);
     if (!('bytes' in got)) {
       throw new SnapshotError(
         `registry snapshot bundle missing from the store: ${url}: ${got.status}`,
@@ -160,7 +186,7 @@ export async function ensureBlobs(
       for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
         const [key, entry] = next;
         const url = new URL(key.slice('GET /'.length), manifest.upstream).href;
-        const got = await download(url, doFetch);
+        const got = await download(url, policy);
         if (!('bytes' in got)) {
           throw new SnapshotError(
             `registry tarball no longer published (${got.status}: unpublished or taken down): ${key}. Re-record the lane that reads it: pnpm registry:record -- <lane>`,

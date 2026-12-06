@@ -65,6 +65,13 @@ function fail(res: ServerResponse, status: number, message: string): void {
 export function createRegistryHandler(options: RegistryHandlerOptions): RegistryHandler {
   const doFetch = options.fetch ?? fetch;
   const now = options.now ?? (() => new Date());
+  /** Every refusal is loud; in replay it is also a miss the run's teardown fails on. */
+  const refuse = (res: ServerResponse, key: string, status: number, message: string) => {
+    if (options.mode === 'replay' && options.missLog !== undefined) {
+      appendFileSync(options.missLog, `${JSON.stringify({ key, message })}\n`);
+    }
+    fail(res, status, message);
+  };
   const packuments = new Map<string, Promise<unknown>>();
   const loadPackument = (packumentPath: string) => {
     let loaded = packuments.get(packumentPath);
@@ -94,10 +101,7 @@ export function createRegistryHandler(options: RegistryHandlerOptions): Registry
         message = `${error.message}. Restore the store or re-record: ${RECORD_COMMAND}`;
       }
     }
-    if (options.missLog !== undefined) {
-      appendFileSync(options.missLog, `${JSON.stringify({ key, message })}\n`);
-    }
-    fail(res, 410, message);
+    refuse(res, key, 410, message);
   };
 
   const upstreamFetch = async (req: IncomingMessage, path: string) => {
@@ -131,8 +135,11 @@ export function createRegistryHandler(options: RegistryHandlerOptions): Registry
         `registry answered ${response.status} for ${key}: redirects are not replayable`,
       );
     }
-    // Transient upstream failure: shown to the client as live would, never kept.
+    // Transient upstream failure: shown to the client as live would (its retry hint too), never kept.
     const keep = record && response.status !== 429 && response.status < 500;
+    const retryAfter = response.headers.get('retry-after');
+    const served =
+      keep || retryAfter === null ? headers : { ...headers, 'retry-after': retryAfter };
     let integrity: string | undefined;
     if (keep && response.status === 200) {
       const verdict = await verifyTarball(path, body, loadPackument);
@@ -154,7 +161,7 @@ export function createRegistryHandler(options: RegistryHandlerOptions): Registry
       };
       appendJournal(options.journalDir, key, entry);
     }
-    send(res, req.method ?? 'GET', response.status, headers, body);
+    send(res, req.method ?? 'GET', response.status, served, body);
   };
 
   return async (req, res) => {
@@ -163,13 +170,18 @@ export function createRegistryHandler(options: RegistryHandlerOptions): Registry
     const key = requestKey(method, path, req.headers.accept);
     if (method !== 'GET' && method !== 'HEAD') {
       // The registry write/audit API is outside every lane's contract.
-      return fail(res, 405, `registry ${method} ${path} is not a read; no lane may depend on it`);
+      return refuse(
+        res,
+        key,
+        405,
+        `registry ${method} ${path} is not a read; no lane may depend on it`,
+      );
     }
     try {
       if (options.mode === 'replay') return await replay(req, res, key);
       return await forward(req, res, key, path, options.mode === 'record');
     } catch (error) {
-      fail(res, 502, `registry ${options.mode} ${key} failed: ${(error as Error).message}`);
+      refuse(res, key, 502, `registry ${options.mode} ${key} failed: ${(error as Error).message}`);
     }
   };
 }

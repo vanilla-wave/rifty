@@ -94,11 +94,14 @@ function blobPath(blobDir: string, sha256: string): string {
   return join(blobDir, sha256.slice(0, 2), sha256);
 }
 
-/** Idempotent, atomic: a reader never sees a partial blob under its final name. */
+/**
+ * Idempotent, atomic: a reader never sees a partial blob under its final name.
+ * A file already there whose bytes are not its address (a corrupt cache) is replaced.
+ */
 export function putBlob(blobDir: string, bytes: Uint8Array): string {
   const sha256 = sha256Hex(bytes);
   const path = blobPath(blobDir, sha256);
-  if (existsSync(path)) return sha256;
+  if (existsSync(path) && sha256Hex(new Uint8Array(readFileSync(path))) === sha256) return sha256;
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`;
   writeFileSync(tmp, bytes);
