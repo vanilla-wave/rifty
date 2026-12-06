@@ -101,7 +101,7 @@ Product bugs load reveals (R5), owned in their areas → I2:
 - `runtime-js/captured-rejection-push-row-timing-flake` (node-events-rows, 4 jobs)
 - `runtime-js/worker-natural-exit-message-lost` (C7)
 - `distribution/isolate-host-unhandled-rejection-lost-to-gc` (async-wasm `.then(throw)` rows; isolated-vm#589,
-  declared; root fix = user decision on the isolated-vm patch)
+  declared; user: no fork, no upstream PR for now; open: hold the rows' promise + one deterministic pin, item §Open)
 - next-tick exit-listener races: `runtime-js/next-tick-order-as-node`,
   `distribution/no-coi-exit-listener-tick-crash`; with 14
 
