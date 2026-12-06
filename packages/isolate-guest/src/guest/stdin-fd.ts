@@ -2,6 +2,8 @@
  * fd 0 here: stdin has no input and never ends (`runtime-js/process-stdin-no-input-never-ends`), so an async read of
  * it would never call back. At the source rifty's `fs` reads it from, after its own checks of the call: a named gap,
  * as `readSync` of it already is — whatever reached it (`fs.read`, a replacement over it, a stream's `options.fs`).
+ * Thrown in the call: `fs.read` hands a source's throw to its callback through the deferral gate (`deferPool`), so an
+ * ending process never runs it, as Node's never does.
  */
 import { notImplemented } from './loud.ts';
 
@@ -14,9 +16,6 @@ interface Source {
   read(length: number, callback: Bytes): void;
   close(): void;
 }
-/** Captured before guest code: the callback comes after the call, as every read's. */
-const later = globalThis.queueMicrotask.bind(globalThis);
-
 /** Once, before guest code. */
 export function refuseStdinRead(process: object): void {
   const sources = (process as Record<symbol, { readonly stdin?: Source } | undefined>)[PROCESS_FDS];
@@ -30,11 +29,7 @@ export function refuseStdinRead(process: object): void {
     read(length, callback) {
       // A closed fd's `EBADF` and an empty read are the source's own.
       if (stdin.closed || length === 0) return stdin.read(length, callback);
-      const error = notImplemented(
-        'isolate-host.fs.read-stdin',
-        'stdin has no input here and never ends',
-      );
-      later(() => callback(error));
+      throw notImplemented('isolate-host.fs.read-stdin', 'stdin has no input here and never ends');
     },
     close: () => stdin.close(),
   };
