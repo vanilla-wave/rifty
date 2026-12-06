@@ -508,6 +508,58 @@ describe('merged-diff audit', () => {
     ]);
   });
 
+  it('a new test copying an old bound never cancels the old line; a name for a number is a change of form', () => {
+    const r = auditDiff(20, [
+      {
+        filename: 'packages/isolate-host/tests/abort-event-target.test.ts',
+        // #494: one test split in two at 120 s, a third added at the old 60 s
+        patch: patch(
+          '-  { timeout: 60_000 },',
+          "+it('as a sandbox exec', { timeout: 120_000 }, async () => {",
+          "+it('as runCode', { timeout: 120_000 }, async () => {",
+          '+    { timeout: 60_000 },',
+        ),
+      },
+      {
+        filename: 'tests/b.test.ts',
+        patch: patch(
+          '-}, { timeout: 5000 });',
+          '+}, { timeout: 30_000 });',
+          '+}, { timeout: 5000 });',
+        ),
+      },
+      {
+        filename: 'tests/c.test.ts',
+        patch: patch('-  { timeoutMs: TIMEOUT_MS },', '+  { timeoutMs: 30_000 },'),
+      },
+      {
+        filename: 'tests/d.test.ts',
+        patch: patch(
+          '+  retry: { baseDelayMs: stopsOnRetry ? 2000 : 1 },',
+          '-it.skipIf(isCI)(',
+          "-  'a',",
+          '+it.skipIf(isCI)(',
+          "+  'b',",
+          '   () => {},',
+          ' );',
+        ),
+      },
+      {
+        filename: 'packages/x/src/runtime-smoke-child.test-helper.ts',
+        patch: patch('+  test.fixme();'),
+      },
+    ]);
+    expect(r.unreadable).toEqual([
+      '#20 packages/isolate-host/tests/abort-event-target.test.ts: bound lines changed form (1 removed / 3 added)',
+      '#20 tests/b.test.ts: 1 removed / 2 added `}, { timeout: # });` pair ambiguously',
+      '#20 tests/c.test.ts: bound lines changed form (1 removed / 1 added)',
+    ]);
+    expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
+      'added skipIf #20 tests/d.test.ts',
+      'added fixme #20 packages/x/src/runtime-smoke-child.test-helper.ts',
+    ]);
+  });
+
   it('a non-test file and an unrelated number change are not audited', () => {
     const r = auditDiff(4, [
       {

@@ -336,6 +336,21 @@ describe("main's activity log", () => {
 });
 
 describe('missing resources', () => {
+  it('two files of a PR with one content (one blob sha) are two files, not one', async () => {
+    const g = github(() => ({
+      status: 200,
+      body: [
+        { filename: 'tests/fixtures/a/x.test.ts', sha: 'b1', patch: '+a' },
+        { filename: 'tests/fixtures/b/x.test.ts', sha: 'b1', patch: '+a' },
+      ],
+    }));
+    const files = await githubSource(g.client(), 'o/r').pullFiles({ number: 7, merged_at: 'x' });
+    expect(files?.map((f: { filename: string }) => f.filename)).toEqual([
+      'tests/fixtures/a/x.test.ts',
+      'tests/fixtures/b/x.test.ts',
+    ]);
+  });
+
   it('a run whose jobs were deleted reads as null (missing), not as no jobs; the 404 stays in the snapshot', async () => {
     const g = github(() => ({ status: 404, body: { message: 'Not Found' } }));
     const source = githubSource(g.client(), 'o/r');

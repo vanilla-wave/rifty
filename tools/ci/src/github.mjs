@@ -254,8 +254,9 @@ export function createClient(options) {
           );
         }
       }
+      // a PR file's `sha` is its blob's: two files with one content are still two files
       for (const item of items)
-        byId.set(item.id ?? item.sha ?? item.filename ?? JSON.stringify(item), item);
+        byId.set(item.id ?? item.filename ?? item.sha ?? JSON.stringify(item), item);
       const hasNext = link !== null && /rel="next"/.test(link);
       if (field) {
         if (byId.size >= /** @type {number} */ (total)) break;

@@ -162,7 +162,7 @@ export async function nextRunsWithoutChange(model, source, pulls) {
 
 // test code only: bounds and skips live in JS/TS (fixtures' data and binaries carry none)
 const TEST_PATH_RE =
-  /\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)(?:tests?|__tests__|fixtures?)\/.*\.[cm]?[jt]sx?$/;
+  /\.(?:test|spec)(?:-[\w-]+)?\.[cm]?[jt]sx?$|(?:^|\/)(?:tests?|__tests__|_?(?:test-)?fixtures?)\/.*\.[cm]?[jt]sx?$/;
 const SKIP_RE =
   /\b(?:test|it|describe)(?:\.(?:describe|serial|parallel|concurrent|only))*\.(skip|skipIf|fixme|slow|todo)\b/;
 const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
@@ -349,6 +349,14 @@ function skipCall(lines) {
       else if (')]}'.includes(src[close]) && depth-- === 0) break;
     }
   }
+  // `it.skipIf(cond)(title, …)`: the curried call names the test
+  if (close < src.length && /^\s*\(/.test(src.slice(close + 1))) {
+    close = src.indexOf('(', close + 1) + 1;
+    for (let depth = 0; close < src.length; close++) {
+      if ('([{'.includes(src[close])) depth++;
+      else if (')]}'.includes(src[close]) && depth-- === 0) break;
+    }
+  }
   const n = close < src.length ? src.slice(0, close).split('\n').length : lines.length;
   return { n, text: flat(lines.slice(0, n).join('\n')) };
 }
@@ -403,7 +411,10 @@ function runnerRetry(line, config) {
   const value = m[1].trim().replace(/['"]/g, '');
   if (value === '0' || value === 'false') return false;
   if (config) return true;
-  return /^[\d_]+$/.test(value) || value.includes('?');
+  // test code: an app's retry policy object or function is not a count
+  return (
+    !/^(?:\{|async\b|function\b)/.test(value) && (/^[\d_]+$/.test(value) || value.includes('?'))
+  );
 }
 
 /** `lines` less those matched, one for one, by the same code in `other`. */
@@ -481,27 +492,30 @@ export function auditDiff(pr, files) {
       const minusCode = new Set(minus.map(flat));
       const where = `#${pr} ${f.filename}`;
       if (!measured) {
-        // A line kept as is (same code removed and added, counted) moved nothing. A bound line
-        // the scanner cannot read alone, or a change of a bound line's form (title edited, test
-        // moved) has no reliable pair: unreadable, never clean.
+        // Every bound-hinted line takes part, kept-as-is copies too (a new test copying an old
+        // value must not cancel the old line's pair). A bound line the scanner cannot read alone
+        // (moved lines aside), or a change of form among the hinted lines (title edited, test
+        // split, a number for a name) has no reliable pair: unreadable, never clean.
         const hinted = (/** @type {string} */ l) => BOUND_HINT_RE.test(l);
-        const was = unmatched(minus.filter(hinted), plus);
-        const now = unmatched(plus.filter(hinted), minus);
-        for (const l of [...was, ...now].filter((x) => !lexable(x)))
+        const was = minus.filter(hinted);
+        const now = plus.filter(hinted);
+        for (const l of [...unmatched(was, plus), ...unmatched(now, minus)].filter(
+          (x) => !lexable(x),
+        ))
           unreadable.push(`${where}: bound line the scanner cannot read alone: ${l.trim()}`);
-        const olds = was.filter((l) => boundVals(l).length);
-        const news = now.filter((l) => boundVals(l).length);
-        const shapesWas = new Set(olds.map(shape));
-        const shapesNow = new Set(news.map(shape));
+        const shapesWas = new Set(was.map(shape));
+        const shapesNow = new Set(now.map(shape));
         if (
-          olds.length &&
-          news.length &&
+          was.length &&
+          now.length &&
           [...shapesWas, ...shapesNow].some((x) => !shapesWas.has(x) || !shapesNow.has(x))
         )
           unreadable.push(
-            `${where}: bound lines changed form (${olds.length} removed / ${news.length} added)`,
+            `${where}: bound lines changed form (${was.length} removed / ${now.length} added)`,
           );
-        for (const sh of shapesNow) {
+        const olds = was.filter((l) => boundVals(l).length);
+        const news = now.filter((l) => boundVals(l).length);
+        for (const sh of new Set(news.map(shape))) {
           const o = olds.filter((l) => shape(l) === sh);
           const n = news.filter((l) => shape(l) === sh);
           if (!o.length) continue;
