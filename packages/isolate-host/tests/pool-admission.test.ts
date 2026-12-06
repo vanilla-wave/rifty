@@ -161,16 +161,24 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
     const printed = wire.frames
       .filter((f) => f.kind === KIND.output && f.call === 1)
       .reduce((n, f) => n + f.payload.byteLength - 2, 0);
-    // Call 1 left before call 2 joined; calls 2 and 3 run side by side: each in its own order.
+    const at = (kind: number, call: number): number =>
+      wire.frames.findIndex((f) => f.kind === kind && f.call === call);
+    // Call 1 left before call 2 joined; idle over 256 MiB on that read, the worker retired between
+    // them (decided before its stdin resumed); calls 2 and 3 run there side by side, each in order.
     expect({
       printed,
       first: wire.trace((f) => !(f.kind === KIND.output && f.call === 1)).slice(0, 2),
+      retired:
+        at(KIND.gone, 1) >= 0 &&
+        at(KIND.gone, 1) < at(KIND.retire, 0) &&
+        at(KIND.retire, 0) < at(KIND.output, 2),
       2: wire.trace((f) => f.call === 2),
       3: wire.trace((f) => f.call === 3),
       exit: wire.exit,
     }).toEqual({
       printed: held * MiB,
       first: ['exit:1=0', 'gone:1'],
+      retired: true,
       2: ['output:2=a\n', 'exit:2=1', 'gone:2'],
       3: ['output:3=3\n', 'exit:3=0', 'gone:3'],
       exit: undefined,
@@ -443,8 +451,10 @@ describe('through the pool: a call already on its way to a worker that goes idle
 
   it('on the real reading: a state arriving at the idle worker retires it; that call runs there, the next goes elsewhere, it ends', async () => {
     // Call 2, a sandbox run, is placed on the warm idle worker: its state (512 MiB) reaches it, its
-    // line held in this consumer's socket. The worker holds the bytes read, idle, its real RSS over
-    // 2 × 256 MiB: it retires (over by a request alone: retired first).
+    // line held in this consumer's socket. The worker holds the bytes read, idle: its real RSS rises
+    // past 256 MiB and stays there (≥ 2 × it once all arrived), so it retires (over by a request
+    // alone: retired first, ADR-0563 Corrections 2026-12-03). Its isolate at 2048 MiB: restoring and
+    // capturing the state needs about 1 GiB (refused at 960, 2026-12-06).
     const { value } = await consumer(
       `
       const sb = await createSandbox({ maxFsBytes: 1100 << 20, maxFileBytes: 512 << 20 });
@@ -454,7 +464,7 @@ describe('through the pool: a call already on its way to a worker that goes idle
       ${SEEN}
       const warm = await runCode("console.log('warm')");
       const [worker] = children();
-      const exec = settle(sb.exec('a.js', { memoryLimitMb: 1024, timeoutMs: 60000 }));
+      const exec = settle(sb.exec('a.js', { memoryLimitMb: 2048, timeoutMs: 60000 }));
       await until(() => (frames().includes('retire:0') ? true : undefined));
       const next = await runCode("console.log('next')");
       const wasHeld = held !== undefined;
@@ -484,28 +494,6 @@ describe('through the pool: a call already on its way to a worker that goes idle
     });
   }, 120_000);
 });
-
-/**
- * On the real reading. The consumer stops reading frames: call 1 (A = 16) prints 1 GiB, 1 MiB a
- * turn, all of it queued in the worker as it ends — no sample before (its window). Idle over
- * 256 MiB, it retires; what it left counts up to call 1's ceiling only (256 + 3 × 16 MiB). Call 2
- * (R = 32) on its way, then call 3's line, all but its end, past any socket buffer: once the worker
- * holds all of it but what the pipe holds, its stdin resumed (retirement decided) and call 2 joined.
- */
-async function afterUnreadOutput(): Promise<Wire> {
-  const wire = osWorker();
-  const held = 1024;
-  wire.holdFrames();
-  wire.write(
-    `${JSON.stringify({ type: 'run', call: 1, code: `const s = new Uint8Array(${MiB}).fill(120); let i = 0; const step = () => { if (i++ < ${held}) { process.stdout.write(s); setImmediate(step) } }; step()`, memoryLimitMb: 16, maxOutputBytes: (held + 1) * MiB })}\n`,
-  );
-  await wire.read(1);
-  wire.run(2, WAITS, 32);
-  wire.write('{"type":"run","call":3,"code":"console.log(3)//');
-  writeMiB(wire, 16);
-  await wire.flushed();
-  return wire;
-}
 
 describe('a retired worker’s bound, 256 MiB + 3 × (A + R) (README §API, ADR-0563 §5)', () => {
   it('at that value: a call on its way runs under it; over it, the worker is lost', async () => {
@@ -539,7 +527,22 @@ describe('a retired worker’s bound, 256 MiB + 3 × (A + R) (README §API, ADR-
   }, 60_000);
 
   it('on the real reading: call 1 left far more than its ceiling; the call on its way is lost at the bound', async () => {
-    const wire = await afterUnreadOutput();
+    const wire = osWorker();
+    // The consumer stops reading frames: call 1 (A = 16) prints 1 GiB, 1 MiB a turn, all of it
+    // queued in the worker as it ends — no sample before (its window). Idle over 256 MiB, it
+    // retires; what it left counts up to call 1's ceiling only (256 + 3 × 16 MiB).
+    const held = 1024;
+    wire.holdFrames();
+    wire.write(
+      `${JSON.stringify({ type: 'run', call: 1, code: `const s = new Uint8Array(${MiB}).fill(120); let i = 0; const step = () => { if (i++ < ${held}) { process.stdout.write(s); setImmediate(step) } }; step()`, memoryLimitMb: 16, maxOutputBytes: (held + 1) * MiB })}\n`,
+    );
+    await wire.read(1);
+    // Call 2 (R = 32) on its way, then call 3's line, all but its end, past any socket buffer: once
+    // the worker holds all of it but what the pipe holds, call 2 was read whole and joined.
+    wire.run(2, WAITS, 32);
+    wire.write('{"type":"run","call":3,"code":"console.log(3)//');
+    writeMiB(wire, 16);
+    await wire.flushed();
     // The watchdog's read while call 2 runs, those bytes still queued: ≥ 2 × the bound.
     const bound = (256 + 3 * (16 + 32)) * MiB;
     const read = (await wire.sample()) ?? 0;
@@ -547,33 +550,6 @@ describe('a retired worker’s bound, 256 MiB + 3 × (A + R) (README §API, ADR-
     expect(read).toBeGreaterThan(2 * bound);
     // Its frames never read, the worker killed itself.
     expect(wire.exit).toEqual({ code: null, signal: 'SIGKILL' });
-  }, 60_000);
-
-  it('on the real reading: idle over 256 MiB, the worker retires after call 1 left; the calls on their way run there', async () => {
-    const wire = await afterUnreadOutput();
-    // Read again: the frames, call 1's output first, then its retirement (decided before stdin resumed).
-    wire.releaseFrames();
-    await wire.until(KIND.retire, 0);
-    wire.write(`","memoryLimitMb":256,"maxOutputBytes":${MiB}}\n`);
-    await wire.until(KIND.output, 2);
-    cancel(wire, 2);
-    await wire.left(2);
-    await wire.left(3);
-    const at = (kind: number, call: number): number =>
-      wire.frames.findIndex((f) => f.kind === kind && f.call === call);
-    expect({
-      retiredAfter1: at(KIND.retire, 0) > at(KIND.gone, 1) && at(KIND.gone, 1) >= 0,
-      retiredBefore2: at(KIND.retire, 0) < at(KIND.output, 2),
-      2: wire.trace((f) => f.call === 2),
-      3: wire.trace((f) => f.call === 3),
-      exit: wire.exit,
-    }).toEqual({
-      retiredAfter1: true,
-      retiredBefore2: true,
-      2: ['output:2=a\n', 'exit:2=1', 'gone:2'],
-      3: ['output:3=3\n', 'exit:3=0', 'gone:3'],
-      exit: undefined,
-    });
   }, 60_000);
 });
 
