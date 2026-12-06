@@ -67,31 +67,35 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
       if (value !== undefined && !HOP_BY_HOP.has(name)) headers[name] = value;
     }
     const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
-    let clientGone = false;
+    /** The client went away, or an upstream failure was already answered. */
+    let ended = false;
+    /** Upstream broke: logged as an outage (not for a client's own abort); a cut body never reads as whole. */
+    const failed = (reason: string) => {
+      if (ended) return;
+      ended = true;
+      log({ kind: 'upstream', key, message: `registry upstream failed for ${key}: ${reason}` });
+      if (res.headersSent) return void res.destroy();
+      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(`registry upstream failed for ${key}: ${reason}\n`);
+    };
     const outgoing = send(target, { method: req.method, headers }, (answer) => {
       const status = answer.statusCode ?? 502;
       if (options.mode === 'lock' && status >= 400) {
         log({ kind: 'upstream', key, message: `registry upstream answered ${status} for ${key}` });
       }
       res.writeHead(status, answer.headers);
+      answer.on('close', () => {
+        if (!answer.complete) failed('connection closed mid-body');
+      });
       answer.pipe(res);
     });
     // A client that goes away takes its upstream request with it (as Vite's proxy did).
     res.on('close', () => {
       if (res.writableFinished) return;
-      clientGone = true;
+      ended = true;
       outgoing.destroy();
     });
-    outgoing.on('error', (error) => {
-      if (clientGone) return;
-      log({
-        kind: 'upstream',
-        key,
-        message: `registry upstream failed for ${key}: ${error.message}`,
-      });
-      if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end(`registry upstream failed for ${key}: ${error.message}\n`);
-    });
+    outgoing.on('error', (error) => failed(error.message));
     req.pipe(outgoing);
   };
 

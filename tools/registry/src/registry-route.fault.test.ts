@@ -298,6 +298,72 @@ describe('lock lane: metadata is red unless allowlisted', () => {
     expect((await fetch(`${url}allowed`)).status).toBe(503);
     expect(events()).toEqual([expect.objectContaining({ kind: 'upstream', key: 'GET /allowed' })]);
   });
+
+  it('a residue answer cut mid-body ends the client response unfinished and is logged as an outage', async () => {
+    const cut = await listen(
+      createServer((_req, res) => {
+        res.writeHead(200, { 'content-length': '100' });
+        res.write('ten bytes.', () => res.socket?.destroy());
+      }),
+    );
+    const registry = await startRegistryServer(
+      { ...lockEnv(), RIFTY_REGISTRY_UPSTREAM: `${cut}/` },
+      overrides(),
+    );
+    registries.push(registry);
+    const complete = await new Promise<boolean>((resolve) => {
+      get(`${registry.url}allowed`, (res) => {
+        res.resume();
+        res.on('close', () => resolve(res.complete));
+      }).on('error', () => resolve(false));
+    });
+    expect(complete).toBe(false);
+    expect(events()).toEqual([
+      expect.objectContaining({
+        kind: 'upstream',
+        key: 'GET /allowed',
+        message: expect.stringContaining('mid-body'),
+      }),
+    ]);
+  }, 10_000);
+
+  it("a client's own abort of a residue request is not logged as an outage", async () => {
+    let upstreamClosed!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      upstreamClosed = resolve;
+    });
+    let asked!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    let requests = 0;
+    const upstream = await listen(
+      createServer((req, res) => {
+        // First request: held until the client aborts. Second: a 503 the route logs.
+        if (requests++ > 0) return void res.writeHead(503).end();
+        req.socket.on('close', upstreamClosed);
+        asked();
+      }),
+    );
+    const registry = await startRegistryServer(
+      { ...lockEnv(), RIFTY_REGISTRY_UPSTREAM: `${upstream}/` },
+      overrides(),
+    );
+    registries.push(registry);
+    const client = get(`${registry.url}allowed`);
+    client.on('error', () => {});
+    await reached;
+    client.destroy();
+    await closed;
+    // Barrier: a full route → upstream round trip after the abort; its 503 must be the only event.
+    expect((await fetch(`${registry.url}allowed`)).status).toBe(503);
+    expect(events()).toEqual([
+      expect.objectContaining({
+        kind: 'upstream',
+        message: 'registry upstream answered 503 for GET /allowed',
+      }),
+    ]);
+  }, 10_000);
 });
 
 describe('lane reporter', () => {
