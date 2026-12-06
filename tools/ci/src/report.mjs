@@ -77,15 +77,19 @@ export async function buildReport(source, { from, to, slots }) {
  * @returns {Promise<Invariant>}
  */
 async function i5(model, source, main, pulls, merged, reds) {
-  const ends = [
-    ...new Set([main.tipBefore(model.from), main.tipBefore(model.to)].filter((x) => x !== null)),
-  ];
   /** @type {import('./audit.mjs').Signal[]} */
   const signals = [];
   /** @type {string[]} */
   const unreadable = [];
+  /** @type {string[]} */
+  const ends = [];
+  for (const t of [model.from, model.to]) {
+    const tip = main.tipBefore(t);
+    if (tip === null) unreadable.push(`main tip at ${t} unknown: retries not read there`);
+    else if (!ends.includes(tip)) ends.push(tip);
+  }
   for (const ref of ends) {
-    const r = await retrySettings(source, /** @type {string} */ (ref));
+    const r = await retrySettings(source, ref);
     signals.push(...r.signals);
     unreadable.push(...r.unreadable);
   }

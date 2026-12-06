@@ -33,6 +33,27 @@ describe('merged-diff audit', () => {
     expect(kinds(lowered)).toEqual([]);
   });
 
+  it('a bound behind a CI flag, a fallback or Math.max is still compared', () => {
+    const r = auditDiff(11, [
+      {
+        filename: 'packages/isolate-host/tests/a.test.ts',
+        patch: patch(
+          '-  test.setTimeout(process.env.CI ? 30_000 : 10_000);',
+          '+  test.setTimeout(process.env.CI ? 60_000 : 10_000);',
+          "-    timeoutMs: k === 'kill' ? 300 : 30_000,",
+          "+    timeoutMs: k === 'kill' ? 300 : 60_000,",
+          '-    timeoutMs: options.timeoutMs ?? 1_000,',
+          '+    timeoutMs: options.timeoutMs ?? 5_000,',
+          '-  await vi.waitFor(fn, { timeout: Math.max(5_000, n) });',
+          '+  await vi.waitFor(fn, { timeout: Math.max(20_000, n) });',
+          '-  await new Promise((r) => setTimeout(r, 100));',
+          '+  await new Promise((r) => setTimeout(r, 300));',
+        ),
+      },
+    ]);
+    expect(kinds(r)).toEqual(['raised bound', 'raised bound', 'raised bound', 'raised bound']);
+  });
+
   it('memoryLimitMb 9 → 10 (the bound that came back) is a signal', () => {
     const r = auditDiff(2, [
       {

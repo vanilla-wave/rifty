@@ -49,9 +49,14 @@ export async function loadMain(source, since, hints) {
   return {
     chain,
     mergeShas: new Set(chain.map((c) => c.sha)),
+    // the main tip at t; null when a commit's arrival bounds straddle t (which tip is unknown)
     tipBefore(t, exclude) {
       let tip = null;
-      for (const c of chain) if (c.hi !== null && c.hi < t && c.sha !== exclude) tip = c.sha;
+      for (const c of chain) {
+        if (c.sha === exclude) continue;
+        if (c.hi !== null && c.hi < t) tip = c.sha;
+        else if (c.lo < t) return null;
+      }
       return tip;
     },
   };

@@ -458,7 +458,7 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(i4.details.join('\n')).toMatch(/#1 merged/);
   });
 
-  it('I4: merged while the heavy run on its head had no gate yet: an earlier light green does not count', async () => {
+  it('I4 reads the gate GitHub showed at the merge: a heavy run whose gate did not exist yet does not replace the light green', async () => {
     const w = world();
     w.pulls.push({
       number: 1,
@@ -479,8 +479,59 @@ describe('gate wall (I3) and main (I4)', () => {
       { head_sha: 'p1', created_at: t(50) },
       ciJobs(50, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }),
     );
+    const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { caveats: string[] };
+    expect(i4.value).toBe('0 of 1 main commits without one');
+    expect(i4.caveats.join('\n')).toMatch(/draft-light run's gate counts/);
+  });
+
+  it('I4: a re-run of an old run that turned its gate red before the merge is what GitHub showed', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(200),
+      merged_at: t(200),
+      merge_commit_sha: 'm1',
+    });
+    // R0 light at t(0), R1 heavy green at t(92); R0 re-run (attempt 2) gate red at t(151)
+    w.add({ head_sha: 'p1', run_attempt: 2, created_at: t(0) }, [
+      job('Change scope', 0, 1, 'success'),
+      job('CI gate', 1, 1, 'success'),
+      job('Change scope', 140, 1, 'success', 2),
+      job('CI gate', 150, 1, 'failure', 2),
+    ]);
+    w.add({ head_sha: 'p1', created_at: t(50) }, ciJobs(50));
     const i4 = inv(await report(w), 'I4');
     expect(i4.details.join('\n')).toMatch(/#1 merged/);
+  });
+
+  it('I4: a commit pushed under a later push, green on its SHA over its whole arrival interval, is green', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10));
+    w.add({ head_sha: 'm2', head_branch: 'b9' }, ciJobs(200)); // m2 green t(242) < its date t(300)
+    w.chain.push({ sha: 'm3', date: t(350), parents: ['m2'] });
+    w.add({ head_sha: 'm3', head_branch: 'b8' }, ciJobs(310));
+    w.add({ head_sha: 'm3', event: 'push', head_branch: 'main' }, ciJobs(400));
+    const src = w.source as unknown as { mainCommits: () => Promise<unknown> };
+    const chain = w.chain;
+    src.mainCommits = async () => ({ head: 'm3', commits: chain.filter((c) => c.date >= FROM) });
+    const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
+    expect([i4.verdict, i4.value, i4.missing]).toEqual([
+      'green',
+      '0 of 3 main commits without one',
+      [],
+    ]);
   });
 
   it('I4: a direct push before the window, under a PR merge in it, stays out of the window', async () => {
@@ -682,7 +733,7 @@ describe('incomplete data is loud', () => {
     const r = await report(w);
     const i5 = inv(r, 'I5') as ReturnType<typeof inv> & { missing: string[] };
     expect(i5.verdict).toBe('not computed');
-    expect(i5.missing).toEqual(['#1: files unavailable']);
+    expect(i5.missing).toContain('#1: files unavailable');
     expect(render(r, { fingerprint: 'f' })).toMatch(/! missing: #1: files unavailable/);
     expect(exitCode(r)).toBe(1);
   });

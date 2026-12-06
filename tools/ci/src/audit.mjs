@@ -177,11 +177,16 @@ const grew = (/** @type {string} */ line) => {
 const code = (/** @type {string} */ s) => s.replace(/(^|\s)\/\/.*$/, '');
 const flat = (/** @type {string} */ s) => code(s).replace(/\s+/g, ' ').trim();
 const shape = (/** @type {string} */ s) => code(s).replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
-/** A bound's own number: `timeout: n`, `testTimeout = n`, `setTimeout(n`, `memoryLimitMb: n`. */
-const BOUND_NUM_RE =
-  /(\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*[:=(]\s*)([\d_]+(?:\.\d+)?)/gi;
+/**
+ * A bound's value expression: `timeout: n`, `testTimeout = isCI ? a : b`, `setTimeout(n`,
+ * `timeoutMs: x ?? n`, `memoryLimitMb: Math.max(n, m)` — up to the next `,` `;` `}`.
+ */
+const BOUND_EXPR_RE = /\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*[:=(]\s*([^,;}\n]+)/gi;
+/** Every number in the line's bound expressions, in order. */
 const boundVals = (/** @type {string} */ s) =>
-  [...code(s).matchAll(BOUND_NUM_RE)].map((m) => Number(m[2].replace(/_/g, '')));
+  [...code(s).matchAll(BOUND_EXPR_RE)].flatMap((m) =>
+    (m[1].match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, ''))),
+  );
 
 /**
  * A line setting runner retries above 0. In a runner config any value but 0 counts; in test code

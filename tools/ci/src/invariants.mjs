@@ -2,7 +2,7 @@
 // its threshold and the caveats of its method; data the rule cannot read is listed, never zero.
 import { requiresHeavyCi } from '../../checks/ci-change-scope.mjs';
 import { GATE_JOB, parseTestLog } from './lanes.mjs';
-import { FETCH_LIMIT, attemptsOf, mapLimit } from './model.mjs';
+import { FETCH_LIMIT, mapLimit } from './model.mjs';
 
 /**
  * @typedef {import('./model.mjs').Model} Model
@@ -264,44 +264,50 @@ export async function i4(model, source, main, pulls) {
   for (const c of inWindow) {
     const pr = byMerge.get(c.sha);
     const sha = pr ? pr.head_sha : c.sha;
-    // a PR merge: merged_at; a direct push: the earliest it can have reached main (history.mjs)
-    const deadline = /** @type {string} */ (pr ? pr.merged_at : c.lo);
-    const runs = (await source.runsForSha(sha))
-      .filter(
-        (r) =>
-          model.gatingWorkflows.includes(r.workflow) &&
-          (pr ? r.event === 'pull_request' : true) &&
-          // strictly before: a direct push's own run is created by its arrival
-          r.created_at < deadline,
-      )
-      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
-    // The verdict GitHub holds at the deadline is the latest run's latest attempt begun by then:
-    // its `CI gate` (created only once every lane it needs has finished) green by the deadline.
-    // No gate yet = pending = not green; an earlier run's or attempt's green does not count.
-    const latest = runs[0];
+    // reached main at merged_at; a commit pushed directly somewhere in [lo, hi] (history.mjs)
+    const lo = /** @type {string} */ (pr ? pr.merged_at : c.lo);
+    const hi = pr ? lo : c.hi;
+    const runs = (await source.runsForSha(sha)).filter(
+      (r) =>
+        model.gatingWorkflows.includes(r.workflow) &&
+        (pr ? r.event === 'pull_request' : true) &&
+        (hi === null || r.created_at <= hi),
+    );
+    /** @type {import('./source.mjs').Job[]} */
+    const gates = [];
     /** @type {string[]} */
     const gone = [];
-    let green = false;
-    if (latest) {
-      const jobs = await source.jobs(latest);
-      if (jobs === null) gone.push(`run ${latest.id}`);
-      else {
-        const begun = attemptsOf(jobs).filter((a) => a.start <= ms(deadline));
-        const gate = begun.at(-1)?.jobs.find((j) => j.name === GATE_JOB);
-        green =
-          gate !== undefined &&
-          gate.conclusion === 'success' &&
-          gate.completed_at !== null &&
-          gate.completed_at <= deadline;
-      }
+    for (const run of runs) {
+      const jobs = await source.jobs(run);
+      if (jobs === null) gone.push(`run ${run.id}`);
+      else gates.push(...jobs.filter((j) => j.name === GATE_JOB));
     }
-    // the deciding run's jobs gone: unknown, not a verdict
+    gates.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
+    // The `CI gate` check GitHub shows for the SHA at t: the latest one created by t (any run,
+    // any attempt — a new run's gate exists only once its lanes are done), green if it
+    // succeeded by t.
+    const greenAt = (/** @type {string} */ t) => {
+      const last = gates.filter((j) => j.created_at <= t).at(-1);
+      return last?.conclusion === 'success' && last.completed_at !== null && last.completed_at <= t;
+    };
+    // the state over the whole arrival interval: it changes only when a gate appears or ends
+    const moments = [
+      lo,
+      ...gates
+        .flatMap((j) => [j.created_at, j.completed_at ?? lo])
+        .filter((t) => t > lo && (hi === null || t <= hi)),
+    ];
+    const states = new Set(moments.map(greenAt));
     if (gone.length) missing.push(`${c.sha.slice(0, 9)}: jobs gone for ${gone.join(', ')}`);
-    else if (!green) {
+    else if (states.size > 1)
+      missing.push(
+        `${c.sha.slice(0, 9)}: CI gate changed between ${lo} and ${hi ?? 'now'}, when it reached main is not recorded`,
+      );
+    else if (!states.has(true)) {
       bad.push(
         pr
           ? `#${pr.number} merged ${pr.merged_at} (${c.sha.slice(0, 9)}) without a green CI gate on head ${sha.slice(0, 9)}`
-          : `${c.sha.slice(0, 9)} pushed to main ${deadline} without a green CI gate of its own before`,
+          : `${c.sha.slice(0, 9)} pushed to main ${lo === hi ? lo : `between ${lo} and ${hi ?? 'now'}`} without a green CI gate of its own`,
       );
     }
   }
@@ -312,7 +318,7 @@ export async function i4(model, source, main, pulls) {
     threshold: '0',
     verdict: bad.length === 0 ? 'green' : 'red',
     caveats: [
-      'Commits = main first-parent chain by arrival (PR merged_at, first push run on main); a PR merge needs the latest run on its final head (latest attempt begun before merged_at) to have a CI gate green by then, a direct push the same on its SHA before it reached main.',
+      "Commits = main first-parent chain by arrival (PR merged_at, first push run on main). Green = the `CI gate` check GitHub showed for the PR's final head (a direct push: its SHA) when it reached main — the latest gate created by then, succeeded by then. A draft-light run's gate counts like any other (goal: 'had a green CI gate'); whether a light gate should is the goal owner's call.",
     ],
     details: bad,
     missing,
