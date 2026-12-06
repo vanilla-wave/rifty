@@ -95,6 +95,15 @@ Draft until its dependency lands; seeds the compile:
    — 5 × 300 dropped deflate handles hold 85.5 MB of wasm memory steady; without the registry 85.5 → 427 MB
 8. ADR-0159/0178 marked superseded; compat `zlib.md`/`isolate-host.md` rows rewritten → ADR-0573
 
+## Decisions
+
+- 2026-12-06 — author, **temporary, manager-owned exception** (a fork Node's behaviour does not settle;
+  reversible default): in the isolate an async write's work runs on the guest's `setImmediate` (one
+  check-phase turn after the call) and calls back there; Node runs it on the thread pool and calls back
+  from the poll phase when it finishes, a moment that depends on the machine. Every order the tests see
+  equals Node's (`zlib-diff` state and load groups, `zlib-programs.test.ts`, the carrier); another
+  callback ordered against the completion by timing alone may differ. Revisit with the browser half.
+
 ## Challenge
 
 challenge: 2026-11-24 — reuses the goal's FIT challenge (goal.md §Challenge); re-cut after rounds 2 and 3 of the external review of PR #448
