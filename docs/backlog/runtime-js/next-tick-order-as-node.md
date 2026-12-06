@@ -207,6 +207,11 @@ Rows 21–23 above ran on the hand-written streams. The core (8a, unwired) on th
 | a tick from a microtask, beside a promise job and a stream end | `m,p,tick,end` | `m,tick,end,p` |
 | main module: tick, `finish`, promise | `got y,tick,finish,promise` | = |
 
+In the isolate (PR #516, 2026-12-06, `isolate-host/tests/stream-core.test.ts`, each beside live Node with
+`fixtures/rifty-ticks.cjs`), the same, but `exec`'s pipeline row: `c0,got x,c1,c2,done,c3,…`, a job earlier, as row
+22's. `exec`'s entry (`node-entry.ts`, `importNodeMain`'s `finally`) is a promise callback, so it drains the
+ticks too. The row run from a timer gives `c3,done`.
+
 ## Candidates
 
 **A — keep today's.** Kind-1 rows stay different on every host; the stream core (8c) and every

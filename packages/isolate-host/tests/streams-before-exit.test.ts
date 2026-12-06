@@ -10,15 +10,18 @@ import { runBeforeExit } from './streams-before-exit.ts';
  * pinned ones are what live Node gives with rifty's tick order (`fixtures/rifty-ticks.cjs`), each
  * with its value, owner `runtime-js/next-tick-order-as-node`.
  */
+/** Live Node, with or without rifty's ticks: a batch that does not end with 0 and a clean stderr is red. */
 const node = (args: readonly string[]) => ({
   runCode: (code: string) =>
-    new Promise<{ stdout: string; stderr: string; exitCode: number | null }>((done) => {
+    new Promise<{ stdout: string; stderr: string; exitCode: number | null }>((done, fail) => {
       execFile(
         process.execPath,
         [...args, '-e', code],
         { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120_000 },
-        (error, stdout, stderr) =>
-          done({ stdout, stderr, exitCode: error === null ? 0 : Number(error.code ?? 1) }),
+        (error, stdout, stderr) => {
+          if (error === null && stderr === '') done({ stdout, stderr, exitCode: 0 });
+          else fail(new Error(`node ${args.join(' ')}: exit ${error?.code}\n${stderr}`));
+        },
       );
     }),
 });

@@ -29,6 +29,7 @@ const FIXTURES = join(here, 'fixtures/streams-scenario');
 const PROGRAMS = join(repo, 'tests/integration/node-streams-differential/programs');
 const CASES = join(repo, 'tools/node-parity-runner/cases/stream');
 const program = (file: string): string => readFileSync(join(PROGRAMS, file), 'utf8');
+const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
 
 // Owners (backlog items and ADR-0557's ceilings).
 const TICK = 'runtime-js/next-tick-order-as-node';
@@ -133,7 +134,35 @@ async function check(item: Item): Promise<void> {
     differs: [],
     unpinnedEqual: [],
   });
+  // A tick-order pin is what live Node gives with rifty's ticks, in the shim's domain.
+  const ticked = (item.pins ?? []).filter((pin) => pin.owner === TICK);
+  if (ticked.length === 0) return;
+  const ticks = inNode(item, ['-r', RIFTY_TICKS]);
+  expect([ticks.exit, ticks.stderr]).toEqual(['0', '']);
+  for (const pin of ticked)
+    for (const line of pin.rifty) {
+      const shim = ENTRY_DRAIN.get(line);
+      expect(ticks.stdout).toContain(shim ?? line);
+      if (shim === undefined) continue;
+      const text = item.files['main.cjs'] ?? '';
+      const late = {
+        ...item,
+        files: { 'main.cjs': swap(text, '    fn();\n', '    setTimeout(fn, 5);\n') },
+      };
+      expect((await inIsolate(late)).stdout).toContain(shim);
+    }
 }
+/**
+ * rifty's ticks where `exec`'s entry adds its own: its promise callbacks once the main module is loaded
+ * (`node-entry.ts`, `importNodeMain`'s `finally`) drain the ticks too, one promise job earlier than a
+ * program's own (the same row from a timer: the shim's line). Owner the same, its row 22.
+ */
+const ENTRY_DRAIN = new Map([
+  [
+    'stream/promises.pipeline beside 12 promise jobs => c0,got x,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11',
+    'stream/promises.pipeline beside 12 promise jobs => c0,got x,c1,c2,c3,done,c4,c5,c6,c7,c8,c9,c10,c11',
+  ],
+]);
 /** Several at once only where that starves no other file of the job (8a's differential does the same). */
 const test = availableParallelism() >= 16 ? it.concurrent : it;
 const all = (items: readonly Item[]): void => {
@@ -592,7 +621,7 @@ describe('hangs of the tick order', () => {
       const program = { ...item, args: [shape] };
       const said = (o: Observation): readonly string[] => [o.exit, o.stderr, ...o.stdout];
       expect(said(inNode(program))).toEqual(['0', '', line, '']);
-      const ticks = said(inNode(program, ['-r', join(here, 'fixtures/rifty-ticks.cjs')]));
+      const ticks = said(inNode(program, ['-r', RIFTY_TICKS]));
       expect(ticks).toEqual(['0', '', 'does not settle', '']);
       expect(said(await inIsolate(program))).toEqual(ticks);
     });
