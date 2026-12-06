@@ -742,6 +742,33 @@ describe('the pin list cannot be laundered', () => {
     expect(weaker.filter((p) => /new reading/.test(p)).length).toBe(2);
   });
 
+  it("another file's call of a shared helper keeps this test's keys", () => {
+    const helper = {
+      'pkg/helpers/consumer.ts':
+        'export async function consumer(body: string, { flags = [] as string[], timeoutMs = 60_000 } = {}) {\n  const started = Date.now();\n  const value = await spawn(body, flags, timeoutMs);\n  return { value, ms: Date.now() - started, note: `bound ${timeoutMs}` };\n}\n',
+      'pkg/helpers/body.ts':
+        'export function slowBody(gapMs: number) {\n  return new ReadableStream({\n    async pull(c) {\n      await new Promise((r) => setTimeout(r, gapMs));\n      c.enqueue(1);\n    },\n  });\n}\n',
+    };
+    const test = `${header}import { consumer } from './helpers/consumer.ts';\nimport { slowBody } from './helpers/body.ts';\nit('t', async () => {\n  const { ms } = await consumer('a');\n  expect(ms).toBeLessThan(5000);\n  await consume(slowBody(10));\n});\n`;
+    const before = scan({ ...helper, 'pkg/a.test.ts': test });
+    expect(before.map((f) => f.rule).sort()).toEqual(['reading', 'sleep']);
+    const other = (call: string) => ({
+      ...helper,
+      'pkg/a.test.ts': test,
+      'pkg/b.test.ts': `${header}import { consumer } from './helpers/consumer.ts';\nimport { slowBody } from './helpers/body.ts';\nit('u', async () => {\n  ${call};\n});\n`,
+    });
+    const keys = (tree: Tree) =>
+      scan(tree)
+        .filter((f) => f.file === 'pkg/a.test.ts' || f.file.startsWith('pkg/helpers'))
+        .map(keyOf);
+    expect(keys(other("await consumer('b', { flags: ['--x'], timeoutMs: 1 })"))).toEqual(
+      before.map(keyOf),
+    );
+    expect(keys(other('await consume(slowBody(10))'))).toEqual(before.map(keyOf));
+    // A caller passing the helper's own wait a new value is a new instance of it.
+    expect(keys(other('await consume(slowBody(5000))'))).not.toEqual(before.map(keyOf));
+  });
+
   it('raising a cap passed into a page callback is new', () => {
     const at = (cap: number) => ({
       'pkg/a.spec.ts': `import { test } from '@playwright/test';\nconst CAP = ${cap};\ntest('t', async ({ page }) => {\n  await page.evaluate(async ({ cap }) => {\n    await new Promise((r) => setTimeout(r, cap));\n  }, { cap: CAP });\n});\n`,

@@ -1,3 +1,7 @@
+/**
+ * Rules of `check:test-oracles` (see test-oracles.mjs) over one TypeScript program of test files
+ * and the helpers they import.
+ */
 import ts from 'typescript';
 import {
   calleeOf,

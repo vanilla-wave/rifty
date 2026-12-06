@@ -1,9 +1,11 @@
 /**
  * Pin keys of `check:test-oracles`: what makes a pinned finding the same one. A verdict's key
  * carries the constants it reads and a hash of what its values derive from, so weakening the
- * oracle anywhere upstream is new — but only along the data a value flows from (a helper by
- * what it returns, a destructured field by that field), in test and support code: a product
- * helper or limit is the code under test, and editing an unrelated line must not re-key.
+ * oracle anywhere upstream is new — but only along the data a value flows from (a helper by what
+ * it returns for this call's arguments, a destructured field by that field), in test and support
+ * code: a product helper or limit is the code under test, and an unrelated line or another caller
+ * of a shared helper must not re-key. A verdict inside a helper derives from every caller's
+ * argument: a caller passing a new value is a new instance.
  */
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
@@ -49,20 +51,34 @@ export function createKeys(core, scanned) {
     return out;
   }
 
-  /** What `e` yields for field `name`: that property of an object it builds or a test helper returns. */
-  function project(e, name, depth = 0) {
-    let x = strip(e);
+  /**
+   * A value at a place in the data flow: `env` binds the parameters of the helpers entered on the
+   * way to it to the arguments of the very call that entered them (`{ n, env }` each).
+   */
+  const at = (n, env) => ({ n: strip(n), env });
+  /** `env` plus `fn`'s parameters bound to the arguments of `call` (made in `env`). */
+  const bind = (fn, call, env) =>
+    new Map([
+      ...(env ?? []),
+      ...fn.parameters.map((p, i) => [p, call.arguments[i] ? at(call.arguments[i], env) : null]),
+    ]);
+
+  /** What `v` yields for field `name`: that property of an object it builds or a test helper returns. */
+  function project(v, name, depth = 0) {
+    let x = v.n;
     if (ts.isAwaitExpression(x)) x = strip(x.expression);
     if (ts.isObjectLiteralExpression(x)) {
       const p = x.properties.find(
         (q) => q.name && !ts.isComputedPropertyName(q.name) && q.name.text === name,
       );
-      if (p && ts.isPropertyAssignment(p)) return [p.initializer];
-      if (p && ts.isShorthandPropertyAssignment(p)) return [p.name];
-      return [x];
+      if (p && ts.isPropertyAssignment(p)) return [at(p.initializer, v.env)];
+      if (p && ts.isShorthandPropertyAssignment(p)) return [at(p.name, v.env)];
+      return [at(x, v.env)];
     }
     const fn = ts.isCallExpression(x) && depth < 4 ? fnOf(x.expression) : null;
-    return fn && mine(fn) ? returnsOf(fn).flatMap((r) => project(r, name, depth + 1)) : [x];
+    if (!fn || !mine(fn)) return [at(x, v.env)];
+    const env = bind(fn, x, v.env);
+    return returnsOf(fn).flatMap((r) => project(at(r, env), name, depth + 1));
   }
 
   let callsByName = null;
@@ -125,8 +141,12 @@ export function createKeys(core, scanned) {
     return [p.initializer, ...page, ...callsOf(fn).map((c) => c.arguments[i])];
   }
 
-  /** What defines the value `d` names: initializer, iterated list, callers' arguments, writes, a helper. */
-  function sourcesOf(d, id) {
+  /**
+   * What defines the value `d` names, as reached in `env`: initializer, iterated list, writes, a
+   * helper; a parameter is the argument of the call that entered its function — or, for a verdict
+   * inside the helper itself, what any caller passes.
+   */
+  function sourcesOf(d, id, env) {
     let decl = d;
     const fields = []; // `const { a: { b } } = …` → ['a', 'b']; null for an array position
     while (decl && ts.isBindingElement(decl)) {
@@ -142,59 +162,71 @@ export function createKeys(core, scanned) {
       (ts.isForOfStatement(list) || ts.isForInStatement(list))
         ? list.expression
         : null;
-    let base =
-      decl && ts.isParameter(decl)
-        ? argumentsFor(decl)
-        : [(decl && ts.isVariableDeclaration(decl) && decl.initializer) || iterated];
-    if (!base[0] && !ts.isParameter(decl ?? d)) base = [fnOf(id)];
-    for (const f of fields) base = base.filter(Boolean).flatMap((s) => (f ? project(s, f) : [s]));
-    return [...base, ...writesOf(d)].filter(mine).map(strip);
+    let base;
+    if (decl && ts.isParameter(decl))
+      base = env?.has(decl)
+        ? [env.get(decl) ?? (decl.initializer && at(decl.initializer, env))]
+        : argumentsFor(decl).map((a) => a && at(a, null));
+    else {
+      const init = (decl && ts.isVariableDeclaration(decl) && decl.initializer) || iterated;
+      const fn = init ? null : fnOf(id);
+      base = [(init || fn) && at(init || fn, env)];
+    }
+    for (const f of fields) base = base.filter(Boolean).flatMap((v) => (f ? project(v, f) : [v]));
+    return [...base, ...writesOf(d).map((w) => at(w, env))].filter((v) => v && mine(v.n));
   }
 
   /** `name=source` of what `node`'s values derive from, transitively, along data flow. */
   function derivation(node) {
-    const out = [];
-    const seen = new Set();
-    const follow = (name, s) => {
-      if (isFn(s)) {
-        for (const r of returnsOf(s)) follow(`${name}()`, r);
+    const out = new Set();
+    const seen = new Map(); // declaration → envs it was followed in
+    const once = (key, env) => {
+      const envs = seen.get(key) ?? new Set();
+      if (envs.has(env ?? null)) return false;
+      seen.set(key, envs.add(env ?? null));
+      return true;
+    };
+    const follow = (name, v, depth) => {
+      if (depth > 16) return;
+      if (isFn(v.n)) {
+        for (const r of returnsOf(v.n)) follow(`${name}()`, at(r, v.env), depth + 1);
         return;
       }
-      out.push(`${name}=${norm(s)}`);
-      go(s);
+      out.add(`${name}=${norm(v.n)}`);
+      go(v.n, v.env, depth + 1);
     };
-    const go = (n) => {
+    const go = (n, env, depth) => {
+      // `f(…)` of a test helper: what it returns, its parameters bound to this call's arguments.
+      const fn = ts.isCallExpression(n) ? fnOf(n.expression) : null;
+      if (fn && mine(fn)) {
+        if (once(n, env)) {
+          const inner = bind(fn, n, env);
+          for (const r of returnsOf(fn)) follow(`${norm(n.expression)}()`, at(r, inner), depth);
+        }
+        return;
+      }
       if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression)) {
         const x = n.expression;
         const field = n.name.text;
-        // `timing.elapsed()`: a namespace member by its own declaration.
+        // `timing.elapsed`: a namespace member by its own declaration.
         const m = memberOf(x, field);
         const d = declOf(x);
-        const key = `${d?.pos}:${d && fileOf(d)}.${field}`;
-        if (m && mine(m) && !seen.has(m)) {
-          seen.add(m);
-          follow(norm(n), strip(m.initializer ?? m));
-        } else if (!m && d && !seen.has(d) && !seen.has(key)) {
+        if (m && mine(m) && once(m, env)) follow(norm(n), at(m.initializer ?? m, env), depth);
+        else if (!m && d && once(`${fileOf(d)}:${d.pos}.${field}`, env))
           // `r.ms`: only the field of what `r` holds.
-          seen.add(key);
-          for (const s of sourcesOf(d, x)
-            .flatMap((s) => project(s, field))
-            .filter(mine))
-            follow(norm(n), strip(s));
-        }
+          for (const v of sourcesOf(d, x, env).flatMap((v) => project(v, field)))
+            if (mine(v.n)) follow(norm(n), v, depth);
         return;
       }
       if (ts.isIdentifier(n)) {
         const d = declOf(n);
-        if (d && !seen.has(d)) {
-          seen.add(d);
-          for (const s of sourcesOf(d, n)) follow(n.text, s);
-        }
+        if (d && once(d, env)) for (const v of sourcesOf(d, n, env)) follow(n.text, v, depth);
       }
-      if (!isFn(n)) ts.forEachChild(n, go);
+      if (!isFn(n)) ts.forEachChild(n, (c) => go(c, env, depth));
     };
-    go(node);
-    return out;
+    go(node, null, 0);
+    // A set, sorted: the same value reached twice, or callers listed in another order, is one key.
+    return [...out].sort();
   }
 
   const derivedFrom = (node) => {
