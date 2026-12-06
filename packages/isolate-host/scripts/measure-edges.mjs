@@ -19,7 +19,7 @@
  * is further than its tolerance from what the README states: then the README changes, with this
  * run's numbers. Linux only (/proc).
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -153,6 +153,15 @@ async function overshoot() {
 }
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
+// S in a process of its own: S is read against 448 MiB, and a worker the other edges' calls left
+// above 256 MiB starts the next call's ceiling there (its base: src/child/main.ts) — read high.
+if (process.argv[2] === 's') {
+  const over = [];
+  for (let i = 0; i < 10; i++) over.push(await overshoot());
+  console.log(JSON.stringify(over));
+  process.exit(0);
+}
+
 const runCodeFloor = await floor(async (mb) =>
   ok(await runCode('console.log(1)', { memoryLimitMb: mb })),
 );
@@ -181,8 +190,9 @@ for (let i = 0; i < 3; i++) {
   ascii.push(await cost('x'.repeat(48 * MiB)));
   wide.push(await cost(`${'x'.repeat(48 * MiB)}中`));
 }
-const over = [];
-for (let i = 0; i < 10; i++) over.push(await overshoot());
+const over = JSON.parse(
+  execFileSync(process.execPath, [fileURLToPath(import.meta.url), 's'], { encoding: 'utf8' }),
+);
 
 const rows = [
   [
