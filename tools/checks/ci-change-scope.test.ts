@@ -151,9 +151,12 @@ describe('CI change scope', () => {
     const lint = jobBlock(workflow, 'lint-and-typecheck');
     // The job runs the pr:check stages: its lanes are STAGES (pr-check.test.ts pins the steps).
     expect(lint).toContain('pnpm pr:check --stage static');
-    expect(lint).toContain('pnpm pr:check --stage build');
-    // Unconditional job: a docs-only PR (PR #443's lock leak) still runs the lockfile guard.
+    expect(lint).not.toContain('pnpm pr:check --stage build');
+    // Unconditional jobs: a docs-only PR (PR #443's lock leak) still runs the lockfile guard.
     expect(lint).not.toMatch(/^ {4}if:/mu);
+    const build = jobBlock(workflow, 'build');
+    expect(build).toContain('pnpm pr:check --stage build');
+    expect(build).not.toMatch(/^ {4}(if|needs):/mu); // beside the static stage, every event
     for (const lane of [
       'check:compat-drift',
       'check:lockfile-registry',
@@ -194,6 +197,12 @@ describe('CI change scope', () => {
         "if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}",
       );
     }
+    // The playground-dist consumer also waits on a green build (correction 2026-12-06b).
+    const deploy = jobBlock(workflow, 'e2e-deploy');
+    expect(deploy).toContain('needs: [change-scope, lint-and-typecheck, build]');
+    expect(deploy).toContain(
+      "if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}",
+    );
 
     const gate = jobBlock(workflow, 'ci-gate');
     expect(gate).toContain('name: CI gate');
@@ -204,14 +213,16 @@ describe('CI change scope', () => {
     );
     expect(gate).toContain('node tools/checks/ci-gate.mjs');
     expect(gate).toContain('DRAFT: ${{ github.event.pull_request.draft }}');
-    for (const light of ['change-scope', 'lint-and-typecheck']) {
+    for (const light of ['change-scope', 'lint-and-typecheck', 'build']) {
       expect(jobBlock(workflow, light), light).not.toMatch(/^ {4}if:/mu);
     }
     for (const dependency of [
       'change-scope',
       'lint-and-typecheck',
+      'build',
       'unit-and-conformance',
       'e2e-chromium',
+      'e2e-deploy',
       'browser-unit-chromium',
       'no-coi-chromium',
     ]) {
@@ -226,7 +237,7 @@ describe('CI Node CLI eval oracle', () => {
     const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
     const crossBrowser = readFileSync('.github/workflows/ci-cross-browser.yml', 'utf8');
 
-    for (const job of ['unit-and-conformance', 'e2e-chromium']) {
+    for (const job of ['unit-and-conformance', 'e2e-chromium', 'e2e-deploy', 'build']) {
       expect(nodeVersions(jobBlock(ci, job)), job).toEqual([version]);
     }
     expect(nodeVersions(jobBlock(crossBrowser, 'e2e'))).toEqual([version]);

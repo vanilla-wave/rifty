@@ -1,0 +1,6 @@
+import { defineConfig } from 'vitest/config';
+
+// run-vitest-shard.test.ts fixture lane: `*.check.ts`, never picked up by the repo's own vitest.
+export default defineConfig({
+  test: { name: 'fixture', include: ['**/*.check.ts'], environment: 'node' },
+});
