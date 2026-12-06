@@ -78,6 +78,25 @@ export function createKeys(core, scanned) {
       else if (ts.isCaseClause(p)) out.push(p.expression, p.parent.parent.expression);
       else if (isFn(c) && ts.isCallExpression(p) && p.arguments.includes(c))
         out.push(p.expression, ...p.arguments.filter((a) => a !== c));
+      else if (isFn(c)) out.push(...handedByName(c));
+    return out;
+  }
+  const handed = new Map(); // named closure → what the calls handing it by name add
+  /** Calls handing a named closure in its scope, with their other arguments (`setInterval(f, 10)`). */
+  function handedByName(fn) {
+    const decl =
+      ts.isVariableDeclaration(fn.parent) && fn.parent.initializer === fn ? fn.parent : fn;
+    if (!decl.name || !ts.isIdentifier(decl.name)) return [];
+    if (handed.has(decl)) return handed.get(decl);
+    const out = [];
+    handed.set(decl, out);
+    const named = (a) => ts.isIdentifier(strip(a)) && declOf(strip(a)) === decl;
+    const go = (n) => {
+      if (ts.isCallExpression(n) && n.arguments.some(named))
+        out.push(n.expression, ...n.arguments.filter((a) => !named(a)));
+      ts.forEachChild(n, go);
+    };
+    go(enclosingFn(decl)?.body ?? decl.getSourceFile());
     return out;
   }
   /** Where the variable a write targets is declared: its controls stop there. */
@@ -104,6 +123,33 @@ export function createKeys(core, scanned) {
       ...fn.parameters.map((p, i) => [p, call.arguments[i] ? at(call.arguments[i], env) : null]),
     ]);
 
+  // An env by what it binds, not by identity: the same chain of calls rebuilt on another path is
+  // one env — else every pass through a write a helper makes on its caller's object doubles.
+  const ids = new Map(); // node or interned signature text → small number
+  const idOf = (k) => {
+    if (!ids.has(k)) ids.set(k, ids.size);
+    return ids.get(k);
+  };
+  const sigs = new WeakMap();
+  function sigOf(env) {
+    if (!env) return -1;
+    let s = sigs.get(env);
+    if (s === undefined) {
+      const parts = [...env].map(
+        ([k, v]) => `${idOf(k)}:${v ? `${idOf(v.n)}@${sigOf(v.env)}` : '-'}`,
+      );
+      s = idOf(parts.sort().join(','));
+      sigs.set(env, s);
+    }
+    return s;
+  }
+
+  /** Whether evaluating `e` runs code (a call, an await), not just reads values. */
+  function runs(e) {
+    if (ts.isCallLikeExpression(e) || ts.isAwaitExpression(e)) return true;
+    return !isFn(e) && !!ts.forEachChild(e, (c) => runs(c) || undefined);
+  }
+
   /** What `v` yields for field `name`: that property of an object it builds or a test helper returns. */
   function project(v, name, depth = 0) {
     let x = v.n;
@@ -112,9 +158,21 @@ export function createKeys(core, scanned) {
       const p = x.properties.find(
         (q) => q.name && !ts.isComputedPropertyName(q.name) && q.name.text === name,
       );
-      if (p && ts.isPropertyAssignment(p)) return [at(p.initializer, v.env)];
-      if (p && ts.isShorthandPropertyAssignment(p)) return [at(p.name, v.env)];
-      return [at(x, v.env)];
+      if (!p || !(ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)))
+        return [at(x, v.env)];
+      const own = ts.isPropertyAssignment(p) ? p.initializer : p.name;
+      // What runs before it: `{ value: await work(), lagMs }` reads `lagMs` after `work`; a
+      // constant reads the same whatever ran.
+      if (num(own) !== undefined) return [at(own, v.env)];
+      const before = x.properties.slice(0, x.properties.indexOf(p)).flatMap((q) => {
+        const e = ts.isPropertyAssignment(q)
+          ? q.initializer
+          : ts.isSpreadAssignment(q)
+            ? q.expression
+            : null;
+        return e && runs(e) ? [at(e, v.env)] : [];
+      });
+      return [at(own, v.env), ...before];
     }
     // `h` handed in: the field of what `h` holds, and the writes to that field only.
     const d = ts.isIdentifier(x) && depth < 4 ? declOf(x) : null;
@@ -248,7 +306,10 @@ export function createKeys(core, scanned) {
           return fn ? bind(fn, call, acc) : acc;
         }, env);
         const field = fieldOfWrite(w);
-        return [w, ...controlsOf(w, scopeOfWrite(w))].map((n) => ({ ...at(n, e), field }));
+        return [w, ...controlsOf(w, scopeOfWrite(w))].map((n) => ({
+          ...at(n, e),
+          field,
+        }));
       }),
     );
     return [...base, ...defaults, ...writes].filter((v) => v && mine(v.n));
@@ -261,11 +322,12 @@ export function createKeys(core, scanned) {
   /** `name=source` of what `node`'s values derive from, transitively, along data flow. */
   function derivation(node) {
     const out = new Set();
-    const seen = new Map(); // declaration → envs it was followed in
+    const seen = new Map(); // declaration → signatures of the envs it was followed in
     const once = (key, env) => {
       const envs = seen.get(key) ?? new Set();
-      if (envs.has(env ?? null)) return false;
-      seen.set(key, envs.add(env ?? null));
+      const s = sigOf(env);
+      if (envs.has(s)) return false;
+      seen.set(key, envs.add(s));
       return true;
     };
     const follow = (name, v, depth) => {

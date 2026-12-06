@@ -858,6 +858,24 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(sampled(60_000)), pinsOf(scan(sampled(10)))).join()).toMatch(/new reading/);
   });
 
+  it('a sampler handed by name, or a field built before the work it waits on, is new', () => {
+    const named = (every: number) =>
+      withBody(
+        `  let maxLagMs = 0;\n  let last = performance.now();\n  const sample = () => {\n    const now = performance.now();\n    maxLagMs = Math.max(maxLagMs, now - last - 10);\n    last = now;\n  };\n  const timer = setInterval(sample, ${every});\n  await run();\n  clearInterval(timer);\n  expect(maxLagMs).toBeLessThan(250);`,
+      );
+    expect(compare(scan(named(60_000)), pinsOf(scan(named(10)))).join()).toMatch(/new reading/);
+    const built = (result: string) =>
+      withBody(
+        `  async function withLag(work: () => Promise<void>) {\n    let maxLagMs = 0;\n    let last = performance.now();\n    const timer = setInterval(() => {\n      const now = performance.now();\n      maxLagMs = Math.max(maxLagMs, now - last - 10);\n      last = now;\n    }, 10);\n    const r = ${result};\n    clearInterval(timer);\n    return r;\n  }\n  const { maxLagMs } = await withLag(run);\n  expect(maxLagMs).toBeLessThan(250);`,
+      );
+    expect(
+      compare(
+        scan(built('{ maxLagMs, value: await work() }')),
+        pinsOf(scan(built('{ value: await work(), maxLagMs }'))),
+      ).join(),
+    ).toMatch(/new reading/);
+  });
+
   it('a write to another field of the object a verdict reads keeps its key', () => {
     const at = (label: string) =>
       withBody(
