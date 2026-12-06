@@ -30,8 +30,9 @@ import {
  * then clusters at 20/50/300 ms waiting on workers, child processes and sockets.
  */
 export const SLEEP_MIN_MS = 20;
-export const BLOCKING = ['sleep', 'reading', 'retry', 'race'];
-export const RULES = BLOCKING;
+/** Gating rules; `race` is reported, never gated (testing.md §Machine-dependent oracles). */
+export const BLOCKING = ['sleep', 'reading', 'retry'];
+export const RULES = [...BLOCKING, 'race'];
 /** A parity reference names a test that runs the case (in Node and rifty). */
 const PARITY_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 

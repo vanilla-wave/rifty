@@ -615,41 +615,5 @@
     "tests/e2e/terminal-persistence.spec.ts": [
       " ⟫ expect .poll(async () => { if (await history.isVisible({ timeout: 0 }).catch(() => false)) return true; await terminal.click(); await textarea.focus(); await textarea.dispatchEvent('keydown', { key: 'r', code: 'KeyR', ctrlKey: true, bubbles: true, cancelable: true}); return history.isVisible({ timeout: 0 }).catch(() => false); }, { timeout: 30000 }) .toBe(true)"
     ]
-  },
-  "race": {
-    "apps/playground/src/adapters/playground-project-plan.test.ts": [
-      " ⟫ expect([Object.prototype, null], path).toContain(prototype) #76b2e20b"
-    ],
-    "apps/playground/src/presets.test.ts": [
-      "sandbox setup kinds (ADR-0135) › classifies every preset as instant or from-scratch, with both kinds present ⟫ expect(['instant', 'from-scratch']).toContain(preset.setup) #66cac370"
-    ],
-    "packages/git/tests/read-failure-identity.fault.test.ts": [
-      "[fault: observable-order][fault: provenance-lie] an abandoned parallel read never poisons the NEXT operation window ⟫ expect.soft([failureA, failureB]).toContain(diffRejection) #c8fa7ffb"
-    ],
-    "packages/isolate-host/tests/pool-faults.test.ts": [
-      "host-side floods change a neighbour only by delay (ADR-0563 §7) › %s: the culprit ends, neighbours exact ⟫ expect(['timeout', 'memory']).toContain(v.culprit.termination) #96722a68"
-    ],
-    "packages/workbench/src/glue/install-stamp-invalid-manifest.contract.test.ts": [
-      "demotes prior=%s with a %s manifest before real replacement ⟫ expect(['absent', 'pending']).toContain((await createInstallStampAuthority(io).check(identity)).status) #410db69d"
-    ],
-    "packages/workbench/src/workers/playground-archive-integration.contract.test.ts": [
-      " ⟫ expect([originalPaths, []]).toContainEqual(publicPaths(h.content)) #75de182e",
-      " ⟫ expect([originalPaths, []]).toContainEqual(snapshot) #5d0ba160"
-    ],
-    "packages/workbench/src/workers/playground-legacy-catalog-migration.fault.test.ts": [
-      "legacy torn-state recovery › $name during lazy adoption › $name ⟫ expect(durableRef?.phase.kind === 'source-cleanup' || durableRef?.phase.kind === 'adopted', 'source may disappear only after the adopted catalog mark is durable').toBe(true) #56debe8c"
-    ],
-    "tests/browser-unit/esbuild-upstream-twin.spec.ts": [
-      "`upstream twin ${requestedName}@${version}: install, stock entry, bundle and complete upstream bytes` ⟫ expect(['esbuild', 'esbuild-wasm']).toContain(name) #d0c819d8"
-    ],
-    "tests/e2e/terminal-visual-regression.spec.ts": [
-      " ⟫ expect([2, 6]).toContain(colorType) #583a4b50"
-    ],
-    "tools/checks/sass-compat-matrix.contract.test.ts": [
-      "sass-embedded public compatibility contract › pins exact acquisition, the omitted watcher, and every named loud gap ⟫ expect(['contract-red', 'final-green']).toContain(value.state) #98737b4d"
-    ],
-    "tools/node-parity-runner/cases/process/next-tick-order.test.ts": [
-      "process.nextTick order vs promise jobs, in-process (owner runtime-js/next-tick-order-as-node) › node -e in a kernel Worker: exit-in-tick (declared race: the late promise runs or is cut off) ⟫ expect(['t1,exit,p', 'p cut off']).toContain(rifty) #3feba2a8"
-    ]
   }
 }
