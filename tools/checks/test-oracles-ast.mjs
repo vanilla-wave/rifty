@@ -39,6 +39,25 @@ export function importsOf(sf) {
   return out;
 }
 
+/** Calls that open a test or suite: their callbacks are test bodies. */
+export const TEST_FN = new Set(['it', 'test', 'describe', 'suite', 'bench']);
+
+/** `a.b(` → `b`, `f(` → `f`, else ''. */
+export const calleeOf = (call) => {
+  const c = strip(call.expression);
+  return ts.isIdentifier(c) ? c.text : ts.isPropertyAccessExpression(c) ? c.name.text : '';
+};
+
+const PAGE_FNS =
+  /^(evaluate|evaluateHandle|evaluateAll|\$eval|\$\$eval|waitForFunction|addInitScript)$/;
+/** `node` is in a callback a Playwright page runs in the browser: another realm, another clock. */
+export function inPage(node) {
+  for (let p = node.parent; p; p = p.parent)
+    if (isFn(p) && ts.isCallExpression(p.parent) && p.parent.arguments.includes(p))
+      if (PAGE_FNS.test(calleeOf(p.parent))) return true;
+  return false;
+}
+
 export const parse = (fileName, text) =>
   ts.createSourceFile(fileName, text, ts.ScriptTarget.ESNext, true);
 
@@ -317,6 +336,7 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     declOf,
     importSource,
     fnOf,
+    memberOf,
     num,
     resolveConst,
   };

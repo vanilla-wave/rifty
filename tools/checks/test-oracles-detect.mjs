@@ -5,6 +5,8 @@
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import {
+  TEST_FN,
+  calleeOf,
   chainRoot,
   createCore,
   enclosingFn,
@@ -14,6 +16,7 @@ import {
   strip,
   walkBody,
 } from './test-oracles-ast.mjs';
+import { createFakeTimers } from './test-oracles-fake.mjs';
 import { createLoops } from './test-oracles-loops.mjs';
 import {
   comparisons,
@@ -33,10 +36,7 @@ export const BLOCKING = ['sleep', 'reading', 'retry', 'race'];
 export const RULES = BLOCKING;
 /** A parity reference names a test that runs the case (in Node and rifty). */
 const PARITY_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
-/** What vitest 2 `useFakeTimers()` fakes by default: timers and `Date`, not `performance`. */
-const VI_FAKES = ['setTimeout', 'setInterval', 'setImmediate', 'Date'];
 
-const TEST_FN = new Set(['it', 'test', 'describe', 'suite', 'bench']);
 const ANY_OF = new Set(['toContain', 'toContainEqual']);
 const TIMER_MODULES = /^(node:)?timers(\/promises)?$/;
 
@@ -45,6 +45,7 @@ export function createAnalyzer(opts) {
   const { declOf, localDecl, importSource, fnOf, num, sfOf, exists, resolveConst } = core;
   const readings = createReadings(core);
   const { inPollLoop, clockLoop, retryLoop, retriesItself, acts } = createLoops(core, readings);
+  const { fakeAt } = createFakeTimers(core);
 
   // ---- waits ----------------------------------------------------------------------------
 
@@ -216,10 +217,20 @@ export function createAnalyzer(opts) {
             const v = arg ? num(arg, params) : p.initializer ? num(p.initializer) : undefined;
             if (v !== undefined) bound.set(p, v);
           });
+          // A wait on the helper's own parameter is this call's argument, in the caller's terms.
+          const here = (w) => {
+            const x = strip(w.delayExpr);
+            const i = ts.isIdentifier(x) ? fn.parameters.indexOf(declOf(x)) : -1;
+            return i >= 0 && n.arguments[i] ? n.arguments[i] : null;
+          };
+          const waits = inner.map((w) => {
+            const arg = here(w);
+            const delayExpr = arg ?? w.delayExpr;
+            return { w, delayExpr, ms: arg ? num(arg, params) : num(w.delayExpr, bound) };
+          });
           // With this call's arguments: its first wait not short, else its first.
-          const waits = inner.map((w) => ({ w, ms: num(w.delayExpr, bound) }));
-          const { w, ms } = waits.find((x) => !(x.ms < SLEEP_MIN_MS)) ?? waits[0];
-          out.push({ node: n, delayExpr: w.delayExpr, ms, via: fn, host: w.host });
+          const { w, delayExpr, ms } = waits.find((x) => !(x.ms < SLEEP_MIN_MS)) ?? waits[0];
+          out.push({ node: n, delayExpr, ms, via: fn, host: w.host });
         }
       }
       if (n !== expr && isFn(n)) return;
@@ -259,11 +270,22 @@ export function createAnalyzer(opts) {
   }
 
   /** A list of candidates: a literal, or a const holding one. */
-  function literalList(e) {
+  /** Candidates written as a list (a spread of a written list flattened), or null. */
+  function candidates(e, depth = 0) {
     const x = resolveConst(e);
-    const listed = ts.isArrayLiteralExpression(x) && !x.elements.some(ts.isSpreadElement);
-    return listed && x.elements.length > 1 ? x : null; // a spread is collected data
+    if (!ts.isArrayLiteralExpression(x) || depth > 8) return null;
+    const out = [];
+    for (const el of x.elements) {
+      if (!ts.isSpreadElement(el)) out.push(el);
+      else {
+        const inner = candidates(el.expression, depth + 1);
+        if (!inner) return null; // a spread of anything else is collected data
+        out.push(...inner);
+      }
+    }
+    return out;
   }
+  const literalList = (e) => (candidates(e)?.length ?? 0) > 1;
 
   const LITERAL_KINDS = new Set([
     ts.SyntaxKind.TrueKeyword,
@@ -272,7 +294,7 @@ export function createAnalyzer(opts) {
   ]);
   /** A literal, or an object/array literal of literals: a static value, not an outcome. */
   const isLiteral = (e) => {
-    const x = strip(e);
+    const x = resolveConst(e);
     if (ts.isObjectLiteralExpression(x))
       return x.properties.every((p) => ts.isPropertyAssignment(p) && isLiteral(p.initializer));
     if (ts.isArrayLiteralExpression(x)) return x.elements.every(isLiteral);
@@ -289,7 +311,7 @@ export function createAnalyzer(opts) {
     const s = strip(chain.subject);
     if (chain.not) return null;
     if (ANY_OF.has(chain.matcher) && literalList(s)) return chain.args[0] ?? null;
-    if (chain.matcher === 'toBeOneOf') return s;
+    if (chain.matcher === 'toBeOneOf') return literalList(chain.args[0]) ? s : null;
     const truthy =
       chain.matcher === 'toBeTruthy' ||
       (['toBe', 'toEqual'].includes(chain.matcher) &&
@@ -308,7 +330,7 @@ export function createAnalyzer(opts) {
       )
         return c.arguments[0] ?? null;
     }
-    const eqs = comparisons(c);
+    const eqs = comparisons(c, heldCondition);
     if (eqs.length < 2 || !eqs.every((p) => p.op === '==')) return null;
     const value = [eqs[0].a, eqs[0].b].find((x) => !isLiteral(x));
     const key = value && norm(value);
@@ -382,101 +404,29 @@ export function createAnalyzer(opts) {
    * reads, so editing its body or raising its bound makes a new key.
    */
   function fingerprint(head, node) {
-    const consts = [];
-    const go = (n) => {
-      if (ts.isIdentifier(n)) {
-        const v = num(n);
-        if (v !== undefined) consts.push(`${n.text}=${v}`);
-      }
-      ts.forEachChild(n, go);
-    };
-    go(node);
     const hash = createHash('sha256')
-      .update(`${norm(node)}|${consts.join(',')}`)
+      .update(`${norm(node)}|${constsOf(node).join(',')}`)
       .digest('hex')
       .slice(0, 8);
     return `${head} #${hash}`;
   }
 
-  const isTestCallback = (n) =>
-    isFn(n) && ts.isCallExpression(n.parent) && TEST_FN.has(chainRoot(n.parent.expression) ?? '');
-
-  const encloses = (fn, node) => !fn || (fn.pos <= node.pos && node.end <= fn.end);
-
-  const scopeMemo = new Map();
-  /** Timer-switch calls of a scope: in its `before*` hooks, and elsewhere (not in other tests). */
-  function switchesOf(scope) {
-    if (scopeMemo.has(scope)) return scopeMemo.get(scope);
-    const hooks = [];
-    const calls = [];
-    const go = (n, outerHook) => {
-      if (isTestCallback(n)) return;
-      let inHook = outerHook;
-      if (ts.isCallExpression(n)) {
-        const name = calleeOf(n);
-        if (/^(afterEach|afterAll)$/.test(name)) return;
-        if (/^(beforeEach|beforeAll)$/.test(name)) inHook = true;
-        else if (/^(useFakeTimers|useRealTimers)$/.test(name)) (inHook ? hooks : calls).push(n);
+  /** `NAME=value` of each named constant `node` reads: part of its key, so raising one is new. */
+  function constsOf(node) {
+    const out = [];
+    const go = (n) => {
+      if (ts.isIdentifier(n)) {
+        const v = num(n);
+        if (v !== undefined && !out.includes(`${n.text}=${v}`)) out.push(`${n.text}=${v}`);
       }
-      ts.forEachChild(n, (c) => {
-        go(c, inHook);
-      });
+      ts.forEachChild(n, go);
     };
-    ts.forEachChild(scope, (c) => {
-      go(c, false);
-    });
-    const out = { hooks, calls };
-    scopeMemo.set(scope, out);
+    go(node);
     return out;
   }
-
-  /**
-   * What is fake in this Node realm where `node` runs (`setTimeout`, `Date`, `performance` …):
-   * `useFakeTimers` in the file or an enclosing `describe`/`it` before `node` on its own path (in
-   * a function enclosing `node`, not a helper defined beside it), or in their `before*` hooks, outer scope first; `useRealTimers` clears it. Its `toFake`, else
-   * vitest 2's default; options it cannot read fake nothing. `page.clock` fakes the browser only.
-   */
-  function fakeAt(node) {
-    const scopes = [];
-    for (let p = node.parent; p; p = p.parent)
-      if (ts.isSourceFile(p)) scopes.unshift(p);
-      else if (isTestCallback(p)) scopes.unshift(p.body);
-    let fake = new Set();
-    const apply = (call) => {
-      if (calleeOf(call) === 'useRealTimers') {
-        fake = new Set();
-        return;
-      }
-      const opts = call.arguments[0] && resolveConst(call.arguments[0]);
-      if (!opts) {
-        fake = new Set(VI_FAKES);
-        return;
-      }
-      const key = (p) =>
-        p.name && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) ? p.name.text : '';
-      const list = ts.isObjectLiteralExpression(opts)
-        ? opts.properties.find((p) => key(p) === 'toFake')
-        : opts;
-      if (ts.isObjectLiteralExpression(opts) && !list) {
-        fake = new Set(VI_FAKES);
-        return;
-      }
-      const items = list && ts.isPropertyAssignment(list) && resolveConst(list.initializer);
-      fake =
-        items && ts.isArrayLiteralExpression(items)
-          ? new Set(items.elements.filter(ts.isStringLiteralLike).map((x) => x.text))
-          : new Set();
-    };
-    for (const scope of scopes) {
-      const { hooks, calls } = switchesOf(scope);
-      for (const c of hooks) apply(c);
-      for (const c of calls) if (c.end <= node.pos && encloses(enclosingFn(c), node)) apply(c);
-    }
-    return fake;
-  }
-  const calleeOf = (call) => {
-    const c = strip(call.expression);
-    return ts.isIdentifier(c) ? c.text : ts.isPropertyAccessExpression(c) ? c.name.text : '';
+  const keyText = (text, node) => {
+    const c = constsOf(node);
+    return c.length > 0 ? `${text} [${c.join(', ')}]` : text;
   };
 
   /** What a `const` named by `id` holds (a condition, an options object), or null. */
@@ -532,12 +482,12 @@ export function createAnalyzer(opts) {
       const pairs = expectComparisons(chain, heldCondition);
       const opts = { fake: fakeAt(call) };
       for (const why of readings.physicalProblems(pairs, annotationOf(call), opts))
-        add('reading', call, why);
+        add('reading', call, why, keyText(norm(call), call));
       const value = anyOfValue(chain);
       if (!value || isLiteral(value)) return;
       const note = /invariant:\s*\S.*?parity:\s*([^\s),;]+)/s.exec(annotationOf(call));
       const ref = note?.[1].split(':')[0];
-      if (ref && PARITY_RE.test(ref) && exists(ref)) return;
+      if (ref && ref !== rel && PARITY_RE.test(ref) && exists(ref)) return;
       add(
         'race',
         call,
@@ -605,7 +555,7 @@ export function createAnalyzer(opts) {
         }));
         const opts = { fake: fakeAt(n) };
         for (const why of readings.physicalProblems(pairs, annotationOf(n), opts))
-          add('reading', n, why, `if (${norm(n.expression)}) throw`);
+          add('reading', n, why, keyText(`if (${norm(n.expression)}) throw`, n.expression));
       }
       ts.forEachChild(n, visit);
     };

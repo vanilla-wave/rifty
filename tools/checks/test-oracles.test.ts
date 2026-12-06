@@ -255,6 +255,44 @@ describe('each forbidden construct added to a clean test turns it red', () => {
     'a retry until a property flag set on success': [
       '  const state = { ok: false };\n  while (!state.ok) {\n    try {\n      await flaky();\n      state.ok = true;\n    } catch {}\n  }',
     ],
+    'fake timers switched on only in a branch': [
+      '  if (cond) vi.useFakeTimers();\n  await new Promise((r) => setTimeout(r, 300));',
+    ],
+    'useFakeTimers of something that is not vitest': [
+      '  myThing.useFakeTimers();\n  await new Promise((r) => setTimeout(r, 300));',
+    ],
+    'fake timers that advance with the real clock': [
+      '  vi.useFakeTimers({ shouldAdvanceTime: true });\n  await new Promise((r) => setTimeout(r, 300));',
+    ],
+    'real timers restored through a helper': [
+      '  const restore = () => vi.useRealTimers();\n  vi.useFakeTimers();\n  restore();\n  await new Promise((r) => setTimeout(r, 300));',
+    ],
+    'a sleep inside page.evaluate under Node fake timers': [
+      '  vi.useFakeTimers();\n  await page.evaluate(async () => {\n    await new Promise((r) => setTimeout(r, 100));\n  });',
+    ],
+    'a page clock reading under Node fake timers': [
+      '  vi.useFakeTimers();\n  const elapsed = await page.evaluate(() => {\n    const t = Date.now();\n    work();\n    return Date.now() - t;\n  });\n  expect(elapsed).toBeLessThan(50);',
+    ],
+    'outcomes compared with const operands': [
+      "  const A = 'A';\n  const B = 'B';\n  const r = await run();\n  expect(r.code === A || r.code === B).toBe(true);",
+    ],
+    'outcomes split into const booleans': [
+      "  const r = await run();\n  const a = r.code === 'A';\n  const b = r.code === 'B';\n  expect(a || b).toBe(true);",
+    ],
+    'an outcome list spread from a const': [
+      "  const OK = ['a', 'b'];\n  expect([...OK]).toContain((await run()).x);",
+    ],
+    'a retry loop that swallows through .catch': [
+      '  for (let i = 0; i < 3; i++) {\n    const r = await op().catch(() => null);\n    if (r) break;\n  }',
+    ],
+    'a retry until a bracket-access flag': [
+      "  const state = { ok: false };\n  while (!state['ok']) {\n    try {\n      await work();\n      state['ok'] = true;\n    } catch {}\n  }",
+    ],
+    'stamps through a namespace import': [
+      '  expect(clock.t1 - clock.t0).toBeLessThan(100);',
+      { 'pkg/clock.ts': 'export const t0 = Date.now();\nexport const t1 = Date.now();\n' },
+      `import * as clock from './clock.ts';\n`,
+    ],
     'an any-of outcome list': [`  const out = await run();\n  expect(['a', 'b']).toContain(out);`],
     toPass: ['  await expect(async () => { expect(await read()).toBe(1); }).toPass();'],
     'a polled callback that acts': [
@@ -316,6 +354,12 @@ describe('what is not a machine-dependent oracle stays green', () => {
       '  await Promise.race([work(), new Promise((_, reject) => setTimeout(reject, 100))]).catch((e) => {\n    throw e;\n  });',
     'membership in a set collected from data':
       '  const allowed = new Set([ROOT, ...before.dirs]);\n  for (const d of (await read()).dirs) expect(allowed.has(d)).toBe(true);',
+    'a fill until refused, each attempt a new item':
+      '  for (let i = 0; i < 64; i++) {\n    const r = await write(`part${i}`).catch((e) => e);\n    if (r !== undefined) break;\n  }',
+    'a one-candidate toBeOneOf': `  expect(await run()).toBeOneOf(['a']);`,
+    'a constant value against a list': "  const V = 'a';\n  expect(['a', 'b']).toContain(V);",
+    'a short wait through two helper levels':
+      '  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));\n  const w = (ms: number) => sleep(ms);\n  await w(5);',
     'a one-element list is not a choice': `  expect(['a']).toContain(await run());`,
     'fake timers turned on inside a try around the reading':
       "  try {\n    vi.useFakeTimers({ toFake: ['performance'] });\n    const t0 = performance.now();\n    await vi.advanceTimersByTimeAsync(200);\n    expect(performance.now() - t0).toBe(200);\n  } finally {\n    vi.useRealTimers();\n  }",
@@ -372,6 +416,27 @@ describe('what is not a machine-dependent oracle stays green', () => {
       '  const prepare = () => {\n    vi.useFakeTimers();\n  };\n  await new Promise((r) => setTimeout(r, 100));',
     );
     expect(rules(tree)).toEqual(['sleep']);
+  });
+
+  it('an unused helper inside a hook switches nothing on', () => {
+    const tree = {
+      'pkg/a.test.ts': `${header}beforeEach(() => {\n  const unused = () => vi.useFakeTimers();\n});\nit('t', async () => {\n  await new Promise((r) => setTimeout(r, 100));\n});\n`,
+    };
+    expect(rules(tree)).toEqual(['sleep']);
+  });
+
+  it('beforeAll fake timers are reset by afterEach for the next test', () => {
+    const tree = {
+      'pkg/a.test.ts': `${header}beforeAll(() => {\n  vi.useFakeTimers();\n});\nafterEach(() => {\n  vi.useRealTimers();\n});\nit('t', async () => {\n  await new Promise((r) => setTimeout(r, 100));\n});\n`,
+    };
+    expect(rules(tree)).toEqual(['sleep']);
+  });
+
+  it('beforeEach fake timers with an expression body', () => {
+    const tree = {
+      'pkg/a.test.ts': `${header}beforeEach(() => vi.useFakeTimers());\nafterEach(() => vi.useRealTimers());\nit('t', async () => {\n  const p = new Promise((r) => setTimeout(r, 100));\n  vi.advanceTimersByTime(100);\n  await p;\n});\n`,
+    };
+    expect(scan(tree)).toEqual([]);
   });
 
   it('fake timers in a sibling test do not cover this one', () => {
@@ -457,6 +522,9 @@ describe('an annotation passes only a real margin', () => {
         ?.detail,
     ).toMatch(/not a test file in the repo/);
     expect(rules(race('// invariant: either order'))).toEqual(['race']);
+    expect(scan(race('// invariant: either order; parity: pkg/a.test.ts'))[0]?.detail).toMatch(
+      /not a test file in the repo/,
+    );
   });
 });
 
@@ -536,6 +604,14 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(loop(3, 'await flaky(); await other();')), base).join()).toMatch(
       /new retry/,
     );
+  });
+
+  it('raising a named bound of a pinned reading makes a new key', () => {
+    const at = (limit: number) =>
+      withBody(
+        `  const LIMIT = ${limit};\n  const start = Date.now();\n  await run();\n  expect(Date.now() - start).toBeLessThan(LIMIT);`,
+      );
+    expect(compare(scan(at(10000)), pinsOf(scan(at(100)))).join()).toMatch(/new reading/);
   });
 
   it("the base's own detectors run from git on this tree", async () => {

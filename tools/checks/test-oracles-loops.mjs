@@ -10,6 +10,11 @@ import { isAssignment, isFn, isLoop, norm, strip, walkBody } from './test-oracle
 const ACTIONS =
   /^(click|dblclick|fill|press|pressSequentially|type|check|uncheck|selectOption|setInputFiles|tap|dispatchEvent|dragTo|goto|reload|goBack|goForward|insertText)$/;
 
+/** `a.b` or `a['b']`: a property path, compared as text. */
+const isMember = (n) =>
+  ts.isPropertyAccessExpression(n) ||
+  (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression));
+
 export function createLoops(core, readings) {
   const { declOf, fnOf, num, resolveConst } = core;
 
@@ -175,7 +180,7 @@ export function createLoops(core, readings) {
     walkBody(t.tryBlock, (n) => {
       const x = isAssignment(n) ? strip(n.left) : null;
       if (x && ts.isIdentifier(x) && declOf(x)) set.add(declOf(x));
-      if (x && ts.isPropertyAccessExpression(x)) set.add(norm(x));
+      if (x && isMember(x)) set.add(norm(x));
     });
     return exitTests(loop).some((e) => readsAny(e, set));
   }
@@ -188,16 +193,43 @@ export function createLoops(core, readings) {
   function retryLoop(loop) {
     if (ts.isForOfStatement(loop) && !countedForOf(loop)) return false;
     const tries = [];
+    const swallows = [];
     walkBody(loop.statement, (n) => {
       if (isLoop(n)) return false;
       if (ts.isTryStatement(n) && n.catchClause && !endsFlow(n.catchClause.block)) tries.push(n);
+      if (swallowed(n)) swallows.push(n);
     });
-    return tries.some((t) => {
-      const varying = varyingIn(loop, t);
-      if (!successExits(loop, t)) return false;
-      for (const c of attemptCounters(loop)) varying.delete(c);
-      return !readsAny(t.tryBlock, varying);
+    const same = (attempt, except, counted) => {
+      const varying = varyingIn(loop, except);
+      if (counted) for (const c of attemptCounters(loop)) varying.delete(c);
+      return !readsAny(attempt, varying);
+    };
+    // A swallowed failure's exit may be the failure itself (fill until refused): only an attempt
+    // that reads no counter is the same one again.
+    return (
+      tries.some((t) => successExits(loop, t) && same(t.tryBlock, t, true)) ||
+      swallows.some((c) => exitsAfter(loop, c) && same(c.expression.expression, c, false))
+    );
+  }
+
+  /** `x.catch(h)` / `x.then(ok, h)` turning a failure of `x` into a value (`h` does not rethrow). */
+  function swallowed(n) {
+    if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) return false;
+    const m = n.expression.name.text;
+    const h = m === 'catch' ? n.arguments[0] : m === 'then' ? n.arguments[1] : null;
+    const f = h && strip(h);
+    const last = f && isFn(f) && ts.isBlock(f.body) ? f.body.statements.at(-1) : null;
+    return !!h && !(last && ts.isThrowStatement(last));
+  }
+
+  /** The loop can leave after `node` (a `break`/`return` later in its body). */
+  function exitsAfter(loop, node) {
+    let hit = false;
+    walkBody(loop.statement, (n) => {
+      if (hit || isLoop(n)) return false;
+      if ((ts.isBreakStatement(n) || ts.isReturnStatement(n)) && n.pos >= node.end) hit = true;
     });
+    return hit;
   }
 
   /** Counters that only count (`i++`, `i += 1`, a literal list), not walk (`dir = dirname(dir)`). */
@@ -259,7 +291,7 @@ export function createLoops(core, readings) {
     let hit = false;
     const go = (n) => {
       if (!hit && ts.isIdentifier(n) && decls.has(declOf(n))) hit = true;
-      if (!hit && ts.isPropertyAccessExpression(n) && decls.has(norm(n))) hit = true;
+      if (!hit && isMember(n) && decls.has(norm(n))) hit = true;
       if (!hit) ts.forEachChild(n, go);
     };
     go(node);

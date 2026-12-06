@@ -9,7 +9,15 @@
  * built from a reading (a unique marker) carries none.
  */
 import ts from 'typescript';
-import { calleeName, chainRoot, isAssignment, isFn, strip, walkBody } from './test-oracles-ast.mjs';
+import {
+  calleeName,
+  chainRoot,
+  inPage,
+  isAssignment,
+  isFn,
+  strip,
+  walkBody,
+} from './test-oracles-ast.mjs';
 
 const MEMORY_METHODS = new Set([
   'getHeapStatistics',
@@ -120,7 +128,7 @@ export function expectComparisons(chain, held) {
 }
 
 export function createReadings(core) {
-  const { declOf, fnOf, num, resolveConst } = core;
+  const { declOf, fnOf, memberOf, num, resolveConst } = core;
   const declState = new Map();
   const fnState = new Map();
   const bound = new Set();
@@ -333,6 +341,14 @@ export function createReadings(core) {
       return (d && declState.get(d)) ?? false;
     }
     if (ts.isPropertyAccessExpression(e)) {
+      // `ns.t0` of `import * as ns`: the export's own binding.
+      const obj = strip(e.expression);
+      const member = ts.isIdentifier(obj) ? memberOf(obj, e.name.text) : null;
+      if (member && ts.isVariableDeclaration(member)) {
+        bindFile(member.getSourceFile());
+        const v = declState.get(member);
+        if (v) return v;
+      }
       const base = valueOf(e.expression);
       if (base instanceof Map) return base.get(e.name.text) ?? false;
       return e.name.text === 'length' ? false : base;
@@ -458,18 +474,20 @@ export function createReadings(core) {
     if (clockMemo.has(e)) return clockMemo.get(e);
     const out = new Set();
     clockMemo.set(e, out); // a cycle reads what is found so far
+    // A clock read in a browser callback is the page's: no Node fake covers it.
+    const found = (n, clock) => out.add(inPage(n) ? `page:${clock}` : clock);
     const add = (set) => {
       for (const c of set) out.add(c);
     };
     const go = (n) => {
       if (ts.isPropertyAccessExpression(n)) {
         const owner = strip(n.expression).getText();
-        if (owner === 'Date' && n.name.text === 'now') out.add('Date');
-        if (owner === 'performance') out.add('performance');
+        if (owner === 'Date' && n.name.text === 'now') found(n, 'Date');
+        if (owner === 'performance') found(n, 'performance');
         if (/^process(\.hrtime)?$/.test(owner) && /^(hrtime|uptime|bigint)$/.test(n.name.text))
-          out.add('process');
+          found(n, 'process');
       }
-      if (ts.isNewExpression(n) && n.expression.getText() === 'Date') out.add('Date');
+      if (ts.isNewExpression(n) && n.expression.getText() === 'Date') found(n, 'Date');
       if (ts.isIdentifier(n)) {
         let d = declOf(n);
         while (d && ts.isBindingElement(d)) d = d.parent?.parent;

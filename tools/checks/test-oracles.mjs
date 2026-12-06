@@ -18,7 +18,7 @@
  * code (the file only groups them): exact match, so a new one is red and a fixed one must leave
  * the list. Against the origin/main merge-base nothing may be added: the base's own detectors
  * (from git) run on this tree and may find no more than the base pins, so a detector change
- * re-records only what was already there. Renaming or moving a file keeps keys (re-record with
+ * admits nothing the base detectors see. Renaming or moving a file keeps keys (re-record with
  * --write); editing a pinned line or its test's title makes a new key.
  *
  * Not seen: guest code in strings, a product deadline the test only configures, outcome

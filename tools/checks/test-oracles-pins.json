@@ -60,15 +60,15 @@
       "a sandbox run's state still arriving is no call's (ADR-0563 §5) › a fresh worker is lost when a call’s own state alone passes that call’s ceiling ⟫ await sleep(40) ⟨40 ms⟩",
       "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ await sleep(300) ⟨300 ms⟩",
       "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ await sleep(300) ⟨300 ms⟩",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ await afterABigRequest() ⟨? ms⟩",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ await afterABigRequest() ⟨? ms⟩",
-      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sample() ⟨? ms⟩",
-      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sample() ⟨? ms⟩",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ await afterABigRequest() ⟨300 ms⟩",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ await afterABigRequest() ⟨300 ms⟩",
+      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sample() ⟨200 ms⟩",
+      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sample() ⟨200 ms⟩",
       "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sleep(200) ⟨200 ms⟩",
       "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ await sleep(1500) ⟨1500 ms⟩",
       "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ await sleep(500) ⟨500 ms⟩",
-      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ await cost('x'.repeat(mib * MiB)) ⟨? ms⟩",
-      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ await cost(`${'x'.repeat(mib * MiB)}中`) ⟨? ms⟩",
+      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ await cost('x'.repeat(mib * MiB)) ⟨1200 ms⟩",
+      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ await cost(`${'x'.repeat(mib * MiB)}中`) ⟨1200 ms⟩",
       "what one request line costs its worker while it is parsed (README §API, Q) ⟫ await sleep(1200) ⟨1200 ms⟩",
       "what one request line costs its worker while it is parsed (README §API, Q) ⟫ while (Date.now() < end) {…} #6bb97275"
     ],
@@ -95,17 +95,17 @@
       "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › abort, then destroy ⟫ await sleep(300) ⟨300 ms⟩",
       "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › destroy, then abort ⟫ await burnedAfter(500) ⟨25 ms⟩",
       "abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy() › destroy, then abort ⟫ await sleep(300) ⟨300 ms⟩",
-      "an abort around the result: one outcome, files per the outcome reported › `${name} × abort ${typeof moment === 'number' ? `${moment} microtask(s) after the result` : moment}` ⟫ await usableThenGone(sb) ⟨? ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › before the call: no pool call ⟫ await usableThenGone(sb) ⟨? ms⟩",
+      "an abort around the result: one outcome, files per the outcome reported › `${name} × abort ${typeof moment === 'number' ? `${moment} microtask(s) after the result` : moment}` ⟫ await usableThenGone(sb) ⟨200 ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › before the call: no pool call ⟫ await usableThenGone(sb) ⟨200 ms⟩",
       "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await burnedAfter(400) ⟨25 ms⟩",
       "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await sleep(300) ⟨300 ms⟩",
       "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await sleep(300) ⟨300 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await usableThenGone(sb) ⟨? ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › its worker lost, the rerun not yet placed: the rerun is never placed ⟫ await usableThenGone(sb) ⟨200 ms⟩",
       "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await burnedAfter(500) ⟨25 ms⟩",
       "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await sleep(250) ⟨250 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await usableThenGone(sb) ⟨? ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ await usableThenGone(sb) ⟨200 ms⟩",
       "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › queued behind another run: it never starts ⟫ await sleep(100) ⟨100 ms⟩",
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › queued behind another run: it never starts ⟫ await usableThenGone(sb) ⟨? ms⟩",
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › queued behind another run: it never starts ⟫ await usableThenGone(sb) ⟨200 ms⟩",
       "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
       "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
       "an abort before the run has a result: AbortError at once, files of before, the isolate stopped ⟫ await sleep(300) ⟨300 ms⟩",
@@ -124,9 +124,9 @@
     "packages/isolate-host/tests/sandbox-destroy-table.test.ts": [
       " ⟫ await burnedAfter(500) ⟨25 ms⟩",
       " ⟫ await sleep(300) ⟨300 ms⟩",
-      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › `${name} × destroy ${typeof moment === 'number' ? `${moment} microtask(s) after the result` : moment}` ⟫ await destroyAt(end, moment) ⟨? ms⟩",
-      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › before the run starts: it never runs ⟫ await destroyAt(ENDS.timeout as End, 'before start') ⟨? ms⟩",
-      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ await destroyAt({ code: 'for (;;) {}', options: { timeoutMs: 20000 } }, 'in flight') ⟨? ms⟩"
+      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › `${name} × destroy ${typeof moment === 'number' ? `${moment} microtask(s) after the result` : moment}` ⟫ await destroyAt(end, moment) ⟨300 ms⟩",
+      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › before the run starts: it never runs ⟫ await destroyAt(ENDS.timeout as End, 'before start') ⟨300 ms⟩",
+      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ await destroyAt({ code: 'for (;;) {}', options: { timeoutMs: 20000 } }, 'in flight') ⟨300 ms⟩"
     ],
     "packages/isolate-host/tests/sandbox-faults.test.ts": [
       "a refused write leaves the state as it was, times included (Greptile, PR #419) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
@@ -509,7 +509,7 @@
       "the reader decodes nothing it has not counted (a guest authors these bytes) › rows stop at the cap, counted as what they stand for ⟫ expect(performance.now() - started).toBeLessThan(1500)"
     ],
     "packages/isolate-host/tests/guest-seam.test.ts": [
-      "post-guest paths: what the host owes whatever the guest replaced › `${label} — resolves, bounded, no host text, no host failure` ⟫ expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS)"
+      "post-guest paths: what the host owes whatever the guest replaced › `${label} — resolves, bounded, no host text, no host failure` ⟫ expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS) [SETTLE_BY_MS=4000]"
     ],
     "packages/isolate-host/tests/limits.test.ts": [
       "runCode limits (I4) › 1e6 one-byte writes past a 512 KiB cap stay bounded in the consumer ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64)",
@@ -523,8 +523,8 @@
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000)"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB)",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB)",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576]",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576]",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16))",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16))"
     ],
@@ -561,7 +561,7 @@
       "a long dense array prints at once (no own-key walk past the shown items) ⟫ expect(performance.now() - started).toBeLessThan(50)"
     ],
     "tests/browser-unit/owner-silence-deadline-recovery.fault.spec.ts": [
-      "a silence-timeout fatality is recoverable in the same tab (#255) ⟫ expect(elapsedMs).toBeLessThan(STALL_MS)"
+      "a silence-timeout fatality is recoverable in the same tab (#255) ⟫ expect(elapsedMs).toBeLessThan(STALL_MS) [STALL_MS=30000]"
     ],
     "tests/browser-unit/sandbox-support.spec.ts": [
       "[fault: quota-perm-fail] an observed cleanup rejection outranks a stalled disposer ⟫ expect(Date.now() - started).toBeLessThan(10000)",
