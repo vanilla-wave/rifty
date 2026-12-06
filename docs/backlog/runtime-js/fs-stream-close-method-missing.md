@@ -21,7 +21,7 @@ only; the class is shared by every host (source).
 Real path: exceljs 4.4.0 `wb.xlsx.readFile(path)` calls `stream.close()` after `read(stream)` and
 in its catch (`exceljs/lib/xlsx/xlsx.js:56`, `:59`, read from source at the lock version) →
 `TypeError: stream.close is not a function`; in the isolate guest the read itself already failed
-(`distribution/isolate-host-fs-read-stream-needs-web-readablestream`) and this TypeError masks it.
+(the isolate's read wall, gone since unit 9-i) and this TypeError masks it.
 exceljs `xlsx.read` would iterate the stream (`xlsx.js:247-253`), falling back to `pipe` when
 `Symbol.asyncIterator` is absent. Consumer-side route: `wb.xlsx.load(fs.readFileSync(path))`.
 
@@ -31,3 +31,6 @@ it opened (any host); first measured consumer: exceljs read-back (isolate librar
 ## Challenge
 
 challenge: 2026-11-24 — none (factual capture, library probe)
+
+Isolate, unit 9-i (2026-12-01): this repro equals live Node (`isolate-host/tests/fs-streams.test.ts`, rows of this name in
+`fixtures/fs-streams/drafts.cjs`). The other hosts: 9r, 9w.

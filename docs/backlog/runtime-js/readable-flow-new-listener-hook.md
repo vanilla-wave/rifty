@@ -50,3 +50,6 @@ Owner runtime-js (`node:stream` via `@riftydev/io`). Trigger: a consumer that
 clears a stream's listeners and re-attaches (stream recyclers, `readline`-style
 re-wiring), or reads `readableFlowing`. Parity first: the probe above; the
 `Readable.prototype.on` shape and `listeners('newListener')` follow Node.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

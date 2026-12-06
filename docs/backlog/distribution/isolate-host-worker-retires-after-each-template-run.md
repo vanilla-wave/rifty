@@ -46,6 +46,13 @@ Owner: distribution (isolate host). What to do about one or two new workers per 
 measured). Trigger: a consumer whose template runs come in bursts of four or more (at exactly four not measured). Not to be tuned without the
 memory side measured (manager, 2026-12-01).
 
+2026-12-01 (PR #516; linux-x64, Node v24.16.0): the row `sandbox-template-layer.test.ts` «a worker that ran over a template is not retired for holding it» is red now
+and then: CI of PR #516's `7ae85c29b` (4 workers, expected at most 1), of main's `b179fc52a` (2), locally 1 of 3 runs of its file on main `004c01d4a` on four CPUs and
+once in a full isolate suite on PR #516. Alone it is green 8 of 8 on both. The worker's `VmRSS` after each of 12 runs of that row's program over the template
+(`require('docx'); require('exceljs')`), read 30 ms after the result, MB, first → last, in two rounds on all CPUs and on four: main 258–259 → 316–323; PR #516 (its guest 174 KB
+larger) 257–260 → 317–322 on all CPUs, and on four 260 and 266, then a new worker from 248–249 (it took one more at that point in both rounds, where main took none in two); about +6 MB a run on
+each, the template's bytes included. Cause: the isolate track's investigation, not this measurement.
+
 ## Challenge
 
 challenge: 2026-12-01 — none yet (rewritten as the remainder of PR #517, numbers from its review and its reference)

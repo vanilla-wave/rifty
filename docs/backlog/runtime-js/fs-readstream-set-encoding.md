@@ -29,3 +29,6 @@ Owner runtime-js; trigger: a claimed program calling `setEncoding` on an fs
 read stream. RED first:
 parity `fs.createReadStream(f).setEncoding('utf8')` emits strings (utf8 split
 char across `highWaterMark: 1` chunks).
+
+Isolate, unit 9-i (2026-12-01): this repro equals live Node (`isolate-host/tests/fs-streams.test.ts`, rows of this name in
+`fixtures/fs-streams/drafts.cjs`). The other hosts: 9r, 9w.

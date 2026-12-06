@@ -58,3 +58,13 @@ Owner: none. Trigger: the memory or start-up work on the guest bundle is picked 
 ## Challenge
 
 challenge: 2026-11-30 — not run (factual capture; no direction adopted)
+
+Cause of the step, 2026-12-01 (unit 8c-i, PR #516; `runtime-js/reference/stream-core-isolate/floor.mjs`, linux-x64, 4 runs a
+row at `memoryLimitMb: 9`): the limit is charged for the bundle's text as an external string (`externally_allocated_size` =
+the file's bytes). Main `0c56bb4d6` (7 575 592 B, 2 937 captured names) runs with a comment of 8 192 B added and not with
+12 288 B; with the stream core (7 745 447 B, 2 884 names, `used_heap_size` 2 025 624 → 2 007 760) it does not run; the whole
+bundle whitespace-minified (5 267 418 B) runs at 8, and padded back to 7 575 592 B at 9. So the names' table, above, is not
+what moved here. Unit 8c-i moves the floor to 10; whole-bundle whitespace minification would return it to 8.
+That build minified the inserted core's text too (about 100 KB of it). Such a minification must run before the insertion of the
+core's text (`withStreamCore`) or skip that text, or the row of 229 functions' `String(fn)` (`isolate-host/tests/stream-core.test.ts`,
+`functions`) goes red. Confirmed ×100 by the isolate track, 2026-12-01: 7.60 → 5.17 MB brings `runCode` under 9 MiB.

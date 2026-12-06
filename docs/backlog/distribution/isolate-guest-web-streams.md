@@ -18,12 +18,11 @@ Throws today (main bc3412420, Node v24.16.0): `new ReadableStream()` and the oth
 → `NotImplementedError('isolate-host.<Class>')`; `require('stream/web').ReadableStream` (14 classes)
 → `NotImplementedError: stream/web.ReadableStream`, identity with the global lost (`enumerate` a2);
 `stream/web.CompressionStream`/`DecompressionStream`/`ReadableStreamBYOBRequest` absent (every host
-by source); `fs.createReadStream` reads until goal `node-streams-as-in-node` unit 9r
-(`distribution/isolate-host-fs-read-stream-needs-web-readablestream`).
+by source); `fs.createReadStream` reads by descriptor since goal `node-streams-as-in-node` unit 9-i.
 
 Known consumers: `Blob.prototype.stream()`; `Readable.toWeb`/`fromWeb`; the Fetch classes' bodies
 (ADR-0541's `Response`/`Request`, not installed in the guest without `fetch`); exceljs read
-paths only through `fs.createReadStream` (now 9r's). No measured consumer stop of the four document
+paths only through `fs.createReadStream` (Node's since 9-i). No measured consumer stop of the four document
 libraries. Measured stop 2026-11-26: pdf.js `getTextContent` (pdfjs-dist 3.11.174 and 6.5.438,
 unpdf 2.2.3) at `isolate-host.ReadableStream`, behind earlier stops
 (`distribution/isolate-host-pdf-text-extraction`).

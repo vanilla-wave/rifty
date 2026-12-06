@@ -41,3 +41,6 @@ yields `Buffer`s `ab`, `c`; Node yields strings `'ab'`, `'c'`.
 Owner runtime-js; trigger: a claimed consumer reading a stream with
 `setEncoding('base64')` (e.g. body → base64 upload) or utf16le text. RED first:
 the three rows above as a `stream/readable-set-encoding-residue` parity case.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

@@ -24,3 +24,6 @@ end) → Node `events=pipe:true unpipe:true`. Compat: `streams.md`
 Owner runtime-js; trigger: a claimed package listening for `'pipe'`/`'unpipe'`
 or the next `Readable.pipe` unit. Parity first: event order and `src` argument
 on `pipe()`, explicit `unpipe()`, unpipe at source end, and `{end: false}`.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

@@ -52,8 +52,11 @@ const EXEC: Readonly<Record<string, Pin>> = {
   'exit-in-tick': 't1,exit witness=before,p',
   // A tick queued in an `'exit'` listener runs nothing, as Node (`_exiting`; PR #486).
   'tick-in-exit-listener': 'node',
-  'review-map': 'c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2',
-  'review-pipeline': 'c0,c1,got,c2,c3,c4,done,c5,c6,c7,c8,c9,c10,c11',
+  // Node's stream core over rifty's ticks (unit 8c-i): what live Node gives with them
+  // (`fixtures/rifty-ticks.cjs`), `exec`'s `done` one link earlier: the main-module load's own promise
+  // callbacks drain the ticks too (`next-tick-order-as-node` §Node's stream core).
+  'review-map': 'c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2',
+  'review-pipeline': 'c0,got,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11',
   'review-for-await': 'ita,tickaA,paA,itb,tickbA,pbA,end',
   'promise-surface': PATCHED_THEN,
   'then-surface':
@@ -65,7 +68,7 @@ const EXEC: Readonly<Record<string, Pin>> = {
 const RUN_CODE: Readonly<Record<string, Pin>> = {
   ...EXEC,
   'exit-in-tick': 'node',
-  'review-pipeline': 'c0,c1,got,c2,c3,c4,c5,done,c6,c7,c8,c9,c10,c11',
+  'review-pipeline': 'c0,got,c1,c2,c3,done,c4,c5,c6,c7,c8,c9,c10,c11',
 };
 
 const program = (name: string) => {
@@ -150,4 +153,87 @@ describe('process.nextTick order vs promise jobs, isolate guest (owner runtime-j
     }
     expect(rows).toEqual(pinned(EXEC, true));
   }, 120_000);
+});
+
+/**
+ * The oracle other tables take a tick-order difference from (`fixtures/rifty-ticks.cjs`, live Node with
+ * rifty's ticks), over its domain: programs whose ticks neither exit nor throw but to a listener that hears it. In
+ * it, the guest's but for what is not the tick order (`distribution/isolate-host-uncaught-throw-waits-for-microtask-
+ * checkpoint`, `runtime-js/process-before-exit-event`): the program's own replaced intrinsics and `process`, Node's
+ * callback check, no tick once exiting, a heard throw (PR #516's review, rounds 1–7); out of it — what rifty's
+ * process does with an unheard throw or an exit is not the tick order — a refusal, never a guess.
+ */
+describe("rifty's ticks in live Node: their domain (PR #516 review)", () => {
+  const shim = join(import.meta.dirname, 'fixtures/rifty-ticks.cjs');
+  const inNode = (text: string) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rifty-ticks-')));
+    try {
+      writeFileSync(join(dir, 'main.js'), text);
+      return spawnSync(process.execPath, ['-r', shim, 'main.js'], {
+        cwd: dir,
+        env: {},
+        encoding: 'utf8',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const within = {
+    'queueMicrotask replaced':
+      "const q = queueMicrotask;\nglobalThis.queueMicrotask = (f) => { console.log('guest-qm'); q(f); };\nprocess.nextTick(() => console.log('t'));\nPromise.resolve().then(() => console.log('p'));\n",
+    'Reflect.apply replaced':
+      "const apply = Reflect.apply;\nReflect.apply = () => { Reflect.apply = apply; console.log('hijacked'); };\nprocess.nextTick(() => console.log('tick'));\n",
+    'process replaced':
+      "const tick = process.nextTick;\nglobalThis.process = { _exiting: true };\ntick(() => console.log('tick'));\n",
+    'not a function':
+      "try { process.nextTick(1); } catch (e) { console.log(e.code); }\nprocess.nextTick(() => console.log('ran'));\n",
+    'a tick throws, heard':
+      "process.on('uncaughtException', (e) => console.log('caught', e.message));\nprocess.nextTick(() => { console.log('throw'); throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    'a tick throws, monitored and heard':
+      "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.on('uncaughtException', (e) => console.log('caught', e.message));\nprocess.nextTick(() => { throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    'a tick throws under a promise callback, heard':
+      "process.on('uncaughtException', (e) => console.log('caught', e.message));\nPromise.resolve().then(() => 'a').then(() => console.log('later'), () => console.log('swallowed'));\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'Function.prototype.call replaced':
+      "const call = Function.prototype.call;\nFunction.prototype.call = function (receiver, ...args) { if (this.name === 'then') throw new Error('intercepted'); return Reflect.apply(call, this, [receiver, ...args]); };\ntry { Promise.resolve().then(() => console.log('then')); } catch (e) { Function.prototype.call = call; console.log(e.message); }\nFunction.prototype.call = call;\n",
+    'a tick queued once exiting':
+      "process.on('exit', () => { console.log('exit'); process.nextTick(() => console.log('late')); });\nprocess.nextTick(() => console.log('tick'));\n",
+  };
+  for (const [name, text] of Object.entries(within))
+    it(name, async () => {
+      const node = inNode(text);
+      const sandbox = await createSandbox();
+      try {
+        await sandbox.writeFile('/workspace/main.js', text);
+        const guest = await sandbox.exec('main.js');
+        expect({ exit: node.status, stdout: node.stdout }).toEqual({
+          exit: guest.exitCode,
+          stdout: guest.stdout,
+        });
+      } finally {
+        await sandbox.destroy();
+      }
+    });
+  const outside = {
+    'a tick throws': "process.nextTick(() => { throw new Error('x'); });\n",
+    'a tick throws, its listener throws':
+      "process.on('uncaughtException', () => { throw new Error('y'); });\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'a tick exits': 'process.nextTick(() => process.exit(5));\n',
+    'a tick exits, its exit listener throws':
+      "process.on('exit', () => { throw new Error('exit-listener'); });\nprocess.nextTick(() => { try { process.exit(5); } catch { console.log('caught'); } });\n",
+    'a tick throws, its listener exits':
+      "process.on('uncaughtException', () => process.exit(3));\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'a tick kills its own process':
+      "process.nextTick(() => process.kill(process.pid, 'SIGTERM'));\n",
+    'a tick exits, reallyExit replaced':
+      "process.reallyExit = () => console.log('re');\nprocess.nextTick(() => { process.exit(3); console.log('after'); });\n",
+    'a tick aborts': 'process.nextTick(() => process.abort());\n',
+  };
+  for (const [name, text] of Object.entries(outside))
+    it(`${name}: refused`, () => {
+      const node = inNode(text);
+      expect({ exit: node.status, stderr: node.stderr }).toEqual({
+        exit: 99,
+        stderr: expect.stringMatching(/^rifty-ticks: .+, not modelled\n/),
+      });
+    });
 });

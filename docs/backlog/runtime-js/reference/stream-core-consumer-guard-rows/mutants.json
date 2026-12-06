@@ -51,6 +51,11 @@
       "find": "    queueMicrotask(() => {\n      if (err) this.emit('error', err);\n      this.emit('close');",
       "replace": "    queueMicrotask(() => {\n      this.emit('close');"
     },
+    "core-duplex-halves-no-write-cb": {
+      "file": "packages/io/src/streams/duplex.ts",
+      "find": "      writable.write(chunk, encoding, cb);",
+      "replace": "      writable.write(chunk, encoding);"
+    },
     "core-finished-ignores-error": {
       "file": "packages/io/src/streams/pipeline.ts",
       "find": "    stream.on('error', (e) => finish(e as Error));\n",
@@ -245,6 +250,11 @@
       "file": "packages/isolate-guest/src/guest/egress-gaps.ts",
       "find": "  new NotImplementedError(`isolate-host.${feature}`, hint);",
       "replace": "  Object.assign(new NotImplementedError(`isolate-host.${feature}`, hint), { code: 'MUTANT' });"
+    },
+    "iso-no-stream-members": {
+      "file": "packages/isolate-guest/src/guest/entry.ts",
+      "find": "  defineStreamMembers(riftyProcess);\n",
+      "replace": ""
     },
     "iso-outgoing-base-ee": {
       "file": "packages/isolate-guest/src/guest/egress-http.ts",
@@ -966,18 +976,6 @@
     },
     {
       "host": "isolate",
-      "mutants": ["core-pipe-ends-stdio"],
-      "programs": {
-        "g-process-stdio": {
-          "red": [
-            "Readable.pipe(process.stdout): source",
-            "uncaught: TypeError:dest.end is not a function"
-          ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
       "mutants": ["readline-no-close"],
       "programs": {
         "g-process-stdio": {
@@ -985,18 +983,6 @@
             "readline over a Readable: TIMEOUT",
             "readline over a Readable: input",
             "readline over a Readable: lines"
-          ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["pipeline-accepts-anything"],
-      "programs": {
-        "g-class-chain": {
-          "red": [
-            "pipeline(Readable.from, createHash(sha256)): TIMEOUT",
-            "pipeline(Readable.from, createHash(sha256)): cb"
           ]
         }
       }
@@ -1012,15 +998,6 @@
             "zlib.Gzip: chain",
             "zlib.Inflate: chain"
           ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["core-is-writable-loose"],
-      "programs": {
-        "g-process-stdio": {
-          "red": ["process.stderr chain: chain", "process.stdout chain: chain"]
         }
       }
     },
@@ -1126,25 +1103,6 @@
             "stderr: raw: NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)",
             "stderr: raw: NotImplementedError: Not implemented: isolate-host.mutant.ReadableStream (not available in the rifty isolate host, ADR-0557)"
           ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["core-legacy-stream-chain", "core-is-readable-loose"],
-      "programs": {
-        "g-class-chain": {
-          "red": [
-            "http.IncomingMessage: chain",
-            "net.Socket: chain",
-            "zlib.Deflate: chain",
-            "zlib.Gunzip: chain",
-            "zlib.Gzip: chain",
-            "zlib.Inflate: chain"
-          ]
-        },
-        "g-process-stdio": {
-          "red": ["process.stdin chain: chain"]
         }
       }
     },
@@ -1285,45 +1243,6 @@
     },
     {
       "host": "isolate",
-      "mutants": ["core-finished-immediate-for-non-streams"],
-      "programs": {
-        "g-process-stdio": {
-          "red": [
-            "finished(process.stderr): while open",
-            "finished(process.stdin): TIMEOUT",
-            "finished(process.stdin): cb",
-            "finished(process.stdout): while open"
-          ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["core-finished-only-close"],
-      "programs": {
-        "g-process-stdio": {
-          "red": ["finished(process.stderr): on 'finish'", "finished(process.stdout): on 'finish'"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["core-finished-strict"],
-      "programs": {
-        "g-process-stdio": {
-          "red": [
-            "finished(process.stderr): on 'finish'",
-            "finished(process.stderr): while open",
-            "finished(process.stdin): TIMEOUT",
-            "finished(process.stdin): threw",
-            "finished(process.stdout): on 'finish'",
-            "finished(process.stdout): while open"
-          ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
       "mutants": [
         "stdin-read-silent",
         "stdin-pipe-silent",
@@ -1345,44 +1264,6 @@
       "programs": {
         "g-process-stdio": {
           "red": ["readline over a Readable: input", "readline over a Readable: lines"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["core-finished-ignores-error"],
-      "programs": {
-        "g-web-streams": {
-          "red": ["finished(a Readable that errors): cb", "uncaught: Error:ferr"]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["core-compose-accepts-anything"],
-      "programs": {
-        "g-process-stdio": {
-          "red": [
-            "compose(process.stderr): duplex",
-            "compose(process.stdin): duplex",
-            "compose(process.stdout): duplex"
-          ]
-        }
-      }
-    },
-    {
-      "host": "isolate",
-      "mutants": ["add-abort-signal-no-destroy"],
-      "programs": {
-        "g-process-stdio": {
-          "red": [
-            "addAbortSignal(process.stderr) then abort: events",
-            "addAbortSignal(process.stdin) then abort: events",
-            "addAbortSignal(process.stdout) then abort: events",
-            "uncaught: TypeError:stream2.destroy is not a function",
-            "uncaught: TypeError:stream2.destroy is not a function #2",
-            "uncaught: TypeError:stream2.destroy is not a function #3"
-          ]
         }
       }
     },
@@ -3159,6 +3040,58 @@
           "red": [
             "after tail: child.unref() and its pipes destroyed, the child still running: parent exits",
             "after tail: late: child.unref() and its pipes destroyed, the child still running: parent"
+          ]
+        }
+      }
+    },
+    {
+      "host": "inproc",
+      "mutants": ["core-duplex-halves-no-write-cb"],
+      "programs": {
+        "g-duplex-from-writable": {
+          "red": [
+            "Duplex.from({ writable: process.stderr }): write",
+            "Duplex.from({ writable: process.stdout }): write"
+          ]
+        }
+      }
+    },
+    {
+      "host": "workbench",
+      "mutants": ["core-duplex-halves-no-write-cb"],
+      "programs": {
+        "g-duplex-from-writable": {
+          "red": [
+            "Duplex.from({ writable: process.stderr }): TIMEOUT",
+            "Duplex.from({ writable: process.stderr }): write",
+            "Duplex.from({ writable: process.stdout }): TIMEOUT",
+            "Duplex.from({ writable: process.stdout }): write"
+          ]
+        }
+      }
+    },
+    {
+      "host": "sdk",
+      "mutants": ["core-duplex-halves-no-write-cb"],
+      "programs": {
+        "g-duplex-from-writable": {
+          "red": ["Duplex.from({ writable: fs.WriteStream }): end"]
+        }
+      }
+    },
+    {
+      "host": "isolate",
+      "mutants": ["iso-no-stream-members"],
+      "programs": {
+        "g-duplex-from-writable": {
+          "red": [
+            "Duplex.from({ writable: fs.WriteStream }): duplex",
+            "Duplex.from({ writable: fs.WriteStream }): end",
+            "Duplex.from({ writable: fs.WriteStream }): file",
+            "Duplex.from({ writable: process.stderr }): duplex",
+            "Duplex.from({ writable: process.stderr }): write",
+            "Duplex.from({ writable: process.stdout }): duplex",
+            "Duplex.from({ writable: process.stdout }): write"
           ]
         }
       }

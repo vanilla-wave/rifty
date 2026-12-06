@@ -42,3 +42,5 @@ and duplicate/spurious terminal differences.
 ## Decisions
 
 Refinement must name one terminal serializer and record any public signal-type change.
+
+Isolate, unit 8c-i (2026-12-01): not run; web streams are a loud ceiling there (ADR-0557), the adapters are Node's. The other hosts: 8c-b.

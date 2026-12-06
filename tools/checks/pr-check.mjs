@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * PR gate over one lane list (STAGES), cheapest first: static → build → test.
- * CI's lint-and-typecheck job runs the static and build stages from this list
+ * CI's lint-and-typecheck and build jobs run the static and build stages from this list
  * (`--stage`), so the local and CI lists cannot drift.
  *
  *   (default)     static stage, whole repo: lint, typecheck, cheap checks; reads no

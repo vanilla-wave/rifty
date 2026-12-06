@@ -45,6 +45,10 @@ export const CONSUMERS: readonly Consumer[] = [
   consumer('g-net-server', 'net.Server connection socket, net.Socket (C26, C27)', 'http'),
   consumer('g-process-stdio', 'process.stdout/stderr/stdin, readline (C13, C14, C16)'),
   consumer('g-process-stderr-pipeline', 'pipeline(src, process.stderr) (C13)'),
+  consumer(
+    'g-duplex-from-writable',
+    'Duplex.from({ writable }) over process.stdout/stderr and fs.WriteStream (C13)',
+  ),
   consumer('g-class-chain', 'classes over the core, crypto.Hash (C15, C24, C27)', 'http'),
   consumer('g-web-streams', 'WHATWG streams under Node stream functions (C25)'),
   // In-process it is the parity case itself (`test:parity`).
