@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
-import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
+import {
+  REGISTRY_REPORTER,
+  laneServerTimeout,
+  registryLaneEnv,
+} from './tools/registry/src/lane-env.ts';
 
 // `/npm-registry` for this lane (ADR-0586): its tests install from committed locks.
 registryLaneEnv('lock');
@@ -38,7 +42,7 @@ export default defineConfig({
       cwd: './apps/playground',
       url: `http://127.0.0.1:${noCoiPort}/no-coi-harness.html`,
       reuseExistingServer: false,
-      timeout: 90_000,
+      timeout: laneServerTimeout(90_000),
       env: {
         ...(process.env as Record<string, string>),
         RIFTY_NO_COI_PORT: String(noCoiPort),
@@ -60,7 +64,7 @@ export default defineConfig({
       cwd: './apps/playground',
       url: `http://localhost:${coiPort}/unit-harness.html`,
       reuseExistingServer: false,
-      timeout: 90_000,
+      timeout: laneServerTimeout(90_000),
       env: {
         ...(process.env as Record<string, string>),
         RIFTY_PLAYGROUND_PORT: String(coiPort),
