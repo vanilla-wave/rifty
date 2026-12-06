@@ -586,6 +586,8 @@ describe('merged-diff audit', () => {
       '#20 tests/c.test.ts: bound lines changed form (1 removed / 1 added)',
     ]);
     expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
+      // one bound more than the hunk removed and no new test declared in it
+      'added bound #20 tests/b.test.ts',
       'added skipIf #20 tests/d.test.ts',
       'added fixme #20 packages/x/src/runtime-smoke-child.test-helper.ts',
     ]);
@@ -1242,6 +1244,154 @@ describe('merged-diff audit', () => {
     expect(auditDiff(7, [{ filename: 'pkg/_test-fixtures/a.ts', patch: null }]).unreadable).toEqual(
       ['#7 pkg/_test-fixtures/a.ts: patch not served'],
     );
+  });
+
+  it('a timeout added where the default applied is a signal; one a new test brings is not', () => {
+    const over = (filename: string, ...lines: string[]) => ({ filename, patch: patch(...lines) });
+    const files = [
+      // #577: a describe option through a constant
+      over(
+        'packages/w/src/a.contract.test.ts',
+        "-describe('group', () => {",
+        '+const ROW_BUDGET = { timeout: 12_000 };',
+        "+describe('group', ROW_BUDGET, () => {",
+        "   it('row', async () => {",
+      ),
+      over(
+        'b.test.ts',
+        "-it('row', async () => {",
+        "+it('row', { timeout: 12_000 }, async () => {",
+      ),
+      over(
+        'c.test.ts',
+        "   it('row', async () => {",
+        '     await work();',
+        '-  });',
+        '+  }, 12_000);',
+      ),
+      over('d.spec.ts', "   test('row', async () => {", '+    test.setTimeout(60_000);'),
+      over('vitest.config.ts', '   test: {', '+    testTimeout: 10_000,'),
+      // a multi-line declaration whose options line is added
+      over('e.test.ts', '   it(', "     'row',", '+    { timeout: 30_000 },', '     async () => {'),
+      // a title renamed while a budget is added
+      over(
+        'j.test.ts',
+        '-it("runs", async () => {',
+        '+it("runs correctly", { timeout: 30_000 }, async () => {',
+      ),
+      // existing rows wrapped in a new budgeted group, reindented or not
+      over(
+        'k.test.ts',
+        "+describe('slow rows', { timeout: 600_000 }, () => {",
+        "-it('row', async () => {",
+        "+  it('row', async () => {",
+      ),
+      over(
+        'l.spec.ts',
+        "+test.describe('slow', () => {",
+        '+  test.describe.configure({ timeout: 90_000 });',
+        " test('row', async () => {",
+      ),
+      // parametrized rows, an expression callback, a named hook callback
+      over(
+        'p.test.ts',
+        "-it.each([1, 2])('row %i', async (n) => {",
+        "+it.each([1, 2])('row %i', { timeout: 30_000 }, async (n) => {",
+      ),
+      over(
+        'q.test.ts',
+        "-test.for([1])('row', async () => {",
+        "+test.for([1])('row', { timeout: 30_000 }, async () => {",
+      ),
+      over(
+        'r.test.ts',
+        "-it('row', async () => work());",
+        "+it('row', async () => work(), 30_000);",
+      ),
+      over('s.test.ts', '-beforeAll(prepare);', '+beforeAll(prepare, 30_000);'),
+    ];
+    const r = auditDiff(30, files);
+    expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
+      'added bound #30 packages/w/src/a.contract.test.ts',
+      'added bound #30 b.test.ts',
+      'added bound #30 c.test.ts',
+      'added bound #30 d.spec.ts',
+      'added bound #30 vitest.config.ts',
+      'added bound #30 e.test.ts',
+      'added bound #30 j.test.ts',
+      'added bound #30 k.test.ts',
+      'added bound #30 l.spec.ts',
+      'added bound #30 p.test.ts',
+      'added bound #30 q.test.ts',
+      'added bound #30 r.test.ts',
+      'added bound #30 s.test.ts',
+    ]);
+    // justified like a raise: measured growth in the same diff
+    const measured = over('docs/x.md', '+row CI max before 3.8 s, after 5.2 s');
+    expect(auditDiff(30, [...files, measured]).signals).toEqual([]);
+    // a new test (its title on no removed line), one line or several, brings its own bound
+    const fresh = auditDiff(31, [
+      over('f.test.ts', "+it('new row', { timeout: 30_000 }, async () => {", '+});'),
+      over(
+        'g.test.ts',
+        '+  it(',
+        "+    'new row',",
+        '+    { timeout: 30_000 },',
+        '+    async () => {',
+      ),
+      over('h.test.ts', "+it('new row', async () => {", '+  await work();', '+}, 30_000);'),
+      // a global timer's delay bounds nothing; an unchanged bound line is context
+      over('i.test.ts', '+  await new Promise((r) => setTimeout(r, 0));', '   timeout: 5000,'),
+      // #535: a new test whose `}, n)` git placed in another change block than its title
+      over(
+        'm.test.ts',
+        "+it('new row', async () => {",
+        '+  const r = await go();',
+        '   expect(r).toBe(1);',
+        '+}, 60_000);',
+        '+',
+        " it('old row', async () => {",
+      ),
+      // an operation's own timeout or a timer inside an existing test bounds no test
+      over(
+        'n.test.ts',
+        "   it('row', async () => {",
+        "+    execFileSync(process.execPath, ['x.js'], { timeout: 10_000 });",
+        "+    await page.locator('b').waitFor({ timeout: 10_000 });",
+        '+    await expect.poll(() => n, { timeout: 15_000 }).toBe(1);',
+        '+    const out = await runCode(src, { timeoutMs: 2000 });',
+        '+    setTimeout(() => {',
+        '+      ctrl.abort();',
+        '+    }, 2000);',
+      ),
+      // timers and sockets named `setTimeout` bound no test; a new parametrized row brings its own
+      over(
+        't.test.ts',
+        "   it('row', async () => {",
+        '+    window.setTimeout(() => done(), 10);',
+        '+    await new Promise((r) => globalThis.setTimeout(r, 10));',
+        '+    await timers.setTimeout(10);',
+        '+    socket.setTimeout(30_000);',
+      ),
+      over(
+        'u.test.ts',
+        "+it.each([1, 2])('new row %i', async (n) => {",
+        '+  await go(n);',
+        '+}, 30_000);',
+      ),
+      // a new file (#482's helpers, #492's vendored fixtures) brings its own
+      {
+        filename: 'o.test.ts',
+        patch: [
+          '@@ -0,0 +1,3 @@',
+          '+vi.setConfig({ testTimeout: 60_000 });',
+          "+it('a', () => {});",
+          "+it('b', () => {});",
+        ].join('\n'),
+      },
+    ]);
+    expect(fresh.signals).toEqual([]);
+    expect(fresh.unreadable).toEqual([]);
   });
 });
 

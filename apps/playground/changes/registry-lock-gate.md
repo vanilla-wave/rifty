@@ -1,0 +1,1 @@
+- Dev and preview servers serve `/npm-registry` through `tools/registry` instead of a Vite proxy (ADR-0586): `RIFTY_REGISTRY=lock|live`, unset off CI = live, unset on CI refuses to start.

@@ -6,7 +6,7 @@ gives you a framework-free `createSandbox()` to boot it in one call.
 
 > rifty is a pet project exploring how WebContainers-like systems work. It runs
 > JavaScript and `.wasm` guests inside Web Workers over a virtual filesystem. See
-> the [repo root README](https://github.com/vanilla-wave/rifty#readme) for the
+> the [repo root README](https://github.com/rifty-labs/rifty#readme) for the
 > full picture, the runtime model, and current compatibility.
 
 ## Requirements (read this first)
@@ -24,7 +24,7 @@ The explicit shared-memory-free toolchain mode below runs in an existing
 headerless page; threaded-WASM toolchains remain a loud named gap.
 
 Browser versions per mode and persistence, with executed evidence: the
-[browser support matrix](https://github.com/vanilla-wave/rifty/blob/main/docs/public/compat/browsers.md).
+[browser support matrix](https://github.com/rifty-labs/rifty/blob/main/docs/public/compat/browsers.md).
 
 `createSandbox()` cannot ship host wiring for you. Consumers still own:
 
@@ -46,16 +46,16 @@ Cross-origin isolation enables the browser capabilities rifty needs; it does not
 turn guest code into safely hostile code. Current host controls are lifecycle
 controls such as `sandbox.dispose()` and Worker kill/terminate paths, not hard
 CPU, memory, spawn, or egress quotas. See the
-[trust model](https://github.com/vanilla-wave/rifty/blob/main/docs/public/trust-model.md)
+[trust model](https://github.com/rifty-labs/rifty/blob/main/docs/public/trust-model.md)
 for the current boundary.
 
 For active checks of COI Workbench and the non-COI Workbench toolchain, see
-[`checkSandboxSupport`](https://github.com/vanilla-wave/rifty/blob/main/docs/public/sandbox-support.md).
+[`checkSandboxSupport`](https://github.com/rifty-labs/rifty/blob/main/docs/public/sandbox-support.md).
 The generic SDK sandbox is a different composition; `checkCapabilities()` stays synchronous.
 
 ## Agent in an existing no-COI app
 
-Copy the [reference host](https://github.com/vanilla-wave/rifty/blob/main/tests/integration/fixtures/workbench-vite-consumer/src/host.ts)
+Copy the [reference host](https://github.com/rifty-labs/rifty/blob/main/tests/integration/fixtures/workbench-vite-consumer/src/host.ts)
 and connect your copied Workbench assets, namespace/root, model catalog/endpoint,
 optional registry, policy values and render callbacks. It uses the public
 SDK/agent APIs, built-in transport and transcript reducer; no bundler plugin or
@@ -67,7 +67,7 @@ snapshot before writing supplied sources; `install:{registryUrl}` optionally
 installs from the prepared manifest. SDK snapshot conflicts remain visible.
 For saved reopen, call `host.call(() => host.sandbox.toolchain.open({cwd: root}))`
 without preparing the initial snapshot/files again: saved edits and dependencies
-remain. See the [complete recipe and proof](https://github.com/vanilla-wave/rifty/blob/main/tests/integration/fixtures/workbench-vite-consumer/README.md).
+remain. See the [complete recipe and proof](https://github.com/rifty-labs/rifty/blob/main/tests/integration/fixtures/workbench-vite-consumer/README.md).
 
 The reference host stores no applied snapshot identity, never selects force and
 owns no deployment/reconciliation policy (ADR-0490). Initial preparation is not

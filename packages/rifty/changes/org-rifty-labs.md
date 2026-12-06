@@ -1,0 +1,2 @@
+- Manifest `repository`, `homepage` and `bugs` name `rifty-labs/rifty` (the repository moved there on 2026-12-06); npm provenance compares `repository` with the publishing repository.
+- README links point at `github.com/rifty-labs/rifty`.

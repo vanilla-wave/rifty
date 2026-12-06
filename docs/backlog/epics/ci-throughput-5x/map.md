@@ -74,7 +74,8 @@ In flight (one PR each):
    pool-faults. `limits` memoryLimitMb is «примерно X» (user 2026-12-06): watched, never
    pinned — this item's next PR. → I2, I5
 7. `t3/ci-throughput-epic` — this goal/map. —
-19. `t3/ci-rerun-incident` — `pnpm ci:rerun` (`tools/ci/src/rerun.mjs`): the user's bounded
+19. `t3/near-timeout-rows` (#577) — companion-producer rows: declared 12 s hang guard ≥ 2× CI max (the 5000 ms default timed out under load); I5 diff audit reads a timeout added over the default; class measured (rows > ½ timeout, rows green past it) → `tests-within-2x-of-timeout`; CPU model printed per test job (3 VM classes, ≈ ×1.45 apart); the rule's parametrised-call gap → `toolchain-build/diff-audit-added-bound-reads-ast`. → I2, I5
+20. `t3/ci-rerun-incident` — `pnpm ci:rerun` (`tools/ci/src/rerun.mjs`): the user's bounded
     re-run (goal Decisions) — one red test job of the head's newest run, once per run, the
     run's only red, each failing id's open flake-sentry issue recording that job, first seen
     ≤ 48 h ago on another branch; journal comment first; closes nothing. Rules:
@@ -119,6 +120,12 @@ Next, in order (each its own item when started):
     route): flake-sentry issues, plus compat ⚠️ and a backlog item when the drift is real.
     Lands before unit 5's e2e conversion PR; `t3/registry-nightly-live`. → I2
 17. Nightly: non-blocking stress lane (finds R5) + perf trend; reports, not a gate. → I2
+    `.github/workflows/nightly.yml` exists (PR #576: job `isolate-host-edges`, README's measured
+    edges); lanes join it as jobs. Gap: its red reaches no agent — flake-sentry files only `CI`'s
+    pull_request/push test-lane reds (`tools/ci/src/model.mjs` gating, `lanes.mjs` test ids). To take
+    it: `workflow_run` on `nightly` too; its scheduled runs on main as non-PR reds by definition; a
+    signature for a red that is no test id (job + first failing line, e.g. a drift row). Until then a
+    red nightly run is the signal.
 18. Remaining isolate-host files from 3's pin list; author of 6. → I2, I5
 
 Product bugs load reveals (R5), owned in their areas → I2:
@@ -156,10 +163,13 @@ image is a lane input; drift = a non-PR class).
   needed only if new-test flake incidents persist 14 days after 3 + 12.
 - Account-wide pool: other repos of the account share S, unmeasured — owner: agent
   — unit 8 adds per-repo concurrency.
+- Measured candidate, not built (#577 author, 81 `run` jobs): the unit/isolate-host split costs
+  ≈ +5 runner-min per run (+17%, 30.1 → 35.3) for ≈ 27 → 18 min wall; one shard plan over unit
+  and isolate-host files together would win it back — owner: undecided.
 
 ## Out of scope
 
-- Retries (test and job) beyond `ci:rerun`'s one (unit 19), quorum of N runs,
+- Retries (test and job) beyond `ci:rerun`'s one (unit 20), quorum of N runs,
   raised budgets, quarantine (Outcome, I5, summary §Не делаем).
 - Verdict cache keyed by input hash: ≈ 7% of hours for the largest fidelity risk.
 - `vitest --changed` / `--only-changed` selection: a heuristic, 4–12% gain.

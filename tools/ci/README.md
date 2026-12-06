@@ -31,6 +31,17 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
 - Rules are code: lanes and failing test ids (`src/lanes.mjs`), non-PR reds (`src/invariants.mjs`
   `classifyReds`), I5 signals (`src/audit.mjs`, merged diffs `src/diff-audit.mjs`). Each invariant
   prints its method's caveats.
+- `added bound` (a runner budget added where the default applied) known limits — regex over the
+  hunk, not an AST (`backlog/toolchain-build/diff-audit-added-bound-reads-ast`):
+  - `.each`/`.for` whose table is multi-line or holds parentheses is no declaration (≈ 365 of the
+    repo's 672 such calls, 2026-12-06): (a) a `{ timeout }` added to such a row is missed — inside
+    I5's threat model (a careless timeout raise), open until that item; (b) a new such test
+    ending `}, n)` signals falsely.
+  - a hunk adding a new test and a budget to an existing one passes; a budget below the default
+    signals; a closing `}, n)` / `}, { timeout })` whose call opens above the hunk counts (a
+    timer's, `expect.poll`'s too); a name or expression as the closing budget is missed; options
+    split over lines are missed, and joining such a split signals; a runner config's any
+    timeout-named key counts (`webServer.timeout`, `actionTimeout`).
 
 Not yet: I2's clause 1 (in-job re-execution step, a `ci.yml` change) — until it lands every red
 test job counts non-PR (goal fail-closed) and the clause-2-only figure is printed beside it; the

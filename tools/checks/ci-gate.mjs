@@ -5,14 +5,15 @@ import { join } from 'node:path';
 // Heavy jobs carry `!cancelled() && code != 'false'` conditions, so when
 // change-scope dies they fail open and run; the gate still names the dead
 // dependency instead of miscalling its empty output an invalid classification.
-// Draft PRs withhold the heavy lanes: the gate then fails, never reads as a
-// merge verdict (ADR-0323 correction 2026-11-24). A non-green static stage
+// Review rounds (a draft, or a push to a ready PR) run static + node and
+// withhold the browser lanes: the gate then fails, never reads as a merge verdict
+// (ADR-0323 corrections 2026-11-24, 2026-12-06c). A non-green static stage
 // (lint-and-typecheck) withholds them too: red, never a cancelled or absent
 // gate (correction 2026-12-06). Heavy lanes wait on the static stage only; the build job runs
 // beside them and the deploy lane, which serves its playground-dist, waits on it: a non-green
 // build is red here and withholds that lane. When the heavy lanes had to run, every sharded
 // lane (tools/ci/run-shard.mjs, run-vitest-shard.mjs) must together execute its full list, each
-// test once.
+// test once; on a review round, the node `run` lane.
 import { fileURLToPath } from 'node:url';
 
 /** Lanes whose shards upload `test-ids-<lane>-<i>` (ci.yml); a report of any other lane is red. */
@@ -31,13 +32,13 @@ const sample = (ids) =>
   `${ids.slice(0, 5).join('; ')}${ids.length > 5 ? ` (+${ids.length - 5} more)` : ''}`;
 
 /** Union of executed test ids per lane = its --list, each id in exactly one shard. */
-export function checkTestIds(reports) {
+export function checkTestIds(reports, lanes = TEST_ID_LANES) {
   const errors = [];
   for (const r of reports) {
     if (!TEST_ID_LANES.includes(r.lane))
       errors.push(`test ids: lane '${r.lane}' has no CI gate entry`);
   }
-  for (const lane of TEST_ID_LANES) {
+  for (const lane of lanes) {
     const mine = reports.filter((r) => r.lane === lane);
     if (mine.length === 0) {
       errors.push(`${lane}: no test-ids report — a shard never ran or did not upload`);
@@ -95,6 +96,7 @@ export function evaluateGate({
   browserUnit,
   noCoi,
   draft,
+  bounce,
   testIds,
 }) {
   const errors = [];
@@ -115,34 +117,50 @@ export function evaluateGate({
   } else {
     const next =
       draft === 'true'
-        ? 'heavy lanes withheld on draft — mark the PR ready for review (fresh run)'
-        : lint !== 'success'
-          ? 'heavy lanes withheld behind the static stage — fix it and push'
-          : 'heavy suite fails open — rerun it for a green gate';
+        ? 'browser lanes withheld on draft — mark the PR ready for review (fresh run)'
+        : bounce === 'true'
+          ? 'push to a ready PR: browser lanes withheld, the PR returns to draft — after a clean review mark it ready for review'
+          : lint !== 'success'
+            ? 'heavy lanes withheld behind the static stage — fix it and push'
+            : "heavy suite fails open; a red your diff doesn't explain → docs/process/rules/flake-incidents.md";
     errors.push(`change-scope concluded '${changeScope}' before classifying; ${next}`);
   }
 
-  if (draft === 'true' && code !== 'false') {
+  let browserExpected = heavyExpected;
+  if (code !== 'false' && draft === 'true') {
+    browserExpected = 'skipped';
+    errors.push(
+      'draft PR: review round, browser lanes withheld — after a clean review mark it ready for review: that run is the merge verdict',
+    );
+  } else if (code !== 'false' && bounce === 'true') {
+    browserExpected = 'skipped';
+    errors.push(
+      'push to a ready PR (or opened ready): browser lanes withheld, the PR returns to draft (ready-push.yml) — after a clean review mark it ready for review',
+    );
+  }
+  if (lint !== 'success' && heavyExpected === 'success') {
     heavyExpected = 'skipped';
-    errors.push('draft PR: heavy lanes withheld — mark the PR ready for review for the full gate');
-  } else if (lint !== 'success' && heavyExpected === 'success') {
-    heavyExpected = 'skipped';
+    browserExpected = 'skipped';
     errors.push(
       'heavy lanes withheld behind non-green static stage — fix lint-and-typecheck and push',
     );
   }
 
-  let deployExpected = heavyExpected;
+  let deployExpected = browserExpected;
   if (deployExpected === 'success' && build !== 'success') {
     deployExpected = 'skipped';
     errors.push('e2e-deploy withheld behind non-green build (its playground-dist) — fix and push');
   }
   require('unit-and-conformance', unit, heavyExpected);
-  require('e2e-chromium', e2e, heavyExpected);
+  require('e2e-chromium', e2e, browserExpected);
   require('e2e-deploy', deploy, deployExpected);
-  require('browser-unit-chromium', browserUnit, heavyExpected);
-  require('no-coi-chromium', noCoi, heavyExpected);
-  if (heavyExpected === 'success') errors.push(...checkTestIds(testIds));
+  require('browser-unit-chromium', browserUnit, browserExpected);
+  require('no-coi-chromium', noCoi, browserExpected);
+  // a review round's node verdict is complete too: its `run` shards ran the full file list
+  if (heavyExpected === 'success')
+    errors.push(
+      ...checkTestIds(testIds, browserExpected === 'success' ? TEST_ID_LANES : ['node-run']),
+    );
   return errors;
 }
 
@@ -165,6 +183,7 @@ function main() {
     browserUnit: process.env.BROWSER_UNIT_RESULT ?? '',
     noCoi: process.env.NO_COI_RESULT ?? '',
     draft: process.env.DRAFT ?? '',
+    bounce: process.env.BOUNCE ?? '',
     testIds: readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids'),
   });
   for (const error of errors) process.stdout.write(`::error::${error}\n`);

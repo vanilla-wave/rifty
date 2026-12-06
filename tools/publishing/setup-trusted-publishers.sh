@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Phase 2 of docs/public/publishing.md: attach the GitHub Actions trusted
-# publisher (owner=vanilla-wave, repo=rifty, workflow=release.yml, no
+# publisher (owner=rifty-labs, repo=rifty, workflow=release.yml, no
 # environment) to EVERY published @riftydev/* name, so `v*` tags publish
 # tokenlessly via OIDC.
 #
@@ -28,7 +28,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-REPO="vanilla-wave/rifty"
+REPO="rifty-labs/rifty"
 WORKFLOW="release.yml"
 REGISTRY="https://registry.npmjs.org"
 
@@ -100,26 +100,9 @@ for pkg in "${PKGS[@]}"; do
   fi
   # Skip only the exact publish-capable config used by release.yml. A staged-only
   # publisher or an npm Environment binding cannot authenticate this workflow.
-  current="$(npm trust list "$pkg" --json --registry="$REGISTRY" 2>&1)" || current=""
-  if TRUST_JSON="$current" node -e '
-    let config
-    try {
-      config = JSON.parse(process.env.TRUST_JSON)
-    } catch {
-      process.exit(1)
-    }
-    const [repository, file] = process.argv.slice(1)
-    const configs = Array.isArray(config) ? config : [config]
-    const matches = configs.some(entry =>
-      entry.type === "github" &&
-      entry.repository === repository &&
-      entry.file === file &&
-      !Object.hasOwn(entry, "environment") &&
-      Array.isArray(entry.permissions) &&
-      entry.permissions.includes("createPackage")
-    )
-    process.exit(matches ? 0 : 1)
-  ' "$REPO" "$WORKFLOW"; then
+  # stderr stays on the terminal: npm warnings must not corrupt the parsed list.
+  current="$(npm trust list "$pkg" --json --registry="$REGISTRY")" || current=""
+  if printf '%s' "$current" | node tools/publishing/trusted-publisher.mjs "$REPO" "$WORKFLOW"; then
     echo "  ✓ already trusted ($REPO / $WORKFLOW) — skip"
     continue
   fi

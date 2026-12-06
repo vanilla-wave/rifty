@@ -83,8 +83,12 @@ const DIST_INDEX = new URL('../dist/index.js', import.meta.url).href;
  * Run `body` (an async function body) in a fresh consumer process importing the
  * built package at `entry`; return what it `out()`s (one JSON value). In scope:
  * `runCode`, `createSandbox`, `poolReruns`, `children()` (this consumer's child pids), `kill(pid)`,
- * `sleep(ms)`, `now()`, `waitFor(probe, ms)`, `settle(promise)` (a rejection →
- * `{rejected: message, code}`), `sampleChildren()` (`.stop()` → peak child count).
+ * `sleep(ms)`, `now()`, `waitFor(probe, ms)`, `until(probe)` (no deadline of its own: the test's
+ * timeout bounds it), `settle(promise)` (a rejection → `{rejected: message, code}`),
+ * `sampleChildren()` (`.stop()` → peak child count), `cpu(pid)` (CPU seconds, `undefined` once gone),
+ * `burnedBeside(pid, ms)` (CPU seconds `pid` burned while this process spun `ms` of its own CPU:
+ * a window paced by progress, not by the clock, so a runnable thread there burns about as much,
+ * however loaded or fast the machine).
  * The consumer ends by `process.exit` after the body unless `naturalExit`.
  */
 export async function consumer(
@@ -109,6 +113,22 @@ export async function consumer(
     const waitFor = async (probe, ms) => {
       const end = Date.now() + ms;
       for (;;) { const v = probe(); if (v !== undefined) return v; if (Date.now() > end) throw new Error('waitFor: nothing within ' + ms + ' ms'); await sleep(20); }
+    };
+    const until = async (probe) => { for (;;) { const v = probe(); if (v !== undefined) return v; await sleep(20); } };
+    const cpu = (pid) => {
+      try {
+        if (process.platform === 'linux') { const s = readFileSync('/proc/' + pid + '/stat', 'utf8'); const f = s.slice(s.lastIndexOf(')') + 2).split(' '); return (Number(f[11]) + Number(f[12])) / 100; }
+        const t = execFileSync('ps', ['-o', 'time=', '-p', String(pid)], { encoding: 'utf8' }).trim();
+        return t === '' ? undefined : t.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+      } catch { return undefined; }
+    };
+    const burnedBeside = (pid, ms) => {
+      // A process that ends inside the window keeps its last reading, never a free zero.
+      const from = cpu(pid);
+      let last = from;
+      const start = process.cpuUsage();
+      for (;;) { const u = process.cpuUsage(start); if (u.user + u.system >= ms * 1000) break; last = cpu(pid) ?? last; }
+      return from === undefined ? 0 : last - from;
     };
     const settle = (p) => p.then((r) => r, (e) => ({ rejected: String(e && e.message), code: e && e.code }));
     const sampleChildren = () => { let max = children().length; const t = setInterval(() => { max = Math.max(max, children().length); }, 20); return { stop: () => { clearInterval(t); return Math.max(max, children().length); } }; };

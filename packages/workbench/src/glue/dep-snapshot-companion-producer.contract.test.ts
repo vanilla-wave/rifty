@@ -104,7 +104,17 @@ afterEach(async () => {
   );
 });
 
-describe('public producer admits only actual declared companion acquisitions', () => {
+// Hang guard, not a speed oracle: each row's cost is its own install + tar/gzip (+ real Node
+// Rollup), no file setup to hoist (first-row warm-up ~6% locally). A CI job lands on one of
+// three VM classes (EPYC 9V45 / 9V74 / 7763; a 7763 job ≈ ×1.45 slower per phase); no product
+// change. CI `run`-job maxima, 21 jobs 2026-12-06 07:30Z+ (7763 jobs among them):
+// sibling-drift 5.2 s (2 timeouts at the 5000 ms default, cut there; worst seen ≈ 5.4 s;
+// 5.1–5.6 s locally at CPUQuota 50%), retained rows 3.0/3.5/3.9 s, refusals 2.4 s.
+// VM mix, not code: sibling-drift CI max before 3.8s (main to 2026-12-06 06:35Z), after 5.2s
+// (07:30Z+). 12 s ≥ 2× 5.6 s; the nested row keeps its own.
+const ROW_BUDGET = { timeout: 12_000 };
+
+describe('public producer admits only actual declared companion acquisitions', ROW_BUDGET, () => {
   it('[fault: sibling-drift] produces executable Rollup from the caller ordinary npm lock', async () => {
     const { options, lock, http } = await prepare('root');
     const snapshot = await produceDependencySnapshot(options);

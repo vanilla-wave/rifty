@@ -293,6 +293,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0477 | Pinned browser floor proof runners |
 | 0481 | Allow explicitly guarded Float16Array at the ES2022 floor |
 | 0585 | Test-oracle ratchet: machine-dependent verdicts pinned, only shrink |
+| 0586 | Gate lanes install from committed lockfiles; no stored registry answers |
 
 ### protocol
 
@@ -522,6 +523,7 @@ superseded.
 | 0575 §2 note 2026-11-29 «one core per active process», «a same-realm child gets its own core» | note 2026-12-01 (review round 5) | 8a ships no registry and reads no active process: the host creates one core per process; a same-realm child's core and its caching are 8c-b's; two capture moments stand |
 | 0574 §4 DEP0169 caller detection (`isInsideNodeModules` walk) | note 2026-11-24 | removed, the user's choice: `url.parse` never emits DEP0169 (declared); DEP0170 unchanged |
 | 0391 TypeScript worker exact-bytes pin, "pin update stays explicit" | note 2026-11-24 | worker pin excludes its leading built sibling-chunk imports (esbuild form, ≤2048 bytes), sibling hashes zeroed; linkage no longer pinned; runtime edits no longer re-pin, no per-re-pin ADR line; `chunk-EMDIREKY.js` whole-file |
+| 0323 §3/§4 browser lanes on every ready PR push; drafts node-free | note 2026-12-06c | review rounds (draft) run static + node; any push to a ready PR (or a PR opened ready) withholds the browser lanes and returns it to draft (`ready-push.yml`); the ready run's `CI gate` is the only merge verdict |
 | 0323 §3/§4 heavy lanes start beside lint | note 2026-12-06 | heavy lanes wait for green `lint-and-typecheck`; red/timed-out static → heavy skipped, `CI gate` red, never cancelled |
 | 0323 note 2026-12-06 «heavy lanes wait for this job» (build inside `lint-and-typecheck`) | note 2026-12-06b | `build` its own job beside static; heavy lanes wait on static only, `e2e-deploy` also on `build`; non-green build → `CI gate` red |
 | 0323 §3 heavy lanes on every code-affecting PR push | note 2026-11-24 | draft PR → only change-scope/lint/gate; code-affecting draft gate red by design; `ready_for_review` runs the full gate |

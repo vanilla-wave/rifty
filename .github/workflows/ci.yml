@@ -2,8 +2,9 @@ name: CI
 
 on:
   pull_request:
-    # ready_for_review: a draft runs only the light jobs; turning ready re-runs
-    # the full gate on the current merge candidate.
+    # ready_for_review: a draft (review rounds) runs static + node; turning ready
+    # runs the full gate on the candidate. A push to a ready PR withholds the
+    # browser lanes and ready-push.yml returns the PR to draft (ADR-0323 2026-12-06c).
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
@@ -41,6 +42,9 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.classify.outputs.code }}
+      # A push to a ready PR, or a PR opened ready, is a review round: ready-push.yml
+      # returns it to draft; the browser lanes wait for the ready mark.
+      bounce: ${{ !github.event.pull_request.draft && (github.event.action == 'opened' || github.event.action == 'synchronize') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,8 +88,9 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # launches no browser
       - run: pnpm pr:check --stage build # build:playground among them; e2e-deploy serves this build
-      # One playground build per run: e2e-deploy downloads it. A draft withholds it: none needed.
-      - if: ${{ !github.event.pull_request.draft }}
+      # One playground build per run: e2e-deploy downloads it. A review round (draft, or
+      # change-scope's `bounce`: a push to a ready PR) withholds it: none needed.
+      - if: ${{ !github.event.pull_request.draft && github.event.action != 'opened' && github.event.action != 'synchronize' }}
         uses: actions/upload-artifact@v4
         with:
           name: playground-dist
@@ -99,8 +104,8 @@ jobs:
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
-    # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    # Node lane: runs on drafts too (review rounds = static + node, correction 2026-12-06c).
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     # run / isolate-host / parity as parallel matrix jobs: wall-clock = max(suite), not sum.
     # isolate-host (ADR-0557: real child processes + isolated-vm) carries ~31 of the run's
@@ -119,6 +124,9 @@ jobs:
           - { suite: isolate-host }
           - { suite: parity }
     steps:
+      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      - name: CPU model
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
         with:
           # run: committed perf provenance resolves measured + artifact commits (git log/diff
@@ -157,8 +165,9 @@ jobs:
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
-    # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    # Draft PR or a push to a ready one: withheld until ready_for_review (no PR
+    # payload on push/merge_group: not draft, no bounce).
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
     runs-on: ubuntu-24.04
     # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
     # and heavy↔light never contend. heavy/light are sharded across machines, --workers=1
@@ -182,6 +191,9 @@ jobs:
           - { lane: light, shard: 4, shardTotal: 4 }
           - { lane: packed }
     steps:
+      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      - name: CPU model
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
@@ -263,9 +275,12 @@ jobs:
     # As e2e-chromium, and it serves this run's playground-dist: a non-green build withholds it
     # (`CI gate` reds the build by name). prod + hosted + landing + cold-start smoke (~6 min
     # together; one setup instead of two). The only heavy lane that waits on `build`.
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
     runs-on: ubuntu-24.04
     steps:
+      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      - name: CPU model
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
@@ -366,8 +381,9 @@ jobs:
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
-    # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    # Draft PR or a push to a ready one: withheld until ready_for_review (no PR
+    # payload on push/merge_group: not draft, no bounce).
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
     # Browser-unit lane (ADR-0196): worker-side playground modules behaviorally
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
@@ -383,6 +399,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
+      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      - name: CPU model
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
@@ -421,7 +440,7 @@ jobs:
 
   no-coi-chromium:
     needs: [change-scope, lint-and-typecheck]
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
     runs-on: ubuntu-24.04
     # Sharded as browser-unit-chromium: 19.8 test-min (streams-scenario 7.1) → 2 × ≈ 9.9.
     strategy:
@@ -429,6 +448,9 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
+      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      - name: CPU model
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -470,8 +492,8 @@ jobs:
     # then never starts, no runner (conclusion `cancelled`, not `skipped` —
     # a skipped required check would count as passed). A failed or individually
     # cancelled (timed-out) dependency in a live run still reaches the reducer
-    # and turns it red (ADR-0323 §4). A code-affecting draft reds it too:
-    # withheld heavy lanes are not a merge verdict.
+    # and turns it red (ADR-0323 §4). A code-affecting draft or bounced ready push
+    # reds it too: withheld browser lanes are not a merge verdict.
     if: ${{ !cancelled() }}
     needs:
       - change-scope
@@ -502,5 +524,6 @@ jobs:
           BROWSER_UNIT_RESULT: ${{ needs.browser-unit-chromium.result }}
           NO_COI_RESULT: ${{ needs.no-coi-chromium.result }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          BOUNCE: ${{ needs.change-scope.outputs.bounce }}
           TEST_IDS_DIR: test-ids
         run: node tools/checks/ci-gate.mjs
