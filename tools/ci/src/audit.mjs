@@ -709,27 +709,36 @@ export function auditDiff(pr, files) {
           )
             unreadable.push(`${where}: \`${sh}\` bound lines move across change blocks`);
         }
-        // a number ≥ 1000 (a time in ms) grown on a line no bound name reads — a helper's
+        // a number ≥ 1000 (a time in ms) grown where no bound name reads it (in code) — a helper's
         // positional timeout (`expectTerminalContains(page, 'x', 30_000)` → `150_000`): what it
-        // bounds is not read
-        // the line's shape with strings emptied: a message edited beside the number is no other line
+        // bounds is not read. Compared with strings emptied (a message edited beside it), spacing
+        // and a trailing comma dropped, line by line and, re-wrapped by the formatter, block by block.
+        const unnamed = (/** @type {string} */ l) => !BOUND_HINT_RE.test(noStrings(l));
         const bare = (/** @type {string} */ l) =>
-          noStrings(l).replace(/\s+/g, ' ').trim().replace(NUM_RE, '#');
+          noStrings(l)
+            .replace(/\s*([()[\]{},])\s*/g, '$1')
+            .replace(/,([)\]}])/g, '$1')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(NUM_RE, '#');
         const nums = (/** @type {string} */ l) =>
           (noStrings(l).match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
+        const raised = (/** @type {string} */ was, /** @type {string} */ now) => {
+          const n = nums(now);
+          return bare(was) === bare(now) && nums(was).some((v, i) => n[i] > v && n[i] >= 1000);
+        };
         for (const b of blocks) {
-          const olds = b.minus.filter((l) => !hinted(l));
-          for (const l of b.plus.filter((x) => !hinted(x) && !listed.has(x))) {
-            const now = nums(l);
-            if (
-              olds.some(
-                (o) => bare(o) === bare(l) && nums(o).some((v, i) => now[i] > v && now[i] >= 1000),
-              )
-            )
-              unreadable.push(
-                `${where}: a number ≥ 1000 grew where no bound name reads it: ${l.trim()}`,
-              );
-          }
+          const olds = b.minus.filter(unnamed);
+          const news = b.plus.filter(unnamed);
+          const hits = news.filter((l) => !listed.has(l) && olds.some((o) => raised(o, l)));
+          for (const l of hits)
+            unreadable.push(
+              `${where}: a number ≥ 1000 grew where no bound name reads it: ${l.trim()}`,
+            );
+          if (olds.length !== news.length && raised(olds.join('\n'), news.join('\n')))
+            unreadable.push(
+              `${where}: a number ≥ 1000 grew in a re-wrapped call no bound name reads: ${flat(news.join(' '))}`,
+            );
         }
       }
       // exact code, not shape (`retries: 0` → `retries: 2` is a change, not a move), a removed

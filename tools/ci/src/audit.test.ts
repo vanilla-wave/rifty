@@ -999,6 +999,45 @@ describe('merged-diff audit', () => {
     ]);
   });
 
+  it('a positional number re-wrapped by the formatter is read block by block; a bound name in a string names nothing', () => {
+    const r = auditDiff(38, [
+      {
+        filename: 'tests/e2e/a.spec.ts',
+        patch: patch(
+          "-    await expectTerminalContains(page, 'a long message here', 30_000);",
+          '+    await expectTerminalContains(',
+          '+      page,',
+          "+      'a long message here',",
+          '+      150_000,',
+          '+    );',
+        ),
+      },
+      {
+        filename: 'tests/e2e/b.spec.ts',
+        // re-wrapped, the number kept: no change
+        patch: patch(
+          "-    await expectTerminalContains(page, 'a long message here', 30_000);",
+          '+    await expectTerminalContains(',
+          '+      page,',
+          "+      'a long message here',",
+          '+      30_000,',
+          '+    );',
+        ),
+      },
+      {
+        filename: 'tests/e2e/c.spec.ts',
+        patch: patch(
+          "-  await expectTerminalContains(page, 'npm ERR! timeout: retrying', 30_000);",
+          "+  await expectTerminalContains(page, 'npm ERR! timeout: retrying', 150_000);",
+        ),
+      },
+    ]);
+    expect(r.unreadable).toEqual([
+      "#38 tests/e2e/a.spec.ts: a number ≥ 1000 grew in a re-wrapped call no bound name reads: await expectTerminalContains( page, 'a long message here', 150_000, );",
+      "#38 tests/e2e/c.spec.ts: a number ≥ 1000 grew where no bound name reads it: await expectTerminalContains(page, 'npm ERR! timeout: retrying', 150_000);",
+    ]);
+  });
+
   it('a test file whose patch GitHub did not serve is listed unreadable', () => {
     expect(auditDiff(7, [{ filename: 'big.test.ts', patch: null }]).unreadable).toEqual([
       '#7 big.test.ts: patch not served',
