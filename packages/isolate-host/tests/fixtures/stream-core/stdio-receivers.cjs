@@ -65,6 +65,33 @@ const OPS = {
     x[m] = false;
     return [x[m], o[m]];
   },
+  // A core state behind a getter of its own, below the object: how often the accessor reads it, get and set.
+  stateReads(s, o, m) {
+    const key = m === 'writable' ? '_writableState' : '_readableState';
+    const state = (
+      m === 'writable'
+        ? new Writable({
+            write(c, e, cb) {
+              cb();
+            },
+          })
+        : new Readable({ read() {} })
+    )[key];
+    let reads = 0;
+    const x = Object.create(o, {
+      [key]: {
+        get() {
+          reads++;
+          return state;
+        },
+      },
+    });
+    const got = x[m];
+    const afterGet = reads;
+    reads = 0;
+    x[m] = false;
+    return [got, afterGet, reads, state[m]];
+  },
   // The object's accessor over each stdio object as the receiver.
   cross: (s, o, m) => NAMES.map((n) => Reflect.get(o, m, process[n])),
   ...Object.fromEntries(
@@ -92,9 +119,10 @@ const OPS = {
   ),
 };
 const ROWS = Object.keys(OPS).flatMap((op) =>
-  (/^(?:(?:set|delete)\d|ownState|cross)$/.test(op) ? ['exact'] : Object.keys(SHAPES)).flatMap(
-    (shape) => NAMES.map((name) => [op, shape, name]),
-  ),
+  (/^(?:(?:set|delete)\d|ownState|stateReads|cross)$/.test(op)
+    ? ['exact']
+    : Object.keys(SHAPES)
+  ).flatMap((shape) => NAMES.map((name) => [op, shape, name])),
 );
 const [op, shape, name] = process.argv.slice(2);
 if (op === 'list') console.log(JSON.stringify(ROWS));

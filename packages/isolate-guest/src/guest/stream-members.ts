@@ -34,28 +34,30 @@ const CORE_STATE: Readonly<Record<Member, string>> = {
 };
 
 /**
- * `member` on `prototype`: Node's own accessor where `this` reaches a core state (a core stream of the program's
- * below the object), else the holder's value where it reaches one, else Node's.
+ * `member` on `prototype`, reading the receiver's core state once, as Node's accessor: one there (a core stream
+ * of the program's below the object), Node's accessor over it; none, the holder's value where `this` reaches one.
  */
 function define(prototype: object, member: Member, core: unknown): void {
   const node = Object.getOwnPropertyDescriptor((core as Class).prototype, member);
-  const stateOf = (receiver: unknown): State | undefined => {
-    if (receiver === null || receiver === undefined) return undefined;
-    const r = receiver as Record<string | symbol, unknown>;
-    return r[CORE_STATE[member]] === undefined
-      ? ((r[kState[member]] as State | undefined) ?? undefined)
-      : undefined;
-  };
+  const key = CORE_STATE[member];
+  const holder = (receiver: unknown): State | undefined =>
+    ((receiver as Record<symbol, State | undefined>)[kState[member]] ?? undefined) as
+      | State
+      | undefined;
   Object.defineProperty(prototype, member, {
     __proto__: null,
-    get(this: unknown) {
-      const state = stateOf(this);
-      return state !== undefined ? state.value : FunctionPrototypeCall(node?.get, this);
+    get(this: Record<string, unknown>) {
+      const state = this[key];
+      const own = state === undefined ? holder(this) : undefined;
+      if (own !== undefined) return own.value;
+      return FunctionPrototypeCall(node?.get, { __proto__: null, [key]: state });
     },
-    set(this: unknown, to: unknown) {
-      const state = stateOf(this);
-      if (state !== undefined) state.value = !!to;
-      else FunctionPrototypeCall(node?.set, this, to);
+    set(this: Record<string, unknown>, to: unknown) {
+      const state = this[key];
+      if (state === undefined) {
+        const own = holder(this);
+        if (own !== undefined) own.value = !!to;
+      } else if (state) (this[key] as Record<string, unknown>)[member] = !!to; // Node's setter, its second read
     },
   } as PropertyDescriptor);
 }

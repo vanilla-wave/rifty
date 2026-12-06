@@ -1,6 +1,7 @@
 // rifty's `process.nextTick` (`packages/runtime-js/src/builtins/process.ts`: one array a microtask
 // drains, and each promise callback first) in live Node: what a program gives there because of the
 // tick order alone (runtime-js/next-tick-order-as-node).
+const { writeSync } = require('node:fs');
 const queue = [];
 let head = 0;
 function drain() {
@@ -9,19 +10,29 @@ function drain() {
     try {
       Reflect.apply(tick.fn, undefined, tick.args);
     } catch (error) {
-      // Heard: the monitor, the listener, and the queue goes on. Not: no later tick runs, and the error is
-      // thrown from a microtask of its own (`rethrowUndispatched`), not from what drained the queue.
-      if (process.listenerCount('uncaughtException') > 0) {
+      // As `drainNextTicks` → `dispatchUncaughtException`: the monitor, then the listeners as they are then.
+      let heard;
+      try {
         process.emit('uncaughtExceptionMonitor', error, 'uncaughtException');
-        process.emit('uncaughtException', error, 'uncaughtException');
-      } else {
-        queue.length = 0;
-        head = 0;
-        queueMicrotask(() => {
-          throw error;
-        });
-        return;
+        heard = process.emit('uncaughtException', error, 'uncaughtException');
+      } catch (thrown) {
+        // A listener threw: exit 7, no 'exit'.
+        writeSync(2, `${thrown?.stack ?? thrown}\n`);
+        process.reallyExit(7);
       }
+      if (heard) continue;
+      // Heard by none: no later tick runs; Node's fatal, from a microtask of its own (`rethrowUndispatched`),
+      // with no second dispatch.
+      queue.length = 0;
+      head = 0;
+      queueMicrotask(() => {
+        writeSync(2, `${error?.stack ?? error}\n`);
+        process.exitCode = 1;
+        process._exiting = true;
+        process.emit('exit', 1);
+        process.reallyExit(1);
+      });
+      return;
     }
   }
   queue.length = 0;

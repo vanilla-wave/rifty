@@ -171,6 +171,15 @@ describe("rifty's ticks in live Node: a tick that throws (PR #516 review)", () =
       "Promise.resolve().then(() => 'a').then(() => console.log('later ran'), (e) => console.log('swallowed', e.message));\nprocess.nextTick(() => { throw new Error('x'); });\n",
     monitored:
       "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.on('uncaughtException', (e) => console.log('caught', e.message));\nprocess.nextTick(() => { throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    // The listeners as they are once the monitor ran (round 3).
+    'a monitor that removes the listener':
+      "process.on('uncaughtException', () => console.log('old'));\nprocess.once('uncaughtExceptionMonitor', () => { console.log('monitor'); process.removeAllListeners('uncaughtException'); });\nprocess.nextTick(() => { throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    'a monitor that adds the first listener':
+      "process.once('uncaughtExceptionMonitor', () => { console.log('monitor'); process.on('uncaughtException', (e) => console.log('caught', e.message)); });\nprocess.nextTick(() => { throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\nprocess.on('exit', (c) => console.log('exit', c));\n",
+    'a listener that throws':
+      "process.on('uncaughtException', () => { console.log('listener'); throw new Error('y'); });\nprocess.on('exit', (c) => console.log('exit', c));\nprocess.nextTick(() => { throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    'monitored, unheard, exit listener':
+      "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.on('exit', (c) => console.log('exit', c, process.listenerCount('uncaughtExceptionMonitor')));\nprocess.nextTick(() => { throw new Error('x'); });\n",
     'monitored, unheard':
       "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.nextTick(() => { throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
   };
