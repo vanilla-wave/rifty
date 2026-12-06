@@ -11,7 +11,8 @@ import { FETCH_LIMIT, mapLimit } from './model.mjs';
  * @typedef {import('./source.mjs').Source} Source
  * @typedef {import('./source.mjs').Pull} Pull
  * @typedef {{ run: RunX, job: JobX, ids: string[] | null, flaky: string[] }} Red
- * @typedef {{ red: Red, nonPr: boolean, why: string, noReexec: boolean }} Verdict noReexec: non-PR only for want of clause 1's re-execution step
+ * @typedef {'other-tree' | 'log-gone' | 'no-id' | 'ancestry' | 'no-reexec'} VerdictKind
+ * @typedef {{ red: Red, nonPr: boolean, why: string, noReexec: boolean, kind: VerdictKind }} Verdict noReexec: non-PR only for want of clause 1's re-execution step
  * @typedef {{
  *   id: string, title: string, value: string, threshold: string,
  *   verdict: 'green' | 'red' | 'not computed', caveats: string[], details: string[], missing: string[],
@@ -58,7 +59,8 @@ export async function loadReds(model, source) {
  * every red test job is non-PR (goal fail-closed: "re-execution step did not complete");
  * `noReexec` marks the ones clause 2 and the other fail-closed cases (no log, no failing id,
  * undecidable ancestry) would not make non-PR. Clause 2: one failing id red in the window on a
- * tree without this run's diff.
+ * tree without this run's diff; another run of the same PR branch carries that diff (a rebase or
+ * amend rewrites its commits, not its change), so it is never that evidence.
  * @param {Red[]} reds
  * @param {{ lacksDiff(run: RunX, other: string): Promise<boolean | null> }} anc
  * @returns {Promise<Map<JobX, Verdict>>}
@@ -71,7 +73,13 @@ export async function classifyReds(reds, anc) {
   const out = new Map();
   for (const red of reds) {
     if (red.ids === null) {
-      out.set(red.job, { red, nonPr: true, why: 'fail-closed: log gone', noReexec: false });
+      out.set(red.job, {
+        red,
+        nonPr: true,
+        why: 'fail-closed: log gone',
+        noReexec: false,
+        kind: 'log-gone',
+      });
       continue;
     }
     if (red.ids.length === 0) {
@@ -80,6 +88,7 @@ export async function classifyReds(reds, anc) {
         nonPr: true,
         why: 'fail-closed: no failing test id in the log',
         noReexec: false,
+        kind: 'no-id',
       });
       continue;
     }
@@ -89,6 +98,8 @@ export async function classifyReds(reds, anc) {
     for (const id of red.ids) {
       for (const other of byId.get(id) ?? []) {
         if (other.run.id === red.run.id) continue;
+        if (red.run.head_branch !== 'main' && other.run.head_branch === red.run.head_branch)
+          continue;
         const lacks = await anc.lacksDiff(red.run, other.run.head_sha);
         if (lacks === true) {
           verdict = {
@@ -96,6 +107,7 @@ export async function classifyReds(reds, anc) {
             nonPr: true,
             why: `'${id}' red in run ${other.run.id} on a tree without this diff`,
             noReexec: false,
+            kind: 'other-tree',
           };
           break;
         }
@@ -112,12 +124,14 @@ export async function classifyReds(reds, anc) {
               nonPr: true,
               why: 'fail-closed: ancestry undecidable (commit gone from the API)',
               noReexec: false,
+              kind: 'ancestry',
             }
           : {
               red,
               nonPr: true,
               why: 'fail-closed: no re-execution step; ids red only on trees carrying this diff',
               noReexec: true,
+              kind: 'no-reexec',
             }),
     );
   }

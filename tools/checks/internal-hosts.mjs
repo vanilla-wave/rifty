@@ -51,18 +51,7 @@ const digest = (/** @type {string} */ text) => createHash('sha256').update(text)
 export function checkInternalHosts(root, paths, denied = DENIED) {
   /** @type {string[]} */
   const violations = [];
-  const digests = new Set(denied.map((row) => row.sha256));
-  // A token of a denied length, not glued to other label chars. A JSON escape (`\n`, `\t`, …) or
-  // a CSI `ESC[<digits;>letter` (ESC raw or `\u001b`) counts as a separator: recorded terminal output.
-  const tokens = [...new Set(denied.map((row) => row.length))].flatMap((n) => [
-    new RegExp(`(?<![a-z0-9-])([a-z0-9-]{${n}})(?![a-z0-9-])`, 'giu'),
-    new RegExp(
-      String.raw`(?:\\[nrtbf]|(?:\x1b|\\u001b)\[[0-9;]*[a-z])([a-z0-9-]{${n}})(?![a-z0-9-])`,
-      'giu',
-    ),
-  ]);
-  /** token → its digest if denied, else null; each distinct token hashed once per run */
-  const seen = new Map();
+  const scan = textScanner(denied);
   let scanned = 0;
   for (const path of paths) {
     const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
@@ -78,8 +67,35 @@ export function checkInternalHosts(root, paths, denied = DENIED) {
       }
     }
     scanned += 1;
-    const text = bytes.toString('latin1');
-    /** digest → [count, first line] */
+    for (const [sha, [count, line]] of scan(bytes.toString('latin1')))
+      violations.push(
+        `${label}:${line}: ${count} × denied internal-host label (sha256 ${sha.slice(0, 12)}…)`,
+      );
+  }
+  return { violations, scanned };
+}
+
+/**
+ * The scan over one text, for bytes that leave the repo another way (a public issue the CI
+ * posts): digest → [count, first line].
+ * @param {{ length: number, sha256: string }[]} [denied]
+ * @returns {(text: string) => Map<string, [number, number]>}
+ */
+export function textScanner(denied = DENIED) {
+  const digests = new Set(denied.map((row) => row.sha256));
+  // A token of a denied length, not glued to other label chars. A JSON escape (`\n`, `\t`, …) or
+  // a CSI `ESC[<digits;>letter` (ESC raw or `\u001b`) counts as a separator: recorded terminal output.
+  const tokens = [...new Set(denied.map((row) => row.length))].flatMap((n) => [
+    new RegExp(`(?<![a-z0-9-])([a-z0-9-]{${n}})(?![a-z0-9-])`, 'giu'),
+    new RegExp(
+      String.raw`(?:\\[nrtbf]|(?:\x1b|\\u001b)\[[0-9;]*[a-z])([a-z0-9-]{${n}})(?![a-z0-9-])`,
+      'giu',
+    ),
+  ]);
+  /** token → its digest if denied, else null; each distinct token hashed once per scanner */
+  const seen = new Map();
+  return (text) => {
+    /** @type {Map<string, [number, number]>} */
     const hits = new Map();
     for (const token of tokens)
       for (const match of text.matchAll(token)) {
@@ -94,12 +110,8 @@ export function checkInternalHosts(root, paths, denied = DENIED) {
         entry[0] += 1;
         hits.set(hit, entry);
       }
-    for (const [sha, [count, line]] of hits)
-      violations.push(
-        `${label}:${line}: ${count} × denied internal-host label (sha256 ${sha.slice(0, 12)}…)`,
-      );
-  }
-  return { violations, scanned };
+    return hits;
+  };
 }
 
 /** Tracked paths (staged included): the same answer locally and in CI. */

@@ -14,7 +14,8 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   main per code merge" variant, 6.76 h/PR, U40 0.67 — uncorrected, so a floor; its
   corrected neighbour (native MQ) is ~7.3–8 → U40 ≈ 0.72–0.79, over I1's 7.07 at
   S = 40. Only the train variant (~6–6.6, corrected) meets I1 at S = 40; at S = 20
-  no variant closes. This route cannot close I1 by S alone (Open questions).
+  no variant closes. This route cannot close I1 by S alone; capacity is out of scope by the
+  user 2026-12-06, a separate task (Open questions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
 
 ## Manager decisions (reversible — not the user's; the user may overturn)
@@ -25,7 +26,7 @@ Only choices the summary the user approved does not make (goal Decisions).
   pre-push hook; test lanes on demand, not DoD; its auto isolated rerun goes.
 - M2. No own merge train (GitHub App) while the repo is user-owned: it pays only at
   ≥ 38 slots, and a later org move brings a native queue, making it throwaway.
-  Pending the user's answer on Pro + own train (Open questions) — a yes overturns it.
+  Stays: Pro + own train is out of scope by the user 2026-12-06 (Open questions).
 - M3. The oracle ratchet blocks new violations from day one; existing ones pinned.
 - M4. The summary's «без догоняющих merge» gets one exception: a merge that brings
   the `main` fix closing a non-PR red's flake-sentry issue (the PR waits for it) —
@@ -53,10 +54,12 @@ In flight (one PR each):
    (`npm-client/installer-shadow-cache-put-order-flake`), git stdin `EPIPE`; RED
    first. → I2
 5. `t3/registry-replay` — recorded real registry bytes in the gate, loud miss,
-   freshness gate, ADR. → I2
+   freshness gate, ADR. User 2026-12-06: the snapshot is published as a release asset of
+   this repo (first upload; updates are a separate question). → I2
 6. `t3/isolate-host-physics-seam` (#533) — AGENTS.md §Fidelity rule + OS-boundary seam,
    ≥ 1 real row per property at ≥ 2× margin kept in the blocking gate; first files: pool-admission, sandbox-faults, limits, pool-template-faults,
-   pool-faults. → I2, I5
+   pool-faults. `limits` memoryLimitMb is «примерно X» (user 2026-12-06): watched, never
+   pinned — this item's next PR. → I2, I5
 7. `t3/ci-throughput-epic` — this goal/map. —
 
 Next, in order (each its own item when started):
@@ -101,7 +104,7 @@ Product bugs load reveals (R5), owned in their areas → I2:
 - `runtime-js/captured-rejection-push-row-timing-flake` (node-events-rows, 4 jobs)
 - `runtime-js/worker-natural-exit-message-lost` (C7)
 - `distribution/isolate-host-unhandled-rejection-lost-to-gc` (async-wasm `.then(throw)` rows; isolated-vm#589,
-  declared; user: no fork, no upstream PR for now; open: hold the rows' promise + one deterministic pin, item §Question)
+  declared; user 2026-12-06: split the tests, no fork, no upstream PR — `t3/rejection-rows-hold-promise`)
 - next-tick exit-listener races: `runtime-js/next-tick-order-as-node`,
   `distribution/no-coi-exit-listener-tick-crash`; with 14
 
@@ -110,12 +113,8 @@ image is a lane input; drift = a non-PR class).
 
 ## Open questions
 
-- Does «остальное делаем» cover summary §План 3 «≥ 40 slots mandatory» — GitHub Pro
-  (spend, ~40 slots per GitHub docs; not verified for a personal public repo) plus
-  an own train (overturns M2)? I1 closes only with both: at S = 20 nothing does, at
-  S = 40 only the train variant. Choices: Pro + train / org later / amend I1 —
-  owner: user — the user's answer; a saturation probe (64 × `sleep 300`) then
-  measures S.
+- Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
+  2026-12-06; separate tasks. M2 stays.
 - Unit of work: is 5× counted in merged PRs (95/day; splitting PRs lowers h/PR), and
   against the peak day (19) or the top days' mean? — owner: user — the user's answer.
 - `ci:rerun` (plan decision 9: one failed job, open incident first seen outside the
@@ -125,10 +124,10 @@ image is a lane input; drift = a non-PR class).
   with no removable input (runner lost, GitHub outage) leaves the PR waiting —
   owner: user — the user's answer.
 - Does closing need an observed window at 5× pace (queue wait, pace-dependent
-  h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (next
-  question) — owner: user — the user's answer.
-- Agent-session RAM at 5× (30–48 GB est. vs 27 GB; the local box is a separate 5×
-  bottleneck): in this goal or separate? — owner: user — the user's decision.
+  h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (agent
+  RAM: out of scope) — owner: user — the user's answer.
+- Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
+- Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
 - Admission of added/changed test files (K× runs, unanimous) — owner: agent —
   needed only if new-test flake incidents persist 14 days after 3 + 12.
 - Account-wide pool: other repos of the account share S, unmeasured — owner: agent

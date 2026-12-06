@@ -1,0 +1,106 @@
+name: flake-sentry
+# the CI run it was started for (flake-incidents.md: find yours; a replaced one is covered by the next)
+run-name: flake-sentry · CI run ${{ github.event.workflow_run.id || inputs.run_id }}
+
+# After a CI run ends not green, classify every red test job of the window by the throughput
+# report's rules and open or bump one public issue per non-PR red signature
+# (`tools/ci/src/sentry.mjs`; rules: docs/process/rules/flake-incidents.md). Records only: it never
+# reruns, skips or quarantines, and it is no check of any PR (workflow_run runs on main's tree).
+# Every run re-files the whole 7-day window, so a run that failed, raced or was replaced in the
+# queue is healed by the next one.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: CI run id to file (its window = the 7 days before now)
+        required: true
+      dry_run:
+        description: print the issues it would write, write none
+        type: boolean
+        default: true
+
+permissions:
+  actions: read # runs, jobs, logs
+  contents: read # main's history, tree, commits' PRs
+  issues: write
+  pull-requests: read
+
+jobs:
+  sentry:
+    # A green attempt has no red of its own (an earlier attempt's red was filed when it ended).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion != 'success' &&
+       (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push'))
+    # One at a time (issue writes never race); a newer queued run replaces an older one, which
+    # loses nothing: each run re-files the window. On the job, not the workflow: a green
+    # completion (job skipped) must never replace a queued red one.
+    # A dry dispatch writes nothing: its own group, never replacing a queued real run.
+    concurrency:
+      group: flake-sentry${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '-dry' || '' }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # main's code only: never the PR's (workflow_run holds a write token)
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+      # The API snapshot (finished jobs, logs, commits are read once ever); pruned past the window.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .sentry-cache
+          key: flake-sentry-${{ github.run_id }}
+          restore-keys: flake-sentry-
+      - run: mkdir -p .sentry-cache && find .sentry-cache -type f -mtime +8 -delete
+      - name: File non-PR reds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+        # GITHUB_TOKEN: 1000 requests/h per repo; the floor leaves the rest to other workflows
+        run: node tools/ci/src/sentry-cli.mjs --run "$RUN_ID" --all $DRY --cache .sentry-cache --quota-floor 100
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .sentry-cache
+          key: flake-sentry-${{ github.run_id }}
+
+  # The cache key is new per run (a key is immutable): drop the older snapshots, or ~20 MB per
+  # red CI run crowds CI's own caches out of the repo's 10 GB. Its own job: only it holds
+  # actions: write, and it runs no repo code. Only once this run's snapshot exists.
+  prune-cache:
+    needs: sentry
+    if: always() && needs.sentry.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # this ref only: another ref's snapshots are not this run's to replace
+          caches=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=flake-sentry-&ref=$GITHUB_REF&per_page=100" \
+            --jq '.actions_caches[] | "\(.id) \(.key)"')
+          if ! grep -qx "[0-9]* flake-sentry-$RUN_ID" <<<"$caches"; then
+            echo "no snapshot saved by run $RUN_ID: nothing pruned"
+            exit 0
+          fi
+          while read -r id key; do
+            n=${key#flake-sentry-}
+            if [[ "$n" =~ ^[0-9]+$ ]] && (( n < RUN_ID )); then
+              # 404: a racing prune deleted it already; anything else fails the job
+              if ! out=$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" 2>&1); then
+                grep -q 'HTTP 404' <<<"$out" || { echo "$out"; exit 1; }
+                echo "cache $id already gone"
+              fi
+            fi
+          done <<<"$caches"
