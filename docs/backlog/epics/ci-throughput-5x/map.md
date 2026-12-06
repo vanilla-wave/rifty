@@ -105,6 +105,12 @@ Product bugs load reveals (R5), owned in their areas → I2:
 - next-tick exit-listener races: `runtime-js/next-tick-order-as-node`,
   `distribution/no-coi-exit-listener-tick-crash`; with 14
 
+Clocks in guest programs (3 does not see code in strings) → I2:
+
+- a fixed timer (≥ 10 ms) as «after the operation» in parity case programs, not triaged
+  (grep 2026-12-06): fs `callback-phase-order`, `dir-read-turns`, `cp-replaced-fd-program`;
+  14 `stream/*` cases; `child_process/public-ipc-advanced`. Fixed: `fs-signal-too-late-*` callback row.
+
 Related, not this goal's: `toolchain-build/playwright-ubuntu-26-runner-image` (runner
 image is a lane input; drift = a non-PR class).
 
