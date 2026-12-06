@@ -995,6 +995,19 @@ describe('the pin list cannot be laundered', () => {
     );
   });
 
+  it('literals by their own tokens: spacing in nested templates and after a regex counts, CRLF does not', () => {
+    const race = (list: string) =>
+      withBody(`  const got = await run();\n  expect([${list}]).toContain(got);`);
+    const differ = (a: string, b: string) =>
+      expect(compare(scan(race(b)), pinsOf(scan(race(a)))).join()).toMatch(/new race/);
+    differ("`x ${`a b`}`, 'y'", "`x ${`a  b`}`, 'y'");
+    differ("/'/.source, 'p cut off'", "/'/.source, 'p  cut off'");
+    differ("String.raw`a\nb`, 'y'", "String.raw`a\u2424b`, 'y'");
+    const lf = race("`a\nb`, 'y'");
+    const crlf = { 'pkg/a.test.ts': lf['pkg/a.test.ts'].replace(/\n/g, '\r\n') };
+    expect(scan(crlf).map(keyOf)).toEqual(scan(lf).map(keyOf));
+  });
+
   it("a sampler's window enters a shared helper with its own call's arguments", () => {
     const helper = {
       'pkg/helpers/settle.ts': 'export async function settle(x: number) {\n  return x * 2;\n}\n',

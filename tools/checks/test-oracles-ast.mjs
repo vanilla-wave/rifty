@@ -168,24 +168,44 @@ function chainRootNode(e) {
 }
 
 const printer = ts.createPrinter({ removeComments: true });
-const LITERAL = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
 const squash = (t) =>
   t
     .replace(/\s+/g, ' ')
     .replace(/,\s*(?=[)\]}])/g, '')
     .replace(/([([]) /g, '$1')
     .replace(/ (?=[)\]])/g, '');
+const LITERALS = new Set([
+  ts.SyntaxKind.StringLiteral,
+  ts.SyntaxKind.NoSubstitutionTemplateLiteral,
+  ts.SyntaxKind.TemplateHead,
+  ts.SyntaxKind.TemplateMiddle,
+  ts.SyntaxKind.TemplateTail,
+  ts.SyntaxKind.RegularExpressionLiteral,
+]);
+/** A literal as written, one line: CRLF is LF (as a template reads it), `%` and LF escaped. */
+const literal = (t) => t.replace(/\r\n?/g, '\n').replace(/%/g, '%25').replace(/\n/g, '%0A');
 /**
  * Canonical one-line text of a node: formatting, comments and trailing commas do not count; a
- * string or template literal's contents do (`'p  cut off'` is another outcome), a newline in one as ␤.
+ * literal's contents do (`'p  cut off'` is another outcome). Literals are found in the node's own
+ * tree, in order, and kept verbatim in the printed text.
  */
 export const norm = (node) => {
   const text = printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile());
+  const lits = [];
+  const sf = node.getSourceFile();
+  const walk = (n) => {
+    if (LITERALS.has(n.kind)) lits.push(n.getText(sf));
+    else ts.forEachChild(n, walk);
+  };
+  if (LITERALS.has(node.kind)) lits.push(node.getText(sf));
+  else ts.forEachChild(node, walk);
   let out = '';
   let at = 0;
-  for (const m of text.matchAll(LITERAL)) {
-    out += squash(text.slice(at, m.index)) + m[0].replace(/\n/g, '\u2424');
-    at = m.index + m[0].length;
+  for (const lit of lits) {
+    const k = text.indexOf(lit, at);
+    if (k < 0) continue;
+    out += squash(text.slice(at, k)) + literal(lit);
+    at = k + lit.length;
   }
   return (out + squash(text.slice(at))).replace(/;$/, '').trim();
 };
