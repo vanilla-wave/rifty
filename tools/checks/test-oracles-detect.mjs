@@ -409,8 +409,9 @@ export function createAnalyzer(opts) {
     if (scopeMemo.has(scope)) return scopeMemo.get(scope);
     const hooks = [];
     const calls = [];
-    const go = (n, inHook) => {
+    const go = (n, outerHook) => {
       if (isTestCallback(n)) return;
+      let inHook = outerHook;
       if (ts.isCallExpression(n)) {
         const name = calleeOf(n);
         if (/^(afterEach|afterAll)$/.test(name)) return;
