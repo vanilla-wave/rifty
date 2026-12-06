@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Phase 2 of docs/public/publishing.md: attach the GitHub Actions trusted
-# publisher (owner=vanilla-wave, repo=rifty, workflow=release.yml, no
+# publisher (owner=rifty-labs, repo=rifty, workflow=release.yml, no
 # environment) to EVERY published @riftydev/* name, so `v*` tags publish
 # tokenlessly via OIDC.
 #
@@ -28,7 +28,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-REPO="vanilla-wave/rifty"
+REPO="rifty-labs/rifty"
 WORKFLOW="release.yml"
 REGISTRY="https://registry.npmjs.org"
 

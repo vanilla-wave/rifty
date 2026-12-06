@@ -169,13 +169,15 @@ On npmjs.com, for **each** published package → **Settings → Trusted Publishe
 
 | Field | Value |
 |---|---|
-| Organization or user | `vanilla-wave` |
-| Repository | `rifty` (name only, **not** `vanilla-wave/rifty`) |
+| Organization or user | `rifty-labs` |
+| Repository | `rifty` (name only, **not** `rifty-labs/rifty`) |
 | Workflow filename | `release.yml` (filename only, with extension) |
 | Environment | *(leave empty)* |
 | Allowed actions | tick **npm publish** |
 
 To skip the per-package toil: `bash tools/publishing/setup-trusted-publishers.sh` — idempotent, covers the tag's 17 names (the `release.yml` filter) via `npm trust github` (npm ≥ 11.15.0); `--only <name>` scopes a rerun. **Tokens don't work for trust ops** (granular + Bypass 2FA → 403, per npm docs) — the script needs an interactive `npm login` session; on the first browser 2FA prompt tick **"skip 2FA for 5 minutes"** and the rest of the loop passes silently. The package must already exist either way (Phase 1).
+
+**Repository transfer** (as `vanilla-wave/rifty` → `rifty-labs/rifty`, 2026-12-06): OIDC signs for the new owner, so no tag publishes until each package trusts it. Re-run the script; it adds the new entry beside the old one (npm allows several configs per package since 2026-09). The old entry no longer matches any token — remove it: `npm trust list <pkg>`, then `npm trust revoke <pkg> --id <id>`. `tools/checks/release-set.test.ts` pins manifests to the script's `REPO` and, in CI, `REPO` to `GITHUB_REPOSITORY`.
 
 ### After that
 

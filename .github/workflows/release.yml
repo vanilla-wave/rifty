@@ -13,7 +13,7 @@ name: Release
 #      names ONCE with a token (OIDC can't create a brand-new name — npm/cli
 #      #8544). After that, every release is tokenless.
 #   2. Add a GitHub Actions trusted publisher to EACH published package on
-#      npmjs.com: owner = vanilla-wave, repository = rifty, workflow = release.yml
+#      npmjs.com: owner = rifty-labs, repository = rifty, workflow = release.yml
 #      (case-sensitive; no environment).
 #   3. The repo must be PUBLIC for npm provenance to be emitted.
 on:

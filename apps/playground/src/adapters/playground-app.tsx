@@ -1490,7 +1490,7 @@ export function App(props: AppProps) {
         <span class="rf-spacer" />
         <a
           class="rf-iconbtn"
-          href="https://github.com/vanilla-wave/rifty"
+          href="https://github.com/rifty-labs/rifty"
           target="_blank"
           rel="noopener noreferrer"
           title="rifty on GitHub"

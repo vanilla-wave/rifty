@@ -1,0 +1,1 @@
+- The GitHub link in the header points at `github.com/rifty-labs/rifty`.
