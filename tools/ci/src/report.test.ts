@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
+import { quantile } from './invariants.mjs';
+// @ts-expect-error plain .mjs module without type declarations
 import { buildReport, exitCode, render } from './report.mjs';
 
 // An in-memory GitHub: the API boundary, not the report. Times are minutes after 2026-12-01T00:00Z.
@@ -347,6 +349,15 @@ describe('non-PR reds (I2)', () => {
       'CI gate': 'cancelled',
     });
     w.add({ head_sha: 'p2', conclusion: 'cancelled' }, superseded);
+    // superseded before any test job concluded: not in the denominator
+    w.add(
+      { head_sha: 'p3', conclusion: 'cancelled' },
+      ciJobs(30, {
+        'unit-and-conformance (run)': 'cancelled',
+        'browser-unit-chromium (suite)': 'cancelled',
+        'CI gate': 'cancelled',
+      }),
+    );
     const r = await report(w);
     // only the timed-out run concluded a test job red (fail-closed: no log); the superseded run
     // still concluded its node job, so it is a heavy run in the denominator
@@ -360,6 +371,13 @@ describe('non-PR reds (I2)', () => {
     const r = await report(w);
     expect(inv(r, 'I2').value).toMatch(/^100\.0% \(1 \/ 1/);
     expect(inv(r, 'I5').details.join('\n')).toMatch(/re-roll: run \d+ attempt 2/);
+  });
+});
+
+describe('quantile', () => {
+  it('nearest rank: an even count takes the lower middle', () => {
+    expect(quantile([30, 20], 0.5)).toBe(20);
+    expect(quantile([20, 30], 0.9)).toBe(30);
   });
 });
 
@@ -434,6 +452,8 @@ describe('gate wall (I3) and main (I4)', () => {
       ...ciJobs(40),
       job('browser-unit-chromium (suite)', 120, 5, 'cancelled', 2),
     ]);
+    // a main push run measures no candidate: out of I3
+    w.add({ head_sha: 'm9', event: 'push', head_branch: 'main' }, ciJobs(10));
     const r = await report(w);
     expect(inv(r, 'I3').value).toBe('p50 42 min, p90 42 min (n = 2)');
     expect(inv(r, 'I3').verdict).toBe('red');

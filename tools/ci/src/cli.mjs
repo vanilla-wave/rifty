@@ -17,6 +17,8 @@ import { githubSource } from './source.mjs';
 export function instant(s) {
   const t = /^\d{4}-\d\d-\d\d$/.test(s) ? `${s}T00:00:00Z` : s;
   if (Number.isNaN(Date.parse(t))) throw new Error(`not a date: ${s}`);
+  // a time without a zone parses in the machine's local zone: not reproducible
+  if (!/(?:Z|[+-]\d\d:?\d\d)$/i.test(t)) throw new Error(`no time zone: ${s}`);
   return new Date(t).toISOString().replace(/\.000Z$/, 'Z');
 }
 

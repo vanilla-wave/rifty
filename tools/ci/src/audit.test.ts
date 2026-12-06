@@ -855,6 +855,8 @@ describe('merged-diff audit', () => {
           '+  setTimeout(done, 300);',
           '-  const items = 3;',
           '+  const items = 5;',
+          '-  expect(heldMs).toBeLessThanOrEqual(64);',
+          '+  expect(heldMs).toBeLessThanOrEqual(96);',
         ),
       },
       {
@@ -875,6 +877,7 @@ describe('merged-diff audit', () => {
       'const RUN_CAP_MS = 200_000;',
       '{ harnessMs: 400_000 },',
       'expect(performance.now() - t0).toBeLessThan(3000);',
+      'expect(heldMs).toBeLessThanOrEqual(96);',
     ]);
     expect(r.unreadable).toEqual([
       '#34 tests/b.spec.ts: bound value on the line after its name (-): 60_000,',
@@ -910,6 +913,22 @@ describe('merged-diff audit', () => {
       '#35 tests/browser-unit/workbench-playground-companion.spec.ts: number whose call or name is above the hunk (-): 120_000,',
       '#35 tests/browser-unit/workbench-playground-companion.spec.ts: number whose call or name is above the hunk (+): 240_000,',
     ]);
+  });
+
+  it('a raise on the last line of a file without a newline is a raise, not a move', () => {
+    const r = auditDiff(36, [
+      {
+        filename: 'tests/a.spec.ts',
+        patch: patch(
+          '-}, { timeout: 5_000 });',
+          '\\ No newline at end of file',
+          '+}, { timeout: 9_000 });',
+          '\\ No newline at end of file',
+        ),
+      },
+    ]);
+    expect(kinds(r)).toEqual(['raised bound']);
+    expect(r.unreadable).toEqual([]);
   });
 
   it('a test file whose patch GitHub did not serve is listed unreadable', () => {

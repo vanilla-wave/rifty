@@ -26,6 +26,24 @@ describe('ci:report exit codes', () => {
     expect(r.status).toBe(3);
   });
 
+  it('a time without a zone is refused (it would parse in the local zone): exit 3', () => {
+    const r = spawnSync(
+      process.execPath,
+      [cli, '--from', '2026-12-01T10:00', '--cache', mkdtempSync(join(tmpdir(), 'ci-cli-'))],
+      {
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_API_URL: 'http://127.0.0.1:9',
+          GITHUB_REPOSITORY: 'o/r',
+          GH_TOKEN: 't',
+        },
+        encoding: 'utf8',
+      },
+    );
+    expect(r.stderr).toMatch(/no time zone: 2026-12-01T10:00/);
+    expect(r.status).toBe(3);
+  });
+
   it('missing GitHub env is a tool failure: exit 3, not 2 (= incomplete data)', () => {
     const r = spawnSync(process.execPath, [cli], {
       env: { PATH: process.env.PATH },

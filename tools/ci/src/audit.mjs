@@ -409,6 +409,7 @@ function side(lines, mine) {
   const gap = [];
   let pending = false;
   for (const raw of lines) {
+    if (raw.startsWith('\\')) continue;
     if (raw.startsWith(mine === '+' ? '-' : '+')) {
       pending = true;
       continue;
@@ -535,6 +536,7 @@ function changeBlocks(lines) {
   const out = [];
   let open = false;
   for (const l of lines) {
+    if (l.startsWith('\\')) continue; // `\ No newline at end of file` is no context
     if (!l.startsWith('-') && !l.startsWith('+')) {
       open = false;
       continue;
@@ -657,7 +659,7 @@ export function auditDiff(pr, files) {
           unreadable.push(
             `${where}: number whose call or name is above the hunk (${mine}): ${l.trim()}`,
           );
-        const bound = (/** @type {string} */ l) => hinted(l) && boundVals(l).length > 0;
+        const bound = (/** @type {string} */ l) => boundVals(l).length > 0;
         const blocks = changeBlocks(lines);
         for (const sh of new Set(now.filter(bound).map(shape))) {
           const of = (/** @type {string[]} */ ls) => ls.filter((l) => bound(l) && shape(l) === sh);
