@@ -170,4 +170,19 @@ const wrote = (ws, f) => {
     'FileHandle',
     attempt(() => typeof fs.promises.open),
   );
-})();
+})().then(() => {
+  // Last: a program that froze `fs` (PR #516 review). The streams read its members as they are.
+  Object.freeze(fs);
+  let read = '';
+  fs.createReadStream('in.txt')
+    .on('error', (e) => say('frozen fs: createReadStream', `error ${e.code ?? e.name}`))
+    .on('data', (c) => {
+      read += c;
+    })
+    .on('close', () => {
+      say('frozen fs: createReadStream', read);
+      fs.createWriteStream('frozen.txt')
+        .on('error', (e) => say('frozen fs: createWriteStream', `error ${e.code ?? e.name}`))
+        .end('w', () => say('frozen fs: createWriteStream', fs.readFileSync('frozen.txt', 'utf8')));
+    });
+});

@@ -9,7 +9,14 @@ function drain() {
     try {
       Reflect.apply(tick.fn, undefined, tick.args);
     } catch (error) {
-      process.emit('uncaughtException', error, 'uncaughtException');
+      // Heard: the queue goes on. Not: the process ends here, no later tick runs.
+      if (process.listenerCount('uncaughtException') > 0)
+        process.emit('uncaughtException', error, 'uncaughtException');
+      else {
+        queue.length = 0;
+        head = 0;
+        throw error;
+      }
     }
   }
   queue.length = 0;

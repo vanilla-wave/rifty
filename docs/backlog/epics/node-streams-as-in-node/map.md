@@ -532,6 +532,10 @@ Each outcome must still be honest, never a silent truncation. Durability after `
     `net.Socket`;
   - `process.stdin` (`runtime-js/src/builtins/process-stdin-reader.ts:28`).
 
+  - `process.stdout`/`stderr` in the isolate guest as the core's own stream:
+    `runtime-js/process-stdio-core-stream-isolate` (the manager, 2026-12-06: the unit after 8c-i; it owns the
+    members exception and the ten stdio hang pins; its order against the tick-order unit is the manager's).
+
   Related drafts: `process-stdio-writable-end-surface`, `child-process-stdio-stream-slot`. Outside
   the goal by the user's «ок» 2026-11-25 (goal.md Decisions); `ClientRequest` is the manager's
   addition to that list.

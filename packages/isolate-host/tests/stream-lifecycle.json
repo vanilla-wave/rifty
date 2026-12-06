@@ -793,7 +793,8 @@
     "node": "cb undefined",
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "does not settle",
-    "forbidden": "hang"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "composeFinished process.stdout ended": {
     "node": "cb undefined",
@@ -814,7 +815,8 @@
     "node": "ended \"\"",
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "does not settle",
-    "forbidden": "hang"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "composeRead process.stdout ended": {
     "node": "ended \"\"",
@@ -1040,7 +1042,8 @@
     "node": "cb undefined",
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "does not settle",
-    "forbidden": "hang"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "fromFinished process.stdout ended": {
     "node": "cb undefined",
@@ -2066,7 +2069,8 @@
     "node": "cb undefined",
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "does not settle",
-    "forbidden": "hang"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "composeFinished process.stderr destroyed": {
     "node": "does not settle",
@@ -2087,7 +2091,8 @@
     "node": "ended \"\"",
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "does not settle",
-    "forbidden": "hang"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "composeRead process.stderr ended": {
     "node": "ended \"\"",
@@ -2313,7 +2318,8 @@
     "node": "cb undefined",
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "does not settle",
-    "forbidden": "hang"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "fromFinished process.stderr ended": {
     "node": "cb undefined",
@@ -2555,11 +2561,6 @@
     "main": ",,,false",
     "here": "true,true,,false"
   },
-  "predicates process.stdin ended": {
-    "node": "false,false,false,false",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "predicates process.stdin paused": {
     "node": "true,true,false,false",
     "main": ",,,false",
@@ -2591,11 +2592,6 @@
     "here": "does not settle",
     "forbidden": "hang"
   },
-  "finished process.stdin ended": {
-    "node": "cb undefined",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "finished process.stdin destroyed": {
     "node": "cb ERR_STREAM_PREMATURE_CLOSE",
     "main": "threw TypeError",
@@ -2606,11 +2602,6 @@
     "main": "does not settle",
     "here": "does not settle",
     "forbidden": "hang"
-  },
-  "finishedPromise process.stdin ended": {
-    "node": "ok",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "finishedPromise process.stdin destroyed": {
     "node": "rejects ERR_STREAM_PREMATURE_CLOSE",
@@ -2623,20 +2614,10 @@
     "here": "does not settle",
     "forbidden": "hang"
   },
-  "finishedReadable process.stdin ended": {
-    "node": "cb undefined",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "finishedReadable process.stdin destroyed": {
     "node": "cb ERR_STREAM_PREMATURE_CLOSE",
     "main": "threw TypeError",
     "here": "threw TypeError"
-  },
-  "pipelineFrom process.stdin ended": {
-    "node": "cb undefined",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "pipelineFrom process.stdin paused": {
     "node": "cb undefined",
@@ -2678,11 +2659,6 @@
     "main": "rejects NotImplementedError process.stdin.pipe",
     "here": "rejects NotImplementedError process.stdin.pipe"
   },
-  "pipelineFromPromise process.stdin ended": {
-    "node": "ok",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "pipelineFromPromise process.stdin fresh": {
     "node": "ok",
     "main": "rejects NotImplementedError process.stdin.pipe",
@@ -2718,11 +2694,6 @@
     "main": "throws uncaught, unsettled [uncaught TypeError]",
     "here": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]"
   },
-  "pipelineInto process.stdin ended": {
-    "node": "threw ERR_STREAM_UNABLE_TO_PIPE",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "pipelineInto process.stdin paused": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END",
     "main": "throws uncaught, unsettled [uncaught TypeError]",
@@ -2757,11 +2728,6 @@
     "node": "same=true [error ABORT_ERR]",
     "main": "same=true [uncaught TypeError]",
     "here": "same=true [uncaught TypeError]"
-  },
-  "addAbortSignal process.stdin ended": {
-    "node": "same=true",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "addAbortSignal process.stdin reading": {
     "node": "same=true [error ABORT_ERR]",
@@ -2803,11 +2769,6 @@
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "threw NotImplementedError process.stdin.readable"
   },
-  "compose process.stdin ended": {
-    "node": "same=true readable=false writable=false",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "compose process.stdin paused": {
     "node": "same=true readable=true writable=false",
     "main": "threw ERR_INVALID_ARG_TYPE",
@@ -2843,11 +2804,6 @@
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "threw NotImplementedError process.stdin.readable"
   },
-  "composeRead process.stdin ended": {
-    "node": "ended \"\"",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "composeRead process.stdin paused": {
     "node": "ended \"\"",
     "main": "threw ERR_INVALID_ARG_TYPE",
@@ -2872,12 +2828,8 @@
     "node": "ended \"\"",
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "does not settle",
-    "forbidden": "hang"
-  },
-  "composeOutOf process.stdin ended": {
-    "node": "threw ERR_INVALID_ARG_VALUE",
-    "main": "state not reached",
-    "here": "state not reached"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "composeOutOf process.stdin fresh": {
     "node": "ended \"\"",
@@ -2919,11 +2871,6 @@
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "threw NotImplementedError process.stdin.readable"
   },
-  "composeFinished process.stdin ended": {
-    "node": "cb undefined",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "composeFinished process.stdin reading": {
     "node": "cb undefined",
     "main": "threw ERR_INVALID_ARG_TYPE",
@@ -2943,7 +2890,8 @@
     "node": "cb undefined",
     "main": "threw ERR_INVALID_ARG_TYPE",
     "here": "does not settle",
-    "forbidden": "hang"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "composeFinished process.stdin destroyed": {
     "node": "cb ERR_STREAM_PREMATURE_CLOSE",
@@ -2954,11 +2902,6 @@
     "node": "same=true readable=true writable=false",
     "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
     "here": "threw NotImplementedError process.stdin.readable"
-  },
-  "from process.stdin ended": {
-    "node": "same=true readable=false writable=false",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "from process.stdin reading": {
     "node": "same=true readable=true writable=false",
@@ -2990,11 +2933,6 @@
     "main": "threw TypeError",
     "here": "threw TypeError"
   },
-  "fromRead process.stdin ended": {
-    "node": "ended \"\"",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "fromRead process.stdin fresh": {
     "node": "ended \"\"",
     "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
@@ -3024,7 +2962,8 @@
     "node": "ended \"\"",
     "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
     "here": "does not settle",
-    "forbidden": "hang"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "fromRead process.stdin destroyed": {
     "node": "threw ERR_STREAM_PREMATURE_CLOSE",
@@ -3040,11 +2979,6 @@
     "node": "does not settle",
     "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
     "here": "threw NotImplementedError process.stdin.readable"
-  },
-  "fromFinished process.stdin ended": {
-    "node": "cb undefined",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "fromFinished process.stdin paused": {
     "node": "does not settle",
@@ -3065,7 +2999,8 @@
     "node": "cb undefined",
     "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
     "here": "does not settle",
-    "forbidden": "hang"
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
   },
   "fromFinished process.stdin destroyed": {
     "node": "cb ERR_STREAM_PREMATURE_CLOSE",
@@ -3083,11 +3018,6 @@
     "main": "same=false readable=true writable=true",
     "here": "threw NotImplementedError process.stdin.readable",
     "lost": true
-  },
-  "pairReadable process.stdin ended": {
-    "node": "same=false readable=false writable=true",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "pairReadable process.stdin paused": {
     "node": "same=false readable=true writable=true",
@@ -3122,11 +3052,6 @@
     "main": "does not settle",
     "here": "threw NotImplementedError process.stdin.readable"
   },
-  "pairRead process.stdin ended": {
-    "node": "ended \"\" [error ABORT_ERR]",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "pairRead process.stdin paused": {
     "node": "ended \"\" [error ABORT_ERR]",
     "main": "does not settle",
@@ -3150,32 +3075,32 @@
   "pairReadFinished process.stdin fresh": {
     "node": "cb undefined",
     "main": "cb null",
-    "here": "threw NotImplementedError process.stdin.readable"
-  },
-  "pairReadFinished process.stdin ended": {
-    "node": "cb ABORT_ERR [error ABORT_ERR]",
-    "main": "state not reached",
-    "here": "state not reached"
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
   },
   "pairReadFinished process.stdin reading": {
     "node": "cb undefined",
     "main": "cb null",
-    "here": "threw NotImplementedError process.stdin.readable"
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
   },
   "pairReadFinished process.stdin paused": {
     "node": "cb undefined",
     "main": "cb null",
-    "here": "threw NotImplementedError process.stdin.readable"
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
   },
   "pairReadFinished process.stdin closeEmitted": {
     "node": "cb undefined",
     "main": "cb null",
-    "here": "threw NotImplementedError process.stdin.readable"
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
   },
   "pairReadFinished process.stdin endEmitted": {
     "node": "cb undefined",
     "main": "cb null",
-    "here": "threw NotImplementedError process.stdin.readable"
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
   },
   "pairReadFinished process.stdin destroyed": {
     "node": "cb ABORT_ERR [error ABORT_ERR]",
@@ -3193,11 +3118,6 @@
     "main": "cb null",
     "here": "threw NotImplementedError process.stdin.readable",
     "lost": true
-  },
-  "pairTransportWrite process.stdin ended": {
-    "node": "cb null",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "pairTransportWrite process.stdin paused": {
     "node": "cb null",
@@ -3227,11 +3147,6 @@
     "main": "sink k",
     "here": "threw NotImplementedError process.stdin.readable",
     "lost": true
-  },
-  "pairSinkWrite process.stdin ended": {
-    "node": "sink k",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "pairSinkWrite process.stdin reading": {
     "node": "sink k",
@@ -3274,11 +3189,6 @@
     "here": "threw NotImplementedError process.stdin.readable",
     "lost": true
   },
-  "pairSinkEnd process.stdin ended": {
-    "node": "cb null",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "pairSinkEnd process.stdin paused": {
     "node": "cb null",
     "main": "cb null",
@@ -3311,11 +3221,6 @@
     "node": "ended \"\"",
     "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
     "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
-  },
-  "forAwait process.stdin ended": {
-    "node": "ended \"\"",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "forAwait process.stdin paused": {
     "node": "ended \"\"",
@@ -3357,11 +3262,6 @@
     "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
     "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
   },
-  "readableFrom process.stdin ended": {
-    "node": "ended \"\"",
-    "main": "state not reached",
-    "here": "state not reached"
-  },
   "readableFrom process.stdin closeEmitted": {
     "node": "ended \"\"",
     "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
@@ -3391,11 +3291,6 @@
     "node": "sink finished",
     "main": "threw NotImplementedError process.stdin.pipe",
     "here": "threw NotImplementedError process.stdin.pipe"
-  },
-  "pipeFrom process.stdin ended": {
-    "node": "sink finished",
-    "main": "state not reached",
-    "here": "state not reached"
   },
   "pipeFrom process.stdin paused": {
     "node": "sink finished",

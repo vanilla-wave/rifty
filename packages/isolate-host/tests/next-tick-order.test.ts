@@ -154,3 +154,40 @@ describe('process.nextTick order vs promise jobs, isolate guest (owner runtime-j
     expect(rows).toEqual(pinned(EXEC, true));
   }, 120_000);
 });
+
+/**
+ * The oracle other tables take a tick-order difference from (`fixtures/rifty-ticks.cjs`, live Node with
+ * rifty's ticks): a tick that throws is what the guest does with it. No listener: the process ends there,
+ * no later tick runs; a listener: it hears the error and the queue goes on (`process.ts` `drainNextTicks`).
+ */
+describe("rifty's ticks in live Node: a tick that throws (PR #516 review)", () => {
+  const programs = {
+    unheard:
+      "process.nextTick(() => { console.log('throw'); throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    heard:
+      "process.on('uncaughtException', (e) => console.log('caught', e.message));\nprocess.nextTick(() => { console.log('throw'); throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+  };
+  for (const [name, text] of Object.entries(programs))
+    it(name, async () => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rifty-ticks-')));
+      const sandbox = await createSandbox();
+      try {
+        writeFileSync(join(dir, 'main.js'), text);
+        const shim = join(import.meta.dirname, 'fixtures/rifty-ticks.cjs');
+        const node = spawnSync(process.execPath, ['-r', shim, 'main.js'], {
+          cwd: dir,
+          env: {},
+          encoding: 'utf8',
+        });
+        await sandbox.writeFile('/workspace/main.js', text);
+        const guest = await sandbox.exec('main.js');
+        expect({ exit: node.status, stdout: node.stdout }).toEqual({
+          exit: guest.exitCode,
+          stdout: guest.stdout,
+        });
+      } finally {
+        await sandbox.destroy();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+});

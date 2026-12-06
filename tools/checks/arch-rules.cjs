@@ -68,6 +68,12 @@ const NODE_STREAM_CORE = '(?:^|/)io/src/streams/node/';
 const NODE_STREAM_CORE_WIRING = '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$';
 const NODE_STREAM_CORE_WIRING_IMPORTER = '(?:^|/)isolate-guest/src/guest/entry\\.ts$';
 const NODE_STREAM_CORE_WIRING_RULE = 'node-stream-core-selection-has-one-importer';
+const NODE_STREAM_CORE_ENTRY_RULE = 'node-stream-core-selection-entry-has-no-importer';
+/** A product module: one of a tier's or a service's `src/` (`tools/shadow-registry/src` too). */
+const PRODUCTION = `(?:^|/)(?:${[...ALL, ...SERVICES].join('|')})/src/`;
+/** A build or check tool: under `tools/` but no product package there (the shadow registry), or a `scripts/` dir. */
+const TOOL = `(?:^|/)tools/(?!(?:${ALL.join('|')})/)|(?:^|/)scripts/`;
+const TOOL_RULE = 'product-imports-no-tool';
 const NODE_STREAM_CORE_SUBPATH = '@riftydev/io/streams/node';
 const NODE_STREAM_CORE_RULE = 'node-stream-core-has-no-production-importer';
 
@@ -115,6 +121,22 @@ const dependencyPolicyRules = [
       'ADR-0575 §7 unit 8c-i: the guest’s selection module re-exports the core, so its one importer is the guest entry; goes with the rule above',
     from: { pathNot: NODE_STREAM_CORE_WIRING_IMPORTER },
     to: { path: NODE_STREAM_CORE_WIRING },
+  },
+  {
+    name: NODE_STREAM_CORE_ENTRY_RULE,
+    severity: 'error',
+    comment:
+      'ADR-0575 §7 unit 8c-i: the guest entry re-exports nothing to another bundle — a bundle’s entry, it has no importer; goes with the rule above',
+    from: {},
+    to: { path: NODE_STREAM_CORE_WIRING_IMPORTER },
+  },
+  {
+    name: TOOL_RULE,
+    severity: 'error',
+    comment:
+      'a product module imports no build or check tool: a tool names product files as data, so no import rule reads it (the core’s generator, check:arch), and it reaches a bundle only through a product module',
+    from: { path: PRODUCTION },
+    to: { path: TOOL },
   },
   {
     name: 'no-browser-imports-agent-bench',
@@ -201,7 +223,7 @@ const dependencyPolicyRules = [
 ];
 
 /**
- * NODE_STREAM_CORE_RULE's and NODE_STREAM_CORE_WIRING_RULE's edges depcruise does not extract (it reads literal specifiers only):
+ * The core's rules' and TOOL_RULE's edges depcruise does not extract (it reads literal specifiers only):
  * a computed `import(x)`, `new URL(x, import.meta.url)`. Under `paths`, a production module whose
  * string literal (or template head) resolves from its directory into the core (the selection module) is an importer.
  * Not seen: a path built at runtime (`'./streams/' + x`, `` `./streams/${x}` ``, `join(…)`): no
@@ -215,7 +237,8 @@ function nodeStreamCoreLiteralImporters(paths) {
   const core = new RegExp(NODE_STREAM_CORE);
   const wiring = new RegExp(NODE_STREAM_CORE_WIRING);
   const wiringImporter = new RegExp(NODE_STREAM_CORE_WIRING_IMPORTER);
-  const production = new RegExp(`(?:^|/)(?:${[...ALL, ...SERVICES].join('|')})/src/`);
+  const production = new RegExp(PRODUCTION);
+  const tool = new RegExp(TOOL);
   const exclude = new RegExp(runtimeOptions.exclude.path);
   const violations = [];
   const visit = (abs) => {
@@ -237,6 +260,9 @@ function nodeStreamCoreLiteralImporters(paths) {
         if (n.text === NODE_STREAM_CORE_SUBPATH || core.test(`${target}/`))
           red(NODE_STREAM_CORE_RULE);
         if (wiring.test(target) && !wiringImporter.test(rel)) red(NODE_STREAM_CORE_WIRING_RULE);
+        if (wiringImporter.test(target)) red(NODE_STREAM_CORE_ENTRY_RULE);
+        // A relative specifier: a product module's other strings name its own runtime's paths.
+        if (/^\.\.?\//.test(n.text) && tool.test(`${target}/`)) red(TOOL_RULE);
       }
       ts.forEachChild(n, scan);
     };

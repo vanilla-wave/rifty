@@ -84,14 +84,18 @@ export function fsForStreams(fs: Fs, codes: () => Codes): object {
       notImplemented('isolate-host.fs.stream-over-stdin', 'stdin has no input here and never ends'),
     );
   };
-  return new Proxy(fs, {
-    __proto__: null as never,
-    get(target: object, key: string) {
-      const member = (target as Record<string, unknown>)[key];
-      if (member === read) return readHere;
-      return key in own && !(key in target) ? own[key] : member;
-    },
-  } as ProxyHandler<Fs>);
+  // Over an object of its own: a target's frozen `read` binds what a get of it may answer.
+  return new Proxy(
+    {} as Fs,
+    {
+      __proto__: null as never,
+      get(_: object, key: string) {
+        const member = (fs as unknown as Record<string, unknown>)[key];
+        if (member === read) return readHere;
+        return key in own && !(key in fs) ? own[key] : member;
+      },
+    } as ProxyHandler<Fs>,
+  );
 }
 
 /** Once, before guest code: `classes` is the core's `internal/fs/streams`, `fs` is `require('fs')`. */

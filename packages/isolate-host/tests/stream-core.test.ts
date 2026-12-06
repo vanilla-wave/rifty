@@ -420,6 +420,7 @@ const WRITE_AFTER_END = (head: string, at: string): string =>
   `${head}: write after end\nEmitted 'error' event${at}\n  code: 'ERR_STREAM_WRITE_AFTER_END'\n}\n\nNode.js <version>\n`;
 
 const STDIO = readFileSync(join(here, 'fixtures/stream-core/stdio-writable.cjs'), 'utf8');
+const RECEIVERS = readFileSync(join(here, 'fixtures/stream-core/stdio-receivers.cjs'), 'utf8');
 
 describe('the core in this realm', () => {
   all([
@@ -470,7 +471,7 @@ describe('the core in this realm', () => {
       ].map((op) =>
         one(`process.${name} under the core: ${op}`, STDIO, {
           args: [op, name],
-          // Node's accessor is two classes up; here the prototype between owns it, and no `constructor`.
+          // Node's accessor is two classes up, as here; the guest's prototypes have no `constructor`.
           pins:
             op === 'prototype'
               ? [
@@ -478,13 +479,25 @@ describe('the core in this realm', () => {
                     STDIO_OWNER,
                     `${op} ${name}`,
                     'true,1,0,not own,true,false',
-                    'true,1,0,own,false,false',
+                    'true,1,0,not own,false,false',
                   ),
                 ]
               : [],
         }),
       ),
     ),
+    // Every receiver a program makes of a stdio object, and each prototype of its chain (PR #516 review).
+    ...(
+      JSON.parse(
+        spawnSync(
+          process.execPath,
+          [join(here, 'fixtures/stream-core/stdio-receivers.cjs'), 'list'],
+          {
+            encoding: 'utf8',
+          },
+        ).stdout,
+      ) as string[][]
+    ).map((args) => one(`stdio receivers: ${args.join(' ')}`, RECEIVERS, { args })),
     // Node takes no third value; live Node with rifty's ticks does (`fixtures/rifty-ticks.cjs`).
     own('absorbed-drafts', {
       pins: [

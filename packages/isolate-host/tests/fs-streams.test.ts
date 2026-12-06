@@ -207,7 +207,7 @@ const REPLACED_BATCH =
 describe('the classes', () => {
   it('names, text, descriptors, call shapes, option errors', { timeout: 120_000 }, () =>
     check(
-      { text: fixture('classes'), rows: 92 },
+      { text: fixture('classes'), rows: 94 },
       {
         'Buffer path': { owner: BUFFER_PATH, node: 'hello', here: 'undefined' },
         FileHandle: { owner: FILE_HANDLE, node: 'function', here: 'undefined' },

@@ -281,6 +281,69 @@ describe('check:arch layer boundaries', () => {
     expect(ruleNames([root])).not.toContain('node-stream-core-selection-has-one-importer');
   });
 
+  it('flags a way to the core through its one importer, or through a tool (PR #516 review)', () => {
+    const core = { 'io/src/streams/node/bindings.ts': 'export const b = 1;\n' };
+    const entry = {
+      'isolate-guest/src/guest/node-streams.ts':
+        "export * from '../../../io/src/streams/node/bindings.ts';\n",
+      'isolate-guest/src/guest/entry.ts': "export * from './node-streams.ts';\n",
+    };
+    const tool = {
+      'tools/load.mjs':
+        "const target = '../io/src/streams/node/bindings.ts';\nexport const load = () => import(target);\n",
+    };
+    for (const [files, rule] of [
+      // The entry re-exports the selection; a Workbench module takes it from there.
+      [
+        {
+          ...entry,
+          'workbench/src/a.ts': "export * from '../../isolate-guest/src/guest/entry.ts';\n",
+        },
+        'node-stream-core-selection-entry-has-no-importer',
+      ],
+      [
+        {
+          ...entry,
+          'workbench/src/a.ts':
+            "const t = '../../isolate-guest/src/guest/entry.ts';\nexport const l = () => import(t);\n",
+        },
+        'node-stream-core-selection-entry-has-no-importer',
+      ],
+      // A tool, which no rule reads for the core, reached from a product module.
+      [
+        { ...tool, 'kernel/src/a.ts': "export * from '../../tools/load.mjs';\n" },
+        'product-imports-no-tool',
+      ],
+      [
+        {
+          ...tool,
+          'kernel/src/a.ts':
+            "const t = '../../tools/load.mjs';\nexport const l = () => import(t);\n",
+        },
+        'product-imports-no-tool',
+      ],
+      [
+        {
+          ...tool,
+          'kernel/src/a.ts': "export * from '../../isolate-guest/scripts/x.mjs';\n",
+          'isolate-guest/scripts/x.mjs': 'export const x = 1;\n',
+        },
+        'product-imports-no-tool',
+      ],
+    ] as const) {
+      const root = fixture({ ...core, ...files });
+      expect(ruleNames([root]), JSON.stringify(files)).toContain(rule);
+    }
+    // A tool's own reach, and a product of `tools/` (the shadow registry), are not this rule's.
+    const root = fixture({
+      ...core,
+      ...tool,
+      'tools/shadow-registry/src/a.ts': 'export const a = 1;\n',
+      'kernel/src/a.ts': "export * from '../../tools/shadow-registry/src/a.ts';\n",
+    });
+    expect(ruleNames([root])).not.toContain('product-imports-no-tool');
+  });
+
   it('allows computed import() / new URL elsewhere, the core reaching itself, and its tests', () => {
     const root = fixture({
       'io/src/a.ts':

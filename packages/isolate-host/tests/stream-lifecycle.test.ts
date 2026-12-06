@@ -9,7 +9,8 @@
  * cell may have and `lost` a cell main had right, both computed here, so one more of either is red:
  * - `false success`: success where Node errors; `hang`: the operation is pending when the process has run
  *   out of work, where Node's settles.
- * Owner: `runtime-js/process-stdio-writable-end-surface`. `fs` streams are Node's own classes
+ * Owner: `runtime-js/process-stdio-writable-end-surface`; of the ten hangs after the guest's own clear (a pin's
+ * `owner`), `runtime-js/process-stdio-core-stream-isolate`. `fs` streams are Node's own classes
  * (`fs-streams.test.ts`).
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -27,8 +28,11 @@ interface Pin {
   readonly here: string;
   readonly forbidden?: string;
   readonly lost?: boolean;
+  /** Where it is not the file's owner's. */
+  readonly owner?: string;
 }
 const pins = recorded as Readonly<Record<string, Pin>>;
+const SELF = 'runtime-js/process-stdio-core-stream-isolate';
 const FIXTURE = fileURLToPath(
   new URL('./fixtures/stream-core/stream-lifecycle.cjs', import.meta.url),
 );
@@ -69,22 +73,35 @@ async function inIsolate(args: string[]): Promise<string> {
   }
 }
 
-const success = (line: string): boolean => /^(?:cb (?:undefined|null)|ok)(?: |$)/.test(line);
+/** A failure: to the callback, by rejection or throw, or none yet; anything else is a value the operation gave. */
+const failed = (line: string): boolean =>
+  /^(?:cb (?!undefined(?: |$)|null(?: |$))|rejects |threw |throws |does not settle|state not reached)/.test(
+    line,
+  );
 const pending = (line: string): boolean => line.startsWith('does not settle');
 function forbidden(node: string, here: string): string | undefined {
   if (pending(here)) return pending(node) ? undefined : 'hang';
-  return success(here) && !success(node) ? 'false success' : undefined;
+  return !failed(here) && failed(node) ? 'false success' : undefined;
 }
+/** One outcome: a callback's success is one, whether it is given `undefined` or `null`. */
+const outcome = (line: string): string =>
+  line.replace(/^cb (?:undefined|null)(?= |$)/, 'cb success');
+/**
+ * The isolate's stdin has no input and never ends (`exec` takes none): a cell over an ended stdin is not reached
+ * there. One gap, not a cell each: `runtime-js/process-stdin-no-input-never-ends`.
+ */
+const UNREACHED = (cell: Cell): boolean => cell[1] === 'process.stdin' && cell[2] === 'ended';
 
 /** Every forbidden and lost pin, so that one added by hand shows here too. */
 const COUNTS: Readonly<Record<string, number>> = {
-  // The guest set `writable` / `readable` to false itself, then composed the object.
+  // The guest set `writable` / `readable` to false itself, then composed the object: 10 cells, owner and kill
+  // condition `runtime-js/process-stdio-core-stream-isolate` (`SELF`).
   'process.stdout hang': 3,
   'process.stderr hang': 3,
   // 4 of them as above; 3 (`finished` while reading: the isolate has no stdin to end) main has too.
   'process.stdin hang': 7,
   // `Duplex.from({ readable: process.stdin, writable })`: main constructs it, here its pull API's gap throws.
-  'process.stdin lost': 20,
+  'process.stdin lost': 25,
 };
 
 const node = new Map<string, string>();
@@ -104,17 +121,30 @@ beforeAll(async () => {
 }, 600_000);
 
 describe('node:stream over each of them, in each state of its life', () => {
-  it('has its cells, and no pin without one', () => {
+  it('has its cells, a line of each on both sides, and no pin without one', () => {
     expect(CELLS).toHaveLength(912);
     const cells = new Set(CELLS.map(key));
     expect(Object.keys(pins).filter((k) => !cells.has(k))).toEqual([]);
+    expect([[...node.keys()].sort(), [...here.keys()].sort()]).toEqual([
+      [...cells].sort(),
+      [...cells].sort(),
+    ]);
+  });
+  it('an ended stdin is reached in Node and not here, in each of its cells', () => {
+    const cells = CELLS.filter(UNREACHED).map(key);
+    expect(cells).toHaveLength(24);
+    for (const cell of cells) {
+      expect([cell, node.get(cell)], 'Node').not.toEqual([cell, 'state not reached']);
+      expect([cell, here.get(cell)]).toEqual([cell, 'state not reached']);
+    }
+    expect(cells.filter((cell) => pins[cell] !== undefined)).toEqual([]);
   });
   for (const [object, count] of [
     ['process.stdout', 360],
     ['process.stderr', 360],
-    ['process.stdin', 192],
+    ['process.stdin', 168],
   ] as const) {
-    const cells = CELLS.filter((cell) => cell[1] === object);
+    const cells = CELLS.filter((cell) => cell[1] === object && !UNREACHED(cell));
     it(`${object}: ${count} cells equal live Node or their pin`, () => {
       expect(cells).toHaveLength(count);
       const differ: Record<string, unknown> = {};
@@ -131,14 +161,14 @@ describe('node:stream over each of them, in each state of its life', () => {
   it('no cell has a forbidden outcome, or loses what main had, but the pinned', () => {
     const now: Record<string, string> = {};
     const pinned: Record<string, string> = {};
-    for (const cell of CELLS.map(key)) {
+    for (const cell of CELLS.filter((c) => !UNREACHED(c)).map(key)) {
       const token = forbidden(node.get(cell) ?? '', here.get(cell) ?? '');
       if (token !== undefined) now[cell] = token;
       if (pins[cell]?.forbidden !== undefined) pinned[cell] = pins[cell].forbidden;
     }
     expect(now).toEqual(pinned);
     for (const [cell, pin] of Object.entries(pins))
-      expect([cell, pin.lost === true]).toEqual([cell, pin.node === pin.main]);
+      expect([cell, pin.lost === true]).toEqual([cell, outcome(pin.node) === outcome(pin.main)]);
     const counts: Record<string, number> = {};
     for (const [cell, pin] of Object.entries(pins)) {
       const object = cell.split(' ')[1];
@@ -147,5 +177,16 @@ describe('node:stream over each of them, in each state of its life', () => {
           counts[`${object} ${token}`] = (counts[`${object} ${token}`] ?? 0) + 1;
     }
     expect(counts).toEqual(COUNTS);
+  });
+  it('the hangs after the guest cleared the member are the core stream item’s, ten', () => {
+    const owned = Object.entries(pins).filter(([, pin]) => pin.owner !== undefined);
+    expect(owned.every(([, pin]) => pin.owner === SELF)).toBe(true);
+    expect(owned.map(([cell]) => cell).sort()).toEqual(
+      Object.entries(pins)
+        .filter(([cell, pin]) => pin.forbidden === 'hang' && cell.endsWith(' cleared'))
+        .map(([cell]) => cell)
+        .sort(),
+    );
+    expect(owned).toHaveLength(10);
   });
 });

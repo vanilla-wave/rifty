@@ -73,7 +73,7 @@ cases (end calls, cb args, post-pipeline writability, write-after-end error).
   left Node's value: `finished(compose(stdin))` and `Duplex.from({ readable, writable: process.stdin })` shape and write.
 - `Duplex.from({ readable: process.stdin, writable })` (a stdio transport): main constructs it and its write side works, as in Node; with
   Node's core it throws `NotImplementedError process.stdin.readable` at construction, since the core listens for `'readable'` at once and that
-  is stdin's pull-API gap. 20 cells `lost` in `isolate-host/tests/stream-lifecycle.json`. Without the guest's `readable` member the write side
+  is stdin's pull-API gap. 25 cells `lost` in `isolate-host/tests/stream-lifecycle.json` (5 of them main's `cb null` beside Node's `cb undefined`). Without the guest's `readable` member the write side
   works and 20 reads of `compose`/`Duplex.from` over stdin hang silently.
 - A guest that sets `process.stdout.writable` (stderr; `process.stdin.readable`) to false itself and then reads or finishes a
   `compose`/`Duplex.from` over it: never settles (10 cells `hang`; Node settles, main threw). Measured: ignoring the `false` hangs 19 cells,
