@@ -6,6 +6,9 @@
  * longer than an unheld drain's idle window; `compile-chain` needs 1000 compile round trips,
  * whatever one costs. The oracle's fatal report goes through the declared projection
  * (`nodeFileExpected`: no `node:*` header, trailer `v24.0.0`; compat rows "Fatal report").
+ * A row ending in an unhandled rejection keeps that promise in a global (`held`), Node's program
+ * too: its subject is the hold, the continuation or the delivery, not the GC. Unheld, isolated-vm's
+ * weak record loses the report to a GC (laverdet/isolated-vm#589): `isolated-vm-589.test.ts`.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,6 +32,8 @@ const BIG_ERROR =
 const TINY = '{ functions: 1, adds: 1 }';
 const THROW = "console.log('ok'); throw new Error('boom');";
 const BOOM = 'Error: boom';
+/** Keeps the rejected promise reachable (still unhandled): no GC takes its report (#589). */
+const held = (promise: string): string => `globalThis.held = ${promise};`;
 
 interface Row {
   readonly id: string;
@@ -63,7 +68,7 @@ const ROWS: readonly Row[] = [
   },
   {
     id: "a failing compile nobody subscribed to: Node's CompileError report",
-    code: `WebAssembly.compile(moduleBytes({ ...${BIG}, invalidLast: true }));`,
+    code: held(`WebAssembly.compile(moduleBytes({ ...${BIG}, invalidLast: true }))`),
     report: BIG_ERROR,
   },
   {
@@ -98,7 +103,7 @@ const ROWS: readonly Row[] = [
   {
     id: 'a failing compile nobody subscribed to, its builtins getter detaching the bytes: Node’s report',
     code: `const b = moduleBytes({ ...${BIG}, invalidLast: true });
-    WebAssembly.compile(b, { get builtins() { b.buffer.transfer(); return []; } });`,
+    ${held('WebAssembly.compile(b, { get builtins() { b.buffer.transfer(); return []; } })')}`,
     report: BIG_ERROR,
   },
   {
@@ -138,7 +143,7 @@ const ROWS: readonly Row[] = [
   },
   {
     id: 'a failing compile of 6 bytes nobody subscribed to: its CompileError report',
-    code: 'WebAssembly.compile(Uint8Array.of(0, 1, 2, 3, 4, 5));',
+    code: held('WebAssembly.compile(Uint8Array.of(0, 1, 2, 3, 4, 5))'),
     report:
       '[CompileError: WebAssembly.compile(): expected magic word 00 61 73 6d, found 00 01 02 03 @+0]',
   },
@@ -153,7 +158,7 @@ const ROWS: readonly Row[] = [
   ].map(
     ([call, size, spec]): Row => ({
       id: `await ${call}(${size} module); throw: Node's report`,
-      code: `(async () => { await WebAssembly.${call}(moduleBytes(${spec})); ${THROW} })();`,
+      code: held(`(async () => { await WebAssembly.${call}(moduleBytes(${spec})); ${THROW} })()`),
       report: BOOM,
     }),
   ),
@@ -166,38 +171,42 @@ const ROWS: readonly Row[] = [
     ].flatMap(([size, spec]): Row[] => [
       {
         id: `${call}(${size} module).then(throw)`,
-        code: `WebAssembly.${call}(moduleBytes(${spec})).then(() => { ${THROW} });`,
+        code: held(`WebAssembly.${call}(moduleBytes(${spec})).then(() => { ${THROW} })`),
         report: BOOM,
       },
       {
         id: `${call}(${size} module).then(throw) with an unhandledRejection listener`,
-        code: `process.on('unhandledRejection', (e) => { console.log('UR ' + e.message); process.exit(7); }); WebAssembly.${call}(moduleBytes(${spec})).then(() => { ${THROW} });`,
+        code: `process.on('unhandledRejection', (e) => { console.log('UR ' + e.message); process.exit(7); }); ${held(`WebAssembly.${call}(moduleBytes(${spec})).then(() => { ${THROW} })`)}`,
       },
     ]),
   ),
   {
     id: 'instantiate(bytes).then((o) => use(o)) with a TypeError',
-    code: `WebAssembly.instantiate(moduleBytes(${TINY})).then((o) => o.instance.exports.nope());`,
+    code: held(
+      `WebAssembly.instantiate(moduleBytes(${TINY})).then((o) => o.instance.exports.nope())`,
+    ),
     report: 'TypeError: o.instance.exports.nope is not a function',
   },
   ...[
     ['.then().then(throw)', `.then(() => {}).then(() => { ${THROW} })`],
     ['.then(async throw)', `.then(async () => { ${THROW} })`],
     ['.finally(throw)', `.finally(() => { ${THROW} })`],
-    [
-      '.then(() => { Promise.reject() })',
-      ".then(() => { console.log('ok'); Promise.reject(new Error('boom')); })",
-    ],
   ].map(
     ([id, tail]): Row => ({
       id: `compile(bytes)${id}`,
-      code: `WebAssembly.compile(moduleBytes(${TINY}))${tail};`,
+      code: held(`WebAssembly.compile(moduleBytes(${TINY}))${tail}`),
       report: BOOM,
     }),
   ),
   {
+    // The rejected promise is the inner one: holding the chain would not hold it.
+    id: 'compile(bytes).then(() => { Promise.reject() })',
+    code: `WebAssembly.compile(moduleBytes(${TINY})).then(() => { console.log('ok'); ${held("Promise.reject(new Error('boom'))")} });`,
+    report: BOOM,
+  },
+  {
     id: 'compile(bytes).then(throw) with a 50 ms timer pending',
-    code: `setTimeout(() => {}, 50); WebAssembly.compile(moduleBytes(${TINY})).then(() => { ${THROW} });`,
+    code: `setTimeout(() => {}, 50); ${held(`WebAssembly.compile(moduleBytes(${TINY})).then(() => { ${THROW} })`)}`,
     report: BOOM,
   },
   // The order, not only the output: a hold must not move a settle V8 makes inside the call.

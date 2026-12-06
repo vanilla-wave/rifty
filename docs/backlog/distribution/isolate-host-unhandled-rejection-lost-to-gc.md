@@ -45,18 +45,28 @@ beside a pending compile with no throw, a compile begun in a timer, a microtask 
 rejection rethrown, `instantiate(…).then(throw)`. Not equal, declared (compat «Async WebAssembly»,
 `runtime-js/node-eval-unhandled-rejection-timing`): the CI row's own shape reports after `'exit'` ran with 0
 (`process.on('exit', …)` sees 0, Node 1; `process.exitCode = 5` first exits 5, Node 1; 3/3, cross-review of PR #539).
-Flaky with #589, close only with its fix: every `async-wasm.test.ts` row whose report is an unheld promise's — `await
+Were flaky with #589: every `async-wasm.test.ts` row whose report was an unheld promise's — `await
 compile/instantiate; throw`, every `.then(throw)` row (the `unhandledRejection`-listener ones too), `.then().then(throw)`,
 `.then(async throw)`, `.finally(throw)`, `.then(() => { Promise.reject() })`, the TypeError and 50 ms-timer rows, the three
-«a failing compile nobody subscribed to» rows (12 MB, builtins getter detaching, 6 bytes; not shown under a forced GC) — and
-`rejection-gc-task.test.ts`; in `runCode` only rows whose rejecting promise is not the script's last expression
-(`.then(() => { Promise.reject() })`; by the code, not measured row by row). Narrower without #589 (not tried): the platform task's report reaches the guest only after the
-drain (`runtime-js/node-eval-unhandled-rejection-timing`); delivering it before the drain ends would shorten the window
+«a failing compile nobody subscribed to» rows (12 MB, builtins getter detaching, 6 bytes). Since 2026-12-06 (decision below)
+each keeps its rejecting promise in a global, Node's program too (`.then(() => { Promise.reject() })` the inner promise; a
+«nobody subscribed» copy stored with no handler, still unhandled): their subject is the hold, the continuation or the
+delivery. The 20 programs, `exec` + `runCode`, 8 concurrent, load 7–11, linux-x64 WSL: held 0 of 10 000 lost, unheld 9 of
+10 000 in the same run (all «nobody subscribed», builtins getter, `exec`); 2e5 escaping allocations queued after the throw:
+held 0 of 1000, unheld 406 of 1000. Product mutants each held row still reds on (as the unheld file: the same 38 red under
+the third): no hold (`hold` returns V8's promise: the 12 MB rows), the copy swallowing V8's rejection (the «nobody
+subscribed» rows), the status loop's `NATURAL_EXIT` round and the drain's idle confirmation both gone (every held row but
+the 50 ms timer's; either alone reds none), a rejection delivered while the loop runs dropped (the 50 ms timer row).
+Left unheld, GC its subject: `rejection-gc-task.test.ts` — its residual is that flake, an allocation GC taking one of its
+600 reports (0 of 24 070 measured with the flag, above). Left unheld and strict, the same residual: the exit
+differential's `settled:*` cells (`exit-differential-cells.ts`, an empty module's continuation; their `held` is a timer
+keeping the loop, not the promise; 1 loss of 3522 on record, before round 6). Narrower without #589 (not tried): the
+platform task's report reaches the guest only after the drain (`runtime-js/node-eval-unhandled-rejection-timing`); delivering it before the drain ends would shorten the window
 and remove the declared `exitCode`/`'exit'` difference, not close the loss.
 A forced GC a few microtasks after the rejection loses it every time (`gc` from `--expose-gc`, set for the probe only):
 bare isolated-vm, `Promise.resolve().then(() => { throw new Error('x') }); Promise.resolve().then(() => 0).then(() => 0).then(() => gc());`
-0 reports of 200, the promise kept in a global 200 of 200 (`gc()` in the very next microtask: 200 of 200, too early). Through the
-worker, a wasm continuation throwing then that chain: `exec` lost 100 of 100 (compile 12 MB, compile one-function, `await
+0 reports of 200, the promise kept in a global 200 of 200 (`gc()` in the same synchronous turn, before the rejection
+exists: 200 of 200; in the next microtask after it: 0 of 200, 2026-12-06). Through the worker, a wasm continuation throwing then that chain: `exec` lost 100 of 100 (compile 12 MB, compile one-function, `await
 instantiate`, with an `unhandledRejection` listener), kept in a global 0 of 100; `runCode` 0 of 100 — `-e` keeps the script's
 completion value (`node-entry.ts` `completion`), the chain itself when it is the last statement; a timer's `Promise.reject` then
 the chain lost 100 of 100 in both.
@@ -116,6 +126,10 @@ and `late-unhandled-rejection-drain` are rifty lifecycle/browser paths.
 Pinned: `packages/isolate-host/tests/corpus.ts` rows `reject-then-gc`, `reject-new-promise-then-gc`,
 `reject-async-fn-then-gc`, `reject-in-timer-then-gc` run as expected failures (ceiling) in the runCode and
 README-embedder lanes; a fixed isolated-vm turns them red (checked with the rebuilt addon: exactly these 8 tests).
+Deterministic, `tests/isolated-vm-589.test.ts` (2026-12-06): bare isolated-vm in a `node --expose-gc` child, the isolate's
+`gc()` a few microtasks after `Promise.resolve().then(throw)`, before the epilogue: unheld 0 of 200 reports, held 200 of
+200, the same microtask chain unheld without `gc()` 200 of 200; #589's fix should turn the unheld arm red (the kill
+condition; by the mechanism, not tried with a fixed addon).
 Their churn stores each object to a global: with a non-escaping `let a; … a = { i }` inside the timer callback the
 optimizing tiers drop the allocations once the loop tiers up, which depends on load, so no GC ran and the report
 survived — `reject-in-timer-then-gc` passed 1–8/160 at 16 concurrent `runCode` under CPU load (two reviewers and
@@ -162,9 +176,15 @@ Upstream: https://github.com/laverdet/isolated-vm/issues/589 (filed 2026-11-19 b
 
 - 2026-11-25 — user: no upstream PR to isolated-vm for now («…кроме отправления [PR в isolated-vm], а его пока не отправляем»); stays declared ⚠️; the agent tools' `run_node` text and the examples recommend `.catch` (`epics/isolate-host-agent-tools`).
 
+- 2026-12-06 — user (epic `ci-throughput-5x`): split the tests, do not touch isolated-vm (no fork, no upstream PR).
+  `async-wasm.test.ts` rows whose subject is the hold, the continuation or the delivery keep their promise; the ceiling
+  is pinned once, `isolated-vm-589.test.ts`. The unheld user program is covered by the compat ⚠️ row, this item, the
+  corpus `reject-*-then-gc` pins, that pin and the exit differential's `settled:*` cells; `rejection-gc-task.test.ts`
+  stays unheld.
+
 ## Question
 
-- 2026-12-06, for the manager/user (epic `ci-throughput-5x`, reruns): keep the flaky rows unheld (they prove the
+- Answered 2026-12-06 by the user: the second (Decisions). Asked: 2026-12-06, for the manager/user (epic `ci-throughput-5x`, reruns): keep the flaky rows unheld (they prove the
   program as written, and stay flaky until #589's fix), or let the rows whose subject is the hold or the delivery keep
   their promise in a global (0 of 10 000 lost; Node stays their oracle) and pin the ceiling once, deterministically
   (bare isolated-vm with `--expose-gc` in the test process: 0 of 200 reports, flips with #589's fix). The second
