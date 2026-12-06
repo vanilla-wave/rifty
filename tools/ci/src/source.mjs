@@ -83,17 +83,17 @@ async function orMissing(fn) {
 /**
  * @param {import('./github.mjs').Client} client
  * @param {string} repo `owner/name`
- * @param {{ workflow?: string }} [opts] workflow: list only that workflow's runs (file name or id)
+ * @param {{ workflows?: string[] }} [opts] workflows: list only those workflows' runs (file names or ids)
  * @returns {Source}
  */
 export function githubSource(client, repo, opts = {}) {
   const base = `/repos/${repo}`;
-  const runsPath = opts.workflow
-    ? `${base}/actions/workflows/${encodeURIComponent(opts.workflow)}/runs`
-    : `${base}/actions/runs`;
+  const runsPaths = opts.workflows?.length
+    ? opts.workflows.map((w) => `${base}/actions/workflows/${encodeURIComponent(w)}/runs`)
+    : [`${base}/actions/runs`];
 
-  /** @param {string} from @param {string} to @returns {Promise<Run[]>} */
-  async function runs(from, to) {
+  /** @param {string} runsPath @param {string} from @param {string} to @returns {Promise<Run[]>} */
+  async function runsOf(runsPath, from, to) {
     const q = `${runsPath}?created=${encodeURIComponent(`${from}..${to}`)}`;
     const head = JSON.parse((await client.get(`${q}&per_page=1&page=1`, VOLATILE)).body);
     if (Number(head.total_count) >= RUNS_CAP) {
@@ -102,8 +102,8 @@ export function githubSource(client, repo, opts = {}) {
         .replace(/\.\d+Z$/, 'Z');
       if (mid === from || mid === to)
         throw new IncompleteDataError(`${q}: ≥ ${RUNS_CAP} runs in one second`);
-      const a = await runs(from, mid);
-      const b = await runs(mid, to);
+      const a = await runsOf(runsPath, from, mid);
+      const b = await runsOf(runsPath, mid, to);
       return [...new Map([...a, ...b].map((r) => [r.id, r])).values()];
     }
     return /** @type {ApiRun[]} */ (
@@ -112,7 +112,12 @@ export function githubSource(client, repo, opts = {}) {
   }
 
   return {
-    runs,
+    async runs(from, to) {
+      /** @type {Run[]} */
+      const out = [];
+      for (const p of runsPaths) out.push(...(await runsOf(p, from, to)));
+      return out;
+    },
     // Per attempt, not `jobs?filter=all`: the latter 502s on some multi-attempt runs (run
     // 45769582066, 95 jobs, every try) while each attempt's list serves.
     jobs: (run) =>

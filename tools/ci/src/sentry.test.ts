@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
 import { IncompleteDataError } from './github.mjs';
 // @ts-expect-error plain .mjs module without type declarations
+import { fileOccurrences, stateOf } from './sentry-issues.mjs';
+// @ts-expect-error plain .mjs module without type declarations
 import { collect, introducer } from './sentry.mjs';
 
 // An in-memory GitHub (the API boundary), the window the last 7 days before TO.
@@ -81,6 +83,34 @@ function world() {
     jobs.set(rid, js);
     return rid;
   };
+  /** One scheduled `nightly` run on main: job name → conclusion; `log` = job name → its log. */
+  const nightly = (
+    h: number,
+    conclusions: Record<string, string>,
+    log: Record<string, string | null> = {},
+  ) => {
+    const rid = id++;
+    const js = Object.entries(conclusions).map(([name, conclusion]) => ({
+      id: jid++,
+      name,
+      run_attempt: 1,
+      status: 'completed',
+      conclusion,
+      created_at: t(h),
+      started_at: t(h),
+      completed_at: t(h + 1),
+      runner_name: 'r',
+    }));
+    for (const j of js) if (j.name in log) logs.set(j.id, log[j.name] ?? null);
+    const red = js.some((j) => j.conclusion !== 'success');
+    runs.push({
+      ...{ id: rid, workflow: 'nightly', event: 'schedule', head_sha: 'm0', head_branch: 'main' },
+      ...{ created_at: t(h), run_attempt: 1, run_started_at: t(h), status: 'completed' },
+      ...{ conclusion: red ? 'failure' : 'success', head_repo: REPO },
+    });
+    jobs.set(rid, js);
+    return rid;
+  };
   const source = {
     runs: async () => runs,
     jobs: async (r: { id: number }) => jobs.get(r.id) ?? null,
@@ -108,7 +138,7 @@ function world() {
     },
     commitPulls: async (sha: string) => (sha === 'c1' ? [41] : [42, 41]),
   };
-  return { run, source, logs };
+  return { run, nightly, source, logs };
 }
 
 const vitest = (...ids: string[]) =>
@@ -258,5 +288,123 @@ describe('flake-sentry: who changed the test file before it was first seen', () 
     expect(await by('gone.test.ts > a', t(10))).toEqual({
       why: '0 paths of main end with gone.test.ts',
     });
+  });
+});
+
+describe("flake-sentry: a red nightly job (main's tree: no ancestry, every red filed)", () => {
+  const Y = 'tests/browser-unit/y.spec.ts';
+  // an in-memory GitHub issues API (the network boundary); the writer is real
+  function issues() {
+    type Issue = { number: number; title: string; body: string; state: string; closed_at: null };
+    const all: Issue[] = [];
+    const comments: number[] = [];
+    const store = {
+      list: async () => all.map((i) => ({ ...i })),
+      create: async ({ title, body }: { title: string; body: string }) =>
+        all.push({ number: all.length + 1, title, body, state: 'open', closed_at: null }),
+      update: async (n: number, p: { body?: string }) => {
+        if (p.body !== undefined) (all[n - 1] as Issue).body = p.body;
+      },
+      comment: async (n: number) => {
+        comments.push(n);
+      },
+    };
+    return { all, comments, store };
+  }
+
+  it('a test red on consecutive nights bumps its one open issue, never a second', async () => {
+    const w = world();
+    const api = issues();
+    const file = async (runId: number, all: boolean) =>
+      fileOccurrences((await go(w, runId, all)).occurrences, api.store, {
+        ...{ now: TO, serverUrl: 'https://git.test', repo: REPO },
+        introducedBy: introducer(w.source, 'm0'),
+      });
+    const n1 = w.nightly(
+      1,
+      { 'e2e-chromium (1/2)': 'failure' },
+      { 'e2e-chromium (1/2)': pw(Y, 'boots') },
+    );
+    await file(n1, false);
+    expect(api.all.map((i) => i.title)).toEqual([`nightly red: ${Y} > boots`]);
+    const n2 = w.nightly(
+      25,
+      { 'e2e-chromium (2/2)': 'failure' },
+      { 'e2e-chromium (2/2)': pw(Y, 'boots') },
+    );
+    await file(n2, true);
+    expect(api.all).toHaveLength(1);
+    const s = stateOf(api.all[0]?.body);
+    expect([s.sig, s.count, s.latest.map((o: { run: number }) => o.run)]).toEqual([
+      `nightly:${Y} > boots`,
+      2,
+      [n1, n2],
+    ]);
+    expect(s.latest[0]).toEqual(
+      expect.objectContaining({ event: 'schedule', branch: 'main', assertion: 'Error: boom' }),
+    );
+    expect(s.introduced).toEqual({ path: Y, prs: [] });
+    expect(api.comments).toEqual([1]);
+  });
+
+  it('a nightly job that dies with no failing test id files one issue naming the job', async () => {
+    const w = world();
+    const r = w.nightly(
+      5,
+      {
+        'no-coi-chromium (1/2)': 'failure', // registry outage before any test
+        'isolate-host-edges': 'failure', // no Playwright job: no test id
+        'browser-unit-chromium (3/5)': 'cancelled', // timed out on its runner
+        'e2e-chromium (2/2)': 'failure', // log gone
+        'e2e-chromium (1/2)': 'success',
+      },
+      {
+        'no-coi-chromium (1/2)': 'npm ERR! 503 Service Unavailable\n',
+        'isolate-host-edges': 'memoryLimitMb floor moved past its tolerance\n',
+        'browser-unit-chromium (3/5)': '',
+        'e2e-chromium (2/2)': null,
+      },
+    );
+    const c = await go(w, r);
+    expect(
+      c.occurrences.map((o: { sig: string; title: string }) => [o.sig, o.title]).sort(),
+    ).toEqual([
+      [
+        'nightly:job:browser-unit-chromium',
+        'nightly red: job browser-unit-chromium (no failing test id)',
+      ],
+      ['nightly:job:e2e-chromium', 'nightly red: job e2e-chromium (no failing test id)'],
+      [
+        'nightly:job:isolate-host-edges',
+        'nightly red: job isolate-host-edges (no failing test id)',
+      ],
+      ['nightly:job:no-coi-chromium', 'nightly red: job no-coi-chromium (no failing test id)'],
+    ]);
+    expect(c.rows).toHaveLength(4);
+  });
+
+  it('a green nightly files nothing', async () => {
+    const w = world();
+    const r = w.nightly(5, { 'isolate-host-edges': 'success', 'e2e-chromium (1/2)': 'success' });
+    const c = await go(w, r, true);
+    expect([c.occurrences, c.rows]).toEqual([[], []]);
+  });
+
+  it('a nightly red is no evidence for a PR red: the PR-only id stays unfiled', async () => {
+    const w = world();
+    w.nightly(
+      1,
+      { 'unit-and-conformance (run)': 'failure' },
+      { 'unit-and-conformance (run)': vitest(X) },
+    );
+    const r = w.run('p1', 'b1', 5, { 'unit-and-conformance (run)': vitest(X) });
+    const c = await go(w, r);
+    expect(c.occurrences).toEqual([]);
+    expect(c.rows).toEqual([
+      expect.objectContaining({ run: r, what: X, outcome: expect.stringMatching(/^not filed: /) }),
+    ]);
+    // the reconcile pass files the nightly's red under its own signature
+    const all = await go(w, r, true);
+    expect(all.occurrences.map((o: { sig: string }) => o.sig)).toEqual([`nightly:${X}`]);
   });
 });

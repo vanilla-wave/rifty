@@ -192,6 +192,25 @@ describe('flake-sentry issues: one per signature, opened then bumped', () => {
     expect(api.comments.at(-1)?.body).toMatch(/Reopened/);
   });
 
+  it('a closed nightly issue reopens on a scheduled red on main created after the close', async () => {
+    const api = issuesApi();
+    const n = {
+      sig: 'nightly:x.spec.ts > t',
+      title: 'nightly red: x.spec.ts > t',
+      event: 'schedule',
+      branch: 'main',
+    };
+    await fileOccurrences([occ(h(30), n)], api.store, opts());
+    await api.store.update(1, { state: 'closed' });
+    api.issue(0).closed_at = h(10);
+    // a night that started before the close ran the old tree: recorded only
+    await fileOccurrences([occ(h(9), { ...n, run: 90, created: h(11) })], api.store, opts());
+    expect(api.issue(0).state).toBe('closed');
+    await fileOccurrences([occ(h(4), { ...n, run: 91, created: h(5) })], api.store, opts());
+    expect(api.issue(0).state).toBe('open');
+    expect(api.comments.at(-1)?.body).toMatch(/Reopened/);
+  });
+
   it('a dry run reads the real issues and writes none', async () => {
     const api = issuesApi();
     const actions = await fileOccurrences([occ(h(3))], dryStore(api.store), opts());

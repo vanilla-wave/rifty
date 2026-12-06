@@ -1,10 +1,11 @@
 // flake-sentry: every red test job of a gating run, classified by the throughput report's own
-// rules (invariants.mjs `classifyReds`), as occurrences of a signature — one public issue each
-// (sentry-issues.mjs). Records only: nothing here re-runs, skips or quarantines a test.
+// rules (invariants.mjs `classifyReds`), and every red job of a scheduled `nightly` run (main's
+// tree: no ancestry), as occurrences of a signature — one public issue each (sentry-issues.mjs).
+// Records only: nothing here re-runs, skips or quarantines a test.
 import { IncompleteDataError } from './github.mjs';
 import { ancestry, loadMain } from './history.mjs';
 import { classifyReds, loadReds } from './invariants.mjs';
-import { RED, assertionLines } from './lanes.mjs';
+import { RED, assertionLines, parseTestLog } from './lanes.mjs';
 import { loadModel } from './model.mjs';
 
 /**
@@ -33,7 +34,9 @@ const UNCLASSIFIED = /** @type {const} */ ({
 });
 
 /** Shard and matrix suffix dropped: one signature per suite, whatever shard ran it. */
-const laneOf = (/** @type {JobX} */ j) => j.lane.replace(/\s*\(.*$/, '');
+const unsharded = (/** @type {string} */ name) => name.replace(/\s*\(.*$/, '');
+const laneOf = (/** @type {JobX} */ j) => unsharded(j.lane);
+const NIGHTLY = 'nightly';
 
 /**
  * Classify the reds of the window ending at `to` and return the occurrences in scope: run `runId`'s
@@ -51,7 +54,7 @@ export async function collect(source, { repo, to, runId, all }) {
   if (!target) {
     const gone = model.incomplete.find((m) => m.startsWith(`run ${runId} `));
     throw new IncompleteDataError(
-      gone ?? `run ${runId}: not a run of the listed workflow created in ${from} .. ${to}`,
+      gone ?? `run ${runId}: not a run of the listed workflows created in ${from} .. ${to}`,
     );
   }
   const main = await loadMain(source, from);
@@ -138,6 +141,50 @@ export async function collect(source, { repo, to, runId, all }) {
     });
     rows.push({ ...base(run, job), what: id ?? '—', outcome: `filed unclassified: ${v.why}` });
   }
+
+  // nightly: main's tree, so no ancestry; every red id is filed, a red job without one by name
+  // (lane-start error, registry outage, lost runner, a job with no test ids). No gate to tell a
+  // timeout from a run-level cancel: a job cancelled on its runner counts.
+  const nightly = (/** @type {RunX} */ r) =>
+    r.workflow === NIGHTLY && r.event === 'schedule' && (all || r.id === runId);
+  for (const run of model.runs.filter(nightly))
+    for (const job of run.jobs) {
+      const red =
+        RED.has(String(job.conclusion)) ||
+        (job.conclusion === 'cancelled' && job.runner_name !== null);
+      if (!red || job.duplicate) continue;
+      const text = await source.log(job.id);
+      const ids = text === null ? [] : parseTestLog(text).failed;
+      const occ = {
+        job: job.id,
+        jobName: job.name,
+        run: run.id,
+        attempt: job.run_attempt,
+        at: job.completed_at ?? run.run_started_at,
+        event: run.event,
+        branch: run.head_branch,
+        created: run.created_at,
+      };
+      for (const id of ids) {
+        const title = `nightly red: ${id}`;
+        occurrences.push({
+          ...occ,
+          sig: `nightly:${id}`,
+          title,
+          assertion: await assertion(job, id),
+        });
+        rows.push({ ...base(run, job), what: id, outcome: 'filed: nightly red' });
+      }
+      if (ids.length) continue;
+      const name = unsharded(job.name);
+      const title = `nightly red: job ${name} (no failing test id)`;
+      occurrences.push({ ...occ, sig: `nightly:job:${name}`, title, assertion: null });
+      rows.push({
+        ...base(run, job),
+        what: '—',
+        outcome: `filed: nightly red, ${text === null ? 'log gone' : 'no failing test id'}`,
+      });
+    }
 
   for (const run of model.runs.filter((r) => !own(r) && inScope(r)))
     for (const job of run.redTestJobs)
