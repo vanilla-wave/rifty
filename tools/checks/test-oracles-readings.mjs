@@ -178,7 +178,10 @@ export function createReadings(core) {
       // `ps -o rss=` run by a child process: memory however the helper is named.
       if (/^(?:exec|execFile|spawn)(?:Sync)?$/.test(calleeName(n) ?? '')) {
         const [cmd, args] = n.arguments.map((a) => strip(a).getText());
-        if (/^['"`]ps\b/.test(cmd ?? '') && /\b(?:rss|vsz)\b/.test(`${cmd} ${args ?? ''}`))
+        if (
+          /^['"`](?:[\w./-]*\/)?ps\b/.test(cmd ?? '') &&
+          /(?:rss|vsz)=?(?![a-z])/.test(`${cmd} ${args ?? ''}`)
+        )
           return 'mem';
       }
     }

@@ -515,7 +515,7 @@
       "runCode limits (I4) › 1e6 one-byte writes past a 512 KiB cap stay bounded in the consumer ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
       "runCode limits (I4) › a 256 MiB flood past the cap is discarded, not buffered, by the host ⟫ expect(grownMb).toBeLessThan(64) #d1f93c3a",
       "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427",
-      "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(peakMb).toBeLessThan((256 + 3 * 64) * 2) #0c826ae1",
+      "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(peakMb).toBeLessThan((256 + 3 * 64) * 2) #e8f7f6d6",
       "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000) #80314427",
       "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250) #6a4dec75",
       "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000) #80314427",

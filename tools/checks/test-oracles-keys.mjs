@@ -142,37 +142,54 @@ export function createKeys(core, scanned) {
       st?.parent && (ts.isBlock(st.parent) || ts.isSourceFile(st.parent))
         ? st.parent.statements
         : [];
-    // It ends where the handle is handed to a call (`clearInterval(timer)`, `timers.push(timer)`),
-    // also in a callback passed inline (`.finally(() => clearInterval(timer))`), not in a closure
-    // kept for later; never handed on, it runs to the end of the block.
+    // Before it: what is awaited. From it, in source order (into `try`, then `finally`): what runs,
+    // by callee and arguments, up to where the handle is handed to a call (`clearInterval(timer)`,
+    // also in a callback passed inline: `.finally(() => clearInterval(timer))`) or closed
+    // (`timer.close()`); never, the rest of its block. A callback's own body runs elsewhere.
     const handle = (a) => ts.isIdentifier(strip(a)) && declOf(strip(a)) === target;
+    const cuts = (n) =>
+      ts.isCallExpression(n) &&
+      (n.arguments.some(handle) ||
+        (ts.isPropertyAccessExpression(n.expression) &&
+          n.expression.name.text === 'close' &&
+          handle(n.expression.expression)));
     const inline = (n) => ts.isCallExpression(n.parent) && n.parent.arguments.includes(n);
-    const ends = (n) =>
-      (!isFn(n) || inline(n)) &&
-      ((ts.isCallExpression(n) && n.arguments.some(handle)) ||
-        !!ts.forEachChild(n, (c) => ends(c) || undefined));
-    const after = list.slice(list.indexOf(st) + 1);
-    const cut = after.findIndex(ends);
-    const end = cut < 0 ? after.length - 1 : cut;
-    // What runs there, by callee and arguments — a callback handed along runs elsewhere, its body
-    // is not the window; before it, only what is awaited.
-    const found = (n, calls, tag, out, awaited = false) => {
-      if (isFn(n)) return out;
-      const t = awaited ? `${tag} await` : tag;
+    const out = [];
+    let done = false;
+    const add = (n, tag) => {
+      out.push({ tagged: n.expression, tag });
+      for (const a of n.arguments ?? []) if (!isFn(strip(a))) out.push({ tagged: a, tag });
+    };
+    const walk = (n, tag, collect, awaited = false) => {
+      if (done) return;
+      if (isFn(n)) {
+        if (inline(n)) walk(n.body, tag, false);
+        return;
+      }
+      if (cuts(n)) {
+        add(n, tag);
+        done = true;
+        return;
+      }
       if (ts.isAwaitExpression(n)) {
         const e = strip(n.expression);
-        if (ts.isCallExpression(e) || ts.isNewExpression(e)) found(e, calls, tag, out, true);
-        else out.push({ tagged: e, tag: `${tag} await` });
-      } else if ((calls || awaited) && (ts.isCallExpression(n) || ts.isNewExpression(n))) {
-        out.push({ tagged: n.expression, tag: t });
-        for (const a of n.arguments ?? []) if (!isFn(strip(a))) out.push({ tagged: a, tag: t });
-      } else ts.forEachChild(n, (k) => void found(k, calls, tag, out));
-      return out;
+        if (!ts.isCallExpression(e) && !ts.isNewExpression(e) && collect)
+          out.push({ tagged: e, tag: `${tag} await` });
+        walk(e, tag, collect, true);
+        return;
+      }
+      if (
+        collect &&
+        (ts.isCallExpression(n) || ts.isNewExpression(n)) &&
+        (awaited || tag === 'during')
+      )
+        add(n, awaited ? `${tag} await` : tag);
+      ts.forEachChild(n, (k) => void walk(k, tag, collect));
     };
-    return [
-      ...list.slice(0, list.indexOf(st)).flatMap((n) => found(n, false, 'before', [])),
-      ...after.slice(0, end + 1).flatMap((n) => found(n, true, 'during', [])),
-    ];
+    for (const n of list.slice(0, list.indexOf(st))) walk(n, 'before', true);
+    done = false;
+    for (const n of list.slice(list.indexOf(st) + 1)) walk(n, 'during', true);
+    return out;
   }
   const handed = new Map(); // named closure → what the calls handing it by name add
   /** Calls handing a named closure in its scope, with their other arguments (`setInterval(f, 10)`). */

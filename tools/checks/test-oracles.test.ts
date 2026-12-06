@@ -877,6 +877,17 @@ describe('the pin list cannot be laundered', () => {
     expect(
       compare(scan(cancelled('    clearInterval(timer);\n')), pinsOf(scan(cancelled('')))).join(),
     ).toMatch(/new reading/);
+    // Cancelled inside the `try`, before the work: the window is cut in source order.
+    const inTry = (head: string, fin: string) =>
+      withBody(
+        `  async function withLag(work: () => Promise<void>) {\n    let maxLagMs = 0;\n    let last = performance.now();\n    const timer = setInterval(() => {\n      const now = performance.now();\n      maxLagMs = Math.max(maxLagMs, now - last - 10);\n      last = now;\n    }, 10);\n    try {\n${head}      return { value: await work(), maxLagMs };\n    } finally {\n${fin}    }\n  }\n  const { maxLagMs } = await withLag(run);\n  expect(maxLagMs).toBeLessThan(250);`,
+      );
+    const kept = pinsOf(scan(inTry('', '      clearInterval(timer);\n')));
+    for (const [head, fin] of [
+      ['      clearInterval(timer);\n', '      clearInterval(timer);\n'],
+      ['      clearInterval(timer);\n', ''],
+    ])
+      expect(compare(scan(inTry(head, fin)), kept).join()).toMatch(/new reading/);
     // A field added to the result is not the window.
     const plain = cancelled('');
     const debug = {
