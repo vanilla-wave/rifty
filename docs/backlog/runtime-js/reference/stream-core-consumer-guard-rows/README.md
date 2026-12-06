@@ -271,13 +271,9 @@ drain cap). The runner's bounds are not this unit's.
   the core's in the isolate guest gets members of Node's names there, read from its existing fields; what the core then concludes is
   proven by the lifecycle table, not assumed** (`isolate-host/tests/stream-lifecycle.test.ts`: each object × each state of its life × each
   operation, live Node; a false success, a success before the effect and a hang are tokens of their own). No state object, no method of the
-  object changed. The list: `process.stdout`/`stderr` (`writable`), `process.stdin` (`readable`), `fs.WriteStream.prototype` (`writable`,
-  `closed`, `writableFinished`; until Node's class is there, 9-i); `isolate-guest/src/guest/stream-members.ts`. Not the property's value
-  alone: Node's `eos` on an object with no `_writableState` takes `writable === false` for «already finished» (PR #516, review round 1, B1),
-  so of a file write stream it is false only once closed and undefined from `end()`, a failure or `destroy()` until then (Node: false; a
-  declared field difference). Measured forms (1044 cells): the reference of unit 8c-i. Why: Node's core duck-types what it is given and asks for that member. Without it a
+  object changed. The list: `process.stdout`/`stderr` (`writable`), `process.stdin` (`readable`); `isolate-guest/src/guest/stream-members.ts` (the file write stream had three until unit 9-i put Node's class there). Why: Node's core duck-types what it is given and asks for that member. Without it a
   read of `compose(process.stdout)` or of `compose(process.stdin)` never settled where main threw (a hang is not declarable), and
-  `Duplex.from({ readable, writable })` over `process.stdout` or a file write stream, which main takes as Node does, refused its writes
+  `Duplex.from({ readable, writable })` over `process.stdout`, which main takes as Node does, refused its writes
   and lost the file. It does not bend an object to a pin: Node's own have it, as an accessor of the class. Each field that moved is
   Node's value (`isWritable` null → true, `writable` undefined → true; `compose`'s `isWritable` false → true); the rows stay pinned for
   their other fields. stdin's: three cells leave Node's value for the named gap of its pull APIs (`finished(compose(stdin))`, the pair

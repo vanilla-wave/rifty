@@ -21,7 +21,7 @@ export const LINK =
   '/*! For third-party licenses see dist/THIRD_PARTY_NOTICES.md of this npm package */';
 /** Written next to package.json by esbuild-direct builds; not packed. */
 export const BUNDLE_INPUTS = '.bundle-inputs.json';
-/** Same set `release.yml` publishes. */
+/** Built + gated set: `release.yml`'s publish set plus the isolate packages it excludes (manual draft channel). */
 export const PUBLISH_ROOTS = ['packages/*', 'tools/shadow-registry', 'services/eddy'];
 const SOURCE_DIRS = new Set(['generated', 'vendor']);
 const LICENSE_FILE_RE = /licen[cs]e|copying|notice/iu;

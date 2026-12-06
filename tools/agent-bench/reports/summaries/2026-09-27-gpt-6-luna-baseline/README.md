@@ -43,7 +43,8 @@ No-COI node-endpoint stays unsupported, yielding42 rather than45 runs.
 
 - `source-artifacts.json.gz`: all42 `{id,trace,before,after}` records, including
   dependency locks. Compression roundtrip and every original JSON value verified.
-- `manifest.json.gz`: original artifact sizes/SHA256, config hash and committed
+- `manifest.json.gz`: artifact sizes/SHA256 of the committed bytes (recorded ones as
+  `redactedFrom` where redacted 2026-12-03, ADR-0583), config hash and committed
   screenshot locations. Original Playwright ZIPs remain local at
   `/private/tmp/rifty-pr359-luna-baseline`; failed URL run has captured pageError,
   no post-judge screenshot because the judge threw.

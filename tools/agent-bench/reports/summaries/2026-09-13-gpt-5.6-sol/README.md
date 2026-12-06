@@ -66,7 +66,8 @@ explicit legacy-esbuild admission ceiling; native Vitest test passes.
 
 - `source-artifacts.json.gz`: gzip JSON array `{id,trace,before,after}` for all42
   runs, including dependency locks. This is JSON, not a Playwright ZIP.
-- `manifest.json.gz`: original artifact sizes/SHA256 and committed locations.
+- `manifest.json.gz`: artifact sizes/SHA256 of the committed bytes and committed locations;
+  records redacted 2026-12-03 keep the recorded ones as `redactedFrom` (ADR-0583).
   Original Playwright ZIPs remain local; screenshots include all original failures
   and one example per lane. The COI URL recheck screenshot is also retained.
 - `rechecks.json.gz`: independent native results, exact-version scheduling

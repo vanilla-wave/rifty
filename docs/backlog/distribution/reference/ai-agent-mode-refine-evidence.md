@@ -41,7 +41,7 @@ Branch `origin/ai-mode-mvp` (15 commits, 131 files, fork 2970faaa1) remains the 
 ```
 npm view @earendil-works/pi-agent-core version   → 0.85.1 (modified 2026-09-05)
 npm i --registry=https://registry.npmjs.org @earendil-works/pi-agent-core@0.85.1 @earendil-works/pi-ai@0.85.1 esbuild@0.25.0
-# (user-level mirror npm.yandex-team.ru had not synced 0.85.1 → ETARGET)
+# (user-level internal npm mirror had not synced 0.85.1 → ETARGET)
 entry.ts: import { Agent } from '@earendil-works/pi-agent-core'; import { Type } from '@earendil-works/pi-ai'; import * as oc from '@earendil-works/pi-ai/api/openai-completions';
 esbuild entry.ts --bundle --platform=browser --format=esm --splitting --outdir=out --metafile=meta.json
   → 1 chunk, 1,238,955 B unminified; inputs 1019; externals: node:fs; node builtins as inputs: none

@@ -108,7 +108,8 @@ new collector reproduce all10 metrics on all42 recorded runs exactly.
 /private/tmp/rifty-pr359-luna-baseline (raw generated files are not lint inputs).
 Committed summary: tools/agent-bench/reports/summaries/2026-09-27-gpt-6-luna-baseline.
 All42 source records roundtrip; gzip3158803 bytes, SHA256
-8e82df4ea1f13d20b4c2316c4c2bf4928ba9d7d4efc4085a2aced84ea7698ebe.
+8e82df4ea1f13d20b4c2316c4c2bf4928ba9d7d4efc4085a2aced84ea7698ebe (as recorded; redacted
+2026-12-03, current hash in ADR-0583).
 
 Two `agent` failures, no replacement runs: URL no-COI3 removed useState import
 (original browser pageError); native Node2 claimed work after only read/ls,

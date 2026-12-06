@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A run over a template layer: `restoreLayered(pack, state, options)`, the template pack and its index, the layered state's writer and its validating reader (`packTemplate`, `templateIndex`, `writeLayeredState`, `decodeLayeredState`, `layeredStateBudget`); `guest.js` 7 575 592 → 7 598 363 B (+22 771), with which `runCode`'s smallest `memoryLimitMb` goes 9 → 10. Root exports `decodeLayeredState`, `layeredStateBudget`, `packTemplate`, `templateIndex`, `writeLayeredState`.
+- `util.inspect` of a long Buffer or typed array lists no index keys (see `@riftydev/runtime-js`): `guest.js` 7 574 823 → 7 575 592 B (+769).
 - `guest.js` no longer carries esbuild's `// <module path>` lines (emptied, no line moves): 16 KB less text per isolate, which keeps `runCode`'s 9 MiB floor (PR #486 round 8).
 - The ESM-syntax hint does not run a thrown value's `message` accessor (an `exitCode` it set became the status) (PR #486 round 8).
 - A throw in a microtask of a natural exit's `'exit'` listener ends the run with Node's status (`exitCode ?? 1`) and its `'uncaughtException'` listeners; a rejection there after it is not delivered (it set the status: exit 9 where Node 0). An exit-shaped value thrown from an `'exit'` listener is an error, not an exit 0 (PR #486 round 7).

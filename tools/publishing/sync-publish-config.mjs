@@ -46,6 +46,8 @@ const SPEC = {
     sideEffects: false,
     // MIT notice for the ported pi CLI code (ADR-0569).
     extraFiles: ['THIRD_PARTY_NOTICES.md'],
+    // Patch/glob/grep for hosts with their own loop; no Pi, no session (ADR-0424 correction 2026-12-03).
+    addExports: { './project-tools': './src/project-tools/index.ts' },
     keywords: ['ai', 'coding-agent', 'tools', 'sandbox'],
   },
   // Umbrella front door (EPIC B / ADR-0071). `@riftydev/sdk`: re-exports every

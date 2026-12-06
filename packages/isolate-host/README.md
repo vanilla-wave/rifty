@@ -96,7 +96,11 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
   busy.
 - B: 256 MiB, or, if more, what finished calls left resident when it went busy —
   sampled while idle, after the last isolate is disposed, never above
-  the ceiling those calls ran under. Every RSS read leaves out H: the bytes of the sandbox
+  the ceiling those calls ran under. isolated-vm gives no signal that a disposed isolate is
+  freed (it may be, on another thread, after `dispose()` returns): a read over 256 MiB right
+  after the worker's last isolate ended (its run, or its heap limit) is re-read for up to
+  100 ms — a guess, not a measured bound — after the run's result went out, no request read
+  meanwhile; over the line then (or freed later than that) the worker retires as before. Every RSS read leaves out H: the bytes of the sandbox
   templates the worker holds (each template it was sent, for its life; held by design, no
   call's). A call's own request counts against its own
   allowance. A request still arriving — a sandbox run's state or a template, then its line —
@@ -107,7 +111,14 @@ How far RSS can go, for your RSS cgroup. The watchdog samples a worker's RSS eve
 B is above 256 MiB only on a worker that has retired (idle, its last isolate disposed, above 256 MiB + H, judged on
 the same RSS read): it takes no new call, runs the calls already placed on it (at
 most 4: placed before it read its retirement, their requests on their way) and then
-ends. So one worker's RSS stays below
+ends. After a read over the line right after its last isolate ended (the re-read above), the
+run's result and `gone` go out first, and a call placed meanwhile waits up to the 100 ms for the
+stdin. Freed in time, the worker stays and runs it; still over the line, `retire` follows (after
+`gone`), the call runs on that worker, which ends after it. Measured in this change's outside
+review (linux-arm64 docker, RSS held over the line, next call written straight to that worker;
+not a committed benchmark): next call to its exit median 140 ms, max 251, against 41 ms for the
+same direct write without the re-read (through the pool it would go to another worker or a cold
+spawn); a call whose `timeoutMs` is below ~115 ms placed then can time out without running. So one worker's RSS stays below
 
   256 MiB + H + 3 × (A + R) + Q + S
 
@@ -279,7 +290,7 @@ If your result type has `exitCode: number`, map a killed run yourself from
 
 ## Sandbox template: libraries from a dependency artifact
 
-Not in the published `0.1.0-draft.1` (`@next`): the next release (CHANGELOG «Unreleased»).
+Not in the published `0.1.0-draft.1` (`@next`): the next hand draft (CHANGELOG «Unreleased»). A `v*` tag does not publish this package yet ([publishing](../../docs/public/publishing.md#isolate-packages-manual-draft-channel-not-in-the-tag)).
 
 The libraries your agent's code `require`s come prebuilt: in CI, `produceDependencySnapshot`
 (`@riftydev/workbench`, runs in plain Node ≥ 24 from the published package) turns your
@@ -638,3 +649,11 @@ Node's `Blob`/`File` (ADR-0578, same machine): the bundle grew 41 655 B (`gzip -
 alternating, four runs: 15.0–17.3 → 15.3–17.6 ms (+0.27 to +0.72 ms). 200 000 parts `'ab'` →
 `new Blob` + `text()`: 3.2 s (Node 0.3 s).
 These are measurements, not promises.
+Node's fs streams (ADR-0575 §3, unit 9-i, 2026-12-01, linux-x64, 20 cores, under the machine's lock, before → this, medians of 7, 3 and 150): a
+sync call by descriptor checks that its file is still at its path, +0.6 µs: 200 000 × 16-byte `readSync` over one descriptor 0.75 → 1.38 µs
+a call (1.8×, the worst realistic shape), `writeSync` into a 64 B file 2.41 → 3.08, `fstatSync` 0.65 → 1.29; an async `fs.read` (~105 µs) does not
+show it. 30 000 writes of 100 B through a write stream 6.9 s → 24 ms, with `drain` 6.7 s → 80 ms; 10 MiB in 64 KiB chunks 221 → 296 ms, 50 MiB
+7.9 → 8.4 s (a write by descriptor copies the file, `runtime-js/fs-fd-write-by-range`). A batch's bytes are joined: 40 MiB unthrottled
+needs `memoryLimitMb` 130 (128 before), the same with `drain` 89 (89). `guest.js` −25 KB; warm `runCode('1')` 35.4–35.7 → 35.6–36.3 ms.
+On main 52651805a: `guest.js` 7 599 810 → 7 749 335 B with Node's stream core and fs streams (8c-i and 9-i); floors ×100, under the lock:
+`runCode` 9: 0, 10 and 11: 100; `exec` 11 to 14: 100 (two CPUs: `exec` 11 83, 12 to 14 100).

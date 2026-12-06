@@ -16,6 +16,7 @@ import { LayeredFsSync, MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type ExecResult, createSandbox, poolReruns, registerTemplate } from '../src/index.ts';
 import { sharedPool } from '../src/pool.ts';
+import { FRAME_CHANNEL_FD, FrameReader, KIND } from '../src/protocol.ts';
 import { registeredTemplate } from '../src/template.ts';
 import { childPids } from './support.ts';
 import { closeRegistry, libraryArtifact } from './template-artifact.ts';
@@ -66,6 +67,23 @@ function watchWorkers(): { workers: Seen[]; restore(): void } {
     restore: () => {
       proto.spawn = real;
     },
+  };
+}
+
+/** When each `retire` frame of any worker this file's pool spawned arrived, whichever test spawned it. */
+const retired: number[] = [];
+{
+  const real = proto.spawn;
+  proto.spawn = function (this: ChildProcess, ...args: unknown[]) {
+    const r = real.apply(this, args);
+    const reader = new FrameReader(() => 2 ** 31);
+    this.stdio[FRAME_CHANNEL_FD]?.on('data', (chunk: Buffer) => {
+      reader.push(chunk, (kind) => {
+        if (kind === KIND.retire) retired.push(performance.now());
+        return undefined;
+      });
+    });
+    return r;
   };
 }
 
@@ -131,12 +149,17 @@ describe('the template layer on the wire (ADR-0572 §1, §5)', () => {
     const id = await identity();
     const watch = watchWorkers();
     try {
+      const start = performance.now();
       const sb = await createSandbox({ template: id });
       await sb.writeFile('/workspace/e.js', "require('docx'); require('exceljs')");
       for (let i = 0; i < 5; i++) ran(await sb.exec('e.js'));
       await sb.destroy();
-      // Every run on one worker (the warm one the last test left, or one new): no retire after
-      // each run, so no cold compile per run (ADR-0572 §1).
+      // A retire judged once the last isolate settled comes after its run's result: wait past that.
+      await new Promise((r) => setTimeout(r, 500));
+      // No worker retired, the warm one an earlier test left included: this worker's own RSS over
+      // these runs stays under 256 MiB (190–192 MiB on CI, linux-x64); the template it holds and the
+      // copy each run's isolate had are not its own (ADR-0572 §1). So every run on one worker.
+      expect(retired.filter((t) => t > start)).toEqual([]);
       expect(watch.workers.length).toBeLessThanOrEqual(1);
       for (const w of watch.workers) expect(w.child.exitCode).toBeNull();
     } finally {

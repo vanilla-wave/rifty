@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: fs.write and fs.writeSync by fd transfer only the written range on every host
 created: 2026-11-25
-why: In Workbench every fs.write/writeSync(fd) call reads the whole file and writes it back (fs.ts:424-441 writeBytesAt): 16 MiB written in 64 KiB calls takes 50–82 s, positional writes 114–199 s, against Node's 3–7 ms
+why: In Workbench every fs.write/writeSync(fd) call reads the whole file and writes it back (fs.ts `writeBytesAt`): 16 MiB written in 64 KiB calls takes 50–82 s, positional writes 114–199 s, against Node's 3–7 ms
 epic: node-streams-as-in-node
 sources: [docs/backlog/epics/node-streams-as-in-node/reference/results/chromium-fd/workbench-write.jsonl, docs/backlog/epics/node-streams-as-in-node/reference/results/chromium-fd/node-write.jsonl]
 ---

@@ -1,17 +1,13 @@
 // `node stream-lifecycle.cjs <op> <object> <state> [...]`: each operation of `node:stream` over one object that
 // is a stream in Node and none of the core's in the isolate guest, in one state of its life. One line a cell,
-// printed when the process has run out of work: the outcome; of a success, whether the file then held what it
-// holds at the end (`landed`) or not (`early`); what else was heard; the file at the end. «does not settle» is
+// printed when the process has run out of work: the outcome and what else was heard. «does not settle» is
 // the operation still pending then: no clock.
-// Cells given together run at once in files of their own; one that throws uncaught runs alone.
 const fs = require('node:fs');
-const path = require('node:path');
 const stream = require('node:stream');
 const sp = require('node:stream/promises');
 const { compose, Duplex, Readable, Writable, PassThrough, finished, pipeline, addAbortSignal } =
   stream;
 const e2s = (e) => (e ? (e.code ?? (e.feature ? `${e.name} ${e.feature}` : e.name)) : String(e));
-const RIFTY = !fs.existsSync('/dev/full');
 const ev = (o, n) => new Promise((r) => o.once(n, r));
 const cells = [];
 process.on('uncaughtException', (e) => {
@@ -24,192 +20,6 @@ function table(c) {
   const heard = (d) => {
     d.on('error', (e) => L.push(`error ${e2s(e)}`));
     return d;
-  };
-  const open = (options) => fs.createWriteStream(c.path, options).on('error', () => {});
-  const missing = () => {
-    c.path = '/no/such/o';
-    return open();
-  };
-  // Every write fails from here on: Node's device is full; the guest's directory is gone.
-  const full = async () => {
-    if (!RIFTY) {
-      c.path = '/dev/full';
-      const o = open();
-      await ev(o, 'open');
-      return o;
-    }
-    const dir = `${c.path}-gone`;
-    fs.mkdirSync(dir);
-    c.path = path.join(dir, 'ws.txt');
-    const o = open();
-    await ev(o, 'open');
-    await new Promise((r) => setTimeout(r, 10));
-    fs.rmSync(dir, { recursive: true });
-    return o;
-  };
-  const WS = {
-    fresh: () => open(),
-    opened: async () => {
-      const o = open();
-      await ev(o, 'open');
-      return o;
-    },
-    written: () => {
-      const o = open();
-      o.write('hello');
-      return o;
-    },
-    writtenOpen: async () => {
-      const o = open();
-      await ev(o, 'open');
-      o.write('hello');
-      return o;
-    },
-    drained: async () => {
-      const o = open();
-      for (let i = 0; i < 1000; i++)
-        if (!o.write(`row ${i}\n`.padEnd(100, 'x'))) await ev(o, 'drain');
-      return o;
-    },
-    ended: () => {
-      const o = open();
-      o.write('hello');
-      o.end();
-      return o;
-    },
-    endedOpen: async () => {
-      const o = open();
-      await ev(o, 'open');
-      o.write('hello');
-      o.end();
-      return o;
-    },
-    endedDrained: async () => {
-      const o = open();
-      for (let i = 0; i < 1000; i++)
-        if (!o.write(`row ${i}\n`.padEnd(100, 'x'))) await ev(o, 'drain');
-      o.end();
-      return o;
-    },
-    endedPiped: async () => {
-      const o = open();
-      const r = Readable.from(['a', 'b']);
-      r.pipe(o);
-      await sp.finished(r);
-      return o;
-    },
-    endedNoClose: () => {
-      const o = open({ emitClose: false });
-      o.end('hello');
-      return o;
-    },
-    finishedNoClose: async () => {
-      const o = open({ emitClose: false });
-      o.end('hello');
-      await ev(o, 'finish');
-      return o;
-    },
-    finished: async () => {
-      const o = open();
-      o.end('hello');
-      await ev(o, 'finish');
-      return o;
-    },
-    closed: async () => {
-      const o = open();
-      o.end('hello');
-      await ev(o, 'close');
-      return o;
-    },
-    openFailNew: () => missing(),
-    openFailEnded: () => {
-      const o = missing();
-      o.end('x');
-      return o;
-    },
-    openFail: async () => {
-      const o = missing();
-      await ev(o, 'error');
-      return o;
-    },
-    openFailClosed: async () => {
-      const o = missing();
-      await ev(o, 'close');
-      return o;
-    },
-    writeFailNew: async () => {
-      const o = await full();
-      o.write('hello');
-      return o;
-    },
-    writeFailEnded: async () => {
-      const o = await full();
-      o.end('hello');
-      return o;
-    },
-    writeFail: async () => {
-      const o = await full();
-      o.write('hello');
-      await ev(o, 'error');
-      return o;
-    },
-    writeFailClosed: async () => {
-      const o = await full();
-      o.write('hello');
-      await ev(o, 'close');
-      return o;
-    },
-    destroyed: () => {
-      const o = open();
-      o.destroy();
-      return o;
-    },
-    destroyedWritten: () => {
-      const o = open();
-      o.write('hello');
-      o.destroy();
-      return o;
-    },
-    destroyedOpen: async () => {
-      const o = open();
-      await ev(o, 'open');
-      o.destroy();
-      return o;
-    },
-    destroyedInFlight: async () => {
-      const o = open();
-      await ev(o, 'open');
-      await new Promise((r) => setTimeout(r, 20));
-      o.write('hello');
-      o.destroy();
-      return o;
-    },
-    destroyedClosed: async () => {
-      const o = open();
-      await ev(o, 'open');
-      o.destroy();
-      await ev(o, 'close');
-      return o;
-    },
-    endedDestroyed: () => {
-      const o = open();
-      o.end('hello');
-      o.destroy();
-      return o;
-    },
-    writeAfterEnd: () => {
-      const o = open();
-      o.end('hello');
-      o.write('y');
-      return o;
-    },
-    writeAfterEndClosed: async () => {
-      const o = open();
-      o.end('hello');
-      o.write('y');
-      await ev(o, 'close');
-      return o;
-    },
   };
   const std = (n) => ({
     fresh: () => process[n],
@@ -283,7 +93,6 @@ function table(c) {
     },
   };
   const STATES = {
-    'fs.WriteStream': WS,
     'process.stdout': std('stdout'),
     'process.stderr': std('stderr'),
     'process.stdin': STDIN,
@@ -449,27 +258,19 @@ function table(c) {
   return { STATES, W, R };
 }
 
-const snap = (c) => {
-  if (c.path === '/dev/full' || !fs.existsSync(c.path)) return 'absent';
-  const t = fs.readFileSync(c.path, 'latin1');
-  return t.length > 24 ? `${t.length}B` : JSON.stringify(t);
-};
-/** A file that is not there yet and an empty one hold the same. */
-const bytes = (held) => (held === 'absent' ? '""' : held);
 async function run(c) {
   const { STATES, W, R } = table(c);
   try {
     const o = await STATES[c.name][c.state]();
     c.reached = true;
     c.v = await (c.name === 'process.stdin' ? R : W)[c.op](o);
-    c.at = snap(c);
   } catch (e) {
     c.v = `threw ${e2s(e)}`;
   }
 }
 const argv = process.argv.slice(2);
 if (argv[0] === 'list') {
-  const { STATES, W, R } = table({ log: [], path: '' });
+  const { STATES, W, R } = table({ log: [] });
   console.log(
     JSON.stringify(
       Object.entries(STATES).flatMap(([n, s]) =>
@@ -482,28 +283,19 @@ if (argv[0] === 'list') {
 } else {
   for (let i = 0; i < argv.length; i += 3) {
     const [op, name, state] = argv.slice(i, i + 3);
-    cells.push({ op, name, state, path: path.resolve(`ws-${i / 3}.txt`), log: [], at: '' });
+    cells.push({ op, name, state, log: [] });
   }
   for (const c of cells) run(c);
   process.on('exit', () => {
     for (const c of cells) {
-      const file = c.name === 'fs.WriteStream';
       let v = c.v ?? (c.reached ? 'does not settle' : 'state not reached');
       // Loud: by default the uncaught throw ends the process; only a program with a handler goes on.
       if (c.v === undefined && c.log.some((l) => l.startsWith('uncaught ')))
         v = 'throws uncaught, unsettled';
-      const end = file ? snap(c) : '';
-      const when =
-        file && /^(?:cb (?:undefined|null)|ok)$/.test(v)
-          ? bytes(c.at) === bytes(end)
-            ? ' landed'
-            : ' early'
-          : '';
       const log = c.log.length > 0 ? ` [${c.log.join('; ')}]` : '';
-      const line = `${v}${when}${log}${file ? ` file=${end}` : ''}`;
       fs.writeSync(
         c.name === 'process.stdout' ? 2 : 1,
-        `@@${c.op} ${c.name} ${c.state} => ${c.state.startsWith('writeFail') ? line.replace(/ENOSPC|ENOENT/g, 'WRITEFAIL') : line}\n`,
+        `@@${c.op} ${c.name} ${c.state} => ${v}${log}\n`,
       );
     }
     process.exitCode = 0;
