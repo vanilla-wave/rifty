@@ -40,7 +40,7 @@ export async function buildReport(source, { from, to, slots }) {
     p.base_ref === 'main' && p.merge_commit_sha !== null && main.mergeShas.has(p.merge_commit_sha);
   const merged = mergedInWindow.filter(onMain);
   const reds = await loadReds(model, source);
-  const verdicts = await classifyReds(reds, ancestry(source, main));
+  const verdicts = await classifyReds(reds, ancestry(source, main), pulls);
   const docsOnly = await docsOnlyOf(source, merged);
   const invariants = [
     i1(model, { merged, off: mergedInWindow.filter((p) => !onMain(p)) }, docsOnly, slots),

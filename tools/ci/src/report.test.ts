@@ -392,14 +392,16 @@ describe('non-PR reds: one PR across its queue candidates (ADR-0588)', () => {
   });
   // a rebase rewrites the PR's commits: by ancestry every other run "lacks this diff"
   const rebased = { lacksDiff: async () => true };
+  // PR 5 closed: the list still names its branch
+  const pulls = [{ number: 5, head_ref: 't3/five', closed_at: t(1), merged_at: t(1) }];
 
   it("a PR's red on its candidate, its rebased re-candidate or its own PR run is never evidence", async () => {
     const reds = [
       red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-5-m1' }),
       red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-5-m2' }),
-      red({ event: 'pull_request', head_branch: 't3/five', pr: 5 }),
+      red({ event: 'pull_request', head_branch: 't3/five' }),
     ];
-    for (const v of (await classifyReds(reds, rebased)).values())
+    for (const v of (await classifyReds(reds, rebased, pulls)).values())
       expect(v.kind, v.red.run.head_branch).toBe('no-reexec');
   });
 
@@ -407,11 +409,9 @@ describe('non-PR reds: one PR across its queue candidates (ADR-0588)', () => {
     const reds = [
       red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-5-m1' }),
       red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-6-m1' }),
-      red({ event: 'pull_request', head_branch: 't3/seven', pr: 7 }),
-      // a PR run GitHub names no PR for: only its branch identifies it
-      red({ event: 'pull_request', head_branch: 't3/eight', pr: null }),
+      red({ event: 'pull_request', head_branch: 't3/seven' }),
     ];
-    for (const v of (await classifyReds(reds, rebased)).values())
+    for (const v of (await classifyReds(reds, rebased, pulls)).values())
       expect(v.kind, v.red.run.head_branch).toBe('other-tree');
   });
 });

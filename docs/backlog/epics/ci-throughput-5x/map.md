@@ -12,7 +12,7 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   (est.): ~9.5 h/PR at today's pace (10.4 at 5×, plan uncorrected), wall p50 ≤ 25 min.
 - Native merge queue (unit 10, ADR-0588; est., recomputed 2026-12-06): the full
   push-to-main run goes for a tree the queue proved — measured 11-29..12-06 `pnpm ci:report`:
-  main-push runs 137.5 runner-h / 46 merged PRs ≈ 3.0 h/PR → static + build ≈ 0.12 h/PR;
+  main-push runs 137.5 runner-h / 46 merged PRs ≈ 3.0 h/PR → static + build + scope + gate ≈ 0.13 h/PR;
   a full run ≈ 202 runner-min (196–210, latest attempts of 6 green runs 2026-12-06), of it
   browser ≈ 151, node ≈ 40.
   Endpoint of this route is now the plan's native-MQ variant, corrected ~7.3–8 h/PR → U40 ≈
