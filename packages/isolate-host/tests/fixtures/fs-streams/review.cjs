@@ -41,17 +41,19 @@ const failing = () =>
       k(new Error('t'));
     },
   });
-const rows = (count) =>
+/** `count` rows, each after the stream has landed the one before: no row races the pool. */
+const rows = (count, ws) =>
   async function* () {
     for (let i = 0; i < count; i++) {
       yield `row ${i}\n`;
-      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => ws.landing.push(r));
     }
   };
 /** `act` once the stream has landed `count` writes: the review's «after N ms», without a clock. */
 const landed = (ws, count, act) => {
   let done = 0;
   let left = count;
+  ws.landing = [];
   for (const key of ['_write', '_writev']) {
     const own = ws[key];
     if (typeof own !== 'function') continue;
@@ -62,6 +64,7 @@ const landed = (ws, count, act) => {
         (er) => {
           k(er);
           done += key === '_write' ? 1 : a[0].length;
+          for (const next of ws.landing.splice(0)) next();
           if (done >= left && left > 0) {
             left = 0;
             act();
@@ -144,14 +147,14 @@ const ROWS = {
     const ws = fs.createWriteStream(f);
     const ac = new AbortController();
     landed(ws, 3, () => ac.abort());
-    await settled('p', sp.pipeline(rows(30), ws, { signal: ac.signal }));
+    await settled('p', sp.pipeline(rows(30, ws), ws, { signal: ac.signal }));
     await drained();
     say(rowsOf(f, 3));
   },
   'E the same with no signal, the stream destroyed midway': (f) => {
     const ws = fs.createWriteStream(f);
     landed(ws, 3, () => ws.destroy());
-    return settled('p', sp.pipeline(rows(30), ws))
+    return settled('p', sp.pipeline(rows(30, ws), ws))
       .then(drained)
       .then(() => say(rowsOf(f, 3)));
   },

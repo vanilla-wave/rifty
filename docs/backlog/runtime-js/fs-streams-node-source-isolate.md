@@ -51,6 +51,10 @@ and owner, and is red when it turns equal. Tests: `isolate-host/tests/fs-streams
    back) Node's; no file there, another file there, or a `cp` over it (3 forms × 16: Node unlinks first): `ENOENT` from then on, at
    `fs-fd.ts`'s `onFdFile` (PR #520's point), in the I/O turn, the other file's bytes neither given nor touched. Two exact-once anchors at
    the guest's build: `fs.ts`'s `openSync` and `onFdFile`. On a templated sandbox too. → I4, I5
+8b. **Midway** (`fs-stream-midway.test.ts`, `midway.cjs`): who waits × what interrupts × when × `emitClose`/`autoClose`, both
+   sides, the lists derived from the branches of Node's `end-of-stream.js`, `pipeline.js`, `destroy.js`, `add-abort-signal.js`,
+   `fs/streams.js` (its header): 22 264 cells, Node's, or listed and equal to live Node with rifty's ticks; no hang, no false success.
+   **PR #516's outside review** A–H, the states its table never reached, `end-of-stream` and `readable-stream` 3 and 4 (`review.cjs`): Node's. → I4, I5
 9. **Open flags** (28 × 3 targets × 2 classes) and **a program's end** around a stream (15: uncaught, natural exit, `exit()`, a throw in a
    listener): Node's, or loud with its owner. → I4, I5
 10. **8c-i's tables.** E2's `fs.WriteStream.prototype` members deleted; in `stream-objects` both classes are `core`; `p1` runs its fs stream
