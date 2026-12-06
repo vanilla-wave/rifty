@@ -27,6 +27,9 @@ Only choices the summary the user approved does not make (goal Decisions).
   ≥ 38 slots, and a later org move brings a native queue, making it throwaway.
   Pending the user's answer on Pro + own train (Open questions) — a yes overturns it.
 - M3. The oracle ratchet blocks new violations from day one; existing ones pinned.
+- M4. The summary's «без догоняющих merge» gets one exception: a merge that brings
+  the `main` fix closing a non-PR red's flake-sentry issue (the PR waits for it) —
+  without it such a PR has no allowed path while `ci:rerun` is closed.
 
 ## Items
 
@@ -70,9 +73,8 @@ Next, in order (each its own item when started):
     observable proof closes `toolchain-build/docs-only-ci-observable-acceptance`. → I1
 11. Draft rounds / candidate (goal Decisions): rounds = static + node, browser once
     on ready, a push to a ready PR returns it to draft, opt-in `probe.yml`; no
-    main→branch catch-up merge without a conflict, except to bring the `main` fix
-    that closed a non-PR red's flake-sentry issue (the PR waits for it); ADR-0323
-    amendment; skills. → I1, I3
+    main→branch catch-up merge without a conflict, except M4; ADR-0323 amendment;
+    skills. → I1, I3
 12. flake-sentry (issue per non-PR red signature) + revert rule (a PR
     whose new test flakes, < 72 h old, unfixed in 24 h, is reverted; MTTR ≤ 2 h). → I2, I5
 13. e2e `retries` 2 → 0 after the counting week; `trace: retain-on-failure`. → I5
