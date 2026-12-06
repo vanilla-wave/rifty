@@ -48,10 +48,9 @@ and owner, and is red when it turns equal. Tests: `isolate-host/tests/fs-streams
    programs; the 12 parity cases over an fs stream outside `cases/stream`. The outcome is noted in each draft. → I4, I5
 8. **A descriptor whose file is changed under it** (`open-file.cjs`, 16 changes and none × 16 moments: both streams open and mid-way,
    twelve calls by descriptor, sync and callback; each differing row pinned whole, the directory included): in place (append, truncate, rewrite, `copyFile` over, a write by another descriptor, `utimes`, renamed away and
-   back) Node's; no file there: today's `ENOENT`; another file there: `NotImplementedError isolate-host.fs.replaced-open-file`,
-   from `getFd`, in the I/O turn, the other file's bytes neither given nor touched. `cp` over it (3 forms × 16: Node unlinks first): loud, the
-   other file untouched. Two exact-once anchors in
-   `fs.ts`'s text at the guest's build. On a templated sandbox too. → I4, I5
+   back) Node's; no file there, another file there, or a `cp` over it (3 forms × 16: Node unlinks first): `ENOENT` from then on, at
+   `fs-fd.ts`'s `onFdFile` (PR #520's point), in the I/O turn, the other file's bytes neither given nor touched. Two exact-once anchors at
+   the guest's build: `fs.ts`'s `openSync` and `onFdFile`. On a templated sandbox too. → I4, I5
 9. **Open flags** (28 × 3 targets × 2 classes) and **a program's end** around a stream (15: uncaught, natural exit, `exit()`, a throw in a
    listener): Node's, or loud with its owner. → I4, I5
 10. **8c-i's tables.** E2's `fs.WriteStream.prototype` members deleted; in `stream-objects` both classes are `core`; `p1` runs its fs stream
@@ -77,15 +76,17 @@ costs, the durability guard is OPFS's, the timers rows are unit 4's, done.
 
 ## Out of scope
 
-`NotImplementedError isolate-host.fs.replaced-open-file` (compat `isolate-host.md` ⚠️); `fs.openSync.O_SYNC`; web-stream ceilings.
+A descriptor that lost its file (`ENOENT`, compat `isolate-host.md` ⚠️); `fs.openSync.O_SYNC`; web-stream ceilings.
 
 ## Decisions
 
-- 2026-12-01 — the manager: both sides at once, #516 and this unit merge adjacent; the design; a replaced open file is a named gap in the guest
-  alone, by two anchors in `fs.ts`'s text at its build (reversible); `writev`/`fsync` private to the streams; ≈ +0.6 µs a sync call by descriptor
+- 2026-12-01 — the manager: both sides at once, #516 and this unit merge adjacent; the design; a replaced open file is loud in the guest
+  alone, by two anchors at its build (reversible); `writev`/`fsync` private to the streams; ≈ +0.6 µs a sync call by descriptor
   accepted, no counter in the store; four bugs of the shared `fs.ts` the streams reach are a PR of their own (`t3/fs-fd-write-cp-as-node`),
   merged before; a read stream over fd 0 is a named gap; the 12 tick-order cells pinned with the Node-with-rifty's-ticks column live. Whether the six hangs ship
   is the user's (`runtime-js/next-tick-order-as-node`).
+- 2026-12-06 — the manager: one mechanism with PR #520's mark; author: the point is `fs-fd.ts`'s `onFdFile` and the answer its `ENOENT`
+  (the descriptor has lost its file), not a named gap of its own — reversible, a temporary exception of the manager's.
 - 2026-12-01 — author: a batch goes through the program's own `fs.write`, so a program that replaced the members it found (`fs.open`, `fs.write`,
   `fs.close`) keeps its descriptors; Node calls `fs.writev` there (pinned row, unit 5).
 

@@ -74,7 +74,7 @@ Owner: runtime-js fs + vfs. Compat: `fs.md` «`cp` over an existing file». Dedu
   «a copy that applied nothing marks nothing» and «a failure the store cannot itemize marks the planned
   set»): the question «did the store apply?» is removed, not answered — no host-independent answer
   exists (content in round 1, error type in round 2, error identity in round 3: `ProjectTerminalFsSync`
-  rethrows every owner `VfsError` as a new object). A copy rifty refuses before it calls the store marks
+  rethrows every owner `VfsError` as a new object). A copy refused by rifty or by every store before it writes marks
   nothing (a non-recursive directory, a copy into itself, a file onto itself, `force: false`,
   `errorOnExist`, a filtered-out entry); once the store is called every held fd is marked, whatever the
   outcome. Price, accepted: after a store-refused copy the fd is `ENOENT` where Node reads the old bytes

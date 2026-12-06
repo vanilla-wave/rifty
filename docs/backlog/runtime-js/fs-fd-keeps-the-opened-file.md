@@ -18,17 +18,18 @@ append, rewrite and truncate rows are Node's in the isolate since unit 9-i (stre
 ADR-0576 §Consequences declares it: «Unlink, rename-away or rename-over while open stays ⚠️ … the next read is `ENOENT` or sees
 the new file».
 
-Program `open-file.cjs`, 17 changes × 11 moments (both streams open and mid-way, `readSync` with and without a position, `readFileSync(fd)`,
-`writeSync`, appending `writeSync`, `fstatSync`, `ftruncateSync`), Node v24.16.0 vs the isolate guest, 2026-12-01:
+Program `open-file.cjs`, 16 changes and none × 16 moments (both streams open and mid-way, twelve calls by descriptor, sync and callback),
+plus `cp` over the file in 3 forms, Node v24.16.0 vs the isolate guest, 2026-12-06:
 
 | the path after the change | Node | rifty |
 |---|---|---|
 | the same file (append, truncate, rewrite, `copyFile` over, a write by another descriptor, `utimes`, renamed away and back) | the file's new bytes | = |
 | no file (`unlink`, rename away, `rm` or rename of the directory) | reads on; writes land in the moved or unlinked file | `ENOENT` |
-| another file (recreated, renamed over, the directory recreated, a directory) | the opened file; the other untouched | isolate guest, since unit 9-i: `NotImplementedError isolate-host.fs.replaced-open-file`; other hosts: the other file is read and overwritten, silently |
+| another file (recreated, renamed over, the directory recreated, a directory) | the opened file; the other untouched | isolate guest, since unit 9-i: `ENOENT` from then on (the descriptor has lost its file, as after a `cp` over it, PR #520); other hosts: the other file is read and overwritten, silently |
 
-The isolate's check is the store's `ino` at open against the path's `ino` at each call (`open-file.ts`, put into `fs.ts`'s text by the guest's
-build at `openSync` and `getFd`). It names the gap, it does not close it; about +0.6 µs a sync call by descriptor.
+The isolate's check is the store's `ino` at open against the path's `ino` at each call (`open-file.ts`, put by the guest's build into
+`fs.ts`'s `openSync` and `fs-fd.ts`'s `onFdFile`, the one point PR #520's mark of a `cp` passes too). It makes the loss loud, it does not
+close it; about +0.6 µs a sync call by descriptor.
 
 Other hosts' streams: today's hand-written classes keep their own image (no descriptor), so the silent rows there are the calls by
 descriptor alone until 9r/9w.
