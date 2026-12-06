@@ -27,8 +27,11 @@ export async function prepareRoute(
   const mode = registryMode(env);
   const upstream = registryUpstream(env);
   const refusalLog = env.RIFTY_REGISTRY_REFUSALS;
-  // live logs only outages (the lane reporter prints them as the registry's, not the test's)
-  if (mode === 'live') return { route: createRegistryRoute({ mode, upstream, refusalLog }), mode };
+  // stderr: Playwright's webServer drops stdout, and the job log must show what was seeded
+  if (mode === 'live') {
+    console.error('[rifty-registry] live lane: 0 lock tarballs prefetched; every request resolves upstream');
+    return { route: createRegistryRoute({ mode, upstream, refusalLog }), mode };
+  }
   const cacheDir = overrides.cacheDir ?? TARBALL_CACHE_DIR;
   const tarballs = collectLockTarballs(overrides.lockRoots ?? LANE_LOCK_ROOTS, upstream);
   const { prefetched, fetched, skipped } = await prefetchLockTarballs(
@@ -37,7 +40,7 @@ export async function prepareRoute(
     cacheDir,
     overrides.fetchPolicy,
   );
-  console.log(
+  console.error(
     `[rifty-registry] lock lane: ${tarballs.size} lock tarball(s): ${prefetched} prefetched, ${skipped} skipped as native; ${fetched} fetched, the rest cached`,
   );
   const route = createRegistryRoute({

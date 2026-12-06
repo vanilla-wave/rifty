@@ -316,11 +316,11 @@ describe('lane start: only what a lane consumer can request', () => {
       plain: entry('plain', {}),
     });
     const lines: string[] = [];
-    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => {
+    const log = vi.spyOn(console, 'error').mockImplementation((line: string) => {
       lines.push(line);
     });
     const url = await lockLane().finally(() => log.mockRestore());
-    expect(lines.join('\n')).toContain('4 prefetched, 2 skipped as native');
+    expect(lines.join('\n')).toContain('lock lane: 6 lock tarball(s): 4 prefetched, 2 skipped as native');
     expect(hits.sort()).toEqual([
       'GET /host/-/host-1.0.0.tgz',
       'GET /osonly/-/osonly-1.0.0.tgz',
@@ -651,11 +651,20 @@ describe('nightly selection', () => {
 describe('live mode', () => {
   it('passes status, headers and conditional requests through unchanged', async () => {
     answers.set('/pkg', new TextEncoder().encode('{"name":"pkg"}'));
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'error').mockImplementation((line: string) => {
+      lines.push(line);
+    });
     const registry = await startRegistryServer(
       { RIFTY_REGISTRY: 'live', RIFTY_REGISTRY_UPSTREAM: `${upstreamOrigin}/` },
       overrides(),
-    );
+    ).finally(() => log.mockRestore());
     registries.push(registry);
+    // the job log, not the code, shows a live lane seeded nothing
+    expect(lines).toEqual([
+      '[rifty-registry] live lane: 0 lock tarballs prefetched; every request resolves upstream',
+    ]);
+    expect(hits).toEqual([]);
     const first = await fetch(`${registry.url}pkg`);
     expect([first.status, first.headers.get('etag'), await first.text()]).toEqual([
       200,

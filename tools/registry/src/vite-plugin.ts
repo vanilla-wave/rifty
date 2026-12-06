@@ -12,8 +12,7 @@ interface MiddlewareServer {
 }
 
 async function mount(server: MiddlewareServer, env: NodeJS.ProcessEnv): Promise<void> {
-  const { route, mode } = await prepareRoute(env);
-  console.log(`[rifty-registry] ${REGISTRY_ROUTE} serves ${mode}`);
+  const { route } = await prepareRoute(env);
   server.middlewares.use(REGISTRY_ROUTE, route);
 }
 
