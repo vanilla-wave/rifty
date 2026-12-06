@@ -1,7 +1,7 @@
 import { type Page, expect } from '@playwright/test';
 import {
   expectTerminalContains,
-  openPresetFromLock,
+  openPresetForLane,
   openShellTerminal,
   runTerminalLineSettled,
 } from './playground.ts';
@@ -126,7 +126,7 @@ export async function runNpmDevServerNodeWsScenario(page: Page): Promise<void> {
     if (message.type() === 'error') hostProblems.push(`[console.error] ${message.text()}`);
   });
 
-  await openPresetFromLock(page, PRESET_ID);
+  await openPresetForLane(page, PRESET_ID);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
     timeout: 30_000,
   });

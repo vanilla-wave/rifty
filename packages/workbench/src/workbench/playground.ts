@@ -70,7 +70,7 @@ export type PlaygroundFirstMaterialization =
     }
   | {
       readonly kind: 'install';
-      /** npm package-lock.json text (lockfileVersion 2/3) the FIRST install replays; its
+      /** npm package-lock.json text (lockfileVersion 3) the FIRST install replays; its
        *  root must equal the plan's package.json. Not part of identity (ADR-0586). */
       readonly lockfile?: string;
     };

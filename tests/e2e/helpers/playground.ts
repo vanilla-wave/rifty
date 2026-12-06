@@ -144,12 +144,17 @@ export async function pickStarter(page: Page, id = 'project-files'): Promise<voi
 }
 
 /**
- * Open from-scratch preset `id` by deep link on its committed gate lock
- * (`tests/e2e/fixtures/preset-locks/<id>/`, ADR-0586): its first install replays
- * the lock, so a lock lane asks the registry for no packument. Error toast → throw.
+ * Open from-scratch preset `id` by deep link. Lock lane (`RIFTY_REGISTRY=lock`,
+ * ADR-0586): on its committed gate lock (`tests/e2e/fixtures/preset-locks/<id>/`),
+ * so its first install asks the registry for no packument. Live lane (nightly,
+ * default e2e): no `lock=` — the cold install the user gets. Error toast → throw.
  */
-export async function openPresetFromLock(page: Page, id: string): Promise<void> {
-  await page.goto(`/?preset=${id}&lock=/__e2e-fixtures/preset-locks/${id}/package-lock.json`);
+export async function openPresetForLane(page: Page, id: string): Promise<void> {
+  const lock =
+    process.env.RIFTY_REGISTRY === 'lock'
+      ? `&lock=/__e2e-fixtures/preset-locks/${id}/package-lock.json`
+      : '';
+  await page.goto(`/?preset=${id}${lock}`);
   await page.waitForFunction(
     () =>
       document.querySelector('.rf-app[data-workspace-owner="workspace"]') !== null ||

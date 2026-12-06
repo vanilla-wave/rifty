@@ -673,7 +673,6 @@ export function App(props: AppProps) {
       const current = bound()?.context.plan;
       if (current?.id === 'scratch' && current.starterId === starterId && store.dirty()) {
         store.closeLauncher();
-        if (lock !== undefined) flashError(`lock= not applied: ${starterId} has unsaved changes`);
         return;
       }
       const preset = presetForId(starterId);

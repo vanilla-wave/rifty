@@ -335,7 +335,7 @@ outside the project payload. See ADR-0394.
 ### First-install lockfile
 
 `firstMaterialization: { kind: 'install', lockfile }` supplies npm
-`package-lock.json` text (lockfileVersion 2/3) for the project's FIRST install
+`package-lock.json` text (lockfileVersion 3) for the project's FIRST install
 only; it is not part of the definition identity. Define throws a `TypeError`
 unless `packages[""]` dependency sections equal the final `package.json`
 exactly (npm would silently re-resolve a stale lock). Open writes it to the

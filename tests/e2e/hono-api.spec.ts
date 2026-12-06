@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import {
   capturePageProblems,
   expectTerminalContains,
-  openPresetFromLock,
+  openPresetForLane,
   openShellTerminal,
   pickStarter,
   runTerminalLine,
@@ -26,7 +26,7 @@ test.describe('Hono API template through the SW preview bridge', () => {
       timeout: 15_000,
     });
 
-    await openPresetFromLock(page, 'hono-api');
+    await openPresetForLane(page, 'hono-api');
 
     await expectTerminalContains(page, 'npm: + hono@', 120_000);
     await expectTerminalContains(page, 'npm: + @hono/node-server@', 120_000);

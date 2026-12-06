@@ -53,19 +53,32 @@ export function presetLockUrl(lock: string, origin: string): string {
   return url.href;
 }
 
-/** The lock text at `lock=`; throws on a refused path, a network error or a non-200. */
+/**
+ * The lock text at `lock=`; throws, naming `lock=` and the URL, on a refused path,
+ * a redirect (it could leave the origin), a network error, a non-200 or a body that
+ * is not JSON (the deploy's SPA fallback answers index.html). Shape: Workbench's.
+ */
 export async function fetchPresetLock(
   lock: string,
   page: { readonly origin: string },
   doFetch: typeof fetch,
 ): Promise<string> {
   const url = presetLockUrl(lock, page.origin);
+  const failed = (detail: string): never => {
+    throw new Error(`lock=${lock} (${url}) ${detail}`);
+  };
   let response: Response;
   try {
-    response = await doFetch(url, { cache: 'no-store' });
+    response = await doFetch(url, { cache: 'no-store', redirect: 'error' });
   } catch (error) {
-    throw new Error(`lock ${url} could not be fetched: ${String(error)}`);
+    return failed(`could not be fetched: ${String(error)}`);
   }
-  if (response.status !== 200) throw new Error(`lock ${url} answered HTTP ${response.status}`);
-  return response.text();
+  if (response.status !== 200) failed(`answered HTTP ${response.status}`);
+  const text = await response.text();
+  try {
+    JSON.parse(text);
+  } catch {
+    failed('is not an npm package-lock: not JSON');
+  }
+  return text;
 }

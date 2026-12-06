@@ -619,7 +619,7 @@ function assertFirstInstallLockfile(lockfile: string, inspected: InspectedProjec
   fail(
     'plan.firstMaterialization.lockfile',
     problem.kind === 'invalid'
-      ? `must be an npm package-lock (lockfileVersion 2 or 3 with a packages[""] root): ${problem.detail}`
+      ? `must be an npm package-lock (lockfileVersion 3 with a packages[""] root): ${problem.detail}`
       : `does not satisfy the plan's package.json: ${problem.detail}`,
   );
 }

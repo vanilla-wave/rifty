@@ -192,19 +192,24 @@ describe('first-install lockfile Contract+RED', () => {
       'plan.firstMaterialization.lockfile does not satisfy the plan\'s package.json: optionalDependencies.fsevents is absent in package.json, "^2.3.3" in the lock',
     ],
     [
+      'lockfileVersion 2 (rifty replays v3 only)',
+      lock(undefined, 2),
+      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): lockfileVersion is 2',
+    ],
+    [
       'lockfileVersion 1',
       lock(undefined, 1),
-      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 2 or 3 with a packages[""] root): lockfileVersion is 1',
+      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): lockfileVersion is 1',
     ],
     [
       'no root entry',
       JSON.stringify({ lockfileVersion: 3, packages: {} }),
-      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 2 or 3 with a packages[""] root): packages[""] is absent',
+      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): packages[""] is absent',
     ],
     [
       'not JSON',
       '{"lockfileVersion":',
-      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 2 or 3 with a packages[""] root): not JSON',
+      'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): not JSON',
     ],
   ])('rejects a %s lock at define time', (_name, lockfile, message) => {
     expect(() => definePlaygroundProject(lockedPlan(lockfile), URL_CONTEXT)).toThrow(

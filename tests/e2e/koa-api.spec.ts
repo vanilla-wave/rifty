@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import {
   capturePageProblems,
   expectTerminalContains,
-  openPresetFromLock,
+  openPresetForLane,
   openShellTerminal,
   runTerminalLineSettled,
   terminalBuffer,
@@ -26,7 +26,7 @@ test.describe('Koa API template through the SW preview bridge', () => {
       timeout: 15_000,
     });
 
-    await openPresetFromLock(page, 'koa-api');
+    await openPresetForLane(page, 'koa-api');
 
     await expectTerminalContains(page, 'npm: + koa@', 120_000);
     await expectTerminalContains(page, 'npm: + @koa/router@', 120_000);

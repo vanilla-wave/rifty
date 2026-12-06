@@ -1,7 +1,7 @@
 import { type Page, expect } from '@playwright/test';
 import {
   expectTerminalContains,
-  openPresetFromLock,
+  openPresetForLane,
   openShellTerminal,
   runTerminalLineSettled,
   terminalBuffer,
@@ -131,7 +131,7 @@ export async function runWebpackDevServerScenario(page: Page): Promise<void> {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
     timeout: 30_000,
   });
-  await openPresetFromLock(page, 'webpack-dev-server');
+  await openPresetForLane(page, 'webpack-dev-server');
   await installProjectStartFailureRecorder(page);
 
   await expectTerminalContains(page, 'npm: + webpack@', 180_000);

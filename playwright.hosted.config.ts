@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
 
 // `/npm-registry` for this lane (ADR-0586): lock — presets open on committed locks
-// (`openPresetFromLock`); any other registry request is red.
+// (`openPresetForLane`); any other registry request is red.
 registryLaneEnv('lock');
 
 const hostname = 'hosted.rifty.test';

@@ -70,7 +70,7 @@ for (const [name, search, message] of [
   [
     'missing lock (index.html fallback)',
     '?preset=hono-api&lock=/__e2e-fixtures/preset-locks/missing/package-lock.json',
-    /lockfile must be an npm package-lock \(lockfileVersion 2 or 3 with a packages\[""\] root\): not JSON/u,
+    /lock=\/__e2e-fixtures\/preset-locks\/missing\/package-lock\.json \(https?:\/\/[^/]+\/__e2e-fixtures\/preset-locks\/missing\/package-lock\.json\) is not an npm package-lock: not JSON/u,
   ],
   [
     'cross-origin lock',

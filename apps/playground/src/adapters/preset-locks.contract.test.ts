@@ -77,7 +77,7 @@ describe('committed preset locks Contract (ADR-0586)', () => {
     const indexHtml = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
     expect(() => definePlaygroundProject(scratchPlan('hono-api', indexHtml), URL_CONTEXT)).toThrow(
       new TypeError(
-        'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 2 or 3 with a packages[""] root): not JSON',
+        'plan.firstMaterialization.lockfile must be an npm package-lock (lockfileVersion 3 with a packages[""] root): not JSON',
       ),
     );
   });

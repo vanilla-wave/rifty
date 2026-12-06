@@ -40,7 +40,8 @@ export function firstInstallLockfileProblem(
     return { kind: 'invalid', detail: 'not JSON' };
   }
   if (!isRecord(lock)) return { kind: 'invalid', detail: 'not a JSON object' };
-  if (lock.lockfileVersion !== 2 && lock.lockfileVersion !== 3) {
+  // v3 only: rifty's installer replays no other (`npm-client.lockfile.v2` is NotImplemented).
+  if (lock.lockfileVersion !== 3) {
     return { kind: 'invalid', detail: `lockfileVersion is ${shown(lock.lockfileVersion)}` };
   }
   const root = isRecord(lock.packages) ? own(lock.packages, '') : undefined;
