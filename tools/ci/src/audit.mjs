@@ -177,6 +177,11 @@ const grew = (/** @type {string} */ line) => {
 /** Code part of a line: a trailing `// …` comment edited alongside a bound must not hide it. */
 const code = (/** @type {string} */ s) => s.replace(/(^|\s)\/\/.*$/, '');
 const flat = (/** @type {string} */ s) => code(s).replace(/\s+/g, ' ').trim();
+/** The line with its numeric bound option dropped (and an options object it leaves empty). */
+const withoutBound = (/** @type {string} */ s) =>
+  code(s)
+    .replace(/\b(?:timeout|budget|deadline|memoryLimitMb)\s*:\s*[\d_]+(?:\.\d+)?\s*,?\s*/g, '')
+    .replace(/\{\s*\}\s*,\s*/g, '');
 const shape = (/** @type {string} */ s) => code(s).replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
 const nums = (/** @type {string} */ s) =>
   (code(s).match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
@@ -213,15 +218,27 @@ export function auditDiff(pr, files) {
       const minusCode = new Set(minus.map(flat));
       for (const line of plus) {
         const where = `#${pr} ${f.filename}`;
-        if (BOUND_RE.test(line)) {
+        if (BOUND_RE.test(line) && !measured) {
           const old = minus.find((m) => shape(m) === shape(line));
-          if (old !== undefined && nums(line).some((v, i) => v > nums(old)[i]) && !measured) {
+          if (old !== undefined && nums(line).some((v, i) => v > nums(old)[i])) {
             signals.push({ kind: 'raised bound', where, text: `${old.trim()} → ${line.trim()}` });
+          } else if (old === undefined) {
+            // `it('x', async` → `it('x', { timeout: 60_000 }, async`: a bound over the default
+            const was = minus.find((m) => flat(m) === flat(withoutBound(line)));
+            if (was !== undefined)
+              signals.push({ kind: 'added bound', where, text: `${was.trim()} → ${line.trim()}` });
           }
         }
         const retry = RETRY_RE.exec(code(line));
         // exact code, not shape: `retries: 0` → `retries: 2` is a change, not a move
-        if (retry && retry[1].trim().replace(/['"]/g, '') !== '0' && !minusCode.has(flat(line)))
+        // an object value is an app's retry policy under test, not the runner's
+        const value = retry ? retry[1].trim().replace(/['"]/g, '') : '';
+        if (
+          retry &&
+          !['0', 'false'].includes(value) &&
+          !value.startsWith('{') &&
+          !minusCode.has(flat(line))
+        )
           signals.push({ kind: 'retries', where, text: line.trim() });
         const s = SKIP_RE.exec(line);
         if (s && !minusShapes.has(shape(line))) {

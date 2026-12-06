@@ -9,7 +9,7 @@ GITHUB_API_URL=<REST API root> GITHUB_REPOSITORY=<owner>/<repo> GH_TOKEN=$(gh au
 ```
 
 Default window: the 14 whole UTC days before today. Exit 0 = I1–I5 green, 1 = an invariant red
-or not computed, 2 = the window's runs/jobs incomplete (no verdict at all).
+or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = the tool failed.
 
 - Snapshot: one cache for every worktree, `$RIFTY_CI_CACHE` or `~/.cache/rifty/ci-throughput`
   (`--cache`). Finished resources (a completed attempt's jobs, logs, merged diffs, commits, files

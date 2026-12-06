@@ -3,7 +3,7 @@
 //   [--cache <dir>] [--refresh] [--details all] [--max-wait <s>] [--quota-floor <calls>]
 // Env: GITHUB_API_URL, GITHUB_REPOSITORY (owner/name), GITHUB_TOKEN or GH_TOKEN,
 //   RIFTY_CI_CACHE (snapshot dir shared by every worktree; default ~/.cache/rifty/ci-throughput).
-// Exit: 0 I1–I5 green, 1 an invariant red or not computable, 2 incomplete data.
+// Exit: 0 I1–I5 green, 1 an invariant red or not computed, 2 incomplete data, 3 tool failure.
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -105,5 +105,12 @@ async function main() {
   }
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  await main();
+// any other failure (a bug, an unexpected response, a bad flag) is no verdict either: never 1
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main().catch((/** @type {unknown} */ error) => {
+    process.stderr.write(
+      `ci:report failed, no report: ${error instanceof Error ? error.stack : String(error)}\n`,
+    );
+    process.exit(3);
+  });
+}

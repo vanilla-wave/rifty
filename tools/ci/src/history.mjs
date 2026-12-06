@@ -9,14 +9,14 @@ import { IncompleteDataError } from './github.mjs';
 
 /**
  * Main's first-parent chain back to the last commit that reached main before `since`
- * (inclusive), oldest first. Reached = a recorded arrival (`hints`: PR merged_at, first push run
- * on main since `since` — every push to main starts one), never later than its child's; a commit
- * with none arrived with its child (one push). Commit dates are not arrivals: a direct push keeps
- * its local date. Only a head with no hint (pushed with `[skip ci]`, or a run deleted) falls back to
+ * (inclusive), oldest first. Reached = a recorded arrival (`hints`: PR merged_at; else the first
+ * push run on main for the SHA — every push to main starts one), never later than its child's; a
+ * commit with neither arrived with its child (one push). Commit dates are not arrivals: a direct
+ * push keeps its local date. Only a head with neither (`[skip ci]`, a deleted run) falls back to
  * its date.
  * @param {import('./source.mjs').Source} source
  * @param {string} since ISO
- * @param {Map<string, string>} hints sha → recorded arrival on main
+ * @param {Map<string, string>} hints merge sha → merged_at of a PR into main
  * @returns {Promise<Main>}
  */
 export async function loadMain(source, since, hints) {
@@ -31,7 +31,13 @@ export async function loadMain(source, since, hints) {
   while (sha) {
     const c = bySha.get(sha) ?? (await source.commit(sha));
     if (!c) throw new IncompleteDataError(`main commit ${sha} missing from the API`);
-    const own = hints.get(c.sha) ?? null;
+    const own =
+      hints.get(c.sha) ??
+      (await source.runsForSha(c.sha))
+        .filter((r) => r.event === 'push' && r.head_branch === 'main')
+        .map((r) => r.created_at)
+        .sort()[0] ??
+      null;
     const reached =
       own !== null ? (child !== null && child < own ? child : own) : (child ?? c.date);
     chain.push({ ...c, reached });

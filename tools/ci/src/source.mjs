@@ -32,7 +32,6 @@ import { IncompleteDataError, MissingError } from './github.mjs';
  *   mainCommits(since: string): Promise<{ head: string, commits: Commit[] }>,
  *   commit(sha: string): Promise<Commit | null>,
  *   runsForSha(sha: string): Promise<Run[]>,
- *   mainPushes(since: string): Promise<Run[]>,
  *   tree(ref: string): Promise<string[] | null>,
  *   file(path: string, ref: string): Promise<string | null>,
  * }} Source
@@ -214,17 +213,6 @@ export function githubSource(client, repo) {
         'workflow_runs',
         VOLATILE,
       );
-      return /** @type {ApiRun[]} */ (/** @type {unknown} */ (raw)).map(toRun);
-    },
-    // every run a push to main started since `since` (to its end: arrivals after the window too)
-    async mainPushes(since) {
-      const raw = await client.list(
-        `${base}/actions/runs?branch=main&event=push&created=${encodeURIComponent(`>=${since}`)}`,
-        'workflow_runs',
-        VOLATILE,
-      );
-      if (raw.length >= RUNS_CAP)
-        throw new IncompleteDataError(`≥ ${RUNS_CAP} pushes to main since ${since}`);
       return /** @type {ApiRun[]} */ (/** @type {unknown} */ (raw)).map(toRun);
     },
     // every file path at a commit; a truncated tree is missing data, not a smaller repo

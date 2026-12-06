@@ -71,6 +71,21 @@ describe('merged-diff audit', () => {
     expect(kinds(r)).toEqual(['raised bound']);
   });
 
+  it('a timeout option added to an existing test is a signal; an app retry policy is not a runner retry', () => {
+    const r = auditDiff(10, [
+      {
+        filename: 'packages/x/tests/a.test.ts',
+        patch: patch(
+          "-it('boots', async () => {",
+          "+it('boots', { timeout: 60_000 }, async () => {",
+          '+  const s = session({ retry: { enabled: false } });',
+          '+  const t = session({ retry: false });',
+        ),
+      },
+    ]);
+    expect(kinds(r)).toEqual(['added bound']);
+  });
+
   it('an added test-level retry (describe.configure, vitest options) is a signal', () => {
     const r = auditDiff(9, [
       {

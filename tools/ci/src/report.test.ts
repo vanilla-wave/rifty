@@ -147,7 +147,6 @@ function world() {
     mainCommits: async () => ({ head: 'm2', commits: chain.filter((c) => c.date >= FROM) }),
     commit: async (sha: string) => chain.find((c) => c.sha === sha) ?? null,
     runsForSha: async (sha: string) => runs.filter((r) => r.head_sha === sha),
-    mainPushes: async () => runs.filter((r) => r.event === 'push' && r.head_branch === 'main'),
     tree: async () => ['playwright.config.ts', 'package.json', '.github/workflows/ci.yml'],
     file: async (path: string) =>
       path === 'playwright.config.ts' ? 'export default { retries: 0 };' : '{}',
@@ -423,6 +422,47 @@ describe('gate wall (I3) and main (I4)', () => {
     const i4 = inv(await report(w), 'I4');
     expect(i4.value).toBe('1 of 2 main commits without one');
     expect(i4.details[0]).toMatch(/^m2 pushed to main 2026-12-01T05:00:00Z/);
+  });
+
+  it('I4 reads the latest gate before the merge: a later red on the same head replaces a green', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(120),
+      merged_at: t(120),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10)); // green at t(52)
+    w.add(
+      { head_sha: 'p1' },
+      ciJobs(60, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
+    ); // red at t(102)
+    const i4 = inv(await report(w), 'I4');
+    expect(i4.details.join('\n')).toMatch(/#1 merged/);
+  });
+
+  it('I4: a direct push before the window, under a PR merge in it, stays out of the window', async () => {
+    const w = world();
+    // m0 ← mP (pushed directly at t(-60), its push run says so) ← m1 (merge of #1) ← m2
+    w.chain.splice(1, 0, { sha: 'mP', date: t(-70), parents: ['m0'] });
+    w.chain[2].parents = ['mP', 'p1'];
+    w.add({ head_sha: 'mP', event: 'push', head_branch: 'main', created_at: t(-60) }, null);
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10));
+    const i4 = inv(await report(w), 'I4');
+    expect(i4.value).toBe('1 of 2 main commits without one');
+    expect(i4.details.join('\n')).not.toMatch(/mP/);
   });
 
   it('I4: an old-dated direct push after the window does not cut the window off main', async () => {

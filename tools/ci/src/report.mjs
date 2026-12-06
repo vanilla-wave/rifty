@@ -29,15 +29,14 @@ import { loadModel } from './model.mjs';
 export async function buildReport(source, { from, to, slots }) {
   const model = await loadModel(source, from, to);
   const pulls = await source.pulls();
-  /** @type {Map<string, string>} sha → earliest recorded arrival on main */
-  const hints = new Map();
-  const hint = (/** @type {string} */ sha, /** @type {string} */ t) => {
-    const was = hints.get(sha);
-    if (was === undefined || t < was) hints.set(sha, t);
-  };
-  for (const p of pulls)
-    if (p.merged_at && p.merge_commit_sha) hint(p.merge_commit_sha, p.merged_at);
-  for (const r of await source.mainPushes(from)) hint(r.head_sha, r.created_at);
+  const hints = new Map(
+    pulls
+      .filter((p) => p.base_ref === 'main' && p.merged_at !== null && p.merge_commit_sha !== null)
+      .map((p) => [
+        /** @type {string} */ (p.merge_commit_sha),
+        /** @type {string} */ (p.merged_at),
+      ]),
+  );
   const main = await loadMain(source, from, hints);
   const mergedInWindow = pulls.filter(
     (p) => p.merged_at !== null && p.merged_at >= from && p.merged_at < to,
@@ -128,7 +127,7 @@ async function i5(model, source, main, pulls, merged, reds) {
       'Not built: widened accepted outcome list (reuse check:test-oracles `race` detector, map unit 3) — I5 cannot read green until it is.',
       "Retries read at main tips at window start and end (every runner config, root package.json, workflows), not at every commit; runner retries seen only in red jobs' logs.",
       "flake-sentry (map unit 12) not shipped: the 'brings the main commits that closed its issues' exception never applies.",
-      'A capability-read skip is not checked to still run in a blocking lane; a bound is seen only on a line naming timeout/budget/deadline/memoryLimitMb (a bare positional `}, 60_000)` is not).',
+      'A capability-read skip is not checked to still run in a blocking lane; a bound is seen only on a line naming timeout/budget/deadline/memoryLimitMb (a bare positional `}, 60_000)` is not); a bound added on a line of its own (`test.setTimeout(n)` in an existing test) is not seen.',
     ],
     details: signals.map((s) => `${s.kind}: ${s.where} — ${s.text}`),
     missing: unreadable,

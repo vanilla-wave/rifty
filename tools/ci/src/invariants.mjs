@@ -246,7 +246,9 @@ export function i3(model) {
 export async function i4(model, source, main, pulls) {
   const inWindow = main.chain.filter((c) => c.reached >= model.from && c.reached < model.to);
   const byMerge = new Map(
-    pulls.filter((p) => p.merged_at && p.merge_commit_sha).map((p) => [p.merge_commit_sha, p]),
+    pulls
+      .filter((p) => p.base_ref === 'main' && p.merged_at && p.merge_commit_sha)
+      .map((p) => [p.merge_commit_sha, p]),
   );
   /** @type {string[]} */
   const bad = [];
@@ -265,31 +267,26 @@ export async function i4(model, source, main, pulls) {
           r.created_at <= deadline,
       )
       .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
-    let green = false;
+    /** @type {import('./source.mjs').Job[]} */
+    const gates = [];
     /** @type {string[]} */
     const gone = [];
     for (const run of runs) {
       const jobs = await source.jobs(run);
-      if (jobs === null) {
-        gone.push(`run ${run.id}`);
-        continue;
-      }
-      if (
-        jobs.some(
-          (j) =>
-            j.name === GATE_JOB &&
-            j.conclusion === 'success' &&
-            j.completed_at !== null &&
-            j.completed_at <= deadline,
-        )
-      ) {
-        green = true;
-        break;
-      }
+      if (jobs === null) gone.push(`run ${run.id}`);
+      else gates.push(...jobs.filter((j) => j.name === GATE_JOB && j.created_at <= deadline));
     }
-    // a run whose jobs are gone could have been the green one: unknown, not a violation
-    if (!green && gone.length)
-      missing.push(`${c.sha.slice(0, 9)}: jobs gone for ${gone.join(', ')}`);
+    // the check GitHub reads is the latest: a later red (re-run, reopen) replaces an earlier green
+    const last = gates
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id)
+      .at(-1);
+    const green =
+      last !== undefined &&
+      last.conclusion === 'success' &&
+      last.completed_at !== null &&
+      last.completed_at <= deadline;
+    // a run whose jobs are gone could hold the latest gate: unknown, not a verdict
+    if (gone.length) missing.push(`${c.sha.slice(0, 9)}: jobs gone for ${gone.join(', ')}`);
     else if (!green) {
       bad.push(
         pr
@@ -305,7 +302,7 @@ export async function i4(model, source, main, pulls) {
     threshold: '0',
     verdict: bad.length === 0 ? 'green' : 'red',
     caveats: [
-      'Commits = main first-parent chain by arrival (PR merged_at, first push run on main); a PR merge needs a green gate on its final head completed before merged_at, a direct push one on its SHA completed before it reached main.',
+      'Commits = main first-parent chain by arrival (PR merged_at, first push run on main); a PR merge needs the latest CI gate on its final head before merged_at to be green, a direct push the latest on its SHA before it reached main.',
     ],
     details: bad,
     missing,
