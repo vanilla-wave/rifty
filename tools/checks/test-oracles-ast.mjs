@@ -177,14 +177,14 @@ const squash = (t) =>
     .replace(/ (?=[)\]])/g, '');
 /**
  * Canonical one-line text of a node: formatting, comments and trailing commas do not count; a
- * string or template literal's contents do (`'p  cut off'` is another outcome), newlines escaped.
+ * string or template literal's contents do (`'p  cut off'` is another outcome), a newline in one as ␤.
  */
 export const norm = (node) => {
   const text = printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile());
   let out = '';
   let at = 0;
   for (const m of text.matchAll(LITERAL)) {
-    out += squash(text.slice(at, m.index)) + m[0].replace(/\n/g, '\\n');
+    out += squash(text.slice(at, m.index)) + m[0].replace(/\n/g, '\u2424');
     at = m.index + m[0].length;
   }
   return (out + squash(text.slice(at))).replace(/;$/, '').trim();

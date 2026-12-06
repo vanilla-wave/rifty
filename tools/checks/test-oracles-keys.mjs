@@ -151,9 +151,9 @@ export function createKeys(core, scanned) {
         ? st.parent.statements
         : [];
     // Before it: what is awaited. From it, in source order (into `try`, then `finally`): what runs,
-    // by callee and arguments, up to where the handle is handed to a call (`clearInterval(timer)`,
+    // call by call, up to where the handle is handed to a call (`clearInterval(timer)`,
     // also in a callback passed inline: `.finally(() => clearInterval(timer))`) or closed
-    // (`timer.close()`); never, the rest of its block. A callback's own body runs elsewhere.
+    // (`timer.close()`); never, the rest of its block.
     const handle = (a) => ts.isIdentifier(strip(a)) && declOf(strip(a)) === target;
     const cuts = (n) =>
       ts.isCallExpression(n) &&
@@ -164,10 +164,8 @@ export function createKeys(core, scanned) {
     const inline = (n) => ts.isCallExpression(n.parent) && n.parent.arguments.includes(n);
     const out = [];
     let done = false;
-    const add = (n, tag) => {
-      out.push({ tagged: n.expression, tag });
-      for (const a of n.arguments ?? []) if (!isFn(strip(a))) out.push({ tagged: a, tag });
-    };
+    // A whole call: followed as one, a helper is entered with this call's own arguments.
+    const add = (n, tag) => out.push({ tagged: n, tag });
     const walk = (n, tag, collect, awaited = false) => {
       if (done) return;
       if (isFn(n)) {

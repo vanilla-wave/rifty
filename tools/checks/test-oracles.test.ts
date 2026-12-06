@@ -995,6 +995,24 @@ describe('the pin list cannot be laundered', () => {
     );
   });
 
+  it("a sampler's window enters a shared helper with its own call's arguments", () => {
+    const helper = {
+      'pkg/helpers/settle.ts': 'export async function settle(x: number) {\n  return x * 2;\n}\n',
+    };
+    const imports = "import { settle } from './helpers/settle.ts';\n";
+    const a = `${header}${imports}it('t', async () => {\n  await settle(1);\n  let peakMb = 0;\n  const sample = (): void => {\n    peakMb = Math.max(peakMb, rssKb(pid) / 1024);\n  };\n  const sampler = setInterval(sample, 20);\n  await run();\n  clearInterval(sampler);\n  expect(peakMb).toBeLessThan(896);\n});\n`;
+    const keys = (other: string) =>
+      scan({
+        ...helper,
+        'pkg/a.test.ts': a,
+        'pkg/b.test.ts': `${header}${imports}it('u', async () => {\n  ${other};\n});\n`,
+      })
+        .filter((f) => f.file === 'pkg/a.test.ts')
+        .map(keyOf);
+    expect(keys('await settle(1)')).toHaveLength(1);
+    expect(keys('await settle(7)')).toEqual(keys('await settle(1)'));
+  });
+
   it("a label in a sibling subscription's callback keeps a race's key", () => {
     const at = (label: string) =>
       withBody(
