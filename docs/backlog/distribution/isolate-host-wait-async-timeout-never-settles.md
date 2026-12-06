@@ -21,14 +21,15 @@ from `7e6099e8e` (no product change since `16fc86859`), each case through `runCo
 | `Atomics.waitAsync(a, 0, 0, 0).value` (settled in the call) | `timed-out` | equal |
 | `Atomics.notify(a, 0)` from a timer | `ok` | equal (Claude reviewer, same review) |
 | 20 ms timeout, `console.log('notify', Atomics.notify(a, 0))` at 300 ms | `wa timed-out\nnotify 0\n` | `notify 1\nwa ok\n` |
+| w1: 20 ms timeout; w2: no timeout, at 100 ms; `Atomics.notify(a, 0, 1)` at 200 ms; both held | `w1 timed-out\nnotify 1\nw2 ok\n` | `notify 1\nw1 ok\n` (w2 never woken) |
 
 Held in globals, so not `isolate-host-unhandled-rejection-lost-to-gc`. Not the guest: bare isolated-vm 7.0.2, no rifty
 (`ctx.evalSync` of `globalThis.p = Atomics.waitAsync(a, 0, 0, 20).value.then(…)`, then `ctx.eval('1')` every 10 ms for 300 ms):
 never settles; `Atomics.notify` at 50 ms settles it `ok` (Claude reviewer, re-run here). A busy isolate does not run it,
 so `holder.cc:73` `PostDelayedTaskImpl` («Don't wake the isolate») is not it. In isolated-vm's platform
-(`src/isolate/platform_delegate.h:20-22`, `holder.h:57-61`): non-nestable tasks are enabled and forwarded to `PostTask`
-(a notify's settle runs), non-nestable *delayed* tasks are disabled and `PostNonNestableDelayedTask` is not overridden
-(V8's default, `v8-platform.h:195-197` in Node 24's headers, drops the task). That V8 posts the timeout as a non-nestable
+(`src/isolate/platform_delegate.h:20-22`, `holder.h:57-63`): non-nestable tasks are enabled and forwarded to `PostTask`
+(a notify's settle runs), non-nestable *delayed* tasks are disabled and `PostNonNestableDelayedTaskImpl` is not overridden
+(V8's default, `v8-platform.h:195-197` in Node 24's headers, does nothing). That V8 posts the timeout as a non-nestable
 delayed task: not verified (no V8 source here). `code:` is the guest wrapper a rifty-side carrier would change, not the cause.
 
 A `waitAsync`, with a timeout or without, keeps no Node loop alive (alone: exit 0, nothing printed), and here neither: no hold question. Compat ❌ row
@@ -39,7 +40,8 @@ A `waitAsync`, with a timeout or without, keeps no Node loop alive (alone: exit 
 
 Where V8 posts the timeout task, and so whether the carrier is upstream (as #589) or rifty's. Fidelity fork for the user,
 if upstream is slow: today the gap is silent at run time (❌ in the docs only). A loud throw for `timeout > 0` would
-break what is Node's now (a notify before the timeout: `ok`, as Node). A timeout on a rifty timer in the guest wrapper
-(it already returns its own promise) would settle `'timed-out'` on time; V8's waiter stays registered, so a later
-`notify` still counts it (as today; Node does not); the timer must be unref'd, as Node's timeout keeps no loop alive,
-and rifty's unref'd timers fire during the drain (compat row «`unref()`'d timer»).
+break what is Node's now (a notify before the timeout). A timeout on an unref'd rifty timer in the guest wrapper (it
+already returns its own promise; rifty's unref'd timers fire during the drain, compat «`unref()`'d timer») would
+settle `'timed-out'` on time, but V8's waiter stays queued: a later `notify` still counts it and, with a count, still
+takes a later waiter's wake — today that program goes on late through the stale `'ok'`, then it would not go on (w2
+waits for its own timeout, or forever).
