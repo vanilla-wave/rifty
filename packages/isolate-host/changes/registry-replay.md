@@ -1,0 +1,1 @@
+- The packed-consumer test installs `isolated-vm` with real `npm` from the recorded registry snapshot (ADR-0584), not the live registry.

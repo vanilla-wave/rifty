@@ -1,0 +1,1 @@
+- Dev and preview servers serve `/npm-registry` through `tools/registry` (ADR-0584): `RIFTY_REGISTRY=replay|record|live`; unset on CI refuses to start.
