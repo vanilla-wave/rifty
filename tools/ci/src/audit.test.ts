@@ -1122,6 +1122,14 @@ describe('merged-diff audit', () => {
         ),
       },
       {
+        filename: 'packages/isolate-host/tests/pool-admission.test.ts',
+        // a JSON wire frame: the key's closing quote before `:`
+        patch: patch(
+          '-    wire.write(`","memoryLimitMb":32,"maxOutputBytes":${MiB}}\\n`);',
+          '+    wire.write(`","memoryLimitMb":64,"maxOutputBytes":${MiB}}\\n`);',
+        ),
+      },
+      {
         filename: 'packages/isolate-host/tests/b.test.ts',
         // the same value outside and inside a string: the string's own is read
         patch: patch(
@@ -1134,6 +1142,7 @@ describe('merged-diff audit', () => {
       '#40 packages/isolate-host/tests/pool-faults.test.ts: bound lines changed form (3 removed / 2 added)',
       '#40 packages/isolate-host/tests/pool-faults.test.ts: bound inside a string changed (1500, 5000 → 4000)',
       '#40 packages/isolate-host/tests/pool-faults.test.ts: bound inside a string changed (64 → none)',
+      '#40 packages/isolate-host/tests/pool-admission.test.ts: bound inside a string changed (32 → 64)',
       '#40 packages/isolate-host/tests/b.test.ts: bound inside a string changed (4000 → 8000)',
     ]);
   });

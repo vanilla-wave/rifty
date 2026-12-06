@@ -127,10 +127,11 @@ const shape = (/** @type {string} */ s) => flat(s).replace(NUM_RE, '#');
 const BOUND_NAME =
   '\\w*(?:[Tt]imeout|TIMEOUT|[Bb]udget|BUDGET|[Dd]eadline|DEADLINE|[Mm]emory_?[Ll]imit|MEMORY_?LIMIT)\\w*' +
   '|\\w*[a-z\\d]Ms|\\w*_MS|toBeLessThan(?:OrEqual)?';
-const BOUND_HINT_RE = new RegExp(`(?:${BOUND_NAME})\\s*(?::|=(?![=>])|\\()`);
+// a key quoted (`"memoryLimitMb":32` in a JSON frame, `{ 'timeoutMs': n }`) is a name too
+const BOUND_HINT_RE = new RegExp(`(?:${BOUND_NAME})["'\`]?\\s*(?::|=(?![=>])|\\()`);
 // a global `setTimeout(fn, n)` waits, it bounds nothing (`test.setTimeout(n)` does)
 const BOUND_RE = new RegExp(
-  `\\b(?!(?<!\\.)(?:set|clear)Timeout\\b)(?:${BOUND_NAME})\\s*(?::|=(?![=>])|\\()`,
+  `\\b(?!(?<!\\.)(?:set|clear)Timeout\\b)(?:${BOUND_NAME})["'\`]?\\s*(?::|=(?![=>])|\\()`,
   'g',
 );
 /**
