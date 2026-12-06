@@ -1,0 +1,3320 @@
+{
+  "predicates process.stdout fresh": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdout written": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdout finishEmitted": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdout closeEmitted": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdout cleared": {
+    "node": "false,false,false,false",
+    "main": "false,,,false",
+    "here": "false,false,,false"
+  },
+  "predicates process.stdout errorEmitted": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdout clearedSet": {
+    "node": "true,true,false,false",
+    "main": "true,,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdout destroyed": {
+    "node": "true,true,false,false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "predicates process.stdout ended": {
+    "node": "false,false,false,false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "predicates process.stdout closedFd": {
+    "node": "true,true,false,false",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finished process.stdout ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finished process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finished process.stdout closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedPromise process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedPromise process.stdout ended": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedPromise process.stdout closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedWritable process.stdout ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedWritable process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedWritable process.stdout closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedNoError process.stdout ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedNoError process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedNoError process.stdout closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedThenEnd process.stdout fresh": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stdout written": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stdout finishEmitted": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stdout closeEmitted": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stdout errorEmitted": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stdout cleared": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stdout clearedSet": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stdout closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedThenWrite process.stdout fresh": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stdout written": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stdout finishEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stdout closeEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stdout errorEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stdout cleared": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "cb undefined [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stdout clearedSet": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenWrite process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenWrite process.stdout closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedThenDestroy process.stdout fresh": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stdout written": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stdout finishEmitted": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stdout closeEmitted": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stdout errorEmitted": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stdout cleared": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stdout destroyed": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stdout ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stdout clearedSet": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stdout closedFd": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineInto process.stdout fresh": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stdout finishEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stdout written": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stdout errorEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stdout closeEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stdout cleared": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stdout clearedSet": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineInto process.stdout closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineInto process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineEmpty process.stdout fresh": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stdout finishEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stdout written": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stdout closeEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stdout errorEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stdout clearedSet": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stdout cleared": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stdout ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineEmpty process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineEmpty process.stdout closedFd": {
+    "node": "cb undefined",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelinePromise process.stdout fresh": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stdout written": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stdout finishEmitted": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stdout closeEmitted": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stdout errorEmitted": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stdout cleared": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stdout clearedSet": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stdout ended": {
+    "node": "rejects ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelinePromise process.stdout closedFd": {
+    "node": "rejects EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelinePromise process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineNoEnd process.stdout ended": {
+    "node": "rejects ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineNoEnd process.stdout destroyed": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineNoEnd process.stdout closedFd": {
+    "node": "rejects EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineThrough process.stdout fresh": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stdout written": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stdout finishEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stdout errorEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stdout closeEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stdout cleared": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "cb undefined [uncaught TypeError]"
+  },
+  "pipelineThrough process.stdout clearedSet": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineThrough process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineThrough process.stdout closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineGen process.stdout fresh": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stdout finishEmitted": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stdout written": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stdout closeEmitted": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stdout errorEmitted": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stdout clearedSet": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stdout cleared": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stdout ended": {
+    "node": "rejects ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineGen process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineGen process.stdout closedFd": {
+    "node": "rejects EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipeFinished process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipeFinished process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipeFinished process.stdout closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipeFinishedLater process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipeFinishedLater process.stdout ended": {
+    "node": "ok [uncaught ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipeFinishedLater process.stdout closedFd": {
+    "node": "ok [uncaught EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "legacyPipe process.stdout ended": {
+    "node": "piped",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stdout fresh": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stdout written": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stdout finishEmitted": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stdout closeEmitted": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipe process.stdout destroyed": {
+    "node": "piped",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stdout errorEmitted": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipe process.stdout closedFd": {
+    "node": "piped [uncaught EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "legacyPipeEnd process.stdout cleared": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stdout clearedSet": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stdout ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stdout closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "addAbortSignal process.stdout fresh": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdout written": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdout finishEmitted": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdout closeEmitted": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdout cleared": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdout errorEmitted": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdout clearedSet": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdout ended": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "compose process.stdout fresh": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "compose process.stdout written": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "compose process.stdout finishEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "compose process.stdout closeEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "addAbortSignal process.stdout destroyed": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "addAbortSignal process.stdout closedFd": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "compose process.stdout errorEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "compose process.stdout cleared": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=false"
+  },
+  "compose process.stdout clearedSet": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "compose process.stdout destroyed": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "compose process.stdout ended": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "compose process.stdout closedFd": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeWrite process.stdout cleared": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]"
+  },
+  "composeWrite process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeWrite process.stdout destroyed": {
+    "node": "cb null",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeEnd process.stdout fresh": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeWrite process.stdout closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeEnd process.stdout written": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stdout finishEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stdout errorEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stdout closeEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stdout cleared": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]"
+  },
+  "composeEnd process.stdout clearedSet": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeEnd process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeEnd process.stdout closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeFinished process.stdout cleared": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "composeFinished process.stdout ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeFinished process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeFinished process.stdout closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeRead process.stdout cleared": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "composeRead process.stdout ended": {
+    "node": "ended \"\"",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeRead process.stdout destroyed": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeRead process.stdout closedFd": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeInto process.stdout ended": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeInto process.stdout destroyed": {
+    "node": "same=false readable=false writable=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeInto process.stdout closedFd": {
+    "node": "same=false readable=false writable=true",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeIntoEnd process.stdout fresh": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stdout written": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stdout finishEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stdout closeEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stdout errorEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stdout clearedSet": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stdout ended": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeIntoEnd process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeIntoEnd process.stdout closedFd": {
+    "node": "cb null [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeIntoFinished process.stdout finishEmitted": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stdout written": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stdout fresh": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stdout closeEmitted": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stdout errorEmitted": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stdout clearedSet": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stdout ended": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeIntoFinished process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeIntoFinished process.stdout closedFd": {
+    "node": "cb undefined [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "from process.stdout fresh": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stdout written": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stdout finishEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stdout closeEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stdout errorEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stdout cleared": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=false"
+  },
+  "from process.stdout clearedSet": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stdout ended": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "from process.stdout destroyed": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "from process.stdout closedFd": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "fromEnd process.stdout fresh": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stdout written": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stdout finishEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stdout closeEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stdout cleared": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]"
+  },
+  "fromEnd process.stdout errorEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stdout clearedSet": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "fromEnd process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "fromEnd process.stdout closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "fromFinished process.stdout cleared": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "fromFinished process.stdout ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "fromFinished process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "fromFinished process.stdout closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pairWritable process.stdout ended": {
+    "node": "same=false readable=true writable=false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairWritable process.stdout destroyed": {
+    "node": "same=false readable=true writable=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairWritable process.stdout closedFd": {
+    "node": "same=false readable=true writable=true",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pairWrite process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairWrite process.stdout destroyed": {
+    "node": "cb null",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairWrite process.stdout closedFd": {
+    "node": "does not settle [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pairEnd process.stdout fresh": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stdout written": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stdout finishEmitted": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stdout closeEmitted": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stdout errorEmitted": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairEnd process.stdout clearedSet": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairEnd process.stdout closedFd": {
+    "node": "does not settle [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pairFinished process.stdout fresh": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stdout written": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stdout finishEmitted": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stdout closeEmitted": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stdout errorEmitted": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stdout clearedSet": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairFinished process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairFinished process.stdout closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pairPipeline process.stdout fresh": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stdout written": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stdout finishEmitted": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stdout closeEmitted": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stdout errorEmitted": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stdout clearedSet": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stdout ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairPipeline process.stdout destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairPipeline process.stdout closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "writableToWeb process.stdout fresh": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stdout written": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stdout finishEmitted": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stdout closeEmitted": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stdout errorEmitted": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stdout clearedSet": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stdout cleared": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stdout ended": {
+    "node": "[object WritableStream]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "writableToWeb process.stdout destroyed": {
+    "node": "[object WritableStream]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "writableToWeb process.stdout closedFd": {
+    "node": "[object WritableStream]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "predicates process.stderr fresh": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stderr written": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stderr finishEmitted": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stderr closeEmitted": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stderr errorEmitted": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stderr clearedSet": {
+    "node": "true,true,false,false",
+    "main": "true,,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stderr cleared": {
+    "node": "false,false,false,false",
+    "main": "false,,,false",
+    "here": "false,false,,false"
+  },
+  "predicates process.stderr ended": {
+    "node": "false,false,false,false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "predicates process.stderr destroyed": {
+    "node": "true,true,false,false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "predicates process.stderr closedFd": {
+    "node": "true,true,false,false",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finished process.stderr ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finished process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finished process.stderr closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedPromise process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedPromise process.stderr ended": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedPromise process.stderr closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedWritable process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedWritable process.stderr ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedWritable process.stderr closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedNoError process.stderr ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedNoError process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedNoError process.stderr closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedThenEnd process.stderr fresh": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stderr finishEmitted": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stderr written": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stderr closeEmitted": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stderr errorEmitted": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stderr cleared": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stderr clearedSet": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenEnd process.stderr closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedThenWrite process.stderr fresh": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stderr written": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stderr closeEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stderr finishEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stderr cleared": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "cb undefined [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stderr errorEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenWrite process.stderr clearedSet": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "finishedThenWrite process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenWrite process.stderr closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "finishedThenDestroy process.stderr written": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stderr fresh": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stderr closeEmitted": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stderr finishEmitted": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stderr errorEmitted": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stderr cleared": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stderr clearedSet": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stderr ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stderr destroyed": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedThenDestroy process.stderr closedFd": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineInto process.stderr fresh": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stderr written": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stderr finishEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stderr closeEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stderr errorEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stderr cleared": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stderr clearedSet": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineInto process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineInto process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineInto process.stderr closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineEmpty process.stderr fresh": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stderr written": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stderr finishEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stderr closeEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stderr errorEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stderr cleared": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stderr clearedSet": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineEmpty process.stderr ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineEmpty process.stderr closedFd": {
+    "node": "cb undefined",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineEmpty process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelinePromise process.stderr written": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stderr fresh": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stderr finishEmitted": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stderr closeEmitted": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stderr cleared": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stderr errorEmitted": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stderr clearedSet": {
+    "node": "ok",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelinePromise process.stderr ended": {
+    "node": "rejects ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelinePromise process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelinePromise process.stderr closedFd": {
+    "node": "rejects EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineNoEnd process.stderr ended": {
+    "node": "rejects ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineNoEnd process.stderr closedFd": {
+    "node": "rejects EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineNoEnd process.stderr destroyed": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineThrough process.stderr fresh": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stderr written": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stderr closeEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stderr finishEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stderr cleared": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "cb undefined [uncaught TypeError]"
+  },
+  "pipelineThrough process.stderr errorEmitted": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stderr clearedSet": {
+    "node": "cb undefined",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipelineThrough process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineThrough process.stderr closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipelineThrough process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineGen process.stderr fresh": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stderr written": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stderr finishEmitted": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stderr closeEmitted": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stderr errorEmitted": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stderr cleared": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stderr clearedSet": {
+    "node": "ok",
+    "main": "threw TypeError",
+    "here": "rejects TypeError"
+  },
+  "pipelineGen process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineGen process.stderr ended": {
+    "node": "rejects ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineGen process.stderr closedFd": {
+    "node": "rejects EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipeFinished process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipeFinished process.stderr closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pipeFinished process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipeFinishedLater process.stderr ended": {
+    "node": "ok [uncaught ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipeFinishedLater process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipeFinishedLater process.stderr closedFd": {
+    "node": "ok [uncaught EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "legacyPipe process.stderr ended": {
+    "node": "piped",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stderr fresh": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stderr written": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stderr finishEmitted": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stderr closeEmitted": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipe process.stderr destroyed": {
+    "node": "piped",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stderr errorEmitted": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipe process.stderr closedFd": {
+    "node": "piped [uncaught EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "legacyPipeEnd process.stderr cleared": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stderr clearedSet": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stderr ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "legacyPipeEnd process.stderr closedFd": {
+    "node": "cb EBADF",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "addAbortSignal process.stderr fresh": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stderr written": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stderr finishEmitted": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stderr closeEmitted": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stderr errorEmitted": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stderr cleared": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stderr clearedSet": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stderr ended": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "compose process.stderr fresh": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "compose process.stderr written": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "compose process.stderr finishEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "compose process.stderr closeEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "addAbortSignal process.stderr destroyed": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "compose process.stderr errorEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "addAbortSignal process.stderr closedFd": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "compose process.stderr cleared": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=false"
+  },
+  "compose process.stderr clearedSet": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "compose process.stderr ended": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "compose process.stderr destroyed": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "compose process.stderr closedFd": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeWrite process.stderr cleared": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]"
+  },
+  "composeWrite process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeWrite process.stderr destroyed": {
+    "node": "cb null",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeWrite process.stderr closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeEnd process.stderr fresh": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stderr written": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stderr finishEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stderr closeEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stderr errorEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stderr cleared": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]"
+  },
+  "composeEnd process.stderr clearedSet": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "composeEnd process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeEnd process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeEnd process.stderr closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeFinished process.stderr cleared": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "composeFinished process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeFinished process.stderr ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeFinished process.stderr closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeRead process.stderr cleared": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "composeRead process.stderr ended": {
+    "node": "ended \"\"",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeRead process.stderr destroyed": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeRead process.stderr closedFd": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeInto process.stderr ended": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeInto process.stderr destroyed": {
+    "node": "same=false readable=false writable=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeInto process.stderr closedFd": {
+    "node": "same=false readable=false writable=true",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeIntoEnd process.stderr fresh": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stderr written": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stderr finishEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stderr closeEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stderr errorEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stderr ended": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeIntoEnd process.stderr clearedSet": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoEnd process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeIntoEnd process.stderr closedFd": {
+    "node": "cb null [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "composeIntoFinished process.stderr fresh": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stderr written": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stderr finishEmitted": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stderr closeEmitted": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stderr errorEmitted": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stderr clearedSet": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "composeIntoFinished process.stderr ended": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeIntoFinished process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeIntoFinished process.stderr closedFd": {
+    "node": "cb undefined [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "from process.stderr fresh": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stderr written": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stderr finishEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stderr closeEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stderr errorEmitted": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stderr cleared": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=false"
+  },
+  "from process.stderr clearedSet": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=true"
+  },
+  "from process.stderr ended": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "from process.stderr destroyed": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "from process.stderr closedFd": {
+    "node": "same=true readable=false writable=true",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "fromEnd process.stderr fresh": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stderr written": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stderr finishEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stderr closeEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stderr errorEmitted": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stderr cleared": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]"
+  },
+  "fromEnd process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "fromEnd process.stderr clearedSet": {
+    "node": "cb null",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "fromEnd process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "fromEnd process.stderr closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "fromFinished process.stderr cleared": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "fromFinished process.stderr ended": {
+    "node": "cb undefined",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "fromFinished process.stderr closedFd": {
+    "node": "does not settle",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "fromFinished process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairWritable process.stderr ended": {
+    "node": "same=false readable=true writable=false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairWritable process.stderr destroyed": {
+    "node": "same=false readable=true writable=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairWritable process.stderr closedFd": {
+    "node": "same=false readable=true writable=true",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pairWrite process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairWrite process.stderr destroyed": {
+    "node": "cb null",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairWrite process.stderr closedFd": {
+    "node": "does not settle [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pairEnd process.stderr fresh": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stderr written": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stderr finishEmitted": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stderr closeEmitted": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stderr errorEmitted": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stderr clearedSet": {
+    "node": "cb null",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairEnd process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairEnd process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairEnd process.stderr closedFd": {
+    "node": "does not settle [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pairFinished process.stderr fresh": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stderr written": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stderr closeEmitted": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stderr finishEmitted": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stderr errorEmitted": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stderr clearedSet": {
+    "node": "cb undefined",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairFinished process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairFinished process.stderr closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "pairFinished process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairPipeline process.stderr finishEmitted": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stderr fresh": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stderr written": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stderr closeEmitted": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stderr clearedSet": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stderr errorEmitted": {
+    "node": "cb undefined [error ERR_STREAM_DESTROYED]",
+    "main": "cb TypeError [error TypeError]",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairPipeline process.stderr ended": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairPipeline process.stderr destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairPipeline process.stderr closedFd": {
+    "node": "cb EBADF [error EBADF]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "writableToWeb process.stderr fresh": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stderr written": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stderr closeEmitted": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stderr finishEmitted": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stderr errorEmitted": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stderr cleared": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stderr clearedSet": {
+    "node": "[object WritableStream]",
+    "main": "threw NotImplementedError isolate-host.WritableStream",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "writableToWeb process.stderr ended": {
+    "node": "[object WritableStream]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "writableToWeb process.stderr destroyed": {
+    "node": "[object WritableStream]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "writableToWeb process.stderr closedFd": {
+    "node": "[object WritableStream]",
+    "main": "threw EBADF",
+    "here": "threw EBADF"
+  },
+  "predicates process.stdin reading": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdin fresh": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdin paused": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdin endEmitted": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdin closeEmitted": {
+    "node": "true,true,false,false",
+    "main": ",,,false",
+    "here": "true,true,,false"
+  },
+  "predicates process.stdin cleared": {
+    "node": "false,false,false,false",
+    "main": "false,,,false",
+    "here": "false,false,,false"
+  },
+  "predicates process.stdin destroyed": {
+    "node": "false,false,false,false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finished process.stdin reading": {
+    "node": "cb undefined",
+    "main": "does not settle",
+    "here": "does not settle",
+    "forbidden": "hang"
+  },
+  "finished process.stdin destroyed": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedPromise process.stdin reading": {
+    "node": "ok",
+    "main": "does not settle",
+    "here": "does not settle",
+    "forbidden": "hang"
+  },
+  "finishedPromise process.stdin destroyed": {
+    "node": "rejects ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "finishedReadable process.stdin reading": {
+    "node": "cb undefined",
+    "main": "does not settle",
+    "here": "does not settle",
+    "forbidden": "hang"
+  },
+  "finishedReadable process.stdin destroyed": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineFrom process.stdin paused": {
+    "node": "cb undefined",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFrom process.stdin fresh": {
+    "node": "cb undefined",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFrom process.stdin reading": {
+    "node": "cb undefined",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFrom process.stdin closeEmitted": {
+    "node": "cb undefined",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFrom process.stdin cleared": {
+    "node": "cb undefined",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFrom process.stdin endEmitted": {
+    "node": "cb undefined",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFrom process.stdin destroyed": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineFromPromise process.stdin reading": {
+    "node": "ok",
+    "main": "rejects NotImplementedError process.stdin.pipe",
+    "here": "rejects NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFromPromise process.stdin fresh": {
+    "node": "ok",
+    "main": "rejects NotImplementedError process.stdin.pipe",
+    "here": "rejects NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFromPromise process.stdin paused": {
+    "node": "ok",
+    "main": "rejects NotImplementedError process.stdin.pipe",
+    "here": "rejects NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFromPromise process.stdin closeEmitted": {
+    "node": "ok",
+    "main": "rejects NotImplementedError process.stdin.pipe",
+    "here": "rejects NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFromPromise process.stdin endEmitted": {
+    "node": "ok",
+    "main": "rejects NotImplementedError process.stdin.pipe",
+    "here": "rejects NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFromPromise process.stdin cleared": {
+    "node": "ok",
+    "main": "rejects NotImplementedError process.stdin.pipe",
+    "here": "rejects NotImplementedError process.stdin.pipe"
+  },
+  "pipelineFromPromise process.stdin destroyed": {
+    "node": "rejects ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineInto process.stdin fresh": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]"
+  },
+  "pipelineInto process.stdin paused": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]"
+  },
+  "pipelineInto process.stdin reading": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]"
+  },
+  "pipelineInto process.stdin endEmitted": {
+    "node": "cb EPIPE",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]"
+  },
+  "pipelineInto process.stdin closeEmitted": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]"
+  },
+  "pipelineInto process.stdin destroyed": {
+    "node": "threw ERR_STREAM_UNABLE_TO_PIPE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipelineInto process.stdin cleared": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "main": "throws uncaught, unsettled [uncaught TypeError]",
+    "here": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]"
+  },
+  "addAbortSignal process.stdin fresh": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdin reading": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdin paused": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdin closeEmitted": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdin endEmitted": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdin cleared": {
+    "node": "same=true [error ABORT_ERR]",
+    "main": "same=true [uncaught TypeError]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdin destroyed": {
+    "node": "same=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "compose process.stdin fresh": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "compose process.stdin reading": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "compose process.stdin paused": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "compose process.stdin closeEmitted": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "compose process.stdin endEmitted": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "compose process.stdin cleared": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "same=false readable=false writable=false"
+  },
+  "compose process.stdin destroyed": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeRead process.stdin fresh": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeRead process.stdin reading": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeRead process.stdin paused": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeRead process.stdin endEmitted": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeRead process.stdin closeEmitted": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeRead process.stdin destroyed": {
+    "node": "threw ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeRead process.stdin cleared": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "composeOutOf process.stdin fresh": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "composeOutOf process.stdin reading": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "composeOutOf process.stdin paused": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "composeOutOf process.stdin endEmitted": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "composeOutOf process.stdin closeEmitted": {
+    "node": "ended \"\"",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "composeOutOf process.stdin destroyed": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "composeFinished process.stdin fresh": {
+    "node": "does not settle",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeFinished process.stdin paused": {
+    "node": "does not settle",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeFinished process.stdin reading": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeFinished process.stdin closeEmitted": {
+    "node": "does not settle",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeFinished process.stdin endEmitted": {
+    "node": "does not settle",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeFinished process.stdin cleared": {
+    "node": "cb undefined",
+    "main": "threw ERR_INVALID_ARG_TYPE",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "composeFinished process.stdin destroyed": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "from process.stdin fresh": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "from process.stdin reading": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "from process.stdin paused": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "from process.stdin endEmitted": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "from process.stdin closeEmitted": {
+    "node": "same=true readable=true writable=false",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "from process.stdin cleared": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "same=false readable=false writable=false"
+  },
+  "from process.stdin destroyed": {
+    "node": "same=true readable=false writable=false",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "fromRead process.stdin fresh": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromRead process.stdin reading": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromRead process.stdin paused": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromRead process.stdin endEmitted": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromRead process.stdin closeEmitted": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromRead process.stdin cleared": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "fromRead process.stdin destroyed": {
+    "node": "threw ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "fromFinished process.stdin reading": {
+    "node": "cb undefined",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromFinished process.stdin fresh": {
+    "node": "does not settle",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromFinished process.stdin paused": {
+    "node": "does not settle",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromFinished process.stdin closeEmitted": {
+    "node": "does not settle",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromFinished process.stdin endEmitted": {
+    "node": "does not settle",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromFinished process.stdin cleared": {
+    "node": "cb undefined",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "does not settle",
+    "forbidden": "hang",
+    "owner": "runtime-js/process-stdio-core-stream-isolate"
+  },
+  "fromFinished process.stdin destroyed": {
+    "node": "cb ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairReadable process.stdin fresh": {
+    "node": "same=false readable=true writable=true",
+    "main": "same=false readable=true writable=true",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadable process.stdin reading": {
+    "node": "same=false readable=true writable=true",
+    "main": "same=false readable=true writable=true",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadable process.stdin paused": {
+    "node": "same=false readable=true writable=true",
+    "main": "same=false readable=true writable=true",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadable process.stdin closeEmitted": {
+    "node": "same=false readable=true writable=true",
+    "main": "same=false readable=true writable=true",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadable process.stdin endEmitted": {
+    "node": "same=false readable=true writable=true",
+    "main": "same=false readable=true writable=true",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadable process.stdin destroyed": {
+    "node": "same=false readable=false writable=true",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairRead process.stdin fresh": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "pairRead process.stdin reading": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "pairRead process.stdin paused": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "pairRead process.stdin closeEmitted": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "pairRead process.stdin endEmitted": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "does not settle",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "pairRead process.stdin destroyed": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairReadFinished process.stdin fresh": {
+    "node": "cb undefined",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadFinished process.stdin reading": {
+    "node": "cb undefined",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadFinished process.stdin paused": {
+    "node": "cb undefined",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadFinished process.stdin closeEmitted": {
+    "node": "cb undefined",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadFinished process.stdin endEmitted": {
+    "node": "cb undefined",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairReadFinished process.stdin destroyed": {
+    "node": "cb ABORT_ERR [error ABORT_ERR]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairTransportWrite process.stdin fresh": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairTransportWrite process.stdin reading": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairTransportWrite process.stdin paused": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairTransportWrite process.stdin closeEmitted": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairTransportWrite process.stdin endEmitted": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairTransportWrite process.stdin destroyed": {
+    "node": "cb null",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairSinkWrite process.stdin fresh": {
+    "node": "sink k",
+    "main": "sink k",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkWrite process.stdin reading": {
+    "node": "sink k",
+    "main": "sink k",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkWrite process.stdin paused": {
+    "node": "sink k",
+    "main": "sink k",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkWrite process.stdin closeEmitted": {
+    "node": "sink k",
+    "main": "sink k",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkWrite process.stdin endEmitted": {
+    "node": "sink k",
+    "main": "sink k",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkWrite process.stdin destroyed": {
+    "node": "sink k",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pairSinkEnd process.stdin fresh": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkEnd process.stdin reading": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkEnd process.stdin paused": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkEnd process.stdin closeEmitted": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkEnd process.stdin endEmitted": {
+    "node": "cb null",
+    "main": "cb null",
+    "here": "threw NotImplementedError process.stdin.readable",
+    "lost": true
+  },
+  "pairSinkEnd process.stdin destroyed": {
+    "node": "cb null",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "forAwait process.stdin fresh": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "forAwait process.stdin reading": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "forAwait process.stdin paused": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "forAwait process.stdin closeEmitted": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "forAwait process.stdin endEmitted": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "readableFrom process.stdin fresh": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "forAwait process.stdin destroyed": {
+    "node": "threw ERR_STREAM_PREMATURE_CLOSE",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "forAwait process.stdin cleared": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "readableFrom process.stdin reading": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "readableFrom process.stdin paused": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "readableFrom process.stdin closeEmitted": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "readableFrom process.stdin endEmitted": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "readableFrom process.stdin cleared": {
+    "node": "ended \"\"",
+    "main": "threw NotImplementedError process.stdin[Symbol.asyncIterator]",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "readableFrom process.stdin destroyed": {
+    "node": "threw ERR_STREAM_PREMATURE_CLOSE [error ERR_STREAM_PREMATURE_CLOSE]",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  },
+  "pipeFrom process.stdin fresh": {
+    "node": "sink finished",
+    "main": "threw NotImplementedError process.stdin.pipe",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipeFrom process.stdin reading": {
+    "node": "sink finished",
+    "main": "threw NotImplementedError process.stdin.pipe",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipeFrom process.stdin paused": {
+    "node": "sink finished",
+    "main": "threw NotImplementedError process.stdin.pipe",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipeFrom process.stdin closeEmitted": {
+    "node": "sink finished",
+    "main": "threw NotImplementedError process.stdin.pipe",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipeFrom process.stdin endEmitted": {
+    "node": "sink finished",
+    "main": "threw NotImplementedError process.stdin.pipe",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipeFrom process.stdin cleared": {
+    "node": "sink finished",
+    "main": "threw NotImplementedError process.stdin.pipe",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipeFrom process.stdin destroyed": {
+    "node": "does not settle",
+    "main": "threw TypeError",
+    "here": "threw TypeError"
+  }
+}

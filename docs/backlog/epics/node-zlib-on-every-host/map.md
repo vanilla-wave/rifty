@@ -46,7 +46,7 @@ in `lib/zlib.js`. The load group is 0/1 (`docs/backlog/epics/node-streams-as-in-
 - unit 3 (`lib/zlib.js` whole) ← streams units 8a–8c «Core» (the last: `runtime-js/stream-core-node-sources`) and the
   bindings it stands on. Every row of `zlib-node-lib-port`'s gap table closes there.
   2026-12-01 (the manager; streams 8c split by host, the user's order «isolate first»): in the isolate
-  unit 3 starts after 8c-i (`runtime-js/stream-core-node-sources-isolate`), on the other hosts after
+  unit 3 starts after 8c-i (PR #516), on the other hosts after
   8c-b; how unit 3 itself splits by host is compiled when it is taken.
 - unit 4 (if kept) ← the same «Core»; `Transform` backpressure is Node's code there.
 

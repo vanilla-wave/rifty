@@ -43,3 +43,6 @@ one relying on per-side objectMode. Compat streams.md ⚠️ row.
 ## Challenge
 
 challenge: 2026-11-24 — none (factual capture, measured vs live Node)
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

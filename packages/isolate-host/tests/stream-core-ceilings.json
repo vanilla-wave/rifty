@@ -1,0 +1,195 @@
+{
+  "duplex-web-bridge.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": []
+  },
+  "from-web-options.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n  feature: 'isolate-host.ReadableStream'\n}\n\nNode.js <version>\n",
+    "lines": [
+      "source-Readable:TypeError/ERR_INVALID_ARG_TYPE/source getters=",
+      "source-Writable:TypeError/ERR_INVALID_ARG_TYPE/source getters=",
+      "source-Duplex:TypeError/ERR_INVALID_ARG_TYPE/source getters=",
+      "options-Readable:NotImplementedError/none/source",
+      "options-Writable:NotImplementedError/none/source",
+      "options-Duplex:NotImplementedError/none/source",
+      "order-Readable:",
+      "order-Writable:",
+      "order-Duplex:",
+      "raw-Readable:same=false order=",
+      "raw-Writable:same=false order=",
+      "raw-Duplex:same=false order=",
+      "priority-Readable-encoding:NotImplementedError/none/source",
+      "priority-Readable-objectMode:NotImplementedError/none/source",
+      "priority-Readable-hwm:NotImplementedError/none/source",
+      "priority-Writable-objectMode:NotImplementedError/none/source",
+      "priority-Writable-decodeStrings:NotImplementedError/none/source",
+      "priority-Writable-hwm:NotImplementedError/none/source",
+      "priority-Duplex-objectMode:NotImplementedError/none/source",
+      "priority-Duplex-encoding:NotImplementedError/none/source",
+      "priority-Duplex-hwm:NotImplementedError/none/source",
+      "hwm-invalid-Readable:none,none,none,none,none",
+      "hwm-invalid-Writable:none,none,none,none,none",
+      "hwm-invalid-Duplex:none,none,none,none,none"
+    ]
+  },
+  "readable-read-hook-contract.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": [
+      "subclass:value=subclass calls=3",
+      "precedence:own=true identity=true calls=option",
+      "late:calls=option,late",
+      "ignored:calls=1 then=0 reading=true/true",
+      "push-data:calls=2 reading=false/true",
+      "push-eof:reading=true/false ended=true",
+      "rejection:caught=true emitted=false destroyed=false reading=true",
+      "sync-throw:threw=false errored=true destroyed=true reading=true",
+      "async-push:calls=1 seen=async ended=true",
+      "bare-direct:ERR_METHOD_NOT_IMPLEMENTED:The _read() method is not implemented",
+      "bare-read:ERR_METHOD_NOT_IMPLEMENTED destroyed=true reading=true"
+    ]
+  },
+  "readable-refill-terminal.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": [
+      "refill-undefined-hwm0:calls=1 ended=false reading=false length=0 entries=0",
+      "refill-undefined-hwm1:calls=2 ended=false reading=false length=0 entries=0",
+      "refill-empty-string-hwm0:calls=1 ended=false reading=false length=0 entries=0",
+      "refill-empty-string-hwm1:calls=2 ended=false reading=false length=0 entries=0",
+      "refill-empty-u8-hwm0:calls=1 ended=false reading=false length=0 entries=0",
+      "refill-empty-u8-hwm1:calls=2 ended=false reading=false length=0 entries=0",
+      "coalesce:calls=2 ended=false reading=false length=0 entries=0",
+      "flowing-hwm0:calls=3 seen=x ended=true stateEnded=true length=0",
+      "flowing-hwm1:calls=3 seen=x ended=true stateEnded=true length=0",
+      "race-eof:calls=1 events= destroyed=false ended=true endEmitted=false reading=false",
+      "race-destroy:calls=1 events=close destroyed=true ended=false endEmitted=false reading=false",
+      "race-throw:calls=2 events=error,close destroyed=true reading=true stateIdentity=true emittedIdentity=true",
+      "capacity-read0:calls=0 length=1 reading=false",
+      "capacity-readable:calls=0 events=1 length=1 reading=false"
+    ]
+  },
+  "readable-to-web-backpressure.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": []
+  },
+  "readable-to-web-cancel.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": []
+  },
+  "readable-to-web-error.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": []
+  },
+  "readable-to-web.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.ReadableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": []
+  },
+  "stream-web-module.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: stream/web.ReadableStream\n  feature: 'stream/web.ReadableStream'\n}\n\nNode.js <version>\n",
+    "lines": []
+  },
+  "writable-admission.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": [
+      "Writable-byte:buffer:e9/buffer",
+      "Writable-false:string:é/latin1",
+      "Writable-object:string:é/latin1",
+      "Writable-invalid-undefined:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Writable-invalid-false:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Writable-object-invalid:string:x/wat",
+      "Writable-upper:buffer:c3a9/buffer",
+      "Writable-upper-false:string:é/UTF8",
+      "Writable-upper-object:string:é/UTF8",
+      "Writable-view:true/true/true/2/2/0102/buffer/9/8",
+      "Writable-view-false:true/true/true/2/2/0102/buffer",
+      "Writable-byte-buffer:true/true/buffer",
+      "Writable-byte-buffer-false:true/true/buffer",
+      "Writable-object-buffer:true/true/latin1",
+      "Writable-object-u8:false/true/latin1",
+      "Writable-invalid-buffer-undefined:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Writable-invalid-u8-undefined:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Writable-invalid-buffer-false:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Writable-invalid-u8-false:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Writable-decode-zero:state=true/return=true/buffer:c3a9/buffer",
+      "Writable-decode-null:state=true/return=true/buffer:c3a9/buffer",
+      "Duplex-byte:buffer:e9/buffer",
+      "Duplex-false:string:é/latin1",
+      "Duplex-object:string:é/latin1",
+      "Duplex-invalid-undefined:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Duplex-invalid-false:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Duplex-object-invalid:string:x/wat",
+      "Duplex-upper:buffer:c3a9/buffer",
+      "Duplex-upper-false:string:é/UTF8",
+      "Duplex-upper-object:string:é/UTF8",
+      "Duplex-view:true/true/true/2/2/0102/buffer/9/8",
+      "Duplex-view-false:true/true/true/2/2/0102/buffer",
+      "Duplex-byte-buffer:true/true/buffer",
+      "Duplex-byte-buffer-false:true/true/buffer",
+      "Duplex-object-buffer:true/true/latin1",
+      "Duplex-object-u8:false/true/latin1",
+      "Duplex-invalid-buffer-undefined:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Duplex-invalid-u8-undefined:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Duplex-invalid-buffer-false:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Duplex-invalid-u8-false:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Duplex-decode-zero:state=true/return=true/buffer:c3a9/buffer",
+      "Duplex-decode-null:state=true/return=true/buffer:c3a9/buffer",
+      "Transform-byte:buffer:e9/buffer",
+      "Transform-false:string:é/latin1",
+      "Transform-object:string:é/latin1",
+      "Transform-invalid-undefined:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Transform-invalid-false:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Transform-object-invalid:string:x/wat",
+      "Transform-upper:buffer:c3a9/buffer",
+      "Transform-upper-false:string:é/UTF8",
+      "Transform-upper-object:string:é/UTF8",
+      "Transform-view:true/true/true/2/2/0102/buffer/9/8",
+      "Transform-view-false:true/true/true/2/2/0102/buffer",
+      "Transform-byte-buffer:true/true/buffer",
+      "Transform-byte-buffer-false:true/true/buffer",
+      "Transform-object-buffer:true/true/latin1",
+      "Transform-object-u8:false/true/latin1",
+      "Transform-invalid-buffer-undefined:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Transform-invalid-u8-undefined:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Transform-invalid-buffer-false:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Transform-invalid-u8-false:TypeError:ERR_UNKNOWN_ENCODING/0/0",
+      "Transform-decode-zero:state=true/return=true/buffer:c3a9/buffer",
+      "Transform-decode-null:state=true/return=true/buffer:c3a9/buffer",
+      "Writable-writev:buffer:e9/buffer,buffer:78/buffer",
+      "Duplex-writev:buffer:e9/buffer,buffer:78/buffer"
+    ]
+  },
+  "writable-from-web-errors.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": ["badarg:TypeError"]
+  },
+  "writable-from-web.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": []
+  },
+  "writable-to-web-abort.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": []
+  },
+  "writable-to-web-errors.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": []
+  },
+  "writable-to-web.case.ts": {
+    "exit": "1",
+    "stderr": "NotImplementedError: Not implemented: isolate-host.WritableStream (not available in the rifty isolate host, ADR-0557)\n\nNode.js <version>\n",
+    "lines": []
+  }
+}

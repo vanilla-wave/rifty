@@ -74,7 +74,7 @@ not adopted as stated. Node itself, in the state of this item (`delete Error.pre
 class that defines `message` after `super()`), prints `Name [TypeError]: text` — its stack is formatted
 at first read; rifty's realms take V8's header as of construction.
 
-Decision for 8c-i (`runtime-js/stream-core-node-sources-isolate`; manager, 2026-12-01, reversible): the
+Decision for 8c-i (PR #516; manager, 2026-12-01, reversible): the
 isolate wiring ships this declared, as PR #482 did, its rows pinned beside Node's lines with this item as
 owner; the text stays in `err.message` and `String(err)`. Reason: the state needs a guest that empties
 the slot (whether a carrier or office-library program does is not measured), and no route is measured for

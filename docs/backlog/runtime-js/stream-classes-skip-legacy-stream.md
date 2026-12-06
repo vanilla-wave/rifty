@@ -28,3 +28,6 @@ The code is `@riftydev/io`, shared by every host (browser hosts not run). A cons
 `x instanceof Stream` (or `Stream.prototype.pipe` inherited by a `Writable`) diverges silently.
 Undeclared in `docs/public/compat/streams.md`. Declared deviation in the isolate shape tests
 (`ceiling-modules.test.ts`; `egress-modules.test.ts` prints one level only).
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

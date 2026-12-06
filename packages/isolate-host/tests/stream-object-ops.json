@@ -1,0 +1,410 @@
+{
+  "predicates process.stdout": {
+    "node": "false,true,false,false",
+    "here": ",true,false,false"
+  },
+  "pipelineInto process.stdout": {
+    "node": "",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipeFrom process.stdout": {
+    "node": "sink finished",
+    "here": "threw TypeError"
+  },
+  "addAbortSignal process.stdout": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "writableToWeb process.stdout": {
+    "node": "[object WritableStream]",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "readableToWeb process.stdout": {
+    "node": "[object ReadableStream]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "compose process.stdout": {
+    "node": "same=true readable=false writable=true true/false",
+    "here": "same=false readable=false writable=true true/false"
+  },
+  "composeEnd process.stdout": {
+    "node": "same",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "from process.stdout": {
+    "node": "same=true readable=false writable=true true/false",
+    "here": "same=false readable=false writable=true true/false"
+  },
+  "composeIntoEnd process.stdout": {
+    "node": "",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "fromEnd process.stdout": {
+    "node": "same",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairRead process.stdout": {
+    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "here": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]"
+  },
+  "forAwait process.stdout": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "here": "threw TypeError"
+  },
+  "readableFrom process.stdout": {
+    "node": "ended \"\"",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "predicates process.stderr": {
+    "node": "false,true,false,false",
+    "here": ",true,false,false"
+  },
+  "pipelineInto process.stderr": {
+    "node": "cb undefined",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "pipeFrom process.stderr": {
+    "node": "sink finished",
+    "here": "threw TypeError"
+  },
+  "addAbortSignal process.stderr": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "writableToWeb process.stderr": {
+    "node": "[object WritableStream]",
+    "here": "threw NotImplementedError isolate-host.WritableStream"
+  },
+  "readableToWeb process.stderr": {
+    "node": "[object ReadableStream]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "compose process.stderr": {
+    "node": "same=true readable=false writable=true true/false",
+    "here": "same=false readable=false writable=true true/false"
+  },
+  "composeEnd process.stderr": {
+    "node": "same",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "from process.stderr": {
+    "node": "same=true readable=false writable=true true/false",
+    "here": "same=false readable=false writable=true true/false"
+  },
+  "composeIntoEnd process.stderr": {
+    "node": "cb null",
+    "here": "throws uncaught, unsettled [uncaught TypeError]"
+  },
+  "fromEnd process.stderr": {
+    "node": "same",
+    "here": "cb TypeError [error TypeError]"
+  },
+  "pairRead process.stderr": {
+    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "here": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]"
+  },
+  "forAwait process.stderr": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "here": "threw TypeError"
+  },
+  "readableFrom process.stderr": {
+    "node": "ended \"\"",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "predicates process.stdin": {
+    "node": "true,false,false,false",
+    "here": "true,,false,false"
+  },
+  "pipelineFrom process.stdin": {
+    "node": "cb undefined",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "pipelineInto process.stdin": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END",
+    "here": "throws uncaught, unsettled [uncaught TypeError; uncaught TypeError]"
+  },
+  "pipeFrom process.stdin": {
+    "node": "sink finished",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "writableToWeb process.stdin": {
+    "node": "[object WritableStream]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pipeInto process.stdin": {
+    "node": "source ended [uncaught ERR_STREAM_WRITE_AFTER_END]",
+    "here": "source ended [uncaught TypeError]"
+  },
+  "addAbortSignal process.stdin": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "here": "same=true [uncaught TypeError]"
+  },
+  "readableToWeb process.stdin": {
+    "node": "[object ReadableStream]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "compose process.stdin": {
+    "node": "same=true readable=true writable=false false/true",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeRead process.stdin": {
+    "node": "ended \"\"",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeWrite process.stdin": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeEnd process.stdin": {
+    "node": "same",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "composeOutOf process.stdin": {
+    "node": "ended \"\"",
+    "here": "threw NotImplementedError process.stdin.pipe"
+  },
+  "composeFinished process.stdin": {
+    "node": "does not settle",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "from process.stdin": {
+    "node": "same=true readable=true writable=false false/true",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromRead process.stdin": {
+    "node": "ended \"\"",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "fromEnd process.stdin": {
+    "node": "same",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "pairWritable process.stdin": {
+    "node": "same=false readable=true writable=false false/true",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "pairWrite process.stdin": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "forAwait process.stdin": {
+    "node": "ended \"\"",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "readableFrom process.stdin": {
+    "node": "ended \"\"",
+    "here": "threw NotImplementedError process.stdin[Symbol.asyncIterator]"
+  },
+  "pairRead process.stdin": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "here": "threw NotImplementedError process.stdin.readable"
+  },
+  "predicates crypto.Hash": {
+    "node": "true,true,false,false",
+    "here": ",,false,false"
+  },
+  "pipelineInto crypto.Hash": {
+    "node": "cb undefined",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pipeInto crypto.Hash": {
+    "node": "source ended",
+    "here": "threw TypeError"
+  },
+  "finishedOnFinish crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "finished crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pipelineFrom crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "writableToWeb crypto.Hash": {
+    "node": "[object WritableStream]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "addAbortSignal crypto.Hash": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "readableToWeb crypto.Hash": {
+    "node": "[object ReadableStream]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "compose crypto.Hash": {
+    "node": "same=true readable=true writable=true false/false",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pipeFrom crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw TypeError"
+  },
+  "composeWrite crypto.Hash": {
+    "node": "cb null",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeEnd crypto.Hash": {
+    "node": "same",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeInto crypto.Hash": {
+    "node": "same=false readable=true writable=true false/false",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeRead crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "from crypto.Hash": {
+    "node": "same=true readable=true writable=true false/false",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeFinished crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeIntoEnd crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "fromEnd crypto.Hash": {
+    "node": "same",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeOutOf crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pairWritable crypto.Hash": {
+    "node": "same=false readable=true writable=true false/false",
+    "here": "threw ERR_INTERNAL_ASSERTION"
+  },
+  "pairWrite crypto.Hash": {
+    "node": "cb null",
+    "here": "threw ERR_INTERNAL_ASSERTION"
+  },
+  "fromRead crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "predicates crypto.Hmac": {
+    "node": "true,true,false,false",
+    "here": ",,false,false"
+  },
+  "pairRead crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INTERNAL_ASSERTION"
+  },
+  "forAwait crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw TypeError"
+  },
+  "readableFrom crypto.Hash": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pipelineInto crypto.Hmac": {
+    "node": "cb undefined",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "finished crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "finishedOnFinish crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pipeInto crypto.Hmac": {
+    "node": "source ended",
+    "here": "threw TypeError"
+  },
+  "pipelineFrom crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "addAbortSignal crypto.Hmac": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "writableToWeb crypto.Hmac": {
+    "node": "[object WritableStream]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "readableToWeb crypto.Hmac": {
+    "node": "[object ReadableStream]",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pipeFrom crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw TypeError"
+  },
+  "compose crypto.Hmac": {
+    "node": "same=true readable=true writable=true false/false",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeWrite crypto.Hmac": {
+    "node": "cb null",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeEnd crypto.Hmac": {
+    "node": "same",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeRead crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeInto crypto.Hmac": {
+    "node": "same=false readable=true writable=true false/false",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeFinished crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "from crypto.Hmac": {
+    "node": "same=true readable=true writable=true false/false",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeIntoEnd crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "fromEnd crypto.Hmac": {
+    "node": "same",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "composeOutOf crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pairWritable crypto.Hmac": {
+    "node": "same=false readable=true writable=true false/false",
+    "here": "threw ERR_INTERNAL_ASSERTION"
+  },
+  "pairWrite crypto.Hmac": {
+    "node": "cb null",
+    "here": "threw ERR_INTERNAL_ASSERTION"
+  },
+  "fromRead crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  },
+  "pairRead crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INTERNAL_ASSERTION"
+  },
+  "forAwait crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw TypeError"
+  },
+  "readableFrom crypto.Hmac": {
+    "node": "does not settle",
+    "here": "threw ERR_INVALID_ARG_TYPE"
+  }
+}

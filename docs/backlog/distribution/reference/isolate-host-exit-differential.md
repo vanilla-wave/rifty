@@ -238,3 +238,6 @@ Cells where head is not Node's (values `exit code` `stdout` `stderr` `files`; �
 | `site:cleared/util:callbackifyNullUncaught [e]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The last argument must be of type function. Received null | 0 "" | 1 "" TypeError: The last argument must be of type function. Received null |
 | `site:awaited/util:callbackifyNullUncaught [e]` | 1 "" TypeError [ERR_INVALID_ARG_TYPE]: The last argument must be of type function. Received null | 0 "" | 1 "" TypeError: The last argument must be of type function. Received null |
 | `site:explicit/util:callbackifyNullUncaught [e]` | 0 "" TypeError [ERR_INVALID_ARG_TYPE]: The last argument must be of type function. Received null | 0 "" | 0 "" TypeError: The last argument must be of type function. Received null |
+
+**Unit 8c-i (PR #516, 2026-12-01)**: the isolate runs Node's stream core. 1021 → 603 pins, the 420 stream pins → 2 (tick order);
+the before-exit column is live Node's: `docs/backlog/runtime-js/reference/stream-core-isolate/README.md`.

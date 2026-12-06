@@ -43,7 +43,7 @@ workers.
 |---|---|---|
 | `allowSharedArrayBuffer` | true | false removes the global (`typeof SharedArrayBuffer === 'undefined'`), matching Node with `--enable-sharedarraybuffer-per-context`. Access to a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')` for this call. Ordinary buffers, wasm and Atomics keep their semantics. |
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
-| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below 10 the rifty runtime itself does not fit and every run ends as `termination: 'memory'` (measured 2026-12-01, linux-x64, 100 runs each: `runCode('console.log(1)')` 9 fails, 10 runs (9 ran before the template layer's 22 KB of guest source); a sandbox `exec` of the same file 11 fails, 12 runs, on two CPUs too). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
+| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below 10 the rifty runtime itself does not fit and every run ends as `termination: 'memory'` (measured 2026-12-01, linux-x64, 100 runs each: `runCode('console.log(1)')` 9 fails, 10 runs (9 ran before the template layer's 22 KB of guest source and the stream core's 171 KB); a sandbox `exec` of the same file 11 fails, 12 runs; on two CPUs 11 ran in 3 of 100). The isolate pays for the guest bundle's text (7.8 MB), so this number follows `guest.js`'s size. The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
 
 Result:
@@ -649,3 +649,11 @@ Node's `Blob`/`File` (ADR-0578, same machine): the bundle grew 41 655 B (`gzip -
 alternating, four runs: 15.0–17.3 → 15.3–17.6 ms (+0.27 to +0.72 ms). 200 000 parts `'ab'` →
 `new Blob` + `text()`: 3.2 s (Node 0.3 s).
 These are measurements, not promises.
+Node's fs streams (ADR-0575 §3, unit 9-i, 2026-12-01, linux-x64, 20 cores, under the machine's lock, before → this, medians of 7, 3 and 150): a
+sync call by descriptor checks that its file is still at its path, +0.6 µs: 200 000 × 16-byte `readSync` over one descriptor 0.75 → 1.38 µs
+a call (1.8×, the worst realistic shape), `writeSync` into a 64 B file 2.41 → 3.08, `fstatSync` 0.65 → 1.29; an async `fs.read` (~105 µs) does not
+show it. 30 000 writes of 100 B through a write stream 6.9 s → 24 ms, with `drain` 6.7 s → 80 ms; 10 MiB in 64 KiB chunks 221 → 296 ms, 50 MiB
+7.9 → 8.4 s (a write by descriptor copies the file, `runtime-js/fs-fd-write-by-range`). A batch's bytes are joined: 40 MiB unthrottled
+needs `memoryLimitMb` 130 (128 before), the same with `drain` 89 (89). `guest.js` −25 KB; warm `runCode('1')` 35.4–35.7 → 35.6–36.3 ms.
+On main 52651805a: `guest.js` 7 599 810 → 7 749 335 B with Node's stream core and fs streams (8c-i and 9-i); floors ×100, under the lock:
+`runCode` 9: 0, 10 and 11: 100; `exec` 11 to 14: 100 (two CPUs: `exec` 11 83, 12 to 14 100).

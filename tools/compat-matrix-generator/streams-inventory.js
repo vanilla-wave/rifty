@@ -6,6 +6,11 @@ export const streamsMatrix = {
     'Public claim surface for the `node:stream` subset used by package servers, fs streams, HTTP bodies, and pipeline-style consumers.',
   rows: [
     [
+      'Which core, by host',
+      '⚠️',
+      "The isolate guest runs Node v24.16.0's own stream core (ADR-0575 §7, 2026-12-01): its rows are in [isolate-host.md](./isolate-host.md) («`node:stream`, `stream/promises`»). Every row below is Workbench's, the SDK's and the in-process host's: rifty's own streams, until `runtime-js/stream-core-node-sources`",
+    ],
+    [
       '`Readable` push/data/end',
       '⚠️',
       'Late-bound `_read`, bounded refill, object identity, string/Buffer/plain-Uint8Array admission, byte no-ops, and coded EOF failure are parity-tested; other views and invalid byte values remain — backlog `runtime-js/stream-byte-chunk-kinds`; a non-function `read` option makes the stream emit a `TypeError` error event (Node: option ignored, error event `ERR_METHOD_NOT_IMPLEMENTED`) — backlog `runtime-js/readable-read-option-non-function`',

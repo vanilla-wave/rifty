@@ -6,7 +6,10 @@
 // is held to that source by identity; the rest is called on inputs derived from its type after a
 // guest replaced every global Node's primordials and the bindings capture (each read through a
 // getter that marks it, the value a delegating marker), its statics, prototype and iterator
-// prototypes; the marks compare too. Prints the differences as JSON.
+// prototypes; the marks compare too. Brand inputs are each TypedArray kind, `DataView`, both buffers,
+// `Blob`/`File` and the web streams, real, empty, subclassed, of another realm, `Object.create(prototype)`,
+// a forged tag, behind a Proxy. The 14 globals a host installs are deleted before the bindings evaluate and
+// restored before `coreBindings()`. Prints the differences as JSON (`DECLARED` excepted, ADR-0575 §2).
 // usage: node --expose-internals --import tsx bindings-vs-node.mts [--list | --mutant ID | --collide]
 //   (mutate-bindings.mts: --list prints the mutants this table yields, --mutant runs on one)
 //   --collide: the bindings out of a bundle whose first module declares each of their top-level names,

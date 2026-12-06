@@ -24,3 +24,6 @@ Dedup: `crypto-sync-subset-expansion` covers algorithms, not the stream shape; n
 
 Owner runtime-js (crypto). Under 8c, Node's `pipeline` also refuses a non-stream; the fix is the
 class shape.
+
+Isolate under Node's core (unit 8c-i, PR #516): `pipeline(Readable.from, createHash(…))` throws `ERR_INVALID_ARG_TYPE` (was rifty's
+`TypeError: pipeline: argument must be a stream …`); Node pipes.

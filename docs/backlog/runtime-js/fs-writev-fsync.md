@@ -26,3 +26,7 @@ Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); own
 ## Challenge
 
 challenge: 2026-11-25 — none (child of a goal; premise in goal §Challenge)
+
+Unit 9-i (2026-12-01) binds a `writev` and an `fsync` for the isolate's fs streams alone (`isolate-guest/src/guest/node-fs-streams.ts`,
+`fsForStreams`). This unit deletes those two bindings and their three pinned rows (`fs-streams.test.ts`, owner WRITEV): the public
+members absent, a batch seen by the program's own `fs.write`, the `this` of a replaced `fs` member.
