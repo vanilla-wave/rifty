@@ -35,6 +35,12 @@ const CASES = {
     };
     heard(fs.createReadStream('', { fd: 0 }));
   },
+  // A stream over the program's own `fs` object (round 3), and the read itself.
+  'stdin, the program’s fs as options.fs': () => heard(fs.createReadStream('', { fd: 0, fs })),
+  'fs.read of fd 0': () =>
+    fs.read(0, Buffer.alloc(4), 0, 4, null, (e, n) =>
+      say('cb', e ? `${e.code ?? e.name}/${e.syscall ?? e.feature}` : e, n),
+    ),
   'stdin, piped': () =>
     heard(fs.createReadStream(null, { fd: 0 })).pipe(heard(fs.createWriteStream('o'))),
   stdout: () => heard(fs.createWriteStream(null, { fd: 1 })).end('out\n'),

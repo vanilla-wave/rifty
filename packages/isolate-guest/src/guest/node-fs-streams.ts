@@ -12,6 +12,9 @@ import { notImplemented } from './loud.ts';
 /** Captured before guest code: a program that replaces `Reflect`'s members reaches none of these. */
 const { ReflectApply } = primordials as unknown as { ReflectApply: typeof Reflect.apply };
 
+/** Captured before guest code: a read's callback comes after the call, as Node's. */
+const later = globalThis.queueMicrotask.bind(globalThis);
+
 type Class = new (path: unknown, options?: unknown) => object;
 
 export let FileReadStream: Class;
@@ -52,7 +55,6 @@ interface Codes {
  * - `writev`: a batch is one write of the joined bytes, as one `pwritev` is, by the program's `fs.write`:
  *   where a program replaced the members it found, the descriptor is the replacement's;
  * - `fsync`: a memory file has nothing to flush; it knows its descriptor alone, whatever is at its path.
- * A read of stdin, which here never ends (`runtime-js/process-stdin-no-input-never-ends`), is a named gap.
  */
 export function fsForStreams(fs: Fs, codes: () => Codes): object {
   const { fstat } = fs;
@@ -82,11 +84,6 @@ export function fsForStreams(fs: Fs, codes: () => Codes): object {
       });
     },
   };
-  // Over stdin: a call can't tell a replacement's own bytes from one that reaches the guest's read of fd 0.
-  const overStdin = (cb: Done): void =>
-    cb(
-      notImplemented('isolate-host.fs.stream-over-stdin', 'stdin has no input here and never ends'),
-    );
   // Over an object of its own (a frozen `fs`'s members bind what a get of them answers): the program's member as
   // it is at the get, the streams' call of it a call on `fs`, as Node's; one not a function as it is, for Node's check.
   return new Proxy(
@@ -97,13 +94,31 @@ export function fsForStreams(fs: Fs, codes: () => Codes): object {
         const member =
           key in own && !(key in fs) ? own[key] : (fs as unknown as Record<string, unknown>)[key];
         if (typeof member !== 'function') return member;
-        return (...args: unknown[]): unknown => {
-          if (key === 'read' && args[0] === 0) return void overStdin(args[5] as Done);
-          return ReflectApply(member, fs, args);
-        };
+        return (...args: unknown[]): unknown => ReflectApply(member, fs, args);
       },
     } as ProxyHandler<Fs>,
   );
+}
+
+/**
+ * Once, before guest code: `fs.read` of fd 0 is a named gap, as `readSync` and `readFile` of it are — stdin has no
+ * input here and never ends (`runtime-js/process-stdin-no-input-never-ends`), and the read's callback would never
+ * come. On `fs` itself, below every caller: graceful-fs's replacement, a stream's `options.fs`.
+ */
+export function refuseStdinRead(fs: Fs): void {
+  const { read } = fs;
+  const refusing = function (this: unknown, ...args: unknown[]): unknown {
+    const cb = args[args.length - 1];
+    if (args[0] !== 0 || typeof cb !== 'function') return ReflectApply(read, this, args);
+    const error = notImplemented(
+      'isolate-host.fs.read-stdin',
+      'stdin has no input here and never ends',
+    );
+    later(() => (cb as Done)(error));
+  };
+  Object.defineProperty(refusing, 'name', { value: read.name });
+  Object.defineProperty(refusing, 'length', { value: read.length });
+  fs.read = refusing as Transfer;
 }
 
 /** Once, before guest code: `classes` is the core's `internal/fs/streams`, `fs` is `require('fs')`. */

@@ -361,28 +361,29 @@ describe('a stream over a standard descriptor', async () => {
   > = {
     stdin: {
       owner: STDIN,
-      here: { stderr: 'error NotImplementedError/isolate-host.fs.stream-over-stdin\nclose \n' },
+      here: { stderr: 'error NotImplementedError/isolate-host.fs.read-stdin\nclose \n' },
     },
     'stdin, fs.read replaced': {
       owner: STDIN,
-      here: { stderr: 'error NotImplementedError/isolate-host.fs.stream-over-stdin\nclose \n' },
+      here: { stderr: 'error NotImplementedError/isolate-host.fs.read-stdin\nclose \n' },
     },
-    // A replacement's own bytes are refused too: what reaches the guest's own read of fd 0 never calls
-    // back (graceful-fs's), and no call tells the two apart.
-    'stdin, fs.read replaced, its own bytes': {
+    'stdin, the program’s fs as options.fs': {
       owner: STDIN,
-      here: { stderr: 'error NotImplementedError/isolate-host.fs.stream-over-stdin\nclose \n' },
+      here: { stderr: 'error NotImplementedError/isolate-host.fs.read-stdin\nclose \n' },
+    },
+    'fs.read of fd 0': {
+      owner: STDIN,
+      here: { stderr: 'cb NotImplementedError/isolate-host.fs.read-stdin \n' },
     },
     'stdin, piped': {
       owner: STDIN,
       here: {
-        stderr:
-          'error NotImplementedError/isolate-host.fs.stream-over-stdin\nclose \nopen number\n',
+        stderr: 'error NotImplementedError/isolate-host.fs.read-stdin\nclose \nopen number\n',
       },
     },
     stdout: { owner: STDIO_CLOSE, here: { stderr: 'finish \nerror EBADF/close\nclose \n' } },
   };
-  it('has its cases', () => expect(cases).toHaveLength(9));
+  it('has its cases', () => expect(cases).toHaveLength(11));
   for (const name of cases)
     test(name, { timeout: 60_000 }, async () => {
       const node = await inNode(text, [name]);
