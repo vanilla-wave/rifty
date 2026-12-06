@@ -185,6 +185,14 @@ describe("rifty's ticks in live Node: a tick that throws (PR #516 review)", () =
       "process.on('exit', (c) => { console.log('exit', c); process.exitCode = 23; });\nprocess.nextTick(() => { throw new Error('x'); });\n",
     'unheard, a promise job pending':
       "process.on('exit', (c) => console.log('exit', c));\nPromise.resolve().then(() => console.log('p1'));\nprocess.nextTick(() => { throw null; });\n",
+    'unheard, an exit listener queues a tick':
+      "process.on('exit', () => { console.log('exit'); process.nextTick(() => console.log('late')); });\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'unheard, the report sets the code':
+      "Error.prepareStackTrace = () => { process.exitCode = 23; return 'report'; };\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'unheard, a promise job sets the code':
+      "Promise.resolve().then(() => { process.exitCode = 9; });\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'not a function':
+      "try { process.nextTick(1); } catch (e) { console.log(e.code); }\nprocess.nextTick(() => console.log('ran'));\n",
     'unheard, an exit listener throws':
       "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.on('exit', (c) => { console.log('exit', c); throw new Error('y'); });\nprocess.nextTick(() => { throw new Error('x'); });\n",
     'monitored, unheard':

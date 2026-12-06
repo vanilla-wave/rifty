@@ -33,10 +33,12 @@ function drain() {
           process.emit('exit', 1);
         } catch {}
       }
-      const status = process.exitCode ?? 1;
+      const status = process.exitCode;
+      // `afterReport`: the status as 'exit' left it, then as the report's own guest code (a `prepareStackTrace`) leaves it.
       queueMicrotask(() => {
+        process.exitCode = status;
         writeSync(2, `${error?.stack ?? error}\n`);
-        process.reallyExit(status);
+        process.reallyExit(process.exitCode ?? 1);
       });
       return;
     }
@@ -44,7 +46,11 @@ function drain() {
   queue.length = 0;
   head = 0;
 }
+const nodeNextTick = process.nextTick;
 process.nextTick = function nextTick(fn, ...args) {
+  // Node's own refusal of a callback that is none; nothing is queued once the process is exiting.
+  if (typeof fn !== 'function') return nodeNextTick(fn);
+  if (process._exiting) return;
   queue.push({ fn, args });
   if (queue.length === 1) queueMicrotask(drain);
 };
