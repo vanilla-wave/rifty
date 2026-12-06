@@ -217,6 +217,14 @@ describe('snapshot and the shared token', () => {
     expect(g.calls).toEqual(['/a', '/b', '/c']);
   });
 
+  it('concurrent requests reserve quota: six at once with one call above the floor send one', async () => {
+    const g = github(() => ({ status: 200, body: { ok: 1 } }), { remaining: 1001 });
+    const c = g.client({ quotaFloor: 1000 });
+    const got = await Promise.allSettled(['/1', '/2', '/3', '/4', '/5', '/6'].map((p) => c.get(p)));
+    expect(got.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(g.calls).toHaveLength(1);
+  });
+
   it('secondary limit without retry-after: waits ≥ 1 min, growing, then reads', async () => {
     const g = github((_p, n) =>
       n < 3

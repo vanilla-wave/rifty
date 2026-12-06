@@ -81,8 +81,15 @@ describe('merged-diff audit', () => {
           '+test.describe.configure({ retries: 0 });',
         ),
       },
+      {
+        filename: 'tests/e2e/b.spec.ts',
+        patch: patch(
+          '-test.describe.configure({ retries: 0 });',
+          '+test.describe.configure({ retries: 2 });',
+        ),
+      },
     ]);
-    expect(kinds(r)).toEqual(['retries', 'retries']);
+    expect(kinds(r)).toEqual(['retries', 'retries', 'retries']);
   });
 
   it('a non-test file and an unrelated number change are not audited', () => {

@@ -97,11 +97,17 @@ export async function loadModel(source, from, to) {
     const byAttempt = new Map();
     for (const j of all) byAttempt.set(j.run_attempt, [...(byAttempt.get(j.run_attempt) ?? []), j]);
     const seen = new Set();
+    const prior = new Set();
+    // GitHub copies a re-run's untouched jobs into the new attempt with the same times.
+    const copyKey = (/** @type {Job} */ j) => `${j.name}|${j.started_at}|${j.completed_at}`;
     /** @type {Attempt[]} */
     const attempts = [];
     for (const n of [...byAttempt.keys()].sort((a, b) => a - b)) {
       const jobs = /** @type {Job[]} */ (byAttempt.get(n));
-      const start = Math.min(...jobs.map((j) => ms(j.created_at)));
+      // the attempt's own start: its copies carry the earlier attempt's dates
+      const own = jobs.filter((j) => !prior.has(copyKey(j)));
+      for (const j of jobs) prior.add(copyKey(j));
+      const start = Math.min(...(own.length ? own : jobs).map((j) => ms(j.created_at)));
       if (n > 1 && start >= ms(to)) continue;
       jobs.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
       const gateJob = jobs.find((j) => j.name === GATE_JOB);
@@ -125,8 +131,7 @@ export async function loadModel(source, from, to) {
           incomplete.push(
             `job ${j.id} (${j.name}) of run ${run.id}: ran on a runner, no start/end time`,
           );
-        // GitHub copies a re-run's untouched jobs into the new attempt with the same times.
-        const key = `${j.name}|${j.started_at}|${j.completed_at}`;
+        const key = copyKey(j);
         const duplicate = ran && seen.has(key);
         if (ran) seen.add(key);
         const hours =

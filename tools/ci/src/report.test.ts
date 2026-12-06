@@ -195,6 +195,24 @@ describe('runner-hours (I1)', () => {
     w.add({}, [...ciJobs(10), ...ciJobs(24 * 60 + 5, {}, 2)]);
     const r = await report(w);
     expect(r.hours.total * 60).toBeCloseTo(77, 5);
+    // GitHub's copies of untouched jobs carry attempt 1's dates: they do not pull attempt 2 in
+    const c = world();
+    const a1 = ciJobs(10, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    const copies = a1
+      .filter((j) => j.conclusion === 'success')
+      .map((j) => ({ ...j, id: nextJob++, run_attempt: 2 }));
+    c.add(
+      {
+        status: 'in_progress',
+        conclusion: null,
+        run_attempt: 2,
+        run_started_at: t(24 * 60 + 5),
+      },
+      [...a1, ...copies, job('browser-unit-chromium (suite)', 24 * 60 + 5, 40, null, 2)],
+    );
+    const rc = await report(c);
+    expect(rc.incomplete).toEqual([]);
+    expect(rc.hours.total * 60).toBeCloseTo(77, 5);
   });
 });
 

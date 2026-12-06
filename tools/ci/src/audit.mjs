@@ -174,6 +174,7 @@ const grew = (/** @type {string} */ line) => {
 };
 /** Code part of a line: a trailing `// …` comment edited alongside a bound must not hide it. */
 const code = (/** @type {string} */ s) => s.replace(/(^|\s)\/\/.*$/, '');
+const flat = (/** @type {string} */ s) => code(s).replace(/\s+/g, ' ').trim();
 const shape = (/** @type {string} */ s) => code(s).replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
 const nums = (/** @type {string} */ s) =>
   (code(s).match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
@@ -207,6 +208,7 @@ export function auditDiff(pr, files) {
       const minus = lines.filter((l) => l.startsWith('-')).map((l) => l.slice(1));
       const plus = lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1));
       const minusShapes = new Set(minus.map(shape));
+      const minusCode = new Set(minus.map(flat));
       for (const line of plus) {
         const where = `#${pr} ${f.filename}`;
         if (BOUND_RE.test(line)) {
@@ -216,7 +218,8 @@ export function auditDiff(pr, files) {
           }
         }
         const retry = RETRY_RE.exec(code(line));
-        if (retry && retry[1].trim().replace(/['"]/g, '') !== '0' && !minusShapes.has(shape(line)))
+        // exact code, not shape: `retries: 0` → `retries: 2` is a change, not a move
+        if (retry && retry[1].trim().replace(/['"]/g, '') !== '0' && !minusCode.has(flat(line)))
           signals.push({ kind: 'retries', where, text: line.trim() });
         const s = SKIP_RE.exec(line);
         if (s && !minusShapes.has(shape(line))) {

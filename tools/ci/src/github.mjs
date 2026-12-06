@@ -57,35 +57,58 @@ export function createClient(options) {
   mkdirSync(cacheDir, { recursive: true });
   /** @type {Map<string, string>} cache key → sha256 of the body the report read */
   const used = new Map();
-  /** @type {{ remaining: number, reset: number } | null} null = not read yet */
-  let quota = null;
+  /** @type {{ remaining: number, reset: number }} */
+  const quota = { remaining: Number.POSITIVE_INFINITY, reset: 0 };
+  /** @type {Promise<void> | null} */
+  let quotaRead = null;
 
   /** @param {string} key */
   const cacheFile = (key) => join(cacheDir, `${createHash('sha256').update(key).digest('hex')}.gz`);
 
-  /** Before a network request: refuse at or under the floor (a rerun resumes from the cache). */
-  async function guardQuota() {
-    if (quota === null) {
-      /** @type {FetchResponse} */
-      let res;
-      try {
-        res = await fetch(`${apiUrl}/rate_limit`, { headers: headers() });
-      } catch (error) {
-        throw new IncompleteDataError(`/rate_limit: ${String(error)}, quota unknown`);
-      }
-      if (res.status === 404) quota = { remaining: Number.POSITIVE_INFINITY, reset: 0 };
-      else if (res.status !== 200)
-        throw new IncompleteDataError(`/rate_limit: HTTP ${res.status}, quota unknown`);
-      else {
-        const core = JSON.parse(await res.text()).resources.core;
-        quota = { remaining: Number(core.remaining), reset: Number(core.reset) };
-      }
+  async function readQuota() {
+    /** @type {FetchResponse} */
+    let res;
+    try {
+      res = await fetch(`${apiUrl}/rate_limit`, { headers: headers() });
+    } catch (error) {
+      throw new IncompleteDataError(`/rate_limit: ${String(error)}, quota unknown`);
     }
+    if (res.status === 404) return; // rate limiting disabled (GHES)
+    if (res.status !== 200)
+      throw new IncompleteDataError(`/rate_limit: HTTP ${res.status}, quota unknown`);
+    const core = JSON.parse(await res.text()).resources.core;
+    quota.remaining = Number(core.remaining);
+    quota.reset = Number(core.reset);
+  }
+
+  /**
+   * Before a network request: refuse at or under the floor (a rerun resumes from the cache).
+   * Reserves the call at once, so concurrent requests never pass the floor together.
+   */
+  async function guardQuota() {
+    quotaRead ??= readQuota();
+    await quotaRead;
     if (quota.remaining <= quotaFloor) {
       throw new IncompleteDataError(
         `token quota ${quota.remaining} ≤ floor ${quotaFloor}: stopped before the next request (resets ${new Date(quota.reset * 1000).toISOString()}); a rerun resumes from the snapshot`,
       );
     }
+    quota.remaining--;
+  }
+
+  /**
+   * A response's count only lowers the reserved one (a late reply never returns budget), unless
+   * it belongs to a newer quota hour.
+   * @param {FetchResponse} res
+   */
+  function noteQuota(res) {
+    const left = Number(res.headers.get('x-ratelimit-remaining') ?? Number.NaN);
+    const reset = Number(res.headers.get('x-ratelimit-reset') ?? Number.NaN);
+    if (!Number.isFinite(left)) return;
+    if (Number.isFinite(reset) && reset > quota.reset) {
+      quota.remaining = left;
+      quota.reset = reset;
+    } else quota.remaining = Math.min(quota.remaining, left);
   }
 
   const headers = () => ({
@@ -125,8 +148,7 @@ export function createClient(options) {
         continue;
       }
       const status = res.status;
-      const left = res.headers.get('x-ratelimit-remaining');
-      if (left !== null && /^\d+$/.test(left) && quota) quota.remaining = Number(left);
+      noteQuota(res);
       if (status === 200 || status === 404 || status === 410) {
         const entry = {
           path: key,
