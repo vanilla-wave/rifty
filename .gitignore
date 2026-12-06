@@ -10,6 +10,7 @@ build/
 coverage/
 playwright-report/
 test-results/
+test-ids/
 .arch-fixtures/
 .env
 .env.local

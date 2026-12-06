@@ -13,6 +13,7 @@ export default defineWorkspace([
         'services/*/tests/**/*.test.ts',
         'tools/*/src/**/*.test.ts',
         'tools/checks/**/*.test.ts',
+        'tools/ci/**/*.test.ts',
       ],
       exclude: [...configDefaults.exclude, 'packages/isolate-host/**', 'packages/isolate-guest/**'],
       environment: 'node',

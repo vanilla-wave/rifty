@@ -1,0 +1,1 @@
+- Dev server (both `vite.config.ts` and `vite.no-coi.config.ts`): with `RIFTY_DEP_OPTIMIZE_LOG` set, each Vite dependency-optimize reload line (`optimized dependencies changed. reloading`, the full page reload a late dependency forces) is appended to that file with a wall-clock stamp; CI shards read it to red a mid-run reload. Without the env nothing changes.
