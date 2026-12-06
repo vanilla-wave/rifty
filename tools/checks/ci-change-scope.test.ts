@@ -17,6 +17,8 @@ import {
   isDocumentationOnlyPath,
   requiresHeavyCi,
 } from './ci-change-scope.mjs';
+// @ts-expect-error plain .mjs module without type declarations
+import { STAGES } from './pr-check.mjs';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -147,13 +149,20 @@ describe('CI change scope', () => {
     expect(scope).toContain('node tools/checks/ci-change-scope.mjs');
 
     const lint = jobBlock(workflow, 'lint-and-typecheck');
-    expect(lint).toContain('pnpm check:compat-drift');
+    // The job runs the pr:check stages: its lanes are STAGES (pr-check.test.ts pins the steps).
+    expect(lint).toContain('pnpm pr:check --stage static');
+    expect(lint).toContain('pnpm pr:check --stage build');
     // Unconditional job: a docs-only PR (PR #443's lock leak) still runs the lockfile guard.
-    expect(lint).toContain('pnpm check:lockfile-registry');
-    expect(lint).toContain('pnpm check:internal-hosts');
     expect(lint).not.toMatch(/^ {4}if:/mu);
-    expect(lint).toContain('pnpm check:es-floor');
-    expect(lint).toContain('pnpm test:docs-contract');
+    for (const lane of [
+      'check:compat-drift',
+      'check:lockfile-registry',
+      'check:internal-hosts',
+      'test:docs-contract',
+    ]) {
+      expect(STAGES.static, lane).toContain(lane);
+    }
+    expect(STAGES.build).toContain('check:es-floor');
     for (const contract of [
       'apps/playground/src/App.test.ts',
       'packages/service-worker/tests/preview-routing-docs.test.ts',
