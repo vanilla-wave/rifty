@@ -1,3 +1,4 @@
+import { registryLock } from '../registry-locks/locks.ts';
 import { nativeReplicaProbeSource } from './fixtures/native-replica-page.ts';
 import { expect, test } from './fixtures/test.ts';
 
@@ -9,7 +10,7 @@ test('explicit cached install skips durable package writes and repairs changed b
 }) => {
   await page.goto('/no-coi-harness.html');
   const result = await page.evaluate(
-    async ({ root, nativeReplicaProbeSource }) => {
+    async ({ root, nativeReplicaProbeSource, packageLock }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -24,6 +25,7 @@ test('explicit cached install skips durable package writes and repairs changed b
           '/dedup/package.json',
           JSON.stringify({ name: 'dedup', dependencies: { nanoid: '3.3.18' } }),
         );
+        await sandbox.fs.writeFile('/dedup/package-lock.json', packageLock);
         const coldStart = performance.now();
         await sandbox.toolchain.install({ cwd: '/dedup', registryUrl: '/npm-registry' });
         const coldInstallMs = performance.now() - coldStart;
@@ -109,7 +111,7 @@ test('explicit cached install skips durable package writes and repairs changed b
         sandbox.dispose();
       }
     },
-    { root, nativeReplicaProbeSource },
+    { root, nativeReplicaProbeSource, packageLock: registryLock('nocoi-nanoid') },
   );
   console.log(
     `[install-dedup] ${browser.browserType().name()}/${browser.version()} ${JSON.stringify(result.measurements)}`,

@@ -1,0 +1,6 @@
+{
+  "name": "pdf-text",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": { "pdfjs-dist": "6.5.438" }
+}

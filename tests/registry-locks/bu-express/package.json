@@ -1,0 +1,7 @@
+{
+  "name": "ordinary-express",
+  "private": true,
+  "dependencies": {
+    "express": "4.21.2"
+  }
+}

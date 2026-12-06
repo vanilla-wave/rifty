@@ -44,7 +44,14 @@ Their tarballs pass live too (no lock names them), so an outage of the residue c
 
 Lane by lane, as each lane's tests are converted (sequence below); the nightly workflow runs the same lanes live and without test-supplied locks.
 
-- By test: `npm-override-bare-version.spec.ts:66`, `owner-shell-cowsay.spec.ts:35`, `owner-snapshot-restore-exec.spec.ts:79` (resolution is their subject).
+- By test (a lock would change the subject):
+  - `npm-override-bare-version.spec.ts:66`, `owner-shell-cowsay.spec.ts:35`, `owner-snapshot-restore-exec.spec.ts:79` — resolution is their subject.
+  - `child-fs-in-realm-lane.fault.spec.ts:9` — asserts the upstream's own 404 for a missing name.
+  - `sass-network-measurement.spec.ts:148` — measures all cold-install registry bytes, packuments included.
+  - `sass-vite-contract.spec.ts:602` — trims live packuments to the oracle's versions; asserts the lock a fresh install writes.
+  - `workbench-playground-companion.spec.ts:129` — rifty rewrites a seeded, up-to-date npm lock, so the scratch goes dirty: a fidelity gap (backlog `npm-client/npm-project-metadata`), not a lock-lane property.
+  - `esbuild-vite-contract.spec.ts:1492` — fresh resolution honouring the `@napi-rs/wasm-runtime` override is its subject; a lock already pins `1.1.6`, so a lost override stays green.
+- In the gate through the allowlist: `esbuild-vite-contract.spec.ts:1376` (resolution of unresolvable `esbuild@999.0.0`; reads live metadata only via the allowlisted `esbuild-wasm` packument). Moves to nightly when the allowlist's kill condition is met.
 - By behaviour: fresh resolution of ranges and dist-tags against live packuments; presets' cold install as the user gets it (25 preset tests run in the gate on a test-supplied lock); native oracles' resolution of a named install. Unit/integration resolution tests on synthesized packuments stay in the gate.
 - Each conversion PR lists here what it moved; a test whose subject a lock would change is listed, not converted.
 
@@ -62,4 +69,12 @@ Lane by lane, as each lane's tests are converted (sequence below); the nightly w
 - Lane start reads the registry for immutable tarballs only: one step, distinct failure, never a test red.
 - Fault tests: `tools/registry/src/registry-route.fault.test.ts` (metadata outside the allowlist; bytes differing from the lock; outage/404 at start; concurrent lane starts on one cold cache; lock outside the upstream; a residue answer cut mid-body logged as an outage, a client's own abort closing its upstream request and not logged; swallowed refusal named by test; native guard; `npm ci` through the route asks no metadata; live pass-through), `tests/integration/registry-lock-route.fault.test.ts` (rifty's client: lock → zero metadata; a lock no longer satisfying package.json → red naming the key).
 - Open: nightly cost (runner-h/night, counts in I1) — measured by the nightly PR.
+- Open (nightly PR): converted tests seed their lock unconditionally (`registryLock()`, `npm ci` in `no-coi-pdf-text`), so a live run still replays the 2026-12-06 trees; "without test-supplied locks" needs those tests to drop the lock in nightly. `registryLock()` is the one place every seed reads from. Until nightly exists, fresh resolution of those trees is proven nowhere.
 - Open: the lane reporter is Playwright-only. In a vitest lock lane (the Node-lane PR) a refusal reds only through the failing package-manager command; one a test expects or swallows passes — that PR decides the attribution.
+
+## Lane conversions
+
+Locks: `tests/registry-locks/<scenario>/` (package.json + npm 11.17 `--package-lock-only --ignore-scripts` lock; `--force` where npm refuses a wasm32 direct dependency on the host platform), seeded by `registryLock()` into the test's project; `tools/perf/child-fs/scenario-lock.json` is a gate lock in place.
+
+- **no-coi** (lock, 2026-12): all 25 metadata-reading tests install from locks. Product fix carried with it: no-COI toolchain installs fetched tarballs straight from the upstream host (`no-coi-toolchain-install.ts`), bypassing the route and the lane-start check; now through `registryUrl` as the COI install (contract test RED first). `no-coi-pi-agent` keeps the React template's ranges in its package.json: its lock pins their 2026-12-06 resolution; fresh resolution is nightly's. `no-coi-pdf-text`: the native oracle ran `npm install <spec> --prefer-online`, now `npm ci` on the same lock through the lane's `--registry`; rifty's side ran `npm install <spec>`, now a bare `npm install` (the install command is not its subject; PDF text parity is).
+- **browser-unit** (still live): 12 tests install from locks; the 5 browser-unit tests listed under §What leaves the PR gate stay unconverted and move to nightly before this lane flips.

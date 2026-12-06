@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { type Response, expect, test } from '@playwright/test';
+import { registryLock } from '../registry-locks/locks.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness } from './fixtures.ts';
 
 type ResponseKind = 'host-wasm' | 'legacy-alias' | 'registry';
@@ -152,6 +153,7 @@ test('records matched cold Vite 7 install/build esbuild response bytes', async (
         files: {
           '/package.json':
             '{"name":"esbuild-network-measurement","private":true,"type":"module","overrides":{"esbuild":"0.28.0"}}\n',
+          '/package-lock.json': registryLock('bu-esbuild-network'),
           '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>\n',
           '/src/main.js': "document.getElementById('app').textContent = 'measurement';\n",
           '/vite.config.js': 'export default { optimizeDeps: { noDiscovery: true } };\n',

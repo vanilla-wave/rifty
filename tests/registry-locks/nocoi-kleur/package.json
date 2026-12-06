@@ -1,0 +1,5 @@
+{
+  "name": "stalled-install",
+  "private": true,
+  "dependencies": { "kleur": "4.1.5" }
+}
