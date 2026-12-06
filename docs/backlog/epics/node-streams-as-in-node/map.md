@@ -119,7 +119,7 @@ Core, four PRs (ADR-0575 §7 and its corrections of 2026-11-30 and 2026-12-01):
 
   Stands on 8c-i, 8a, 8b, 1, 2, E, AL, `toolchain-build/worker-bundle-shared-runtime-dedup`. Absorbs
   21 drafts (they stay until this unit: 8c-i closes them in the isolate only). → I1–I3, I6, I7.
-  nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker: the user's answer of 2026-11-29, that item's Decisions; 8c-i's close owes the user the data for the isolate and the office libraries, 8c-b's for the browser hosts).
+  nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker: the user's answer of 2026-11-29, that item's Decisions; 8c-i's close owes the user the data for the isolate and the office libraries, 8c-b's for the browser hosts). The isolate's are Node's since ADR-0587 (2026-12-06).
 
   Merge order: 8a merged 2026-12-01 (PR #471) with 8c-i's PR #516 open, 8c-i merges next to it;
   the arrow 8a → 8b → 8c-i → 8c-b is the build order. 8b was merged ahead of them (PR #496,

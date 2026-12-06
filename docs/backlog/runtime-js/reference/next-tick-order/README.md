@@ -38,6 +38,9 @@ fixture's own form). Every file here backs a table cell, a cost or a ceiling lin
 | `node-oracle-load.sh` | 16 copies × 19 runs (304) beside 8 CPU burners, under `flock /tmp/rifty-heavy.lock`; load 10–31 |
 | `gen-parity-probes.mjs REPO` + `inproc-loop.sh REPO N` + `inproc-probe.ts` | the parity runner's rifty side only, one generated case per program, a fresh runner process per run: `cjs-*` = default in-process mode, `eval-*` = `kind: 'node-cli-eval'` (kernel Worker, production install). 5 runs, load 4.5–5.1 |
 | `isolate-probe.mts REPO N` | `runCode(source)` and a sandbox's `exec('main.cjs')`, after `pnpm --dir packages/isolate-host build`. 30 runs, load 5 |
+| `spin-hold-probe.mts REPO <program> <runCode\|exec>` | the isolate's step 0 (2026-12-06): a spinning program (2 s deadline) and two neighbours on its pool worker; run over main's, the synchronous and the shipped build (item §Isolate half) |
+| `carrier-cost.mts REPO N` | `exec` wall time of the `c-*` carriers, the `zlib-scenario` steps and exceljs fixtures, N fresh sandboxes each; once over main's `packages/isolate-host/dist`, once over the branch's (2026-12-06, quiet, under the heavy lock) |
+| `rifty-ticks.cjs` | `node --require` it: rifty's microtask-and-`then`-patch tick order in live Node (the browser hosts' and in-process; the isolate's until ADR-0587); was `isolate-host/tests/fixtures/` |
 | `workbench-probe.spec.ts` | copied to `tests/browser-unit/`; `node nt/<file>` from the COI Workbench shell. 10 runs, load 4–6 |
 | `sdk-probe.spec.ts` | copied to `tests/no-coi/`; `project.run('node <file>')` in one no-COI SDK sandbox, Worker/child rows last. 10 runs |
 | `chromium-hook-probe.mjs [chrome]` | a dedicated Worker, no rifty: from a promise job, every scheduling primitive beside a 20-link `await` chain, a timer already due, a port message posted before and a message from the page queued before; when `unhandledrejection` arrives; cost of one hop (10 000 sequential) |

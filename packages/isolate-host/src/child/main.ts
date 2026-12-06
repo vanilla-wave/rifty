@@ -215,7 +215,53 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     sentTruncated = output.truncated;
   };
 
-  let rejection: ivm.Reference<(reason: unknown) => void> | undefined;
+  let rejection: ivm.Reference<(reasons: readonly unknown[]) => void> | undefined;
+  let ticks: ivm.Reference<() => void> | undefined;
+  /** A tick was queued outside a call (`ticksQueued`, before the call's own result). */
+  let ticksQueued = false;
+  /** Rejections isolated-vm reported (before the task's own result): the turn processes them (R3). */
+  const rejections: unknown[] = [];
+  /**
+   * Node's `processTicksAndRejections` across the boundary, once a call returned (its checkpoint
+   * run): the ticks its microtasks queued, one re-entry each, until none is queued (R2), then the
+   * rejections reported, and again (R3). A re-entry is its own task, as every other call: a guest
+   * that spins in a tick holds its isolate, never this worker (ADR-0587).
+   */
+  const settleTurn = async (): Promise<void> => {
+    for (;;) {
+      while (ticksQueued) {
+        ticksQueued = false;
+        await ticks?.apply(undefined, []);
+      }
+      if (rejections.length === 0) return;
+      // A reason isolated-vm cannot copy back in crosses as `UNCOPYABLE_REJECTION`.
+      const reasons = rejections.splice(0).map((reason) => {
+        try {
+          new ivm.ExternalCopy(reason).release();
+          return reason;
+        } catch {
+          return UNCOPYABLE_REJECTION;
+        }
+      });
+      try {
+        await rejection?.apply(undefined, [reasons], { arguments: { copy: true } });
+      } catch {
+        // The isolate is gone: its call already has its terminal frame.
+        return;
+      }
+    }
+  };
+  /** The isolate's turns, one at a time: a call, then its loop, before the next call enters. */
+  let turns: Promise<unknown> = Promise.resolve();
+  const turn = <T>(call: () => Promise<T>): Promise<T> => {
+    const next = turns.then(async () => {
+      const value = await call();
+      await settleTurn();
+      return value;
+    });
+    turns = next.catch(() => {});
+    return next;
+  };
   const isolate = new ivm.Isolate({
     memoryLimit: request.memoryLimitMb,
     // V8 cannot recover this process: report the culprit, then the consumer reruns the rest.
@@ -234,15 +280,9 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
       throw importGapError();
     },
     onUnhandledRejection: (reason: unknown) => {
-      try {
-        rejection?.applyIgnored(undefined, [reason], { arguments: { copy: true } });
-      } catch {
-        try {
-          rejection?.applyIgnored(undefined, [UNCOPYABLE_REJECTION]);
-        } catch {
-          // The isolate is gone: its call already has its terminal frame.
-        }
-      }
+      rejections.push(reason);
+      // A report outside a turn (a task V8 posted) has none to process it; inside one, a no-op.
+      turn(async () => {}).catch(() => {});
     },
   });
   /** The isolate is gone for good: disposed and its run unwound. */
@@ -360,13 +400,20 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
         setTimeout(flush, 5);
       },
       // Settles once the guest ran the callback: an interval re-arms only then (ADR-0558).
-      fire: (timer) => guestFire.ref?.apply(undefined, [timer]),
+      fire: (timer) => turn(async () => guestFire.ref?.apply(undefined, [timer])),
+      ticksQueued: () => {
+        ticksQueued = true;
+        // Outside a turn (a task V8 posted) it starts one; inside one, a no-op turn after it.
+        turn(async () => {}).catch(() => {});
+      },
     });
     closeBridge = bridge.close;
     if (state.reported) closeBridge();
     const names = Object.keys(bridge.functions);
     for (const [name, fn] of Object.entries(bridge.functions)) {
-      await jail.set(`__riftyHost_${name}`, new ivm.Callback(fn));
+      // `ticksQueued` does not hold the guest: it still runs here before the call's result.
+      const options = name === 'ticksQueued' ? { ignored: true as const } : {};
+      await jail.set(`__riftyHost_${name}`, new ivm.Callback(fn, options));
     }
     await context.eval(`{
       const bridge = { timeOrigin: ${bridge.timeOrigin}, allowSharedArrayBuffer: ${request.allowSharedArrayBuffer !== false} };
@@ -391,6 +438,8 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     const guest = await jail.get('__riftyGuest', { reference: true });
     guestFire.ref = await guest.get('fire', { reference: true });
     rejection = await guest.get('rejection', { reference: true });
+    ticks = await guest.get('ticks', { reference: true });
+    const ended = await guest.get('ended', { reference: true });
     const sandbox = request.sandbox;
     const start = await guest.get(sandbox ? 'runFile' : 'run', { reference: true });
     const status = await guest.get('status', { reference: true });
@@ -434,17 +483,15 @@ async function run(request: RunRequest, stateBytes: Uint8Array | undefined): Pro
     // The status crosses as ONE PRIMITIVE and is judged HERE, in the worker's
     // realm (ADR-0557 §6): a number resolves a promise with no lookup in the
     // guest realm, so a poisoned prototype there cannot rewrite it.
-    let code: unknown = await start.apply(
-      undefined,
-      sandbox ? [sandbox.path, [...sandbox.args]] : [request.code],
-      {
+    await turn(() =>
+      start.apply(undefined, sandbox ? [sandbox.path, [...sandbox.args]] : [request.code], {
         arguments: { copy: true },
-        result: { promise: true, copy: true },
-      },
+      }),
     );
+    let code: unknown = await ended.apply(undefined, [], { result: { promise: true, copy: true } });
     // A natural exit: Node reads the status after its 'exit' listeners' rejections ran.
     while (code === NATURAL_EXIT)
-      code = await status.apply(undefined, [], { result: { copy: true } });
+      code = await turn(() => status.apply(undefined, [], { result: { copy: true } }));
     state.status = exitStatus(code);
     if (sandbox && snapshot && !state.reported) {
       // The end state, taken in the guest's realm: its bytes and its errors are the

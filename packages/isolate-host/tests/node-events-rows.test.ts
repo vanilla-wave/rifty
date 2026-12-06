@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
 import {
+  DECLARED_ROWS,
   ROW_PROGRAMS,
   STACK_HEADER_PROGRAM,
   declaredRows,
@@ -113,6 +114,13 @@ describe('isolate: declared rows (owner outside node:events)', () => {
       });
     });
   }
+});
+
+it("isolate: a captured rejection's 'error' after the promise jobs, as Node (ADR-0587)", async () => {
+  const { code } = DECLARED_ROWS['capture-rejection-order'] as { code: string };
+  const node = nodeEval(code);
+  expect(node.stdout).toBe('tick m0 m1 m2 m3 error:r\n');
+  expect((await runCode(code)).stdout).toBe(node.stdout);
 });
 
 describe('isolate: an unhandled non-Error holding a Buffer', () => {

@@ -448,6 +448,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0579 | Isolate guest EventTarget, Event, CustomEvent, AbortController and AbortSignal are Node v24.16.0's event_target.js and abort_controller.js |
 | 0582 | Project tools subpath: patch, glob and grep for hosts with their own loop |
 | 0583 | Internal hosts never enter committed bytes; recorded evidence is redacted, not rewritten |
+| 0587 | The isolate guest runs Node's tick loop over asynchronous host re-entry |
 
 ## Superseded (removed)
 

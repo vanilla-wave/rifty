@@ -2209,22 +2209,6 @@
     },
     "main": "differs"
   },
-  "stream:cleared:iterating/pushEnd [e]": {
-    "observed": {
-      "stdout": "END\nCLOSE\nit false x\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
-  "stream:cleared:iterating/resumePushEnd [e]": {
-    "observed": {
-      "stdout": "END\nCLOSE\nit false x\n",
-      "stderr": "",
-      "exitCode": 0
-    },
-    "main": "differs"
-  },
   "late:throws/tick:throw:0 [file]": {
     "observed": {
       "stdout": "",
@@ -4855,15 +4839,6 @@
     },
     "main": "same"
   },
-  "poison:crash/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashZero/arrayIterator [e]": {
     "observed": {
       "stdout": "",
@@ -4893,15 +4868,6 @@
     "observed": {
       "stdout": "",
       "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashZero/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
     },
@@ -4959,15 +4925,6 @@
     },
     "main": "same"
   },
-  "poison:crashTimer/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
   "poison:crashTimerZero/setIterator [file]": {
     "observed": {
       "stdout": "",
@@ -5015,15 +4972,6 @@
     "observed": {
       "stdout": "",
       "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:crashTimerZero/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
     },
@@ -5120,15 +5068,6 @@
     "observed": {
       "stdout": "",
       "stderr": "Uncaught exception\n\nNode.js v\n",
-      "exitCode": 1,
-      "files": {}
-    },
-    "main": "same"
-  },
-  "poison:rejection/functionCall [file]": {
-    "observed": {
-      "stdout": "",
-      "stderr": "Error: fc\n\nNode.js v\n",
       "exitCode": 1,
       "files": {}
     },

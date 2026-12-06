@@ -26,8 +26,6 @@ const INTRINSICS =
 const POISONED_REPORT =
   "a fatal whose report meets a replaced intrinsic: the status is Node's, the text names the replacement's throw (or the run times out, as on main) (backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics)";
 
-const TICK =
-  "the tick order (backlog/runtime-js/next-tick-order-as-node): a tick queued from a microtask runs before the promise jobs queued earlier; live Node with rifty's ticks (fixtures/rifty-ticks.cjs) prints the same";
 const LABEL =
   "rifty's Node error has no `[ERR_X]` label in its report (backlog/runtime-js/node-error-code-label)";
 const COPIED =
@@ -51,7 +49,6 @@ function owner(key: string): string | undefined {
   if (place.startsWith('thrown:') && action.startsWith('forged')) return FORGED;
   if (place === 'thrown:exitExplicit' && action.endsWith(':listeners')) return LISTENER_TWICE;
   if (place.startsWith('thrown:')) return READ;
-  if (place === 'stream:cleared:iterating' && /^(?:resumeP|p)ushEnd$/.test(action)) return TICK;
   if (action === 'null-net-stubs:lookupEmpty') return NO_NAME;
   if (action === 'null-net-stubs:lookupUncaught' || action === 'util:callbackifyNullUncaught')
     return LABEL;

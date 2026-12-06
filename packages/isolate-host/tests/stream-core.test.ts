@@ -29,10 +29,8 @@ const FIXTURES = join(here, 'fixtures/streams-scenario');
 const PROGRAMS = join(repo, 'tests/integration/node-streams-differential/programs');
 const CASES = join(repo, 'tools/node-parity-runner/cases/stream');
 const program = (file: string): string => readFileSync(join(PROGRAMS, file), 'utf8');
-const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
 
 // Owners (backlog items and ADR-0557's ceilings).
-const TICK = 'runtime-js/next-tick-order-as-node';
 const INSPECT = 'runtime-js/inspect-default-format-gaps';
 const IDENTITY = 'runtime-js/process-versions-node-honesty';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
@@ -134,35 +132,7 @@ async function check(item: Item): Promise<void> {
     differs: [],
     unpinnedEqual: [],
   });
-  // A tick-order pin is what live Node gives with rifty's ticks, in the shim's domain.
-  const ticked = (item.pins ?? []).filter((pin) => pin.owner === TICK);
-  if (ticked.length === 0) return;
-  const ticks = inNode(item, ['-r', RIFTY_TICKS]);
-  expect([ticks.exit, ticks.stderr]).toEqual(['0', '']);
-  for (const pin of ticked)
-    for (const line of pin.rifty) {
-      const shim = ENTRY_DRAIN.get(line);
-      expect(ticks.stdout).toContain(shim ?? line);
-      if (shim === undefined) continue;
-      const text = item.files['main.cjs'] ?? '';
-      const late = {
-        ...item,
-        files: { 'main.cjs': swap(text, '    fn();\n', '    setTimeout(fn, 5);\n') },
-      };
-      expect((await inIsolate(late)).stdout).toContain(shim);
-    }
 }
-/**
- * rifty's ticks where `exec`'s main-module load adds promise callbacks of its own: they drain the ticks too, one
- * promise job earlier than a program's own. Checked here: it is the load's (the same row from a timer: the shim's
- * line); which callbacks, measured: `next-tick-order-as-node` §Node's stream core. Owner the same, its row 22.
- */
-const ENTRY_DRAIN = new Map([
-  [
-    'stream/promises.pipeline beside 12 promise jobs => c0,got x,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11',
-    'stream/promises.pipeline beside 12 promise jobs => c0,got x,c1,c2,c3,done,c4,c5,c6,c7,c8,c9,c10,c11',
-  ],
-]);
 /** Several at once only where that starves no other file of the job (8a's differential does the same). */
 const test = availableParallelism() >= 16 ? it.concurrent : it;
 const all = (items: readonly Item[]): void => {
@@ -339,38 +309,9 @@ describe('8a’s programs', () => {
         pins: p1Pins(name),
       }),
     ),
-    ...(
-      [
-        [
-          'Readable.map().toArray() beside 12 promise jobs',
-          'c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,m2,done1,2',
-          'c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2',
-        ],
-        [
-          'stream/promises.pipeline beside 12 promise jobs',
-          'got x,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,done',
-          'c0,got x,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11',
-        ],
-        [
-          'ticks and promise jobs queued in a for await body',
-          'ita,pAa,itb,pAb,tickAa,tickAb,loop end',
-          'ita,tickAa,pAa,itb,tickAb,pAb,loop end',
-        ],
-        [
-          'a tick queued from a microtask, beside a promise job and a stream end',
-          'm,p,tick,end',
-          'm,tick,end,p',
-        ],
-      ] as const
-    ).map(([name, node, rifty]) =>
-      one(`t1 ${name}`, program('t1-tick-order.cjs'), {
-        args: [`--only=${name}`],
-        pins: [row(TICK, name, node, rifty)],
-      }),
+    ...listed(program('t1-tick-order.cjs')).map((name) =>
+      one(`t1 ${name}`, program('t1-tick-order.cjs'), { args: [`--only=${name}`] }),
     ),
-    ...listed(program('t1-tick-order.cjs'))
-      .filter((name) => name.startsWith('main'))
-      .map((name) => one(`t1 ${name}`, program('t1-tick-order.cjs'), { args: [`--only=${name}`] })),
   ]);
 });
 
@@ -527,17 +468,7 @@ describe('the core in this realm', () => {
         ).stdout,
       ) as string[][]
     ).map((args) => one(`stdio receivers: ${args.join(' ')}`, RECEIVERS, { args })),
-    // Node takes no third value; live Node with rifty's ticks does (`fixtures/rifty-ticks.cjs`).
-    own('absorbed-drafts', {
-      pins: [
-        row(
-          TICK,
-          'duplex-from-source-ownership',
-          'cold,1,true,false,next0,next1,16,0',
-          'cold,1,true,false,next0,next1,next2,16,0',
-        ),
-      ],
-    }),
+    own('absorbed-drafts'),
     own('consumers'),
     own('own-web-streams'),
     one('an uncaught core error, a function in the slot', BAD, {
@@ -597,11 +528,10 @@ describe('the core in this realm', () => {
 });
 
 /**
- * A forbidden outcome, pinned: under rifty's tick order Node's own core never calls back where Node's
- * does. A row stands only while it is what live Node gives with that order (owner TICK); main threw
- * `TypeError` at a generator stage, and hung in `wrap()` too.
+ * Where rifty's earlier tick order (a microtask) left Node's own core never calling back (PR #516, unit 9-i):
+ * Node's callback, under the isolate's tick loop (ADR-0587).
  */
-describe('hangs of the tick order', () => {
+describe('settled under Node’s tick order', () => {
   const HANGS: Readonly<Record<string, string>> = {
     'a failing generator into a closed writable': 'cb EX',
     'a failing generator into a finished writable': 'cb ERR_STREAM_WRITE_AFTER_END',
@@ -617,13 +547,11 @@ describe('hangs of the tick order', () => {
       Object.keys(HANGS),
     ));
   for (const [shape, line] of Object.entries(HANGS))
-    it(`${shape}: ${TICK}`, async () => {
+    it(shape, async () => {
       const program = { ...item, args: [shape] };
       const said = (o: Observation): readonly string[] => [o.exit, o.stderr, ...o.stdout];
       expect(said(inNode(program))).toEqual(['0', '', line, '']);
-      const ticks = said(inNode(program, ['-r', RIFTY_TICKS]));
-      expect(ticks).toEqual(['0', '', 'does not settle', '']);
-      expect(said(await inIsolate(program))).toEqual(ticks);
+      expect(said(await inIsolate(program))).toEqual(['0', '', line, '']);
     });
 });
 

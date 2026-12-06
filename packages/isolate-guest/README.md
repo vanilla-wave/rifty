@@ -61,11 +61,44 @@ export async function run(code, { allowSharedArrayBuffer = true } = {}) {
     settle(exitCode);
   };
   let guest;
+  // One call at a time, each followed by Node's tick loop (§Turns): the ticks its microtasks
+  // queued, then the rejections reported, until none is left.
+  const reported = [];
+  let queued = false;
+  let turns = Promise.resolve();
+  const turn = (call) => {
+    const next = turns.then(async () => {
+      const value = await call();
+      for (;;) {
+        while (queued) {
+          queued = false;
+          await guest.ticks.apply(undefined, []);
+        }
+        if (reported.length === 0) return value;
+        const reasons = reported.splice(0).map((reason) => {
+          try {
+            new ivm.ExternalCopy(reason).release();
+            return reason;
+          } catch {
+            return UNCOPYABLE_REJECTION;
+          }
+        });
+        await guest.rejection.apply(undefined, [reasons], { arguments: { copy: true } });
+      }
+    });
+    turns = next.catch(() => {});
+    return next;
+  };
   const { functions, timeOrigin, close } = createHostBridge({
     // The call's result ends with it (step 8): later guest output is dropped.
     write: (fd, bytes) => ended || out[fd].push(Buffer.from(bytes)),
-    // Settles when the guest ran the callback: an interval re-arms only then.
-    fire: (id) => guest.fire.apply(undefined, [id]),
+    // Settles when the guest ran the callback and its ticks: an interval re-arms only then.
+    fire: (id) => turn(() => guest.fire.apply(undefined, [id])),
+    // Arrives before the running call's result (an ignored callback, below); outside a turn, its own.
+    ticksQueued: () => {
+      queued = true;
+      turn(async () => {}).catch(() => {});
+    },
   });
   const isolate = new ivm.Isolate({
     memoryLimit: 128,
@@ -75,12 +108,10 @@ export async function run(code, { allowSharedArrayBuffer = true } = {}) {
       end(1);
       throw Object.assign(new Error(IMPORT_GAP), { stack: `Error: ${IMPORT_GAP}` });
     },
+    // Reported before the task's own result: the running turn processes it (a no-op turn otherwise).
     onUnhandledRejection: (reason) => {
-      try {
-        guest.rejection.applyIgnored(undefined, [reason], { arguments: { copy: true } });
-      } catch {
-        guest.rejection.applyIgnored(undefined, [UNCOPYABLE_REJECTION]);
-      }
+      reported.push(reason);
+      turn(async () => {}).catch(() => {});
     },
   });
   try {
@@ -90,7 +121,13 @@ export async function run(code, { allowSharedArrayBuffer = true } = {}) {
       `globalThis.__riftyIsolateHost = { timeOrigin: ${timeOrigin}, allowSharedArrayBuffer: $0, ${names
         .map((name, i) => `${name}: $${i + 1}`)
         .join(', ')} };`,
-      [allowSharedArrayBuffer, ...names.map((name) => new ivm.Callback(functions[name]))],
+      [
+        allowSharedArrayBuffer,
+        ...names.map(
+          (name) =>
+            new ivm.Callback(functions[name], name === 'ticksQueued' ? { ignored: true } : {}),
+        ),
+      ],
     );
     const script = await isolate.compileScript(bundle, { filename: 'rifty-isolate-guest.js' });
     await script.run(context);
@@ -100,15 +137,17 @@ export async function run(code, { allowSharedArrayBuffer = true } = {}) {
       fire: await entry.get('fire', { reference: true }),
       rejection: await entry.get('rejection', { reference: true }),
       status: await entry.get('status', { reference: true }),
+      ticks: await entry.get('ticks', { reference: true }),
     };
     const start = await entry.get('run', { reference: true });
+    const exit = await entry.get('ended', { reference: true });
     await context.global.delete('__riftyGuest');
-    start
-      .apply(undefined, [code], { arguments: { copy: true }, result: { promise: true, copy: true } })
+    turn(() => start.apply(undefined, [code], { arguments: { copy: true } }))
+      .then(() => exit.apply(undefined, [], { result: { promise: true, copy: true } }))
       .then(async (status) => {
-        // A natural exit: ask again, one task each, until its 'exit' listeners' rejections ran.
+        // A natural exit: ask again, one turn each, until its 'exit' listeners' rejections ran.
         while (status === NATURAL_EXIT)
-          status = await guest.status.apply(undefined, [], { result: { copy: true } });
+          status = await turn(() => guest.status.apply(undefined, [], { result: { copy: true } }));
         return status;
       })
       .then(
@@ -158,6 +197,7 @@ your own, you must perform them yourself.
 | `timerClear(id)` | `id`: guest | `id` as above; an unknown `id` is a no-op |
 | `now()` | none | returns ms since `timeOrigin`, the start of this call |
 | `random(byteLength)` | `byteLength`: guest | an integer in 0..65536; returns that many random bytes |
+| `ticksQueued()` | none | a tick waits for the running call's end: then `ticks` (§Turns). Install it so the guest does not wait for you (isolated-vm: `{ ignored: true }`): it still reaches you before that call's result |
 | `allowSharedArrayBuffer?` | you | boolean, default true. False removes the global (`typeof SharedArrayBuffer === 'undefined'`), as in Node with `--enable-sharedarraybuffer-per-context`. Requesting a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')`. Use a fresh pristine context and supply only the specified bridge values with ordinary backing stores. |
 | `timeOrigin` | you | a number: the call's start in epoch ms (`createHostBridge` returns it). Never your process's `performance.timeOrigin`: the guest would read your uptime and could link calls |
 
@@ -193,10 +233,12 @@ The bundle defines this global. You take its functions before you call
 
 | function | called by | arguments, controlled by | what the embedder must check |
 |---|---|---|---|
-| `run(code)` | you, once | `code`: you | the promise's value is guest-controlled: `NATURAL_EXIT` → ask `status`; anything else through `exitStatus(value)` (an integer 0..255, else 1). A rejection while the isolate is alive is exit 1 |
-| `status()` | you, after `NATURAL_EXIT`, until it returns another value | — | call it as its own task whose result follows the task's rejection reports (isolated-vm: `Reference.apply`; a promise result does not). Its value is guest-controlled as `run`'s: loop on `NATURAL_EXIT` (an endless loop is your deadline's), else `exitStatus(value)` |
-| `fire(id)` | your `fire` hook | `id`: armed by the guest | none (`createHostBridge` fires only ids it armed) |
-| `rejection(reason)` | your unhandled-rejection hook | `reason`: guest | send a copy. If it cannot be copied (a function-bearing object, a symbol), send `UNCOPYABLE_REJECTION` |
+| `run(code)` | you, once, as a turn | `code`: you | starts the run: its main module and that turn's ticks. A throw while the isolate is alive is exit 1 |
+| `ended()` | you, once `run`'s turn is over | — | a promise: its value is guest-controlled: `NATURAL_EXIT` → ask `status`; anything else through `exitStatus(value)` (an integer 0..255, else 1). A rejection while the isolate is alive is exit 1 |
+| `status()` | you, after `NATURAL_EXIT`, as a turn, until it returns another value | — | call it as its own task whose result follows the task's rejection reports (isolated-vm: `Reference.apply`; a promise result does not). Its value is guest-controlled as `ended`'s: loop on `NATURAL_EXIT` (an endless loop is your deadline's), else `exitStatus(value)` |
+| `fire(id)` | your `fire` hook, as a turn | `id`: armed by the guest | none (`createHostBridge` fires only ids it armed) |
+| `ticks()` | you, in a turn, after a call during which `ticksQueued` came | — | its own task (`Reference.apply`). A guest spinning in ticks keeps the turn going: your deadline's |
+| `rejection(reasons)` | you, in a turn, with the reasons reported since its last call | `reasons`: guest | send copies, in order. A reason that cannot be copied (a function-bearing object, a symbol) goes as `UNCOPYABLE_REJECTION` |
 | `restore(bytes, options)` | you, before `run` | `bytes`: a snapshot, once written by a guest | copy exactly the bytes' range in (isolated-vm copies a view's whole backing store). Throws `ERR_FS_SNAPSHOT_*` (§Snapshot); `ERR_FS_SNAPSHOT_NOT_FRESH` once `run` was called |
 | `snapshot(options)` | you, whenever no guest code runs (after `run` settled included) | — | after `run` the result is guest-authored: bound it by `memoryLimit`, accept it only through `restoreFs` |
 
@@ -207,9 +249,9 @@ The bundle defines this global. You take its functions before you call
 3. Run the bundle as a classic script named `rifty-isolate-guest.js`. Guest
    stack frames show this name, as in `runCode`.
 4. Take `__riftyGuest` and delete it.
-5. Call `run(code)`.
-6. Deliver timer expiries and unhandled rejections until the call ends.
-7. The call ends at the first of these: `run` settles with a status, or with
+5. Call `run(code)` as a turn (§Turns), then `ended()`.
+6. Deliver timer expiries and unhandled rejections, as turns, until the call ends.
+7. The call ends at the first of these: `ended` settles with a status, or with
    `NATURAL_EXIT` and then `status()` returns one (`exitStatus`), a guest
    `import()` (stderr gets `Error: ${IMPORT_GAP}`, exit 1), or your own limit.
    `NATURAL_EXIT` is Node's natural exit: its `'exit'` listeners ran, and Node
@@ -218,12 +260,24 @@ The bundle defines this global. You take its functions before you call
 8. Drop whatever the guest writes after that, call `close()`, dispose the
    isolate.
 
+### Turns
+
+Node runs `process.nextTick` callbacks once the microtask queue is empty; in an isolate that moment
+is the end of your call. So every call into the guest (`run`, `fire`, `rejection`, `status`) is a
+turn: one at a time per isolate, and after it, `ticks` while `ticksQueued` came during the last
+call, then `rejection` with what was reported meanwhile, and again — Node's
+`processTicksAndRejections`. Only then the next call. Each `ticks` is its own task
+(`Reference.apply`): with `applySync` a guest spinning in a tick would hold your thread, its
+deadline and every other isolate it serves (measured: ADR-0587). A turn that skips the loop runs
+ticks queued in promise jobs late, not in Node's order.
+
 ### Embedder hooks
 
 The guest cannot see two events itself. Your embedder has to report them:
 
-- `onUnhandledRejection` (isolated-vm option): deliver each one to
-  `rejection`. This is how `Promise.reject(new Error('x'))` fails the run with
+- `onUnhandledRejection` (isolated-vm option): keep each one for the running
+  turn's `rejection` (one comes before the task's result settles), or start a
+  turn for it. This is how `Promise.reject(new Error('x'))` fails the run with
   Node's diagnostic and exit 1.
 - `importModuleDynamically` (isolated-vm option): end the run as in step 7.
   The guest may never see the rejection: it can swallow it, or exit first.

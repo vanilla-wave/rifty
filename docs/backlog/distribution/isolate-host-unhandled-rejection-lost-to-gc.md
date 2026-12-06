@@ -151,6 +151,13 @@ over the template layer (main `004c01d4a`). Not run outside `exec`; no GC was tr
 
 Upstream: https://github.com/laverdet/isolated-vm/issues/589 (filed 2026-11-19 by the manager with the user's consent).
 
+ADR-0587 (2026-12-06, `t3/next-tick-order-isolate`): a tick scope closing after a delivery allocated one small object
+(`readNodeProcessTerminal`) between a listener's `Promise.reject` and the epilogue's read: a listener rejecting round after
+round lost a report in 6 of 80 runs of ~4000 rounds (main 0 of 80; the promise kept in a global 0 of 80), a natural exit's
+endless rejection loop then ended exit 0 (`natural-exit-faults.test.ts`, Node never ends). Fixed there (a scope with no tick
+queued takes no step; 0 of 160), row `rejection-gc-task.test.ts` «round after round». The class stands: a program allocating
+after its own rejection still may lose it.
+
 ## Decisions
 
 - 2026-11-19, user: «По багу - пока оставляем как есть. В репу либы заведи issue». Declared ceiling, no product
