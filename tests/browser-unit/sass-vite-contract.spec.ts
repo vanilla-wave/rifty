@@ -599,395 +599,398 @@ async function previewStyle(page: Page): Promise<{
     });
 }
 
-test('sass-embedded exact facade matches Node and powers Vite 7.3.6 SCSS dev/HMR/build offline', async ({
-  context,
-  page,
-}) => {
-  test.setTimeout(300_000);
-  await serveSassViteOracleRegistry(context);
-  const requests: string[] = [];
-  context.on('request', (request) => requests.push(request.url()));
-  const probeBundle = await bundleContractProbe();
-  const bootOptions = {
-    workspaceId: 'bu-sass-vite-contract',
-    persistence: 'required' as const,
-    plan: {
-      kind: 'vite' as const,
-      id: 'scratch',
-      starterId: 'sass-vite-contract',
-      templateId: 'browser-unit:sass-vite-contract-v2',
-      files: {
-        ...BROWSER_PROJECT_FILES,
-        '/.sass-compiler.scss': '$contract: true;\n',
-        '/.sass-contract.cjs': directCjsContractRunner(probeBundle),
-        '/.sass-contract.mjs': directEsmContractRunner(probeBundle),
-        '/.inspect-sass-build.cjs': BUILD_INSPECTOR,
-        '/.inspect-sass-tree.cjs': SASS_TREE_INSPECTOR,
+test(
+  'sass-embedded exact facade matches Node and powers Vite 7.3.6 SCSS dev/HMR/build offline',
+  { tag: '@registry-nightly' },
+  async ({ context, page }) => {
+    test.setTimeout(300_000);
+    await serveSassViteOracleRegistry(context);
+    const requests: string[] = [];
+    context.on('request', (request) => requests.push(request.url()));
+    const probeBundle = await bundleContractProbe();
+    const bootOptions = {
+      workspaceId: 'bu-sass-vite-contract',
+      persistence: 'required' as const,
+      plan: {
+        kind: 'vite' as const,
+        id: 'scratch',
+        starterId: 'sass-vite-contract',
+        templateId: 'browser-unit:sass-vite-contract-v2',
+        files: {
+          ...BROWSER_PROJECT_FILES,
+          '/.sass-compiler.scss': '$contract: true;\n',
+          '/.sass-contract.cjs': directCjsContractRunner(probeBundle),
+          '/.sass-contract.mjs': directEsmContractRunner(probeBundle),
+          '/.inspect-sass-build.cjs': BUILD_INSPECTOR,
+          '/.inspect-sass-tree.cjs': SASS_TREE_INSPECTOR,
+        },
+        dependencies: {
+          vite: SASS_VITE_NODE_ORACLE_ENVIRONMENT.vite,
+          'sass-embedded': SASS_VITE_NODE_ORACLE_ENVIRONMENT.sassEmbedded,
+        },
+        firstMaterialization: { kind: 'install' as const },
+        port: 5175,
       },
-      dependencies: {
-        vite: SASS_VITE_NODE_ORACLE_ENVIRONMENT.vite,
-        'sass-embedded': SASS_VITE_NODE_ORACLE_ENVIRONMENT.sassEmbedded,
-      },
-      firstMaterialization: { kind: 'install' as const },
-      port: 5175,
-    },
-  };
-
-  await gotoHarness(page);
-  let ownerOpen = false;
-  let viteRunOpen = false;
-  await bootOwner(page, bootOptions);
-  ownerOpen = true;
-
-  try {
-    await expectRequiredDurableStorage(page);
-    const sassTarballPattern = /\/npm-registry\/sass\/-\/sass-1\.100\.0\.tgz(?:\?|$)/u;
-    let injectedSassTarballFaults = 0;
-    const abortSassTarball = async (route: Route): Promise<void> => {
-      injectedSassTarballFaults += 1;
-      await route.abort('failed');
     };
-    await context.route(sassTarballPattern, abortSassTarball);
-    const failedInstall = await execLine(page, 'npm install');
-    expect(injectedSassTarballFaults).toBeGreaterThan(0);
-    expect(failedInstall.exit, failedInstall.out).not.toBe(0);
-    expect((await readOwnerFile(page, '/scratch/package-lock.json')).ok).toBe(false);
-    await expectSassFacadeAbsent(page);
 
-    ownerOpen = false;
-    await reloadHarness(page);
+    await gotoHarness(page);
+    let ownerOpen = false;
+    let viteRunOpen = false;
     await bootOwner(page, bootOptions);
     ownerOpen = true;
-    await expectRequiredDurableStorage(page);
-    expect((await readOwnerFile(page, '/scratch/package-lock.json')).ok).toBe(false);
-    await expectSassFacadeAbsent(page);
-    await context.unroute(sassTarballPattern, abortSassTarball);
 
-    const install = await execLine(page, 'npm install');
-    expect(
-      forbiddenNativeRequests(registryPaths(requests)),
-      'exact Sass recipe must replace the native carrier before registry resolution',
-    ).toEqual([]);
-    expect(install.exit, install.out).toBe(0);
+    try {
+      await expectRequiredDurableStorage(page);
+      const sassTarballPattern = /\/npm-registry\/sass\/-\/sass-1\.100\.0\.tgz(?:\?|$)/u;
+      let injectedSassTarballFaults = 0;
+      const abortSassTarball = async (route: Route): Promise<void> => {
+        injectedSassTarballFaults += 1;
+        await route.abort('failed');
+      };
+      await context.route(sassTarballPattern, abortSassTarball);
+      const failedInstall = await execLine(page, 'npm install');
+      expect(injectedSassTarballFaults).toBeGreaterThan(0);
+      expect(failedInstall.exit, failedInstall.out).not.toBe(0);
+      expect((await readOwnerFile(page, '/scratch/package-lock.json')).ok).toBe(false);
+      await expectSassFacadeAbsent(page);
 
-    const viteVersion = await execLine(page, 'vite --version');
-    expect(viteVersion.exit, viteVersion.out).toBe(sassViteNodeBuildOracle.viteVersion.exit);
-    expect(viteVersion.out).toMatch(
-      new RegExp(`^vite/${sassViteNodeBuildOracle.environment.vite}(?:\\s|$)`, 'mu'),
-    );
+      ownerOpen = false;
+      await reloadHarness(page);
+      await bootOwner(page, bootOptions);
+      ownerOpen = true;
+      await expectRequiredDurableStorage(page);
+      expect((await readOwnerFile(page, '/scratch/package-lock.json')).ok).toBe(false);
+      await expectSassFacadeAbsent(page);
+      await context.unroute(sassTarballPattern, abortSassTarball);
 
-    const directCjs = await execLine(page, 'node .sass-contract.cjs .sass-contract-cjs.json');
-    expect(directCjs.exit, directCjs.out).toBe(0);
-    expect(
-      await readJson<SassContractTranscript>(page, '/scratch/.sass-contract-cjs.json'),
-    ).toEqual(expectedContract);
+      const install = await execLine(page, 'npm install');
+      expect(
+        forbiddenNativeRequests(registryPaths(requests)),
+        'exact Sass recipe must replace the native carrier before registry resolution',
+      ).toEqual([]);
+      expect(install.exit, install.out).toBe(0);
 
-    const directEsm = await execLine(page, 'node .sass-contract.mjs .sass-contract-esm.json');
-    expect(directEsm.exit, directEsm.out).toBe(0);
-    expect(
-      await readJson<SassContractTranscript>(page, '/scratch/.sass-contract-esm.json'),
-    ).toEqual(expectedContract);
+      const viteVersion = await execLine(page, 'vite --version');
+      expect(viteVersion.exit, viteVersion.out).toBe(sassViteNodeBuildOracle.viteVersion.exit);
+      expect(viteVersion.out).toMatch(
+        new RegExp(`^vite/${sassViteNodeBuildOracle.environment.vite}(?:\\s|$)`, 'mu'),
+      );
 
-    const cli = await execLine(page, 'sass --version');
-    expect(cli.exit, cli.out).toBe(1);
-    expect(cli.out).toContain('sass-embedded.cli');
-    const watch = await execLine(page, 'sass --watch');
-    expect(watch.exit, watch.out).toBe(1);
-    expect(watch.out).toContain('sass-embedded.watch');
-    expect(watch.out).not.toContain('sass-embedded.cli');
+      const directCjs = await execLine(page, 'node .sass-contract.cjs .sass-contract-cjs.json');
+      expect(directCjs.exit, directCjs.out).toBe(0);
+      expect(
+        await readJson<SassContractTranscript>(page, '/scratch/.sass-contract-cjs.json'),
+      ).toEqual(expectedContract);
 
-    const preview = await startViteProject(page);
-    viteRunOpen = true;
-    expect(preview.port).toBe(5175);
-    await mountPreview(page, preview.url);
-    expect(await previewStyle(page)).toEqual({
-      color: 'rgb(32, 64, 128)',
-      padding: '11px',
-      fontWeight: '700',
-    });
-    await expect.poll(() => viteProjectOutput(page)).toContain('rifty-sass-warning');
+      const directEsm = await execLine(page, 'node .sass-contract.mjs .sass-contract-esm.json');
+      expect(directEsm.exit, directEsm.out).toBe(0);
+      expect(
+        await readJson<SassContractTranscript>(page, '/scratch/.sass-contract-esm.json'),
+      ).toEqual(expectedContract);
 
-    await page
-      .frameLocator('#sass-vite-preview')
-      .locator('.card')
-      .evaluate(() => {
-        (
-          globalThis as typeof globalThis & {
-            __riftySassHmrSentinel?: string;
-          }
-        ).__riftySassHmrSentinel = 'same-document';
+      const cli = await execLine(page, 'sass --version');
+      expect(cli.exit, cli.out).toBe(1);
+      expect(cli.out).toContain('sass-embedded.cli');
+      const watch = await execLine(page, 'sass --watch');
+      expect(watch.exit, watch.out).toBe(1);
+      expect(watch.out).toContain('sass-embedded.watch');
+      expect(watch.out).not.toContain('sass-embedded.cli');
+
+      const preview = await startViteProject(page);
+      viteRunOpen = true;
+      expect(preview.port).toBe(5175);
+      await mountPreview(page, preview.url);
+      expect(await previewStyle(page)).toEqual({
+        color: 'rgb(32, 64, 128)',
+        padding: '11px',
+        fontWeight: '700',
       });
-    await writeOwnerFile(page, '/scratch/src/styles/_palette.scss', BUILT_PALETTE);
-    await expect.poll(async () => (await previewStyle(page)).color).toBe('rgb(9, 87, 65)');
-    expect(
+      await expect.poll(() => viteProjectOutput(page)).toContain('rifty-sass-warning');
+
       await page
         .frameLocator('#sass-vite-preview')
         .locator('.card')
-        .evaluate(
-          () =>
-            (
-              globalThis as typeof globalThis & {
-                __riftySassHmrSentinel?: string;
-              }
-            ).__riftySassHmrSentinel,
-        ),
-      'SCSS edit must HMR in the existing document rather than pass via reload',
-    ).toBe('same-document');
-    await stopViteProject(page);
-    viteRunOpen = false;
-    await page.evaluate(() => document.querySelector('#sass-vite-preview')?.remove());
+        .evaluate(() => {
+          (
+            globalThis as typeof globalThis & {
+              __riftySassHmrSentinel?: string;
+            }
+          ).__riftySassHmrSentinel = 'same-document';
+        });
+      await writeOwnerFile(page, '/scratch/src/styles/_palette.scss', BUILT_PALETTE);
+      await expect.poll(async () => (await previewStyle(page)).color).toBe('rgb(9, 87, 65)');
+      expect(
+        await page
+          .frameLocator('#sass-vite-preview')
+          .locator('.card')
+          .evaluate(
+            () =>
+              (
+                globalThis as typeof globalThis & {
+                  __riftySassHmrSentinel?: string;
+                }
+              ).__riftySassHmrSentinel,
+          ),
+        'SCSS edit must HMR in the existing document rather than pass via reload',
+      ).toBe('same-document');
+      await stopViteProject(page);
+      viteRunOpen = false;
+      await page.evaluate(() => document.querySelector('#sass-vite-preview')?.remove());
 
-    const build = await execLine(page, 'vite build');
-    expect(build.exit, build.out).toBe(0);
-    expect(occurrenceCount(build.out, 'rifty-sass-warning')).toBe(
-      sassViteNodeBuildOracle.build.warningOccurrences,
-    );
-    const inspect = await execLine(page, 'node .inspect-sass-build.cjs');
-    expect(inspect.exit, inspect.out).toBe(0);
-    const built = await readJson<BuildEvidence>(page, '/scratch/.sass-build.json');
-    expectExactNodeBuild(built);
+      const build = await execLine(page, 'vite build');
+      expect(build.exit, build.out).toBe(0);
+      expect(occurrenceCount(build.out, 'rifty-sass-warning')).toBe(
+        sassViteNodeBuildOracle.build.warningOccurrences,
+      );
+      const inspect = await execLine(page, 'node .inspect-sass-build.cjs');
+      expect(inspect.exit, inspect.out).toBe(0);
+      const built = await readJson<BuildEvidence>(page, '/scratch/.sass-build.json');
+      expectExactNodeBuild(built);
 
-    const freshLockText = await readText(page, '/scratch/package-lock.json');
-    const lockfile = JSON.parse(freshLockText) as LockfileEvidence;
-    expect(lockfile.lockfileVersion).toBe(sassViteNodeBuildOracle.lockfile.version);
-    const packages = lockfile.packages ?? {};
-    expect(plainRecord(packages[''], 'project root lock entry').dependencies).toEqual(
-      sassViteNodeBuildOracle.lockfile.rootDependencies,
-    );
-    expectExactSassClosure(packages);
-    const acquired = plainRecord(packages['node_modules/sass'], 'acquired Sass lock entry');
-    expect(acquired.bin).toBeUndefined();
-    expect(acquired.optionalDependencies).toBeUndefined();
-    expect(packages['node_modules/sass-embedded']).toEqual({
-      version: '1.100.0',
-      bin: { sass: 'dist/bin/sass.js' },
-      riftyShadowRecipe: 'rifty.shadow-substitution.sass-embedded.v2',
-    });
-    expect(plainRecord(packages['node_modules/vite'], 'Vite lock entry').version).toBe(
-      sassViteNodeBuildOracle.environment.vite,
-    );
-    const freshShadowProvenance = lockfile.rifty?.shadowSubstitutions;
-    expect(freshShadowProvenance?.protocol).toBe('rifty.shadow-substitutions/v2');
-    const appliedFacts = freshShadowProvenance?.applied ?? [];
-    expect(appliedFacts).toHaveLength(2);
-    expect(
-      appliedFacts
-        .map((value, index) => plainRecord(value, `substitution trace ${String(index)}`))
-        .map(({ substitutionId }) => substitutionId)
-        .sort(),
-    ).toEqual(
-      [
-        'rifty.shadow-substitution.esbuild.wasm-node.v1',
-        'rifty.shadow-substitution.sass-embedded.v2',
-      ].sort(),
-    );
-    const applied = plainRecord(
-      appliedFacts.find(
-        (value, index) =>
-          plainRecord(value, `substitution trace ${String(index)}`).substitutionId ===
+      const freshLockText = await readText(page, '/scratch/package-lock.json');
+      const lockfile = JSON.parse(freshLockText) as LockfileEvidence;
+      expect(lockfile.lockfileVersion).toBe(sassViteNodeBuildOracle.lockfile.version);
+      const packages = lockfile.packages ?? {};
+      expect(plainRecord(packages[''], 'project root lock entry').dependencies).toEqual(
+        sassViteNodeBuildOracle.lockfile.rootDependencies,
+      );
+      expectExactSassClosure(packages);
+      const acquired = plainRecord(packages['node_modules/sass'], 'acquired Sass lock entry');
+      expect(acquired.bin).toBeUndefined();
+      expect(acquired.optionalDependencies).toBeUndefined();
+      expect(packages['node_modules/sass-embedded']).toEqual({
+        version: '1.100.0',
+        bin: { sass: 'dist/bin/sass.js' },
+        riftyShadowRecipe: 'rifty.shadow-substitution.sass-embedded.v2',
+      });
+      expect(plainRecord(packages['node_modules/vite'], 'Vite lock entry').version).toBe(
+        sassViteNodeBuildOracle.environment.vite,
+      );
+      const freshShadowProvenance = lockfile.rifty?.shadowSubstitutions;
+      expect(freshShadowProvenance?.protocol).toBe('rifty.shadow-substitutions/v2');
+      const appliedFacts = freshShadowProvenance?.applied ?? [];
+      expect(appliedFacts).toHaveLength(2);
+      expect(
+        appliedFacts
+          .map((value, index) => plainRecord(value, `substitution trace ${String(index)}`))
+          .map(({ substitutionId }) => substitutionId)
+          .sort(),
+      ).toEqual(
+        [
+          'rifty.shadow-substitution.esbuild.wasm-node.v1',
           'rifty.shadow-substitution.sass-embedded.v2',
-      ),
-      'Sass substitution trace',
-    );
-    expect(Object.keys(applied).sort()).toEqual([
-      'acquisition',
-      'catalog',
-      'materialization',
-      'recipeDigest',
-      'substitutionId',
-      'trigger',
-    ]);
-    expect(applied.catalog).toEqual({
-      id: 'rifty.shadow-substitutions.builtin.v2',
-      digest: expect.stringMatching(/^[0-9a-f]{64}$/u),
-    });
-    expect(applied.substitutionId).toBe('rifty.shadow-substitution.sass-embedded.v2');
-    expect(applied.recipeDigest).toEqual(expect.stringMatching(/^[0-9a-f]{64}$/u));
-    expect(applied.trigger).toEqual({
-      name: 'sass-embedded',
-      requestedRange: '1.100.0',
-      version: '1.100.0',
-    });
-    expect(applied.acquisition).toEqual({
-      kind: 'registry',
-      name: 'sass',
-      version: '1.100.0',
-      resolved: acquired.resolved,
-      integrity: sassRegistryOracle.dist.integrity,
-      dependencies: sassRegistryOracle.dependencies,
-      optionalDependencies: {},
-      peerDependencies: {},
-      bundleDependencies: [],
-      bundled: [],
-    });
-    const materialization = plainRecord(applied.materialization, 'Sass materialization trace');
-    expect(materialization.installPath).toBe('node_modules/sass-embedded');
-    expect(materialization.name).toBe('sass-embedded');
-    expect(materialization.version).toBe('1.100.0');
-    expect(materialization.bin).toEqual({ sass: 'dist/bin/sass.js' });
-    const materializedFiles = materialization.files;
-    if (!Array.isArray(materializedFiles)) {
-      throw new TypeError('Sass materialization files must be an array');
-    }
-    const materializedFileFacts = materializedFiles.map((value, index) =>
-      plainRecord(value, `Sass materialization file ${String(index)}`),
-    );
-    expect(materializedFileFacts.map(({ path }) => path).sort()).toEqual(
-      ['dist/bin/sass.js', 'dist/lib/index.js', 'dist/lib/index.mjs', 'package.json'].sort(),
-    );
-    for (const file of materializedFileFacts) {
-      expect(Object.keys(file).sort()).toEqual(['bytes', 'path', 'sha256']);
-      expect(file.bytes).toEqual(expect.any(Number));
-      expect(file.bytes).toBeGreaterThan(0);
-      expect(file.sha256).toEqual(expect.stringMatching(/^[0-9a-f]{64}$/u));
-    }
-
-    const freshSassTree = await inspectSassTree(page);
-    const freshSassTreeByPath = new Map(
-      freshSassTree.files.map((file) => [file.path, file] as const),
-    );
-    for (const file of materializedFileFacts) {
-      const path = `node_modules/sass-embedded/${String(file.path)}`;
-      expect(freshSassTreeByPath.get(path), `${path} must match its provenance bytes`).toEqual({
-        path,
-        bytes: file.bytes,
-        sha256: file.sha256,
+        ].sort(),
+      );
+      const applied = plainRecord(
+        appliedFacts.find(
+          (value, index) =>
+            plainRecord(value, `substitution trace ${String(index)}`).substitutionId ===
+            'rifty.shadow-substitution.sass-embedded.v2',
+        ),
+        'Sass substitution trace',
+      );
+      expect(Object.keys(applied).sort()).toEqual([
+        'acquisition',
+        'catalog',
+        'materialization',
+        'recipeDigest',
+        'substitutionId',
+        'trigger',
+      ]);
+      expect(applied.catalog).toEqual({
+        id: 'rifty.shadow-substitutions.builtin.v2',
+        digest: expect.stringMatching(/^[0-9a-f]{64}$/u),
       });
-    }
-
-    const freshRegistryPaths = registryPaths(requests);
-    expect(freshRegistryPaths.some((path) => path.includes('/sass/-/sass-1.100.0.tgz'))).toBe(true);
-    for (const dependency of ['/chokidar', '/readdirp', '/immutable', '/source-map-js']) {
-      expect(freshRegistryPaths.some((path) => path.includes(dependency))).toBe(true);
-    }
-    expect(
-      forbiddenNativeRequests(freshRegistryPaths),
-      'exact Sass shadow must not read native carrier/platform/watcher registry entries',
-    ).toEqual([]);
-
-    const blockedRegistryRequests: string[] = [];
-    const registryPattern = /\/npm-registry(?:\/|$)/u;
-    await context.route(registryPattern, async (route) => {
-      blockedRegistryRequests.push(route.request().url());
-      await route.abort();
-    });
-    await flushOwnerDurable(page);
-    ownerOpen = false;
-    await reloadHarness(page);
-    await bootOwner(page, bootOptions);
-    ownerOpen = true;
-    await expectRequiredDurableStorage(page);
-
-    const replay = await execLine(page, 'npm install');
-    expect(replay.exit, replay.out).toBe(0);
-    const replayLockText = await readText(page, '/scratch/package-lock.json');
-    expect(replayLockText).toBe(freshLockText);
-    const replayLockfile = JSON.parse(replayLockText) as LockfileEvidence;
-    expect(replayLockfile.lockfileVersion).toBe(sassViteNodeBuildOracle.lockfile.version);
-    expect(replayLockfile.rifty?.shadowSubstitutions).toEqual(freshShadowProvenance);
-    expect(await inspectSassTree(page)).toEqual(freshSassTree);
-    expect(
-      blockedRegistryRequests,
-      'abrupt reopen and exact Sass tree replay must perform zero registry requests',
-    ).toEqual([]);
-
-    const offlineViteVersion = await execLine(page, 'vite --version');
-    expect(offlineViteVersion.exit, offlineViteVersion.out).toBe(
-      sassViteNodeBuildOracle.viteVersion.exit,
-    );
-    expect(offlineViteVersion.out).toMatch(
-      new RegExp(`^vite/${sassViteNodeBuildOracle.environment.vite}(?:\\s|$)`, 'mu'),
-    );
-    const offlineCjs = await execLine(
-      page,
-      'node .sass-contract.cjs .sass-contract-offline-cjs.json',
-    );
-    expect(offlineCjs.exit, offlineCjs.out).toBe(0);
-    expect(
-      await readJson<SassContractTranscript>(page, '/scratch/.sass-contract-offline-cjs.json'),
-    ).toEqual(expectedContract);
-    const offlineEsm = await execLine(
-      page,
-      'node .sass-contract.mjs .sass-contract-offline-esm.json',
-    );
-    expect(offlineEsm.exit, offlineEsm.out).toBe(0);
-    expect(
-      await readJson<SassContractTranscript>(page, '/scratch/.sass-contract-offline-esm.json'),
-    ).toEqual(expectedContract);
-
-    const offlinePreview = await startViteProject(page);
-    viteRunOpen = true;
-    expect(offlinePreview.port).toBe(5175);
-    await mountPreview(page, offlinePreview.url);
-    expect(await previewStyle(page)).toEqual({
-      color: 'rgb(9, 87, 65)',
-      padding: '11px',
-      fontWeight: '700',
-    });
-    await expect.poll(() => viteProjectOutput(page)).toContain('rifty-sass-warning');
-    await page
-      .frameLocator('#sass-vite-preview')
-      .locator('.card')
-      .evaluate(() => {
-        (
-          globalThis as typeof globalThis & {
-            __riftySassOfflineHmrSentinel?: string;
-          }
-        ).__riftySassOfflineHmrSentinel = 'offline-same-document';
+      expect(applied.substitutionId).toBe('rifty.shadow-substitution.sass-embedded.v2');
+      expect(applied.recipeDigest).toEqual(expect.stringMatching(/^[0-9a-f]{64}$/u));
+      expect(applied.trigger).toEqual({
+        name: 'sass-embedded',
+        requestedRange: '1.100.0',
+        version: '1.100.0',
       });
-    await writeOwnerFile(page, '/scratch/src/styles/_palette.scss', OFFLINE_HMR_PALETTE);
-    await expect.poll(async () => (await previewStyle(page)).color).toBe('rgb(71, 22, 99)');
-    expect(
+      expect(applied.acquisition).toEqual({
+        kind: 'registry',
+        name: 'sass',
+        version: '1.100.0',
+        resolved: acquired.resolved,
+        integrity: sassRegistryOracle.dist.integrity,
+        dependencies: sassRegistryOracle.dependencies,
+        optionalDependencies: {},
+        peerDependencies: {},
+        bundleDependencies: [],
+        bundled: [],
+      });
+      const materialization = plainRecord(applied.materialization, 'Sass materialization trace');
+      expect(materialization.installPath).toBe('node_modules/sass-embedded');
+      expect(materialization.name).toBe('sass-embedded');
+      expect(materialization.version).toBe('1.100.0');
+      expect(materialization.bin).toEqual({ sass: 'dist/bin/sass.js' });
+      const materializedFiles = materialization.files;
+      if (!Array.isArray(materializedFiles)) {
+        throw new TypeError('Sass materialization files must be an array');
+      }
+      const materializedFileFacts = materializedFiles.map((value, index) =>
+        plainRecord(value, `Sass materialization file ${String(index)}`),
+      );
+      expect(materializedFileFacts.map(({ path }) => path).sort()).toEqual(
+        ['dist/bin/sass.js', 'dist/lib/index.js', 'dist/lib/index.mjs', 'package.json'].sort(),
+      );
+      for (const file of materializedFileFacts) {
+        expect(Object.keys(file).sort()).toEqual(['bytes', 'path', 'sha256']);
+        expect(file.bytes).toEqual(expect.any(Number));
+        expect(file.bytes).toBeGreaterThan(0);
+        expect(file.sha256).toEqual(expect.stringMatching(/^[0-9a-f]{64}$/u));
+      }
+
+      const freshSassTree = await inspectSassTree(page);
+      const freshSassTreeByPath = new Map(
+        freshSassTree.files.map((file) => [file.path, file] as const),
+      );
+      for (const file of materializedFileFacts) {
+        const path = `node_modules/sass-embedded/${String(file.path)}`;
+        expect(freshSassTreeByPath.get(path), `${path} must match its provenance bytes`).toEqual({
+          path,
+          bytes: file.bytes,
+          sha256: file.sha256,
+        });
+      }
+
+      const freshRegistryPaths = registryPaths(requests);
+      expect(freshRegistryPaths.some((path) => path.includes('/sass/-/sass-1.100.0.tgz'))).toBe(
+        true,
+      );
+      for (const dependency of ['/chokidar', '/readdirp', '/immutable', '/source-map-js']) {
+        expect(freshRegistryPaths.some((path) => path.includes(dependency))).toBe(true);
+      }
+      expect(
+        forbiddenNativeRequests(freshRegistryPaths),
+        'exact Sass shadow must not read native carrier/platform/watcher registry entries',
+      ).toEqual([]);
+
+      const blockedRegistryRequests: string[] = [];
+      const registryPattern = /\/npm-registry(?:\/|$)/u;
+      await context.route(registryPattern, async (route) => {
+        blockedRegistryRequests.push(route.request().url());
+        await route.abort();
+      });
+      await flushOwnerDurable(page);
+      ownerOpen = false;
+      await reloadHarness(page);
+      await bootOwner(page, bootOptions);
+      ownerOpen = true;
+      await expectRequiredDurableStorage(page);
+
+      const replay = await execLine(page, 'npm install');
+      expect(replay.exit, replay.out).toBe(0);
+      const replayLockText = await readText(page, '/scratch/package-lock.json');
+      expect(replayLockText).toBe(freshLockText);
+      const replayLockfile = JSON.parse(replayLockText) as LockfileEvidence;
+      expect(replayLockfile.lockfileVersion).toBe(sassViteNodeBuildOracle.lockfile.version);
+      expect(replayLockfile.rifty?.shadowSubstitutions).toEqual(freshShadowProvenance);
+      expect(await inspectSassTree(page)).toEqual(freshSassTree);
+      expect(
+        blockedRegistryRequests,
+        'abrupt reopen and exact Sass tree replay must perform zero registry requests',
+      ).toEqual([]);
+
+      const offlineViteVersion = await execLine(page, 'vite --version');
+      expect(offlineViteVersion.exit, offlineViteVersion.out).toBe(
+        sassViteNodeBuildOracle.viteVersion.exit,
+      );
+      expect(offlineViteVersion.out).toMatch(
+        new RegExp(`^vite/${sassViteNodeBuildOracle.environment.vite}(?:\\s|$)`, 'mu'),
+      );
+      const offlineCjs = await execLine(
+        page,
+        'node .sass-contract.cjs .sass-contract-offline-cjs.json',
+      );
+      expect(offlineCjs.exit, offlineCjs.out).toBe(0);
+      expect(
+        await readJson<SassContractTranscript>(page, '/scratch/.sass-contract-offline-cjs.json'),
+      ).toEqual(expectedContract);
+      const offlineEsm = await execLine(
+        page,
+        'node .sass-contract.mjs .sass-contract-offline-esm.json',
+      );
+      expect(offlineEsm.exit, offlineEsm.out).toBe(0);
+      expect(
+        await readJson<SassContractTranscript>(page, '/scratch/.sass-contract-offline-esm.json'),
+      ).toEqual(expectedContract);
+
+      const offlinePreview = await startViteProject(page);
+      viteRunOpen = true;
+      expect(offlinePreview.port).toBe(5175);
+      await mountPreview(page, offlinePreview.url);
+      expect(await previewStyle(page)).toEqual({
+        color: 'rgb(9, 87, 65)',
+        padding: '11px',
+        fontWeight: '700',
+      });
+      await expect.poll(() => viteProjectOutput(page)).toContain('rifty-sass-warning');
       await page
         .frameLocator('#sass-vite-preview')
         .locator('.card')
-        .evaluate(
-          () =>
-            (
-              globalThis as typeof globalThis & {
-                __riftySassOfflineHmrSentinel?: string;
-              }
-            ).__riftySassOfflineHmrSentinel,
-        ),
-      'offline SCSS edit must HMR in the existing document',
-    ).toBe('offline-same-document');
-    await writeOwnerFile(page, '/scratch/src/styles/_palette.scss', BUILT_PALETTE);
-    await expect.poll(async () => (await previewStyle(page)).color).toBe('rgb(9, 87, 65)');
-    expect(
-      await page
-        .frameLocator('#sass-vite-preview')
-        .locator('.card')
-        .evaluate(
-          () =>
-            (
-              globalThis as typeof globalThis & {
-                __riftySassOfflineHmrSentinel?: string;
-              }
-            ).__riftySassOfflineHmrSentinel,
-        ),
-      'restoring the build palette must preserve the offline HMR document',
-    ).toBe('offline-same-document');
-    await stopViteProject(page);
-    viteRunOpen = false;
-    await page.evaluate(() => document.querySelector('#sass-vite-preview')?.remove());
+        .evaluate(() => {
+          (
+            globalThis as typeof globalThis & {
+              __riftySassOfflineHmrSentinel?: string;
+            }
+          ).__riftySassOfflineHmrSentinel = 'offline-same-document';
+        });
+      await writeOwnerFile(page, '/scratch/src/styles/_palette.scss', OFFLINE_HMR_PALETTE);
+      await expect.poll(async () => (await previewStyle(page)).color).toBe('rgb(71, 22, 99)');
+      expect(
+        await page
+          .frameLocator('#sass-vite-preview')
+          .locator('.card')
+          .evaluate(
+            () =>
+              (
+                globalThis as typeof globalThis & {
+                  __riftySassOfflineHmrSentinel?: string;
+                }
+              ).__riftySassOfflineHmrSentinel,
+          ),
+        'offline SCSS edit must HMR in the existing document',
+      ).toBe('offline-same-document');
+      await writeOwnerFile(page, '/scratch/src/styles/_palette.scss', BUILT_PALETTE);
+      await expect.poll(async () => (await previewStyle(page)).color).toBe('rgb(9, 87, 65)');
+      expect(
+        await page
+          .frameLocator('#sass-vite-preview')
+          .locator('.card')
+          .evaluate(
+            () =>
+              (
+                globalThis as typeof globalThis & {
+                  __riftySassOfflineHmrSentinel?: string;
+                }
+              ).__riftySassOfflineHmrSentinel,
+          ),
+        'restoring the build palette must preserve the offline HMR document',
+      ).toBe('offline-same-document');
+      await stopViteProject(page);
+      viteRunOpen = false;
+      await page.evaluate(() => document.querySelector('#sass-vite-preview')?.remove());
 
-    const offlineBuild = await execLine(page, 'vite build');
-    expect(offlineBuild.exit, offlineBuild.out).toBe(0);
-    expect(occurrenceCount(offlineBuild.out, 'rifty-sass-warning')).toBe(
-      sassViteNodeBuildOracle.build.warningOccurrences,
-    );
-    const offlineInspect = await execLine(page, 'node .inspect-sass-build.cjs');
-    expect(offlineInspect.exit, offlineInspect.out).toBe(0);
-    const offlineBuilt = await readJson<BuildEvidence>(page, '/scratch/.sass-build.json');
-    expectExactNodeBuild(offlineBuilt);
-    expect(offlineBuilt).toEqual(built);
-    expect(await readText(page, '/scratch/package-lock.json')).toBe(freshLockText);
-    expect(
-      blockedRegistryRequests,
-      'verified Sass acquisition, facade, and Vite tree must replay offline',
-    ).toEqual([]);
-  } finally {
-    if (viteRunOpen) await stopViteProject(page).catch(() => {});
-    if (ownerOpen) await closeOwner(page).catch(() => {});
-  }
-});
+      const offlineBuild = await execLine(page, 'vite build');
+      expect(offlineBuild.exit, offlineBuild.out).toBe(0);
+      expect(occurrenceCount(offlineBuild.out, 'rifty-sass-warning')).toBe(
+        sassViteNodeBuildOracle.build.warningOccurrences,
+      );
+      const offlineInspect = await execLine(page, 'node .inspect-sass-build.cjs');
+      expect(offlineInspect.exit, offlineInspect.out).toBe(0);
+      const offlineBuilt = await readJson<BuildEvidence>(page, '/scratch/.sass-build.json');
+      expectExactNodeBuild(offlineBuilt);
+      expect(offlineBuilt).toEqual(built);
+      expect(await readText(page, '/scratch/package-lock.json')).toBe(freshLockText);
+      expect(
+        blockedRegistryRequests,
+        'verified Sass acquisition, facade, and Vite tree must replay offline',
+      ).toEqual([]);
+    } finally {
+      if (viteRunOpen) await stopViteProject(page).catch(() => {});
+      if (ownerOpen) await closeOwner(page).catch(() => {});
+    }
+  },
+);

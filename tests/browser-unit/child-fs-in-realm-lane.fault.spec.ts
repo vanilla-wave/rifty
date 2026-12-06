@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { childFsNativeTransformedModules } from '../../tools/perf/child-fs/scenario.mjs';
 import { validateChildFsRawSample } from '../../tools/perf/src/child-fs-artifact.mjs';
 import { gotoHarness } from './fixtures.ts';
@@ -6,61 +6,68 @@ import { gotoHarness } from './fixtures.ts';
 const workspacePath = process.cwd().replaceAll('\\', '/');
 const laneFixtureUrl = `/@fs${workspacePath}/tests/browser-unit/fixtures/child-fs-in-realm-lane.ts`;
 
-test('protocol corruption and real Worker failures reject and terminate once', async ({ page }) => {
-  test.setTimeout(240_000);
+/**
+ * `protocol`: controlled corruption modes + a missing Worker (gate). `registry`: a real install
+ * against a bogus registry path, asserting the upstream's own 404 (ADR-0586: nightly, live only).
+ */
+type Part = 'protocol' | 'registry';
+
+const observe = async (page: Page, part: Part) => {
   await gotoHarness(page);
-  const observed = await page.evaluate(
-    async ({ laneUrl, modules }) => {
+  return page.evaluate(
+    async ({ laneUrl, modules, part }) => {
       const lane = await import(/* @vite-ignore */ laneUrl);
 
       type Listener = EventListenerOrEventListenerObject;
       const controlled = [];
-      for (const mode of [
-        'reply-before-ready',
-        'error-before-ready',
-        'error-inflight',
-        'messageerror',
-        'messageerror-inflight',
-        'duplicate-ready',
-        'wrong-reply',
-        'duplicate-reply',
-        'path-mismatch',
-        'asset-path-mismatch',
-        'duplicate-vite',
-        'duplicate-express',
-        'terminal-error',
-        'terminal-messageerror',
-        'error-envelope',
-        'invalid-sample',
-        'wrong-backend',
-        'wrong-seeded-paths',
-        'wrong-written-path',
-        'wrong-entries-path',
-        'mixed-foreign-entry',
-        'duplicate-entries-path',
-        'non-string-entry',
-        'wrong-kind-ready',
-        'wrong-kind-booted',
-        'wrong-kind-seeded',
-        'wrong-kind-installed',
-        'wrong-kind-read',
-        'wrong-kind-written',
-        'wrong-kind-vite',
-        'wrong-kind-entries',
-        'wrong-kind-express',
-        'wrong-kind-finished',
-        'extra-ready',
-        'extra-booted',
-        'extra-seeded',
-        'extra-installed',
-        'extra-read',
-        'extra-written',
-        'extra-vite',
-        'extra-entries',
-        'extra-express',
-        'extra-finished',
-        'success',
-      ]) {
+      for (const mode of part === 'registry'
+        ? []
+        : [
+            'reply-before-ready',
+            'error-before-ready',
+            'error-inflight',
+            'messageerror',
+            'messageerror-inflight',
+            'duplicate-ready',
+            'wrong-reply',
+            'duplicate-reply',
+            'path-mismatch',
+            'asset-path-mismatch',
+            'duplicate-vite',
+            'duplicate-express',
+            'terminal-error',
+            'terminal-messageerror',
+            'error-envelope',
+            'invalid-sample',
+            'wrong-backend',
+            'wrong-seeded-paths',
+            'wrong-written-path',
+            'wrong-entries-path',
+            'mixed-foreign-entry',
+            'duplicate-entries-path',
+            'non-string-entry',
+            'wrong-kind-ready',
+            'wrong-kind-booted',
+            'wrong-kind-seeded',
+            'wrong-kind-installed',
+            'wrong-kind-read',
+            'wrong-kind-written',
+            'wrong-kind-vite',
+            'wrong-kind-entries',
+            'wrong-kind-express',
+            'wrong-kind-finished',
+            'extra-ready',
+            'extra-booted',
+            'extra-seeded',
+            'extra-installed',
+            'extra-read',
+            'extra-written',
+            'extra-vite',
+            'extra-entries',
+            'extra-express',
+            'extra-finished',
+            'success',
+          ]) {
         const listeners = new Map<string, Set<Listener>>();
         let marker = 'in-realm-3';
         let versions: Record<string, string> = {};
@@ -319,12 +326,17 @@ test('protocol corruption and real Worker failures reject and terminate once', a
 
       return {
         controlled,
-        missingWorker: await runRealFailure(false),
-        registryFailure: await runRealFailure(true),
+        missingWorker: part === 'protocol' ? await runRealFailure(false) : null,
+        registryFailure: part === 'registry' ? await runRealFailure(true) : null,
       };
     },
-    { laneUrl: laneFixtureUrl, modules: childFsNativeTransformedModules() },
+    { laneUrl: laneFixtureUrl, modules: childFsNativeTransformedModules(), part },
   );
+};
+
+test('protocol corruption and real Worker failures reject and terminate once', async ({ page }) => {
+  test.setTimeout(240_000);
+  const observed = await observe(page, 'protocol');
 
   expect(
     observed.controlled.map(({ failure: _failure, sample: _sample, ...entry }) => entry),
@@ -390,34 +402,47 @@ test('protocol corruption and real Worker failures reject and terminate once', a
     childFsNativeTransformedModules(),
   );
   expect(observed.missingWorker).toMatchObject({ rejected: true, terminateCalls: 1 });
-  expect(observed.missingWorker.failure).not.toBe('');
-  expect(observed.registryFailure).toMatchObject({ rejected: true, terminateCalls: 1 });
-  const registryEnvelope = observed.registryFailure.messages.find(
-    (message) =>
-      typeof message === 'object' &&
-      message !== null &&
-      (message as { readonly kind?: unknown }).kind === 'error',
-  ) as
-    | {
-        readonly kind: 'error';
-        readonly error: { readonly name: string; readonly message: string; readonly stack: string };
-      }
-    | undefined;
-  expect(Object.keys(registryEnvelope ?? {}).toSorted()).toEqual(['error', 'kind']);
-  expect(Object.keys(registryEnvelope?.error ?? {}).toSorted()).toEqual([
-    'message',
-    'name',
-    'stack',
-  ]);
-  expect(registryEnvelope?.error.name).toBe('Error');
-  // Replay still fetches exact-version packuments the lock cannot carry (esbuild-wasm,
-  // @rollup/wasm-node, its native optional); esbuild-wasm is first, so it fails first.
-  // 404 is npmjs's answer via the dev proxy (apps/playground/vite.config.ts) for an
-  // unscoped bogus path — upstream behavior, as the old scoped-path 405 was.
-  expect(registryEnvelope?.error.message).toBe('Failed to fetch packument esbuild-wasm: 404');
-  expect(registryEnvelope?.error.stack).toContain(registryEnvelope?.error.message);
-  expect(registryEnvelope?.error.stack).toContain('registry.ts');
-  expect(observed.registryFailure.failure).toContain(registryEnvelope?.error.name);
-  expect(observed.registryFailure.failure).toContain(registryEnvelope?.error.message);
-  expect(observed.registryFailure.failure).toContain(registryEnvelope?.error.stack);
+  expect(observed.missingWorker?.failure).not.toBe('');
 });
+
+test(
+  'a real Worker install against a missing registry path rejects with the upstream error, terminates once',
+  { tag: '@registry-nightly' },
+  async ({ page }) => {
+    test.setTimeout(240_000);
+    const observed = await observe(page, 'registry');
+    expect(observed.registryFailure).toMatchObject({ rejected: true, terminateCalls: 1 });
+    const registryEnvelope = observed.registryFailure?.messages.find(
+      (message) =>
+        typeof message === 'object' &&
+        message !== null &&
+        (message as { readonly kind?: unknown }).kind === 'error',
+    ) as
+      | {
+          readonly kind: 'error';
+          readonly error: {
+            readonly name: string;
+            readonly message: string;
+            readonly stack: string;
+          };
+        }
+      | undefined;
+    expect(Object.keys(registryEnvelope ?? {}).toSorted()).toEqual(['error', 'kind']);
+    expect(Object.keys(registryEnvelope?.error ?? {}).toSorted()).toEqual([
+      'message',
+      'name',
+      'stack',
+    ]);
+    expect(registryEnvelope?.error.name).toBe('Error');
+    // Replay still fetches exact-version packuments the lock cannot carry (esbuild-wasm,
+    // @rollup/wasm-node, its native optional); esbuild-wasm is first, so it fails first.
+    // 404 is npmjs's answer via the dev proxy (apps/playground/vite.config.ts) for an
+    // unscoped bogus path — upstream behavior, as the old scoped-path 405 was.
+    expect(registryEnvelope?.error.message).toBe('Failed to fetch packument esbuild-wasm: 404');
+    expect(registryEnvelope?.error.stack).toContain(registryEnvelope?.error.message);
+    expect(registryEnvelope?.error.stack).toContain('registry.ts');
+    expect(observed.registryFailure?.failure).toContain(registryEnvelope?.error.name);
+    expect(observed.registryFailure?.failure).toContain(registryEnvelope?.error.message);
+    expect(observed.registryFailure?.failure).toContain(registryEnvelope?.error.stack);
+  },
+);

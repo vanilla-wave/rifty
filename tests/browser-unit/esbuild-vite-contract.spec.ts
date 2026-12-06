@@ -12,7 +12,7 @@ import {
   type EsbuildGuestPolicyTranscript,
   type ModuleRow,
 } from '../../tools/shadow-registry/src/esbuild-contract-probe.ts';
-import { registryLock } from '../registry-locks/locks.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
 
 import {
   bootOwner,
@@ -1489,53 +1489,57 @@ test('committed Vite 8 instant snapshot replays its registry shadow from cache',
   }
 });
 
-test('real Rifty install honors the npm-standard Vite 8 WASI runtime alias', async ({ page }) => {
-  test.setTimeout(180_000);
-  await gotoHarness(page);
-  await bootOwner(page, {
-    workspaceId: 'bu-vite8-runtime-alias-oracle',
-    persistence: 'ephemeral',
-    plan: {
-      kind: 'vite',
-      id: 'scratch',
-      starterId: 'vite8-runtime-alias-oracle',
-      templateId: 'browser-unit:vite8-runtime-alias-oracle',
-      files: {
-        '/package.json': JSON.stringify({
-          private: true,
-          type: 'module',
-          overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
-        }),
-        // No lock: fresh resolution honouring the override is the subject (ADR-0586: nightly).
-        '/index.html': '<div id="app"></div>',
-        '/vite.config.js': DEFAULT_VITE8_CONFIG_JS,
+test(
+  'real Rifty install honors the npm-standard Vite 8 WASI runtime alias',
+  { tag: '@registry-nightly' },
+  async ({ page }) => {
+    test.setTimeout(180_000);
+    await gotoHarness(page);
+    await bootOwner(page, {
+      workspaceId: 'bu-vite8-runtime-alias-oracle',
+      persistence: 'ephemeral',
+      plan: {
+        kind: 'vite',
+        id: 'scratch',
+        starterId: 'vite8-runtime-alias-oracle',
+        templateId: 'browser-unit:vite8-runtime-alias-oracle',
+        files: {
+          '/package.json': JSON.stringify({
+            private: true,
+            type: 'module',
+            overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
+          }),
+          // No lock: fresh resolution honouring the override is the subject (ADR-0586: nightly).
+          '/index.html': '<div id="app"></div>',
+          '/vite.config.js': DEFAULT_VITE8_CONFIG_JS,
+        },
+        viteVersion: '8.0.16',
+        firstMaterialization: { kind: 'install' },
+        port: 5174,
       },
-      viteVersion: '8.0.16',
-      firstMaterialization: { kind: 'install' },
-      port: 5174,
-    },
-  });
+    });
 
-  try {
-    const install = await execLine(page, 'npm install');
-    expect(install.exit, install.out).toBe(0);
-    await expect.poll(() => installedPackageVersion(page, '@napi-rs/wasm-runtime')).toBe('1.1.6');
-    expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.0.3');
-    expect(await installedPackageVersion(page, '@emnapi/core')).toBe('1.10.0');
-    expect(await installedPackageVersion(page, '@emnapi/runtime')).toBe('1.10.0');
+    try {
+      const install = await execLine(page, 'npm install');
+      expect(install.exit, install.out).toBe(0);
+      await expect.poll(() => installedPackageVersion(page, '@napi-rs/wasm-runtime')).toBe('1.1.6');
+      expect(await installedPackageVersion(page, '@rolldown/binding-wasm32-wasi')).toBe('1.0.3');
+      expect(await installedPackageVersion(page, '@emnapi/core')).toBe('1.10.0');
+      expect(await installedPackageVersion(page, '@emnapi/runtime')).toBe('1.10.0');
 
-    await writeOwnerFile(
-      page,
-      '/scratch/rolldown-wasi-oracle.mjs',
-      "await import('rolldown');\nconsole.log('rolldown-wasi-ok');\n",
-    );
-    const imported = await execLine(page, 'NAPI_RS_FORCE_WASI=1 node rolldown-wasi-oracle.mjs');
-    expect(imported.exit, imported.out).toBe(0);
-    expect(imported.out).toContain('rolldown-wasi-ok');
-  } finally {
-    await closeOwner(page);
-  }
-});
+      await writeOwnerFile(
+        page,
+        '/scratch/rolldown-wasi-oracle.mjs',
+        "await import('rolldown');\nconsole.log('rolldown-wasi-ok');\n",
+      );
+      const imported = await execLine(page, 'NAPI_RS_FORCE_WASI=1 node rolldown-wasi-oracle.mjs');
+      expect(imported.exit, imported.out).toBe(0);
+      expect(imported.out).toContain('rolldown-wasi-ok');
+    } finally {
+      await closeOwner(page);
+    }
+  },
+);
 
 for (const ordinary of [false, true]) {
   test(`Vite 8.0.16 base "./" build/preview without esbuild — ${ordinary ? 'ordinary npm project' : 'optional Vite helper'}`, async ({
@@ -1569,7 +1573,7 @@ for (const ordinary of [false, true]) {
                 }),
               }
             : {}),
-          '/package-lock.json': registryLock('bu-vite8'),
+          ...registryLockFile('/package-lock.json', 'bu-vite8'),
           '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>',
           '/src/main.js': "document.getElementById('app').textContent = 'vite8';\n",
           '/vite.config.js': DEFAULT_VITE8_CONFIG_JS.replace(

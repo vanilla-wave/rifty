@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { registryLock } from '../registry-locks/locks.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
 import { closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 function serverSource(body: string, listenDelayMs: number): string {
   return `import { createServer } from 'node:http';\nconsole.log(${JSON.stringify(`APP_BOOT:${body}`)});\nawait new Promise((resolve) => setTimeout(resolve, ${String(listenDelayMs)}));\ncreateServer((_request, response) => response.end(${JSON.stringify(body)})).listen(Number(process.env.PORT), () => console.log(${JSON.stringify(`APP_LISTENING:${body}`)}));\n`;
@@ -11,7 +11,7 @@ test('session close fences admitted nodemon restart and route', async ({ page })
   await page.route('**/npm-tarballs/**', (route) => route.continue());
   try {
     const result = await page.evaluate(
-      async ({ fixtureUrl, packageJson, packageLock, initialSource, queuedSource }) => {
+      async ({ fixtureUrl, packageJson, lockFile, initialSource, queuedSource }) => {
         const port = 4397;
         const devScript = 'nodemon --legacy-watch --no-stdin --no-update-notifier src/main.js';
         const initialBody = 'nodemon-session-initial';
@@ -25,7 +25,7 @@ test('session close fences admitted nodemon restart and route', async ({ page })
             templateId: 'browser-unit:nodemon-session-close-race',
             files: {
               '/package.json': packageJson,
-              '/package-lock.json': packageLock,
+              ...lockFile,
               '/src/main.js': initialSource,
             },
             dependencies: { nodemon: '3.1.14' },
@@ -127,7 +127,7 @@ test('session close fences admitted nodemon restart and route', async ({ page })
         fixtureUrl: sealedWorkbenchFixtureUrl,
         packageJson:
           '{"name":"bu-nodemon-session-close-race","private":true,"type":"module","scripts":{"dev":"nodemon --legacy-watch --no-stdin --no-update-notifier src/main.js"},"dependencies":{"nodemon":"3.1.14"}}\n',
-        packageLock: registryLock('nodemon-3.1.14'),
+        lockFile: registryLockFile('/package-lock.json', 'nodemon-3.1.14'),
         initialSource: serverSource('nodemon-session-initial', 0),
         queuedSource: serverSource('nodemon-session-must-not-resurrect', 3_000),
       },

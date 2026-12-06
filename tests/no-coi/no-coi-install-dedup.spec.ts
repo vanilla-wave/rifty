@@ -25,7 +25,8 @@ test('explicit cached install skips durable package writes and repairs changed b
           '/dedup/package.json',
           JSON.stringify({ name: 'dedup', dependencies: { nanoid: '3.3.18' } }),
         );
-        await sandbox.fs.writeFile('/dedup/package-lock.json', packageLock);
+        if (packageLock !== undefined)
+          await sandbox.fs.writeFile('/dedup/package-lock.json', packageLock);
         const coldStart = performance.now();
         await sandbox.toolchain.install({ cwd: '/dedup', registryUrl: '/npm-registry' });
         const coldInstallMs = performance.now() - coldStart;

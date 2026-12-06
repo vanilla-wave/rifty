@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// pnpm ci:sentry --run <id> [--all] [--dry-run] [--to <iso>] [--workflow ci.yml] [--cache <dir>]
+// pnpm ci:sentry --run <id> [--all] [--dry-run] [--to <iso>] [--workflow <file>]… [--cache <dir>]
 //   [--quota-floor <calls>]
+// --workflow: the workflows whose runs it reads (default ci.yml and nightly.yml: every run re-files both).
 // Env: GITHUB_API_URL, GITHUB_SERVER_URL, GITHUB_REPOSITORY (owner/name), GITHUB_TOKEN or GH_TOKEN;
 //   GITHUB_STEP_SUMMARY (optional: the run summary is appended there too).
 // Exit: 0 filed (or, dry, printed), 2 incomplete data (nothing decided for the missing part; the
@@ -59,7 +60,7 @@ async function main() {
       all: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       to: { type: 'string' },
-      workflow: { type: 'string', default: 'ci.yml' },
+      workflow: { type: 'string', multiple: true, default: ['ci.yml', 'nightly.yml'] },
       cache: { type: 'string', default: defaultCacheDir(process.env) },
       'quota-floor': { type: 'string', default: '100' },
     },
@@ -84,7 +85,7 @@ async function main() {
     quotaFloor: Number(values['quota-floor']),
     onWait: (m) => process.stderr.write(`${m}\n`),
   });
-  const source = githubSource(client, repo, { workflow: String(values.workflow) });
+  const source = githubSource(client, repo, { workflows: values.workflow });
   const dry = values['dry-run'];
   try {
     const c = await collect(source, { repo, to, runId, all: values.all });

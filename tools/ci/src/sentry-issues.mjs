@@ -100,6 +100,10 @@ export function stateOf(body) {
   }
 }
 
+/** The hold rule (flake-incidents §Fix first); a nightly red holds nothing (§Nightly reds). */
+const fixFirst = (/** @type {string} */ sig, /** @type {number} */ n) =>
+  n >= 2 && !sig.startsWith('nightly:');
+
 /**
  * @param {State} s
  * @param {{ serverUrl: string, repo: string }} o
@@ -131,7 +135,7 @@ export function render(s, { serverUrl, repo }, { scan, code } = cleaner(undefine
     `| signature | ${code(s.sig)} |`,
     `| first seen | ${s.first} |`,
     `| last seen | ${occ.at(-1)?.at ?? '—'} |`,
-    `| count in 7 days | ${n}${n >= 2 ? ' — **fix first**' : ''} |`,
+    `| count in 7 days | ${n}${fixFirst(s.sig, n) ? ' — **fix first**' : ''} |`,
     `| PRs that changed the test file on main in the 72 h before first seen | ${introText} |`,
     '',
     `### Latest occurrences (${occ.length} newest)`,
@@ -153,9 +157,9 @@ export function render(s, { serverUrl, repo }, { scan, code } = cleaner(undefine
 /**
  * File occurrences: open an issue per new signature, record new jobs on an existing one (body
  * rewritten from state, one comment naming them). Duplicates (two racing runs both opened one)
- * fold into the lowest number and close. A closed issue reopens only on a red of a push to main
- * created after it closed; any other red is recorded (a PR run may test a stale merge ref, or be
- * PR-caused with older evidence).
+ * fold into the lowest number and close. A closed issue reopens only on a red of a push to main or
+ * a scheduled run (both main's tree) created after it closed; any other red is recorded (a PR run
+ * may test a stale merge ref, or be PR-caused with older evidence).
  * @param {Occurrence[]} occurrences
  * @param {IssueStore} store
  * @param {{
@@ -234,7 +238,11 @@ export async function fileOccurrences(occurrences, store, o) {
     for (const [job, at] of seen) if (at <= now - 8 * DAY_S) seen.delete(job);
     const count = [...seen.values()].filter((at) => at > now - 7 * DAY_S).length;
     if (!fresh.length && !dupes.length && keep?.state.count === count) return;
-    const testId = sig.startsWith('test:') ? sig.slice(5) : null;
+    const testId = sig.startsWith('test:')
+      ? sig.slice(5)
+      : sig.startsWith('nightly:') && !sig.startsWith('nightly:job:')
+        ? sig.slice(8)
+        : null;
     /** @param {Introduced} i @returns {Introduced} */
     const cleanIntro = (i) =>
       'why' in i ? { why: clean(i.why) } : { path: clean(i.path), prs: i.prs };
@@ -269,7 +277,9 @@ export async function fileOccurrences(occurrences, store, o) {
       closedAt !== null &&
       fresh.some(
         (x) =>
-          x.event === 'push' && x.branch === 'main' && x.created > /** @type {string} */ (closedAt),
+          (x.event === 'push' || x.event === 'schedule') &&
+          x.branch === 'main' &&
+          x.created > /** @type {string} */ (closedAt),
       );
     // state first: a comment lost after it costs a notification, never a recorded red
     await act({ kind: 'update', number: n, title: keep.issue.title, body }, () =>
@@ -284,7 +294,7 @@ export async function fileOccurrences(occurrences, store, o) {
     }
     if (fresh.length) {
       const text = [
-        `Seen again — count in 7 days: ${count}${count >= 2 ? ' (**fix first**)' : ''}.${reopen ? ' Reopened: red on a push to main created after this closed (fix incomplete).' : closedAt ? ' Closed: recorded only (a run created before the close, or a PR run: stale merge ref or PR-caused); a red on a push to main created after the close reopens it.' : ''}`,
+        `Seen again — count in 7 days: ${count}${fixFirst(sig, count) ? ' (**fix first**)' : ''}.${reopen ? ' Reopened: red on main (a push or the nightly) created after this closed (fix incomplete).' : closedAt ? ' Closed: recorded only (a run created before the close, or a PR run: stale merge ref or PR-caused); a red on main (a push or the nightly) created after the close reopens it.' : ''}`,
         '',
         ...fresh
           .slice(-SHOWN)

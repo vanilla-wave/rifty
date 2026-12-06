@@ -139,6 +139,20 @@ describe('pagination', () => {
     );
     expect(runs.map((r: { id: number }) => r.id)).toEqual([1, 2, 3, 4]);
   });
+
+  it('runs: each listed workflow is read, none dropped (the sentry reads CI and nightly)', async () => {
+    const g = github((p) => ({
+      status: 200,
+      body: {
+        total_count: 1,
+        workflow_runs: [{ id: p.includes('/nightly.yml/') ? 2 : 1, name: 'x', event: 'push' }],
+      },
+    }));
+    const runs = await githubSource(g.client(), 'o/r', {
+      workflows: ['ci.yml', 'nightly.yml'],
+    }).runs('2026-11-01T00:00:00Z', '2026-11-03T00:00:00Z');
+    expect(runs.map((r: { id: number }) => r.id)).toEqual([1, 2]);
+  });
 });
 
 describe('rate limits and server errors', () => {

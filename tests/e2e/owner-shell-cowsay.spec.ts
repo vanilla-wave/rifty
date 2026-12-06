@@ -32,34 +32,35 @@ import {
  * the other COI specs (execsync-sab.spec.ts).
  */
 test.describe('owner-resident shell runs an installed CLI end-to-end (ADR-0146)', () => {
-  test('npm install cowsay → cowsay hi draws the cow from the owner node_modules', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
-    test.setTimeout(180_000);
-    await bootShell(page);
+  test(
+    'npm install cowsay → cowsay hi draws the cow from the owner node_modules',
+    { tag: '@registry-nightly' },
+    async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
+      test.setTimeout(180_000);
+      await bootShell(page);
 
-    // A second terminal is a plain idle shell on the same persistent owner
-    // (the first auto-boots the dev server). Both sessions share the owner store.
-    await openShellTerminal(page);
+      // A second terminal is a plain idle shell on the same persistent owner
+      // (the first auto-boots the dev server). Both sessions share the owner store.
+      await openShellTerminal(page);
 
-    await runTerminalLine(page, 'npm install cowsay');
-    // Wait for the install to COMPLETE, not for the mid-stream `+ cowsay@`:
-    // cowsay resolves several packages deep, so a command typed at that point
-    // lands in the still-running install's stdin (the terminal routes keystrokes
-    // to the foreground process), never running as its own line. The summary
-    // line is the idle signal.
-    await expectTerminalContains(page, /npm: installed \d+ package\(s\)/, 150_000);
-    expect(await terminalBuffer(page)).toContain('npm: + cowsay@');
+      await runTerminalLine(page, 'npm install cowsay');
+      // Wait for the install to COMPLETE, not for the mid-stream `+ cowsay@`:
+      // cowsay resolves several packages deep, so a command typed at that point
+      // lands in the still-running install's stdin (the terminal routes keystrokes
+      // to the foreground process), never running as its own line. The summary
+      // line is the idle signal.
+      await expectTerminalContains(page, /npm: installed \d+ package\(s\)/, 150_000);
+      expect(await terminalBuffer(page)).toContain('npm: + cowsay@');
 
-    await runTerminalLine(page, 'cowsay hi');
-    // cowsay wraps short text as `< hi >` above the ASCII cow (`^__^`).
-    await expectTerminalContains(page, '< hi >', 20_000);
-    expect(await terminalBuffer(page)).toContain('^__^');
+      await runTerminalLine(page, 'cowsay hi');
+      // cowsay wraps short text as `< hi >` above the ASCII cow (`^__^`).
+      await expectTerminalContains(page, '< hi >', 20_000);
+      expect(await terminalBuffer(page)).toContain('^__^');
 
-    // The owner tree (what the explorer renders over the snapshot port) holds it.
-    await runTerminalLine(page, 'ls node_modules');
-    await expectTerminalContains(page, 'cowsay', 10_000);
-  });
+      // The owner tree (what the explorer renders over the snapshot port) holds it.
+      await runTerminalLine(page, 'ls node_modules');
+      await expectTerminalContains(page, 'cowsay', 10_000);
+    },
+  );
 });
