@@ -5,8 +5,16 @@
  * Here: `lib/fs.js`'s own statements for them — one binding a class, read by `create*Stream`, written by
  * a program's `fs.ReadStream = …` (graceful-fs).
  */
+import { primordials } from '@riftydev/io';
 import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import { notImplemented } from './loud.ts';
+
+/** Captured before guest code: a program that replaces `Reflect`'s members reaches none of these. */
+const { ReflectApply, ReflectDeleteProperty, ReflectSet } = primordials as unknown as {
+  ReflectApply: typeof Reflect.apply;
+  ReflectDeleteProperty: typeof Reflect.deleteProperty;
+  ReflectSet: typeof Reflect.set;
+};
 
 type Class = new (path: unknown, options?: unknown) => object;
 
@@ -80,7 +88,7 @@ export function fsForStreams(fs: Fs, codes: () => Codes): object {
   };
   // The program's `fs.read` as it is at the call (graceful-fs replaces it), but over stdin.
   const readHere = function (this: unknown, ...args: Parameters<Transfer>): void {
-    if (args[0] !== 0) return void Reflect.apply(fs.read, this, args);
+    if (args[0] !== 0) return void ReflectApply(fs.read, this, args);
     args[5](
       notImplemented('isolate-host.fs.stream-over-stdin', 'stdin has no input here and never ends'),
     );
@@ -96,9 +104,9 @@ export function fsForStreams(fs: Fs, codes: () => Codes): object {
         return key in own && !(key in fs) ? own[key] : member;
       },
       // What it sets or deletes, it does on `fs`.
-      set: (_: object, key: string, value: unknown) => Reflect.set(fs, key, value),
+      set: (_: object, key: string, value: unknown) => ReflectSet(fs, key, value),
       has: (_: object, key: string) => key in fs,
-      deleteProperty: (_: object, key: string) => Reflect.deleteProperty(fs, key),
+      deleteProperty: (_: object, key: string) => ReflectDeleteProperty(fs, key),
     } as ProxyHandler<Fs>,
   );
 }
