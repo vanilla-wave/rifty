@@ -144,7 +144,7 @@ export interface PrepareFirstMaterializationPackagesCommand {
   readonly to: PackageAcquisitionProject;
   readonly packageJsonText: string;
   readonly materialization:
-    | { readonly kind: 'install' }
+    | { readonly kind: 'install'; readonly lockfile?: string }
     | {
         readonly kind: 'snapshot';
         readonly source: PackageSnapshotSource;
@@ -249,6 +249,11 @@ export interface PackageAcquisitionAdapter {
   snapshotManifestApplied?(project: PackageAcquisitionProject, packageJsonText: string): void;
   /** Existing lockfile bytes; install/runtime admission own their separate validation. */
   readPackageLock?(project: PackageAcquisitionProject): Promise<unknown>;
+  /** Durably write the caller-supplied first-install lock (ADR-0586). */
+  writeFirstInstallLockfile?(input: {
+    readonly project: PackageAcquisitionProject;
+    readonly lockfile: string;
+  }): Promise<void>;
   /** Prove the exact manifest still names a physically absent package tree.
    * Sampled at the FIFO head both before publication and before child spawn. */
   attestEmptyPackageTree?(input: {

@@ -262,6 +262,17 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
           configured = updated;
       },
       readPackageLock: async (project) => packageLockValue(options.fsSync, project.root),
+      writeFirstInstallLockfile: async ({ project, lockfile }) => {
+        options.fsSync.writeFileSync(
+          normalizePath(`${project.root}/package-lock.json`),
+          enc.encode(lockfile),
+        );
+        const report = await options.flush();
+        if (report !== undefined && report.total > 0) {
+          const detail = report.failures.map((failure) => failure.message).join('; ');
+          throw new Error(`Supplied first-install lockfile is not durable: ${detail}`);
+        }
+      },
       attestEmptyPackageTree: async ({ project, packageJsonText }) => {
         const root = normalizePath(project.root);
         return (
@@ -589,7 +600,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       packageJsonText: config.cfg.packageJson,
       materialization:
         materialization.kind === 'install'
-          ? { kind: 'install' }
+          ? materialization
           : {
               kind: 'snapshot',
               ...(application?.mode === 'apply-snapshot' ? { conflict: application.conflict } : {}),

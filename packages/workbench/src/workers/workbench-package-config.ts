@@ -43,7 +43,12 @@ function firstMaterializationMetadata(definition: InspectedProjectDefinition): {
   const materialization = raw as Record<string, unknown>;
   let firstMaterialization: ProjectFirstMaterialization;
   if (materialization.kind === 'install') {
-    firstMaterialization = Object.freeze({ kind: 'install' });
+    const lockfile = materialization.lockfile;
+    if (lockfile !== undefined && (typeof lockfile !== 'string' || lockfile.length === 0))
+      throw new TypeError('Workbench firstMaterialization.lockfile must be a non-empty string');
+    firstMaterialization = Object.freeze(
+      lockfile === undefined ? { kind: 'install' } : { kind: 'install', lockfile },
+    );
   } else if (materialization.kind === 'snapshot') {
     const rawSnapshot = materialization.snapshot;
     if (rawSnapshot === null || typeof rawSnapshot !== 'object' || Array.isArray(rawSnapshot)) {

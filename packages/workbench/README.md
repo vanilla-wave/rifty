@@ -332,6 +332,16 @@ compatible directories coexist. `overwrite` replaces conflicting targets;
 untargeted source and local dependency files remain. Metadata/replay cache stays
 outside the project payload. See ADR-0394.
 
+### First-install lockfile
+
+`firstMaterialization: { kind: 'install', lockfile }` supplies npm
+`package-lock.json` text (lockfileVersion 2/3) for the project's FIRST install
+only; it is not part of the definition identity. Define throws a `TypeError`
+unless `packages[""]` dependency sections equal the final `package.json`
+exactly (npm would silently re-resolve a stale lock). Open writes it to the
+project root before the boot `npm install`, which replays it; reopening an
+installed project with a lockfile throws. See ADR-0586.
+
 ## Opening progress
 
 `workbench.health` reports optional `projectOpen` before a session exists:
