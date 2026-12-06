@@ -974,6 +974,19 @@ describe('the pin list cannot be laundered', () => {
     ).toMatch(/new reading/);
   });
 
+  it("the workload a sampler watches, and an outcome literal's spacing, are the key", () => {
+    const sized = (n: number) =>
+      withBody(
+        `  const running = runCode(\`new Array(2 ** ${n}).fill(0)\`);\n  let peakMb = 0;\n  const sample = (): void => {\n    peakMb = Math.max(peakMb, rssKb(pid) / 1024);\n  };\n  const sampler = setInterval(sample, 20);\n  await running.finally(() => clearInterval(sampler));\n  expect(peakMb).toBeLessThan(896);`,
+      );
+    expect(compare(scan(sized(26)), pinsOf(scan(sized(28)))).join()).toMatch(/new reading/);
+    const outcome = (text: string) =>
+      withBody(`  const got = await run();\n  expect(['t1,exit,p', '${text}']).toContain(got);`);
+    expect(compare(scan(outcome('p  cut off')), pinsOf(scan(outcome('p cut off')))).join()).toMatch(
+      /new race/,
+    );
+  });
+
   it("a label in a sibling subscription's callback keeps a race's key", () => {
     const at = (label: string) =>
       withBody(

@@ -168,16 +168,27 @@ function chainRootNode(e) {
 }
 
 const printer = ts.createPrinter({ removeComments: true });
-/** Canonical one-line text of a node: formatting, comments and trailing commas do not count. */
-export const norm = (node) =>
-  printer
-    .printNode(ts.EmitHint.Unspecified, node, node.getSourceFile())
+const LITERAL = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
+const squash = (t) =>
+  t
     .replace(/\s+/g, ' ')
     .replace(/,\s*(?=[)\]}])/g, '')
     .replace(/([([]) /g, '$1')
-    .replace(/ (?=[)\]])/g, '')
-    .replace(/;$/, '')
-    .trim();
+    .replace(/ (?=[)\]])/g, '');
+/**
+ * Canonical one-line text of a node: formatting, comments and trailing commas do not count; a
+ * string or template literal's contents do (`'p  cut off'` is another outcome), newlines escaped.
+ */
+export const norm = (node) => {
+  const text = printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile());
+  let out = '';
+  let at = 0;
+  for (const m of text.matchAll(LITERAL)) {
+    out += squash(text.slice(at, m.index)) + m[0].replace(/\n/g, '\\n');
+    at = m.index + m[0].length;
+  }
+  return (out + squash(text.slice(at))).replace(/;$/, '').trim();
+};
 
 /**
  * @param {{ root: string, files: string[], readFile: (rel: string) => string | undefined,

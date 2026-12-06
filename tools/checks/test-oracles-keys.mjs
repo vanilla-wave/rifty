@@ -449,8 +449,7 @@ export function createKeys(core, scanned) {
         return;
       }
       out.add(`${name}${v.tag ? ` ${v.tag}` : ''}=${norm(v.n)}`);
-      // A sampler's window says what runs when, by its text; what it computes is not the value.
-      if (!v.tag) go(v.n, v.env, depth + 1);
+      go(v.n, v.env, depth + 1);
     };
     const go = (n, env, depth) => {
       // `f(…)` of a test helper: what it returns, its parameters bound to this call's arguments.
