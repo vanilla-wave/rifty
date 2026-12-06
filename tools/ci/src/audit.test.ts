@@ -882,6 +882,36 @@ describe('merged-diff audit', () => {
     ]);
   });
 
+  it('a bare number whose call opened above the hunk is unreadable; one inside a bracket the hunk opens is not', () => {
+    const r = auditDiff(35, [
+      {
+        filename: 'tests/browser-unit/workbench-playground-companion.spec.ts',
+        // the `withTimeout(` line sits 12 lines above, out of the hunk's context
+        patch: patch(
+          "             storage: { persistence: 'ephemeral' },",
+          '           }),',
+          "           'Playground Workbench open',",
+          '-          120_000,',
+          '+          240_000,',
+          '         );',
+        ),
+      },
+      {
+        filename: 'tests/b.test.ts',
+        patch: patch(' const xs = [', '   1,', '-  2,', '+  3,', ' ];'),
+      },
+      {
+        filename: 'tests/c.test.ts',
+        // a bare number only in context: not the change
+        patch: patch('   5_000,', '-  a();', '+  b();'),
+      },
+    ]);
+    expect(r.unreadable).toEqual([
+      '#35 tests/browser-unit/workbench-playground-companion.spec.ts: number whose call or name is above the hunk (-): 120_000,',
+      '#35 tests/browser-unit/workbench-playground-companion.spec.ts: number whose call or name is above the hunk (+): 240_000,',
+    ]);
+  });
+
   it('a test file whose patch GitHub did not serve is listed unreadable', () => {
     expect(auditDiff(7, [{ filename: 'big.test.ts', patch: null }]).unreadable).toEqual([
       '#7 big.test.ts: patch not served',

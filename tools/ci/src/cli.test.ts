@@ -25,4 +25,13 @@ describe('ci:report exit codes', () => {
     expect(r.stderr).toMatch(/--slots needs a positive integer/);
     expect(r.status).toBe(3);
   });
+
+  it('missing GitHub env is a tool failure: exit 3, not 2 (= incomplete data)', () => {
+    const r = spawnSync(process.execPath, [cli], {
+      env: { PATH: process.env.PATH },
+      encoding: 'utf8',
+    });
+    expect(r.stderr).toMatch(/needs GITHUB_API_URL, GITHUB_REPOSITORY/);
+    expect(r.status).toBe(3);
+  });
 });

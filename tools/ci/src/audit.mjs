@@ -500,6 +500,32 @@ function continuedBounds(lines) {
 }
 
 /**
+ * Changed lines that are only a number, no bracket opened inside the hunk enclosing them: an
+ * argument or value whose call/name sits above the hunk's context (`withTimeout(…` 12 lines up)
+ * is not read.
+ * @param {string[]} lines hunk lines with prefix
+ * @returns {Array<[string, string]>} [prefix, line]
+ */
+function orphanNumbers(lines) {
+  /** @type {Array<[string, string]>} */
+  const out = [];
+  for (const mine of ['-', '+']) {
+    let open = 0;
+    for (const raw of lines) {
+      if (raw.startsWith(mine === '-' ? '+' : '-')) continue;
+      const src = noStrings(raw.slice(1));
+      if (raw.startsWith(mine) && open === 0 && /^\s*\d[\d_]*(?:\.\d+)?\s*,?\s*$/.test(src))
+        out.push([mine, raw.slice(1)]);
+      for (const ch of src) {
+        if ('([{'.includes(ch)) open++;
+        else if (')]}'.includes(ch) && open > 0) open--;
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * Runs of removed/added lines between context lines: a removed and an added line pair only
  * inside one.
  * @param {string[]} lines hunk lines with prefix
@@ -626,6 +652,10 @@ export function auditDiff(pr, files) {
         for (const [mine, l] of continuedBounds(lines))
           unreadable.push(
             `${where}: bound value on the line after its name (${mine}): ${l.trim()}`,
+          );
+        for (const [mine, l] of orphanNumbers(lines))
+          unreadable.push(
+            `${where}: number whose call or name is above the hunk (${mine}): ${l.trim()}`,
           );
         const bound = (/** @type {string} */ l) => hinted(l) && boundVals(l).length > 0;
         const blocks = changeBlocks(lines);
