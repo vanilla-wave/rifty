@@ -64,11 +64,14 @@ green; the user reads it, nothing else.
   scenario's "wait on a CI queue" is not observed by it — map Open questions, owner user.
 - I2. Heavy runs with ≥ 1 non-PR red job ≤ 3% of completed heavy runs (a heavy run
   carries the node lanes too); node-only runs are reported, no threshold (no
-  baseline). Non-PR red: a red heavy job whose failing tests, re-executed once by a
-  classify job in the same run (same SHA, same workflow, the PR's own context; it
-  never changes `CI gate`, its hours count in I1 and it is not itself a sample),
-  pass; or whose failing test signature reds within the window on a tree without
-  this PR's diff. Complete here; the carrier implements it and re-measures the
+  baseline). Non-PR red: a red heavy job whose failing tests, re-executed once with
+  runner retries 0 by a classify job in the same run (same SHA, same workflow, the
+  run's own context; it never changes `CI gate`, its hours count in I1, it is
+  neither a sample nor a retry), pass; or whose failing test id reds within the
+  window on a tree without this run's diff. Fail-closed: a red heavy job with no
+  failing test id, or whose classify did not complete, counts as non-PR; a run with
+  a concluded red heavy job is a sample even if later cancelled; the report lists
+  unclassified jobs. Complete here; the carrier implements it and re-measures the
   baseline with it (RED on today's main).
 - I3. Green full gate run (the candidate's run) wall time p50 ≤ 25 min, created → `CI
   gate` completed.
@@ -77,7 +80,8 @@ green; the user reads it, nothing else.
 - I5. A non-PR red is closed by removing its input (product fix, OS-boundary seam,
   recorded registry, event wait), never by retry, quarantine, raised bound or widened
   outcome list. In the window CI test-runner retries are 0 and the carrier's audit of
-  merged diffs (map unit 8) finds no unjustified signal. Signals: a raised numeric
+  merged diffs and runs (map unit 8) finds no unjustified signal. Signals: a heavy run
+  on a git tree that already had a red heavy run in the window (a re-roll), a raised numeric
   test timeout/budget/`memoryLimitMb`, an added `test.slow`/`skip`/`fixme`, a widened accepted
   outcome list. Justified only by a line in the same diff: measured work growth
   (duration before/after) for a bound, a Node invariant + parity reference for an

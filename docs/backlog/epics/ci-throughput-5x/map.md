@@ -57,7 +57,8 @@ Next, in order (each its own item when started):
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
    flight; measures 1–6 after the fact): `tools/ci/` throughput report — I1–I5 from
    the Actions API with the goal's method: I2's classify job in `ci.yml` (re-runs
-   only the failing test ids, outside `CI gate`'s needs), I5's audit of merged diffs;
+   only the failing test ids, retries 0, outside `CI gate`'s needs; fault tests for
+   cancel, failure, no ids), I5's audit of merged diffs and same-tree re-rolls;
    RED on today's main. → all
 9. `ci.yml` shards: browser-unit 5 and no-coi 2 (LPT by recorded durations), e2e
    light 8 → 4–5, packed consumer apart, prod + hosted one job, node-isolate its own
@@ -107,7 +108,8 @@ image is a lane input; drift = a non-PR class).
   against the peak day (19) or the top days' mean? — owner: user — the user's answer.
 - `ci:rerun` (plan decision 9: one failed job, open incident first seen outside the
   PR, ≤ 48 h, logged) vs the summary's «закрыть каналы ретраев»: closed until the
-  user allows it — owner: user — the user's answer.
+  user allows it; a re-push of the same tree is the same channel (I5 signal) —
+  owner: user — the user's answer.
 - Does closing need an observed window at 5× pace (queue wait, pace-dependent
   h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (next
   question) — owner: user — the user's answer.
