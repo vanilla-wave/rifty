@@ -5,7 +5,9 @@
 // browser lanes) and ready-push.yml (converts the PR, comments). Kept ready only when
 // git proves the push adds no code: every first-parent commit since `before` is
 // docs-only (ci-change-scope.mjs) or a conflict-free merge of a base-branch commit
-// whose tree is git's own merge result. Anything else bounces, unreadable included.
+// whose tree is git's own merge result, AND `before` carries a green `CI gate`
+// (induction: a superseded code push leaves its head without one, so the next
+// docs push cannot carry it ready). Anything else bounces, unreadable included.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isDocumentationOnlyPath } from './ci-change-scope.mjs';
@@ -27,8 +29,19 @@ function gitYes(cwd, args) {
 
 const bounce = (reason) => ({ bounce: true, reason });
 
-/** @returns {{ bounce: boolean, reason: string }} */
-export function classifyPush({ before, after, base, cwd = process.cwd() }) {
+/** Latest `CI gate` conclusions on `sha` from the github-actions app (the ruleset's check). */
+function gateOf(sha) {
+  const path = `repos/${process.env.GITHUB_REPOSITORY}/commits/${sha}/check-runs?check_name=CI%20gate&app_id=15368&filter=latest`;
+  return execFileSync('gh', ['api', path, '--jq', '[.check_runs[].conclusion] | join(",")'], {
+    encoding: 'utf8',
+  }).trim();
+}
+
+/**
+ * @param {{ before: string, after: string, base: string, cwd?: string, gateOf?: (sha: string) => string }} push
+ * @returns {{ bounce: boolean, reason: string }}
+ */
+export function classifyPush({ before, after, base, cwd = process.cwd(), gateOf: gate = gateOf }) {
   const head = git(cwd, ['rev-parse', '--verify', `${after}^{commit}`]);
   const from = git(cwd, ['rev-parse', '--verify', `${before}^{commit}`]);
   if (!gitYes(cwd, ['merge-base', '--is-ancestor', from, head]))
@@ -63,7 +76,15 @@ export function classifyPush({ before, after, base, cwd = process.cwd() }) {
     if (merged !== git(cwd, ['rev-parse', `${commit}^{tree}`]))
       return bounce(`merge ${commit} differs from git's own merge result`);
   }
-  return { bounce: false, reason: 'docs-only commits or clean merges of the base branch' };
+  const previous = gate(from);
+  if (previous !== 'success')
+    return bounce(
+      `previous head ${from} has no green CI gate ('${previous}'): a push it superseded may have changed code`,
+    );
+  return {
+    bounce: false,
+    reason: 'docs-only commits or clean merges of the base branch on a green head',
+  };
 }
 
 function main() {

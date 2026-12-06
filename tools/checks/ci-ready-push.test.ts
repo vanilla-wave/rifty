@@ -52,12 +52,14 @@ function merge(ref: string): string {
   return git('rev-parse', 'HEAD');
 }
 
+/** `CI gate` lookup = the GitHub API boundary; default: `before` carries a green gate. */
 function classify(
   before: string,
   after: string,
   base = 'main',
+  gateOf: (sha: string) => string = () => 'success',
 ): { bounce: boolean; reason: string } {
-  return classifyPush({ before, after, base: git('rev-parse', base), cwd: root });
+  return classifyPush({ before, after, base: git('rev-parse', base), cwd: root, gateOf });
 }
 
 /** main: base; branch `pr` off it with one code commit = the ready candidate. */
@@ -95,6 +97,31 @@ describe('push to a ready PR', () => {
     commit('docs');
     const after = commit('empty: pick up a base fix');
     expect(classify(before, after)).toMatchObject({ bounce: false });
+  });
+
+  it('bounces a docs push whose previous head has no green gate (a superseded code push)', () => {
+    const reviewed = candidate();
+    write('packages/vfs/src/index.ts', 'export const a = 3;\n');
+    const unreviewed = commit('code, its run and bounce cancelled by the next push');
+    write('packages/vfs/changes/draft-rounds.md', '- note\n');
+    const after = commit('changelog fragment');
+    const gates = new Map([
+      [reviewed, 'success'],
+      [unreviewed, 'cancelled'],
+    ]);
+    const asked: string[] = [];
+    const gateOf = (sha: string): string => {
+      asked.push(sha);
+      return gates.get(sha) ?? '';
+    };
+    expect(classify(unreviewed, after, 'main', gateOf)).toMatchObject({
+      bounce: true,
+      reason: expect.stringContaining('no green CI gate'),
+    });
+    expect(classify(reviewed, unreviewed, 'main', gateOf).bounce).toBe(true);
+    expect(asked).toEqual([unreviewed]); // a code push bounces before any lookup
+    for (const gate of ['', 'failure', 'success,failure'])
+      expect(classify(unreviewed, after, 'main', () => gate).bounce).toBe(true);
   });
 
   it('bounces when a code commit hides among docs commits', () => {
@@ -247,14 +274,20 @@ describe('ci-ready-push CLI', () => {
 });
 
 describe('ready-push workflow', () => {
-  it("runs the PR's own classifier on pushes to ready PRs, then converts and comments", () => {
+  it("runs the PR's own classifier read-only, then converts and comments in a job that runs no PR code", () => {
     const workflow = readFileSync('.github/workflows/ready-push.yml', 'utf8');
     expect(workflow).toContain('  pull_request:\n    types: [synchronize]');
-    expect(workflow).toContain('if: ${{ !github.event.pull_request.draft }}');
-    expect(workflow).toContain('contents: write\n  pull-requests: write'); // conversion needs both
-    expect(workflow).toContain('fetch-depth: 0');
-    expect(workflow).toContain('node tools/checks/ci-ready-push.mjs pull_request "$ACTION"');
-    expect(workflow).toContain('gh pr ready --undo');
-    expect(workflow).toContain('gh pr comment');
+    expect(workflow).toContain('\npermissions: {}\n');
+    const [, classify = '', bounce = ''] = workflow.split(/\n {2}(?:classify|bounce):\n/);
+    expect(classify).toContain('if: ${{ !github.event.pull_request.draft }}');
+    expect(classify).toContain('contents: read\n      checks: read');
+    expect(classify).not.toContain('write');
+    expect(classify).toContain('fetch-depth: 0');
+    expect(classify).toContain('node tools/checks/ci-ready-push.mjs pull_request "$ACTION"');
+    expect(bounce).toContain("if: ${{ needs.classify.outputs.bounce == 'true' }}");
+    expect(bounce).toContain('contents: write\n      pull-requests: write'); // conversion needs both
+    expect(bounce).not.toMatch(/uses:|node |checkout/);
+    expect(bounce).toContain('gh pr ready --undo');
+    expect(bounce).toContain('gh pr comment');
   });
 });

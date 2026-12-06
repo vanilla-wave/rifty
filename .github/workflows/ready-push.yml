@@ -12,12 +12,7 @@ on:
   pull_request:
     types: [synchronize]
 
-# convertPullRequestToDraft refuses a token without contents: write ("Resource not
-# accessible by integration", probe PR #545). A same-repo author already holds write;
-# a fork's token stays read-only.
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 # The newest push decides.
 concurrency:
@@ -25,9 +20,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  bounce:
+  # Runs the PR's code: read-only token. A step can rewrite later steps' PATH/env
+  # (`$GITHUB_PATH`, `$GITHUB_ENV`, sudo), so the write token lives in a job that
+  # checks out and runs nothing of the PR's.
+  classify:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      checks: read # previous head's `CI gate`
+    outputs:
+      bounce: ${{ steps.classify.outputs.bounce }}
     steps:
       - uses: actions/checkout@v4 # the merge ref: base + head history, as change-scope
         with:
@@ -39,14 +42,25 @@ jobs:
       - id: classify
         name: Classify the push
         env:
+          GH_TOKEN: ${{ github.token }}
           ACTION: ${{ github.event.action }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node tools/checks/ci-ready-push.mjs pull_request "$ACTION" "$DRAFT" "$BEFORE" "$AFTER" "$BASE_SHA" >> "$GITHUB_OUTPUT"
-      - if: steps.classify.outputs.bounce == 'true'
-        name: Return the PR to draft
+
+  bounce:
+    needs: classify
+    if: ${{ needs.classify.outputs.bounce == 'true' }}
+    runs-on: ubuntu-24.04
+    # convertPullRequestToDraft refuses a token without contents: write ("Resource not
+    # accessible by integration", probe PR #545). A fork's token stays read-only.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Return the PR to draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -60,7 +74,7 @@ jobs:
           fi
           gh pr ready --undo "$NUMBER"
           gh pr comment "$NUMBER" --body-file - <<EOF
-          Returned to draft: \`$AFTER\` changed code after the PR was marked ready, so its CI run withheld the browser lanes (\`CI gate\` red by design).
+          Returned to draft: \`$AFTER\` was pushed to a ready PR and is not provably code-free on a head with a green \`CI gate\`, so its CI run withheld the browser lanes (\`CI gate\` red by design).
 
-          Review rounds run on the draft (static + node). After a clean review, mark it ready (\`gh pr ready $NUMBER\`): that run's \`CI gate\` is the merge verdict. Docs-only pushes and conflict-free merges of the base branch do not bounce (ADR-0323, traps \`ready-push-bounce\`).
+          Review rounds run on the draft (static + node). After a clean review, mark it ready (\`gh pr ready $NUMBER\`): that run's \`CI gate\` is the merge verdict. Docs-only pushes and conflict-free merges of the base branch onto a head with a green \`CI gate\` do not bounce (ADR-0323, traps \`ready-push-bounce\`).
           EOF

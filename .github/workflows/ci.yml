@@ -37,6 +37,9 @@ jobs:
   change-scope:
     name: Change scope
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      checks: read # ci-ready-push.mjs reads the previous head's `CI gate`
     outputs:
       code: ${{ steps.classify.outputs.code }}
       bounce: ${{ steps.ready-push.outputs.bounce }}
@@ -55,6 +58,7 @@ jobs:
       - id: ready-push
         name: Classify a push to a ready PR
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
           DRAFT: ${{ github.event.pull_request.draft }}

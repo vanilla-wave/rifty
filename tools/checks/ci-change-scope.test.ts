@@ -202,6 +202,8 @@ describe('CI change scope', () => {
     }
     expect(scope).toContain('node tools/checks/ci-ready-push.mjs');
     expect(scope).toContain('bounce: ${{ steps.ready-push.outputs.bounce }}');
+    expect(scope).toContain('checks: read'); // previous head's `CI gate`
+    expect(scope).toContain('GH_TOKEN: ${{ github.token }}');
 
     const gate = jobBlock(workflow, 'ci-gate');
     expect(gate).toContain('name: CI gate');
