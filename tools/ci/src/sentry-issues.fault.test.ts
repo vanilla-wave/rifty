@@ -167,17 +167,20 @@ describe('flake-sentry issues: one per signature, opened then bumped', () => {
     expect(recorded(api.issue(0))).toContain(b.job);
   });
 
-  it('a closed issue: a red of a run created before the close is recorded only; one created after reopens it', async () => {
+  it('a closed issue reopens only on a red of a push to main created after the close; any other red is recorded', async () => {
     const api = issuesApi();
     await fileOccurrences([occ(h(30))], api.store, opts());
     await api.store.update(1, { state: 'closed' });
     api.issue(0).closed_at = h(10);
-    // red after the close, but its run (and the main it merged) predates it
-    await fileOccurrences([occ(h(5), { run: 80, created: h(12) })], api.store, opts());
+    // a PR run created after the close may test a stale merge ref, or be PR-caused: recorded only
+    await fileOccurrences([occ(h(5), { run: 80, created: h(6) })], api.store, opts());
     expect(api.issue(0).state).toBe('closed');
-    expect(api.comments.at(-1)?.body).toMatch(/created before it closed/);
-    // a PR run created after the close tests its merge with main, fix included: fix incomplete
-    await fileOccurrences([occ(h(4), { run: 81, created: h(6) })], api.store, opts());
+    expect(api.comments.at(-1)?.body).toMatch(/recorded only/);
+    // a push to main created before the close (its tree predates the fix): recorded only
+    const main = { branch: 'main', event: 'push' };
+    await fileOccurrences([occ(h(5), { ...main, run: 81, created: h(11) })], api.store, opts());
+    expect(api.issue(0).state).toBe('closed');
+    await fileOccurrences([occ(h(4), { ...main, run: 82, created: h(5) })], api.store, opts());
     expect(api.issue(0).state).toBe('open');
     expect(api.comments.at(-1)?.body).toMatch(/Reopened/);
   });

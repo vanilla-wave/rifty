@@ -97,7 +97,10 @@ jobs:
           while read -r id key; do
             n=${key#flake-sentry-}
             if [[ "$n" =~ ^[0-9]+$ ]] && (( n < RUN_ID )); then
-              # a racing prune may have deleted it already
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || echo "cache $id already gone"
+              # 404: a racing prune deleted it already; anything else fails the job
+              if ! out=$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" 2>&1); then
+                grep -q 'HTTP 404' <<<"$out" || { echo "$out"; exit 1; }
+                echo "cache $id already gone"
+              fi
             fi
           done <<<"$caches"

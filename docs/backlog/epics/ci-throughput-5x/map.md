@@ -129,6 +129,7 @@ image is a lane input; drift = a non-PR class).
   question) — owner: user — the user's answer.
 - Agent-session RAM at 5× (30–48 GB est. vs 27 GB; the local box is a separate 5×
   bottleneck): in this goal or separate? — owner: user — the user's decision.
+- Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
 - Admission of added/changed test files (K× runs, unanimous) — owner: agent —
   needed only if new-test flake incidents persist 14 days after 3 + 12.
 - Account-wide pool: other repos of the account share S, unmeasured — owner: agent
