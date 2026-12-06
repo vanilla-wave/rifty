@@ -6,7 +6,7 @@ created: 2026-12-06
 why: a row whose normal work sits within 2× of its timeout reds on a slow runner with no code cause (main run 47627986935); the row is one instance, the class is unlisted
 epic: ci-throughput-5x
 sources: [CI run 47627986935, PR #537, PR #544, docs/backlog/epics/ci-throughput-5x/goal.md]
-code: [tools/ci/test-durations.json, tools/ci/vitest-ids-reporter.mjs, tools/ci/shard-plan.mjs, packages/workbench/src/glue/dep-snapshot-companion-producer.contract.test.ts]
+code: [tools/ci/test-durations.json, tools/ci/vitest-ids-reporter.mjs, tools/ci/test-ids-reporter.mjs, tools/ci/run-shard.mjs, tools/ci/shard-plan.mjs, packages/workbench/src/glue/dep-snapshot-companion-producer.contract.test.ts]
 ---
 
 ## Question
@@ -24,10 +24,12 @@ sibling-drift] produces executable Rollup from the caller ordinary npm lock` tim
 whose work takes > ~2.9 s against a 5 s timeout reds by machine, not by tree (goal I2, I5).
 
 What is recorded today (2026-12-06, main 9dd518c8c): `tools/ci/test-durations.json` holds one
-number per test **file** per lane (e.g. `[unit] › …/dep-snapshot-companion-producer.contract.test.ts`:
-22 s), written by `vitest-ids-reporter.mjs` as the file's whole worker time; no per-test duration,
-no timeout. Whether per-test times and effective timeouts (config default, per-test override,
-Playwright's) can be added to the same reporter, and at what cost, is the open part.
+number per test **file** per lane, no timeout. Node lane (`node-run`): `vitest-ids-reporter.mjs`
+writes only the file's whole worker time (e.g. `[unit] › …/dep-snapshot-companion-producer.contract.test.ts`:
+22 s). Playwright lanes: `test-ids-reporter.mjs` already writes `{ id, unit, start, end, status }`
+per test, and `run-shard.mjs` (`unitDurations`) folds it to the file. Open: what must be recorded,
+and where, to set each test's run time beside its effective timeout (config default, per-test
+override) in every lane.
 
 Not here: fixing this row or raising its timeout (a raised bound is an I5 signal); the fix of each
 listed row is removing its input (goal I5).
