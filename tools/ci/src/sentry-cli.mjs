@@ -9,7 +9,7 @@ import { appendFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { defaultCacheDir, instant } from './cli.mjs';
+import { defaultCacheDir, instant } from './args.mjs';
 import { IncompleteDataError, createClient } from './github.mjs';
 import { dryStore, fileOccurrences, githubIssues } from './sentry-issues.mjs';
 import { collect, introducer } from './sentry.mjs';
