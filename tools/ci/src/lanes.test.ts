@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain .mjs module without type declarations
+import { gatingLane, parseTestLog, reportLane } from './lanes.mjs';
+
+// Excerpts of real CI job logs (runner timestamps and ANSI kept as GitHub serves them).
+const VITEST = [
+  '2026-12-01T20:30:01.0000000Z \x1b[31m⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\x1b[39m',
+  '2026-12-01T20:30:01.0000001Z  \x1b[41mFAIL\x1b[49m \x1b[30m|isolate-host|\x1b[39m  packages/isolate-host/tests/sandbox-template-layer.test.ts > the template layer on the wire (ADR-0572 §1, §5) > a worker that ran over a template is not retired for holding it',
+  '2026-12-01T20:30:01.0000002Z  FAIL |unit| tools/agent-bench/src/lifecycle.fault.test.ts [ tools/agent-bench/src/lifecycle.fault.test.ts ]',
+  '2026-12-01T20:30:02.0000000Z  Test Files  2 failed | 979 passed | 8 skipped (988)',
+].join('\n');
+
+const PLAYWRIGHT = [
+  '2026-11-16T23:53:18.5677341Z   1) tests/browser-unit/vite-at-root.spec.ts:192:3 › watched dev server at root / matches real Node + Vite 7.3.6 ',
+  '2026-11-16T23:53:18.5703804Z   2 failed',
+  '2026-11-16T23:53:18.5704563Z     tests/browser-unit/vite-at-root.spec.ts:192:3 › watched dev server at root / matches real Node + Vite 7.3.6 ',
+  '2026-11-16T23:53:18.5705650Z     [chromium] › tests/e2e/m0-boot.spec.ts:40:5 › M0 — Foundation › boots ',
+  '2026-11-16T23:53:18.5705700Z   1 flaky',
+  '2026-11-16T23:53:18.5705800Z     [chromium] › tests/e2e/ai-mode.spec.ts:12:3 › compaction marker survives ',
+  '2026-11-16T23:53:18.5706233Z   1 skipped',
+  '2026-11-16T23:53:18.5706625Z   387 passed (49.9m)',
+].join('\n');
+
+const PARITY = [
+  '2026-11-29T21:52:12.8376947Z   ✓ worker_threads/worker-port-held.case.ts',
+  '2026-11-29T21:52:13.0000000Z   ✗ events/poison-all.case.ts',
+  '2026-11-29T21:52:15.3308905Z 1 case(s) failed',
+].join('\n');
+
+describe('parseTestLog', () => {
+  it('reads vitest FAIL lines, test- and file-level, without project or ANSI', () => {
+    expect(parseTestLog(VITEST)).toEqual({
+      failed: [
+        'packages/isolate-host/tests/sandbox-template-layer.test.ts > the template layer on the wire (ADR-0572 §1, §5) > a worker that ran over a template is not retired for holding it',
+        'tools/agent-bench/src/lifecycle.fault.test.ts',
+      ],
+      flaky: [],
+    });
+  });
+
+  it("reads Playwright's end summary: failed and flaky blocks, ids without line/column or project", () => {
+    expect(parseTestLog(PLAYWRIGHT)).toEqual({
+      failed: [
+        'tests/browser-unit/vite-at-root.spec.ts > watched dev server at root / matches real Node + Vite 7.3.6',
+        'tests/e2e/m0-boot.spec.ts > M0 — Foundation > boots',
+      ],
+      flaky: ['tests/e2e/ai-mode.spec.ts > compaction marker survives'],
+    });
+  });
+
+  it('drops the `─` padding Playwright fills its summary line with (real log, job 141408343995)', () => {
+    const log = [
+      '2026-11-29T16:51:22.7445901Z   1 failed',
+      '2026-11-29T16:51:22.7446436Z     tests/browser-unit/node-file-parity.spec.ts:45:1 › node <file> matches Node (COI Workbench) ────',
+      '2026-11-29T16:51:22.7446971Z   1 skipped',
+    ].join('\n');
+    expect(parseTestLog(log).failed).toEqual([
+      'tests/browser-unit/node-file-parity.spec.ts > node <file> matches Node (COI Workbench)',
+    ]);
+  });
+
+  it('reads parity ✗ rows', () => {
+    expect(parseTestLog(PARITY).failed).toEqual(['parity:events/poison-all.case.ts']);
+  });
+
+  it('finds no id in a red log that names no failing test (fail-closed is the caller’s)', () => {
+    const log =
+      '2026-12-01T00:00:00Z  Test Files  930 passed (938)\n2026-12-01T00:00:01Z ##[error]Process completed with exit code 1.';
+    expect(parseTestLog(log)).toEqual({ failed: [], flaky: [] });
+  });
+
+  it('an id survives a moved line: same test, other line/column', () => {
+    const a = parseTestLog('  1 failed\n    tests/x.spec.ts:10:3 › t ');
+    const b = parseTestLog('  1 failed\n    tests/x.spec.ts:99:7 › t ');
+    expect(a.failed).toEqual(b.failed);
+  });
+});
+
+describe('lanes', () => {
+  it('maps the gating workflow jobs; an unknown name has no lane', () => {
+    expect(gatingLane('unit-and-conformance (run)')).toBe('node');
+    expect(gatingLane('e2e-chromium (light, 3, 8)')).toBe('browser');
+    expect(gatingLane('browser-unit-chromium (suite)')).toBe('browser');
+    expect(gatingLane('no-coi-chromium (streams)')).toBe('browser');
+    expect(gatingLane('lint-and-typecheck')).toBe('static');
+    expect(gatingLane('CI gate')).toBe('gate');
+    expect(gatingLane('Change scope')).toBe('change-scope');
+    expect(gatingLane('node-isolate')).toBeNull();
+  });
+
+  it('report lanes: browser by suite, node by matrix value, other workflows by name', () => {
+    expect(reportLane('CI', 'e2e-chromium (light, 3, 8)', true)).toBe('e2e-chromium');
+    expect(reportLane('CI', 'unit-and-conformance (parity)', true)).toBe('node:parity');
+    expect(reportLane('Netlify', 'deploy', false)).toBe('workflow:Netlify');
+  });
+});

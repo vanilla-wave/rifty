@@ -1,6 +1,6 @@
 /** Real terminal clone/pull path-policy proof over git-http-backend. */
 import { Buffer } from 'node:buffer';
-import { execFileSync, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,8 +45,44 @@ if (!AVAILABLE) console.warn('[shell git integration] SKIPPED: git-http-backend 
 
 type VirtualServer = ReturnType<typeof createHttpServer>;
 
+/** Spawns the CGI; `bodyAfter` defers the bridge's request-body write until it settles. */
+type CgiLauncher = (env: NodeJS.ProcessEnv) => {
+  readonly cgi: ChildProcess;
+  readonly bodyAfter?: Promise<void>;
+};
+
+const gitHttpBackend: CgiLauncher = (env) => ({ cgi: spawn('git', ['http-backend'], { env }) });
+
+/**
+ * Adverse order CI hit (EPIPE at `cgi.stdin.end`): git drops stdin — a GET never reads it —
+ * before the bridge writes the body. The wrapper closes fd 0, signals on stderr, and stays
+ * alive on fd 3 until the write is done, so the pipe's peer is gone but Node has not reaped it.
+ */
+const stdinClosedBeforeBody: CgiLauncher = (env) => {
+  if (env.REQUEST_METHOD !== 'GET') return gitHttpBackend(env);
+  const cgi = spawn('sh', ['-c', 'exec 0<&-; printf r >&2; git http-backend; read _ <&3'], {
+    env,
+    stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+  });
+  const hold = cgi.stdio[3] as NodeJS.WritableStream;
+  cgi.stdin?.once('close', () => hold.end());
+  const bodyAfter = new Promise<void>((resolve) => cgi.stderr?.once('data', () => resolve()));
+  return { cgi, bodyAfter };
+};
+
+/** What the bridge saw on CGI stdin: deferred body writes, EPIPEs, any other write error. */
+interface StdinLedger {
+  deferred: number;
+  epipe: number;
+  readonly faults: Error[];
+}
+
 /** Bridge rifty's in-process HTTP namespace to the real Git CGI. */
-function startGitServer(projectRoot: string): Promise<{ server: VirtualServer; port: number }> {
+function startGitServer(
+  projectRoot: string,
+  launch: CgiLauncher = gitHttpBackend,
+): Promise<{ server: VirtualServer; port: number; stdin: StdinLedger }> {
+  const ledger: StdinLedger = { deferred: 0, epipe: 0, faults: [] };
   const server = createHttpServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: unknown) => {
@@ -61,24 +97,35 @@ function startGitServer(projectRoot: string): Promise<{ server: VirtualServer; p
     req.on('end', () => {
       const url = new URL(req.url, 'http://localhost');
       const body = Buffer.concat(chunks);
-      const cgi = spawn('git', ['http-backend'], {
-        env: {
-          ...process.env,
-          GIT_PROJECT_ROOT: projectRoot,
-          GIT_HTTP_EXPORT_ALL: '1',
-          PATH_INFO: url.pathname,
-          QUERY_STRING: url.searchParams.toString(),
-          REQUEST_METHOD: req.method,
-          CONTENT_TYPE: req.headers['content-type'] ?? '',
-          CONTENT_LENGTH: String(body.byteLength),
-          GIT_PROTOCOL: req.headers['git-protocol'] ?? '',
-        },
+      const { cgi, bodyAfter } = launch({
+        ...process.env,
+        GIT_PROJECT_ROOT: projectRoot,
+        GIT_HTTP_EXPORT_ALL: '1',
+        PATH_INFO: url.pathname,
+        QUERY_STRING: url.searchParams.toString(),
+        REQUEST_METHOD: req.method,
+        CONTENT_TYPE: req.headers['content-type'] ?? '',
+        CONTENT_LENGTH: String(body.byteLength),
+        GIT_PROTOCOL: req.headers['git-protocol'] ?? '',
       });
-      cgi.stdin.end(body);
+      const stdin = cgi.stdin;
+      const stdout = cgi.stdout;
+      if (!stdin || !stdout) throw new Error('CGI spawned without stdio pipes');
+      // As a CGI server (Apache mod_cgi: any stdin write error is "script stopped reading"): git
+      // decides whether it reads the body — a GET never does — and its stdout stays the response.
+      // EPIPE is that choice; any other error is a bridge fault, recorded for the test to refuse.
+      stdin.on('error', (error: NodeJS.ErrnoException) => {
+        if (error.code === 'EPIPE') ledger.epipe += 1;
+        else ledger.faults.push(error);
+      });
+      if (bodyAfter) {
+        ledger.deferred += 1;
+        void bodyAfter.then(() => stdin.end(body));
+      } else stdin.end(body);
 
       let buffered = Buffer.alloc(0);
       let parsed = false;
-      cgi.stdout.on('data', (chunk: Buffer) => {
+      stdout.on('data', (chunk: Buffer) => {
         if (parsed) {
           res.write(chunk);
           return;
@@ -105,7 +152,7 @@ function startGitServer(projectRoot: string): Promise<{ server: VirtualServer; p
         parsed = true;
         if (responseBody.byteLength > 0) res.write(responseBody);
       });
-      cgi.stdout.on('end', () => res.end());
+      stdout.on('end', () => res.end());
       cgi.on('error', () => {
         res.statusCode = 500;
         res.end();
@@ -121,7 +168,7 @@ function startGitServer(projectRoot: string): Promise<{ server: VirtualServer; p
         reject(new Error('virtual HTTP server did not bind'));
         return;
       }
-      resolve({ server, port });
+      resolve({ server, port, stdin: ledger });
     });
   });
 }
@@ -159,7 +206,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     });
     execFileSync('git', ['push', 'origin', 'main'], { cwd: work, env: HOST_ENV });
 
-    const { server, port } = await startGitServer(hostRoot);
+    const { server, port, stdin } = await startGitServer(hostRoot);
     try {
       installMemoryFs();
       const vfs = asyncVfs();
@@ -233,6 +280,44 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       expect(await vfs.exists('/workspace/rejected/a.txt')).toBe(false);
       expect(await vfs.exists(`/workspace/rejected/${CLAIM}`)).toBe(false);
       expect(await vfs.exists('/workspace/rejected/.git')).toBe(false);
+      expect(stdin.faults).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(hostRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('clones when git closes stdin before the bridge writes the request body', async () => {
+    const hostRoot = mkdtempSync(join(tmpdir(), 'rifty-shell-git-srv-'));
+    const work = join(hostRoot, 'work');
+    mkdirSync(work);
+    execFileSync('git', ['init', '--bare', '-b', 'main', 'plain.git'], {
+      cwd: hostRoot,
+      env: HOST_ENV,
+    });
+    execFileSync('git', ['init', '-b', 'main'], { cwd: work, env: HOST_ENV });
+    writeFileSync(join(work, 'a.txt'), 'served\n');
+    execFileSync('git', ['add', 'a.txt'], { cwd: work, env: HOST_ENV });
+    execFileSync('git', ['commit', '-m', 'initial'], { cwd: work, env: HOST_ENV });
+    execFileSync('git', ['push', join(hostRoot, 'plain.git'), 'main'], {
+      cwd: work,
+      env: HOST_ENV,
+    });
+
+    const { server, port, stdin } = await startGitServer(hostRoot, stdinClosedBeforeBody);
+    try {
+      installMemoryFs();
+      const vfs = asyncVfs();
+      if (!vfs) throw new Error('no async vfs');
+      await vfs.mkdir('/workspace', { recursive: true });
+      const shell = new Shell({ cwd: '/workspace', env: ENV });
+      const clone = await shell.run(`git clone http://localhost:${port}/plain.git repo`);
+      expect(clone.exitCode, clone.stderr).toBe(0);
+      expect(await vfs.readFileText('/workspace/repo/a.txt')).toBe('served\n');
+      // Every forced GET hit the closed pipe: the seam reached the handler, not a quiet path.
+      expect(stdin.deferred).toBeGreaterThan(0);
+      expect(stdin.epipe).toBe(stdin.deferred);
+      expect(stdin.faults).toEqual([]);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(hostRoot, { recursive: true, force: true });

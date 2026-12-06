@@ -10,6 +10,11 @@ import { defineConfig, devices } from '@playwright/test';
  * `tests/e2e-prod/` smoke and full-journey specs against that real artifact.
  */
 const port = Number(process.env.RIFTY_PLAYGROUND_PORT ?? 5273);
+// CI serves this run's lint-job build (one build per run); `vite preview` refuses a missing dist.
+const build =
+  process.env.RIFTY_PLAYGROUND_PREBUILT === '1'
+    ? ''
+    : 'pnpm --filter @riftydev/playground build && ';
 
 export default defineConfig({
   testDir: './tests/e2e-prod',
@@ -20,15 +25,16 @@ export default defineConfig({
   // Fail-fast on CI: the prod suite is serial against a fresh build —
   // stop after 2 failures rather than re-booting the heavy preview artifact.
   maxFailures: process.env.CI ? 2 : undefined,
-  reporter: process.env.CI ? [['github']] : 'list',
+  reporter: process.env.CI
+    ? [['github'], ['json', { outputFile: 'playwright-report/prod-results.json' }]]
+    : 'list',
   use: {
     baseURL: `http://localhost:${port}`,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command:
-      'pnpm --filter @riftydev/playground build && pnpm --filter @riftydev/playground preview',
+    command: `${build}pnpm --filter @riftydev/playground preview`,
     url: `http://localhost:${port}`,
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,

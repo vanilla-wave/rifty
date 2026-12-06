@@ -57,6 +57,7 @@
     "test:e2e:firefox": "playwright test --project=firefox",
     "test:e2e:webkit": "playwright test --project=webkit",
     "test:all": "pnpm test:run && pnpm test:parity && pnpm test:e2e",
+    "ci:report": "node tools/ci/src/cli.mjs",
     "bench": "node tools/perf/bench.mjs",
     "bench:child-fs": "node tools/perf/child-fs.mjs",
     "compat:generate": "node tools/compat-matrix-generator/cli.js",
@@ -95,7 +96,8 @@
     "refs:check": "node tools/refs/check.mjs",
     "docs:check": "pnpm backlog:check && pnpm refs:check",
     "pr:check": "node tools/checks/pr-check.mjs",
-    "postinstall": "playwright install chromium firefox webkit || true",
+    "postinstall": "node tools/checks/postinstall-browsers.mjs",
+    "prepare": "node tools/checks/git-hooks.mjs",
     "snapshots:bake": "pnpm --filter @riftydev/playground snapshots:bake",
     "agent-bench": "tsx tools/agent-bench/src/cli.ts"
   },

@@ -1,14 +1,96 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 // Reduce applicable CI job results into the one `CI gate` verdict (ADR-0323 §4).
 // Heavy jobs carry `!cancelled() && code != 'false'` conditions, so when
 // change-scope dies they fail open and run; the gate still names the dead
 // dependency instead of miscalling its empty output an invalid classification.
 // Draft PRs withhold the heavy lanes: the gate then fails, never reads as a
-// merge verdict (ADR-0323 correction 2026-11-24).
+// merge verdict (ADR-0323 correction 2026-11-24). A non-green static stage
+// (lint-and-typecheck) withholds them too: red, never a cancelled or absent
+// gate (correction 2026-12-06). When the heavy lanes had to run, every Playwright lane's
+// shards (tools/ci/run-shard.mjs) must together execute its full --list, each test once.
 import { fileURLToPath } from 'node:url';
 
-export function evaluateGate({ code, changeScope, lint, unit, e2e, browserUnit, noCoi, draft }) {
+/** Lanes whose shards upload `test-ids-<lane>-<i>` (ci.yml); a report of any other lane is red. */
+export const TEST_ID_LANES = [
+  'browser-unit',
+  'no-coi',
+  'e2e-heavy',
+  'e2e-light',
+  'e2e-prod',
+  'e2e-hosted',
+  'landing',
+];
+
+const sample = (ids) =>
+  `${ids.slice(0, 5).join('; ')}${ids.length > 5 ? ` (+${ids.length - 5} more)` : ''}`;
+
+/** Union of executed test ids per lane = its --list, each id in exactly one shard. */
+export function checkTestIds(reports) {
+  const errors = [];
+  for (const r of reports) {
+    if (!TEST_ID_LANES.includes(r.lane))
+      errors.push(`test ids: lane '${r.lane}' has no CI gate entry`);
+  }
+  for (const lane of TEST_ID_LANES) {
+    const mine = reports.filter((r) => r.lane === lane);
+    if (mine.length === 0) {
+      errors.push(`${lane}: no test-ids report — a shard never ran or did not upload`);
+      continue;
+    }
+    const totals = [...new Set(mine.map((r) => r.total))];
+    if (totals.length !== 1) {
+      errors.push(`${lane}: shards disagree on the shard total (${totals.join(', ')})`);
+      continue;
+    }
+    for (let i = 1; i <= totals[0]; i++) {
+      const n = mine.filter((r) => r.shard === i).length;
+      if (n !== 1) errors.push(`${lane}: shard ${i}/${totals[0]} has ${n} reports; expected 1`);
+    }
+    for (const r of mine) {
+      if (!(r.shard >= 1 && r.shard <= totals[0]))
+        errors.push(`${lane}: stray shard ${r.shard}/${totals[0]}`);
+    }
+    const listed = JSON.stringify([...mine[0].listed].sort());
+    if (mine.some((r) => JSON.stringify([...r.listed].sort()) !== listed)) {
+      errors.push(`${lane}: shards listed different tests — no single full list to check against`);
+      continue;
+    }
+    const full = new Set(mine[0].listed);
+    if (full.size === 0) errors.push(`${lane}: --list found zero tests`);
+    const ranIn = new Map();
+    for (const r of mine) {
+      if (r.executed.length === 0)
+        errors.push(`${lane}: shard ${r.shard}/${r.total} executed zero tests`);
+      for (const id of r.executed) ranIn.set(id, [...(ranIn.get(id) ?? []), r.shard]);
+    }
+    const twice = [...ranIn]
+      .filter(([, s]) => s.length > 1)
+      .map(([id, s]) => `${id} [${s.join(',')}]`);
+    if (twice.length > 0)
+      errors.push(`${lane}: ${twice.length} tests ran in more than one shard: ${sample(twice)}`);
+    const extra = [...ranIn.keys()].filter((id) => !full.has(id));
+    if (extra.length > 0)
+      errors.push(`${lane}: ${extra.length} executed tests are not in --list: ${sample(extra)}`);
+    const lost = [...full].filter((id) => !ranIn.has(id));
+    if (lost.length > 0)
+      errors.push(`${lane}: ${lost.length} listed tests executed in no shard: ${sample(lost)}`);
+  }
+  return errors;
+}
+
+export function evaluateGate({
+  code,
+  changeScope,
+  lint,
+  unit,
+  e2e,
+  browserUnit,
+  noCoi,
+  draft,
+  testIds,
+}) {
   const errors = [];
   const require = (name, actual, expected) => {
     if (actual !== expected) errors.push(`${name} concluded '${actual}'; expected '${expected}'`);
@@ -27,20 +109,35 @@ export function evaluateGate({ code, changeScope, lint, unit, e2e, browserUnit, 
     const next =
       draft === 'true'
         ? 'heavy lanes withheld on draft — mark the PR ready for review (fresh run)'
-        : 'heavy suite fails open — rerun it for a green gate';
+        : lint !== 'success'
+          ? 'heavy lanes withheld behind the static stage — fix it and push'
+          : 'heavy suite fails open — rerun it for a green gate';
     errors.push(`change-scope concluded '${changeScope}' before classifying; ${next}`);
   }
 
   if (draft === 'true' && code !== 'false') {
     heavyExpected = 'skipped';
     errors.push('draft PR: heavy lanes withheld — mark the PR ready for review for the full gate');
+  } else if (lint !== 'success' && heavyExpected === 'success') {
+    heavyExpected = 'skipped';
+    errors.push(
+      'heavy lanes withheld behind non-green static stage — fix lint-and-typecheck and push',
+    );
   }
 
   require('unit-and-conformance', unit, heavyExpected);
   require('e2e-chromium', e2e, heavyExpected);
   require('browser-unit-chromium', browserUnit, heavyExpected);
   require('no-coi-chromium', noCoi, heavyExpected);
+  if (heavyExpected === 'success') errors.push(...checkTestIds(testIds));
   return errors;
+}
+
+function readTestIds(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true })
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
 }
 
 function main() {
@@ -53,6 +150,7 @@ function main() {
     browserUnit: process.env.BROWSER_UNIT_RESULT ?? '',
     noCoi: process.env.NO_COI_RESULT ?? '',
     draft: process.env.DRAFT ?? '',
+    testIds: readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids'),
   });
   for (const error of errors) process.stdout.write(`::error::${error}\n`);
   if (errors.length > 0) process.exit(1);
