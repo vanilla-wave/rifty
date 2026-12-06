@@ -1,4 +1,4 @@
-/** Mode from env → a ready route. Lock mode fetches and verifies every lock tarball first (ADR-0586). */
+/** Mode from env → a ready route. Lock mode fetches and verifies every requestable lock tarball first (ADR-0586). */
 import { type FetchPolicy, collectLockTarballs, prefetchLockTarballs } from './lock-tarballs.ts';
 import {
   LANE_LOCK_ROOTS,
@@ -29,13 +29,15 @@ export async function prepareRoute(
   if (mode === 'live') return { route: createRegistryRoute({ mode, upstream }), mode };
   const cacheDir = overrides.cacheDir ?? TARBALL_CACHE_DIR;
   const tarballs = collectLockTarballs(overrides.lockRoots ?? LANE_LOCK_ROOTS, upstream);
-  const { fetched } = await prefetchLockTarballs(
+  const { prefetched, fetched, skipped } = await prefetchLockTarballs(
     tarballs,
     upstream,
     cacheDir,
     overrides.fetchPolicy,
   );
-  console.log(`[rifty-registry] lock lane: ${tarballs.size} lock tarball(s), ${fetched} fetched`);
+  console.log(
+    `[rifty-registry] lock lane: ${tarballs.size} lock tarball(s): ${prefetched} prefetched, ${skipped} skipped as native; ${fetched} fetched, the rest cached`,
+  );
   const route = createRegistryRoute({
     mode,
     upstream,
