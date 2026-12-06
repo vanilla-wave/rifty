@@ -48,6 +48,17 @@ describe('a clean test is green', () => {
 });
 
 describe('each forbidden construct added to a clean test turns it red', () => {
+  /** `race` constructs: seen and reported, never red (ADR-0585). */
+  const REPORTED = new Set([
+    'an any-of outcome list',
+    'an imported outcome list over an awaited value',
+    'an outcome list through a const alias',
+    'outcomes held in a const boolean',
+    'outcomes in a const Set',
+    'outcomes compared with const operands',
+    'outcomes split into const booleans',
+    'an outcome list spread from a const',
+  ]);
   const red: Record<string, [string, Tree?, string?]> = {
     'a timer promise': ['  await new Promise((r) => setTimeout(r, 300));'],
     'a timer promise resolving through a callback': [
@@ -108,6 +119,19 @@ describe('each forbidden construct added to a clean test turns it red', () => {
     ],
     'a duration compared as a boolean': [
       '  const t0 = Date.now();\n  await run();\n  expect(Date.now() - t0 < 1000).toBe(true);',
+    ],
+    // `race` is report-only: a reading in an any-of list is still a reading.
+    'a duration in an any-of list': [
+      '  const t0 = Date.now();\n  await run();\n  expect([10, 20]).toContain(Date.now() - t0);',
+    ],
+    'a bucketed duration in an any-of list': [
+      '  const t0 = Date.now();\n  await run();\n  const elapsedMs = Date.now() - t0;\n  expect([0, 1]).toContain(Math.floor(elapsedMs / 100));',
+    ],
+    'a memory reading one of a list': [
+      '  await run();\n  expect(process.memoryUsage().rss).toBeOneOf([10_000_000, 20_000_000]);',
+    ],
+    'a duration in a const Set': [
+      '  const t0 = Date.now();\n  await run();\n  const d = Date.now() - t0;\n  expect(new Set([10, 20]).has(d)).toBe(true);',
     ],
     'a retry loop': [
       '  for (let attempt = 0; attempt < 3; attempt++) {\n    try {\n      await flaky();\n      break;\n    } catch {}\n  }',
@@ -326,10 +350,37 @@ ${body}
             }
           : withBody(body, extra, imports);
       const problems = verdict(CLEAN, tree);
+      if (REPORTED.has(name)) {
+        expect(rules(tree)).toContain('race');
+        expect(problems).toEqual([]); // `race` is reported, never red
+        return;
+      }
       expect(problems.length, JSON.stringify(scan(tree))).toBeGreaterThan(0);
-      expect(problems.join('\n')).toMatch(/new (sleep|reading|retry|race)/);
+      expect(problems.join('\n')).toMatch(/new (sleep|reading|retry)/);
     });
   }
+
+  it("main's membership checks over static lists (fs-streams.test.ts) are reported, never red", () => {
+    const tree = withBody(
+      "  const flags = await run();\n  const row = 'r';\n  expect(['\"zz\"', '\"\"', '-1', '1.5', '{}'], row).toContain(flags);\n  const GONE = ['unlink'];\n  const CP = ['cpOver'];\n  expect([...GONE, ...CP], row).toContain(flags);",
+    );
+    expect(rules(tree)).toEqual(['race', 'race']);
+    expect(verdict(CLEAN, tree)).toEqual([]);
+  });
+
+  it('a new any-of outcome list is reported, never red', () => {
+    const tree = withBody(`  const out = await run();\n  expect(['a', 'b']).toContain(out);`);
+    expect(rules(tree)).toEqual(['race']);
+    expect(verdict(CLEAN, tree)).toEqual([]);
+    expect(pinsOf(scan(tree))).toEqual(pinsOf([]));
+    const head = { measure, pinsOf, growth };
+    expect(sinceBase(head, ROOT, Object.keys(tree), (p: string) => tree[p], pinsOf([]))).toEqual(
+      [],
+    );
+    // A base that still gated `race` (origin/main before this rule went report-only) admits it too.
+    const gating = { ...head, growth: () => ['race: t ⟫ x', 'sleep: t ⟫ y'] };
+    expect(sinceBase(gating, ROOT, [], () => undefined, pinsOf([]))).toEqual(['sleep: t ⟫ y']);
+  });
 
   it('a per-test retry option, vitest and Playwright, quoted or bound to a const', () => {
     const tree = {
@@ -1014,8 +1065,8 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(sized(26)), pinsOf(scan(sized(28)))).join()).toMatch(/new reading/);
     const outcome = (text: string) =>
       withBody(`  const got = await run();\n  expect(['t1,exit,p', '${text}']).toContain(got);`);
-    expect(compare(scan(outcome('p  cut off')), pinsOf(scan(outcome('p cut off')))).join()).toMatch(
-      /new race/,
+    expect(scan(outcome('p  cut off')).map(keyOf)).not.toEqual(
+      scan(outcome('p cut off')).map(keyOf),
     );
   });
 
@@ -1023,7 +1074,7 @@ describe('the pin list cannot be laundered', () => {
     const race = (list: string) =>
       withBody(`  const got = await run();\n  expect([${list}]).toContain(got);`);
     const differ = (a: string, b: string) =>
-      expect(compare(scan(race(b)), pinsOf(scan(race(a)))).join()).toMatch(/new race/);
+      expect(scan(race(b)).map(keyOf)).not.toEqual(scan(race(a)).map(keyOf));
     differ("`x ${`a b`}`, 'y'", "`x ${`a  b`}`, 'y'");
     differ("/'/.source, 'p cut off'", "/'/.source, 'p  cut off'");
     differ("String.raw`a\nb`, 'y'", "String.raw`a\u2424b`, 'y'");
@@ -1147,9 +1198,7 @@ describe('the pin list cannot be laundered', () => {
       withBody(
         `  const outcomes = [${xs}];\n  const x = await run();\n  expect(outcomes).toContain(x);`,
       );
-    expect(compare(scan(list("'a', 'b', 'c'")), pinsOf(scan(list("'a', 'b'")))).join()).toMatch(
-      /new race/,
-    );
+    expect(scan(list("'a', 'b', 'c'")).map(keyOf)).not.toEqual(scan(list("'a', 'b'")).map(keyOf));
   });
 
   it('a refactor of a product helper the bound comes from keeps the key', () => {
