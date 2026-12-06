@@ -72,7 +72,10 @@ function main() {
   const fileOf = new Map(files.map((f) => [vitestUnit(cwd, f.file, f.projectName ?? ''), f.file]));
   const listed = [...fileOf.keys()].sort();
   const durations = JSON.parse(readFileSync(DURATIONS, 'utf8'))[lane] ?? {};
-  const mine = planShards(listed, durations, total)[shard - 1];
+  // MUTANT (throwaway): the planner silently drops one file; the shard's own check stays green.
+  const mine = planShards(listed, durations, total)[shard - 1].filter(
+    (u) => !u.endsWith('tools/checks/ci-gate.test.ts'),
+  );
   console.log(`${lane} ${spec}: ${mine.length} of ${listed.length} files\n  ${mine.join('\n  ')}`);
 
   const errors = [];
