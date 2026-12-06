@@ -60,8 +60,8 @@ In flight (one PR each):
 4. `t3/harness-races` (#530) — shadow-recipe `cache:put` order
    (`npm-client/installer-shadow-cache-put-order-flake`), git stdin `EPIPE`; RED
    first. → I2
-5. `t3/registry-lock-gate` (#574, ADR-0586 "Gate lanes install from committed lockfiles; no
-   stored registry answers"; replaces #538 / ADR-0584, being closed) — each gate lane
+5. `t3/registry-lock-gate` (#574, its ADR "Gate lanes install from committed lockfiles; no
+   stored registry answers"; replaces #538 and its draft ADR, being closed) — each gate lane
    installs from committed lockfiles through one `/npm-registry` route
    (`RIFTY_REGISTRY=lock|live`, CI without a mode refuses to start); only tarballs a lock
    names are fetched, integrity-checked at lane start; a committed 4-name metadata allowlist
