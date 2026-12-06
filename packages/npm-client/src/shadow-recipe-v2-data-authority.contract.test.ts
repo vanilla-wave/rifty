@@ -80,9 +80,14 @@ interface RegistryEntryOptions {
   readonly files?: Readonly<Record<string, string>>;
 }
 
+interface PutSignal {
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+}
+
 class InMemoryTarballCache implements TarballCache {
   readonly #entries = new Map<string, Uint8Array>();
-  readonly #putWaiters = new Map<string, () => void>();
+  readonly #puts = new Map<string, PutSignal>();
   #events: string[];
 
   constructor(events: string[]) {
@@ -101,13 +106,26 @@ class InMemoryTarballCache implements TarballCache {
   async put(name: string, version: string, integrity: string, bytes: Uint8Array): Promise<string> {
     this.#events.push(`cache:put:${name}@${version}`);
     this.#entries.set(`${name}\0${version}\0${integrity}`, bytes.slice());
-    this.#putWaiters.get(`${name}@${version}`)?.();
+    this.#putOf(`${name}@${version}`).resolve();
     return `memory:${name}@${version}`;
   }
 
-  /** Settles once `name@version` has been put. */
+  /** Settles once `name@version` has been put (or already has been). */
   putOf(key: string): Promise<void> {
-    return new Promise((resolve) => this.#putWaiters.set(key, resolve));
+    return this.#putOf(key).promise;
+  }
+
+  #putOf(key: string): PutSignal {
+    let put = this.#puts.get(key);
+    if (!put) {
+      let resolve = (): void => {};
+      const promise = new Promise<void>((settle) => {
+        resolve = settle;
+      });
+      put = { promise, resolve };
+      this.#puts.set(key, put);
+    }
+    return put;
   }
 }
 
@@ -469,29 +487,55 @@ describe('shadow recipe v2 data authority — ordinary install', () => {
     await runCase(testCase);
   });
 
-  // Adverse order CI showed (runs 45732002074 et al.): the twin's put lands before the host's.
+  // Both put orders forced; twin-first is the one CI hit (runs 45732002074 et al.). The order
+  // check is dropped above on the claim that nothing downstream reads it — pinned here.
   it.each(
     CASES.filter(
       ({ outcome, source, shape }) =>
         outcome === 'supported' && source === 'fresh' && shape === 'transitive',
     ),
-  )('$title, twin cached before host', async (testCase) => {
+  )('$title: cache:put order never reaches the install', async (testCase) => {
+    const host = { name: HOST, key: `${HOST}@1.0.0` };
     const twin =
-      testCase.recipe.name === 'esbuild' ? 'esbuild-wasm@0.28.0' : 'lightningcss-wasm@1.32.0';
-    const events = await runCase(
-      testCase,
-      (cache) => (name) => (name === HOST ? cache.putOf(twin) : Promise.resolve()),
-    );
-    expect(events.indexOf(`cache:put:${twin}`), 'seam forced twin first').toBeLessThan(
-      events.indexOf(`cache:put:${HOST}@1.0.0`),
-    );
+      testCase.recipe.name === 'esbuild'
+        ? { name: 'esbuild-wasm', key: 'esbuild-wasm@0.28.0' }
+        : { name: 'lightningcss-wasm', key: 'lightningcss-wasm@1.32.0' };
+    const runs = [];
+    for (const [first, second] of [
+      [host, twin],
+      [twin, host],
+    ] as const) {
+      // Holds `second`'s tarball response until `first` is cached. The hold sits inside the
+      // walk's fetch slot (installer-walk `sem.run`), so it needs FETCH_CONCURRENCY ≥ 2: at 1
+      // acquisition is serial, this order cannot arise, and the hold deadlocks (vitest timeout).
+      const run = await runCase(
+        testCase,
+        (cache) => (name) => (name === second.name ? cache.putOf(first.key) : Promise.resolve()),
+      );
+      expect(run.events.indexOf(`cache:put:${first.key}`), `seam: ${first.key} first`).toBeLessThan(
+        run.events.indexOf(`cache:put:${second.key}`),
+      );
+      runs.push(run);
+    }
+    const [hostFirst, twinFirst] = runs;
+    expect(twinFirst?.lockfile).toBe(hostFirst?.lockfile);
+    expect(twinFirst?.result).toEqual(hostFirst?.result);
+    expect(twinFirst?.reports).toEqual(hostFirst?.reports);
   });
 });
+
+interface CaseRun {
+  readonly events: string[];
+  readonly result: InstallResult | undefined;
+  readonly reports: string[];
+  /** `/project/package-lock.json` as written; `undefined` when the install refused. */
+  readonly lockfile: string | undefined;
+}
 
 async function runCase(
   testCase: MatrixCase,
   holdFor?: (cache: InMemoryTarballCache) => TarballHold,
-): Promise<string[]> {
+): Promise<CaseRun> {
   const requestedRange =
     testCase.outcome === 'supported'
       ? testCase.recipe.supportedRange
@@ -582,7 +626,8 @@ async function runCase(
     expect(reports).toContainEqual(
       expect.stringContaining(`materialized from shadow registry (${recipeId})`),
     );
-    return events;
+    const lockfile = await vfs.readFileText('/project/package-lock.json');
+    return { events, result, reports, lockfile };
   }
 
   expect(caught).toBeInstanceOf(
@@ -592,5 +637,5 @@ async function runCase(
   );
   for (const writer of writers) expect(writer).not.toHaveBeenCalled();
   expect(admissionFeature(caught)).toBe(testCase.recipe.feature);
-  return events;
+  return { events, result, reports, lockfile: undefined };
 }

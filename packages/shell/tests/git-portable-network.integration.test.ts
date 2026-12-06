@@ -70,11 +70,19 @@ const stdinClosedBeforeBody: CgiLauncher = (env) => {
   return { cgi, bodyAfter };
 };
 
+/** What the bridge saw on CGI stdin: deferred body writes, EPIPEs, any other write error. */
+interface StdinLedger {
+  deferred: number;
+  epipe: number;
+  readonly faults: Error[];
+}
+
 /** Bridge rifty's in-process HTTP namespace to the real Git CGI. */
 function startGitServer(
   projectRoot: string,
   launch: CgiLauncher = gitHttpBackend,
-): Promise<{ server: VirtualServer; port: number }> {
+): Promise<{ server: VirtualServer; port: number; stdin: StdinLedger }> {
+  const ledger: StdinLedger = { deferred: 0, epipe: 0, faults: [] };
   const server = createHttpServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: unknown) => {
@@ -103,16 +111,17 @@ function startGitServer(
       const stdin = cgi.stdin;
       const stdout = cgi.stdout;
       if (!stdin || !stdout) throw new Error('CGI spawned without stdio pipes');
-      // As a CGI server (Apache mod_cgi: "script stopped reading"): git decides whether it reads
-      // the body — a GET never does — and its verdict is the response on stdout. EPIPE is that
-      // choice, not a failure; any other write error is a 500.
+      // As a CGI server (Apache mod_cgi: any stdin write error is "script stopped reading"): git
+      // decides whether it reads the body — a GET never does — and its stdout stays the response.
+      // EPIPE is that choice; any other error is a bridge fault, recorded for the test to refuse.
       stdin.on('error', (error: NodeJS.ErrnoException) => {
-        if (error.code === 'EPIPE') return;
-        res.statusCode = 500;
-        res.end();
+        if (error.code === 'EPIPE') ledger.epipe += 1;
+        else ledger.faults.push(error);
       });
-      if (bodyAfter) void bodyAfter.then(() => stdin.end(body));
-      else stdin.end(body);
+      if (bodyAfter) {
+        ledger.deferred += 1;
+        void bodyAfter.then(() => stdin.end(body));
+      } else stdin.end(body);
 
       let buffered = Buffer.alloc(0);
       let parsed = false;
@@ -159,7 +168,7 @@ function startGitServer(
         reject(new Error('virtual HTTP server did not bind'));
         return;
       }
-      resolve({ server, port });
+      resolve({ server, port, stdin: ledger });
     });
   });
 }
@@ -197,7 +206,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
     });
     execFileSync('git', ['push', 'origin', 'main'], { cwd: work, env: HOST_ENV });
 
-    const { server, port } = await startGitServer(hostRoot);
+    const { server, port, stdin } = await startGitServer(hostRoot);
     try {
       installMemoryFs();
       const vfs = asyncVfs();
@@ -271,6 +280,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       expect(await vfs.exists('/workspace/rejected/a.txt')).toBe(false);
       expect(await vfs.exists(`/workspace/rejected/${CLAIM}`)).toBe(false);
       expect(await vfs.exists('/workspace/rejected/.git')).toBe(false);
+      expect(stdin.faults).toEqual([]);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(hostRoot, { recursive: true, force: true });
@@ -294,7 +304,7 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       env: HOST_ENV,
     });
 
-    const { server, port } = await startGitServer(hostRoot, stdinClosedBeforeBody);
+    const { server, port, stdin } = await startGitServer(hostRoot, stdinClosedBeforeBody);
     try {
       installMemoryFs();
       const vfs = asyncVfs();
@@ -304,6 +314,10 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       const clone = await shell.run(`git clone http://localhost:${port}/plain.git repo`);
       expect(clone.exitCode, clone.stderr).toBe(0);
       expect(await vfs.readFileText('/workspace/repo/a.txt')).toBe('served\n');
+      // Every forced GET hit the closed pipe: the seam reached the handler, not a quiet path.
+      expect(stdin.deferred).toBeGreaterThan(0);
+      expect(stdin.epipe).toBe(stdin.deferred);
+      expect(stdin.faults).toEqual([]);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(hostRoot, { recursive: true, force: true });
