@@ -86,12 +86,16 @@ jobs:
     # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
     if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    # run + parity as parallel matrix jobs: wall-clock = max(suite), not sum
-    # (test:run ~3m dominates; parity ~1m rides a second runner).
+    # run / isolate-host / parity as parallel matrix jobs: wall-clock = max(suite), not sum.
+    # isolate-host (ADR-0557: real child processes + isolated-vm) carries ~31 of the run's
+    # ~66 file-minutes (CI 2026-12-04..06) and isolate-* branches 38.6% of runner-hours:
+    # its own job takes it off the `run` critical path (27–30 min → about half each).
+    # `run` excludes exactly the isolate-host project's roots (vitest.workspace.ts); a new
+    # project lands in `run` by default.
     strategy:
       fail-fast: false
       matrix:
-        suite: [run, parity]
+        suite: [run, isolate-host, parity]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,10 +108,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
         # run: agent-bench lifecycle tests launch the Chromium the postinstall
-        # downloads (chromium only in CI, loud on failure); parity launches none.
+        # downloads (chromium only in CI, loud on failure); parity/isolate-host launch none.
         env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: ${{ matrix.suite == 'parity' && '1' || '' }}
-      - run: pnpm test:${{ matrix.suite }}
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: ${{ matrix.suite != 'run' && '1' || '' }}
+      - if: matrix.suite == 'run'
+        run: pnpm test:run --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**'
+      - if: matrix.suite == 'isolate-host'
+        run: pnpm test:run --project isolate-host
+      - if: matrix.suite == 'parity'
+        run: pnpm test:parity
 
   e2e-chromium:
     needs: [change-scope, lint-and-typecheck]
@@ -117,35 +126,29 @@ jobs:
     # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
     if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    # Run the four lanes as PARALLEL matrix jobs (separate runners), not
-    # sequential steps in one job: e2e wall-clock becomes max(lane) instead of
-    # the sum. Separate runners also remove heavy<->light contention entirely
-    # (the reason the old global workers=1 / same-job lane-split existed), so each
-    # lane gets a dedicated machine.
-    #
-    # heavy/light are additionally SHARDED (`--shard=i/N`): each shard is its own
-    # runner, still --workers=1 inside, so the proven one-cold-boot-per-machine
-    # invariant is untouched — sharding only splits the serialized queue across
-    # machines. Serial groups (ts-LS, project-management) travel whole into one
-    # shard; the rest is already declared parallel-safe by fullyParallel.
-    # Baseline that sized N: light 23.4m serial (107 tests, ~13s/test, no
-    # dominating spec) → 8 shards ≈ 3m tests + ~1.5m setup; heavy 4.3m → 2.
+    # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
+    # and heavy↔light never contend. heavy/light are sharded across machines, --workers=1
+    # inside: one cold boot per machine (the owner starves on concurrent boots — see the
+    # light-lane note below). tools/ci/run-shard.mjs plans each shard by recorded
+    # durations (LPT over spec files, tools/ci/test-durations.json) and runs it with
+    # --test-list; `CI gate` checks the shards executed the full --list, each test once.
+    # Sizes from CI 2026-12-04..06: light 21.4 test-min → 4 shards ≈ 5.8 min max (8 shards
+    # spent ~40% of their time on ~1.2 min setup each); heavy 15.0 → 2 ≈ 7.6. packed =
+    # the packed Workbench consumer (~9.5 min, was inside light shard 1) + the packed
+    # client budgets (~2.4, was in no-coi). deploy = prod + hosted + landing + cold-start
+    # smoke (~6 min together; one setup instead of two).
     strategy:
       fail-fast: false
       matrix:
         include:
           - { lane: heavy, shard: 1, shardTotal: 2 }
           - { lane: heavy, shard: 2, shardTotal: 2 }
-          - { lane: light, shard: 1, shardTotal: 8 }
-          - { lane: light, shard: 2, shardTotal: 8 }
-          - { lane: light, shard: 3, shardTotal: 8 }
-          - { lane: light, shard: 4, shardTotal: 8 }
-          - { lane: light, shard: 5, shardTotal: 8 }
-          - { lane: light, shard: 6, shardTotal: 8 }
-          - { lane: light, shard: 7, shardTotal: 8 }
-          - { lane: light, shard: 8, shardTotal: 8 }
-          - { lane: prod }
-          - { lane: hosted }
+          - { lane: light, shard: 1, shardTotal: 4 }
+          - { lane: light, shard: 2, shardTotal: 4 }
+          - { lane: light, shard: 3, shardTotal: 4 }
+          - { lane: light, shard: 4, shardTotal: 4 }
+          - { lane: packed }
+          - { lane: deploy }
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
@@ -175,10 +178,9 @@ jobs:
           key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-chromium
       - if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
-      # One lane per matrix job. heavy = serialized TS-LS/fullstack specs
-      # (--workers=1); light = the rest; prod = prod-artifact smoke (builds the
-      # app + `pnpm preview` with Netlify COI headers); hosted = the webpack
-      # journey under a non-local HTTPS hostname, including stock HMR. The last
+      # heavy = serialized TS-LS/fullstack specs (--workers=1); light = the rest; prod =
+      # prod-artifact smoke (`pnpm preview` with Netlify COI headers); hosted = the
+      # webpack journey under a non-local HTTPS hostname, including stock HMR. The last
       # two catch production/deployment paths the localhost dev carrier cannot.
       #
       # light is serialized --workers=1 IN CI ONLY: on the shared CI runner, ≥2
@@ -189,42 +191,52 @@ jobs:
       # → all pass; the heavy lane already proves single-boot-at-a-time is reliable.
       # Local runs keep parallel (beefy machines don't oversubscribe). Re-enabling
       # light parallelism for speed needs the owner to survive concurrent boots.
-      # (Sharding above sidesteps this: shards parallelize across machines, each
-      # machine still boots one stack at a time.)
+      - id: e2e
+        if: matrix.lane == 'heavy' || matrix.lane == 'light'
+        run: node tools/ci/run-shard.mjs e2e-${{ matrix.lane }} ${{ matrix.shard }}/${{ matrix.shardTotal }} pnpm test:e2e:${{ matrix.lane }} --workers=1
       - name: Packed Workbench consumer
-        if: matrix.lane == 'light' && matrix.shard == 1
+        if: matrix.lane == 'packed'
         run: pnpm test:packed-consumer
+      - name: Packed client bundle budgets
+        if: ${{ !cancelled() && matrix.lane == 'packed' }}
+        run: pnpm test:client-bundles
       - name: Playground build of this run (lint-and-typecheck)
-        if: matrix.lane == 'prod'
+        if: matrix.lane == 'deploy'
         uses: actions/download-artifact@v4
         with:
           name: playground-dist
           path: apps/playground/dist
-      - id: e2e
-        run: pnpm test:e2e:${{ matrix.lane }} ${{ matrix.lane == 'light' && '--workers=1' || '' }} ${{ matrix.shardTotal && format('--shard={0}/{1}', matrix.shard, matrix.shardTotal) || '' }}
+      - id: prod
+        if: matrix.lane == 'deploy'
+        run: node tools/ci/run-shard.mjs e2e-prod 1/1 pnpm test:e2e:prod --output test-results/prod
         env:
-          RIFTY_PLAYGROUND_PREBUILT: ${{ matrix.lane == 'prod' && '1' || '' }}
+          RIFTY_PLAYGROUND_PREBUILT: '1'
       # Counting week before e2e retries go to 0 (retries unchanged here):
       # heavy/light (retries 2) and prod (retries 1) write a JSON report;
       # hosted runs retries 0.
       - name: Count tests that passed only on retry
-        if: ${{ !cancelled() && matrix.lane != 'hosted' && steps.e2e.outcome != 'skipped' }}
+        if: ${{ !cancelled() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure' || steps.prod.outcome == 'success' || steps.prod.outcome == 'failure') }}
         run: >-
           node tools/checks/e2e-retry-summary.mjs
-          playwright-report/${{ matrix.lane == 'prod' && 'prod-results.json' || 'coi-results.json' }}
-          "e2e ${{ matrix.lane }}${{ matrix.shardTotal && format(' {0}/{1}', matrix.shard, matrix.shardTotal) || '' }}"
+          playwright-report/${{ matrix.lane == 'deploy' && 'prod-results.json' || 'coi-results.json' }}
+          "e2e ${{ matrix.lane == 'deploy' && 'prod' || matrix.lane }}${{ matrix.shardTotal && format(' {0}/{1}', matrix.shard, matrix.shardTotal) || '' }}"
           >> "$GITHUB_STEP_SUMMARY"
+      # Every deploy lane runs even when another failed: each reports its test ids. Own
+      # --output each: a playwright run clears its outputDir, which would wipe a red lane's traces.
+      - name: Hosted HTTPS journey
+        if: ${{ !cancelled() && matrix.lane == 'deploy' }}
+        run: node tools/ci/run-shard.mjs e2e-hosted 1/1 pnpm test:e2e:hosted --output test-results/hosted
       - name: Landing browser regression
-        if: matrix.lane == 'prod'
-        run: pnpm test:landing
+        if: ${{ !cancelled() && matrix.lane == 'deploy' }}
+        run: node tools/ci/run-shard.mjs landing 1/1 pnpm test:landing --output test-results/landing
       # Cold-start benchmark smoke (docs/backlog/perf/cold-start-and-install-benchmark).
-      # Runs once, on the fast prod lane (chromium already installed above). Gates on
+      # Runs once, on the deploy lane (chromium already installed above). Gates on
       # the harness PRODUCING a well-formed artifact — cold-start measured, the install
       # number recorded (here `requires proxy`: no VITE_RIFTY_REGISTRY_URL in CI) — NOT
       # on absolute ms (wall-clock is noisy on shared CI; PB-6). The committed launch
       # figure is a local median.
       - name: Cold-start benchmark smoke
-        if: matrix.lane == 'prod'
+        if: matrix.lane == 'deploy'
         run: |
           set -euo pipefail
           node tools/perf/bench.mjs --runs 1 --presets project-files --out /tmp/bench-ci.json
@@ -263,6 +275,14 @@ jobs:
             playwright-report
             test-results
           overwrite: true # a re-run attempt uploads again
+      - if: ${{ !cancelled() && matrix.lane != 'packed' }} # CI gate: executed test ids per shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-ids-${{ matrix.lane }}-${{ matrix.shard || 1 }}
+          path: test-ids/*.json
+          if-no-files-found: warn # a missing report reds `CI gate` by name
+          retention-days: 1
+          overwrite: true
 
   browser-unit-chromium:
     needs: [change-scope, lint-and-typecheck]
@@ -275,13 +295,16 @@ jobs:
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
     runs-on: ubuntu-24.04
-    # suite + the node-streams carrier (tests/browser-unit/streams-scenario.spec.ts, a fresh
-    # Workbench per case) as parallel matrix jobs: the carrier's minutes ride a second runner
-    # beside the suite (the gate's critical path) instead of lengthening it.
+    # Sharded across machines, workers:1 inside (one owner boot per machine; concurrent
+    # boots starve the owner on shared runners). tools/ci/run-shard.mjs plans by recorded
+    # durations (LPT over spec files) — the node-streams carrier is one file among them.
+    # 6 shards, CI 2026-12-04..06: 55.4 test-min; the largest file (streams-scenario,
+    # 12.4) floors the longest shard, the other five ≈ 8.6 each — still under that floor
+    # on a ×1.45 slower runner (run 47594598259), where 5 shards would reach ≈ 15.7.
     strategy:
       fail-fast: false
       matrix:
-        part: [suite, streams-carrier]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
@@ -304,25 +327,30 @@ jobs:
       # No install-deps on cache hit — see the e2e job's pw-cache comment.
       - if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
-      # Serial by config (workers:1) — concurrent owner boots starve the owner
-      # worker on shared runners (same reason chromium-light is serialized).
-      - run: pnpm test:browser-unit ${{ matrix.part == 'suite' && '--grep-invert "node-streams goal scenario vs Node"' || 'tests/browser-unit/streams-scenario.spec.ts' }}
+      - run: node tools/ci/run-shard.mjs browser-unit ${{ matrix.shard }}/${{ strategy.job-total }} pnpm test:browser-unit
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-browser-unit-${{ matrix.part }}
+          name: playwright-report-browser-unit-${{ matrix.shard }}
           path: playwright-report
+      - if: ${{ !cancelled() }} # CI gate: executed test ids per shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-ids-browser-unit-${{ matrix.shard }}
+          path: test-ids/*.json
+          if-no-files-found: warn # a missing report reds `CI gate` by name
+          retention-days: 1
+          overwrite: true
 
   no-coi-chromium:
     needs: [change-scope, lint-and-typecheck]
     if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    # suite + the node-streams carrier (tests/no-coi/streams-scenario.spec.ts, a fresh sandbox per
-    # case) as parallel matrix jobs, as browser-unit-chromium.
+    # Sharded as browser-unit-chromium: 19.8 test-min (streams-scenario 7.1) → 2 × ≈ 9.9.
     strategy:
       fail-fast: false
       matrix:
-        part: [suite, streams-carrier]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -344,15 +372,20 @@ jobs:
           key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-chromium
       - if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
-      - name: Packed client bundle budgets
-        if: matrix.part == 'suite'
-        run: pnpm test:client-bundles
-      - run: pnpm test:no-coi ${{ matrix.part == 'suite' && '--grep-invert "node-streams goal scenario vs Node"' || 'tests/no-coi/streams-scenario.spec.ts' }}
+      - run: node tools/ci/run-shard.mjs no-coi ${{ matrix.shard }}/${{ strategy.job-total }} pnpm test:no-coi
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-no-coi-${{ matrix.part }}
+          name: playwright-report-no-coi-${{ matrix.shard }}
           path: playwright-report/no-coi
+      - if: ${{ !cancelled() }} # CI gate: executed test ids per shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-ids-no-coi-${{ matrix.shard }}
+          path: test-ids/*.json
+          if-no-files-found: warn # a missing report reds `CI gate` by name
+          retention-days: 1
+          overwrite: true
 
   ci-gate:
     name: CI gate
@@ -373,6 +406,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      # Every Playwright shard's executed ids (tools/ci/run-shard.mjs); none on a withheld run.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-ids-*
+          path: test-ids
       - name: Require every applicable job
         env:
           CODE: ${{ needs.change-scope.outputs.code }}
@@ -383,4 +421,5 @@ jobs:
           BROWSER_UNIT_RESULT: ${{ needs.browser-unit-chromium.result }}
           NO_COI_RESULT: ${{ needs.no-coi-chromium.result }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          TEST_IDS_DIR: test-ids
         run: node tools/checks/ci-gate.mjs

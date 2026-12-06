@@ -10,7 +10,9 @@ test('required persistence support probe uses the lane storage context', async (
   const report = await page.evaluate(async (root) => {
     const { checkSandboxSupport } = await import(`/@fs${root}/packages/workbench/src/index.ts`);
     return checkSandboxSupport({
-      probeBaseUrl: `/@fs${root}/packages/workbench/dist/assets/`,
+      // The lane's own probes (vite.no-coi.config.ts, the publishing build's buildSupportAssets):
+      // never packages/workbench/dist, which only a sibling CI step or a local build leaves behind.
+      probeBaseUrl: '/browser-support-probes/',
       persistence: 'required',
     });
   }, root);

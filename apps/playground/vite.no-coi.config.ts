@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { type Plugin, defineConfig } from 'vite';
+import { type Plugin, createLogger, defineConfig } from 'vite';
 import { buildSupportAssets, supportAssets } from '../../tools/publishing/build-support-assets.mjs';
+import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
 
 const port = Number(process.env.RIFTY_NO_COI_PORT ?? 5411);
@@ -41,6 +42,7 @@ function browserSupportProbes(): Plugin {
 /** Dedicated headerless host. Never import the Playground COI config. */
 export default defineConfig({
   cacheDir: `node_modules/.vite-no-coi-${port}`,
+  customLogger: recordDepOptimize(createLogger()),
   plugins: [rifySwPlugin(), stalledRegistryPlugin(), browserSupportProbes()],
   server: {
     host: '127.0.0.1',
