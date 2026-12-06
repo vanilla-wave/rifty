@@ -42,6 +42,13 @@ task); `queueMicrotask` of 2e5 escaping allocations after the throw: 357 of 400.
 `runCode`: `process.exit()` sync/timer/microtask beside a pending compile, `exitCode` set, a compile begun in a timer, a
 microtask or an `'exit'` listener, a caught compile rejection rethrown, `instantiate(…).then(throw)`. The flaky rows (every
 `*.then(throw)` row of `async-wasm.test.ts`, `rejection-gc-task.test.ts`) close only with #589's fix.
+A forced GC a few microtasks after the rejection loses it every time (`gc` from `--expose-gc`, set for the probe only):
+bare isolated-vm, `Promise.resolve().then(() => { throw new Error('x') }); Promise.resolve().then(() => 0).then(() => 0).then(() => gc());`
+0 reports of 200, the promise kept in a global 200 of 200 (`gc()` in the very next microtask: 200 of 200, too early). Through the
+worker, a wasm continuation throwing then that chain: `exec` lost 100 of 100 (compile 12 MB, compile one-function, `await
+instantiate`, with an `unhandledRejection` listener), kept in a global 0 of 100; `runCode` 0 of 100 — `-e` keeps the script's
+completion value (`node-entry.ts` `completion`), the chain itself when it is the last statement; a timer's `Promise.reject` then
+the chain lost 100 of 100 in both.
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: distribution (isolate host). Trigger: an isolated-vm release fixing laverdet/isolated-vm#589, or a sandbox consumer reading exit 0 for it.
 
