@@ -260,14 +260,14 @@ describe('merged-diff audit', () => {
           '+  it.skipIf(!crossOriginIsolated || IS_CI)("x", () => {});',
           '+  it.skipIf(!crossOriginIsolated || !!process.env.GITHUB_ACTIONS)("x", () => {});',
           '+  test.skip(',
-          '+    !crossOriginIsolated,',
+          '+    !(await page.evaluate(() => crossOriginIsolated)),',
           "+    'needs SharedArrayBuffer; the long reason prettier wraps',",
           '+  );',
           '+  test.skip(',
           '+    !crossOriginIsolated,',
           "+    'flaky on CI',",
           '+  );',
-          '+const itCoi = crossOriginIsolated ? it : it.skip;',
+          "+const itSab = typeof SharedArrayBuffer === 'function' ? it : it.skip;",
           '+  // test.skip() was here',
         ),
       },
@@ -644,7 +644,7 @@ describe('merged-diff audit', () => {
     expect(kinds(r)).toEqual([]);
   });
 
-  it('added skip/fixme/slow: capability-read skip passes, a CI-named skip, fixme and unmeasured slow do not', () => {
+  it("added skip/fixme/slow: capability-read skip passes; a CI-named skip, the runner's own crossOriginIsolated (never true in Node), fixme and unmeasured slow do not", () => {
     const r = auditDiff(5, [
       {
         filename: 'tests/e2e/a.spec.ts',
@@ -654,17 +654,21 @@ describe('merged-diff audit', () => {
           '+  test.fixme();',
           '+  test.slow();',
           '+  it.skipIf(!crossOriginIsolated)("x", () => {});',
+          '+  describe.skipIf(!globalThis.crossOriginIsolated)("ring", () => {});',
+          "+  test.skip(!(await page.evaluate(() => crossOriginIsolated)), 'needs COI');",
           "+  test.skip('crossOriginIsolated unavailable', async () => {});",
           "+  test.skip('works', async ({ browserName }) => {",
         ),
       },
     ]);
-    expect(kinds(r)).toEqual([
-      'added skip',
-      'added fixme',
-      'added slow',
-      'added skip',
-      'added skip',
+    expect(r.signals.map((s: { kind: string; text: string }) => `${s.kind}: ${s.text}`)).toEqual([
+      "added skip: test.skip(!!process.env.CI, 'flaky on CI');",
+      'added fixme: test.fixme();',
+      'added slow: test.slow();',
+      'added skipIf: it.skipIf(!crossOriginIsolated)("x", () => {});',
+      'added skipIf: describe.skipIf(!globalThis.crossOriginIsolated)("ring", () => {});',
+      "added skip: test.skip('crossOriginIsolated unavailable', async () => {});",
+      "added skip: test.skip('works', async ({ browserName }) => {",
     ]);
   });
 

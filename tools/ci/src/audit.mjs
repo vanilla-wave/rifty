@@ -146,6 +146,12 @@ export async function nextRunsWithoutChange(model, source, pulls) {
         unknown.push(`#${n}: run ${red.id} → ${next.id} (files unavailable)`);
         continue;
       }
+      // compare diffs from the merge base: after a rebase or amend the red is not an ancestor, and
+      // the PR's own commits, replayed, read as a change
+      if (cmp.merge_base !== red.head_sha) {
+        unknown.push(`#${n}: run ${red.id} → ${next.id} (history rewritten since the red)`);
+        continue;
+      }
       const ownFiles = own;
       if (!cmp.files.some((f) => ownFiles.has(f))) {
         signals.push({

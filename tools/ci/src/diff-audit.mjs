@@ -27,7 +27,10 @@ const HARNESS_RE = /^tools\/node-parity-runner\/src\/.*\.[cm]?[jt]sx?$/;
 const ON_CHROMIUM_RE =
   /\bbrowserName\s*(?:===?\s*['"`]chromium['"`]|!==?\s*['"`](?!chromium['"`]))|['"`](?:chromium['"`]\s*===?|(?!chromium['"`])[\w-]+['"`]\s*!==?)\s*browserName\b/;
 const onChromium = (/** @type {string} */ text) => ON_CHROMIUM_RE.test(code(text));
-const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
+// a skip condition runs in Node (Vitest `environment: 'node'`, Playwright's runner), where
+// `crossOriginIsolated` is never true: only a page's own (`page.evaluate(…)`) is a capability read
+const CAPABILITY_RE =
+  /\bevaluate\s*\([^]*crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
 // CI in any flag spelling (`CI`, `isCI`, `IS_CI`, `inCi`), GitHub Actions, runner, lane
 const NAMES_RUNNER_RE = /\b(?:ci|runners?|lanes?|github actions)\b/i;
 /** Whether `text` names CI/runner/lane in any identifier spelling (`isCI`, `RUNNER_OS`, `isNodeLane`). */

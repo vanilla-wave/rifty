@@ -463,6 +463,33 @@ describe('re-roll by push (I5)', () => {
   });
 });
 
+describe('re-roll by rebase (I5)', () => {
+  it('a next run on a rebased or amended head (the red no ancestor) is unreadable, never cleared by the replayed own files', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 7,
+      head_ref: 'b7',
+      head_sha: 'p4',
+      created_at: t(0),
+      closed_at: null,
+      merged_at: null,
+      merge_commit_sha: null,
+    });
+    // p2 → p4 diverge (merge base m0): the diff brings p1.ts, the PR's own file, replayed
+    w.files.set(7, [{ filename: 'p1.ts', patch: '' }]);
+    w.add(
+      { head_sha: 'p2', head_branch: 'b7' },
+      ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
+    );
+    w.add({ head_sha: 'p4', head_branch: 'b7' }, ciJobs(60));
+    const i5 = inv(await report(w), 'I5');
+    expect(i5.missing.filter((m) => m.startsWith('#7'))).toEqual([
+      expect.stringMatching(/^#7: run \d+ → \d+ \(history rewritten since the red\)$/),
+    ]);
+    expect(i5.details.filter((d) => d.startsWith('next run'))).toEqual([]);
+  });
+});
+
 describe('gate wall (I3) and main (I4)', () => {
   it('I3: created → CI gate completed over green heavy runs; a run whose later attempt went red is not one', async () => {
     const w = world();
