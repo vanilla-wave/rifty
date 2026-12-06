@@ -1,0 +1,1 @@
+- Tests: the companion-producer contract rows carry a declared 12 s hang guard (≥ 2× their CI maximum, 5.2 s) instead of the 5000 ms default they timed out on under runner load; no product change.
