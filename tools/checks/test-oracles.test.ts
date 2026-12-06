@@ -480,6 +480,20 @@ describe('what is not a machine-dependent oracle stays green', () => {
     expect(scan(tree)).toEqual([]);
   });
 
+  it('a result object filled through a forwarding helper is read', () => {
+    const tree = withBody(
+      '  function inner(o: { elapsedMs: number }) {\n    o.elapsedMs = Date.now();\n  }\n  function fill(o: { elapsedMs: number }) {\n    inner(o);\n  }\n  const r = { elapsedMs: 0 };\n  fill(r);\n  expect(r.elapsedMs).toBeLessThan(100);',
+    );
+    expect(rules(tree)).toEqual(['reading']);
+  });
+
+  it('an object calling its own method on itself does not loop', () => {
+    const tree = withBody(
+      '  const o = { elapsedMs: 50, read(x: { elapsedMs: number }) { return x.elapsedMs; } };\n  o.read(o);\n  expect(o.elapsedMs).toBe(50);',
+    );
+    expect(scan(tree)).toEqual([]);
+  });
+
   it('a constant fixture handed to a reader stays constant', () => {
     const tree = withBody(
       '  const fixture = { elapsedMs: 50 };\n  JSON.stringify(fixture);\n  Object.freeze(fixture);\n  const show = (o: { elapsedMs: number }) => String(o.elapsedMs);\n  show(fixture);\n  expect(fixture.elapsedMs).toBe(50);',
@@ -712,6 +726,32 @@ describe('the pin list cannot be laundered', () => {
     expect(
       compare(scan(at(3000, 'make', aliased)), pinsOf(scan(at(30, 'make', aliased)))).join(),
     ).toMatch(/new sleep/);
+  });
+
+  it('weakening a result a helper writes, or the condition picking its return, is new', () => {
+    const take = (div: string) =>
+      withBody(
+        `  const t0 = Date.now();\n  function take(out: { elapsedMs: number }) {\n    out.elapsedMs = (Date.now() - t0)${div};\n  }\n  const out = { elapsedMs: 0 };\n  take(out);\n  expect(out.elapsedMs).toBeLessThan(100);`,
+      );
+    expect(compare(scan(take(' / 1000')), pinsOf(scan(take('')))).join()).toMatch(/new reading/);
+    const pick = (mode: boolean) =>
+      withBody(
+        `  const mode = ${mode};\n  function elapsed(t0: number) {\n    if (mode) return (Date.now() - t0) / 1000;\n    return Date.now() - t0;\n  }\n  const t0 = Date.now();\n  const ms = elapsed(t0);\n  expect(ms).toBeLessThan(100);`,
+      );
+    expect(compare(scan(pick(true)), pinsOf(scan(pick(false)))).join()).toMatch(/new reading/);
+  });
+
+  it("raising an argument to a default-imported helper's unknown delay is new", () => {
+    const at = (gap: number) =>
+      withBody(
+        `  await consume(makeBody(${gap}));`,
+        {
+          'pkg/helpers/body.ts':
+            'export default function slowBody(gapMs: number) {\n  return new ReadableStream({\n    async pull(c) {\n      await new Promise((r) => setTimeout(r, gapMs));\n      c.enqueue(1);\n    },\n  });\n}\n',
+        },
+        `import makeBody from './helpers/body.ts';\n`,
+      );
+    expect(compare(scan(at(3000)), pinsOf(scan(at(30)))).join()).toMatch(/new sleep/);
   });
 
   it('weakening a namespace-imported helper the reading comes from is new', () => {

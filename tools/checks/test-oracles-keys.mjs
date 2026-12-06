@@ -40,15 +40,24 @@ export function createKeys(core, scanned) {
   const fingerprint = (head, node) =>
     `${head} #${hash(`${norm(node)}|${constsOf(node).join(',')}`)}`;
 
-  /** What a function returns (its own `return`s, not nested functions'). */
+  /**
+   * What a function returns (its own `return`s, not nested functions'), and the conditions that
+   * pick among them (`if (mode) return a; return b;`).
+   */
   function returnsOf(fn) {
     if (!fn.body) return [];
     if (!ts.isBlock(fn.body)) return [fn.body];
     const out = [];
     walkBody(fn.body, (n) => {
-      if (ts.isReturnStatement(n) && n.expression) out.push(n.expression);
+      if (!ts.isReturnStatement(n) || !n.expression) return;
+      out.push(n.expression);
+      for (let p = n.parent; p && p !== fn.body; p = p.parent)
+        if (ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p))
+          out.push(p.expression);
+        else if (ts.isForStatement(p) && p.condition) out.push(p.condition);
+        else if (ts.isCaseClause(p)) out.push(p.expression, p.parent.parent.expression);
     });
-    return out;
+    return [...new Set(out)];
   }
 
   /**
@@ -95,7 +104,6 @@ export function createKeys(core, scanned) {
         : ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name)
           ? fn.parent.name.text
           : null;
-    if (!name) return [];
     if (!callsByName) {
       callsByName = new Map();
       const go = (n) => {
@@ -108,6 +116,7 @@ export function createKeys(core, scanned) {
         }
         if ((ts.isImportSpecifier(n) || ts.isExportSpecifier(n)) && n.propertyName)
           alias(n.propertyName.text, n.name.text);
+        if (ts.isImportClause(n) && n.name) alias('default', n.name.text);
         if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
           const x = strip(n.initializer);
           if (ts.isIdentifier(x)) alias(x.text, n.name.text);
@@ -120,7 +129,10 @@ export function createKeys(core, scanned) {
         if (sf) go(sf);
       }
     }
-    const names = new Set([name]);
+    const names = new Set(name ? [name] : []);
+    const flags = ts.canHaveModifiers(fn) ? ts.getCombinedModifierFlags(fn) : 0;
+    if (flags & ts.ModifierFlags.Default || ts.isExportAssignment(fn.parent)) names.add('default');
+    if (names.size === 0) return [];
     for (const n of names) for (const a of aliases.get(n) ?? []) names.add(a);
     return [...names]
       .flatMap((n) => callsByName.get(n) ?? [])
@@ -173,7 +185,7 @@ export function createKeys(core, scanned) {
       base = [(init || fn) && at(init || fn, env)];
     }
     for (const f of fields) base = base.filter(Boolean).flatMap((v) => (f ? project(v, f) : [v]));
-    return [...base, ...writesOf(d).map((w) => at(w, env))].filter((v) => v && mine(v.n));
+    return [...base, ...[...writesOf(d)].map((w) => at(w, env))].filter((v) => v && mine(v.n));
   }
 
   /** `name=source` of what `node`'s values derive from, transitively, along data flow. */

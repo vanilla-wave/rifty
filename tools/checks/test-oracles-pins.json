@@ -622,11 +622,11 @@
       "demotes prior=%s with a %s manifest before real replacement ⟫ expect(['absent', 'pending']).toContain((await createInstallStampAuthority(io).check(identity)).status) #410db69d"
     ],
     "packages/workbench/src/workers/playground-archive-integration.contract.test.ts": [
-      " ⟫ expect([originalPaths, []]).toContainEqual(publicPaths(h.content)) #5267281d",
-      " ⟫ expect([originalPaths, []]).toContainEqual(snapshot) #1830ef13"
+      " ⟫ expect([originalPaths, []]).toContainEqual(publicPaths(h.content)) #9465b79d",
+      " ⟫ expect([originalPaths, []]).toContainEqual(snapshot) #2d961f39"
     ],
     "packages/workbench/src/workers/playground-legacy-catalog-migration.fault.test.ts": [
-      "legacy torn-state recovery › $name during lazy adoption › $name ⟫ expect(durableRef?.phase.kind === 'source-cleanup' || durableRef?.phase.kind === 'adopted', 'source may disappear only after the adopted catalog mark is durable').toBe(true) #97fdb798"
+      "legacy torn-state recovery › $name during lazy adoption › $name ⟫ expect(durableRef?.phase.kind === 'source-cleanup' || durableRef?.phase.kind === 'adopted', 'source may disappear only after the adopted catalog mark is durable').toBe(true) #da0b17ec"
     ],
     "tests/browser-unit/esbuild-upstream-twin.spec.ts": [
       "`upstream twin ${requestedName}@${version}: install, stock entry, bundle and complete upstream bytes` ⟫ expect(['esbuild', 'esbuild-wasm']).toContain(name) #d0c819d8"

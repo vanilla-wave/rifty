@@ -272,22 +272,20 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     return isFn(x) ? x : fnOf(x, depth + 1);
   }
 
-  const writesMemo = new Map();
-  /**
-   * Writes to what `d` declares after its initializer: assignments of any operator, `++`/`--` and
-   * mutating calls (`times.push(…)`), to it or a property path rooted at it (`x = …`,
-   * `o.ms /= 1000`), as whole expressions.
-   */
-  function writesOf(d) {
+  const scopeMemo = new Map();
+  /** Per declaration in `scope`: its own writes, and the calls it is handed to (`f(d)`). */
+  function scopeOf(d) {
     const scope = enclosingFn(d) ?? d.getSourceFile();
-    if (!writesMemo.has(scope)) {
-      const map = new Map();
+    if (!scopeMemo.has(scope)) {
+      const writes = new Map();
+      const handed = new Map();
+      const add = (map, at, v) => map.set(at, (map.get(at) ?? []).concat(v));
       const note = (target, n) => {
         let x = strip(target);
         while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x))
           x = strip(x.expression);
         const at = ts.isIdentifier(x) && declOf(x);
-        if (at) map.set(at, (map.get(at) ?? []).concat(n));
+        if (at) add(writes, at, n);
       };
       const go = (n) => {
         if (isAssignment(n)) note(n.left, n);
@@ -297,51 +295,72 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
             n.operator === ts.SyntaxKind.MinusMinusToken)
         )
           note(n.operand, n);
-        if (
-          ts.isCallExpression(n) &&
-          ts.isPropertyAccessExpression(n.expression) &&
-          MUTATORS.has(n.expression.name.text)
-        )
-          note(n.expression.expression, n);
+        if (ts.isCallExpression(n)) {
+          if (ts.isPropertyAccessExpression(n.expression) && MUTATORS.has(n.expression.name.text))
+            note(n.expression.expression, n);
+          n.arguments.forEach((a, i) => {
+            const at = ts.isIdentifier(strip(a)) && declOf(strip(a));
+            if (at && !READERS.test(n.expression.getText())) add(handed, at, { call: n, i });
+          });
+        }
         ts.forEachChild(n, go);
       };
       go(scope);
-      writesMemo.set(scope, map);
+      scopeMemo.set(scope, { writes, handed });
     }
-    return writesMemo.get(scope).get(d) ?? [];
+    const { writes, handed } = scopeMemo.get(scope);
+    return { writes: writes.get(d) ?? [], handed: handed.get(d) ?? [] };
+  }
+
+  const writesMemo = new Map();
+  /**
+   * Writes to what `d` declares after its initializer: assignments of any operator, `++`/`--` and
+   * mutating calls (`times.push(…)`), to it or a property path rooted at it (`x = …`,
+   * `o.ms /= 1000`), as whole expressions — also those a helper it is handed to makes on that
+   * parameter, transitively.
+   */
+  function writesOf(d) {
+    if (writesMemo.has(d)) return writesMemo.get(d);
+    const { writes, handed } = scopeOf(d);
+    const out = new Set(writes);
+    writesMemo.set(d, out); // a cycle reads what is found so far
+    for (const { call, i } of handed) {
+      const p = fnOf(call.expression)?.parameters[i];
+      if (p) for (const w of writesOf(p)) out.add(w);
+    }
+    return out;
   }
 
   const propsMemo = new Map();
-  /** Property names written anywhere in its file on the object `d` declares (`d.x = …`, `d['x']++`). */
+  /**
+   * Fields of the object `d` declares that may change: written (here or by a helper it is handed
+   * to), or `*` when it is replaced, mutated whole, or handed to a function out of sight that is not
+   * a known reader (`JSON.stringify`, `Object.freeze` …).
+   */
   function writtenProps(d) {
     if (propsMemo.has(d)) return propsMemo.get(d);
     const out = new Set();
-    const note = (t) => {
-      const x = strip(t);
-      const named = ts.isPropertyAccessExpression(x)
-        ? x.name.text
-        : ts.isElementAccessExpression(x) && ts.isStringLiteralLike(x.argumentExpression)
-          ? x.argumentExpression.text
-          : null;
-      const obj = named !== null && strip(x.expression);
-      if (obj && ts.isIdentifier(obj) && declOf(obj) === d) out.add(named);
-    };
-    const go = (n) => {
-      if (isAssignment(n)) note(n.left);
-      if (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) note(n.operand);
-      // Handed to a function that may fill a field: one whose body writes that parameter, or one
-      // out of sight that is not a known reader (`expect`, `JSON.stringify`, `Object.freeze` …).
-      if (ts.isCallExpression(n) && !READERS.test(n.expression.getText()))
-        n.arguments.forEach((a, i) => {
-          if (!ts.isIdentifier(strip(a)) || declOf(strip(a)) !== d) return;
-          const fn = fnOf(n.expression);
-          const p = fn?.parameters[i];
-          if (!fn || (p && writesOf(p).length > 0)) out.add('*');
-        });
-      ts.forEachChild(n, go);
-    };
-    go(d.getSourceFile());
     propsMemo.set(d, out);
+    const fieldOf = (t) => {
+      let x = strip(t);
+      let name = '*';
+      while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) {
+        name = ts.isPropertyAccessExpression(x)
+          ? x.name.text
+          : ts.isStringLiteralLike(x.argumentExpression)
+            ? x.argumentExpression.text
+            : '*';
+        x = strip(x.expression);
+      }
+      return name;
+    };
+    for (const w of writesOf(d))
+      out.add(
+        fieldOf(
+          isAssignment(w) ? w.left : ts.isCallExpression(w) ? w.expression.expression : w.operand,
+        ),
+      );
+    if (scopeOf(d).handed.some(({ call }) => !fnOf(call.expression))) out.add('*');
     return out;
   }
 
