@@ -103,7 +103,7 @@ export class WorkerInput {
     const chunk = this.#chunks[0];
     if (!chunk) return new Uint8Array();
     const count = Math.min(length, chunk.length - this.#offset);
-    const bytes = chunk.slice(this.#offset, this.#offset + count);
+    const bytes = new Uint8Array(chunk.subarray(this.#offset, this.#offset + count));
     this.#offset += count;
     this.#size -= count;
     if (this.#offset === chunk.length) {

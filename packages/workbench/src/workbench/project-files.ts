@@ -231,7 +231,7 @@ export function createProjectFilesController(
         const metadata = toProjectFileEntry(options.projectRoot, entry, options.versions);
         return Object.freeze({
           path: metadata.path,
-          bytes: entry.content.slice(),
+          bytes: new Uint8Array(entry.content),
           version: metadata.version,
         });
       } catch (error) {
@@ -286,7 +286,7 @@ export function createProjectFilesController(
         {
           kind: 'write',
           path: ownerPath,
-          data: data.slice(),
+          data: new Uint8Array(data),
           expectedVersion,
         },
         { operation: 'writeFile', path: logicalPath },

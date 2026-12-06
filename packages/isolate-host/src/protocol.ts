@@ -156,7 +156,7 @@ export class FrameReader {
       if (length > max) return `frame length ${length} > ${max}`;
       if (this.#len - at - HEADER < length) break;
       // Copy: nothing handed out aliases the reader's buffer.
-      const payload = this.#buf.slice(at + HEADER, at + HEADER + length);
+      const payload = new Uint8Array(this.#buf.subarray(at + HEADER, at + HEADER + length));
       at += HEADER + length;
       const bad = onFrame(kind, call, payload);
       if (bad !== undefined) return bad;
@@ -164,7 +164,7 @@ export class FrameReader {
     this.#buf.copyWithin(0, at, this.#len);
     this.#len -= at;
     if (this.#buf.byteLength > 4096 && this.#len < this.#buf.byteLength / 4) {
-      this.#buf = this.#buf.slice(0, Math.max(this.#len, 64));
+      this.#buf = new Uint8Array(this.#buf.subarray(0, Math.max(this.#len, 64)));
     }
     return null;
   }

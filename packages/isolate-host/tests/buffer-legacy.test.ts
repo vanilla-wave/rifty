@@ -40,7 +40,8 @@ it('sandbox exec: a package calling the legacy constructor = node <file>, no DEP
 });
 
 // Declared (compat buffer.md row `new Buffer`): Node warns once per process for a caller outside
-// node_modules (a stack walk); rifty has no caller test (ADR-0574 §Corrections) and never warns.
+// node_modules (a stack walk); rifty has no caller test and never warns (ADR-0574 §Corrections:
+// the manager's 2026-12-06 extension of the DEP0169 ceiling; the user may overturn).
 it('declared: no DEP0005 for a caller outside node_modules (pinned: runtime-js/node-modules-caller-detection)', async () => {
   const code = `new Buffer('x'); Buffer(1); console.log('ok')`;
   const oracle = nodeEval(code);

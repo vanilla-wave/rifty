@@ -1,1 +1,2 @@
 - `Buffer`'s `ERR_INVALID_ARG_TYPE` names a value without a constructor name as Node's `inspect` does (`Received …`).
+- fs: a file's copy (`copyFileSync`, `cpSync`) and an `r+` write stream's pending bytes no longer share memory with the stored file (the store keeps `Buffer.from(string)`, whose `slice` is now a view); parity `fs/store-bytes-not-shared`.

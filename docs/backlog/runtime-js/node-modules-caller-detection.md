@@ -17,8 +17,9 @@ under `--pending-deprecation` the test is skipped, so a `node_modules` caller wa
 once per process; gives up after 10 000 checks (read from `process.binding('natives')`, v24.16.0).
 
 rifty has no caller test: ADR-0574 §Corrections (the user's choice 2026-11-24) removed the DEP0169
-walk after three review rounds broke it through the guest's `Error` state. The legacy `Buffer`
-constructor (PR t3/buffer-legacy-ctor-slice-view, 2026-12-06) follows: it never emits DEP0005.
+walk after three review rounds broke it through the guest's `Error` state. DEP0005: the manager's
+decision 2026-12-06 (ADR-0574 §Corrections; the user may overturn) extends that ceiling to the legacy
+`Buffer` constructor (PR t3/buffer-legacy-ctor-slice-view): it never emits DEP0005.
 
 Measured 2026-12-06, isolate `runCode` vs live `node -e` v24.16.0:
 `new Buffer('x'); Buffer(1); console.log('ok')` → Node stdout `ok`, stderr
@@ -29,7 +30,11 @@ Compat: buffer.md `new Buffer(…)` ⚠️, modules.md `node:url` (DEP0169).
 
 ## Next
 
-Owner runtime-js. Kill condition (ADR-0574): a caller test that cannot break under any guest
+Owner runtime-js. The fix unpins both: DEP0005 — `packages/isolate-host/tests/buffer-legacy.test.ts`
+(`declared: no DEP0005 …`), compat buffer.md `new Buffer(…)`; DEP0169 — ADR-0574's rows
+(`dep0169-rows.cjs`, `error-state-rows.cjs`, `guest-rows.cjs`, `dep0169-ceiling.cjs` in
+`packages/isolate-host/tests/url-legacy.test.ts`, `tests/browser-unit/url-legacy.spec.ts`), compat
+modules.md `node:url`. Kill condition (ADR-0574): a caller test that cannot break under any guest
 `Error` state (non-writable `stackTraceLimit`, frozen `Error`, a replaced `prepareStackTrace`,
 patched descriptor reads). Trigger: a user scenario that needs the warning (a tool reading
 `'warning'` events, `--throw-deprecation`), or such a caller test existing for another reason.

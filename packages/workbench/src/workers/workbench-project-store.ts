@@ -196,7 +196,7 @@ export function createWorkbenchProjectStore(
       const relative = assertProjectPath(path);
       const target = `${stage.tree}${relative}`;
       authority.mkdirSync(dirname(target), { recursive: true });
-      authority.writeFileSync(target, bytes.slice());
+      authority.writeFileSync(target, new Uint8Array(bytes));
     },
 
     async promoteStage(input: Parameters<ProjectMaterializationOwner['promoteStage']>[0]) {

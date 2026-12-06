@@ -114,7 +114,9 @@ function createOwnerEpoch(): OwnerEpoch {
 }
 
 function cloneHostCommitRequest(request: HostCommitRequest): HostCommitRequest {
-  return request.kind === 'write' ? { ...request, data: request.data.slice() } : { ...request };
+  return request.kind === 'write'
+    ? { ...request, data: new Uint8Array(request.data) }
+    : { ...request };
 }
 
 function pathDepth(path: string): number {
@@ -199,11 +201,11 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   }
 
   readFileBytesSync(path: string): Uint8Array {
-    return this.#fs.readFileBytesSync(path).slice();
+    return new Uint8Array(this.#fs.readFileBytesSync(path));
   }
 
   readFileRangeSync(path: string, position: number, length: number): Uint8Array {
-    return this.#fs.readFileRangeSync(path, position, length).slice();
+    return new Uint8Array(this.#fs.readFileRangeSync(path, position, length));
   }
 
   readdirSync(path: string): ReturnType<FsSync['readdirSync']> {
@@ -232,7 +234,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     const normalized = normalizeOwnerPath(path);
     this.assertPortablePaths([normalized]);
     this.#assertRevisionAvailable();
-    this.#fs.writeFileSync(normalized, data.slice());
+    this.#fs.writeFileSync(normalized, new Uint8Array(data));
     this.#recordMutation([normalized], [], [], [], [normalized]);
   }
 
@@ -510,7 +512,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     const canonical = this.#canonicalInstallStampRoot(root);
     const path = installStampPath(canonical);
     if (!this.#fs.existsSync(path)) return null;
-    return this.#fs.readFileBytesSync(path).slice();
+    return new Uint8Array(this.#fs.readFileBytesSync(path));
   }
 
   #writeInstallStampClaim(
@@ -522,7 +524,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     if (options.mkdirTree) this.mkdirSync(installTreeDir(canonical), { recursive: true });
     const path = installStampPath(canonical);
     this.#assertRevisionAvailable();
-    this.#fs.writeFileSync(path, data.slice());
+    this.#fs.writeFileSync(path, new Uint8Array(data));
     this.#recordClaimMutation(path);
   }
 
@@ -671,7 +673,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
       return { path, kind: 'dir', size: 0, version: tracked.version };
     }
     if (!stat.isFile) throw new Error(`owner VFS kind drift at ${path}`);
-    const content = this.#fs.readFileBytesSync(path).slice();
+    const content = new Uint8Array(this.#fs.readFileBytesSync(path));
     return {
       path,
       kind: 'file',

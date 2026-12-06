@@ -98,7 +98,8 @@ function copyConflict(conflict: ProjectDocumentConflict | null): ProjectDocument
   if (conflict === null) return null;
   return {
     ...conflict,
-    remoteBytes: conflict.remoteBytes?.slice() ?? null,
+    remoteBytes:
+      (conflict.remoteBytes == null ? undefined : new Uint8Array(conflict.remoteBytes)) ?? null,
   };
 }
 
@@ -129,7 +130,7 @@ export async function openProjectDocument(
     );
   }
 
-  let bytes = opened.content.slice();
+  let bytes = new Uint8Array(opened.content);
   let version: PathVersion | null = opened.version;
   let dirty = false;
   let closed = false;
@@ -152,7 +153,7 @@ export async function openProjectDocument(
     snapshot() {
       return {
         path,
-        bytes: bytes.slice(),
+        bytes: new Uint8Array(bytes),
         version,
         dirty,
         closed,
@@ -165,7 +166,7 @@ export async function openProjectDocument(
       assertOpen();
       const stale = staleError();
       if (stale !== null) throw stale;
-      bytes = typeof data === 'string' ? textEncoder.encode(data) : data.slice();
+      bytes = typeof data === 'string' ? textEncoder.encode(data) : new Uint8Array(data);
       editRevision += 1;
       dirty = true;
     },
@@ -181,7 +182,7 @@ export async function openProjectDocument(
       if (saving !== null) return Promise.reject(new ProjectDocumentSaveInProgressError(path));
       if (!dirty) return Promise.resolve();
 
-      const savedBytes = bytes.slice();
+      const savedBytes = new Uint8Array(bytes);
       const savedEditRevision = editRevision;
       const expectedVersion = version;
 
@@ -207,7 +208,8 @@ export async function openProjectDocument(
           if (error instanceof VfsVersionConflictError && error.path === path) {
             conflict = {
               remoteVersion: error.actualVersion,
-              remoteBytes: error.actualBytes?.slice() ?? null,
+              remoteBytes:
+                (error.actualBytes == null ? undefined : new Uint8Array(error.actualBytes)) ?? null,
               ownerEpoch: error.ownerEpoch,
               treeRevision: error.treeRevision,
             };

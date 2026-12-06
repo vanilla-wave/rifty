@@ -121,7 +121,8 @@ export class FileConflictError extends Error {
     this.actualVersion = details.actualVersion;
     this.actualEntry =
       details.actualEntry === null ? null : Object.freeze({ ...details.actualEntry });
-    this.actualBytes = details.actualBytes?.slice() ?? null;
+    this.actualBytes =
+      (details.actualBytes == null ? undefined : new Uint8Array(details.actualBytes)) ?? null;
   }
 }
 

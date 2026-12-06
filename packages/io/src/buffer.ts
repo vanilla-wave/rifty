@@ -140,6 +140,11 @@ class FastBuffer extends Uint8Array {
   ) => number;
 }
 
+/** io-internal: Node's `new FastBuffer(buffer, byteOffset, length)` (streams), not the public `Buffer.from`. */
+export function bufferView(buffer: ArrayBufferLike, byteOffset: number, length: number): Buffer {
+  return new FastBuffer(buffer as ArrayBuffer, byteOffset, length);
+}
+
 function validateSize(size: unknown): asserts size is number {
   if (typeof size !== 'number') throw invalidArgType('size', 'of type number', size);
   if (!(size >= 0 && size <= K_MAX_LENGTH)) {
@@ -455,8 +460,8 @@ export const Buffer = /* @__PURE__ */ (() => {
    * `Buffer.from` (both read off `Buffer` per call, as Node). A `new` call returns that object, so
    * `new class extends Buffer {}(…)` is a plain Buffer, as in Node.
    * DEP0005 is never emitted: Node warns once per process for a caller outside `node_modules`
-   * (its stack walk); rifty has no caller test (ADR-0574 §Corrections) —
-   * TODO(backlog: runtime-js/node-modules-caller-detection).
+   * (its stack walk); rifty has no caller test (ADR-0574 §Corrections, the manager's 2026-12-06
+   * extension) — TODO(backlog: runtime-js/node-modules-caller-detection).
    */
   function Buffer(arg: unknown, encodingOrOffset?: unknown, length?: unknown): FastBuffer {
     if (typeof arg === 'number') {

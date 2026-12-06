@@ -176,7 +176,7 @@ function frozenBlob(
   source: PlaygroundScmBlob['source'],
   bytes: Uint8Array = new Uint8Array(),
 ): PlaygroundScmBlob {
-  return Object.freeze({ source, bytes: bytes.slice() });
+  return Object.freeze({ source, bytes: new Uint8Array(bytes) });
 }
 
 /** Real Git + VFS adapter; text decoding never participates in SCM semantics. */

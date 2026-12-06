@@ -85,7 +85,7 @@ export function captureTree(
         files.push(
           Object.freeze({
             path: relative,
-            bytes: authority.readFileBytesSync(path).slice(),
+            bytes: new Uint8Array(authority.readFileBytesSync(path)),
           }),
         );
       }

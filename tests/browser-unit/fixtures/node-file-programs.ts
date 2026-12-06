@@ -38,6 +38,7 @@ import { noSignalAlteredGlobals } from '../../../tools/node-parity-runner/cases/
 import { NO_SIGNAL_STACKS_PROGRAM } from '../../../tools/node-parity-runner/cases/fs/no-signal-stacks-program.ts';
 import readStreamChunkOwnershipCase from '../../../tools/node-parity-runner/cases/fs/read-stream-chunk-ownership.case.ts';
 import { signalChildDirectory } from '../../../tools/node-parity-runner/cases/fs/signal-child-directory-program.ts';
+import storeBytesNotSharedCase from '../../../tools/node-parity-runner/cases/fs/store-bytes-not-shared.case.ts';
 import writeArrayBufferViewKindsCase from '../../../tools/node-parity-runner/cases/fs/write-array-buffer-view-kinds.case.ts';
 import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-read-buffer-ownership.case.ts';
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
@@ -313,6 +314,11 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'buffer-slice-view',
     files: { 'main.js': sliceViewCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-store-bytes-not-shared',
+    files: { 'main.js': storeBytesNotSharedCase.code },
     argv: ['main.js'],
   },
   {

@@ -27,7 +27,7 @@ import {
   normalizeEncoding,
   unknownEncodingError,
 } from '../buffer-codec.ts';
-import { Buffer } from '../buffer.ts';
+import { Buffer, bufferView } from '../buffer.ts';
 import { readBuiltinUncached } from '../builtin-registry.ts';
 import { deferDestroyTick, deferTick, loopStopped, tickRefused } from '../deferral.ts';
 import { EventEmitter } from '../event-emitter.ts';
@@ -486,7 +486,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       if (!filtered) {
         if (typeof chunk === 'string') admitted = Buffer.from(chunk);
         else if (chunk instanceof Uint8Array && !Buffer.isBuffer(chunk)) {
-          admitted = Buffer.from(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength);
+          admitted = bufferView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
         }
       }
     }

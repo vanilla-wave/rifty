@@ -1,0 +1,1 @@
+- Project definitions, documents and owner-VFS byte copies are explicit copies: a Buffer passed in (its `slice` a view, as Node's) no longer changes a snapshot or its identity after the fact.

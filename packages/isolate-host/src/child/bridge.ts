@@ -52,7 +52,7 @@ export class OutputBudget {
     const out: [1 | 2, Uint8Array][] = [];
     for (const fd of [1, 2] as const) {
       const slot = this.#pending[fd];
-      if (slot.len > 0) out.push([fd, slot.buf.slice(0, slot.len)]);
+      if (slot.len > 0) out.push([fd, new Uint8Array(slot.buf.subarray(0, slot.len))]);
       slot.len = 0;
     }
     return out;

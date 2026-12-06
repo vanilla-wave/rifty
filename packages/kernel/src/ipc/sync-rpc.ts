@@ -121,7 +121,7 @@ const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
  * frame body already copies via `.slice()`.
  */
 function decodeUtf8FromMaybeShared(body: Uint8Array): string {
-  return UTF8_DECODER.decode(body.slice());
+  return UTF8_DECODER.decode(new Uint8Array(body));
 }
 
 /** Prefix `body` with the 1-byte frame discriminator (ADR-0084 #23). */
@@ -188,7 +188,7 @@ export function decodeReply(bytes: Uint8Array): SyncRpcReply {
   if (kind === FRAME_BINARY) {
     // Copy out of the (possibly SAB-aliased, ADR-0084 #18) view so the value
     // survives the next slot write.
-    return { ok: true, value: body.slice() };
+    return { ok: true, value: new Uint8Array(body) };
   }
   if (kind !== FRAME_JSON) {
     throw new TypeError(
@@ -234,7 +234,7 @@ export function decodeRequest(bytes: Uint8Array): DecodedSyncRpcRequest {
     } catch {
       throw new TypeError('decodeRequest: binary request method is not valid UTF-8');
     }
-    return { binary: true, method, payload: bytes.subarray(payloadOffset).slice() };
+    return { binary: true, method, payload: new Uint8Array(bytes.subarray(payloadOffset)) };
   }
   if (kind !== FRAME_JSON) {
     throw new TypeError(

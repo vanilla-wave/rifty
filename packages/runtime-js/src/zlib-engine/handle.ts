@@ -128,7 +128,7 @@ export function createZlibBinding(
       check(result.byteLength >= 8, 'writeResult'); // CHECK_GE(Length(), 2); detached: length 0
       check(typeof writeCallback === 'function', 'writeCallback');
       const dict = ArrayBuffer.isView(dictionary)
-        ? nodeBytes(dictionary).bytes.slice()
+        ? new Uint8Array(nodeBytes(dictionary).bytes)
         : new Uint8Array(0);
       // Node writes the result at the start of the array's ArrayBuffer (`ab->Data()`).
       this.writeResult = new Uint32Array(result.buffer, 0, 2);

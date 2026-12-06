@@ -186,7 +186,7 @@ function cloneFiles(value: unknown): Record<string, Uint8Array> {
   for (const [rawPath, data] of Object.entries(value)) {
     const path = assertProjectPath(rawPath);
     if (typeof data === 'string') files[path] = encoder.encode(data);
-    else if (data instanceof Uint8Array) files[path] = data.slice();
+    else if (data instanceof Uint8Array) files[path] = new Uint8Array(data);
     else throw new TypeError(`Project file ${path} must be a string or Uint8Array`);
   }
   return files;
@@ -202,7 +202,7 @@ function cloneWireFiles(value: unknown): Record<string, Uint8Array> {
     if (!(data instanceof Uint8Array)) {
       throw new TypeError(`Project definition wire file ${path} must be a Uint8Array`);
     }
-    files[path] = data.slice();
+    files[path] = new Uint8Array(data);
   }
   return files;
 }
@@ -461,7 +461,7 @@ function frozenFileSnapshot(
   files: Readonly<Record<string, Uint8Array>>,
 ): Readonly<Record<string, Uint8Array>> {
   const snapshot: Record<string, Uint8Array> = {};
-  for (const [path, bytes] of Object.entries(files)) snapshot[path] = bytes.slice();
+  for (const [path, bytes] of Object.entries(files)) snapshot[path] = new Uint8Array(bytes);
   return Object.freeze(snapshot);
 }
 

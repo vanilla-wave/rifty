@@ -879,24 +879,21 @@ describe('OpfsFsSync content cache — input-buffer aliasing (#3, ADR-0072)', ()
   });
 
   // Perf-guard (#3, perf audit 2026-06-05): the two former defensive copies
-  // (content cache + write-through) are MERGED into ONE shared `data.slice()`.
+  // (content cache + write-through) are MERGED into ONE shared copy.
   // The aliasing tests above prove the copy is not DROPPED; this proves the two
-  // were collapsed to exactly ONE (2N->N copies/write). RED-on-revert: split
-  // back into two separate slices => count === 2.
-  it('writeFileSync takes EXACTLY ONE defensive slice (the merged cache+write-through copy)', () => {
+  // were collapsed to exactly ONE (2N->N copies/write): the cache (returned by
+  // reference) and the write-through payload are one object, not the caller's.
+  // RED-on-revert: split back into two separate copies => two objects.
+  it('writeFileSync takes EXACTLY ONE defensive copy (the merged cache+write-through copy)', async () => {
     const root = buildFakeRoot({ files: new Map(), dirs: new Set(['/']) });
-    const { surface } = capturingSurface();
+    const { surface, captured } = capturingSurface();
     const fs = new OpfsFsSync(root, surface);
     const src = new Uint8Array([1, 2, 3, 4]);
-
-    // Scope the spy to the single write — the fake surface stores the reference
-    // (no copy), so the only Uint8Array slice in this window is the merged one.
-    const sliceSpy = vi.spyOn(Uint8Array.prototype, 'slice');
     fs.writeFileSync('/merged', src);
-    const slices = sliceSpy.mock.calls.length;
-    sliceSpy.mockRestore();
-
-    expect(slices).toBe(1);
+    await fs.flush();
+    expect(captured.length).toBe(1);
+    expect(captured[0]).toBe(fs.readFileBytesSync('/merged'));
+    expect(captured[0]).not.toBe(src);
   });
 });
 
@@ -3286,5 +3283,22 @@ describe('OpfsFsSync flush progress observer (ADR-0359)', () => {
       expect(snapshot.persisted).not.toBe(snapshot.total);
     }
     expect(snapshots.at(-1)).toEqual({ persisted: N - 1, total: N });
+  });
+});
+
+describe('OpfsFsSync owns its cached bytes', () => {
+  beforeEach(() => vi.spyOn(OpfsFsSync, 'isSupported').mockReturnValue(true));
+  afterEach(() => vi.restoreAllMocks());
+
+  // A Buffer's `slice` is a view (Node's, and rifty's `@riftydev/io`): the cache copies otherwise.
+  it('a written Buffer changed afterwards, and a copy changed afterwards, stay as written', async () => {
+    const fs = new OpfsFsSync(buildFakeRoot({ files: new Map(), dirs: new Set(['/']) }));
+    await fs.refreshIndex();
+    const bytes = Buffer.from('abc');
+    fs.writeFileSync('/a', bytes);
+    bytes[0] = 0x78;
+    fs.copyFileSync('/a', '/b');
+    fs.readFileBytesSync('/a')[1] = 0x79;
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/b'))).toBe('abc');
   });
 });

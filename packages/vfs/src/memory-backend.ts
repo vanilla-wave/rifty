@@ -298,8 +298,8 @@ export class MemoryBackend {
     const dstNode = this.resolve(d);
     if (dstNode && dstNode.kind === 'dir') throw new VfsError('EISDIR', dst);
     // writeFile validates dst's parent (ENOENT/ENOTDIR) and stamps mtime=now.
-    // .slice() so src and dst are independent buffers.
-    this.writeFile(d, node.data.slice());
+    // A copy so src and dst are independent buffers (never `.slice()`: a Buffer's is a view).
+    this.writeFile(d, new Uint8Array(node.data));
   }
 
   cpRecursive(src: string, dst: string, recursive: boolean): void {
