@@ -70,7 +70,8 @@ candidate, so a red names its PR.
     -f id="$(gh pr view <N> --json id -q .id)" -f sha=<reviewed head SHA>
   ```
 
-  `expectedHeadOid` refuses a head that moved after the review. This is the one route:
+  `expectedHeadOid` pins the reviewed head (GitHub refusing a moved head: not yet observed,
+  ADR-0588). This is the one route:
   `gh pr merge` and the T3 merge tool refuse here (auto-merge is off in the repo
   settings, traps automerge-no-required-checks).
 - Merged → settle the PR's threads.
