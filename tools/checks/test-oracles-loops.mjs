@@ -4,7 +4,7 @@
  * callback that acts).
  */
 import ts from 'typescript';
-import { isAssignment, isFn, isLoop, norm, strip, walkBody } from './test-oracles-ast.mjs';
+import { isAssignment, isFn, isLoop, strip, walkBody } from './test-oracles-ast.mjs';
 
 /** Playwright calls that act on the page: polling them re-runs an action. */
 const ACTIONS =
@@ -14,6 +14,16 @@ const ACTIONS =
 const isMember = (n) =>
   ts.isPropertyAccessExpression(n) ||
   (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression));
+
+/** `a.b` and `a['b']` alike as `a.b`; null for anything else. */
+const pathOf = (n) => {
+  const x = strip(n);
+  if (ts.isIdentifier(x) || x.kind === ts.SyntaxKind.ThisKeyword) return x.getText();
+  if (!isMember(x)) return null;
+  const head = pathOf(x.expression);
+  const name = ts.isPropertyAccessExpression(x) ? x.name.text : x.argumentExpression.text;
+  return head && `${head}.${name}`;
+};
 
 export function createLoops(core, readings) {
   const { declOf, fnOf, num, resolveConst } = core;
@@ -70,11 +80,7 @@ export function createLoops(core, readings) {
     const writes = new Map();
     const note = (target, constant) => {
       const t = strip(target);
-      const key = ts.isIdentifier(t)
-        ? declOf(t)
-        : ts.isPropertyAccessExpression(t)
-          ? norm(t)
-          : null;
+      const key = ts.isIdentifier(t) ? declOf(t) : pathOf(t);
       if (key) writes.set(key, (writes.get(key) ?? true) && constant);
     };
     const constant = (e) => {
@@ -109,7 +115,7 @@ export function createLoops(core, readings) {
     const go = (n) => {
       if (hit) return;
       if (ts.isExpression(n) && readings.operandKind(n) === 'stamp') return;
-      if (ts.isPropertyAccessExpression(n) && own.has(norm(n))) return;
+      if (isMember(n) && own.has(pathOf(n))) return;
       if (ts.isCallExpression(n) || ts.isAwaitExpression(n) || ts.isPropertyAccessExpression(n))
         hit = true;
       else if (ts.isIdentifier(n)) {
@@ -180,7 +186,7 @@ export function createLoops(core, readings) {
     walkBody(t.tryBlock, (n) => {
       const x = isAssignment(n) ? strip(n.left) : null;
       if (x && ts.isIdentifier(x) && declOf(x)) set.add(declOf(x));
-      if (x && isMember(x)) set.add(norm(x));
+      if (x && isMember(x)) set.add(pathOf(x));
     });
     return exitTests(loop).some((e) => readsAny(e, set));
   }
@@ -291,7 +297,7 @@ export function createLoops(core, readings) {
     let hit = false;
     const go = (n) => {
       if (!hit && ts.isIdentifier(n) && decls.has(declOf(n))) hit = true;
-      if (!hit && isMember(n) && decls.has(norm(n))) hit = true;
+      if (!hit && isMember(n) && decls.has(pathOf(n))) hit = true;
       if (!hit) ts.forEachChild(n, go);
     };
     go(node);

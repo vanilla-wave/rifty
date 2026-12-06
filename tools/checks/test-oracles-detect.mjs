@@ -187,7 +187,8 @@ export function createAnalyzer(opts) {
   function waitsIn(expr, params) {
     const out = [];
     const held = new Set();
-    const visit = (n) => {
+    // `sites`: where held consts were read: their context decides whether a rejection is accepted.
+    const visit = (n, sites) => {
       // `const p = sleep(300); … await p`: the wait is where `p` is awaited.
       const callee = ts.isCallExpression(n.parent) && n.parent.expression === n;
       const member = ts.isPropertyAccessExpression(n.parent) && n.parent.name === n;
@@ -197,12 +198,12 @@ export function createAnalyzer(opts) {
         // An initializer that awaits was reported there; a function is not a pending wait.
         if (init && !held.has(d) && !isFn(init) && !ts.isAwaitExpression(init)) {
           held.add(d);
-          visit(init);
+          visit(init, [...sites, n]);
         }
       }
       if (ts.isNewExpression(n)) {
         const t = timerPromise(n);
-        if (t && (!t.rejects || converted(n, expr)))
+        if (t && (!t.rejects || [n, ...sites].some((s) => converted(s, expr))))
           out.push({ node: n, delayExpr: t.delay, ms: num(t.delay, params), host: true });
       }
       if (ts.isCallExpression(n)) {
@@ -234,9 +235,9 @@ export function createAnalyzer(opts) {
         }
       }
       if (n !== expr && isFn(n)) return;
-      ts.forEachChild(n, visit);
+      ts.forEachChild(n, (c) => visit(c, sites));
     };
-    visit(expr);
+    visit(expr, []);
     return out;
   }
 
@@ -424,9 +425,33 @@ export function createAnalyzer(opts) {
     go(node);
     return out;
   }
+  /** Each local value `node` is derived from, `name=init`, transitively: a reading's oracle. */
+  function derivation(node) {
+    const out = [];
+    const seen = new Set();
+    const go = (n) => {
+      if (ts.isIdentifier(n)) {
+        const d = declOf(n);
+        const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);
+        if (init && !isFn(init) && !seen.has(d)) {
+          seen.add(d);
+          out.push(`${n.text}=${norm(init)}`);
+          go(init);
+        }
+      }
+      if (!isFn(n)) ts.forEachChild(n, go);
+    };
+    go(node);
+    return out;
+  }
+  /** A reading's key: its text, the constants it reads, and a hash of what its values derive from. */
   const keyText = (text, node) => {
     const c = constsOf(node);
-    return c.length > 0 ? `${text} [${c.join(', ')}]` : text;
+    const d = derivation(node);
+    const consts = c.length > 0 ? ` [${c.join(', ')}]` : '';
+    const from =
+      d.length > 0 ? ` #${createHash('sha256').update(d.join('|')).digest('hex').slice(0, 8)}` : '';
+    return `${text}${consts}${from}`;
   };
 
   /** What a `const` named by `id` holds (a condition, an options object), or null. */

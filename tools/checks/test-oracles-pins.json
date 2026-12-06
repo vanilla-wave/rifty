@@ -499,32 +499,32 @@
   "reading": {
     "packages/isolate-guest/tests/host-bridge.test.ts": [
       "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(Math.abs(timeOrigin + functions.now() - Date.now())).toBeLessThan(50)",
-      "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(kept).toBeLessThan(4 * 1024 * 1024)"
+      "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(kept).toBeLessThan(4 * 1024 * 1024) #31a7ac8f"
     ],
     "packages/isolate-guest/tests/template-layer.test.ts": [
-      "the layered state reader (ADR-0572 §5) › reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files ⟫ expect(performance.now() - started).toBeLessThan(1500)",
-      "the layered state reader (ADR-0572 §5) › renames and removes a tree of 1 000 levels at the cost of one call, and 12 000 levels with no stack ⟫ expect(performance.now() - started).toBeLessThan(20)",
-      "the reader decodes nothing it has not counted (a guest authors these bytes) › paths longer than V8 hashes by content, 800 of them alike, cost what they weigh ⟫ expect(performance.now() - started).toBeLessThan(1500)",
-      "the reader decodes nothing it has not counted (a guest authors these bytes) › rows in their hundreds of thousands stop at the second of one template entry ⟫ expect(performance.now() - started).toBeLessThan(300)",
-      "the reader decodes nothing it has not counted (a guest authors these bytes) › rows stop at the cap, counted as what they stand for ⟫ expect(performance.now() - started).toBeLessThan(1500)"
+      "the layered state reader (ADR-0572 §5) › reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files ⟫ expect(performance.now() - started).toBeLessThan(1500) #b56c3cd4",
+      "the layered state reader (ADR-0572 §5) › renames and removes a tree of 1 000 levels at the cost of one call, and 12 000 levels with no stack ⟫ expect(performance.now() - started).toBeLessThan(20) #b56c3cd4",
+      "the reader decodes nothing it has not counted (a guest authors these bytes) › paths longer than V8 hashes by content, 800 of them alike, cost what they weigh ⟫ expect(performance.now() - started).toBeLessThan(1500) #b56c3cd4",
+      "the reader decodes nothing it has not counted (a guest authors these bytes) › rows in their hundreds of thousands stop at the second of one template entry ⟫ expect(performance.now() - started).toBeLessThan(300) #b56c3cd4",
+      "the reader decodes nothing it has not counted (a guest authors these bytes) › rows stop at the cap, counted as what they stand for ⟫ expect(performance.now() - started).toBeLessThan(1500) #b56c3cd4"
     ],
     "packages/isolate-host/tests/guest-seam.test.ts": [
-      "post-guest paths: what the host owes whatever the guest replaced › `${label} — resolves, bounded, no host text, no host failure` ⟫ expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS) [SETTLE_BY_MS=4000]"
+      "post-guest paths: what the host owes whatever the guest replaced › `${label} — resolves, bounded, no host text, no host failure` ⟫ expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS) [SETTLE_BY_MS=4000] #28a800aa"
     ],
     "packages/isolate-host/tests/limits.test.ts": [
-      "runCode limits (I4) › 1e6 one-byte writes past a 512 KiB cap stay bounded in the consumer ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64)",
-      "runCode limits (I4) › a 256 MiB flood past the cap is discarded, not buffered, by the host ⟫ expect(grownMb).toBeLessThan(64)",
-      "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(Date.now() - started).toBeLessThan(61000)",
-      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000)",
+      "runCode limits (I4) › 1e6 one-byte writes past a 512 KiB cap stay bounded in the consumer ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
+      "runCode limits (I4) › a 256 MiB flood past the cap is discarded, not buffered, by the host ⟫ expect(grownMb).toBeLessThan(64) #ed21496e",
+      "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427",
+      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000) #80314427",
       "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250)",
-      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000)",
+      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000) #80314427",
       "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(maxLagMs).toBeLessThan(250)",
-      "runCode limits (I4) › empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap) ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64)",
-      "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000)"
+      "runCode limits (I4) › empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap) ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
+      "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576]",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576]",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #a562041e",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #a562041e",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16))",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16))"
     ],
@@ -536,38 +536,38 @@
       "worker lifecycle (ADR-0563 §1) ⟫ expect(ms).toBeLessThan(5000)"
     ],
     "packages/isolate-host/tests/protocol.test.ts": [
-      "consumer treats the child channel as hostile › a channel closed without a result is its own outcome, not the deadline ⟫ expect(Date.now() - started).toBeLessThan(5000)"
+      "consumer treats the child channel as hostile › a channel closed without a result is its own outcome, not the deadline ⟫ expect(Date.now() - started).toBeLessThan(5000) #80314427"
     ],
     "packages/isolate-host/tests/sandbox-abort-table.test.ts": [
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50)"
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50) #b7a8ea58"
     ],
     "packages/isolate-host/tests/sandbox-abort.test.ts": [
-      "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ expect(performance.now() - at).toBeLessThan(50)"
+      "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ expect(performance.now() - at).toBeLessThan(50) #22570f0b"
     ],
     "packages/isolate-host/tests/sandbox-destroy-table.test.ts": [
-      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ expect(performance.now() - at).toBeLessThan(5000)"
+      "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ expect(performance.now() - at).toBeLessThan(5000) #22570f0b"
     ],
     "packages/kernel/src/ipc/sync-dispatch.test.ts": [
-      "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › wakes on Atomics.notify, not on a timer tick (huge backstop) ⟫ expect(elapsed).toBeLessThan(2000)"
+      "SyncRpcDispatcher — event-driven responder (ADR-0084 #17) › wakes on Atomics.notify, not on a timer tick (huge backstop) ⟫ expect(elapsed).toBeLessThan(2000) #be51b43f"
     ],
     "packages/net/src/cross-realm/cross-realm-loopback.test.ts": [
-      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › resolves null (→ ECONNREFUSED) when no realm owns the port, within the probe window ⟫ expect(elapsed).toBeLessThan(2000)"
+      "cross-realm loopback client — ownership accept + refuse (ADR-0180) › resolves null (→ ECONNREFUSED) when no realm owns the port, within the probe window ⟫ expect(elapsed).toBeLessThan(2000) #e76b3265"
     ],
     "packages/net/src/cross-realm/preview-port.test.ts": [
-      "cross-realm preview port — error paths › times out with a 502 when no worker is listening ⟫ expect(elapsed).toBeLessThan(2000)"
+      "cross-realm preview port — error paths › times out with a 502 when no worker is listening ⟫ expect(elapsed).toBeLessThan(2000) #e76b3265"
     ],
     "packages/runtime-js/src/repl/inspect-sparse.test.ts": [
-      "%s: Node text, at once ⟫ expect(performance.now() - started).toBeLessThan(200)",
-      "a long dense array prints at once (no own-key walk past the shown items) ⟫ expect(performance.now() - started).toBeLessThan(50)"
+      "%s: Node text, at once ⟫ expect(performance.now() - started).toBeLessThan(200) #b56c3cd4",
+      "a long dense array prints at once (no own-key walk past the shown items) ⟫ expect(performance.now() - started).toBeLessThan(50) #b56c3cd4"
     ],
     "tests/browser-unit/owner-silence-deadline-recovery.fault.spec.ts": [
-      "a silence-timeout fatality is recoverable in the same tab (#255) ⟫ expect(elapsedMs).toBeLessThan(STALL_MS) [STALL_MS=30000]"
+      "a silence-timeout fatality is recoverable in the same tab (#255) ⟫ expect(elapsedMs).toBeLessThan(STALL_MS) [STALL_MS=30000] #59430550"
     ],
     "tests/browser-unit/sandbox-support.spec.ts": [
-      "[fault: quota-perm-fail] an observed cleanup rejection outranks a stalled disposer ⟫ expect(Date.now() - started).toBeLessThan(10000)",
-      "[fault: unbounded-read] cleanup stall is bounded and incomplete ⟫ expect(Date.now() - started).toBeLessThan(5000)",
-      "`[fault: concurrent-same-key] a lock outliving the cleanup deadline stays named, ${rejectAfterMs}ms rejection` ⟫ expect(Date.now() - started).toBeLessThan(5000)",
-      "`[fault: unbounded-read] ${variant} Worker settles with honest missing evidence` ⟫ expect(Date.now() - started).toBeLessThan(5000)"
+      "[fault: quota-perm-fail] an observed cleanup rejection outranks a stalled disposer ⟫ expect(Date.now() - started).toBeLessThan(10000) #80314427",
+      "[fault: unbounded-read] cleanup stall is bounded and incomplete ⟫ expect(Date.now() - started).toBeLessThan(5000) #80314427",
+      "`[fault: concurrent-same-key] a lock outliving the cleanup deadline stays named, ${rejectAfterMs}ms rejection` ⟫ expect(Date.now() - started).toBeLessThan(5000) #80314427",
+      "`[fault: unbounded-read] ${variant} Worker settles with honest missing evidence` ⟫ expect(Date.now() - started).toBeLessThan(5000) #80314427"
     ]
   },
   "retry": {

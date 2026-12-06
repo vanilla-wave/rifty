@@ -285,6 +285,18 @@ describe('each forbidden construct added to a clean test turns it red', () => {
     'a retry loop that swallows through .catch': [
       '  for (let i = 0; i < 3; i++) {\n    const r = await op().catch(() => null);\n    if (r) break;\n  }',
     ],
+    'a rejecting timer held in a const, its timeout accepted later': [
+      "  const timeout = new Promise((_, reject) => setTimeout(reject, 100));\n  await Promise.race([work(), timeout]).catch(() => 'timeout');",
+    ],
+    'a sleep behind a bracket-access loop flag': [
+      "  const state = { ok: false };\n  while (!state['ok']) {\n    await new Promise((r) => setTimeout(r, 100));\n    state['ok'] = true;\n  }",
+    ],
+    'fake timers switched on only in the other branch': [
+      "  if (mode === 'fake') {\n    vi.useFakeTimers();\n  } else {\n    await new Promise((r) => setTimeout(r, 100));\n  }",
+    ],
+    'fake timers restored through two helper levels': [
+      '  const reset = () => vi.useRealTimers();\n  const cleanup = () => reset();\n  vi.useFakeTimers();\n  cleanup();\n  await new Promise((r) => setTimeout(r, 100));',
+    ],
     'a retry until a bracket-access flag': [
       "  const state = { ok: false };\n  while (!state['ok']) {\n    try {\n      await work();\n      state['ok'] = true;\n    } catch {}\n  }",
     ],
@@ -542,6 +554,17 @@ describe('the pin list cannot be laundered', () => {
       '  await new Promise((r) => setTimeout(r, 300));\n  await new Promise((r) => setTimeout(r, 300));',
     );
     expect(compare(scan(twice), pins).join()).toMatch(/new sleep/);
+  });
+
+  it("weakening a reading's derivation is a new violation", () => {
+    const at = (div: string, limit: number) =>
+      withBody(
+        `  const before = process.memoryUsage().heapUsed;\n  await run();\n  const grownMb = (process.memoryUsage().heapUsed - before) / ${div};\n  const LIMIT = ${limit};\n  const small = grownMb < LIMIT;\n  expect(grownMb).toBeLessThan(64);\n  expect(small).toBe(true);`,
+      );
+    const base = pinsOf(scan(at('(1 << 20)', 64)));
+    expect(compare(scan(at('(1 << 20)', 64)), base)).toEqual([]);
+    expect(compare(scan(at('(1 << 24)', 64)), base).join()).toMatch(/new reading/);
+    expect(compare(scan(at('(1 << 20)', 640)), base).join()).toMatch(/new reading/);
   });
 
   it('raising a pinned delay is a new violation', () => {

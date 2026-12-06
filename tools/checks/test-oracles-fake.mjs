@@ -32,11 +32,23 @@ export function createFakeTimers(core) {
     );
   };
 
-  /** A call that may switch real timers back: `useRealTimers`, or a helper whose body calls it. */
+  const offMemo = new Map();
+  /** A call that may switch real timers back: `useRealTimers`, or a helper that reaches it. */
   const switchesOff = (call) => {
     if (calleeOf(call) === 'useRealTimers') return true;
     const fn = fnOf(call.expression);
-    return !!fn?.body && /\buseRealTimers\s*\(/.test(fn.body.getText());
+    if (!fn?.body) return false;
+    if (offMemo.has(fn)) return offMemo.get(fn);
+    offMemo.set(fn, false);
+    let hit = false;
+    const go = (n) => {
+      if (hit) return;
+      if (ts.isCallExpression(n) && switchesOff(n)) hit = true;
+      else ts.forEachChild(n, go);
+    };
+    go(fn.body);
+    offMemo.set(fn, hit);
+    return hit;
   };
 
   /** What a plain `useFakeTimers(opts)` fakes; options it cannot read fake nothing. */
@@ -58,8 +70,12 @@ export function createFakeTimers(core) {
       : new Set();
   }
 
-  /** `call` runs whenever `to` (an ancestor) runs: only statements and a `try` block between. */
+  /**
+   * `call` runs whenever `to` (an ancestor) runs: only statements and a `try` block between, and
+   * `to` a block or function, not a branch (`if`, `try`) the node sits in another arm of.
+   */
   function always(call, to) {
+    if (!(ts.isBlock(to) || ts.isSourceFile(to) || isFn(to))) return false;
     for (let p = call.parent, c = call; p && p !== to; c = p, p = p.parent) {
       if (ts.isTryStatement(p) && c !== p.catchClause) continue;
       if (
