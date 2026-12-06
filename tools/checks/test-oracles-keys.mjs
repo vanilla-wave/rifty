@@ -110,6 +110,35 @@ export function createKeys(core, scanned) {
     // emitter a callback is handed to, its own timers) counts by its text, not by the script it runs.
     return out.map((n) => (n?.tagged ? { ...n, ctl: true } : { tagged: n, ctl: true }));
   }
+  /** A clock stamp (`Date.now()`, `performance.now()`, `process.hrtime…`). */
+  const isStamp = (e) => {
+    const x = strip(e);
+    const k = ts.isCallExpression(x) ? (calleeOf(x) ?? '') : '';
+    return /(?:^|\.)(?:now|hrtime|hrtime\.bigint)$/.test(k) && !/^vi\.|^jest\./.test(k);
+  };
+  /**
+   * What runs between a stamp's capture and its use — the interval it measures (`const started =
+   * Date.now()` moved below the work is new): the calls and awaits of the statements in between.
+   */
+  function measured(decl, use) {
+    let st = decl.parent;
+    while (st && !ts.isVariableStatement(st)) st = st.parent;
+    const list = st?.parent?.statements;
+    if (!list) return [];
+    let to = use;
+    while (to && to.parent !== st.parent) to = to.parent;
+    const from = list.indexOf(st);
+    const end = to ? list.indexOf(to) : -1;
+    if (end <= from) return [];
+    const out = [];
+    const walk = (n) => {
+      if (isFn(n)) return;
+      if (ts.isAwaitExpression(n) || ts.isCallExpression(n) || ts.isNewExpression(n)) out.push(n);
+      else ts.forEachChild(n, walk);
+    };
+    for (const n of list.slice(from + 1, end)) walk(n);
+    return out;
+  }
   const isTimer = (call) => /(?:^|\.)set(?:Interval|Timeout|Immediate)$/.test(calleeOf(call) ?? '');
   // A timer's callback is a sampler: its whole body decides what it samples (it cancelling
   // itself, an early `return`), not only the write and its conditions.
@@ -439,7 +468,11 @@ export function createKeys(core, scanned) {
         }));
       }),
     );
-    return [...base, ...defaults, ...writes].filter((v) => v && mine(v.n));
+    const between =
+      decl && ts.isVariableDeclaration(decl) && decl.initializer && isStamp(decl.initializer)
+        ? measured(decl, id).map((n) => at({ tagged: n, tag: 'between', ctl: true }, env))
+        : [];
+    return [...base, ...defaults, ...writes, ...between].filter((v) => v && mine(v.n));
   }
 
   /** Sources of `d` that bear on its field `field`: all but writes to its other fields. */

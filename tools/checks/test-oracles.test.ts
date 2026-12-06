@@ -819,6 +819,15 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(at('', 4096)), pinsOf(base)).join()).toMatch(/new reading/);
   });
 
+  it('a clock stamp moved past the work it measures is new', () => {
+    const at = (before: string, after: string) =>
+      withBody(
+        `${before}  await run();\n${after}  expect(Date.now() - started).toBeLessThan(61_000);`,
+      );
+    const stamp = '  const started = Date.now();\n';
+    expect(compare(scan(at('', stamp)), pinsOf(scan(at(stamp, '')))).join()).toMatch(/new reading/);
+  });
+
   it('weakening the guest script a helper call is handed is new', () => {
     const at = (div: number) =>
       withBody(
