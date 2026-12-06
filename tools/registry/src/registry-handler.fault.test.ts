@@ -360,6 +360,8 @@ describe('native package managers in a replay lane', () => {
       });
       expect(run.status).not.toBe(0);
       expect(`${run.stdout}${run.stderr}`).toContain('pass-the-lane-replay-registry-explicitly');
+      // Unguarded: npm/pnpm retry the dead registry for minutes (inherited 60 s retry floor).
+      // physical: observed 1900 ms, margin 7× (cold npm spawn, local linux-x64, 2026-12-06)
       expect(Date.now() - started).toBeLessThan(15_000);
       expect(upstreamHits).toEqual([]);
     },
