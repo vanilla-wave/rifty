@@ -14,7 +14,7 @@
 // a runner config at any depth (apps/*/vitest.config.ts is in the gating workspace)
 const CONFIG_RE = /(?:^|\/)(?:playwright[\w.-]*\.config|vitest\.(?:config|workspace))\.[cm]?[jt]s$/;
 const RETRY_RE = /\bretr(?:ies|y)\s*:\s*([^,}\n]+)/;
-const CLI_RETRY_RE = /--retr(?:ies|y)[= ](\S+)/;
+const CLI_RETRY_RE = /--retr(?:ies|y)[= ]([^\s"',;]+)/;
 
 /**
  * Retry settings at a main commit: every Playwright/Vitest config in the tree (`retries:` /
@@ -180,9 +180,6 @@ const shape = (/** @type {string} */ s) => code(s).replace(NUM_RE, '#').replace(
 /** A bound's own number: `timeout: n`, `testTimeout = n`, `setTimeout(n`, `memoryLimitMb: n`. */
 const BOUND_NUM_RE =
   /(\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*[:=(]\s*)([\d_]+(?:\.\d+)?)/gi;
-/** The line with only its bounds' numbers blanked: any other number changed is another line. */
-const skeleton = (/** @type {string} */ s) =>
-  code(s).replace(BOUND_NUM_RE, '$1#').replace(/\s+/g, ' ').trim();
 const boundVals = (/** @type {string} */ s) =>
   [...code(s).matchAll(BOUND_NUM_RE)].map((m) => Number(m[2].replace(/_/g, '')));
 
@@ -200,8 +197,20 @@ function runnerRetry(line, config) {
   const value = m[1].trim().replace(/['"]/g, '');
   if (value === '0' || value === 'false') return false;
   if (config) return true;
-  const quotes = (src.slice(0, m.index).match(/[`'"]/g) ?? []).length;
-  return quotes % 2 === 0 && (/^[\d_]+$/.test(value) || value.includes('?'));
+  return !inString(src, m.index) && (/^[\d_]+$/.test(value) || value.includes('?'));
+}
+
+/** Whether `at` falls inside a '…', "…" or `…` literal of `src` (escapes honoured). */
+function inString(/** @type {string} */ src, /** @type {number} */ at) {
+  /** @type {string | null} */
+  let open = null;
+  for (let i = 0; i < at; i++) {
+    const ch = src[i];
+    if (open !== null && ch === '\\') i++;
+    else if (open === null && (ch === "'" || ch === '"' || ch === '`')) open = ch;
+    else if (ch === open) open = null;
+  }
+  return open !== null;
 }
 
 /**
@@ -238,7 +247,8 @@ export function auditDiff(pr, files) {
         const where = `#${pr} ${f.filename}`;
         const vals = boundVals(line);
         if (vals.length && !measured) {
-          const old = minus.find((m) => skeleton(m) === skeleton(line));
+          // paired by shape (any number may move), judged by the bound's own number only
+          const old = minus.find((m) => shape(m) === shape(line));
           const was = old === undefined ? [] : boundVals(old);
           if (old !== undefined && vals.some((v, i) => v > was[i])) {
             signals.push({ kind: 'raised bound', where, text: `${old.trim()} → ${line.trim()}` });

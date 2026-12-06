@@ -369,6 +369,11 @@ describe('gate wall (I3) and main (I4)', () => {
       ...ciJobs(30),
       ...ciJobs(100, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }, 2),
     ]);
+    // green attempt 1, then attempt 2 cancelled before its gate existed: not a green run either
+    w.add({ head_sha: 'p2', run_attempt: 2 }, [
+      ...ciJobs(40),
+      job('browser-unit-chromium (suite)', 120, 5, 'cancelled', 2),
+    ]);
     const r = await report(w);
     expect(inv(r, 'I3').value).toBe('p50 42 min, p90 42 min (n = 2)');
     expect(inv(r, 'I3').verdict).toBe('red');
@@ -391,7 +396,9 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(i4.value).toBe('1 of 1 main commits without one');
     expect(i4.details.join('\n')).toMatch(/#1 merged/);
     // m2: no PR, no push run — when it reached main is unknown, so it is named, not guessed
-    expect(i4.missing).toEqual(['m2: arrival on main unknown (no PR merge, no push run)']);
+    expect(i4.missing).toEqual([
+      "m2: reached main between 2026-12-01T05:00:00Z and now (no PR merge or push run of its own), across the window's edge",
+    ]);
   });
 
   it('I4: a direct push whose own gate goes green only after it reached main is named', async () => {
@@ -515,7 +522,22 @@ describe('gate wall (I3) and main (I4)', () => {
     src.mainCommits = async () => ({ head: 'm2', commits: [] });
     const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
     expect(i4.details.join('\n')).toMatch(/#1 merged/);
-    expect(i4.missing.join('\n')).toMatch(/^m2: arrival on main unknown/);
+    expect(i4.missing.join('\n')).toMatch(/^m2: reached main between 2026-11-30T20:40:00Z and now/);
+  });
+
+  it('I4: an unrecorded push under a later recorded one is bounded by it, not given its time', async () => {
+    const w = world();
+    // m2 (no run, committed in the window) ← m3 pushed with a run after the window
+    w.chain.push({ sha: 'm3', date: t(24 * 60 + 50), parents: ['m2'] });
+    w.add({ head_sha: 'm3', event: 'push', head_branch: 'main' }, ciJobs(24 * 60 + 60));
+    const src = w.source as unknown as { mainCommits: () => Promise<unknown> };
+    const chain = w.chain;
+    src.mainCommits = async () => ({ head: 'm3', commits: chain.filter((c) => c.date >= FROM) });
+    const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
+    expect(i4.verdict).not.toBe('green');
+    expect(i4.missing.join('\n')).toMatch(
+      /m2: reached main between 2026-12-01T05:00:00Z and 2026-12-02T01:00:00Z/,
+    );
   });
 
   it('I1 within budget at an assumed S is not computed, never green', async () => {

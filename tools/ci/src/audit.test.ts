@@ -80,6 +80,9 @@ describe('merged-diff audit', () => {
           "+it('a', { timeout: 5_000, count: 2 }, async () => {",
           "-it('b', { retry: 0, timeout: 5_000 }, async () => {",
           "+it('b', { retry: 0, timeout: 50_000 }, async () => {",
+          "-it('d', { timeout: 5_000, count: 1 }, async () => {",
+          "+it('d', { timeout: 50_000, count: 2 }, async () => {",
+          '+it("doesn\'t retry", { retry: 2 }, async () => {});',
           '+  const s = session({ retry: { enabled: false } });',
           '+  const t = session({ retry: false });',
           '+  retry: async (r) => ({ ...r, code: 0 }),',
@@ -92,6 +95,8 @@ describe('merged-diff audit', () => {
     ]);
     expect(r.signals.map((x: { kind: string; text: string }) => `${x.kind}: ${x.text}`)).toEqual([
       "raised bound: it('b', { retry: 0, timeout: 5_000 }, async () => { → it('b', { retry: 0, timeout: 50_000 }, async () => {",
+      "raised bound: it('d', { timeout: 5_000, count: 1 }, async () => { → it('d', { timeout: 50_000, count: 2 }, async () => {",
+      'retries: it("doesn\'t retry", { retry: 2 }, async () => {});',
       "retries: it('c', { retry: 2 }, async () => {});",
       'retries: retries: process.env.CI ? 2 : 0,',
     ]);
@@ -177,7 +182,8 @@ describe('retry settings', () => {
         'vitest.workspace.ts': 'test: { retry: 1 }',
         'apps/playground/vitest.config.ts': 'test: { retry: 2 }',
         'docs/retries.md': 'retries: 3',
-        'package.json': '{"scripts":{"e2e":"playwright test --retries=1"}}',
+        'package.json':
+          '{"scripts":{"e2e":"playwright test --retries=1",\n"e2e:0":"playwright test --retries=0"}}',
         '.github/workflows/ci.yml': 'run: pnpm test:e2e',
       }),
       'abcdef1234',

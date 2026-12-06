@@ -3,17 +3,17 @@
 import { IncompleteDataError } from './github.mjs';
 
 /**
- * @typedef {import('./source.mjs').Commit & { reached: string | null }} MainCommit reached null = unknown
+ * @typedef {import('./source.mjs').Commit & { lo: string, hi: string | null }} MainCommit
+ *   reached main within [lo, hi]; lo = hi when recorded; hi null = not before now
  * @typedef {{ chain: MainCommit[], tipBefore(t: string, exclude?: string): string | null, mergeShas: Set<string> }} Main
  */
 
 /**
- * Main's first-parent chain back to the last commit that reached main before `since`
- * (inclusive), oldest first. Reached = a recorded arrival (`hints`: PR merged_at; else the first
- * push run on main for the SHA — every push to main starts one), never later than its child's; a
- * commit with neither arrived with its child (one push). Commit dates are not arrivals: a direct
- * push keeps its local date, so a head with neither (`[skip ci]`, a deleted run) has an unknown
- * arrival (null), and so do the commits that inherit it. The walk stops only at a known arrival.
+ * Main's first-parent chain back to the last commit that surely reached main before `since`
+ * (inclusive), oldest first. A recorded arrival — PR merged_at (`hints`), else the SHA's first
+ * push run on main (every push to main starts one), never later than its child's — is exact.
+ * Without one (a commit pushed under its child, `[skip ci]`, a deleted run) only bounds are known:
+ * not before its commit date (a date never trails its push), not after its child's arrival.
  * @param {import('./source.mjs').Source} source
  * @param {string} since ISO
  * @param {Map<string, string>} hints merge sha → merged_at of a PR into main
@@ -38,10 +38,11 @@ export async function loadMain(source, since, hints) {
         .map((r) => r.created_at)
         .sort()[0] ??
       null;
-    const reached = own !== null ? (child !== null && child < own ? child : own) : child;
-    chain.push({ ...c, reached });
-    if (reached !== null && reached < since) break;
-    child = reached;
+    const hi = own !== null && (child === null || own < child) ? own : child;
+    const lo = own !== null ? /** @type {string} */ (hi) : hi !== null && hi < c.date ? hi : c.date;
+    chain.push({ ...c, lo, hi });
+    if (hi !== null && hi < since) break;
+    child = hi;
     sha = c.parents[0];
   }
   chain.reverse();
@@ -50,8 +51,7 @@ export async function loadMain(source, since, hints) {
     mergeShas: new Set(chain.map((c) => c.sha)),
     tipBefore(t, exclude) {
       let tip = null;
-      for (const c of chain)
-        if (c.reached !== null && c.reached < t && c.sha !== exclude) tip = c.sha;
+      for (const c of chain) if (c.hi !== null && c.hi < t && c.sha !== exclude) tip = c.sha;
       return tip;
     },
   };
