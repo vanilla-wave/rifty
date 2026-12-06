@@ -869,6 +869,14 @@ describe('the pin list cannot be laundered', () => {
         `  async function withLag(work: () => Promise<void>) {\n    let maxLagMs = 0;\n    let last = performance.now();\n    const timer = setInterval(() => {\n      const now = performance.now();\n      maxLagMs = Math.max(maxLagMs, now - last - 10);\n      last = now;\n    }, ${every});\n    await work();\n    clearInterval(timer);\n    return { maxLagMs };\n  }\n  const { maxLagMs } = await withLag(run);\n  expect(maxLagMs).toBeLessThan(250);`,
       );
     expect(compare(scan(sampled(60_000)), pinsOf(scan(sampled(10)))).join()).toMatch(/new reading/);
+    // The sampler cancelled before the work it is to sample (limits.test.ts withLag's shape).
+    const cancelled = (early: string) =>
+      withBody(
+        `  async function withLag(work: () => Promise<void>) {\n    let maxLagMs = 0;\n    let last = performance.now();\n    const timer = setInterval(() => {\n      const now = performance.now();\n      maxLagMs = Math.max(maxLagMs, now - last - 10);\n      last = now;\n    }, 10);\n${early}    try {\n      return { value: await work(), maxLagMs };\n    } finally {\n      clearInterval(timer);\n    }\n  }\n  const { maxLagMs } = await withLag(run);\n  expect(maxLagMs).toBeLessThan(250);`,
+      );
+    expect(
+      compare(scan(cancelled('    clearInterval(timer);\n')), pinsOf(scan(cancelled('')))).join(),
+    ).toMatch(/new reading/);
   });
 
   it('a sampler handed by name, or a field built before the work it waits on, is new', () => {

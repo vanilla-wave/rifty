@@ -516,20 +516,20 @@
       "runCode limits (I4) › a 256 MiB flood past the cap is discarded, not buffered, by the host ⟫ expect(grownMb).toBeLessThan(64) #d1f93c3a",
       "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427",
       "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000) #80314427",
-      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250) #02fcc8b7",
+      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250) #a3520c21",
       "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000) #80314427",
-      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(maxLagMs).toBeLessThan(250) #db2ca3d0",
+      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(maxLagMs).toBeLessThan(250) #d7a32982",
       "runCode limits (I4) › empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap) ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
       "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #840b23be",
       "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #840b23be",
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #89a73d63",
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #89a73d63"
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #7c429c46",
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #7c429c46"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
-      "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512) #7495842a"
+      "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512) #1f87a504"
     ],
     "packages/isolate-host/tests/pool.test.ts": [
       "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000) #c369b5fb",
@@ -616,14 +616,14 @@
       "[fault: observable-order][fault: provenance-lie] an abandoned parallel read never poisons the NEXT operation window ⟫ expect.soft([failureA, failureB]).toContain(diffRejection) #c8fa7ffb"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
-      "host-side floods change a neighbour only by delay (ADR-0563 §7) › %s: the culprit ends, neighbours exact ⟫ expect(['timeout', 'memory']).toContain(v.culprit.termination) #d5596ae9"
+      "host-side floods change a neighbour only by delay (ADR-0563 §7) › %s: the culprit ends, neighbours exact ⟫ expect(['timeout', 'memory']).toContain(v.culprit.termination) #973a1f0b"
     ],
     "packages/workbench/src/glue/install-stamp-invalid-manifest.contract.test.ts": [
       "demotes prior=%s with a %s manifest before real replacement ⟫ expect(['absent', 'pending']).toContain((await createInstallStampAuthority(io).check(identity)).status) #410db69d"
     ],
     "packages/workbench/src/workers/playground-archive-integration.contract.test.ts": [
       " ⟫ expect([originalPaths, []]).toContainEqual(publicPaths(h.content)) #75de182e",
-      " ⟫ expect([originalPaths, []]).toContainEqual(snapshot) #5d0ba160"
+      " ⟫ expect([originalPaths, []]).toContainEqual(snapshot) #1d5e97a7"
     ],
     "packages/workbench/src/workers/playground-legacy-catalog-migration.fault.test.ts": [
       "legacy torn-state recovery › $name during lazy adoption › $name ⟫ expect(durableRef?.phase.kind === 'source-cleanup' || durableRef?.phase.kind === 'adopted', 'source may disappear only after the adopted catalog mark is durable').toBe(true) #618c9b3b"

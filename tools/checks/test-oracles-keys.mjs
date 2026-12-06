@@ -87,9 +87,37 @@ export function createKeys(core, scanned) {
         out.push(p.left);
       else if (ts.isCaseClause(p)) out.push(p.expression, p.parent.parent.expression);
       else if (isFn(c) && ts.isCallExpression(p) && p.arguments.includes(c))
-        out.push(p.expression, ...p.arguments.filter((a) => a !== c));
+        out.push(p.expression, ...p.arguments.filter((a) => a !== c), ...windowOf(p));
       else if (isFn(c)) out.push(...handedByName(c));
     return out;
+  }
+  /**
+   * A closure handed to a call whose handle is held (`const timer = setInterval(…)`) runs until the
+   * handle is used (`clearInterval(timer)`): the statements up to that use are the window it runs
+   * in — cancelling before the work is new.
+   */
+  function windowOf(call) {
+    let x = call;
+    while (ts.isParenthesizedExpression(x.parent) || ts.isAwaitExpression(x.parent)) x = x.parent;
+    const target =
+      ts.isVariableDeclaration(x.parent) && x.parent.initializer === x
+        ? x.parent
+        : isAssignment(x.parent) && x.parent.right === x && ts.isIdentifier(strip(x.parent.left))
+          ? declOf(strip(x.parent.left))
+          : null;
+    if (!target) return [];
+    let st = x.parent;
+    while (st && !ts.isVariableStatement(st) && !ts.isExpressionStatement(st)) st = st.parent;
+    const list =
+      st?.parent && (ts.isBlock(st.parent) || ts.isSourceFile(st.parent))
+        ? st.parent.statements
+        : [];
+    const uses = (n) =>
+      (ts.isIdentifier(n) && n !== x.parent.name && declOf(n) === target) ||
+      !!ts.forEachChild(n, (c) => uses(c) || undefined);
+    const after = list.slice(list.indexOf(st) + 1);
+    const end = after.findIndex(uses);
+    return end < 0 ? [] : after.slice(0, end + 1);
   }
   const handed = new Map(); // named closure → what the calls handing it by name add
   /** Calls handing a named closure in its scope, with their other arguments (`setInterval(f, 10)`). */
@@ -103,7 +131,7 @@ export function createKeys(core, scanned) {
     const named = (a) => ts.isIdentifier(strip(a)) && declOf(strip(a)) === decl;
     const go = (n) => {
       if (ts.isCallExpression(n) && n.arguments.some(named))
-        out.push(n.expression, ...n.arguments.filter((a) => !named(a)));
+        out.push(n.expression, ...n.arguments.filter((a) => !named(a)), ...windowOf(n));
       ts.forEachChild(n, go);
     };
     go(enclosingFn(decl)?.body ?? decl.getSourceFile());
