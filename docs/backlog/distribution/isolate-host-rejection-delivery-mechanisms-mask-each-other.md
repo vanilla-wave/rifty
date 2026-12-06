@@ -27,7 +27,7 @@ author's counts; reproduced by its round-1 review with these diffs, held file an
 |---|---|
 | `status()`: `if (!quiet)` → `if (false)` | 0 |
 | `awaitDrain` `tick`: `if (idleConfirmed)` → `if (true)` | 0 |
-| both | 38 (every row ending in an unhandled rejection but the 50 ms timer's, both lanes) |
+| both | 38 (every row ending in an unhandled rejection but the 50 ms timer's, `exec` and `runCode`) |
 
 Guarded outside this file:
 
@@ -37,8 +37,14 @@ Guarded outside this file:
   (`runtime-js/late-unhandled-rejection-drain`).
 - status loop: by the code (not run), a rejection made in an `'exit'` listener at a natural exit is made after
   `awaitDrain` settled (`entry.ts` `runToExit`: drain → `beginNodeProcessNaturalExit` → `NATURAL_EXIT`), so only a
-  status round can deliver it — PR #486's subject. Carriers vs live Node: `parity.test.ts` over `corpus.ts`
-  `reject-in-exit-listener*` (both lanes) and its «a gap that rejects in an 'exit' listener» rows;
+  status round can deliver it — PR #486's subject. Carriers vs live Node: `parity.test.ts` runs these `corpus.ts`
+  rows in `runCode` only, twice (`allowSharedArrayBuffer` unset and `true`): `reject-in-exit-listener`,
+  `async-throw-in-exit-listener`, `reject-in-then-in-exit-listener`, `reject-in-exit-listener-` + `twice`,
+  `before-another-listener`, `output-after`, `exit-code-preset`, `exit-code-zero`, `exit-code-in-microtask`,
+  `caught-from-timer`, `timer-armed`, `unhandled-rejection-listener`, `unhandled-rejection-listener-exit-code`,
+  `unhandled-rejection-listener-rejects`, `uncaught-exception-listener` (not carriers: `-caught`,
+  `-caught-in-microtask` handle it; `-after-fatal`, `-after-exit`, `-then-exit-in-microtask` end before Node processes
+  it, `corpus.ts` comment); its «a gap that rejects in an 'exit' listener» rows (`runCode`); `exec`:
   `sandbox-acceptance.test.ts` «a natural exit's 'exit' listeners: a rejection, its listener, a later exitCode»
   (`natural-exit-faults.test.ts` only as an endless program). Whether they red on the first mutant: not tried.
 
