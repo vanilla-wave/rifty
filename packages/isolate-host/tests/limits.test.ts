@@ -148,7 +148,7 @@ describe('runCode limits (I4)', () => {
       // memoryLimitMb 224 → worker RSS ceiling 928 MiB, 2.3 × the worker's peak through this run
       // (physical: 237–401 MiB VmHWM over 20 runs, linux-x64 at load average 40, 2026-12-06): a worker
       // keeping the flood (≥ 1140 MiB) is lost (ADR-0563 §5), and the call, rerun alone, ends
-      // `memory`, not exit 0.
+      // `memory`, not exit 0. One keeping under ~75 % of it passes. The run takes 14–15 s there.
       { maxOutputBytes: 1 << 20, timeoutMs: 60_000, memoryLimitMb: 224 },
     );
     expect(value).toEqual({

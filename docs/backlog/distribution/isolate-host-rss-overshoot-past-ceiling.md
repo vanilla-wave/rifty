@@ -22,9 +22,12 @@ About half the runs end on the isolate heap limit first (~260 MiB, no crossing).
 Earlier numbers read RSS by sampling `ps` and missed the peak: 216 MiB (ADR-0563 Corrections
 2026-11-29, wasm growing 10 MiB per ms) and 661–808 MiB at 448 (ADR-0557 §3, macOS arm64).
 
-Not proven the worst: one allocation shape. For this shape isolated-vm's own fatal-OOM caps the
-peak near ~1.1 GiB (a watchdog slowed to 1000 ms gives the same S, PR #598 review); a shape growing
-outside the isolate heap (wasm, `ArrayBuffer`) is capped only by the sample.
+Not proven the worst: one allocation shape. S follows the sample interval up to isolated-vm's own
+fatal-OOM, which caps this shape's peak near ~1.09 GiB (PR #598 review round 2, same VmHWM logic,
+load ~25): watchdog every 25 ms → S ~490–509 MiB; 250 ms → 588–644; 1000 ms → 643–644. A shape
+growing outside the isolate heap (wasm, `ArrayBuffer`) has no such cap: only the sample stops it.
+No blocking row reds a slower sample (a 250 ms mutant leaves `limits` and `pool-faults` green); the
+nightly S row does (644 is past its ±100 MiB).
 
 Today an operator must assume per worker 256 + H + 3 × (A + R) + Q + S with S about 500 MiB for
 this shape and no proven upper bound. Watched: nightly `isolate-host-edges` (red past ±100 MiB);
