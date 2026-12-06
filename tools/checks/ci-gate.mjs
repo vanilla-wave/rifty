@@ -5,7 +5,9 @@ import { realpathSync } from 'node:fs';
 // change-scope dies they fail open and run; the gate still names the dead
 // dependency instead of miscalling its empty output an invalid classification.
 // Draft PRs withhold the heavy lanes: the gate then fails, never reads as a
-// merge verdict (ADR-0323 correction 2026-11-24).
+// merge verdict (ADR-0323 correction 2026-11-24). A non-green static stage
+// (lint-and-typecheck) withholds them too: red, never a cancelled or absent
+// gate (correction 2026-12-06).
 import { fileURLToPath } from 'node:url';
 
 export function evaluateGate({ code, changeScope, lint, unit, e2e, browserUnit, noCoi, draft }) {
@@ -27,13 +29,20 @@ export function evaluateGate({ code, changeScope, lint, unit, e2e, browserUnit, 
     const next =
       draft === 'true'
         ? 'heavy lanes withheld on draft — mark the PR ready for review (fresh run)'
-        : 'heavy suite fails open — rerun it for a green gate';
+        : lint !== 'success'
+          ? 'heavy lanes withheld behind the static stage — fix it and push'
+          : 'heavy suite fails open — rerun it for a green gate';
     errors.push(`change-scope concluded '${changeScope}' before classifying; ${next}`);
   }
 
   if (draft === 'true' && code !== 'false') {
     heavyExpected = 'skipped';
     errors.push('draft PR: heavy lanes withheld — mark the PR ready for review for the full gate');
+  } else if (lint !== 'success' && heavyExpected === 'success') {
+    heavyExpected = 'skipped';
+    errors.push(
+      'heavy lanes withheld behind non-green static stage — fix lint-and-typecheck and push',
+    );
   }
 
   require('unit-and-conformance', unit, heavyExpected);

@@ -26,6 +26,13 @@ jobs:
   # playwright-host-image).
   # Keep the workflow unconditional: path-filtered required workflows remain
   # pending. Gate jobs instead, then reduce matrix results into `CI gate`.
+  # Stages: change-scope + lint-and-typecheck (static) → heavy lanes. A static
+  # stage that is not green withholds every heavy lane (skipped, no runner) and
+  # `CI gate` reads red (ADR-0323 correction 2026-12-06). Waiting, not
+  # cancelling: a cancel would end the gate `cancelled`, not red.
+  # One Node everywhere: 24.16.0, the exact executable node-cli eval oracle.
+  # Root postinstall honors PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD; otherwise in CI it
+  # downloads chromium only and a failed download fails the install.
   change-scope:
     name: Change scope
     runs-on: ubuntu-24.04
@@ -46,26 +53,30 @@ jobs:
   lint-and-typecheck:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # full history
+      - uses: actions/checkout@v4 # shallow: no step reads history
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.16.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-        # Intended to skip the postinstall browser download, but the root
-        # postinstall's `playwright install` CLI ignores it: every install still
-        # downloads chromium/firefox/webkit (~20 s), and unit's agent-bench
-        # lifecycle tests launch that Chromium (trap playwright-host-image).
         env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # launches no browser
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build:libs # publish build must stay green (ADR-0070)
       - run: pnpm check:third-party-notices # packed files carry upstream licenses
-      - run: pnpm build:playground # es-floor input; no env needed (e2e prod lane builds it bare)
+      - run: pnpm build:playground # es-floor input; no env needed; the e2e prod lane serves this build
+      # One playground build per run: the prod lane downloads it (heavy lanes
+      # wait for this job). Withheld heavy lanes on draft need none.
+      - if: ${{ !github.event.pull_request.draft }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playground-dist
+          path: apps/playground/dist
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true # a re-run attempt uploads again
       - run: pnpm check:es-floor # shipped bundles stay ES2022 syntax + builtins (ADR-0469)
       - run: pnpm check:arch # layer direction + cycles + foreign-internal + solid (D-002)
       - run: pnpm check:parity-coverage
@@ -102,11 +113,12 @@ jobs:
       - run: pnpm refs:check # blocking: ADR index + cross-ref integrity
 
   unit-and-conformance:
-    needs: change-scope
+    needs: [change-scope, lint-and-typecheck]
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
+    # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
     # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
-    if: ${{ !cancelled() && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     # run + parity as parallel matrix jobs: wall-clock = max(suite), not sum
     # (test:run ~3m dominates; parity ~1m rides a second runner).
@@ -117,27 +129,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # committed perf provenance resolves measured + artifact commits
+          # run: committed perf provenance resolves measured + artifact commits
+          fetch-depth: ${{ matrix.suite == 'run' && '0' || '1' }} # '0' string: number 0 is falsy in &&/||
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
         with:
           node-version: 24.16.0 # exact executable node-cli eval oracle
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-        # Intended to skip the postinstall browser download, but the root
-        # postinstall's `playwright install` CLI ignores it: every install still
-        # downloads chromium/firefox/webkit (~20 s), and unit's agent-bench
-        # lifecycle tests launch that Chromium (trap playwright-host-image).
+        # run: agent-bench lifecycle tests launch the Chromium the postinstall
+        # downloads (chromium only in CI, loud on failure); parity launches none.
         env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: ${{ matrix.suite == 'parity' && '1' || '' }}
       - run: pnpm test:${{ matrix.suite }}
 
   e2e-chromium:
-    needs: change-scope
+    needs: [change-scope, lint-and-typecheck]
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
+    # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
     # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
-    if: ${{ !cancelled() && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     # Run the four lanes as PARALLEL matrix jobs (separate runners), not
     # sequential steps in one job: e2e wall-clock becomes max(lane) instead of
@@ -176,12 +188,8 @@ jobs:
           node-version: 24.16.0 # exact executable node-cli eval oracle
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-        # Intended to skip the postinstall browser download, but the root
-        # postinstall's `playwright install` CLI ignores it: every install still
-        # downloads chromium/firefox/webkit (~20 s), and unit's agent-bench
-        # lifecycle tests launch that Chromium (trap playwright-host-image).
         env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # chromium comes from the cache/install below
       # Cache the browser binary keyed by runner image + resolved Playwright version so a
       # version bump (lockfile) busts it but day-to-day runs skip the uncached,
       # CDN-variable download. On a cache hit NO apt runs at all: ubuntu-24.04
@@ -220,7 +228,26 @@ jobs:
       - name: Packed Workbench consumer
         if: matrix.lane == 'light' && matrix.shard == 1
         run: pnpm test:packed-consumer
-      - run: pnpm test:e2e:${{ matrix.lane }} ${{ matrix.lane == 'light' && '--workers=1' || '' }} ${{ matrix.shardTotal && format('--shard={0}/{1}', matrix.shard, matrix.shardTotal) || '' }}
+      - name: Playground build of this run (lint-and-typecheck)
+        if: matrix.lane == 'prod'
+        uses: actions/download-artifact@v4
+        with:
+          name: playground-dist
+          path: apps/playground/dist
+      - id: e2e
+        run: pnpm test:e2e:${{ matrix.lane }} ${{ matrix.lane == 'light' && '--workers=1' || '' }} ${{ matrix.shardTotal && format('--shard={0}/{1}', matrix.shard, matrix.shardTotal) || '' }}
+        env:
+          RIFTY_PLAYGROUND_PREBUILT: ${{ matrix.lane == 'prod' && '1' || '' }}
+      # Counting week before e2e retries go to 0 (retries unchanged here):
+      # heavy/light (retries 2) and prod (retries 1) write a JSON report;
+      # hosted runs retries 0.
+      - name: Count tests that passed only on retry
+        if: ${{ !cancelled() && matrix.lane != 'hosted' && steps.e2e.outcome != 'skipped' }}
+        run: >-
+          node tools/checks/e2e-retry-summary.mjs
+          playwright-report/${{ matrix.lane == 'prod' && 'prod-results.json' || 'coi-results.json' }}
+          "e2e ${{ matrix.lane }}${{ matrix.shardTotal && format(' {0}/{1}', matrix.shard, matrix.shardTotal) || '' }}"
+          >> "$GITHUB_STEP_SUMMARY"
       - name: Landing browser regression
         if: matrix.lane == 'prod'
         run: pnpm test:landing
@@ -262,20 +289,22 @@ jobs:
             }
             console.log(`bench artifact OK: cold median ${cold.median}ms, install=${install.status}, presetBoot[${pb[0].presetId}]=${pb[0].status}${pb[0].median ? ` ${pb[0].median}ms` : ""}`);
           '
-      - if: failure()
+      - if: ${{ !cancelled() }} # every finished run: the report carries the retry count
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ matrix.lane }}${{ matrix.shardTotal && format('-{0}', matrix.shard) || '' }}
           path: |
             playwright-report
             test-results
+          overwrite: true # a re-run attempt uploads again
 
   browser-unit-chromium:
-    needs: change-scope
+    needs: [change-scope, lint-and-typecheck]
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
+    # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
     # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
-    if: ${{ !cancelled() && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     # Browser-unit lane (ADR-0196): worker-side playground modules behaviorally
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
@@ -319,8 +348,8 @@ jobs:
           path: playwright-report
 
   no-coi-chromium:
-    needs: change-scope
-    if: ${{ !cancelled() && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    needs: [change-scope, lint-and-typecheck]
+    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     # suite + the node-streams carrier (tests/no-coi/streams-scenario.spec.ts, a fresh sandbox per
     # case) as parallel matrix jobs, as browser-unit-chromium.
