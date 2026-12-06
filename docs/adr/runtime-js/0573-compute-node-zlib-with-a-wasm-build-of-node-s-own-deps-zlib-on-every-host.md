@@ -192,4 +192,10 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
 - (−) Order: everything guest-visible in `node:zlib`, `crc32` included, waits for the streams goal's
   core (map); until then main's behaviour stays per host. Units 2 and 3 merge back to back.
 - Follow-ups: goal `node-zlib-on-every-host` (map); compat `zlib.md`, isolate-host rows; ADR-0159 and
-  ADR-0178 marked superseded when unit 3 lands.
+  ADR-0178 marked superseded when unit 3's browser half lands.
+- 2026-12-06 — units 2 and 3's isolate half landed together (PR t3/zlib-isolate, absorbing PR #452):
+  the engine and Node's `lib/zlib.js` (whole, in the stream core's generated set, ADR-0575) in the
+  isolate guest bundle only (`check:arch` `zlib-engine-reaches-the-isolate-guest-only`); browser
+  bundles byte-identical to before. §6's `FinalizationRegistry` is the handle's
+  (`tests/zlib-engine/dropped-handles.test.ts`). Unit 2's decision log: git history of
+  `docs/backlog/runtime-js/zlib-engine.md`.

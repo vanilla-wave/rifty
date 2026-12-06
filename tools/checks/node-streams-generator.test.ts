@@ -55,7 +55,7 @@ describe('node-streams generator', () => {
   it('whole modules: the vendored file, unedited', async () => {
     const { modules } = await buildNodeStreams();
     const whole = modules.filter((m: { kind: string }) => m.kind === 'whole');
-    expect(whole).toHaveLength(23);
+    expect(whole).toHaveLength(24);
     for (const m of whole) expect(m.text, m.id).toBe(vendored(m.id));
   });
 

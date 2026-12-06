@@ -1,0 +1,1 @@
+- CI builds `zlib.wasm` from its pinned toolchain and checks it against the committed sha256 (`pnpm zlib-wasm:rebuild`, cached downloads); `check:zlib-wasm-drift` in the static stage. The stream-core generator takes `lib/zlib.js` whole. `check:arch` `zlib-engine-reaches-the-isolate-guest-only`.

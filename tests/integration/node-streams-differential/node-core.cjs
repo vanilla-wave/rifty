@@ -41,7 +41,17 @@ const bind = (id) =>
   id === 'rifty-io/errors'
     ? { kIsNodeError: nodeRequire('internal/errors').kIsNodeError }
     : nodeRequire(id);
-const load = createNodeStreamCore(internalBinding, bind, process);
+// lib/zlib.js defines a non-configurable `jsref` on `binding.Zlib.prototype` at load: the core's copy
+// gets a subclass of Node's native `Zlib`, so Node's own `require('zlib')` still loads in this process.
+const zlibBinding = {
+  ...internalBinding('zlib'),
+  Zlib: class Zlib extends internalBinding('zlib').Zlib {},
+};
+const load = createNodeStreamCore(
+  (id) => (id === 'zlib' ? zlibBinding : internalBinding(id)),
+  bind,
+  process,
+);
 const { fsWithCoreStreams } = require('./fs-facade.cjs');
 const over = {
   __proto__: null,

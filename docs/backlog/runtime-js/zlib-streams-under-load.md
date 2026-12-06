@@ -20,6 +20,9 @@ What hints at one today: `zlib-diff.mjs`'s load group (5 MB through a deflate st
 `streams.md` lists `runtime-js/transform-readable-backpressure` and
 `runtime-js/duplex-end-finish-close-order`. The streams goal's route B (ADR-0575) absorbs both and
 measures this load group at 0/1 (`docs/backlog/epics/node-streams-as-in-node/reference/results/route-b-zlib-diff.txt`).
+Isolate, after unit 3's isolate half (2026-12-06): no wall — `zlib-diff` load group 0/1 there,
+carrier 9/10 = Node (case 1 not zlib's), 48 MiB through gzip streams and fs pipes = Node
+(`packages/isolate-host/tests/zlib-programs.test.ts`). Open until the browser half's carrier run.
 A delegate's run (round 3 review) of Node's verbatim
 `lib/zlib.js` over rifty's `Transform` gave Node's output for exceljs, unzipper, pngjs and pdfkit.
 

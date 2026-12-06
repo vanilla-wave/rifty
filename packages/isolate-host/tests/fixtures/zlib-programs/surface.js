@@ -42,6 +42,7 @@ for (const [what, f] of [
   [
     'delete',
     () => {
+      // biome-ignore lint/performance/noDelete: the row is `delete` on a non-configurable key (Node throws).
       delete c.Z_OK;
     },
   ],

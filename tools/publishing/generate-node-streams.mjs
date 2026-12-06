@@ -180,7 +180,6 @@ export const DROPPED = {
     'assign module.exports',
     'call E',
     'call Symbol',
-    'call hideStackFrames',
     'call internalBinding',
     'new SafeWeakMap',
   ],

@@ -75,7 +75,10 @@ function zlibBinding(): unknown {
   const gap = (stream: string) =>
     class {
       constructor() {
-        throw notImplemented(`zlib.${stream}`, 'no engine; backlog runtime-js/zlib-brotli-zstd');
+        throw notImplemented(
+          `isolate-host.zlib.${stream}`,
+          'no engine; backlog runtime-js/zlib-brotli-zstd',
+        );
       }
     };
   return {

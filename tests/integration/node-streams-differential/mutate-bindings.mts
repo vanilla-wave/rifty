@@ -279,6 +279,14 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
       ),
       undefined: val(() => undefined),
     };
+  if (p.member) {
+    const id = /^bind\(([^)]*)\)/.exec(key)?.[1] as string;
+    return {
+      'bind-time-read': val(() => readPath(ctx, [id, member])),
+      'other-module': { get: () => readPath(ctx, ['path', 'join']) },
+      undefined: val(() => undefined),
+    };
+  }
   const forms: Forms = {};
   if (p.relation) {
     const path = p.relation;
@@ -365,6 +373,12 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
   if (member === 'namespace')
     Object.assign(forms, {
       false: val(() => ({ isBuildingSnapshot: () => false })),
+      undefined: val(() => undefined),
+    });
+  if (member === 'symbols')
+    Object.assign(forms, {
+      renamed: val(() => ({ owner_symbol: SymbolCtor('owner') })),
+      'a string': val(() => ({ owner_symbol: 'owner_symbol' })),
       undefined: val(() => undefined),
     });
   if (Object.keys(forms).length === 0) throw new Error(`no mutant forms for ${key}`);
@@ -531,7 +545,7 @@ const arg = (name: string) => {
 const CONTROLS = [
   'bind(internal/blob).isBlob~control',
   'internalBinding(uv).UV_EOF~control',
-  'bind(buffer)~control',
+  'bind(util)~control',
 ];
 const listMutants = (): string[] => {
   const listed = probe('--list');
