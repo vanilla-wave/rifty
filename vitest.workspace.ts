@@ -1,9 +1,8 @@
 import { configDefaults, defineWorkspace } from 'vitest/config';
 import { registryLaneEnv } from './tools/registry/src/lane-env.ts';
 
-// Every vitest lane (workers and children inherit it) names its `/npm-registry` mode (ADR-0586):
-// live until the Node lanes' native package-manager tests install from committed locks.
-registryLaneEnv('live');
+// Every vitest lane (workers and children inherit it) names its `/npm-registry` mode (ADR-0586).
+registryLaneEnv('lock');
 
 export default defineWorkspace([
   'apps/playground/vitest.config.ts',

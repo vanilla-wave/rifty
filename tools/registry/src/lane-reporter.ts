@@ -24,6 +24,22 @@ export function readEvents(log: string | undefined): RouteEvent[] {
     .map((line) => JSON.parse(line) as RouteEvent);
 }
 
+/** Prints outages and refusals with the tests running at each; true = a refusal, the run fails. */
+export function printRegistryEvents(attributed: readonly { event: RouteEvent; tests: string[] }[]) {
+  const line = ({ event, tests }: { event: RouteEvent; tests: string[] }) =>
+    `  - ${event.message}\n    during: ${tests.length > 0 ? tests.join(' | ') : 'no test (lane setup/teardown)'}`;
+  const refusals = attributed.filter((a) => a.event.kind !== 'upstream');
+  const outages = attributed.filter((a) => a.event.kind === 'upstream');
+  if (outages.length > 0) {
+    console.error(`npm-registry: ${REGISTRY_OUTAGE}:\n${outages.map(line).join('\n')}`);
+  }
+  if (refusals.length === 0) return false;
+  console.error(
+    `npm-registry lock lane: ${refusals.length} request(s) refused:\n${refusals.map(line).join('\n')}`,
+  );
+  return true;
+}
+
 export default class RegistryLaneReporter {
   private readonly log = process.env.RIFTY_REGISTRY_REFUSALS;
   private seen = 0;
@@ -51,19 +67,7 @@ export default class RegistryLaneReporter {
   onEnd(): { status: RunStatus } | undefined {
     this.collect();
     if (this.log !== undefined) rmSync(this.log, { force: true });
-    if (this.attributed.length === 0) return undefined;
-    const line = ({ event, tests }: { event: RouteEvent; tests: string[] }) =>
-      `  - ${event.message}\n    during: ${tests.length > 0 ? tests.join(' | ') : 'no test (lane setup/teardown)'}`;
-    const refusals = this.attributed.filter((a) => a.event.kind !== 'upstream');
-    const outages = this.attributed.filter((a) => a.event.kind === 'upstream');
-    if (outages.length > 0) {
-      console.error(`npm-registry: ${REGISTRY_OUTAGE}:\n${outages.map(line).join('\n')}`);
-    }
-    if (refusals.length === 0) return undefined;
-    console.error(
-      `npm-registry lock lane: ${refusals.length} request(s) refused:\n${refusals.map(line).join('\n')}`,
-    );
-    return { status: 'failed' };
+    return printRegistryEvents(this.attributed) ? { status: 'failed' } : undefined;
   }
 
   printsToStdio(): boolean {

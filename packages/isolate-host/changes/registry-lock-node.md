@@ -1,0 +1,1 @@
+- Tests only, no product change: the packed-consumer test installs the packed package's registry deps from a committed lock (`tests/registry-locks/isolate-host-consumer`) through the lane route in the gate, then runs the README's install line with no packument request; fresh resolution runs nightly.

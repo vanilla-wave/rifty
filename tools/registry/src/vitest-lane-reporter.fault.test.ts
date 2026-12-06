@@ -1,0 +1,60 @@
+/**
+ * Vitest lock lanes (ADR-0586): a refusal fails the run naming the key and the test file it was
+ * logged during, also one the test caught and survived; no refusal, no failure. Both ways CI runs
+ * vitest: run-vitest-shard.mjs (CLI `--reporter`) and plain `vitest run` (config reporters).
+ * Real vitest, real route, over a fixture lane (`fixtures/vitest-lane`).
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { REPO_ROOT } from './registry-mode.ts';
+
+const ROOT = fileURLToPath(new URL('./fixtures/vitest-lane', import.meta.url));
+const SHARD = join(REPO_ROOT, 'tools/ci/run-vitest-shard.mjs');
+const VITEST = join(REPO_ROOT, 'node_modules/vitest/vitest.mjs');
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function lane(runner: string, filter: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-vitest-lane-'));
+  dirs.push(dir);
+  // The parent vitest's worker vars would make the child believe it runs inside a worker.
+  const base = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith('VITEST') && k !== 'NODE_OPTIONS'),
+  );
+  const config = ['--root', ROOT, '--config', join(ROOT, 'vitest.config.ts')];
+  const args =
+    runner === 'run-vitest-shard'
+      ? [SHARD, 'registry-fixture', '1/1', ...config, filter]
+      : [VITEST, 'run', ...config, filter];
+  const r = spawnSync(process.execPath, args, {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...base, RIFTY_REGISTRY_REFUSALS: join(dir, 'refusals.jsonl') },
+  });
+  return { status: r.status, out: `${r.stdout}\n${r.stderr}` };
+}
+
+describe.each(['run-vitest-shard', 'vitest run'])('%s', { timeout: 60_000 }, (runner) => {
+  it('a refusal the test swallowed fails the run, naming the key and the file', () => {
+    const r = lane(runner, 'check.ts');
+    expect(r.out).toMatch(/Tests {2}2 passed/);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('metadata request GET /left-pad');
+    expect(r.out).toContain('during: swallows-refusal.check.ts');
+    expect(r.out).not.toContain('during: clean.check.ts');
+  });
+
+  it('no refusal, no failure', () => {
+    const r = lane(runner, 'clean');
+    expect(r.out).toMatch(/Tests {2}1 passed/);
+    expect(r.status).toBe(0);
+    expect(r.out).not.toContain('refused');
+  });
+});

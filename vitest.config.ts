@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { REGISTRY_VITEST_REPORTER } from './tools/registry/src/lane-env.ts';
 
 // Global options only; projects live in vitest.workspace.ts. Vitest 2 runs every project in
 // one fork pool sized by the root `maxWorkers` (a project's own pool size is not read).
@@ -7,5 +8,14 @@ import { defineConfig } from 'vitest/config';
 const LOCAL_MAX_WORKERS = 4;
 
 export default defineConfig({
-  test: process.env.CI ? {} : { maxWorkers: LOCAL_MAX_WORKERS, minWorkers: 1 },
+  test: {
+    // Registry lock lanes (ADR-0586): a refusal fails the run, by file. vitest's own defaults kept
+    // (it adds github-actions only with no reporters configured).
+    reporters: [
+      'default',
+      ...(process.env.GITHUB_ACTIONS === 'true' ? ['github-actions'] : []),
+      REGISTRY_VITEST_REPORTER,
+    ],
+    ...(process.env.CI ? {} : { maxWorkers: LOCAL_MAX_WORKERS, minWorkers: 1 }),
+  },
 });

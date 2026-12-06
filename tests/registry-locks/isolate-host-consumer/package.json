@@ -1,0 +1,8 @@
+{
+  "name": "isolate-host-consumer",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "isolated-vm": "7.0.2"
+  }
+}

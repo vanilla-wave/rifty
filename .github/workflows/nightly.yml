@@ -39,6 +39,27 @@ jobs:
           set -o pipefail
           node scripts/measure-edges.mjs | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # The packed isolate-host consumer (ADR-0586): the README's install line resolving the packed
+  # package's registry deps fresh; the gate installs them from a committed lock. ci.yml's
+  # isolate-host steps, this one file.
+  isolate-host-packed-consumer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40 # >=2x ci.yml's isolate-host job (18 min); a hang never burns 6 h
+    steps:
+      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      - name: CPU model
+        run: lscpu | grep 'Model name' || true
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: pnpm test:run --project isolate-host packages/isolate-host/tests/packed-consumer.test.ts
+
   # Registry live lanes: ci.yml's job names, shards and steps, minus the gate's test-ids upload.
   browser-unit-chromium:
     runs-on: ubuntu-24.04

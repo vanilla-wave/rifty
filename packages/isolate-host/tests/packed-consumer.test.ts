@@ -1,20 +1,55 @@
 /**
  * I6 consumer install (goal isolate-host-run-code, scenario step 1): the packed
- * tarball installs into a clean Node project by the README steps and runCode
+ * tarball installs into a Node project by the README's install line and runCode
  * works under plain `node` (no flags).
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, it } from 'vitest';
+import { registryLock } from '../../../tests/registry-locks/locks.ts';
+import {
+  type LocalRegistry,
+  startRegistryServer,
+} from '../../../tools/registry/src/registry-server.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'isolate-host-consumer-'));
-afterAll(() => rmSync(work, { recursive: true, force: true }));
+let registry: LocalRegistry | undefined;
+afterAll(async () => {
+  await registry?.close();
+  rmSync(work, { recursive: true, force: true });
+});
 
-it('packed tarball installs and runs under plain node', () => {
+/**
+ * The app the README's install line runs in; returns that line's npm flags.
+ * Lock mode (ADR-0586): `npm ci` of the committed lock of the package's own registry
+ * deps through the lane route, so the install line asks no packument. Live (nightly):
+ * a clean project resolving them fresh, as the user gets it.
+ */
+async function consumerApp(app: string): Promise<string[]> {
+  mkdirSync(app, { recursive: true });
+  const flags = ['--no-audit', '--no-fund'];
+  const lock = registryLock('isolate-host-consumer');
+  if (lock === undefined) {
+    writeFileSync(
+      join(app, 'package.json'),
+      JSON.stringify({ name: 'consumer', private: true, type: 'module' }),
+    );
+    return flags;
+  }
+  registry = await startRegistryServer();
+  flags.push('--registry', registry.url);
+  const scenario = new URL('../../../tests/registry-locks/isolate-host-consumer/', import.meta.url);
+  writeFileSync(join(app, 'package.json'), readFileSync(new URL('package.json', scenario)));
+  writeFileSync(join(app, 'package-lock.json'), lock);
+  execFileSync('npm', ['ci', ...flags], { cwd: app, stdio: 'pipe' });
+  return flags;
+}
+
+it('packed tarball installs and runs under plain node', async () => {
   const packDir = join(work, 'pack');
   execFileSync('pnpm', ['pack', '--pack-destination', packDir], {
     cwd: PACKAGE_DIR,
@@ -23,12 +58,8 @@ it('packed tarball installs and runs under plain node', () => {
   const tarball = readdirSync(packDir).find((f) => f.endsWith('.tgz'));
   expect(tarball).toBeDefined();
   const app = join(work, 'app');
-  execFileSync('mkdir', ['-p', app]);
-  writeFileSync(
-    join(app, 'package.json'),
-    JSON.stringify({ name: 'consumer', private: true, type: 'module' }),
-  );
-  execFileSync('npm', ['install', '--no-audit', '--no-fund', join(packDir, tarball as string)], {
+  const flags = await consumerApp(app);
+  execFileSync('npm', ['install', ...flags, join(packDir, tarball as string)], {
     cwd: app,
     stdio: 'pipe',
   });
