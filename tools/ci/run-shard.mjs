@@ -95,8 +95,12 @@ function main() {
   if (mine.length === 0) {
     errors.push('shard planned zero tests');
   } else {
+    // One shard runs the lane whole: --test-list matches a test by its declaring file and
+    // its loaded file at once, so it cannot select tests a spec imports from another file
+    // (e2e-prod loads ../e2e specs). Several shards: such a test reds as planned, not selected.
     writeFileSync(`${base}.test-list`, `${mine.join('\n')}\n`);
-    status = playwright(command, ['--test-list', `${base}.test-list`], {
+    const select = total === 1 ? [] : ['--test-list', `${base}.test-list`];
+    status = playwright(command, select, {
       RIFTY_TEST_IDS_OUT: runOut,
       RIFTY_DEP_OPTIMIZE_LOG: viteLog,
     });

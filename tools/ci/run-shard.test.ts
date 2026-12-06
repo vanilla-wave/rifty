@@ -65,4 +65,22 @@ describe('run-shard over a real Playwright lane', { timeout: 60_000 }, () => {
       /Vite re-optimized dependencies mid-run .* during \[\] › c\.spec\.ts › c may re-optimize/,
     );
   });
+
+  it('runs a one-shard lane whole: tests a spec imports from another file still run', () => {
+    const one = runShard('1/1', { FIXTURE_IMPORTS: '1' });
+    expect(one.status).toBe(0);
+    expect(one.report!.listed).toContain(
+      '[] › imported/declared.ts › declared in an imported file',
+    );
+    expect([...one.report!.executed].sort()).toEqual([...one.report!.listed].sort());
+  });
+
+  it('reds a multi-shard lane whose imported test --test-list cannot select', () => {
+    const results = [1, 2].map((i) => runShard(`${i}/2`, { FIXTURE_IMPORTS: '1' }));
+    const out = results.map((r) => r.stdout).join('\n');
+    expect(results.some((r) => r.status !== 0)).toBe(true);
+    expect(out).toContain(
+      'planned, not selected: [] › imported/declared.ts › declared in an imported file',
+    );
+  });
 });
