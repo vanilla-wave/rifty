@@ -108,7 +108,8 @@ Product bugs load reveals (R5), owned in their areas → I2:
 
 - `kernel/coi-page-wasm-out-of-memory-after-many-children` (C3, 6 jobs)
 - `playground/vite-build-rolldown-wasi-hang` (C4, 5 jobs; new)
-- `runtime-js/captured-rejection-push-row-timing-flake` (node-events-rows, 4 jobs)
+- ~~`runtime-js/captured-rejection-push-row-timing-flake`~~ (node-events-rows, 4 jobs): fixed, #553 — the row's
+  print timer raced the late `unhandledRejection`; the class's other rows: `runtime-js/node-eval-unhandled-rejection-timing`
 - `runtime-js/worker-natural-exit-message-lost` (C7)
 - `distribution/isolate-host-unhandled-rejection-lost-to-gc` (async-wasm `.then(throw)` rows; isolated-vm#589,
   declared; user 2026-12-06: split the tests, no fork, no upstream PR — `t3/rejection-rows-hold-promise`)
