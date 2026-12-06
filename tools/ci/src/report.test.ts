@@ -86,7 +86,7 @@ function world() {
   const logs = new Map<number, string | null>();
   const pulls: Array<Record<string, unknown>> = [];
   const files = new Map<number, Array<{ filename: string; patch: string | null }> | null>();
-  const journal: Array<{ pr: number; run: number; job: number }> = []; // ci:rerun markers
+  const journal: Array<{ pr: number; run: number; job: number; void: boolean }> = []; // ci:rerun markers
   // main: m0 (before the window) ← m1 (merge of #1) ← m2 (direct push)
   const chain = [
     { sha: 'm0', date: t(-60), parents: [] as string[] },
@@ -380,34 +380,58 @@ describe('non-PR reds (I2)', () => {
     expect(inv(r, 'I5').details.join('\n')).toMatch(/re-roll: run \d+ attempt 2/);
   });
 
-  it('a ci:rerun (attempt 2 re-runs only the job its journal names) is counted apart, never a signal; any other is a re-roll', async () => {
-    const red = 'browser-unit-chromium (suite)';
+  it('a ci:rerun (attempt 2 re-runs only the job its live journal marker names) is counted apart, never a signal; any other is a re-roll', async () => {
+    // the first test job: a full re-run's first job is the marked one
+    const red = 'unit-and-conformance (run)';
     const a1 = ciJobs(10, { [red]: 'failure', 'CI gate': 'failure' });
-    // GitHub's attempt 2 of a one-job re-run: the job and the gate anew, the rest copied
-    const a2 = [
-      ...a1
+    // GitHub's attempt n of a one-job re-run: the job and the gate anew, the rest copied
+    const oneJob = (prev: Job[], n: number, start: number, c = 'success') => [
+      ...prev
         .filter((j) => j.name !== red && j.name !== 'CI gate')
-        .map((j) => ({ ...j, id: j.id + 100000, run_attempt: 2 })),
-      job(red, 60, 40, 'success', 2),
-      job('CI gate', 101, 1, 'success', 2),
+        .map((j) => ({ ...j, id: j.id + 100000 * n, run_attempt: n })),
+      job(red, start, 40, c, n),
+      job('CI gate', start + 41, 1, c, n),
     ];
-    const redId = (a1.find((j) => j.name === red) as Job).id;
-    const once = async (mark: (run: number) => { pr: number; run: number; job: number } | null) => {
+    const a2 = oneJob(a1, 2, 60);
+    const id = (name: string) => (a1.find((j) => j.name === name) as Job).id;
+    type M = { pr: number; run: number; job: number; void: boolean };
+    const once = async (jobs: Job[], marks: (run: number) => M[]) => {
       const w = world();
-      const run = w.add({ run_attempt: 2 }, [...a1, ...a2]);
-      const m = mark(run.id);
-      if (m) w.journal.push(m);
-      return inv(await report(w), 'I5') as { value: string; details: string[]; caveats: string[] };
+      const run = w.add({ run_attempt: Math.max(...jobs.map((j) => j.run_attempt)) }, jobs);
+      w.journal.push(...marks(run.id));
+      const i = inv(await report(w), 'I5') as { details: string[]; caveats: string[] };
+      return { rolls: i.details.filter((d) => d.startsWith('re-roll')), line: i.caveats[0] };
     };
-    const journaled = await once((run) => ({ pr: 1, run, job: redId }));
-    expect(journaled.details.join('\n')).not.toMatch(/re-roll/);
-    expect(journaled.caveats[0]).toMatch(/^ci:rerun re-runs .*: 1 — run \d+ attempt 2$/);
-    // no journal entry (a bare `gh run rerun`), or one naming another run's job: a re-roll
-    for (const m of [() => null, (run: number) => ({ pr: 1, run: run + 1, job: redId })]) {
-      const bare = await once(m);
-      expect(bare.details.join('\n')).toMatch(/re-roll: run \d+ attempt 2/);
-      expect(bare.caveats[0]).toMatch(/: 0$/);
-    }
+    const m = (run: number, job = id(red), v = false): M => ({ pr: 1, run, job, void: v });
+    const journaled = await once([...a1, ...a2], (run) => [m(run)]);
+    expect(journaled.rolls).toEqual([]);
+    expect(journaled.line).toMatch(/^ci:rerun re-runs .*: 1 — run \d+ attempt 2$/);
+    // re-run again after a voided request: the later entry is live
+    expect(
+      (await once([...a1, ...a2], (run) => [m(run), m(run, id(red), true), m(run)])).rolls,
+    ).toEqual([]);
+    const reRoll = async (jobs: Job[], marks: (run: number) => M[], n = 2) => {
+      const r = await once(jobs, marks);
+      expect(r.rolls).toEqual([
+        expect.stringMatching(new RegExp(`^re-roll: run \\d+ attempt ${n} `)),
+      ]);
+      return r.line;
+    };
+    // a bare re-run; a marker naming another run's job, another job of this run, or voided
+    for (const marks of [
+      () => [],
+      (run: number) => [m(run + 1)],
+      (run: number) => [m(run, id('browser-unit-chromium (suite)'))],
+      (run: number) => [m(run), m(run, id(red), true)],
+    ])
+      expect(await reRoll([...a1, ...a2], marks)).toMatch(/: 0$/);
+    // every job re-run (`gh run rerun`) under a live marker
+    expect(await reRoll([...a1, ...ciJobs(60, {}, 2)], (run) => [m(run)])).toMatch(/: 0$/);
+    // attempt 3 after a journaled attempt 2 that went red again
+    const red2 = oneJob(a1, 2, 60, 'failure');
+    expect(await reRoll([...a1, ...red2, ...oneJob(red2, 3, 110)], (run) => [m(run)], 3)).toMatch(
+      /: 1 — run \d+ attempt 2$/,
+    );
   });
 });
 

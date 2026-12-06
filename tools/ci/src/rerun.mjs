@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // pnpm ci:rerun --pr <N> --job <job id> [--workflow ci.yml]
-// The one re-run allowed for a red the PR did not cause (user 2026-12-06, goal Decisions): one red
-// test job of the newest CI run at a ready PR's head, once per run, only when an open flake-sentry issue
-// records that very job, was first seen outside this PR and is at most 48 h old. Journal first:
+// The one re-run allowed for a red the PR did not cause (user 2026-12-06, goal Decisions: one job,
+// open incident first seen outside this PR, ≤ 48 h, journaled; once per run and the run's only red:
+// map M7): a red test job of the newest CI run at a ready PR's head whose open flake-sentry issue
+// records that very job. Journal first:
 // the comment on the incident is written before the re-run is requested, so no re-run goes
 // unrecorded; a re-run request that fails is noted with the attempt read back. Closes nothing: the
 // issue stays open, the red stays in I2, both attempts' hours in I1; the I5 audit counts it apart.
@@ -133,6 +134,26 @@ export async function check({ pr: n, jobId, workflow, now }, gh, issues) {
   return { pr: n, sha: pr.head_sha, branch: pr.head_ref, run: run.id, job, incidents };
 }
 
+/** @typedef {{ pr: number, run: number, job: number, void: boolean }} Mark */
+/** @param {'rerun' | 'rerun-void'} kind @param {{ pr: number, run: number, job: { id: number } }} e */
+const mark = (kind, e) =>
+  `<!-- ci:${kind}:${JSON.stringify({ pr: e.pr, run: e.run, job: e.job.id })} -->`;
+const MARK_RE = /<!-- ci:(rerun|rerun-void):\{"pr":(\d+),"run":(\d+),"job":(\d+)\} -->/g;
+
+/**
+ * The markers in one comment body, in order: `rerun` journals a re-run, `rerun-void` follows an
+ * entry whose re-run provably did not start. Text that only looks like one (docs quoting it) is none.
+ * @param {string} body
+ * @returns {Mark[]}
+ */
+export const marks = (body) =>
+  [...body.matchAll(MARK_RE)].map((m) => ({
+    pr: Number(m[2]),
+    run: Number(m[3]),
+    job: Number(m[4]),
+    void: m[1] === 'rerun-void',
+  }));
+
 /**
  * The journal entry: public bytes (ADR-0583 scan), one per incident the job's red carries.
  * @param {Eligible} e
@@ -151,7 +172,7 @@ export function journal(e, { now, serverUrl, repo }) {
     '',
     "Closes nothing: the incident stays open and its fix owed, the red stays counted (goal I2), both attempts' hours count (I1). One re-run per run.",
     '',
-    `<!-- ci:rerun:${JSON.stringify({ pr: e.pr, run: e.run, job: e.job.id })} -->`,
+    mark('rerun', e),
   ].join('\n');
   if (scan(text).size) throw new Error('ci:rerun: refused to post the journal: internal host');
   return text;
@@ -180,7 +201,7 @@ export async function rerun(o, gh, issues) {
       await issues.comment(number, text);
     } catch (error) {
       await annotate(
-        `ci:rerun of job ${e.job.id} not requested: the journal write on #${number} failed.`,
+        `ci:rerun of job ${e.job.id} not requested: the journal write on #${number} failed.\n\n${mark('rerun-void', e)}`,
       );
       throw new Error(`journal write on #${number} failed, nothing re-run: ${String(error)}`);
     }
@@ -189,12 +210,17 @@ export async function rerun(o, gh, issues) {
   try {
     await gh.rerun(e.job.id);
   } catch (error) {
-    const attempt = await gh.run(e.run).then(
-      (r) => `run ${e.run} at attempt ${r.run_attempt} when read back`,
-      () => `run ${e.run}'s attempt unread: whether it re-ran is unknown`,
+    const n = await gh.run(e.run).then(
+      (r) => r.run_attempt,
+      () => null,
     );
+    const attempt =
+      n === null
+        ? `run ${e.run}'s attempt unread: whether it re-ran is unknown`
+        : `run ${e.run} at attempt ${n} when read back`;
+    // attempt 1 read back: nothing started, the entry is void (a later hand re-run is a re-roll)
     await annotate(
-      `ci:rerun of job ${e.job.id}: the re-run request failed (${String(error)}); ${attempt}.`,
+      `ci:rerun of job ${e.job.id}: the re-run request failed (${String(error)}); ${attempt}.${n === 1 ? `\n\n${mark('rerun-void', e)}` : ''}`,
     );
     throw new Error(
       `journaled on #${written.join(', #')}, but the re-run request failed: ${String(error)}; ${attempt}`,

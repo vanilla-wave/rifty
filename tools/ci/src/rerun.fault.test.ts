@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { Refused, githubActions, rerun } from './rerun.mjs';
+import { Refused, githubActions, marks, rerun } from './rerun.mjs';
 // @ts-expect-error plain .mjs module without type declarations
 import { fileOccurrences, githubIssues } from './sentry-issues.mjs';
 
@@ -244,7 +244,9 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
     expect(entry?.body).toContain('**ci:rerun**');
     expect(entry?.body).toContain(`/actions/runs/900/job/${job.id}`);
     expect(entry?.body).toContain('Closes nothing');
-    expect(entry?.body).toContain(`<!-- ci:rerun:{"pr":7,"run":900,"job":${job.id}} -->`);
+    // the writer → reader contract of the I5 audit; text quoting the marker's shape is none
+    expect(marks(String(entry?.body))).toEqual([{ pr: 7, run: 900, job: job.id, void: false }]);
+    expect(marks('marker `<!-- ci:rerun:{pr,run,job} -->` (README)')).toEqual([]);
     expect(gh.issues).toEqual(before);
   });
 
@@ -436,6 +438,7 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
     await expect(run(gh, job)).rejects.toThrow(/journal write on #2 failed, nothing re-run/);
     expect(gh.comments.map((c) => c.n)).toEqual([1, 1]);
     expect(gh.comments[1]?.body).toMatch(/not requested: the journal write on #2 failed/);
+    expect(marks(String(gh.comments[1]?.body))).toEqual([{ pr: 7, run: 900, job, void: true }]);
     expect(gh.writes().filter((c) => c.endsWith('/rerun'))).toEqual([]);
   });
 
@@ -447,6 +450,10 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
     expect(gh.comments[1]?.body).toMatch(
       /re-run request failed .*run 900 at attempt 1 when read back/,
     );
+    // voided: a hand re-run after it is a re-roll, never covered by the entry
+    expect(marks(String(gh.comments[1]?.body))).toEqual([
+      { pr: 7, run: 900, job: job.id, void: true },
+    ]);
     gh.fail.clear();
     await run(gh, job.id);
     expect(gh.comments.map((c) => c.n)).toEqual([1, 1, 1]);
@@ -458,6 +465,7 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
     gh.lost.add('POST /actions/jobs/');
     await expect(run(gh, job.id)).rejects.toThrow(/re-run request failed/);
     expect(gh.comments[1]?.body).toMatch(/run 900 at attempt 2 when read back/);
+    expect(marks(String(gh.comments[1]?.body))).toEqual([]); // it re-ran: the entry stays live
     gh.lost.clear();
     Object.assign(gh.runs.get(900) as object, { status: 'completed' });
     await refused(run(gh, job.id), /attempt 2: it was re-run already/);
