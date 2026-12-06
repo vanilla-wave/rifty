@@ -712,6 +712,9 @@ export function auditDiff(pr, files) {
         // a number ≥ 1000 (a time in ms) grown on a line no bound name reads — a helper's
         // positional timeout (`expectTerminalContains(page, 'x', 30_000)` → `150_000`): what it
         // bounds is not read
+        // the line's shape with strings emptied: a message edited beside the number is no other line
+        const bare = (/** @type {string} */ l) =>
+          noStrings(l).replace(/\s+/g, ' ').trim().replace(NUM_RE, '#');
         const nums = (/** @type {string} */ l) =>
           (noStrings(l).match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
         for (const b of blocks) {
@@ -720,8 +723,7 @@ export function auditDiff(pr, files) {
             const now = nums(l);
             if (
               olds.some(
-                (o) =>
-                  shape(o) === shape(l) && nums(o).some((v, i) => now[i] > v && now[i] >= 1000),
+                (o) => bare(o) === bare(l) && nums(o).some((v, i) => now[i] > v && now[i] >= 1000),
               )
             )
               unreadable.push(

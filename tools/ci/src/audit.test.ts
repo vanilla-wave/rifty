@@ -976,6 +976,9 @@ describe('merged-diff audit', () => {
           '-  expect(xs).toHaveLength(3);',
           '+  expect(xs).toHaveLength(5);',
           '   await sleep(1);',
+          "-  await expectTerminalContains(page, 'npm: + express@', 120_000);",
+          "+  await expectTerminalContains(page, 'npm: + express@5', 180_000);",
+          '   await sleep(2);',
           "-  await expectTerminalContains(page, 'ready', 90_000);",
           "+  await expectTerminalContains(page, 'ready', 30_000);",
         ),
@@ -989,6 +992,7 @@ describe('merged-diff audit', () => {
     expect(r.unreadable).toEqual([
       "#37 tests/e2e/fullstack-demo.spec.ts: a number ≥ 1000 grew where no bound name reads it: await expectTerminalContains(page, 'dev: starting Express + SQLite server', 150_000);",
       '#37 tests/e2e/fullstack-demo.spec.ts: a number ≥ 1000 grew where no bound name reads it: 90_000,',
+      "#37 tests/e2e/fullstack-demo.spec.ts: a number ≥ 1000 grew where no bound name reads it: await expectTerminalContains(page, 'npm: + express@5', 180_000);",
     ]);
     expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
       'retries #37 playwright.config.ts',
