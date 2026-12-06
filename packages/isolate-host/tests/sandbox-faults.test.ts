@@ -313,6 +313,11 @@ describe('plain data (I8)', () => {
 const SORT = 'const a = Array.from({ length: 5e6 }, () => Math.random()); a.sort()';
 /** The consumer spins this much of its own CPU to see whether a worker still computes (ms). */
 const SPIN = 300;
+/**
+ * The same, to see that it still computes after its timeout result: short, since its worker ends
+ * `STUCK_GRACE_MS` (1 s) after that result — on a consumer given ≥ 10 % of a CPU, inside it.
+ */
+const SPIN_STILL = 100;
 
 describe('the isolate of a run ends with it', () => {
   carrier(
@@ -355,7 +360,8 @@ describe('the isolate of a run ends with it', () => {
       const sb = await createSandbox();
       await sb.writeFile('hold.js', 'globalThis.hold = new Uint8Array(768 << 20).fill(1); for (;;) {}');
       const running = settle(sb.exec('hold.js', { memoryLimitMb: 1024, timeoutMs: 2000 }));
-      const rss = (pid) => Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim() || 0);
+      // KiB; 0 once the worker has ended (ps of a gone pid exits 1).
+      const rss = (pid) => { try { return Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim() || 0) } catch { return 0 } };
       const pid = await until(() => children().find((p) => rss(p) > 400 * 1024));
       const result = await running;
       await until(() => (rss(pid) < 300 * 1024 ? true : undefined));
@@ -945,14 +951,14 @@ describe('external review round 1 (manager 2026-11-23)', () => {
       const r = await sb.exec('s.js', { timeoutMs: 4000 });
       const pid = children()[0];
       // Its worker burns on after the result (the isolate still sorts), and nothing once destroy() resolves.
-      const after = burnedBeside(pid, ${SPIN});
+      const after = burnedBeside(pid, ${SPIN_STILL});
       await sb.destroy();
       out({ termination: r.termination, after, destroyed: burnedBeside(pid, ${SPIN}) });`,
         { timeoutMs: 110_000 },
       );
       const { after, destroyed, ...rest } = value as { after: number; destroyed: number };
       expect(rest).toEqual({ termination: 'timeout' });
-      expect(after).toBeGreaterThan(SPIN / 1000 / 2);
+      expect(after).toBeGreaterThan(SPIN_STILL / 1000 / 2);
       expect(destroyed).toBeLessThan(SPIN / 1000 / 4);
     },
     120_000,

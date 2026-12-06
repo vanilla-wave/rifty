@@ -11,17 +11,18 @@
  * - Q: a request line's peak cost to its worker while it is parsed, × its bytes, for an ASCII line
  *   and for one with a character above U+00FF (README §API, Q).
  *
- * Prints a markdown table (the `isolate-host edges` workflow puts it in its run summary) and exits 1
- * when a value is further than its tolerance from what the README states: then the README changes,
- * with this run's numbers.
+ * Prints a markdown table (the `nightly` workflow puts it in its run summary) and exits 1 when a value
+ * is further than its tolerance from what the README states: then the README changes, with this
+ * run's numbers. Linux only (/proc).
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** What README §API states; change both together. */
 const STATED = { runCode: 10, exec: 12, qAscii: 4.0, qWide: 6.0 };
-/** How far a measurement may sit from it before it is drift. */
-const TOLERANCE = { floor: 1, q: 1.0 };
+/** How far a measurement may sit from it before it is drift (Q: half a copy of the line). */
+const TOLERANCE = { floor: 1, q: 0.5 };
 const RUNS = 20;
 const MiB = 2 ** 20;
 
@@ -40,27 +41,75 @@ async function floor(run) {
 }
 const ok = (r) => r.stdout === '1\n' && r.exitCode === 0;
 
-const rss = (pid) => {
-  const out = execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim();
-  return out === '' ? 0 : Number(out) * 1024;
-};
-/** One `cancel` line padded with `pad`, on a fresh worker: its peak RSS over what it held before, per line byte. */
+const at = (path) => fileURLToPath(new URL(path, import.meta.url));
+// The tests' preloads: the watchdog samples on SIGUSR2 only; each RSS read goes out on fd 4.
+const PRELOADS = [
+  '../tests/fixtures/watchdog-clock/manual.mjs',
+  '../tests/fixtures/os-rss/os-rss.mjs',
+];
+/** A `/proc/<pid>/<file>` field's first word. */
+const field = (pid, file, name) =>
+  new RegExp(`^${name}:\\s+(\\w+)`, 'm').exec(readFileSync(`/proc/${pid}/${file}`, 'utf8'))?.[1] ??
+  '';
+const pause = () => new Promise((r) => setTimeout(r, 1));
+/**
+ * One `cancel` line padded with `pad`, on a fresh worker: its peak RSS (VmHWM, reset once the worker
+ * is idle) over what it held then, per line byte. Each step waits for an event, none for a time: the
+ * worker armed its watchdog (SIGUSR2 caught), its own read, the line read (rchar), a sample after the
+ * turn that parsed it. The job's timeout bounds the waits.
+ */
 async function cost(pad) {
   const worker = spawn(
     process.execPath,
-    ['--no-node-snapshot', fileURLToPath(new URL('../dist/child.js', import.meta.url))],
-    { env: {}, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] },
+    ['--no-node-snapshot', ...PRELOADS.flatMap((p) => ['--import', at(p)]), at('../dist/child.js')],
+    { env: {}, stdio: ['pipe', 'ignore', 'ignore', 'pipe', 'pipe'] },
   );
+  worker.stdin.on('error', () => {}); // killed with input unread
+  let ended = false;
+  const reads = [];
+  let wake = () => {};
+  let text = '';
+  worker.stdio[4].setEncoding('utf8').on('data', (chunk) => {
+    text += chunk;
+    const lines = text.split('\n');
+    text = lines.pop() ?? '';
+    for (const l of lines) if (l.startsWith('rss ')) reads.push(Number(l.slice(4)));
+    wake();
+  });
+  worker.on('close', () => {
+    ended = true;
+    wake();
+  });
+  /** One watchdog sample: the worker's own RSS read, in a turn after the one running now. */
+  const sample = async () => {
+    const n = reads.length;
+    process.kill(worker.pid, 'SIGUSR2');
+    while (reads.length === n) {
+      if (ended) throw new Error('measure-edges: the worker ended');
+      await new Promise((r) => {
+        wake = r;
+      });
+    }
+    return reads[n];
+  };
+  const rchar = () => Number(field(worker.pid, 'io', 'rchar'));
   try {
-    await new Promise((r) => setTimeout(r, 1200));
-    const base = rss(worker.pid);
+    // SIGUSR2 caught: the watchdog is armed, so its module ran to the end (stdin read from there on).
+    while (!(BigInt(`0x${field(worker.pid, 'status', 'SigCgt') || 0}`) & (1n << 11n))) {
+      if (ended) throw new Error('measure-edges: the worker ended');
+      await pause();
+    }
+    const base = await sample();
+    const from = rchar();
+    writeFileSync(`/proc/${worker.pid}/clear_refs`, '5'); // VmHWM := VmRSS
     const line = `${JSON.stringify({ type: 'cancel', call: 99, pad })}\n`;
     worker.stdin.write(line);
-    let peak = base;
-    for (const end = Date.now() + 6000; Date.now() < end; ) {
-      peak = Math.max(peak, rss(worker.pid));
-      await new Promise((r) => setTimeout(r, 1));
+    while (rchar() < from + Buffer.byteLength(line)) {
+      if (ended) throw new Error('measure-edges: the worker ended');
+      await pause();
     }
+    await sample();
+    const peak = Number(field(worker.pid, 'status', 'VmHWM')) * 1024;
     return (peak - base) / Buffer.byteLength(line);
   } finally {
     worker.kill('SIGKILL');

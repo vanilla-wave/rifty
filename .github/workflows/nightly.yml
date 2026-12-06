@@ -1,18 +1,21 @@
-name: isolate-host edges — watched, not a gate
+name: nightly
 
-# README §API's measured edges (memoryLimitMb floor, a request line's cost Q) are approximate:
-# measured here weekly, never pinned in a blocking test (the user, 2026-12-06). The table goes to
-# the run summary; the run is red when one moved past its tolerance — then the README changes.
+# The repo's one scheduled workflow: lanes that report, never gate (epic ci-throughput-5x map unit 17;
+# the registry live lanes and the stress lane join here as jobs). A red job here reaches no agent yet:
+# flake-sentry files only `CI`'s pull_request/push reds (map unit 17 records the gap).
 on:
   schedule:
-    - cron: '23 4 * * 1'
+    - cron: '23 4 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  edges:
+  # README §API's measured edges (memoryLimitMb floor, a request line's cost Q) are approximate:
+  # measured here, never pinned in a blocking test (the user, 2026-12-06). The table goes to the run
+  # summary; the job is red when one moved past its tolerance — then the README changes.
+  isolate-host-edges:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

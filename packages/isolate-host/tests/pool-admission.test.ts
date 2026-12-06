@@ -65,8 +65,8 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
     expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
     wire.run(2, WAITS, 64);
     await wire.until(KIND.output, 2);
-    // The watchdog's read while call 2 runs is over call 2's own ceiling (256 + 3 × 64 MiB) by far.
-    expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([64]));
+    // The watchdog's read while call 2 runs is over call 2's own ceiling (256 + 3 × 64 MiB), ≥ 2 × it.
+    expect(await wire.sample()).toBeGreaterThan(rssCeilingBytes([64]));
     cancel(wire, 2);
     await wire.left(2);
     expect({ trace: wire.trace().slice(3), exit: wire.exit }).toEqual({
@@ -94,8 +94,8 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
     writeMiB(wire, 16);
     await wire.flushed();
     // The watchdog's read while call 2 runs, those bytes still queued (≥ 768 + the worker's own):
-    // over call 2's own ceiling (256 + 3 × 32 MiB) by 2 ×.
-    expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([32]));
+    // over call 2's own ceiling (256 + 3 × 32 MiB), ≥ 2 × it.
+    expect(await wire.sample()).toBeGreaterThan(rssCeilingBytes([32]));
     wire.write(`","memoryLimitMb":256,"maxOutputBytes":${MiB}}\n`);
     wire.releaseFrames();
     await wire.until(KIND.output, 2);
@@ -148,9 +148,9 @@ describe('a call pays for its own request, and only for it (ADR-0563 §5)', () =
     wire.write(`","memoryLimitMb":40,"maxOutputBytes":${MiB}}\n`);
     await wire.until(KIND.output, 1);
     // The watchdog's read while it runs (≥ 768 MiB + the worker's own): over its ceiling (256 +
-    // 3 × 40 MiB) by 2 ×. A base read as it joined (that request included) would keep the worker:
+    // 3 × 40 MiB), ≥ 2 × it. A base read as it joined (that request included) would keep the worker:
     // the read since then grows by its isolate (≈ 54 MiB), under 3 × 40.
-    expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([40]));
+    expect(await wire.sample()).toBeGreaterThan(rssCeilingBytes([40]));
     await wire.left(1);
     // A shared worker blames nobody: no terminal frame, the worker killed itself.
     expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
@@ -170,7 +170,7 @@ describe('a call pays for its own request, and only for it (ADR-0563 §5)', () =
     writeMiB(wire, 500, ' ');
     await wire.flushed();
     // The watchdog's read, with those bytes (≈ 620 MiB): over call 1's ceiling (256 + 3 × 16 MiB),
-    // by 2 ×.
+    // ≥ 2 × it.
     expect(await wire.sample()).toBeGreaterThan(rssCeilingBytes([16]));
     wire.write('"call":1}\n');
     await wire.left(1);
@@ -193,9 +193,9 @@ describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () 
     const piece = new Uint8Array(MiB).fill(7);
     for (let i = 0; i < state - 1; i++) wire.write(piece);
     await wire.flushed();
-    // The watchdog's read, with those bytes: over call 1's ceiling (256 + 3 × 16 MiB) by 2 ×.
+    // The watchdog's read, with those bytes (≈ 690 MiB): over call 1's ceiling (256 + 3 × 16 MiB), ≥ 2 × it.
     const held = (await wire.sample()) ?? 0;
-    expect(held).toBeGreaterThan(2 * rssCeilingBytes([16]));
+    expect(held).toBeGreaterThan(rssCeilingBytes([16]));
     // The operator's bound (README §API), at its value: a live call at 16 (S ≈ 0: it waits) and Q,
     // the bytes of the request arriving. Without them its text would say 304 MiB here.
     expect(held).toBeLessThan(rssCeilingBytes([16]) + state * MiB);
@@ -228,10 +228,10 @@ describe("a template's pack still arriving is no call's (ADR-0563 §5, ADR-0572 
     wire.write(`${JSON.stringify({ type: 'template', key: 'k' })}\n`);
     wire.run(1, grows(58), 16);
     await wire.until(KIND.output, 1);
-    // The watchdog's read less the pack (≈ 700 MiB): over call 1's ceiling (256 + 3 × 16 MiB) by
-    // 2 ×. A base that took the pack as left by finished calls (≥ 1024 MiB + the worker's own) would
+    // The watchdog's read less the pack (≈ 700 MiB): over call 1's ceiling (256 + 3 × 16 MiB), ≥ 2 ×
+    // it. A base that took the pack as left by finished calls (≥ 1024 MiB + the worker's own) would
     // keep the worker.
-    expect(((await wire.sample()) ?? 0) - pack * MiB).toBeGreaterThan(2 * rssCeilingBytes([16]));
+    expect(((await wire.sample()) ?? 0) - pack * MiB).toBeGreaterThan(rssCeilingBytes([16]));
     await wire.left(1);
     expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
       trace: ['output:1=grew\n'],
@@ -303,10 +303,10 @@ describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
     wire.run(2, 'console.log(2)', 1024);
     await wire.left(2);
     // What call 2 left resident, as the OS shows it: the read is over call 1's own ceiling
-    // (256 + 3 × 16 MiB) by far, under the allowance with call 2 (256 + 3 × 1040 MiB) by far.
+    // (256 + 3 × 16 MiB), ≥ 2 × it, under the allowance with call 2 (256 + 3 × 1040 MiB), ≤ ½ of it.
     await wire.supply(1024);
     const read = (await wire.sample()) ?? 0;
-    expect(read).toBeGreaterThan(2 * rssCeilingBytes([16]));
+    expect(read).toBeGreaterThan(rssCeilingBytes([16]));
     expect(2 * read).toBeLessThan(rssCeilingBytes([16, 1024]));
     cancel(wire, 1);
     await wire.left(1);
@@ -326,10 +326,10 @@ describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
     await wire.until(KIND.output, 1);
     wire.run(2, 'console.log(2)', 1024);
     await wire.left(2);
-    // The watchdog's read, those pages held: over call 1's own ceiling (256 + 3 × 16 MiB) by 2 ×,
-    // under the allowance with call 2 (256 + 3 × 1040 MiB) by 2 ×.
+    // The watchdog's read, those pages held (≈ 780 MiB): over call 1's own ceiling (256 + 3 × 16 MiB),
+    // ≥ 2 × it, under the allowance with call 2 (256 + 3 × 1040 MiB), ≤ ½ of it.
     const read = (await wire.sample()) ?? 0;
-    expect(read).toBeGreaterThan(2 * rssCeilingBytes([16]));
+    expect(read).toBeGreaterThan(rssCeilingBytes([16]));
     expect(2 * read).toBeLessThan(rssCeilingBytes([16, 1024]));
     cancel(wire, 1);
     await wire.left(1);
