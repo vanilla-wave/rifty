@@ -7,14 +7,14 @@
  * `/preview/3210/*` to the worker's Express app, the static client renders in
  * the preview iframe, and a POST from the page round-trips into SQLite.
  *
- * Like m7-preview-sw, installs from the live registry through the dev proxy —
+ * Installs through the dev proxy, replaying the preset's committed gate lock —
  * generous polls, network required.
  */
 import { expect, test } from '@playwright/test';
 import {
   expectTerminalContains,
+  openPresetFromLock,
   openShellTerminal,
-  pickStarter,
   runTerminalLine,
   runTerminalLineSettled,
   terminalBuffer,
@@ -38,12 +38,10 @@ test.describe('Fullstack demo — Express + node:sqlite through the SW preview b
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
       timeout: 15_000,
     });
-    // Select the demo preset. ADR-0165 §9 moved the gallery into the launcher
-    // modal: pick the card from the first-run launcher. The launcher closes on pick
-    // (a fresh scratch from the chosen starter). The real install progress and
-    // server/API observations below prove that boot proceeded; the chip now shows
-    // the scratch name, not the starter id.
-    await pickStarter(page, 'express-sqlite');
+    // Open the demo preset as a fresh scratch on its committed gate lock (ADR-0586).
+    // The real install progress and server/API observations below prove that boot
+    // proceeded; the chip shows the scratch name, not the starter id.
+    await openPresetFromLock(page, 'express-sqlite');
     // From-scratch preset (ADR-0135, revised): the visible `npm install` runs in
     // the OWNER realm (which serves the preview), streaming each package to the
     // terminal before the node server boots co-resident in the owner (ADR-0148).

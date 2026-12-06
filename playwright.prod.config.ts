@@ -1,8 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
 
-// `/npm-registry` for this lane (ADR-0586): live until its tests install from committed locks.
-registryLaneEnv('live');
+// `/npm-registry` for this lane (ADR-0586): lock — presets open on committed locks
+// (`openPresetFromLock`); any other registry request is red.
+registryLaneEnv('lock');
 
 /**
  * PRODUCTION-build acceptance config. The default `playwright.config.ts` runs every

@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
-    "snapshots:bake": "tsx tools/bake-dep-snapshots.ts"
+    "snapshots:bake": "tsx tools/bake-dep-snapshots.ts",
+    "preset-locks:write": "tsx tools/write-preset-locks.ts"
   },
   "dependencies": {
     "@riftydev/agent": "workspace:*",

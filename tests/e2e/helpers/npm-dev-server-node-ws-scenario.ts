@@ -1,5 +1,10 @@
 import { type Page, expect } from '@playwright/test';
-import { expectTerminalContains, openShellTerminal, runTerminalLineSettled } from './playground.ts';
+import {
+  expectTerminalContains,
+  openPresetFromLock,
+  openShellTerminal,
+  runTerminalLineSettled,
+} from './playground.ts';
 
 const PORT = 5191;
 const PRESET_ID = 'npm-dev-server-node-ws';
@@ -121,7 +126,7 @@ export async function runNpmDevServerNodeWsScenario(page: Page): Promise<void> {
     if (message.type() === 'error') hostProblems.push(`[console.error] ${message.text()}`);
   });
 
-  await page.goto(`/?preset=${PRESET_ID}`);
+  await openPresetFromLock(page, PRESET_ID);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
     timeout: 30_000,
   });

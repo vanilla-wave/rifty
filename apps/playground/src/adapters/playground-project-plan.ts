@@ -16,6 +16,8 @@ export interface PlaygroundProjectPlanInput {
   readonly projectId: string;
   readonly starter: Starter;
   readonly setup: PresetSetup;
+  /** First install replays it (ADR-0586); from-scratch only. */
+  readonly lockfile?: string;
 }
 
 function projectFiles(starter: Starter): Readonly<Record<string, string>> {
@@ -35,10 +37,20 @@ function copyStringMap(value: Readonly<Record<string, string>>): Readonly<Record
 }
 
 function firstMaterialization(
-  setup: PresetSetup,
+  input: PlaygroundProjectPlanInput,
   spec: ReturnType<typeof resolveProjectSpec>,
 ): PlaygroundFirstMaterialization {
-  if (setup === 'from-scratch') return Object.freeze({ kind: 'install' as const });
+  const { setup, lockfile } = input;
+  if (setup === 'from-scratch') {
+    return Object.freeze(
+      lockfile === undefined ? { kind: 'install' } : { kind: 'install', lockfile },
+    );
+  }
+  if (lockfile !== undefined) {
+    throw new TypeError(
+      `a lockfile applies to from-scratch starters only; ${input.starter.id} opens a baked snapshot`,
+    );
+  }
   if (spec.bakedNodeModulesUrl === undefined || spec.bakedNodeModulesSnapshotId === undefined) {
     throw new TypeError(`instant template ${spec.id} requires an exact baked snapshot descriptor`);
   }
@@ -66,7 +78,7 @@ export function toPlaygroundProjectPlan(input: PlaygroundProjectPlanInput): Play
     ...(spec.devDependencies === undefined
       ? {}
       : { devDependencies: copyStringMap(spec.devDependencies) }),
-    firstMaterialization: firstMaterialization(input.setup, spec),
+    firstMaterialization: firstMaterialization(input, spec),
   } as const;
   if (spec.runtime === 'vite') {
     return Object.freeze({

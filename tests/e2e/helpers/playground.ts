@@ -143,6 +143,28 @@ export async function pickStarter(page: Page, id = 'project-files'): Promise<voi
   await waitForWorkspaceOwner(page);
 }
 
+/**
+ * Open from-scratch preset `id` by deep link on its committed gate lock
+ * (`tests/e2e/fixtures/preset-locks/<id>/`, ADR-0586): its first install replays
+ * the lock, so a lock lane asks the registry for no packument. Error toast → throw.
+ */
+export async function openPresetFromLock(page: Page, id: string): Promise<void> {
+  await page.goto(`/?preset=${id}&lock=/__e2e-fixtures/preset-locks/${id}/package-lock.json`);
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.rf-app[data-workspace-owner="workspace"]') !== null ||
+      document.querySelector('.rf-toast[data-tone="error"]') !== null,
+    undefined,
+    { timeout: 150_000 },
+  );
+  const errorToast = page.locator('.rf-toast[data-tone="error"]');
+  const transitionError = (await errorToast.count()) === 0 ? null : await errorToast.textContent();
+  if (transitionError !== null)
+    throw new Error(`Preset ${id} from lock failed: ${transitionError}`);
+  await expect(page.locator('[data-testid="launcher"]')).toHaveCount(0, { timeout: 90_000 });
+  await waitForWorkspaceOwner(page);
+}
+
 export async function openActiveProjectFromLauncher(page: Page): Promise<void> {
   const launcher = page.locator('[data-testid="launcher"]');
   await expect(launcher).toBeVisible({ timeout: 5_000 });
