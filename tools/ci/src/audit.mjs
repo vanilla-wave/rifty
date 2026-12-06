@@ -651,16 +651,16 @@ export function auditDiff(pr, files) {
           );
         // a bound whose value sits on the line after its name (`test.setTimeout(` / `timeout:`
         // ending a line): a changed number there is not read
-        /** added lines already listed unreadable */
+        /** `-`/`+` lines already listed unreadable */
         const listed = new Set();
         for (const [mine, l] of continuedBounds(lines)) {
-          if (mine === '+') listed.add(l);
+          listed.add(mine + l);
           unreadable.push(
             `${where}: bound value on the line after its name (${mine}): ${l.trim()}`,
           );
         }
         for (const [mine, l] of orphanNumbers(lines)) {
-          if (mine === '+') listed.add(l);
+          listed.add(mine + l);
           unreadable.push(
             `${where}: number whose call or name is above the hunk (${mine}): ${l.trim()}`,
           );
@@ -709,35 +709,32 @@ export function auditDiff(pr, files) {
           )
             unreadable.push(`${where}: \`${sh}\` bound lines move across change blocks`);
         }
-        // a number ≥ 1000 (a time in ms) grown where no bound name reads it (in code) — a helper's
-        // positional timeout (`expectTerminalContains(page, 'x', 30_000)` → `150_000`): what it
-        // bounds is not read. Compared with strings emptied (a message edited beside it), spacing
-        // and a trailing comma dropped, line by line and, re-wrapped by the formatter, block by block.
-        const unnamed = (/** @type {string} */ l) => !BOUND_HINT_RE.test(noStrings(l));
-        const bare = (/** @type {string} */ l) =>
-          noStrings(l)
-            .replace(/\s*([()[\]{},])\s*/g, '$1')
-            .replace(/,([)\]}])/g, '$1')
-            .replace(/\s+/g, ' ')
-            .trim()
-            .replace(NUM_RE, '#');
-        const nums = (/** @type {string} */ l) =>
-          (noStrings(l).match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
-        const raised = (/** @type {string} */ was, /** @type {string} */ now) => {
-          const n = nums(now);
-          return bare(was) === bare(now) && nums(was).some((v, i) => n[i] > v && n[i] >= 1000);
-        };
+        // numbers ≥ 1000 (a time in ms) in a change block's code no bound name reads (a helper's
+        // positional timeout, a race timer's `setTimeout(reject, n)`, a number replaced by a
+        // constant): equal ones cancel one for one; a removed one left over with no added one left
+        // (replaced by a name) or with a larger one left (grown) is not read. Strings emptied;
+        // however the block is wrapped or whatever else it edits.
+        const unnamed = (/** @type {string} */ mine) => (/** @type {string} */ l) =>
+          boundVals(l).length === 0 && !listed.has(mine + l);
+        const big = (/** @type {string[]} */ ls) =>
+          ls.flatMap((l) =>
+            (noStrings(l).match(NUM_RE) ?? [])
+              .map((x) => Number(x.replace(/_/g, '')))
+              .filter((n) => n >= 1000),
+          );
         for (const b of blocks) {
-          const olds = b.minus.filter(unnamed);
-          const news = b.plus.filter(unnamed);
-          const hits = news.filter((l) => !listed.has(l) && olds.some((o) => raised(o, l)));
-          for (const l of hits)
+          const was = big(b.minus.filter(unnamed('-')));
+          const now = big(b.plus.filter(unnamed('+')));
+          const left = now.filter((n) => {
+            const i = was.indexOf(n);
+            if (i < 0) return true;
+            was.splice(i, 1);
+            return false;
+          });
+          // a block only removing (a test deleted) raises nothing
+          if (b.plus.length && was.length && (!left.length || Math.max(...left) > Math.min(...was)))
             unreadable.push(
-              `${where}: a number ≥ 1000 grew where no bound name reads it: ${l.trim()}`,
-            );
-          if (olds.length !== news.length && raised(olds.join('\n'), news.join('\n')))
-            unreadable.push(
-              `${where}: a number ≥ 1000 grew in a re-wrapped call no bound name reads: ${flat(news.join(' '))}`,
+              `${where}: numbers ≥ 1000 no bound name reads changed (${was.join(', ')} → ${left.join(', ') || 'none'})`,
             );
         }
       }

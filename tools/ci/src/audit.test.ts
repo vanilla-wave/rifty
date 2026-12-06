@@ -990,9 +990,9 @@ describe('merged-diff audit', () => {
       },
     ]);
     expect(r.unreadable).toEqual([
-      "#37 tests/e2e/fullstack-demo.spec.ts: a number ≥ 1000 grew where no bound name reads it: await expectTerminalContains(page, 'dev: starting Express + SQLite server', 150_000);",
-      '#37 tests/e2e/fullstack-demo.spec.ts: a number ≥ 1000 grew where no bound name reads it: 90_000,',
-      "#37 tests/e2e/fullstack-demo.spec.ts: a number ≥ 1000 grew where no bound name reads it: await expectTerminalContains(page, 'npm: + express@5', 180_000);",
+      '#37 tests/e2e/fullstack-demo.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 150000)',
+      '#37 tests/e2e/fullstack-demo.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 90000)',
+      '#37 tests/e2e/fullstack-demo.spec.ts: numbers ≥ 1000 no bound name reads changed (120000 → 180000)',
     ]);
     expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
       'retries #37 playwright.config.ts',
@@ -1033,8 +1033,74 @@ describe('merged-diff audit', () => {
       },
     ]);
     expect(r.unreadable).toEqual([
-      "#38 tests/e2e/a.spec.ts: a number ≥ 1000 grew in a re-wrapped call no bound name reads: await expectTerminalContains( page, 'a long message here', 150_000, );",
-      "#38 tests/e2e/c.spec.ts: a number ≥ 1000 grew where no bound name reads it: await expectTerminalContains(page, 'npm ERR! timeout: retrying', 150_000);",
+      '#38 tests/e2e/a.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 150000)',
+      '#38 tests/e2e/c.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 150000)',
+    ]);
+  });
+
+  it('unnamed numbers ≥ 1000 are read per block: a race timer, a number replaced by a constant, beside other edits', () => {
+    const r = auditDiff(39, [
+      {
+        filename: 'tests/no-coi/a.spec.ts',
+        // a race timer: a global setTimeout bounds the test here
+        patch: patch(
+          "-  const timer = setTimeout(() => reject(new Error('runtime ready timeout')), 30_000);",
+          "+  const timer = setTimeout(() => reject(new Error('runtime ready timeout')), 120_000);",
+        ),
+      },
+      {
+        filename: 'tests/integration/workbench-packed-consumer.test.ts',
+        // #379: the number replaced by a constant defined elsewhere at 1500 s
+        patch: patch(
+          '-  }, 820_000);',
+          '+  }, runnerTimeoutMs);',
+          ' ',
+          '+const runnerTimeoutMs = 820_000 + 600_000;',
+        ),
+      },
+      {
+        filename: 'tests/e2e/b.spec.ts',
+        // re-wrapped beside an edit of the next statement
+        patch: patch(
+          "-  await expectTerminalContains(page, 'npm: + express', 30_000);",
+          "-  await page.click('#go');",
+          '+  await expectTerminalContains(',
+          '+    page,',
+          "+    'npm: + express',",
+          '+    150_000,',
+          '+  );',
+          "+  await page.getByRole('button', { name: 'Go' }).click();",
+        ),
+      },
+      {
+        filename: 'tests/e2e/c.spec.ts',
+        // re-wrapped over as many lines
+        patch: patch(
+          '-  await expectTerminalContains(page,',
+          "-    'x', 30_000);",
+          '+  await expectTerminalContains(',
+          "+    page, 'x', 150_000);",
+        ),
+      },
+      {
+        filename: 'tests/e2e/d.spec.ts',
+        // lowered, kept, or a test deleted: nothing raised
+        patch: patch(
+          "-  await expectTerminalContains(page, 'ready', 90_000);",
+          "+  await expectTerminalContains(page, 'ready', 30_000);",
+          ' }',
+          "-test('gone', async () => { await waitFor(page, 60_000); });",
+          ' ',
+          "-  await go(page, 'a', 2_000);",
+          "+  await go(page, 'b', 2_000);",
+        ),
+      },
+    ]);
+    expect(r.unreadable).toEqual([
+      '#39 tests/no-coi/a.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 120000)',
+      '#39 tests/integration/workbench-packed-consumer.test.ts: numbers ≥ 1000 no bound name reads changed (820000 → none)',
+      '#39 tests/e2e/b.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 150000)',
+      '#39 tests/e2e/c.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 150000)',
     ]);
   });
 
