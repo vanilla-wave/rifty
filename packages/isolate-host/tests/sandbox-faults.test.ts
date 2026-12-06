@@ -351,7 +351,7 @@ describe('the isolate of a run ends with it', () => {
   );
 
   carrier(
-    'a run past timeoutMs ends as timeout; its isolate is disposed and its memory leaves the worker',
+    'a run past timeoutMs ends as timeout; its memory leaves the worker (freed, or the worker ends)',
     async () => {
       // The guest holds 768 MiB, then spins: its worker past 400 MiB RSS is the event that it runs.
       // Disposed, it is freed on isolated-vm's own thread after dispose() returns (ADR-0572

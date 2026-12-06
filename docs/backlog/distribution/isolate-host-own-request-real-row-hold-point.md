@@ -3,8 +3,8 @@ area: distribution
 status: draft
 title: Isolate host — no real-reading row proves a call's own whole state or body-less line counts against its own ceiling
 created: 2026-12-06
-why: Two admission mutants survive every blocking row (PR #576 cross-review); a supplied-reading row could red both, but AGENTS.md §Fidelity needs a real row first, and none fits with 2× margin without a product hold point.
-sources: [ADR-0563, PR-576-cross-review, AGENTS.md]
+why: Two admission mutants survive every blocking row (PR #576 cross-review); a supplied-reading row could red both, but AGENTS.md §Fidelity needs a real row first, and none fits in the gate without a product hold point.
+sources: [ADR-0563, PR-576, AGENTS.md]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-host/src/protocol.ts, packages/isolate-host/tests/pool-admission.test.ts]
 ---
 
@@ -23,9 +23,12 @@ and template rows). Removed in PR #576: «a fresh worker is lost when a call's o
 that call's ceiling» — a state over its call's ceiling also passes its isolate heap, so its verdict
 raced the restore's refusal.
 
-Why no real row with ≥ 2× margin today:
-- (a) the state is restored into the isolate, so S ≲ L, while the ceiling is 256 + 3 L: the mutant
-  moves the ceiling by S, never 2× from a reading.
+Why no real row today:
+- (a) the state is restored into the isolate (its files count in `memoryLimitMb`), so S ≲ L. A
+  real row must hold the worker's RSS between the ceiling (256 + 3 L) and the mutant's (left + S +
+  3 L): a window of ≈ left + S − 256 MiB. At a test's budget (L < 256 MiB) it is under `left`
+  (≈ 70 MiB), inside the reading's noise (parse garbage, the isolate); a wide window needs a worker
+  at 2.5 GB and more.
 - (b) the parse leaves ≈ 3× the line as garbage (README §API Q), resident until a GC no event
   marks: it masks the line's own bytes the mutant leaves out.
 

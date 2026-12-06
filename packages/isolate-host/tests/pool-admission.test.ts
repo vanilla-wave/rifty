@@ -182,7 +182,9 @@ describe('a call pays for its own request, and only for it (ADR-0563 §5)', () =
 });
 
 describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () => {
-  it('its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s', async () => {
+  // Whole, that they count against their own call's ceiling has no real row: backlog
+  // `distribution/isolate-host-own-request-real-row-hold-point`.
+  it('its bytes, held as read, do not lose its busy neighbour’s worker; whole, they go to their own call', async () => {
     const wire = osWorker();
     wire.run(1, WAITS, 16);
     await wire.until(KIND.output, 1);
