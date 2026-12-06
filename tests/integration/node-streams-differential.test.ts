@@ -1,7 +1,7 @@
 /**
- * Stream core 8a differential (docs/backlog/runtime-js/stream-core-node-sources-unwired.md,
- * ADR-0575 §7): Node v24.16.0's generated stream core (io `streams/node/generated/`), not wired
- * into any product module, run by the same program three ways — live Node, the core on Node's own
+ * Stream core differential (ADR-0575 §7, unit 8a; what each row found:
+ * docs/backlog/runtime-js/reference/stream-core-differential/README.md): Node v24.16.0's generated
+ * stream core (io `streams/node/generated/`), not through a host's wiring, run by the same program three ways — live Node, the core on Node's own
  * bindings, the core on rifty's bindings (`streams/node/bindings.ts`) — and compared whole: exit
  * code, every stdout line, stderr (stack frames dropped), the files written.
  *
@@ -61,6 +61,7 @@ const NOT_RUN: Readonly<Record<string, string>> = {
   'g-child-release': `${OTHER_MODULE}child_process's same-realm child (no kernel)`,
   'g-child-stdio': `${OTHER_MODULE}child_process's same-realm child (no kernel)`,
   'g-class-chain': NODE_OBJECT,
+  'g-duplex-from-writable': `${OTHER_MODULE}process.stdout/stderr have no writable (the isolate guest gives it; runtime-js/stream-core-node-sources, the other hosts)`,
   'g-gzip': NODE_OBJECT,
   'g-http': NODE_OBJECT,
   'g-http-abort': `${OTHER_MODULE}no http module in this realm (MODULE_NOT_FOUND)`,

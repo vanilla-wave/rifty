@@ -207,6 +207,14 @@ Rows 21–23 above ran on the hand-written streams. The core (8a, unwired) on th
 | a tick from a microtask, beside a promise job and a stream end | `m,p,tick,end` | `m,tick,end,p` |
 | main module: tick, `finish`, promise | `got y,tick,finish,promise` | = |
 
+In the isolate (PR #516, 2026-12-06, `isolate-host/tests/stream-core.test.ts`, each beside live Node with
+`fixtures/rifty-ticks.cjs`), the same, but `exec`'s pipeline row: `c0,got x,c1,c2,done,c3,…`, a job earlier, as row
+22's. Loading the main module (`module-loader/loader.ts`), the guest's own promise callbacks go through rifty's
+`then` and drain the ticks too: `loadAsyncResolved`, an `async` function, returns a promise (its adoption calls
+`then`), and `loaded.finally(keepaliveUnref)`. Measured (PR #516 round 9): the adoption's callback alone on the
+unpatched `then` gives `c3,done` (`reference/next-tick-order/exec-entry-adoption.mjs`); with the adoption gone
+(`return await`), the `finally` alone still gives `c2,done`; both gone, `c3,done`. From a timer: `c3,done`.
+
 ## Candidates
 
 **A — keep today's.** Kind-1 rows stay different on every host; the stream core (8c) and every
@@ -289,7 +297,7 @@ the place is approximate by construction (AGENTS §Fidelity).
     of them wait for the fs-stream units) and the office libraries show; if real code observes
     the difference, the isolate (question 1) first;
   - whoever closes unit 8c (`runtime-js/stream-core-node-sources`) owes the user that data.
-    (2026-12-01, the manager: 8c is split by host — 8c-i, `runtime-js/stream-core-node-sources-isolate`,
+    (2026-12-01, the manager: 8c is split by host — 8c-i (PR #516),
     owes it for the isolate and the office libraries; 8c-b for the browser hosts.)
   What was before the user when they answered (the manager's messages in that thread): rows equal
   to Node per host as the table stood at the question — isolate 8/18, Workbench 8/21, SDK 8/19;
@@ -360,3 +368,41 @@ check Node's side — is `toolchain-build/node-file-pinned-rows-unchecked-node-s
 ## Challenge
 
 challenge: 2026-11-29 — finding capture; no premise critic (README §Challenge)
+
+Owed at 8c-i's close (Decisions, 2026-11-29), measured 2026-12-01 (PR #516). Live Node run with rifty's ticks
+(`isolate-host/tests/fixtures/rifty-ticks.cjs`) against live Node, 3 runs each: the goal's 10 carrier programs and the office
+programs the repository holds (exceljs 7, pptxgenjs 3, docx 2, pdf-lib, pdfkit) give the same exit, stdout, stderr and files:
+none observes the order (`runtime-js/reference/stream-core-isolate/tick-libraries.mts`; a pdf's bytes are not compared,
+pdfkit's streams are). In the isolate, what runs there today (the library tests) equals Node. What does observe it there:
+118 of 2629 generated programs (`isolate-host/tests/streams-before-exit-ticks.json`), each exactly what Node gives with
+rifty's ticks — an async iterator beside `'data'`/`'readable'` listeners or left by `break`, and a listener attached after
+`it.return()` that misses a chunk Node delivers it (`from/data/iteratorKeep/sync`); 2 exit cells; `t1`'s 4 rows.
+
+Corrected 2026-12-01 (PR #516, review round 1; found by unit 9-i): the carrier and library programs do not observe the order, but under it
+Node's core does not call back at all where Node's does — live Node with rifty's ticks gives the same. On plain core streams, pinned as hangs with
+that column live beside them (`isolate-host/tests/stream-core.test.ts` «hangs of the tick order», `fixtures/stream-core/tick-order-hangs.cjs`):
+- `pipeline(failing async generator, writable, cb)` into a writable that has closed or finished (`autoDestroy: false`), and
+  `promises.pipeline` of it: Node `EX` / `ERR_STREAM_WRITE_AFTER_END`. Main threw `TypeError` at a generator stage.
+- `for await` over `new Readable().wrap(source)` of an aborted `Readable.from`, a few promise turns after the abort: Node throws `ABORT_ERR`; main hung too.
+- Inside a promise job: a writable with an asynchronous `construct`, `write(); destroy()`, a promise turn, `end('E'); end(cb)`: Node `cb
+  ERR_STREAM_DESTROYED`. (From the script's synchronous part Node does not call back either.) `destroy()`'s tick, which fails the buffered
+  write, runs before the next promise job under rifty's ticks and after it in Node (unit 9-i's reading). Main hung too.
+
+Unit 9-i (2026-12-01): Node's fs streams in the isolate, 4085 lifecycle cells against live Node (`isolate-host/tests/fs-streams.test.ts`,
+`fixtures/fs-streams/lifecycle.cjs`). Live Node with rifty's ticks changes 12 of them, and they are the 12 the guest differs in (beside
+web-stream ceilings), value for value (`fs-stream-lifecycle-ticks.json`). Six are hangs where Node settles:
+
+| cell | Node | rifty, and Node with rifty's ticks | main |
+|---|---|---|---|
+| `pipeline(async function* () { yield; throw }, ws, cb)`, ws finished with `emitClose: false` | `cb EFAIL` | no callback | `TypeError` at the call |
+| the same, ws closed | `cb EFAIL` | no callback | `TypeError` at the call |
+| the same, ws `autoClose: false`, finished | `cb ERR_STREAM_WRITE_AFTER_END` | no callback | `NotImplementedError` at `createWriteStream` |
+| `promises.pipeline(async generator, ws)`, ws `autoClose: false`, finished | rejects `ERR_STREAM_WRITE_AFTER_END` | never settles | `NotImplementedError` at `createWriteStream` |
+| in a promise job (the main script's synchronous part hangs in Node too): `ws.write(); ws.destroy()`, `await null`, `ws.end('E'); ws.end(cb)` | `cb ERR_STREAM_DESTROYED` | no callback | no callback |
+| `new Readable().wrap(rs)` over a pre-aborted `rs`, `for await` | throws `ABORT_ERR` | never settles | never settles |
+
+The other six: `writableLength` read one promise turn after `destroy` (5), one byte landed before the error (1). Not the fs streams': on
+plain core streams, `const w = new Writable({ write(c, e, cb) { setImmediate(cb); } }); w.end('x'); w.once('close', async () => { await
+null; pipeline(async function* () { yield 'z'; throw new Error('EX'); }, w, console.log); })` → Node logs `EX`, the guest (and Node with
+rifty's ticks) nothing. Counted in the guest over the 10 carrier and 14 office-library programs (`require('stream')`'s functions, not a
+package's own `readable-stream`): `pipeline` into an ended destination 0 of 1, `end(cb)` on a destroyed stream 0 of 30, `wrap` 0.

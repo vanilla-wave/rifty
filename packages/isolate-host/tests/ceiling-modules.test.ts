@@ -13,10 +13,8 @@ const fixture = (name: string): string =>
   readFileSync(new URL(`./fixtures/ceiling/${name}`, import.meta.url), 'utf8');
 
 /**
- * Declared shape deviations (unit §Out of scope): a loud-constructed class keeps Node's
- * chain but none of its own prototype members; rifty's `Readable` (every host) extends
- * `EventEmitter` directly, without Node's legacy `Stream` between them
- * (`backlog/runtime-js/stream-classes-skip-legacy-stream`).
+ * Declared shape deviation (unit §Out of scope): a loud-constructed class keeps Node's
+ * chain but none of its own prototype members.
  */
 const LOUD_CONSTRUCTED = [
   'child_process.ChildProcess value',
@@ -25,10 +23,9 @@ const LOUD_CONSTRUCTED = [
   'base ~ZlibBase ',
 ];
 const declared = (line: string): string =>
-  (LOUD_CONSTRUCTED.some((p) => line.startsWith(p))
+  LOUD_CONSTRUCTED.some((p) => line.startsWith(p))
     ? line.replace(/ protoOwn=\S+/, ' protoOwn=constructor')
-    : line
-  ).replace(/>Readable(\.prototype)?>Stream\1>/g, '>Readable$1>');
+    : line;
 
 describe('module shape equals live node -e (Acceptance 1)', () => {
   it('zlib, child_process, worker_threads: names, descriptors, kinds, chains, identities, data', async () => {

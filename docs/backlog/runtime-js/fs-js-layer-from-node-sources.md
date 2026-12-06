@@ -35,6 +35,10 @@ wired (units 8a–8c of goal `node-streams-as-in-node`) and `node:zlib` has land
 `undefined` exports keep their own draft (`runtime-js/fs-module-export-list`) and are not deferred
 by this answer.
 
+Open flags (unit 9-i, 2026-12-01, both fs streams × 28 flags × 3 targets, isolate vs Node; `fs-streams.test.ts`): `'zz'`, `''`, `1.5`, `{}` are
+`EINVAL` at the open where Node's `stringToFlags`/`parseFileMode` layer gives `ERR_INVALID_ARG_VALUE`/`ERR_OUT_OF_RANGE`; `-1` is `EINVAL`
+where Linux decides by the target; `O_CREAT` (64) on a directory opens where Linux is `EISDIR`. Loud on both sides.
+
 Owner: the manager, after those two.
 
 ## Challenge

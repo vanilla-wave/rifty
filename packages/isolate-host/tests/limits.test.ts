@@ -92,14 +92,16 @@ describe('runCode limits (I4)', () => {
     });
   }, 120_000);
 
-  // README §API's number. The guest bundle's text alone is ~7.5 MiB of it (one byte a character:
-  // `isolate-guest/tests/bundle-one-byte.test.ts`); at two it was 16. Guest source moves it: then
-  // change the README with it. The exec limit keeps a MiB off its edge, which is not static (on
-  // `main` 4f5ef7884 11 was refused in 3 of 260 runs on two CPUs; now 11 0/100 and 12 100/100 there).
-  // Runs that passed, 2026-12-01, linux-x64, 100 each, one hold; before = `main` 851b2c8b8 (guest.js
-  // 7 575 592 B, 8–16 KiB of text under its edge at 9), now = the template layer (7 598 363 B):
-  //   runCode  before 8: 0  9: 100  10: 100            now 8: 0  9: 0  10: 100
-  //   exec     before 10: 0 11: 100 12: 100 13: 100    now 10: 0 11: 0 12: 100 13: 100
+  // README §API's number. The limit is charged for the guest bundle's text (one byte a character:
+  // `isolate-guest/tests/bundle-one-byte.test.ts`; V8 holds it as an external string), so the step is
+  // `guest.js`'s size: on main 0c56bb4d6 7 583 784 B ran at 9 and 7 587 880 B did not. Whitespace-minified
+  // it would run at 8 (backlog perf/isolate-guest-bundle-minify-whitespace). Guest source moves it: then
+  // change the README with it. The exec limit keeps a MiB off its edge, which is not static: before the
+  // template layer 11 was refused in 3 of 260 runs on two CPUs, and in 1 of 100 on 20.
+  // Runs that passed, 2026-12-01, linux-x64, 100 each, under the shared lock: main 0c56bb4d6 (7 575 592 B) /
+  // the template layer alone (7 598 363 B) / the layer and Node's stream core (7 772 814 B), all CPUs, two:
+  //   runCode   9: 100 / 0 / 0, 0      10: 100 / 100 / 100, 100
+  //   exec     11: 99 / 0 / 0, 3       12: 100 / 100 / 100, 100   13, 14: 100 / 100 / 100, 100
   it('the rifty runtime and console.log fit in memoryLimitMb 10; a sandbox exec of it in 13', async () => {
     for (let i = 0; i < 3; i++)
       expect(await runCode('console.log(1)', { memoryLimitMb: 10 })).toEqual({

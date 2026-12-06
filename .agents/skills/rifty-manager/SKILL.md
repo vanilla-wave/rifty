@@ -47,6 +47,9 @@ be undone, and set the rest up so threads settle it between themselves.
   push to a ready PR returns it to draft by mechanism (traps ready-push-bounce).
   You merge a head whose `CI gate` is green and that is a clean-reviewed head plus, at
   most, the deletion. Any other new head gets a new review.
+- Before you merge, run the static stage (`pnpm pr:check`) on that head merged with
+  current `origin/main` in a scratch worktree: its gate saw an older `main`. Red → no
+  merge; that red is a conflict, so the branch merges `main` (traps stale-base-static-red).
 
 ## Forks
 
