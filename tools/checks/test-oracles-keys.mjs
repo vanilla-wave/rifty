@@ -104,12 +104,13 @@ export function createKeys(core, scanned) {
     return out;
   }
   /**
-   * A closure handed to a call whose handle is held (`const timer = setInterval(…)`) samples only
+   * A closure handed to a timer whose handle is held (`const timer = setInterval(…)`) samples only
    * from there to where the handle is handed on (`clearInterval(timer)`): what runs in that window, and
    * what is awaited before it in its block, tagged by side — cancelling before the work, or
    * starting after it, is new; a field added to the result is not.
    */
   function windowOf(call) {
+    if (!/(?:^|\.)set(?:Interval|Timeout|Immediate)$/.test(calleeOf(call) ?? '')) return [];
     let x = call;
     // `(setInterval(…) as T)`, `setInterval(…)!`, `setInterval(…).unref()`: still the handle.
     for (;;)
@@ -153,12 +154,19 @@ export function createKeys(core, scanned) {
     const after = list.slice(list.indexOf(st) + 1);
     const cut = after.findIndex(ends);
     const end = cut < 0 ? after.length - 1 : cut;
-    // Outermost awaits (before) or awaits and calls (during), not inside closures.
-    const found = (n, calls, tag, out) => {
+    // What runs there, by callee and arguments — a callback handed along runs elsewhere, its body
+    // is not the window; before it, only what is awaited.
+    const found = (n, calls, tag, out, awaited = false) => {
       if (isFn(n)) return out;
-      if (ts.isAwaitExpression(n) || (calls && ts.isCallLikeExpression(n)))
-        out.push({ tagged: n, tag });
-      else ts.forEachChild(n, (k) => void found(k, calls, tag, out));
+      const t = awaited ? `${tag} await` : tag;
+      if (ts.isAwaitExpression(n)) {
+        const e = strip(n.expression);
+        if (ts.isCallExpression(e) || ts.isNewExpression(e)) found(e, calls, tag, out, true);
+        else out.push({ tagged: e, tag: `${tag} await` });
+      } else if ((calls || awaited) && (ts.isCallExpression(n) || ts.isNewExpression(n))) {
+        out.push({ tagged: n.expression, tag: t });
+        for (const a of n.arguments ?? []) if (!isFn(strip(a))) out.push({ tagged: a, tag: t });
+      } else ts.forEachChild(n, (k) => void found(k, calls, tag, out));
       return out;
     };
     return [
@@ -424,7 +432,8 @@ export function createKeys(core, scanned) {
         return;
       }
       out.add(`${name}${v.tag ? ` ${v.tag}` : ''}=${norm(v.n)}`);
-      go(v.n, v.env, depth + 1);
+      // A sampler's window says what runs when, by its text; what it computes is not the value.
+      if (!v.tag) go(v.n, v.env, depth + 1);
     };
     const go = (n, env, depth) => {
       // `f(…)` of a test helper: what it returns, its parameters bound to this call's arguments.

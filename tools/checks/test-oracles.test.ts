@@ -963,6 +963,15 @@ describe('the pin list cannot be laundered', () => {
     ).toMatch(/new reading/);
   });
 
+  it("a label in a sibling subscription's callback keeps a race's key", () => {
+    const at = (label: string) =>
+      withBody(
+        `  const timeline: string[] = [];\n  const seen: (readonly string[])[] = [];\n  const stopFiles = files.subscribe((s: readonly string[]) => {\n    seen.push(s);\n  });\n  const stopScm = scm.subscribe(() => {\n    timeline.push('${label}');\n  });\n  const frozen = Object.freeze(timeline.slice());\n  await run(frozen, stopFiles, stopScm);\n  for (const snapshot of seen) expect([['a'], []]).toContainEqual(snapshot);`,
+      );
+    expect(scan(at('scm:publish')).map((f) => f.rule)).toEqual(['race']);
+    expect(scan(at('scm:publish-debug')).map(keyOf)).toEqual(scan(at('scm:publish')).map(keyOf));
+  });
+
   it('a write to another field of the object a verdict reads keeps its key', () => {
     const at = (label: string) =>
       withBody(
