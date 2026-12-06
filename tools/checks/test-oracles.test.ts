@@ -494,6 +494,21 @@ describe('what is not a machine-dependent oracle stays green', () => {
     expect(scan(tree)).toEqual([]);
   });
 
+  it('a constant asserted by expect stays constant', () => {
+    const tree = withBody(
+      '  const T = { settle: 5 };\n  expect(cfg()).toEqual(T);\n  expect(spy).toHaveBeenCalledWith(T);\n  await new Promise((r) => setTimeout(r, T.settle));',
+    );
+    expect(scan(tree)).toEqual([]);
+  });
+
+  it('a recursive helper is derived once, not along every call path', () => {
+    const tree = withBody(
+      "  function walk(n: { kind: string; a?: unknown; b?: unknown; c?: unknown }): string[] {\n    if (!n) return [];\n    if (n.kind === 'f') return [n.kind];\n    return [...walk(n.a as never), ...walk(n.b as never), ...walk(n.c as never)];\n  }\n  expect([['a'], []]).toContainEqual(walk(await snapshot()));",
+    );
+    // Exponential before: the test's own timeout catches a regression.
+    expect(rules(tree)).toEqual(['race']);
+  });
+
   it('a constant fixture handed to a reader stays constant', () => {
     const tree = withBody(
       '  const fixture = { elapsedMs: 50 };\n  JSON.stringify(fixture);\n  Object.freeze(fixture);\n  const show = (o: { elapsedMs: number }) => String(o.elapsedMs);\n  show(fixture);\n  expect(fixture.elapsedMs).toBe(50);',
@@ -807,6 +822,18 @@ describe('the pin list cannot be laundered', () => {
     expect(keys(other('await consume(slowBody(10))'))).toEqual(before.map(keyOf));
     // A caller passing the helper's own wait a new value is a new instance of it.
     expect(keys(other('await consume(slowBody(5000))'))).not.toEqual(before.map(keyOf));
+  });
+
+  it("raising a destructured parameter's default, or a named page callback's argument, is new", () => {
+    const at = (gap: number) =>
+      withBody(
+        `  function slowBody({ gapMs = ${gap} } = {}) {\n    return new ReadableStream({\n      async pull(c) {\n        await new Promise((r) => setTimeout(r, gapMs));\n        c.enqueue(1);\n      },\n    });\n  }\n  await consume(slowBody());`,
+      );
+    expect(compare(scan(at(3000)), pinsOf(scan(at(30)))).join()).toMatch(/new sleep/);
+    const named = (cap: number) => ({
+      'pkg/a.spec.ts': `import { test } from '@playwright/test';\nasync function capped({ cap }: { cap: number }) {\n  await new Promise((r) => setTimeout(r, cap));\n}\ntest('t', async ({ page }) => {\n  await page.evaluate(capped, { cap: ${cap} });\n});\n`,
+    });
+    expect(compare(scan(named(5000)), pinsOf(scan(named(10)))).join()).toMatch(/new sleep/);
   });
 
   it('raising a cap passed into a page callback is new', () => {

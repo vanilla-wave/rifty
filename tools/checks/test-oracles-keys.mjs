@@ -65,10 +65,11 @@ export function createKeys(core, scanned) {
    * way to it to the arguments of the very call that entered them (`{ n, env }` each).
    */
   const at = (n, env) => ({ n: strip(n), env });
-  /** `env` plus `fn`'s parameters bound to the arguments of `call` (made in `env`). */
+  /** `env` plus `fn`'s parameters bound to the arguments of `call` (made in `env`); `fn` marks it entered. */
   const bind = (fn, call, env) =>
     new Map([
       ...(env ?? []),
+      [fn, null],
       ...fn.parameters.map((p, i) => [p, call.arguments[i] ? at(call.arguments[i], env) : null]),
     ]);
 
@@ -85,18 +86,19 @@ export function createKeys(core, scanned) {
       return [at(x, v.env)];
     }
     const fn = ts.isCallExpression(x) && depth < 4 ? fnOf(x.expression) : null;
-    if (!fn || !mine(fn)) return [at(x, v.env)];
+    if (!fn || !mine(fn) || v.env?.has(fn)) return [at(x, v.env)];
     const env = bind(fn, x, v.env);
     return returnsOf(fn).flatMap((r) => project(at(r, env), name, depth + 1));
   }
 
   let callsByName = null;
+  const pageByName = new Map(); // callback name → `page.evaluate(name, arg)` calls
   const aliases = new Map(); // name → names it is also called by (`import { a as b }`, `const b = a`)
   const alias = (from, to) => {
     if (!aliases.has(from)) aliases.set(from, new Set());
     aliases.get(from).add(to);
   };
-  /** Calls of `fn` in scanned files, by its name and every alias of it. */
+  /** Argument lists `fn` is called with in scanned files, by its name and every alias of it. */
   function callsOf(fn) {
     const name =
       fn.name && ts.isIdentifier(fn.name)
@@ -112,6 +114,12 @@ export function createKeys(core, scanned) {
           if (k) {
             if (!callsByName.has(k)) callsByName.set(k, []);
             callsByName.get(k).push(n);
+          }
+          // `page.evaluate(capped, arg)` calls `capped` with `arg`.
+          const f = n.arguments[0] && strip(n.arguments[0]);
+          if (PAGE_FNS.test(k) && f && ts.isIdentifier(f)) {
+            if (!pageByName.has(f.text)) pageByName.set(f.text, []);
+            pageByName.get(f.text).push(n);
           }
         }
         if ((ts.isImportSpecifier(n) || ts.isExportSpecifier(n)) && n.propertyName)
@@ -134,9 +142,15 @@ export function createKeys(core, scanned) {
     if (flags & ts.ModifierFlags.Default || ts.isExportAssignment(fn.parent)) names.add('default');
     if (names.size === 0) return [];
     for (const n of names) for (const a of aliases.get(n) ?? []) names.add(a);
-    return [...names]
+    const direct = [...names]
       .flatMap((n) => callsByName.get(n) ?? [])
-      .filter((c) => fnOf(c.expression) === fn);
+      .filter((c) => fnOf(c.expression) === fn)
+      .map((c) => c.arguments);
+    const page = [...names]
+      .flatMap((n) => pageByName.get(n) ?? [])
+      .filter((c) => fnOf(c.arguments[0]) === fn)
+      .map((c) => c.arguments.slice(1));
+    return [...direct, ...page];
   }
 
   /** What callers pass parameter `p`: its default, its function's call sites, `page.evaluate(fn, arg)`. */
@@ -150,7 +164,7 @@ export function createKeys(core, scanned) {
       PAGE_FNS.test(calleeOf(fn.parent))
         ? [fn.parent.arguments[1]]
         : [];
-    return [p.initializer, ...page, ...callsOf(fn).map((c) => c.arguments[i])];
+    return [p.initializer, ...page, ...callsOf(fn).map((args) => args[i])];
   }
 
   /**
@@ -161,9 +175,11 @@ export function createKeys(core, scanned) {
   function sourcesOf(d, id, env) {
     let decl = d;
     const fields = []; // `const { a: { b } } = …` → ['a', 'b']; null for an array position
+    const defaults = []; // `{ gapMs = 30 } = {}`: what a missing field falls back to
     while (decl && ts.isBindingElement(decl)) {
       const named = ts.isObjectBindingPattern(decl.parent);
       fields.unshift(named ? (decl.propertyName ?? decl.name).getText() : null);
+      if (decl.initializer) defaults.push(at(decl.initializer, env));
       decl = decl.parent.parent;
     }
     const list = decl?.parent?.parent;
@@ -185,7 +201,8 @@ export function createKeys(core, scanned) {
       base = [(init || fn) && at(init || fn, env)];
     }
     for (const f of fields) base = base.filter(Boolean).flatMap((v) => (f ? project(v, f) : [v]));
-    return [...base, ...[...writesOf(d)].map((w) => at(w, env))].filter((v) => v && mine(v.n));
+    const writes = [...writesOf(d)].map((w) => at(w, env));
+    return [...base, ...defaults, ...writes].filter((v) => v && mine(v.n));
   }
 
   /** `name=source` of what `node`'s values derive from, transitively, along data flow. */
@@ -211,7 +228,8 @@ export function createKeys(core, scanned) {
       // `f(…)` of a test helper: what it returns, its parameters bound to this call's arguments.
       const fn = ts.isCallExpression(n) ? fnOf(n.expression) : null;
       if (fn && mine(fn)) {
-        if (once(n, env)) {
+        // A recursive call adds nothing its first entry did not.
+        if (!env?.has(fn) && once(n, env)) {
           const inner = bind(fn, n, env);
           for (const r of returnsOf(fn)) follow(`${norm(n.expression)}()`, at(r, inner), depth);
         }

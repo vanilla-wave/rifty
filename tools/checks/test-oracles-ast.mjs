@@ -300,7 +300,9 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
             note(n.expression.expression, n);
           n.arguments.forEach((a, i) => {
             const at = ts.isIdentifier(strip(a)) && declOf(strip(a));
-            if (at && !READERS.test(n.expression.getText())) add(handed, at, { call: n, i });
+            const reads =
+              READERS.test(n.expression.getText()) || chainRoot(n.expression) === 'expect';
+            if (at && !reads) add(handed, at, { call: n, i });
           });
         }
         ts.forEachChild(n, go);
