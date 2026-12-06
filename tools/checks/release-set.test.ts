@@ -102,4 +102,14 @@ describe('tag release set', () => {
       expect(manifest.bugs, pkg.name).toEqual({ url: `${url}/issues` });
     }
   });
+
+  it('the deployed playground links the same repository', () => {
+    // netlify.toml feeds the playground header link (D-004); a transfer that
+    // skips it would leave a stale public link no other check reads.
+    const url = `https://github.com/${trustedRepo}`;
+    const netlify = readFileSync('netlify.toml', 'utf8');
+    const value = (key: string) => new RegExp(`^\\s*${key} = "(.*)"$`, 'm').exec(netlify)?.[1];
+    expect(value('VITE_RIFTY_REPOSITORY_URL')).toBe(url);
+    expect(value('VITE_RIFTY_SDK_DOCS_URL')).toBe(`${url}/tree/main/packages/rifty#readme`);
+  });
 });
