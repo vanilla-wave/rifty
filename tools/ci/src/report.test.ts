@@ -585,6 +585,31 @@ describe('merge queue (ADR-0588)', () => {
     expect(inv(await report(w2), 'I4').details.join('\n')).not.toMatch(/#1/);
   });
 
+  it("a merged PR's own red on its PR run and its rebased candidate stays PR-caused", async () => {
+    const w = world();
+    const X = 'packages/a/tests/x.test.ts > broken';
+    // #7 (b7, merged since): PR run on m0 (p2), rebased onto m1 and queued (p3): by ancestry
+    // each lacks the other's diff — only the PR list ties the candidate to b7
+    w.pulls.push({
+      number: 7,
+      head_ref: 'b7',
+      head_sha: 'p3',
+      created_at: t(1),
+      closed_at: t(900),
+      merged_at: t(900),
+      merge_commit_sha: null,
+    });
+    const red = { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' };
+    const own = w.add(
+      { head_sha: 'p2', head_branch: 'b7', conclusion: 'failure' },
+      ciJobs(10, red),
+    );
+    const cand = w.add({ ...Q(7), head_sha: 'p3', conclusion: 'failure' }, ciJobs(150, red));
+    for (const r of [own, cand])
+      w.logs.set((w.jobs.get(r.id) as Job[])[2].id, ` FAIL |node| ${X}\n`);
+    expect((await report(w)).queue.pr).toEqual([cand.id]);
+  });
+
   it('counts candidates by outcome and names the PRs re-enqueued after an ejection', async () => {
     const w = world();
     const X = 'packages/a/tests/x.test.ts > broken';

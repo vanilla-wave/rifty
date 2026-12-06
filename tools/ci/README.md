@@ -73,5 +73,11 @@ its state (deflated in the last marker: every job of the last 8 days, the newest
 that failed or was replaced in the queue; duplicates from a race fold into the lowest number. Dry:
 reads the real issues, prints what it would write.
 
+Same-change rule known limits (a run of the same change is never non-PR evidence; change = branch,
+a queue candidate's = its PR's `head_ref` from the PR list, closed PRs included): two PRs on one
+branch within the window are one change (evidence between them lost, as before the queue); a
+candidate whose PR the list lacks keeps its `gh-readonly-queue/…` branch (its own rebased red may
+file); a fork PR's `head_ref` can be `main`, merging its candidate with main's pushes (no filing).
+
 Seam for `ci:rerun` (user's open question, not built): an open `flake-sentry` issue whose recorded
 occurrences include a run outside the PR is the incident such a wrapper would check.
