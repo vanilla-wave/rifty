@@ -32,6 +32,17 @@ WebAssembly.instantiate(<8 bytes>); throw new Error('boom') })()`, `exec`: exit 
 them this one). An earlier 79 of 80 (load 30) did not record its cell. GC is not shown: allocation after the settle, kept
 and unkept, lost 0 of 360; nor is a drain race excluded. Likely the cause above; this loss was not re-measured.
 
+Recurrence 2026-12-06, allocation GC, not a GC task (branch `t3/async-wasm-exit-before-settle`, linux-x64 WSL, load 17–21,
+isolated-vm 7.0.2, 8 concurrent `exec`): CI run 47609972608 (isolate-host tests alone in their job), `async-wasm.test.ts`
+`compile(12 MB module).then(throw) — sandbox exec`: stdout `ok\n`, exit 0, stderr `''` (Node 1, `Error: boom`). The compile
+settled and its continuation ran (`ok`): the hold (ADR-0529) kept the run; the report was lost. Locally, same program:
+6 of 10 000 lost; the continuation's promise stored to a global (`globalThis.__p = …then(throw)`): 0 of 10 000; worker
+`--no-incremental-marking-task` added: 3 of 10 000 (no task flag closes it, as `--no-minor-gc-task` did for the minor
+task); `queueMicrotask` of 2e5 escaping allocations after the throw: 357 of 400. Same run, equal to Node in `exec` and
+`runCode`: `process.exit()` sync/timer/microtask beside a pending compile, `exitCode` set, a compile begun in a timer, a
+microtask or an `'exit'` listener, a caught compile rejection rethrown, `instantiate(…).then(throw)`. The flaky rows (every
+`*.then(throw)` row of `async-wasm.test.ts`, `rejection-gc-task.test.ts`) close only with #589's fix.
+
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: distribution (isolate host). Trigger: an isolated-vm release fixing laverdet/isolated-vm#589, or a sandbox consumer reading exit 0 for it.
 
 Found in cross-review round 2 of PR #412 (2026-11-19, macOS arm64, Node v24.16.0, isolated-vm 7.0.2):
