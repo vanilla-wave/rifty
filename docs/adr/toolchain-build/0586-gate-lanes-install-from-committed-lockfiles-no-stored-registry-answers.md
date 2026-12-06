@@ -72,7 +72,7 @@ Lane by lane, as each lane's tests are converted (sequence below); the nightly w
 - A new test that installs without a lock, or a dependency added without updating a lock, is red on its PR naming the key and the test.
 - Lane start reads the registry for immutable tarballs only: one step, distinct failure, never a test red.
 - Fault tests: `tools/registry/src/registry-route.fault.test.ts` (metadata outside the allowlist; bytes differing from the lock; outage/404 at start; a stalled registry past the budget → `LaneStartError`; natives neither consumer installs unfetched and refused precisely, wasm32/host-matching/cpu-less fetched; concurrent lane starts on one cold cache; lock outside the upstream; a residue answer cut mid-body logged as an outage, a client's own abort closing its upstream request and not logged; swallowed refusal named by test; native guard; `npm ci` through the route asks no metadata; live pass-through), `tools/registry/src/lane-server-timeout.contract.test.ts` (every lock-capable webServer timeout > the budget), `tests/integration/registry-lock-route.fault.test.ts` (rifty's client: lock → zero metadata; a lock no longer satisfying package.json → red naming the key).
-- Open: nightly cost (runner-h/night, counts in I1) — measured by the nightly PR.
+- Nightly cost: 97.2 runner-min ≈ 1.6 runner-h/night, 14.6 min wall on 10 slots (dispatch 2026-12-06, run 47690560350; browser-unit 73.7, no-coi 20.1, e2e 2.4, isolate-host-edges 1.0).
 - Open: the lane reporter is Playwright-only. In a vitest lock lane (the Node-lane PR) a refusal reds only through the failing package-manager command; one a test expects or swallows passes — that PR decides the attribution.
 
 ## Lane conversions
