@@ -59,19 +59,18 @@ export async function collect(source, { repo, to, runId, all }) {
 
   const own = (/** @type {RunX} */ r) => r.head_repo === repo;
   const inScope = (/** @type {RunX} */ r) => r.gating && (all || r.id === runId);
-  const all_ = await loadReds(model, source);
+  // a fork's logs are never read: its jobs are named by the fork (no quota it can spend)
+  const all_ = await loadReds({ ...model, runs: model.runs.filter(own) }, source);
   // classifyReds decides a job by its first id seen elsewhere; split per id so each id is judged
   // alone (a PR-caused id beside a flaky one stays PR-caused). Same rule, one id per pseudo-job.
   /** @type {Array<{ red: Red, id: string | null, job: JobX }>} */
-  const parts = all_
-    .filter((r) => own(r.run))
-    .flatMap((red) =>
-      (red.ids?.length ? red.ids : [null]).map((id) => ({
-        red: { ...red, ids: id === null ? red.ids : [id], job: { ...red.job } },
-        id,
-        job: red.job,
-      })),
-    );
+  const parts = all_.flatMap((red) =>
+    (red.ids?.length ? red.ids : [null]).map((id) => ({
+      red: { ...red, ids: id === null ? red.ids : [id], job: { ...red.job } },
+      id,
+      job: red.job,
+    })),
+  );
   const verdicts = await classifyReds(
     parts.map((p) => p.red),
     ancestry(source, main),
@@ -139,14 +138,13 @@ export async function collect(source, { repo, to, runId, all }) {
     rows.push({ ...base(run, job), what: id ?? '—', outcome: `filed unclassified: ${v.why}` });
   }
 
-  for (const red of all_) {
-    if (own(red.run) || !inScope(red.run)) continue;
-    rows.push({
-      ...base(red.run, red.job),
-      what: '—',
-      outcome: "not filed: a fork's run (its log is the fork's text, never evidence)",
-    });
-  }
+  for (const run of model.runs.filter((r) => !own(r) && inScope(r)))
+    for (const job of run.redTestJobs)
+      rows.push({
+        ...base(run, job),
+        what: '—',
+        outcome: "not filed: a fork's run (its log is the fork's text, never evidence)",
+      });
   // a red job of a gating run that no lane rule names is no test job the rules know: listed loud
   // red = the model's rule for a test job: failure/timed_out, or cancelled while the gate ran
   for (const run of model.runs.filter(inScope))

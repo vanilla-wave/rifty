@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { textScanner } from '../../checks/internal-hosts.mjs';
+import { IncompleteDataError } from './github.mjs';
 
 /**
  * @typedef {import('./sentry.mjs').Occurrence} Occurrence
@@ -28,6 +29,17 @@ import { textScanner } from '../../checks/internal-hosts.mjs';
  */
 
 export const LABEL = 'flake-sentry';
+
+/** Signatures a run could not file; `actions` = what it did write. */
+export class FilingError extends Error {
+  /** @param {string[]} failed @param {Action[]} actions @param {boolean} incomplete all for want of data */
+  constructor(failed, actions, incomplete) {
+    super(`flake-sentry: not filed: ${failed.join('; ')}`);
+    this.failed = failed;
+    this.actions = actions;
+    this.incomplete = incomplete;
+  }
+}
 // the body's last marker: a test id quoting one sits in the table above ours; a note appended
 // below it stays ours. `2:` = deflated state; none = v1 (plain JSON, issues before v2)
 const MARK = /<!-- flake-sentry:(?:(2):)?([A-Za-z0-9_-]+) -->/g;
@@ -48,7 +60,8 @@ export function cleaner(denied) {
   const code = (/** @type {string} */ s) => {
     const one = clean(s)
       .replace(/[\r\n]+/g, ' ')
-      .replace(/\|/g, '\\|');
+      // a table cell splits at a pipe after an even backslash run: make every run odd
+      .replace(/(\\*)\|/g, (_, bs) => `${bs}${bs}\\|`);
     const fence = '`'.repeat(Math.max(0, ...[...one.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
     return `${fence} ${one} ${fence}`;
   };
@@ -106,12 +119,12 @@ export function render(s, { serverUrl, repo }, { scan, code } = cleaner(undefine
     intro === null
       ? 'not a test signature'
       : 'why' in intro
-        ? `not resolved: ${intro.why}`
+        ? `not resolved: ${code(intro.why)}`
         : intro.prs.length
           ? `${intro.prs.map((p) => `#${p}`).join(', ')} (changed ${code(intro.path)})`
           : `none (${code(intro.path)} unchanged on main)`;
   return [
-    `Non-PR red recorded by flake-sentry. What to do: [flake-incidents rules](${rules}).`,
+    `Non-PR red recorded by flake-sentry. What to do: [flake-incidents rules](${rules}). Generated: each run rewrites this body; notes go in comments.`,
     '',
     '| | |',
     '|---|---|',
@@ -156,14 +169,14 @@ export async function fileOccurrences(occurrences, store, o) {
   const { scan, clean, code } = c;
   /** @type {Action[]} */
   const actions = [];
-  /** @type {(a: Action) => Action} */
-  const act = (a) => {
+  /** @type {(a: Action, write: () => Promise<unknown>) => Promise<void>} */
+  const act = async (a, write) => {
     // the last gate before public bytes (an update sends no title): every field was cleaned
     const posted = a.kind === 'create' ? `${a.title}\n${a.body}` : a.body;
     if (scan(posted).size)
       throw new Error(`flake-sentry: refused to post ${a.kind}: internal host`);
-    actions.push(a);
-    return a;
+    await write();
+    actions.push(a); // only what was written: the summary lists it
   };
   /** @type {Map<string, Array<{ issue: Issue, state: State }>>} */
   const bySig = new Map();
@@ -246,22 +259,23 @@ export async function fileOccurrences(occurrences, store, o) {
       throw new Error(`flake-sentry: ${sig}: body ${body.length} chars, over GitHub's limit`);
     if (!keep) {
       const title = state.title.slice(0, 240);
-      act({ kind: 'create', number: null, title, body });
-      await store.create({ title, body });
+      await act({ kind: 'create', number: null, title, body }, () => store.create({ title, body }));
       return;
     }
     const n = keep.issue.number;
     const closedAt = keep.issue.state === 'closed' ? keep.issue.closed_at : null;
     const reopen =
       closedAt !== null && fresh.some((x) => x.mainPush && x.at > /** @type {string} */ (closedAt));
-    act({ kind: 'update', number: n, title: keep.issue.title, body });
     // state first: a comment lost after it costs a notification, never a recorded red
-    await store.update(n, reopen ? { body, state: 'open' } : { body });
+    await act({ kind: 'update', number: n, title: keep.issue.title, body }, () =>
+      store.update(n, reopen ? { body, state: 'open' } : { body }),
+    );
     // its occurrences are in the keeper's state now: drop its own, so it is never read again
     for (const d of dupes) {
       const text = `Duplicate of #${n} (two flake-sentry runs raced); its occurrences are recorded there.`;
-      act({ kind: 'close', number: d.issue.number, title: d.issue.title, body: text });
-      await store.update(d.issue.number, { body: text, state: 'closed' });
+      await act({ kind: 'close', number: d.issue.number, title: d.issue.title, body: text }, () =>
+        store.update(d.issue.number, { body: text, state: 'closed' }),
+      );
     }
     if (fresh.length) {
       const text = [
@@ -275,17 +289,20 @@ export async function fileOccurrences(occurrences, store, o) {
           ),
         ...(fresh.length > SHOWN ? [`- … and ${fresh.length - SHOWN} earlier`] : []),
       ].join('\n');
-      act({ kind: 'comment', number: n, title: keep.issue.title, body: text });
-      await store.comment(n, text);
+      await act({ kind: 'comment', number: n, title: keep.issue.title, body: text }, () =>
+        store.comment(n, text),
+      );
     }
   };
   /** @type {string[]} */
   const failed = [];
+  let incomplete = true;
   for (const sig of [...new Set([...bySig.keys(), ...want.keys()])].sort())
-    await fileSig(sig).catch((/** @type {unknown} */ e) =>
-      failed.push(`${sig}: ${e instanceof Error ? e.message : String(e)}`),
-    );
-  if (failed.length) throw new Error(`flake-sentry: not filed: ${failed.join('; ')}`);
+    await fileSig(sig).catch((/** @type {unknown} */ e) => {
+      incomplete &&= e instanceof IncompleteDataError;
+      failed.push(`${sig}: ${e instanceof Error ? e.message : String(e)}`);
+    });
+  if (failed.length) throw new FilingError(failed, actions, incomplete);
   return actions;
 }
 

@@ -195,7 +195,15 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     const w = world();
     const f = w.run('f1', 'b9', 1, { 'unit-and-conformance (run)': vitest(X) }, { repo: 'x/r' });
     const r = w.run('p1', 'b1', 5, { 'unit-and-conformance (run)': vitest(X) });
+    // a fork names its own jobs: its logs are never read (no quota a fork can spend)
+    const read: number[] = [];
+    const log = w.source.log;
+    w.source.log = async (j: number) => {
+      read.push(j);
+      return log(j);
+    };
     const c = await go(w, r, true);
+    expect(read).toHaveLength(1);
     expect(c.occurrences).toEqual([]);
     expect(c.rows.find((x: { run: number }) => x.run === f).outcome).toMatch(/fork/);
     expect(c.rows.find((x: { run: number }) => x.run === r).outcome).toMatch(/^not filed/);

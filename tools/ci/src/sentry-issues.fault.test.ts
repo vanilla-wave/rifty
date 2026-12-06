@@ -147,7 +147,14 @@ describe('flake-sentry issues: one per signature, opened then bumped', () => {
         api.store,
         opts(),
       ),
-    ).rejects.toThrow(/not filed: test:packages\/a\/tests\/x.test.ts > suite > flaky: .*403/);
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(
+        /not filed: test:packages\/a\/tests\/x.test.ts > suite > flaky: .*403/,
+      ),
+      // what was written rides the error: the run summary still lists it
+      actions: [expect.objectContaining({ kind: 'create', title: `flake: ${other}` })],
+      incomplete: false,
+    });
     expect(api.issues.map((i) => i.title)).toEqual([`flake: ${ID}`, `flake: ${other}`]);
   });
 
@@ -273,6 +280,18 @@ describe('flake-sentry issues are public: untrusted text stays inert', () => {
     expect(body).not.toMatch(/\n## injected/);
     expect(body).toContain('`` `@b\\|r`  ``');
     expect(stateOf(body).sig).toBe(`test:${evil}`);
+  });
+
+  it('a backslash before a pipe cannot unescape it: the cell and its code span hold', async () => {
+    const api = issuesApi();
+    await fileOccurrences(
+      [occ(h(3), { branch: 'b \\| @x' })],
+      api.store,
+      opts({ introducedBy: async () => ({ why: '0 paths of main end with @someone/x.test.ts' }) }),
+    );
+    const body = api.issue(0).body as string;
+    expect(body).toContain('` b \\\\\\| @x `');
+    expect(body).toContain('not resolved: ` 0 paths of main end with @someone/x.test.ts `');
   });
 
   it('a field naming an internal host is withheld, in the table and in the recorded state (ADR-0583)', async () => {

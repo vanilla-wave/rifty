@@ -1,4 +1,6 @@
 name: flake-sentry
+# the CI run it was started for (flake-incidents.md: find yours; a replaced one is covered by the next)
+run-name: flake-sentry · CI run ${{ github.event.workflow_run.id || inputs.run_id }}
 
 # After a CI run ends not green, classify every red test job of the window by the throughput
 # report's rules and open or bump one public issue per non-PR red signature
@@ -26,12 +28,6 @@ permissions:
   issues: write
   pull-requests: read
 
-# One at a time (issue writes never race); a newer queued run replaces an older one, which loses
-# nothing: each run re-files the window.
-concurrency:
-  group: flake-sentry
-  cancel-in-progress: false
-
 jobs:
   sentry:
     # A green attempt has no red of its own (an earlier attempt's red was filed when it ended).
@@ -39,6 +35,12 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion != 'success' &&
        (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push'))
+    # One at a time (issue writes never race); a newer queued run replaces an older one, which
+    # loses nothing: each run re-files the window. On the job, not the workflow: a green
+    # completion (job skipped) must never replace a queued red one.
+    concurrency:
+      group: flake-sentry
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -68,3 +70,31 @@ jobs:
         with:
           path: .sentry-cache
           key: flake-sentry-${{ github.run_id }}
+
+  # The cache key is new per run (a key is immutable): drop the older snapshots, or ~20 MB per
+  # red CI run crowds CI's own caches out of the repo's 10 GB. Its own job: only it holds
+  # actions: write, and it runs no repo code. Only once this run's snapshot exists.
+  prune-cache:
+    needs: sentry
+    if: always() && needs.sentry.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          caches=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=flake-sentry-&per_page=100" \
+            --jq '.actions_caches[] | "\(.id) \(.key)"')
+          if ! grep -qx "[0-9]* flake-sentry-$RUN_ID" <<<"$caches"; then
+            echo "no snapshot saved by run $RUN_ID: nothing pruned"
+            exit 0
+          fi
+          while read -r id key; do
+            n=${key#flake-sentry-}
+            if [[ "$n" =~ ^[0-9]+$ ]] && (( n < RUN_ID )); then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"
+            fi
+          done <<<"$caches"

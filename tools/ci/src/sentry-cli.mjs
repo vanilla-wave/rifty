@@ -11,16 +11,16 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { defaultCacheDir, instant } from './args.mjs';
 import { IncompleteDataError, createClient } from './github.mjs';
-import { dryStore, fileOccurrences, githubIssues } from './sentry-issues.mjs';
+import { FilingError, dryStore, fileOccurrences, githubIssues } from './sentry-issues.mjs';
 import { collect, introducer } from './sentry.mjs';
 import { githubSource } from './source.mjs';
 
 /**
  * @param {import('./sentry.mjs').Collected} c
  * @param {import('./sentry-issues.mjs').Action[]} actions
- * @param {{ runId: number, dry: boolean }} o
+ * @param {{ runId: number, dry: boolean, failed?: string[] }} o
  */
-export function summary(c, actions, { runId, dry }) {
+export function summary(c, actions, { runId, dry, failed = [] }) {
   const cell = (/** @type {string} */ s) => s.replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
   return [
     `## flake-sentry — run ${runId}${dry ? ' (dry: nothing posted)' : ''}`,
@@ -41,6 +41,14 @@ export function summary(c, actions, { runId, dry }) {
       `- ${a.kind} ${a.number === null ? '(new)' : `#${a.number}`}: ${cell(a.title)}`,
       ...(dry ? ['', '```', a.body.replace(/```/g, "'''"), '```', ''] : []),
     ]),
+    ...(failed.length
+      ? [
+          '',
+          `### Not filed (${failed.length}): this run is red, the next re-files the window`,
+          '',
+          ...failed.map((f) => `- ${cell(f)}`),
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -81,15 +89,24 @@ async function main() {
   try {
     const c = await collect(source, { repo, to, runId, all: values.all });
     const real = githubIssues({ apiUrl, token, repo });
+    /** @type {FilingError | null} */
+    let failure = null;
     const actions = await fileOccurrences(c.occurrences, dry ? dryStore(real) : real, {
       now: to,
       serverUrl,
       repo,
       introducedBy: introducer(source, c.tip),
+    }).catch((/** @type {unknown} */ e) => {
+      if (!(e instanceof FilingError)) throw e;
+      failure = e;
+      return e.actions;
     });
-    const text = summary(c, actions, { runId, dry });
+    // the summary prints whatever failed: every red of the run keeps its line
+    const f = /** @type {FilingError | null} */ (failure);
+    const text = summary(c, actions, { runId, dry, failed: f?.failed });
     process.stdout.write(`${text}\n`);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
+    if (f) process.exit(f.incomplete ? 2 : 3);
   } catch (error) {
     if (!(error instanceof IncompleteDataError)) throw error;
     const text = `flake-sentry INCOMPLETE DATA for run ${runId}, nothing decided for it: ${error.message}\n`;
