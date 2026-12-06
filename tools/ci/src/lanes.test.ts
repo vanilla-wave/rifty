@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { gatingLane, parseTestLog, reportLane } from './lanes.mjs';
+import { assertionLines, gatingLane, parseTestLog, reportLane } from './lanes.mjs';
 
 // Excerpts of real CI job logs (runner timestamps and ANSI kept as GitHub serves them).
 const VITEST = [
@@ -92,5 +92,34 @@ describe('lanes', () => {
     expect(reportLane('CI', 'e2e-chromium (light, 3, 8)', true)).toBe('e2e-chromium');
     expect(reportLane('CI', 'unit-and-conformance (parity)', true)).toBe('node:parity');
     expect(reportLane('Netlify', 'deploy', false)).toBe('workflow:Netlify');
+  });
+});
+
+describe('assertionLines: the one log line a public record of a red carries', () => {
+  it('takes the first non-empty line after each format’s failure header, the end summary winning', () => {
+    const log = [
+      '2026-12-01T19:51:44.0Z  FAIL |isolate-host|  packages/a/tests/x.test.ts > s > t',
+      '2026-12-01T19:51:44.1Z \x1b[31mAssertionError: expected 2 to be less than or equal to 1\x1b[39m',
+      ' ❯ packages/a/tests/x.test.ts:140:36',
+      '  1) [chromium] › tests/browser-unit/y.spec.ts:56:3 › boots ───',
+      '',
+      '    Retry #1 ───',
+      '    Error: COI module-not-found-package vs its pin',
+      '  ✗ process/exit-lifecycle-child.case.ts',
+      '    error: Error: child realm exceeded keepalive drain cap (10000ms)',
+      ' FAIL |node| packages/a/tests/long.test.ts > t',
+      `Error: ${'x'.repeat(300)}`,
+    ].join('\n');
+    const m = assertionLines(log);
+    expect(m.get('packages/a/tests/x.test.ts > s > t')).toBe(
+      'AssertionError: expected 2 to be less than or equal to 1',
+    );
+    expect(m.get('tests/browser-unit/y.spec.ts > boots')).toBe(
+      'Error: COI module-not-found-package vs its pin',
+    );
+    expect(m.get('parity:process/exit-lifecycle-child.case.ts')).toBe(
+      'error: Error: child realm exceeded keepalive drain cap (10000ms)',
+    );
+    expect(m.get('packages/a/tests/long.test.ts > t')).toHaveLength(200);
   });
 });

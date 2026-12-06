@@ -1,0 +1,31 @@
+# Flake incidents — a red your diff doesn't explain
+
+A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput-5x/goal.md` I2, I5). A red test the diff does not explain is an **incident**: it has an issue, an owner and a fix on `main`. The only route to green is a fixed tree.
+
+## Your PR's run is red
+
+1. Read each red test job's failing test ids. The diff explains one → fix it in the PR, push.
+2. Otherwise find its incident: `gh issue list --label flake-sentry --state all`, title = `flake: <test id>` or `unclassified red: …`. flake-sentry files it minutes after the run ends; its run summary lists every red of the run with the outcome.
+   - Summary says `not filed: red only on trees carrying this diff` → it is yours until seen elsewhere: reproduce the test on the branch (single test file) and fix it. It does not reproduce → step 3 with the run link; a second sighting on another tree files it.
+3. An incident → report it (issue or run link) to whoever assigned the PR and hold the PR. When its fix reaches `main`, merge `main` into the branch once and push: that run is the verdict (the one catch-up merge, map M4).
+
+The test keeps running in its blocking lane and every attempt counts. A red is never turned green by a re-run of the job or run, a push with no change, a retry, a skip/`fixme`/quarantine, a raised bound or a widened outcome list: each is a re-roll the throughput report audits (I5). Whether `ci:rerun` (one logged re-run against an open incident) is ever allowed is the user's open question (map Open questions); until answered there is none.
+
+## Incident rules
+
+- **Fix first.** Count in 7 days ≥ 2 (the issue says **fix first**) → the next PR touching that test's area is its fix; other work on that area waits.
+- **Fix = remove the input**: product fix, OS-boundary seam, recorded registry, event wait (I5). Its PR carries `Fixes #<issue>` and the failing test reproduced first (AGENTS.md §Fidelity).
+- **Revert.** The issue names the PRs that changed the test file on `main` in the 72 h before first seen. When one of them brought the flaking test and no fix is on `main` 24 h after the issue opened → revert that PR (a revert PR, normal review and gate); its work returns together with the fix. Target time to repair: 2 h.
+- **Unclassified** (`log gone`, `no failing test id`, ancestry undecidable) → the manager names the cause (crash, OOM, lost runner) and routes it to its area; once a test is known, the rules above apply.
+- **Closed issue.** A red on a push to `main` after the close reopens it (fix incomplete); a PR-branch red after the close is recorded only (the branch may predate the fix: step 3).
+
+## How flake-sentry decides
+
+`.github/workflows/flake-sentry.yml` runs `pnpm ci:sentry` after every CI run that is not green and re-files the whole 7-day window, so a missed or failed sentry run is healed by the next. Rules are the throughput report's (`tools/ci/src/invariants.mjs` `classifyReds`), per failing test id:
+
+- red within 7 days on a tree without this run's diff (another run of the same PR branch never counts) → issue `flake: <test id>`, one per id across shards and projects;
+- log gone, no failing id, ancestry undecidable → issue `unclassified red: <reason> (<lane>)`;
+- red only on trees carrying this diff → not filed, listed in the run summary;
+- a fork's run → never filed, never evidence.
+
+Issues are public: test id, one assertion line, branch, run links; a field naming an internal host is withheld (ADR-0583). A sentry failure (API limit, lost logs) reds only the flake-sentry run, never a PR.

@@ -109,3 +109,38 @@ export function parseTestLog(text) {
   }
   return { failed: [...failed].sort(), flaky: [...flaky].sort() };
 }
+
+// Playwright's numbered failure header: `  1) [project] › file:line:col › title ───`
+const PW_HEADER =
+  /^\s+\d+\)\s+(?:\[[^\]]+\]\s+›\s+)?(\S+?\.(?:spec|test)\.[cm]?[jt]sx?):\d+(?::\d+)?\s+›\s+(.+?)\s*$/;
+const ASSERTION_MAX = 200;
+
+/**
+ * Each failing test id's assertion line: the first non-empty line after its failure header (vitest
+ * `FAIL`, Playwright `N) …`, parity `✗`), the last header winning (the end summary). One line,
+ * whitespace collapsed, at most 200 chars: what a public record of the red may carry.
+ * @param {string} text raw job log
+ * @returns {Map<string, string>}
+ */
+export function assertionLines(text) {
+  /** @type {Map<string, string>} */
+  const out = new Map();
+  /** @type {string | null} */
+  let pending = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(TS, '').replace(ANSI, '').replace(/\r$/, '');
+    const v = VITEST_FAIL.exec(line);
+    const h = PW_HEADER.exec(line);
+    const p = PARITY_FAIL.exec(line);
+    const id = v ? testId(v[1], v[2]) : h ? testId(h[1], h[2]) : p ? `parity:${p[1]}` : null;
+    if (id !== null) {
+      pending = id;
+      continue;
+    }
+    const body = line.trim().replace(/\s+/g, ' ');
+    if (pending === null || body === '' || /^Retry #\d+\b/.test(body)) continue;
+    out.set(pending, body.length > ASSERTION_MAX ? `${body.slice(0, ASSERTION_MAX - 1)}…` : body);
+    pending = null;
+  }
+  return out;
+}

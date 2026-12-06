@@ -1,0 +1,70 @@
+name: flake-sentry
+
+# After a CI run ends not green, classify every red test job of the window by the throughput
+# report's rules and open or bump one public issue per non-PR red signature
+# (`tools/ci/src/sentry.mjs`; rules: docs/process/rules/flake-incidents.md). Records only: it never
+# reruns, skips or quarantines, and it is no check of any PR (workflow_run runs on main's tree).
+# Every run re-files the whole 7-day window, so a run that failed, raced or was replaced in the
+# queue is healed by the next one.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: CI run id to file (its window = the 7 days before now)
+        required: true
+      dry_run:
+        description: print the issues it would write, write none
+        type: boolean
+        default: true
+
+permissions:
+  actions: read # runs, jobs, logs
+  contents: read # main's history, tree, commits' PRs
+  issues: write
+  pull-requests: read
+
+# One at a time (issue writes never race); a newer queued run replaces an older one, which loses
+# nothing: each run re-files the window.
+concurrency:
+  group: flake-sentry
+  cancel-in-progress: false
+
+jobs:
+  sentry:
+    # A green attempt has no red of its own (an earlier attempt's red was filed when it ended).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion != 'success' &&
+       (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # main's code only: never the PR's (workflow_run holds a write token)
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+      # The API snapshot (finished jobs, logs, commits are read once ever); pruned past the window.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .sentry-cache
+          key: flake-sentry-${{ github.run_id }}
+          restore-keys: flake-sentry-
+      - run: mkdir -p .sentry-cache && find .sentry-cache -type f -mtime +8 -delete
+      - name: File non-PR reds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+        # GITHUB_TOKEN: 1000 requests/h per repo; the floor leaves the rest to other workflows
+        run: node tools/ci/src/sentry-cli.mjs --run "$RUN_ID" --all $DRY --cache .sentry-cache --quota-floor 100
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .sentry-cache
+          key: flake-sentry-${{ github.run_id }}

@@ -47,3 +47,16 @@ Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `c1f4f65260dffb7d`
 | I2 | 26.3% (96/365); clause 2 alone 18.4% | 20% | 26.3%: goal fail-closed, no clause-1 step yet. 18.4 vs 20: the analysis's rule is not recorded — unexplained |
 | I3 | p50 47, p90 66 min (n 183) | p50 50, p90 66 | unexplained: no variant (push runs, single attempt, all browser lanes, first green attempt) moves p50 past 47; the analysis's rule is not recorded |
 | I4 | 1 of 78 (#461) | #461 | none |
+
+## flake-sentry
+
+`.github/workflows/flake-sentry.yml` → `pnpm ci:sentry --run <id> [--all] [--dry-run]` (`src/sentry*.mjs`)
+after every CI run that is not green: every red test job of the 7-day window, classified per failing
+test id by `classifyReds` above, opens or bumps one public issue per non-PR signature (label
+`flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). The issue body carries
+its state (each recorded job), so `--all` re-filing the window is idempotent and heals a sentry run
+that failed or was replaced in the queue; duplicates from a race fold into the lowest number. Dry:
+reads the real issues, prints what it would write.
+
+Seam for `ci:rerun` (user's open question, not built): an open `flake-sentry` issue whose recorded
+occurrences include a run outside the PR is the incident such a wrapper would check.

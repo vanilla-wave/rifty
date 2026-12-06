@@ -39,6 +39,15 @@ be undone, and set the rest up so threads settle it between themselves.
   a head whose `CI gate` is green and that is a clean-reviewed head plus, at most, the
   deletion. Any other new head gets a new review.
 
+## Incidents
+
+- A red no diff explains is a flake-sentry issue
+  (`docs/process/rules/flake-incidents.md`). Briefs give a red one route: fix the diff,
+  or hold the PR on its incident and merge `main` once when the fix lands.
+- **fix first** on an issue: the next thread on that area is its fix. A PR the issue
+  names, < 72 h old, with no fix on `main` 24 h after the issue opened: revert it.
+- Unclassified issues are yours: name the cause and route it to its area.
+
 ## Forks
 
 - A fork stops neither the work nor the merge: take the reversible default that keeps the

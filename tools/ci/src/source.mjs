@@ -7,9 +7,9 @@ import { IncompleteDataError, MissingError } from './github.mjs';
  * @typedef {{
  *   id: number, workflow: string, event: string, head_sha: string, head_branch: string,
  *   created_at: string, run_attempt: number, run_started_at: string, status: string,
- *   conclusion: string | null,
- * }} Run
- * @typedef {Omit<Run, 'workflow'> & { name: string }} ApiRun
+ *   conclusion: string | null, head_repo: string | null,
+ * }} Run head_repo: `owner/name` the head commit lives in (a fork PR's is the fork)
+ * @typedef {Omit<Run, 'workflow' | 'head_repo'> & { name: string, head_repository?: { full_name: string } | null }} ApiRun
  * @typedef {{
  *   id: number, name: string, run_attempt: number, status: string, conclusion: string | null,
  *   created_at: string, started_at: string | null, completed_at: string | null, runner_name: string | null,
@@ -36,6 +36,8 @@ import { IncompleteDataError, MissingError } from './github.mjs';
  *   runsForSha(sha: string): Promise<Run[]>,
  *   tree(ref: string): Promise<string[] | null>,
  *   file(path: string, ref: string): Promise<string | null>,
+ *   fileCommits(path: string, ref: string, since: string, until: string): Promise<string[] | null>,
+ *   commitPulls(sha: string): Promise<number[] | null>,
  * }} Source
  */
 
@@ -53,6 +55,7 @@ const toRun = (r) => ({
   run_started_at: r.run_started_at,
   status: r.status,
   conclusion: r.conclusion,
+  head_repo: r.head_repository?.full_name ?? null,
 });
 
 /** @param {ApiCommit} c @returns {Commit} */
@@ -80,14 +83,18 @@ async function orMissing(fn) {
 /**
  * @param {import('./github.mjs').Client} client
  * @param {string} repo `owner/name`
+ * @param {{ workflow?: string }} [opts] workflow: list only that workflow's runs (file name or id)
  * @returns {Source}
  */
-export function githubSource(client, repo) {
+export function githubSource(client, repo, opts = {}) {
   const base = `/repos/${repo}`;
+  const runsPath = opts.workflow
+    ? `${base}/actions/workflows/${encodeURIComponent(opts.workflow)}/runs`
+    : `${base}/actions/runs`;
 
   /** @param {string} from @param {string} to @returns {Promise<Run[]>} */
   async function runs(from, to) {
-    const q = `${base}/actions/runs?created=${encodeURIComponent(`${from}..${to}`)}`;
+    const q = `${runsPath}?created=${encodeURIComponent(`${from}..${to}`)}`;
     const head = JSON.parse((await client.get(`${q}&per_page=1&page=1`, VOLATILE)).body);
     if (Number(head.total_count) >= RUNS_CAP) {
       const mid = new Date((Date.parse(from) + Date.parse(to)) / 2)
@@ -251,5 +258,20 @@ export function githubSource(client, repo) {
         const json = JSON.parse((await client.get(`${base}/contents/${path}?ref=${ref}`)).body);
         return Buffer.from(json.content, 'base64').toString('utf8');
       }),
+    // commits of `ref`'s history touching `path` in [since, until]; `ref` a SHA, so fixed
+    fileCommits: (path, ref, since, until) =>
+      orMissing(async () =>
+        (
+          await client.list(
+            `${base}/commits?sha=${ref}&path=${encodeURIComponent(path)}&since=${encodeURIComponent(since)}&until=${encodeURIComponent(until)}`,
+          )
+        ).map((c) => /** @type {string} */ (c.sha)),
+      ),
+    commitPulls: (sha) =>
+      orMissing(async () =>
+        (await client.list(`${base}/commits/${sha}/pulls`)).map(
+          (p) => /** @type {number} */ (p.number),
+        ),
+      ),
   };
 }
