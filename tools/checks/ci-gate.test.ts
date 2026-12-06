@@ -121,6 +121,73 @@ describe('CI gate reducer', () => {
     expect(errors.some((e: string) => e.startsWith('draft PR'))).toBe(true);
   });
 
+  // Static stage gates the heavy lanes (ADR-0323 correction 2026-12-06): a
+  // red or timed-out lint-and-typecheck leaves them skipped; the gate reads red.
+  it('fails a run whose heavy lanes were withheld behind red static', () => {
+    const errors = gate({ lint: 'failure', ...heavySkipped });
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toContain('lint-and-typecheck');
+    expect(errors[1]).toContain('static');
+  });
+
+  it('fails a run whose static stage timed out and withheld the heavy lanes', () => {
+    expect(gate({ lint: 'cancelled', ...heavySkipped }).length).toBeGreaterThan(0);
+  });
+
+  it('flags heavy lanes that ran despite red static', () => {
+    const errors = gate({ lint: 'failure' });
+    expect(errors.filter((e: string) => e.includes("expected 'skipped'"))).toHaveLength(4);
+  });
+
+  it('names the static stage, not a rerun, when the classifier died behind red static', () => {
+    const errors = gate({ code: '', changeScope: 'failure', lint: 'failure', ...heavySkipped });
+    const classifier = errors.find((e: string) => e.startsWith('change-scope'));
+    expect(classifier).toContain('static');
+    expect(classifier).not.toContain('rerun');
+  });
+
+  // Exhaustive: the gate is green only for the two verdicts a merge may rest on.
+  it('is green only for a full green code gate or a green docs-only gate', () => {
+    const results = ['success', 'failure', 'cancelled', 'skipped', ''];
+    let greens = 0;
+    for (const code of ['true', 'false', '', 'maybe'])
+      for (const draft of ['true', 'false', ''])
+        for (const changeScope of results)
+          for (const lint of results)
+            for (const unit of results)
+              for (const e2e of results)
+                for (const browserUnit of results)
+                  for (const noCoi of results) {
+                    const heavy = [unit, e2e, browserUnit, noCoi];
+                    const green =
+                      evaluateGate({
+                        code,
+                        changeScope,
+                        lint,
+                        unit,
+                        e2e,
+                        browserUnit,
+                        noCoi,
+                        draft,
+                      }).length === 0;
+                    const allowed =
+                      changeScope === 'success' &&
+                      lint === 'success' &&
+                      ((code === 'true' &&
+                        draft !== 'true' &&
+                        heavy.every((r) => r === 'success')) ||
+                        (code === 'false' && heavy.every((r) => r === 'skipped')));
+                    if (green !== allowed) {
+                      throw new Error(
+                        `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ code, draft, changeScope, lint, heavy })}`,
+                      );
+                    }
+                    if (green) greens++;
+                  }
+    // code true × draft false/'' + code false × three drafts
+    expect(greens).toBe(5);
+  });
+
   it('treats push and merge_group (no PR payload) as non-draft', () => {
     expect(gate({ draft: '' })).toEqual([]);
     expect(gate({ draft: '', ...heavySkipped }).length).toBeGreaterThan(0);

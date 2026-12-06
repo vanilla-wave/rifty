@@ -16,9 +16,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # PR previews only for a ready, code-affecting PR: a draft or a docs-only
+  # change builds nothing. Same classifier as CI (ADR-0323); push deploys always.
+  change-scope:
+    name: Change scope
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # merge-base diff reads history
+      - id: classify
+        name: Classify changed paths
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/checks/ci-change-scope.mjs pull_request "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
   deploy-playground:
     name: Deploy playground
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: change-scope
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.change-scope.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     env:
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -34,7 +54,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.16.0
           cache: pnpm
 
       - name: Validate Netlify configuration
@@ -170,7 +190,8 @@ jobs:
 
   deploy-landing:
     name: Deploy landing
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: change-scope
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.change-scope.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     env:
       NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -188,7 +209,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 24.16.0
           cache: pnpm
 
       - name: Validate landing Netlify configuration

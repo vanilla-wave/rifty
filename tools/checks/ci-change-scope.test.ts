@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -165,14 +173,16 @@ describe('CI change scope', () => {
       'no-coi-chromium',
     ]) {
       const block = jobBlock(workflow, job);
-      expect(block, job).toContain('needs: change-scope');
+      expect(block, job).toContain('needs: [change-scope, lint-and-typecheck]');
       // A bare `needs.*` condition implies success() and silently skips the
       // heavy suite when change-scope dies; !cancelled() + != 'false' fails
       // open to the full gate (ADR-0323 §2, fault class false-fallback).
+      // A non-green static stage withholds them (correction 2026-12-06): the
+      // gate then reads red, never cancelled.
       // Draft PRs withhold heavy lanes; push/merge_group carry no PR payload,
       // so `!...draft` is true there (ADR-0323 correction 2026-11-24).
       expect(block, job).toContain(
-        "if: ${{ !cancelled() && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}",
+        "if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}",
       );
     }
 
@@ -202,7 +212,7 @@ describe('CI change scope', () => {
 });
 
 describe('CI Node CLI eval oracle', () => {
-  it('pins every executable oracle carrier to the frozen Node patch', () => {
+  it('pins every workflow Node to the frozen oracle patch: one Node everywhere', () => {
     const version = NODE_CLI_EVAL_ORACLE_VERSION.replace(/^v/u, '');
     const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
     const crossBrowser = readFileSync('.github/workflows/ci-cross-browser.yml', 'utf8');
@@ -211,5 +221,28 @@ describe('CI Node CLI eval oracle', () => {
       expect(nodeVersions(jobBlock(ci, job)), job).toEqual([version]);
     }
     expect(nodeVersions(jobBlock(crossBrowser, 'e2e'))).toEqual([version]);
+    for (const file of readdirSync('.github/workflows')) {
+      const pins = nodeVersions(readFileSync(join('.github/workflows', file), 'utf8'));
+      expect(pins.length, file).toBeGreaterThan(0);
+      expect(new Set(pins), file).toEqual(new Set([version]));
+    }
+    expect(readFileSync('netlify.toml', 'utf8')).toContain(`NODE_VERSION = "${version}"`);
+  });
+});
+
+describe('Netlify previews', () => {
+  it('build only for a ready, code-affecting PR; push deploys always', () => {
+    const netlify = readFileSync('.github/workflows/netlify.yml', 'utf8');
+    const scope = jobBlock(netlify, 'change-scope');
+    expect(scope).toContain('!github.event.pull_request.draft');
+    expect(scope).toContain('fetch-depth: 0');
+    expect(scope).toContain('node tools/checks/ci-change-scope.mjs pull_request');
+    for (const job of ['deploy-playground', 'deploy-landing']) {
+      const block = jobBlock(netlify, job);
+      expect(block, job).toContain('needs: change-scope');
+      expect(block, job).toContain(
+        "if: ${{ !cancelled() && (github.event_name == 'push' || needs.change-scope.outputs.code == 'true') }}",
+      );
+    }
   });
 });
