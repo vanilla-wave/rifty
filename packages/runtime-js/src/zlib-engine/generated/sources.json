@@ -80,7 +80,7 @@
     "bytes": 63202,
     "sha256": "f40cd936d18de6b3358cb4d6aef55988551eab4f27598281870b5a18d8f509a6"
   },
-  "licence": "26d5f3886c611b3607d0d582eda5ee5798bcc0d5bfe65914fc878eac63ead075",
+  "licence": "5e0cb021effad3afddbcdb16e9b12d69ccc05bfa4bdf52172b2ec0c6520b1a74",
   "fixtures": {
     "LICENSE": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18",
     "lib/zlib.js": "ed5e64bcd4f727fa3f3036fa430de530c3465007a09271f87c98fba475dcb9df",

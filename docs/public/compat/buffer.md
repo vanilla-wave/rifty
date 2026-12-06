@@ -13,6 +13,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `Buffer.from(string, encoding?)` | ✅ | utf8 default; honors hex/base64/base64url/ascii/latin1/utf16le |
 | `Buffer.from(Uint8Array | array)` | ✅ | Copies input bytes, matching Node |
 | `Buffer.from(ArrayBuffer | SharedArrayBuffer, byteOffset?, length?)` | ✅ | Aliases the supplied store (ADR-0350); omitted `length` tracks resizable/growable stores, explicit `length` is fixed; coercion/bounds, detach, WASM growth, and cross-realm stores are tested |
+| `new Buffer(string, encoding?)`, `Buffer(x)` (deprecated, DEP0005) | ⚠️ | Silent: the string is taken as a length — `new Buffer('x')` is 0 bytes (Node `x`), `new Buffer('5')` 5 zero bytes (Node `5`); `Buffer(x)` without `new` throws a `TypeError`; `new Buffer(array)` is Node's. Reach: archiver 5's `append(string)` (`archiver-utils` 2.1.0), so exceljs's streaming `WorkbookWriter` writes its XML parts empty, exit 0 — `backlog/runtime-js/buffer-legacy-constructor` |
 | `Buffer.alloc(size, fill?, encoding?)` | ⚠️ | Tiles encoded fill bytes; honors `encoding` for string fill. A negative `size` throws V8's `RangeError: Invalid typed array length` without `code` (Node `ERR_OUT_OF_RANGE`): `backlog/runtime-js/buffer-alloc-events-once-arg-errors` |
 | `Buffer.allocUnsafe(size)` | ✅ | Alias of `Buffer.alloc` semantics (no init guarantee deferred) |
 | `Buffer.concat(list, totalLength?)` | ✅ | |

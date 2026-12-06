@@ -32,8 +32,11 @@ const PROGRAMS: Readonly<Record<string, readonly string[]>> = {
   'dictionary.js': [],
   'surface.js': [],
 };
-/** Not compared whole: one row a run (`members.js`, `scheduling.js`), pinned gaps (`gaps.js`, `kmaxlength.js`). */
-const OWN = ['members.js', 'scheduling.js', 'gaps.js', 'kmaxlength.js'];
+/**
+ * Not compared whole: one row a run (`members.js`, `scheduling.js`), a cost row (`concurrent.js`), pinned
+ * gaps (`gaps.js`, `kmaxlength.js`).
+ */
+const OWN = ['members.js', 'scheduling.js', 'concurrent.js', 'gaps.js', 'kmaxlength.js'];
 
 const shape = (o: { stdout: string; stderr: string; exitCode: number | null }) => ({
   exitCode: o.exitCode,
@@ -139,6 +142,27 @@ describe('async completion order vs Node (isolate host)', () => {
         expect(node[i]?.stdout, row).not.toBe(pinned);
       }
     });
+  });
+});
+
+/**
+ * Every queued write's state is alive before the first completes (no pool; backlog
+ * runtime-js/isolate-guest-no-thread-pool): many concurrent one-shots slow down superlinearly. Measured
+ * 2026-12-06, linux-x64, approximate: 500 at about 0.6 s (Node 0.09), 1000 at 1.8 s (Node 0.11; 2.4–31 s
+ * under a load average of 40–80), 2000 at 21 s. Here 500, below that knee; the bound catches a tenfold
+ * worsening, not the edge.
+ */
+describe('many concurrent one-shots (isolate host): Node bytes, cost watched', () => {
+  it('concurrent.js 500: = Node, under 5 s', { timeout: 120_000 }, async () => {
+    const files = filesOf('concurrent.js');
+    const node = inNode(files, 'concurrent.js', '500');
+    expect(node.exitCode, node.stderr).toBe(0);
+    const started = Date.now();
+    const rifty = await inSandbox(files, 'concurrent.js', '500');
+    const ms = Date.now() - started;
+    expect(shape(rifty)).toEqual(shape(node));
+    // physical: observed 900ms, margin 5× (2026-12-06 linux-x64, this row three runs 862–982 ms)
+    expect(ms).toBeLessThan(5_000);
   });
 });
 

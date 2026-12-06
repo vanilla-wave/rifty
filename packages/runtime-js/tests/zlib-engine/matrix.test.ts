@@ -461,8 +461,9 @@ describe('zlib-engine handle vs node:zlib v24.16.0 — 1420-case matrix', () => 
     expect(cases.length).toBe(1420);
   });
 
+  // 2–4 s a group alone; past the 5 s default under a loaded runner.
   for (const group of Object.keys(GROUPS))
-    it(`${group}: every case equals Node`, async () => {
+    it(`${group}: every case equals Node`, { timeout: 120_000 }, async () => {
       const diffs = [];
       for (const c of cases.filter((x) => x.group === group)) {
         const node = await outcome(c.node);
