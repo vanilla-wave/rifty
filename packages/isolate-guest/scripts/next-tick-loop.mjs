@@ -1,7 +1,7 @@
 /**
  * The guest build's tick queue (ADR-0587): runtime-js's `nextTick` queue, drained as Node's callback
- * scope closes (`src/guest/tick-loop.ts`) instead of by a microtask, `runNodeCallback` such a scope,
- * and no `Promise.prototype.then` patch — in this bundle alone; every other host keeps runtime-js as
+ * scope closes (`src/guest/tick-loop.ts`) instead of by a microtask, `runNodeCallback` and io's pool
+ * and task completions such a scope, and no `Promise.prototype.then` patch — in this bundle alone; every other host keeps runtime-js as
  * written. An anchor not found exactly once fails the build.
  */
 import { readFileSync } from 'node:fs';
@@ -12,6 +12,7 @@ const BUILTINS = `${ROOT}packages/runtime-js/src/builtins/`;
 const PROCESS = `${BUILTINS}process.ts`;
 const LIFECYCLE = `${BUILTINS}process-lifecycle-events.ts`;
 const TICK_LOOP = `${ROOT}packages/isolate-guest/src/guest/tick-loop.ts`;
+const DEFERRAL = `${ROOT}packages/io/src/deferral.ts`;
 
 function cut(text, anchor) {
   const parts = text.split(anchor);
@@ -61,9 +62,27 @@ export function withCallbackScope(text) {
   return `${cut(text, CALL).join(`  callbackScope(() => {\n${indented}  });\n`)}import { callbackScope } from '${TICK_LOOP}';\n`;
 }
 
+const SCOPED = [
+  'export const deferPool = (run: Run, inCall?: Run): void => defer(run, ',
+  'export const deferTask = (run: Run, owner?: unknown): void => defer(run, ',
+  'export const deferTickThenPool = (run: Run): void => defer(run, ',
+];
+
+/**
+ * io's deferral.ts with a pool or task completion (Node's loop turn by its own definition) a callback
+ * scope: every runtime site delivering one, not just those that call `runNodeCallback`.
+ */
+export function withScopedTurns(text) {
+  let out = text;
+  for (const anchor of SCOPED)
+    out = cut(out, anchor).join(anchor.replace('defer(run, ', 'defer(scoped(run), '));
+  return `${out}function scoped(run: Run): Run {\n  return typeof run === 'function' ? () => callbackScope(run) : run;\n}\nimport { callbackScope } from '${TICK_LOOP}';\n`;
+}
+
 const PATCHES = new Map([
   [PROCESS, withHostTicks],
   [LIFECYCLE, withCallbackScope],
+  [DEFERRAL, withScopedTurns],
 ]);
 
 export const nextTickLoop = {
@@ -73,7 +92,7 @@ export const nextTickLoop = {
     build.onStart(() => {
       reached.clear();
     });
-    build.onLoad({ filter: /process(?:-lifecycle-events)?\.ts$/ }, ({ path }) => {
+    build.onLoad({ filter: /(?:process(?:-lifecycle-events)?|deferral)\.ts$/ }, ({ path }) => {
       const patch = PATCHES.get(path);
       if (patch === undefined) return undefined;
       reached.add(path);

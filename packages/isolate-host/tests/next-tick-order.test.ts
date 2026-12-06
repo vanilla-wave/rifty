@@ -116,7 +116,7 @@ describe('process.nextTick order vs promise jobs, isolate guest', () => {
 /**
  * R3–R5 where the host's bridge delivers the callback (a timer, an fs completion) and where a program
  * replaces what the tick loop uses: exit status and stdout, Node's. Programs with no Node race (no
- * timer or immediate beside the ordered work).
+ * timer or immediate beside the ordered work, or none Node reaches).
  */
 describe('ticks that throw, exit or meet replaced intrinsics', () => {
   const log =
@@ -136,6 +136,8 @@ describe('ticks that throw, exit or meet replaced intrinsics', () => {
       "process.on('uncaughtException', () => { throw new Error('y'); });\nprocess.nextTick(() => { throw new Error('x'); });\n",
     'R4, its listener exits':
       "process.on('uncaughtException', () => process.exit(3));\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'R3, unheard, beside an immediate and a timer':
+      "Promise.reject(new Error('x'));\nsetImmediate(() => console.log('imm'));\nsetTimeout(() => console.log('timer'), 0);\n",
     'R5, a tick exits':
       "process.nextTick(() => process.exit(5));\nprocess.nextTick(() => console.log('t2'));\nPromise.resolve().then(() => console.log('p'));\n",
     'R5, in a timer':
@@ -156,6 +158,13 @@ describe('ticks that throw, exit or meet replaced intrinsics', () => {
       "try { process.nextTick(1); } catch (e) { console.log(e.code); }\nprocess.nextTick(() => console.log('ran'));\n",
     'Function.prototype.call replaced':
       "const call = Function.prototype.call;\nFunction.prototype.call = function (receiver, ...args) { if (this.name === 'then') throw new Error('intercepted'); return Reflect.apply(call, this, [receiver, ...args]); };\ntry { Promise.resolve().then(() => console.log('then')); } catch (e) { Function.prototype.call = call; console.log(e.message); }\nFunction.prototype.call = call;\n",
+  };
+  /**
+   * `runCode` rows not Node's, with today's result. The rejection is reported a host turn late, so the
+   * due timer runs first — `runtime-js/node-eval-unhandled-rejection-timing`.
+   */
+  const runCodePins: Readonly<Record<string, { exit: number; stdout: string }>> = {
+    'R3, unheard, beside an immediate and a timer': { exit: 1, stdout: 'timer\n' },
   };
   const inNode = (text: string) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-next-tick-')));
@@ -179,7 +188,14 @@ describe('ticks that throw, exit or meet replaced intrinsics', () => {
         expect({
           exec: { exit: guest.exitCode, stdout: guest.stdout },
           runCode: { exit: code.exitCode, stdout: code.stdout },
-        }).toEqual({ exec: node, runCode: { exit: evaled.code, stdout: evaled.stdout } });
+        }).toEqual({
+          exec: node,
+          runCode: runCodePins[name] ?? { exit: evaled.code, stdout: evaled.stdout },
+        });
+        if (runCodePins[name] !== undefined)
+          expect({ exit: evaled.code, stdout: evaled.stdout }, 'node -e').not.toEqual(
+            runCodePins[name],
+          );
       } finally {
         await sandbox.destroy();
       }
