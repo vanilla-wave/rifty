@@ -2,18 +2,19 @@
  * Rules of `check:test-oracles` (see test-oracles.mjs) over one TypeScript program of test files
  * and the helpers they import.
  */
+import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import {
   chainRoot,
   createCore,
   enclosingFn,
-  isAssignment,
   isFn,
   isLoop,
   norm,
   strip,
   walkBody,
 } from './test-oracles-ast.mjs';
+import { createLoops } from './test-oracles-loops.mjs';
 import {
   comparisons,
   createReadings,
@@ -28,21 +29,20 @@ import {
  * then clusters at 20/50/300 ms waiting on workers, child processes and sockets.
  */
 export const SLEEP_MIN_MS = 20;
-/** Gating rules; `race` is reported, not gated (testing.md §Machine-dependent oracles). */
-export const BLOCKING = ['sleep', 'reading', 'retry'];
-export const RULES = [...BLOCKING, 'race'];
+export const BLOCKING = ['sleep', 'reading', 'retry', 'race'];
+export const RULES = BLOCKING;
+/** A parity reference names a test that runs the case (in Node and rifty). */
+const PARITY_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
 const TEST_FN = new Set(['it', 'test', 'describe', 'suite', 'bench']);
 const ANY_OF = new Set(['toContain', 'toContainEqual']);
 const TIMER_MODULES = /^(node:)?timers(\/promises)?$/;
-/** Playwright calls that act on the page: polling them re-runs an action. */
-const ACTIONS =
-  /^(click|dblclick|fill|press|pressSequentially|type|check|uncheck|selectOption|setInputFiles|tap|dispatchEvent|dragTo|goto|reload|goBack|goForward|insertText)$/;
 
 export function createAnalyzer(opts) {
   const core = createCore(opts);
   const { declOf, localDecl, importSource, fnOf, num, sfOf, exists } = core;
   const readings = createReadings(core);
+  const { inPollLoop, clockLoop, retryLoop, retriesItself, acts } = createLoops(core, readings);
 
   // ---- waits ----------------------------------------------------------------------------
 
@@ -157,6 +157,7 @@ export function createAnalyzer(opts) {
   function delayOf(fn) {
     if (delayMemo.has(fn)) return delayMemo.get(fn);
     delayMemo.set(fn, null);
+    if (fn.asteriskToken) return null; // a generator's call returns at once
     let found = null;
     const consider = (expr) => {
       for (const w of waitsIn(expr)) if (!found && !inPollLoop(w.node, fn)) found = w;
@@ -178,7 +179,20 @@ export function createAnalyzer(opts) {
    */
   function waitsIn(expr, params) {
     const out = [];
+    const held = new Set();
     const visit = (n) => {
+      // `const p = sleep(300); … await p`: the wait is where `p` is awaited.
+      const callee = ts.isCallExpression(n.parent) && n.parent.expression === n;
+      const member = ts.isPropertyAccessExpression(n.parent) && n.parent.name === n;
+      if (ts.isIdentifier(n) && !callee && !member) {
+        const d = declOf(n);
+        const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);
+        // An initializer that awaits was reported there; a function is not a pending wait.
+        if (init && !held.has(d) && !isFn(init) && !ts.isAwaitExpression(init)) {
+          held.add(d);
+          visit(init);
+        }
+      }
       if (ts.isNewExpression(n)) {
         const t = timerPromise(n);
         if (t && (!t.rejects || converted(n, expr)))
@@ -205,207 +219,6 @@ export function createAnalyzer(opts) {
     };
     visit(expr);
     return out;
-  }
-
-  /** Exit tests of a loop: its condition and the conditions of `if`s that leave it. */
-  function exitTests(loop) {
-    const tests = [];
-    if (ts.isForStatement(loop) && loop.condition) tests.push(loop.condition);
-    if (ts.isWhileStatement(loop) || ts.isDoStatement(loop)) tests.push(loop.expression);
-    walkBody(loop.statement, (n) => {
-      if (isLoop(n)) return false;
-      if (ts.isIfStatement(n) && leaves(n.thenStatement)) tests.push(n.expression);
-    });
-    return tests;
-  }
-
-  function leaves(stmt) {
-    let hit = false;
-    const go = (n) => {
-      if (hit || isFn(n) || isLoop(n)) return;
-      if (ts.isBreakStatement(n) || ts.isReturnStatement(n) || ts.isThrowStatement(n)) hit = true;
-      ts.forEachChild(n, go);
-    };
-    go(stmt);
-    return hit;
-  }
-
-  /** Counters of a `for`: declared in its initializer. */
-  function counters(loop) {
-    const out = new Set();
-    if (
-      ts.isForStatement(loop) &&
-      loop.initializer &&
-      ts.isVariableDeclarationList(loop.initializer)
-    )
-      for (const d of loop.initializer.declarations) out.add(d);
-    return out;
-  }
-
-  /** Whether a test reads more than the loop's counters, constants and the clock. */
-  function testsWorld(expr, own) {
-    let hit = false;
-    const go = (n) => {
-      if (hit) return;
-      if (ts.isExpression(n) && readings.operandKind(n) === 'stamp') return;
-      if (ts.isCallExpression(n) || ts.isAwaitExpression(n) || ts.isPropertyAccessExpression(n))
-        hit = true;
-      else if (ts.isIdentifier(n)) {
-        const d = declOf(n);
-        if (!d || !(own.has(d) || num(n) !== undefined)) hit = true;
-      }
-      if (!hit) ts.forEachChild(n, go);
-    };
-    go(expr);
-    return hit;
-  }
-
-  /** A wait in a loop that re-tests the world is a poll interval: the condition decides. */
-  function inPollLoop(node, fn) {
-    for (let p = node.parent; p && p !== fn; p = p.parent)
-      if (
-        isLoop(p) &&
-        !ts.isForOfStatement(p) &&
-        exitTests(p).some((t) => testsWorld(t, counters(p)))
-      )
-        return true;
-    return false;
-  }
-
-  /** A loop that exits on the clock and nothing else: a sleep, spun or sliced. */
-  function clockLoop(loop) {
-    if (ts.isForOfStatement(loop)) return false;
-    const tests = exitTests(loop);
-    const onClock = (t) => {
-      let stamp = false;
-      const go = (n) => {
-        if (stamp) return;
-        if (ts.isExpression(n) && readings.operandKind(n) === 'stamp') stamp = true;
-        else ts.forEachChild(n, go);
-      };
-      go(t);
-      return stamp;
-    };
-    return tests.some(onClock) && !tests.some((t) => testsWorld(t, counters(loop)));
-  }
-
-  // ---- retries --------------------------------------------------------------------------
-
-  function endsFlow(s) {
-    if (ts.isThrowStatement(s) || ts.isReturnStatement(s) || ts.isBreakStatement(s)) return true;
-    if (ts.isBlock(s)) return s.statements.length > 0 && endsFlow(s.statements.at(-1));
-    if (ts.isIfStatement(s))
-      return !!s.elseStatement && endsFlow(s.thenStatement) && endsFlow(s.elseStatement);
-    return false;
-  }
-
-  /**
-   * A loop re-running the same attempt: a `try` whose `catch` falls through to the next iteration
-   * and whose block reads nothing the loop changes outside it (not the next item, not a bisection).
-   */
-  function retryLoop(loop) {
-    if (ts.isForOfStatement(loop)) return false;
-    const tries = [];
-    walkBody(loop.statement, (n) => {
-      if (isLoop(n)) return false;
-      if (ts.isTryStatement(n) && n.catchClause && !endsFlow(n.catchClause.block)) tries.push(n);
-    });
-    return tries.some((t) => !readsAny(t.tryBlock, varyingIn(loop, t)));
-  }
-
-  /** What a loop (re)binds or writes outside `except`: its counters and per-item values. */
-  function varyingIn(loop, except) {
-    const out = counters(loop);
-    const target = (x) => {
-      let r = strip(x);
-      while (ts.isPropertyAccessExpression(r) || ts.isElementAccessExpression(r))
-        r = strip(r.expression);
-      const d = ts.isIdentifier(r) ? declOf(r) : null;
-      if (d) out.add(d);
-    };
-    const go = (n) => {
-      if (n === except) return;
-      if (ts.isVariableDeclaration(n)) {
-        out.add(n);
-        if (!ts.isIdentifier(n.name))
-          for (const el of n.name.elements) if (ts.isBindingElement(el)) out.add(el);
-      }
-      if (isAssignment(n)) target(n.left);
-      if (
-        (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) &&
-        (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken)
-      )
-        target(n.operand);
-      if (
-        ts.isCallExpression(n) &&
-        ts.isPropertyAccessExpression(n.expression) &&
-        /^(shift|pop|splice|next)$/.test(n.expression.name.text)
-      )
-        target(n.expression.expression);
-      ts.forEachChild(n, go);
-    };
-    ts.forEachChild(loop, go);
-    return out;
-  }
-
-  function readsAny(node, decls) {
-    let hit = false;
-    const go = (n) => {
-      if (!hit && ts.isIdentifier(n) && decls.has(declOf(n))) hit = true;
-      if (!hit) ts.forEachChild(n, go);
-    };
-    go(node);
-    return hit;
-  }
-
-  /** `fn` calls itself from its own `catch` or from a `.catch(…)` handler. */
-  function retriesItself(fn) {
-    let hit = false;
-    const callsFn = (body) => {
-      const check = (x) => {
-        if (ts.isCallExpression(x) && fnOf(x.expression) === fn) hit = true;
-      };
-      if (ts.isBlock(body)) walkBody(body, check);
-      else {
-        check(body);
-        walkBody(body, check);
-      }
-    };
-    const go = (n) => {
-      if (hit) return;
-      if (ts.isCatchClause(n)) callsFn(n.block);
-      if (
-        ts.isCallExpression(n) &&
-        ts.isPropertyAccessExpression(n.expression) &&
-        n.expression.name.text === 'catch'
-      ) {
-        const handler = n.arguments[0] && strip(n.arguments[0]);
-        if (handler && isFn(handler)) callsFn(handler.body);
-      }
-      if (isFn(n)) return;
-      ts.forEachChild(n, go);
-    };
-    if (fn.body) go(fn.body);
-    return hit;
-  }
-
-  /** A callback that acts on the page (`click`, `fill`, `goto` …). */
-  function acts(fn) {
-    let hit = false;
-    const check = (n) => {
-      if (
-        ts.isCallExpression(n) &&
-        ts.isPropertyAccessExpression(n.expression) &&
-        ACTIONS.test(n.expression.name.text)
-      )
-        hit = true;
-    };
-    if (ts.isBlock(fn.body)) walkBody(fn.body, check);
-    else {
-      check(fn.body);
-      walkBody(fn.body, check);
-    }
-    return hit;
   }
 
   // ---- expect -----------------------------------------------------------------------------
@@ -437,11 +250,13 @@ export function createAnalyzer(opts) {
     };
   }
 
+  /** A list of candidates written in the test: a literal, or a const of this file (not data imported). */
   function literalList(e) {
     const x = strip(e);
     if (ts.isArrayLiteralExpression(x)) return x;
     if (!ts.isIdentifier(x)) return null;
     const d = declOf(x);
+    if (d && d.getSourceFile() !== x.getSourceFile()) return null;
     const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);
     return init &&
       ts.isArrayLiteralExpression(init) &&
@@ -558,6 +373,72 @@ export function createAnalyzer(opts) {
     fn.name?.getText() ??
     (ts.isVariableDeclaration(fn.parent) ? fn.parent.name.getText() : '<anonymous>');
 
+  /**
+   * `head {…} #hash`: a loop or function pinned by its whole canonical text and the constants it
+   * reads, so editing its body or raising its bound makes a new key.
+   */
+  function fingerprint(head, node) {
+    const consts = [];
+    const go = (n) => {
+      if (ts.isIdentifier(n)) {
+        const v = num(n);
+        if (v !== undefined) consts.push(`${n.text}=${v}`);
+      }
+      ts.forEachChild(n, go);
+    };
+    go(node);
+    const hash = createHash('sha256')
+      .update(`${norm(node)}|${consts.join(',')}`)
+      .digest('hex')
+      .slice(0, 8);
+    return `${head} #${hash}`;
+  }
+
+  const FAKE_RE = /\buseFakeTimers\s*\(|\bclock\.install\s*\(/;
+  /**
+   * The clock is fake where `node` runs: `useFakeTimers()` / `clock.install()` in the file's
+   * top level, an enclosing `describe`/`it` body, or a `beforeEach`/`beforeAll` there.
+   */
+  function underFakeClock(node) {
+    for (let p = node.parent; p; p = p.parent) {
+      const stmts = ts.isSourceFile(p)
+        ? p.statements
+        : isFn(p) &&
+            ts.isCallExpression(p.parent) &&
+            TEST_FN.has(chainRoot(p.parent.expression) ?? '') &&
+            ts.isBlock(p.body)
+          ? p.body.statements
+          : null;
+      if (!stmts) continue;
+      for (const st of stmts) {
+        if (!ts.isExpressionStatement(st)) continue;
+        const e = strip(
+          ts.isAwaitExpression(st.expression) ? st.expression.expression : st.expression,
+        );
+        if (!ts.isCallExpression(e)) continue;
+        const name = calleeOf(e);
+        const hook = /^(beforeEach|beforeAll)$/.test(name);
+        if (FAKE_RE.test(hook ? e.getText() : `${e.expression.getText()}(`)) return true;
+      }
+    }
+    return false;
+  }
+  const calleeOf = (call) => {
+    const c = strip(call.expression);
+    return ts.isIdentifier(c) ? c.text : ts.isPropertyAccessExpression(c) ? c.name.text : '';
+  };
+
+  /** A boolean held in a const resolves to the comparison it holds. */
+  const heldCondition = (id) => {
+    const d = declOf(id);
+    return d &&
+      ts.isVariableDeclaration(d) &&
+      d.initializer &&
+      ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const
+      ? d.initializer
+      : null;
+  };
+
   /** Findings of one file: `{ rule, file, line, test, text, detail }`. */
   function scanFile(rel) {
     const sf = sfOf(rel);
@@ -574,6 +455,7 @@ export function createAnalyzer(opts) {
       });
 
     const sleeps = (n) => {
+      if (underFakeClock(n)) return;
       const fn = enclosingFn(n);
       for (const w of waitsIn(n.expression)) {
         if (w.ms !== undefined && w.ms < SLEEP_MIN_MS) continue;
@@ -589,54 +471,83 @@ export function createAnalyzer(opts) {
       if (chain.matcher === 'toPass')
         add('retry', call, '`toPass` re-runs its block until it passes');
       const subject = strip(chain.subject);
-      if (chain.poll && isFn(subject) && acts(subject))
+      const polled = isFn(subject) ? subject : fnOf(subject);
+      if (chain.poll && polled && acts(polled))
         add('retry', call, 'a polled callback acts on the page');
-      for (const why of readings.physicalProblems(expectComparisons(chain), annotationOf(call)))
+      const pairs = expectComparisons(chain, heldCondition);
+      const opts = { fakeClock: underFakeClock(call) };
+      for (const why of readings.physicalProblems(pairs, annotationOf(call), opts))
         add('reading', call, why);
       const value = anyOfValue(chain);
       if (!value || isLiteral(value)) return;
       const note = /invariant:\s*\S.*?parity:\s*([^\s),;]+)/s.exec(annotationOf(call));
-      if (note && exists(note[1].split(':')[0])) return;
+      const ref = note?.[1].split(':')[0];
+      if (ref && PARITY_RE.test(ref) && exists(ref)) return;
       add(
         'race',
         call,
         note
-          ? `parity reference ${note[1]} is not a repo path`
-          : 'any-of outcomes with no `// invariant: … parity: <path>`',
+          ? `parity reference ${note[1]} is not a test file in the repo`
+          : 'any-of outcomes with no `// invariant: … parity: <test file>`',
       );
     };
 
     const retryOption = (call) => {
       if (!TEST_FN.has(chainRoot(call.expression) ?? '')) return;
       for (const a of call.arguments) {
-        const o = strip(a);
-        if (!ts.isObjectLiteralExpression(o)) continue;
+        let o = strip(a);
+        if (ts.isIdentifier(o)) o = heldCondition(o) && strip(heldCondition(o));
+        if (!o || !ts.isObjectLiteralExpression(o)) continue;
         for (const p of o.properties)
           if (
             ts.isPropertyAssignment(p) &&
-            /^(retry|retries)$/.test(p.name.getText()) &&
+            (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) &&
+            /^(retry|retries)$/.test(p.name.text) &&
             num(p.initializer) !== 0
           )
             add('retry', p, 'per-test retry setting');
       }
     };
 
+    /** `vi.waitFor(cb)` re-runs `cb` until it stops throwing: one that acts is a retry. */
+    const waitForActs = (call) => {
+      if (calleeOf(call) !== 'waitFor' || !call.arguments[0]) return;
+      const cb = strip(call.arguments[0]);
+      const fn = isFn(cb) ? cb : fnOf(cb);
+      if (fn && acts(fn)) add('retry', call, 'a waitFor callback acts on the page');
+    };
+
     const visit = (n) => {
       if (ts.isAwaitExpression(n)) sleeps(n);
       if (isLoop(n) && clockLoop(n))
-        add('sleep', n, 'a loop waits on the clock alone', `${loopHead(n)} {…}`);
+        add('sleep', n, 'a loop waits on the clock alone', fingerprint(`${loopHead(n)} {…}`, n));
       if (isLoop(n) && retryLoop(n))
-        add('retry', n, 'a loop re-runs a failed attempt', `${loopHead(n)} {…catch…}`);
+        add(
+          'retry',
+          n,
+          'a loop re-runs a failed attempt',
+          fingerprint(`${loopHead(n)} {…catch…}`, n),
+        );
       if (isFn(n) && retriesItself(n))
-        add('retry', n, 'a function re-calls itself after a failure', `${fnName(n)}(…) ↺`);
+        add(
+          'retry',
+          n,
+          'a function re-calls itself after a failure',
+          fingerprint(`${fnName(n)}(…) ↺`, n),
+        );
       if (ts.isCallExpression(n)) {
         retryOption(n);
+        waitForActs(n);
         const chain = expectChain(n);
         if (chain) expects(chain, n);
       }
       if (ts.isIfStatement(n) && endsInThrow(n.thenStatement)) {
-        const pairs = comparisons(n.expression).map((p) => ({ ...p, op: negate(p.op) }));
-        for (const why of readings.physicalProblems(pairs, annotationOf(n)))
+        const pairs = comparisons(n.expression, heldCondition).map((p) => ({
+          ...p,
+          op: negate(p.op),
+        }));
+        const opts = { fakeClock: underFakeClock(n) };
+        for (const why of readings.physicalProblems(pairs, annotationOf(n), opts))
           add('reading', n, why, `if (${norm(n.expression)}) throw`);
       }
       ts.forEachChild(n, visit);

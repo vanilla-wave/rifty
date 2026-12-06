@@ -3,39 +3,37 @@
  * Test-oracle ratchet (docs/process/rules/testing.md §Machine-dependent oracles). A verdict that
  * depends on the machine — a sleep standing in for an event, a clock/RSS/heap amount asserted
  * without a stated margin, a retry — reaches every PR as a flake. Over test files (vitest and
- * Playwright) and the helpers they import, by AST:
+ * Playwright) and the helpers they import, by AST (other relative imports are read for what they
+ * define, not scanned):
  * - `sleep`: an awaited timer of ≥ SLEEP_MIN_MS outside a poll loop (direct, `timers/promises`,
  *   `waitForTimeout`, or a helper that waits, in any file), or a loop exiting on the clock alone;
  * - `reading`: a duration or memory amount (or a clock stamp against a number) reaching an
  *   `expect`/`if … throw` without `// physical: observed <n>, margin <k>× (<ref>)`, k ≥ 2,
  *   checked against the constant bound;
- * - `retry`: a loop re-running a failed attempt, a function re-calling itself from `catch`,
+ * - `retry`: a loop re-running a failed attempt, a function re-calling itself after a failure,
  *   `toPass`, a polled callback that acts, a per-test `retry`/`retries`;
- * - `race` (reported, not gated): an any-of outcome list without `// invariant: … parity: <path>`.
+ * - `race`: an any-of outcome list without `// invariant: … parity: <test file>`.
  *
  * Today's findings are pinned in test-oracles-pins.json, keyed rule + test title + normalized
  * code (the file only groups them): exact match, so a new one is red and a fixed one must leave
- * the list. Against the origin/main merge-base a key may only shrink: a pin added by hand is red
- * unless this PR changes a detector (`test-oracles-{ast,readings,detect}.mjs`), which prints it.
- * Renaming or moving a file keeps keys (re-record with --write); editing a pinned line or its
- * test's title makes a new key.
+ * the list. Against the origin/main merge-base nothing may be added: the base's own detectors
+ * (from git) run on this tree and may find no more than the base pins, so a detector change
+ * re-records only what was already there. Renaming or moving a file keeps keys (re-record with
+ * --write); editing a pinned line or its test's title makes a new key.
  *
  * Not seen: guest code in strings, a product deadline the test only configures, outcome
  * branching (`if (r.x) expect… else expect…`), helpers imported from packages.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importsOf, parse, resolveImport } from './test-oracles-ast.mjs';
 import { BLOCKING, RULES, createAnalyzer } from './test-oracles-detect.mjs';
 
 export const PINS = 'tools/checks/test-oracles-pins.json';
-export const DETECTORS = [
-  'tools/checks/test-oracles-ast.mjs',
-  'tools/checks/test-oracles-readings.mjs',
-  'tools/checks/test-oracles-detect.mjs',
-];
+/** This check's own modules: the base's copies judge what is new. */
+const SELF_RE = /^tools\/checks\/test-oracles[^/]*\.mjs$/;
 export const TEST_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 /** Non-test modules a test imports that are test code themselves (helpers, fixtures). */
 export const SUPPORT_RE =
@@ -43,12 +41,16 @@ export const SUPPORT_RE =
 const CODE_RE = /\.[cm]?[jt]sx?$/;
 const SEP = ' ⟫ ';
 
-/** Test files (outside `docs/`: reference probes never run) and the test helpers they import. */
+/**
+ * Test files (outside `docs/`: reference probes never run), the test helpers they import, and
+ * other modules they import by relative path (`lookup`: read for definitions, not scanned).
+ */
 export function discover(root, paths, readFile) {
   const code = new Set(paths.filter((p) => CODE_RE.test(p)));
   const tests = paths.filter((p) => TEST_RE.test(p) && !p.startsWith('docs/'));
   const parsed = new Map();
   const support = new Set();
+  const lookup = new Set();
   const queue = [...tests];
   const seen = new Set(tests);
   while (queue.length > 0) {
@@ -62,17 +64,17 @@ export function discover(root, paths, readFile) {
       if (SUPPORT_RE.test(target)) {
         support.add(target);
         queue.push(target);
-      }
+      } else lookup.add(target);
     }
   }
-  return { tests, support: [...support].sort(), parsed };
+  return { tests, support: [...support].sort(), lookup: [...lookup].sort(), parsed };
 }
 
 /** Findings of every test file and helper under `root`. */
 export function measure(root, paths, readFile) {
-  const { tests, support, parsed } = discover(root, paths, readFile);
+  const { tests, support, lookup, parsed } = discover(root, paths, readFile);
   const files = [...tests, ...support];
-  const { scanFile } = createAnalyzer({ root, files, readFile, parsed });
+  const { scanFile } = createAnalyzer({ root, files: [...files, ...lookup], readFile, parsed });
   return { files: files.length, findings: files.flatMap((f) => scanFile(f)) };
 }
 
@@ -133,7 +135,7 @@ export function compare(findings, pins) {
   return problems;
 }
 
-/** Keys pinned now more often than at `base`: a pin added by hand. */
+/** Keys pinned in `pins` more often than in `base`. */
 export function growth(pins, base) {
   const out = [];
   const now = multiset(pins);
@@ -168,7 +170,28 @@ function git(root, ...args) {
   });
 }
 
-/** Pins at the origin/main merge-base, whether a detector changed since, or why unknown. */
+/** This check's modules at commit `sha`, loaded from git (beside the repo's node_modules). */
+export async function baseApi(root, sha) {
+  const files = git(root, 'ls-tree', '--name-only', sha, 'tools/checks/')
+    .split('\n')
+    .filter((f) => SELF_RE.test(f));
+  const dir = join(root, 'node_modules/.cache/test-oracles-base', sha);
+  for (const f of files) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    writeFileSync(join(dir, f), git(root, 'show', `${sha}:${f}`));
+  }
+  return import(pathToFileURL(join(dir, 'tools/checks/test-oracles.mjs')).href);
+}
+
+/**
+ * Violations `api`'s detectors find on this tree beyond `basePins`: new since the base, whatever
+ * the detectors became since.
+ */
+export function sinceBase(api, root, paths, readFile, basePins) {
+  return api.growth(api.pinsOf(api.measure(root, paths, readFile).findings), basePins);
+}
+
+/** Pins at the origin/main merge-base, whether this check changed since, or why unknown. */
 function baseline(root) {
   let base;
   try {
@@ -184,11 +207,13 @@ function baseline(root) {
   } catch {
     // The gate's own first PR: nothing to shrink from.
   }
-  const changed = git(root, 'diff', '--name-only', base, '--', ...DETECTORS).trim() !== '';
-  return { pins, detectorChanged: changed };
+  const changed = git(root, 'diff', '--name-only', base, '--', 'tools/checks/')
+    .split('\n')
+    .some((f) => SELF_RE.test(f));
+  return { sha: base, pins, detectorChanged: changed };
 }
 
-function main() {
+async function main() {
   const root = process.cwd();
   const argv = process.argv.slice(2);
   const paths = git(root, 'ls-files', '--cached', '--others', '--exclude-standard')
@@ -215,30 +240,29 @@ function main() {
 
   const { total, rows } = summary(findings);
   console.log(
-    `test-oracles: ${files} files in ${Date.now() - started} ms — ${RULES.map((r) => `${r} ${total[r]}`).join(', ')} (race reported, not gated)`,
+    `test-oracles: ${files} files in ${Date.now() - started} ms — ${RULES.map((r) => `${r} ${total[r]}`).join(', ')}`,
   );
   for (const [pkg, row] of rows)
     console.log(`  ${RULES.map((r) => String(row[r]).padStart(4)).join('')}  ${pkg}`);
   if (argv.includes('--list'))
     for (const f of findings)
       console.log(`  ${f.rule.padEnd(7)} ${f.file}:${f.line}  ${f.detail} — ${f.text}`);
-  else
-    for (const f of findings.filter((x) => x.rule === 'race'))
-      console.log(`  race    ${f.file}:${f.line}  ${f.text}`);
 
   const problems = compare(findings, pins);
   const base = baseline(root);
   if (base.error) problems.push(base.error);
   else if (base.pins) {
-    const grown = growth(pins, base.pins);
-    if (grown.length > 0 && base.detectorChanged) {
-      console.log(`test-oracles: ${grown.length} pin(s) added under a detector change:`);
+    const api = base.detectorChanged ? await baseApi(root, base.sha) : null;
+    const added = api
+      ? sinceBase(api, root, paths, readFile, base.pins)
+      : growth(pinsOf(findings), base.pins);
+    for (const g of added)
+      problems.push(`new since origin/main — fix the test, it cannot be pinned: ${g}`);
+    if (api) {
+      const grown = growth(pins, base.pins);
+      console.log(`test-oracles: this check changed; ${grown.length} pin(s) it re-records:`);
       for (const g of grown) console.log(`  + ${g}`);
-    } else
-      for (const g of grown)
-        problems.push(
-          `pinned since origin/main without a detector change — fix the test instead: ${g}`,
-        );
+    }
   }
   if (problems.length > 0) {
     console.error(`test-oracles: ${problems.length} problem(s):`);
@@ -250,4 +274,4 @@ function main() {
   );
 }
 
-if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) await main();

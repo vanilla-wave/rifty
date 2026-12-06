@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TASKS } from './pr-check.mjs';
-import { compare, growth, keyOf, measure, pinsOf } from './test-oracles.mjs';
+import { baseApi, compare, growth, keyOf, measure, pinsOf, sinceBase } from './test-oracles.mjs';
 
 type Finding = {
   rule: string;
@@ -117,6 +117,45 @@ describe('each forbidden construct added to a clean test turns it red', () => {
     'a retry through .catch': [
       '  const go = (): Promise<void> => flaky().catch(() => go());\n  await go();',
     ],
+    'a timer promise held in a variable': [
+      '  const p = new Promise((r) => setTimeout(r, 300));\n  await p;',
+    ],
+    'a helper call held in a variable': [
+      '  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));\n  const p = sleep(300);\n  await p;',
+    ],
+    'a loop that runs once on its own flag': [
+      '  let once = true;\n  while (once) {\n    once = false;\n    await new Promise((r) => setTimeout(r, 300));\n  }',
+    ],
+    'a helper in a plainly named file': [
+      '  await settle();',
+      { 'pkg/settle.ts': 'export const settle = () => new Promise((r) => setTimeout(r, 300));\n' },
+      `import { settle } from './settle.ts';\n`,
+    ],
+    'a deadline against a shifted stamp': [
+      '  const start = performance.now();\n  await run();\n  expect(performance.now()).toBeLessThan(start + 100);',
+    ],
+    'a duration verdict held in a boolean': [
+      '  const start = performance.now();\n  await run();\n  const fast = performance.now() - start < 100;\n  expect(fast).toBe(true);',
+    ],
+    'a retry over a literal attempt list': [
+      '  for (const attempt of [1, 2, 3]) {\n    try {\n      await flaky();\n      break;\n    } catch {}\n  }',
+    ],
+    'a retry whose attempt reads the counter': [
+      '  for (let i = 0; i < 3; i++) {\n    try {\n      await flaky(i);\n      break;\n    } catch {}\n  }',
+    ],
+    'a retry until a flag set on success': [
+      '  let ok = false;\n  while (!ok) {\n    try {\n      await flaky();\n      ok = true;\n    } catch {}\n  }',
+    ],
+    'a retry through then(_, onRejected)': [
+      '  const go = (): Promise<void> => flaky().then(undefined, () => go());\n  await go();',
+    ],
+    'a polled helper that acts': [
+      `  const clickAndRead = async () => {\n    await page.click('#go');\n    return read();\n  };\n  await expect.poll(clickAndRead).toBe(1);`,
+    ],
+    'a waitFor callback that acts': [
+      `  await vi.waitFor(async () => {\n    await page.click('#go');\n    expect(await read()).toBe(1);\n  });`,
+    ],
+    'an any-of outcome list': [`  const out = await run();\n  expect(['a', 'b']).toContain(out);`],
     toPass: ['  await expect(async () => { expect(await read()).toBe(1); }).toPass();'],
     'a polled callback that acts': [
       `  await expect.poll(async () => { await page.click('#go'); return read(); }).toBe(1);`,
@@ -137,22 +176,16 @@ ${body}
           : withBody(body, extra, imports);
       const problems = verdict(CLEAN, tree);
       expect(problems.length, JSON.stringify(scan(tree))).toBeGreaterThan(0);
-      expect(problems.join('\n')).toMatch(/new (sleep|reading|retry)/);
+      expect(problems.join('\n')).toMatch(/new (sleep|reading|retry|race)/);
     });
   }
 
-  it('a per-test retry option, vitest and Playwright', () => {
+  it('a per-test retry option, vitest and Playwright, quoted or bound to a const', () => {
     const tree = {
-      'pkg/a.test.ts': `${header}it('x', { retry: 2 }, async () => {});\n`,
+      'pkg/a.test.ts': `${header}it('x', { retry: 2 }, async () => {});\nit('y', { 'retry': 2 }, async () => {});\nconst options = { retry: 3 };\nit('z', options, async () => {});\n`,
       'pkg/b.spec.ts': `import { test } from '@playwright/test';\ntest.describe.configure({ retries: 1 });\n`,
     };
-    expect(rules(tree)).toEqual(['retry', 'retry']);
-  });
-
-  it('an any-of outcome list is reported as a race, not gated', () => {
-    const tree = withBody(`  const out = await run();\n  expect(['a', 'b']).toContain(out);`);
-    expect(rules(tree)).toEqual(['race']);
-    expect(verdict(CLEAN, tree)).toEqual([]);
+    expect(rules(tree)).toEqual(['retry', 'retry', 'retry', 'retry']);
   });
 });
 
@@ -171,14 +204,74 @@ describe('what is not a machine-dependent oracle stays green', () => {
       '  const marker = `m-${Date.now()}`;\n  expect(await read()).toContain(marker);',
     'a loop over items with error collection':
       '  for (const f of files) {\n    try { await parse(f); } catch { bad.push(f); }\n  }',
+    'a timer under fake timers':
+      '  vi.useFakeTimers();\n  const p = new Promise((r) => setTimeout(r, 300));\n  vi.advanceTimersByTime(300);\n  await p;',
+    'a value awaited once, then read':
+      "  const settled = await Promise.race([work(), new Promise((_, reject) => setTimeout(reject, 300))]);\n  expect(await settled.text()).toBe('x');",
+    'a walk up the directories until one has the file':
+      "  for (let dir = from; ; dir = dirname(dir)) {\n    try {\n      return await readFile(join(dir, 'x'));\n    } catch {}\n  }",
     'a counter loop whose attempt differs each time':
       '  for (let i = 0; i < 3; i++) {\n    try { await inject(i); } catch {}\n  }',
     'an explicit retry: 0': '  test.describe.configure({ retries: 0 });',
     'a set membership on a collected array': `  const events: string[] = [];\n  await run(events);\n  expect(events).toContain('done');`,
+    'a duration under fake timers':
+      '  vi.useFakeTimers();\n  const start = Date.now();\n  await vi.advanceTimersByTimeAsync(50);\n  expect(Date.now() - start).toBe(50);',
+    'a timer floor: load only lengthens it':
+      '  const t0 = Date.now();\n  await new Promise((r) => setTimeout(r, 5));\n  expect(Date.now() - t0).toBeGreaterThanOrEqual(5);',
+    'a positive memory reading': '  expect(process.memoryUsage().rss).toBeGreaterThan(0);',
+    'a constant named like a reading': '  const elapsedMs = 50;\n  expect(elapsedMs).toBe(50);',
+    'a failure count under fault injection':
+      '  let failures = 0;\n  for (let i = 0; i < 3; i++) {\n    try {\n      await openWithFault();\n    } catch {\n      failures++;\n    }\n  }',
   };
   for (const [name, body] of Object.entries(green)) {
     it(name, () => expect(scan(withBody(body))).toEqual([]));
   }
+
+  it("a generator's own pacing is reported once, not again where its consumer is awaited", () => {
+    const tree = withBody(
+      '  async function* slow() {\n    for (let i = 0; i < 3; i++) {\n      await new Promise((r) => setTimeout(r, 50));\n      yield i;\n    }\n  }\n  const p = consume(slow());\n  await p;',
+    );
+    expect(scan(tree).map((f) => f.text)).toEqual([
+      'await new Promise((r) => setTimeout(r, 50)) ⟨50 ms⟩',
+    ]);
+  });
+
+  it('membership in data the test imports is not an outcome list', () => {
+    const tree = withBody(
+      `  expect(EDGES).toContainEqual({ from: 'a', to: 'b' });`,
+      {
+        'pkg/graph.ts': `export const EDGES = [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }];\n`,
+      },
+      `import { EDGES } from './graph.ts';\n`,
+    );
+    expect(scan(tree)).toEqual([]);
+  });
+
+  it('fake timers in a beforeEach of the enclosing describe', () => {
+    const tree = {
+      'pkg/a.test.ts': `${header}describe('d', () => {\n  beforeEach(() => { vi.useFakeTimers(); });\n  it('t', async () => {\n    const start = Date.now();\n    await vi.advanceTimersByTimeAsync(50);\n    expect(Date.now() - start).toBe(50);\n  });\n});\n`,
+    };
+    expect(scan(tree)).toEqual([]);
+  });
+
+  it('fake timers in a sibling test do not cover this one', () => {
+    const tree = {
+      'pkg/a.test.ts': `${header}describe('d', () => {\n  it('fake', () => { vi.useFakeTimers(); });\n  it('t', async () => {\n    const start = Date.now();\n    await run();\n    expect(Date.now() - start).toBeLessThan(50);\n  });\n});\n`,
+    };
+    expect(rules(tree)).toEqual(['reading']);
+  });
+
+  it('a helper with overload signatures or a declare function does not crash the scan', () => {
+    const tree = withBody(
+      `  expect(size('x')).toBe(1);\n  await wait('x');\n  expect(probe()).toBe(1);`,
+      {
+        'pkg/helpers/size.ts':
+          'export function size(a: string): number;\nexport function size(a: unknown) { return 1; }\nexport function wait(a: string): Promise<void>;\nexport function wait(a: unknown) { return Promise.resolve(); }\nexport declare function probe(): number;\n',
+      },
+      `import { size, wait, probe } from './helpers/size.ts';\n`,
+    );
+    expect(scan(tree)).toEqual([]);
+  });
 });
 
 describe('an annotation passes only a real margin', () => {
@@ -197,6 +290,12 @@ describe('an annotation passes only a real margin', () => {
   });
   it('refuses a margin under 2×', () => {
     expect(scan(timed('// physical: observed 300 ms, margin 1.5× (CI run 123)'))).toHaveLength(1);
+  });
+  it('refuses an observed zero (an infinite margin)', () => {
+    expect(scan(timed('// physical: observed 0 ms, margin 99999× (x)', '1'))).toHaveLength(1);
+  });
+  it('refuses a bound under 2× of observed, whatever margin is claimed', () => {
+    expect(scan(timed('// physical: observed 100 ms, margin 2× (x)', '190'))).toHaveLength(1);
   });
   it('refuses an annotation with no reference', () => {
     expect(scan(timed('// physical: observed 120 ms, margin 4× ()'))).toHaveLength(1);
@@ -232,7 +331,11 @@ describe('an annotation passes only a real margin', () => {
     ).toEqual([]);
     expect(
       scan(race('// invariant: either order; parity: tools/nowhere.test.ts'))[0]?.detail,
-    ).toMatch(/not a repo path/);
+    ).toMatch(/not a test file in the repo/);
+    expect(
+      scan(race('// invariant: anything; parity: package.json', { 'package.json': '{}' }))[0]
+        ?.detail,
+    ).toMatch(/not a test file in the repo/);
     expect(rules(race('// invariant: either order'))).toEqual(['race']);
   });
 });
@@ -300,6 +403,38 @@ describe('the pin list cannot be laundered', () => {
     expect(growth(pinsOf(scan(bumped)), pins)).toEqual([
       'sleep: reads back what it wrote ⟫ await new Promise((r) => setTimeout(r, 50)) ⟨50 ms⟩',
     ]);
+  });
+
+  it('editing a pinned retry loop, or the constant it counts to, makes a new key', () => {
+    const loop = (n: number, body = 'await flaky();') =>
+      withBody(
+        `  const RETRIES = ${n};\n  for (let attempt = 0; attempt < RETRIES; attempt++) {\n    try {\n      ${body}\n      break;\n    } catch {}\n  }`,
+      );
+    const base = pinsOf(scan(loop(3)));
+    expect(compare(scan(loop(3)), base)).toEqual([]);
+    expect(compare(scan(loop(300)), base).join()).toMatch(/new retry/);
+    expect(compare(scan(loop(3, 'await flaky(); await other();')), base).join()).toMatch(
+      /new retry/,
+    );
+  });
+
+  it("the base's own detectors run from git on this tree", async () => {
+    const api = await baseApi(process.cwd(), 'HEAD');
+    const tree = withBody('  await new Promise((r) => setTimeout(r, 300));');
+    const seen = api.measure(ROOT, Object.keys(tree), (p: string) => tree[p]).findings;
+    expect(seen.map((f: Finding) => f.rule)).toEqual(['sleep']);
+  });
+
+  it('a detector change cannot pin new code: the base detectors still see it', () => {
+    const head = { measure, pinsOf, growth };
+    const after = withBody(
+      '  await new Promise((r) => setTimeout(r, 300));\n  await new Promise((r) => setTimeout(r, 50));',
+    );
+    const paths = Object.keys(after);
+    expect(sinceBase(head, ROOT, paths, (p: string) => after[p], pins)).toEqual([
+      'sleep: reads back what it wrote ⟫ await new Promise((r) => setTimeout(r, 50)) ⟨50 ms⟩',
+    ]);
+    expect(sinceBase(head, ROOT, Object.keys(PINNED), (p: string) => PINNED[p], pins)).toEqual([]);
   });
 
   it('renaming a pinned test makes it a changed test: its violation is new', () => {

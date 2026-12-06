@@ -3,8 +3,8 @@
  * comparison it reaches makes the verdict depend on the machine.
  *
  * Abstract value of an expression: `false`, `'stamp'` (a clock reading: carries order only),
- * `'qty'` (memory, a duration: carries an amount), or a Map field → kind for an object holding
- * readings. Calls carry a value only through pure builtins, a reading's own methods, functions
+ * `'dur'` (a duration) or `'mem'` (memory, load, CPU: an amount), or a Map field → kind for an
+ * object holding readings. Calls carry a value only through pure builtins, a reading's own methods, functions
  * that return one and callbacks that return one (`page.evaluate(() => performance.now())`). A string
  * built from a reading (a unique marker) carries none.
  */
@@ -19,11 +19,14 @@ const MEMORY_METHODS = new Set([
   'loadavg',
 ]);
 const MEMORY_PROPS = new Set(['usedJSHeapSize', 'totalJSHeapSize', 'used_heap_size', 'maxRSS']);
-/** A name that says it holds a reading (`rssBytes`, `heapUsed`, `elapsedMs`), not a limit. */
-export const readingName = (name) =>
-  (MEMORY_PROPS.has(name) ||
-    /(?:^|[a-z_])(?:rss|Rss|RSS|heap|Heap)(?:[A-Z_]|$)|^elapsed|Elapsed/.test(name)) &&
-  !/[Ll]imit|[Cc]eiling|[Bb]udget|[Cc]ap(?:[A-Z]|$)|[Mm]ax(?!RSS)|[Ss]napshot/.test(name);
+/** The kind a name says it holds (`rssBytes`, `heapUsed` → mem, `elapsedMs` → dur), not a limit. */
+export function readingName(name) {
+  if (/[Ll]imit|[Cc]eiling|[Bb]udget|[Cc]ap(?:[A-Z]|$)|[Mm]ax(?!RSS)|[Ss]napshot/.test(name))
+    return null;
+  if (MEMORY_PROPS.has(name) || /(?:^|[a-z_])(?:rss|Rss|RSS|heap|Heap)(?:[A-Z_]|$)/.test(name))
+    return 'mem';
+  return /^elapsed|Elapsed/.test(name) ? 'dur' : null;
+}
 
 const PURE = new Set(['Math', 'Number', 'BigInt', 'parseFloat', 'parseInt']);
 const STRINGIFY = new Set([
@@ -49,7 +52,8 @@ const KEEP = new Set([
   'valueOf',
 ]);
 const PREDICATES = new Set(['some', 'every', 'includes', 'indexOf', 'findIndex', 'has']);
-const RANK = { false: 0, stamp: 1, qty: 2 };
+const RANK = { false: 0, stamp: 1, dur: 2, mem: 3 };
+const isQty = (k) => k === 'dur' || k === 'mem';
 
 export const CMP = new Map([
   [ts.SyntaxKind.LessThanToken, '<'],
@@ -74,15 +78,24 @@ const MATCHER_OP = new Map([
 /** `x > b` refuted is `x <= b`. */
 export const negate = (op) => ({ '<': '>=', '<=': '>', '>': '<=', '>=': '<' })[op] ?? '!=';
 
-/** Comparisons inside a condition, as `{ a, b, op }` (through `&&`, `||`, `!`). */
-export function comparisons(e) {
+/**
+ * Comparisons inside a condition, as `{ a, b, op }` (through `&&`, `||`, `!`, and identifiers
+ * `held` resolves to the condition they hold).
+ */
+export function comparisons(e, held = () => null, depth = 0) {
   const x = strip(e);
+  if (!x || depth > 8) return [];
+  const go = (y) => comparisons(y, held, depth + 1);
+  if (ts.isIdentifier(x)) {
+    const init = held(x);
+    return init ? go(init) : [];
+  }
   if (ts.isPrefixUnaryExpression(x) && x.operator === ts.SyntaxKind.ExclamationToken)
-    return comparisons(x.operand).map((p) => ({ ...p, op: negate(p.op) }));
+    return go(x.operand).map((p) => ({ ...p, op: negate(p.op) }));
   if (!ts.isBinaryExpression(x)) return [];
   const k = x.operatorToken.kind;
   if (k === ts.SyntaxKind.AmpersandAmpersandToken || k === ts.SyntaxKind.BarBarToken)
-    return [...comparisons(x.left), ...comparisons(x.right)];
+    return [...go(x.left), ...go(x.right)];
   return CMP.has(k) ? [{ a: x.left, b: x.right, op: CMP.get(k) }] : [];
 }
 
@@ -91,9 +104,9 @@ export const PHYSICAL_RE =
   /physical:\s*observed\s+([\d_.]+)[^,\n]*,\s*margin\s+([\d.]+)\s*×\s*\(([^)]*\S[^)]*)\)/;
 
 /** Comparisons an `expect(…)` chain asserts: `{ a, b, op }`. */
-export function expectComparisons(chain) {
+export function expectComparisons(chain, held) {
   const s = strip(chain.subject);
-  const cmp = comparisons(s);
+  const cmp = comparisons(s, held);
   const bool = ['toBe', 'toBeTruthy', 'toBeFalsy', 'toEqual'].includes(chain.matcher);
   if (cmp.length > 0 && bool) {
     const arg = chain.args[0] && strip(chain.args[0]);
@@ -127,22 +140,24 @@ export function createReadings(core) {
         if (owner === 'process' && (name === 'hrtime' || name === 'uptime')) return 'stamp';
         if (owner === 'hrtime' && name === 'bigint') return 'stamp';
         if (owner === 'process' && /^(memoryUsage|resourceUsage|cpuUsage)$/.test(name))
-          return 'qty';
-        if (owner === 'memoryUsage' || MEMORY_METHODS.has(name)) return 'qty';
-      } else if (ts.isIdentifier(c) && MEMORY_METHODS.has(c.text)) return 'qty';
+          return 'mem';
+        if (owner === 'memoryUsage' || MEMORY_METHODS.has(name)) return 'mem';
+      } else if (ts.isIdentifier(c) && MEMORY_METHODS.has(c.text)) return 'mem';
       if (/^readFile(Sync)?$/.test(calleeName(n) ?? '')) {
         const path = n.arguments[0] && strip(n.arguments[0]);
-        if (path && /\/proc\/.*\/(?:status|statm|smaps)/.test(path.getText())) return 'qty';
+        if (path && /\/proc\/.*\/(?:status|statm|smaps)/.test(path.getText())) return 'mem';
       }
     }
     if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Date')
       return (n.arguments?.length ?? 0) === 0 ? 'stamp' : null;
     if (ts.isPropertyAccessExpression(n)) {
-      if (readingName(n.name.text)) return 'qty';
-      if (n.name.text === 'memory' && strip(n.expression).getText() === 'performance') return 'qty';
+      const k = readingName(n.name.text);
+      if (k) return k;
+      if (n.name.text === 'memory' && strip(n.expression).getText() === 'performance') return 'mem';
     }
-    if (ts.isIdentifier(n) && readingName(n.text) && !ts.isPropertyAccessExpression(n.parent))
-      return 'qty';
+    // A constant named like a reading (`const elapsedMs = 50`) is not one.
+    if (ts.isIdentifier(n) && !ts.isPropertyAccessExpression(n.parent) && num(n) === undefined)
+      return readingName(n.text);
     return null;
   }
 
@@ -257,7 +272,7 @@ export function createReadings(core) {
       return join2(l, r);
     const text = (x) => ts.isStringLiteralLike(strip(x)) || ts.isTemplateExpression(strip(x));
     if (k === ts.SyntaxKind.PlusToken && (text(e.left) || text(e.right))) return false;
-    if (k === ts.SyntaxKind.MinusToken && l === 'stamp' && r === 'stamp') return 'qty';
+    if (k === ts.SyntaxKind.MinusToken && l === 'stamp' && r === 'stamp') return 'dur';
     // A reading shifted or scaled by a non-reading keeps its kind (`BigInt(Date.now()) * 1e6`).
     const arith = [
       ts.SyntaxKind.MinusToken,
@@ -266,7 +281,7 @@ export function createReadings(core) {
       ts.SyntaxKind.SlashToken,
     ];
     if (arith.includes(k) && (!l || !r)) return l || r;
-    return 'qty';
+    return join2(join2(l, r), 'dur');
   }
 
   function callValue(e) {
@@ -275,7 +290,7 @@ export function createReadings(core) {
     if (recv) {
       const m = c.name.text;
       if (STRINGIFY.has(m) || PREDICATES.has(m)) return false;
-      return KEEP.has(m) ? recv : 'qty';
+      return KEEP.has(m) ? recv : join2(recv, 'dur');
     }
     for (const a of e.arguments) {
       const f = strip(a);
@@ -334,7 +349,7 @@ export function createReadings(core) {
     return false;
   }
 
-  /** 'qty' | 'stamp' | 'num' (a numeric constant) | 'other'. */
+  /** 'dur' | 'mem' | 'stamp' | 'num' (a numeric constant) | 'other'. */
   function operandKind(e) {
     if (!e) return 'other';
     const v = scalar(valueOf(e));
@@ -342,29 +357,71 @@ export function createReadings(core) {
     return num(e) !== undefined ? 'num' : 'other';
   }
 
+  /** `stamp ± k`: `{ k }` (k undefined when not a constant), or null. */
+  function shifted(e) {
+    const x = strip(e);
+    if (!ts.isBinaryExpression(x)) return null;
+    const plus = x.operatorToken.kind === ts.SyntaxKind.PlusToken;
+    if (!plus && x.operatorToken.kind !== ts.SyntaxKind.MinusToken) return null;
+    const [l, r] = [operandKind(x.left), operandKind(x.right)];
+    if (l === 'stamp' && r !== 'stamp') {
+      const k = num(x.right);
+      return { k: k === undefined ? undefined : plus ? k : -k };
+    }
+    return plus && r === 'stamp' && l !== 'stamp' ? { k: num(x.left) } : null;
+  }
+
   /**
    * Machine-dependent verdicts among `pairs`, with why. A quantity (duration, memory) against
-   * anything, or a clock stamp against a numeric constant, depends on the machine; stamps against
-   * stamps or product times carry order only (`t0 ≤ mtime ≤ t1`), which no load breaks. Such a
-   * comparison passes only as an order (`<`, `<=`, `>`, `>=`) against a constant bound annotated
-   * `// physical: observed <n>, margin <k>× (<ref>)` with k ≥ 2 and bound/observed (an upper
-   * bound) or observed/bound (a lower one) at least k: equality, or a bound that is not a
-   * constant, has no margin to state.
+   * anything, or a clock stamp against a numeric constant (or a shifted stamp: a deadline),
+   * depends on the machine; stamps against stamps or product times carry order only
+   * (`t0 ≤ mtime ≤ t1`), which no load breaks, and so does a floor on a duration (load only
+   * lengthens it) or a quantity asserted positive. Under a fake clock no clock reading is the
+   * machine's. Else the comparison passes only as an order (`<`, `<=`, `>`, `>=`) against a
+   * constant bound annotated `// physical: observed <n>, margin <k>× (<ref>)` with observed > 0
+   * and bound/observed (an upper bound) or observed/bound (a lower one) at least 2 and at least
+   * k: equality, or a bound that is not a constant, has no margin to state.
    */
-  function physicalProblems(pairs, annotation) {
+  function physicalProblems(pairs, annotation, { fakeClock = false } = {}) {
     const problems = [];
+    const kindOf = (e) => {
+      const k = operandKind(e);
+      return fakeClock && (k === 'stamp' || k === 'dur') ? 'other' : k;
+    };
     for (const p of pairs) {
-      const ka = operandKind(p.a);
-      const kb = operandKind(p.b);
-      const machine =
-        ka === 'qty' ||
-        kb === 'qty' ||
-        (ka === 'stamp' && kb === 'num') ||
-        (kb === 'stamp' && ka === 'num');
-      if (!machine) continue;
-      const flip = ka === 'num';
-      const limit = num(flip ? p.a : p.b);
-      if (!/^[<>]/.test(p.op) || limit === undefined || limit <= 0) {
+      let ka = kindOf(p.a);
+      let kb = kindOf(p.b);
+      let limit;
+      let flip = false;
+      if (ka === 'stamp' && kb === 'stamp') {
+        // (sA + kA) op (sB + kB) ⇔ (sA − sB) op (kB − kA)
+        const [sa, sb] = [shifted(p.a), shifted(p.b)];
+        if (!sa && !sb) continue;
+        const [x, y] = [sa ? sa.k : 0, sb ? sb.k : 0];
+        ka = 'dur';
+        kb = 'num';
+        limit = x === undefined || y === undefined ? undefined : y - x;
+      } else {
+        const machine =
+          isQty(ka) ||
+          isQty(kb) ||
+          (ka === 'stamp' && kb === 'num') ||
+          (kb === 'stamp' && ka === 'num');
+        if (!machine) continue;
+        flip = ka === 'num';
+        limit = num(flip ? p.a : p.b);
+      }
+      const order = /^[<>]/.test(p.op);
+      const upper = p.op.startsWith('<') !== flip;
+      const reading = flip ? kb : ka;
+      if (
+        order &&
+        limit !== undefined &&
+        !upper &&
+        (reading === 'dur' || (isQty(reading) && limit <= 0))
+      )
+        continue;
+      if (!order || limit === undefined || limit <= 0) {
         problems.push(
           'a clock/RSS/heap quantity reaches a verdict with no constant bound to carry a margin',
         );
@@ -379,9 +436,8 @@ export function createReadings(core) {
       }
       const observed = Number(note[1].replaceAll('_', ''));
       const claimed = Number(note[2]);
-      const upper = p.op.startsWith('<') !== flip;
       const real = upper ? limit / observed : observed / limit;
-      if (!(claimed >= 2 && real >= claimed * 0.95))
+      if (!(observed > 0 && claimed >= 2 && real >= 2 && real >= claimed * 0.95))
         problems.push(
           `annotated margin ${claimed}× but bound ${limit} against observed ${observed} gives ${real.toFixed(2)}×`,
         );

@@ -160,8 +160,11 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     const sym = ts.isShorthandPropertyAssignment(id.parent)
       ? checker.getShorthandAssignmentValueSymbol(id.parent)
       : checker.getSymbolAtLocation(id);
-    return sym?.declarations?.[0] ?? null;
+    return pick(sym?.declarations);
   }
+
+  /** A symbol's declaration; of an overloaded function, the implementation, not a signature. */
+  const pick = (ds = []) => ds.find((d) => isFn(d) && d.body) ?? ds[0] ?? null;
 
   const declMemo = new Map();
   /** The declaration `id` refers to, through imports and re-exports of scanned files. */
@@ -191,7 +194,10 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     const imp = importOf(d);
     if (!imp) {
       if (ts.isExportSpecifier(d))
-        return follow(checker.getExportSpecifierLocalTargetSymbol(d)?.declarations?.[0], depth + 1);
+        return follow(
+          pick(checker.getExportSpecifierLocalTargetSymbol(d)?.declarations),
+          depth + 1,
+        );
       return d;
     }
     const spec = imp.decl.moduleSpecifier;
@@ -200,7 +206,7 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     const mod = sf && checker.getSymbolAtLocation(sf);
     if (!mod) return d;
     const exp = checker.getExportsOfModule(mod).find((s) => s.escapedName === imp.name);
-    return exp ? follow(exp.declarations?.[0], depth + 1) : d;
+    return exp ? follow(pick(exp.declarations), depth + 1) : d;
   }
 
   /**
@@ -215,7 +221,7 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     else if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(strip(e.expression)))
       d = memberOf(strip(e.expression), e.name.text);
     if (!d) return null;
-    if (isFn(d)) return d;
+    if (isFn(d)) return d.body ? d : null;
     const init = (ts.isVariableDeclaration(d) || ts.isPropertyAssignment(d)) && d.initializer;
     if (!init) return null;
     const x = strip(init);
@@ -233,7 +239,7 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
       const sf = target && sfOf(target);
       const mod = sf && checker.getSymbolAtLocation(sf);
       const exp = mod && checker.getExportsOfModule(mod).find((s) => s.escapedName === name);
-      return exp ? follow(exp.declarations?.[0], 0) : null;
+      return exp ? follow(pick(exp.declarations), 0) : null;
     }
     const d = declOf(objId);
     const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);

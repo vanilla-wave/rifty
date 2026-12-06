@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-12
 
-> TL;DR: `check:test-oracles` (static stage) refuses new sleeps-as-sync, clock/RSS/heap amounts asserted without a stated ≥2× margin, and retries in tests; today's are pinned by rule + test title + canonical code, may only shrink against the origin/main merge-base. Accepted-outcome lists are reported, not gated.
+> TL;DR: `check:test-oracles` (static stage) refuses new sleeps-as-sync, clock/RSS/heap amounts asserted without a stated ≥2× margin, retries, and accepted-outcome lists without a Node invariant in tests; today's are pinned by rule + test title + canonical code, may only shrink against the origin/main merge-base, judged by the base's own detectors.
 
 ## Context
 
@@ -11,15 +11,15 @@ Window 2026-11-14..12-05: 38 red attempts / 103 h were oracles reading time, RSS
 
 ## Decision
 
-- AST, not grep: one TypeScript program (no lib, no type check) over test files and the helpers they import by relative path; identifiers resolved through imports, aliases and re-exports; constants folded.
-- `sleep`: an awaited timer ≥ 20 ms outside a poll loop — direct, `timers/promises`, `waitForTimeout`, a helper that waits, a rejecting timer whose rejection becomes the outcome; a loop exiting on the clock alone. 20 ms: below it 200 of 513 awaited timers are a loop turn (0–1 ms) or a drain of same-loop work (5–19 ms); lowering to 2 ms adds 106 pins.
-- `reading`: abstract value per expression — clock *stamp* (order only) vs *quantity* (duration = stamp − stamp, memory). A quantity against anything, or a stamp against a number, reaching `expect`/`if … throw` needs `// physical: observed <n>, margin <k>× (<ref>)`; the check computes the margin from the constant bound (k ≥ 2); equality or a non-constant bound has none to state. `t0 ≤ mtime ≤ t1` and `marker-${Date.now()}` pass.
-- `retry`: a loop whose `try` re-runs code the loop does not vary, self-call from `catch`/`.catch`, `toPass`, a polled callback that acts, per-test `retry`/`retries`.
-- `race` reported only: an any-of list over a run's outcome and an enumeration of valid static values are the same syntax (4 of the 12 sites today enumerate valid values), and the widening that came back (8d9762982) was outcome branching, which syntax cannot see. Gating would pin honest tests forever or miss the real shape.
-- Pins: key = rule + test title + canonical code (TS printer: formatting, comments, trailing commas ignored); the file only groups. Exact match. A rename/move/split keeps keys (re-record with `--write`); editing the line, its delay, or the test title makes a new key. Against the merge-base pin list a key may only shrink; growth passes only when the PR changes a detector, and is printed.
+- AST, not grep: one TypeScript program (no lib, no type check) over test files and the helpers they import by relative path (other relative imports read for definitions only); identifiers resolved through imports, aliases, re-exports and `const` bindings; constants folded. Under fake timers (`useFakeTimers`/`clock.install` in the file, enclosing `describe`/`it` or their `before*` hooks) neither timers nor clock readings are the machine's.
+- `sleep`: an awaited timer ≥ 20 ms outside a poll loop (one whose exit reads the world, not only what the loop itself writes) — direct, held in a `const`, `timers/promises`, `waitForTimeout`, a helper that waits, a rejecting timer whose rejection becomes the outcome; a loop exiting on the clock alone. 20 ms: below it 200 of 513 awaited timers are a loop turn (0–1 ms) or a drain of same-loop work (5–19 ms); lowering to 2 ms adds 106 pins.
+- `reading`: abstract value per expression — clock *stamp* (order only) vs *quantity* (duration = stamp − stamp, memory). A quantity against anything, a stamp against a number or a shifted stamp (`now < start + 100`), reaching `expect`/`if … throw` (directly or through a `const` boolean) needs `// physical: observed <n>, margin <k>× (<ref>)`; the check computes bound/observed from the constant bound (≥ 2, observed > 0); equality or a non-constant bound has none to state. Pass: `t0 ≤ mtime ≤ t1`, `marker-${Date.now()}`, a floor on a duration (load only lengthens it: a timer fires no earlier than asked), a quantity asserted positive. Observed and reference are the author's claim, read in review.
+- `retry`: a loop whose `try` re-runs code the loop does not vary (a loop stopping at the first success varies only its attempt count), self-call from `catch`/`.catch`/`.then(_, f)`, `toPass`, a polled or `waitFor` callback that acts (itself or through a helper), per-test `retry`/`retries` (inline, quoted or a `const` object).
+- `race`: an any-of list written in the test (literal or a `const` of the file) over a value, without `// invariant: … parity: <test file>`. Gated as the others: an enumeration of valid static values is the same syntax (4 of today's 12), so those stay pinned; outcome branching (8d9762982's widening) is not seen.
+- Pins: key = rule + test title + canonical code (TS printer: formatting, comments, trailing commas ignored); the file only groups. Exact match. A rename/move/split keeps keys (re-record with `--write`); editing the line, its delay, or the test title makes a new key. Loops and self-retrying functions are keyed by a hash of their whole text and the constants they read. Against the merge-base pin list nothing may be added: the base's own detectors (`test-oracles*.mjs` from git) run on the PR's tree and may find no more than the base pins, so a detector change re-records only what was already there (printed), and a narrowed detector admits nothing new.
 
 ## Consequences
 
-- 376 pins = the determinism conversion scope (sleep 322, reading 44, retry 10); `race` 12 reported.
-- Not seen: guest code in strings, product-enforced limits a test only configures (sandbox memory sweeps), helpers imported from packages, tight deadlines that reject.
-- ~8 s in the static stage.
+- 385 pins = the determinism conversion scope (sleep 323, reading 39, retry 11, race 12).
+- Not seen: guest code in strings, product-enforced limits a test only configures (sandbox memory sweeps), helpers imported from packages, tight deadlines that reject, the timer bound to another name (`const later = setTimeout`), `promisify(setTimeout)`, `node:assert` verdicts, non-Playwright actions in a poll, runner-level `retries` in `playwright*.config.ts` (CI reruns every e2e twice: not a test's own retry).
+- ~11 s in the static stage; ~2× when the PR changes the check itself (the base's detectors run too).
