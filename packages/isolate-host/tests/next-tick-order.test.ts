@@ -191,6 +191,13 @@ describe("rifty's ticks in live Node: a tick that throws (PR #516 review)", () =
       "Error.prepareStackTrace = () => { process.exitCode = 23; return 'report'; };\nprocess.nextTick(() => { throw new Error('x'); });\n",
     'unheard, a promise job sets the code':
       "Promise.resolve().then(() => { process.exitCode = 9; });\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    // The report never throws (round 6); a second fatal is nobody's; the program's own `queueMicrotask`.
+    'unheard, a symbol':
+      "process.on('exit', (c) => { console.log('exit', c); process.on('uncaughtException', (e) => console.log('late', e.message)); });\nprocess.nextTick(() => { throw Symbol('s'); });\n",
+    'a second fatal':
+      "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.on('exit', (c) => { console.log('exit', c); if (c === 1 && !globalThis.once) { globalThis.once = 1; process._exiting = false; process.nextTick(() => { console.log('t2'); throw new Error('y'); }); } });\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'queueMicrotask replaced':
+      "const q = queueMicrotask;\nglobalThis.queueMicrotask = (f) => { console.log('guest-qm'); q(f); };\nprocess.nextTick(() => console.log('t'));\nPromise.resolve().then(() => console.log('p'));\n",
     'not a function':
       "try { process.nextTick(1); } catch (e) { console.log(e.code); }\nprocess.nextTick(() => console.log('ran'));\n",
     'unheard, an exit listener throws':
