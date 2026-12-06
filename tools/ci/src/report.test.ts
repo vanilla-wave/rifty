@@ -383,6 +383,8 @@ describe('quantile', () => {
   it('nearest rank: an even count takes the lower middle', () => {
     expect(quantile([30, 20], 0.5)).toBe(20);
     expect(quantile([20, 30], 0.9)).toBe(30);
+    // rank ⌈0.9 · 6⌉ = 6: the largest, not the 5th (round would take it)
+    expect(quantile([1, 2, 3, 4, 5, 6], 0.9)).toBe(6);
   });
 });
 
@@ -482,9 +484,26 @@ describe('re-roll by rebase (I5)', () => {
       ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
     );
     w.add({ head_sha: 'p4', head_branch: 'b7' }, ciJobs(60));
+    // reset to an older head (p4 → p1, its ancestor): compare is `behind`, no files, still rewritten
+    w.pulls.push({
+      number: 8,
+      head_ref: 'b8',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: null,
+      merged_at: null,
+      merge_commit_sha: null,
+    });
+    w.files.set(8, [{ filename: 'p4.ts', patch: '' }]);
+    w.add(
+      { head_sha: 'p4', head_branch: 'b8' },
+      ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
+    );
+    w.add({ head_sha: 'p1', head_branch: 'b8' }, ciJobs(60));
     const i5 = inv(await report(w), 'I5');
-    expect(i5.missing.filter((m) => m.startsWith('#7'))).toEqual([
+    expect(i5.missing.filter((m) => /^#[78]/.test(m))).toEqual([
       expect.stringMatching(/^#7: run \d+ → \d+ \(history rewritten since the red\)$/),
+      expect.stringMatching(/^#8: run \d+ → \d+ \(history rewritten since the red\)$/),
     ]);
     expect(i5.details.filter((d) => d.startsWith('next run'))).toEqual([]);
   });
