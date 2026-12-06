@@ -3,36 +3,25 @@
  * tarball installs into a Node project by the README's install line and runCode
  * works under plain `node` (no flags).
  */
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, expect, inject, it } from 'vitest';
 import { registryLock } from '../../../tests/registry-locks/locks.ts';
-import {
-  type LocalRegistry,
-  startRegistryServer,
-} from '../../../tools/registry/src/registry-server.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
-// npm talks to the in-process route: a sync spawn would block the route's event loop.
-const exec = promisify(execFile);
 const work = mkdtempSync(join(tmpdir(), 'isolate-host-consumer-'));
-let registry: LocalRegistry | undefined;
-afterAll(async () => {
-  await registry?.close();
-  rmSync(work, { recursive: true, force: true });
-});
+afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 /**
  * The app the README's install line runs in; returns that line's npm flags.
  * Lock mode (ADR-0586): `npm ci` of the committed lock of the package's own registry
- * deps through the lane route, so the install line asks no packument. Live (nightly):
- * a clean project resolving them fresh, as the user gets it.
+ * deps through the lane route (global-setup.ts), so the install line asks no packument.
+ * Live (nightly): a clean project resolving them fresh, as the user gets it.
  */
-async function consumerApp(app: string): Promise<string[]> {
+function consumerApp(app: string): string[] {
   mkdirSync(app, { recursive: true });
   const flags = ['--no-audit', '--no-fund'];
   const lock = registryLock('isolate-host-consumer');
@@ -43,18 +32,18 @@ async function consumerApp(app: string): Promise<string[]> {
     );
     return flags;
   }
+  const registry = inject('consumerRegistry');
+  if (registry === undefined) throw new Error('lock mode: global-setup.ts started no route');
   const scenario = new URL('../../../tests/registry-locks/isolate-host-consumer/', import.meta.url);
-  // Only this scenario's tarballs: nothing else is admitted, nothing else prefetched.
-  registry = await startRegistryServer(process.env, { lockRoots: [fileURLToPath(scenario)] });
   // A fresh cache: every tarball comes through the route, none from the host's.
-  flags.push('--registry', registry.url, '--cache', join(work, 'npm-cache'));
+  flags.push('--registry', registry, '--cache', join(work, 'npm-cache'));
   writeFileSync(join(app, 'package.json'), readFileSync(new URL('package.json', scenario)));
   writeFileSync(join(app, 'package-lock.json'), lock);
-  await exec('npm', ['ci', ...flags], { cwd: app });
+  execFileSync('npm', ['ci', ...flags], { cwd: app, stdio: 'pipe' });
   return flags;
 }
 
-it('packed tarball installs and runs under plain node', async () => {
+it('packed tarball installs and runs under plain node', () => {
   const packDir = join(work, 'pack');
   execFileSync('pnpm', ['pack', '--pack-destination', packDir], {
     cwd: PACKAGE_DIR,
@@ -63,8 +52,10 @@ it('packed tarball installs and runs under plain node', async () => {
   const tarball = readdirSync(packDir).find((f) => f.endsWith('.tgz'));
   expect(tarball).toBeDefined();
   const app = join(work, 'app');
-  const flags = await consumerApp(app);
-  await exec('npm', ['install', ...flags, join(packDir, tarball as string)], { cwd: app });
+  execFileSync('npm', ['install', ...consumerApp(app), join(packDir, tarball as string)], {
+    cwd: app,
+    stdio: 'pipe',
+  });
   // The README's own install line and usage snippet, not a test-local variant.
   const readme = readFileSync(join(PACKAGE_DIR, 'README.md'), 'utf8');
   expect(readme).toContain(`npm install /path/to/${tarball}`);

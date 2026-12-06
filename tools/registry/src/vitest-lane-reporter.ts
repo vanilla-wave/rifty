@@ -2,9 +2,9 @@
  * Vitest counterpart of lane-reporter.ts (ADR-0586): every refusal in the lane's log fails the run,
  * also one a test caught and survived, naming the key and the test files running when it was
  * logged; an upstream failure prints as an outage. CLI `--reporter` replaces config reporters:
- * vitest.config.ts and run-vitest-shard.mjs both name it.
+ * vitest.config.ts and run-vitest-shard.mjs both name it. A nested vitest (a test spawning one)
+ * inherits the lane's log: events before this run are not its own, and the log is never deleted.
  */
-import { rmSync } from 'node:fs';
 import { relative } from 'node:path';
 import { printRegistryEvents, readEvents } from './lane-reporter.ts';
 
@@ -26,6 +26,7 @@ function ranAt(file: FileLike, at: number): boolean {
 
 export default class RegistryVitestLaneReporter {
   private root = process.cwd();
+  private since = Date.now();
 
   onInit(ctx: { config: { root: string } }): void {
     this.root = ctx.config.root;
@@ -33,11 +34,13 @@ export default class RegistryVitestLaneReporter {
 
   onFinished(files: readonly FileLike[] = []): void {
     const log = process.env.RIFTY_REGISTRY_REFUSALS;
-    const attributed = readEvents(log).map((event) => ({
-      event,
-      tests: files.filter((f) => ranAt(f, event.at)).map((f) => relative(this.root, f.filepath)),
-    }));
-    if (log !== undefined) rmSync(log, { force: true });
+    const attributed = readEvents(log)
+      .filter((event) => event.at >= this.since)
+      .map((event) => ({
+        event,
+        tests: files.filter((f) => ranAt(f, event.at)).map((f) => relative(this.root, f.filepath)),
+      }));
+    this.since = Date.now(); // watch mode: a rerun reports only its own
     if (printRegistryEvents(attributed)) process.exitCode = 1;
   }
 }

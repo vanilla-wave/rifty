@@ -4,7 +4,7 @@
  * the run fails on any refusal, also one a test caught and survived. An upstream
  * failure is printed as an outage (in live: transport, 5xx, 429), never fails the run.
  */
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { RouteEvent } from './registry-route.ts';
 
 /** The slice of Playwright's reporter types this reporter reads. */
@@ -66,7 +66,7 @@ export default class RegistryLaneReporter {
 
   onEnd(): { status: RunStatus } | undefined {
     this.collect();
-    if (this.log !== undefined) rmSync(this.log, { force: true });
+    // never deleted: a parent lane may share the log (env inherited)
     return printRegistryEvents(this.attributed) ? { status: 'failed' } : undefined;
   }
 

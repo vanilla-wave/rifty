@@ -5,25 +5,29 @@
  * Real vitest, real route, over a fixture lane (`fixtures/vitest-lane`).
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { REPO_ROOT } from './registry-mode.ts';
+import { startRegistryServer } from './registry-server.ts';
 
 const ROOT = fileURLToPath(new URL('./fixtures/vitest-lane', import.meta.url));
 const SHARD = join(REPO_ROOT, 'tools/ci/run-vitest-shard.mjs');
 const VITEST = join(REPO_ROOT, 'node_modules/vitest/vitest.mjs');
 
 const dirs: string[] = [];
+function laneDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-vitest-lane-'));
+  dirs.push(dir);
+  return dir;
+}
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function lane(runner: string, filter: string) {
-  const dir = mkdtempSync(join(tmpdir(), 'rifty-vitest-lane-'));
-  dirs.push(dir);
+function lane(runner: string, filter: string, dir = laneDir()) {
   // The parent vitest's worker vars would make the child believe it runs inside a worker.
   const base = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith('VITEST') && k !== 'NODE_OPTIONS'),
@@ -56,5 +60,27 @@ describe.each(['run-vitest-shard', 'vitest run'])('%s', { timeout: 60_000 }, (ru
     expect(r.out).toMatch(/Tests {2}1 passed/);
     expect(r.status).toBe(0);
     expect(r.out).not.toContain('refused');
+  });
+
+  it('a nested run leaves the parent lane’s earlier refusal to the parent', async () => {
+    const dir = laneDir();
+    const log = join(dir, 'refusals.jsonl');
+    const parent = await startRegistryServer(
+      {
+        RIFTY_REGISTRY: 'lock',
+        RIFTY_REGISTRY_UPSTREAM: 'http://127.0.0.1:9/',
+        RIFTY_REGISTRY_REFUSALS: log,
+      },
+      { lockRoots: [], cacheDir: join(dir, 'cache') },
+    );
+    try {
+      expect((await fetch(`${parent.url}left-pad`)).status).toBe(410);
+    } finally {
+      await parent.close();
+    }
+    const r = lane(runner, 'clean', dir);
+    expect(r.status).toBe(0);
+    expect(r.out).not.toContain('refused');
+    expect(existsSync(log) && readFileSync(log, 'utf8')).toContain('GET /left-pad');
   });
 });
