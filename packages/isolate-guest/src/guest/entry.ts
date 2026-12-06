@@ -62,6 +62,7 @@ import { bindEncodingRuntime } from './node-encoding.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
 import { Readable, Writable, createStreamCore } from './node-streams.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
+import { refuseStdinRead } from './stdin-fd.ts';
 import { defineStreamMembers } from './stream-members.ts';
 import {
   bindEventClasses,
@@ -504,6 +505,7 @@ function setUp(): void {
   const streamPromises = createStreamCore(events.eventTarget);
   registerBuiltin('stream/promises', () => streamPromises);
   defineStreamMembers(riftyProcess, { Readable, Writable });
+  refuseStdinRead(riftyProcess);
 }
 
 /**

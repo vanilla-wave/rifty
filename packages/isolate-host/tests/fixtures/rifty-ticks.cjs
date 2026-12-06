@@ -21,16 +21,17 @@ function drain() {
         process.reallyExit(7);
       }
       if (heard) continue;
-      // Heard by none: no later tick runs; Node's fatal, from a microtask of its own (`rethrowUndispatched`),
-      // with no second dispatch.
+      // Heard by none: no later tick runs; from a microtask of its own (`rethrowUndispatched`), Node's own fatal
+      // without a second dispatch — the monitors it already heard are back by 'exit'.
       queue.length = 0;
       head = 0;
       queueMicrotask(() => {
-        writeSync(2, `${error?.stack ?? error}\n`);
-        process.exitCode = 1;
-        process._exiting = true;
-        process.emit('exit', 1);
-        process.reallyExit(1);
+        const monitors = process.rawListeners('uncaughtExceptionMonitor');
+        process.removeAllListeners('uncaughtExceptionMonitor');
+        process.prependOnceListener('exit', () => {
+          for (const m of monitors) process.on('uncaughtExceptionMonitor', m);
+        });
+        throw error;
       });
       return;
     }

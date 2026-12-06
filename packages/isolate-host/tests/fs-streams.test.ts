@@ -375,6 +375,10 @@ describe('a stream over a standard descriptor', async () => {
       owner: STDIN,
       here: { stderr: 'cb NotImplementedError/isolate-host.fs.read-stdin \n' },
     },
+    'fs.read of fd 0, a trailing argument': {
+      owner: STDIN,
+      here: { stderr: 'cb NotImplementedError \n' },
+    },
     'stdin, piped': {
       owner: STDIN,
       here: {
@@ -383,7 +387,7 @@ describe('a stream over a standard descriptor', async () => {
     },
     stdout: { owner: STDIO_CLOSE, here: { stderr: 'finish \nerror EBADF/close\nclose \n' } },
   };
-  it('has its cases', () => expect(cases).toHaveLength(11));
+  it('has its cases', () => expect(cases).toHaveLength(13));
   for (const name of cases)
     test(name, { timeout: 60_000 }, async () => {
       const node = await inNode(text, [name]);

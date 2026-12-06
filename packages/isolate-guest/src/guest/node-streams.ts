@@ -7,7 +7,7 @@
  */
 import { loadBuiltin, primordials } from '@riftydev/io';
 import { coreBindings, createNodeStreamCore } from '@riftydev/io/streams/node';
-import { defineFsStreams, fsForStreams, refuseStdinRead } from './node-fs-streams.ts';
+import { defineFsStreams, fsForStreams } from './node-fs-streams.ts';
 
 type Module = Record<string, unknown>;
 
@@ -69,7 +69,6 @@ export let isDisturbed: unknown;
 export function createStreamCore(eventTarget: object): Module {
   const { internalBinding, bind } = coreBindings();
   const fs = loadBuiltin('fs') as unknown as Parameters<typeof fsForStreams>[0];
-  refuseStdinRead(fs);
   const streamsFs = fsForStreams(fs, () => (load('internal/errors') as Module).codes as never);
   const bindHere = (id: string): unknown => {
     if (id === 'internal/event_target') return eventTarget;

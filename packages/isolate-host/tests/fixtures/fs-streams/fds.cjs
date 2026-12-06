@@ -41,6 +41,25 @@ const CASES = {
     fs.read(0, Buffer.alloc(4), 0, 4, null, (e, n) =>
       say('cb', e ? `${e.code ?? e.name}/${e.syscall ?? e.feature}` : e, n),
     ),
+  // The call as Node takes it (round 4): a trailing argument it ignores, a position it refuses.
+  'fs.read of fd 0, a trailing argument': () =>
+    fs.read(
+      0,
+      Buffer.alloc(4),
+      0,
+      4,
+      null,
+      (e, n) => say('cb', e ? (e.code ?? e.name) : e, n),
+      'extra',
+    ),
+  'fs.read of fd 0, a bad position': () => {
+    try {
+      fs.read(0, Buffer.alloc(4), 0, 4, 'bad', (e) => say('cb', e?.code ?? e?.name));
+      say('returned');
+    } catch (e) {
+      say('threw', e.code ?? e.name);
+    }
+  },
   'stdin, piped': () =>
     heard(fs.createReadStream(null, { fd: 0 })).pipe(heard(fs.createWriteStream('o'))),
   stdout: () => heard(fs.createWriteStream(null, { fd: 1 })).end('out\n'),
