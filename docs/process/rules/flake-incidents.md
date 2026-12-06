@@ -26,7 +26,7 @@ The test keeps running in its blocking lane and every attempt counts. A red is n
 
 `.github/workflows/flake-sentry.yml` runs `pnpm ci:sentry` after every CI run that is not green and re-files the whole 7-day window, so a missed or failed sentry run is healed by the next. Rules are the throughput report's (`tools/ci/src/invariants.mjs` `classifyReds`), per failing test id:
 
-- red within 7 days on a tree without this run's diff (another run of the same PR branch never counts) → issue `flake: <test id>`, one per id across shards and projects;
+- red within 7 days on a tree without this run's diff (another run of the same PR never counts: its branch, or its queue candidates `gh-readonly-queue/main/pr-<N>-…`) → issue `flake: <test id>`, one per id across shards and projects;
 - log gone, no failing id, ancestry undecidable → issue `unclassified red: <reason> (<lane>)`;
 - red only on trees carrying this diff → not filed, listed in the run summary;
 - a fork's run → never filed, never evidence;

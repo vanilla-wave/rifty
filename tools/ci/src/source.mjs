@@ -7,9 +7,12 @@ import { IncompleteDataError, MissingError } from './github.mjs';
  * @typedef {{
  *   id: number, workflow: string, event: string, head_sha: string, head_branch: string,
  *   created_at: string, run_attempt: number, run_started_at: string, status: string,
- *   conclusion: string | null, head_repo: string | null,
- * }} Run head_repo: `owner/name` the head commit lives in (a fork PR's is the fork)
- * @typedef {Omit<Run, 'workflow' | 'head_repo'> & { name: string, head_repository?: { full_name: string } | null }} ApiRun
+ *   conclusion: string | null, head_repo: string | null, pr?: number | null,
+ * }} Run head_repo: `owner/name` the head commit lives in (a fork PR's is the fork); pr: a
+ *   `pull_request` run's PR number (GitHub's `pull_requests`; none for a fork's)
+ * @typedef {Omit<Run, 'workflow' | 'head_repo' | 'pr'> & {
+ *   name: string, head_repository?: { full_name: string } | null, pull_requests?: Array<{ number: number }>,
+ * }} ApiRun
  * @typedef {{
  *   id: number, name: string, run_attempt: number, status: string, conclusion: string | null,
  *   created_at: string, started_at: string | null, completed_at: string | null, runner_name: string | null,
@@ -56,6 +59,7 @@ const toRun = (r) => ({
   status: r.status,
   conclusion: r.conclusion,
   head_repo: r.head_repository?.full_name ?? null,
+  pr: r.event === 'pull_request' ? (r.pull_requests?.[0]?.number ?? null) : null,
 });
 
 /** @param {ApiCommit} c @returns {Commit} */

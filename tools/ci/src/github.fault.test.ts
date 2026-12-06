@@ -139,6 +139,38 @@ describe('pagination', () => {
     );
     expect(runs.map((r: { id: number }) => r.id)).toEqual([1, 2, 3, 4]);
   });
+
+  it("runs: a PR run carries its PR number (flake-sentry's same-PR rule); other events none", async () => {
+    const run = (id: number, event: string, pull_requests: unknown[]) => ({
+      id,
+      name: 'CI',
+      event,
+      head_sha: 's',
+      head_branch: 'b',
+      created_at: '2026-11-01T00:00:00Z',
+      run_attempt: 1,
+      status: 'completed',
+      conclusion: 'success',
+      pull_requests,
+    });
+    const g = github(() => ({
+      status: 200,
+      body: {
+        total_count: 4,
+        workflow_runs: [
+          run(1, 'pull_request', [{ number: 5 }]),
+          run(2, 'pull_request', []),
+          run(3, 'push', [{ number: 5 }]),
+          run(4, 'merge_group', []),
+        ],
+      },
+    }));
+    const runs = await githubSource(g.client(), 'o/r').runs(
+      '2026-11-01T00:00:00Z',
+      '2026-11-02T00:00:00Z',
+    );
+    expect(runs.map((r: { pr: number | null }) => r.pr)).toEqual([5, null, null, null]);
+  });
 });
 
 describe('rate limits and server errors', () => {

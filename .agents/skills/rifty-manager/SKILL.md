@@ -70,12 +70,11 @@ candidate, so a red names its PR.
     carrying this diff`, or a static/build red: a conflict with `main`): back to draft
     (`gh pr ready --undo <N>`), send the review thread the run id; the fix is a review
     round, the ready mark and your enqueue follow as before.
-  - **Non-PR** (a `flake:` issue records this red): enqueue once more only when every
-    condition `pnpm ci:rerun` checks holds for that red (`docs/process/rules/flake-incidents.md`):
-    one red job, an open `flake:` issue recording it, first seen on another branch,
-    ≤ 48 h old; comment the re-enqueue (PR, run) on the issue first. Otherwise the PR
-    holds on its incident and is enqueued again once the fix is on `main` (the candidate
-    carries `main`: no catch-up merge). Unclassified: you name the cause first.
+  - **Non-PR** (a `flake:` issue records this red): the PR holds on its incident and is
+    enqueued again once the fix is on `main` (the candidate carries `main`: no catch-up
+    merge). A re-enqueue without that fix re-rolls every lane: whether `ci:rerun`'s one
+    re-run extends to it is the user's open question (map Open questions); until answered,
+    none. Unclassified: you name the cause first.
   - **No verdict** (the queue's 6 h timeout or a cancel: no `CI gate` concluded): a red
     test job in the run → the causes above. None → the run never got its runners:
     enqueue again (no verdict was rolled) and tell the user (⚠️ capacity).

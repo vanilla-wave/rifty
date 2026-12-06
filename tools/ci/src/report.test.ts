@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { quantile } from './invariants.mjs';
+import { classifyReds, quantile } from './invariants.mjs';
 // @ts-expect-error plain .mjs module without type declarations
 import { buildReport, exitCode, render } from './report.mjs';
 
@@ -378,6 +378,41 @@ describe('non-PR reds (I2)', () => {
     const r = await report(w);
     expect(inv(r, 'I2').value).toMatch(/^100\.0% \(1 \/ 1/);
     expect(inv(r, 'I5').details.join('\n')).toMatch(/re-roll: run \d+ attempt 2/);
+  });
+});
+
+describe('non-PR reds: one PR across its queue candidates (ADR-0588)', () => {
+  const ID = 'tests/browser-unit/a.spec.ts > flips';
+  let id = 0;
+  const red = (run: Record<string, unknown>) => ({
+    run: { id: ++id, head_sha: `s${id}`, ...run },
+    job: { id: 9000 + id },
+    ids: [ID],
+    flaky: [],
+  });
+  // a rebase rewrites the PR's commits: by ancestry every other run "lacks this diff"
+  const rebased = { lacksDiff: async () => true };
+
+  it("a PR's red on its candidate, its rebased re-candidate or its own PR run is never evidence", async () => {
+    const reds = [
+      red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-5-m1' }),
+      red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-5-m2' }),
+      red({ event: 'pull_request', head_branch: 't3/five', pr: 5 }),
+    ];
+    for (const v of (await classifyReds(reds, rebased)).values())
+      expect(v.kind, v.red.run.head_branch).toBe('no-reexec');
+  });
+
+  it("another PR's red on a tree without the diff still is", async () => {
+    const reds = [
+      red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-5-m1' }),
+      red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-6-m1' }),
+      red({ event: 'pull_request', head_branch: 't3/seven', pr: 7 }),
+      // a PR run GitHub names no PR for: only its branch identifies it
+      red({ event: 'pull_request', head_branch: 't3/eight', pr: null }),
+    ];
+    for (const v of (await classifyReds(reds, rebased)).values())
+      expect(v.kind, v.red.run.head_branch).toBe('other-tree');
   });
 });
 

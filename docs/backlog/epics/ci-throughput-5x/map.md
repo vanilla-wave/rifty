@@ -13,7 +13,8 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
 - Native merge queue (unit 10, ADR-0588; est., recomputed 2026-12-06): the full
   push-to-main run goes for a tree the queue proved — measured 11-29..12-06 `pnpm ci:report`:
   main-push runs 137.5 runner-h / 46 merged PRs ≈ 3.0 h/PR → static + build ≈ 0.12 h/PR;
-  a full run ≈ 196 runner-min (6 green runs 2026-12-06), of it browser ≈ 151, node ≈ 40.
+  a full run ≈ 202 runner-min (196–210, latest attempts of 6 green runs 2026-12-06), of it
+  browser ≈ 151, node ≈ 40.
   Endpoint of this route is now the plan's native-MQ variant, corrected ~7.3–8 h/PR → U40 ≈
   0.72–0.79 (est.), over I1's 7.07 at S = 40. Only the train variant (~6–6.6, corrected)
   met I1 at S = 40; at S = 20 no variant closes. Capacity 2026-12-06: quota 180, ≈ 12 jobs
@@ -148,7 +149,9 @@ image is a lane input; drift = a non-PR class).
   user allows it; a re-push without a fix or a `gh run rerun` is the same channel
   (I5 signals); the rerun allowed before unit 12 is M5. After unit 12 a non-PR red
   with no removable input (runner lost, GitHub outage) leaves the PR waiting —
-  owner: user — the user's answer.
+  owner: user — the user's answer. Merge queue (ADR-0588): does that one re-run extend to
+  re-enqueueing a PR a non-PR red ejected, without the fix on `main` (it re-rolls every
+  lane, not one job)? Until answered, none: the PR holds on its incident.
 - Does closing need an observed window at 5× pace (queue wait, pace-dependent
   h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (agent
   RAM: out of scope) — owner: user — the user's answer.

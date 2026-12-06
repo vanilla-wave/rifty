@@ -54,13 +54,31 @@ export async function loadReds(model, source) {
   return reds;
 }
 
+/** `gh-readonly-queue/main/pr-<N>-<base sha>` → N */
+const queuedPr = (/** @type {string} */ branch) =>
+  Number(/^gh-readonly-queue\/[^/]+\/pr-(\d+)-/.exec(branch)?.[1] ?? Number.NaN);
+
+/** A run's PR: a candidate's from its queue branch, a PR run's from GitHub (null: unknown). */
+const prOf = (/** @type {RunX} */ r) =>
+  r.event === 'merge_group' ? queuedPr(r.head_branch) || null : (r.pr ?? null);
+
+/**
+ * Two runs of one change: the same branch, or the same PR — its branch and its queue candidates
+ * (each candidate has a branch of its own, `gh-readonly-queue/main/pr-<N>-<base sha>`).
+ * @param {RunX} a
+ * @param {RunX} b
+ */
+const samePr = (a, b) =>
+  a.head_branch === b.head_branch || (prOf(a) !== null && prOf(a) === prOf(b));
+
 /**
  * Goal I2's non-PR rule. Clause 1 (in-job re-execution) needs a ci.yml step not shipped yet, so
  * every red test job is non-PR (goal fail-closed: "re-execution step did not complete");
  * `noReexec` marks the ones clause 2 and the other fail-closed cases (no log, no failing id,
  * undecidable ancestry) would not make non-PR. Clause 2: one failing id red in the window on a
- * tree without this run's diff; another run of the same PR branch carries that diff (a rebase or
- * amend rewrites its commits, not its change), so it is never that evidence.
+ * tree without this run's diff; another run of the same PR (its branch or its queue candidates,
+ * `samePr`) carries that diff (a rebase or amend rewrites its commits, not its change), so it is
+ * never that evidence.
  * @param {Red[]} reds
  * @param {{ lacksDiff(run: RunX, other: string): Promise<boolean | null> }} anc
  * @returns {Promise<Map<JobX, Verdict>>}
@@ -98,8 +116,7 @@ export async function classifyReds(reds, anc) {
     for (const id of red.ids) {
       for (const other of byId.get(id) ?? []) {
         if (other.run.id === red.run.id) continue;
-        if (red.run.head_branch !== 'main' && other.run.head_branch === red.run.head_branch)
-          continue;
+        if (red.run.head_branch !== 'main' && samePr(red.run, other.run)) continue;
         const lacks = await anc.lacksDiff(red.run, other.run.head_sha);
         if (lacks === true) {
           verdict = {
@@ -352,10 +369,6 @@ export async function docsOnlyOf(source, merged) {
 
 /** @param {number[]} xs */
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
-
-/** `gh-readonly-queue/main/pr-<N>-<base sha>` → N */
-const queuedPr = (/** @type {string} */ branch) =>
-  Number(/^gh-readonly-queue\/[^/]+\/pr-(\d+)-/.exec(branch)?.[1] ?? Number.NaN);
 
 /**
  * Merge-queue candidates (`merge_group` runs, ADR-0588) by outcome, so wasted candidates show:

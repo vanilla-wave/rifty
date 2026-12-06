@@ -146,10 +146,14 @@ export function evaluateGate({
     errors.push(`change-scope concluded '${changeScope}' before classifying; ${next}`);
   }
 
-  // a proof rests only on a push the classifier read (a dead change-scope emits none)
-  if (proof && (event !== 'push' || changeScope !== 'success' || code !== 'true'))
+  // a proof rests only on a push the classifier read (a dead change-scope emits none), and names
+  // a run id: any other text (`null`, `undefined`) is a broken classifier, not a proof
+  if (
+    proof &&
+    (!/^\d+$/.test(proof) || event !== 'push' || changeScope !== 'success' || code !== 'true')
+  )
     errors.push(
-      `queue proof '${proof}' on a ${event || 'unknown'} run (code='${code}'): only a classified push to main may rest on one`,
+      `queue proof '${proof}' on a ${event || 'unknown'} run (code='${code}'): only a classified push to main may rest on one, naming a merge_group run id`,
     );
   else if (proof) heavyExpected = 'skipped';
 

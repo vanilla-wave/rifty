@@ -220,6 +220,14 @@ describe('CI gate reducer', () => {
         ),
         event,
       ).toBe(true);
+    // a proof that names no run id (a classifier printing `null`) is no proof
+    for (const proof of ['null', 'undefined', '12a', ' 7'])
+      expect(
+        gate({ event: 'push', proof, ...heavySkipped, testIds: [] }).some((e: string) =>
+          e.startsWith(`queue proof '${proof}'`),
+        ),
+        proof,
+      ).toBe(true);
     // a dead classifier emits none; a proof beside it is no proof: the full gate binds
     expect(
       gate({ event: 'push', proof: '123', code: '', changeScope: 'failure' }).some((e: string) =>

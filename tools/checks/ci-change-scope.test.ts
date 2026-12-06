@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -8,6 +8,8 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -378,6 +380,62 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
       j.name.startsWith('e2e-') ? { ...j, conclusion: 'skipped' } : j,
     );
     expect((await prove([run], half)).run).toBeNull();
+  });
+
+  // The live path: `main` reads the runs API (a local HTTP server stands in for GitHub, the
+  // external boundary) and prints the proof the gate rests on.
+  async function pushScope(api: (path: string) => unknown): Promise<string> {
+    const server = createServer((req, res) => {
+      const body = api(req.url ?? '');
+      res.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(body ?? {}));
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    try {
+      const { port } = server.address() as AddressInfo;
+      return await new Promise((ok, fail) =>
+        execFile(
+          'node',
+          [SCRIPT, 'push', '', SHA],
+          {
+            encoding: 'utf8',
+            env: {
+              PATH: process.env.PATH ?? '',
+              GITHUB_API_URL: `http://127.0.0.1:${port}`,
+              GITHUB_REPOSITORY: 'o/r',
+              GITHUB_TOKEN: 't',
+              GITHUB_WORKFLOW_REF: `o/r/${PATH}@refs/heads/main`,
+            },
+          },
+          (error, stdout) => (error ? fail(error) : ok(stdout)),
+        ),
+      );
+    } finally {
+      server.close();
+    }
+  }
+  const runsApi =
+    (runs: unknown[], jobs: Job[], total = runs.length) =>
+    (path: string) =>
+      path === `/repos/o/r/actions/runs?event=merge_group&head_sha=${SHA}&per_page=100`
+        ? { total_count: total, workflow_runs: runs }
+        : path === '/repos/o/r/actions/runs/7/jobs?per_page=100'
+          ? { total_count: jobs.length, jobs }
+          : undefined;
+
+  it('prints the proving run id on a push the queue proved (live API path)', async () => {
+    expect(await pushScope(runsApi([run], green))).toBe('code=true\nproof=7\n');
+  });
+
+  it('prints no proof when the live API shows none, a red gate or a short page', async () => {
+    expect(await pushScope(runsApi([], green))).toBe('code=true\nproof=\n');
+    const red = green.map((j) => (j.name === 'CI gate' ? { ...j, conclusion: 'failure' } : j));
+    expect(await pushScope(runsApi([run], red))).toBe('code=true\nproof=\n');
+    expect(await pushScope(runsApi([{ ...run, path: `${PATH}@refs/heads/main` }], green))).toBe(
+      'code=true\nproof=\n',
+    );
+    // more runs than one page served: unreadable, full gate
+    expect(await pushScope(runsApi([run], green, 101))).toBe('code=true\nproof=\n');
   });
 
   it('takes the first proving run among several (a red attempt beside a green one)', async () => {
