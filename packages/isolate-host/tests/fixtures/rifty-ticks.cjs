@@ -13,8 +13,11 @@ const later = queueMicrotask;
 const { reallyExit } = proc;
 const nodeNextTick = proc.nextTick;
 const refuse = (what) => {
-  writeSync(2, `rifty-ticks: ${what}, not modelled\n`);
-  apply(reallyExit, proc, [99]);
+  try {
+    writeSync(2, `rifty-ticks: ${what}, not modelled\n`);
+  } finally {
+    apply(reallyExit, proc, [99]);
+  }
 };
 const queue = [];
 let head = 0;
@@ -43,12 +46,12 @@ function drain() {
   head = 0;
 }
 // Every way out of a tick, at its start.
-for (const name of ['exit', 'reallyExit', 'abort']) {
+for (const name of ['exit', 'reallyExit', 'abort', 'kill']) {
   const own = proc[name];
   if (typeof own !== 'function') continue;
   proc[name] = {
     [name](...args) {
-      if (draining) refuse('a tick exited');
+      if (draining && (name !== 'kill' || args[0] === proc.pid)) refuse('a tick exited');
       return apply(own, this, args);
     },
   }[name];

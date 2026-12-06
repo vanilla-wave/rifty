@@ -181,10 +181,13 @@ describe('lifecycle: every operation over every state', async () => {
         const diff = differing(n, h);
         const listed = Object.keys(TICKS).filter((cell) => cell.startsWith(`${object} ${op} `));
         // Each listed cell is live Node's under rifty's ticks; no other cell differs.
-        const ticks =
-          listed.length === 0
-            ? new Map<string, string>()
-            : rowsOf((await inNode(LIFECYCLE, [object, op], { preload: [RIFTY_TICKS] })).stdout);
+        let ticks: ReadonlyMap<string, string> = new Map();
+        if (listed.length > 0) {
+          const run = await inNode(LIFECYCLE, [object, op], { preload: [RIFTY_TICKS] });
+          // Within the oracle's domain (a refusal ends with 99 and says so).
+          expect([run.exit, run.stderr], `${object} ${op}: rifty's ticks`).toEqual(['0', '']);
+          ticks = rowsOf(run.stdout);
+        }
         for (const { row, node, here: guest } of diff) {
           const cell = `${object} ${op} ${row}`;
           if (ceiling) {

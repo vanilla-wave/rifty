@@ -157,10 +157,11 @@ describe('process.nextTick order vs promise jobs, isolate guest (owner runtime-j
 
 /**
  * The oracle other tables take a tick-order difference from (`fixtures/rifty-ticks.cjs`, live Node with
- * rifty's ticks), over its domain: programs none of whose ticks throws or exits. In it, what the guest gives
- * (rounds 1–6 of PR #516's review: the program's own replaced intrinsics and `process`, Node's callback check, no
- * tick once exiting); out of it — what rifty's process does with a tick's throw or exit is not the tick order —
- * a refusal, never a guess.
+ * rifty's ticks), over its domain: programs whose ticks neither exit nor throw but to a listener that hears it. In
+ * it, the guest's but for what is not the tick order (`distribution/isolate-host-uncaught-throw-waits-for-microtask-
+ * checkpoint`, `runtime-js/process-before-exit-event`): the program's own replaced intrinsics and `process`, Node's
+ * callback check, no tick once exiting, a heard throw (PR #516's review, rounds 1–7); out of it — what rifty's
+ * process does with an unheard throw or an exit is not the tick order — a refusal, never a guess.
  */
 describe("rifty's ticks in live Node: their domain (PR #516 review)", () => {
   const shim = join(import.meta.dirname, 'fixtures/rifty-ticks.cjs');
@@ -221,6 +222,10 @@ describe("rifty's ticks in live Node: their domain (PR #516 review)", () => {
       "process.on('exit', () => { throw new Error('exit-listener'); });\nprocess.nextTick(() => { try { process.exit(5); } catch { console.log('caught'); } });\n",
     'a tick throws, its listener exits':
       "process.on('uncaughtException', () => process.exit(3));\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'a tick kills its own process':
+      "process.nextTick(() => process.kill(process.pid, 'SIGTERM'));\n",
+    'a tick exits, reallyExit replaced':
+      "process.reallyExit = () => console.log('re');\nprocess.nextTick(() => { process.exit(3); console.log('after'); });\n",
     'a tick aborts': 'process.nextTick(() => process.abort());\n',
   };
   for (const [name, text] of Object.entries(outside))
