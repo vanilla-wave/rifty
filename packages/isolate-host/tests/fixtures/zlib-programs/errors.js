@@ -62,12 +62,17 @@ const show = (v) => (Buffer.isBuffer(v) ? sha(v) : String(v));
     'gunzip, garbage after': (cb) => zlib.gunzip(Buffer.concat([G, Buffer.from('xyz')]), cb),
   };
   for (const [name, f] of Object.entries(async))
-    console.log('callback', name, await new Promise((r) => f((e, v) => r(e ? `error ${err(e)}` : `ok ${show(v)}`))));
+    console.log(
+      'callback',
+      name,
+      await new Promise((r) => f((e, v) => r(e ? `error ${err(e)}` : `ok ${show(v)}`))),
+    );
   const streams = {
     'inflate truncated': () => zlib.createInflate().end(Z.subarray(0, Z.length - 20)),
     'gunzip of zlib': () => zlib.createGunzip().end(Z),
     'inflate corrupt': () => zlib.createInflate().end(flipped),
-    'gunzip two members and garbage': () => zlib.createGunzip().end(Buffer.concat([G, G, Buffer.from('xyz')])),
+    'gunzip two members and garbage': () =>
+      zlib.createGunzip().end(Buffer.concat([G, G, Buffer.from('xyz')])),
   };
   for (const [name, make] of Object.entries(streams)) {
     const s = make();
@@ -77,6 +82,13 @@ const show = (v) => (Buffer.isBuffer(v) ? sha(v) : String(v));
     for (const ev of ['error', 'end', 'finish', 'close'])
       s.on(ev, (e) => events.push(ev === 'error' ? `error ${err(e)}` : ev));
     await new Promise((r) => s.on('close', r));
-    console.log('stream', name, sha(Buffer.concat(out)), events.join(', '), s.destroyed, s.bytesWritten);
+    console.log(
+      'stream',
+      name,
+      sha(Buffer.concat(out)),
+      events.join(', '),
+      s.destroyed,
+      s.bytesWritten,
+    );
   }
 })();

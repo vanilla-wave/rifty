@@ -6,7 +6,8 @@ const { err, sha } = require('./lib.js');
 const show = (v) => (Buffer.isBuffer(v) ? sha(v) : typeof v);
 const calls = {
   brotliCompressSync: () => zlib.brotliCompressSync('x'),
-  brotliDecompressSync: () => zlib.brotliDecompressSync(Buffer.from([0x0b, 0x00, 0x80, 0x78, 0x03])),
+  brotliDecompressSync: () =>
+    zlib.brotliDecompressSync(Buffer.from([0x0b, 0x00, 0x80, 0x78, 0x03])),
   zstdCompressSync: () => zlib.zstdCompressSync('x'),
   zstdDecompressSync: () => zlib.zstdDecompressSync(Buffer.alloc(4)),
   createBrotliCompress: () => zlib.createBrotliCompress(),

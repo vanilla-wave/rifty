@@ -14,7 +14,11 @@ const sink = () =>
     },
   });
 (async () => {
-  await pipeline(fs.createReadStream('in/text.txt'), zlib.createGzip({ level: 1 }), fs.createWriteStream('out/p.gz'));
+  await pipeline(
+    fs.createReadStream('in/text.txt'),
+    zlib.createGzip({ level: 1 }),
+    fs.createWriteStream('out/p.gz'),
+  );
   console.log('out/p.gz', sha(fs.readFileSync('out/p.gz')));
   await pipeline(
     fs.createReadStream('out/p.gz'),
@@ -29,7 +33,9 @@ const sink = () =>
   const cases = {
     'not gzip': [Buffer.from('this is not gzip data at all')],
     truncated: [gz.subarray(0, gz.length - 10)],
-    'corrupt body': [Buffer.concat([gz.subarray(0, 100), Buffer.alloc(50, 0xff), gz.subarray(150)])],
+    'corrupt body': [
+      Buffer.concat([gz.subarray(0, 100), Buffer.alloc(50, 0xff), gz.subarray(150)]),
+    ],
     'empty input': [],
   };
   for (const [name, chunks] of Object.entries(cases)) {

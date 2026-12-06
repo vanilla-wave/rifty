@@ -27,7 +27,8 @@ import {
 const PINS: Partial<Record<StepId, ReturnType<typeof pinOf>>> = {
   '1': {
     exitCode: 0,
-    stdout: 'out/out.xlsx 106894 d49a1dfca651f0fcbf52c9eee9670245f661ddd5764b8e1be70335d69146c15a\n',
+    stdout:
+      'out/out.xlsx 106894 d49a1dfca651f0fcbf52c9eee9670245f661ddd5764b8e1be70335d69146c15a\n',
     stderr: '',
     output: 'd49a1dfca651f0fcbf52c9eee9670245f661ddd5764b8e1be70335d69146c15a',
   },
@@ -69,7 +70,9 @@ describe('node:zlib goal scenario vs Node (isolate host)', () => {
       const sheet = 'xl/worksheets/sheet1.xml';
       const deflated = zipEntries(run.file as Uint8Array).get(sheet);
       expect(deflated?.length).toBe(105592);
-      expect(deflated?.equals(zipEntries(s.node.file as Uint8Array).get(sheet) as Buffer)).toBe(true);
+      expect(deflated?.equals(zipEntries(s.node.file as Uint8Array).get(sheet) as Buffer)).toBe(
+        true,
+      );
     });
   }
 });

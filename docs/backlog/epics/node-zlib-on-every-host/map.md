@@ -53,9 +53,18 @@ in `lib/zlib.js`. The load group is 0/1 (`docs/backlog/epics/node-streams-as-in-
 
 ## Open questions
 
-- Whether Node's own `test/parallel/test-zlib*.js` can run inside rifty as an extra parity corpus for
-  unit 3 (in real Node 36 of its 47 deflate-family files write through the engine) — owner: agent — a
-  trial run of `test/common` in the isolate host during unit 3.
+- Answered by trial 2026-12-06 (unit 3, isolate half): Node's `test/parallel/test-zlib*.js` is **not** a
+  corpus in the isolate yet. The 47 files with Node's `test/common` (v24.16.0 tree) run by `exec`: as
+  they are, `test/common` stops at load (`process.config.variables`); with a shim (`process.config`,
+  `process.umask`, `NODE_SKIP_FLAG_CHECK`) 2/47 pass. First stops, none in zlib: `test/common`'s
+  global-leak check 20 (`distribution/isolate-guest-global-descriptors`); `util.getCallSites` 6
+  (`runtime-js/util-surface-completions`); brotli/zstd 6 (`runtime-js/zlib-brotli-zstd`); `node:test` 4
+  (`runtime-js/node-test-runner-built-in`); `assert.throws` with a RegExp 1
+  (`runtime-js/assert-throws-regexp-against-message`); `buffer.kMaxLength` patch 1
+  (`runtime-js/buffer-pending-statics`); `--expose-gc` and `test/common/gc.js` 2 (`exec` takes no Node
+  flags; no item); `zlib.constants` read-only 1 (fixed in unit 3). Unit 3's parity rides on its own
+  programs (`packages/isolate-host/tests/zlib-programs.test.ts`, `zlib-diff.test.ts`). Retry the trial
+  when the leak check and `getCallSites` land.
 
 ## Decisions
 

@@ -9,7 +9,8 @@ const out = fs.createWriteStream('out/doc.pdf');
 doc.pipe(out);
 for (let page = 0; page < 3; page++) {
   if (page > 0) doc.addPage();
-  for (let i = 0; i < 30; i++) doc.text(`Page ${page} row ${i}: ${'lorem ipsum dolor '.repeat(i % 5)}`);
+  for (let i = 0; i < 30; i++)
+    doc.text(`Page ${page} row ${i}: ${'lorem ipsum dolor '.repeat(i % 5)}`);
   doc.rect(50, 50, 100 + page * 10, 80).fill('#3a7');
 }
 doc.end();

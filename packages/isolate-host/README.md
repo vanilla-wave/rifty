@@ -43,7 +43,7 @@ workers.
 |---|---|---|
 | `allowSharedArrayBuffer` | true | false removes the global (`typeof SharedArrayBuffer === 'undefined'`), matching Node with `--enable-sharedarraybuffer-per-context`. Access to a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')` for this call. Ordinary buffers, wasm and Atomics keep their semantics. |
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
-| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below 10 the rifty runtime itself does not fit and every run ends as `termination: 'memory'` (measured 2026-12-01, linux-x64, 100 runs each: `runCode('console.log(1)')` 9 fails, 10 runs (9 ran before the template layer's 22 KB of guest source and the stream core's 171 KB); a sandbox `exec` of the same file 11 fails, 12 runs; on two CPUs 11 ran in 3 of 100). The isolate pays for the guest bundle's text (7.8 MB), so this number follows `guest.js`'s size. The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
+| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below 10 the rifty runtime itself does not fit and every run ends as `termination: 'memory'` (measured 2026-12-01, linux-x64, 100 runs each: `runCode('console.log(1)')` 9 fails, 10 runs (9 ran before the template layer's 22 KB of guest source and the stream core's 171 KB); a sandbox `exec` of the same file 11 fails, 12 runs; on two CPUs 11 ran in 3 of 100). The isolate pays for the guest bundle's text (7.9 MB), so this number follows `guest.js`'s size. The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
 
 Result:
@@ -657,3 +657,9 @@ show it. 30 000 writes of 100 B through a write stream 6.9 s → 24 ms, with `dr
 needs `memoryLimitMb` 130 (128 before), the same with `drain` 89 (89). `guest.js` −25 KB; warm `runCode('1')` 35.4–35.7 → 35.6–36.3 ms.
 On main 52651805a: `guest.js` 7 599 810 → 7 749 335 B with Node's stream core and fs streams (8c-i and 9-i); floors ×100, under the lock:
 `runCode` 9: 0, 10 and 11: 100; `exec` 11 to 14: 100 (two CPUs: `exec` 11 83, 12 to 14 100).
+`node:zlib` (Node's `lib/zlib.js` and the wasm engine, ADR-0573), 2026-12-06, linux-x64, under the lock, approximate: `guest.js`
+7 750 554 → 7 886 425 B (+136 KB); floors ×20: `runCode` 9: 0, 10: 20 (unchanged); `exec` 11: 20 → 0, 12 and 13: 20; a
+`gzipSync`/`gunzipSync` one-shot runs at `memoryLimitMb` 10 (engine memory is wasm, outside the heap limit; the RSS ceiling bounds it).
+The engine compiles at the first call that needs it, about 9 ms (`gzipSync` of 1 byte; Node 0.8 ms), then about 0.2 ms (Node 0.05).
+16 MiB of text, best of 3: `gzipSync` 27 MB/s (Node 34), `gunzipSync` 235 (Node 365), a `createGzip` stream in 64 KiB writes 23 (Node 31);
+the bytes are Node's.

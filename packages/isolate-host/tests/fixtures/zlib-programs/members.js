@@ -51,7 +51,8 @@ const OPS = {
 };
 const row = process.argv[2];
 if (!row) {
-  for (const state of Object.keys(STATES)) for (const op of Object.keys(OPS)) console.log(`${state}|${op}`);
+  for (const state of Object.keys(STATES))
+    for (const op of Object.keys(OPS)) console.log(`${state}|${op}`);
 } else
   (async () => {
     const [state, op] = row.split('|');
@@ -71,6 +72,14 @@ if (!row) {
     if (!s.writableEnded && !s.destroyed) s.end();
     await tick();
     await tick();
-    const st = [s.destroyed, s.closed, s._closed, s._handle === null, s.writableEnded, s.readableEnded, s.bytesWritten];
+    const st = [
+      s.destroyed,
+      s.closed,
+      s._closed,
+      s._handle === null,
+      s.writableEnded,
+      s.readableEnded,
+      s.bytesWritten,
+    ];
     console.log(state, '|', op, '|', t.join(', '), '|', sha(Buffer.concat(out)), '|', st.join(' '));
   })();

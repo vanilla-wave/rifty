@@ -1,9 +1,11 @@
 /**
  * Node v24.16.0 `internalBinding('constants').zlib` (Node's own key order), the data
  * `internal/webstreams/adapters` reads at load (adapters.js:94) — here, so the web adapters load no
- * `zlib` module (ADR-0575 §2). Equal to live Node's binding: `bindings.test.ts`.
+ * `zlib` module (ADR-0575 §2), and `zlib.constants` itself. Node's object: null prototype, each key
+ * read-only and non-configurable (`NODE_DEFINE_CONSTANT`). Equal to live Node's binding:
+ * `node-stream-bindings.test.ts`.
  */
-export const ZLIB_CONSTANTS: Readonly<Record<string, number>> = {
+const TABLE: Readonly<Record<string, number>> = {
   Z_NO_FLUSH: 0,
   Z_PARTIAL_FLUSH: 1,
   Z_SYNC_FLUSH: 2,
@@ -175,3 +177,8 @@ export const ZLIB_CONSTANTS: Readonly<Record<string, number>> = {
   ZSTD_error_noForwardProgress_destFull: 80,
   ZSTD_error_noForwardProgress_inputEmpty: 82,
 };
+
+export const ZLIB_CONSTANTS: Readonly<Record<string, number>> = Object.create(null);
+for (const [key, value] of Object.entries(TABLE)) {
+  Object.defineProperty(ZLIB_CONSTANTS, key, { value, enumerable: true });
+}

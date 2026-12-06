@@ -30,9 +30,10 @@ const PROGRAMS: Readonly<Record<string, readonly string[]>> = {
   'one-shots.js': [],
   'errors.js': [],
   'dictionary.js': [],
+  'surface.js': [],
 };
-/** Not compared whole: one row a run (`members.js`), a pinned gap (`gaps.js`). */
-const OWN = ['members.js', 'gaps.js'];
+/** Not compared whole: one row a run (`members.js`), pinned gaps (`gaps.js`, `kmaxlength.js`). */
+const OWN = ['members.js', 'gaps.js', 'kmaxlength.js'];
 
 const shape = (o: { stdout: string; stderr: string; exitCode: number | null }) => ({
   exitCode: o.exitCode,
@@ -50,7 +51,8 @@ const fatalShape = (o: { stdout: string; stderr: string; exitCode: number | null
   stderr:
     o.exitCode === 0
       ? o.stderr
-      : (/^\w*Error \[\w+\]: [^\n]*(?:\n(?!\n| {4}at | \{)[^\n]*)*/m.exec(o.stderr)?.[0] ?? o.stderr),
+      : (/^\w*Error \[\w+\]: [^\n]*(?:\n(?!\n| {4}at | \{)[^\n]*)*/m.exec(o.stderr)?.[0] ??
+        o.stderr),
 });
 const FATAL = [
   'Error [ERR_INTERNAL_ASSERTION]: zlib binding closed',
@@ -71,9 +73,11 @@ function filesOf(program: string): Map<string, Uint8Array> {
 
 describe('node:zlib programs vs Node (isolate host)', () => {
   it('every fixture program is listed', () => {
-    expect(readdirSync(DIR).filter((f) => f !== 'lib.js').sort()).toEqual(
-      [...Object.keys(PROGRAMS), ...OWN].sort(),
-    );
+    expect(
+      readdirSync(DIR)
+        .filter((f) => f !== 'lib.js')
+        .sort(),
+    ).toEqual([...Object.keys(PROGRAMS), ...OWN].sort());
   });
   for (const program of Object.keys(PROGRAMS))
     it(`${program} = Node`, { timeout: 180_000 }, async () => {
@@ -91,7 +95,13 @@ describe('flush, params, reset, close in every state vs Node (isolate host)', ()
     const rows = inNode(files, 'members.js', '').stdout.trim().split('\n');
     expect(rows.length).toBe(35);
     const node = rows.map((row) => fatalShape(inNode(files, 'members.js', row)));
-    const rifty = (await inSandboxRuns(files, 'members.js', rows.map((r) => [r]))).map(fatalShape);
+    const rifty = (
+      await inSandboxRuns(
+        files,
+        'members.js',
+        rows.map((r) => [r]),
+      )
+    ).map(fatalShape);
     expect(rifty).toEqual(node);
     // Two rows end in Node's own uncaught ERR_INTERNAL_ASSERTION (params' flush callback after close).
     expect(node.filter((r) => r.exitCode !== 0).map((r) => r.stderr)).toEqual([FATAL, FATAL]);
@@ -100,26 +110,52 @@ describe('flush, params, reset, close in every state vs Node (isolate host)', ()
 
 // Node's option validation runs first (ERR_BROTLI_INVALID_PARAM as Node); the handle is the gap.
 describe('brotli and zstd (isolate host): named gaps, pinned', () => {
-  it('gaps.js: NotImplementedError at the handle, owner runtime-js/zlib-brotli-zstd', { timeout: 60_000 }, async () => {
-    const rifty = await inSandbox(filesOf('gaps.js'), 'gaps.js', 'out/none');
-    expect(shape(rifty)).toEqual({
-      exitCode: 0,
-      stderr: '',
-      stdout: [
-        'brotliCompressSync threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliCompress',
-        'brotliDecompressSync threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliDecompress',
-        'zstdCompressSync threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdCompress',
-        'zstdDecompressSync threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdDecompress',
-        'createBrotliCompress threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliCompress',
-        'createBrotliDecompress threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliDecompress',
-        'createZstdCompress threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdCompress',
-        'createZstdDecompress threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdDecompress',
-        'new BrotliCompress threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.BrotliCompress',
-        'new ZstdDecompress threw NotImplementedError undefined undefined \"Not implemented: zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)\" zlib.ZstdDecompress',
-        'brotliCompress invalid param threw RangeError ERR_BROTLI_INVALID_PARAM undefined \"9999 is not a valid Brotli parameter\" ',
-        'brotliCompress threw NotImplementedError undefined undefined \"Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)\"',
-        '',
-      ].join('\n'),
-    });
-  });
+  it(
+    'gaps.js: NotImplementedError at the handle, owner runtime-js/zlib-brotli-zstd',
+    { timeout: 60_000 },
+    async () => {
+      const rifty = await inSandbox(filesOf('gaps.js'), 'gaps.js', 'out/none');
+      expect(shape(rifty)).toEqual({
+        exitCode: 0,
+        stderr: '',
+        stdout: [
+          'brotliCompressSync threw NotImplementedError undefined undefined "Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.BrotliCompress',
+          'brotliDecompressSync threw NotImplementedError undefined undefined "Not implemented: zlib.BrotliDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.BrotliDecompress',
+          'zstdCompressSync threw NotImplementedError undefined undefined "Not implemented: zlib.ZstdCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.ZstdCompress',
+          'zstdDecompressSync threw NotImplementedError undefined undefined "Not implemented: zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.ZstdDecompress',
+          'createBrotliCompress threw NotImplementedError undefined undefined "Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.BrotliCompress',
+          'createBrotliDecompress threw NotImplementedError undefined undefined "Not implemented: zlib.BrotliDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.BrotliDecompress',
+          'createZstdCompress threw NotImplementedError undefined undefined "Not implemented: zlib.ZstdCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.ZstdCompress',
+          'createZstdDecompress threw NotImplementedError undefined undefined "Not implemented: zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.ZstdDecompress',
+          'new BrotliCompress threw NotImplementedError undefined undefined "Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.BrotliCompress',
+          'new ZstdDecompress threw NotImplementedError undefined undefined "Not implemented: zlib.ZstdDecompress (no engine; backlog runtime-js/zlib-brotli-zstd)" zlib.ZstdDecompress',
+          'brotliCompress invalid param threw RangeError ERR_BROTLI_INVALID_PARAM undefined "9999 is not a valid Brotli parameter" ',
+          'brotliCompress threw NotImplementedError undefined undefined "Not implemented: zlib.BrotliCompress (no engine; backlog runtime-js/zlib-brotli-zstd)"',
+          '',
+        ].join('\n'),
+      });
+    },
+  );
+});
+
+/**
+ * Node's zlib reads `kMaxLength` from `require('buffer')` at load, so a patch made before bounds its
+ * output (test-zlib-kmaxlength-rangeerror). The guest's zlib reads the stream core's `buffer` binding
+ * (2^53 - 1, Node's value) and rifty's `buffer` has no `kMaxLength` (backlog runtime-js/buffer-pending-statics).
+ */
+describe('a patched buffer.kMaxLength (isolate host): pinned', () => {
+  it(
+    'kmaxlength.js: not read by zlib, owner runtime-js/buffer-pending-statics',
+    { timeout: 60_000 },
+    async () => {
+      const files = filesOf('kmaxlength.js');
+      const rifty = shape(await inSandbox(files, 'kmaxlength.js', 'out/none'));
+      expect(rifty).toEqual({
+        exitCode: 0,
+        stderr: '',
+        stdout: 'kMaxLength undefined\ngunzipSync 256\ngunzip 256\n',
+      });
+      expect(rifty).not.toEqual(shape(inNode(files, 'kmaxlength.js', 'out/none')));
+    },
+  );
 });

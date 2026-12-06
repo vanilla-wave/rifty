@@ -41,10 +41,30 @@ const INPUTS = {
   for (let level = -1; level <= 9; level++)
     console.log('level', level, sha(zlib.deflateSync(big, { level })));
   for (const strategy of [1, 2, 3, 4])
-    console.log('strategy', strategy, sha(zlib.deflateSync(big.subarray(0, 300_000), { strategy })));
+    console.log(
+      'strategy',
+      strategy,
+      sha(zlib.deflateSync(big.subarray(0, 300_000), { strategy })),
+    );
   for (const memLevel of [1, 4, 9])
     for (const windowBits of [9, 12, 15])
-      console.log('memLevel/windowBits', memLevel, windowBits, sha(zlib.deflateRawSync(big.subarray(0, 300_000), { memLevel, windowBits })));
-  console.log('info', Object.keys(zlib.deflateSync('x', { info: true })), zlib.deflateSync('x', { info: true }).engine.constructor.name);
-  console.log('crc32', zlib.crc32(''), zlib.crc32('hello'), zlib.crc32(big), zlib.crc32(big, 123), zlib.crc32(new Uint16Array([1, 2])));
+      console.log(
+        'memLevel/windowBits',
+        memLevel,
+        windowBits,
+        sha(zlib.deflateRawSync(big.subarray(0, 300_000), { memLevel, windowBits })),
+      );
+  console.log(
+    'info',
+    Object.keys(zlib.deflateSync('x', { info: true })),
+    zlib.deflateSync('x', { info: true }).engine.constructor.name,
+  );
+  console.log(
+    'crc32',
+    zlib.crc32(''),
+    zlib.crc32('hello'),
+    zlib.crc32(big),
+    zlib.crc32(big, 123),
+    zlib.crc32(new Uint16Array([1, 2])),
+  );
 })();

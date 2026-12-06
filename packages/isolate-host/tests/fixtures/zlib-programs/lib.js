@@ -21,7 +21,11 @@ function text(bytes) {
   const words = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta'];
   const b = Buffer.alloc(bytes);
   for (let i = 0, n = 0; n < bytes; i++)
-    n += b.write(`${i} ${words[i % 8]} ${words[(i * 7) % 8]} ${(i * 2654435761) % 1000003}\n`, n, 'latin1');
+    n += b.write(
+      `${i} ${words[i % 8]} ${words[(i * 7) % 8]} ${(i * 2654435761) % 1000003}\n`,
+      n,
+      'latin1',
+    );
   return b;
 }
 /** Incompressible bytes: a 32-bit LCG. */

@@ -102,6 +102,8 @@ describe('runCode limits (I4)', () => {
   // the template layer alone (7 598 363 B) / the layer and Node's stream core (7 772 814 B), all CPUs, two:
   //   runCode   9: 100 / 0 / 0, 0      10: 100 / 100 / 100, 100
   //   exec     11: 99 / 0 / 0, 3       12: 100 / 100 / 100, 100   13, 14: 100 / 100 / 100, 100
+  // 2026-12-06, 20 each: main a87bba477 (7 750 554 B) / Node's zlib and its engine (7 886 425 B): runCode 9: 0 / 0,
+  // 10: 20 / 20; exec 11: 20 / 0, 12 and 13: 20 / 20.
   it('the rifty runtime and console.log fit in memoryLimitMb 10; a sandbox exec of it in 13', async () => {
     for (let i = 0; i < 3; i++)
       expect(await runCode('console.log(1)', { memoryLimitMb: 10 })).toEqual({
