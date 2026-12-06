@@ -274,12 +274,22 @@ const lexable = (/** @type {string} */ s) => {
 const noStrings = (/** @type {string} */ s) => lex(s, false);
 const flat = (/** @type {string} */ s) => code(s).replace(/\s+/g, ' ').trim();
 const shape = (/** @type {string} */ s) => flat(s).replace(NUM_RE, '#');
-const BOUND_HINT_RE = /(?:timeout|budget|deadline|memorylimitmb)\w*\s*(?::|=(?![=>])|\()/i;
-const BOUND_RE = /\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*(?::|=(?![=>])|\()/gi;
+// a bound's name: timeout/budget/deadline/memory limit anywhere in it, a time in ms (`RUN_CAP_MS`,
+// `harnessMs`), or an upper assertion (`toBeLessThan(`); then its value after `:`/`=`/`(`
+const BOUND_NAME =
+  '\\w*(?:[Tt]imeout|TIMEOUT|[Bb]udget|BUDGET|[Dd]eadline|DEADLINE|[Mm]emory_?[Ll]imit|MEMORY_?LIMIT)\\w*' +
+  '|\\w*[a-z\\d]Ms|\\w*_MS|toBeLessThan(?:OrEqual)?';
+const BOUND_HINT_RE = new RegExp(`(?:${BOUND_NAME})\\s*(?::|=(?![=>])|\\()`);
+// a global `setTimeout(fn, n)` waits, it bounds nothing (`test.setTimeout(n)` does)
+const BOUND_RE = new RegExp(
+  `\\b(?!(?<!\\.)(?:set|clear)Timeout\\b)(?:${BOUND_NAME})\\s*(?::|=(?![=>])|\\()`,
+  'g',
+);
 /**
  * Every number in the line's bound value expressions (`timeout: n`, `testTimeout = isCI ? a : b`,
- * `timeoutMs: x ?? n`, `memoryLimitMb: Math.max(n, m)`, `setTimeout(n`): from the `:`/`=`/`(` to
- * the first `,`/`;` outside brackets or the bracket that closes around it. Strings dropped.
+ * `timeoutMs: x ?? n`, `memoryLimitMb: Math.max(n, m)`): from the `:`/`=` to the first `,`/`;`
+ * outside brackets or the bracket that closes around it; a call's (`withTimeout(p, 'x', n)`) every
+ * argument. Strings dropped.
  */
 function boundVals(/** @type {string} */ s) {
   return boundExprs(s).flatMap((e) =>
@@ -292,19 +302,26 @@ function boundExprs(/** @type {string} */ s) {
   const src = noStrings(s);
   return [...src.matchAll(BOUND_RE)].map((m) => {
     const from = /** @type {number} */ (m.index) + m[0].length;
-    return src.slice(from, exprEnd(src, from));
+    return src.slice(from, exprEnd(src, from, m[0].endsWith('(')));
   });
 }
 const NON_MONOTONE_RE = /[-/%]/;
 
-/** End of the expression starting at `from`: the first `,`/`;` outside brackets or the bracket closing around it. */
-function exprEnd(/** @type {string} */ src, /** @type {number} */ from) {
+/**
+ * End of the expression starting at `from`: the first `,`/`;` outside brackets (a call's arguments:
+ * `;` only) or the bracket closing around it.
+ */
+function exprEnd(
+  /** @type {string} */ src,
+  /** @type {number} */ from,
+  /** @type {boolean} */ args = false,
+) {
   let i = from;
   for (let depth = 0; i < src.length; i++) {
     const ch = src[i];
     if ('([{'.includes(ch)) depth++;
     else if (')]}'.includes(ch) && depth-- === 0) break;
-    else if ((ch === ',' || ch === ';') && depth === 0) break;
+    else if (((ch === ',' && !args) || ch === ';') && depth === 0) break;
   }
   return i;
 }
@@ -441,13 +458,14 @@ function valueOpen(
   /** @type {string} */ src,
   /** @type {number} */ from,
   /** @type {number} */ depth,
+  /** @type {boolean} */ args,
 ) {
   if (/=>|\bfunction\b/.test(src.slice(from))) return -1;
   for (let i = from; i < src.length; i++) {
     const ch = src[i];
     if ('([{'.includes(ch)) depth++;
     else if (')]}'.includes(ch) && depth-- === 0) return -1;
-    else if ((ch === ',' || ch === ';') && depth === 0) return -1;
+    else if (((ch === ',' && !args) || ch === ';') && depth === 0) return -1;
   }
   return depth;
 }
@@ -463,16 +481,19 @@ function continuedBounds(lines) {
   const out = [];
   for (const mine of ['-', '+']) {
     let depth = -1;
+    let args = false;
     for (const raw of lines) {
       if (raw.startsWith(mine === '-' ? '+' : '-')) continue;
       const src = noStrings(raw.slice(1));
       if (depth >= 0) {
         if (raw.startsWith(mine) && src.match(NUM_RE)) out.push([mine, raw.slice(1)]);
-        depth = valueOpen(src, 0, depth);
+        depth = valueOpen(src, 0, depth, args);
         continue;
       }
       const m = [...src.matchAll(BOUND_RE)].at(-1);
-      if (m) depth = valueOpen(src, /** @type {number} */ (m.index) + m[0].length, 0);
+      if (!m) continue;
+      args = m[0].endsWith('(');
+      depth = valueOpen(src, /** @type {number} */ (m.index) + m[0].length, 0, args);
     }
   }
   return out;
@@ -575,8 +596,8 @@ export function auditDiff(pr, files) {
       const plus = lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1));
       const where = `#${pr} ${f.filename}`;
       // a declared skip table (`WORKBENCH_SKIPPED = { row: why }`, `--skip=`) the hunk sits in or
-      // names on a changed line, grown: which row is new is not read
-      if (plus.length && [header, ...minus, ...plus].some((l) => SKIP_TABLE_RE.test(l)))
+      // names on any line, grown: which row is new is not read
+      if (plus.length && [header, ...lines].some((l) => SKIP_TABLE_RE.test(l)))
         unreadable.push(`${where}: skip table changed`);
       if (!measured) {
         // Every bound-hinted line takes part, kept-as-is copies too (a new test copying an old

@@ -70,7 +70,7 @@ async function main() {
     process.stderr.write(
       'ci:report needs GITHUB_API_URL, GITHUB_REPOSITORY (owner/name) and GITHUB_TOKEN or GH_TOKEN\n',
     );
-    process.exit(2);
+    process.exit(3);
   }
   const { from, to } = windowOf(
     { from: values.from, to: values.to, days: count('days', String(values.days)) },

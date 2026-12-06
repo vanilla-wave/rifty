@@ -668,8 +668,14 @@ describe('merged-diff audit', () => {
       },
       {
         filename: 'tests/no-coi/a.spec.ts',
-        // the table named only in context: the hunk changes something else
-        patch: patch(' const rows = BROWSER_SKIPPED_ROWS[id];', '+expect(rows).toEqual([]);'),
+        // the table's declaration in context, header naming the line before it, a row added
+        patch: [
+          '@@ -120,4 +120,5 @@ export const MATRICES = [',
+          ' export const WORKBENCH_SKIPPED: Readonly<Record<string, string>> = {',
+          "+  'g-new-row': 'flaky under load',",
+          "   'c-transform-big': 'why',",
+          ' };',
+        ].join('\n'),
       },
       {
         filename: 'tools/node-parity-runner/src/run-in-node.ts',
@@ -700,6 +706,7 @@ describe('merged-diff audit', () => {
     expect(r.unreadable).toEqual([
       '#30 packages/isolate-host/tests/streams-scenario.ts: skip table changed',
       '#30 packages/isolate-host/tests/streams-scenario.ts: skip table changed',
+      '#30 tests/no-coi/a.spec.ts: skip table changed',
       '#30 tests/c.spec.ts: skip table changed',
       '#30 tools/node-parity-runner/src/cli.ts: skip table changed',
     ]);
@@ -828,6 +835,50 @@ describe('merged-diff audit', () => {
       '#33 tests/c.test.ts: bound value on the line after its name (+): 120_000,',
       '#33 tests/d.test.ts: bound value on the line after its name (-): ? 30_000',
       '#33 tests/d.test.ts: bound value on the line after its name (+): ? 120_000',
+    ]);
+  });
+
+  it('bound names: a time in ms, an upper assertion, every argument of a bounding call; a global sleep is none', () => {
+    const r = auditDiff(34, [
+      {
+        filename: 'tests/a.spec.ts',
+        patch: patch(
+          "-  s = await withTimeout(open(d), 'Scratch open', 120_000);",
+          "+  s = await withTimeout(open(d), 'Scratch open', 240_000);",
+          '-const RUN_CAP_MS = 120_000;',
+          '+const RUN_CAP_MS = 200_000;',
+          '-  { harnessMs: 240_000 },',
+          '+  { harnessMs: 400_000 },',
+          '-  expect(performance.now() - t0).toBeLessThan(1500);',
+          '+  expect(performance.now() - t0).toBeLessThan(3000);',
+          '-  setTimeout(done, 100);',
+          '+  setTimeout(done, 300);',
+          '-  const items = 3;',
+          '+  const items = 5;',
+        ),
+      },
+      {
+        filename: 'tests/b.spec.ts',
+        // a call's arguments run past its line
+        patch: patch(
+          ' await withTimeout(',
+          '   open(d),',
+          "   'x',",
+          '-  60_000,',
+          '+  90_000,',
+          ' );',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { text: string }) => s.text.split(' → ')[1])).toEqual([
+      "s = await withTimeout(open(d), 'Scratch open', 240_000);",
+      'const RUN_CAP_MS = 200_000;',
+      '{ harnessMs: 400_000 },',
+      'expect(performance.now() - t0).toBeLessThan(3000);',
+    ]);
+    expect(r.unreadable).toEqual([
+      '#34 tests/b.spec.ts: bound value on the line after its name (-): 60_000,',
+      '#34 tests/b.spec.ts: bound value on the line after its name (+): 90_000,',
     ]);
   });
 
