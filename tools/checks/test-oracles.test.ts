@@ -804,6 +804,21 @@ describe('the pin list cannot be laundered', () => {
     expect(weaker.filter((p) => /new reading/.test(p)).length).toBe(2);
   });
 
+  it("a line of a shared harness's own script keeps a verdict's key elsewhere; the caller's guest does not", () => {
+    const at = (extra: string, div: number) =>
+      withBody(
+        `  const { value } = await consumer(\`out({ rssMb: rss() / ${div} })\`);\n  const v = value as { rssMb: number };\n  expect(v.rssMb).toBeLessThanOrEqual(512);`,
+        {
+          'pkg/helpers/consumer.ts': `export async function consumer(body: string) {\n  const script = \`const now = () => performance.now()${extra};\\nrun(\${body});\`;\n  const child = spawn(script);\n  let stdout = '';\n  child.stdout.setEncoding('utf8').on('data', (d: string) => {\n    stdout += d;\n  });\n  await once(child, 'exit');\n  return { value: JSON.parse(stdout).value };\n}\n`,
+        },
+        "import { consumer } from './helpers/consumer.ts';\n",
+      );
+    const base = scan(at('', 1024));
+    expect(base.map((f) => f.rule)).toEqual(['reading']);
+    expect(scan(at(' + 0', 1024)).map(keyOf)).toEqual(base.map(keyOf));
+    expect(compare(scan(at('', 4096)), pinsOf(base)).join()).toMatch(/new reading/);
+  });
+
   it('weakening the guest script a helper call is handed is new', () => {
     const at = (div: number) =>
       withBody(

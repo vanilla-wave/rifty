@@ -106,7 +106,9 @@ export function createKeys(core, scanned) {
           ...(isTimer(p) ? [c.body] : []),
         );
     }
-    return out;
+    // Followed through data flow only in the verdict's own file: a shared helper's machinery (the
+    // emitter a callback is handed to, its own timers) counts by its text, not by the script it runs.
+    return out.map((n) => (n?.tagged ? { ...n, ctl: true } : { tagged: n, ctl: true }));
   }
   const isTimer = (call) => /(?:^|\.)set(?:Interval|Timeout|Immediate)$/.test(calleeOf(call) ?? '');
   // A timer's callback is a sampler: its whole body decides what it samples (it cancelling
@@ -236,7 +238,7 @@ export function createKeys(core, scanned) {
    * way to it to the arguments of the very call that entered them (`{ n, env }` each).
    */
   const at = (n, env) =>
-    n?.tagged ? { n: strip(n.tagged), env, tag: n.tag } : { n: strip(n), env };
+    n?.tagged ? { n: strip(n.tagged), env, tag: n.tag, ctl: n.ctl } : { n: strip(n), env };
   /** `env` plus `fn`'s parameters bound to the arguments of `call` (made in `env`); `fn` marks it entered. */
   const bind = (fn, call, env) =>
     new Map([
@@ -275,6 +277,8 @@ export function createKeys(core, scanned) {
   /** What `v` yields for field `name`: that property of an object it builds or a test helper returns. */
   function project(v, name, depth = 0) {
     if (v.tag) return [v]; // a sampler's window decides the value, it does not hold it
+    if (v.ctl)
+      return project({ n: v.n, env: v.env }, name, depth).map((r) => ({ ...r, ctl: true }));
     let x = v.n;
     if (ts.isAwaitExpression(x)) x = strip(x.expression);
     if (ts.isObjectLiteralExpression(x)) {
@@ -444,6 +448,7 @@ export function createKeys(core, scanned) {
 
   /** `name=source` of what `node`'s values derive from, transitively, along data flow. */
   function derivation(node) {
+    const home = fileOf(node);
     const out = new Set();
     const seen = new Map(); // declaration → signatures of the envs it was followed in
     const once = (key, env) => {
@@ -460,7 +465,7 @@ export function createKeys(core, scanned) {
         return;
       }
       out.add(`${name}${v.tag ? ` ${v.tag}` : ''}=${norm(v.n)}`);
-      go(v.n, v.env, depth + 1);
+      if (!v.ctl || fileOf(v.n) === home) go(v.n, v.env, depth + 1);
     };
     const go = (n, env, depth) => {
       // `f(…)` of a test helper: what it returns, its parameters bound to this call's arguments.
