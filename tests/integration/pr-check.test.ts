@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { STAGES, runChecks } from '../../tools/checks/pr-check.mjs';
+import { STAGES, laneEnv, runChecks } from '../../tools/checks/pr-check.mjs';
 
 const node = process.execPath;
 const ok = (name: string) => ({ name, command: node, args: ['-e', 'process.exit(0)'] });
@@ -126,11 +126,13 @@ describe('runChecks', () => {
 
 describe('.githooks/pre-push on a real git push', () => {
   const root = fileURLToPath(new URL('../..', import.meta.url));
+  // No repo-local git env (vitest started from a hook): fixtures never touch the caller's repo.
+  const env = { ...laneEnv(), PATH: `${dirname(node)}${delimiter}${process.env.PATH}` };
   const git = (cwd: string, ...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
       cwd,
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${dirname(node)}${delimiter}${process.env.PATH}` },
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   const push = (cwd: string, ...args: string[]) => {
@@ -148,8 +150,8 @@ describe('.githooks/pre-push on a real git push', () => {
     tmps.push(dir);
     const remote = join(dir, 'remote.git');
     const work = join(dir, 'work');
-    execFileSync('git', ['init', '-q', '--bare', remote]);
-    execFileSync('git', ['init', '-q', '-b', 'main', work]);
+    execFileSync('git', ['init', '-q', '--bare', remote], { env });
+    execFileSync('git', ['init', '-q', '-b', 'main', work], { env });
     for (const f of [
       '.githooks/pre-push',
       'tools/checks/pr-check.mjs',
@@ -224,7 +226,7 @@ describe('.githooks/pre-push on a real git push', () => {
         out = execFileSync(node, ['tools/checks/pr-check.mjs', '--stage', 'static'], {
           cwd: work,
           encoding: 'utf8',
-          env: { ...process.env, GITHUB_ACTIONS: 'true' },
+          env: { ...env, GITHUB_ACTIONS: 'true' },
         });
       } catch (e) {
         out = (e as { stdout: string }).stdout;
@@ -241,7 +243,7 @@ describe('.githooks/pre-push on a real git push', () => {
   it('from a linked worktree, a lane running git elsewhere never acts on this repo', () => {
     // git hands the hook GIT_DIR (and other repo-local vars) in a linked worktree.
     const { work, remote } = setup(
-      'cd "$(mktemp -d)" && git init -q && git config probe.leak yes && git config --get probe.leak',
+      'mkdir ../lane && cd ../lane && git init -q && git config probe.leak yes && git config --get probe.leak',
     );
     const wt = join(dirname(work), 'wt');
     git(work, 'worktree', 'add', '-q', '-b', 'feature', wt);

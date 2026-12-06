@@ -43,10 +43,28 @@ export const SOURCE_LANES = new Set([
 /** Lanes of a stage that may run at once; absent → 1. */
 export const PARALLEL = { static: 4 };
 
-function runOne(/** @type {Task} */ task) {
+/**
+ * `env` without the repo-local git vars (`git rev-parse --local-env-vars`: GIT_DIR, set for a
+ * hook in a linked worktree or submodule, …): a lane running git in another directory acts on
+ * that directory, never on this repo. The gate's own git calls keep them. No git → unchanged.
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function laneEnv(env = process.env) {
+  let local = [];
+  try {
+    local = execFileSync('git', ['rev-parse', '--local-env-vars'], {
+      cwd: '/',
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).split('\n');
+  } catch {}
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !local.includes(k)));
+}
+
+function runOne(/** @type {Task} */ task, /** @type {NodeJS.ProcessEnv} */ env) {
   return new Promise((/** @type {(r: Result) => void} */ resolve) => {
     const started = Date.now();
-    const child = spawn(task.command, task.args ?? [], { env: process.env });
+    const child = spawn(task.command, task.args ?? [], { env });
     let output = '';
     child.stdout.on('data', (d) => {
       output += d;
@@ -85,6 +103,7 @@ export async function runChecks(tasks, { onResult, parallel = {} } = {}) {
     if (i === 0 || task.stage !== tasks[i - 1].stage) stages.push([]);
     stages[stages.length - 1].push(task);
   }
+  const env = laneEnv();
   /** @type {Result[]} */
   const results = [];
   for (const [i, stage] of stages.entries()) {
@@ -97,7 +116,7 @@ export async function runChecks(tasks, { onResult, parallel = {} } = {}) {
     const lane = async () => {
       while (next < stage.length) {
         const j = next++;
-        out[j] = await runOne(stage[j]);
+        out[j] = await runOne(stage[j], env);
         onResult?.(out[j]);
       }
     };

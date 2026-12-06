@@ -1,7 +1,4 @@
 #!/bin/sh
 # Static stage of `pnpm pr:check` before every push (AGENTS.md DoD); git runs hooks from the
 # worktree root. Installed by `pnpm install` (`prepare` → core.hooksPath). $1 = remote name.
-# Repo-local git env (GIT_DIR in a linked worktree, …) off: a lane running git in another
-# directory must act on that directory, not this repo. The root finds the repo without it.
-unset $(git rev-parse --local-env-vars)
 exec node tools/checks/pr-check.mjs --pre-push "$@"
