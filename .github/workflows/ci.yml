@@ -241,7 +241,7 @@ jobs:
           path: apps/playground/dist
       - id: prod
         if: matrix.lane == 'deploy'
-        run: node tools/ci/run-shard.mjs e2e-prod 1/1 pnpm test:e2e:prod
+        run: node tools/ci/run-shard.mjs e2e-prod 1/1 pnpm test:e2e:prod --output test-results/prod
         env:
           RIFTY_PLAYGROUND_PREBUILT: '1'
       # Counting week before e2e retries go to 0 (retries unchanged here):
@@ -254,13 +254,14 @@ jobs:
           playwright-report/${{ matrix.lane == 'deploy' && 'prod-results.json' || 'coi-results.json' }}
           "e2e ${{ matrix.lane == 'deploy' && 'prod' || matrix.lane }}${{ matrix.shardTotal && format(' {0}/{1}', matrix.shard, matrix.shardTotal) || '' }}"
           >> "$GITHUB_STEP_SUMMARY"
-      # Every deploy lane runs even when another failed: each reports its test ids.
+      # Every deploy lane runs even when another failed: each reports its test ids. Own
+      # --output each: a playwright run clears its outputDir, which would wipe a red lane's traces.
       - name: Hosted HTTPS journey
         if: ${{ !cancelled() && matrix.lane == 'deploy' }}
-        run: node tools/ci/run-shard.mjs e2e-hosted 1/1 pnpm test:e2e:hosted
+        run: node tools/ci/run-shard.mjs e2e-hosted 1/1 pnpm test:e2e:hosted --output test-results/hosted
       - name: Landing browser regression
         if: ${{ !cancelled() && matrix.lane == 'deploy' }}
-        run: node tools/ci/run-shard.mjs landing 1/1 pnpm test:landing
+        run: node tools/ci/run-shard.mjs landing 1/1 pnpm test:landing --output test-results/landing
       # Cold-start benchmark smoke (docs/backlog/perf/cold-start-and-install-benchmark).
       # Runs once, on the deploy lane (chromium already installed above). Gates on
       # the harness PRODUCING a well-formed artifact — cold-start measured, the install

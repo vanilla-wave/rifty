@@ -2,7 +2,7 @@
 // One CI shard of a Playwright lane: --list the lane, plan by recorded durations (LPT),
 // run this shard's units via --test-list, write test-ids/<lane>-<i>.json for `CI gate`'s
 // completeness check (tools/checks/ci-gate.mjs). A shard planned or executing zero tests,
-// a plan/selection mismatch, or a Vite dep re-optimize after the first test began is red.
+// a plan/selection mismatch, or a Vite dep re-optimize reload after the first test began is red.
 // usage: node tools/ci/run-shard.mjs <lane> <i>/<N> <command...>   (command = a `playwright test` script)
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ const REPORTER = fileURLToPath(new URL('./test-ids-reporter.mjs', import.meta.ur
 const DURATIONS = fileURLToPath(new URL('./test-durations.json', import.meta.url));
 
 /**
- * Vite dep-optimize log lines (`<epoch ms>\t<message>`) at or after the first test began, each
+ * Vite dep-optimize reload lines (`<epoch ms>\t<message>`) at or after the first test began, each
  * named by the last test begun before it (reporter and Vite share the runner's wall clock).
  */
 export function depOptimizeErrors(logText, tests) {
