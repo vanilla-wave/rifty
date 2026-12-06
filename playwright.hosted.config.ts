@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
+
+// `/npm-registry` for this lane (ADR-0586): live until its tests install from committed locks.
+registryLaneEnv('live');
 
 const hostname = 'hosted.rifty.test';
 const port = Number(process.env.RIFTY_PLAYGROUND_PORT ?? 5376);
@@ -14,7 +18,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  reporter: process.env.CI ? [['github']] : 'list',
+  reporter: process.env.CI ? [['github'], [REGISTRY_REPORTER]] : [['list'], [REGISTRY_REPORTER]],
   use: {
     baseURL: origin,
     ignoreHTTPSErrors: true,

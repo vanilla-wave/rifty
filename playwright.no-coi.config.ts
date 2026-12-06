@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
+
+// `/npm-registry` for this lane (ADR-0586): live until its tests install from committed locks.
+registryLaneEnv('live');
 
 const noCoiPort = Number(process.env.RIFTY_NO_COI_PORT ?? 5411);
 const coiPort = Number(process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412);
@@ -14,6 +18,7 @@ export default defineConfig({
     ['list'],
     ['html', { outputFolder: 'playwright-report/no-coi', open: 'never' }],
     ['json', { outputFile: 'playwright-report/no-coi/results.json' }],
+    [REGISTRY_REPORTER],
   ],
   timeout: 900_000,
   use: {

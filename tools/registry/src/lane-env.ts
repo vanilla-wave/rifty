@@ -1,0 +1,39 @@
+/**
+ * Gate-lane registry wiring (ADR-0586), applied once per lane process before
+ * any child (Playwright configs, the bench, `vitest.workspace.ts`): the lane's
+ * mode, one refusal log the lane reporter reads, and in lock mode the native
+ * package-manager guard. Config modules re-evaluate in workers; `??=` keeps
+ * the main process's values.
+ */
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { RegistryMode } from './registry-mode.ts';
+
+/**
+ * Where a native package manager spawned without an explicit registry goes in
+ * a lock lane: refused at once (port 9, 100 ms retries); the URL names the fix.
+ */
+export const UNSET_NATIVE_REGISTRY =
+  'http://127.0.0.1:9/rifty-lock-lane--pass-the-lane-registry-explicitly/';
+
+/** npm/npx read `npm_config_*`, pnpm 11+ only `pnpm_config_*`; inherited spellings of any case lose. */
+const GUARDED =
+  /^p?npm_config_(registry|fetch[-_]retr(ies|y[-_]mintimeout|y[-_]maxtimeout)|update[-_]notifier)$/i;
+
+export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = process.env): void {
+  env.RIFTY_REGISTRY ??= mode;
+  env.RIFTY_REGISTRY_REFUSALS ??= join(
+    tmpdir(),
+    `rifty-registry-refusals-${process.pid}-${Date.now()}.jsonl`,
+  );
+  if (env.RIFTY_REGISTRY !== 'lock') return;
+  for (const key of Object.keys(env)) if (GUARDED.test(key)) delete env[key];
+  for (const prefix of ['npm_config_', 'pnpm_config_']) {
+    env[`${prefix}registry`] = UNSET_NATIVE_REGISTRY;
+    env[`${prefix}fetch_retry_mintimeout`] = '100';
+    env[`${prefix}fetch_retry_maxtimeout`] = '100';
+  }
+  env.npm_config_update_notifier = 'false';
+}
+
+export const REGISTRY_REPORTER = './tools/registry/src/lane-reporter.ts';

@@ -1,0 +1,577 @@
+/**
+ * Lock-lane route faults (ADR-0586): metadata outside the allowlist, tarball
+ * bytes that differ from the lock, a lock outside the upstream, registry
+ * 404/5xx at lane start, refusals a test swallowed, the native package-manager
+ * guard. The registry is a local HTTP server (network egress is the mocked
+ * boundary); route, lane start, reporter and real npm are the shipped ones.
+ */
+import { execFile, spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { type Server, createServer, get } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { UNSET_NATIVE_REGISTRY, registryLaneEnv } from './lane-env.ts';
+import RegistryLaneReporter from './lane-reporter.ts';
+import { cacheFile } from './lock-tarballs.ts';
+import type { PrepareOverrides } from './prepare-route.ts';
+import { readAllowlist, registryMode } from './registry-mode.ts';
+import { startRegistryServer } from './registry-server.ts';
+
+const tarball = new Uint8Array([0x1f, 0x8b, 8, 0, 1, 2, 3, 4]);
+const sri = (bytes: Uint8Array) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+
+let dir: string;
+let upstream: Server;
+let upstreamOrigin: string;
+let hits: string[];
+/** Per path: bytes, a status, or a queue of statuses answered before the bytes. */
+let answers: Map<string, Uint8Array | number | number[]>;
+const servers: Server[] = [];
+const registries: { close(): Promise<void> }[] = [];
+
+async function listen(server: Server): Promise<string> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  servers.push(server);
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'rifty-registry-route-'));
+  hits = [];
+  answers = new Map();
+  upstream = createServer((req, res) => {
+    hits.push(`${req.method} ${req.url}`);
+    if (req.headers['if-none-match'] === '"v1"') return void res.writeHead(304).end();
+    let answer = answers.get(req.url ?? '');
+    if (Array.isArray(answer)) {
+      const status = answer.shift();
+      if (status !== undefined) return void res.writeHead(status).end('transient');
+      answer = tarball;
+    }
+    if (answer === undefined) return void res.writeHead(404).end('{"error":"Not found"}');
+    if (typeof answer === 'number') return void res.writeHead(answer).end('upstream says no');
+    res.writeHead(200, { 'content-type': 'application/octet-stream', etag: '"v1"' });
+    res.end(answer);
+  });
+  upstreamOrigin = await listen(upstream);
+});
+
+afterEach(async () => {
+  await Promise.all(registries.splice(0).map((r) => r.close()));
+  await Promise.all(
+    servers.splice(0).map((s) => {
+      s.closeAllConnections();
+      return new Promise((r) => s.close(r));
+    }),
+  );
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** A committed-lock stand-in naming `entries` (path → integrity). */
+function writeLock(
+  name: string,
+  entries: Record<string, { resolved: string; integrity?: string }>,
+) {
+  const root = join(dir, 'locks', name);
+  mkdirSync(root, { recursive: true });
+  const packages: Record<string, unknown> = { '': { name } };
+  for (const [key, entry] of Object.entries(entries)) packages[`node_modules/${key}`] = entry;
+  writeFileSync(join(root, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages }));
+}
+
+const lockedPkg = () =>
+  writeLock('app', {
+    '@scope/pkg': {
+      resolved: `${upstreamOrigin}/@scope/pkg/-/pkg-1.0.0.tgz`,
+      integrity: sri(tarball),
+    },
+  });
+
+function allowlist(names: string[]) {
+  const path = join(dir, 'allowlist.json');
+  writeFileSync(
+    path,
+    JSON.stringify({ packuments: Object.fromEntries(names.map((n) => [n, 'test'])) }),
+  );
+  return path;
+}
+
+const refusals = () => join(dir, 'refusals.jsonl');
+const lockEnv = () => ({
+  RIFTY_REGISTRY: 'lock',
+  RIFTY_REGISTRY_UPSTREAM: `${upstreamOrigin}/`,
+  RIFTY_REGISTRY_REFUSALS: refusals(),
+});
+const overrides = (extra: Partial<PrepareOverrides> = {}): PrepareOverrides => ({
+  lockRoots: [join(dir, 'locks')],
+  cacheDir: join(dir, 'cache'),
+  allowlistPath: allowlist(['allowed']),
+  fetchPolicy: { retryBaseMs: 1 },
+  ...extra,
+});
+
+async function lockLane(extra: Partial<PrepareOverrides> = {}) {
+  const registry = await startRegistryServer(lockEnv(), overrides(extra));
+  registries.push(registry);
+  return registry.url;
+}
+
+function events() {
+  return readFileSync(refusals(), 'utf8')
+    .split('\n')
+    .filter((l) => l !== '')
+    .map((l) => JSON.parse(l) as { kind: string; key: string; message: string });
+}
+
+describe('mode', () => {
+  it('CI must name the mode; off CI unset means a human dev server reading live', () => {
+    expect(() => registryMode({ CI: 'true' })).toThrow('RIFTY_REGISTRY must be lock | live on CI');
+    expect(() => registryMode({ RIFTY_REGISTRY: 'replay' })).toThrow('got "replay"');
+    expect(registryMode({})).toBe('live');
+    expect(registryMode({ CI: 'true', RIFTY_REGISTRY: 'lock' })).toBe('lock');
+  });
+
+  it('the committed allowlist is the four measured packuments (3 substitutes + 1 optional dep), nothing wider', () => {
+    expect([...readAllowlist()].sort()).toEqual([
+      '@napi-rs/lzma-linux-x64-gnu',
+      '@rollup/wasm-node',
+      'esbuild-wasm',
+      'lightningcss-wasm',
+    ]);
+  });
+});
+
+describe('lane start: tarballs of the committed locks', () => {
+  it('a lock tarball is fetched once, verified, then served without asking upstream', async () => {
+    answers.set('/@scope/pkg/-/pkg-1.0.0.tgz', tarball);
+    lockedPkg();
+    const url = await lockLane();
+    expect(hits).toEqual(['GET /@scope/pkg/-/pkg-1.0.0.tgz']);
+    // Percent-escaped scope (npm-client's spelling) names the same tarball.
+    for (const path of ['@scope/pkg/-/pkg-1.0.0.tgz', '@scope%2Fpkg/-/pkg-1.0.0.tgz']) {
+      const res = await fetch(`${url}${path}`);
+      expect([res.status, new Uint8Array(await res.arrayBuffer())]).toEqual([200, tarball]);
+    }
+    expect(hits).toHaveLength(1);
+  });
+
+  it('tarball bytes that differ from the lock integrity stop the lane before any test', async () => {
+    answers.set('/@scope/pkg/-/pkg-1.0.0.tgz', new Uint8Array([9, 9, 9]));
+    lockedPkg();
+    await expect(lockLane()).rejects.toThrow(
+      /tarball bytes differ from the lock: .*pkg-1\.0\.0\.tgz, .*package-lock\.json says sha512-/,
+    );
+  });
+
+  it('a corrupt cached tarball is refetched and replaced, not served', async () => {
+    answers.set('/@scope/pkg/-/pkg-1.0.0.tgz', tarball);
+    lockedPkg();
+    mkdirSync(join(dir, 'cache'), { recursive: true });
+    writeFileSync(cacheFile(join(dir, 'cache'), sri(tarball)), 'rot');
+    const url = await lockLane();
+    expect(hits).toHaveLength(1);
+    const res = await fetch(`${url}@scope/pkg/-/pkg-1.0.0.tgz`);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(tarball);
+  });
+
+  it('an unpublished version (404) fails lane start naming the lock, not retried', async () => {
+    lockedPkg();
+    await expect(lockLane()).rejects.toThrow(/no longer published \(404\).*named by .*app/);
+    expect(hits).toHaveLength(1);
+  });
+
+  it('a registry outage (5xx, 429) fails lane start as itself after retries', async () => {
+    answers.set('/@scope/pkg/-/pkg-1.0.0.tgz', [503, 429, 503]);
+    lockedPkg();
+    await expect(lockLane()).rejects.toThrow(/registry unavailable at lane start: .*: 503/);
+    expect(hits).toHaveLength(3);
+  });
+
+  it('a transient answer within the retries still starts the lane', async () => {
+    answers.set('/@scope/pkg/-/pkg-1.0.0.tgz', [503]);
+    lockedPkg();
+    await lockLane();
+    expect(hits).toHaveLength(2);
+  });
+
+  it('a lock entry resolved outside the upstream would leave the route: refused at start', async () => {
+    writeLock('elsewhere', {
+      pkg: { resolved: 'https://elsewhere.invalid/pkg/-/pkg-1.0.0.tgz', integrity: sri(tarball) },
+    });
+    await expect(lockLane()).rejects.toThrow(/resolved outside the registry upstream/);
+    expect(hits).toEqual([]);
+  });
+
+  it('lanes starting at once on one cold cache all start (no shared temp file)', async () => {
+    // Real child processes: each lane's server prefetches into the shared cache.
+    const entries: Record<string, { resolved: string; integrity: string }> = {};
+    for (let i = 0; i < 128; i++) {
+      const bytes = new Uint8Array(randomBytes(128 * 1024));
+      answers.set(`/p${i}/-/p${i}-1.0.0.tgz`, bytes);
+      entries[`p${i}`] = {
+        resolved: `${upstreamOrigin}/p${i}/-/p${i}-1.0.0.tgz`,
+        integrity: sri(bytes),
+      };
+    }
+    writeLock('app', entries);
+    const module = fileURLToPath(new URL('./lock-tarballs.ts', import.meta.url));
+    const lane = (cacheDir: string) =>
+      promisify(execFile)(process.execPath, [
+        '--input-type=module',
+        '-e',
+        `const m = await import(${JSON.stringify(module)});
+         const up = ${JSON.stringify(`${upstreamOrigin}/`)};
+         await m.prefetchLockTarballs(m.collectLockTarballs([${JSON.stringify(join(dir, 'locks'))}], up), up, ${JSON.stringify(cacheDir)});`,
+      ]).then(
+        () => 'started',
+        (error: { stderr: string }) => error.stderr.split('\n').find((l) => l.includes('Error')),
+      );
+    for (let round = 0; round < 3; round++) {
+      const cacheDir = join(dir, `cache-${round}`);
+      expect(await Promise.all([lane(cacheDir), lane(cacheDir), lane(cacheDir)])).toEqual([
+        'started',
+        'started',
+        'started',
+      ]);
+    }
+  }, 60_000);
+
+  it('two locks naming one tarball with different integrity cannot both hold', async () => {
+    lockedPkg();
+    writeLock('other', {
+      '@scope/pkg': {
+        resolved: `${upstreamOrigin}/@scope/pkg/-/pkg-1.0.0.tgz`,
+        integrity: sri(new Uint8Array([1])),
+      },
+    });
+    await expect(lockLane()).rejects.toThrow(/name different integrity for one tarball/);
+  });
+});
+
+describe('lock lane: metadata is red unless allowlisted', () => {
+  it('a packument outside the allowlist is a 410 naming the key, logged for the reporter', async () => {
+    const url = await lockLane();
+    const res = await fetch(`${url}@scope%2fother`);
+    expect(res.status).toBe(410);
+    expect(res.headers.get('x-rifty-registry')).toBe('refused-metadata');
+    expect(await res.text()).toContain('metadata request GET /@scope/other');
+    expect(events()).toEqual([
+      expect.objectContaining({ kind: 'metadata', key: 'GET /@scope/other' }),
+    ]);
+    expect(hits).toEqual([]);
+  });
+
+  it('an allowlisted packument and its tarballs pass live, byte for byte', async () => {
+    answers.set('/allowed', new TextEncoder().encode('{"name":"allowed"}'));
+    answers.set('/allowed/-/allowed-1.0.0.tgz', tarball);
+    const url = await lockLane();
+    expect(await (await fetch(`${url}allowed`)).text()).toBe('{"name":"allowed"}');
+    const tgz = await fetch(`${url}allowed/-/allowed-1.0.0.tgz`);
+    expect(new Uint8Array(await tgz.arrayBuffer())).toEqual(tarball);
+    expect(hits).toEqual(['GET /allowed', 'GET /allowed/-/allowed-1.0.0.tgz']);
+  });
+
+  it('a tarball named by no committed lock is refused, not fetched', async () => {
+    answers.set('/stray/-/stray-1.0.0.tgz', tarball);
+    const url = await lockLane();
+    const res = await fetch(`${url}stray/-/stray-1.0.0.tgz`);
+    expect([res.status, res.headers.get('x-rifty-registry')]).toEqual([410, 'refused-tarball']);
+    expect(hits).toEqual([]);
+  });
+
+  it('registry API endpoints and writes are refused', async () => {
+    const url = await lockLane();
+    expect((await fetch(`${url}-/v1/search?text=x`)).status).toBe(410);
+    expect((await fetch(`${url}allowed`, { method: 'PUT', body: '{}' })).status).toBe(410);
+    expect(events().map((e) => e.kind)).toEqual(['metadata', 'method']);
+    expect(hits).toEqual([]);
+  });
+
+  it('an upstream failure of the allowlisted residue reaches the client and is logged as an outage', async () => {
+    answers.set('/allowed', 503);
+    const url = await lockLane();
+    expect((await fetch(`${url}allowed`)).status).toBe(503);
+    expect(events()).toEqual([expect.objectContaining({ kind: 'upstream', key: 'GET /allowed' })]);
+  });
+
+  it('a residue answer cut mid-body ends the client response unfinished and is logged as an outage', async () => {
+    const cut = await listen(
+      createServer((_req, res) => {
+        res.writeHead(200, { 'content-length': '100' });
+        res.write('ten bytes.', () => res.socket?.destroy());
+      }),
+    );
+    const registry = await startRegistryServer(
+      { ...lockEnv(), RIFTY_REGISTRY_UPSTREAM: `${cut}/` },
+      overrides(),
+    );
+    registries.push(registry);
+    const complete = await new Promise<boolean>((resolve) => {
+      get(`${registry.url}allowed`, (res) => {
+        res.resume();
+        res.on('close', () => resolve(res.complete));
+      }).on('error', () => resolve(false));
+    });
+    expect(complete).toBe(false);
+    expect(events()).toEqual([
+      expect.objectContaining({
+        kind: 'upstream',
+        key: 'GET /allowed',
+        message: expect.stringContaining('mid-body'),
+      }),
+    ]);
+  }, 10_000);
+
+  it("a client's own abort of a residue request is not logged as an outage", async () => {
+    let upstreamClosed!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      upstreamClosed = resolve;
+    });
+    let asked!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    let requests = 0;
+    const upstream = await listen(
+      createServer((req, res) => {
+        // First request: held until the client aborts. Second: a 503 the route logs.
+        if (requests++ > 0) return void res.writeHead(503).end();
+        req.socket.on('close', upstreamClosed);
+        asked();
+      }),
+    );
+    const registry = await startRegistryServer(
+      { ...lockEnv(), RIFTY_REGISTRY_UPSTREAM: `${upstream}/` },
+      overrides(),
+    );
+    registries.push(registry);
+    const client = get(`${registry.url}allowed`);
+    client.on('error', () => {});
+    await reached;
+    client.destroy();
+    await closed;
+    // Barrier: a full route → upstream round trip after the abort; its 503 must be the only event.
+    expect((await fetch(`${registry.url}allowed`)).status).toBe(503);
+    expect(events()).toEqual([
+      expect.objectContaining({
+        kind: 'upstream',
+        message: 'registry upstream answered 503 for GET /allowed',
+      }),
+    ]);
+  }, 10_000);
+});
+
+describe('lane reporter', () => {
+  const test = (title: string) => ({ titlePath: () => ['', 'chromium', 'a.spec.ts', title] });
+  const withLog = <T>(run: () => T): T => {
+    const previous = process.env.RIFTY_REGISTRY_REFUSALS;
+    process.env.RIFTY_REGISTRY_REFUSALS = refusals();
+    try {
+      return run();
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY_REFUSALS');
+      else process.env.RIFTY_REGISTRY_REFUSALS = previous;
+    }
+  };
+
+  it('names the test a refusal happened in and fails the run, even when the test passed', async () => {
+    const url = await lockLane();
+    const reporter = withLog(() => new RegistryLaneReporter());
+    reporter.onTestBegin(test('first'));
+    reporter.onTestEnd(test('first'));
+    reporter.onTestBegin(test('swallows a refusal'));
+    await fetch(`${url}left-pad`).catch(() => undefined);
+    reporter.onTestEnd(test('swallows a refusal'));
+    const errors: string[] = [];
+    const original = console.error;
+    console.error = (message: string) => errors.push(message);
+    try {
+      expect(reporter.onEnd()).toEqual({ status: 'failed' });
+    } finally {
+      console.error = original;
+    }
+    expect(errors.join('\n')).toContain('metadata request GET /left-pad');
+    expect(errors.join('\n')).toContain('during: chromium › a.spec.ts › swallows a refusal');
+    expect(errors.join('\n')).not.toContain('first');
+  });
+
+  it('an outage of the residue is named as the registry, and alone does not fail the run', async () => {
+    answers.set('/allowed', 502);
+    const url = await lockLane();
+    const reporter = withLog(() => new RegistryLaneReporter());
+    reporter.onTestBegin(test('installs'));
+    await fetch(`${url}allowed`);
+    reporter.onTestEnd(test('installs'));
+    const errors: string[] = [];
+    const original = console.error;
+    console.error = (message: string) => errors.push(message);
+    try {
+      expect(reporter.onEnd()).toBeUndefined();
+    } finally {
+      console.error = original;
+    }
+    expect(errors.join('\n')).toContain('registry outage, not the test');
+  });
+});
+
+describe('native package managers in a lock lane', () => {
+  const laneEnv = () => {
+    const env: NodeJS.ProcessEnv = { ...process.env, RIFTY_REGISTRY: undefined };
+    // An inherited registry or slow retry (any spelling) never outranks the guard.
+    env.NPM_CONFIG_REGISTRY = `${upstreamOrigin}/`;
+    env.PNPM_CONFIG_REGISTRY = `${upstreamOrigin}/`;
+    env['npm_config_fetch-retry-mintimeout'] = '60000';
+    registryLaneEnv('lock', env);
+    return env;
+  };
+  const project = (lock?: object) => {
+    const cwd = mkdtempSync(join(dir, 'native-'));
+    const manifest = { name: 'native', version: '1.0.0', dependencies: { '@scope/pkg': '1.0.0' } };
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify(manifest));
+    if (lock !== undefined) writeFileSync(join(cwd, 'package-lock.json'), JSON.stringify(lock));
+    return cwd;
+  };
+
+  it.each([
+    ['npm', ['install', '--no-audit', '--no-fund', '--cache', '.npm']],
+    ['pnpm', ['install', '--store-dir', '.store']],
+  ])(
+    '%s without --registry fails, naming the fix, and reaches nothing',
+    (bin, args) => {
+      const run = spawnSync(bin, args, {
+        cwd: project(),
+        env: laneEnv(),
+        encoding: 'utf8',
+        timeout: 20_000,
+      });
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain('pass-the-lane-registry-explicitly');
+      expect(hits).toEqual([]);
+    },
+    30_000,
+  );
+
+  it('npm ci from a committed lock through the lane registry asks no metadata', async () => {
+    answers.set('/@scope/pkg/-/pkg-1.0.0.tgz', await packageTarball());
+    const integrity = sri(answers.get('/@scope/pkg/-/pkg-1.0.0.tgz') as Uint8Array);
+    const entry = {
+      version: '1.0.0',
+      resolved: `${upstreamOrigin}/@scope/pkg/-/pkg-1.0.0.tgz`,
+      integrity,
+    };
+    const lock = {
+      name: 'native',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      requires: true,
+      packages: {
+        '': { name: 'native', version: '1.0.0', dependencies: { '@scope/pkg': '1.0.0' } },
+        'node_modules/@scope/pkg': entry,
+      },
+    };
+    writeLock('native', { '@scope/pkg': entry });
+    const url = await lockLane();
+    hits = [];
+    const cwd = project(lock);
+    await promisify(execFile)(
+      'npm',
+      // A real lock's `resolved` names the upstream; npm swaps that host for --registry
+      // (default replace-registry-host=npmjs, here the stand-in upstream's host).
+      [
+        'ci',
+        '--no-audit',
+        '--no-fund',
+        '--cache',
+        '.npm',
+        '--registry',
+        url,
+        '--replace-registry-host',
+        new URL(upstreamOrigin).host,
+      ],
+      { cwd, env: laneEnv() },
+    );
+    expect(
+      JSON.parse(readFileSync(join(cwd, 'node_modules/@scope/pkg/package.json'), 'utf8')),
+    ).toMatchObject({ name: '@scope/pkg', version: '1.0.0' });
+    expect(hits).toEqual([]);
+    expect(() => events()).toThrow(); // no refusal was ever logged
+  }, 30_000);
+
+  it.skipIf(process.env.RIFTY_REGISTRY !== 'lock')(
+    'vitest lanes in lock mode run under the guard',
+    () => {
+      expect(process.env.npm_config_registry).toBe(UNSET_NATIVE_REGISTRY);
+    },
+  );
+
+  it('a live lane keeps the configured registry', () => {
+    const env: NodeJS.ProcessEnv = { npm_config_registry: 'x' };
+    registryLaneEnv('live', env);
+    expect([env.RIFTY_REGISTRY, env.npm_config_registry]).toEqual(['live', 'x']);
+  });
+});
+
+describe('live mode', () => {
+  it('passes status, headers and conditional requests through unchanged', async () => {
+    answers.set('/pkg', new TextEncoder().encode('{"name":"pkg"}'));
+    const registry = await startRegistryServer(
+      { RIFTY_REGISTRY: 'live', RIFTY_REGISTRY_UPSTREAM: `${upstreamOrigin}/` },
+      overrides(),
+    );
+    registries.push(registry);
+    const first = await fetch(`${registry.url}pkg`);
+    expect([first.status, first.headers.get('etag'), await first.text()]).toEqual([
+      200,
+      '"v1"',
+      '{"name":"pkg"}',
+    ]);
+    const again = await fetch(`${registry.url}pkg`, { headers: { 'if-none-match': '"v1"' } });
+    expect(again.status).toBe(304);
+    expect((await fetch(`${registry.url}nope`)).status).toBe(404);
+  });
+
+  it('a client that goes away mid-body takes its upstream request with it', async () => {
+    let upstreamClosed!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      upstreamClosed = resolve;
+    });
+    const slow = await listen(
+      createServer((req, res) => {
+        req.socket.on('close', upstreamClosed);
+        res.writeHead(200, { 'content-type': 'application/octet-stream' });
+        res.write('first chunk; the rest never comes');
+      }),
+    );
+    const registry = await startRegistryServer(
+      { RIFTY_REGISTRY: 'live', RIFTY_REGISTRY_UPSTREAM: `${slow}/` },
+      overrides(),
+    );
+    registries.push(registry);
+    const client = get(`${registry.url}slow/-/slow-1.0.0.tgz`, (res) =>
+      res.once('data', () => client.destroy()),
+    );
+    client.on('error', () => {});
+    await closed;
+  }, 10_000);
+});
+
+/** A real npm package tarball (package/package.json), gzip via the platform. */
+async function packageTarball(): Promise<Uint8Array> {
+  const pkgDir = mkdtempSync(join(dir, 'pkg-'));
+  writeFileSync(
+    join(pkgDir, 'package.json'),
+    JSON.stringify({ name: '@scope/pkg', version: '1.0.0' }),
+  );
+  const { stdout } = await promisify(execFile)(
+    'npm',
+    ['pack', '--json', '--pack-destination', pkgDir, '--cache', join(pkgDir, '.npm')],
+    { cwd: pkgDir },
+  );
+  const [{ filename }] = JSON.parse(stdout) as [{ filename: string }];
+  return new Uint8Array(readFileSync(join(pkgDir, filename)));
+}
