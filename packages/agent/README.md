@@ -214,6 +214,111 @@ throw `NotImplementedError('agent.tool-image-result')`.
 | Non-image binary prompt input | ❌ `NotImplementedError('agent.prompt-binary-input')` |
 | Image tool results | ❌ `NotImplementedError('agent.tool-image-result')` |
 
+### Project tools for your own agent loop
+
+`@riftydev/agent/project-tools` exposes the file-editing primitives behind
+`apply_patch`, `glob`, `grep`, `list_files` as plain functions over an
+`AgentFiles` and a root (`Project`); decisions: ADR-0582. Its import graph has
+neither Pi nor the session; installing `@riftydev/agent` still installs Pi,
+`@riftydev/workbench` and `@riftydev/sdk` (package dependencies).
+
+```ts
+import { applyPatch, glob, grep, list, ProjectToolError } from '@riftydev/agent/project-tools';
+
+const project = { files, root: '/project' };
+await glob(project, 'src/**/*.{ts,tsx}'); // { paths, capped }
+await grep(project, { pattern: 'TODO', path: 'src', ignoreCase: true }); // { matches: [{ path, line, text }], capped }
+await list(project, 'src'); // { entries: [{ path, kind }], capped }
+const outcome = await applyPatch(project, diff);
+// { ok: true, changes } | { ok: false, applied, path, written: 'no' | 'unknown', error }
+```
+
+- `applyPatch` is the agent's `apply_patch` engine (ADR-0424 §7): exact
+  matching, no fuzz; a hunk applies at its header line if the old text is there,
+  else at the one place it occurs after the previous hunk; ambiguity rejects;
+  `a/`/`b/` stripped; differing `---`/`+++` paths rename. Four gates against data
+  loss (ADR-0582 §3): a copy — any `copy from`/`copy to` line in a git header
+  zone, wherever it stands there, or, outside one, a copy line naming a
+  rename-shaped file diff (`copy from <p>` equal to its old path or `copy to <p>`
+  equal to its new path, canonical, with or without the `a/`/`b/` prefix,
+  neither `/dev/null`) before its header — throws
+  `NotImplementedError('agent.apply_patch.copy')`; outside a zone the named paths
+  are dropped at every `diff --git` line and file header, and a copy-looking line
+  naming other paths is prose; a rename onto an existing file rejects; a file in two diffs
+  (however spelled) rejects; one file spelled two ways on `---`/`+++` is one edit. Every hunk in
+  the patch is checked before the first write; a failure throws
+  `ProjectToolError` (`code`, `path`, `hunk`) with nothing written. A host write
+  failure, or a file changed since validation, returns `ok: false`: `applied`
+  were written; `written` is `'no'` only when rifty refused the write
+  (`patch-changed`), else `'unknown'` — the host's own error is in `error`.
+  `AgentFiles.change` must call the transform again only if its last result was
+  not written. `parseUnifiedPatch` / `planUnifiedPatch` are the pure engine;
+  their optional last argument `canonical(path)` keys a path for the repeat and
+  spelling gates — the default drops `.` and empty segments and folds `..` but
+  knows no root; `applyPatch` passes one built from `project.root`. Gate order:
+  a header contradicting `---`/`+++`, a copy naming a rename-shaped diff, then a
+  repeated path (while parsing, per file header, after any line rejected before
+  it), then a rename onto an existing file (while planning).
+- The patch engine loses or misapplies no hunk and drops no miscounted edit
+  (ADR-0582 §3); rejected (`patch-malformed`), nothing written: an `@@` line
+  that is no valid hunk header, or has no `---`/`+++` before it, or has anything
+  between it and the previous hunk of its file; a `-`/`+` line (a bare `-- `
+  included) in a hunk's tail — the lines after its counted body that read as
+  body (space, `-`, `+`, `\`, empty) — so an unfenced patch followed by a blank
+  line and a `- bullet` rejects; a tail of context, markers and empty lines
+  keeps main's result. A git header is one zone from `diff --git` to the next
+  `---`/`+++` pair, git diff header (`diff --git`/`--cc`/`--combined`), `@@`
+  line or end: header lines anywhere in it are the header's (a `copy` throws
+  `NotImplementedError`), prose, blank lines and a signature are skipped. A pair
+  keeps the header, checked against it (a contradiction rejects), and an
+  edit-like line in the zone then rejects; anything else ends a header-only
+  diff — pure rename, empty file, mode change throw `NotImplementedError`. A `---`/`+++` pair or a signature ends a hunk's tail. Everything
+  else is prose, as on main: text before the patch, after a line that ends a
+  hunk's tail (a fence, a commit header, a sentence), after a `git format-patch`
+  signature (`-- ` + git's version line), after a non-git `diff -…` line.
+- Known limitations of the patch engine (main's; each an edit misplaced or not
+  done, with `ok: true`; ADR-0582 §3, follow-up
+  `distribution/agent-apply-patch-grammar-hardening`): an edit after a line that
+  ended a hunk's tail, with no `@@` before it, is prose; a second file's header
+  dropped with nothing in its place reads as the previous file's next hunk; a
+  header-only change (pure rename, empty file, mode) followed by prose and
+  another file's `---`/`+++` is read as that file's header and lost; an executable new file
+  loses its bit and a mode change beside hunks is dropped; git header lines
+  with no `diff --git` line before them are prose (a rename there is lost); copy lines outside a
+  git header separated from their diff by another file diff are not seen, so the
+  later rename deletes the source; an out-of-order hunk can edit a later copy of
+  its text; a pure insertion goes where its header number says; an empty
+  creation hunk writes `"\n"`; a `\ No newline` marker anywhere strips the final
+  newline, old-side markers are not checked; CRLF patches on LF files add `\r`
+  lines, and on a CRLF file a patch without its final line ending leaves the last
+  added line with `\n`. The `apply_patch` description's "All hunks are checked
+  before writes" holds: every `@@` line is a hunk matched before the first write,
+  or the patch rejects.
+- `glob`: Node's `path.matchesGlob` dialect (`**`, `*`, `?`, `{a,b}`, `[abc]`,
+  extglob), except that dot names match; case-sensitive. Glob syntax is never
+  literal: match `app/[slug]/page.tsx` as `app/[[]slug[]]/page.tsx`, a lone `{`
+  as `[{]`; braces around a comma always expand, so `{a,b}.ts` is matched with
+  `?` in their place (`?a,b?.ts`); `\` is a path separator. Limits are
+  minimatch's and the engine's, as in Node: patterns up to 64 KiB, extglob
+  nesting up to the JS stack (varies by environment), brace expansion runs
+  synchronously and stops at 100000 alternatives.
+- `list`/`glob`/`grep` skip `node_modules`, `.git`, `dist` at any depth. Walks
+  return at most 2000 entries, `grep` at most 500 matches; `capped` is set only
+  when something was left out (`true` / `'entries'`; `'matches'` when a 501st
+  match exists, whatever the walk) — an entry past the bound may be an empty
+  directory, so `capped` can hold with no file left out. `GrepMatch.text` is the
+  whole line, unbounded.
+  Paths in results are relative to the root.
+- Errors: caller-provoked failures are `ProjectToolError` — `patch-*`,
+  `path-missing`, `path-outside-root`, `path-invalid`, `not-a-file`,
+  `not-a-directory`, `glob-pattern-invalid`, `grep-pattern-invalid` (`cause`:
+  the underlying error). Errors of the host's `AgentFiles` pass through.
+- `AgentFiles.read` rejects a non-text file (NUL byte, invalid UTF-8) with
+  `NonTextFileError`; `grep` skips exactly those files. `decodeText(bytes)`
+  implements that contract for a host.
+- The entry's import-graph proof (`entry-graph.test.ts`) sees static and literal
+  dynamic imports, not `import(variable)`.
+
 An aborted partial model proposal was never dispatched: it stays an aborted
 assistant message. Only skipped calls from an accepted batch receive tool
 results. Those results precede `agent_end`; its messages describe this run only.

@@ -25,6 +25,9 @@ Minimal calls (Node v24.16.0 verified 2026-11-25; rifty from `gen.out.txt` and t
 - **Silent success** — `fs.cpSync('/f.txt', '/f.txt')` (a file onto itself): rifty copies, Node
   throws `ERR_FS_CP_EINVAL`. (A directory copied into its own subtree is refused by rifty too, but
   with `EINVAL`, not Node's `ERR_FS_CP_EINVAL`.)
+- `cpSync('d', 'd/sub', { recursive: true, filter })` (into its own subtree, an edge option; unit «fd writes
+  and cp as Node», 2026-12-01, Node v24.16.0 vs in-process): rifty `RangeError: Maximum call stack size
+  exceeded` after copying, Node `ERR_FS_CP_EINVAL` at once.
 - `copyFileSync` of a directory: rifty `EISDIR`, Node `ENOTSUP` (`ENOENT` when the destination's
   parent is missing).
 - `cpSync(..., { recursive: true })` type mismatches: rifty `EISDIR` / `EEXIST`, Node

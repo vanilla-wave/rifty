@@ -142,6 +142,7 @@ describe('CI change scope', () => {
     expect(lint).toContain('pnpm check:compat-drift');
     // Unconditional job: a docs-only PR (PR #443's lock leak) still runs the lockfile guard.
     expect(lint).toContain('pnpm check:lockfile-registry');
+    expect(lint).toContain('pnpm check:internal-hosts');
     expect(lint).not.toMatch(/^ {4}if:/mu);
     expect(lint).toContain('pnpm check:es-floor');
     expect(lint).toContain('pnpm test:docs-contract');

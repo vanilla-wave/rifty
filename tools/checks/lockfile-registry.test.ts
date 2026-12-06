@@ -1,11 +1,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { EXEMPT, checkLockfileRegistry, repoPaths } from './lockfile-registry.mjs';
+import { checkLockfileRegistry, fingerprint, repoPaths } from './lockfile-registry.mjs';
 
 const FOREIGN = 'https://registry.example.invalid';
 const NPM = 'https://registry.npmjs.org';
@@ -13,12 +12,37 @@ const ALLOWED = '(allowed: registry.npmjs.org, loopback, *.test)';
 const lines = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const HOST_ADVICE =
   'a registry mirror: rewrite the host to https://registry.npmjs.org (keep integrity; npm ci verifies); a git/URL dependency: not allowed in committed locks, use a registry version';
+const lineIn = (text: string, needle: string) =>
+  text.slice(0, text.indexOf(needle)).split('\n').length;
+const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+// A refusal names carrier, digest of the refused origin/host/value and its first location —
+// never the value itself (public CI logs, ADR-0583). `at` unchecked here: own tests below.
+const refusalOf = (head: string, label: string, tail: string) =>
+  new RegExp(`^${esc(`${head} (${fingerprint(label)}, first at `)}[^)]+\\) ${esc(tail)}$`, 'u');
 const onHost = (carrier: string, n: number, host = 'https://registry.example.invalid') =>
-  `${carrier}: ${lines(n, 'address line', 'address lines')} on ${host} ${ALLOWED} — ${HOST_ADVICE}`;
+  expect.stringMatching(
+    refusalOf(
+      `${carrier}: ${lines(n, 'address line', 'address lines')} on a foreign origin`,
+      host,
+      `${ALLOWED} — ${HOST_ADVICE}`,
+    ),
+  );
 const unreadable = (carrier: string, n: number, value: string) =>
-  `${carrier}: ${lines(n, 'unreadable address value', 'unreadable address values')} ${JSON.stringify(value)} (neither a URL nor a declared non-network form: file:, link:, workspace:, github:, rifty:, relative path)`;
+  expect.stringMatching(
+    refusalOf(
+      `${carrier}: ${lines(n, 'unreadable address value', 'unreadable address values')}`,
+      value,
+      '(neither a URL nor a declared non-network form: file:, link:, workspace:, github:, rifty:, relative path)',
+    ),
+  );
 const gitDep = (carrier: string, n: number, host: string) =>
-  `${carrier}: ${lines(n, 'git dependency address', 'git dependency addresses')} on ${host} (git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)`;
+  expect.stringMatching(
+    refusalOf(
+      `${carrier}: ${lines(n, 'git dependency address', 'git dependency addresses')} on a host`,
+      host,
+      '(git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)',
+    ),
+  );
 
 const packageLock = (origin: string, minified = false) => {
   const lock = {
@@ -76,9 +100,6 @@ const snapshot = (origin: string) =>
     }),
   );
 
-const corpusSeed = (origin: string) =>
-  JSON.stringify({ 'package.json': '{"name":"seed"}', 'package-lock.json': packageLock(origin) });
-
 let root: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'lockfile-registry-'));
@@ -93,13 +114,8 @@ function put(path: string, bytes: string | Buffer) {
   return path;
 }
 
-const sha256 = (path: string) =>
-  createHash('sha256')
-    .update(readFileSync(join(root, path)))
-    .digest('hex');
-
-function check(paths: string[], exempt: { path: string; sha256: string }[] = []) {
-  return checkLockfileRegistry(root, paths, exempt);
+function check(paths: string[]) {
+  return checkLockfileRegistry(root, paths);
 }
 
 describe('committed lockfiles pin only registry.npmjs.org', () => {
@@ -112,7 +128,7 @@ describe('committed lockfiles pin only registry.npmjs.org', () => {
       put('apps/playground/public/snapshots/x-node-modules.json.gz', snapshot(NPM)),
       put('tsconfig.json', '{ // jsonc\n "compilerOptions": {} }'),
     ];
-    expect(check(paths)).toEqual({ violations: [], carriers: 5, exempted: 0 });
+    expect(check(paths)).toEqual({ violations: [], carriers: 5 });
   });
 
   it.each([
@@ -141,13 +157,13 @@ describe('committed lockfiles pin only registry.npmjs.org', () => {
       'apps/playground/public/snapshots/next-node-modules.json.gz',
       snapshot(FOREIGN),
     );
-    expect(check([path]).violations).toEqual([onHost(`${path}#/lockfile`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('finds a lock by content form in a new .json.gz anywhere, whatever its key', () => {
     const doc = { runs: [{ diff: { before: packageLock(FOREIGN), after: 'plain text' } }] };
     const path = put('some/new/dir/evidence.json.gz', gzipSync(JSON.stringify(doc)));
-    expect(check([path]).violations).toEqual([onHost(`${path}#/runs/0/diff/before`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('finds a text lock embedded under a lockfile-named key', () => {
@@ -155,7 +171,7 @@ describe('committed lockfiles pin only registry.npmjs.org', () => {
       'seed/project.json',
       JSON.stringify({ 'app/pnpm-lock.yaml': pnpmLock(FOREIGN) }),
     );
-    expect(check([path]).violations).toEqual([onHost(`${path}#/app~1pnpm-lock.yaml`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('a foreign host on a non-https scheme or a git dependency is refused too', () => {
@@ -177,7 +193,7 @@ describe('a lock written as a JSON object is a carrier too (B1)', () => {
   it('an object with lockfileVersion at any depth', () => {
     const doc = { cases: [{ name: 'empty', lock: lockObject(FOREIGN) }] };
     const path = put('docs/backlog/x/reference/native-output.json', JSON.stringify(doc));
-    expect(check([path]).violations).toEqual([onHost(`${path}#/cases/0/lock`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('a whole lock under a non-lock file name', () => {
@@ -188,7 +204,7 @@ describe('a lock written as a JSON object is a carrier too (B1)', () => {
   it('a baked snapshot whose lockfile is an object', () => {
     const bytes = gzipSync(JSON.stringify({ version: 3, lockfile: lockObject(FOREIGN) }));
     const path = put('apps/playground/public/snapshots/obj-node-modules.json.gz', bytes);
-    expect(check([path]).violations).toEqual([onHost(`${path}#/lockfile`, 2)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 2)]);
   });
 
   it('an object under a lockfile-named key, even without lockfileVersion', () => {
@@ -198,7 +214,7 @@ describe('a lock written as a JSON object is a carrier too (B1)', () => {
       },
     };
     const path = put('seed/project.json', JSON.stringify(doc));
-    expect(check([path]).violations).toEqual([onHost(`${path}#/files/package-lock.json`, 1)]);
+    expect(check([path]).violations).toEqual([onHost(`${path} (embedded lock 1)`, 1)]);
   });
 
   it('npm v1 nested dependencies are walked', () => {
@@ -246,7 +262,7 @@ describe('allowed hosts: npmjs origin by parsed URL, loopback and .test (manager
     ['https://registry.example.invalid/ms.tgz', 'https://registry.example.invalid'],
   ])('%s is refused', (url, host) => {
     const [violation] = verdict(url);
-    expect(violation).toBe(onHost('x/package-lock.json', 1, host));
+    expect(violation).toEqual(onHost('x/package-lock.json', 1, host));
   });
 
   it.each([
@@ -397,7 +413,7 @@ packages:
     const violations = check([path]).violations;
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain(
-      kind === 'host' ? 'on https://<userinfo>@evil.invalid' : 'non-canonical address',
+      kind === 'host' ? fingerprint('https://<userinfo>@evil.invalid') : 'non-canonical address',
     );
   });
 
@@ -475,7 +491,7 @@ packages:
     const violations = check([path]).violations;
     expect(violations.length).toBeGreaterThan(0);
     expect(violations[0]).toBe(
-      'u/pnpm-lock.yaml: 1 non-canonical address entry (unterminated quote) — regenerate the lock with its package manager',
+      'u/pnpm-lock.yaml: 1 non-canonical address entry (unterminated quote, first at line 4) — regenerate the lock with its package manager',
     );
   });
 
@@ -494,7 +510,7 @@ packages:
       'ms@^2.1.3:\n  version "2.1.3"\n  resolved "https://registry.yarnpkg.com/ms/-/ms-2.1.3.tgz#abc"\n',
     );
     expect(check([path]).violations).toEqual([
-      `${path}: 1 address line on https://registry.yarnpkg.com ${ALLOWED} — yarn v1 writes registry.yarnpkg.com by default: set registry "https://registry.npmjs.org" in .yarnrc and regenerate the lock`,
+      `${path}: 1 address line on a foreign origin (${fingerprint('https://registry.yarnpkg.com')}, first at line 3) ${ALLOWED} — yarn v1 writes registry.yarnpkg.com by default: set registry "https://registry.npmjs.org" in .yarnrc and regenerate the lock`,
     ]);
   });
 
@@ -569,72 +585,195 @@ describe('robustness', () => {
     expect(check(['gone/package-lock.json'])).toEqual({
       violations: [],
       carriers: 0,
-      exempted: 0,
     });
   });
 });
 
-describe('declared exemptions cover exact bytes only', () => {
-  const CASES = 'tools/agent-bench/corpus/cases';
-
-  it('an exempt frozen seed passes and is counted; a new 15th case is refused', () => {
-    const frozen = put(`${CASES}/frozen/project.json`, corpusSeed(FOREIGN));
-    const added = put(`${CASES}/added/project.json`, corpusSeed(FOREIGN));
-    const result = check([frozen, added], [{ path: frozen, sha256: sha256(frozen) }]);
-    expect(result.exempted).toBe(1);
-    expect(result.violations).toEqual([onHost(`${added}#/package-lock.json`, 2)]);
+describe('a refusal never prints the refused address (public CI logs, ADR-0583)', () => {
+  const HOST = 'npm.corp-only.example';
+  it('host, git and unreadable values: digest and first location only, any lock form', () => {
+    const paths = [
+      put('a/package-lock.json', packageLock(`https://${HOST}`)),
+      put('b/pnpm-lock.yaml', pnpmLock(`https://${HOST}`)),
+      put('c/yarn.lock', yarnLock(`https://${HOST}`)),
+      put(
+        'd/run.json.gz',
+        gzipSync(
+          JSON.stringify({
+            after: {
+              lockfileVersion: 3,
+              packages: {
+                x: { resolved: `git+ssh://git@${HOST}/o/r.git` },
+                y: { resolved: `//${HOST}/y.tgz` },
+              },
+            },
+          }),
+        ),
+      ),
+    ];
+    const { violations } = check(paths);
+    expect(violations).toHaveLength(5);
+    for (const v of violations) expect(v).not.toContain(HOST);
+    expect(violations).toEqual([
+      expect.stringContaining(
+        `(${fingerprint(`https://${HOST}`)}, first at line ${lineIn(packageLock(`https://${HOST}`), `https://${HOST}/ms`)})`,
+      ),
+      expect.stringContaining(`(${fingerprint(`https://${HOST}`)}, first at line 6)`),
+      expect.stringContaining(`(${fingerprint(`https://${HOST}`)}, first at line `),
+      `d/run.json.gz (embedded lock 1): 1 git dependency address on a host (${fingerprint(HOST)}, first at line 1) (git/URL dependencies are not allowed in committed locks: the host may be internal; use a registry version)`,
+      expect.stringMatching(
+        new RegExp(
+          `^${esc(`d/run.json.gz (embedded lock 1): 1 unreadable address value (${fingerprint(`//${HOST}/y.tgz`)}, first at line 1)`)}`,
+          'u',
+        ),
+      ),
+    ]);
   });
 
-  it('a changed exempt seed fails its row even when its new lock is clean', () => {
-    const path = put(`${CASES}/frozen/project.json`, corpusSeed(FOREIGN));
-    const row = { path, sha256: sha256(path) };
-    put(path, corpusSeed(NPM));
-    const { violations, exempted } = check([path], [row]);
-    expect(exempted).toBe(0);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toMatch(/exemption pinned sha256 .* changed bytes are not exempt/u);
+  it('a parse error names its line, even when V8 gives no position', () => {
+    const path = put('g/package-lock.json', '{\n  "lockfileVersion": 3,\n  "x": oops\n}\n');
+    const doc = put('g/doc.json', '{\n  "lockfileVersion": 3,\n\n  "y": [1,,2]\n}\n');
+    expect(check([path, doc]).violations).toEqual([
+      expect.stringMatching(
+        /^g\/package-lock\.json: unparseable lock \(syntax error at line 3\) — /u,
+      ),
+      expect.stringMatching(
+        /^g\/doc\.json: \.json with lock markers does not parse \(syntax error at line 4\) — /u,
+      ),
+    ]);
   });
 
-  it('a changed exempt seed that is still foreign reports both the row and the lock', () => {
-    const path = put(`${CASES}/frozen/project.json`, corpusSeed(FOREIGN));
-    const row = { path, sha256: sha256(path) };
-    put(path, corpusSeed(`${FOREIGN}/x`));
-    expect(check([path], [row]).violations).toHaveLength(2);
+  it('a parse error does not quote the text around it', () => {
+    const paths = [
+      put(
+        'e/package-lock.json',
+        `{"lockfileVersion": 3, "packages": {"x": https://${HOST}/x.tgz}}`,
+      ),
+      put('f/data.json', `{"lockfileVersion": 3, "resolved": https://${HOST}/x.tgz}`),
+    ];
+    const { violations } = check(paths);
+    // V8 quotes ~10 chars around the error (`..."x": https://np"...`): only the position stays.
+    expect(violations).toEqual([
+      expect.stringMatching(
+        /^e\/package-lock\.json: unparseable lock \(syntax error at line 1\) — /u,
+      ),
+      expect.stringMatching(
+        /^f\/data\.json: \.json with lock markers does not parse \(syntax error at line 1\) — /u,
+      ),
+    ]);
   });
+});
 
-  it('a row for a deleted file is refused (the list cannot rot)', () => {
-    expect(check([], [{ path: `${CASES}/gone/project.json`, sha256: '0'.repeat(64) }])).toEqual({
-      violations: [`${CASES}/gone/project.json: exemption row for a missing file — drop the row`],
-      carriers: 0,
-      exempted: 0,
-    });
-  });
-
-  it('every corpus seed row pins the frozen inputsSha256 of its manifest case', () => {
-    const manifests = ['core-v1', 'boundary-v1'].flatMap(
-      (name) =>
-        (
-          JSON.parse(readFileSync(`tools/agent-bench/corpus/${name}.json`, 'utf8')) as {
-            cases: { id: string; inputsSha256: string }[];
-          }
-        ).cases,
+describe('a refusal carries no bytes of the scanned content (public CI logs, ADR-0583)', () => {
+  // Planted wherever the guard reads: values, keys at each depth, embedded-carrier names, YAML
+  // keys, malformed fragments. Only the tracked path, positions, counts and digests may show.
+  const M = 'zqplantedzq';
+  const lockWith = (resolved: Record<string, string>) =>
+    JSON.stringify(
+      {
+        name: M,
+        lockfileVersion: 3,
+        packages: Object.fromEntries(
+          Object.entries(resolved).map(([key, value]) => [
+            key,
+            { version: '1.0.0', resolved: value },
+          ]),
+        ),
+        dependencies: {
+          [M]: {
+            version: '1.0.0',
+            resolved: `https://${M}.example/x.tgz`,
+            dependencies: {
+              [`@${M}/deep`]: { version: '1.0.0', resolved: `https://${M}.example/deep.tgz` },
+            },
+          },
+        },
+      },
+      null,
+      2,
     );
-    const pinned = new Map(manifests.map((c) => [`${CASES}/${c.id}/project.json`, c.inputsSha256]));
-    const seeds = EXEMPT.filter((row) => row.path.startsWith(`${CASES}/`));
-    expect(seeds).toHaveLength(14);
-    for (const row of seeds) expect(row.sha256, row.path).toBe(pinned.get(row.path));
+  it.each([
+    [
+      'package-lock.json',
+      'p/package-lock.json',
+      lockWith({
+        [`node_modules/@${M}/x`]: `https://npm.${M}.example/x.tgz`,
+        [`node_modules/${M}-git`]: `git+ssh://git@${M}.example/o/r.git`,
+        [`node_modules/${M}-odd`]: `//${M}.example/y.tgz`,
+      }),
+    ],
+    [
+      'embedded in a .json document',
+      'e/doc.json',
+      JSON.stringify({
+        [M]: {
+          [`${M}/package-lock.json`]: lockWith({
+            [`node_modules/@${M}/x`]: `https://npm.${M}.example/x.tgz`,
+          }),
+        },
+        runs: [
+          { [M]: JSON.parse(lockWith({ [`node_modules/${M}`]: `https://${M}.example/z.tgz` })) },
+        ],
+      }),
+    ],
+    [
+      'embedded in a .json.gz document',
+      'e/run.json.gz',
+      gzipSync(
+        JSON.stringify({
+          after: {
+            [`${M}/package-lock.json`]: lockWith({
+              [`node_modules/${M}`]: `https://${M}.example/z.tgz`,
+            }),
+          },
+        }),
+      ),
+    ],
+    [
+      'pnpm-lock.yaml',
+      'y/pnpm-lock.yaml',
+      `lockfileVersion: '9.0'\n\npackages:\n\n  '@${M}/x@1.0.0':\n    resolution: {integrity: sha512-x, tarball: https://npm.${M}.example/x.tgz}\n\n  ${M}@1.0.0:\n    resolution:\n      tarball: |\n        https://${M}.example/y.tgz\n  ${M}-b@1.0.0:\n    resolution: {tarball: !!str ${M}}\n    ? resolved\n  ${M}-c@1.0.0:\n    resolution:\n      tarball: https://${M}.example/c.tgz\n        ${M}\n`,
+    ],
+    [
+      'yarn.lock',
+      'y/yarn.lock',
+      `# yarn lockfile v1\n\n"@${M}/x@^1.0.0":\n  version "1.0.0"\n  resolved "https://npm.${M}.example/x.tgz#abc"\n\n${M}@^1.0.0:\n  version "1.0.0"\n  resolved "https://${M}:pw@registry.npmjs.org/${M}.tgz"\n`,
+    ],
+    [
+      'malformed package-lock.json',
+      'm/package-lock.json',
+      `{"lockfileVersion": 3, "packages": {"node_modules/${M}": {"resolved": https://${M}.example/x.tgz}}}`,
+    ],
+    [
+      'malformed .json with lock markers',
+      'm/doc.json',
+      `{"lockfileVersion": 3, "${M}": "https://${M}.example" ${M}}`,
+    ],
+    [
+      'malformed lock string inside a .json document',
+      'm/emb.json',
+      JSON.stringify({ [`${M}/package-lock.json`]: `{"lockfileVersion": 3, "${M}": ${M}}` }),
+    ],
+  ])('%s', (_, path, bytes) => {
+    put(path, bytes);
+    const { violations } = check([path]);
+    expect(violations.length).toBeGreaterThan(0);
+    for (const v of violations) {
+      expect(v.startsWith(`${path}`)).toBe(true);
+      expect(v).not.toContain(M);
+      expect(v).not.toMatch(/first at \)|at \)/u);
+    }
   });
 });
 
 describe('the repository tree', () => {
-  it('passes with all 19 declared exemptions matching (14 corpus seeds, 5 evidence archives)', () => {
-    const { violations, exempted } = checkLockfileRegistry(process.cwd(), repoPaths());
+  it('passes with no exemption: corpus seeds on npmjs, recorded evidence redacted (ADR-0583)', () => {
+    const { violations, carriers } = checkLockfileRegistry(process.cwd(), repoPaths());
     expect(violations).toEqual([]);
-    expect(EXEMPT).toHaveLength(19);
-    expect(exempted).toBe(19);
+    expect(carriers).toBeGreaterThan(0);
   });
 
-  it('the CLI names the exemption count on green and carrier, count, host on red', () => {
+  it('the CLI names the carrier count on green and carrier, count, host on red', () => {
     const run = (cwd: string) =>
       spawnSync(process.execPath, [join(process.cwd(), 'tools/checks/lockfile-registry.mjs')], {
         cwd,
@@ -642,7 +781,7 @@ describe('the repository tree', () => {
       });
     const green = run(process.cwd());
     expect(green.status).toBe(0);
-    expect(green.stdout).toMatch(/19\/19 declared exemption\(s\)/u);
+    expect(green.stdout).toMatch(/\d+ lock carrier\(s\) scanned/u);
 
     // Tracked only (staged counts): an untracked lock is ignored, the same answer as CI.
     execFileSync('git', ['init', '-q'], { cwd: root });
@@ -651,7 +790,10 @@ describe('the repository tree', () => {
     execFileSync('git', ['add', '.'], { cwd: root });
     const red = run(root);
     expect(red.status).toBe(1);
-    expect(red.stderr).toContain(onHost('docs/backlog/x/reference/probe/package-lock.json', 2));
-    expect(red.stderr).toMatch(/0\/19 declared exemption\(s\)/u);
+    expect(red.stderr).toContain(
+      `docs/backlog/x/reference/probe/package-lock.json: 2 address lines on a foreign origin (${fingerprint(FOREIGN)}, first at line ${lineIn(packageLock(FOREIGN), `${FOREIGN}/ms`)})`,
+    );
+    expect(red.stderr).not.toContain('example.invalid');
+    expect(red.stderr).toMatch(/1 violation\(s\); 1 lock carrier\(s\) scanned/u);
   });
 });

@@ -181,8 +181,8 @@ export function hostLoad() {
 // and browser-unit-chromium jobs).
 // Stages, cheapest first (2026-11-29: static ≈ 45 s, build ≈ 160 s, test minutes).
 // `static` lanes read no build output (fs-hook probe, 2026-11-29), bar
-// check:lockfile-registry scanning the rebuilt vendor/lib-bundle.json (TypeScript
-// lib text, no lock markers). A lane that reads `dist`, packed files or the
+// check:lockfile-registry / check:internal-hosts reading the rebuilt vendor/lib-bundle.json
+// (TypeScript lib text, no lock markers, no internal host). A lane that reads `dist`, packed files or the
 // generated sw.js goes in `build`, after both builds.
 /** @type {Record<string, string[]>} */
 const STAGES = {
@@ -215,6 +215,7 @@ const STAGES = {
     'check:install-stamp-writers',
     'check:runtime-adapter-boundary',
     'check:lockfile-registry', // docs-only diffs too: PR #443 leaked a lock under docs/
+    'check:internal-hosts', // docs-only diffs too: recorded runs and prose carry hosts (ADR-0583)
     'refs:check',
   ],
   build: [

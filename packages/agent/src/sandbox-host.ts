@@ -1,6 +1,5 @@
+import { decodeText } from './project-tools/files.ts';
 import type { AgentCapabilities, AgentFiles, AgentHost, SandboxAgentHostOptions } from './types.ts';
-
-const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 function policyRecord(
   value: unknown,
@@ -54,9 +53,7 @@ export function createSandboxAgentHost(options: SandboxAgentHostOptions): AgentH
   });
   const files: AgentFiles = {
     async read(path) {
-      const bytes = await project.fs.readFile(path);
-      if (bytes.includes(0)) throw new Error('Binary file is not supported by text tools');
-      return decoder.decode(bytes);
+      return decodeText(await project.fs.readFile(path));
     },
     async list(path) {
       return (await project.fs.readdir(path)).map((entry) => ({

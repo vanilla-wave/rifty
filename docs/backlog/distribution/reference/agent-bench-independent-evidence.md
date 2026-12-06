@@ -174,7 +174,8 @@ Read raw final gates:
 Independent artifact audit /tmp/pr333-bench-review-artifact-seal.log:
 42 bundled trace/before/after records deep-equal raw live sources;210 original file
 sizes/SHA256 match; all live provider requests use declared model/common policy.
-Gzip SHA256501a2feccc1440c287abcb2de37362a396df41498f42ce7ccc35b7ab15bb8e8b.
+Gzip SHA256501a2feccc1440c287abcb2de37362a396df41498f42ce7ccc35b7ab15bb8e8b (as recorded;
+redacted 2026-12-03, current hash in ADR-0583).
 Original38/42 and audited42/42 differ in precisely four outcome/judge/class/note
 rows; original metrics/usage/source/diffs unchanged. Embedded native replay records
 exactly equal my independent outputs; current judge hashes match. Parent's actual

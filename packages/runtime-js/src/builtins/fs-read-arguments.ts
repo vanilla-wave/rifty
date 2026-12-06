@@ -31,6 +31,10 @@ export function readPositionOf(raw: ReadPosition | undefined, length: number): n
   return raw === -1 ? null : raw;
 }
 
+/** Node's binding (`GetOffset`): a safe integer >= 0 is the position, anything else the fd's offset. */
+export const writePositionOf = (raw: unknown): number | null =>
+  Number.isSafeInteger(raw) && (raw as number) >= 0 ? (raw as number) : null;
+
 export function assertNonNegativeInteger(value: number, name: string): void {
   if (!Number.isInteger(value) || value < 0) {
     throw new RangeError(`${name} must be a non-negative integer`);
