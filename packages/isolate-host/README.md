@@ -665,4 +665,6 @@ On main 52651805a: `guest.js` 7 599 810 → 7 749 335 B with Node's stream core 
 `gzipSync`/`gunzipSync` one-shot runs at `memoryLimitMb` 10 (engine memory is wasm, outside the heap limit; the RSS ceiling bounds it).
 The engine compiles at the first call that needs it, about 9 ms (`gzipSync` of 1 byte; Node 0.8 ms), then about 0.2 ms (Node 0.05).
 16 MiB of text, best of 3: `gzipSync` 27 MB/s (Node 34), `gunzipSync` 235 (Node 365), a `createGzip` stream in 64 KiB writes 23 (Node 31);
-the bytes are Node's.
+the bytes are Node's. An async write's work and its completion take two turns, as async `fs` (PR #586 review), 2026-12-06, two runs
+each: `gzip` one-shot 23 → 19–22 MB/s (Node 32), `gunzip` one-shot 54–59 → 37–46 (Node 132–140), the `createGzip` stream 19–21 → 18–19 (Node 30);
+`*Sync` unchanged.

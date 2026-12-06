@@ -9,7 +9,7 @@ import { zlibWasmBytes } from './wasm-bytes';
 
 export type { ScheduleWork, ZlibBinding } from './handle';
 
-/** `schedule`: where an async write completes (Node: the loop, after the thread pool). */
-export function createNodeZlibBinding(schedule: ScheduleWork): ZlibBinding {
-  return createZlibBinding(() => new ZlibEngine(zlibWasmBytes()), schedule);
+/** An async write's turns (Node: the thread pool, then the loop): `schedule` its work, `complete` its callback. */
+export function createNodeZlibBinding(schedule: ScheduleWork, complete: ScheduleWork): ZlibBinding {
+  return createZlibBinding(() => new ZlibEngine(zlibWasmBytes()), schedule, complete);
 }

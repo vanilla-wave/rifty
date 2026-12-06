@@ -17,7 +17,7 @@ Found by the zlib-diff `aborts` group in the isolate guest (PR t3/zlib-isolate),
 | `const b = Buffer.from('abc'); const s = b.slice(0, 1); s[0] = 0x7a; b.toString()` | `zbc` | `abc` |
 
 Cause by reading: `Buffer` subclasses `Uint8Array` and installs no own `slice`, so `Uint8Array.prototype.slice` (a copy, species
-`Buffer`) answers. Compat `docs/public/compat/buffer.md` row `buf.slice` claims a subarray: false. Every host (same class).
+`Buffer`) answers. Compat `docs/public/compat/buffer.md` row `buf.slice`: ⚠️ (was ✅ "subarray", false). Every host (same class).
 
 Reach: zlib's own path does not slice-then-write; the zlib-diff `aborts` row 2 (`packages/isolate-host/tests/zlib-diff.test.ts`) is pinned
 to rifty's value with this item as owner.

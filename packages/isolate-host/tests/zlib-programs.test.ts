@@ -32,8 +32,8 @@ const PROGRAMS: Readonly<Record<string, readonly string[]>> = {
   'dictionary.js': [],
   'surface.js': [],
 };
-/** Not compared whole: one row a run (`members.js`), pinned gaps (`gaps.js`, `kmaxlength.js`). */
-const OWN = ['members.js', 'gaps.js', 'kmaxlength.js'];
+/** Not compared whole: one row a run (`members.js`, `scheduling.js`), pinned gaps (`gaps.js`, `kmaxlength.js`). */
+const OWN = ['members.js', 'scheduling.js', 'gaps.js', 'kmaxlength.js'];
 
 const shape = (o: { stdout: string; stderr: string; exitCode: number | null }) => ({
   exitCode: o.exitCode,
@@ -105,6 +105,40 @@ describe('flush, params, reset, close in every state vs Node (isolate host)', ()
     expect(rifty).toEqual(node);
     // Two rows end in Node's own uncaught ERR_INTERNAL_ASSERTION (params' flush callback after close).
     expect(node.filter((r) => r.exitCode !== 0).map((r) => r.stderr)).toEqual([FATAL, FATAL]);
+  });
+});
+
+/**
+ * An async write takes async fs's turns (`fs-io-turn.ts`): its work in an immediate, its callback in the
+ * next I/O completion turn, as Node's pool round trip. Serial, no pool: pinned rows, with their owners.
+ */
+describe('async completion order vs Node (isolate host)', () => {
+  const PINNED: Readonly<Record<string, string>> = {
+    // backlog runtime-js/isolate-guest-no-thread-pool
+    'concurrent one-shots': 'long short\n',
+    // backlog runtime-js/fs-async-op-io-rounds: readFile is one round here
+    'gzip beside readFile': 'readFile gzip\n',
+  };
+  it('every row = Node, but the pinned ones', { timeout: 120_000 }, async () => {
+    const files = filesOf('scheduling.js');
+    const rows = inNode(files, 'scheduling.js', '').stdout.trim().split('\n');
+    expect(rows).toEqual(['deflate beside immediates', ...Object.keys(PINNED)]);
+    const node = rows.map((row) => shape(inNode(files, 'scheduling.js', row)));
+    const rifty = (
+      await inSandboxRuns(
+        files,
+        'scheduling.js',
+        rows.map((r) => [r]),
+      )
+    ).map(shape);
+    rows.forEach((row, i) => {
+      const pinned = PINNED[row];
+      if (pinned === undefined) expect(rifty[i], row).toEqual(node[i]);
+      else {
+        expect(rifty[i], row).toEqual({ exitCode: 0, stdout: pinned, stderr: '' });
+        expect(node[i]?.stdout, row).not.toBe(pinned);
+      }
+    });
   });
 });
 

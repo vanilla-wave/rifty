@@ -5,8 +5,10 @@
 const zlib = require('node:zlib');
 const { sha, err, text } = require('./lib.js');
 
-const T = text(300_000);
-const tick = () => new Promise((r) => setTimeout(r, 20));
+const T = text(30_000);
+// A state is read after wall-clock waits: each far past the work in Node and in the guest under CI load
+// (300 KB with 20 ms ticks raced there: a later end() makes Node's own params() Z_STREAM_ERROR).
+const tick = () => new Promise((r) => setTimeout(r, 100));
 const STATES = {
   fresh: async () => zlib.createDeflate(),
   'mid-write': async () => {

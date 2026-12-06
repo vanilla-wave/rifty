@@ -43,7 +43,7 @@ function handle(binding: ReturnType<typeof createZlibBinding>, errors: unknown[]
 describe('zlib-engine under wasm memory exhaustion', () => {
   it('a failed port allocation is onerror Z_MEM_ERROR, never a write at address 0', () => {
     const engine = new ZlibEngine(zlibWasmBytes());
-    const binding = createZlibBinding(() => engine, setImmediate);
+    const binding = createZlibBinding(() => engine, setImmediate, setImmediate);
     const errors: unknown[][] = [];
     const { h, state } = handle(binding, errors);
     const out = Buffer.alloc(1024);
@@ -69,7 +69,7 @@ describe('zlib-engine under wasm memory exhaustion', () => {
 
   it('async: the failure reaches onerror from the scheduled work, and a pending close runs', async () => {
     const engine = new ZlibEngine(zlibWasmBytes());
-    const binding = createZlibBinding(() => engine, setImmediate);
+    const binding = createZlibBinding(() => engine, setImmediate, setImmediate);
     const errors: unknown[][] = [];
     const { h } = handle(binding, errors);
     const out = Buffer.alloc(1 << 20);
@@ -77,7 +77,8 @@ describe('zlib-engine under wasm memory exhaustion', () => {
     const blocks = exhaust(engine, 64);
     h.write(Z_NO_FLUSH, Buffer.from('b'), 0, 1, out, 0, out.length); // its out copy cannot fit
     h.close(); // pending: the write is in progress
-    await new Promise((r) => setImmediate(r));
+    // The work's turn, then its completion's (fs-io-turn model).
+    for (let i = 0; i < 2; i++) await new Promise((r) => setImmediate(r));
     for (const b of blocks) engine.free(b);
     expect(errors).toEqual([MEM]);
     expect(() => h.writeSync(Z_NO_FLUSH, Buffer.from('c'), 0, 1, out, 0, 64)).toThrow(
@@ -87,7 +88,7 @@ describe('zlib-engine under wasm memory exhaustion', () => {
 
   it("zlib's own allocation failing is Node's Z_MEM_ERROR through onerror; freed memory is reused", () => {
     const engine = new ZlibEngine(zlibWasmBytes());
-    const binding = createZlibBinding(() => engine, setImmediate);
+    const binding = createZlibBinding(() => engine, setImmediate, setImmediate);
     const blocks = exhaust(engine, 64 * 1024);
     // Open deflate states (~300 KB each) until zlib's own allocation fails.
     const errors: unknown[][] = [];
@@ -120,7 +121,7 @@ describe('zlib-engine under wasm memory exhaustion', () => {
 describe('zlib-engine after a failed port allocation', () => {
   it('a fresh input snapshot never inherits the last one’s continuation mark', () => {
     const engine = new ZlibEngine(zlibWasmBytes());
-    const binding = createZlibBinding(() => engine, setImmediate);
+    const binding = createZlibBinding(() => engine, setImmediate, setImmediate);
     const errors: unknown[][] = [];
     const h = new binding.Zlib(DEFLATE);
     const state = new Uint32Array(2);
@@ -169,7 +170,7 @@ describe('zlib-engine after a failed port allocation', () => {
         },
       },
     });
-    const binding = createZlibBinding(() => engine, setImmediate);
+    const binding = createZlibBinding(() => engine, setImmediate, setImmediate);
     const dictionary = Buffer.alloc(1 << 20, 'dictionary ');
     const input = Buffer.from('dictionary dictionary hello '.repeat(10));
     const h = new binding.Zlib(DEFLATE);
@@ -210,7 +211,7 @@ describe('zlib-engine: no state left behind', () => {
         },
       },
     });
-    const binding = createZlibBinding(() => engine, setImmediate);
+    const binding = createZlibBinding(() => engine, setImmediate, setImmediate);
     const errors: unknown[][] = [];
     const h = new binding.Zlib(DEFLATE);
     const state = new Uint32Array(2);
@@ -233,7 +234,7 @@ describe('zlib-engine: no state left behind', () => {
 
   it('a dictionary re-given by a second init() is copied at first use; its failure is onerror', () => {
     const engine = new ZlibEngine(zlibWasmBytes());
-    const binding = createZlibBinding(() => engine, setImmediate);
+    const binding = createZlibBinding(() => engine, setImmediate, setImmediate);
     const errors: unknown[][] = [];
     const h = new binding.Zlib(DEFLATE);
     const state = new Uint32Array(2);
@@ -253,7 +254,7 @@ describe('zlib-engine with a module that does not load: a write with no input', 
   it('sync and async: ZlibEngineError from the call itself, every time, nothing left in progress', () => {
     const bad = zlibWasmBytes().slice(0, 1000);
     for (const async of [false, true]) {
-      const binding = createZlibBinding(() => new ZlibEngine(bad), setImmediate);
+      const binding = createZlibBinding(() => new ZlibEngine(bad), setImmediate, setImmediate);
       const { h } = handle(binding, []);
       const out = Buffer.alloc(64);
       const thrown: string[] = [];
@@ -272,7 +273,7 @@ describe('zlib-engine with a module that does not load: a write with no input', 
 describe('zlib-engine with a module that does not load', () => {
   it('the first engine operation throws ZlibEngineError, every time; no fallback', () => {
     const bad = zlibWasmBytes().slice(0, 1000);
-    const binding = createZlibBinding(() => new ZlibEngine(bad), setImmediate);
+    const binding = createZlibBinding(() => new ZlibEngine(bad), setImmediate, setImmediate);
     const errors: unknown[][] = [];
     const { h, state } = handle(binding, errors); // Init touches no zlib, as in Node
     const out = Buffer.alloc(64);

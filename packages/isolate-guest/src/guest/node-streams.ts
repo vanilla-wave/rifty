@@ -7,7 +7,7 @@
  */
 import { loadBuiltin, primordials } from '@riftydev/io';
 import { coreBindings, createNodeStreamCore } from '@riftydev/io/streams/node';
-import { setImmediate } from '@riftydev/runtime-js/builtins/timers';
+import { queueIoCompletion, setImmediate } from '@riftydev/runtime-js/builtins/timers';
 import { createNodeZlibBinding } from '@riftydev/runtime-js/zlib-engine';
 import { notImplemented } from './loud.ts';
 import { defineFsStreams, fsForStreams } from './node-fs-streams.ts';
@@ -67,8 +67,9 @@ export let isDisturbed: unknown;
 let load: ((id: string) => unknown) | undefined;
 
 /**
- * Node's `internalBinding('zlib')` (ADR-0573): the deflate family and `crc32` on the engine, whose
- * async write completes in a later turn of the loop (Node: the thread pool, then the loop). Brotli and
+ * Node's `internalBinding('zlib')` (ADR-0573): the deflate family and `crc32` on the engine. An async
+ * write takes async fs's turns (`fs-io-turn.ts`, Node's pool round trip): its work in an immediate,
+ * its callback in the next I/O completion turn; serial, no pool (compat isolate-host.md). Brotli and
  * zstd: no engine — their handles are named gaps, after Node's option validation.
  */
 function zlibBinding(): unknown {
@@ -82,9 +83,14 @@ function zlibBinding(): unknown {
       }
     };
   return {
-    ...createNodeZlibBinding((run) => {
-      (setImmediate as (cb: () => void) => unknown)(run);
-    }),
+    ...createNodeZlibBinding(
+      (run) => {
+        (setImmediate as (cb: () => void) => unknown)(run);
+      },
+      (run) => {
+        queueIoCompletion(run);
+      },
+    ),
     BrotliEncoder: gap('BrotliCompress'),
     BrotliDecoder: gap('BrotliDecompress'),
     ZstdCompress: gap('ZstdCompress'),

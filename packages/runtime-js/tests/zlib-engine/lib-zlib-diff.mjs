@@ -20,7 +20,11 @@ const SRC = readFileSync(
   'utf8',
 );
 const { internalBinding, primordials } = require('internal/test/binding');
-const product = createZlibBinding(() => new ZlibEngine(zlibWasmBytes()), setImmediate);
+const product = createZlibBinding(
+  () => new ZlibEngine(zlibWasmBytes()),
+  setImmediate,
+  setImmediate,
+);
 
 /** lib/zlib.js as Node compiles it: (exports, require, module, process, internalBinding, primordials). */
 function loadLibZlib(stream) {

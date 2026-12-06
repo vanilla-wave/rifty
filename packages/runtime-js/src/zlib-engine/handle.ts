@@ -27,6 +27,7 @@ import type { ZlibEngine } from './engine';
 /** Captured at load: a guest's later `globalThis.FinalizationRegistry = …` does not reach a handle. */
 const FinalizationRegistryCtor = FinalizationRegistry;
 
+/** Queues `run` in a later turn of the host's loop. */
 export type ScheduleWork = (run: () => void) => void;
 
 export interface ZlibBinding {
@@ -73,6 +74,7 @@ type WriteArgs = [
 export function createZlibBinding(
   loadEngine: () => ZlibEngine,
   schedule: ScheduleWork,
+  complete: ScheduleWork,
 ): ZlibBinding {
   let engine: ZlibEngine | null = null;
   let failure: unknown = null;
@@ -242,17 +244,21 @@ export function createZlibBinding(
         }
         return;
       }
+      // Node's pool round trip, as async fs (`fs-io-turn.ts`): the work in one turn, its completion —
+      // write in progress until then — in the next I/O completion turn.
       schedule(() => {
         const after = settle();
-        this.writeInProgress = false;
-        if (isError(after)) return this.emitError(after);
-        if (!this.checkError()) return;
-        this.updateWriteResult(after);
-        try {
-          (this.writeCallback as () => void).call(this);
-        } finally {
-          if (this.pendingClose) this.close();
-        }
+        complete(() => {
+          this.writeInProgress = false;
+          if (isError(after)) return this.emitError(after);
+          if (!this.checkError()) return;
+          this.updateWriteResult(after);
+          try {
+            (this.writeCallback as () => void).call(this);
+          } finally {
+            if (this.pendingClose) this.close();
+          }
+        });
       });
     }
 

@@ -20,7 +20,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `Buffer.isBuffer(v)` | ✅ | Symbol-tag based |
 | `Buffer.compare(a, b)` (static) | ✅ | |
 | `buf.toString(encoding?, start?, end?)` | ✅ | utf8/utf16le/ascii/latin1/hex/base64/base64url |
-| `buf.slice(start?, end?)` | ✅ | Returns a Buffer-tagged subarray |
+| `buf.slice(start?, end?)` | ⚠️ | Returns a copy, not a view (Node: `subarray`): a write through the slice does not reach the parent, silently — `backlog/runtime-js/buffer-slice-is-a-copy` |
 | `buf.equals(other)` | ✅ | |
 | `buf.write(s, offset?, length?, encoding?)` | ✅ | Honors `length` truncation (whole utf8 sequences / utf16 units, as Node) and `encoding`; flexible overloads |
 | `buf.compare(other, ...)` (instance) | ✅ | |

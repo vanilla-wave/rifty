@@ -36,7 +36,7 @@ engine.heap = () => {
   };
   return h;
 };
-const product = createZlibBinding(() => engine, setImmediate);
+const product = createZlibBinding(() => engine, setImmediate, setImmediate);
 const zb = internalBinding('zlib');
 const binding = Object.assign(Object.create(zb), { Zlib: product.Zlib });
 const fn = vm.compileFunction(

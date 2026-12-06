@@ -140,6 +140,19 @@ inside an `'exit'` listener is too late in rifty (it ran the writes before the l
 Workbench per-call cost of the no-signal path after this unit: not established, no equal-load pair
 (numbers in PR #494); SDK: no difference in two pairs.
 
+### Completion order (PR #586 review, 2026-12-06)
+
+The same root seen from another call's completion: a multi-round operation completes after
+one-round work queued beside it in Node, before it here. Node v24.16.0 linux-x64, 30/30, also on
+one CPU under load; guest = `exec`, every run:
+
+| from an fs callback | Node | guest |
+|---|---|---|
+| `fs.readFile(f, cb('readFile')); fs.stat(f, cb('stat'))` | `stat readFile` | `readFile stat` |
+| `fs.readFile(f, cb('readFile')); promisify(zlib.gzip)('x').then(cb('gzip'))` | `gzip readFile` | `readFile gzip` |
+
+The second is pinned: `zlib-programs.test.ts` row `gzip beside readFile` (`scheduling.js`).
+
 ## Question
 
 Does rifty model Node's round count per operation (open/write/close turns), or is one turn per

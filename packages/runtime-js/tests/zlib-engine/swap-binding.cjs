@@ -9,7 +9,11 @@ const { ZlibEngine } = require('../../src/zlib-engine/engine.ts');
 const { createZlibBinding } = require('../../src/zlib-engine/handle.ts');
 const { zlibWasmBytes } = require('../../src/zlib-engine/wasm-bytes.ts');
 
-const product = createZlibBinding(() => new ZlibEngine(zlibWasmBytes()), setImmediate);
+const product = createZlibBinding(
+  () => new ZlibEngine(zlibWasmBytes()),
+  setImmediate,
+  setImmediate,
+);
 const { Zlib } = product;
 let crc32 = product.crc32;
 const trace = process.env.ZLIB_ENGINE_TRACE;

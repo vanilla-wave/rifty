@@ -29,7 +29,7 @@ interface Binding {
 }
 const native = (process as unknown as { binding(n: string): Binding }).binding('zlib');
 const engine = new ZlibEngine(zlibWasmBytes());
-const port = createZlibBinding(() => engine, setImmediate) as unknown as Binding;
+const port = createZlibBinding(() => engine, setImmediate, setImmediate) as unknown as Binding;
 const SIDES = [
   ['node', native],
   ['port', port],
@@ -396,7 +396,7 @@ describe('declared: the port copies where Node uses the caller’s memory live',
         const out = new Uint8Array(64);
         keep.push(input.buffer.transfer()); // now length 0, Node's data pointer null
         (async ? h.write : h.writeSync).call(h, C.Z_FINISH, input, 0, len, out, 0, 64);
-        if (async) await new Promise((k) => setImmediate(k));
+        if (async) for (let i = 0; i < 2; i++) await new Promise((k) => setImmediate(k)); // work, completion
         r.push([len, async, events]);
         h.close();
       }

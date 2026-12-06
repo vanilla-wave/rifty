@@ -15,7 +15,7 @@ export const NODE_FIXTURES = fileURLToPath(
 );
 
 export const productBinding = (): ZlibBinding =>
-  createZlibBinding(() => new ZlibEngine(zlibWasmBytes()), setImmediate);
+  createZlibBinding(() => new ZlibEngine(zlibWasmBytes()), setImmediate, setImmediate);
 
 export const MODES = {
   DEFLATE: 1,

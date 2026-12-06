@@ -97,12 +97,13 @@ Draft until its dependency lands; seeds the compile:
 
 ## Decisions
 
-- 2026-12-06 — author, **temporary, manager-owned exception** (a fork Node's behaviour does not settle;
-  reversible default): in the isolate an async write's work runs on the guest's `setImmediate` (one
-  check-phase turn after the call) and calls back there; Node runs it on the thread pool and calls back
-  from the poll phase when it finishes, a moment that depends on the machine. Every order the tests see
-  equals Node's (`zlib-diff` state and load groups, `zlib-programs.test.ts`, the carrier); another
-  callback ordered against the completion by timing alone may differ. Revisit with the browser half.
+- 2026-12-06 — manager (PR #586 review, option B of three: keep `setImmediate` and declare; this;
+  a worker pool): an async write takes async fs's turns (`fs-io-turn.ts`, Node's pool round trip) —
+  its work in an immediate, its callback in the next I/O completion turn; one mechanism for both.
+  Proven by `zlib-programs.test.ts` `async completion order` (`deflate beside immediates` = Node,
+  where the one-turn model was not). Serial work (no pool) declared: compat `isolate-host.md`, pinned
+  row `concurrent one-shots`, owner `runtime-js/isolate-guest-no-thread-pool` (the pool filed there,
+  not built).
 
 ## Challenge
 

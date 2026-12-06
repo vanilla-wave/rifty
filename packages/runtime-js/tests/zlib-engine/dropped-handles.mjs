@@ -7,10 +7,14 @@ import { zlibWasmBytes } from '../../src/zlib-engine/wasm-bytes.ts';
 
 const [rounds, perRound] = process.argv.slice(2).map(Number);
 let engine;
-const binding = createZlibBinding(() => {
-  engine = new ZlibEngine(zlibWasmBytes());
-  return engine;
-}, setImmediate);
+const binding = createZlibBinding(
+  () => {
+    engine = new ZlibEngine(zlibWasmBytes());
+    return engine;
+  },
+  setImmediate,
+  setImmediate,
+);
 const DEFLATE = 1;
 const input = new Uint8Array(1024).fill(0x61);
 const turn = () => new Promise((r) => setImmediate(r));

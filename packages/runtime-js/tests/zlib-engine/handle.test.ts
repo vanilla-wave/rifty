@@ -45,7 +45,7 @@ const NODE_ERROR = (() => {
 describe('zlib-engine handle frees zlib state on Node’s close paths', () => {
   it('onerror → close() during writeSync is deferred, then frees the state once', () => {
     const { engine, ends } = countingEngine();
-    const binding = createZlibBinding(() => engine, setImmediate);
+    const binding = createZlibBinding(() => engine, setImmediate, setImmediate);
     const h = new binding.Zlib(INFLATE);
     const seen: string[] = [];
     h.onerror = (message, errno, code) => {
@@ -62,7 +62,7 @@ describe('zlib-engine handle frees zlib state on Node’s close paths', () => {
 
   it('close() while an async write is queued runs after its callback', async () => {
     const { engine, ends } = countingEngine();
-    const binding = createZlibBinding(() => engine, setImmediate);
+    const binding = createZlibBinding(() => engine, setImmediate, setImmediate);
     const h = new binding.Zlib(INFLATE);
     const state = new Uint32Array(2);
     const good = zlib.deflateSync(Buffer.from('hello'));
@@ -112,6 +112,7 @@ describe('an internal failure in a write is a loud exception, not onerror', () =
         const binding = createZlibBinding(
           () => engine,
           (run) => queue.push(run),
+          (run) => queue.push(run),
         );
         const opened = open(binding);
         h = opened.h;
@@ -148,7 +149,7 @@ describe('an internal failure in a write is a loud exception, not onerror', () =
     const later: (() => void)[] = [];
     const spy = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((f) => later.push(f));
     try {
-      const opened = open(createZlibBinding(() => engine, setImmediate));
+      const opened = open(createZlibBinding(() => engine, setImmediate, setImmediate));
       h = opened.h;
       const out = Buffer.alloc(64);
       expect(() => h!.writeSync(Z_FINISH, Buffer.from('x'), 0, 1, out, 0, 64)).toThrow(
