@@ -61,7 +61,7 @@ In flight (one PR each):
    pool-faults. `limits` memoryLimitMb is «примерно X» (user 2026-12-06): watched, never
    pinned — this item's next PR. → I2, I5
 7. `t3/ci-throughput-epic` — this goal/map. —
-19. `t3/near-timeout-rows` (#577) — companion-producer rows: declared 12 s hang guard ≥ 2× CI max (the 5000 ms default timed out under load); I5 diff audit reads a timeout added over the default; class measured (rows > ½ timeout, rows green past it) → `tests-within-2x-of-timeout`; CPU model printed per test job (3 VM classes, ≈ ×1.45 apart). → I2, I5
+19. `t3/near-timeout-rows` (#577) — companion-producer rows: declared 12 s hang guard ≥ 2× CI max (the 5000 ms default timed out under load); I5 diff audit reads a timeout added over the default; class measured (rows > ½ timeout, rows green past it) → `tests-within-2x-of-timeout`; CPU model printed per test job (3 VM classes, ≈ ×1.45 apart); the rule's parametrised-call gap → `toolchain-build/diff-audit-added-bound-reads-ast`. → I2, I5
 
 Next, in order (each its own item when started):
 

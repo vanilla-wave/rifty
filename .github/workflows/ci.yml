@@ -121,7 +121,7 @@ jobs:
     steps:
       # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
       - name: CPU model
-        run: lscpu | grep 'Model name'
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
         with:
           # run: committed perf provenance resolves measured + artifact commits (git log/diff
@@ -187,7 +187,7 @@ jobs:
     steps:
       # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
       - name: CPU model
-        run: lscpu | grep 'Model name'
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
@@ -274,7 +274,7 @@ jobs:
     steps:
       # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
       - name: CPU model
-        run: lscpu | grep 'Model name'
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
@@ -394,7 +394,7 @@ jobs:
     steps:
       # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
       - name: CPU model
-        run: lscpu | grep 'Model name'
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
@@ -443,7 +443,7 @@ jobs:
     steps:
       # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
       - name: CPU model
-        run: lscpu | grep 'Model name'
+        run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
