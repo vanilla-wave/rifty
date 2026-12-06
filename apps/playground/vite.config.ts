@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { type Plugin, createLogger, defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
 import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
+import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
 
 /**
@@ -83,7 +84,7 @@ function snapshotFaultPlugin(): Plugin {
  * marked.umd.js.map` warning. It is harmless (dev-only, no runtime effect), so
  * filter just that message instead of letting it drown the dev console.
  */
-const quietLogger = createLogger();
+const quietLogger = recordDepOptimize(createLogger());
 const origWarn = quietLogger.warn.bind(quietLogger);
 quietLogger.warn = (msg, opts) => {
   if (typeof msg === 'string' && /marked\.umd\.js\.map|Failed to load source map/.test(msg)) return;

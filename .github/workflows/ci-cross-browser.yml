@@ -32,11 +32,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - uses: actions/cache@v4 # accelerator only: a hit is re-verified by hash, a miss fetches (ADR-0584)
-        with:
-          path: node_modules/.cache/rifty-registry/blobs
-          key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
-      - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
+      - uses: ./.github/actions/registry-snapshot # ADR-0584 lane start, before any test
       - id: pw-version
         run: |
           echo "version=$(node -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"

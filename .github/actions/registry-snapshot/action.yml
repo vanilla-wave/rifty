@@ -1,0 +1,11 @@
+name: Registry snapshot
+description: Lane start (ADR-0584) — every replay blob present and verified before any test; fails as itself, never as a test red.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4 # accelerator only, exact key: a hit is re-verified by hash, a miss fetches
+      with:
+        path: node_modules/.cache/rifty-registry/blobs
+        key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+    - run: pnpm registry:fetch
+      shell: bash
