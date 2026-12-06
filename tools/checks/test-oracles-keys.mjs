@@ -99,10 +99,18 @@ export function createKeys(core, scanned) {
         );
       else if (ts.isCatchClause(p)) out.push(p.parent.tryBlock);
       else if (isFn(c) && handedHere)
-        out.push(p.expression, ...p.arguments.filter((a) => a !== c), ...windowOf(p));
+        out.push(
+          p.expression,
+          ...p.arguments.filter((a) => a !== c),
+          ...windowOf(p),
+          ...(isTimer(p) ? [c.body] : []),
+        );
     }
     return out;
   }
+  const isTimer = (call) => /(?:^|\.)set(?:Interval|Timeout|Immediate)$/.test(calleeOf(call) ?? '');
+  // A timer's callback is a sampler: its whole body decides what it samples (it cancelling
+  // itself, an early `return`), not only the write and its conditions.
   /**
    * A closure handed to a timer whose handle is held (`const timer = setInterval(…)`) samples only
    * from there to where the handle is handed on (`clearInterval(timer)`): what runs in that window, and
@@ -110,7 +118,7 @@ export function createKeys(core, scanned) {
    * starting after it, is new; a field added to the result is not.
    */
   function windowOf(call) {
-    if (!/(?:^|\.)set(?:Interval|Timeout|Immediate)$/.test(calleeOf(call) ?? '')) return [];
+    if (!isTimer(call)) return [];
     let x = call;
     // `(setInterval(…) as T)`, `setInterval(…)!`, `setInterval(…).unref()`: still the handle.
     for (;;)
@@ -203,7 +211,12 @@ export function createKeys(core, scanned) {
     const named = (a) => ts.isIdentifier(strip(a)) && declOf(strip(a)) === decl;
     const go = (n) => {
       if (ts.isCallExpression(n) && n.arguments.some(named))
-        out.push(n.expression, ...n.arguments.filter((a) => !named(a)), ...windowOf(n));
+        out.push(
+          n.expression,
+          ...n.arguments.filter((a) => !named(a)),
+          ...windowOf(n),
+          ...(isTimer(n) ? [fn.body] : []),
+        );
       ts.forEachChild(n, go);
     };
     go(enclosingFn(decl)?.body ?? decl.getSourceFile());

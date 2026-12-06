@@ -888,6 +888,14 @@ describe('the pin list cannot be laundered', () => {
       ['      clearInterval(timer);\n', ''],
     ])
       expect(compare(scan(inTry(head, fin)), kept).join()).toMatch(/new reading/);
+    // A named sampler cancelling itself, or returning early, from its own body.
+    const selfStop = (stop: string) =>
+      withBody(
+        `  let peakMb = 0;\n  const sample = (): void => {\n${stop}    peakMb = Math.max(peakMb, rssKb(pid) / 1024);\n  };\n  const sampler = setInterval(sample, 20);\n  await run();\n  clearInterval(sampler);\n  expect(peakMb).toBeLessThan(896);`,
+      );
+    const whole = pinsOf(scan(selfStop('')));
+    for (const stop of ['    clearInterval(sampler);\n', '    if (peakMb > 0) return;\n'])
+      expect(compare(scan(selfStop(stop)), whole).join()).toMatch(/new reading/);
     // A field added to the result is not the window.
     const plain = cancelled('');
     const debug = {

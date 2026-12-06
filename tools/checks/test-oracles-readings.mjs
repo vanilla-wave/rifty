@@ -179,8 +179,8 @@ export function createReadings(core) {
       if (/^(?:exec|execFile|spawn)(?:Sync)?$/.test(calleeName(n) ?? '')) {
         const [cmd, args] = n.arguments.map((a) => strip(a).getText());
         if (
-          /^['"`](?:[\w./-]*\/)?ps\b/.test(cmd ?? '') &&
-          /(?:rss|vsz)=?(?![a-z])/.test(`${cmd} ${args ?? ''}`)
+          /^['"`](?:[\w./-]*\/)?ps(?=['"`\s])/.test(cmd ?? '') &&
+          /(?:rss(?:ize)?|vsz)=?(?![a-z])/.test(`${cmd} ${args ?? ''}`)
         )
           return 'mem';
       }
