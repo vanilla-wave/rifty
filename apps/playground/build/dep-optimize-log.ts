@@ -19,9 +19,8 @@ export function recordDepOptimize(logger: Logger): Logger {
   if (!file) return logger;
   const info = logger.info.bind(logger);
   logger.info = (msg, options) => {
-    if (DEP_RELOAD.test(msg)) {
-      appendFileSync(file, `${Date.now()}\t${stripVTControlCharacters(msg)}\n`);
-    }
+    const text = stripVTControlCharacters(msg); // CI colors Vite's lines, mid-message too
+    if (DEP_RELOAD.test(text)) appendFileSync(file, `${Date.now()}\t${text}\n`);
     info(msg, options);
   };
   return logger;

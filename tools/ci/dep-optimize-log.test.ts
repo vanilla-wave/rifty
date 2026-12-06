@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { recordDepOptimize } from '../../apps/playground/build/dep-optimize-log.ts';
 
@@ -55,7 +56,7 @@ async function lateDiscovery(lateSource: string, printed: RegExp) {
   const logged = new Promise<void>((resolve) => {
     logger.info = (msg, options) => {
       info(msg, options);
-      if (printed.test(msg)) resolve();
+      if (printed.test(stripVTControlCharacters(msg))) resolve(); // colored under CI
     };
   });
   const before = Date.now();
