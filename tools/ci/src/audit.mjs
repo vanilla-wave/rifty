@@ -651,14 +651,20 @@ export function auditDiff(pr, files) {
           );
         // a bound whose value sits on the line after its name (`test.setTimeout(` / `timeout:`
         // ending a line): a changed number there is not read
-        for (const [mine, l] of continuedBounds(lines))
+        /** added lines already listed unreadable */
+        const listed = new Set();
+        for (const [mine, l] of continuedBounds(lines)) {
+          if (mine === '+') listed.add(l);
           unreadable.push(
             `${where}: bound value on the line after its name (${mine}): ${l.trim()}`,
           );
-        for (const [mine, l] of orphanNumbers(lines))
+        }
+        for (const [mine, l] of orphanNumbers(lines)) {
+          if (mine === '+') listed.add(l);
           unreadable.push(
             `${where}: number whose call or name is above the hunk (${mine}): ${l.trim()}`,
           );
+        }
         const bound = (/** @type {string} */ l) => boundVals(l).length > 0;
         const blocks = changeBlocks(lines);
         for (const sh of new Set(now.filter(bound).map(shape))) {
@@ -702,6 +708,26 @@ export function auditDiff(pr, files) {
             n.some((p) => o.some((m) => grows(m, p)))
           )
             unreadable.push(`${where}: \`${sh}\` bound lines move across change blocks`);
+        }
+        // a number ≥ 1000 (a time in ms) grown on a line no bound name reads — a helper's
+        // positional timeout (`expectTerminalContains(page, 'x', 30_000)` → `150_000`): what it
+        // bounds is not read
+        const nums = (/** @type {string} */ l) =>
+          (noStrings(l).match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
+        for (const b of blocks) {
+          const olds = b.minus.filter((l) => !hinted(l));
+          for (const l of b.plus.filter((x) => !hinted(x) && !listed.has(x))) {
+            const now = nums(l);
+            if (
+              olds.some(
+                (o) =>
+                  shape(o) === shape(l) && nums(o).some((v, i) => now[i] > v && now[i] >= 1000),
+              )
+            )
+              unreadable.push(
+                `${where}: a number ≥ 1000 grew where no bound name reads it: ${l.trim()}`,
+              );
+          }
         }
       }
       // exact code, not shape (`retries: 0` → `retries: 2` is a change, not a move), a removed

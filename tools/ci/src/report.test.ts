@@ -349,6 +349,11 @@ describe('non-PR reds (I2)', () => {
       'CI gate': 'cancelled',
     });
     w.add({ head_sha: 'p2', conclusion: 'cancelled' }, superseded);
+    // a scheduled run is reported apart, never gating (goal: nightly/probe/dispatch)
+    w.add(
+      { head_sha: 'p5', event: 'schedule' },
+      ciJobs(40, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }),
+    );
     // superseded before any test job concluded: not in the denominator
     w.add(
       { head_sha: 'p3', conclusion: 'cancelled' },
@@ -454,6 +459,12 @@ describe('gate wall (I3) and main (I4)', () => {
     ]);
     // a main push run measures no candidate: out of I3
     w.add({ head_sha: 'm9', event: 'push', head_branch: 'main' }, ciJobs(10));
+    // a docs-only run: test jobs skipped without a runner, gate green — not heavy, out of I3
+    w.add({ head_sha: 'p4' }, [
+      job('Change scope', 0, 1, 'success'),
+      job('browser-unit-chromium (suite)', 1, 0, 'skipped', 1, false),
+      job('CI gate', 1, 1, 'success'),
+    ]);
     // a heavy run cancelled with its gate (superseded): not green, out of I3
     w.add({ head_sha: 'p3', conclusion: 'cancelled' }, [
       job('Change scope', 0, 1, 'success'),

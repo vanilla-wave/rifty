@@ -960,6 +960,41 @@ describe('merged-diff audit', () => {
     expect(r.unreadable).toEqual([]);
   });
 
+  it("a helper's positional number ≥ 1000 grown is unreadable; a runner config's retries are read in diffs", () => {
+    const r = auditDiff(37, [
+      {
+        filename: 'tests/e2e/fullstack-demo.spec.ts',
+        // 3b4b02328
+        patch: patch(
+          "-  await expectTerminalContains(page, 'dev: starting Express + SQLite server', 30_000);",
+          "+  await expectTerminalContains(page, 'dev: starting Express + SQLite server', 150_000);",
+          '   await expectTerminalContains(',
+          '     page,',
+          '-    30_000,',
+          '+    90_000,',
+          '   );',
+          '-  expect(xs).toHaveLength(3);',
+          '+  expect(xs).toHaveLength(5);',
+          '   await sleep(1);',
+          "-  await expectTerminalContains(page, 'ready', 90_000);",
+          "+  await expectTerminalContains(page, 'ready', 30_000);",
+        ),
+      },
+      {
+        filename: 'playwright.config.ts',
+        // any value but 0 in a runner config, a call too
+        patch: patch('-  retries: 0,', '+  retries: retriesFor(process.env),'),
+      },
+    ]);
+    expect(r.unreadable).toEqual([
+      "#37 tests/e2e/fullstack-demo.spec.ts: a number ≥ 1000 grew where no bound name reads it: await expectTerminalContains(page, 'dev: starting Express + SQLite server', 150_000);",
+      '#37 tests/e2e/fullstack-demo.spec.ts: a number ≥ 1000 grew where no bound name reads it: 90_000,',
+    ]);
+    expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
+      'retries #37 playwright.config.ts',
+    ]);
+  });
+
   it('a test file whose patch GitHub did not serve is listed unreadable', () => {
     expect(auditDiff(7, [{ filename: 'big.test.ts', patch: null }]).unreadable).toEqual([
       '#7 big.test.ts: patch not served',
