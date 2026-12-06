@@ -108,6 +108,18 @@ export function createPlaygroundAppRuntime(
     plan: PlaygroundProjectPlan,
     definition: ProjectDefinition<unknown>,
   ): Promise<PlaygroundAppProjectContext> => {
+    // ADR-0586: a supplied lock feeds the first install only; the context later
+    // reopens (restore, rollback) retain the plan without it (same identity).
+    const first = plan.firstMaterialization;
+    const retainedPlan =
+      first.kind === 'install' && first.lockfile !== undefined
+        ? Object.freeze({
+            ...plan,
+            firstMaterialization: Object.freeze({ kind: 'install' as const }),
+          })
+        : plan;
+    const retainedDefinition =
+      retainedPlan === plan ? definition : workbench.playground.define(retainedPlan);
     const initialTerminalState = options.terminalState?.();
     const session = await workbench.openProject(
       definition,
@@ -115,8 +127,8 @@ export function createPlaygroundAppRuntime(
     );
     try {
       const context = Object.freeze({
-        plan,
-        definition,
+        plan: retainedPlan,
+        definition: retainedDefinition,
         session,
         tools: workbench.playground.forSession(session),
       });
