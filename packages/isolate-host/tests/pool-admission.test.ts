@@ -33,6 +33,57 @@ const LATE_FREE_FROM_START = new URL(
   import.meta.url,
 ).href;
 
+/**
+ * Consumer code (after a `holds(head)`): each worker channel's frames as the pool has read them
+ * (`frames()`: the first channel's); the first request `holds` matches kept in this consumer's
+ * socket, as a large request still in the pipe would be, until `held()`.
+ */
+const SEEN = `
+      const { Socket } = await import('node:net');
+      const NAMES = { 1: 'output', 2: 'exit', 3: 'memory', 4: 'error', 5: 'retire', 6: 'state', 7: 'refused', 8: 'gone' };
+      const channels = new Map();
+      const emit = Socket.prototype.emit;
+      Socket.prototype.emit = function (event, chunk, ...rest) {
+        const handled = emit.call(this, event, chunk, ...rest);
+        if (event === 'data' && Buffer.isBuffer(chunk)) {
+          // After the pool's own listener: a frame seen here is one the pool has read.
+          // Headers only; a payload is counted off, never copied (a state's is hundreds of MiB).
+          const c = channels.get(this) ?? { head: Buffer.alloc(0), skip: 0, name: '', frames: [] };
+          channels.set(this, c);
+          let b = chunk;
+          while (b.length > 0) {
+            if (c.skip > 0) {
+              const n = Math.min(c.skip, b.length);
+              c.skip -= n;
+              b = b.subarray(n);
+              if (c.skip === 0) c.frames.push(c.name);
+              continue;
+            }
+            const take = 9 - c.head.length;
+            c.head = Buffer.concat([c.head, b.subarray(0, take)]);
+            b = b.subarray(take);
+            if (c.head.length < 9) break;
+            c.name = NAMES[c.head[4]] + ':' + c.head.readUInt32BE(5);
+            c.skip = c.head.readUInt32BE(0);
+            c.head = Buffer.alloc(0);
+            if (c.skip === 0) c.frames.push(c.name);
+          }
+        }
+        return handled;
+      };
+      const write = Socket.prototype.write;
+      let held;
+      Socket.prototype.write = function (chunk, ...rest) {
+        // The pool writes bytes (PR #489): judge a request by its head.
+        const head = typeof chunk === 'string' ? chunk : Buffer.isBuffer(chunk) ? chunk.toString('latin1', 0, 128) : '';
+        if (held === undefined && holds(head)) {
+          held = () => write.call(this, chunk, ...rest);
+          return true;
+        }
+        return write.call(this, chunk, ...rest);
+      };
+      const frames = () => [...channels.values()][0]?.frames ?? [];`;
+
 const wires: Wire[] = [];
 afterEach(() => {
   for (const w of wires.splice(0)) w.child.kill('SIGKILL');
@@ -357,39 +408,12 @@ describe('through the pool: a call already on its way to a worker that goes idle
     const { value } = await consumer(`
       const { chmodSync, mkdtempSync, writeFileSync } = await import('node:fs');
       const { tmpdir } = await import('node:os');
-      const { Socket } = await import('node:net');
       const node = process.execPath;
       const wrapper = mkdtempSync(tmpdir() + '/through-the-pool-') + '/node';
       writeFileSync(wrapper, '#!/bin/sh\\nexec "' + node + '" --import "' + ${JSON.stringify(MANUAL_CLOCK)} + '" --import "' + ${JSON.stringify(LATE_FREE_FROM_START)} + '" "$@"\\n');
       chmodSync(wrapper, 0o755);
-      const NAMES = { 1: 'output', 2: 'exit', 3: 'memory', 4: 'error', 5: 'retire', 6: 'state', 7: 'refused', 8: 'gone' };
-      const channels = new Map();
-      const emit = Socket.prototype.emit;
-      Socket.prototype.emit = function (event, chunk, ...rest) {
-        const handled = emit.call(this, event, chunk, ...rest);
-        if (event === 'data' && Buffer.isBuffer(chunk)) {
-          // After the pool's own listener: a frame seen here is one the pool has read.
-          const c = channels.get(this) ?? { bytes: Buffer.alloc(0), frames: [] };
-          channels.set(this, c);
-          c.bytes = Buffer.concat([c.bytes, chunk]);
-          while (c.bytes.length >= 9 && c.bytes.length >= 9 + c.bytes.readUInt32BE(0)) {
-            c.frames.push(NAMES[c.bytes[4]] + ':' + c.bytes.readUInt32BE(5));
-            c.bytes = c.bytes.subarray(9 + c.bytes.readUInt32BE(0));
-          }
-        }
-        return handled;
-      };
-      const write = Socket.prototype.write;
-      let held;
-      Socket.prototype.write = function (chunk, ...rest) {
-        // The pool writes bytes (PR #489): judge a request by its head.
-        const head = typeof chunk === 'string' ? chunk : Buffer.isBuffer(chunk) ? chunk.toString('latin1', 0, 128) : '';
-        if (held === undefined && head.startsWith('{"type":"run"') && head.includes('"call":2,')) {
-          held = () => write.call(this, chunk, ...rest);
-          return true;
-        }
-        return write.call(this, chunk, ...rest);
-      };
+      const holds = (head) => head.startsWith('{"type":"run"') && head.includes('"call":2,');
+      ${SEEN}
       process.execPath = wrapper;
       const first = settle(runCode("console.log('first')"));
       const second = settle(runCode("console.log('second')"));
@@ -397,7 +421,6 @@ describe('through the pool: a call already on its way to a worker that goes idle
       Socket.prototype.write = write;
       const [worker] = children();
       const firstResult = await first;
-      const frames = () => [...channels.values()][0]?.frames ?? [];
       await until(() => (frames().includes('retire:0') ? true : undefined));
       const third = await runCode("console.log('third')");
       const thirdElsewhere = children().some((p) => p !== worker);
@@ -417,7 +440,72 @@ describe('through the pool: a call already on its way to a worker that goes idle
       reruns: 0,
     });
   }, 90_000);
+
+  it('on the real reading: a state arriving at the idle worker retires it; that call runs there, the next goes elsewhere, it ends', async () => {
+    // Call 2, a sandbox run, is placed on the warm idle worker: its state (512 MiB) reaches it, its
+    // line held in this consumer's socket. The worker holds the bytes read, idle, its real RSS over
+    // 2 × 256 MiB: it retires (over by a request alone: retired first).
+    const { value } = await consumer(
+      `
+      const sb = await createSandbox({ maxFsBytes: 1100 << 20, maxFileBytes: 512 << 20 });
+      await sb.writeFile('a.js', "console.log('s')");
+      await sb.writeFile('big', Buffer.alloc(512 << 20, 7));
+      const holds = (head) => head.startsWith('{"type":"run"') && head.includes('"call":2,');
+      ${SEEN}
+      const warm = await runCode("console.log('warm')");
+      const [worker] = children();
+      const exec = settle(sb.exec('a.js', { memoryLimitMb: 1024, timeoutMs: 60000 }));
+      await until(() => (frames().includes('retire:0') ? true : undefined));
+      const next = await runCode("console.log('next')");
+      const wasHeld = held !== undefined;
+      held();
+      const execResult = await exec;
+      await until(() => (children().includes(worker) ? undefined : true));
+      out({ warm, wasHeld, next, execResult, frames: frames(), reruns: poolReruns() });`,
+      { timeoutMs: 110_000 },
+    );
+    expect(value).toEqual({
+      warm: { stdout: 'warm\n', stderr: '', exitCode: 0 },
+      wasHeld: true,
+      next: { stdout: 'next\n', stderr: '', exitCode: 0 },
+      execResult: { stdout: 's\n', stderr: '', exitCode: 0 },
+      // Call 3 ran elsewhere: none of its frames here.
+      frames: [
+        'output:1',
+        'exit:1',
+        'gone:1',
+        'retire:0',
+        'output:2',
+        'state:2',
+        'exit:2',
+        'gone:2',
+      ],
+      reruns: 0,
+    });
+  }, 120_000);
 });
+
+/**
+ * On the real reading. The consumer stops reading frames: call 1 (A = 16) prints 1 GiB, 1 MiB a
+ * turn, all of it queued in the worker as it ends — no sample before (its window). Idle over
+ * 256 MiB, it retires; what it left counts up to call 1's ceiling only (256 + 3 × 16 MiB). Call 2
+ * (R = 32) on its way, then call 3's line, all but its end, past any socket buffer: once the worker
+ * holds all of it but what the pipe holds, its stdin resumed (retirement decided) and call 2 joined.
+ */
+async function afterUnreadOutput(): Promise<Wire> {
+  const wire = osWorker();
+  const held = 1024;
+  wire.holdFrames();
+  wire.write(
+    `${JSON.stringify({ type: 'run', call: 1, code: `const s = new Uint8Array(${MiB}).fill(120); let i = 0; const step = () => { if (i++ < ${held}) { process.stdout.write(s); setImmediate(step) } }; step()`, memoryLimitMb: 16, maxOutputBytes: (held + 1) * MiB })}\n`,
+  );
+  await wire.read(1);
+  wire.run(2, WAITS, 32);
+  wire.write('{"type":"run","call":3,"code":"console.log(3)//');
+  writeMiB(wire, 16);
+  await wire.flushed();
+  return wire;
+}
 
 describe('a retired worker’s bound, 256 MiB + 3 × (A + R) (README §API, ADR-0563 §5)', () => {
   it('at that value: a call on its way runs under it; over it, the worker is lost', async () => {
@@ -432,7 +520,8 @@ describe('a retired worker’s bound, 256 MiB + 3 × (A + R) (README §API, ADR-
     // Call 2 (R = 16), on its way: it runs there, and waits.
     wire.run(2, WAITS, 16);
     await wire.until(KIND.output, 2);
-    const bound = rssCeilingBytes([64 + 16]);
+    // The README's number, not the product's function: a changed formula moves only the worker.
+    const bound = (256 + 3 * (64 + 16)) * MiB;
     // The OS's read while call 2 runs, then two watchdog reads: 16 MiB under the bound, 16 MiB over.
     const os = ((await wire.sample()) ?? 0) / MiB;
     await wire.supply(bound / MiB - os - 16);
@@ -446,6 +535,44 @@ describe('a retired worker’s bound, 256 MiB + 3 × (A + R) (README §API, ADR-
     expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
       trace: ['output:1=1\n', 'exit:1=0', 'gone:1', 'output:2=a\n'],
       exit: { code: null, signal: 'SIGKILL' },
+    });
+  }, 60_000);
+
+  it('on the real reading: call 1 left far more than its ceiling; the call on its way is lost at the bound', async () => {
+    const wire = await afterUnreadOutput();
+    // The watchdog's read while call 2 runs, those bytes still queued: ≥ 2 × the bound.
+    const bound = (256 + 3 * (16 + 32)) * MiB;
+    const read = (await wire.sample()) ?? 0;
+    await wire.left(2);
+    expect(read).toBeGreaterThan(2 * bound);
+    // Its frames never read, the worker killed itself.
+    expect(wire.exit).toEqual({ code: null, signal: 'SIGKILL' });
+  }, 60_000);
+
+  it('on the real reading: idle over 256 MiB, the worker retires after call 1 left; the calls on their way run there', async () => {
+    const wire = await afterUnreadOutput();
+    // Read again: the frames, call 1's output first, then its retirement (decided before stdin resumed).
+    wire.releaseFrames();
+    await wire.until(KIND.retire, 0);
+    wire.write(`","memoryLimitMb":256,"maxOutputBytes":${MiB}}\n`);
+    await wire.until(KIND.output, 2);
+    cancel(wire, 2);
+    await wire.left(2);
+    await wire.left(3);
+    const at = (kind: number, call: number): number =>
+      wire.frames.findIndex((f) => f.kind === kind && f.call === call);
+    expect({
+      retiredAfter1: at(KIND.retire, 0) > at(KIND.gone, 1) && at(KIND.gone, 1) >= 0,
+      retiredBefore2: at(KIND.retire, 0) < at(KIND.output, 2),
+      2: wire.trace((f) => f.call === 2),
+      3: wire.trace((f) => f.call === 3),
+      exit: wire.exit,
+    }).toEqual({
+      retiredAfter1: true,
+      retiredBefore2: true,
+      2: ['output:2=a\n', 'exit:2=1', 'gone:2'],
+      3: ['output:3=3\n', 'exit:3=0', 'gone:3'],
+      exit: undefined,
     });
   }, 60_000);
 });
