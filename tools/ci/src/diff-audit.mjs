@@ -17,7 +17,7 @@ export const RETRY_RE = /\bretr(?:ies|y)\s*:\s*([^,}\n]+)/;
 const TEST_PATH_RE =
   /\.(?:test|spec)(?:-[\w-]+)?\.[cm]?[jt]sx?$|(?:^|\/)(?:tests?|__tests__|_?(?:test-)?fixtures?)\/.*\.[cm]?[jt]sx?$/;
 const SKIP_RE =
-  /\b(?:test|it|describe)(?:\.(?:describe|serial|parallel|concurrent|only))*\.(skip|skipIf|fixme|slow|todo)\b/;
+  /\b(?:test|it|describe)(?:\.(?:describe|serial|parallel|concurrent|only))*\.(skip|skipIf|runIf|fixme|slow|todo)\b/;
 // a list of skipped cases declared as data: a `…SKIP…` constant, a runner's `--skip=` filter
 const SKIP_TABLE_RE = /\b[A-Z\d_]*SKIP[A-Z\d_]*\b|--skip=/;
 // the parity runner's harness (not its cases) holds test bounds: `DEFAULT_CASE_TIMEOUT_MS = 30_000`
@@ -505,10 +505,11 @@ function raisedOver(olds, news) {
 /**
  * Merged-diff signals of one PR: a raised numeric timeout/budget/deadline/`memoryLimitMb` (a
  * removed and an added line of one hunk, the same but for the bound's own number, grown), an added
- * `test.slow`/`skip`/`skipIf`/`fixme`/`todo`, an added `retries:`/`retry:` other than 0. Justified
+ * `test.slow`/`skip`/`skipIf`/`runIf`/`fixme`/`todo`, an added `retries:`/`retry:` other than 0. Justified
  * only by an added line of the same diff: a bound or slow by measured growth `before … <n>ms …
  * after … <m>ms` (m > n); a skip by its own line reading a capability and naming no
- * CI/runner/lane. fixme/todo/retries never.
+ * CI/runner/lane. fixme/todo/retries never; `runIf` (a skip on `!cond`, the polarity the capability
+ * reads do not judge) never.
  * @param {number} pr
  * @param {PullFile[]} files
  * @returns {{ signals: Signal[], unreadable: string[] }}
