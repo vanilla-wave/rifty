@@ -3,60 +3,61 @@
 import { IncompleteDataError } from './github.mjs';
 
 /**
- * @typedef {import('./source.mjs').Commit & { lo: string, hi: string | null }} MainCommit
- *   reached main within [lo, hi]; lo = hi when recorded; hi null = not before now
- * @typedef {{ chain: MainCommit[], tipBefore(t: string, exclude?: string): string | null, mergeShas: Set<string> }} Main
+ * @typedef {import('./source.mjs').Commit & { at: string }} MainCommit reached main at `at`
+ * @typedef {{ chain: MainCommit[], at(sha: string): string | undefined, tipBefore(t: string): string | null, mergeShas: Set<string> }} Main
  */
 
+const MAX_PUSH = 1000; // commits one ref update may bring; past it the walk left main's chain
+
 /**
- * Main's first-parent chain back to the last commit that surely reached main before `since`
- * (inclusive), oldest first. A recorded arrival — PR merged_at (`hints`), else the SHA's first
- * push run on main (every push to main starts one), never later than its child's — is exact.
- * Without one (a commit pushed under its child, `[skip ci]`, a deleted run) only bounds are known:
- * not before its commit date (a date never trails its push), not after its child's arrival.
+ * Main's first-parent chain, oldest first, each commit with the time GitHub moved `main` onto it
+ * (the repository activity log: every push, PR merge, branch creation). The chain reaches back to
+ * main's tip at `since`. A log whose updates do not chain (`before` ≠ the previous `after`, a
+ * force push) or that stops short of `since` is incomplete data — never a guessed arrival.
  * @param {import('./source.mjs').Source} source
  * @param {string} since ISO
- * @param {Map<string, string>} hints merge sha → merged_at of a PR into main
  * @returns {Promise<Main>}
  */
-export async function loadMain(source, since, hints) {
-  const { head, commits } = await source.mainCommits(since);
-  const bySha = new Map(commits.map((c) => [c.sha, c]));
+export async function loadMain(source, since) {
+  const log = await source.mainLog(since); // newest first
+  if (!log.length) throw new IncompleteDataError('main activity log empty');
+  const bySha = new Map((await source.mainCommits(since)).map((c) => [c.sha, c]));
+  const tips = new Set(log.map((u) => u.after));
   /** @type {MainCommit[]} */
   const chain = [];
-  /** @type {string | null} */
-  let child = null;
-  /** @type {string | undefined} */
-  let sha = head;
-  while (sha) {
-    const c = bySha.get(sha) ?? (await source.commit(sha));
-    if (!c) throw new IncompleteDataError(`main commit ${sha} missing from the API`);
-    const own =
-      hints.get(c.sha) ??
-      (await source.runsForSha(c.sha))
-        .filter((r) => r.event === 'push' && r.head_branch === 'main')
-        .map((r) => r.created_at)
-        .sort()[0] ??
-      null;
-    const hi = own !== null && (child === null || own < child) ? own : child;
-    const lo = own !== null ? /** @type {string} */ (hi) : hi !== null && hi < c.date ? hi : c.date;
-    chain.push({ ...c, lo, hi });
-    if (hi !== null && hi < since) break;
-    child = hi;
-    sha = c.parents[0];
+  for (const [i, u] of log.entries()) {
+    const older = log[i + 1];
+    if (older ? older.after !== u.before : u.at >= since && u.type !== 'branch_creation')
+      throw new IncompleteDataError(
+        `main activity log: ${u.type} at ${u.at} (${u.before.slice(0, 9)} → ${u.after.slice(0, 9)}) does not follow ${older ? older.after.slice(0, 9) : 'anything served'}`,
+      );
+    // main's tip at `since`: only the commit itself is needed
+    const stop = u.at < since || u.type === 'branch_creation' ? u.after : u.before;
+    /** @type {string | undefined} */
+    let sha = u.after;
+    for (let n = 0; sha !== stop || n === 0; n++) {
+      if (sha === undefined || n === MAX_PUSH || (n > 0 && tips.has(sha)))
+        throw new IncompleteDataError(
+          `main activity log: ${u.after.slice(0, 9)}'s first parents never reach ${u.before.slice(0, 9)}`,
+        );
+      const c = bySha.get(sha) ?? (await source.commit(sha));
+      if (!c) throw new IncompleteDataError(`main commit ${sha} missing from the API`);
+      chain.push({ ...c, at: u.at });
+      if (sha === stop) break;
+      sha = c.parents[0];
+    }
+    if (stop === u.after) break;
   }
   chain.reverse();
+  const at = new Map(chain.map((c) => [c.sha, c.at]));
   return {
     chain,
-    mergeShas: new Set(chain.map((c) => c.sha)),
-    // the main tip at t; null when a commit's arrival bounds straddle t (which tip is unknown)
-    tipBefore(t, exclude) {
+    mergeShas: new Set(at.keys()),
+    at: (sha) => at.get(sha),
+    // main's tip just before t; null before the chain's start
+    tipBefore(t) {
       let tip = null;
-      for (const c of chain) {
-        if (c.sha === exclude) continue;
-        if (c.hi !== null && c.hi < t) tip = c.sha;
-        else if (c.lo < t) return null;
-      }
+      for (const c of chain) if (c.at < t) tip = c.sha;
       return tip;
     },
   };
@@ -77,7 +78,8 @@ export function ancestry(source, main) {
    * @param {string} other head sha of the other run
    */
   function lacksDiff(run, other) {
-    const base = main.tipBefore(run.created_at, run.event === 'push' ? run.head_sha : undefined);
+    // a push to main: the tip before that push, its own commits excluded
+    const base = main.tipBefore((run.event === 'push' && main.at(run.head_sha)) || run.created_at);
     const key = `${run.head_sha}|${base}|${other}`;
     let p = memo.get(key);
     if (!p) {

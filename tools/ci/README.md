@@ -12,7 +12,8 @@ Default window: the 14 whole UTC days before today. Exit 0 = I1–I5 green, 1 = 
 or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = the tool failed.
 
 - Snapshot: one cache for every worktree, `$RIFTY_CI_CACHE` or `~/.cache/rifty/ci-throughput`
-  (`--cache`). Finished resources (a completed attempt's jobs, logs, merged diffs, commits, files
+  (`--cache`). When a commit reached main is GitHub's activity log of `main` (each push or merge
+  with its before/after), never a commit date or a run's creation. Finished resources (a completed attempt's jobs, logs, merged diffs, commits, files
   at a SHA) are fetched once, ever. Lists that change (runs, PRs, main, runs of a SHA, an open
   PR's files, an unfinished attempt) are keyed by window; `--refresh` re-reads only those. The
   report prints the snapshot's fingerprint; same snapshot → same report. Re-run attempts that
@@ -21,7 +22,7 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
   ≤ `--quota-floor` (default 1000 of 5000/h) left: the report stops with exit 2 and the next run
   resumes from the snapshot. Rate limits wait (`retry-after`, reset, secondary ≥ 1 min) up to
   `--max-wait`, then exit 2.
-- Loud: a page short of `total_count`, a run whose jobs are gone, a job with a runner but no
+- Loud: a main activity log that does not chain (force push) or stops short of the window, a page short of `total_count`, a run whose jobs are gone, a job with a runner but no
   times, a job of the gating workflow with no lane rule (`src/lanes.mjs` `GATING_LANES`), an
   in-progress run → exit 2. A file/diff/run one invariant needs and the API does not serve (a
   patch GitHub omits for a large file, an expired run) → that invariant reads not computed, never
@@ -36,7 +37,7 @@ never green, until it lands.
 
 ## Baseline vs the goal's figures
 
-Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `da70dcaebdd31b8c`, 2026-12-06):
+Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `c1f4f65260dffb7d`, 2026-12-06):
 
 | | report | goal comment | gap |
 |---|---|---|---|

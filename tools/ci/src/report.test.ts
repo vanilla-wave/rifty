@@ -90,6 +90,12 @@ function world() {
     { sha: 'm1', date: t(100), parents: ['m0', 'p1'] },
     { sha: 'm2', date: t(300), parents: ['m1'] },
   ];
+  // main's ref updates, oldest first: m0 before the window, m1 (PR #1's merge), m2 pushed at t(300)
+  const pushes: Array<{ after: string; at?: string }> = [
+    { after: 'm0' },
+    { after: 'm1', at: t(100) },
+    { after: 'm2', at: t(300) },
+  ];
   // ancestry: commit → its ancestors (itself included)
   const anc: Record<string, string[]> = {
     m0: ['m0'],
@@ -98,6 +104,7 @@ function world() {
     p1: ['m0', 'p1'],
     p2: ['m0', 'p2'],
     p3: ['m0', 'm1', 'p1', 'p3'],
+    p4: ['m0', 'm1', 'm2', 'p1', 'p4'],
   };
   const mergeBase = (a: string, b: string) => {
     const common = anc[a].filter((x) => anc[b].includes(x));
@@ -144,7 +151,22 @@ function world() {
         files: anc[b].filter((x) => !anc[a].includes(x)).map((x) => `${x}.ts`),
       };
     },
-    mainCommits: async () => ({ head: 'm2', commits: chain.filter((c) => c.date >= FROM) }),
+    // the activity log, newest first; a PR merge moves main at its merged_at
+    mainLog: async (since: string) => {
+      const at = (p: { after: string; at?: string }) =>
+        (pulls.find((x) => x.merge_commit_sha === p.after)?.merged_at as string | undefined) ??
+        (p.at as string);
+      const log = pushes.map((p, i) => ({
+        before: i ? pushes[i - 1].after : '0000000000',
+        after: p.after,
+        at: at(p),
+        type: i ? 'push' : 'branch_creation',
+      }));
+      log.reverse();
+      const cut = log.findIndex((u) => u.at < since);
+      return cut < 0 ? log : log.slice(0, cut + 1);
+    },
+    mainCommits: async () => chain.filter((c) => c.date >= FROM),
     commit: async (sha: string) => chain.find((c) => c.sha === sha) ?? null,
     runsForSha: async (sha: string) => runs.filter((r) => r.head_sha === sha),
     tree: async () => ['playwright.config.ts', 'package.json', '.github/workflows/ci.yml'],
@@ -161,7 +183,7 @@ function world() {
     merged_at: t(-60),
     merge_commit_sha: 'm0',
   });
-  return { runs, jobs, logs, pulls, files, chain, add, source };
+  return { runs, jobs, logs, pulls, files, chain, pushes, add, source };
 }
 
 const report = (w: ReturnType<typeof world>, slots = 20) =>
@@ -247,6 +269,25 @@ describe('non-PR reds (I2)', () => {
     expect(i2.value).toMatch(/^75\.0% \(3 \/ 4 heavy runs\)/);
     expect(i2.details.filter((d) => /no re-execution step/.test(d))).toHaveLength(1);
     expect(i2.caveats[0]).toMatch(/alone: 50\.0% \(2 \/ 4\)/);
+  });
+
+  it("a push to main is judged against main before that push: a red on a branch carrying the push's commit is no evidence", async () => {
+    const w = world();
+    const redPush = ciJobs(301, {
+      'browser-unit-chromium (suite)': 'failure',
+      'CI gate': 'failure',
+    });
+    w.add({ head_sha: 'm2', event: 'push', head_branch: 'main', created_at: t(301) }, redPush);
+    w.logs.set(redPush[3].id, FAIL(ID));
+    const redOnTop = ciJobs(400, {
+      'browser-unit-chromium (suite)': 'failure',
+      'CI gate': 'failure',
+    });
+    w.add({ head_sha: 'p4', head_branch: 'b4', created_at: t(400) }, redOnTop);
+    w.logs.set(redOnTop[3].id, FAIL(ID));
+    const i2 = inv(await report(w), 'I2') as ReturnType<typeof inv> & { caveats: string[] };
+    // m2's tree lacks p4's diff: p4's red is non-PR. p4 carries m2: m2's red stays PR-caused.
+    expect(i2.caveats[0]).toMatch(/alone: 50\.0% \(1 \/ 2\)/);
   });
 
   it('one PR flake whose id reds nowhere else still counts: I2 cannot read green without clause 1', async () => {
@@ -393,12 +434,10 @@ describe('gate wall (I3) and main (I4)', () => {
     w.add({ head_sha: 'p1', created_at: t(10) }, ciJobs(10)); // gate completes t(52) > merged t(30)
     const r = await report(w);
     const i4 = inv(r, 'I4') as ReturnType<typeof inv> & { missing: string[] };
-    expect(i4.value).toBe('1 of 1 main commits without one');
+    expect(i4.value).toBe('2 of 2 main commits without one');
     expect(i4.details.join('\n')).toMatch(/#1 merged/);
-    // m2: no PR, no push run — when it reached main is unknown, so it is named, not guessed
-    expect(i4.missing).toEqual([
-      "m2: reached main between 2026-12-01T05:00:00Z and now (no PR merge or push run of its own), across the window's edge",
-    ]);
+    expect(i4.details.join('\n')).toMatch(/^m2 pushed to main 2026-12-01T05:00:00Z/m);
+    expect(i4.missing).toEqual([]);
   });
 
   it('I4: a direct push whose own gate goes green only after it reached main is named', async () => {
@@ -436,6 +475,21 @@ describe('gate wall (I3) and main (I4)', () => {
     const i4 = inv(await report(w), 'I4');
     expect(i4.value).toBe('1 of 2 main commits without one');
     expect(i4.details[0]).toMatch(/^m2 pushed to main 2026-12-01T05:00:00Z/);
+  });
+
+  it('I4: a gate created before the merge but completed after it was pending, not green', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(51),
+      merged_at: t(51),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10)); // gate created t(51), completed t(52)
+    expect(inv(await report(w), 'I4').details.join('\n')).toMatch(/#1 merged/);
   });
 
   it('I4 reads the latest gate before the merge: a later red on the same head replaces a green', async () => {
@@ -480,7 +534,7 @@ describe('gate wall (I3) and main (I4)', () => {
       ciJobs(50, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }),
     );
     const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { caveats: string[] };
-    expect(i4.value).toBe('0 of 1 main commits without one');
+    expect(i4.details.join('\n')).not.toMatch(/#1/); // m2 (direct push, no run) is the one
     expect(i4.caveats.join('\n')).toMatch(/draft-light run's gate counts/);
   });
 
@@ -507,7 +561,7 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(i4.details.join('\n')).toMatch(/#1 merged/);
   });
 
-  it('I4: a commit pushed under a later push, green on its SHA over its whole arrival interval, is green', async () => {
+  it('I4: commits brought by one push all reach main at its time; one green on its SHA by then is green', async () => {
     const w = world();
     w.pulls.push({
       number: 1,
@@ -519,13 +573,11 @@ describe('gate wall (I3) and main (I4)', () => {
       merge_commit_sha: 'm1',
     });
     w.add({ head_sha: 'p1' }, ciJobs(10));
-    w.add({ head_sha: 'm2', head_branch: 'b9' }, ciJobs(200)); // m2 green t(242) < its date t(300)
+    w.add({ head_sha: 'm2', head_branch: 'b9' }, ciJobs(200)); // m2 green t(242)
     w.chain.push({ sha: 'm3', date: t(350), parents: ['m2'] });
-    w.add({ head_sha: 'm3', head_branch: 'b8' }, ciJobs(310));
+    w.add({ head_sha: 'm3', head_branch: 'b8' }, ciJobs(310)); // m3 green t(352)
+    w.pushes.splice(2, 1, { after: 'm3', at: t(400) }); // m2 and m3 in one push
     w.add({ head_sha: 'm3', event: 'push', head_branch: 'main' }, ciJobs(400));
-    const src = w.source as unknown as { mainCommits: () => Promise<unknown> };
-    const chain = w.chain;
-    src.mainCommits = async () => ({ head: 'm3', commits: chain.filter((c) => c.date >= FROM) });
     const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
     expect([i4.verdict, i4.value, i4.missing]).toEqual([
       'green',
@@ -534,12 +586,32 @@ describe('gate wall (I3) and main (I4)', () => {
     ]);
   });
 
+  it('I4: the push, not its push run, is when a commit reached main: a gate green in between is late', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10));
+    w.add({ head_sha: 'm2', head_branch: 'b9' }, ciJobs(259)); // gate green t(301), pushed t(300)
+    w.add({ head_sha: 'm2', event: 'push', head_branch: 'main', created_at: t(302) }, null);
+    const i4 = inv(await report(w), 'I4');
+    expect(i4.details).toEqual([
+      'm2 pushed to main 2026-12-01T05:00:00Z without a green CI gate of its own',
+    ]);
+  });
+
   it('I4: a direct push before the window, under a PR merge in it, stays out of the window', async () => {
     const w = world();
-    // m0 ← mP (pushed directly at t(-60), its push run says so) ← m1 (merge of #1) ← m2
+    // m0 ← mP (pushed directly at t(-60)) ← m1 (merge of #1) ← m2
     w.chain.splice(1, 0, { sha: 'mP', date: t(-70), parents: ['m0'] });
     w.chain[2].parents = ['mP', 'p1'];
-    w.add({ head_sha: 'mP', event: 'push', head_branch: 'main', created_at: t(-60) }, null);
+    w.pushes.splice(1, 0, { after: 'mP', at: t(-30) });
     w.pulls.push({
       number: 1,
       head_ref: 'b1',
@@ -551,44 +623,38 @@ describe('gate wall (I3) and main (I4)', () => {
     });
     w.add({ head_sha: 'p1' }, ciJobs(10));
     const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
-    // m1 in the window; mP arrived before it; m2 (no run) unknown
-    expect(i4.value).toBe('0 of 1 main commits without one');
-    expect([...i4.details, ...i4.missing].join('\n')).not.toMatch(/mP/);
+    expect(i4.value).toBe('1 of 2 main commits without one'); // m1 green, m2 not
+    expect([...i4.details, ...i4.missing].join('\n')).not.toMatch(/mP|#1/);
   });
 
-  it('I4: a head with no recorded arrival never cuts the walk: the merge under it is still checked', async () => {
+  it('I4: a commit dated after the window but pushed in it is judged, not dropped', async () => {
     const w = world();
-    w.pulls.push({
-      number: 1,
-      head_ref: 'b1',
-      head_sha: 'p1',
-      created_at: t(0),
-      closed_at: t(30),
-      merged_at: t(30),
-      merge_commit_sha: 'm1',
-    });
-    w.add({ head_sha: 'p1', created_at: t(10) }, ciJobs(10)); // gate green only after the merge
-    w.chain[2].date = t(-200); // m2: `[skip ci]` push of an old commit, no run
-    const src = w.source as unknown as { mainCommits: () => Promise<unknown> };
-    src.mainCommits = async () => ({ head: 'm2', commits: [] });
-    const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
-    expect(i4.details.join('\n')).toMatch(/#1 merged/);
-    expect(i4.missing.join('\n')).toMatch(/^m2: reached main between 2026-11-30T20:40:00Z and now/);
+    w.chain[2].date = t(24 * 60 + 500); // committer clock ahead; `[skip ci]` push, no run
+    const i4 = inv(await report(w), 'I4');
+    expect(i4.details.slice(1)).toEqual([
+      'm2 pushed to main 2026-12-01T05:00:00Z without a green CI gate of its own',
+    ]);
   });
 
-  it('I4: an unrecorded push under a later recorded one is bounded by it, not given its time', async () => {
-    const w = world();
-    // m2 (no run, committed in the window) ← m3 pushed with a run after the window
-    w.chain.push({ sha: 'm3', date: t(24 * 60 + 50), parents: ['m2'] });
-    w.add({ head_sha: 'm3', event: 'push', head_branch: 'main' }, ciJobs(24 * 60 + 60));
-    const src = w.source as unknown as { mainCommits: () => Promise<unknown> };
-    const chain = w.chain;
-    src.mainCommits = async () => ({ head: 'm3', commits: chain.filter((c) => c.date >= FROM) });
-    const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
-    expect(i4.verdict).not.toBe('green');
-    expect(i4.missing.join('\n')).toMatch(
-      /m2: reached main between 2026-12-01T05:00:00Z and 2026-12-02T01:00:00Z/,
-    );
+  it('main activity log that does not chain, leaves the first-parent chain or stops short: incomplete', async () => {
+    type Log = (s: string) => Promise<Array<{ before: string }>>;
+    const wrap = (
+      w: ReturnType<typeof world>,
+      f: (log: Array<{ before: string }>) => unknown[],
+    ) => {
+      const src = w.source as unknown as { mainLog: Log };
+      const real = src.mainLog;
+      src.mainLog = async (since) => f(await real(since)) as Array<{ before: string }>;
+    };
+    const forced = world();
+    wrap(forced, (log) => [{ ...log[0], before: 'mX' }, ...log.slice(1)]); // a force push
+    await expect(report(forced)).rejects.toThrow(/m2\) does not follow m1/);
+    const foxtrot = world();
+    foxtrot.chain[2].parents = ['m0', 'm1']; // main moved onto a merge whose first parent is not main
+    await expect(report(foxtrot)).rejects.toThrow(/m2's first parents never reach m1/);
+    const short = world();
+    wrap(short, (log) => log.slice(0, 2)); // pages end at m1, inside the window
+    await expect(report(short)).rejects.toThrow(/does not follow anything served/);
   });
 
   it('I1 within budget at an assumed S is not computed, never green', async () => {
@@ -620,12 +686,7 @@ describe('gate wall (I3) and main (I4)', () => {
     w.add({ head_sha: 'p1', created_at: t(10) }, ciJobs(10)); // gate green only after the merge
     // main head m3: committed before the window, pushed after it
     w.chain.push({ sha: 'm3', date: t(-200), parents: ['m2'] });
-    const anc = await w.source.commit('m3');
-    expect(anc?.sha).toBe('m3');
-    w.add({ head_sha: 'm3', event: 'push', head_branch: 'main' }, ciJobs(24 * 60 + 60));
-    const src = w.source as unknown as { mainCommits: () => Promise<unknown> };
-    const chain = w.chain;
-    src.mainCommits = async () => ({ head: 'm3', commits: chain.filter((c) => c.date >= FROM) });
+    w.pushes.push({ after: 'm3', at: t(24 * 60 + 60) });
     const i4 = inv(await report(w), 'I4');
     expect(i4.details.join('\n')).toMatch(/#1 merged/);
   });

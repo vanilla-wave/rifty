@@ -22,6 +22,7 @@ import { IncompleteDataError, MissingError } from './github.mjs';
  * @typedef {{ filename: string, patch: string | null }} PullFile
  * @typedef {{ sha: string, date: string, parents: string[] }} Commit
  * @typedef {{ status: string, merge_base: string, files: string[] | null }} Compare
+ * @typedef {{ before: string, after: string, at: string, type: string }} RefUpdate
  * @typedef {{
  *   runs(from: string, to: string): Promise<Run[]>,
  *   jobs(run: { id: number, run_attempt: number, status: string }): Promise<Job[] | null>,
@@ -29,7 +30,8 @@ import { IncompleteDataError, MissingError } from './github.mjs';
  *   pulls(): Promise<Pull[]>,
  *   pullFiles(pull: Pull): Promise<PullFile[] | null>,
  *   compare(base: string, head: string): Promise<Compare | null>,
- *   mainCommits(since: string): Promise<{ head: string, commits: Commit[] }>,
+ *   mainLog(since: string): Promise<RefUpdate[]>,
+ *   mainCommits(since: string): Promise<Commit[]>,
  *   commit(sha: string): Promise<Commit | null>,
  *   runsForSha(sha: string): Promise<Run[]>,
  *   tree(ref: string): Promise<string[] | null>,
@@ -193,15 +195,35 @@ export function githubSource(client, repo) {
               : files.map((/** @type {{ filename: string }} */ f) => f.filename),
         };
       }),
+    // updates of main, newest first, down to the first one before `since` (cursor-paged)
+    async mainLog(since) {
+      /** @type {RefUpdate[]} */
+      const out = [];
+      let cursor = '';
+      for (;;) {
+        const { body, link } = await client.get(
+          `${base}/activity?ref=refs%2Fheads%2Fmain&per_page=100${cursor}`,
+          VOLATILE,
+        );
+        for (const a of /** @type {Array<{ before: string, after: string, timestamp: string, activity_type: string }>} */ (
+          JSON.parse(body)
+        )) {
+          out.push({ before: a.before, after: a.after, at: a.timestamp, type: a.activity_type });
+          if (a.timestamp < since) return out;
+        }
+        const next = link?.match(/[?&]after=([^&>]+)[^>]*>;\s*rel="next"/);
+        if (!next) return out;
+        cursor = `&after=${next[1]}`;
+      }
+    },
+    // commits on main dated since `since` (a prefetch: dates are the committer's, not trusted)
     async mainCommits(since) {
-      const head = JSON.parse((await client.get(`${base}/commits/main`, VOLATILE)).body).sha;
       const raw = await client.list(
         `${base}/commits?sha=main&since=${encodeURIComponent(since)}`,
         undefined,
         VOLATILE,
       );
-      const commits = /** @type {ApiCommit[]} */ (/** @type {unknown} */ (raw)).map(toCommit);
-      return { head, commits };
+      return /** @type {ApiCommit[]} */ (/** @type {unknown} */ (raw)).map(toCommit);
     },
     commit: (sha) =>
       orMissing(async () =>

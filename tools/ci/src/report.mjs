@@ -29,15 +29,7 @@ import { loadModel } from './model.mjs';
 export async function buildReport(source, { from, to, slots }) {
   const model = await loadModel(source, from, to);
   const pulls = await source.pulls();
-  const hints = new Map(
-    pulls
-      .filter((p) => p.base_ref === 'main' && p.merged_at !== null && p.merge_commit_sha !== null)
-      .map((p) => [
-        /** @type {string} */ (p.merge_commit_sha),
-        /** @type {string} */ (p.merged_at),
-      ]),
-  );
-  const main = await loadMain(source, from, hints);
+  const main = await loadMain(source, from);
   const mergedInWindow = pulls.filter(
     (p) => p.merged_at !== null && p.merged_at >= from && p.merged_at < to,
   );

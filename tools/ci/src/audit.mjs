@@ -44,8 +44,11 @@ export async function retrySettings(source, ref) {
       unreadable.push(`${path}${at}: listed but not served`);
       continue;
     }
+    const yaml = /\.ya?ml$/.test(path);
     text.split('\n').forEach((line, i) => {
-      const m = (CONFIG_RE.test(path) ? RETRY_RE : CLI_RETRY_RE).exec(line);
+      // a commented-out setting is not one
+      const src = yaml ? line.replace(/(^|\s)#.*$/, '') : code(line);
+      const m = (CONFIG_RE.test(path) ? RETRY_RE : CLI_RETRY_RE).exec(src);
       if (m && m[1].trim().replace(/['"]/g, '') !== '0') {
         out.push({
           kind: 'retries',
@@ -165,7 +168,7 @@ const NAMES_RUNNER_RE = /\bCI\b|process\.env\.CI|\brunner\b|\blane\b/i;
 const MEASURED_RE =
   /\bbefore\b[^\n]*?(\d+(?:\.\d+)?)\s*(ms|s|min)\b[^\n]*?\bafter\b[^\n]*?(\d+(?:\.\d+)?)\s*(ms|s|min)\b/i;
 const UNIT_MS = /** @type {Record<string, number>} */ ({ ms: 1, s: 1000, min: 60_000 });
-const NUM_RE = /\d[\d_]*(?:\.\d+)?/g;
+const NUM_RE = /(?<![\w$.])\d[\d_]*(?:\.\d+)?/g; // not a digit of a name (`p95`, `T_V1`)
 
 /** Work growth: a `before … <n><unit> … after … <m><unit>` line with after > before. */
 const grew = (/** @type {string} */ line) => {
@@ -177,16 +180,29 @@ const grew = (/** @type {string} */ line) => {
 const code = (/** @type {string} */ s) => s.replace(/(^|\s)\/\/.*$/, '');
 const flat = (/** @type {string} */ s) => code(s).replace(/\s+/g, ' ').trim();
 const shape = (/** @type {string} */ s) => code(s).replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
+const BOUND_RE = /\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*(?::|=(?![=>])|\()/gi;
 /**
- * A bound's value expression: `timeout: n`, `testTimeout = isCI ? a : b`, `setTimeout(n`,
- * `timeoutMs: x ?? n`, `memoryLimitMb: Math.max(n, m)` — up to the next `,` `;` `}`.
+ * Every number in the line's bound value expressions (`timeout: n`, `testTimeout = isCI ? a : b`,
+ * `timeoutMs: x ?? n`, `memoryLimitMb: Math.max(n, m)`, `setTimeout(n`): from the `:`/`=`/`(` to
+ * the first `,`/`;` outside brackets or the bracket that closes around it. Strings dropped.
  */
-const BOUND_EXPR_RE = /\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*[:=(]\s*([^,;}\n]+)/gi;
-/** Every number in the line's bound expressions, in order. */
-const boundVals = (/** @type {string} */ s) =>
-  [...code(s).matchAll(BOUND_EXPR_RE)].flatMap((m) =>
-    (m[1].match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, ''))),
-  );
+function boundVals(/** @type {string} */ s) {
+  const src = noStrings(code(s));
+  /** @type {number[]} */
+  const vals = [];
+  for (const m of src.matchAll(BOUND_RE)) {
+    const from = /** @type {number} */ (m.index) + m[0].length;
+    let i = from;
+    for (let depth = 0; i < src.length; i++) {
+      const ch = src[i];
+      if ('([{'.includes(ch)) depth++;
+      else if (')]}'.includes(ch) && depth-- === 0) break;
+      else if ((ch === ',' || ch === ';') && depth === 0) break;
+    }
+    for (const x of src.slice(from, i).match(NUM_RE) ?? []) vals.push(Number(x.replace(/_/g, '')));
+  }
+  return vals;
+}
 
 /**
  * A line setting runner retries above 0. In a runner config any value but 0 counts; in test code
@@ -207,15 +223,30 @@ function runnerRetry(line, config) {
 
 /** Whether `at` falls inside a '…', "…" or `…` literal of `src` (escapes honoured). */
 function inString(/** @type {string} */ src, /** @type {number} */ at) {
-  /** @type {string | null} */
-  let open = null;
-  for (let i = 0; i < at; i++) {
+  return literals(src).some(([a, b]) => a < at && at < b);
+}
+
+/** `src` with every string literal emptied (`'…'` → `''`). */
+const noStrings = (/** @type {string} */ src) =>
+  literals(src).reduceRight((out, [a, b]) => out.slice(0, a + 1) + out.slice(b), src);
+
+/** [open, close] quote indexes of every '…', "…", `…` literal (escapes honoured; an unclosed one runs to the end). */
+function literals(/** @type {string} */ src) {
+  /** @type {Array<[number, number]>} */
+  const out = [];
+  /** @type {number} */
+  let start = -1;
+  for (let i = 0; i < src.length; i++) {
     const ch = src[i];
-    if (open !== null && ch === '\\') i++;
-    else if (open === null && (ch === "'" || ch === '"' || ch === '`')) open = ch;
-    else if (ch === open) open = null;
+    if (start >= 0 && ch === '\\') i++;
+    else if (start < 0 && (ch === "'" || ch === '"' || ch === '`')) start = i;
+    else if (start >= 0 && ch === src[start]) {
+      out.push([start, i]);
+      start = -1;
+    }
   }
-  return open !== null;
+  if (start >= 0) out.push([start, src.length]);
+  return out;
 }
 
 /**
@@ -251,7 +282,8 @@ export function auditDiff(pr, files) {
       for (const line of plus) {
         const where = `#${pr} ${f.filename}`;
         const vals = boundVals(line);
-        if (vals.length && !measured) {
+        // a line kept as is (another line of its shape changed around it) moved nothing
+        if (vals.length && !measured && !minusCode.has(flat(line))) {
           // paired by shape (any number may move), judged by the bound's own number only
           const old = minus.find((m) => shape(m) === shape(line));
           const was = old === undefined ? [] : boundVals(old);
@@ -269,7 +301,7 @@ export function auditDiff(pr, files) {
             kind === 'slow'
               ? measured
               : (kind === 'skip' || kind === 'skipIf') &&
-                CAPABILITY_RE.test(line) &&
+                CAPABILITY_RE.test(noStrings(code(line))) &&
                 !NAMES_RUNNER_RE.test(line);
           if (!ok) signals.push({ kind: `added ${kind}`, where, text: line.trim() });
         }

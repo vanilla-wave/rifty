@@ -46,12 +46,33 @@ describe('merged-diff audit', () => {
           '+    timeoutMs: options.timeoutMs ?? 5_000,',
           '-  await vi.waitFor(fn, { timeout: Math.max(5_000, n) });',
           '+  await vi.waitFor(fn, { timeout: Math.max(20_000, n) });',
+          '-  const timeout = Math.max(n, 5_000);',
+          '+  const timeout = Math.max(n, 10_000);',
           '-  await new Promise((r) => setTimeout(r, 100));',
           '+  await new Promise((r) => setTimeout(r, 300));',
+          '-  expect(computeBudget()).toBe(1000);',
+          '+  expect(computeBudget()).toBe(2000);',
+          '-  { timeout: 1_000 },',
+          '-  { timeout: 9_000 },',
+          '+  { timeout: 9_000 },',
+          "-  expect(log).toContain('timeout: 5 ms elapsed');",
+          "+  expect(log).toContain('timeout: 50 ms elapsed');",
+          '-  const timeout = budget.p95;',
+          '+  const timeout = budget.p99;',
+          '-  expect(timeout === 5_000).toBe(true);',
+          '+  expect(timeout === 9_000).toBe(true);',
+          "-  await page.waitForSelector('#x', { timeout: 5_000, state: 'attached' });",
+          "+  await page.waitForSelector('#x', { timeout: 5_000, state: 'visible-2000' });",
         ),
       },
     ]);
-    expect(kinds(r)).toEqual(['raised bound', 'raised bound', 'raised bound', 'raised bound']);
+    expect(r.signals.map((s: { text: string }) => s.text.split(' → ')[1])).toEqual([
+      'test.setTimeout(process.env.CI ? 60_000 : 10_000);',
+      "timeoutMs: k === 'kill' ? 300 : 60_000,",
+      'timeoutMs: options.timeoutMs ?? 5_000,',
+      'await vi.waitFor(fn, { timeout: Math.max(20_000, n) });',
+      'const timeout = Math.max(n, 10_000);',
+    ]);
   });
 
   it('memoryLimitMb 9 → 10 (the bound that came back) is a signal', () => {
@@ -165,10 +186,11 @@ describe('merged-diff audit', () => {
           '+  test.fixme();',
           '+  test.slow();',
           '+  it.skipIf(!crossOriginIsolated)("x", () => {});',
+          "+  test.skip('crossOriginIsolated unavailable', async () => {});",
         ),
       },
     ]);
-    expect(kinds(r)).toEqual(['added skip', 'added fixme', 'added slow']);
+    expect(kinds(r)).toEqual(['added skip', 'added fixme', 'added slow', 'added skip']);
   });
 
   it('a skip moved, not added (same line removed in the hunk), is not a signal', () => {
@@ -199,13 +221,13 @@ describe('retry settings', () => {
     const out = await retrySettings(
       src({
         'playwright.config.ts': 'export default {\n  retries: process.env.CI ? 2 : 0,\n};',
-        'playwright.no-coi.config.ts': 'export default { retries: 0 };',
+        'playwright.no-coi.config.ts': 'export default {\n  // retries: 2,\n  retries: 0 };',
         'vitest.workspace.ts': 'test: { retry: 1 }',
         'apps/playground/vitest.config.ts': 'test: { retry: 2 }',
         'docs/retries.md': 'retries: 3',
         'package.json':
           '{"scripts":{"e2e":"playwright test --retries=1",\n"e2e:0":"playwright test --retries=0"}}',
-        '.github/workflows/ci.yml': 'run: pnpm test:e2e',
+        '.github/workflows/ci.yml': 'run: pnpm test:e2e # was: --retries=2',
       }),
       'abcdef1234',
     );
