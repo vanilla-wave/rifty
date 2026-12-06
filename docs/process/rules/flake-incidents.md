@@ -1,6 +1,6 @@
 # Flake incidents — a red your diff doesn't explain
 
-A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput-5x/goal.md` I2, I5). A red test the diff does not explain is an **incident**: it has an issue, an owner and a fix on `main`. The only route to green is a fixed tree.
+A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput-5x/goal.md` I2, I5). A red test the diff does not explain is an **incident**: it has an issue, an owner and a fix on `main`. The route to green is a fixed tree; the one bounded re-run below closes nothing.
 
 ## Your PR's run is red
 
@@ -10,9 +10,27 @@ Your PR's runs are its `pull_request` runs (static + build + node) and its merge
 2. Otherwise find its incident: `gh issue list --label flake-sentry --state all`, title = `flake: <test id>` or `unclassified red: …`. flake-sentry files it minutes after the run ends. Each flake-sentry run (title `flake-sentry · CI run <id>`) re-files the whole window and its summary lists every red with the outcome; one replaced in the queue is covered by the next completed run, which lists your run too.
    - Summary says `not filed: red only on trees carrying this diff` → it is yours until seen elsewhere: reproduce the test on the branch (single test file) and fix it. It does not reproduce → report the run link to whoever assigned the PR, who decides; no incident means no hold, and a re-run or an empty push is never the way out.
    - No completed flake-sentry run since your CI run lists your red, or its `Not filed` section names that signature → nothing filed it: the red is yours (step 1) until an issue exists; report the sentry run with it.
-3. An incident (`flake:`, or `unclassified` whose cause the manager placed outside your diff) → report it (issue or run link) to whoever assigned the PR and hold the PR. A `flake:` hold ends when its fix reaches `main`: a queue red's hold by enqueueing again (the candidate carries `main`, no merge); a PR run's hold by merging `main` into the branch once and pushing — that run is the verdict (the one catch-up merge, map M4). An `unclassified` hold follows the manager's route. A closed `flake:` issue is no hold once your branch carries `main` from after the close: the red is yours (step 1); report the run and issue links to whoever assigned the PR, who reopens it if the cause is outside your diff.
+3. An incident (`flake:`, or `unclassified` whose cause the manager placed outside your diff) → report it (issue or run link) to whoever assigned the PR and hold the PR. A `flake:` red of a PR run may first take its one re-run (§The one re-run); refused, or red again → hold. A queue red has none: the PR is already out of the queue and a re-run merges nothing (re-enqueueing without the fix is the user's open question, map). A `flake:` hold ends when its fix reaches `main`: a queue red's hold by enqueueing again (the candidate carries `main`, no merge); a PR run's hold by merging `main` into the branch once and pushing — that run is the verdict (the one catch-up merge, map M4). An `unclassified` hold follows the manager's route. A closed `flake:` issue is no hold once your branch carries `main` from after the close: the red is yours (step 1); report the run and issue links to whoever assigned the PR, who reopens it if the cause is outside your diff.
 
-The test keeps running in its blocking lane and every attempt counts. A red is never turned green by a re-run of the job or run, a push with no change, a retry, a skip/`fixme`/quarantine, a raised bound or a widened outcome list: each is a re-roll the throughput report audits (I5). Whether `ci:rerun` (one logged re-run against an open incident) is ever allowed is the user's open question (map Open questions); until answered there is none.
+The test keeps running in its blocking lane and every attempt counts. A red turns green only through a fixed tree, or through the one re-run below. Every other path is a re-roll the throughput report audits (I5): a re-run of the job or run by any other means (`gh run rerun`, the Actions UI, the rerun API, a journal comment written by hand), a push with no change, a fresh run with no change (close/reopen), a retry, a skip/`fixme`/quarantine, a raised bound or a widened outcome list.
+
+## The one re-run: `pnpm ci:rerun`
+
+User 2026-12-06 (goal Decisions): one job, only against an open incident first seen outside this PR, at most 48 h old, logged.
+
+```sh
+GITHUB_API_URL=<REST API root> GITHUB_SERVER_URL=<web root> GITHUB_REPOSITORY=<owner>/<repo> \
+  GH_TOKEN=$(gh auth token) pnpm ci:rerun --pr <N> --job <red job id>
+```
+
+It re-runs that job (and the `CI gate` after it) only when all hold, read live; otherwise it prints the condition that failed and writes nothing:
+
+- the PR is open, not a fork's; the job is a red test job of the newest `ci.yml` `pull_request` run (a `merge_group` candidate's red has none: the PR is out of the queue already) at the PR's head and branch, at attempt 1 (one re-run per run, ever: map M7), and the run's only red job;
+- the job's log names failing test ids (none: an `unclassified` red, the manager's route), and each id has exactly one open `flake: <id>` issue that records this very job (flake-sentry files it minutes after the run ends), first seen ≤ 48 h ago on another branch than the PR's (first seen, never the open or reopen time).
+
+Journal first: a comment on each incident naming the PR, run and job is written before the re-run is requested; a journal write that fails requests nothing. A re-run request that fails is noted under the entry with the run's attempt read back (attempt 1: the entry is voided and the re-run not spent — the command may be run again; a hand re-run after it is a re-roll). A re-run closes nothing: the issue stays open and its fix owed (§Incident rules), the red stays counted in I2, both attempts' hours in I1; the I5 audit counts it on its own line, not as a re-roll (map M6). Refused, or red again → step 3's hold.
+
+Refused because the run has more than one red job, or the red has no failing test id (`unclassified`, log gone) → send the job's signature (lane, run link, the refusal line) to the manager, who reads the log first-hand and decides; no re-run by hand. Other refusals → step 3's hold or step 1.
 
 ## Incident rules
 

@@ -19,7 +19,7 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   0.72–0.79 (est.), over I1's 7.07 at S = 40. Only the train variant (~6–6.6, corrected)
   met I1 at S = 40; at S = 20 no variant closes. Capacity 2026-12-06: quota 180, ≈ 12 jobs
   at once observed. This route cannot close I1 by S alone; capacity is out of scope by the
-  user 2026-12-06, a separate task (Open questions).
+  user 2026-12-06: the 5× criterion stays open until a separate capacity task (goal Decisions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
 
 ## Manager decisions (reversible — not the user's; the user may overturn)
@@ -33,11 +33,18 @@ Only choices the summary the user approved does not make (goal Decisions).
 - M3. The oracle ratchet blocks new violations from day one; existing ones pinned.
 - M4. The summary's «без догоняющих merge» gets one exception: a merge that brings
   the `main` fix closing a non-PR red's flake-sentry issue (the PR waits for it) —
-  without it such a PR has no allowed path while `ci:rerun` is closed.
-- M5. Until unit 12 lands, the manager briefs' «rerun only the failed job once»
-  (outside the repo) and `traps.md` ci-cancelled-vs-timeout (2) stay — without
-  flake-sentry a non-PR red has no other path. When unit 12 merges, the manager
-  removes the rule from its briefs.
+  without it such a PR has no allowed path once `ci:rerun` refuses or its re-run reds.
+- M6. A `ci:rerun` attempt (attempt 2 re-running only the job its journal marker names) is
+  the re-run the user allowed (goal Decisions), not an unjustified re-roll: `audit.mjs`
+  counts it apart and the report prints that count on its own I5 line every time; a re-run
+  without the marker and a re-push without a fix stay I5 signals. I5's goal text unchanged.
+- M7. `ci:rerun`'s reading of «одна джоба»: one re-run per run (attempt 1 only), refused
+  when the run has more than one red job or the red has no failing test id (`unclassified`)
+  — such a red goes to the manager with its signature; no hand re-run.
+- M8. Unit 5: the substitutes' packuments (esbuild-wasm, lightningcss-wasm,
+  @rollup/wasm-node, @napi-rs/lzma-linux-x64-gnu) pass live by a committed allowlist — the
+  product picks a substitute's version by its packument. Kill: `npm-client/shadow-pin-replay-
+  bytes-cold-cache` Q1 (b) (replay may fetch by the lock's recorded acquisition).
 
 ## Items
 
@@ -56,15 +63,28 @@ In flight (one PR each):
 4. `t3/harness-races` (#530) — shadow-recipe `cache:put` order
    (`npm-client/installer-shadow-cache-put-order-flake`), git stdin `EPIPE`; RED
    first. → I2
-5. `t3/registry-replay` — recorded real registry bytes in the gate, loud miss,
-   freshness gate, ADR. User 2026-12-06: the snapshot is published as a release asset of
-   this repo (first upload; updates are a separate question). → I2
+5. `t3/registry-lock-gate` (#574, its ADR "Gate lanes install from committed lockfiles; no
+   stored registry answers"; replaces #538 and its draft ADR, being closed) — each gate lane
+   installs from committed lockfiles through one `/npm-registry` route
+   (`RIFTY_REGISTRY=lock|live`, CI without a mode refuses to start); only tarballs a lock
+   names are fetched, integrity-checked at lane start; a committed 4-name metadata allowlist
+   is the live residue (M8); any other registry request is a 410 naming the key and the
+   test; nothing stored but lockfiles (user 2026-12-06, goal Decisions). Lanes convert one
+   PR at a time: browser-unit + no-coi, then prod + hosted with preset lock supply, then
+   nightly, then e2e + Node lanes. → I2
 6. `t3/isolate-host-physics-seam` (#533) — AGENTS.md §Fidelity rule + OS-boundary seam,
    ≥ 1 real row per property at ≥ 2× margin kept in the blocking gate; first files: pool-admission, sandbox-faults, limits, pool-template-faults,
    pool-faults. `limits` memoryLimitMb is «примерно X» (user 2026-12-06): watched, never
    pinned — this item's next PR. → I2, I5
 7. `t3/ci-throughput-epic` — this goal/map. —
 19. `t3/near-timeout-rows` (#577) — companion-producer rows: declared 12 s hang guard ≥ 2× CI max (the 5000 ms default timed out under load); I5 diff audit reads a timeout added over the default; class measured (rows > ½ timeout, rows green past it) → `tests-within-2x-of-timeout`; CPU model printed per test job (3 VM classes, ≈ ×1.45 apart); the rule's parametrised-call gap → `toolchain-build/diff-audit-added-bound-reads-ast`. → I2, I5
+20. `t3/ci-rerun-incident` — `pnpm ci:rerun` (`tools/ci/src/rerun.mjs`): the user's bounded
+    re-run (goal Decisions) — one red test job of the head's newest run, once per run, the
+    run's only red, each failing id's open flake-sentry issue recording that job, first seen
+    ≤ 48 h ago on another branch; journal comment first; closes nothing. Rules:
+    `flake-incidents.md` §The one re-run. An `unclassified` red (no failing id: lost runner,
+    OOM) is refused — its lane-wide signature proves nothing about this red — and follows
+    the manager's route. → I1, I5
 
 Next, in order (each its own item when started):
 
@@ -100,8 +120,12 @@ Next, in order (each its own item when started):
 15. Count-based perf rows proven by mutation (#397 O(N²) relay must red); only then
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking
     gate for a trend lane (PB-6, `perf/reference/speed-benchmarks.md`). → I2
-16. Registry live canary (every 6 h, refresh PR, drift → backlog + compat ⚠️,
-    snapshot date in the compat matrix); author of 5. → I2
+16. Registry nightly live (user 2026-12-06, goal Decisions: no stored snapshots, «каждую
+    ночь npm vs мы»): a nightly workflow on `main` runs unit 5's lanes live, without the
+    test-supplied locks — fresh resolution, presets as a user gets them, the 3
+    resolution-subject tests, native oracles. Its red blocks no merge (manager, unit 5's
+    route): flake-sentry issues, plus compat ⚠️ and a backlog item when the drift is real.
+    Lands before unit 5's e2e conversion PR; `t3/registry-nightly-live`. → I2
 17. Nightly: non-blocking stress lane (finds R5) + perf trend; reports, not a gate. → I2
     `.github/workflows/nightly.yml` exists (PR #576: job `isolate-host-edges`, README's measured
     edges); lanes join it as jobs. Gap: its red reaches no agent — flake-sentry files only `CI`'s
@@ -143,20 +167,17 @@ image is a lane input; drift = a non-PR class).
   built; flake-sentry's base for a candidate is `main`'s tip at its creation, right only
   at concurrency 1 (raise ⇒ use the candidate's first parent); a re-enqueue without a
   change is no I5 signal yet (the report counts it apart).
-- Unit of work: is 5× counted in merged PRs (95/day; splitting PRs lowers h/PR), and
-  against the peak day (19) or the top days' mean? — owner: user — the user's answer.
-- `ci:rerun` (plan decision 9: one failed job, open incident first seen outside the
-  PR, ≤ 48 h, logged) vs the summary's «закрыть каналы ретраев»: closed until the
-  user allows it; a re-push without a fix or a `gh run rerun` is the same channel
-  (I5 signals); the rerun allowed before unit 12 is M5. After unit 12 a non-PR red
-  with no removable input (runner lost, GitHub outage) leaves the PR waiting —
-  owner: user — the user's answer. Merge queue (ADR-0588): does that one re-run extend to
-  re-enqueueing a PR a non-PR red ejected, without the fix on `main` (it re-rolls every
-  lane, not one job)? Until answered, none: the PR holds on its incident.
-- Does closing need an observed window at 5× pace (queue wait, pace-dependent
-  h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (agent
-  RAM: out of scope) — owner: user — the user's answer.
+- Merge queue (ADR-0588): does `ci:rerun`'s one re-run (user 2026-12-06, goal Decisions)
+  extend to re-enqueueing a PR a non-PR red ejected, without the fix on `main` (it re-rolls
+  every lane, not one job)? A re-run of the candidate's red job merges nothing — the PR is
+  already out of the queue — so `ci:rerun` refuses a `merge_group` run. Until answered, none:
+  the PR holds on its incident. — owner: user — the user's answer.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
+- A non-PR red with no removable input and no failing test id (runner lost, OOM, GitHub
+  outage: `unclassified`, e.g. #569–#571) — `ci:rerun` refuses it (M7), a hand re-run or an
+  empty push is an I5 signal, and no fix reaches `main` to end the hold: the PR waits. The
+  user's 2026-12-06 answer bounds the re-run to an open incident; it does not name this case.
+  What may such a PR do? — owner: user — the user's answer.
 - Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
 - Admission of added/changed test files (K× runs, unanimous) — owner: agent —
   needed only if new-test flake incidents persist 14 days after 3 + 12.
@@ -168,7 +189,7 @@ image is a lane input; drift = a non-PR class).
 
 ## Out of scope
 
-- Retries (test and job; `ci:rerun` only on the user's answer), quorum of N runs,
+- Retries (test and job) beyond `ci:rerun`'s one (unit 20), quorum of N runs,
   raised budgets, quarantine (Outcome, I5, summary §Не делаем).
 - Verdict cache keyed by input hash: ≈ 7% of hours for the largest fidelity risk.
 - `vitest --changed` / `--only-changed` selection: a heuristic, 4–12% gain.

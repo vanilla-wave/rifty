@@ -79,5 +79,14 @@ branch within the window are one change (evidence between them lost, as before t
 candidate whose PR the list lacks keeps its `gh-readonly-queue/…` branch (its own rebased red may
 file); a fork PR's `head_ref` can be `main`, merging its candidate with main's pushes (no filing).
 
-Seam for `ci:rerun` (user's open question, not built): an open `flake-sentry` issue whose recorded
-occurrences include a run outside the PR is the incident such a wrapper would check.
+## ci:rerun
+
+`pnpm ci:rerun --pr <N> --job <id>` (`src/rerun.mjs`): the one re-run of a red the PR did not cause
+(rules and conditions: `docs/process/rules/flake-incidents.md` §The one re-run). The incident is the
+flake-sentry issue whose state records that job; its first occurrence must be shown and on another
+branch. Journal first: the comment (marker `<!-- ci:rerun:{pr,run,job} -->`) is posted before the
+re-run is requested; a failed request is noted with the attempt read back, attempt 1 voiding the
+entry (`<!-- ci:rerun-void:… -->`). Exit 0 requested, 1 refused (nothing written), 3 failure. The
+report's I5 counts apart an attempt 2 that re-ran only the job a live marker names (`audit.mjs`
+`reRolls`, map M6). Known limits (threat: careless use, not forgery): a marker is trusted as
+written; a void note that fails to post leaves its entry live.

@@ -96,7 +96,8 @@ async function i5(model, source, main, pulls, merged, reds) {
         text: id,
       });
   }
-  signals.push(...reRolls(model));
+  const rolls = reRolls(model, await source.rerunJournal(model.from));
+  signals.push(...rolls.signals);
   const next = await nextRunsWithoutChange(model, source, pulls);
   signals.push(...next.signals);
   unreadable.push(...next.unknown);
@@ -123,6 +124,7 @@ async function i5(model, source, main, pulls, merged, reds) {
     // The widened-outcome-list rule is not built: without it I5 can be red, never green.
     verdict: signals.length ? 'red' : 'not computed',
     caveats: [
+      `ci:rerun re-runs (journaled, allowed by the user 2026-12-06; not a signal, map M6): ${rolls.journaled.length}${rolls.journaled.length ? ` — ${rolls.journaled.join(', ')}` : ''}`,
       'Not built: widened accepted outcome list (reuse check:test-oracles `race` detector, map unit 3) — I5 cannot read green until it is.',
       "Retries read at main tips at window start and end (every runner config, root package.json, workflows), not at every commit; runner retries seen only in red jobs' logs.",
       "flake-sentry (map unit 12) not shipped: the 'brings the main commits that closed its issues' exception never applies.",

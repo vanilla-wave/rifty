@@ -2,6 +2,7 @@
 // no longer has comes back as `null` (the report lists it as missing data), never as empty.
 // Lists that change over time are fetched `volatile` (keyed by window, re-read on --refresh).
 import { IncompleteDataError, MissingError } from './github.mjs';
+import { marks } from './rerun.mjs';
 
 /**
  * @typedef {{
@@ -23,6 +24,7 @@ import { IncompleteDataError, MissingError } from './github.mjs';
  * @typedef {{ sha: string, date: string, parents: string[] }} Commit
  * @typedef {{ status: string, merge_base: string, files: string[] | null }} Compare
  * @typedef {{ before: string, after: string, at: string, type: string }} RefUpdate
+ * @typedef {import('./rerun.mjs').Mark} RerunMark a `ci:rerun` journal marker
  * @typedef {{
  *   runs(from: string, to: string): Promise<Run[]>,
  *   jobs(run: { id: number, run_attempt: number, status: string }): Promise<Job[] | null>,
@@ -38,6 +40,7 @@ import { IncompleteDataError, MissingError } from './github.mjs';
  *   file(path: string, ref: string): Promise<string | null>,
  *   fileCommits(path: string, ref: string, since: string, until: string): Promise<string[] | null>,
  *   commitPulls(sha: string): Promise<number[] | null>,
+ *   rerunJournal(since: string): Promise<RerunMark[]>,
  * }} Source
  */
 
@@ -241,6 +244,15 @@ export function githubSource(client, repo, opts = {}) {
       orMissing(async () =>
         toCommit(JSON.parse((await client.get(`${base}/commits/${sha}`)).body)),
       ),
+    // `ci:rerun` journal markers, oldest comment first, in comments updated since `since`
+    async rerunJournal(since) {
+      const raw = await client.list(
+        `${base}/issues/comments?since=${encodeURIComponent(since)}&sort=created&direction=asc`,
+        undefined,
+        VOLATILE,
+      );
+      return raw.flatMap((c) => marks(String(c.body)));
+    },
     async runsForSha(sha) {
       const raw = await client.list(
         `${base}/actions/runs?head_sha=${sha}`,
