@@ -8,7 +8,7 @@
  * header), so one Node run is the oracle: two ordinary runs and two with one pool thread kept busy gave the
  * same cells (2026-12-01). What an agent must not ship — a success Node does not report, a success before
  * its bytes are in the file, a hang Node does not have — is searched for over every cell, whatever owner it
- * has: none but the six hangs `TICKS` names.
+ * has: none (the six hangs of rifty's earlier tick order went with ADR-0587).
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,12 +18,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import { closureFiles } from './closure-files.ts';
-import lifecycleTicks from './fs-stream-lifecycle-ticks.json' with { type: 'json' };
 import openFile from './fs-stream-open-file.json' with { type: 'json' };
 import { smallArtifact } from './small-template.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
 const fixture = (id: string): string =>
   readFileSync(join(here, `fixtures/fs-streams/${id}.cjs`), 'utf8');
 /** Turns of the guest's loop that `drained` waits, beside Node's 'beforeExit' (twice what any row needs). */
@@ -32,7 +30,6 @@ const TURNS = '50';
 const test = availableParallelism() >= 16 ? it.concurrent : it;
 
 // Owners.
-const TICK = 'runtime-js/next-tick-order-as-node';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
 const STDIN = 'runtime-js/process-stdin-no-input-never-ends';
 const STDIO_CLOSE = 'runtime-js/fs-close-of-a-standard-descriptor';
@@ -48,19 +45,15 @@ interface Outcome {
   readonly stdout: string;
   readonly stderr: string;
 }
-function inNode(
-  text: string,
-  args: readonly string[] = [],
-  { preload = [] as readonly string[] } = {},
-): Promise<Outcome> {
+function inNode(text: string, args: readonly string[] = []): Promise<Outcome> {
   const dir = mkdtempSync(join(tmpdir(), 'fs-streams-'));
   writeFileSync(join(dir, 'main.cjs'), text);
   return new Promise((done) => {
-    const child = spawn(
-      process.execPath,
-      [...preload.flatMap((file) => ['--require', file]), 'main.cjs', ...args],
-      { cwd: dir, env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] },
-    );
+    const child = spawn(process.execPath, ['main.cjs', ...args], {
+      cwd: dir,
+      env: { PATH: '/usr/bin:/bin' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     const out = { stdout: '', stderr: '' };
     for (const name of ['stdout', 'stderr'] as const)
       child[name].setEncoding('utf8').on('data', (d: string) => {
@@ -149,8 +142,6 @@ const forbidden = (node: string, guest: string): string[] => [
   ...(!failed(guest) && failed(node) ? ['FALSE SUCCESS'] : []),
   ...(guest.includes('NOT IN THE FILE') ? ['SUCCESS BEFORE EFFECT'] : []),
 ];
-/** Cells where live Node with rifty's tick order gives the guest's value, not Node's; the tokens of each. */
-const TICKS = lifecycleTicks as Readonly<Record<string, readonly string[]>>;
 
 describe('lifecycle: every operation over every state', async () => {
   const shape = JSON.parse((await inNode(LIFECYCLE, ['list'])).stdout) as Record<
@@ -164,13 +155,6 @@ describe('lifecycle: every operation over every state', async () => {
       ['fs.WriteStream', 43, 48],
       ['fs.ReadStream', 43, 47],
     ]);
-    const cells = Object.entries(shape).flatMap(([k, [states, ops]]) =>
-      ops.flatMap((op) => states.map((state) => `${k} ${op} ${state}`)),
-    );
-    expect(Object.keys(TICKS).filter((cell) => !cells.includes(cell))).toEqual([]);
-  });
-  it('the forbidden cells it ships are six hangs of the tick order', () => {
-    expect(Object.values(TICKS).flat().sort()).toEqual(Array(6).fill('HANG'));
   });
   for (const [object, [states, ops]] of Object.entries(shape))
     for (const op of ops)
@@ -179,29 +163,18 @@ describe('lifecycle: every operation over every state', async () => {
         const { n, h } = await columns(item);
         const ceiling = /^(?:writable|readable)ToWeb$/.test(op);
         const diff = differing(n, h);
-        const listed = Object.keys(TICKS).filter((cell) => cell.startsWith(`${object} ${op} `));
-        // Each listed cell is live Node's under rifty's ticks; no other cell differs.
-        let ticks: ReadonlyMap<string, string> = new Map();
-        if (listed.length > 0) {
-          const run = await inNode(LIFECYCLE, [object, op], { preload: [RIFTY_TICKS] });
-          // Within the oracle's domain (a refusal ends with 99 and says so).
-          expect([run.exit, run.stderr], `${object} ${op}: rifty's ticks`).toEqual(['0', '']);
-          ticks = rowsOf(run.stdout);
+        if (!ceiling) {
+          expect(diff, `${object} ${op}`).toEqual([]);
+          return;
         }
         for (const { row, node, here: guest } of diff) {
           const cell = `${object} ${op} ${row}`;
-          if (ceiling) {
-            expect(guest, `${cell}: ${CEILING}`).toMatch(
-              /^threw NotImplementedError isolate-host\.(?:\w+Stream|\w+QueuingStrategy) /,
-            );
-            expect(forbidden(node, guest), cell).toEqual([]);
-            continue;
-          }
-          expect({ [cell]: guest, owner: TICK }).toEqual({ [cell]: ticks.get(row), owner: TICK });
-          expect(forbidden(node, guest), cell).toEqual(TICKS[cell]);
+          expect(guest, `${cell}: ${CEILING}`).toMatch(
+            /^threw NotImplementedError isolate-host\.(?:\w+Stream|\w+QueuingStrategy) /,
+          );
+          expect(forbidden(node, guest), cell).toEqual([]);
         }
-        if (ceiling) expect(diff.map((d) => d.row)).toEqual(states);
-        else expect(diff.map((d) => `${object} ${op} ${d.row}`).sort()).toEqual(listed.sort());
+        expect(diff.map((d) => d.row)).toEqual(states);
       });
 });
 

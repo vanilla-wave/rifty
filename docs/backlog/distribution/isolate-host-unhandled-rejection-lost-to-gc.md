@@ -189,6 +189,13 @@ State 2026-12-06: open; one comment (2026-12-02), a local patch of 7.0.2 boundin
 past the budget, not a PR; no PR; `main` @ `552b6b3e` (2026-12-05) still `SetWeak()`s the record
 (`src/isolate/environment.cc:157`); `df7954f9` (2026-12-04, promise rejection fix, #314/#417/#577) leaves it.
 
+ADR-0587 (2026-12-06, `t3/next-tick-order-isolate`): a tick scope closing after a delivery allocated one small object
+(`readNodeProcessTerminal`) between a listener's `Promise.reject` and the epilogue's read: a listener rejecting round after
+round lost a report in 6 of 80 runs of ~4000 rounds (main 0 of 80; the promise kept in a global 0 of 80), a natural exit's
+endless rejection loop then ended exit 0 (`natural-exit-faults.test.ts`, Node never ends). Fixed there (a scope with no tick
+queued takes no step; 0 of 160), row `rejection-gc-task.test.ts` «round after round». The class stands: a program allocating
+after its own rejection still may lose it.
+
 ## Decisions
 
 - 2026-11-19, user: «По багу - пока оставляем как есть. В репу либы заведи issue». Declared ceiling, no product

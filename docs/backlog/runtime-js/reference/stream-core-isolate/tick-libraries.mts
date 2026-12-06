@@ -1,5 +1,5 @@
 // Do the goal's carrier programs and the office libraries observe rifty's tick order? Each program by
-// live `node` and by live `node` with rifty's ticks (`isolate-host/tests/fixtures/rifty-ticks.cjs`),
+// live `node` and by live `node` with rifty's ticks (`docs/backlog/runtime-js/reference/next-tick-order/rifty-ticks.cjs`),
 // three runs each: exit, stdout, stderr and the files written (OOXML by part, a zip by entry).
 //   node tick-libraries.mts          (from the repository root)
 import { spawnSync } from 'node:child_process';
@@ -102,7 +102,12 @@ for (const item of items) {
   const ticks = [];
   for (let i = 0; i < 3; i++) {
     plain.push(await run(item, []));
-    ticks.push(await run(item, ['--require', join(T, 'fixtures/rifty-ticks.cjs')]));
+    ticks.push(
+      await run(item, [
+        '--require',
+        join(process.cwd(), 'docs/backlog/runtime-js/reference/next-tick-order/rifty-ticks.cjs'),
+      ]),
+    );
   }
   const { status, files } = JSON.parse(plain[0]);
   console.log(

@@ -16,6 +16,8 @@ export interface HostFunctions {
   now(): number;
   /** `byteLength` (0..65536) random bytes. */
   random(byteLength: number): Uint8Array;
+  /** A tick was queued outside a call (in a microtask): once the call is over, `GuestEntry.ticks`. */
+  ticksQueued(): void;
 }
 
 /** `globalThis.__riftyIsolateHost`, set by the embedder before the bundle runs. */
@@ -26,18 +28,29 @@ export interface GuestHost extends HostFunctions {
   readonly timeOrigin: number;
 }
 
-/** `globalThis.__riftyGuest`, defined by the bundle; the embedder takes it before `run`. */
+/**
+ * `globalThis.__riftyGuest`, defined by the bundle; the embedder takes it before `run`.
+ *
+ * Node's tick order (`process.nextTick` against promise jobs) needs the embedder's loop (README
+ * §Turns): one call at a time per isolate (`run`/`runFile`, `fire`, `rejection`, `status`), each
+ * its own task; once it returned (isolated-vm: its promise settled), `ticks` while `ticksQueued`
+ * came, then `rejection` with what was reported meanwhile, and again; only then the next call.
+ */
 export interface GuestEntry {
   /**
-   * Run `code` like `node -e`, once. Resolves with the exit status (judge it with
-   * `exitStatus`), or `NATURAL_EXIT`: then ask `status`.
+   * Start `code` like `node -e`, once: the main module and its ticks; the run's end is `ended`.
    */
-  run(code: string): Promise<number | typeof NATURAL_EXIT>;
+  run(code: string): void;
   /**
    * `node <path> [args]` over this realm's FS, cwd `/workspace`, once, instead
-   * of `run` (ADR-0568). Resolves as `run`.
+   * of `run` (ADR-0568).
    */
-  runFile(path: string, args: readonly string[]): Promise<number | typeof NATURAL_EXIT>;
+  runFile(path: string, args: readonly string[]): void;
+  /**
+   * After `run`/`runFile`: resolves with the exit status (judge it with `exitStatus`), or
+   * `NATURAL_EXIT`: then ask `status`.
+   */
+  ended(): Promise<number | typeof NATURAL_EXIT> | undefined;
   /**
    * After `NATURAL_EXIT`: the exit status, or `NATURAL_EXIT` again while the
    * rejections reported before this call may still run. Call it as its own task
@@ -48,10 +61,16 @@ export interface GuestEntry {
   /** Host timer `id` expired; once the run leaves `running` (its status out, a natural exit included) it runs nothing. */
   fire(id: number): void;
   /**
-   * An unhandled rejection the embedder saw: a copy of the reason, or `UNCOPYABLE_REJECTION`;
-   * it runs until the run's status is out (a natural exit's `'exit'` listeners' included).
+   * The unhandled rejections the embedder saw since the last call, in order: a copy of each
+   * reason, or `UNCOPYABLE_REJECTION`; they run until the run's status is out (a natural exit's
+   * `'exit'` listeners' included).
    */
-  rejection(reason: unknown): void;
+  rejection(reasons: readonly unknown[]): void;
+  /**
+   * After `HostFunctions.ticksQueued`, as its own task once the call is over: the ticks microtasks
+   * queued, and those they queue; nothing once the run has ended.
+   */
+  ticks(): void;
   /**
    * The realm's whole FS as a snapshot (ADR-0567) — after `restoreLayered`, its layered state
    * (ADR-0572 §5); whenever no guest code runs, after `run` included.

@@ -47,6 +47,12 @@ export interface HostHooks {
    * A throw or a rejection ends that timer.
    */
   fire(id: number): unknown;
+  /**
+   * The guest queued a tick outside a call: once the running call is over, `GuestEntry.ticks`
+   * (README §Turns). Install it as a callback that does not block the guest (isolated-vm:
+   * `{ ignored: true }`): it runs before that call's own result.
+   */
+  ticksQueued(): void;
 }
 
 export interface HostBridge {
@@ -133,6 +139,9 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
       clear(id);
     }),
     now: guard('now', () => performance.now() - origin),
+    ticksQueued: guard('ticksQueued', () => {
+      if (!closed) hooks.ticksQueued();
+    }),
     random: guard('random', (n: unknown) => {
       if (!isInt(n, 0, 65536)) refuse('random: length must be an integer in 0..65536');
       return new Uint8Array(randomBytes(n));

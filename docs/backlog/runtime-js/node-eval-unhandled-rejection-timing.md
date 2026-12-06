@@ -38,7 +38,9 @@ callbacks, 1 immediate (`runCode` 10/10, sandbox 8/8): the late report lets one 
 
 2026-11-29 (`runtime-js/next-tick-order-as-node` probes), no listener:
 `Promise.reject(new Error('x')); setImmediate(() => console.log('imm')); setTimeout(() => console.log('timer'), 0)`
-— Node stdout `""`, exit 1 (20/20); isolate `runCode` / `exec` `imm`, `timer`, exit 1 (5/5).
+— Node stdout `""`, exit 1 (20/20); isolate `runCode` / `exec` `imm`, `timer`, exit 1 (5/5). Since ADR-0587
+(2026-12-06, 20/20 each): `exec` Node's, `runCode` `timer`, exit 1 (row `next-tick-order.test.ts` «R3, unheard,
+beside an immediate and a timer», pinned here).
 
 2026-11-30 (PR #486 round 6, linux-x64, Node v24.16.0, isolate, counts of `compile(bytes).then(() => { throw … })` re-measured on the branch): a report that comes after the drain ended has Node's text but not
 Node's status once `exitCode` is in play, as on `main`: `process.exitCode = 0` before `WebAssembly.compile(<invalid>)`

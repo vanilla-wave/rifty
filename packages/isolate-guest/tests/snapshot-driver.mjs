@@ -32,9 +32,40 @@ async function fresh(memoryLimit = 128) {
   }
   const out = { 1: [], 2: [] };
   let guest;
+  // The README's turns: one call at a time, then its ticks and the rejections reported.
+  const reported = [];
+  let queued = false;
+  let turns = Promise.resolve();
+  const turn = (call) => {
+    const next = turns.then(async () => {
+      const value = await call();
+      for (;;) {
+        while (queued) {
+          queued = false;
+          await guest.ticks.apply(undefined, []);
+        }
+        if (reported.length === 0) return value;
+        const reasons = reported.splice(0).map((reason) => {
+          try {
+            new ivm.ExternalCopy(reason).release();
+            return reason;
+          } catch {
+            return UNCOPYABLE_REJECTION;
+          }
+        });
+        await guest.rejection.apply(undefined, [reasons], { arguments: { copy: true } });
+      }
+    });
+    turns = next.catch(() => {});
+    return next;
+  };
   const { functions, timeOrigin, close } = createHostBridge({
     write: (fd, bytes) => out[fd].push(Buffer.from(bytes)),
-    fire: (id) => guest.fire.apply(undefined, [id]),
+    fire: (id) => turn(() => guest.fire.apply(undefined, [id])),
+    ticksQueued: () => {
+      queued = true;
+      turn(async () => {}).catch(() => {});
+    },
   });
   const isolate = new ivm.Isolate({
     memoryLimit,
@@ -47,13 +78,17 @@ async function fresh(memoryLimit = 128) {
   const names = Object.keys(functions);
   await context.evalClosure(
     `globalThis.__riftyIsolateHost = { timeOrigin: ${timeOrigin}, ${names.map((n, i) => `${n}: $${i}`).join(', ')} };`,
-    names.map((n) => new ivm.Callback(functions[n])),
+    names.map(
+      (n) => new ivm.Callback(functions[n], n === 'ticksQueued' ? { ignored: true } : undefined),
+    ),
   );
   await (await isolate.compileScript(bundle, { filename: 'rifty-isolate-guest.js' })).run(context);
   const entry = await context.global.get('__riftyGuest', { reference: true });
   guest = {};
   for (const name of [
     'run',
+    'ended',
+    'ticks',
     'status',
     'fire',
     'rejection',
@@ -63,17 +98,14 @@ async function fresh(memoryLimit = 128) {
   ])
     guest[name] = await entry.get(name, { reference: true });
   await context.global.delete('__riftyGuest');
-  current = { isolate, out, guest, close };
+  current = { isolate, out, guest, close, reported, turn };
 }
 
 const failure = (error) => ({ error: String(error?.message ?? error) });
 
 function deliver(reason) {
-  try {
-    current.guest.rejection.applyIgnored(undefined, [reason], { arguments: { copy: true } });
-  } catch {
-    current.guest.rejection.applyIgnored(undefined, [UNCOPYABLE_REJECTION]);
-  }
+  current.reported.push(reason);
+  current.turn(async () => {}).catch(() => {});
 }
 
 for (const step of steps) {
@@ -87,10 +119,15 @@ for (const step of steps) {
         current.out[1] = [];
         current.out[2] = [];
         current.held = step.holdRejections ? [] : null;
-        current.pending = current.guest.run.apply(undefined, [step.code], {
+        // Called now, not when the turn starts: a later step's call (a `restore`) queues behind it.
+        const started = current.guest.run.apply(undefined, [step.code], {
           arguments: { copy: true },
-          result: { promise: true, copy: true },
         });
+        current.pending = current
+          .turn(() => started)
+          .then(() =>
+            current.guest.ended.apply(undefined, [], { result: { promise: true, copy: true } }),
+          );
       }
       if (step.op === 'run' && step.wait === false) result = { ok: true };
       else {
@@ -100,7 +137,9 @@ for (const step of steps) {
         current.held = null;
         for (const reason of held) deliver(reason);
         while (status === NATURAL_EXIT)
-          status = await current.guest.status.apply(undefined, [], { result: { copy: true } });
+          status = await current.turn(() =>
+            current.guest.status.apply(undefined, [], { result: { copy: true } }),
+          );
         const text = (fd) => Buffer.concat(current.out[fd]).toString('utf8');
         result = { stdout: text(1), stderr: text(2), exitCode: exitStatus(status) };
         if (step.holdRejections) result.held = { count: held.length, settled };

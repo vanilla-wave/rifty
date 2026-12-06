@@ -93,19 +93,25 @@ async function isolate(memoryLimit) {
   const { functions, timeOrigin, close } = createHostBridge({
     write: () => {},
     fire: (id) => guest.fire.apply(undefined, [id]),
+    // `RUN` is measured, not ordered: a tick a microtask queued runs at once (README §Turns orders it).
+    ticksQueued: () => guest.ticks.apply(undefined, []),
   });
   const iso = new ivm.Isolate({ memoryLimit });
   const context = await iso.createContext();
   const names = Object.keys(functions);
   await context.evalClosure(
     `globalThis.__riftyIsolateHost = { timeOrigin: ${timeOrigin}, ${names.map((n, i) => `${n}: $${i}`).join(', ')} };`,
-    names.map((n) => new ivm.Callback(functions[n])),
+    names.map(
+      (n) => new ivm.Callback(functions[n], n === 'ticksQueued' ? { ignored: true } : undefined),
+    ),
   );
   await (await iso.compileScript(bundle, { filename: 'rifty-isolate-guest.js' })).run(context);
   const entry = await context.global.get('__riftyGuest', { reference: true });
   Object.assign(guest, {
     fire: await entry.get('fire', { reference: true }),
     run: await entry.get('run', { reference: true }),
+    ended: await entry.get('ended', { reference: true }),
+    ticks: await entry.get('ticks', { reference: true }),
     snapshot: await entry.get('snapshot', { reference: true }),
     restore: await entry.get('restore', { reference: true }),
   });
@@ -175,10 +181,8 @@ async function measure(label, files) {
         });
         // As a sandbox run goes: restore → guest code → snapshot.
         if (phase === 'snapshot') {
-          await guest.run.apply(undefined, [RUN], {
-            arguments: { copy: true },
-            result: { promise: true, copy: true },
-          });
+          await guest.run.apply(undefined, [RUN], { arguments: { copy: true } });
+          await guest.ended.apply(undefined, [], { result: { promise: true, copy: true } });
           await guest.snapshot.apply(undefined, [options], {
             arguments: { copy: true },
             result: { reference: true },

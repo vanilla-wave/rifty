@@ -64,6 +64,7 @@ import { Readable, Writable, createStreamCore } from './node-streams.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
 import { defineStreamMembers } from './stream-members.ts';
+import { callbackScope, onTicks } from './tick-loop.ts';
 import {
   bindEventClasses,
   bridge,
@@ -335,6 +336,32 @@ function fatal(error: unknown): void {
   terminateNodeProcess(riftyProcess, 1);
 }
 
+/** Host-scheduled work threw: the runtime's uncaught path, else Node's fatal exit. */
+function onUncaught(error: unknown): void {
+  // Work a natural exit's 'exit' listeners queued: Node's fatal ends the process there too
+  // (`exitCode ?? 1`, no `[eval]:1` header here; backlog
+  // distribution/isolate-host-natural-exit-listener-queued-work); after a terminal
+  // (an `exit()` there throws its signal) nothing.
+  if (phase === 'natural' && readNodeProcessTerminal(riftyProcess) !== null) return;
+  if (!claimedUncaught(error)) fatal(error);
+}
+
+// Outside every scope (a promise job): the host re-enters (`ticks`). A scope's close (R1): its
+// ticks, before its microtasks; after an `exit()` nothing more runs (R5).
+onTicks(
+  () => bridge.ticksQueued(),
+  (drain) => {
+    try {
+      if (readNodeProcessTerminal(riftyProcess) === null) drain();
+    } catch (error) {
+      onUncaught(error);
+    }
+  },
+);
+
+/** The run `run`/`runFile` started: its status, as `GuestEntry.ended` hands it out. */
+let outcome: Promise<number | typeof NATURAL_EXIT> | undefined;
+
 /**
  * One run of the runtime: `launch` starts the entry, then the drain and the
  * natural `exit()`, as `node` does. Resolves with the status, a primitive only.
@@ -365,7 +392,8 @@ function runToExit(launch: () => Promise<void>): Promise<number | typeof NATURAL
                 // Node's natural exit: `'exit'` behind `_exiting`; the status is read
                 // later (`status`), by the runtime's own terminate, never `exit()`.
                 phase = 'natural';
-                beginNodeProcessNaturalExit(riftyProcess);
+                // Node emits it in a callback scope: the listeners' ticks before their microtasks.
+                callbackScope(() => beginNodeProcessNaturalExit(riftyProcess));
                 resolve(NATURAL_EXIT);
               } catch (caught) {
                 // Node: an uncaught exception; a handled one ends the process with no drain.
@@ -410,17 +438,19 @@ function endNaturally(): unknown {
   }
 }
 
-function run(source: string): Promise<number | typeof NATURAL_EXIT> {
-  return runToExit(() => {
-    // `node -e` only: a file's realm has no builtin-module globals.
-    installEvalBuiltinGlobals();
-    return runNodeEntry({
-      kind: 'eval',
-      vfs: syncMirror(),
-      cwd: CWD,
-      source,
-      print: false,
-      explicitCommonJs: false,
+function run(source: string): void {
+  callbackScope(() => {
+    outcome = runToExit(() => {
+      // `node -e` only: a file's realm has no builtin-module globals.
+      installEvalBuiltinGlobals();
+      return runNodeEntry({
+        kind: 'eval',
+        vfs: syncMirror(),
+        cwd: CWD,
+        source,
+        print: false,
+        explicitCommonJs: false,
+      });
     });
   });
 }
@@ -429,11 +459,13 @@ function run(source: string): Promise<number | typeof NATURAL_EXIT> {
  * `node <path> [args]` (ADR-0568): rifty's program entry over this realm's
  * FS. An ES module entry throws the declared gap (`declareNoEsmLoader`).
  */
-function runFile(path: string, args: readonly string[]): Promise<number | typeof NATURAL_EXIT> {
-  return runToExit(() => {
-    const entryPath = resolvePosix(CWD, path);
-    riftyProcess.argv = [riftyProcess.execPath, entryPath, ...args];
-    return runNodeEntry({ vfs: syncMirror(), entryPath, cwd: CWD });
+function runFile(path: string, args: readonly string[]): void {
+  callbackScope(() => {
+    outcome = runToExit(() => {
+      const entryPath = resolvePosix(CWD, path);
+      riftyProcess.argv = [riftyProcess.execPath, entryPath, ...args];
+      return runNodeEntry({ vfs: syncMirror(), entryPath, cwd: CWD });
+    });
   });
 }
 
@@ -463,14 +495,7 @@ function setUp(): void {
   });
   // Node's global console is `require('console')`: util.format over process.stdout/stderr.
   (globalThis as { console?: unknown }).console = nodeConsole;
-  setUncaughtHandler((error) => {
-    // Work a natural exit's 'exit' listeners queued: Node's fatal ends the process there too
-    // (`exitCode ?? 1`, no `[eval]:1` header here; backlog
-    // distribution/isolate-host-natural-exit-listener-queued-work); after a terminal
-    // (an `exit()` there throws its signal) nothing.
-    if (phase === 'natural' && readNodeProcessTerminal(riftyProcess) !== null) return;
-    if (!claimedUncaught(error)) fatal(error);
-  });
+  setUncaughtHandler(onUncaught);
   for (const name of EGRESS_MODULES) registerBuiltin(name, () => egressModule(name));
   for (const name of Object.keys(HOST_GAP_MODULES) as (keyof typeof HOST_GAP_MODULES)[])
     registerBuiltin(name, () => {
@@ -554,17 +579,31 @@ function unhandledRejection(copied: unknown): void {
  */
 const deliveries = {
   fire: (id: number): void => {
-    if (phase === 'running') fireTimer(id);
+    if (phase !== 'running') return;
+    callbackScope(() => fireTimer(id));
   },
-  rejection: (reason: unknown): void => {
-    // A natural exit's terminal (an `exit()` or a fatal there) ends the process too.
-    if (
-      phase === 'ended' ||
-      (phase === 'natural' && readNodeProcessTerminal(riftyProcess) !== null)
-    )
-      return;
-    quiet = false;
-    unhandledRejection(reason);
+  /** Node's `processPromiseRejections`: every handler, then their ticks, then their microtasks. */
+  rejection: (reasons: readonly unknown[]): void => {
+    callbackScope(() => {
+      for (let i = 0; i < reasons.length; i++) {
+        // A natural exit's terminal (an `exit()` or a fatal there) ends the process too.
+        if (
+          phase === 'ended' ||
+          (phase === 'natural' && readNodeProcessTerminal(riftyProcess) !== null)
+        )
+          break;
+        quiet = false;
+        unhandledRejection(reasons[i]);
+      }
+    });
+  },
+  /**
+   * The host's re-entry once a call's checkpoint is over (R2): the ticks microtasks queued run now,
+   * then their own microtasks as this call ends.
+   */
+  ticks: (): void => {
+    if (phase === 'ended') return;
+    callbackScope(() => {});
   },
 };
 
@@ -621,12 +660,14 @@ Object.defineProperty(globalThis, '__riftyGuest', {
   value: Object.freeze({
     run,
     runFile,
+    ended: () => outcome,
     status,
     snapshot,
     restore,
     restoreLayered,
     fire: deliveries.fire,
     rejection: deliveries.rejection,
+    ticks: deliveries.ticks,
   }),
   configurable: true,
 });

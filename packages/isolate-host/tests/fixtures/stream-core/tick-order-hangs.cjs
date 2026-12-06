@@ -1,5 +1,5 @@
-// `node tick-order-hangs.cjs <shape>`: plain core streams over which Node calls back and, with rifty's tick
-// order, the core never does. Printed when the process has run out of work.
+// `node tick-order-hangs.cjs <shape>`: plain core streams over which Node calls back and, with rifty's earlier
+// tick order (a microtask, before ADR-0587), the core never did. Printed when the process has run out of work.
 const { Readable, Writable, addAbortSignal, pipeline } = require('node:stream');
 const promises = require('node:stream/promises');
 const e2s = (e) => (e ? (e.code ?? e.message) : String(e));

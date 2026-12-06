@@ -164,6 +164,47 @@ describe('time on a shared worker (ADR-0563 §4)', () => {
   );
 });
 
+/**
+ * ADR-0587: the host re-enters the guest for its ticks as tasks of their own, never a synchronous call
+ * that holds the worker's loop: a tick that spins (its queue growing or not), wherever it was queued,
+ * ends as its own culprit and its neighbours get their results where they are. Outcome, not time.
+ */
+describe('a spinning tick on a shared worker (ADR-0587)', () => {
+  const SPIN = "console.log('c'); function spin() { process.nextTick(spin); }";
+  const GROW =
+    "console.log('c'); function spin() { process.nextTick(spin); process.nextTick(spin); }";
+  carrier.each([
+    ['at top level', `${SPIN} spin();`],
+    ['in a timer', `${SPIN} setTimeout(spin, 10);`],
+    ['in a promise job', `${SPIN} Promise.resolve().then(spin);`],
+    ['after an await', `${SPIN} (async () => { await null; spin(); })();`],
+    [
+      'an endless tick queued in a promise job',
+      "console.log('c'); (async () => { await null; process.nextTick(() => { for (;;); }); })();",
+    ],
+    ['growing, at top level', `${GROW} spin();`],
+    ['growing, in a promise job', `${GROW} Promise.resolve().then(spin);`],
+  ])(
+    '%s: the culprit ends alone; neighbours exact',
+    async (_label, code) => {
+      const v = await withNeighbours(
+        code,
+        '{ timeoutMs: 1500, memoryLimitMb: 64 }',
+        '{ timeoutMs: 5000 }',
+        { count: 2 },
+      );
+      const { ms: _ms, termination, ...culprit } = v.culprit;
+      expect(culprit).toEqual({ stdout: 'c\n', stderr: '', exitCode: null });
+      expect(['timeout', 'memory']).toContain(termination);
+      expect(v.shared).toBe(1);
+      expect(v.neighbours).toEqual(NEIGHBOURS.slice(0, 2));
+      expect(v.probe.result).toEqual({ stdout: 'p\n', stderr: '', exitCode: 0 });
+      expect(v.next).toEqual(NEXT);
+    },
+    120_000,
+  );
+});
+
 describe('host-side floods change a neighbour only by delay (ADR-0563 §7)', () => {
   carrier.each([
     [

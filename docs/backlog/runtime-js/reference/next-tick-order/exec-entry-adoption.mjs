@@ -3,7 +3,7 @@
 // A copy of the isolate host's dist whose guest keeps its unpatched `then`; the program's first `then` call from
 // a promise adoption job (a native resolve function, no caller frame) takes it, so that callback drains nothing.
 // 2026-12-06, v24.16.0: as is `…,c2,done,c3,…`; that one callback unpatched `…,c2,c3,done,…` (live Node with
-// `isolate-host/tests/fixtures/rifty-ticks.cjs`).
+// `reference/next-tick-order/rifty-ticks.cjs`).
 import {
   copyFileSync,
   mkdirSync,

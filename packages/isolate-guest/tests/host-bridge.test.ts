@@ -17,11 +17,13 @@ interface Functions {
   timerClear(id: unknown): void;
   now(): number;
   random(n: unknown): Uint8Array;
+  ticksQueued(...args: unknown[]): void;
 }
 interface Export {
   createHostBridge(hooks: {
     write(fd: 1 | 2, bytes: Uint8Array): void;
     fire(id: number): unknown;
+    ticksQueued?(): void;
   }): {
     functions: Functions;
     timeOrigin: number;
@@ -97,6 +99,7 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
       expect(Object.keys(functions).sort()).toEqual([
         'now',
         'random',
+        'ticksQueued',
         'timerClear',
         'timerStart',
         'write',
@@ -176,6 +179,43 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
       expect(String((caught as Error).message)).toBe('isolate-host bridge: write failed');
       expect(String((caught as Error).stack)).not.toMatch(HOST_PATH);
       close();
+    },
+  );
+
+  carrier(
+    'ticksQueued reaches the embedder per call, whatever the guest passes, never after close()',
+    async () => {
+      const { createHostBridge } = await load();
+      let told = 0;
+      const { functions, close } = createHostBridge({
+        write: () => {},
+        fire: () => {},
+        ticksQueued: () => {
+          told++;
+        },
+      });
+      functions.ticksQueued();
+      for (const g of GARBAGE) functions.ticksQueued(g);
+      expect(told).toBe(1 + GARBAGE.length);
+      close();
+      functions.ticksQueued();
+      expect(told).toBe(1 + GARBAGE.length);
+      const throwing = createHostBridge({
+        write: () => {},
+        fire: () => {},
+        ticksQueued: () => {
+          throw new Error(`host secret at ${import.meta.url}`);
+        },
+      });
+      let caught: unknown;
+      try {
+        throwing.functions.ticksQueued();
+      } catch (error) {
+        caught = error;
+      }
+      expect(String((caught as Error).message)).toBe('isolate-host bridge: ticksQueued failed');
+      expect(String((caught as Error).stack)).not.toMatch(HOST_PATH);
+      throwing.close();
     },
   );
 
