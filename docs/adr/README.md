@@ -292,6 +292,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0421 | Bind reusable package adapters to Node invocations |
 | 0477 | Pinned browser floor proof runners |
 | 0481 | Allow explicitly guarded Float16Array at the ES2022 floor |
+| 0584 | Gate replays recorded npm-registry responses |
 
 ### protocol
 

@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { REGISTRY_TEARDOWN, registryLaneEnv } from './tools/registry/src/playwright-lane.ts';
+
+// `/npm-registry` replays the recorded snapshot unless RIFTY_REGISTRY says otherwise (ADR-0584).
+registryLaneEnv();
 
 // Overridable so parallel checkouts (git worktrees) can run e2e side by side
 // without fighting over the strict default port; `pnpm dev` honours the same
@@ -37,6 +41,7 @@ const HEAVY_SPECS = [
 
 export default defineConfig({
   testDir: './tests/e2e',
+  globalTeardown: REGISTRY_TEARDOWN,
   // One throwaway page load after the webServer is up: absorbs the cold dev
   // server's dep-optimize page RELOAD (dev-only), which otherwise lands on the
   // suite's FIRST spec mid-starter-pick and silently drops the pick.

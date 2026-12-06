@@ -29,14 +29,16 @@ const scenarios = [
 const NO_GET_BUILTIN_MODULE =
   'Warning: Cannot access the `require` function: "TypeError: process.getBuiltinModule is not a function".\n';
 
-async function nativeRun(spec: string, name: string, script: string) {
+/** Native npm reads the lane's `/npm-registry` (ADR-0584) with an empty cache, as rifty does. */
+async function nativeRun(spec: string, name: string, script: string, registry: string) {
   const cwd = await mkdtemp(join(tmpdir(), 'rifty-pdf-text-'));
   try {
     await writeFile(join(cwd, 'package.json'), manifest);
-    await exec('npm', ['install', spec, '--no-audit', '--no-fund', '--prefer-online'], {
-      cwd,
-      timeout: 180_000,
-    });
+    await exec(
+      'npm',
+      ['install', spec, '--no-audit', '--no-fund', '--prefer-online', '--cache', join(cwd, '.npm')],
+      { cwd, timeout: 180_000, env: { ...process.env, npm_config_registry: registry } },
+    );
     for (const file of [...pdfs, script]) await copyFile(join(fixtures, file), join(cwd, file));
     const { stdout, stderr } = await exec(process.execPath, [script], { cwd, timeout: 60_000 });
     const installed = JSON.parse(
@@ -52,7 +54,8 @@ for (const scenario of scenarios) {
   const spec = `${scenario.name}@${scenario.version}`;
   test(`${spec} ${scenario.api} extracts PDF text like native Node`, async ({ page }) => {
     test.setTimeout(300_000);
-    const native = await nativeRun(spec, scenario.name, scenario.script);
+    const registry = new URL('/npm-registry/', test.info().project.use.baseURL).href;
+    const native = await nativeRun(spec, scenario.name, scenario.script, registry);
     await test.info().attach('node-oracle', {
       body: JSON.stringify({ node: process.version, ...native }),
       contentType: 'application/json',

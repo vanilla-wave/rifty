@@ -214,7 +214,12 @@ async function assertPreviewDocumentOk(page, label) {
 }
 
 function startDevServer(withResolver) {
-  const env = { ...process.env, RIFTY_PLAYGROUND_PORT: String(PORT) };
+  // `/npm-registry` replays the recorded snapshot unless the caller chose (ADR-0584).
+  const env = {
+    ...process.env,
+    RIFTY_PLAYGROUND_PORT: String(PORT),
+    RIFTY_REGISTRY: process.env.RIFTY_REGISTRY ?? 'replay',
+  };
   if (REGISTRY_URL) env.VITE_RIFTY_REGISTRY_URL = REGISTRY_URL;
   // The resolver is baked into the dev bundle at transform time, so the eddy vs
   // standard baseline needs two dev servers. Delete (not just omit) it for the

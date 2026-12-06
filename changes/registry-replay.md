@@ -1,0 +1,1 @@
+- Gate lanes read a recorded npm-registry snapshot instead of the live registry (ADR-0584): the dev/preview `/npm-registry` route replays content-addressed real responses, a request the snapshot lacks is a loud red naming the record command, `RIFTY_REGISTRY=replay|record|live` is the one switch, and `pnpm check:registry-snapshot` keeps the snapshot whole and at most 7 days old.

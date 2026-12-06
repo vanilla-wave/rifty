@@ -11,7 +11,8 @@ Make a release through GitHub Releases. Invoking this skill authorizes publicati
    default branch as a PR first. Select an up-to-date default-branch SHA with
    no changelog fragment left, green CI and an unused stable `vX.Y.Z` tag: the
    user's version, otherwise the next SemVer justified by changes.
-2. Read the diff and CHANGELOGs from the previous release to that SHA. Write
+2. Read the diff and CHANGELOGs from the previous `vX.Y.Z` release to that SHA (the
+   `registry-snapshot-store` prerelease is not one, ADR-0584). Write
    concise bullet lists grouped under "New" and "Fixed", each bullet describing
    one user-visible capability or fix. Omit empty groups; use the user's language.
 3. Create and push the tag at the selected SHA. Publish the GitHub Release with

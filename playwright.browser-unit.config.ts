@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { REGISTRY_TEARDOWN, registryLaneEnv } from './tools/registry/src/playwright-lane.ts';
+
+// `/npm-registry` replays the recorded snapshot unless RIFTY_REGISTRY says otherwise (ADR-0584).
+registryLaneEnv();
 
 // Chromium crashes when HAR reads a stopped SW's body (crbug 573662744).
 // Keep native SWs and page/DOM tracing; omit only SW network instrumentation.
@@ -26,6 +30,7 @@ process.env.RIFTY_BROWSER_UNIT_T0 ??= String(Date.now());
 
 export default defineConfig({
   testDir: './tests/browser-unit',
+  globalTeardown: REGISTRY_TEARDOWN,
   globalSetup: './tests/browser-unit/global-setup.ts',
   fullyParallel: false,
   workers: 1,

@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { REGISTRY_TEARDOWN, registryLaneEnv } from './tools/registry/src/playwright-lane.ts';
+
+// `/npm-registry` replays the recorded snapshot unless RIFTY_REGISTRY says otherwise (ADR-0584).
+registryLaneEnv();
 
 const noCoiPort = Number(process.env.RIFTY_NO_COI_PORT ?? 5411);
 const coiPort = Number(process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412);
@@ -6,6 +10,7 @@ const resourcePort = Number(process.env.RIFTY_NO_COI_RESOURCE_PORT ?? 5413);
 
 export default defineConfig({
   testDir: './tests/no-coi',
+  globalTeardown: REGISTRY_TEARDOWN,
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

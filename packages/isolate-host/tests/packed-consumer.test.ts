@@ -3,18 +3,20 @@
  * tarball installs into a clean Node project by the README steps and runCode
  * works under plain `node` (no flags).
  */
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { afterAll, expect, it } from 'vitest';
+import { startRegistryServer } from '../../../tools/registry/src/registry-server.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'isolate-host-consumer-'));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-it('packed tarball installs and runs under plain node', () => {
+it('packed tarball installs and runs under plain node', async () => {
   const packDir = join(work, 'pack');
   execFileSync('pnpm', ['pack', '--pack-destination', packDir], {
     cwd: PACKAGE_DIR,
@@ -28,10 +30,28 @@ it('packed tarball installs and runs under plain node', () => {
     join(app, 'package.json'),
     JSON.stringify({ name: 'consumer', private: true, type: 'module' }),
   );
-  execFileSync('npm', ['install', '--no-audit', '--no-fund', join(packDir, tarball as string)], {
-    cwd: app,
-    stdio: 'pipe',
-  });
+  // Real npm resolves the dependency (isolated-vm, its prebuilds inside the tarball) from the
+  // recorded registry (ADR-0584), empty cache; async: the registry serves from this process.
+  const registry = await startRegistryServer();
+  try {
+    await promisify(execFile)(
+      'npm',
+      [
+        'install',
+        '--no-audit',
+        '--no-fund',
+        join(packDir, tarball as string),
+        '--registry',
+        registry.url,
+        '--cache',
+        join(work, 'npm-cache'),
+      ],
+      { cwd: app },
+    );
+    expect(registry.misses()).toEqual([]);
+  } finally {
+    await registry.close();
+  }
   // The README's own install line and usage snippet, not a test-local variant.
   const readme = readFileSync(join(PACKAGE_DIR, 'README.md'), 'utf8');
   expect(readme).toContain(`npm install /path/to/${tarball}`);

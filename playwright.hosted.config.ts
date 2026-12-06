@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { REGISTRY_TEARDOWN, registryLaneEnv } from './tools/registry/src/playwright-lane.ts';
+
+// `/npm-registry` replays the recorded snapshot unless RIFTY_REGISTRY says otherwise (ADR-0584).
+registryLaneEnv();
 
 const hostname = 'hosted.rifty.test';
 const port = Number(process.env.RIFTY_PLAYGROUND_PORT ?? 5376);
@@ -10,6 +14,7 @@ process.env.RIFTY_PLAYGROUND_PORT = String(port);
 
 export default defineConfig({
   testDir: './tests/e2e-hosted',
+  globalTeardown: REGISTRY_TEARDOWN,
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

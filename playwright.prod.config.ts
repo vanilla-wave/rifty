@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { REGISTRY_TEARDOWN, registryLaneEnv } from './tools/registry/src/playwright-lane.ts';
+
+// `/npm-registry` replays the recorded snapshot unless RIFTY_REGISTRY says otherwise (ADR-0584).
+registryLaneEnv();
 
 /**
  * PRODUCTION-build acceptance config. The default `playwright.config.ts` runs every
@@ -18,6 +22,7 @@ const build =
 
 export default defineConfig({
   testDir: './tests/e2e-prod',
+  globalTeardown: REGISTRY_TEARDOWN,
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
