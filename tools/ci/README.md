@@ -42,5 +42,5 @@ Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `da70dcaebdd31b8c`
 |---|---|---|---|
 | I1 | 13.31 h/PR, CI only 12.83 (78 PRs) | 13.08 / 12.6 | #492 (stacked, merged through #472) not counted: 79 → 78 PRs, +1.3%; rest = window edges |
 | I2 | 26.3% (96/365); clause 2 alone 18.4% | 20% | 26.3%: goal fail-closed, no clause-1 step yet. 18.4 vs 20: the analysis's rule is not recorded — unexplained |
-| I3 | p50 46, p90 66 min (n 183) | p50 50, p90 66 | unexplained: no variant (push runs, single attempt, all browser lanes, last attempt) moves p50 past 47; the analysis's rule is not recorded |
+| I3 | p50 47, p90 66 min (n 183) | p50 50, p90 66 | unexplained: no variant (push runs, single attempt, all browser lanes, first green attempt) moves p50 past 47; the analysis's rule is not recorded |
 | I4 | 1 of 78 (#461) | #461 | none |

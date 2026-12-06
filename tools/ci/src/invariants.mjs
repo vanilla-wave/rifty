@@ -150,9 +150,10 @@ export function i1(model, { merged, off }, docsOnly, slots) {
     title: 'runner-hours per merged PR × 95 ≤ 0.7 × 24 × S',
     value: `${perPr.toFixed(2)} h/PR (${all.toFixed(1)} h / ${n} merged PRs); CI workflow only ${(n ? ci / n : 0).toFixed(2)}`,
     threshold: `≤ ${budget.toFixed(2)} h/PR at S = ${slots}`,
-    verdict: perPr <= budget ? 'green' : 'red',
+    // S is assumed until the saturation probe measures it: a pass at an assumed S is not a pass
+    verdict: perPr <= budget ? 'not computed' : 'red',
     caveats: [
-      `S = ${slots} assumed: no saturation probe yet (next PR). Observed peak of jobs holding a runner: ${model.peakRunning} (a lower bound).`,
+      `S = ${slots} assumed: no saturation probe yet (next PR) — within budget reads not computed, over it red. Observed peak of jobs holding a runner: ${model.peakRunning} (a lower bound).`,
       'Extrapolation: h/PR measured at the window pace, U modelled; queue wait at 5× is not observed.',
       `Merged PR = merged into main, its merge commit on main's first-parent chain; not counted: ${off.length ? off.map((p) => `#${p.number}`).join(' ') : 'none'} (stacked or merged elsewhere).`,
       `Unit of work = merged PR (map Open questions): ${docs} of ${n} docs-only${unknown.length ? ` (${unknown.length} unknown: ${unknown.join(' ')})` : ''}; per code PR ${(code ? all / code : 0).toFixed(2)} h.`,
@@ -214,10 +215,9 @@ export function i3(model) {
   for (const r of model.runs) {
     // the candidate's run: a PR's; main pushes are not candidates
     if (!r.gating || !r.heavy || r.event !== 'pull_request') continue;
-    const gate = r.jobs.find(
-      (j) => j.name === GATE_JOB && j.conclusion === 'success' && j.completed_at,
-    );
-    if (gate)
+    // the run's verdict is its latest gate (in-window attempts): a later red is not a green run
+    const gate = r.jobs.filter((j) => j.name === GATE_JOB).at(-1);
+    if (gate?.conclusion === 'success' && gate.completed_at)
       walls.push((ms(/** @type {string} */ (gate.completed_at)) - ms(r.created_at)) / 60_000);
   }
   const p50 = quantile(walls, 0.5);
@@ -228,7 +228,7 @@ export function i3(model) {
     threshold: `p50 ≤ ${I3_MAX_MIN} min`,
     verdict: walls.length === 0 ? 'not computed' : p50 <= I3_MAX_MIN ? 'green' : 'red',
     caveats: [
-      "Full run = `pull_request` gating run where a browser test job ran and `CI gate` concluded success; a re-attempt's wall starts at the run's creation.",
+      "Full run = `pull_request` gating run where a browser test job ran and its latest `CI gate` concluded success; a re-attempt's wall starts at the run's creation.",
       'Every green heavy PR run counts: the candidate-only rule (map unit 11) is not in ci.yml yet.',
     ],
     details: [],
@@ -244,7 +244,11 @@ export function i3(model) {
  * @returns {Promise<Invariant>}
  */
 export async function i4(model, source, main, pulls) {
-  const inWindow = main.chain.filter((c) => c.reached >= model.from && c.reached < model.to);
+  const inWindow = main.chain.filter(
+    (c) => c.reached !== null && c.reached >= model.from && c.reached < model.to,
+  );
+  // arrival unknown and not provably after the window (a commit date never trails its push)
+  const unknown = main.chain.filter((c) => c.reached === null && c.date < model.to);
   const byMerge = new Map(
     pulls
       .filter((p) => p.base_ref === 'main' && p.merged_at && p.merge_commit_sha)
@@ -253,12 +257,14 @@ export async function i4(model, source, main, pulls) {
   /** @type {string[]} */
   const bad = [];
   /** @type {string[]} */
-  const missing = [];
+  const missing = unknown.map(
+    (c) => `${c.sha.slice(0, 9)}: arrival on main unknown (no PR merge, no push run)`,
+  );
   for (const c of inWindow) {
     const pr = byMerge.get(c.sha);
     const sha = pr ? pr.head_sha : c.sha;
     // a PR merge: merged_at; a direct push: when it reached main (history.mjs)
-    const deadline = pr ? /** @type {string} */ (pr.merged_at) : c.reached;
+    const deadline = /** @type {string} */ (pr ? pr.merged_at : c.reached);
     const runs = (await source.runsForSha(sha))
       .filter(
         (r) =>

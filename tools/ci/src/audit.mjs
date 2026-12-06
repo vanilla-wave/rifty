@@ -158,7 +158,6 @@ export async function nextRunsWithoutChange(model, source, pulls) {
 // test code only: bounds and skips live in JS/TS (fixtures' data and binaries carry none)
 const TEST_PATH_RE =
   /\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)(?:tests?|__tests__|fixtures?)\/.*\.[cm]?[jt]sx?$/;
-const BOUND_RE = /timeout|budget|memoryLimitMb|deadline/i;
 const SKIP_RE =
   /\b(?:test|it|describe)(?:\.(?:describe|serial|parallel|concurrent|only))*\.(skip|skipIf|fixme|slow|todo)\b/;
 const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
@@ -177,18 +176,19 @@ const grew = (/** @type {string} */ line) => {
 /** Code part of a line: a trailing `// …` comment edited alongside a bound must not hide it. */
 const code = (/** @type {string} */ s) => s.replace(/(^|\s)\/\/.*$/, '');
 const flat = (/** @type {string} */ s) => code(s).replace(/\s+/g, ' ').trim();
-/** The line with its numeric bound option dropped (and an options object it leaves empty). */
-const withoutBound = (/** @type {string} */ s) =>
-  code(s)
-    .replace(/\b(?:timeout|budget|deadline|memoryLimitMb)\s*:\s*[\d_]+(?:\.\d+)?\s*,?\s*/g, '')
-    .replace(/\{\s*\}\s*,\s*/g, '');
 const shape = (/** @type {string} */ s) => code(s).replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
-const nums = (/** @type {string} */ s) =>
-  (code(s).match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
+/** A bound's own number: `timeout: n`, `testTimeout = n`, `setTimeout(n`, `memoryLimitMb: n`. */
+const BOUND_NUM_RE =
+  /(\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*[:=(]\s*)([\d_]+(?:\.\d+)?)/gi;
+/** The line with only its bounds' numbers blanked: any other number changed is another line. */
+const skeleton = (/** @type {string} */ s) =>
+  code(s).replace(BOUND_NUM_RE, '$1#').replace(/\s+/g, ' ').trim();
+const boundVals = (/** @type {string} */ s) =>
+  [...code(s).matchAll(BOUND_NUM_RE)].map((m) => Number(m[2].replace(/_/g, '')));
 
 /**
  * Merged-diff signals of one PR: a raised numeric timeout/budget/deadline/`memoryLimitMb` (a
- * removed and an added line of one hunk, same code shape, a number grown), an added
+ * removed and an added line of one hunk, the same but for the bound's own number, grown), an added
  * `test.slow`/`skip`/`skipIf`/`fixme`/`todo`, an added `retries:`/`retry:` other than 0. Justified
  * only by an added line of the same diff: a bound or slow by measured growth `before … <n>ms …
  * after … <m>ms` (m > n); a skip by its own line reading a capability and naming no
@@ -218,15 +218,12 @@ export function auditDiff(pr, files) {
       const minusCode = new Set(minus.map(flat));
       for (const line of plus) {
         const where = `#${pr} ${f.filename}`;
-        if (BOUND_RE.test(line) && !measured) {
-          const old = minus.find((m) => shape(m) === shape(line));
-          if (old !== undefined && nums(line).some((v, i) => v > nums(old)[i])) {
+        const vals = boundVals(line);
+        if (vals.length && !measured) {
+          const old = minus.find((m) => skeleton(m) === skeleton(line));
+          const was = old === undefined ? [] : boundVals(old);
+          if (old !== undefined && vals.some((v, i) => v > was[i])) {
             signals.push({ kind: 'raised bound', where, text: `${old.trim()} → ${line.trim()}` });
-          } else if (old === undefined) {
-            // `it('x', async` → `it('x', { timeout: 60_000 }, async`: a bound over the default
-            const was = minus.find((m) => flat(m) === flat(withoutBound(line)));
-            if (was !== undefined)
-              signals.push({ kind: 'added bound', where, text: `${was.trim()} → ${line.trim()}` });
           }
         }
         const retry = RETRY_RE.exec(code(line));

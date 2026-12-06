@@ -127,7 +127,7 @@ async function i5(model, source, main, pulls, merged, reds) {
       'Not built: widened accepted outcome list (reuse check:test-oracles `race` detector, map unit 3) — I5 cannot read green until it is.',
       "Retries read at main tips at window start and end (every runner config, root package.json, workflows), not at every commit; runner retries seen only in red jobs' logs.",
       "flake-sentry (map unit 12) not shipped: the 'brings the main commits that closed its issues' exception never applies.",
-      'A capability-read skip is not checked to still run in a blocking lane; a bound is seen only on a line naming timeout/budget/deadline/memoryLimitMb (a bare positional `}, 60_000)` is not); a bound added on a line of its own (`test.setTimeout(n)` in an existing test) is not seen.',
+      'A capability-read skip is not checked to still run in a blocking lane; a bound is seen only as `timeout|budget|deadline|memoryLimitMb…: n` / `= n` / `(n` changed in place (a bare positional `}, 60_000)` is not); a bound added where none was (over the runner default) is not seen.',
     ],
     details: signals.map((s) => `${s.kind}: ${s.where} — ${s.text}`),
     missing: unreadable,

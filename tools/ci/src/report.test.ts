@@ -361,10 +361,14 @@ describe('re-roll by push (I5)', () => {
 });
 
 describe('gate wall (I3) and main (I4)', () => {
-  it('I3: created → CI gate completed over green heavy runs', async () => {
+  it('I3: created → CI gate completed over green heavy runs; a run whose later attempt went red is not one', async () => {
     const w = world();
     w.add({}, ciJobs(10));
     w.add({ head_sha: 'p2' }, ciJobs(20));
+    w.add({ head_sha: 'p2', run_attempt: 2 }, [
+      ...ciJobs(30),
+      ...ciJobs(100, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }, 2),
+    ]);
     const r = await report(w);
     expect(inv(r, 'I3').value).toBe('p50 42 min, p90 42 min (n = 2)');
     expect(inv(r, 'I3').verdict).toBe('red');
@@ -383,8 +387,11 @@ describe('gate wall (I3) and main (I4)', () => {
     });
     w.add({ head_sha: 'p1', created_at: t(10) }, ciJobs(10)); // gate completes t(52) > merged t(30)
     const r = await report(w);
-    expect(inv(r, 'I4').value).toBe('2 of 2 main commits without one');
-    expect(inv(r, 'I4').details.join('\n')).toMatch(/#1 merged[\s\S]*m2 pushed/);
+    const i4 = inv(r, 'I4') as ReturnType<typeof inv> & { missing: string[] };
+    expect(i4.value).toBe('1 of 1 main commits without one');
+    expect(i4.details.join('\n')).toMatch(/#1 merged/);
+    // m2: no PR, no push run — when it reached main is unknown, so it is named, not guessed
+    expect(i4.missing).toEqual(['m2: arrival on main unknown (no PR merge, no push run)']);
   });
 
   it('I4: a direct push whose own gate goes green only after it reached main is named', async () => {
@@ -460,9 +467,45 @@ describe('gate wall (I3) and main (I4)', () => {
       merge_commit_sha: 'm1',
     });
     w.add({ head_sha: 'p1' }, ciJobs(10));
-    const i4 = inv(await report(w), 'I4');
-    expect(i4.value).toBe('1 of 2 main commits without one');
-    expect(i4.details.join('\n')).not.toMatch(/mP/);
+    const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
+    // m1 in the window; mP arrived before it; m2 (no run) unknown
+    expect(i4.value).toBe('0 of 1 main commits without one');
+    expect([...i4.details, ...i4.missing].join('\n')).not.toMatch(/mP/);
+  });
+
+  it('I4: a head with no recorded arrival never cuts the walk: the merge under it is still checked', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(30),
+      merged_at: t(30),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1', created_at: t(10) }, ciJobs(10)); // gate green only after the merge
+    w.chain[2].date = t(-200); // m2: `[skip ci]` push of an old commit, no run
+    const src = w.source as unknown as { mainCommits: () => Promise<unknown> };
+    src.mainCommits = async () => ({ head: 'm2', commits: [] });
+    const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
+    expect(i4.details.join('\n')).toMatch(/#1 merged/);
+    expect(i4.missing.join('\n')).toMatch(/^m2: arrival on main unknown/);
+  });
+
+  it('I1 within budget at an assumed S is not computed, never green', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({}, ciJobs(10));
+    expect(inv(await report(w, 1000), 'I1').verdict).toBe('not computed');
   });
 
   it('I4: an old-dated direct push after the window does not cut the window off main', async () => {

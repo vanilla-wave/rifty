@@ -3,7 +3,7 @@
 import { IncompleteDataError } from './github.mjs';
 
 /**
- * @typedef {import('./source.mjs').Commit & { reached: string }} MainCommit
+ * @typedef {import('./source.mjs').Commit & { reached: string | null }} MainCommit reached null = unknown
  * @typedef {{ chain: MainCommit[], tipBefore(t: string, exclude?: string): string | null, mergeShas: Set<string> }} Main
  */
 
@@ -12,8 +12,8 @@ import { IncompleteDataError } from './github.mjs';
  * (inclusive), oldest first. Reached = a recorded arrival (`hints`: PR merged_at; else the first
  * push run on main for the SHA — every push to main starts one), never later than its child's; a
  * commit with neither arrived with its child (one push). Commit dates are not arrivals: a direct
- * push keeps its local date. Only a head with neither (`[skip ci]`, a deleted run) falls back to
- * its date.
+ * push keeps its local date, so a head with neither (`[skip ci]`, a deleted run) has an unknown
+ * arrival (null), and so do the commits that inherit it. The walk stops only at a known arrival.
  * @param {import('./source.mjs').Source} source
  * @param {string} since ISO
  * @param {Map<string, string>} hints merge sha → merged_at of a PR into main
@@ -38,10 +38,9 @@ export async function loadMain(source, since, hints) {
         .map((r) => r.created_at)
         .sort()[0] ??
       null;
-    const reached =
-      own !== null ? (child !== null && child < own ? child : own) : (child ?? c.date);
+    const reached = own !== null ? (child !== null && child < own ? child : own) : child;
     chain.push({ ...c, reached });
-    if (reached < since) break;
+    if (reached !== null && reached < since) break;
     child = reached;
     sha = c.parents[0];
   }
@@ -51,7 +50,8 @@ export async function loadMain(source, since, hints) {
     mergeShas: new Set(chain.map((c) => c.sha)),
     tipBefore(t, exclude) {
       let tip = null;
-      for (const c of chain) if (c.reached < t && c.sha !== exclude) tip = c.sha;
+      for (const c of chain)
+        if (c.reached !== null && c.reached < t && c.sha !== exclude) tip = c.sha;
       return tip;
     },
   };
