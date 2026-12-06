@@ -1,2 +1,0 @@
-- `fs` streams in a run are Node v24.16.0's own (see `@riftydev/isolate-guest`): exceljs `xlsx.readFile`/`csv.readFile`, graceful-fs, unzipper `Extract` as in Node.
-- Tests: `fs-streams.test.ts`, each row against live Node; the node-streams carrier's nine pins are gone.
