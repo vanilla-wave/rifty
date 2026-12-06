@@ -7,7 +7,8 @@ Imported by tests and, in production, by the isolate guest's `node-streams.ts` a
 `./zlib-engine` is a source-only subpath, dropped from the published `exports`.
 
 - `engine.ts` — one wasm instance; checked `malloc` (0 → `RangeError`), fresh views after every call.
-- `handle.ts` — `node_zlib.cc` ZlibContext + CompressionStream as `binding.Zlib`, and `binding.crc32`. A dropped handle's context is closed by a `FinalizationRegistry`, as Node's `MakeWeak` (`tests/zlib-engine/dropped-handles.test.ts`).
+- `context.ts` — `node_zlib.cc` ZlibContext (one z_stream) and the checks the handle shares.
+- `handle.ts` — `node_zlib.cc` CompressionStream as `binding.Zlib` over a ZlibContext, and `binding.crc32`. A dropped handle's context is closed by a `FinalizationRegistry`, as Node's `MakeWeak` (`tests/zlib-engine/dropped-handles.test.ts`).
   Memory model (ADR-0573 §1): input snapshotted when a write is called, output copied into the
   caller's `out` when it ends, nothing kept between calls but one operation's unconsumed input —
   where Node uses the caller's memory live (one declared class; pinned where Node's side is

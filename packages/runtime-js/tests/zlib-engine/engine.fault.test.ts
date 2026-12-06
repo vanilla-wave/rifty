@@ -51,12 +51,14 @@ describe('zlib-engine under wasm memory exhaustion', () => {
     state.fill(0);
     const blocks = exhaust(engine, 64);
     expect(engine.x.memory.buffer.byteLength).toBe(4 * GIB);
-    const before = engine.heap().slice(0, 64);
+    // Linear memory's first 64 bytes (address 0 and after): what a write through a null pointer would hit.
+    const atZero = () => new Uint8Array(engine.x.memory.buffer, 0, 64).slice();
+    const before = atZero();
     const input = Buffer.alloc(1 << 20, 'a');
     h.writeSync(Z_NO_FLUSH, input, 0, input.length, out, 0, out.length);
     h.writeSync(Z_NO_FLUSH, input, 0, input.length, out, 0, out.length);
     expect(errors).toEqual([MEM, MEM]);
-    expect(engine.heap().slice(0, 64)).toEqual(before);
+    expect(atZero()).toEqual(before);
     expect([...state]).toEqual([0, 0]);
     expect(() => binding.crc32(input, 0)).toThrow(RangeError); // no error channel
     for (const b of blocks) engine.free(b);

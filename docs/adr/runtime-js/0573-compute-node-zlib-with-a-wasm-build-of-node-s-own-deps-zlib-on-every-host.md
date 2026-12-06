@@ -197,5 +197,5 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
   the engine and Node's `lib/zlib.js` (whole, in the stream core's generated set, ADR-0575) in the
   isolate guest bundle only (`check:arch` `zlib-engine-reaches-the-isolate-guest-only`); browser
   bundles byte-identical to before. §6's `FinalizationRegistry` is the handle's
-  (`tests/zlib-engine/dropped-handles.test.ts`). Unit 2's decision log: git history of
-  `docs/backlog/runtime-js/zlib-engine.md`.
+  (`tests/zlib-engine/dropped-handles.test.ts`). Unit 2's decision log: the git history of its
+  backlog item `runtime-js/zlib-engine` (deleted on delivery).
