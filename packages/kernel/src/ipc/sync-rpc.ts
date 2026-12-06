@@ -118,7 +118,7 @@ const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
  * time it ran in a real cross-origin-isolated Worker (the COI execSync e2e).
  * Copying into a fresh (non-shared) buffer is the spec-portable read; the bodies
  * are small JSON (requests, `{ok,value|error}` / error replies). The binary
- * frame body already copies via `.slice()`.
+ * frame body already copies via `new Uint8Array`.
  */
 function decodeUtf8FromMaybeShared(body: Uint8Array): string {
   return UTF8_DECODER.decode(new Uint8Array(body));
