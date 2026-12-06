@@ -20,6 +20,11 @@ be undone, and set the rest up so threads settle it between themselves.
 - Subagents take research and wide checks.
 - Verify a thread's key claim yourself before you merge on it or bring the user a decision
   that rests on it.
+- An anomaly is yours to investigate in person: a review past its round cap, a thread
+  several times over its expected time or cost, the same PR red again, `main` red, an
+  estimate missed widely. Read the primary record yourself (the thread's messages, the
+  run's logs, the diff), past any summary of it; find the cause; fix it at the mechanism
+  (brief, skill, gate) rather than the instance; tell the user what you read and found.
 - Settle a thread with everything it spawned: a PR's thread when the PR merges, any other
   (a review, an audit, a subagent) the moment you hold its report. Settled is not gone: a
   further round reopens it.
@@ -33,8 +38,9 @@ be undone, and set the rest up so threads settle it between themselves.
 - Review rounds push to the draft: its CI runs static + node, and reviewers read that
   CI rather than rebuild a head. At most 4 rounds: a fourth that still holds a confirmed
   finding stops and reports to you what is open.
-- The branch merges `main` only on a conflict or to bring a `main` fix its red waits
-  on; `pull_request` CI already tests the head against current `main`.
+- The branch merges `main` only on a conflict (a red static stage on the merge with
+  current `main` counts, below) or to bring a `main` fix its red waits on;
+  `pull_request` CI tests the head against `main` as of its run.
 - CI is yours to read on the head you merge only: its ready run's `CI gate`, by state
   (`docs/process/traps.md` ci-draft-light-run, ci-cancelled-vs-timeout).
 - A class that returns is a design problem and comes to you: one chokepoint
