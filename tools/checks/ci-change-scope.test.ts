@@ -188,12 +188,20 @@ describe('CI change scope', () => {
       // open to the full gate (ADR-0323 §2, fault class false-fallback).
       // A non-green static stage withholds them (correction 2026-12-06): the
       // gate then reads red, never cancelled.
-      // Draft PRs withhold heavy lanes; push/merge_group carry no PR payload,
-      // so `!...draft` is true there (ADR-0323 correction 2026-11-24).
+      // Review rounds run static + node: the node lane runs on drafts; drafts and
+      // a code push to a ready PR withhold the browser lanes; push/merge_group carry
+      // no PR payload, so `!...draft` is true there and bounce is false
+      // (ADR-0323 corrections 2026-11-24, 2026-12-06c).
+      const common =
+        "if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false'";
       expect(block, job).toContain(
-        "if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}",
+        job === 'unit-and-conformance'
+          ? `${common} }}`
+          : `${common} && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}`,
       );
     }
+    expect(scope).toContain('node tools/checks/ci-ready-push.mjs');
+    expect(scope).toContain('bounce: ${{ steps.ready-push.outputs.bounce }}');
 
     const gate = jobBlock(workflow, 'ci-gate');
     expect(gate).toContain('name: CI gate');
@@ -204,6 +212,7 @@ describe('CI change scope', () => {
     );
     expect(gate).toContain('node tools/checks/ci-gate.mjs');
     expect(gate).toContain('DRAFT: ${{ github.event.pull_request.draft }}');
+    expect(gate).toContain('BOUNCE: ${{ needs.change-scope.outputs.bounce }}');
     for (const light of ['change-scope', 'lint-and-typecheck']) {
       expect(jobBlock(workflow, light), light).not.toMatch(/^ {4}if:/mu);
     }

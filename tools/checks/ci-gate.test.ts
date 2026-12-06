@@ -26,6 +26,7 @@ function gate(overrides: Record<string, unknown>): string[] {
     browserUnit: 'success',
     noCoi: 'success',
     draft: 'false',
+    bounce: 'false',
     testIds: complete(),
     ...overrides,
   });
@@ -97,42 +98,64 @@ describe('CI gate reducer', () => {
     expect(errors.some((e: string) => e.includes("invalid code='maybe'"))).toBe(true);
   });
 
-  // Draft PR: heavy lanes are withheld, so the gate must not read as a merge
-  // verdict (a skipped or green gate would count as passed for protection).
+  // Review rounds (draft, or a code push to a ready PR) run static + node and
+  // withhold the browser lanes; the gate must not read as a merge verdict (a
+  // skipped or green gate would count as passed for protection).
   const heavySkipped = {
     unit: 'skipped',
     e2e: 'skipped',
     browserUnit: 'skipped',
     noCoi: 'skipped',
   };
+  const browserSkipped = { e2e: 'skipped', browserUnit: 'skipped', noCoi: 'skipped' };
 
-  it('fails a code-affecting draft PR whose heavy lanes were withheld', () => {
-    const errors = gate({ draft: 'true', ...heavySkipped });
+  it('fails a code-affecting draft PR: node ran, browser lanes withheld', () => {
+    const errors = gate({ draft: 'true', ...browserSkipped, testIds: [] });
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('draft');
     expect(errors[0]).toContain('ready for review');
   });
 
-  it('fails a draft PR whose heavy lanes unexpectedly ran', () => {
-    expect(
-      gate({ draft: 'true' }).filter((e: string) => e.includes("expected 'skipped'")),
-    ).toHaveLength(4);
+  it('fails a code push to a ready PR: browser lanes withheld, back to draft', () => {
+    const errors = gate({ bounce: 'true', ...browserSkipped, testIds: [] });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('ready PR');
+    expect(errors[0]).toContain('draft');
   });
 
-  it('passes a docs-only draft PR: nothing applicable was withheld', () => {
+  it('fails a round whose node lane was withheld, failed or whose browser lanes ran', () => {
+    for (const round of [{ draft: 'true' }, { bounce: 'true' }]) {
+      expect(
+        gate({ ...round, ...heavySkipped }).some((e) => e.includes('unit-and-conformance')),
+      ).toBe(true);
+      expect(gate({ ...round, ...browserSkipped, unit: 'failure' })).toHaveLength(2);
+      expect(gate(round).filter((e: string) => e.includes("expected 'skipped'"))).toHaveLength(3);
+    }
+  });
+
+  it('passes a docs-only draft or ready push: nothing applicable was withheld', () => {
     expect(gate({ draft: 'true', code: 'false', ...heavySkipped })).toEqual([]);
+    expect(gate({ bounce: 'true', code: 'false', ...heavySkipped })).toEqual([]);
   });
 
-  it('names the dead classifier and the withheld lanes on a draft PR', () => {
-    const errors = gate({ draft: 'true', code: '', changeScope: 'failure', ...heavySkipped });
+  it('names the dead classifier and the withheld browser lanes on a draft PR', () => {
+    const errors = gate({ draft: 'true', code: '', changeScope: 'failure', ...browserSkipped });
     expect(errors).toHaveLength(2);
     const classifier = errors.find((e: string) => e.includes('change-scope'));
     expect(classifier).toBeDefined();
-    // heavy lanes are withheld on draft: "fails open — rerun" would mislead.
+    // browser lanes are withheld on draft: "fails open — rerun" would mislead.
     expect(classifier).not.toContain('fails open');
     expect(classifier).not.toContain('rerun');
     expect(classifier).toContain('ready for review');
     expect(errors.some((e: string) => e.startsWith('draft PR'))).toBe(true);
+  });
+
+  it('fails open to the browser lanes when the classifier died on a ready push (bounce unknown)', () => {
+    expect(
+      gate({ code: '', changeScope: 'failure', bounce: '', ...browserSkipped }).filter(
+        (e: string) => e.includes("expected 'success'"),
+      ),
+    ).toHaveLength(3);
   });
 
   // Static stage gates the heavy lanes (ADR-0323 correction 2026-12-06): a
@@ -166,41 +189,44 @@ describe('CI gate reducer', () => {
     let greens = 0;
     for (const code of ['true', 'false', '', 'maybe'])
       for (const draft of ['true', 'false', ''])
-        for (const changeScope of results)
-          for (const lint of results)
-            for (const unit of results)
-              for (const e2e of results)
-                for (const browserUnit of results)
-                  for (const noCoi of results) {
-                    const heavy = [unit, e2e, browserUnit, noCoi];
-                    const green =
-                      evaluateGate({
-                        code,
-                        changeScope,
-                        lint,
-                        unit,
-                        e2e,
-                        browserUnit,
-                        noCoi,
-                        draft,
-                        testIds: complete(),
-                      }).length === 0;
-                    const allowed =
-                      changeScope === 'success' &&
-                      lint === 'success' &&
-                      ((code === 'true' &&
-                        draft !== 'true' &&
-                        heavy.every((r) => r === 'success')) ||
-                        (code === 'false' && heavy.every((r) => r === 'skipped')));
-                    if (green !== allowed) {
-                      throw new Error(
-                        `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ code, draft, changeScope, lint, heavy })}`,
-                      );
+        for (const bounce of ['true', 'false', ''])
+          for (const changeScope of results)
+            for (const lint of results)
+              for (const unit of results)
+                for (const e2e of results)
+                  for (const browserUnit of results)
+                    for (const noCoi of results) {
+                      const heavy = [unit, e2e, browserUnit, noCoi];
+                      const green =
+                        evaluateGate({
+                          code,
+                          changeScope,
+                          lint,
+                          unit,
+                          e2e,
+                          browserUnit,
+                          noCoi,
+                          draft,
+                          bounce,
+                          testIds: complete(),
+                        }).length === 0;
+                      const allowed =
+                        changeScope === 'success' &&
+                        lint === 'success' &&
+                        ((code === 'true' &&
+                          draft !== 'true' &&
+                          bounce !== 'true' &&
+                          heavy.every((r) => r === 'success')) ||
+                          (code === 'false' && heavy.every((r) => r === 'skipped')));
+                      if (green !== allowed) {
+                        throw new Error(
+                          `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ code, draft, bounce, changeScope, lint, heavy })}`,
+                        );
+                      }
+                      if (green) greens++;
                     }
-                    if (green) greens++;
-                  }
-    // code true × draft false/'' + code false × three drafts
-    expect(greens).toBe(5);
+    // code true × draft false/'' × bounce false/'' + code false × three drafts × three bounces
+    expect(greens).toBe(13);
   });
 
   it('treats push and merge_group (no PR payload) as non-draft', () => {

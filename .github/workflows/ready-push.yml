@@ -1,0 +1,66 @@
+name: Ready push
+
+# A code push to a ready PR returns it to draft (ADR-0323 correction 2026-12-06c):
+# review rounds run static + node, the browser lanes run once on the candidate
+# (ready after a clean review). ci.yml withholds the pushed run's browser lanes from
+# the same classifier, so the gate stays red even if this job fails or waits.
+# pull_request_target: the workflow and the classifier come from the base branch (a PR
+# cannot edit its bounce away) and the token can convert a fork PR. No PR code runs:
+# git only reads the PR's objects.
+on:
+  pull_request_target:
+    types: [synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# The newest push decides.
+concurrency:
+  group: ready-push-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  bounce:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4 # the base branch: its classifier, never the PR's
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+      - id: classify
+        name: Classify the push
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # A failed fetch leaves AFTER unknown: the classifier bounces.
+          git fetch --no-tags origin "+refs/pull/$NUMBER/head:refs/remotes/pr/head" || true
+          node tools/checks/ci-ready-push.mjs pull_request_target "$ACTION" "$DRAFT" "$BEFORE" "$AFTER" "$BASE_SHA" >> "$GITHUB_OUTPUT"
+      - if: steps.classify.outputs.bounce == 'true'
+        name: Return the PR to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          AFTER: ${{ github.event.pull_request.head.sha }}
+        run: |
+          live=$(gh pr view "$NUMBER" --json isDraft,headRefOid --jq '"\(.isDraft) \(.headRefOid)"')
+          if [ "$live" != "false $AFTER" ]; then
+            echo "PR is now '$live' (draft, head): already draft or a newer push decides"
+            exit 0
+          fi
+          gh pr ready --undo "$NUMBER"
+          gh pr comment "$NUMBER" --body-file - <<EOF
+          Returned to draft: \`$AFTER\` changed code after the PR was marked ready, so its CI run withheld the browser lanes (\`CI gate\` red by design).
+
+          Review rounds run on the draft (static + node). After a clean review, mark it ready (\`gh pr ready $NUMBER\`): that run's \`CI gate\` is the merge verdict. Docs-only pushes and conflict-free merges of the base branch do not bounce (ADR-0323, traps \`ready-push-bounce\`).
+          EOF

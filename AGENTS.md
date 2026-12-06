@@ -42,7 +42,8 @@ Only publish, spend, delete user data. Everything else: decide and continue.
 - [ ] implementation aligned with project goal
 - [ ] no machinery the contract is deliverable without (§Simplicity)
 - [ ] every push passes the static stage: `.githooks/pre-push` runs `pnpm pr:check` (default = static stage, < 1 min, no lock; `pnpm install` wires the hook, `node tools/checks/git-hooks.mjs` after `--ignore-scripts`); it judges HEAD on a clean tree, so commit first. Build, tests and parity are CI's at HEAD (next line); locally only targeted (single test files, `pr:check --full` = diff-scoped heavy lanes). A red stays red: no rerun into green. `/tmp/rifty-heavy.lock` is for quiet measurements only
-- [ ] merged only on a green PR CI at HEAD (`gh pr checks`, not a local gate; cancelled ≠ green — read states/`--json bucket`, never the exit code)
+- [ ] opened as draft; review rounds push to the draft (CI: static + node); marked ready once, after a clean review — that ready run is the only browser run, its `CI gate` the merge verdict; a code push to a ready PR returns it to draft (ADR-0323, traps ready-push-bounce)
+- [ ] merged only on a green PR CI at HEAD — the ready run's `CI gate` (`gh pr checks`, not a local gate; cancelled ≠ green — read states/`--json bucket`, never the exit code)
 - [ ] touches cache/persistence/network/concurrency → covered by fault tests (`docs/process/rules/fault-classes.md`)
 - [ ] shipped capability carries observable acceptance proof (e2e/parity) in the same PR — source greps, fakes, and opt-in lanes do not close acceptance
 - [ ] changelog fragment per affected package: `<pkg dir>/changes/<slug>.md` (root `changes/` = root CHANGELOG; slug = branch, `t3/` dropped, `/`→`-`) holding the Unreleased bullet(s); release folds them (`pnpm changes:fold`)

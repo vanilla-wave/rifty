@@ -15,7 +15,8 @@ be undone, and set the rest up so threads settle it between themselves.
 ## Threads
 
 - One PR, one T3 thread (Claude Opus 5.5, effort high, unless the user names a model). It
-  stops at a pushed ready PR and reports its head SHA, without waiting for CI.
+  stops at a pushed **draft** PR, starts its review thread from your brief and reports
+  the head SHA and that thread, without waiting for CI.
 - Subagents take research and wide checks.
 - Verify a thread's key claim yourself before you merge on it or bring the user a decision
   that rests on it.
@@ -25,19 +26,27 @@ be undone, and set the rest up so threads settle it between themselves.
 
 ## Review and merge
 
-- Every PR gets an outside review: a separate `cross-review` thread, briefed with the
-  head SHA, the boundary and the surfaces to attack, not the author's conclusions. From
-  that head the branch is its to fix.
-- The review of a head starts the moment the author reports it, beside that head's CI.
+- Every PR gets an outside review: a separate `cross-review` thread the author starts
+  with your brief (the head SHA, the boundary and the surfaces to attack), never the
+  author's conclusions. From that head the branch is its to fix.
+- The review of a head starts the moment the author pushes it, beside that head's CI.
+- Review rounds push to the draft: its CI runs static + node, and reviewers read that
+  CI rather than rebuild a head. At most 4 rounds: a fourth that still holds a confirmed
+  finding stops and reports to you what is open.
+- The branch merges `main` only on a conflict or to bring a `main` fix its red waits
+  on; `pull_request` CI already tests the head against current `main`.
 - CI is yours to read on the head you merge only: its ready run's `CI gate`, by state
   (`docs/process/traps.md` ci-draft-light-run, ci-cancelled-vs-timeout).
 - A class that returns is a design problem and comes to you: one chokepoint
   (`docs/process/rules/fault-classes.md` §Class-kill), not another patch.
 - After a clean review with no open red the review thread pushes the deletion: the
   finished goal/item docs, with the referrer edits `pnpm docs:check` asks for (traps
-  refs-check-docs-prefix), and reports that head once its `CI gate` is green. You merge
-  a head whose `CI gate` is green and that is a clean-reviewed head plus, at most, the
-  deletion. Any other new head gets a new review.
+  refs-check-docs-prefix). Then it marks the PR ready, once: that candidate run is the
+  only browser run and its `CI gate` the merge verdict. It reports that head once the
+  gate is green; a red the PR caused sends it back to draft and into a new round. A
+  code push to a ready PR returns it to draft by mechanism (traps ready-push-bounce).
+  You merge a head whose `CI gate` is green and that is a clean-reviewed head plus, at
+  most, the deletion. Any other new head gets a new review.
 
 ## Forks
 
