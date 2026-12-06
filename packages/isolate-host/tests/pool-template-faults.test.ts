@@ -3,22 +3,18 @@
  * real pool and worker over small packs; writes refused at the worker's stdin handle, frames cut,
  * a worker busy with another call, two templates of one id.
  */
-import { ChildProcess, spawn } from 'node:child_process';
+import { ChildProcess } from 'node:child_process';
 import { constants } from 'node:os';
-import type { Readable, Writable } from 'node:stream';
-import { fileURLToPath } from 'node:url';
 import { packTemplate, templateIndex, writeLayeredState } from '@riftydev/isolate-guest';
 import { LayeredFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type CallSpec, Pool } from '../src/pool.ts';
-import { FRAME_CHANNEL_FD, FrameReader, KIND, rssCeilingBytes } from '../src/protocol.ts';
-import { rssKb } from './support.ts';
+import { KIND, rssCeilingBytes } from '../src/protocol.ts';
+import { MANUAL_CLOCK, MiB, Wire } from './wire.ts';
 
-const MiB = 1 << 20;
 const BIG = { maxBytes: 1 << 30 };
 const enc = new TextEncoder();
 const T = { mtimeMs: 0, atimeMs: 0, ctimeMs: 0, birthtimeMs: 0 };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A template of one library whose `index.js` exports `value`, as the pool takes it. */
 function template(key: string, value: string) {
@@ -166,52 +162,32 @@ describe('a template on a worker', () => {
 });
 
 describe('a template is no call’s memory (ADR-0563 §5, ADR-0572 §1)', () => {
-  const children: ChildProcess[] = [];
+  const wires: Wire[] = [];
   afterEach(() => {
-    for (const c of children.splice(0)) c.kill('SIGKILL');
+    for (const w of wires.splice(0)) w.child.kill('SIGKILL');
   });
 
   it('one arriving at a busy worker does not lose the call already running there', async () => {
-    const child = spawn(
-      process.execPath,
-      ['--no-node-snapshot', fileURLToPath(new URL('../dist/child.js', import.meta.url))],
-      { env: {}, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] },
-    );
-    children.push(child);
-    let exit: { code: number | null; signal: string | null } | undefined;
-    child.on('close', (code, signal) => {
-      exit = { code, signal };
-    });
-    const kinds: string[] = [];
-    const reader = new FrameReader(() => 2 ** 31);
-    (child.stdio[FRAME_CHANNEL_FD] as Readable).on('data', (chunk: Buffer) =>
-      reader.push(chunk, (kind, call) => {
-        if (kind !== KIND.retire) kinds.push(`${kind}:${call}`);
-        return undefined;
-      }),
-    );
-    const stdin = child.stdin as Writable;
-    stdin.on('error', () => {});
-    stdin.write(
-      `${JSON.stringify({ type: 'run', call: 1, code: "setTimeout(() => console.log('x'), 3000)", memoryLimitMb: 32, maxOutputBytes: MiB })}\n`,
-    );
-    await sleep(500);
-    // A pack larger than call 1's whole ceiling (256 + 3 × 32 MiB), whole on the worker.
+    // The real worker; its watchdog samples on SIGUSR2 only, each read seen as it took it.
+    const wire = new Wire(['--import', MANUAL_CLOCK], { os: true });
+    wires.push(wire);
+    wire.run(1, "console.log('a'); setTimeout(() => {}, 2 ** 30)", 32);
+    await wire.until(KIND.output, 1);
+    // A pack larger than call 1's whole ceiling (256 + 3 × 32 MiB), then a call: once it has run,
+    // the pack before it is whole on the worker, held.
     const size = 400;
-    stdin.write(`${JSON.stringify({ type: 'bytes', bytes: size * MiB })}\n`);
+    wire.write(`${JSON.stringify({ type: 'bytes', bytes: size * MiB })}\n`);
     const piece = new Uint8Array(MiB).fill(7);
-    for (let i = 0; i < size; i++) stdin.write(piece);
-    stdin.write(`${JSON.stringify({ type: 'template', key: 'big@1' })}\n`);
-    const end = Date.now() + 10_000;
-    let peak = 0;
-    while (exit === undefined && !kinds.includes(`${KIND.gone}:1`) && Date.now() < end) {
-      peak = Math.max(peak, (rssKb(child.pid as number) ?? 0) * 1024);
-      await sleep(20);
-    }
-    // Precondition: the pack alone put the worker over call 1's ceiling while call 1 ran.
-    expect(peak).toBeGreaterThan(rssCeilingBytes([32]) + 32 * MiB);
-    expect({ kinds, exit }).toEqual({
-      kinds: [`${KIND.output}:1`, `${KIND.exit}:1`, `${KIND.gone}:1`],
+    for (let i = 0; i < size; i++) wire.write(piece);
+    wire.write(`${JSON.stringify({ type: 'template', key: 'big@1' })}\n`);
+    wire.run(2, 'console.log(2)', 16);
+    await wire.left(2);
+    // The watchdog's read with the pack held: over the ceiling of calls 1 and 2 (256 + 3 × 48 MiB).
+    expect(await wire.sample()).toBeGreaterThan(rssCeilingBytes([32, 16]) + 32 * MiB);
+    wire.write(`${JSON.stringify({ type: 'cancel', call: 1 })}\n`);
+    await wire.left(1);
+    expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
+      trace: ['output:1=a\n', 'output:2=2\n', 'exit:2=0', 'gone:2', 'exit:1=1', 'gone:1'],
       exit: undefined,
     });
   }, 60_000);

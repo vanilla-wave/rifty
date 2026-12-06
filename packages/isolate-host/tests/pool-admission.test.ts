@@ -5,7 +5,9 @@
  * its request reaches the worker only after that run ended (at template scale a ~160 MB request
  * line is still in the pipe), so the worker admits it idle, holding the finished run's garbage.
  * Here the real worker (`dist/child.js`) is driven over its wire (`src/protocol.ts`) to fix
- * that order: the second request is written once the first run has left.
+ * that order: the second request is written once the first run has left. What a run left resident
+ * is supplied at the OS boundary (`fixtures/os-rss`); bytes the worker holds (a request or state
+ * arriving) are real. Its watchdog samples on SIGUSR2 only, each read seen as the worker took it.
  */
 import type { Writable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -28,53 +30,113 @@ afterEach(() => {
   for (const w of wires.splice(0)) w.child.kill('SIGKILL');
 });
 
-/**
- * Call 1 carries a 96 MiB `code` (a comment): its request leaves the worker's own heap holding
- * garbage after the run (measured ≥ 400 MiB RSS on linux-x64, steady for seconds). Resolves once
- * it has left, with the worker's RSS then.
- */
-async function afterABigRequest(): Promise<{ wire: Wire; rssBytes: number }> {
-  const wire = new Wire();
+/** A real worker whose RSS reads cross `fixtures/os-rss`, its watchdog sampling only on SIGUSR2. */
+function osWorker(): Wire {
+  const wire = new Wire(['--import', MANUAL_CLOCK], { os: true });
   wires.push(wire);
-  wire.write('{"type":"run","call":1,"code":"console.log(1)//');
-  writeMiB(wire, 96);
-  wire.write(`","memoryLimitMb":1024,"maxOutputBytes":${MiB}}\n`);
+  return wire;
+}
+/** A call that prints `a`, then waits until cancelled. */
+const WAITS = "console.log('a'); setTimeout(() => {}, 2 ** 30)";
+const cancel = (wire: Wire, call: number): void =>
+  wire.write(`${JSON.stringify({ type: 'cancel', call })}\n`);
+
+/**
+ * Call 1 (`memoryLimitMb` 1024) runs and ends with its worker reading 1 GiB over the OS's (supplied
+ * before it starts: its end settles, then samples idle, on that read): what a
+ * run can leave resident (a 96 MiB request's garbage measured ≥ 400 MiB RSS on linux-x64, for
+ * seconds or less as GC goes). Supplied at the OS boundary (`fixtures/os-rss`): the worker's
+ * judgement, not when its garbage goes, decides. Resolves once call 1 has left.
+ */
+async function afterALeftover(): Promise<Wire> {
+  const wire = osWorker();
+  await wire.supply(1024);
+  wire.run(1, 'console.log(1)', 1024);
   await wire.left(1);
-  // Its isolate is disposed just after `gone`: read what stays.
-  await sleep(300);
-  return { wire, rssBytes: rssBytes(wire) };
+  return wire;
 }
 
 describe('the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5)', () => {
   it('a call admitted after the earlier run ended is not killed for the RSS that run left resident', async () => {
-    const { wire, rssBytes } = await afterABigRequest();
-    // Preconditions: the first run ended and left, and what it left resident is over the next
-    // call's own ceiling (256 + 3 × 16 MiB) with room to spare.
+    const wire = await afterALeftover();
     expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
-    expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
-    // It lives 2 s: a watchdog that skipped the first moments of a busy period would still see it.
-    wire.run(2, "setTimeout(() => console.log('b'), 2000)", 16);
+    wire.run(2, WAITS, 64);
+    await wire.until(KIND.output, 2);
+    // The watchdog's read while call 2 runs is over call 2's own ceiling (256 + 3 × 64 MiB) by far.
+    expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([64]));
+    cancel(wire, 2);
     await wire.left(2);
     expect({ trace: wire.trace().slice(3), exit: wire.exit }).toEqual({
-      trace: ['output:2=b\n', 'exit:2=0', 'gone:2'],
+      trace: ['output:2=a\n', 'exit:2=1', 'gone:2'],
+      exit: undefined,
+    });
+  }, 60_000);
+
+  it('on the real reading: output its consumer has not read, held by the worker as call 1 ends, does not kill the next call', async () => {
+    const wire = osWorker();
+    // The consumer stops reading frames: what call 1 prints stays queued in the worker, live until
+    // read. Call 1 prints 768 MiB, 8 MiB a turn.
+    const held = 768;
+    wire.holdFrames();
+    wire.write(
+      `${JSON.stringify({ type: 'run', call: 1, code: `const s = new Uint8Array(${8 * MiB}).fill(120); let i = 0; const step = () => { if (i++ < ${held / 8}) { process.stdout.write(s); setImmediate(step) } }; step()`, memoryLimitMb: 1024, maxOutputBytes: (held + 1) * MiB })}\n`,
+    );
+    // Its end: the worker's first read (no sample before). Over 256 MiB it settles, stdin paused,
+    // then samples idle; call 2's request is read after.
+    await wire.read(1);
+    wire.run(2, WAITS, 32);
+    // Then call 3's line, all but its end: 16 MiB, past any socket buffer, so once the worker holds
+    // all of it but what the pipe holds, call 2 was read whole and joined.
+    wire.write('{"type":"run","call":3,"code":"console.log(3)//');
+    writeMiB(wire, 16);
+    await wire.flushed();
+    // The watchdog's read while call 2 runs, those bytes still queued (≥ 768 + the worker's own):
+    // over call 2's own ceiling (256 + 3 × 32 MiB) by 2 ×.
+    expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([32]));
+    wire.write(`","memoryLimitMb":256,"maxOutputBytes":${MiB}}\n`);
+    wire.releaseFrames();
+    await wire.until(KIND.output, 2);
+    cancel(wire, 2);
+    await wire.left(2);
+    await wire.left(3);
+    const printed = wire.frames
+      .filter((f) => f.kind === KIND.output && f.call === 1)
+      .reduce((n, f) => n + f.payload.byteLength - 2, 0);
+    expect({
+      printed,
+      trace: wire.trace((f) => !(f.kind === KIND.output && f.call === 1)).sort(),
+      exit: wire.exit,
+    }).toEqual({
+      printed: held * MiB,
+      trace: [
+        'exit:1=0',
+        'exit:2=1',
+        'exit:3=0',
+        'gone:1',
+        'gone:2',
+        'gone:3',
+        'output:2=a\n',
+        'output:3=3\n',
+      ],
       exit: undefined,
     });
   }, 60_000);
 
   it('on that worker a call growing past its own allowance still loses the worker', async () => {
-    const { wire, rssBytes } = await afterABigRequest();
+    const wire = await afterALeftover();
     expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
-    expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
-    // 700 MiB of wasm pages at memoryLimitMb 64: over the RSS it was admitted at + 3 × 64 MiB.
+    // 700 MiB of wasm pages, really touched, at memoryLimitMb 64: 3.6 × its allowance of 3 × 64 MiB.
     wire.run(
       2,
-      "const m = new WebAssembly.Memory({ initial: 1, maximum: 65536 }); let k = 0; const step = () => { if (k++ >= 70) return; m.grow(160); const u = new Uint8Array(m.buffer); for (let i = 0; i < u.length; i += 4096) u[i] = 1; setTimeout(step, 10) }; step(); setTimeout(() => console.log('grew'), 2000)",
+      "const m = new WebAssembly.Memory({ initial: 1, maximum: 65536 }); for (let k = 0; k < 70; k++) { m.grow(160); const u = new Uint8Array(m.buffer); for (let i = 0; i < u.length; i += 4096) u[i] = 1 } console.log('grew'); setTimeout(() => {}, 2 ** 30)",
       64,
     );
+    await wire.until(KIND.output, 2);
+    await wire.sample();
     await wire.left(2);
     // A shared worker blames nobody: no terminal frame, the worker killed itself.
     expect({ trace: wire.trace().slice(3), exit: wire.exit }).toEqual({
-      trace: [],
+      trace: ['output:2=grew\n'],
       exit: { code: null, signal: 'SIGKILL' },
     });
   }, 60_000);
@@ -98,29 +160,21 @@ describe('a call pays for its own request, and only for it (ADR-0563 §5)', () =
   }, 60_000);
 
   it('a request still arriving is no call’s: it does not lose its busy neighbour’s worker', async () => {
-    const wire = new Wire();
-    wires.push(wire);
-    wire.run(1, "setTimeout(() => console.log('x'), 3000)", 16);
-    await sleep(300);
+    const wire = osWorker();
+    wire.run(1, WAITS, 16);
+    await wire.until(KIND.output, 1);
     // Call 2's line, all but its end: 320 MiB of `code` held by the worker as a partial line.
     wire.write('{"type":"run","call":2,"code":"console.log(2)//');
     writeMiB(wire, 320);
-    // Precondition: those bytes alone put the worker over call 1's ceiling (256 + 3 × 16 MiB).
-    const end = Date.now() + 20_000;
-    while (
-      wire.exit === undefined &&
-      rssBytes(wire) < rssCeilingBytes([16]) + 64 * MiB &&
-      Date.now() < end
-    )
-      await sleep(20);
-    await sleep(300);
-    expect(wire.exit).toBeUndefined();
-    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
+    await wire.flushed();
+    // The watchdog's read, with those bytes: over call 1's ceiling (256 + 3 × 16 MiB).
+    expect(await wire.sample()).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
     wire.write(`","memoryLimitMb":4096,"maxOutputBytes":${MiB}}\n`);
-    await wire.left(1);
     await wire.left(2);
-    expect({ trace: wire.trace().sort(), exit: wire.exit }).toEqual({
-      trace: ['exit:1=0', 'exit:2=0', 'gone:1', 'gone:2', 'output:1=x\n', 'output:2=2\n'],
+    cancel(wire, 1);
+    await wire.left(1);
+    expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
+      trace: ['output:1=a\n', 'output:2=2\n', 'exit:2=0', 'gone:2', 'exit:1=1', 'gone:1'],
       exit: undefined,
     });
   }, 90_000);
@@ -128,38 +182,30 @@ describe('a call pays for its own request, and only for it (ADR-0563 §5)', () =
 
 describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () => {
   it('its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s', async () => {
-    const wire = new Wire();
-    wires.push(wire);
-    wire.run(1, "setTimeout(() => console.log('x'), 3000)", 16);
-    await sleep(300);
+    const wire = osWorker();
+    wire.run(1, WAITS, 16);
+    await wire.until(KIND.output, 1);
     // A 336 MiB state; all but its last MiB arrive and are held.
     const state = 336;
     const request = wire.sandbox(2, 4096, state * MiB);
     wire.write(request.bytes);
     const piece = new Uint8Array(MiB).fill(7);
     for (let i = 0; i < state - 1; i++) wire.write(piece);
-    // Precondition: those bytes alone put the worker over call 1's ceiling (256 + 3 × 16 MiB).
-    const end = Date.now() + 20_000;
-    while (
-      wire.exit === undefined &&
-      rssBytes(wire) < rssCeilingBytes([16]) + 64 * MiB &&
-      Date.now() < end
-    )
-      await sleep(20);
-    await sleep(300);
-    expect(wire.exit).toBeUndefined();
-    const held = rssBytes(wire);
+    await wire.flushed();
+    // The watchdog's read, with those bytes: over call 1's ceiling (256 + 3 × 16 MiB).
+    const held = (await wire.sample()) ?? 0;
     expect(held).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
-    // The operator's bound (README §API): a live call at 16 (S ≈ 0: it sleeps) and Q, the bytes of
+    // The operator's bound (README §API): a live call at 16 (S ≈ 0: it waits) and Q, the bytes of
     // the request arriving. Without them its text would say 304 MiB here.
     expect(held).toBeLessThan(rssCeilingBytes([16]) + state * MiB);
     wire.write(piece);
     wire.write(request.line);
-    await wire.left(1);
     await wire.left(2);
-    // Not a snapshot: its restore is refused (no guest code ran); call 1 ran to its end.
-    expect({ trace: wire.trace().sort(), exit: wire.exit }).toEqual({
-      trace: ['exit:1=0', 'exit:2=1', 'gone:1', 'gone:2', 'output:1=x\n', 'refused:2'],
+    cancel(wire, 1);
+    await wire.left(1);
+    // Not a snapshot: its restore is refused (no guest code ran); call 1 ran until cancelled.
+    expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
+      trace: ['output:1=a\n', 'refused:2', 'exit:2=1', 'gone:2', 'exit:1=1', 'gone:1'],
       exit: undefined,
     });
   }, 90_000);
@@ -276,26 +322,47 @@ describe('a request cut by the end of stdin (its consumer gone)', () => {
 
 describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
   it('a call that starts and ends between two watchdog samples still raised it', async () => {
-    const wire = new Wire(['--import', MANUAL_CLOCK]);
-    wires.push(wire);
-    const sample = async (): Promise<void> => {
-      process.kill(wire.child.pid as number, 'SIGUSR2');
-      await sleep(200);
-    };
-    wire.run(1, "console.log('x'); setTimeout(() => console.log('end'), 30000)", 16);
+    const wire = osWorker();
+    wire.run(1, WAITS, 16);
     await wire.until(KIND.output, 1);
-    await sample();
-    // Call 2 joins and leaves with no sample in between: its 96 MiB request stays as garbage.
-    wire.write('{"type":"run","call":2,"code":"console.log(2)//');
-    writeMiB(wire, 96);
-    wire.write(`","memoryLimitMb":1024,"maxOutputBytes":${MiB}}\n`);
+    await wire.sample();
+    // Call 2 joins and leaves with no sample in between.
+    wire.run(2, 'console.log(2)', 1024);
     await wire.left(2);
-    // Precondition: what call 2 left is over call 1's own ceiling (256 + 3 × 16 MiB).
-    expect(wire.exit).toBeUndefined();
-    expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
-    await sample();
+    // What call 2 left resident, as the OS shows it: the read is over call 1's own ceiling
+    // (256 + 3 × 16 MiB) by far, under the allowance with call 2 (256 + 3 × 1040 MiB) by far.
+    await wire.supply(1024);
+    const read = (await wire.sample()) ?? 0;
+    expect(read).toBeGreaterThan(2 * rssCeilingBytes([16]));
+    expect(2 * read).toBeLessThan(rssCeilingBytes([16, 1024]));
+    cancel(wire, 1);
+    await wire.left(1);
     expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
-      trace: ['output:1=x\n', 'output:2=2\n', 'exit:2=0', 'gone:2'],
+      trace: ['output:1=a\n', 'output:2=2\n', 'exit:2=0', 'gone:2', 'exit:1=1', 'gone:1'],
+      exit: undefined,
+    });
+  }, 60_000);
+
+  it('on the real reading: call 1 holding 700 MiB, call 2 joined and left before the sample', async () => {
+    const wire = osWorker();
+    // Call 1 at 16 MiB holds 700 MiB of wasm pages, really touched, live while it runs; no sample yet.
+    wire.run(
+      1,
+      "const m = new WebAssembly.Memory({ initial: 1, maximum: 65536 }); for (let k = 0; k < 70; k++) { m.grow(160); const u = new Uint8Array(m.buffer); for (let i = 0; i < u.length; i += 4096) u[i] = 1 } console.log('grew'); setTimeout(() => m, 2 ** 30)",
+      16,
+    );
+    await wire.until(KIND.output, 1);
+    wire.run(2, 'console.log(2)', 1024);
+    await wire.left(2);
+    // The watchdog's read, those pages held: over call 1's own ceiling (256 + 3 × 16 MiB) by 2 ×,
+    // under the allowance with call 2 (256 + 3 × 1040 MiB) by 2 ×.
+    const read = (await wire.sample()) ?? 0;
+    expect(read).toBeGreaterThan(2 * rssCeilingBytes([16]));
+    expect(2 * read).toBeLessThan(rssCeilingBytes([16, 1024]));
+    cancel(wire, 1);
+    await wire.left(1);
+    expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
+      trace: ['output:1=grew\n', 'output:2=2\n', 'exit:2=0', 'gone:2', 'exit:1=1', 'gone:1'],
       exit: undefined,
     });
   }, 60_000);

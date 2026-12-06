@@ -5,22 +5,13 @@
 //   RIFTY_CI_CACHE (snapshot dir shared by every worktree; default ~/.cache/rifty/ci-throughput).
 // Exit: 0 I1–I5 green, 1 an invariant red or not computed, 2 incomplete data, 3 tool failure.
 import { realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { defaultCacheDir, instant } from './args.mjs';
 import { IncompleteDataError, QUOTA_FLOOR, createClient } from './github.mjs';
 import { buildReport, exitCode, render } from './report.mjs';
 import { githubSource } from './source.mjs';
-
-/** @param {string} s date (`2026-11-24`, midnight UTC) or ISO instant */
-export function instant(s) {
-  const t = /^\d{4}-\d\d-\d\d$/.test(s) ? `${s}T00:00:00Z` : s;
-  if (Number.isNaN(Date.parse(t))) throw new Error(`not a date: ${s}`);
-  // a time without a zone parses in the machine's local zone: not reproducible
-  if (!/(?:Z|[+-]\d\d:?\d\d)$/i.test(t)) throw new Error(`no time zone: ${s}`);
-  return new Date(t).toISOString().replace(/\.000Z$/, 'Z');
-}
 
 /**
  * Default window: the 14 whole UTC days before today (goal: 14-day rolling window).
@@ -35,12 +26,6 @@ export function windowOf(a, now) {
     : instant(new Date(Date.parse(to) - a.days * 864e5).toISOString());
   if (from >= to) throw new Error(`empty window ${from} .. ${to}`);
   return { from, to };
-}
-
-/** Outside any checkout, so every worktree reads and fills one snapshot. */
-export function defaultCacheDir(/** @type {NodeJS.ProcessEnv} */ env) {
-  if (env.RIFTY_CI_CACHE) return env.RIFTY_CI_CACHE;
-  return join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'rifty', 'ci-throughput');
 }
 
 /** @param {string} name @param {string} v */

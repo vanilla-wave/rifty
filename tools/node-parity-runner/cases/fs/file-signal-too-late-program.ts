@@ -140,8 +140,8 @@ fs.promises.readFile('p.txt', options).then(
 `;
 
 // The callback form: Node's getter throws inside its open callback (uncaught, the process ends).
+// `C` comes from the callback, after one more fs round trip: ordered by the operation, not a clock.
 const writeGetterOrderCallback = `const fs = require('node:fs');
-const { setTimeout } = require('node:timers');
 fs.writeFileSync('g.txt', 'old');
 let n = 0;
 const signal = {
@@ -150,8 +150,10 @@ const signal = {
     return false;
   },
 };
-fs.writeFile('g.txt', 'new', { signal }, (e) => console.log('cb ' + (e ? e.message : 'ok')));
-setTimeout(() => console.log('C reads=' + n + ' ' + JSON.stringify(fs.readFileSync('g.txt', 'utf8'))), 50);
+fs.writeFile('g.txt', 'new', { signal }, (e) => {
+  console.log('cb ' + (e ? e.message : 'ok'));
+  fs.readFile('g.txt', 'utf8', (_, v) => console.log('C reads=' + n + ' ' + JSON.stringify(v)));
+});
 `;
 
 // Node checks before each 512 KiB chunk of an fd read or a write and can stop mid-way; rifty

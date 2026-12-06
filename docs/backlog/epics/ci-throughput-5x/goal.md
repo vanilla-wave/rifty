@@ -100,6 +100,10 @@ green; the user reads it, nothing else.
 ## Decisions
 
 - user 2026-12-06: no move to a GitHub organization for now ⇒ no native merge queue.
+- user 2026-12-06: «RAM и подписка - отдельные куски задачи. Пока out of scope.» — CI
+  capacity (GitHub Pro / an organization) and agent-session RAM are not in this goal for
+  now. I1 stays as written: at the measured S = 20 this route cannot meet it (map Route);
+  closing I1 waits on the separate capacity task.
 - user 2026-12-06: «остальное делаем» answers the analysis summary's §План 1–4 minus
   the org move. Its text, condensed: (1) determinism at the
   input by class — `check:test-oracles` ratchet; seam for RSS/heap/clock/free moment
@@ -111,7 +115,7 @@ green; the user reads it, nothing else.
   skipped; docs-only → static; no catch-up merges; shards bu 5 / no-coi 2 / e2e
   light 4–5. (3) «≥ 40 slots mandatory», org + Team recommended over Pro + own train
   — whether «остальное» covers Pro + own train is unconfirmed (spend is
-  confirm-first): map Open questions, owner user. (4) local — no heavy `pr:check`;
+  confirm-first): answered 2026-12-06 — out of scope (above). (4) local — no heavy `pr:check`;
   static pre-push via `core.hooksPath`; fork cap; heavy work as a CI probe; the heavy
   lock only for measurements.
 - agent reading of the unit of work: «x5 от объема работы … в самые активные дни» =
