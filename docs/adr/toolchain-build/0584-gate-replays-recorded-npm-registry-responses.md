@@ -19,7 +19,8 @@ Mechanism sweep (fault-classes §Class-kill): existing registry stand-ins are `t
 - **Record**: 2xx/4xx kept; 429/5xx shown to the client (with its `Retry-After`), never kept; 3xx refused (its `Location` would lead replay to live); non-GET/HEAD refused in every mode; a tarball is kept only if its sha512 (or legacy sha1) equals its packument's `dist.integrity`. Blob written atomically before its journal line; `mergeJournal` drops torn lines and entries whose blob is absent. A snapshot records from one upstream (`.npmrc` `registry=` or `RIFTY_REGISTRY_UPSTREAM`, D-004); a different one is refused.
 - **Replay**: every blob is re-hashed on read; a miss, a missing blob or a hash mismatch answers 410 + `x-rifty-registry: miss` (never 404: a test expecting a real 404 must not pass on a miss) and appends to a miss log, as does any other refusal (non-read 405, handler 502); the Playwright global teardown fails the run on any miss, also one a test swallowed; `startRegistryServer().misses()` does the same for Node tests.
 - **Product route**: every browser install fetches packuments and tarballs through the configured `/npm-registry` (`createProxiedRegistryClient`; packuments name upstream tarball URLs), so replay sees every registry byte a lane reads.
-- **Freshness**: `pnpm check:registry-snapshot` (static, `pr-check` static stage + CI lint job) is red when the oldest mutable answer (packument, 4xx) is > 7 days older than the checked commit's committer time (never the wall clock: rerunning one commit never flips its verdict), a mutable entry is not in a store bundle, a tarball lacks `integrity` or sits in the store, or an entry carries a field/header outside the publishable set.
+- **Static check**: `pnpm check:registry-snapshot` (`pr-check` static stage + CI lint job) is a function of the tree only — red when a mutable entry is not in a store bundle, a tarball lacks `integrity` or sits in the store, an entry is not content-addressed, or carries a field/header outside the publishable set. Tracked bytes stay under `check:internal-hosts` (ADR-0583).
+- **Freshness is not gated.** A rule that reds every PR on a date, fixed only by a publish, is a non-PR red by construction. Age and drift belong to the scheduled live canary (next PR): it compares live with the snapshot, opens the refresh PR, and is what goes red / opens an issue past N days. Until it lands **nothing guards age**; the snapshot date (oldest mutable `recordedAt`) is printed by `registry:fetch` and `check:registry-snapshot`.
 
 ### Store
 
@@ -29,14 +30,14 @@ Mechanism sweep (fault-classes §Class-kill): existing registry stand-ins are `t
 - An asset changed or deleted under its hash name is a loud throw at lane start, never different bytes; a fixed release's mutability therefore costs no immutability. Do not enable GitHub immutable releases on it (assets are added over time).
 - Nothing lists releases or reads `releases/latest`: `release.yml` triggers on `v*` tags only, no workflow listens to `release` events; the `rifty-release` skill compares against the previous `vX.Y.Z` release.
 - **Publication** (`registry:pack`, every record and refresh): what would be uploaded is only mutable response bodies + kept headers; every new blob is scanned for ADR-0583's internal-host labels before bundling (fault tests, not convention). Upload (`registry:upload` → `gh release upload`) publishes: confirm first.
-- A refreshed packument that trips the label scan: `registry:pack` refuses, naming the key; that refresh cannot ship, the snapshot keeps the package's previous answer, and the freshness gate turns red on day 8 — the choice (scenario change, or a declared ceiling) goes to the user. Never an exception list.
+- A refreshed packument that trips the label scan: `registry:pack` refuses, naming the key; that refresh cannot ship, the snapshot keeps the package's previous answer, and the canary reports it stale — the choice (scenario change, or a declared ceiling) goes to the user. Never an exception list.
 - **Unpublished or taken-down version** (npm security takedowns replace it with a placeholder): every lane fails at lane start with `registry tarball no longer published (404 …): <key>` — no test runs, so it never reads as a test red. Fix: re-record the lanes that read it (a new resolution), via the refresh PR. The canary sees it first.
 
 ### Refresh
 
 `pnpm registry:refresh` re-asks the registry every mutable key through the same recorder (no lane run), then `registry:pack`, `registry:upload`, PR through the full gate. Honest replay: each answer is a real observation at its own `recordedAt`; unchanged bytes keep their bundle. A refreshed packument can move a lock-less resolution to a version whose tarball was never recorded: a miss on the refresh PR's gate, fixed by `registry:record -- <that spec>` — never served from live. Re-asking only packuments whose `time.modified` moved would be equivalent (unchanged bytes are a no-op) and saves only the download of unchanged ones; one path is enough.
 
-Owner: the live canary workflow (next PR) runs refresh on a schedule and opens the PR; until it lands, the author of this ADR refreshes by hand. Without a refresh, a commit made > 7 days after the oldest answer is red; an already-gated commit stays green.
+Owner: the live canary workflow (next PR) runs refresh on a schedule and opens the PR; until it lands, the author of this ADR refreshes by hand. No gate goes red on age.
 
 ## Measurements (2026-12-06, local record of every registry-reading lane)
 
@@ -52,7 +53,7 @@ Owner: the live canary workflow (next PR) runs refresh on a schedule and opens t
 ## Consequences
 
 - Registry drift can no longer turn a PR red; it reaches the gate only through a refresh PR, where it is attributable.
-- Gate scenarios run against the snapshot's versions: "similar but different" is held by the 7-day gate plus the canary (drift → backlog + compat ⚠️), not by the gate itself.
+- Gate scenarios run against the snapshot's versions: "similar but different" is held by the canary (drift → backlog + compat ⚠️), not by the gate; until the canary lands, by nothing.
 - A new registry request is red on the PR that adds it, with the record command; recording needs live network, uploading needs `gh` rights on this repo.
 - Lane start still reads the registry for tarballs on a cache miss: immutable bytes, one step, distinct failure — not a test red.
 - Proof that clients cannot tell: `tests/integration/registry-replay-identity.opt-in.test.ts` (npm-client direct = record = replay, byte-identical trees and lockfile); real `npm` through replay in isolate-host `packed-consumer` and no-coi `no-coi-pdf-text`.

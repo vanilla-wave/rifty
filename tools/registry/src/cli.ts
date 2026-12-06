@@ -29,6 +29,7 @@ import {
   isImmutableEntry,
   mergeJournal,
   readManifest,
+  snapshotRecordedAt,
   writeManifest,
 } from './snapshot-store.ts';
 
@@ -165,9 +166,10 @@ function upload(): number {
 /** Fails as itself, before any test: never read as a test red. */
 async function fetchBlobs(): Promise<number> {
   try {
-    const { fetched } = await ensureBlobs(readManifest(manifestPath), blobDir);
+    const manifest = readManifest(manifestPath);
+    const { fetched } = await ensureBlobs(manifest, blobDir);
     console.log(
-      `[rifty-registry] snapshot verified${fetched.length > 0 ? `; fetched ${fetched.join(', ')}` : ' (all local)'}`,
+      `[rifty-registry] snapshot recorded from ${snapshotRecordedAt(manifest) ?? '-'} verified${fetched.length > 0 ? `; fetched ${fetched.join(', ')}` : ' (all local)'}`,
     );
     return 0;
   } catch (error) {

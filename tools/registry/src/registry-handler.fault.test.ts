@@ -5,7 +5,7 @@
  * servers (network egress is the mocked boundary); handler, store, journal,
  * bundles and checks are the real ones.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
@@ -24,6 +24,7 @@ import {
   mergeJournal,
   readManifest,
   requestKey,
+  snapshotRecordedAt,
   writeManifest,
 } from './snapshot-store.ts';
 
@@ -134,6 +135,7 @@ async function recordAll(paths: string[]): Promise<SnapshotManifest> {
 }
 
 const CHECK_SNAPSHOT = new URL('./check-snapshot.ts', import.meta.url).pathname;
+const tgzKeyTop = 'GET /@scope/pkg/-/pkg-1.0.0.tgz';
 
 /** A recorded, packed manifest whose store is named (no store server). */
 async function packedManifest() {
@@ -287,49 +289,29 @@ describe('record faults keep nothing false', () => {
 });
 
 describe('freshness and mode', () => {
-  it('a snapshot is as old as its oldest answer', async () => {
-    const manifest = await recordAll(['/@scope%2fpkg']);
-    const later = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-    const age = (now: Date) => snapshotViolations(manifest, now).filter((v) => v.includes('old'));
-    expect(age(later(6.9))).toEqual([]);
-    expect(age(later(7.1))).toEqual([expect.stringContaining('days old (max 7)')]);
-  });
-
-  it('the gate reads the checked commit time, never the wall clock: one commit, one verdict', async () => {
+  it('the static gate is a function of the tree: an old snapshot passes, its date is reported', async () => {
     const { manifest } = await packedManifest();
-    const path = join(dir, 'manifest.json');
-    writeManifest(path, manifest);
-    const check = (daysAfterRecord: number) => {
-      const repo = mkdtempSync(join(dir, 'repo-'));
-      const at = new Date(Date.now() + daysAfterRecord * 24 * 60 * 60 * 1000).toISOString();
-      const git = (...args: string[]) =>
-        execFileSync('git', args, {
-          cwd: repo,
-          env: { ...process.env, GIT_COMMITTER_DATE: at, GIT_AUTHOR_DATE: at },
-        });
-      git('init', '-q');
-      git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x');
-      return spawnSync(process.execPath, [CHECK_SNAPSHOT], {
-        cwd: repo,
-        env: { ...process.env, RIFTY_REGISTRY_MANIFEST: path },
-        encoding: 'utf8',
-      });
-    };
-    expect(check(1).status).toBe(0);
-    const late = check(8);
-    expect(late.status).toBe(1);
-    expect(late.stderr).toContain('days old (max 7)');
-  });
-
-  it('tarballs do not age: only mutable answers can drift', async () => {
-    const manifest = await recordAll(['/@scope%2fpkg', '/@scope/pkg/-/pkg-1.0.0.tgz']);
     const old = '2020-01-01T00:00:00.000Z';
-    const key = 'GET /@scope/pkg/-/pkg-1.0.0.tgz';
+    const older = '2019-01-01T00:00:00.000Z';
+    const key = 'GET /@scope%2Fpkg';
     const aged = {
       ...manifest,
-      entries: { ...manifest.entries, [key]: { ...manifest.entries[key]!, recordedAt: old } },
+      entries: {
+        ...manifest.entries,
+        [key]: { ...manifest.entries[key]!, recordedAt: old },
+        // Tarballs cannot drift: they never date the snapshot.
+        [tgzKeyTop]: { ...manifest.entries[tgzKeyTop]!, recordedAt: older },
+      },
     };
-    expect(snapshotViolations(aged, new Date()).filter((v) => v.includes('old'))).toEqual([]);
+    expect(snapshotRecordedAt(aged)).toBe(old);
+    const path = join(dir, 'manifest.json');
+    writeManifest(path, aged);
+    const run = spawnSync(process.execPath, [CHECK_SNAPSHOT], {
+      env: { ...process.env, RIFTY_REGISTRY_MANIFEST: path },
+      encoding: 'utf8',
+    });
+    expect([run.status, run.stderr]).toEqual([0, '']);
+    expect(run.stdout).toContain(`recorded from ${old}`);
   });
 
   it('CI must name the mode; off CI unset means a human dev server reading live', () => {
@@ -374,7 +356,7 @@ describe('store bundles', () => {
     expect(result.blobs).toBe(2);
     expect(manifest.entries[tgzKey]?.bundle).toBeUndefined();
     expect(manifest.entries['GET /absent']?.bundle).toBe(result.bundle);
-    expect(snapshotViolations(manifest, new Date())).toEqual([]);
+    expect(snapshotViolations(manifest)).toEqual([]);
     const fresh = join(dir, 'fresh-blobs');
     upstreamHits = [];
     expect((await ensureBlobs(manifest, fresh)).fetched).toEqual([result.bundle, '1 tarball(s)']);
@@ -478,14 +460,14 @@ describe('store bundles', () => {
   it('the static gate refuses unpacked mutable answers and tarballs in the store', async () => {
     const manifest = await recordAll(['/@scope%2fpkg', '/@scope/pkg/-/pkg-1.0.0.tgz']);
     const withStore = { ...manifest, store: 'https://store.invalid/' };
-    expect(snapshotViolations(withStore, new Date())).toEqual([
+    expect(snapshotViolations(withStore)).toEqual([
       expect.stringContaining('GET /@scope%2Fpkg: not in a store bundle'),
     ]);
     const stored = {
       ...withStore,
       entries: { [tgzKey]: { ...manifest.entries[tgzKey]!, bundle: 'f'.repeat(64) } },
     };
-    expect(snapshotViolations(stored, new Date())).toContainEqual(
+    expect(snapshotViolations(stored)).toContainEqual(
       expect.stringContaining('tarball in the store'),
     );
   });

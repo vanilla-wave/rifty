@@ -53,7 +53,7 @@ In flight (one PR each):
    (`npm-client/installer-shadow-cache-put-order-flake`), git stdin `EPIPE`; RED
    first. → I2
 5. `t3/registry-replay` — recorded real registry bytes in the gate, loud miss,
-   freshness gate, ADR. → I2
+   static snapshot check (tree only, no age rule), ADR. → I2
 6. `t3/isolate-host-physics-seam` (#533) — AGENTS.md §Fidelity rule + OS-boundary seam,
    ≥ 1 real row per property at ≥ 2× margin kept in the blocking gate; first files: pool-admission, sandbox-faults, limits, pool-template-faults,
    pool-faults. → I2, I5
@@ -90,7 +90,8 @@ Next, in order (each its own item when started):
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking
     gate for a trend lane (PB-6, `perf/reference/speed-benchmarks.md`). → I2
 16. Registry live canary (every 6 h, refresh PR, drift → backlog + compat ⚠️,
-    snapshot date in the compat matrix); author of 5. → I2
+    snapshot date in the compat matrix; owns staleness: red / issue past N days —
+    the gate has no age rule); author of 5. → I2
 17. Nightly: non-blocking stress lane (finds R5) + perf trend; reports, not a gate. → I2
 18. Remaining isolate-host files from 3's pin list; author of 6. → I2, I5
 

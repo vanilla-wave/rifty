@@ -102,7 +102,7 @@ jobs:
       - run: pnpm check:runtime-adapter-boundary # ADR-0308: generic admission/launch never branches on esbuild/Vite
       - run: pnpm check:esbuild-legacy-retirement # cutover: vendored ADR-0047 path cannot return
       - run: pnpm check:lockfile-registry # every committed lock addresses only registry.npmjs.org; docs-only PRs too
-      - run: pnpm check:registry-snapshot # replay snapshot ≤ 7 days old, every entry packed and publishable (ADR-0584)
+      - run: pnpm check:registry-snapshot # replay snapshot packed and publishable, tree only, no age rule (ADR-0584)
       - run: pnpm check:internal-hosts # no internal host in any tracked byte, .gz decompressed (ADR-0583); docs-only PRs too
       - run: pnpm check:dir-owner # blocking: source dir > 30 direct prod modules carries an owner README
       - run: pnpm check:file-size # blocking: prod source file ≤ 800 lines, oversized files only shrink

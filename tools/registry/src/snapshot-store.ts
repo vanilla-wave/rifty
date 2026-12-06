@@ -22,7 +22,7 @@ export interface SnapshotEntry {
   readonly headers: Readonly<Record<string, string>>;
   readonly sha256: string;
   readonly size: number;
-  /** ISO time the registry answered. Freshness = the oldest mutable entry. */
+  /** ISO time the registry answered. Snapshot date = the oldest mutable entry. */
   readonly recordedAt: string;
   /** Tarballs: the packument's `dist.integrity` the bytes were checked against. */
   readonly integrity?: string;
@@ -203,13 +203,13 @@ export function isImmutableEntry(key: string, entry: SnapshotEntry): boolean {
 /**
  * Oldest `recordedAt` among mutable answers (packuments, 404s): the snapshot
  * is as stale as its stalest one. Tarballs cannot drift, so they do not age.
+ * Reported, never gated (ADR-0584 §Freshness: age is the canary's).
  */
-export function snapshotAge(manifest: SnapshotManifest, now: Date): number | undefined {
-  let oldest: number | undefined;
+export function snapshotRecordedAt(manifest: SnapshotManifest): string | undefined {
+  let oldest: string | undefined;
   for (const [key, entry] of Object.entries(manifest.entries)) {
     if (isImmutableEntry(key, entry)) continue;
-    const at = Date.parse(entry.recordedAt);
-    if (oldest === undefined || at < oldest) oldest = at;
+    if (oldest === undefined || entry.recordedAt < oldest) oldest = entry.recordedAt;
   }
-  return oldest === undefined ? undefined : now.getTime() - oldest;
+  return oldest;
 }
