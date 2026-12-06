@@ -1,0 +1,1 @@
+- `check:test-oracles` pins: the two RSS-band pins of `packages/isolate-host/tests/pool-admission.test.ts` «through the pool» left with their assertions.
