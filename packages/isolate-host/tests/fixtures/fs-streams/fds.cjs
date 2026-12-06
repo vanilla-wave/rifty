@@ -17,6 +17,14 @@ const heard = (s) => {
 };
 const CASES = {
   stdin: () => heard(fs.createReadStream('', { fd: 0 })),
+  // graceful-fs's `gracefulify` replaces `fs.read` (PR #516 review).
+  'stdin, fs.read replaced': () => {
+    const read = fs.read;
+    fs.read = function (...a) {
+      return Reflect.apply(read, this, a);
+    };
+    heard(fs.createReadStream('', { fd: 0 }));
+  },
   'stdin, piped': () =>
     heard(fs.createReadStream(null, { fd: 0 })).pipe(heard(fs.createWriteStream('o'))),
   stdout: () => heard(fs.createWriteStream(null, { fd: 1 })).end('out\n'),

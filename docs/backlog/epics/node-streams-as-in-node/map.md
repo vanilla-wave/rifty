@@ -9,7 +9,7 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
 **Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482).
-**In work** — 8c-i (PR #516), 9-i (PR #519).
+**In work** — 8c-i and 9-i, one PR (#516; #519 merged into it).
 **Draft** — 4c, 5, P, AL, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work (8c-i has none of its own: its share of 8c-b's).
 **Order:** the isolate first, browser hosts later — the user, 2026-12-01 (goal §Decisions). The

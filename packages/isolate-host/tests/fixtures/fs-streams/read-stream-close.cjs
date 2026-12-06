@@ -25,7 +25,7 @@ const runOne = async (label, opts, fn, path) => {
     s.on(n, (a) => ev.push(n + (a?.code ? `:${a.code}` : '')));
   }
   // noClosed: Node's 'closed' flips after its async fs.close, rifty's in the 'end' tick —
-  // declared in backlog runtime-js/fs-streams-not-node-streams, not printed there.
+  // rifty's hand-written stream's (PR #434's record, never filed; Node's class here since unit 9-i), not printed there.
   const cb = (t, noClosed) =>
     function (...args) {
       const state = noClosed ? `destroyed=${s.destroyed}` : st(s);
@@ -107,7 +107,7 @@ for (const ev of ['open', 'ready']) {
   });
 }
 // The one-microtask boundary below is a property of rifty's read steps (microtasks; Node:
-// I/O turns) — declared in backlog runtime-js/fs-streams-not-node-streams, not a Node rule.
+// I/O turns) — rifty's hand-written stream's (PR #434's record, never filed), not a Node rule.
 for (const when of ['in-ready', 'after-ready', 'micro-ready', 'after-data-micro']) {
   run(`flowing-close-${when}`, {}, flowing(when, 'close'));
   run(`flowing-destroy-${when}`, {}, flowing(when, 'destroy'));

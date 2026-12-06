@@ -51,7 +51,7 @@ interface Codes {
  * A read of stdin, which here never ends (`runtime-js/process-stdin-no-input-never-ends`), is a named gap.
  */
 export function fsForStreams(fs: Fs, codes: () => Codes): object {
-  const { read, fstat } = fs;
+  const { fstat } = fs;
   const own: Readonly<Record<string, unknown>> = {
     __proto__: null as never,
     writev(fd: number, buffers: readonly Uint8Array[], position: unknown, cb: Done): void {
@@ -78,22 +78,27 @@ export function fsForStreams(fs: Fs, codes: () => Codes): object {
       });
     },
   };
-  const readHere: Transfer = (fd, data, at, size, position, cb) => {
-    if (fd !== 0) return read(fd, data, at, size, position, cb);
-    cb(
+  // The program's `fs.read` as it is at the call (graceful-fs replaces it), but over stdin.
+  const readHere = function (this: unknown, ...args: Parameters<Transfer>): void {
+    if (args[0] !== 0) return void Reflect.apply(fs.read, this, args);
+    args[5](
       notImplemented('isolate-host.fs.stream-over-stdin', 'stdin has no input here and never ends'),
     );
   };
-  // Over an object of its own: a target's frozen `read` binds what a get of it may answer.
+  // Over an object of its own: a target's frozen `read` would bind what a get of it may answer.
   return new Proxy(
     {} as Fs,
     {
       __proto__: null as never,
       get(_: object, key: string) {
+        if (key === 'read') return readHere;
         const member = (fs as unknown as Record<string, unknown>)[key];
-        if (member === read) return readHere;
         return key in own && !(key in fs) ? own[key] : member;
       },
+      // What it sets or deletes, it does on `fs`.
+      set: (_: object, key: string, value: unknown) => Reflect.set(fs, key, value),
+      has: (_: object, key: string) => key in fs,
+      deleteProperty: (_: object, key: string) => Reflect.deleteProperty(fs, key),
     } as ProxyHandler<Fs>,
   );
 }
