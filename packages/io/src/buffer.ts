@@ -463,16 +463,21 @@ export const Buffer = /* @__PURE__ */ (() => {
    * (its stack walk); rifty has no caller test (ADR-0574 §Corrections, the manager's 2026-12-06
    * extension) — TODO(backlog: runtime-js/node-modules-caller-detection).
    */
-  function Buffer(arg: unknown, encodingOrOffset?: unknown, length?: unknown): FastBuffer {
-    if (typeof arg === 'number') {
-      if (typeof encodingOrOffset === 'string') {
-        throw invalidArgType('string', 'of type string', arg);
+  // Named by its property key: a declaration named `Buffer` shadows this export, so a bundler
+  // renames it (`Buffer3`) and V8 prints that in frames (`bundle-public-names.test.ts`).
+  const Buffer = {
+    // biome-ignore lint/complexity/useArrowFunction: `new Buffer(…)` needs a constructor.
+    Buffer: function (arg: unknown, encodingOrOffset?: unknown, length?: unknown): FastBuffer {
+      if (typeof arg === 'number') {
+        if (typeof encodingOrOffset === 'string') {
+          throw invalidArgType('string', 'of type string', arg);
+        }
+        return Buffer.alloc(arg);
       }
-      return Buffer.alloc(arg);
-    }
-    return Buffer.from(arg, encodingOrOffset, length);
-  }
-  Buffer.prototype = FastBuffer.prototype;
+      return Buffer.from(arg, encodingOrOffset, length);
+    },
+  }.Buffer as unknown as BufferConstructor;
+  (Buffer as { prototype: unknown }).prototype = FastBuffer.prototype;
   FastBuffer.prototype.constructor = Buffer;
   Object.setPrototypeOf(Buffer, Uint8Array);
   // Node's own property order and attributes: plain assignments.
@@ -514,10 +519,25 @@ export const Buffer = /* @__PURE__ */ (() => {
   installIntMethods(FastBuffer);
   installExtraMethods(FastBuffer);
   Object.defineProperty(FastBuffer.prototype, BUFFER_BRAND, { value: true });
-  // A bundler may rename both (`Buffer3`, `FastBuffer2`); the names are Node's.
-  Object.defineProperty(Buffer, 'name', { value: 'Buffer' });
+  // A bundler may rename a declaration that shadows another (`FastBuffer2`, `compare2`); the
+  // names are Node's.
   Object.defineProperty(FastBuffer, 'name', { value: 'FastBuffer' });
-  return Buffer as unknown as BufferConstructor;
+  const statics = {
+    from,
+    copyBytesFrom,
+    of,
+    alloc,
+    allocUnsafe,
+    allocUnsafeSlow,
+    isBuffer,
+    compare,
+    isEncoding,
+    concat,
+    byteLength,
+  };
+  for (const [name, fn] of Object.entries(statics))
+    Object.defineProperty(fn, 'name', { value: name });
+  return Buffer;
 })();
 
 export type BufferLike = Buffer;

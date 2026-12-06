@@ -281,7 +281,8 @@ the class came back four rounds running, so no more point captures there):
 
 Isolate over Node's core (unit 8c-i, PR #516, `isolate-host/tests/stream-core.test.ts` `p1 …`, `captured`): 43 of 46 `p1` rows
 equal Node run from a timer; `TextEncoder.prototype.encode`, `%TypedArray%.prototype.set` and `.subarray` differ (io's
-`Buffer`), and `Buffer[Symbol.species]` (a replaced species reaches rifty's `Buffer`, Node's reads none). While the main module's
+`Buffer`), and `Buffer[Symbol.species]` (a replaced species reaches rifty's `Buffer`, Node's reads none); since PR #599
+(2026-12-06) `.subarray` (Buffer's own) and the species row equal Node, pins dropped. While the main module's
 promise is pending, rifty's loader also reads live intrinsics: `String.prototype.slice/indexOf/charCodeAt`,
 `RegExp.prototype.exec`, `Object.create` (acorn, the CJS lexer), `Map.prototype.get/set`, `Set.prototype.add` (module registry,
 static names), `Promise.prototype.then/finally` (`runNodeEntry`).
