@@ -254,6 +254,27 @@ describe('.githooks/pre-push on a real git push', () => {
     expect(() => git(work, 'config', '--get', 'probe.leak')).toThrow();
   }, 60_000);
 
+  it('a lane keeps the push -c config: safe.directory trusts a repo of another owner', () => {
+    const { work, remote } = setup('git status --porcelain');
+    // Every repo reads as foreign; the global config trusts only the remote, `-c` the work tree.
+    const global = join(dirname(work), 'gitconfig');
+    writeFileSync(global, `[safe]\n\tdirectory = ${remote}\n`);
+    let out: string;
+    try {
+      out = execFileSync('git', ['-c', `safe.directory=${work}`, 'push', 'origin', 'main'], {
+        cwd: work,
+        encoding: 'utf8',
+        env: { ...env, GIT_CONFIG_GLOBAL: global, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (e) {
+      const err = e as { stdout: string; stderr: string };
+      out = `${err.stdout}${err.stderr}`;
+    }
+    expect(out).toContain('pr:check passed');
+    expect(remoteHead(remote, 'main')).not.toBeNull();
+  }, 60_000);
+
   it('a delete push runs no lane, whatever the tree holds', () => {
     const { work, remote } = setup();
     git(work, 'push', '-q', '--no-verify', 'origin', 'main:refs/heads/gone');

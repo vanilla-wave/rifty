@@ -44,9 +44,10 @@ export const SOURCE_LANES = new Set([
 export const PARALLEL = { static: 4 };
 
 /**
- * `env` without the repo-local git vars (`git rev-parse --local-env-vars`: GIT_DIR, set for a
- * hook in a linked worktree or submodule, …): a lane running git in another directory acts on
- * that directory, never on this repo. The gate's own git calls keep them. No git → unchanged.
+ * `env` without the git vars that locate a repo (`git rev-parse --local-env-vars`: GIT_DIR, set
+ * for a hook in a linked worktree or submodule, …): a lane running git in another directory acts
+ * on that directory, never on this repo. `-c` config (GIT_CONFIG_PARAMETERS/COUNT) locates
+ * nothing and stays (`-c safe.directory`). The gate's own git calls keep all. No git → unchanged.
  * @param {NodeJS.ProcessEnv} [env]
  */
 export function laneEnv(env = process.env) {
@@ -56,7 +57,9 @@ export function laneEnv(env = process.env) {
       cwd: '/',
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-    }).split('\n');
+    })
+      .split('\n')
+      .filter((k) => !/^GIT_CONFIG_(PARAMETERS|COUNT)$/u.test(k));
   } catch {}
   return Object.fromEntries(Object.entries(env).filter(([k]) => !local.includes(k)));
 }
