@@ -25,7 +25,10 @@ function writeMiB(wire: Wire, mib: number): void {
 /**
  * Call `call` (`memoryLimitMb` 2048: a `code` up to 256 Mi characters runs) printing its number, its
  * `code` padded by a 192 Mi-character comment held two bytes a character (`Ā`). What it leaves: its
- * request's garbage in the worker's heap (≈ 600 MiB), and its isolate until isolated-vm frees it.
+ * request's copies in the worker's heap (≈ 600 MiB), and its isolate until isolated-vm frees it. The
+ * worker as shipped: a GC its own allocations call for (or the idle one) takes the heap part from
+ * ≈ 1.5 s after (seen 1.8–2.6 s); sampled here ≤ 0.7 s after under load. A sample stalled past
+ * that reads ≈ 320 MiB and the row reds on an unchanged tree: a race, not an invariant.
  */
 function writeBigRequest(wire: Wire, call: number): void {
   wire.write(`{"type":"run","call":${call},"code":"console.log(${call})//Ā`);
@@ -42,17 +45,11 @@ afterEach(() => {
 });
 
 /** A real worker whose RSS reads cross `fixtures/os-rss`, its watchdog sampling only on SIGUSR2. */
-function osWorker(flags: readonly string[] = []): Wire {
-  const wire = new Wire(['--import', MANUAL_CLOCK, ...flags], { os: true });
+function osWorker(): Wire {
+  const wire = new Wire(['--import', MANUAL_CLOCK], { os: true });
   wires.push(wire);
   return wire;
 }
-/**
- * For a row on the real reading: V8's memory reducer off, so a request's garbage stays in the heap
- * until a GC an allocation calls for, not one an idle timer starts (seconds after, however late the
- * sample). What the worker reads and decides is unchanged.
- */
-const KEEPS_GARBAGE = ['--no-memory-reducer'];
 /** A call that prints `a`, then waits until cancelled. */
 const WAITS = "console.log('a'); setTimeout(() => {}, 2 ** 30)";
 const cancel = (wire: Wire, call: number): void =>
@@ -90,7 +87,7 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
   }, 60_000);
 
   it('on the real reading: a 192 Mi-character request’s garbage left by the earlier run does not kill the next call', async () => {
-    const wire = osWorker(KEEPS_GARBAGE);
+    const wire = osWorker();
     writeBigRequest(wire, 1);
     await wire.left(1);
     expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
@@ -329,7 +326,7 @@ describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
   }, 60_000);
 
   it('on the real reading: a 192 Mi-character request’s garbage left between two samples', async () => {
-    const wire = osWorker(KEEPS_GARBAGE);
+    const wire = osWorker();
     wire.run(1, WAITS, 16);
     await wire.until(KIND.output, 1);
     await wire.sample();
