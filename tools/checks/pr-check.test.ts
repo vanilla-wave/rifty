@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -256,6 +256,16 @@ describe('prepare wires the hooks only at the root of a git work tree', () => {
     execFileSync('git', ['init', '-q'], { cwd: repo });
     execFileSync(process.execPath, [script], { cwd: repo });
     expect(hooksPath(repo)?.trim()).toBe('.githooks');
+  });
+
+  it('an unwritable git config (read-only sandbox, a held lock) never fails the install; says so', () => {
+    const repo = tmp();
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    writeFileSync(join(repo, '.git/config.lock'), '');
+    const out = execFileSync(process.execPath, [script], { cwd: repo, encoding: 'utf8' });
+    expect(out).toMatch(/pre-push hook not wired: .*config/u);
+    expect(out).toContain('git config core.hooksPath .githooks');
+    expect(hooksPath(repo)).toBeNull();
   });
 
   it('leaves a surrounding repo alone and passes without git (tarball, extracted archive)', () => {

@@ -26,7 +26,7 @@ import { parseArgs } from 'node:util';
 import { isDocumentationOnlyPath } from './ci-change-scope.mjs';
 
 /** @typedef {{ name: string, command: string, args?: string[], stage?: string }} Task */
-/** @typedef {{ name: string, code: number, output: string, durationMs: number }} Result */
+/** @typedef {{ name: string, stage?: string, code: number, output: string, durationMs: number }} Result */
 
 /** Lanes whose inputs are source, never docs. */
 export const SOURCE_LANES = new Set([
@@ -55,7 +55,13 @@ function runOne(/** @type {Task} */ task) {
       output += d;
     });
     const done = (/** @type {number} */ code) =>
-      resolve({ name: task.name, code, output, durationMs: Date.now() - started });
+      resolve({
+        name: task.name,
+        stage: task.stage,
+        code,
+        output,
+        durationMs: Date.now() - started,
+      });
     child.on('error', (err) => {
       output += `\n${err.message}`;
       done(1);
@@ -360,6 +366,14 @@ async function main() {
   const failed = results.filter((r) => r.code !== 0);
   for (const r of failed) {
     console.log(`\n${'─'.repeat(60)}\n✗ ${r.name}\n${'─'.repeat(60)}\n${r.output.trimEnd()}`);
+  }
+  // CI: one step runs a whole stage, so name each red lane where a red step name showed.
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    for (const r of failed) {
+      console.log(
+        `::error::pr:check ${r.stage} stage: ${r.name} is red (its output is in this step log)`,
+      );
+    }
   }
   const stopped =
     notRun.length > 0 ? `; not run (an earlier stage is red): ${notRun.join(', ')}` : '';

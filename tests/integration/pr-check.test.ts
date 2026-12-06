@@ -221,6 +221,28 @@ describe('.githooks/pre-push on a real git push', () => {
     expect(remoteHead(remote, 'v1')).toBe(git(work, 'rev-parse', 'origin/main').trim());
   }, 120_000);
 
+  it('in GitHub Actions a red lane is named by an error annotation, a green one by none', () => {
+    const { work } = setup();
+    const annotations = () => {
+      let out: string;
+      try {
+        out = execFileSync(node, ['tools/checks/pr-check.mjs', '--stage', 'static'], {
+          cwd: work,
+          encoding: 'utf8',
+          env: { ...process.env, GITHUB_ACTIONS: 'true' },
+        });
+      } catch (e) {
+        out = (e as { stdout: string }).stdout;
+      }
+      return out.split('\n').filter((l) => l.startsWith('::'));
+    };
+    expect(annotations()).toEqual([]);
+    writeFileSync(join(work, 'RED'), '');
+    expect(annotations()).toEqual([
+      '::error::pr:check static stage: lint is red (its output is in this step log)',
+    ]);
+  }, 60_000);
+
   it('a delete push runs no lane, whatever the tree holds', () => {
     const { work, remote } = setup();
     git(work, 'push', '-q', '--no-verify', 'origin', 'main:refs/heads/gone');
