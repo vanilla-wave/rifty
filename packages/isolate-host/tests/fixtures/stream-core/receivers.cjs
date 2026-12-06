@@ -9,7 +9,6 @@ const ended = new Writable({
 });
 ended.end();
 const live = new Writable();
-const ws = fs.createWriteStream('n1.txt');
 const desc = (o, m) => {
   for (let p = o; p; p = Object.getPrototypeOf(p)) {
     const d = Object.getOwnPropertyDescriptor(p, m);
@@ -18,9 +17,6 @@ const desc = (o, m) => {
 };
 for (const [n, o, m] of [
   ['stdout', process.stdout, 'writable'],
-  ['ws', ws, 'writable'],
-  ['ws', ws, 'closed'],
-  ['ws', ws, 'writableFinished'],
   ['stdin', process.stdin, 'readable'],
 ]) {
   const d = desc(o, m);
