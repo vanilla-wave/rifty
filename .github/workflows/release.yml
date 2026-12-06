@@ -59,6 +59,9 @@ jobs:
       - run: npm install -g npm@latest
 
       - run: pnpm install --frozen-lockfile
+        env:
+          # launches no browser; a CI postinstall download fails loud (ubuntu-latest 26.04 has no chromium build)
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
       # CHANGELOG.md is packed: every changes/*.md fragment must be folded on main
       # before the tag (docs/public/publishing.md §Changelog fragments).
