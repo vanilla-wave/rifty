@@ -43,7 +43,8 @@ green; the user reads it, nothing else.
      started, jobs with a runner only, rerun duplicates and queued-then-cancelled
      jobs dropped. Heavy run = a run with browser lanes.
      Each false on main 6b22538ae (source: CI analysis 2026-12-05/06, corrected figures):
-     I1 — 12.6 runner-h per merged PR after the draft gate (11-24..12-05); 5× ≈ 1200
+     I1 — 12.6 runner-h per merged PR after the draft gate (11-24..12-05), CI only;
+          13.08 with Netlify (plan §5); 5× ≈ 1200
           runner-h/day vs ≈ 336 usable at S = 20; queue explodes past U ≈ 0.7.
      I2 — non-PR reds 20% of heavy runs after the draft gate (~14% without families
           already fixed); 10.5% on main runs of a tree identical to the PR's green head.
@@ -59,39 +60,43 @@ green; the user reads it, nothing else.
 - I1. Runner-hours per merged PR × 95 ≤ 0.7 × 24 × S, where S is the account's
   concurrent-job cap measured by a saturation probe (S = 20 → ≤ 3.54 h/PR; S = 40 →
   ≤ 7.07 h/PR). An extrapolation: h/PR is measured at the window's pace (it grows
-  with pace — analysis phase 1: 9.24 at 1× → 10.41 at 5×) and U is modelled, so the
+  with pace — plan phase 1, uncorrected: 9.24 at 1× → 10.41 at 5×) and U is modelled, so the
   scenario's "wait on a CI queue" is not observed by it — map Open questions, owner user.
-- I2. Runs with ≥ 1 non-PR red job ≤ 3% of completed runs with test lanes, heavy
-  and node-only runs counted apart. Non-PR red: a red job whose failing test
+- I2. Heavy runs with ≥ 1 non-PR red job ≤ 3% of completed heavy runs (a heavy run
+  carries the node lanes too); node-only runs are reported, no threshold (no
+  baseline). Non-PR red: a red job whose failing test
   signature reds on a tree without this PR's diff within the window, or on the same
   SHA turns green with no commit. The definition is complete here; the carrier
   implements it.
 - I3. Green full gate run (the candidate's run) wall time p50 ≤ 25 min, created → `CI
   gate` completed.
-- I4. Zero commits on `main` whose PR head lacked a green `CI gate` at merge time.
+- I4. Every commit reaching `main` had a green `CI gate` at that time — its PR head's,
+  or its own if pushed directly.
 - I5. A non-PR red is closed by removing its input (product fix, OS-boundary seam,
   recorded registry, event wait), never by retry, quarantine, raised bound or widened
   outcome list: in the window CI test-runner retries are 0, no merged diff raises a
   test timeout/budget or adds an accepted outcome without a Node invariant and parity
-  reference (measured by the oracle ratchet, map unit 3), no test is skipped for
-  flaking. `ci:rerun` (map unit 12) closes nothing: it unblocks one job of a PR hit
-  by an open incident first seen outside it; the incident still counts in I2 until
-  its input is removed.
+  reference, no test is skipped for flaking (measured by the carrier's audit of
+  merged diffs, map unit 8). A job rerun closes nothing: the red still counts in I2.
 
 ## Decisions
 
 - user 2026-12-06: no move to a GitHub organization for now ⇒ no native merge queue.
-- user 2026-12-06: «остальное делаем» answers the analysis summary's plan §1–4 minus
-  the org move — browser gate once on the candidate (ready after a clean review, a
-  push to ready returns to draft); OS-boundary seam for RSS/heap/clock with ≥ 1 real
-  row per property at ≥ 2× margin; registry replay in the gate with a live canary;
-  wall-clock perf thresholds leave the blocking gate only after count-based rows
-  exist; revert-not-stabilize for a newly flaky test. Its §3 also reads «≥ 40 slots
-  mandatory», whose only non-org route was Pro + own train: whether «остальное»
-  covers that spend is unconfirmed (spend is confirm-first) — map Open questions,
-  owner user.
-- FIT reading (agent, reversible): «x5 от объема работы … в самые активные дни» =
-  5 × the peak day's merged PRs (19, 2026-11-29); a merged PR is the unit of work.
+- user 2026-12-06: «остальное делаем» answers the analysis summary's §План 1–4 minus
+  the org move. Its text, so nothing is added or dropped: (1) determinism at the
+  input by class — `check:test-oracles` ratchet; seam for RSS/heap/clock/free moment
+  + ≥ 1 real row at ≥ 2× margin; registry replay (live = canary, drift → ceiling);
+  R5 fixes; revert instead of stabilizing; retry channels closed. (2) verdict once —
+  staged static→node→browser; browser only on the candidate (ready after a clean
+  review, push to ready → draft mechanically); integration once on main's exact
+  future tree (merge queue — gone with the org); push to main on a tested tree
+  skipped; docs-only → static; no catch-up merges; shards bu 5 / no-coi 2 / e2e
+  light 4–5. (3) «≥ 40 slots mandatory», org + Team recommended over Pro + own train
+  — whether «остальное» covers Pro + own train is unconfirmed (spend is
+  confirm-first): map Open questions, owner user. (4) local — no heavy `pr:check`;
+  static pre-push; fork cap; heavy work as a CI probe.
+- user's unit of work: «x5 от объема работы … в самые активные дни» read as 5 × the
+  peak day's merged PRs (19, 2026-11-29) — unconfirmed: map Open questions, owner user.
 - user 2026-12-06: local `pr:check` — decision delegated («реши сам»); the manager's
   choice is recorded in `map.md`.
 - `tier: robust` — the gate is fail-closed: every reachable gate/lane/store fault

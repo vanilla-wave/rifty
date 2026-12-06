@@ -5,26 +5,30 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
 
 ## Route and its numbers
 
-- Today: 12.6 runner-h/merged PR; full run 170 runner-min p50 (78% browser), wall
+- Today: 12.6 runner-h/merged PR (CI only; 13.08 with Netlify); full run 170 runner-min p50 (78% browser), wall
   p50 50 min; 5× ≈ 1200 runner-h/day vs ≈ 336 usable at 20 slots (U ≤ 0.7).
 - Hours are mostly granularity (what runs when): 63–81%; flakes directly ~19%.
 - After the analysis's phase 1 — units 1, 2, 4, 9, 10, 12 (est.): ~9.5 h/PR at
   today's pace (10.4 at 5×), wall p50 ≤ 25 min.
 - Endpoint of this route (no train, no native queue): the plan's "candidate + full
   main per code merge" variant, 6.76 h/PR, U40 0.67 — uncorrected, so a floor; its
-  corrected neighbour (native MQ) is ~7.3–8 → U40 ≈ 0.72–0.79, at the knee. At
-  S = 20 no variant closes. I1 is open until S rises (Open questions).
+  corrected neighbour (native MQ) is ~7.3–8 → U40 ≈ 0.72–0.79, over I1's 7.07 at
+  S = 40. Only the train variant (~6–6.6, corrected) meets I1 at S = 40; at S = 20
+  no variant closes. This route cannot close I1 by S alone (Open questions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
 
 ## Manager decisions (reversible — not the user's; the user may overturn)
+
+Only choices the summary the user approved does not make (goal Decisions).
 
 - M1. `pnpm pr:check` stays; default = the static stage, also run by a versioned
   pre-push hook; test lanes on demand, not DoD; its auto isolated rerun goes.
 - M2. No own merge train (GitHub App) while the repo is user-owned: it pays only at
   ≥ 38 slots, and a later org move brings a native queue, making it throwaway.
   Pending the user's answer on Pro + own train (Open questions) — a yes overturns it.
-- M3. Review rounds run on a draft PR; ready is set once, after a clean review —
-  the mechanics of the user-approved candidate gate (goal Decisions).
+- M3. `ci:rerun` (plan decision 9; not in the summary, which closes retry channels):
+  one failed job, open incident first seen outside the PR, ≤ 48 h, logged; the red
+  still counts in I2. The user may forbid it.
 - M4. The oracle ratchet blocks new violations from day one; existing ones pinned.
 
 ## Items
@@ -34,7 +38,7 @@ In flight (one PR each):
 1. `t3/local-gate-static` — static `pr:check` default + `.githooks/pre-push`, local
    vitest worker cap, no auto rerun, DoD (M1). Its worker cap answers the cap part
    of `process-meta/pr-check-vitest-resource-starvation` (its telemetry stays). → I1, I5
-2. `t3/ci-stages` — red static stops heavy lanes with `CI gate` red; Chromium-only
+2. `t3/ci-stages` (#531) — red static stops heavy lanes with `CI gate` red; Chromium-only
    CI install, loud on failure; e2e report always + retry count (counting week);
    Netlify off draft/docs-only. → I1, I5
 3. `t3/test-oracles-ratchet` — `tools/checks/test-oracles.mjs`: sleep-as-sync,
@@ -54,7 +58,8 @@ Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
    flight; measures 1–6 after the fact): `tools/ci/` throughput report — I1–I5 from
-   the Actions API with the goal's method; RED on today's main. → all
+   the Actions API with the goal's method, plus an audit of merged diffs for I5
+   (timeout/budget raises, accepted outcomes, skips); RED on today's main. → all
 9. `ci.yml` shards: browser-unit 4–5 and no-coi 2 (LPT by recorded durations), e2e
    light 8 → 4–5, packed consumer apart, prod + hosted one job, node-isolate its own
    job; executed test-ids = `--list` checked by `CI gate`; Vite re-optimize reload
@@ -63,11 +68,10 @@ Next, in order (each its own item when started):
 10. Push to main on an already-tested tree skips heavy lanes; docs-only → static.
     Blocked by `toolchain-build/ci-scope-doc-inputs-skip-tests` (RED first);
     observable proof closes `toolchain-build/docs-only-ci-observable-acceptance`. → I1
-11. Draft rounds / candidate (M3): rounds = static + node, browser once on ready,
-    a push to a ready PR returns it to draft, opt-in `probe.yml`; ADR-0323
-    amendment; skills. → I1, I3
-12. flake-sentry (issue per non-PR red signature) + `ci:rerun` (one failed job,
-    open incident first seen outside this PR, ≤ 48 h, logged) + revert rule (a PR
+11. Draft rounds / candidate (goal Decisions): rounds = static + node, browser once
+    on ready, a push to a ready PR returns it to draft, opt-in `probe.yml`; no
+    main→branch catch-up merge without a conflict; ADR-0323 amendment; skills. → I1, I3
+12. flake-sentry (issue per non-PR red signature) + `ci:rerun` (M3) + revert rule (a PR
     whose new test flakes, < 72 h old, unfixed in 24 h, is reverted; MTTR ≤ 2 h). → I2, I5
 13. e2e `retries` 2 → 0 after the counting week; `trace: retain-on-failure`. → I5
 14. Declared-race rows (19 → 81) → Node invariant with parity reference, or a
@@ -95,17 +99,18 @@ image is a lane input; drift = a non-PR class).
 ## Open questions
 
 - Does «остальное делаем» cover summary §План 3 «≥ 40 slots mandatory» — GitHub Pro
-  (spend, ~40 slots per GitHub docs; not verified for a personal public repo) and
-  with it an own train (overturns M2)? At S = 20, I1 needs ≤ 3.54 h/PR and no
-  analysed variant reaches it; I1 cannot close without a higher S — owner: user —
-  the user's answer; a saturation probe (64 × `sleep 300`) then measures S.
+  (spend, ~40 slots per GitHub docs; not verified for a personal public repo) plus
+  an own train (overturns M2)? I1 closes only with both: at S = 20 nothing does, at
+  S = 40 only the train variant. Choices: Pro + train / org later / amend I1 —
+  owner: user — the user's answer; a saturation probe (64 × `sleep 300`) then
+  measures S.
+- Unit of work: is 5× counted in merged PRs (95/day; splitting PRs lowers h/PR)? —
+  owner: user — the user's answer.
 - Does closing need an observed window at 5× pace (queue wait, pace-dependent
   h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (next
   question) — owner: user — the user's answer.
 - Agent-session RAM at 5× (30–48 GB est. vs 27 GB; the local box is a separate 5×
   bottleneck): in this goal or separate? — owner: user — the user's decision.
-- M2 at S = 40: without a train the endpoint sits at the knee (est.) — owner: agent
-  — 14 days of unit 8 after 9–11 at the new S.
 - Admission of added/changed test files (K× runs, unanimous) — owner: agent —
   needed only if new-test flake incidents persist 14 days after 3 + 12.
 - Account-wide pool: other repos of the account share S, unmeasured — owner: agent
@@ -113,8 +118,7 @@ image is a lane input; drift = a non-PR class).
 
 ## Out of scope
 
-- GitHub organization / native merge queue (user 2026-12-06, «пока»).
-- Retries, quorum of N runs, raised budgets, quarantine (Outcome, I5).
+- Test retries, quorum of N runs, raised budgets, quarantine (Outcome, I5).
 - Verdict cache keyed by input hash: ≈ 7% of hours for the largest fidelity risk.
 - `vitest --changed` / `--only-changed` selection: a heuristic, 4–12% gain.
 - Self-hosted runners on the public repo; spot runners in the gate.
