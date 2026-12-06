@@ -7,7 +7,7 @@
  *
  *   node --no-node-snapshot isolate-host-exit-differential-probe.mjs run <dist> > <out.jsonl>
  *   node isolate-host-exit-differential-probe.mjs compare <main.jsonl> <head.jsonl>
- *   node --no-node-snapshot isolate-host-exit-differential-probe.mjs before <main dist> > packages/isolate-host/tests/streams-before-exit-main.json
+ *   node --no-node-snapshot isolate-host-exit-differential-probe.mjs before <dist> > <column.json>
  *
  * `compare` prints the table (Markdown) and the summary: a sink of a cell where
  * main = Node ≠ head is a blocker.

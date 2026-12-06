@@ -125,4 +125,4 @@ Dated lines of the unit's contract (`distribution/isolate-stream-core-abort-cont
   abort listeners); unbound on browser hosts.
 - 2026-12-01 — manager: the contract's other parts that documents cite: its `fs` `signal` acceptance and decisions —
   `docs/backlog/runtime-js/reference/fs-async-op-io-rounds/unit-7-fs-signal.md`; its measurement of
-  the isolate's `m7`/`m9`/`m10` — carried by unit 8c-i's item (`runtime-js/stream-core-node-sources-isolate`) until that unit lands and pins them; its deletion updates this line.
+  the isolate's `m7`/`m9`/`m10` — closed by unit 8c-i (PR #516): all three equal live Node, `packages/isolate-host/tests/abort-event-target.test.ts`.

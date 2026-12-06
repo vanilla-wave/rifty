@@ -8,11 +8,11 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 ## Items
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8b (PR #496), E (PR #482).
-**Draft** — 4c, 5, P, AL, 8a, 8c-i, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
+**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482), 8c-i and 9-i (PR #516).
+**Draft** — 4c, 5, P, AL, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work (8c-i has none of its own: its share of 8c-b's).
 **Order:** the isolate first, browser hosts later — the user, 2026-12-01 (goal §Decisions). The
-manager's cut of it, not the user's words: 8a → 8c-i, then the isolate's fs read stream; browser hosts
+manager's cut of it, not the user's words: 8a → 8c-i → 9-i (the isolate's fs streams, both sides); browser hosts
 keep today's streams until AL's mechanism is chosen (8c-b).
 
 - **0** `runtime-js/node-streams-acceptance-carrier` — **done**: PR #467. The 10 `c-*` programs on the
@@ -91,20 +91,18 @@ against Node:
 
 Core, four PRs (ADR-0575 §7 and its corrections of 2026-11-30 and 2026-12-01):
 
-- **8a** `runtime-js/stream-core-node-sources-unwired`:
-  - vendored sources, license manifest entry, generator, bindings, zlib constants without the zlib
-    module;
-  - `internal/events/abort_listener` whole (variant A); AL decides the variant;
-  - not wired: `check:arch` «no product importer» and 0 B on every bundle artifact;
-  - a CI differential «Node's bindings = rifty's» over the rows `results/ownership.txt` gives to the
-    core. Rows of later owners stay pinned on their window's outcome (S7 closed 2026-11-26, the unit's Acceptance 4). `zlib-diff`
-    is not part of 8a: it is zlib unit 3's entry criterion, measured there after 8c.
+- **8a** ~~stream-core-node-sources-unwired~~ **done** (PR #471; item file deleted; ADR-0575 §2 holds its decisions and declared
+  differences, `docs/backlog/runtime-js/reference/stream-core-differential/README.md` the differential's rows and owners): the
+  vendored sources, generator, bindings and the CI differential «Node's bindings = rifty's» over the rows
+  `results/ownership.txt` gives to the core, 0 B on every artifact. `internal/events/abort_listener` is whole
+  (variant A); AL decides the variant. Rows of later owners are pinned to them. `zlib-diff` is zlib unit 3's
+  entry criterion, measured there after 8c.
 - **8b** ~~stream-core-consumer-guard-rows~~ **done** (PR #496; item file deleted; its rows' documentation, inventory and mutation
   table: `docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md`): regression rows
   for internal consumers and non-stream objects, green on today's core (§Regression risk): 28 consumers
   from the code, 14 programs on four hosts (`packages/isolate-host/tests/stream-consumers.ts`), each
   differing row pinned with its owner. What it leaves 8c: that item's «What 8b leaves this unit».
-- **8c-i** `runtime-js/stream-core-node-sources-isolate` — the isolate guest's `node:stream` is the
+- **8c-i** ~~stream-core-node-sources-isolate~~ **done** (PR #516, with 9-i; item file deleted) — the isolate guest's `node:stream` is the
   generated core; every other host's artifact is unchanged and `packages/io/src/streams` stays. One
   realm, one core. Stands on 8a, 8b, 1, 2, E, 7; not on AL (the isolate's `EventTarget` is Node's).
   Its rows: the isolate share of 8c's (the isolate pins of 8b, the isolate `m`-rows, unit 7's
@@ -123,8 +121,8 @@ Core, four PRs (ADR-0575 §7 and its corrections of 2026-11-30 and 2026-12-01):
   21 drafts (they stay until this unit: 8c-i closes them in the isolate only). → I1–I3, I6, I7.
   nextTick-order rows: pinned to `runtime-js/next-tick-order-as-node` (not a blocker: the user's answer of 2026-11-29, that item's Decisions; 8c-i's close owes the user the data for the isolate and the office libraries, 8c-b's for the browser hosts).
 
-  Merge order: 8a merges only once 8c-i's PR is open and its CI differential is green, so 8a and 8c-i
-  merge adjacent; the arrow 8a → 8b → 8c-i → 8c-b is the build order. 8b was merged ahead of them (PR #496,
+  Merge order: 8a merged 2026-12-01 (PR #471) with 8c-i's PR #516 open, 8c-i merges next to it;
+  the arrow 8a → 8b → 8c-i → 8c-b is the build order. 8b was merged ahead of them (PR #496,
   2026-11-30; the manager's change of the earlier «8a and 8b merge only with 8c»): it is tests only,
   green on today's core, it guards main against consumer regressions from then on, and a long-lived test branch had to be
   re-merged with every main change. This departs from ADR-0575 §7 as first written (corrected there).
@@ -150,13 +148,22 @@ fs streams, split by side:
   «9w ← 9r» rows are an artefact of the last-owner rule, not a code dependency. Today's 16 MiB write stream on Workbench takes 518 ms,
   and it stays so until 9w. → I5, I8 (write programs).
 
+- **9-i** ~~fs-streams-node-source-isolate~~ **done** (PR #516, with 8c-i; #519 merged into it; item file deleted) — the manager's decision of 2026-12-01, not the user's words: 9r and
+  9w split by host, and the isolate takes both sides at once, in the unit after 8c-i; PR #516 does not merge alone, the two
+  merge adjacent. Ground: Node's core over rifty's fs classes gives false successes and hangs no accessor repair removes
+  (#516's review; 262 hangs and 200 false successes of 4085 lifecycle cells). Stands on 8c-i, 1, 2, 4, 4b, 7; not on 4c, P
+  (Workbench costs) nor 5 (`writev`/`fsync` are bound for these streams alone until it lands). The isolate rows of 9r and 9w
+  are its; the windows of §Regression risk close in the isolate with it. An fd whose file is replaced has lost it there, `ENOENT`
+  (`runtime-js/fs-fd-keeps-the-opened-file`). Stands on PR #520 (four bugs of the shared `fs` its streams reach). The manager,
+  2026-12-05: it lands with 8c-i as one PR. → I4, I5, I7, I8 (isolate).
+
 The graph is derived from `results/ownership.txt` (`ownership.mjs`), not from this prose: a row with
 two or more units is an edge. Its summary is under §Row ownership.
 
 Implementation order once the goal is ready:
-- 2 → 1 (one normalisation point), 3 independent → 4, 4b → 7 → 8a → 8b → 8c-i → 9r in the isolate;
-  AL → 8c-b → 9r on browser hosts (the manager's cut of the user's order of 2026-12-01; how 9r splits
-  by host is settled when it is taken);
+- 2 → 1 (one normalisation point), 3 independent → 4, 4b → 7 → 8a → 8b → 8c-i → 9-i;
+  AL → 8c-b → 9r on browser hosts (the manager's cut of the user's order of 2026-12-01; 9r and 9w are
+  those hosts' since 9-i);
 - in parallel and after: 4c, 5 and P (publication cost), then 9w after 9r;
 - 7 comes before 8c: the isolate's pipeline rows need it, and `pipeline` works there today. The
   user's answer decides only its globals.
@@ -270,7 +277,7 @@ So the graph (8c unsplit) is:
   unit E's statics are Node's, ADR-0580); AL does not apply in the isolate;
 - 3 has no edge; P owns no row (review S4, open there).
 
-8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned (8b: on main since PR #496).
+8a and 8b are 8c's build steps, so 8c's rows are theirs to keep pinned (on main since PRs #471 and #496).
 
 ## Absorption
 
@@ -281,7 +288,7 @@ row of unit 8's acceptance; these repros have not yet been run on route B one by
 | unit | drafts |
 |---|---|
 | 8 Core (21) | the earlier lifecycle and member drafts: `stream-destroy-construct-hooks`, `stream-hook-multiple-callback`, `duplex-end-finish-close-order`, `readable-flowing-property`, `writable-sync-dispatch-state`, `stream-classes-skip-legacy-stream`, `transform-readable-backpressure`, `duplex-writable-surface-gaps`, `stream-pipeline-finished-callback-args`; the core residuals route A left outside: `pipe-unpipe-destination-events`, `readable-flow-new-listener-hook`, `readable-from-iterator-lifecycle`, `readable-pipe-ended-source`, `readable-read-option-non-function`, `readable-set-encoding-string-decoder-residue` (with 1), `readable-sized-read-hwm-growth`, `stream-byte-chunk-kinds`, `stream-internal-listener-registration`, `duplex-from-source-ownership`, `add-abort-signal-reason-identity`; with Node's web adapters (ADR-0575 §5): `web-stream-adapter-terminal-lifecycle` |
-| 9r read (3 + 2 halves) | `fs-readstream-pipe-node-options`, `fs-readstream-set-encoding`, `distribution/isolate-host-fs-read-stream-needs-web-readablestream`; read half of `fs-stream-class-call-shape` and `fs-stream-close-method-missing` |
+| 9r read (3 + 2 halves) | `fs-readstream-pipe-node-options`, `fs-readstream-set-encoding`, ~~`distribution/isolate-host-fs-read-stream-needs-web-readablestream`~~ (9-i, deleted); read half of `fs-stream-class-call-shape` and `fs-stream-close-method-missing` |
 | 9w write (2 halves) | write half of `fs-stream-class-call-shape` and `fs-stream-close-method-missing` |
 
 Drafts that exist only on parked branches:
@@ -291,6 +298,8 @@ Drafts that exist only on parked branches:
 - → 9r with §Open questions: `fs-read-stream-reads-snapshot-not-open-file`.
 - → 9r + 1: `fs-read-stream-utf16le-surrogate-split`; → 8: `stream-pipeline-callback-generator-stage`.
   These two live only in the local unpushed commit `397555c3d`.
+- 9-i (2026-12-01) ran every one of them, and both tables of PR #434 and PR #437, in the isolate as Node-oracle rows
+  (`isolate-host/tests/fixtures/fs-streams/{drafts,open-file,read-stream*,write-stream-close}.cjs`): Node's but the open-file rows.
 - → outside (events): `events-listener-argument-validation`.
 
 ## Links
@@ -509,8 +518,9 @@ Each outcome must still be honest, never a silent truncation. Durability after `
   (ADR-0575 §5). 13 of the 14 parity cases using them equal Node in product shape; the 14th
   (`writable-admission`) fails on `'UTF8'` (unit 2).
 - A read through an fd after unlink/rewrite of the file (Node keeps the inode; rifty's `FsSync`/`Vfs`
-  have no open-file handle; `fs-read-stream-reads-snapshot-not-open-file`) — owner: agent — probed
-  in 9r per VFS; a ⚠️ row until then.
+  have no open-file handle) — probed in the isolate by 9-i: in place Node's, no file there `ENOENT`,
+  another file there `ENOENT` (the manager, 2026-12-01, 2026-12-06); the handle itself and the browser hosts:
+  `runtime-js/fs-fd-keeps-the-opened-file`, owner: agent.
 
 ## Out of scope
 
@@ -520,6 +530,10 @@ Each outcome must still be honest, never a silent truncation. Durability after `
   - `net.Socket`/`PortRegistrySocket` (`net/src/http/request.ts:90`), and the isolate's loud
     `net.Socket`;
   - `process.stdin` (`runtime-js/src/builtins/process-stdin-reader.ts:28`).
+
+  - `process.stdout`/`stderr` in the isolate guest as the core's own stream:
+    `runtime-js/process-stdio-core-stream-isolate` (the manager, 2026-12-06: the unit after 8c-i; it owns the
+    members exception and the ten stdio hang pins; its order against the tick-order unit is the manager's).
 
   Related drafts: `process-stdio-writable-end-surface`, `child-process-stdio-stream-slot`. Outside
   the goal by the user's «ок» 2026-11-25 (goal.md Decisions); `ClientRequest` is the manager's

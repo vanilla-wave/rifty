@@ -1,0 +1,1 @@
+- `check:test-oracles`: `race` (accepted-outcome lists) is reported with counts and locations, never red; `sleep`, `reading`, `retry` keep blocking; a clock/RSS/heap quantity as an any-of value is a `reading` (ADR-0585 note 2026-12-06).

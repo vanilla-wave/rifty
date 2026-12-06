@@ -5,7 +5,7 @@ title: process.stdin with no input never ends on the isolate, Workbench and SDK 
 created: 2026-11-29
 why: Node ends stdin at once when it has no input (an empty pipe, /dev/null); rifty's process.stdin on these hosts neither ends nor throws, so code after 'end' silently never runs (isolate, SDK: the run exits 0 without it) or the program never exits (Workbench: a resumed stdin holds the child)
 sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, packages/isolate-host/README.md]
-code: [packages/runtime-js/src/builtins/process-stdin-reader.ts, packages/isolate-guest/src/guest/entry.ts]
+code: [packages/runtime-js/src/builtins/process-stdin-reader.ts, packages/isolate-guest/src/guest/entry.ts, packages/isolate-guest/src/guest/stdin-fd.ts]
 ---
 
 ## Context
@@ -30,3 +30,8 @@ the program from stdin); `fs-read-stdin-turn` — none covers a stdin with no in
 
 Owner runtime-js (process stdin; isolate guest for its host): an ended `process.stdin` when there is
 no input, as Node's. RED first: the 8b row.
+
+PR #516 (2026-12-06): on the isolate an async read of fd 0 (`fs.read`, a stream over it, whatever `fs` it is given)
+is `NotImplementedError('isolate-host.fs.read-stdin')` at the guest's stdin source (`stdin-fd.ts`), past rifty's own
+checks; it never called back. Pins: `isolate-host/tests/fs-streams.test.ts` (fds). An ended stdin deletes it with
+its pins (Node's read of it is then `0`).

@@ -13,6 +13,7 @@ import {
   recordBundleInputs,
 } from '../../../tools/publishing/third-party-notices.mjs';
 import { asciiComments } from './ascii-comments.mjs';
+import { nodeStreamCore, withStreamCore } from './node-stream-core.mjs';
 
 const cwd = fileURLToPath(new URL('..', import.meta.url));
 const result = await build({
@@ -21,6 +22,7 @@ const result = await build({
   // Runtime modules capture timers/codecs at load: the shim evaluates first,
   // whatever the entry's (formatter-sorted) import order.
   inject: ['src/guest/web-shim.ts'],
+  plugins: [nodeStreamCore],
   outfile: 'dist/guest.js',
   bundle: true,
   target: 'es2022',
@@ -36,5 +38,5 @@ const result = await build({
 });
 // One byte a character in every isolate that holds it.
 const outfile = `${cwd}dist/guest.js`;
-writeFileSync(outfile, asciiComments(readFileSync(outfile, 'utf8')));
+writeFileSync(outfile, asciiComments(withStreamCore(readFileSync(outfile, 'utf8'))));
 recordBundleInputs(cwd, metafileInputs(result.metafile, cwd), { reset: true });

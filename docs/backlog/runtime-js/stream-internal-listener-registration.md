@@ -35,3 +35,6 @@ misses pipe's registrations. Destination `'pipe'`/`'unpipe'` events:
 Owner runtime-js. Trigger: a consumer ordering its `'error'` handler against
 `pipe`'s, or overriding `once`/`prependListener` on a stream; or the next
 `Readable.pipe` unit. Parity first: the probe above per receiver.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

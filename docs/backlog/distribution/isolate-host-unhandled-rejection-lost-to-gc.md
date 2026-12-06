@@ -5,7 +5,7 @@ title: Isolate host — an unhandled rejection whose promise the GC collects bef
 created: 2026-11-19
 why: A silent false success in merged code: Node exits 1 with the rejection's report; runCode and the README embedder exit 0, stderr empty.
 user_story: As a service running model-generated code that rejects a promise and then does a few ms of allocating work, I want Node's exit 1 and the error so the model can fix it, but today runCode reports a clean exit 0.
-sources: [docs/public/compat/isolate-host.md, docs/adr/distribution/0557-run-guest-code-in-a-disposable-child-process-holding-a-rifty-v8-isolate-isolated-vm.md]
+sources: [docs/backlog/distribution/reference/isolate-host-unhandled-rejection-lost-to-gc/README.md, docs/public/compat/isolate-host.md, docs/adr/distribution/0557-run-guest-code-in-a-disposable-child-process-holding-a-rifty-v8-isolate-isolated-vm.md]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-guest/README.md]
 ---
 
@@ -124,6 +124,30 @@ four rows: 0 reports in 320 runs (16 concurrent, 8 busy processes, 2026-11-19); 
 the other three in their 160-run batches. `reject-caught-then-gc` and the workaround test in `parity.test.ts`
 (the compat snippet verbatim) pin the workaround. The busy-wait rows of the original repro are not in CI: their
 outcome depends on how much the loop allocates per ms (macOS from 3 ms, Linux CI from 4–8 ms).
+
+Probe and baselines: `reference/isolate-host-unhandled-rejection-lost-to-gc/` (`lost.mjs`, README).
+2026-12-01 (unit 8c-i, PR #516; linux-x64, Node v24.16.0, isolated-vm 7.0.2; a sandbox's `exec` through the pool, so `--no-minor-gc-task` on in
+every run: the flag does not close this loss). Builds: main's guest `0c56bb4d6` (no stream core, no template layer), the core (`2dffbe263`), the core
+over the template layer (main `004c01d4a`). Not run outside `exec`; no GC was traced.
+- The row `writable-from-web-errors` of `stream-core.test.ts` (a web-stream ceiling thrown in an async function nobody holds): exit 0, empty stderr in
+  2 of 4 runs of five files together and 2 of 6 runs of its file alone (4 identified failures; 0 in 12 other runs read). The suite's 13 async
+  ceiling cases now hold their promise: 8 of 8 runs green after.
+- The suite's 69 programs, 5 concurrent, 40 rounds (600 runs of the 15 ceiling cases): main 0; the core 44 (`duplex-web-bridge` 40 of 40,
+  `writable-from-web-errors` 4 of 40); the core and the layer 50 (40, 10 of 40).
+- `(async () => { throw new Error('x'); })()` and the same after `await null`, each after N KB of kept-one garbage, N = 0 to 2400 by 12, 5 runs each, 5
+  concurrent (2010 runs a build): main 5, all at 1224–1272 KB; the core 8 (156; 1452–1512); the core and the layer 14 (132–156; 1476–1512). So the
+  same loss on each, and its place moves with what the guest allocated before the program: the first place is at 130–160 KB of a
+  program's allocation with the core and at 1.2 MB without it, so a short program is exposed where it was not (eight ordinary programs at 14 preludes,
+  2688 runs: main 0, the core and the layer 19).
+
+2026-12-06, PR #516's final head (8c-i and 9-i, `bf06d9f50`) against main `6b22538ae`, the same probe, `exec` (`lost.mjs`) and `runCode`
+(the same programs by `runCode`), one hold each:
+
+| mode | main `exec` | head `exec` | main `runCode` | head `runCode` |
+|---|---|---|---|---|
+| `form` (600) | 0 | 45 (`duplex-web-bridge` 37, `writable-from-web-errors` 8) | 0 | 0 |
+| `sweep` (2010) | 7 (1224–1332 KB) | 8 (132, 144; 1452–1488 KB) | 0 | 0 |
+| `ordinary 36` (4032) | 0 | 15 (at 64–128 KB preludes) | 0 | 0 |
 
 Upstream: https://github.com/laverdet/isolated-vm/issues/589 (filed 2026-11-19 by the manager with the user's consent).
 
