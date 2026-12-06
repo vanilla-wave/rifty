@@ -449,6 +449,16 @@ describe('store bundles', () => {
     expect(tgzHits()).toBe(2);
   });
 
+  it('a transient answer without Retry-After backs off exponentially', async () => {
+    const { manifest } = await packed();
+    tarballTransient = [{ status: 503 }];
+    upstreamHits = [];
+    const started = Date.now();
+    await ensureBlobs(manifest, join(dir, 'fresh-blobs'), { retryBaseMs: 300 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(280);
+    expect(tgzHits()).toBe(2);
+  });
+
   it('a store asset whose bytes differ from its hash name is refused', async () => {
     const { manifest, tamper } = await packed();
     tamper(Buffer.from('not the bundle'));

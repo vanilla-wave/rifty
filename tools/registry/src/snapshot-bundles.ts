@@ -94,7 +94,8 @@ const ATTEMPTS = 3;
 const MAX_RETRY_AFTER_MS = 60_000;
 
 function backoffMs(response: Response | undefined, attempt: number, baseMs: number): number {
-  const seconds = Number(response?.headers.get('retry-after'));
+  const header = response?.headers.get('retry-after') ?? null;
+  const seconds = header === null ? Number.NaN : Number(header);
   if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
   return baseMs * 2 ** attempt;
 }

@@ -24,7 +24,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - run: |
+      - env:
+          RIFTY_REGISTRY: live # record-only browser measurement, not a gate lane (ADR-0584); CI must name the mode
+        run: |
           pnpm --filter @riftydev/playground dev:no-coi > /tmp/floor-host.log 2>&1 &
           node --input-type=module -e 'for (let n=0;n<90;n++){try {if((await fetch("http://127.0.0.1:5411/browser-support.html")).ok) process.exit(0)} catch {} await new Promise(r=>setTimeout(r,1000))} process.exit(1)'
       - run: node tools/floor-lane/run.mjs --engine ${{ matrix.engine }} --output floor-result.json
