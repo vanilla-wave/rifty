@@ -1,8 +1,12 @@
 // GitHub REST client for the throughput report: every response goes through an on-disk snapshot
 // (same window + same snapshot → same report), pagination is checked against the API's own
 // counts, and a rate limit or server error never turns into a shorter list.
+// Immutable responses (a finished attempt's jobs, a log, a diff, a commit, a file at a SHA) are
+// keyed by path and never re-read; lists that change (runs, PRs, main, runs of a SHA) are keyed by
+// `scope` (the window) too and re-read only on `refresh`. The token is shared with other agents:
+// no request is sent while its remaining quota is at or under `quotaFloor`.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
@@ -26,11 +30,15 @@ const MAX_TRIES = 5;
  * @typedef {{ status: number, headers: { get(name: string): string | null }, text(): Promise<string> }} FetchResponse
  * @typedef {(url: string, init: { headers: Record<string, string> }) => Promise<FetchResponse>} Fetch
  * @typedef {{
- *   apiUrl: string, token: string, cacheDir: string,
+ *   apiUrl: string, token: string, cacheDir: string, scope: string,
  *   fetch?: Fetch, sleep?: (ms: number) => Promise<void>, refresh?: boolean,
- *   maxWaitMs?: number, onWait?: (msg: string) => void,
+ *   maxWaitMs?: number, onWait?: (msg: string) => void, quotaFloor?: number,
  * }} ClientOptions
+ * @typedef {{ volatile?: boolean }} GetOptions volatile = a list that changes over time
  */
+
+/** Calls/h the report leaves to the other agents sharing the token (5000/h for a user token). */
+export const QUOTA_FLOOR = 1000;
 
 /** @param {ClientOptions} options */
 export function createClient(options) {
@@ -38,28 +46,64 @@ export function createClient(options) {
     apiUrl,
     token,
     cacheDir,
+    scope,
     fetch = /** @type {Fetch} */ (/** @type {unknown} */ (globalThis.fetch)),
     sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
     refresh = false,
     maxWaitMs = 15 * 60_000,
     onWait = () => {},
+    quotaFloor = QUOTA_FLOOR,
   } = options;
   mkdirSync(cacheDir, { recursive: true });
-  /** @type {Map<string, string>} path → sha256 of the body the report read */
+  /** @type {Map<string, string>} cache key → sha256 of the body the report read */
   const used = new Map();
+  /** @type {{ remaining: number, reset: number } | null} null = not read yet */
+  let quota = null;
 
-  /** @param {string} path */
-  const cacheFile = (path) =>
-    join(cacheDir, `${createHash('sha256').update(path).digest('hex')}.gz`);
+  /** @param {string} key */
+  const cacheFile = (key) => join(cacheDir, `${createHash('sha256').update(key).digest('hex')}.gz`);
+
+  /** Before a network request: refuse at or under the floor (a rerun resumes from the cache). */
+  async function guardQuota() {
+    if (quota === null) {
+      /** @type {FetchResponse} */
+      let res;
+      try {
+        res = await fetch(`${apiUrl}/rate_limit`, { headers: headers() });
+      } catch (error) {
+        throw new IncompleteDataError(`/rate_limit: ${String(error)}, quota unknown`);
+      }
+      if (res.status === 404) quota = { remaining: Number.POSITIVE_INFINITY, reset: 0 };
+      else if (res.status !== 200)
+        throw new IncompleteDataError(`/rate_limit: HTTP ${res.status}, quota unknown`);
+      else {
+        const core = JSON.parse(await res.text()).resources.core;
+        quota = { remaining: Number(core.remaining), reset: Number(core.reset) };
+      }
+    }
+    if (quota.remaining <= quotaFloor) {
+      throw new IncompleteDataError(
+        `token quota ${quota.remaining} ≤ floor ${quotaFloor}: stopped before the next request (resets ${new Date(quota.reset * 1000).toISOString()}); a rerun resumes from the snapshot`,
+      );
+    }
+  }
+
+  const headers = () => ({
+    accept: 'application/vnd.github+json',
+    authorization: `Bearer ${token}`,
+    'x-github-api-version': '2022-11-28',
+  });
 
   /**
    * One GET; 404/410 → MissingError (cached: a deleted resource stays deleted in the snapshot).
    * @param {string} path API path with query, leading `/`
+   * @param {GetOptions} [opts]
    * @returns {Promise<{ body: string, link: string | null }>}
    */
-  async function get(path) {
-    const file = cacheFile(path);
-    if (!refresh) {
+  async function get(path, opts = {}) {
+    const key = opts.volatile ? `${scope}\n${path}` : path;
+    const file = cacheFile(key);
+    if (!(refresh && opts.volatile)) {
       /** @type {{ path: string, status: number, body: string, link: string | null } | null} */
       let hit = null;
       try {
@@ -67,38 +111,38 @@ export function createClient(options) {
       } catch {
         hit = null;
       }
-      if (hit && hit.path === path) return settle(hit);
+      if (hit && hit.path === key) return settle(hit);
     }
     for (let attempt = 1; ; attempt++) {
+      await guardQuota();
       /** @type {FetchResponse} */
       let res;
       try {
-        res = await fetch(`${apiUrl}${path}`, {
-          headers: {
-            accept: 'application/vnd.github+json',
-            authorization: `Bearer ${token}`,
-            'x-github-api-version': '2022-11-28',
-          },
-        });
+        res = await fetch(`${apiUrl}${path}`, { headers: headers() });
       } catch (error) {
         if (attempt >= MAX_TRIES) throw new IncompleteDataError(`${path}: ${String(error)}`);
         await sleep(1000 * 2 ** attempt);
         continue;
       }
       const status = res.status;
+      const left = res.headers.get('x-ratelimit-remaining');
+      if (left !== null && /^\d+$/.test(left) && quota) quota.remaining = Number(left);
       if (status === 200 || status === 404 || status === 410) {
         const entry = {
-          path,
+          path: key,
           status,
           body: status === 200 ? await res.text() : '',
           link: res.headers.get('link'),
         };
-        writeFileSync(file, gzipSync(JSON.stringify(entry)));
+        // tmp + rename: worktrees share the cache; a reader never sees half a file
+        const tmp = `${file}.${process.pid}.tmp`;
+        writeFileSync(tmp, gzipSync(JSON.stringify(entry)));
+        renameSync(tmp, file);
         return settle(entry);
       }
       if (attempt >= MAX_TRIES)
         throw new IncompleteDataError(`${path}: HTTP ${status} after ${attempt} tries`);
-      const wait = waitFor(res);
+      const wait = await waitFor(res, attempt);
       if (wait === null) throw new IncompleteDataError(`${path}: HTTP ${status} (not retryable)`);
       if (wait > maxWaitMs) {
         throw new IncompleteDataError(
@@ -122,10 +166,12 @@ export function createClient(options) {
 
   /**
    * How long to wait before retrying, or null when the status is not a transient one.
-   * Secondary limit: `retry-after`; primary: `x-ratelimit-remaining: 0` until `x-ratelimit-reset`.
+   * Secondary limit: `retry-after`, else ≥ 1 min growing per try (GitHub's guidance); primary:
+   * `x-ratelimit-remaining: 0` until `x-ratelimit-reset`.
    * @param {FetchResponse} res
+   * @param {number} attempt
    */
-  function waitFor(res) {
+  async function waitFor(res, attempt) {
     const after = res.headers.get('retry-after');
     if (after !== null && /^\d+$/.test(after)) return Number(after) * 1000;
     if (
@@ -135,7 +181,11 @@ export function createClient(options) {
       const reset = Number(res.headers.get('x-ratelimit-reset'));
       return Number.isFinite(reset) ? Math.max(0, reset * 1000 - Date.now()) + 1000 : 60_000;
     }
-    if (res.status === 429) return 60_000;
+    if (
+      res.status === 429 ||
+      (res.status === 403 && /secondary rate limit/i.test(await res.text()))
+    )
+      return 60_000 * 2 ** (attempt - 1);
     if (res.status >= 500) return 5_000;
     return null;
   }
@@ -146,16 +196,17 @@ export function createClient(options) {
    * is a partial page. Either mismatch is IncompleteDataError.
    * @param {string} path
    * @param {string} [field]
+   * @param {GetOptions} [opts]
    * @returns {Promise<Array<Record<string, unknown>>>}
    */
-  async function list(path, field) {
+  async function list(path, field, opts = {}) {
     const sep = path.includes('?') ? '&' : '?';
     /** @type {Map<unknown, Record<string, unknown>>} */
     const byId = new Map();
     /** @type {number | null} */
     let total = null;
     for (let page = 1; ; page++) {
-      const { body, link } = await get(`${path}${sep}per_page=${PER_PAGE}&page=${page}`);
+      const { body, link } = await get(`${path}${sep}per_page=${PER_PAGE}&page=${page}`, opts);
       const json = JSON.parse(body);
       const items = field ? json[field] : json;
       if (!Array.isArray(items))

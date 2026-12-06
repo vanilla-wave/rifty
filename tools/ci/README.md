@@ -9,16 +9,26 @@ GITHUB_API_URL=<REST API root> GITHUB_REPOSITORY=<owner>/<repo> GH_TOKEN=$(gh au
 ```
 
 Default window: the 14 whole UTC days before today. Exit 0 = I1–I5 green, 1 = an invariant red
-or not computable, 2 = incomplete data (no verdict).
+or not computed, 2 = incomplete data (no verdict).
 
-- Reproducible: every response lands in `--cache` (default `node_modules/.cache/ci-throughput`);
-  the report prints the snapshot's fingerprint, and the same snapshot gives the same report.
-  `--refresh` re-reads the API. Re-run attempts that started after `--to` are ignored.
-- Loud: a page short of `total_count`, a run whose jobs are gone, a job of the gating workflow
-  with no lane rule (`src/lanes.mjs` `GATING_LANES`), an in-progress run → exit 2; a rate limit
-  waits (`retry-after` / reset) up to `--max-wait`, then exit 2. Never a shorter list.
+- Snapshot: one cache for every worktree, `$RIFTY_CI_CACHE` or `~/.cache/rifty/ci-throughput`
+  (`--cache`). Finished resources (a completed attempt's jobs, logs, merged diffs, commits, files
+  at a SHA) are fetched once, ever. Lists that change (runs, PRs, main, runs of a SHA, an open
+  PR's files, an unfinished attempt) are keyed by window; `--refresh` re-reads only those. The
+  report prints the snapshot's fingerprint; same snapshot → same report. Re-run attempts that
+  started after `--to` are ignored.
+- Shared token: a cold 14-day window costs ~2–3k calls. No request is sent while the token has
+  ≤ `--quota-floor` (default 1000 of 5000/h) left: the report stops with exit 2 and the next run
+  resumes from the snapshot. Rate limits wait (`retry-after`, reset, secondary ≥ 1 min) up to
+  `--max-wait`, then exit 2.
+- Loud: a page short of `total_count`, a run whose jobs are gone, a job with a runner but no
+  times, a job of the gating workflow with no lane rule (`src/lanes.mjs` `GATING_LANES`), an
+  in-progress run, any file/diff/listing an invariant needs and the API does not serve → exit 2.
+  Never a shorter list, never a zero.
 - Rules are code: lanes and failing test ids (`src/lanes.mjs`), non-PR reds (`src/invariants.mjs`
   `classifyReds`), I5 signals (`src/audit.mjs`). Each invariant prints its method's caveats.
 
-Not yet: I2's first clause (in-job re-execution step, a `ci.yml` change), the saturation probe
-measuring S, I5's widened-outcome-list rule (I5 cannot read green until it lands).
+Not yet: I2's clause 1 (in-job re-execution step, a `ci.yml` change) — until it lands every red
+test job counts non-PR (goal fail-closed) and the clause-2-only figure is printed beside it; the
+saturation probe measuring S; I5's widened-outcome-list rule — I5 reads red or not computed,
+never green, until it lands.

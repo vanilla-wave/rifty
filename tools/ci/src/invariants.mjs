@@ -11,8 +11,11 @@ import { FETCH_LIMIT, mapLimit } from './model.mjs';
  * @typedef {import('./source.mjs').Source} Source
  * @typedef {import('./source.mjs').Pull} Pull
  * @typedef {{ run: RunX, job: JobX, ids: string[] | null, flaky: string[] }} Red
- * @typedef {{ red: Red, nonPr: boolean, why: string }} Verdict
- * @typedef {{ id: string, title: string, value: string, threshold: string, verdict: 'green' | 'red' | 'incomplete', caveats: string[], details: string[] }} Invariant
+ * @typedef {{ red: Red, nonPr: boolean, why: string, noReexec: boolean }} Verdict noReexec: non-PR only for want of clause 1's re-execution step
+ * @typedef {{
+ *   id: string, title: string, value: string, threshold: string,
+ *   verdict: 'green' | 'red' | 'not computed', caveats: string[], details: string[], missing: string[],
+ * }} Invariant missing = data the API did not serve (the report exits 2)
  */
 
 /** Goal I1: 5 × the peak day's merged PRs (19, 2026-11-29). */
@@ -51,9 +54,11 @@ export async function loadReds(model, source) {
 }
 
 /**
- * Goal I2's non-PR rule, second clause (the first — in-job re-execution — needs a ci.yml step
- * not shipped yet). Fail-closed: no log, no failing id, or undecidable ancestry → non-PR.
- * Several ids: one id red elsewhere on a tree without this run's diff makes the job non-PR.
+ * Goal I2's non-PR rule. Clause 1 (in-job re-execution) needs a ci.yml step not shipped yet, so
+ * every red test job is non-PR (goal fail-closed: "re-execution step did not complete");
+ * `noReexec` marks the ones clause 2 and the other fail-closed cases (no log, no failing id,
+ * undecidable ancestry) would not make non-PR. Clause 2: one failing id red in the window on a
+ * tree without this run's diff.
  * @param {Red[]} reds
  * @param {{ lacksDiff(run: RunX, other: string): Promise<boolean | null> }} anc
  * @returns {Promise<Map<JobX, Verdict>>}
@@ -66,11 +71,16 @@ export async function classifyReds(reds, anc) {
   const out = new Map();
   for (const red of reds) {
     if (red.ids === null) {
-      out.set(red.job, { red, nonPr: true, why: 'fail-closed: log gone' });
+      out.set(red.job, { red, nonPr: true, why: 'fail-closed: log gone', noReexec: false });
       continue;
     }
     if (red.ids.length === 0) {
-      out.set(red.job, { red, nonPr: true, why: 'fail-closed: no failing test id in the log' });
+      out.set(red.job, {
+        red,
+        nonPr: true,
+        why: 'fail-closed: no failing test id in the log',
+        noReexec: false,
+      });
       continue;
     }
     /** @type {Verdict | null} */
@@ -85,6 +95,7 @@ export async function classifyReds(reds, anc) {
             red,
             nonPr: true,
             why: `'${id}' red in run ${other.run.id} on a tree without this diff`,
+            noReexec: false,
           };
           break;
         }
@@ -100,8 +111,14 @@ export async function classifyReds(reds, anc) {
               red,
               nonPr: true,
               why: 'fail-closed: ancestry undecidable (commit gone from the API)',
+              noReexec: false,
             }
-          : { red, nonPr: false, why: 'failing ids red only on trees carrying this diff' }),
+          : {
+              red,
+              nonPr: true,
+              why: 'fail-closed: no re-execution step; ids red only on trees carrying this diff',
+              noReexec: true,
+            }),
     );
   }
   return out;
@@ -109,12 +126,12 @@ export async function classifyReds(reds, anc) {
 
 /**
  * @param {Model} model
- * @param {Pull[]} merged PRs merged in the window
+ * @param {{ merged: Pull[], off: Pull[] }} prs merged into main in the window / merged elsewhere
  * @param {Map<number, boolean | null>} docsOnly PR number → docs-only (null = files unknown)
  * @param {number} slots S
  * @returns {Invariant}
  */
-export function i1(model, merged, docsOnly, slots) {
+export function i1(model, { merged, off }, docsOnly, slots) {
   const all = sum(model.runs.flatMap((r) => r.jobs).map((j) => j.hours));
   const ci = sum(
     model.runs
@@ -133,14 +150,16 @@ export function i1(model, merged, docsOnly, slots) {
     title: 'runner-hours per merged PR × 95 ≤ 0.7 × 24 × S',
     value: `${perPr.toFixed(2)} h/PR (${all.toFixed(1)} h / ${n} merged PRs); CI workflow only ${(n ? ci / n : 0).toFixed(2)}`,
     threshold: `≤ ${budget.toFixed(2)} h/PR at S = ${slots}`,
-    verdict: unknown.length ? 'incomplete' : perPr <= budget ? 'green' : 'red',
+    verdict: perPr <= budget ? 'green' : 'red',
     caveats: [
       `S = ${slots} assumed: no saturation probe yet (next PR). Observed peak of jobs holding a runner: ${model.peakRunning} (a lower bound).`,
       'Extrapolation: h/PR measured at the window pace, U modelled; queue wait at 5× is not observed.',
-      `Unit of work = merged PR (map Open questions): ${docs} of ${n} docs-only; per code PR ${(code ? all / code : 0).toFixed(2)} h.`,
+      `Merged PR = merged into main, its merge commit on main's first-parent chain; not counted: ${off.length ? off.map((p) => `#${p.number}`).join(' ') : 'none'} (stacked or merged elsewhere).`,
+      `Unit of work = merged PR (map Open questions): ${docs} of ${n} docs-only${unknown.length ? ` (${unknown.length} unknown: ${unknown.join(' ')})` : ''}; per code PR ${(code ? all / code : 0).toFixed(2)} h.`,
       'Other repos of the account share S and are not counted (goal).',
     ],
-    details: unknown.length ? [`PR files unavailable: ${unknown.join(' ')}`] : [],
+    details: [],
+    missing: [],
   };
 }
 
@@ -151,31 +170,37 @@ export function i1(model, merged, docsOnly, slots) {
  */
 export function i2(model, verdicts) {
   const gating = model.runs.filter((r) => r.gating && r.concludedTestJob);
-  const nonPrRun = (/** @type {RunX} */ r) =>
-    r.redTestJobs.some((j) => verdicts.get(j)?.nonPr === true);
+  /** @param {(v: Verdict) => boolean} counts */
+  const nonPrRun = (counts) => (/** @type {RunX} */ r) =>
+    r.redTestJobs.some((j) => {
+      const v = verdicts.get(j);
+      return v?.nonPr === true && counts(v);
+    });
   const heavy = gating.filter((r) => r.heavy);
-  const heavyNonPr = heavy.filter(nonPrRun);
+  const heavyNonPr = heavy.filter(nonPrRun(() => true));
+  const withoutGap = heavy.filter(nonPrRun((v) => !v.noReexec));
   const nodeOnly = gating.filter((r) => r.nodeOnly);
-  const nodeNonPr = nodeOnly.filter(nonPrRun);
+  const nodeNonPr = nodeOnly.filter(nonPrRun(() => true));
   const share = heavy.length ? heavyNonPr.length / heavy.length : 0;
   const v = [...verdicts.values()].filter((x) => x.red.run.gating);
-  const closed = v.filter((x) => x.why.startsWith('fail-closed'));
-  const prCaused = v.filter((x) => !x.nonPr);
+  const gap = v.filter((x) => x.noReexec);
+  const closed = v.filter((x) => !x.noReexec && x.why.startsWith('fail-closed'));
   return {
     id: 'I2',
     title: 'heavy runs with ≥ 1 non-PR red job ≤ 3% of heavy runs',
     value: `${pct(share)} (${heavyNonPr.length} / ${heavy.length} heavy runs); node-only ${pct(nodeOnly.length ? nodeNonPr.length / nodeOnly.length : 0)} (${nodeNonPr.length} / ${nodeOnly.length}, no threshold)`,
     threshold: '≤ 3.0%',
-    verdict: heavy.length === 0 ? 'incomplete' : share <= I2_MAX ? 'green' : 'red',
+    verdict: heavy.length === 0 ? 'not computed' : share <= I2_MAX ? 'green' : 'red',
     caveats: [
-      "Clause 1 (in-job re-execution of failing ids) not shipped: only clause 2 — the id reds in the window on a tree without this run's diff.",
-      `Red test jobs: ${v.length}; non-PR ${v.length - prCaused.length} (of which fail-closed ${closed.length}), PR-caused ${prCaused.length}.`,
+      `Clause 1's re-execution step is not in ci.yml: no red reaches PR-caused (goal fail-closed). By clause 2 and the other fail-closed cases alone: ${pct(heavy.length ? withoutGap.length / heavy.length : 0)} (${withoutGap.length} / ${heavy.length}) — what the value falls to at most when the step proves every other red PR-caused.`,
+      `Red test jobs: ${v.length}; non-PR by clause 2 ${v.length - gap.length - closed.length}, fail-closed ${closed.length} (no log, no id, ancestry), for want of re-execution ${gap.length}.`,
       'A run counts once over all its attempts in the window; a re-run never adds a green.',
     ],
     details: [...closed, ...v.filter((x) => !closed.includes(x))].map(
       (x) =>
-        `${x.nonPr ? 'non-PR' : 'PR-caused'}: run ${x.red.run.id} '${x.red.job.name}' (${x.red.run.event} ${x.red.run.head_branch}) — ${x.why}`,
+        `run ${x.red.run.id} '${x.red.job.name}' (${x.red.run.event} ${x.red.run.head_branch}) — ${x.why}`,
     ),
+    missing: [],
   };
 }
 
@@ -187,7 +212,8 @@ export function i3(model) {
   /** @type {number[]} */
   const walls = [];
   for (const r of model.runs) {
-    if (!r.gating || !r.heavy) continue;
+    // the candidate's run: a PR's; main pushes are not candidates
+    if (!r.gating || !r.heavy || r.event !== 'pull_request') continue;
     const gate = r.jobs.find(
       (j) => j.name === GATE_JOB && j.conclusion === 'success' && j.completed_at,
     );
@@ -200,12 +226,13 @@ export function i3(model) {
     title: 'green full gate run wall p50 ≤ 25 min, created → CI gate completed',
     value: `p50 ${p50.toFixed(0)} min, p90 ${quantile(walls, 0.9).toFixed(0)} min (n = ${walls.length})`,
     threshold: `p50 ≤ ${I3_MAX_MIN} min`,
-    verdict: walls.length === 0 ? 'incomplete' : p50 <= I3_MAX_MIN ? 'green' : 'red',
+    verdict: walls.length === 0 ? 'not computed' : p50 <= I3_MAX_MIN ? 'green' : 'red',
     caveats: [
-      "Full run = gating run where a browser test job ran and `CI gate` concluded success; a re-attempt's wall starts at the run's creation.",
-      'Every green heavy run counts: the candidate-only rule (map unit 11) is not in ci.yml yet.',
+      "Full run = `pull_request` gating run where a browser test job ran and `CI gate` concluded success; a re-attempt's wall starts at the run's creation.",
+      'Every green heavy PR run counts: the candidate-only rule (map unit 11) is not in ci.yml yet.',
     ],
     details: [],
+    missing: [],
   };
 }
 
@@ -228,11 +255,21 @@ export async function i4(model, source, main, pulls) {
   for (const c of inWindow) {
     const pr = byMerge.get(c.sha);
     const sha = pr ? pr.head_sha : c.sha;
-    const event = pr ? 'pull_request' : 'push';
-    const deadline = pr ? /** @type {string} */ (pr.merged_at) : null;
-    const runs = (await source.runsForSha(sha))
-      .filter((r) => model.gatingWorkflows.includes(r.workflow) && r.event === event)
-      .filter((r) => deadline === null || r.created_at <= deadline)
+    const all = await source.runsForSha(sha);
+    // reached main: the merge, or for a direct push its first push run on main (the commit date
+    // when none: never later than the push)
+    const pushed = all
+      .filter((r) => r.event === 'push' && r.head_branch === 'main')
+      .map((r) => r.created_at)
+      .sort()[0];
+    const deadline = pr ? /** @type {string} */ (pr.merged_at) : (pushed ?? c.date);
+    const runs = all
+      .filter(
+        (r) =>
+          model.gatingWorkflows.includes(r.workflow) &&
+          (pr ? r.event === 'pull_request' : true) &&
+          r.created_at <= deadline,
+      )
       .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
     let green = false;
     for (const run of runs) {
@@ -247,7 +284,7 @@ export async function i4(model, source, main, pulls) {
             j.name === GATE_JOB &&
             j.conclusion === 'success' &&
             j.completed_at !== null &&
-            (deadline === null || j.completed_at <= deadline),
+            j.completed_at <= deadline,
         )
       ) {
         green = true;
@@ -258,7 +295,7 @@ export async function i4(model, source, main, pulls) {
       bad.push(
         pr
           ? `#${pr.number} merged ${pr.merged_at} (${c.sha.slice(0, 9)}) without a green CI gate on head ${sha.slice(0, 9)}`
-          : `${c.sha.slice(0, 9)} pushed to main ${c.date} without a green CI gate of its own`,
+          : `${c.sha.slice(0, 9)} pushed to main ${deadline} without a green CI gate of its own before`,
       );
     }
   }
@@ -267,11 +304,12 @@ export async function i4(model, source, main, pulls) {
     title: 'every commit reaching main had a green CI gate at that time',
     value: `${bad.length} of ${inWindow.length} main commits without one`,
     threshold: '0',
-    verdict: missing.length ? 'incomplete' : bad.length === 0 ? 'green' : 'red',
+    verdict: bad.length === 0 ? 'green' : 'red',
     caveats: [
-      'Commits = main first-parent chain, reached-main time = commit date; a PR merge needs a green gate on its final head completed before merged_at.',
+      'Commits = main first-parent chain; a PR merge needs a green gate on its final head completed before merged_at, a direct push one on its SHA completed before its first push run on main (or its commit date).',
     ],
-    details: [...bad, ...missing.map((m) => `jobs gone: ${m}`)],
+    details: bad,
+    missing: missing.map((m) => `I4: jobs gone: ${m}`),
   };
 }
 
@@ -284,7 +322,7 @@ export async function docsOnlyOf(source, merged) {
   /** @type {Map<number, boolean | null>} */
   const out = new Map();
   for (const p of merged) {
-    const files = await source.pullFiles(p.number);
+    const files = await source.pullFiles(p);
     out.set(p.number, files === null ? null : !requiresHeavyCi(files.map((f) => f.filename)));
   }
   return out;

@@ -58,7 +58,9 @@ export async function loadModel(source, from, to) {
   const jobsOf = new Map();
   const fetched = await mapLimit(listed, FETCH_LIMIT, (run) => source.jobs(run));
   for (const [i, run] of listed.entries()) {
-    if (run.status !== 'completed')
+    // a re-run started after `to` is outside the window: its attempt is dropped below
+    const laterRerun = run.run_attempt > 1 && run.run_started_at >= to;
+    if (run.status !== 'completed' && !laterRerun)
       incomplete.push(`run ${run.id} (${run.workflow}) is ${run.status}`);
     const jobs = fetched[i];
     if (jobs === null) {
@@ -119,6 +121,10 @@ export async function loadModel(source, from, to) {
           );
         }
         const ran = j.runner_name !== null && j.started_at !== null && j.completed_at !== null;
+        if (j.status === 'completed' && j.runner_name !== null && !ran)
+          incomplete.push(
+            `job ${j.id} (${j.name}) of run ${run.id}: ran on a runner, no start/end time`,
+          );
         // GitHub copies a re-run's untouched jobs into the new attempt with the same times.
         const key = `${j.name}|${j.started_at}|${j.completed_at}`;
         const duplicate = ran && seen.has(key);

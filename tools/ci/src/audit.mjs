@@ -17,27 +17,29 @@ const CLI_RETRY_RE = /--retr(?:ies|y)[= ](\S+)/;
 
 /**
  * Retry settings at a main commit: root Playwright/Vitest configs (`retries:` / `retry:`) and
- * `--retries` in package.json scripts and workflow files. Anything but literal 0 is a signal.
+ * `--retries` in package.json scripts and workflow files. Anything but literal 0 is a signal;
+ * a listing or file not served is unreadable (missing data, not a signal and not a pass).
  * @param {Source} source
  * @param {string} ref
- * @returns {Promise<Signal[]>}
+ * @returns {Promise<{ signals: Signal[], unreadable: string[] }>}
  */
 export async function retrySettings(source, ref) {
   /** @type {Signal[]} */
   const out = [];
+  /** @type {string[]} */
+  const unreadable = [];
+  const at = `@${ref.slice(0, 9)}`;
   const root = await source.rootFiles(ref, '');
-  const flows = (await source.rootFiles(ref, '.github/workflows')).map(
-    (n) => `.github/workflows/${n}`,
-  );
+  const workflows = await source.rootFiles(ref, '.github/workflows');
+  if (root === null || workflows === null) {
+    return { signals: out, unreadable: [`root or .github/workflows listing${at} not served`] };
+  }
+  const flows = workflows.map((n) => `.github/workflows/${n}`);
   const paths = [...root.filter((n) => CONFIG_RE.test(n)), 'package.json', ...flows];
   for (const path of paths) {
     const text = await source.file(path, ref);
     if (text === null) {
-      out.push({
-        kind: 'unreadable',
-        where: `${path}@${ref.slice(0, 9)}`,
-        text: 'file listed but not served',
-      });
+      unreadable.push(`${path}${at}: listed but not served`);
       continue;
     }
     text.split('\n').forEach((line, i) => {
@@ -45,13 +47,13 @@ export async function retrySettings(source, ref) {
       if (m && m[1].trim().replace(/['"]/g, '') !== '0') {
         out.push({
           kind: 'retries',
-          where: `${path}:${i + 1}@${ref.slice(0, 9)}`,
+          where: `${path}:${i + 1}${at}`,
           text: line.trim(),
         });
       }
     });
   }
-  return out;
+  return { signals: out, unreadable };
 }
 
 /**
@@ -115,6 +117,7 @@ export async function nextRunsWithoutChange(model, source, pulls) {
     const p = r.gating ? pullOf(pulls, r) : null;
     if (p) byPr.set(p.number, [...(byPr.get(p.number) ?? []), r]);
   }
+  const pullByNumber = new Map(pulls.map((p) => [p.number, p]));
   for (const [n, runs] of [...byPr].sort((a, b) => a[0] - b[0])) {
     /** @type {Set<string> | null | undefined} */
     let own;
@@ -129,7 +132,7 @@ export async function nextRunsWithoutChange(model, source, pulls) {
       const next = runs.find((r) => r.created_at >= seen && r.id !== red.id);
       if (!next) continue;
       if (own === undefined) {
-        const files = await source.pullFiles(n);
+        const files = await source.pullFiles(/** @type {Pull} */ (pullByNumber.get(n)));
         own = files === null ? null : new Set(files.map((f) => f.filename));
       }
       const cmp = await source.compare(red.head_sha, next.head_sha);
@@ -159,19 +162,29 @@ const SKIP_RE =
 const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
 const NAMES_RUNNER_RE = /\bCI\b|process\.env\.CI|\brunner\b|\blane\b/i;
 const MEASURED_RE =
-  /\bbefore\b[^\n]*?\d+(?:\.\d+)?\s*(?:ms|s|min)\b[^\n]*?\bafter\b[^\n]*?\d+(?:\.\d+)?\s*(?:ms|s|min)\b/i;
+  /\bbefore\b[^\n]*?(\d+(?:\.\d+)?)\s*(ms|s|min)\b[^\n]*?\bafter\b[^\n]*?(\d+(?:\.\d+)?)\s*(ms|s|min)\b/i;
+const UNIT_MS = /** @type {Record<string, number>} */ ({ ms: 1, s: 1000, min: 60_000 });
 const NUM_RE = /\d[\d_]*(?:\.\d+)?/g;
 
-const shape = (/** @type {string} */ s) => s.replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
+/** Work growth: a `before … <n><unit> … after … <m><unit>` line with after > before. */
+const grew = (/** @type {string} */ line) => {
+  const m = MEASURED_RE.exec(line);
+  if (!m) return false;
+  return Number(m[3]) * UNIT_MS[m[4].toLowerCase()] > Number(m[1]) * UNIT_MS[m[2].toLowerCase()];
+};
+/** Code part of a line: a trailing `// …` comment edited alongside a bound must not hide it. */
+const code = (/** @type {string} */ s) => s.replace(/(^|\s)\/\/.*$/, '');
+const shape = (/** @type {string} */ s) => code(s).replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
 const nums = (/** @type {string} */ s) =>
-  (s.match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
+  (code(s).match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, '')));
 
 /**
  * Merged-diff signals of one PR: a raised numeric timeout/budget/deadline/`memoryLimitMb` (a
- * removed and an added line of one hunk, same shape, a number grown), an added
- * `test.slow`/`skip`/`skipIf`/`fixme`/`todo`. Justified only by an added line of the same diff:
- * a bound or slow by a measured `before … <n>ms … after … <n>ms`; a skip by its own line reading a
- * capability and naming no CI/runner/lane. fixme/todo never.
+ * removed and an added line of one hunk, same code shape, a number grown), an added
+ * `test.slow`/`skip`/`skipIf`/`fixme`/`todo`, an added `retries:`/`retry:` other than 0. Justified
+ * only by an added line of the same diff: a bound or slow by measured growth `before … <n>ms …
+ * after … <m>ms` (m > n); a skip by its own line reading a capability and naming no
+ * CI/runner/lane. fixme/todo/retries never.
  * @param {number} pr
  * @param {PullFile[]} files
  * @returns {{ signals: Signal[], unreadable: string[] }}
@@ -182,7 +195,7 @@ export function auditDiff(pr, files) {
   /** @type {string[]} */
   const unreadable = [];
   const added = files.flatMap((f) => (f.patch ?? '').split('\n').filter((l) => l.startsWith('+')));
-  const measured = added.some((l) => MEASURED_RE.test(l));
+  const measured = added.some(grew);
   for (const f of files) {
     if (!TEST_PATH_RE.test(f.filename) && !CONFIG_RE.test(f.filename)) continue;
     if (f.patch === null) {
@@ -202,6 +215,9 @@ export function auditDiff(pr, files) {
             signals.push({ kind: 'raised bound', where, text: `${old.trim()} → ${line.trim()}` });
           }
         }
+        const retry = RETRY_RE.exec(code(line));
+        if (retry && retry[1].trim().replace(/['"]/g, '') !== '0' && !minusShapes.has(shape(line)))
+          signals.push({ kind: 'retries', where, text: line.trim() });
         const s = SKIP_RE.exec(line);
         if (s && !minusShapes.has(shape(line))) {
           const kind = s[1];

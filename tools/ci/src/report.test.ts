@@ -27,6 +27,7 @@ type Run = {
   head_branch: string;
   created_at: string;
   run_attempt: number;
+  run_started_at?: string;
   status: string;
   conclusion: string | null;
 };
@@ -124,8 +125,8 @@ function world() {
     runs: async () => runs,
     jobs: async (r: { id: number }) => jobs.get(r.id) ?? null,
     log: async (id: number) => (logs.has(id) ? logs.get(id) : null),
-    pulls: async () => pulls,
-    pullFiles: async (n: number) =>
+    pulls: async () => pulls.map((p) => ({ base_ref: 'main', ...p })),
+    pullFiles: async ({ number: n }: { number: number }) =>
       files.has(n) ? files.get(n) : [{ filename: 'packages/x/src/a.ts', patch: '' }],
     compare: async (a: string, b: string) => {
       if (!anc[a] || !anc[b]) return null;
@@ -214,9 +215,22 @@ describe('non-PR reds (I2)', () => {
     w.logs.set(red3[3].id, FAIL('tests/browser-unit/b.spec.ts > own'));
     w.add({ head_sha: 'p1', head_branch: 'b4' }, ciJobs(40));
     const r = await report(w);
-    const i2 = inv(r, 'I2');
-    expect(i2.value).toMatch(/^50\.0% \(2 \/ 4 heavy runs\)/);
-    expect(i2.details.filter((d) => d.startsWith('PR-caused'))).toHaveLength(1);
+    const i2 = inv(r, 'I2') as ReturnType<typeof inv> & { caveats: string[] };
+    // clause 1's re-execution step is not shipped: p3's red is non-PR fail-closed, not PR-caused
+    expect(i2.value).toMatch(/^75\.0% \(3 \/ 4 heavy runs\)/);
+    expect(i2.details.filter((d) => /no re-execution step/.test(d))).toHaveLength(1);
+    expect(i2.caveats[0]).toMatch(/alone: 50\.0% \(2 \/ 4\)/);
+  });
+
+  it('one PR flake whose id reds nowhere else still counts: I2 cannot read green without clause 1', async () => {
+    const w = world();
+    for (let i = 0; i < 39; i++) w.add({ head_sha: 'p2', head_branch: `g${i}` }, ciJobs(10 + i));
+    const red = ciJobs(60, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    w.add({ head_sha: 'p1', head_branch: 'b1' }, red);
+    w.logs.set(red[3].id, FAIL(ID));
+    const i2 = inv(await report(w), 'I2');
+    expect(i2.value).toMatch(/^2\.5% \(1 \/ 40/);
+    expect(i2.details[0]).toMatch(/fail-closed: no re-execution step/);
   });
 
   it('fail-closed: a red with no log, or with no failing id, is non-PR and listed apart', async () => {
@@ -346,7 +360,7 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(inv(r, 'I4').details.join('\n')).toMatch(/#1 merged[\s\S]*m2 pushed/);
   });
 
-  it('I4 green: gate green on the final head before merge; direct push with its own green run', async () => {
+  it('I4: a direct push whose own gate goes green only after it reached main is named', async () => {
     const w = world();
     w.pulls.push({
       number: 1,
@@ -359,7 +373,45 @@ describe('gate wall (I3) and main (I4)', () => {
     });
     w.add({ head_sha: 'p1' }, ciJobs(10));
     w.add({ head_sha: 'm2', event: 'push', head_branch: 'main' }, ciJobs(300));
+    const i4 = inv(await report(w), 'I4');
+    expect(i4.value).toBe('1 of 2 main commits without one');
+    expect(i4.details[0]).toMatch(/^m2 pushed to main 2026-12-01T05:00:00Z/);
+  });
+
+  it('I4 green: gate green on the final head before merge; a direct push of a SHA green before it was pushed', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10));
+    w.add({ head_sha: 'm2', head_branch: 'b9' }, ciJobs(200)); // its PR run, before the push
+    w.add({ head_sha: 'm2', event: 'push', head_branch: 'main' }, ciJobs(300));
     expect(inv(await report(w), 'I4').verdict).toBe('green');
+  });
+
+  it('I1 counts PRs whose own merge reached main: a stacked PR merged through another is not one', async () => {
+    const w = world();
+    const pr = (number: number, sha: string, base = 'main') => ({
+      number,
+      base_ref: base,
+      head_ref: `b${number}`,
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: sha,
+    });
+    w.pulls.push(pr(1, 'm1'), pr(2, 'p1'), pr(3, 'x9', 'feature'));
+    w.add({}, ciJobs(10));
+    const i1 = inv(await report(w), 'I1') as ReturnType<typeof inv> & { caveats: string[] };
+    expect(i1.value).toMatch(/\/ 1 merged PRs/);
+    expect(i1.caveats.join('\n')).toMatch(/not counted: #2 #3/);
   });
 });
 
@@ -383,17 +435,51 @@ describe('incomplete data is loud', () => {
     expect(r.incomplete.join('\n')).toMatch(/'node-isolate'.*no lane rule/);
   });
 
-  it('an in-progress run is incomplete', async () => {
+  it('an in-progress run is incomplete; one re-run after `to` is not (its attempt is outside)', async () => {
     const w = world();
     w.add({ status: 'in_progress', conclusion: null }, ciJobs(10));
     expect(exitCode(await report(w))).toBe(2);
+    const later = world();
+    later.add(
+      { status: 'in_progress', conclusion: null, run_attempt: 2, run_started_at: t(24 * 60 + 5) },
+      ciJobs(10),
+    );
+    expect((await report(later)).incomplete).toEqual([]);
   });
 
-  it('I5 never reads green while the outcome-list rule is unbuilt', async () => {
+  it('a finished job that held a runner but has no end time is incomplete, never 0 h', async () => {
+    const w = world();
+    const js = ciJobs(10, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    js[3].completed_at = null;
+    w.add({}, js);
+    expect((await report(w)).incomplete.join('\n')).toMatch(/ran on a runner, no start\/end time/);
+  });
+
+  it("a merged PR's files the API no longer serves: exit 2, not a quieter verdict", async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.files.set(1, null);
+    w.add({}, ciJobs(10));
+    const r = await report(w);
+    expect(r.incomplete.join('\n')).toMatch(/I5: #1: files unavailable/);
+    expect(exitCode(r)).toBe(2);
+  });
+
+  it('I5 never reads green while the outcome-list rule is unbuilt, and says what is missing', async () => {
     const w = world();
     w.add({}, ciJobs(10));
     const r = await report(w);
-    expect(inv(r, 'I5').verdict).toBe('incomplete');
+    expect(inv(r, 'I5').verdict).toBe('not computed');
+    expect(inv(r, 'I5').value).toMatch(/not computed: the widened-accepted-outcome-list rule/);
     expect(exitCode(r)).toBe(1);
+    expect(render(r, { fingerprint: 'f' })).toMatch(/^I5 NOT COMPUTED/m);
   });
 });

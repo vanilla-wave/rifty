@@ -57,6 +57,34 @@ describe('merged-diff audit', () => {
     expect(kinds(r)).toEqual([]);
   });
 
+  it('a bound raised with its comment edited is still a signal; a measured shrink does not justify it', () => {
+    const r = auditDiff(8, [
+      {
+        filename: 'tests/e2e/m0-boot.spec.ts',
+        patch: patch(
+          '-  test.setTimeout(30_000);',
+          '+  test.setTimeout(120_000); // cold boot, see ADR-0001',
+        ),
+      },
+      { filename: 'docs/x.md', patch: patch('+boot before 4 s, after 2 s') },
+    ]);
+    expect(kinds(r)).toEqual(['raised bound']);
+  });
+
+  it('an added test-level retry (describe.configure, vitest options) is a signal', () => {
+    const r = auditDiff(9, [
+      {
+        filename: 'tests/e2e/a.spec.ts',
+        patch: patch(
+          '+test.describe.configure({ retries: 2 });',
+          "+it('x', { retry: 3 }, () => {});",
+          '+test.describe.configure({ retries: 0 });',
+        ),
+      },
+    ]);
+    expect(kinds(r)).toEqual(['retries', 'retries']);
+  });
+
   it('a non-test file and an unrelated number change are not audited', () => {
     const r = auditDiff(4, [
       {
@@ -122,7 +150,7 @@ describe('retry settings', () => {
       }),
       'abcdef1234',
     );
-    expect(out.map((s: { where: string }) => s.where)).toEqual([
+    expect(out.signals.map((s: { where: string }) => s.where)).toEqual([
       'playwright.config.ts:2@abcdef123',
       'vitest.workspace.ts:1@abcdef123',
       'package.json:1@abcdef123',

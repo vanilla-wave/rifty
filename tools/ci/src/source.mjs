@@ -1,41 +1,45 @@
 // The report's data source over the GitHub REST API. Returns plain records; a resource GitHub
 // no longer has comes back as `null` (the report lists it as missing data), never as empty.
+// Lists that change over time are fetched `volatile` (keyed by window, re-read on --refresh).
 import { IncompleteDataError, MissingError } from './github.mjs';
 
 /**
  * @typedef {{
  *   id: number, workflow: string, event: string, head_sha: string, head_branch: string,
- *   created_at: string, run_attempt: number, status: string, conclusion: string | null,
+ *   created_at: string, run_attempt: number, run_started_at: string, status: string,
+ *   conclusion: string | null,
  * }} Run
+ * @typedef {Omit<Run, 'workflow'> & { name: string }} ApiRun
  * @typedef {{
  *   id: number, name: string, run_attempt: number, status: string, conclusion: string | null,
  *   created_at: string, started_at: string | null, completed_at: string | null, runner_name: string | null,
  * }} Job
  * @typedef {{
- *   number: number, head_ref: string, head_sha: string, created_at: string,
+ *   number: number, base_ref: string, head_ref: string, head_sha: string, created_at: string,
  *   closed_at: string | null, merged_at: string | null, merge_commit_sha: string | null,
  * }} Pull
+ * @typedef {{ sha: string, commit: { committer: { date: string } }, parents: Array<{ sha: string }> }} ApiCommit
  * @typedef {{ filename: string, patch: string | null }} PullFile
  * @typedef {{ sha: string, date: string, parents: string[] }} Commit
  * @typedef {{ status: string, merge_base: string, files: string[] | null }} Compare
  * @typedef {{
  *   runs(from: string, to: string): Promise<Run[]>,
- *   jobs(run: { id: number, run_attempt: number }): Promise<Job[] | null>,
+ *   jobs(run: { id: number, run_attempt: number, status: string }): Promise<Job[] | null>,
  *   log(jobId: number): Promise<string | null>,
- *   pulls(since: string): Promise<Pull[]>,
- *   pullFiles(n: number): Promise<PullFile[] | null>,
+ *   pulls(): Promise<Pull[]>,
+ *   pullFiles(pull: Pull): Promise<PullFile[] | null>,
  *   compare(base: string, head: string): Promise<Compare | null>,
  *   mainCommits(since: string): Promise<{ head: string, commits: Commit[] }>,
  *   commit(sha: string): Promise<Commit | null>,
  *   runsForSha(sha: string): Promise<Run[]>,
- *   rootFiles(ref: string, dir: string): Promise<string[]>,
+ *   rootFiles(ref: string, dir: string): Promise<string[] | null>,
  *   file(path: string, ref: string): Promise<string | null>,
  * }} Source
  */
 
 const RUNS_CAP = 1000; // the runs list API serves at most 1000 results per filter
 
-/** @param {Record<string, any>} r @returns {Run} */
+/** @param {ApiRun} r @returns {Run} */
 const toRun = (r) => ({
   id: r.id,
   workflow: r.name,
@@ -44,16 +48,18 @@ const toRun = (r) => ({
   head_branch: r.head_branch,
   created_at: r.created_at,
   run_attempt: r.run_attempt,
+  run_started_at: r.run_started_at,
   status: r.status,
   conclusion: r.conclusion,
 });
 
-/** @param {Record<string, any>} c @returns {Commit} */
+/** @param {ApiCommit} c @returns {Commit} */
 const toCommit = (c) => ({
   sha: c.sha,
   date: c.commit.committer.date,
-  parents: c.parents.map((/** @type {{ sha: string }} */ p) => p.sha),
+  parents: c.parents.map((p) => p.sha),
 });
+const VOLATILE = { volatile: true };
 
 /**
  * @template T
@@ -80,7 +86,7 @@ export function githubSource(client, repo) {
   /** @param {string} from @param {string} to @returns {Promise<Run[]>} */
   async function runs(from, to) {
     const q = `${base}/actions/runs?created=${encodeURIComponent(`${from}..${to}`)}`;
-    const head = JSON.parse((await client.get(`${q}&per_page=1&page=1`)).body);
+    const head = JSON.parse((await client.get(`${q}&per_page=1&page=1`, VOLATILE)).body);
     if (Number(head.total_count) >= RUNS_CAP) {
       const mid = new Date((Date.parse(from) + Date.parse(to)) / 2)
         .toISOString()
@@ -91,7 +97,9 @@ export function githubSource(client, repo) {
       const b = await runs(mid, to);
       return [...new Map([...a, ...b].map((r) => [r.id, r])).values()];
     }
-    return (await client.list(q, 'workflow_runs')).map(toRun);
+    return /** @type {ApiRun[]} */ (
+      /** @type {unknown} */ (await client.list(q, 'workflow_runs', VOLATILE))
+    ).map(toRun);
   }
 
   return {
@@ -103,9 +111,12 @@ export function githubSource(client, repo) {
         /** @type {Job[]} */
         const out = [];
         for (let n = 1; n <= run.run_attempt; n++) {
+          // an earlier attempt, or the last one of a completed run, never changes
+          const done = n < run.run_attempt || run.status === 'completed';
           const jobs = await client.list(
             `${base}/actions/runs/${run.id}/attempts/${n}/jobs`,
             'jobs',
+            { volatile: !done },
           );
           for (const j of jobs) {
             out.push({
@@ -125,37 +136,40 @@ export function githubSource(client, repo) {
       }),
     log: (jobId) =>
       orMissing(async () => (await client.get(`${base}/actions/jobs/${jobId}/logs`)).body),
-    async pulls(since) {
-      // sorted by update: a PR created, merged or closed at or after `since` was updated then too
-      /** @type {Map<number, Pull>} */
-      const out = new Map();
-      const done = () => [...out.values()].sort((a, b) => a.number - b.number);
-      for (let page = 1; ; page++) {
-        const path = `${base}/pulls?state=all&sort=updated&direction=desc&per_page=100&page=${page}`;
-        const { body, link } = await client.get(path);
-        const items = JSON.parse(body);
-        for (const p of items) {
-          if (p.updated_at < since) return done();
-          out.set(p.number, {
+    // every PR, oldest first: a PR created or updated while paging lands after the pages read
+    // (seen twice, deduped), never moves onto one already read
+    async pulls() {
+      const raw = await client.list(
+        `${base}/pulls?state=all&sort=created&direction=asc`,
+        undefined,
+        VOLATILE,
+      );
+      return raw
+        .map((/** @type {Record<string, unknown>} */ r) => {
+          const p =
+            /** @type {{ number: number, base: { ref: string }, head: { ref: string, sha: string }, created_at: string, closed_at: string | null, merged_at: string | null, merge_commit_sha: string | null }} */ (
+              /** @type {unknown} */ (r)
+            );
+          return {
             number: p.number,
+            base_ref: p.base.ref,
             head_ref: p.head.ref,
             head_sha: p.head.sha,
             created_at: p.created_at,
             closed_at: p.closed_at,
             merged_at: p.merged_at,
             merge_commit_sha: p.merge_commit_sha,
-          });
-        }
-        if (items.length < 100) {
-          if (link && /rel="next"/.test(link))
-            throw new IncompleteDataError(`${path}: short page links next`);
-          return done();
-        }
-      }
+          };
+        })
+        .sort((a, b) => a.number - b.number);
     },
-    pullFiles: (n) =>
+    pullFiles: (pull) =>
       orMissing(async () => {
-        const files = await client.list(`${base}/pulls/${n}/files`);
+        const n = pull.number;
+        // a merged PR's diff is fixed; an open one's moves
+        const files = await client.list(`${base}/pulls/${n}/files`, undefined, {
+          volatile: pull.merged_at === null,
+        });
         // the API stops at 3000 files: a truncated list is missing data, not a smaller diff
         if (files.length >= 3000) throw new MissingError(`PR #${n} files`, 206);
         return files.map((f) => ({
@@ -180,10 +194,13 @@ export function githubSource(client, repo) {
         };
       }),
     async mainCommits(since) {
-      const head = JSON.parse((await client.get(`${base}/commits/main`)).body).sha;
-      const commits = (
-        await client.list(`${base}/commits?sha=main&since=${encodeURIComponent(since)}`)
-      ).map(toCommit);
+      const head = JSON.parse((await client.get(`${base}/commits/main`, VOLATILE)).body).sha;
+      const raw = await client.list(
+        `${base}/commits?sha=main&since=${encodeURIComponent(since)}`,
+        undefined,
+        VOLATILE,
+      );
+      const commits = /** @type {ApiCommit[]} */ (/** @type {unknown} */ (raw)).map(toCommit);
       return { head, commits };
     },
     commit: (sha) =>
@@ -191,14 +208,18 @@ export function githubSource(client, repo) {
         toCommit(JSON.parse((await client.get(`${base}/commits/${sha}`)).body)),
       ),
     async runsForSha(sha) {
-      return (await client.list(`${base}/actions/runs?head_sha=${sha}`, 'workflow_runs')).map(
-        toRun,
+      const raw = await client.list(
+        `${base}/actions/runs?head_sha=${sha}`,
+        'workflow_runs',
+        VOLATILE,
       );
+      return /** @type {ApiRun[]} */ (/** @type {unknown} */ (raw)).map(toRun);
     },
-    async rootFiles(ref, dir) {
-      const items = JSON.parse((await client.get(`${base}/contents/${dir}?ref=${ref}`)).body);
-      return items.map((/** @type {{ name: string }} */ i) => i.name);
-    },
+    rootFiles: (ref, dir) =>
+      orMissing(async () => {
+        const items = JSON.parse((await client.get(`${base}/contents/${dir}?ref=${ref}`)).body);
+        return items.map((/** @type {{ name: string }} */ i) => i.name);
+      }),
     file: (path, ref) =>
       orMissing(async () => {
         const json = JSON.parse((await client.get(`${base}/contents/${path}?ref=${ref}`)).body);

@@ -28,16 +28,20 @@ import { loadModel } from './model.mjs';
  */
 export async function buildReport(source, { from, to, slots }) {
   const model = await loadModel(source, from, to);
-  const pulls = await source.pulls(from);
-  const merged = pulls.filter(
+  const pulls = await source.pulls();
+  const main = await loadMain(source, from);
+  const mergedInWindow = pulls.filter(
     (p) => p.merged_at !== null && p.merged_at >= from && p.merged_at < to,
   );
-  const main = await loadMain(source, from);
+  // a PR GitHub marks merged through another (stacked) never reached main by its own merge
+  const onMain = (/** @type {import('./source.mjs').Pull} */ p) =>
+    p.base_ref === 'main' && p.merge_commit_sha !== null && main.mergeShas.has(p.merge_commit_sha);
+  const merged = mergedInWindow.filter(onMain);
   const reds = await loadReds(model, source);
   const verdicts = await classifyReds(reds, ancestry(source, main));
   const docsOnly = await docsOnlyOf(source, merged);
   const invariants = [
-    i1(model, merged, docsOnly, slots),
+    i1(model, { merged, off: mergedInWindow.filter((p) => !onMain(p)) }, docsOnly, slots),
     i2(model, verdicts),
     i3(model),
     await i4(model, source, main, pulls),
@@ -47,7 +51,7 @@ export async function buildReport(source, { from, to, slots }) {
     from,
     to,
     invariants,
-    incomplete: [...new Set(model.incomplete)],
+    incomplete: [...new Set([...model.incomplete, ...invariants.flatMap((i) => i.missing)])],
     hours: hoursBreakdown(model, verdicts),
   };
 }
@@ -67,8 +71,13 @@ async function i5(model, source, main, pulls, merged, reds) {
   ];
   /** @type {import('./audit.mjs').Signal[]} */
   const signals = [];
-  for (const ref of ends)
-    signals.push(...(await retrySettings(source, /** @type {string} */ (ref))));
+  /** @type {string[]} */
+  const unreadable = [];
+  for (const ref of ends) {
+    const r = await retrySettings(source, /** @type {string} */ (ref));
+    signals.push(...r.signals);
+    unreadable.push(...r.unreadable);
+  }
   for (const r of reds) {
     for (const id of r.flaky)
       signals.push({
@@ -80,10 +89,9 @@ async function i5(model, source, main, pulls, merged, reds) {
   signals.push(...reRolls(model));
   const next = await nextRunsWithoutChange(model, source, pulls);
   signals.push(...next.signals);
-  /** @type {string[]} */
-  const unreadable = [...next.unknown];
+  unreadable.push(...next.unknown);
   for (const p of merged) {
-    const files = await source.pullFiles(p.number);
+    const files = await source.pullFiles(p);
     if (files === null) {
       unreadable.push(`#${p.number}: files unavailable`);
       continue;
@@ -98,20 +106,20 @@ async function i5(model, source, main, pulls, merged, reds) {
   return {
     id: 'I5',
     title: 'non-PR reds closed by removing the input: retries 0, no unjustified signal',
-    value: signals.length ? [...kinds].map(([k, n]) => `${k} ${n}`).join(', ') : 'no signal',
+    value: signals.length
+      ? [...kinds].map(([k, n]) => `${k} ${n}`).join(', ')
+      : 'no signal found; not computed: the widened-accepted-outcome-list rule is not built',
     threshold: 'no signal',
     // The widened-outcome-list rule is not built: without it I5 can be red, never green.
-    verdict: signals.length ? 'red' : 'incomplete',
+    verdict: signals.length ? 'red' : 'not computed',
     caveats: [
       'Not built: widened accepted outcome list (reuse check:test-oracles `race` detector, map unit 3) — I5 cannot read green until it is.',
       "Retries read at main tips at window start and end (root configs, package.json, workflows), not at every commit; runner retries seen only in red jobs' logs.",
       "flake-sentry (map unit 12) not shipped: the 'brings the main commits that closed its issues' exception never applies.",
       'A capability-read skip is not checked to still run in a blocking lane; a bound is seen only on a line naming timeout/budget/deadline/memoryLimitMb (a bare positional `}, 60_000)` is not).',
     ],
-    details: [
-      ...signals.map((s) => `${s.kind}: ${s.where} — ${s.text}`),
-      ...unreadable.map((u) => `unreadable: ${u}`),
-    ],
+    details: signals.map((s) => `${s.kind}: ${s.where} — ${s.text}`),
+    missing: unreadable.map((u) => `I5: ${u}`),
   };
 }
 
@@ -129,6 +137,9 @@ export function render(report, { fingerprint, maxDetails = 12 }) {
     for (const m of report.incomplete.slice(0, maxDetails)) lines.push(`  ! ${m}`);
     if (report.incomplete.length > maxDetails)
       lines.push(`  ! … ${report.incomplete.length - maxDetails} more`);
+    lines.push(
+      "  --refresh re-reads the window's lists and unfinished runs; finished runs, logs and diffs stay cached.",
+    );
     lines.push('');
   }
   for (const inv of report.invariants) {
@@ -152,7 +163,7 @@ export function render(report, { fingerprint, maxDetails = 12 }) {
   return `${lines.join('\n')}\n`;
 }
 
-/** @param {Report} report  0 all green, 1 any red/incomplete invariant, 2 incomplete data */
+/** @param {Report} report  0 all green, 1 any red/not computed invariant, 2 incomplete data */
 export function exitCode(report) {
   if (report.incomplete.length) return 2;
   return report.invariants.every((i) => i.verdict === 'green') ? 0 : 1;

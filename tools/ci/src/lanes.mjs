@@ -64,6 +64,8 @@ const PARITY_FAIL = /^\s+✗\s+(\S+\.case\.[cm]?[jt]sx?)\b/;
  */
 function testId(file, title) {
   const t = (title ?? '')
+    // Playwright pads the summary line with `─` to the terminal width: length varies with :line
+    .replace(/\s*─+\s*$/, '')
     .replace(/\s+\(retry #\d+\)$/, '')
     .replace(/\s+\(\d+(?:\.\d+)?m?s\)$/, '')
     .replace(/\s+›\s+/g, ' > ')

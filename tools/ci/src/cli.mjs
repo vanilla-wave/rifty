@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // pnpm ci:report [--from <date|iso>] [--to <date|iso>] [--days 14] [--slots 20]
-//   [--cache <dir>] [--refresh] [--details all] [--max-wait <s>]
-// Env: GITHUB_API_URL, GITHUB_REPOSITORY (owner/name), GITHUB_TOKEN or GH_TOKEN.
+//   [--cache <dir>] [--refresh] [--details all] [--max-wait <s>] [--quota-floor <calls>]
+// Env: GITHUB_API_URL, GITHUB_REPOSITORY (owner/name), GITHUB_TOKEN or GH_TOKEN,
+//   RIFTY_CI_CACHE (snapshot dir shared by every worktree; default ~/.cache/rifty/ci-throughput).
 // Exit: 0 I1–I5 green, 1 an invariant red or not computable, 2 incomplete data.
 import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { IncompleteDataError, createClient } from './github.mjs';
+import { IncompleteDataError, QUOTA_FLOOR, createClient } from './github.mjs';
 import { buildReport, exitCode, render } from './report.mjs';
 import { githubSource } from './source.mjs';
 
@@ -33,6 +35,20 @@ export function windowOf(a, now) {
   return { from, to };
 }
 
+/** Outside any checkout, so every worktree reads and fills one snapshot. */
+export function defaultCacheDir(/** @type {NodeJS.ProcessEnv} */ env) {
+  if (env.RIFTY_CI_CACHE) return env.RIFTY_CI_CACHE;
+  return join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'rifty', 'ci-throughput');
+}
+
+/** @param {string} name @param {string} v */
+function count(name, v) {
+  const n = Number(v);
+  if (!/^\d+$/.test(v) || (n <= 0 && name !== 'quota-floor'))
+    throw new Error(`--${name} needs a positive integer, got '${v}'`);
+  return n;
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -40,10 +56,11 @@ async function main() {
       to: { type: 'string' },
       days: { type: 'string', default: '14' },
       slots: { type: 'string', default: '20' },
-      cache: { type: 'string', default: 'node_modules/.cache/ci-throughput' },
+      cache: { type: 'string', default: defaultCacheDir(process.env) },
       refresh: { type: 'boolean', default: false },
       details: { type: 'string', default: '12' },
       'max-wait': { type: 'string', default: '900' },
+      'quota-floor': { type: 'string', default: String(QUOTA_FLOOR) },
     },
   });
   const apiUrl = process.env.GITHUB_API_URL;
@@ -56,24 +73,29 @@ async function main() {
     process.exit(2);
   }
   const { from, to } = windowOf(
-    { from: values.from, to: values.to, days: Number(values.days) },
+    { from: values.from, to: values.to, days: count('days', String(values.days)) },
     Date.now(),
   );
   const client = createClient({
     apiUrl,
     token,
     cacheDir: resolve(String(values.cache)),
+    scope: `${from}..${to}`,
     refresh: values.refresh,
-    maxWaitMs: Number(values['max-wait']) * 1000,
+    maxWaitMs: count('max-wait', String(values['max-wait'])) * 1000,
+    quotaFloor: count('quota-floor', String(values['quota-floor'])),
     onWait: (m) => process.stderr.write(`${m}\n`),
   });
   try {
     const report = await buildReport(githubSource(client, repo), {
       from,
       to,
-      slots: Number(values.slots),
+      slots: count('slots', String(values.slots)),
     });
-    const maxDetails = values.details === 'all' ? Number.POSITIVE_INFINITY : Number(values.details);
+    const maxDetails =
+      values.details === 'all'
+        ? Number.POSITIVE_INFINITY
+        : count('details', String(values.details));
     process.stdout.write(render(report, { fingerprint: client.fingerprint(), maxDetails }));
     process.exit(exitCode(report));
   } catch (error) {

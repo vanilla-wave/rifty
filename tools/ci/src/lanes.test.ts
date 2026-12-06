@@ -48,6 +48,17 @@ describe('parseTestLog', () => {
     });
   });
 
+  it('drops the `─` padding Playwright fills its summary line with (real log, job 141408343995)', () => {
+    const log = [
+      '2026-11-29T16:51:22.7445901Z   1 failed',
+      '2026-11-29T16:51:22.7446436Z     tests/browser-unit/node-file-parity.spec.ts:45:1 › node <file> matches Node (COI Workbench) ────',
+      '2026-11-29T16:51:22.7446971Z   1 skipped',
+    ].join('\n');
+    expect(parseTestLog(log).failed).toEqual([
+      'tests/browser-unit/node-file-parity.spec.ts > node <file> matches Node (COI Workbench)',
+    ]);
+  });
+
   it('reads parity ✗ rows', () => {
     expect(parseTestLog(PARITY).failed).toEqual(['parity:events/poison-all.case.ts']);
   });

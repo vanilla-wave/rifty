@@ -11,21 +11,34 @@ import { githubSource } from './source.mjs';
 type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
 type Script = (path: string, n: number) => Reply;
 
-function github(script: Script) {
+function github(script: Script, quota = { remaining: 5000 }) {
   const calls: string[] = [];
   const counts = new Map<string, number>();
-  const fetch = async (url: string) => {
-    const path = url.replace('https://api.test', '');
-    calls.push(path);
-    const n = (counts.get(path) ?? 0) + 1;
-    counts.set(path, n);
-    const r = script(path, n);
+  const reply = (r: Reply) => {
     const headers = new Map(Object.entries(r.headers ?? {}));
     return {
       status: r.status,
       headers: { get: (k: string) => headers.get(k) ?? null },
       text: async () => (typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? null)),
     };
+  };
+  const fetch = async (url: string) => {
+    const path = url.replace('https://api.test', '');
+    // free in GitHub's accounting: not a call
+    if (path === '/rate_limit')
+      return reply({
+        status: 200,
+        body: { resources: { core: { remaining: quota.remaining, limit: 5000, reset: 1 } } },
+      });
+    calls.push(path);
+    quota.remaining--;
+    const n = (counts.get(path) ?? 0) + 1;
+    counts.set(path, n);
+    const r = script(path, n);
+    return reply({
+      ...r,
+      headers: { 'x-ratelimit-remaining': String(quota.remaining), ...r.headers },
+    });
   };
   const slept: number[] = [];
   const cacheDir = mkdtempSync(join(tmpdir(), 'ci-report-'));
@@ -34,13 +47,14 @@ function github(script: Script) {
       apiUrl: 'https://api.test',
       token: 't',
       cacheDir,
+      scope: 'w1',
       fetch,
       sleep: async (ms: number) => {
         slept.push(ms);
       },
       ...extra,
     });
-  return { client, calls, slept };
+  return { client, calls, slept, quota };
 }
 
 const items = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: from + i }));
@@ -164,6 +178,53 @@ describe('rate limits and server errors', () => {
       throw new Error('ECONNRESET');
     });
     await expect(g.client().get('/n')).rejects.toBeInstanceOf(IncompleteDataError);
+  });
+});
+
+describe('snapshot and the shared token', () => {
+  it('a finished resource is never re-read, even on --refresh; a list that changes is re-read per window and on --refresh', async () => {
+    const g = github(() => ({ status: 200, body: { total_count: 1, jobs: [{ id: 1 }] } }));
+    await g.client().list('/fixed', 'jobs');
+    await g.client().list('/moving', 'jobs', { volatile: true });
+    expect(g.calls).toHaveLength(2);
+    await g.client({ refresh: true }).list('/fixed', 'jobs');
+    expect(g.calls).toHaveLength(2);
+    await g.client({ refresh: true }).list('/moving', 'jobs', { volatile: true });
+    expect(g.calls).toHaveLength(3);
+    // another window never reuses this window's lists
+    await g.client({ scope: 'w2' }).list('/moving', 'jobs', { volatile: true });
+    expect(g.calls).toHaveLength(4);
+    await g.client({ scope: 'w2' }).list('/fixed', 'jobs');
+    expect(g.calls).toHaveLength(4);
+  });
+
+  it('at or under the quota floor no request is sent; a rerun after reset resumes from the snapshot', async () => {
+    const g = github(() => ({ status: 200, body: { ok: 1 } }), { remaining: 1002 });
+    const c = g.client({ quotaFloor: 1000 });
+    await c.get('/a');
+    await c.get('/b'); // the response says 1000 left
+    await expect(c.get('/c')).rejects.toThrow(/quota 1000 ≤ floor 1000/);
+    expect(g.calls).toEqual(['/a', '/b']);
+    await expect(g.client({ quotaFloor: 1000 }).get('/c')).rejects.toBeInstanceOf(
+      IncompleteDataError,
+    );
+    expect(g.calls).toHaveLength(2);
+    g.quota.remaining = 5000; // reset
+    const again = g.client({ quotaFloor: 1000 });
+    await again.get('/a');
+    await again.get('/b');
+    await again.get('/c');
+    expect(g.calls).toEqual(['/a', '/b', '/c']);
+  });
+
+  it('secondary limit without retry-after: waits ≥ 1 min, growing, then reads', async () => {
+    const g = github((_p, n) =>
+      n < 3
+        ? { status: 403, body: { message: 'You have exceeded a secondary rate limit.' } }
+        : { status: 200, body: { ok: 1 } },
+    );
+    expect(JSON.parse((await g.client().get('/s')).body)).toEqual({ ok: 1 });
+    expect(g.slept).toEqual([60_000, 120_000]);
   });
 });
 

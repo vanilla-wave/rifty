@@ -1,5 +1,6 @@
 // Git history over the API: main's first-parent chain (when each commit reached main) and
 // "does run B's tree carry run A's diff" — the second clause of goal I2.
+import { IncompleteDataError } from './github.mjs';
 
 /**
  * @typedef {import('./source.mjs').Commit} Commit
@@ -22,7 +23,7 @@ export async function loadMain(source, since) {
   let sha = head;
   while (sha) {
     const c = bySha.get(sha) ?? (await source.commit(sha));
-    if (!c) throw new Error(`main commit ${sha} missing from the API`);
+    if (!c) throw new IncompleteDataError(`main commit ${sha} missing from the API`);
     chain.push(c);
     if (c.date < since) break;
     sha = c.parents[0];
