@@ -10,13 +10,14 @@
  * its bytes are in the file, a hang Node does not have — is searched for over every cell, whatever owner it
  * has: none but the six hangs `TICKS` names.
  */
-import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
+import { closureFiles } from './closure-files.ts';
 import lifecycleTicks from './fs-stream-lifecycle-ticks.json' with { type: 'json' };
 import openFile from './fs-stream-open-file.json' with { type: 'json' };
 import { smallArtifact } from './small-template.ts';
@@ -382,6 +383,51 @@ describe('a stream over a standard descriptor', async () => {
       expect(guest).toEqual({ ...node, ...pin?.here });
       if (pin !== undefined) expect(guest, pin.owner).not.toEqual(node);
     });
+});
+
+/** The libraries' installed closures, each in a directory of its own beside the program (`review.cjs`). */
+function libraries(): Map<string, Uint8Array> {
+  const store = join(here, '../../../node_modules/.pnpm');
+  const files = new Map<string, Uint8Array>();
+  for (const [dir, name, version] of [
+    ['eos', 'end-of-stream', '1.4.5'],
+    ['rs3', 'readable-stream', '3.6.2'],
+    ['rs4', 'readable-stream', '4.7.0'],
+  ] as const)
+    for (const [path, data] of closureFiles(
+      name,
+      realpathSync(join(store, `${name}@${version}/node_modules/${name}`)),
+    ))
+      files.set(`${dir}/${path}`, data);
+  return files;
+}
+describe('PR #516’s outside review, rounds 1 and 2: the hand-written file stream’s findings', () => {
+  it('each row is Node’s', { timeout: 120_000 }, async () => {
+    const files = libraries().set('main.cjs', Buffer.from(fixture('review')));
+    const dir = mkdtempSync(join(tmpdir(), 'fs-streams-review-'));
+    let node: string;
+    try {
+      for (const [path, data] of files) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), data);
+      }
+      const r = spawnSync(process.execPath, ['main.cjs'], { cwd: dir, encoding: 'utf8', env: {} });
+      expect([r.status, r.stderr]).toEqual([0, '']);
+      node = r.stdout;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const sb = await createSandbox();
+    try {
+      for (const [path, data] of files) await sb.writeFile(`/workspace/${path}`, data);
+      const r = await sb.exec('main.cjs', { args: [TURNS], timeoutMs: 60_000 });
+      expect([r.exitCode, r.stderr]).toEqual([0, '']);
+      expect(rowsOf(node).size).toBe(30);
+      expect(Object.fromEntries(rowsOf(r.stdout))).toEqual(Object.fromEntries(rowsOf(node)));
+    } finally {
+      await sb.destroy();
+    }
+  });
 });
 
 describe('repros', () => {

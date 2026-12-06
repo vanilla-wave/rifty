@@ -766,10 +766,13 @@ const READ_OPS = {
 };
 const OBJECTS = { 'fs.WriteStream': [WRITE, WRITE_OPS], 'fs.ReadStream': [READ, READ_OPS] };
 
+/** The whole file: its text, or its length and digest. */
 const text = (f) => {
   if (!fs.existsSync(f)) return 'absent';
-  const t = fs.readFileSync(f, 'utf8');
-  return t.length > 24 ? `${t.length}B` : JSON.stringify(t);
+  const t = fs.readFileSync(f);
+  return t.length > 24
+    ? `${t.length}B:${require('node:crypto').createHash('sha256').update(t).digest('hex').slice(0, 16)}`
+    : JSON.stringify(t.toString('utf8'));
 };
 async function cell(make, op) {
   L = [];
@@ -794,7 +797,7 @@ async function cell(make, op) {
     v = `threw ${e2s(e)}`;
   }
   await drained();
-  const end = `destroyed=${o?.destroyed} closed=${o?.closed} errored=${e2s(o?.errored)}`;
+  const end = `destroyed=${o?.destroyed} closed=${o?.closed} errored=${e2s(o?.errored)}${typeof o?.bytesWritten === 'number' ? ` bytes=${o.bytesWritten}` : ''}${typeof o?.bytesRead === 'number' ? ` read=${o.bytesRead}` : ''}`;
   if (v === 'does not settle' && L.some((l) => l.startsWith('uncaught ')))
     v = 'throws uncaught, unsettled';
   return `${v}${landed} [${L.join()}] ${end}${name === 'fs.WriteStream' ? ` file=${text(P())}` : ''}`;

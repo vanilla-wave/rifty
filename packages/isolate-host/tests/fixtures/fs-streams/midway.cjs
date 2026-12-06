@@ -71,6 +71,11 @@ const FAIL = (call) => ({
   // The call that fails, in a turn of its own as an I/O completion is.
   [call]: (...args) => setImmediate(args.at(-1), E('EFAIL'), 0),
 });
+/** `x[key] = value`, as an expression. */
+const put = (x, key, value) => {
+  x[key] = value;
+  return value;
+};
 const watch = (label, s, events = ['finish', 'end', 'error', 'close']) => {
   const emit = s.emit;
   s.emit = function (event, ...args) {
@@ -220,12 +225,12 @@ const WRITE_WAITERS = {
     settled('once', once(o, 'finish'));
     return direct(o);
   },
-  pipelineReadable: (o, x) => pipeline((x.up = fed(x)), o, cb('p')),
-  pipelineTransform: (o, x) => pipeline((x.up = fed(x)), (x.t = upper()), o, cb('p')),
+  pipelineReadable: (o, x) => pipeline(put(x, 'up', fed(x)), o, cb('p')),
+  pipelineTransform: (o, x) => pipeline(put(x, 'up', fed(x)), put(x, 't', upper()), o, cb('p')),
   pipelineGenerator: (o, x) => pipeline(gen(x), o, cb('p')),
   pipelineStage: (o, x) =>
     pipeline(
-      (x.up = fed(x)),
+      put(x, 'up', fed(x)),
       async function* (s) {
         for await (const c of s) yield c;
       },
@@ -233,12 +238,13 @@ const WRITE_WAITERS = {
       cb('p'),
     ),
   pipelineIterable: (o) => pipeline(['one', 'two'], o, cb('p')),
-  pipelinePromise: (o, x) => settled('p', sp.pipeline((x.up = fed(x)), o, { signal: x.signal })),
+  pipelinePromise: (o, x) =>
+    settled('p', sp.pipeline(put(x, 'up', fed(x)), o, { signal: x.signal })),
   pipelinePromiseNoEnd: (o, x) =>
-    settled('p', sp.pipeline((x.up = fed(x)), o, { end: false, signal: x.signal })),
+    settled('p', sp.pipeline(put(x, 'up', fed(x)), o, { end: false, signal: x.signal })),
   pipelinePromiseGenerator: (o, x) => settled('p', sp.pipeline(gen(x), o, { signal: x.signal })),
-  pipe: (o, x) => (x.up = fed(x)).pipe(o),
-  pipeFinished: (o, x) => finished((x.up = fed(x)).pipe(o), cb('f')),
+  pipe: (o, x) => put(x, 'up', fed(x)).pipe(o),
+  pipeFinished: (o, x) => finished(put(x, 'up', fed(x)).pipe(o), cb('f')),
   duplexFrom: (o, x) => {
     x.up = watch('d', Duplex.from({ readable: Readable.from(['r']), writable: o }));
     finished(x.up, cb('f'));
@@ -246,12 +252,12 @@ const WRITE_WAITERS = {
     direct(x.up);
   },
   compose: (o, x) => {
-    x.up = watch('d', compose((x.t = upper()), o));
+    x.up = watch('d', compose(put(x, 't', upper()), o));
     finished(x.up, cb('f'));
     direct(x.up);
   },
   onceBesidePipeline: (o, x) => {
-    pipeline((x.up = fed(x)), o, cb('p'));
+    pipeline(put(x, 'up', fed(x)), o, cb('p'));
     settled('once', once(o, 'finish'));
   },
 };
@@ -294,27 +300,28 @@ const READ_WAITERS = {
     o.on('readable', () => {
       for (let c = o.read(); c !== null; c = o.read()) say(String(c));
     }),
-  pipelineWritable: (o, x) => pipeline(o, (x.down = sink()), cb('p')),
-  pipelineTransform: (o, x) => pipeline(o, (x.t = upper()), (x.down = sink()), cb('p')),
-  pipelineLastTransform: (o, x) => pipeline(o, (x.t = upper()), cb('p')).resume(),
+  pipelineWritable: (o, x) => pipeline(o, put(x, 'down', sink()), cb('p')),
+  pipelineTransform: (o, x) => pipeline(o, put(x, 't', upper()), put(x, 'down', sink()), cb('p')),
+  pipelineLastTransform: (o, x) => pipeline(o, put(x, 't', upper()), cb('p')).resume(),
   pipelineStage: (o, x) =>
     pipeline(
       o,
       async function* (s) {
         for await (const c of s) yield c;
       },
-      (x.down = sink()),
+      put(x, 'down', sink()),
       cb('p'),
     ),
   pipelineLastFunction: (o) => pipeline(o, drain, cb('p')),
-  pipelinePromise: (o, x) => settled('p', sp.pipeline(o, (x.down = sink()), { signal: x.signal })),
+  pipelinePromise: (o, x) =>
+    settled('p', sp.pipeline(o, put(x, 'down', sink()), { signal: x.signal })),
   pipelinePromiseNoEnd: (o, x) =>
-    settled('p', sp.pipeline(o, (x.down = sink()), { end: false, signal: x.signal })),
+    settled('p', sp.pipeline(o, put(x, 'down', sink()), { end: false, signal: x.signal })),
   pipelinePromiseFunction: (o, x) => settled('p', sp.pipeline(o, drain, { signal: x.signal })),
-  pipe: (o, x) => o.pipe((x.down = sink())),
+  pipe: (o, x) => o.pipe(put(x, 'down', sink())),
   pipeFinished: (o, x) => {
     finished(o, cb('f'));
-    finished(o.pipe((x.down = sink())), cb('g'));
+    finished(o.pipe(put(x, 'down', sink())), cb('g'));
   },
   forAwait: (o) => settled('it', drain(o)),
   iterator: (o, x) => {
@@ -349,7 +356,7 @@ const READ_WAITERS = {
     x.down.resume().end();
   },
   compose: (o, x) => {
-    x.down = watch('d', compose(o, (x.t = upper())));
+    x.down = watch('d', compose(o, put(x, 't', upper())));
     finished(x.down, cb('f'));
     x.down.resume();
   },
@@ -424,7 +431,9 @@ async function cell(waiter, how, when, options) {
   let gate;
   let open = false;
   const x = {
-    gate: new Promise((r) => (gate = r)),
+    gate: new Promise((r) => {
+      gate = r;
+    }),
     ac: new AbortController(),
     own: new AbortController(),
   };
@@ -498,7 +507,8 @@ else
           fs.mkdirSync(dir);
           const v = await cell(waiter, how, when, options);
           // A part the waiter does not have: no cell.
-          if (how.needs && !new RegExp(`x\\.${how.needs}\\b`).test(String(waiter))) continue;
+          if (how.needs && !new RegExp(`x\\.${how.needs}\\b|'${how.needs}'`).test(String(waiter)))
+            continue;
           console.log(`${i} ${when} ${option} => ${v}`);
         }
     }
