@@ -46,10 +46,10 @@ touches it — a split rides with a delivery, never its own PR (§PR). No repo-w
 sweep: an unmotivated split is worse than a long file.
 
 Ratchet slip: PR #249 (d34577d54) grew `vfs/src/opfs-sync.ts` 1159→1215 past its
-pin unnoticed — CI runs no `check:file-size`, only local `pr:check` does, so the
-gate went red repo-wide until re-pinned at 1215 (PR #250). Debt stands: the
-watchdog rework is the growth; its seam analysis belongs to this item. A
-CI-side file-size lane would close the class.
+pin unnoticed — CI then ran no `check:file-size`, so the gate went red repo-wide
+until re-pinned at 1215 (PR #250). CI's lint-and-typecheck runs it now (the
+`pr:check` static stage). Debt stands: the watchdog rework is the growth; its
+seam analysis belongs to this item.
 
 Recurrence: PR #270 (`9c6ad401f`) added six finding/TODO comment lines to
 `kernel/src/process-manager.ts` without moving its 2392 pin; post-merge main was

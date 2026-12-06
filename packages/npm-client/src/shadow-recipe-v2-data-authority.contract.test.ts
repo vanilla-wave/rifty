@@ -80,8 +80,14 @@ interface RegistryEntryOptions {
   readonly files?: Readonly<Record<string, string>>;
 }
 
+interface PutSignal {
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+}
+
 class InMemoryTarballCache implements TarballCache {
   readonly #entries = new Map<string, Uint8Array>();
+  readonly #puts = new Map<string, PutSignal>();
   #events: string[];
 
   constructor(events: string[]) {
@@ -100,20 +106,44 @@ class InMemoryTarballCache implements TarballCache {
   async put(name: string, version: string, integrity: string, bytes: Uint8Array): Promise<string> {
     this.#events.push(`cache:put:${name}@${version}`);
     this.#entries.set(`${name}\0${version}\0${integrity}`, bytes.slice());
+    this.#putOf(`${name}@${version}`).resolve();
     return `memory:${name}@${version}`;
   }
+
+  /** Settles once `name@version` has been put (or already has been). */
+  putOf(key: string): Promise<void> {
+    return this.#putOf(key).promise;
+  }
+
+  #putOf(key: string): PutSignal {
+    let put = this.#puts.get(key);
+    if (!put) {
+      let resolve = (): void => {};
+      const promise = new Promise<void>((settle) => {
+        resolve = settle;
+      });
+      put = { promise, resolve };
+      this.#puts.set(key, put);
+    }
+    return put;
+  }
 }
+
+/** Network-boundary seam: delays a tarball response after its request is recorded. */
+type TarballHold = (name: string) => Promise<void>;
 
 class LedgerRegistry extends RegistryClient {
   readonly #byName: ReadonlyMap<string, RegistryEntry>;
   readonly #byUrl: ReadonlyMap<string, RegistryEntry>;
   readonly #events: string[];
+  readonly #hold: TarballHold | undefined;
 
-  constructor(entries: readonly RegistryEntry[], events: string[]) {
+  constructor(entries: readonly RegistryEntry[], events: string[], hold?: TarballHold) {
     super({ baseUrl: '/matrix-registry', fetch: async () => new Response('', { status: 599 }) });
     this.#byName = new Map(entries.map((entry) => [entry.manifest.name, entry]));
     this.#byUrl = new Map(entries.map((entry) => [entry.manifest.dist.tarball, entry]));
     this.#events = events;
+    this.#hold = hold;
   }
 
   override async getPackument(name: string): Promise<Packument> {
@@ -131,6 +161,7 @@ class LedgerRegistry extends RegistryClient {
     const entry = this.#byUrl.get(url);
     if (!entry) throw new Error(`matrix registry has no tarball for ${url}`);
     this.#events.push(`tarball:${entry.manifest.name}`);
+    await this.#hold?.(entry.manifest.name);
     return entry.tarball.slice();
   }
 }
@@ -382,10 +413,14 @@ function exactMultiset(
 
 function expectEventLedger(actual: readonly string[], testCase: MatrixCase): void {
   const expected = expectedEvents(testCase);
+  // Fresh transitive acquires host + twin concurrently (installer-walk `acquirePin`); each put
+  // waits on its own `crypto.subtle.digest` (threadpool), so cross-package put order is the
+  // scheduler's. Not a contract: the cache is keyed per package, the walk joins acquisitions by
+  // pin, npm (pacote/cacache) orders none either. Held: the microtask-ordered prefix (each
+  // package's get → tarball) stays exact, puts follow it, exactly once each.
   const concurrentFreshPuts =
     testCase.outcome === 'supported' &&
     testCase.source === 'fresh' &&
-    testCase.recipe.name === 'lightningcss' &&
     testCase.shape === 'transitive';
   if (!concurrentFreshPuts) {
     expect(actual).toEqual(expected);
@@ -449,107 +484,158 @@ describe('shadow recipe v2 data authority — ordinary install', () => {
   });
 
   it.each(CASES)('$title', async (testCase) => {
-    const requestedRange =
-      testCase.outcome === 'supported'
-        ? testCase.recipe.supportedRange
-        : testCase.recipe.unsupportedRange;
-    const events: string[] = [];
-    let vfs: MemoryVfs;
-    let cache: InMemoryTarballCache;
-    let bundle: Uint8Array | undefined;
+    await runCase(testCase);
+  });
 
-    if (testCase.source === 'replay') {
-      const seeded = await seedSupported(testCase.recipe, testCase.shape);
-      vfs = seeded.vfs;
-      cache = seeded.cache;
-      cache.recordTo(events);
-      await writeRootManifest(vfs, testCase.recipe, testCase.shape, requestedRange);
-      if (testCase.outcome === 'unsupported' && testCase.shape === 'transitive') {
-        const lockfile = structuredClone(seeded.result.lockfile);
-        setTransitiveRange(lockfile, testCase.recipe, requestedRange);
-        await vfs.writeFile('/project/package-lock.json', JSON.stringify(lockfile, null, 2));
-      }
-    } else {
-      vfs = new MemoryVfs();
-      cache = new InMemoryTarballCache(events);
-      await writeRootManifest(vfs, testCase.recipe, testCase.shape, requestedRange);
-      if (
-        testCase.source === 'eddy' &&
-        !(testCase.outcome === 'unsupported' && testCase.shape === 'direct')
-      ) {
-        const seeded = await seedSupported(testCase.recipe, testCase.shape);
-        const lockfile = structuredClone(seeded.result.lockfile);
-        if (testCase.outcome === 'unsupported') {
-          setTransitiveRange(lockfile, testCase.recipe, requestedRange);
-        }
-        bundle = await bundleFor(lockfile, seeded.entries);
-      }
-    }
-
-    const entries = await registryEntries(testCase.recipe, testCase.shape, requestedRange);
-    const registry = new LedgerRegistry(entries, events);
-    const reports: string[] = [];
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      events.push(`eddy:${init?.method ?? 'GET'}`);
-      return bundle
-        ? new Response(bundle as unknown as BodyInit)
-        : new Response('', { status: 599 });
-    });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const writers =
-      testCase.outcome === 'unsupported'
-        ? [
-            vi.spyOn(vfs, 'writeFile'),
-            vi.spyOn(vfs, 'mkdir'),
-            vi.spyOn(vfs, 'rm'),
-            vi.spyOn(vfs, 'utimes'),
-          ]
-        : [];
-
-    let result: InstallResult | undefined;
-    let caught: unknown;
-    try {
-      result = await install({
-        vfs,
-        cwd: '/project',
-        registry,
-        tarballCache: cache,
-        ...(testCase.source === 'eddy' ? { resolverUrl: 'https://eddy.test/resolve' } : {}),
-        onSubstitution: (line) => reports.push(line),
-      });
-    } catch (error) {
-      caught = error;
-    }
-
-    expectEventLedger(events, testCase);
-    if (testCase.outcome === 'supported') {
-      expect(caught).toBeUndefined();
-      expect(fetchSpy).toHaveBeenCalledTimes(testCase.source === 'eddy' ? 1 : 0);
-      const manifest = JSON.parse(
-        await vfs.readFileText(`/project/node_modules/${testCase.recipe.name}/package.json`),
-      ) as { name?: unknown; version?: unknown };
-      expect(manifest).toMatchObject({
-        name: testCase.recipe.name,
-        version: testCase.recipe.version,
-      });
-      const recipeId = `rifty.shadow-substitution.${testCase.recipe.name}.v2`;
-      expect(
-        result?.lockfile.rifty?.shadowSubstitutions.applied.find(
-          ({ trigger }) => trigger.name === testCase.recipe.name,
-        )?.substitutionId,
-      ).toBe(recipeId);
-      expect(reports).toContainEqual(
-        expect.stringContaining(`materialized from shadow registry (${recipeId})`),
+  // Both put orders forced; twin-first is the one CI hit (runs 45732002074 et al.). The order
+  // check is dropped above on the claim that nothing downstream reads it — pinned here.
+  it.each(
+    CASES.filter(
+      ({ outcome, source, shape }) =>
+        outcome === 'supported' && source === 'fresh' && shape === 'transitive',
+    ),
+  )('$title: cache:put order never reaches the install', async (testCase) => {
+    const host = { name: HOST, key: `${HOST}@1.0.0` };
+    const twin =
+      testCase.recipe.name === 'esbuild'
+        ? { name: 'esbuild-wasm', key: 'esbuild-wasm@0.28.0' }
+        : { name: 'lightningcss-wasm', key: 'lightningcss-wasm@1.32.0' };
+    const runs = [];
+    for (const [first, second] of [
+      [host, twin],
+      [twin, host],
+    ] as const) {
+      // Holds `second`'s tarball response until `first` is cached. The hold sits inside the
+      // walk's fetch slot (installer-walk `sem.run`), so it needs FETCH_CONCURRENCY ≥ 2: at 1
+      // acquisition is serial, this order cannot arise, and the hold deadlocks (vitest timeout).
+      const run = await runCase(
+        testCase,
+        (cache) => (name) => (name === second.name ? cache.putOf(first.key) : Promise.resolve()),
       );
-      return;
+      expect(run.events.indexOf(`cache:put:${first.key}`), `seam: ${first.key} first`).toBeLessThan(
+        run.events.indexOf(`cache:put:${second.key}`),
+      );
+      runs.push(run);
     }
-
-    expect(caught).toBeInstanceOf(
-      testCase.source === 'eddy' && testCase.shape === 'transitive'
-        ? AggregateError
-        : NotImplementedError,
-    );
-    for (const writer of writers) expect(writer).not.toHaveBeenCalled();
-    expect(admissionFeature(caught)).toBe(testCase.recipe.feature);
+    const [hostFirst, twinFirst] = runs;
+    expect(twinFirst?.lockfile).toBe(hostFirst?.lockfile);
+    expect(twinFirst?.result).toEqual(hostFirst?.result);
+    expect(twinFirst?.reports).toEqual(hostFirst?.reports);
   });
 });
+
+interface CaseRun {
+  readonly events: string[];
+  readonly result: InstallResult | undefined;
+  readonly reports: string[];
+  /** `/project/package-lock.json` as written; `undefined` when the install refused. */
+  readonly lockfile: string | undefined;
+}
+
+async function runCase(
+  testCase: MatrixCase,
+  holdFor?: (cache: InMemoryTarballCache) => TarballHold,
+): Promise<CaseRun> {
+  const requestedRange =
+    testCase.outcome === 'supported'
+      ? testCase.recipe.supportedRange
+      : testCase.recipe.unsupportedRange;
+  const events: string[] = [];
+  let vfs: MemoryVfs;
+  let cache: InMemoryTarballCache;
+  let bundle: Uint8Array | undefined;
+
+  if (testCase.source === 'replay') {
+    const seeded = await seedSupported(testCase.recipe, testCase.shape);
+    vfs = seeded.vfs;
+    cache = seeded.cache;
+    cache.recordTo(events);
+    await writeRootManifest(vfs, testCase.recipe, testCase.shape, requestedRange);
+    if (testCase.outcome === 'unsupported' && testCase.shape === 'transitive') {
+      const lockfile = structuredClone(seeded.result.lockfile);
+      setTransitiveRange(lockfile, testCase.recipe, requestedRange);
+      await vfs.writeFile('/project/package-lock.json', JSON.stringify(lockfile, null, 2));
+    }
+  } else {
+    vfs = new MemoryVfs();
+    cache = new InMemoryTarballCache(events);
+    await writeRootManifest(vfs, testCase.recipe, testCase.shape, requestedRange);
+    if (
+      testCase.source === 'eddy' &&
+      !(testCase.outcome === 'unsupported' && testCase.shape === 'direct')
+    ) {
+      const seeded = await seedSupported(testCase.recipe, testCase.shape);
+      const lockfile = structuredClone(seeded.result.lockfile);
+      if (testCase.outcome === 'unsupported') {
+        setTransitiveRange(lockfile, testCase.recipe, requestedRange);
+      }
+      bundle = await bundleFor(lockfile, seeded.entries);
+    }
+  }
+
+  const entries = await registryEntries(testCase.recipe, testCase.shape, requestedRange);
+  const registry = new LedgerRegistry(entries, events, holdFor?.(cache));
+  const reports: string[] = [];
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+    events.push(`eddy:${init?.method ?? 'GET'}`);
+    return bundle ? new Response(bundle as unknown as BodyInit) : new Response('', { status: 599 });
+  });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const writers =
+    testCase.outcome === 'unsupported'
+      ? [
+          vi.spyOn(vfs, 'writeFile'),
+          vi.spyOn(vfs, 'mkdir'),
+          vi.spyOn(vfs, 'rm'),
+          vi.spyOn(vfs, 'utimes'),
+        ]
+      : [];
+
+  let result: InstallResult | undefined;
+  let caught: unknown;
+  try {
+    result = await install({
+      vfs,
+      cwd: '/project',
+      registry,
+      tarballCache: cache,
+      ...(testCase.source === 'eddy' ? { resolverUrl: 'https://eddy.test/resolve' } : {}),
+      onSubstitution: (line) => reports.push(line),
+    });
+  } catch (error) {
+    caught = error;
+  }
+
+  expectEventLedger(events, testCase);
+  if (testCase.outcome === 'supported') {
+    expect(caught).toBeUndefined();
+    expect(fetchSpy).toHaveBeenCalledTimes(testCase.source === 'eddy' ? 1 : 0);
+    const manifest = JSON.parse(
+      await vfs.readFileText(`/project/node_modules/${testCase.recipe.name}/package.json`),
+    ) as { name?: unknown; version?: unknown };
+    expect(manifest).toMatchObject({
+      name: testCase.recipe.name,
+      version: testCase.recipe.version,
+    });
+    const recipeId = `rifty.shadow-substitution.${testCase.recipe.name}.v2`;
+    expect(
+      result?.lockfile.rifty?.shadowSubstitutions.applied.find(
+        ({ trigger }) => trigger.name === testCase.recipe.name,
+      )?.substitutionId,
+    ).toBe(recipeId);
+    expect(reports).toContainEqual(
+      expect.stringContaining(`materialized from shadow registry (${recipeId})`),
+    );
+    const lockfile = await vfs.readFileText('/project/package-lock.json');
+    return { events, result, reports, lockfile };
+  }
+
+  expect(caught).toBeInstanceOf(
+    testCase.source === 'eddy' && testCase.shape === 'transitive'
+      ? AggregateError
+      : NotImplementedError,
+  );
+  for (const writer of writers) expect(writer).not.toHaveBeenCalled();
+  expect(admissionFeature(caught)).toBe(testCase.recipe.feature);
+  return { events, result, reports, lockfile: undefined };
+}
