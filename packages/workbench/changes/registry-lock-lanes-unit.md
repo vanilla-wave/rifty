@@ -1,0 +1,1 @@
+- No-COI toolchain installs (`sandbox.toolchain.install`, project `npm install`) fetch tarballs through the configured `registryUrl`, as the COI install does: absolute upstream `dist.tarball` / lock `resolved` URLs are routed through it. Was: metadata through the route, tarballs straight from `registry.npmjs.org`.

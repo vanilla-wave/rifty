@@ -1,0 +1,11 @@
+{
+  "name": "esbuild-network-measurement",
+  "private": true,
+  "type": "module",
+  "overrides": {
+    "esbuild": "0.28.0"
+  },
+  "dependencies": {
+    "vite": "7.3.6"
+  }
+}

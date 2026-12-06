@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { registryLock } from '../registry-locks/locks.ts';
 import { expect, test } from './fixtures/test.ts';
 
 const exec = promisify(execFile);
@@ -44,7 +45,7 @@ test('installed no-COI esbuild uses upstream children without loading the legacy
     });
     await page.goto('/no-coi-harness.html');
     const observed = await page.evaluate(
-      async ({ root, program }) => {
+      async ({ root, program, packageLock }) => {
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const sandbox = await createSandbox({
           requireCrossOriginIsolation: false,
@@ -63,6 +64,7 @@ test('installed no-COI esbuild uses upstream children without loading the legacy
               dependencies: { esbuild: '0.28.0' },
             }),
           );
+          await project.fs.writeFile('package-lock.json', packageLock);
           await project.fs.writeFile('probe.cjs', program);
           await project.fs.writeFile(
             'slot.cjs',
@@ -81,7 +83,7 @@ test('installed no-COI esbuild uses upstream children without loading the legacy
           sandbox.dispose();
         }
       },
-      { root, program },
+      { root, program, packageLock: registryLock('nocoi-esbuild') },
     );
     expect(observed.coi).toBe(false);
     for (const result of [observed.first, observed.second])

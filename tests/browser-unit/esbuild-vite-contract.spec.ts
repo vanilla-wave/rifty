@@ -12,6 +12,7 @@ import {
   type EsbuildGuestPolicyTranscript,
   type ModuleRow,
 } from '../../tools/shadow-registry/src/esbuild-contract-probe.ts';
+import { registryLock } from '../registry-locks/locks.ts';
 
 import {
   bootOwner,
@@ -1505,6 +1506,7 @@ test('real Rifty install honors the npm-standard Vite 8 WASI runtime alias', asy
           type: 'module',
           overrides: PROVEN_VITE8_WASI_RUNTIME_OVERRIDE,
         }),
+        // No lock: fresh resolution honouring the override is the subject (ADR-0586: nightly).
         '/index.html': '<div id="app"></div>',
         '/vite.config.js': DEFAULT_VITE8_CONFIG_JS,
       },
@@ -1567,6 +1569,7 @@ for (const ordinary of [false, true]) {
                 }),
               }
             : {}),
+          '/package-lock.json': registryLock('bu-vite8'),
           '/index.html': '<div id="app"></div><script type="module" src="/src/main.js"></script>',
           '/src/main.js': "document.getElementById('app').textContent = 'vite8';\n",
           '/vite.config.js': DEFAULT_VITE8_CONFIG_JS.replace(

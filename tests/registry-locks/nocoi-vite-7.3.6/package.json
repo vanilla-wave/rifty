@@ -1,0 +1,6 @@
+{
+  "name": "packed-agent-build",
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": { "vite": "7.3.6" }
+}

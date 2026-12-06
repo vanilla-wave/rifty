@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { registryLock } from '../registry-locks/locks.ts';
 import { gotoHarness } from './fixtures.ts';
 
 const RETAINED_BYTES = 'retained-through-project-switch';
@@ -75,16 +76,19 @@ test('public Workbench keeps one ephemeral owner across exact Vite A to B to A l
     initialHmrMarker: INITIAL_HMR_MARKER,
     updatedHmrMarker: UPDATED_HMR_MARKER,
     hmrEventType: HMR_EVENT_TYPE,
+    lockA: registryLock('vite-7.3.6-dev'),
+    lockB: registryLock('bu-vite8'),
   });
   const result = await page.evaluate(async (serializedInput) => {
-    const { retainedBytes, initialHmrMarker, updatedHmrMarker, hmrEventType } = JSON.parse(
-      serializedInput,
-    ) as {
-      readonly retainedBytes: string;
-      readonly initialHmrMarker: string;
-      readonly updatedHmrMarker: string;
-      readonly hmrEventType: string;
-    };
+    const { retainedBytes, initialHmrMarker, updatedHmrMarker, hmrEventType, lockA, lockB } =
+      JSON.parse(serializedInput) as {
+        readonly retainedBytes: string;
+        readonly initialHmrMarker: string;
+        readonly updatedHmrMarker: string;
+        readonly hmrEventType: string;
+        readonly lockA: string;
+        readonly lockB: string;
+      };
     type Exit = { readonly code: number | null; readonly signal: string | null };
     type Preview = { readonly port: number; readonly url: string };
     type ProjectFileEntry = {
@@ -446,6 +450,7 @@ if (import.meta.hot) import.meta.hot.accept();
           '/index.html':
             '<!doctype html><h1 hidden>workbench-owner-a</h1><div id="app"></div><script type="module" src="/src/main.js"></script>',
           '/src/main.js': hmrSource(initialHmrMarker),
+          '/package-lock.json': lockA,
         },
       });
     const definitionA = defineProjectA();
@@ -453,6 +458,7 @@ if (import.meta.hot) import.meta.hot.accept();
       id: 'browser-unit-workbench-owner-b',
       files: {
         '/index.html': '<!doctype html><h1>workbench-owner-b</h1>',
+        '/package-lock.json': lockB,
       },
     });
 

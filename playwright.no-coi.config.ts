@@ -1,8 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
 
-// `/npm-registry` for this lane (ADR-0586): live until its tests install from committed locks.
-registryLaneEnv('live');
+// `/npm-registry` for this lane (ADR-0586): its tests install from committed locks.
+registryLaneEnv('lock');
 
 const noCoiPort = Number(process.env.RIFTY_NO_COI_PORT ?? 5411);
 const coiPort = Number(process.env.RIFTY_NO_COI_ORACLE_PORT ?? 5412);
