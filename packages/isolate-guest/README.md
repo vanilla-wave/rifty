@@ -358,7 +358,8 @@ isolated-vm 7.0.2's task runner can make that thread the last owner of a dispose
 whose teardown takes the same lock: the process deadlocks, its isolates never answer again.
 Hence `setFlagsFromString('--no-wasm-code-gc')` in the example, before any isolate
 (rifty's host does the same). Cost: Liftoff code replaced by optimized code stays until its
-module is freed (`docs/public/compat/isolate-host.md`).
+module is freed; how much memory that is has not been measured yet
+(`backlog/distribution/isolate-host-worker-deadlock-isolate-teardown`).
 
 isolated-vm 6.2.0 has neither `onUnhandledRejection` nor
 `importModuleDynamically`. Measured on Node v24.16.0, a guest loses two

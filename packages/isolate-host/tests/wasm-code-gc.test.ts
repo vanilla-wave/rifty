@@ -5,7 +5,8 @@
  * the last owner of a disposed isolate, whose teardown takes the same lock — the worker deadlocks,
  * and every call on it ends `timeout`. Traced, not raced: `--stress-wasm-code-gc` triggers that GC on
  * any dead code, `--wasm-tiering-budget=1` makes a guest's first wasm call tier up, which leaves its
- * Liftoff code dead. Control: the same program in a bare isolated-vm process triggers it.
+ * Liftoff code dead. Control: the same module and loop (compiled synchronously) in a bare isolated-vm
+ * process triggers it; without it the worker row could pass on a V8 that never triggers.
  */
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';

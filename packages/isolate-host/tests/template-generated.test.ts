@@ -7,13 +7,13 @@
  * or after the guest's writes as the machine pleases — its own row, killed once they ran). Equal: every
  * result and error, the tree at the end.
  */
-import { execFileSync } from 'node:child_process';
 import { restoreFs, snapshotBudget, snapshotFs } from '@riftydev/isolate-guest';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type Sandbox, createSandbox, registerTemplate } from '../src/index.ts';
 import { registeredTemplate } from '../src/template.ts';
 import { smallArtifact } from './small-template.ts';
+import { childPids, rssKb } from './support.ts';
 
 const FILES: Record<string, string> = {
   'a/index.js': "module.exports = 'a';",
@@ -298,11 +298,7 @@ for (const p of ['/node_modules/a/index.js', '/node_modules/a', '/node_modules/n
     // The deadline's moment is the test's (a manual clock, AGENTS.md §Fidelity): due once the
     // guest's worker is filling its 768 MiB, i.e. past its writes. The guest prints nothing: a
     // timeout keeps the output that reached the host by then. KiB of this process's workers.
-    const workers = (): number[] =>
-      execFileSync('ps', ['-o', 'rss=', '--ppid', String(process.pid)], { encoding: 'utf8' })
-        .split('\n')
-        .filter((l) => l.trim() !== '')
-        .map(Number);
+    const workers = (): number[] => childPids().map((pid) => rssKb(pid) ?? 0);
     const real = globalThis.setTimeout;
     const until = async (ok: () => boolean): Promise<void> => {
       while (!ok()) await new Promise((r) => real(r, 20));

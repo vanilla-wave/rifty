@@ -28,13 +28,14 @@ process's potentially dead wasm code passes 64 KiB + 10 % of its committed code,
 it knows, holding `mutex_`. isolated-vm's `IsolateTaskRunner::PostTask` locks its weak `IsolateEnvironment` into a `shared_ptr`; when the
 isolate was disposed meanwhile, that temporary is the last owner and the environment is destroyed on the posting thread. Every guest compiles
 wasm (the bundle's CJS lexer); tier-up leaves its Liftoff code dead, so a worker that has run enough guests passes the limit — per process,
-cumulative: in CI's fixed 150-seed order it is crossed near the same seed (145 twice, 149 once); the stress, running seed subsets, hung at
+cumulative: in CI's fixed 150-seed order it would be crossed near the same seed (145 twice, 149 once — inferred, §Question); the stress, running seed subsets, hung at
 seeds 12, 14, 40 and 111.
 
 **Inferred, not captured**: the CI shapes. 2026-12-06 20:38Z: seed 145, plain `timeout` with its full stdout, over exit 0;
 2026-12-06 (run 47709642822): seed 145, over `timeout` with stdout empty, plain exit 0 (the captured shape on one side); 2026-12-01: seed 149, plain `timeout`, stdout empty
 (its former item `isolate-host-empty-exec-timed-out-once`, folded here). A full stdout fits a guest that ended and a worker that blocked in `dispose()`
-(an unwound run's isolate is disposed before its exit frame is written, `src/child/main.ts` `report`) on the same mutex. Confirming capture: at the
+(an unwound run's isolate is disposed before its exit frame is written, `src/child/main.ts` `report`) on the same mutex — so the stuck
+teardown is another isolate of that worker (over and plain run at once there), not this call's: had the background thread owned this one, `dispose()` returns. Run 47709642822's "stdout empty" discriminates nothing (its program prints nothing). Confirming capture: at the
 deadline of a `timeout` that has its full stdout, the worker's main thread in `IsolateHolder::Dispose` → `~IsolateEnvironment` → `pthread_mutex_lock`
 (not in `new ivm.Isolate`) beside the V8Worker stack above.
 
@@ -111,6 +112,12 @@ Upstream issue — draft, not posted (the user decides):
 - Carried over from `isolate-host-empty-exec-timed-out-once` (a design question, not a decision): an unwound run's isolate is disposed
   before its exit frame is written, so a `dispose` that blocks loses that call's reply; «reply, then dispose, then the sample» would keep it,
   at the cost of a retire-vs-new-call ordering.
+- The flag's memory cost, not measured (stopped with the machine overloaded, 2026-12-06): worker RSS and wasm code size with and
+  without `--no-wasm-code-gc`, the guest lexer alone and one large real module, against README's §API floor (`S`, 256 + 3 × limit).
+  Known so far (README-embedder probe, 20 guests × 5 CJS files): one shared NativeModule per process, 7 functions tiered up, ~83 KB of
+  TurboFan code in all; no code GC triggered in those 20 with the GC on.
+- In CI's fixed seed order the threshold is crossed near the same seed (145 twice, 149): a hypothesis (V8's potentially-dead-code
+  counter is per process, reset only by a code GC); confirming trace: `--trace-wasm-code-gc` of an origin/main worker, marked with seeds.
 - The other candidates that item named for a lone `timeout` stay open beside this one: a starved consumer
   (`isolate-host-starved-deadline-outcome`), memory pressure.
 
