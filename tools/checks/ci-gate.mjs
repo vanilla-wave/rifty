@@ -118,9 +118,11 @@ export function evaluateGate({
     const next =
       draft === 'true'
         ? 'browser lanes withheld on draft — mark the PR ready for review (fresh run)'
-        : lint !== 'success'
-          ? 'heavy lanes withheld behind the static stage — fix it and push'
-          : 'heavy suite fails open — rerun it for a green gate';
+        : bounce === 'true'
+          ? 'push to a ready PR: browser lanes withheld, the PR returns to draft — after a clean review mark it ready for review'
+          : lint !== 'success'
+            ? 'heavy lanes withheld behind the static stage — fix it and push'
+            : "heavy suite fails open; a red your diff doesn't explain → docs/process/rules/flake-incidents.md";
     errors.push(`change-scope concluded '${changeScope}' before classifying; ${next}`);
   }
 

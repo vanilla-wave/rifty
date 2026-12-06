@@ -83,6 +83,23 @@ describe('CI gate reducer', () => {
     expect(errors[0]).toContain('change-scope');
     expect(errors[0]).toContain('fails open');
     expect(errors[0]).not.toContain('invalid');
+    // a red is read, never re-run (flake-incidents): the advice routes there
+    expect(errors[0]).toContain('docs/process/rules/flake-incidents.md');
+  });
+
+  it('names the round, not a rerun, when change-scope died on a push to a ready PR', () => {
+    const errors = gate({ code: '', changeScope: 'failure', bounce: 'true', e2e: 'skipped' });
+    const classifier = errors.find((e: string) => e.startsWith('change-scope'));
+    expect(classifier).toContain('returns to draft');
+    expect(classifier).toContain('ready for review');
+  });
+
+  it('never advises a rerun when change-scope died', () => {
+    for (const draft of ['true', 'false', ''])
+      for (const bounce of ['true', 'false', ''])
+        for (const lint of ['success', 'failure'])
+          for (const error of gate({ code: '', changeScope: 'failure', draft, bounce, lint }))
+            expect(error).not.toMatch(/re-?run/u);
   });
 
   it('rejects skipped heavy jobs when the classifier died', () => {
