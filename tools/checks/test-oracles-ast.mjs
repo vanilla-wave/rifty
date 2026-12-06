@@ -41,6 +41,22 @@ export function importsOf(sf) {
 
 /** Calls that open a test or suite: their callbacks are test bodies. */
 export const TEST_FN = new Set(['it', 'test', 'describe', 'suite', 'bench']);
+/** Methods that change their receiver: a write to it. */
+const MUTATORS = new Set([
+  'push',
+  'unshift',
+  'splice',
+  'pop',
+  'shift',
+  'sort',
+  'reverse',
+  'fill',
+  'copyWithin',
+  'set',
+  'add',
+  'delete',
+  'clear',
+]);
 
 /** `a.b(` → `b`, `f(` → `f`, else ''. */
 export const calleeOf = (call) => {
@@ -255,8 +271,9 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
 
   const writesMemo = new Map();
   /**
-   * Writes to what `d` declares after its initializer: assignments of any operator and `++`/`--`,
-   * to it or a property path rooted at it (`x = …`, `o.ms /= 1000`), as whole expressions.
+   * Writes to what `d` declares after its initializer: assignments of any operator, `++`/`--` and
+   * mutating calls (`times.push(…)`), to it or a property path rooted at it (`x = …`,
+   * `o.ms /= 1000`), as whole expressions.
    */
   function writesOf(d) {
     const scope = enclosingFn(d) ?? d.getSourceFile();
@@ -277,6 +294,12 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
             n.operator === ts.SyntaxKind.MinusMinusToken)
         )
           note(n.operand, n);
+        if (
+          ts.isCallExpression(n) &&
+          ts.isPropertyAccessExpression(n.expression) &&
+          MUTATORS.has(n.expression.name.text)
+        )
+          note(n.expression.expression, n);
         ts.forEachChild(n, go);
       };
       go(scope);

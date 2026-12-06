@@ -654,6 +654,38 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(op('/=')), pinsOf(scan(op('+=')))).join()).toMatch(/new reading/);
   });
 
+  it('weakening samples pushed, iterated, or measured by a nested helper is new', () => {
+    const pushed = (div: string) =>
+      withBody(
+        `  const times: number[] = [];\n  const t0 = performance.now();\n  await run();\n  times.push((performance.now() - t0)${div});\n  for (const ms of times) expect(ms).toBeLessThan(100);\n  expect(Math.max(...times)).toBeLessThan(100);`,
+      );
+    const before = scan(pushed(''));
+    expect(before.length).toBe(2);
+    expect(compare(scan(pushed(' / 1000')), pinsOf(before)).join()).toMatch(/new reading/);
+    const nested = (factor: number) =>
+      withBody(
+        `  const rssBytes = (pid: number) => (rssKb(pid) ?? 0) * ${factor};\n  const sample = () => ({ rss: rssBytes(1) });\n  const { rss } = sample();\n  expect(rss).toBeLessThan(64 * 1024 * 1024);`,
+      );
+    expect(compare(scan(nested(4096)), pinsOf(scan(nested(1024)))).join()).toMatch(/new reading/);
+  });
+
+  it('a product constant in a bound is the code under test: changing it keeps the key', () => {
+    const at = (limit: number) =>
+      withBody(
+        '  const start = Date.now();\n  await run();\n  expect(Date.now() - start).toBeLessThan(CEILING);',
+        { 'pkg/src/limits.ts': `export const CEILING = ${limit};\n` },
+        `import { CEILING } from './src/limits.ts';\n`,
+      );
+    expect(scan(at(200)).map(keyOf)).toEqual(scan(at(100)).map(keyOf));
+  });
+
+  it('a hook or fixture callback is no title', () => {
+    const tree = {
+      'pkg/a.spec.ts': `import { test } from '@playwright/test';\ntest.describe('d', () => {\n  test.beforeEach(async () => {\n    await new Promise((r) => setTimeout(r, 300));\n  });\n});\n`,
+    };
+    expect(scan(tree).map((f) => f.test)).toEqual(['d']);
+  });
+
   it('raising an unknown delay or widening a const outcome list is new', () => {
     const delay = (ms: number) =>
       withBody(

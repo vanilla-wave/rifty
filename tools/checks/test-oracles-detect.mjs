@@ -377,7 +377,9 @@ export function createAnalyzer(opts) {
     for (let p = node.parent; p; p = p.parent) {
       if (!ts.isCallExpression(p) || !isTestCall(p)) continue;
       const a = p.arguments[0] && strip(p.arguments[0]);
-      if (a) parts.unshift(ts.isStringLiteralLike(a) ? a.text : norm(a));
+      // A hook's callback or `extend`'s fixtures are no title.
+      if (a && !isFn(a) && !ts.isObjectLiteralExpression(a))
+        parts.unshift(ts.isStringLiteralLike(a) ? a.text : norm(a));
     }
     return parts.join(' › ');
   }
@@ -430,7 +432,9 @@ export function createAnalyzer(opts) {
     const go = (n) => {
       const named =
         ts.isIdentifier(n) || (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression));
-      const v = named ? num(n) : undefined;
+      // A product constant is the code under test, not the oracle (see `derivation`).
+      const at = named && declOf(ts.isIdentifier(n) ? n : n.expression);
+      const v = named && (!at || scanned.has(fileOf(at))) ? num(n) : undefined;
       if (v !== undefined && !out.includes(`${norm(n)}=${v}`)) out.push(`${norm(n)}=${v}`);
       if (v === undefined) ts.forEachChild(n, go);
     };
@@ -441,7 +445,16 @@ export function createAnalyzer(opts) {
   function sourcesOf(d, id) {
     let decl = d;
     while (decl && ts.isBindingElement(decl)) decl = decl.parent.parent;
-    const init = decl && ts.isVariableDeclaration(decl) && decl.initializer;
+    // `for (const ms of times)`: each value comes from what the loop iterates.
+    const list = decl?.parent?.parent;
+    const iterated =
+      decl &&
+      ts.isVariableDeclaration(decl) &&
+      list &&
+      (ts.isForOfStatement(list) || ts.isForInStatement(list))
+        ? list.expression
+        : null;
+    const init = (decl && ts.isVariableDeclaration(decl) && decl.initializer) || iterated;
     const fn = init ? null : fnOf(id);
     return [init, fn, ...writesOf(d)].filter((s) => s && scanned.has(fileOf(s))).map(strip);
   }
