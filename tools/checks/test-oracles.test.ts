@@ -858,6 +858,14 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(sampled(60_000)), pinsOf(scan(sampled(10)))).join()).toMatch(/new reading/);
   });
 
+  it('a write to another field of the object a verdict reads keeps its key', () => {
+    const at = (label: string) =>
+      withBody(
+        `  const r = { elapsedMs: 0, log: [] as string[], label: '' };\n  const start = Date.now();\n  await run();\n  r.elapsedMs = Date.now() - start;\n  r.log.push('${label}');\n  r.label = '${label}';\n  expect(r.elapsedMs).toBeLessThan(100);`,
+      );
+    expect(scan(at('b')).map(keyOf)).toEqual(scan(at('a')).map(keyOf));
+  });
+
   it("another file's call of a shared helper keeps this test's keys", () => {
     const helper = {
       'pkg/helpers/consumer.ts':

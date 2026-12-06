@@ -104,6 +104,26 @@ export function walkBody(node, visit) {
   ts.forEachChild(node, go);
 }
 
+/**
+ * The field of its root a write changes: `r.ms = …`, `r.ms.push(…)` → `ms`; `*` when it replaces
+ * or mutates the root whole (`r = …`, `r.push(…)`) or the field is computed.
+ */
+export function fieldOfWrite(w) {
+  let x = strip(
+    isAssignment(w) ? w.left : ts.isCallExpression(w) ? w.expression.expression : w.operand,
+  );
+  let name = '*';
+  while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) {
+    name = ts.isPropertyAccessExpression(x)
+      ? x.name.text
+      : ts.isStringLiteralLike(x.argumentExpression)
+        ? x.argumentExpression.text
+        : '*';
+    x = strip(x.expression);
+  }
+  return name;
+}
+
 export function enclosingFn(node) {
   for (let p = node.parent; p; p = p.parent) if (isFn(p)) return p;
   return null;
@@ -350,27 +370,10 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     if (propsMemo.has(d)) return propsMemo.get(d);
     const out = new Set();
     propsMemo.set(d, out);
-    const fieldOf = (t) => {
-      let x = strip(t);
-      let name = '*';
-      while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) {
-        name = ts.isPropertyAccessExpression(x)
-          ? x.name.text
-          : ts.isStringLiteralLike(x.argumentExpression)
-            ? x.argumentExpression.text
-            : '*';
-        x = strip(x.expression);
-      }
-      return name;
-    };
     for (const w of writesOf(d)) {
       // A parameter rebound (`o = { ...o }`) leaves the caller's object as it was.
       if (ts.isParameter(d) && isAssignment(w) && ts.isIdentifier(strip(w.left))) continue;
-      out.add(
-        fieldOf(
-          isAssignment(w) ? w.left : ts.isCallExpression(w) ? w.expression.expression : w.operand,
-        ),
-      );
+      out.add(fieldOfWrite(w));
     }
     for (const { call, i } of scopeOf(d).handed) {
       const fn = fnOf(call.expression);

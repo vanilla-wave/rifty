@@ -13,6 +13,7 @@ import {
   PAGE_FNS,
   calleeOf,
   enclosingFn,
+  fieldOfWrite,
   isAssignment,
   isFn,
   norm,
@@ -115,6 +116,10 @@ export function createKeys(core, scanned) {
       if (p && ts.isShorthandPropertyAssignment(p)) return [at(p.name, v.env)];
       return [at(x, v.env)];
     }
+    // `h` handed in: the field of what `h` holds, and the writes to that field only.
+    const d = ts.isIdentifier(x) && depth < 4 ? declOf(x) : null;
+    if (d && mine(d))
+      return fieldSources(d, x, v.env, name).flatMap((s) => project(s, name, depth + 1));
     const fn = ts.isCallExpression(x) && depth < 4 ? fnOf(x.expression) : null;
     if (!fn || !mine(fn) || v.env?.has(fn)) return [at(x, v.env)];
     const env = bind(fn, x, v.env);
@@ -242,11 +247,16 @@ export function createKeys(core, scanned) {
           const fn = fnOf(call.expression);
           return fn ? bind(fn, call, acc) : acc;
         }, env);
-        return [w, ...controlsOf(w, scopeOfWrite(w))].map((n) => at(n, e));
+        const field = fieldOfWrite(w);
+        return [w, ...controlsOf(w, scopeOfWrite(w))].map((n) => ({ ...at(n, e), field }));
       }),
     );
     return [...base, ...defaults, ...writes].filter((v) => v && mine(v.n));
   }
+
+  /** Sources of `d` that bear on its field `field`: all but writes to its other fields. */
+  const fieldSources = (d, id, env, field) =>
+    sourcesOf(d, id, env).filter((v) => !v.field || v.field === '*' || v.field === field);
 
   /** `name=source` of what `node`'s values derive from, transitively, along data flow. */
   function derivation(node) {
@@ -288,7 +298,7 @@ export function createKeys(core, scanned) {
         if (m && mine(m) && once(m, env)) follow(norm(n), at(m.initializer ?? m, env), depth);
         else if (!m && d && once(`${fileOf(d)}:${d.pos}.${field}`, env))
           // `r.ms`: only the field of what `r` holds.
-          for (const v of sourcesOf(d, x, env).flatMap((v) => project(v, field)))
+          for (const v of fieldSources(d, x, env, field).flatMap((v) => project(v, field)))
             if (mine(v.n)) follow(norm(n), v, depth);
         return;
       }
