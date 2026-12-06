@@ -10,6 +10,10 @@ code: [packages/isolate-host/tests/sandbox-faults.test.ts]
 
 ## Context
 
+2026-12-06 (PR #576): the precondition is now that the worker still burns CPU after the result
+(`burnedBeside` > half of a 100 ms consumer spin), not the 300 MiB read; the deadline must still land
+inside the first sort.
+
 Steadied 2026-11-23: 5e6 doubles (first sort ~9 s on an M3) and a 4 s deadline. The row
 is timing-based in both directions. Too fast: a host that finishes the first sort before
 the deadline runs only fast sorts of the sorted array after it, so the isolate stops at

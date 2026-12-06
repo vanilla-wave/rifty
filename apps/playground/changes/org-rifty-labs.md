@@ -1,0 +1,1 @@
+- The GitHub link in the header reads `VITE_RIFTY_REPOSITORY_URL` (netlify.toml: `github.com/rifty-labs/rifty`); without it the header shows no link, a malformed value throws.

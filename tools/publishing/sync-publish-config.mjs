@@ -31,7 +31,7 @@ if (args.length > 0 && !checkOnly) {
 const VERSION = '0.1.0';
 // VERIFY this matches the real GitHub repo (owner/name). Used for the npm
 // "Repository"/"Homepage" links and for npm provenance on release.
-const REPO_URL = 'https://github.com/vanilla-wave/rifty';
+const REPO_URL = 'https://github.com/rifty-labs/rifty';
 const AUTHOR = 'vanilla-wave <vizetmail@gmail.com>';
 const BASE_KEYWORDS = ['rifty', 'browser', 'webcontainer'];
 

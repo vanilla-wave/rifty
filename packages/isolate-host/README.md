@@ -43,7 +43,7 @@ workers.
 |---|---|---|
 | `allowSharedArrayBuffer` | true | false removes the global (`typeof SharedArrayBuffer === 'undefined'`), matching Node with `--enable-sharedarraybuffer-per-context`. Access to a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')` for this call. Ordinary buffers, wasm and Atomics keep their semantics. |
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
-| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below 10 the rifty runtime itself does not fit and every run ends as `termination: 'memory'` (measured 2026-12-01, linux-x64, 100 runs each: `runCode('console.log(1)')` 9 fails, 10 runs (9 ran before the template layer's 22 KB of guest source and the stream core's 171 KB); a sandbox `exec` of the same file 11 fails, 12 runs; on two CPUs 11 ran in 3 of 100). The isolate pays for the guest bundle's text (7.9 MB), so this number follows `guest.js`'s size. The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
+| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 12) the rifty runtime itself does not fit and the run ends as `termination: 'memory'`. Approximate, not a promise: the isolate pays for the guest bundle's text (7.8 MB), so the floor moves with `guest.js`'s size — leave headroom over it (measured 2026-12-06, linux-x64, 100 runs each, all CPUs / two: `runCode('console.log(1)')` at 9 none ran, at 10 100 / 97; `exec` of the same file at 10 none, at 11 99 / 88, at 12 100 / 100). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). With `node:zlib` in the guest (7.9 MB, 2026-12-06, 20 runs each): `runCode` at 10 all, `exec` at 11 none, at 12 all (§Cost). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
 
 Result:
@@ -130,10 +130,12 @@ spawn); a call whose `timeoutMs` is below ~115 ms placed then can time out witho
   line costs while it is parsed (a `runCode` line: its `code`; a sandbox run's: its
   `args`). That is a multiple of the line: its bytes, their join, the decoded text and
   the parsed request are alive at once, in one synchronous turn no sample sees.
-  Measured (linux-x64, 3 runs each, the line alone on a worker): 4.0 × for an ASCII
-  line, 6.0 × when one character of it is above U+00FF (the whole decoded text is
-  then two bytes a character), 7.0–8.9 × for a line of many short strings (8.9 ×: the
-  most reached, 30 MiB of two-character CJK strings; not proven to be the most there is).
+  Approximate, measured (linux-x64, 3 runs each, the line alone on a worker): about 4 × for
+  an ASCII line, about 6 × when one character of it is above U+00FF (the whole decoded text
+  is then two bytes a character; both 2026-12-06, peak RSS of a 48 MiB line), 7.0–8.9 × for
+  a line of many short strings (8.9 ×: the most reached, 30 MiB of two-character CJK strings;
+  not proven to be the most there is). The first two are watched daily with the floor above
+  (`scripts/measure-edges.mjs`, red when one moved more than 0.5 ×).
 - S: what a guest allocates within one 25 ms sample. Measured here (linux-x64): up to
   216 MiB over a 448 MiB ceiling (wasm growing 10 MiB per ms); `limits.test.ts` bounds
   the peak at 2 × the ceiling.
@@ -487,7 +489,8 @@ the cwd, and `/tmp`, rifty's `os.tmpdir()`; a sandbox run: the sandbox's files),
 `node <file>`), `TextEncoder`/`TextDecoder` (Node v24.16.0's `encoding.js`, ADR-0577: utf-8 and
 the 33 encodings where Node equals WHATWG; big5, euc-jp, iso-2022-jp, shift_jis, euc-kr throw
 `NotImplementedError` at construction),
-`atob`/`btoa`, `crypto.getRandomValues`/`randomUUID` and `performance.now`.
+`atob`/`btoa`, `crypto.getRandomValues`/`randomUUID` and `performance.now`, and `node:zlib`'s deflate family
+(Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib`, ADR-0573: Node's bytes).
 Parity with `node -e` on Node 24 is tested on a corpus of model-style
 snippets (`tests/parity.test.ts`).
 
@@ -508,7 +511,7 @@ Not available. Each of these throws `NotImplementedError` naming the API:
   `import()` ends the run: its named error goes to stderr and the run exits 1,
   whatever the code does with the returned promise (a `.catch` cannot keep the
   run alive). Use `require()`.
-- `zlib`, `child_process`, `worker_threads` (throw at require).
+- `child_process`, `worker_threads`, and `zlib`'s brotli and zstd: `NotImplementedError` at use, not at require.
 
 Known differences:
 

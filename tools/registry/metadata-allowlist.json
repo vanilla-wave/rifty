@@ -1,0 +1,9 @@
+{
+  "$comment": "Lock-mode residue of the live registry (ADR-0586 §Allowlist): packuments that pass live because npm-lock replay asks for them — three shadow substitutes and one optional dependency of a substitute (not a substitute itself). Measured 2026-12-06 (npm 11 locks, clean VFS). Kill condition: backlog npm-client/shadow-pin-replay-bytes-cold-cache Q1 resolves to option (b), replay fetches a substitute by the lock's recorded acquisition → empty.",
+  "packuments": {
+    "esbuild-wasm": "esbuild → esbuild-wasm substitution (ADR-0051); an npm lock names esbuild, replay resolves the substitute version",
+    "lightningcss-wasm": "lightningcss → lightningcss-wasm substitution (vite 8); same as esbuild-wasm",
+    "@rollup/wasm-node": "rollup's companion (shadow recipe, companion-pinned to rollup's version); asked on npm-lock replay of rollup 4",
+    "@napi-rs/lzma-linux-x64-gnu": "not a substitute: exact optionalDependency (1.5.3) of @rollup/wasm-node@4.70.0 (the rollup companion), absent from an npm lock of rollup; the companion's edges resolve live"
+  }
+}

@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createSandbox, runCode } from '../src/index.ts';
+import { runCode } from '../src/index.ts';
 import { childPids, rssKb, waitFor } from './support.ts';
 
 /** Max main-thread lag of this process while `work` runs. */
@@ -92,37 +92,16 @@ describe('runCode limits (I4)', () => {
     });
   }, 120_000);
 
-  // README §API's number. The limit is charged for the guest bundle's text (one byte a character:
-  // `isolate-guest/tests/bundle-one-byte.test.ts`; V8 holds it as an external string), so the step is
-  // `guest.js`'s size: on main 0c56bb4d6 7 583 784 B ran at 9 and 7 587 880 B did not. Whitespace-minified
-  // it would run at 8 (backlog perf/isolate-guest-bundle-minify-whitespace). Guest source moves it: then
-  // change the README with it. The exec limit keeps a MiB off its edge, which is not static: before the
-  // template layer 11 was refused in 3 of 260 runs on two CPUs, and in 1 of 100 on 20.
-  // Runs that passed, 2026-12-01, linux-x64, 100 each, under the shared lock: main 0c56bb4d6 (7 575 592 B) /
-  // the template layer alone (7 598 363 B) / the layer and Node's stream core (7 772 814 B), all CPUs, two:
-  //   runCode   9: 100 / 0 / 0, 0      10: 100 / 100 / 100, 100
-  //   exec     11: 99 / 0 / 0, 3       12: 100 / 100 / 100, 100   13, 14: 100 / 100 / 100, 100
-  // 2026-12-06, 20 each: main a87bba477 (7 750 554 B) / Node's zlib and its engine (7 886 425 B): runCode 9: 0 / 0,
-  // 10: 20 / 20; exec 11: 20 / 0, 12 and 13: 20 / 20.
-  it('the rifty runtime and console.log fit in memoryLimitMb 10; a sandbox exec of it in 13', async () => {
-    for (let i = 0; i < 3; i++)
-      expect(await runCode('console.log(1)', { memoryLimitMb: 10 })).toEqual({
-        stdout: '1\n',
-        stderr: '',
-        exitCode: 0,
-      });
-    const sb = await createSandbox();
-    try {
-      await sb.writeFile('a.js', 'console.log(1)');
-      for (let i = 0; i < 3; i++)
-        expect(await sb.exec('a.js', { memoryLimitMb: 13 })).toEqual({
-          stdout: '1\n',
-          stderr: '',
-          exitCode: 0,
-        });
-    } finally {
-      await sb.destroy();
-    }
+  // README §API's floor (about 10 for runCode, about 12 for exec) is a measured edge that moves with
+  // the guest bundle's size: watched by `scripts/measure-edges.mjs`, not pinned here (the user,
+  // 2026-12-06). Here only the option's validated minimum, well under it (exec: sandbox-faults).
+  it('at memoryLimitMb 8, the least it takes, the rifty runtime does not fit: termination memory', async () => {
+    expect(await runCode('console.log(1)', { memoryLimitMb: 8 })).toEqual({
+      stdout: '',
+      stderr: '',
+      exitCode: null,
+      termination: 'memory',
+    });
   });
 
   it('a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit', async () => {

@@ -1,4 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
+
+// `/npm-registry` for this lane (ADR-0586): live until its tests install from committed locks.
+registryLaneEnv('live');
 
 /**
  * PRODUCTION-build acceptance config. The default `playwright.config.ts` runs every
@@ -26,8 +30,12 @@ export default defineConfig({
   // stop after 2 failures rather than re-booting the heavy preview artifact.
   maxFailures: process.env.CI ? 2 : undefined,
   reporter: process.env.CI
-    ? [['github'], ['json', { outputFile: 'playwright-report/prod-results.json' }]]
-    : 'list',
+    ? [
+        ['github'],
+        ['json', { outputFile: 'playwright-report/prod-results.json' }],
+        [REGISTRY_REPORTER],
+      ]
+    : [['list'], [REGISTRY_REPORTER]],
   use: {
     baseURL: `http://localhost:${port}`,
     trace: 'on-first-retry',

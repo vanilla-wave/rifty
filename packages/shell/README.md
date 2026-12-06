@@ -1,6 +1,6 @@
 # @riftydev/shell
 
-A tiny bash-flavoured shell for [rifty](https://github.com/vanilla-wave/rifty),
+A tiny bash-flavoured shell for [rifty](https://github.com/rifty-labs/rifty),
 backed by [`@riftydev/vfs`](../vfs). It parses a command line and runs a small set of
 built-ins against a virtual filesystem; higher-level commands (`npm install`,
 `npm run`, …) plug in via `registerCommand`, so the shell stays free of
@@ -57,8 +57,8 @@ await sh.run('hello rifty'); // stdout: "hello rifty\n"
 - Types: `ShellOptions`, `RunOptions`, `RunResult`, `ChunkStream`,
   `CommandContext`, `ShellCommand`, `Writer`.
 
-See the [repo README](https://github.com/vanilla-wave/rifty#readme) and
-[`examples/standalone-usage`](https://github.com/vanilla-wave/rifty/tree/main/examples/standalone-usage)
+See the [repo README](https://github.com/rifty-labs/rifty#readme) and
+[`examples/standalone-usage`](https://github.com/rifty-labs/rifty/tree/main/examples/standalone-usage)
 (`src/04-shell.ts`) for a runnable example.
 
 ## License

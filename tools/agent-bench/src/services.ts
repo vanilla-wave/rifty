@@ -143,7 +143,12 @@ export async function services(lanes: Lane[], port: number, output: string) {
       if (!(await isHttpUp(playgroundUrl))) {
         playground = spawnLoggedServer('pnpm', ['exec', 'vite', '--force'], {
           cwd: resolve('apps/playground'),
-          env: { ...process.env, RIFTY_PLAYGROUND_PORT: String(port) },
+          // The benchmark measures agents against the live registry, as a user gets it (ADR-0586).
+          env: {
+            ...process.env,
+            RIFTY_PLAYGROUND_PORT: String(port),
+            RIFTY_REGISTRY: process.env.RIFTY_REGISTRY ?? 'live',
+          },
           logPath: join(output, 'playground.log'),
           detached: true,
         });
