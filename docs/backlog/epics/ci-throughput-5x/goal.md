@@ -78,11 +78,12 @@ green; the user reads it, nothing else.
   recorded registry, event wait), never by retry, quarantine, raised bound or widened
   outcome list. In the window CI test-runner retries are 0 and the carrier's audit of
   merged diffs (map unit 8) finds no unjustified signal. Signals: a raised numeric
-  test timeout/budget/`memoryLimitMb`, an added `skip`/`fixme`, a widened accepted
+  test timeout/budget/`memoryLimitMb`, an added `test.slow`/`skip`/`fixme`, a widened accepted
   outcome list. Justified only by a line in the same diff: measured work growth
   (duration before/after) for a bound, a Node invariant + parity reference for an
-  outcome, a static capability predicate (browser/SAB/env) for a skip — never a run
-  outcome.
+  outcome, a static capability predicate (browser/SAB/env) for a skip under which the
+  test still runs in ≥ 1 blocking lane — never keyed to `CI`/runner/lane identity or
+  a run outcome.
 
 ## Decisions
 
