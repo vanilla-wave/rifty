@@ -10,11 +10,14 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
 - Hours are mostly granularity (what runs when): 63–81%; flakes directly ~19%.
 - After the analysis's phase 1 — units 1, 2, 4, 9, 10, 11's no-catch-up rule, 12
   (est.): ~9.5 h/PR at today's pace (10.4 at 5×, plan uncorrected), wall p50 ≤ 25 min.
-- Endpoint of this route (no train, no native queue): the plan's "candidate + full
-  main per code merge" variant, 6.76 h/PR, U40 0.67 — uncorrected, so a floor; its
-  corrected neighbour (native MQ) is ~7.3–8 → U40 ≈ 0.72–0.79, over I1's 7.07 at
-  S = 40. Only the train variant (~6–6.6, corrected) meets I1 at S = 40; at S = 20
-  no variant closes. This route cannot close I1 by S alone; capacity is out of scope by the
+- Native merge queue (unit 10, ADR-0588; est., recomputed 2026-12-06): the full
+  push-to-main run goes for a tree the queue proved — measured 11-29..12-06 `pnpm ci:report`:
+  main-push runs 137.5 runner-h / 46 merged PRs ≈ 3.0 h/PR → static + build ≈ 0.12 h/PR;
+  a full run ≈ 196 runner-min (6 green runs 2026-12-06), of it browser ≈ 151, node ≈ 40.
+  Endpoint of this route is now the plan's native-MQ variant, corrected ~7.3–8 h/PR → U40 ≈
+  0.72–0.79 (est.), over I1's 7.07 at S = 40. Only the train variant (~6–6.6, corrected)
+  met I1 at S = 40; at S = 20 no variant closes. Capacity 2026-12-06: quota 180, ≈ 12 jobs
+  at once observed. This route cannot close I1 by S alone; capacity is out of scope by the
   user 2026-12-06, a separate task (Open questions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
 
@@ -24,9 +27,8 @@ Only choices the summary the user approved does not make (goal Decisions).
 
 - M1. `pnpm pr:check` stays; default = the static stage, also run by a versioned
   pre-push hook; test lanes on demand, not DoD; its auto isolated rerun goes.
-- M2. No own merge train (GitHub App) while the repo is user-owned: it pays only at
-  ≥ 38 slots, and a later org move brings a native queue, making it throwaway.
-  Stays: Pro + own train is out of scope by the user 2026-12-06 (Open questions).
+- M2. Retired 2026-12-06: the repo moved to the org `rifty-labs`; GitHub's native merge
+  queue (unit 10, ADR-0588) is the candidate route, no own train.
 - M3. The oracle ratchet blocks new violations from day one; existing ones pinned.
 - M4. The summary's «без догоняющих merge» gets one exception: a merge that brings
   the `main` fix closing a non-PR red's flake-sentry issue (the PR waits for it) —
@@ -76,9 +78,13 @@ Next, in order (each its own item when started):
    job; executed test-ids = `--list` checked by `CI gate`; Vite re-optimize reload
    = hard error; dry run 10/10 on one SHA first (trap fix-flake-before-parallelizing).
    → I1, I3
-10. Push to main on an already-tested tree skips heavy lanes; docs-only → static.
-    Blocked by `toolchain-build/ci-scope-doc-inputs-skip-tests` (RED first);
-    observable proof closes `toolchain-build/docs-only-ci-observable-acceptance`. → I1
+10. `t3/merge-queue` (ADR-0588) — native merge queue: PR runs static + build + node (their
+    gate admits to the queue); browser lanes once per candidate in `merge_group` (one PR per
+    candidate, build concurrency 1); a push to main whose SHA a green `merge_group` run
+    proved skips node + browser; a docs-only candidate (queue base..head) → static.
+    flake-sentry and `ci:report` read `merge_group` (ejections by cause). Docs-only stays
+    exposed to `toolchain-build/ci-scope-doc-inputs-skip-tests`, now for candidates too;
+    the first queued PR is the observable proof. → I1, I3, I4
 11. Draft rounds / candidate (goal Decisions): rounds = static + node, browser once
     on ready, a push to a ready PR returns it to draft, opt-in `probe.yml`; no
     main→branch catch-up merge without a conflict, except M4; ADR-0323 amendment;
@@ -127,7 +133,14 @@ image is a lane input; drift = a non-PR class).
 ## Open questions
 
 - Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
-  2026-12-06; separate tasks. M2 stays.
+  2026-12-06; separate tasks. Moot for the train since the org move (M2 retired).
+- Merge queue (ADR-0588) — owner: agent: build concurrency 1 caps merges at ≈ 1440 / W
+  per day (W ≈ 50 min candidate wall → ≈ 28/day; 5× needs 95) — raise to 2 once ≥ ≈ 50
+  jobs run at once (two candidates ≈ 2 × 22 jobs + review rounds); batching (> 1 PR per
+  candidate) saves a full run per extra PR but a red no longer names its PR — not
+  built; flake-sentry's base for a candidate is `main`'s tip at its creation, right only
+  at concurrency 1 (raise ⇒ use the candidate's first parent); a re-enqueue without a
+  change is no I5 signal yet (the report counts it apart).
 - Unit of work: is 5× counted in merged PRs (95/day; splitting PRs lowers h/PR), and
   against the peak day (19) or the top days' mean? — owner: user — the user's answer.
 - `ci:rerun` (plan decision 9: one failed job, open incident first seen outside the

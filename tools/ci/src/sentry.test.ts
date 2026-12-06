@@ -31,6 +31,8 @@ function world() {
     p2: ['m0', 'p2'],
     p3: ['m0', 'p3'],
     f1: ['m0', 'f1'],
+    // merge-queue candidate of PR head p1 on main m0 (merge commit: both parents)
+    q1: ['m0', 'p1', 'q1'],
   };
   const runs: Array<Record<string, unknown>> = [];
   const jobs = new Map<number, Job[] | null>();
@@ -231,6 +233,40 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
         outcome: expect.stringMatching(/no lane rule/),
       }),
     ]);
+  });
+
+  // Merge queue (ADR-0588): the candidate's run is gating; its red reaches the sentry like a PR's.
+  const QUEUE = 'gh-readonly-queue/main/pr-5-m0';
+  it("files a merge-queue red also seen on a tree without the candidate's diff", async () => {
+    const w = world();
+    w.run('p2', 'b2', 1, { 'unit-and-conformance (run)': vitest(X) });
+    const r = w.run(
+      'q1',
+      QUEUE,
+      5,
+      { 'browser-unit-chromium (3)': vitest(X) },
+      { event: 'merge_group' },
+    );
+    const c = await go(w, r);
+    expect(c.occurrences).toEqual([
+      expect.objectContaining({ sig: `test:${X}`, run: r, event: 'merge_group', branch: QUEUE }),
+    ]);
+  });
+
+  it("never files a merge-queue red seen only on its own PR's runs (PR-caused, the PR's tree)", async () => {
+    const w = world();
+    const pr = w.run('p1', 'b1', 1, { 'unit-and-conformance (run)': vitest(X) });
+    const r = w.run(
+      'q1',
+      QUEUE,
+      5,
+      { 'unit-and-conformance (run)': vitest(X) },
+      { event: 'merge_group' },
+    );
+    const c = await go(w, r, true);
+    expect(c.occurrences).toEqual([]);
+    for (const run of [pr, r])
+      expect(c.rows.find((x: { run: number }) => x.run === run).outcome).toMatch(/^not filed/);
   });
 
   it('a run it cannot read is incomplete data (the sentry run goes red), never an empty filing', async () => {

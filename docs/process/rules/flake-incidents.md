@@ -4,11 +4,13 @@ A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput
 
 ## Your PR's run is red
 
+Your PR's runs are its `pull_request` runs (static + build + node) and its merge-queue candidate's `merge_group` run (every lane, on the PR merged with current `main`; ADR-0588). A queue red ejects the PR; the manager routes it (`.agents/skills/rifty-manager/SKILL.md` §Merge queue) and the steps below apply to it.
+
 1. Read each red test job: its failing test ids, or why it has none (timeout, crash, OOM). The diff explains the red → fix it in the PR, push. An `unclassified red` (no failing id, log gone) on your run is yours until the manager names a cause outside your diff: its signature spans the whole lane, so another branch red there proves nothing. Reproduce from the test file the log shows running last, then the lane's tests that exercise the code your diff touches, one file at a time; nothing reproduces (or nothing to run) → report the run link to whoever assigned the PR, who decides.
 2. Otherwise find its incident: `gh issue list --label flake-sentry --state all`, title = `flake: <test id>` or `unclassified red: …`. flake-sentry files it minutes after the run ends. Each flake-sentry run (title `flake-sentry · CI run <id>`) re-files the whole window and its summary lists every red with the outcome; one replaced in the queue is covered by the next completed run, which lists your run too.
    - Summary says `not filed: red only on trees carrying this diff` → it is yours until seen elsewhere: reproduce the test on the branch (single test file) and fix it. It does not reproduce → report the run link to whoever assigned the PR, who decides; no incident means no hold, and a re-run or an empty push is never the way out.
    - No completed flake-sentry run since your CI run lists your red, or its `Not filed` section names that signature → nothing filed it: the red is yours (step 1) until an issue exists; report the sentry run with it.
-3. An incident (`flake:`, or `unclassified` whose cause the manager placed outside your diff) → report it (issue or run link) to whoever assigned the PR and hold the PR. A `flake:` hold ends when its fix reaches `main`: merge `main` into the branch once and push; that run is the verdict (the one catch-up merge, map M4). An `unclassified` hold follows the manager's route. A closed `flake:` issue is no hold once your branch carries `main` from after the close: the red is yours (step 1); report the run and issue links to whoever assigned the PR, who reopens it if the cause is outside your diff.
+3. An incident (`flake:`, or `unclassified` whose cause the manager placed outside your diff) → report it (issue or run link) to whoever assigned the PR and hold the PR. A `flake:` hold ends when its fix reaches `main`: a queue red's hold by enqueueing again (the candidate carries `main`, no merge); a PR run's hold by merging `main` into the branch once and pushing — that run is the verdict (the one catch-up merge, map M4). An `unclassified` hold follows the manager's route. A closed `flake:` issue is no hold once your branch carries `main` from after the close: the red is yours (step 1); report the run and issue links to whoever assigned the PR, who reopens it if the cause is outside your diff.
 
 The test keeps running in its blocking lane and every attempt counts. A red is never turned green by a re-run of the job or run, a push with no change, a retry, a skip/`fixme`/quarantine, a raised bound or a widened outcome list: each is a re-roll the throughput report audits (I5). Whether `ci:rerun` (one logged re-run against an open incident) is ever allowed is the user's open question (map Open questions); until answered there is none.
 
@@ -18,7 +20,7 @@ The test keeps running in its blocking lane and every attempt counts. A red is n
 - **Fix = remove the input**: product fix, OS-boundary seam, recorded registry, event wait (I5). Its PR carries `Fixes #<issue>` and the failing test reproduced first (AGENTS.md §Fidelity).
 - **Revert.** The issue names the PRs that changed the test file on `main` in the 72 h before first seen. When one of them brought the flaking test and no fix is on `main` 24 h after the issue opened → revert that PR (a revert PR, normal review and gate); its work returns together with the fix. Target time to repair: 2 h.
 - **Unclassified** (`log gone`, `no failing test id`, ancestry undecidable) → the manager names the cause (crash, OOM, lost runner) and routes it to its area; once a test is known, the rules above apply.
-- **Closed issue.** A red on a push to `main` created after the close reopens it (fix incomplete); any other red is recorded with a comment (a PR run may test a stale merge ref, or be PR-caused). Cost: a recurrence seen only on PR runs lives in the closed issue's comments until the first red push to `main`.
+- **Closed issue.** A red on a push to `main` created after the close reopens it (fix incomplete); any other red is recorded with a comment (a PR run may test a stale merge ref, or be PR-caused). Cost: a recurrence seen only on PR or queue runs lives in the closed issue's comments until the first red push to `main` — and a push the queue proved runs no test lane (ADR-0588), so the ejected PR's report (step 3) is what reopens it.
 
 ## How flake-sentry decides
 
@@ -28,6 +30,6 @@ The test keeps running in its blocking lane and every attempt counts. A red is n
 - log gone, no failing id, ancestry undecidable → issue `unclassified red: <reason> (<lane>)`;
 - red only on trees carrying this diff → not filed, listed in the run summary;
 - a fork's run → never filed, never evidence;
-- only `pull_request` and `push` runs are read (gating); a merge-queue run is not.
+- `pull_request`, `merge_group` (the merge queue's candidate) and `push` runs are read (gating): the throughput report's `GATING_EVENTS`.
 
 Issues are public: test id, one assertion line, branch, run links; a field naming an internal host is withheld (ADR-0583). A sentry failure (API limit, lost logs) reds only the flake-sentry run, never a PR.

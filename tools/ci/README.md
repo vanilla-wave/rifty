@@ -64,7 +64,10 @@ Window 2026-11-24T20:34Z..12-05, main 6b22538ae era (snapshot `c1f4f65260dffb7d`
 `.github/workflows/flake-sentry.yml` → `pnpm ci:sentry --run <id> [--all] [--dry-run]` (`src/sentry*.mjs`)
 after every CI run that is not green: every red test job of the 7-day window, classified per failing
 test id by `classifyReds` above, opens or bumps one public issue per non-PR signature (label
-`flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). The issue body carries
+`flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). Gating = `pull_request`,
+`merge_group` (merge queue candidate, ADR-0588) and `push` runs (`src/model.mjs` `GATING_EVENTS`);
+the report's `Merge queue` line counts candidates: passed, ejected PR-caused / non-PR / no
+verdict, PRs re-enqueued after an ejection. The issue body carries
 its state (deflated in the last marker: every job of the last 8 days, the newest 20 in full), so
 `--all` re-filing the window is idempotent and heals a sentry run
 that failed or was replaced in the queue; duplicates from a race fold into the lowest number. Dry:

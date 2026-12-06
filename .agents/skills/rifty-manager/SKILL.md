@@ -35,27 +35,52 @@ be undone, and set the rest up so threads settle it between themselves.
   with your brief (the head SHA, the boundary and the surfaces to attack), never the
   author's conclusions. From that head the branch is its to fix.
 - The review of a head starts the moment the author pushes it, beside that head's CI.
-- Review rounds push to the draft: its CI runs static + node, and reviewers read that
-  CI rather than rebuild a head. At most 4 rounds: a fourth that still holds a confirmed
+- Review rounds push to the draft: its CI runs static + build + node, and reviewers read
+  that CI rather than rebuild a head. Browser lanes run only in the merge queue, so the
+  review rules ask for the browser specs covering the diff run locally (single spec
+  files) before the ready mark. At most 4 rounds: a fourth that still holds a confirmed
   finding stops and reports to you what is open.
 - The branch merges `main` only on a conflict (a red static stage on the merge with
   current `main` counts, below) or to bring a `main` fix its red waits on;
   `pull_request` CI tests the head against `main` as of its run.
-- CI is yours to read on the head you merge only: its ready run's `CI gate`, by state
+- CI is yours to read on the head you enqueue only: its `CI gate`, by state
   (`docs/process/traps.md` ci-draft-light-run, ci-cancelled-vs-timeout).
 - A class that returns is a design problem and comes to you: one chokepoint
   (`docs/process/rules/fault-classes.md` §Class-kill), not another patch.
 - After a clean review with no open red the review thread pushes the deletion: the
   finished goal/item docs, with the referrer edits `pnpm docs:check` asks for (traps
-  refs-check-docs-prefix). Then it marks the PR ready, once per candidate: that run is the
-  only browser run and its `CI gate` the merge verdict. It reports that head once the
-  gate is green; a red the PR caused sends it back to draft and into a new round. A
-  push to a ready PR returns it to draft by mechanism (traps ready-push-bounce).
-  You merge a head whose `CI gate` is green and that is a clean-reviewed head plus, at
-  most, the deletion. Any other new head gets a new review.
-- Before you merge, run the static stage (`pnpm pr:check`) on that head merged with
-  current `origin/main` in a scratch worktree: its gate saw an older `main`. Red → no
-  merge; that red is a conflict, so the branch merges `main` (traps stale-base-static-red).
+  refs-check-docs-prefix). Then it marks the PR ready, once per candidate, and reports
+  that head once its `CI gate` is green. A push to a ready PR returns it to draft by
+  mechanism (traps ready-push-bounce). You enqueue a head whose `CI gate` is green and
+  that is a clean-reviewed head plus, at most, the deletion. Any other new head gets a
+  new review.
+
+## Merge queue
+
+Merge = enqueue (ADR-0588). The queue tests the PR merged with current `main` (every
+lane, static included) and merges only on that run's green `CI gate`; one PR per
+candidate, so a red names its PR.
+
+- Enqueue with `gh pr merge <N>`, then `watch_pull_request` on it: the watch wakes you
+  when the PR merges or leaves the queue. You own that outcome; nothing else polls.
+- Merged → settle the PR's threads.
+- Ejected → read the candidate's `merge_group` run (`gh run list --event merge_group`,
+  branch `gh-readonly-queue/main/pr-<N>-…`) and its flake-sentry summary, then by cause:
+  - **PR-caused** (a red the diff explains, flake-sentry `not filed: red only on trees
+    carrying this diff`, or a static/build red: a conflict with `main`): back to draft
+    (`gh pr ready --undo <N>`), send the review thread the run id; the fix is a review
+    round, the ready mark and your enqueue follow as before.
+  - **Non-PR** (a `flake:` issue records this red): enqueue once more only when every
+    condition `pnpm ci:rerun` checks holds for that red (`docs/process/rules/flake-incidents.md`):
+    one red job, an open `flake:` issue recording it, first seen on another branch,
+    ≤ 48 h old; comment the re-enqueue (PR, run) on the issue first. Otherwise the PR
+    holds on its incident and is enqueued again once the fix is on `main` (the candidate
+    carries `main`: no catch-up merge). Unclassified: you name the cause first.
+  - **No verdict** (the queue's 6 h timeout or a cancel: no `CI gate` concluded): a red
+    test job in the run → the causes above. None → the run never got its runners:
+    enqueue again (no verdict was rolled) and tell the user (⚠️ capacity).
+- `pnpm ci:report` counts candidates by outcome; ejections by non-PR reds and no-verdict
+  runs are wasted candidates — a rise is an anomaly of yours.
 
 ## Incidents
 

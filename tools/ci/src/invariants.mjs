@@ -227,8 +227,10 @@ export function i3(model) {
   /** @type {number[]} */
   const walls = [];
   for (const r of model.runs) {
-    // the candidate's run: a PR's; main pushes are not candidates
-    if (!r.gating || !r.heavy || r.event !== 'pull_request') continue;
+    // the candidate's run: the merge queue's (ADR-0588), before it a PR's ready run; main pushes
+    // are not candidates
+    if (!r.gating || !r.heavy || (r.event !== 'pull_request' && r.event !== 'merge_group'))
+      continue;
     // the run's verdict is its latest in-window attempt's gate: none (cancelled) or red is not green
     const gate = r.attempts.at(-1)?.jobs.find((j) => j.name === GATE_JOB);
     if (gate?.conclusion === 'success' && gate.completed_at)
@@ -242,7 +244,7 @@ export function i3(model) {
     threshold: `p50 ≤ ${I3_MAX_MIN} min`,
     verdict: walls.length === 0 ? 'not computed' : p50 <= I3_MAX_MIN ? 'green' : 'red',
     caveats: [
-      "Full run = `pull_request` gating run where a browser test job ran and its latest `CI gate` concluded success; a re-attempt's wall starts at the run's creation.",
+      "Full run = `merge_group` (merge queue) or `pull_request` gating run where a browser test job ran and its latest `CI gate` concluded success; a re-attempt's wall starts at the run's creation; a queue run's wall excludes its wait in the queue.",
       'Every green heavy PR run counts: the candidate-only rule (map unit 11) is not in ci.yml yet.',
     ],
     details: [],
@@ -281,11 +283,15 @@ export async function i4(model, source, main, pulls) {
       );
       continue;
     }
-    const sha = pr ? pr.head_sha : c.sha;
+    // a queue merge fast-forwards main to the candidate it tested: its verdict is that
+    // `merge_group` run's gate on the very commit (ADR-0588), not the PR head's admission gate
+    const queued = c.update.type === 'merge_queue_merge';
+    const sha = queued ? c.sha : pr ? pr.head_sha : c.sha;
+    const event = queued ? 'merge_group' : pr ? 'pull_request' : null;
     const runs = (await source.runsForSha(sha)).filter(
       (r) =>
         model.gatingWorkflows.includes(r.workflow) &&
-        (pr ? r.event === 'pull_request' : true) &&
+        (event ? r.event === event : true) &&
         r.created_at <= c.at,
     );
     /** @type {import('./source.mjs').Job[]} */
@@ -307,9 +313,11 @@ export async function i4(model, source, main, pulls) {
     if (gone.length) missing.push(`${c.sha.slice(0, 9)}: jobs gone for ${gone.join(', ')}`);
     else if (!green)
       bad.push(
-        pr
-          ? `#${pr.number} merged ${c.at} (${c.sha.slice(0, 9)}) without a green CI gate on head ${sha.slice(0, 9)}`
-          : `${c.sha.slice(0, 9)} pushed to main ${c.at} without a green CI gate of its own`,
+        queued && pr
+          ? `#${pr.number} merged by the queue ${c.at} (${c.sha.slice(0, 9)}) without a green merge_group CI gate on that commit`
+          : pr
+            ? `#${pr.number} merged ${c.at} (${c.sha.slice(0, 9)}) without a green CI gate on head ${sha.slice(0, 9)}`
+            : `${c.sha.slice(0, 9)} pushed to main ${c.at} without a green CI gate of its own`,
       );
   }
   return {
@@ -319,7 +327,7 @@ export async function i4(model, source, main, pulls) {
     threshold: '0',
     verdict: bad.length === 0 ? 'green' : 'red',
     caveats: [
-      "Commits = main first-parent chain, each at the time GitHub's activity log records main moving onto it. Green = the `CI gate` check GitHub showed for the PR's final head (every commit its merge brought; a direct push: its SHA) when it reached main — the latest gate created by then, succeeded by then. A draft-light run's gate counts like any other (goal: 'had a green CI gate'); whether a light gate should is the goal owner's call.",
+      "Commits = main first-parent chain, each at the time GitHub's activity log records main moving onto it. A merge-queue merge: green = its `merge_group` run's `CI gate` on that commit. Otherwise green = the `CI gate` check GitHub showed for the PR's final head (every commit its merge brought; a direct push: its SHA) when it reached main — the latest gate created by then, succeeded by then. A draft-light run's gate counts like any other (goal: 'had a green CI gate'); whether a light gate should is the goal owner's call.",
       'A run deleted by hand leaves no trace in the API: its gate is read as never there (no green), not as missing.',
     ],
     details: bad,
@@ -344,6 +352,47 @@ export async function docsOnlyOf(source, merged) {
 
 /** @param {number[]} xs */
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+
+/** `gh-readonly-queue/main/pr-<N>-<base sha>` → N */
+const queuedPr = (/** @type {string} */ branch) =>
+  Number(/^gh-readonly-queue\/[^/]+\/pr-(\d+)-/.exec(branch)?.[1] ?? Number.NaN);
+
+/**
+ * Merge-queue candidates (`merge_group` runs, ADR-0588) by outcome, so wasted candidates show:
+ * passed; ejected by a red the candidate's diff explains (every failing id red only on trees
+ * carrying it, or a red with no test job: static, build, scope); ejected by a non-PR red (an id
+ * also red on a tree without the diff, or unclassified: no log, no id, ancestry); no verdict (no
+ * gate concluded: queue timeout, dequeue, cancel). Re-enqueued = a PR's candidate after its
+ * ejected one. Each run's latest attempt in the window.
+ * @param {Model} model
+ * @param {Map<JobX, Verdict>} verdicts
+ */
+export function queueOutcomes(model, verdicts) {
+  /** @type {Record<'passed' | 'pr' | 'nonPr' | 'none', number[]>} */
+  const by = { passed: [], pr: [], nonPr: [], none: [] };
+  /** @type {Map<number, string[]>} PR → its candidates' outcomes, oldest first */
+  const prs = new Map();
+  for (const r of model.runs) {
+    if (!r.gating || r.event !== 'merge_group') continue;
+    const last = r.attempts.at(-1);
+    const reds = (last?.jobs ?? []).filter((j) => j.red && !j.duplicate);
+    const outcome =
+      last?.gate === 'success'
+        ? 'passed'
+        : last?.gate !== 'failure'
+          ? 'none'
+          : reds.some((j) => verdicts.get(j)?.kind !== 'no-reexec' && verdicts.has(j))
+            ? 'nonPr'
+            : 'pr';
+    by[/** @type {keyof typeof by} */ (outcome)].push(r.id);
+    const n = queuedPr(r.head_branch);
+    prs.set(n, [...(prs.get(n) ?? []), outcome]);
+  }
+  const reEnqueued = [...prs]
+    .filter(([, o]) => o.slice(0, -1).some((x) => x !== 'passed'))
+    .map(([n]) => (Number.isNaN(n) ? 'branch without a PR number' : `#${n}`));
+  return { ...by, reEnqueued };
+}
 
 /**
  * Runner-hours by lane and by cause (one cause per attempt, mechanical).
@@ -381,7 +430,7 @@ export function hoursBreakdown(model, verdicts) {
 function attemptCause(model, r, a, verdicts) {
   if (!model.gatingWorkflows.includes(r.workflow)) return `other workflow: ${r.workflow}`;
   if (!r.gating) return `non-gating event: ${r.event}`;
-  const where = r.event === 'push' ? 'main push' : 'PR';
+  const where = r.event === 'push' ? 'main push' : r.event === 'merge_group' ? 'queue' : 'PR';
   if (a.n > 1) return `${where}: re-attempt (run_attempt > 1)`;
   const reds = a.jobs.filter((j) => j.red && !j.duplicate);
   if (reds.some((j) => verdicts.get(j)?.nonPr)) return `${where}: red, non-PR`;
