@@ -682,11 +682,12 @@ export function auditDiff(pr, files) {
                 where,
                 text: `${bo[0].trim()} → ${line.trim()}`,
               });
-            // unequal counts: which removed line an added one replaced is unknown — a pairing
-            // with a grown number is possible, so neither raised nor not
+            // more than one line a side: which removed line an added one replaced is unknown
+            // (tests regrouped, swapped) — a pairing with a grown number is possible, so neither
+            // raised nor not
             if (
               !raised.length &&
-              bo.length !== bn.length &&
+              Math.max(bo.length, bn.length) > 1 &&
               bn.some((p) => bo.some((m) => grows(m, p)))
             )
               unreadable.push(

@@ -357,9 +357,10 @@ describe('merged-diff audit', () => {
     ]);
   });
 
-  it('pairing is a true matching; no growth or an exact equal-count pairing is never unreadable', () => {
+  it('pairing is a true matching: no raise invented; several lines a side with a growing pairing are unreadable', () => {
     const r = auditDiff(17, [
-      // greedy would pair 2000 with 9000 and report 8000 raised; 2000→3000, 8000→9000 lowers both
+      // greedy would report 8000 raised; 9000→8000, 3000→2000 lowers both — but 3000→8000 may be the
+      // real pair (tests regrouped): which is unknown
       {
         filename: 'tests/a.test.ts',
         patch: patch(
@@ -378,7 +379,7 @@ describe('merged-diff audit', () => {
           '+  t.setTimeout(1_000);',
         ),
       },
-      // equal counts: the matching decides (4000→5000, 8000→9000), a growing pair aside
+      // equal counts do not settle it: 5000→8000 is a possible pair
       {
         filename: 'tests/c.test.ts',
         patch: patch(
@@ -399,7 +400,35 @@ describe('merged-diff audit', () => {
     ]);
     expect([r.signals.map((s: { where: string }) => s.where), r.unreadable]).toEqual([
       ['#17 tests/d.test.ts'],
-      [],
+      [
+        '#17 tests/a.test.ts: 2 removed / 2 added `t.setTimeout(#);` pair ambiguously',
+        '#17 tests/c.test.ts: 2 removed / 2 added `t.setTimeout(#);` pair ambiguously',
+      ],
+    ]);
+    // regrouped under a new describe: 30 s → 60 s hidden behind 120 s → 30 s
+    const g = auditDiff(17, [
+      {
+        filename: 'tests/e.spec.ts',
+        patch: patch(
+          "-test('a', async () => {",
+          '-  test.setTimeout(30_000);',
+          '-});',
+          "-test('b', async () => {",
+          '-  test.setTimeout(120_000);',
+          '-});',
+          "+describe('g', () => {",
+          "+  test('a', async () => {",
+          '+    test.setTimeout(60_000);',
+          '+  });',
+          "+  test('b', async () => {",
+          '+    test.setTimeout(30_000);',
+          '+  });',
+          '+});',
+        ),
+      },
+    ]);
+    expect(g.unreadable).toEqual([
+      '#17 tests/e.spec.ts: 2 removed / 2 added `test.setTimeout(#);` pair ambiguously',
     ]);
   });
 

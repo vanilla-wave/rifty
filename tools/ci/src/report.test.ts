@@ -454,6 +454,12 @@ describe('gate wall (I3) and main (I4)', () => {
     ]);
     // a main push run measures no candidate: out of I3
     w.add({ head_sha: 'm9', event: 'push', head_branch: 'main' }, ciJobs(10));
+    // a heavy run cancelled with its gate (superseded): not green, out of I3
+    w.add({ head_sha: 'p3', conclusion: 'cancelled' }, [
+      job('Change scope', 0, 1, 'success'),
+      job('browser-unit-chromium (suite)', 1, 3, 'cancelled'),
+      job('CI gate', 4, 1, 'cancelled'),
+    ]);
     const r = await report(w);
     expect(inv(r, 'I3').value).toBe('p50 42 min, p90 42 min (n = 2)');
     expect(inv(r, 'I3').verdict).toBe('red');
