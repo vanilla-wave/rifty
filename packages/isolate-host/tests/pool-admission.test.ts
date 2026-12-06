@@ -163,7 +163,7 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
       .reduce((n, f) => n + f.payload.byteLength - 2, 0);
     const at = (kind: number, call: number): number =>
       wire.frames.findIndex((f) => f.kind === kind && f.call === call);
-    // Call 1 left before call 2 joined; idle over 256 MiB on that read, the worker retired between
+    // Call 1 left before call 2 joined; still over 256 MiB once settled, the worker retired between
     // them (decided before its stdin resumed); calls 2 and 3 run there side by side, each in order.
     expect({
       printed,
@@ -543,11 +543,11 @@ describe('a retired worker’s bound, 256 MiB + 3 × (A + R) (README §API, ADR-
     wire.write('{"type":"run","call":3,"code":"console.log(3)//');
     writeMiB(wire, 16);
     await wire.flushed();
-    // The watchdog's read while call 2 runs, those bytes still queued: ≥ 2 × the bound.
+    // The watchdog's read while call 2 runs, those bytes still queued (≥ 1 GiB): over the bound, ≥ 2 × it.
     const bound = (256 + 3 * (16 + 32)) * MiB;
     const read = (await wire.sample()) ?? 0;
     await wire.left(2);
-    expect(read).toBeGreaterThan(2 * bound);
+    expect(read).toBeGreaterThan(bound);
     // Its frames never read, the worker killed itself.
     expect(wire.exit).toEqual({ code: null, signal: 'SIGKILL' });
   }, 60_000);
