@@ -126,367 +126,371 @@ test('editor CAS rejects a stale save and preserves the externally committed byt
   expect(result.conflict?.message).toContain('/cas.txt');
 });
 
-test('Playground companion installs a Node CLI and keeps its owner live when a write races close', async ({
-  page,
-}) => {
-  test.setTimeout(300_000);
-  await gotoHarness(page);
+test(
+  'Playground companion installs a Node CLI and keeps its owner live when a write races close',
+  { tag: '@registry-nightly' },
+  async ({ page }) => {
+    test.setTimeout(300_000);
+    await gotoHarness(page);
 
-  const registryRequests: string[] = [];
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname.startsWith('/npm-registry/')) {
-      registryRequests.push(request.url());
-    }
-  });
+    const registryRequests: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.startsWith('/npm-registry/')) {
+        registryRequests.push(request.url());
+      }
+    });
 
-  const result = await page.evaluate(
-    async ({ argumentMarker, outputMarker }) => {
-      type ProcessExit = { readonly code: number | null; readonly signal: string | null };
-      type ProjectDefinition = object;
-      type ProjectRun = {
-        readonly terminal: {
-          attach(listener: (chunk: string, stream: 'stdout' | 'stderr') => void): () => void;
+    const result = await page.evaluate(
+      async ({ argumentMarker, outputMarker }) => {
+        type ProcessExit = { readonly code: number | null; readonly signal: string | null };
+        type ProjectDefinition = object;
+        type ProjectRun = {
+          readonly terminal: {
+            attach(listener: (chunk: string, stream: 'stdout' | 'stderr') => void): () => void;
+          };
+          readonly ready: Promise<void>;
+          readonly exited: Promise<ProcessExit>;
+          close(): Promise<ProcessExit>;
         };
-        readonly ready: Promise<void>;
-        readonly exited: Promise<ProcessExit>;
-        close(): Promise<ProcessExit>;
-      };
-      type ScmSnapshot = {
-        readonly changes: readonly { readonly path: string }[];
-      };
-      type PlaygroundScm = {
-        snapshot(): ScmSnapshot;
-        subscribe(listener: (snapshot: ScmSnapshot) => void): () => void;
-        refresh(): Promise<ScmSnapshot>;
-      };
-      type ProjectSession = {
-        readonly files: {
-          readFile(path: string): Promise<{ readonly bytes: Uint8Array }>;
-          writeFile(
-            path: string,
-            data: Uint8Array,
-            options: { readonly expectedVersion: string | null },
-          ): Promise<{ readonly path: string; readonly version: string }>;
+        type ScmSnapshot = {
+          readonly changes: readonly { readonly path: string }[];
         };
-        run(): ProjectRun;
-        close(): Promise<void>;
-      };
-      type CatalogSnapshot = {
-        readonly active:
-          | { readonly kind: 'scratch' }
-          | { readonly kind: 'project'; readonly id: string }
-          | null;
-        readonly scratch: {
-          readonly starterId: string;
-          readonly dirty: boolean;
-          readonly editedAt: string;
-        } | null;
-      };
-      type PlaygroundWorkbench = {
-        readonly playground: {
-          define(plan: {
-            readonly kind: 'node-cli';
-            readonly id: string;
+        type PlaygroundScm = {
+          snapshot(): ScmSnapshot;
+          subscribe(listener: (snapshot: ScmSnapshot) => void): () => void;
+          refresh(): Promise<ScmSnapshot>;
+        };
+        type ProjectSession = {
+          readonly files: {
+            readFile(path: string): Promise<{ readonly bytes: Uint8Array }>;
+            writeFile(
+              path: string,
+              data: Uint8Array,
+              options: { readonly expectedVersion: string | null },
+            ): Promise<{ readonly path: string; readonly version: string }>;
+          };
+          run(): ProjectRun;
+          close(): Promise<void>;
+        };
+        type CatalogSnapshot = {
+          readonly active:
+            | { readonly kind: 'scratch' }
+            | { readonly kind: 'project'; readonly id: string }
+            | null;
+          readonly scratch: {
             readonly starterId: string;
-            readonly templateId: string;
-            readonly files: Readonly<Record<string, string | Uint8Array>>;
-            readonly dependencies: Readonly<Record<string, string>>;
-            readonly firstMaterialization: { readonly kind: 'install' };
-            readonly entryPath: string;
-            readonly args: readonly string[];
-          }): ProjectDefinition;
-          readonly catalog: {
-            createScratch(input: {
-              readonly definition: ProjectDefinition;
-            }): Promise<CatalogSnapshot>;
-            snapshot(): CatalogSnapshot;
-          };
-          forSession(session: ProjectSession): { readonly scm: PlaygroundScm };
+            readonly dirty: boolean;
+            readonly editedAt: string;
+          } | null;
         };
-        openProject(definition: ProjectDefinition): Promise<ProjectSession>;
-        close(): Promise<void>;
-      };
-      type CompanionEntry = {
-        openPlaygroundWorkbench(options: {
-          readonly deployment: {
-            readonly workers: {
-              readonly owner: string;
-              readonly kernel: string;
-              readonly node: string;
-              readonly devServer: string;
-              readonly typescript: string;
+        type PlaygroundWorkbench = {
+          readonly playground: {
+            define(plan: {
+              readonly kind: 'node-cli';
+              readonly id: string;
+              readonly starterId: string;
+              readonly templateId: string;
+              readonly files: Readonly<Record<string, string | Uint8Array>>;
+              readonly dependencies: Readonly<Record<string, string>>;
+              readonly firstMaterialization: { readonly kind: 'install' };
+              readonly entryPath: string;
+              readonly args: readonly string[];
+            }): ProjectDefinition;
+            readonly catalog: {
+              createScratch(input: {
+                readonly definition: ProjectDefinition;
+              }): Promise<CatalogSnapshot>;
+              snapshot(): CatalogSnapshot;
             };
-            readonly serviceWorker: { readonly url: string; readonly scope: string };
-            readonly wasm: { readonly sqlite: string };
-            readonly previewProbeTimeoutMs: number;
+            forSession(session: ProjectSession): { readonly scm: PlaygroundScm };
           };
-          readonly packageAcquisition: { readonly registryUrl: string };
-          readonly storage: { readonly persistence: 'ephemeral' };
-        }): Promise<PlaygroundWorkbench>;
-      };
-      type HostAssets = {
-        readonly workers: {
-          readonly owner: string;
-          readonly kernel: string;
-          readonly node: string;
-          readonly devServer: string;
-          readonly typescript: string;
+          openProject(definition: ProjectDefinition): Promise<ProjectSession>;
+          close(): Promise<void>;
         };
-        readonly wasm: { readonly sqlite: string };
-      };
+        type CompanionEntry = {
+          openPlaygroundWorkbench(options: {
+            readonly deployment: {
+              readonly workers: {
+                readonly owner: string;
+                readonly kernel: string;
+                readonly node: string;
+                readonly devServer: string;
+                readonly typescript: string;
+              };
+              readonly serviceWorker: { readonly url: string; readonly scope: string };
+              readonly wasm: { readonly sqlite: string };
+              readonly previewProbeTimeoutMs: number;
+            };
+            readonly packageAcquisition: { readonly registryUrl: string };
+            readonly storage: { readonly persistence: 'ephemeral' };
+          }): Promise<PlaygroundWorkbench>;
+        };
+        type HostAssets = {
+          readonly workers: {
+            readonly owner: string;
+            readonly kernel: string;
+            readonly node: string;
+            readonly devServer: string;
+            readonly typescript: string;
+          };
+          readonly wasm: { readonly sqlite: string };
+        };
 
-      const withTimeout = <T>(
-        operation: Promise<T>,
-        label: string,
-        timeoutMs: number,
-      ): Promise<T> =>
-        new Promise<T>((resolve, reject) => {
-          const timer = window.setTimeout(
-            () => reject(new Error(`${label} timed out after ${String(timeoutMs)}ms`)),
-            timeoutMs,
+        const withTimeout = <T>(
+          operation: Promise<T>,
+          label: string,
+          timeoutMs: number,
+        ): Promise<T> =>
+          new Promise<T>((resolve, reject) => {
+            const timer = window.setTimeout(
+              () => reject(new Error(`${label} timed out after ${String(timeoutMs)}ms`)),
+              timeoutMs,
+            );
+            operation.then(
+              (value) => {
+                clearTimeout(timer);
+                resolve(value);
+              },
+              (error: unknown) => {
+                clearTimeout(timer);
+                reject(error);
+              },
+            );
+          });
+
+        const companionEntryUrl = '/src/browser-unit/workbench-playground-entry.ts';
+        const [companionModule, hostAssetsModule] = await Promise.all([
+          import(/* @vite-ignore */ companionEntryUrl),
+          import('/src/browser-unit/workbench-vite-host-assets.ts'),
+        ]);
+        const companionEntry = companionModule as unknown as CompanionEntry;
+        const hostAssets = (hostAssetsModule as { readonly workbenchViteHostAssets: HostAssets })
+          .workbenchViteHostAssets;
+        const ownerWorkerUrl = new URL(hostAssets.workers.owner, location.href);
+        const ownerWorkerBaseUrl = new URL('.', ownerWorkerUrl);
+        const ownerWorkerReference = ownerWorkerUrl.href.slice(ownerWorkerBaseUrl.href.length);
+        const baseElement = document.createElement('base');
+        baseElement.href = ownerWorkerBaseUrl.href;
+        document.head.prepend(baseElement);
+
+        let workbench: PlaygroundWorkbench | null = null;
+        let session: ProjectSession | null = null;
+        let run: ProjectRun | null = null;
+        let detach: (() => void) | null = null;
+        let detachScm: (() => void) | null = null;
+        try {
+          workbench = await withTimeout(
+            companionEntry.openPlaygroundWorkbench({
+              deployment: {
+                workers: { ...hostAssets.workers, owner: ownerWorkerReference },
+                serviceWorker: { url: '/sw.js', scope: '/' },
+                wasm: hostAssets.wasm,
+                previewProbeTimeoutMs: 30_000,
+              },
+              packageAcquisition: { registryUrl: '/npm-registry' },
+              storage: { persistence: 'ephemeral' },
+            }),
+            'Playground Workbench open',
+            120_000,
           );
-          operation.then(
+          const definition = workbench.playground.define({
+            kind: 'node-cli',
+            id: 'scratch',
+            starterId: 'browser-unit-kleur-starter',
+            templateId: 'browser-unit-kleur-cli-v1',
+            files: {
+              '/package.json': '{"name":"companion-kleur","private":true,"type":"module"}\n',
+              '/src/cli.mjs': [
+                "import kleur from 'kleur';",
+                'kleur.enabled = true;',
+                `console.log(kleur.green(${JSON.stringify(outputMarker)}), process.argv.slice(2).join(' '));`,
+                '',
+              ].join('\n'),
+            },
+            dependencies: { kleur: '4.1.5' },
+            firstMaterialization: { kind: 'install' },
+            entryPath: '/src/cli.mjs',
+            args: [argumentMarker],
+          });
+
+          const created = await withTimeout(
+            workbench.playground.catalog.createScratch({ definition }),
+            'Scratch creation',
+            30_000,
+          );
+          session = await withTimeout(workbench.openProject(definition), 'Scratch open', 120_000);
+          const scm = workbench.playground.forSession(session).scm;
+          const scmSnapshotPaths: string[][] = [];
+          const recordScmSnapshot = (snapshot: ScmSnapshot): void => {
+            scmSnapshotPaths.push(snapshot.changes.map(({ path }) => path));
+          };
+          recordScmSnapshot(scm.snapshot());
+          detachScm = scm.subscribe(recordScmSnapshot);
+          run = session.run();
+          const chunks: { readonly chunk: string; readonly stream: 'stdout' | 'stderr' }[] = [];
+          detach = run.terminal.attach((chunk, stream) => chunks.push({ chunk, stream }));
+
+          await withTimeout(run.ready, 'Node CLI admission', 30_000);
+          const exit = await withTimeout(run.exited, 'Node CLI exit', 180_000);
+          const finalScmSnapshot = await withTimeout(
+            scm.refresh(),
+            'post-install SCM refresh',
+            30_000,
+          );
+          recordScmSnapshot(finalScmSnapshot);
+          detachScm();
+          detachScm = null;
+          const closeExit = await withTimeout(run.close(), 'Node CLI run close', 30_000);
+          run = null;
+          detach();
+          detach = null;
+
+          const installedManifest = await withTimeout(
+            session.files.readFile('/node_modules/kleur/package.json'),
+            'installed kleur package read',
+            30_000,
+          );
+          const installedVersion = (
+            JSON.parse(new TextDecoder().decode(installedManifest.bytes)) as {
+              readonly version: string;
+            }
+          ).version;
+          const catalog = workbench.playground.catalog.snapshot();
+          const closeRaceBytes = new TextEncoder().encode('write admitted before session close\n');
+          const writing = session.files.writeFile('/close-race.txt', closeRaceBytes, {
+            expectedVersion: null,
+          });
+          let writeSettled = false;
+          const writeOutcome = writing.then(
             (value) => {
-              clearTimeout(timer);
-              resolve(value);
+              writeSettled = true;
+              return { status: 'fulfilled' as const, value };
             },
             (error: unknown) => {
-              clearTimeout(timer);
-              reject(error);
+              writeSettled = true;
+              const inspected = error instanceof Error ? error : new Error(String(error));
+              return {
+                status: 'rejected' as const,
+                name: inspected.name,
+                message: inspected.message,
+              };
             },
           );
-        });
-
-      const companionEntryUrl = '/src/browser-unit/workbench-playground-entry.ts';
-      const [companionModule, hostAssetsModule] = await Promise.all([
-        import(/* @vite-ignore */ companionEntryUrl),
-        import('/src/browser-unit/workbench-vite-host-assets.ts'),
-      ]);
-      const companionEntry = companionModule as unknown as CompanionEntry;
-      const hostAssets = (hostAssetsModule as { readonly workbenchViteHostAssets: HostAssets })
-        .workbenchViteHostAssets;
-      const ownerWorkerUrl = new URL(hostAssets.workers.owner, location.href);
-      const ownerWorkerBaseUrl = new URL('.', ownerWorkerUrl);
-      const ownerWorkerReference = ownerWorkerUrl.href.slice(ownerWorkerBaseUrl.href.length);
-      const baseElement = document.createElement('base');
-      baseElement.href = ownerWorkerBaseUrl.href;
-      document.head.prepend(baseElement);
-
-      let workbench: PlaygroundWorkbench | null = null;
-      let session: ProjectSession | null = null;
-      let run: ProjectRun | null = null;
-      let detach: (() => void) | null = null;
-      let detachScm: (() => void) | null = null;
-      try {
-        workbench = await withTimeout(
-          companionEntry.openPlaygroundWorkbench({
-            deployment: {
-              workers: { ...hostAssets.workers, owner: ownerWorkerReference },
-              serviceWorker: { url: '/sw.js', scope: '/' },
-              wasm: hostAssets.wasm,
-              previewProbeTimeoutMs: 30_000,
+          await Promise.resolve();
+          if (writeSettled) throw new Error('file write settled before the close race boundary');
+          const sessionClosing = session.close();
+          const sessionCloseOutcome = sessionClosing.then(
+            () => ({ status: 'fulfilled' as const }),
+            (error: unknown) => {
+              const inspected = error instanceof Error ? error : new Error(String(error));
+              return {
+                status: 'rejected' as const,
+                name: inspected.name,
+                message: inspected.message,
+              };
             },
-            packageAcquisition: { registryUrl: '/npm-registry' },
-            storage: { persistence: 'ephemeral' },
-          }),
-          'Playground Workbench open',
-          120_000,
-        );
-        const definition = workbench.playground.define({
-          kind: 'node-cli',
-          id: 'scratch',
-          starterId: 'browser-unit-kleur-starter',
-          templateId: 'browser-unit-kleur-cli-v1',
-          files: {
-            '/package.json': '{"name":"companion-kleur","private":true,"type":"module"}\n',
-            '/src/cli.mjs': [
-              "import kleur from 'kleur';",
-              'kleur.enabled = true;',
-              `console.log(kleur.green(${JSON.stringify(outputMarker)}), process.argv.slice(2).join(' '));`,
-              '',
-            ].join('\n'),
-          },
-          dependencies: { kleur: '4.1.5' },
-          firstMaterialization: { kind: 'install' },
-          entryPath: '/src/cli.mjs',
-          args: [argumentMarker],
-        });
-
-        const created = await withTimeout(
-          workbench.playground.catalog.createScratch({ definition }),
-          'Scratch creation',
-          30_000,
-        );
-        session = await withTimeout(workbench.openProject(definition), 'Scratch open', 120_000);
-        const scm = workbench.playground.forSession(session).scm;
-        const scmSnapshotPaths: string[][] = [];
-        const recordScmSnapshot = (snapshot: ScmSnapshot): void => {
-          scmSnapshotPaths.push(snapshot.changes.map(({ path }) => path));
-        };
-        recordScmSnapshot(scm.snapshot());
-        detachScm = scm.subscribe(recordScmSnapshot);
-        run = session.run();
-        const chunks: { readonly chunk: string; readonly stream: 'stdout' | 'stderr' }[] = [];
-        detach = run.terminal.attach((chunk, stream) => chunks.push({ chunk, stream }));
-
-        await withTimeout(run.ready, 'Node CLI admission', 30_000);
-        const exit = await withTimeout(run.exited, 'Node CLI exit', 180_000);
-        const finalScmSnapshot = await withTimeout(
-          scm.refresh(),
-          'post-install SCM refresh',
-          30_000,
-        );
-        recordScmSnapshot(finalScmSnapshot);
-        detachScm();
-        detachScm = null;
-        const closeExit = await withTimeout(run.close(), 'Node CLI run close', 30_000);
-        run = null;
-        detach();
-        detach = null;
-
-        const installedManifest = await withTimeout(
-          session.files.readFile('/node_modules/kleur/package.json'),
-          'installed kleur package read',
-          30_000,
-        );
-        const installedVersion = (
-          JSON.parse(new TextDecoder().decode(installedManifest.bytes)) as {
-            readonly version: string;
+          );
+          const [concurrentWrite, concurrentSessionClose] = await Promise.all([
+            withTimeout(writeOutcome, 'concurrent file write outcome', 60_000),
+            withTimeout(sessionCloseOutcome, 'concurrent Scratch close outcome', 60_000),
+          ]);
+          if (concurrentSessionClose.status === 'rejected') {
+            throw new Error(
+              `concurrent Scratch close rejected: ${concurrentSessionClose.name}: ${concurrentSessionClose.message}`,
+            );
           }
-        ).version;
-        const catalog = workbench.playground.catalog.snapshot();
-        const closeRaceBytes = new TextEncoder().encode('write admitted before session close\n');
-        const writing = session.files.writeFile('/close-race.txt', closeRaceBytes, {
-          expectedVersion: null,
-        });
-        let writeSettled = false;
-        const writeOutcome = writing.then(
-          (value) => {
-            writeSettled = true;
-            return { status: 'fulfilled' as const, value };
-          },
-          (error: unknown) => {
-            writeSettled = true;
+          session = null;
+
+          session = await withTimeout(
+            workbench.openProject(definition),
+            'Scratch reopen before Workbench close',
+            120_000,
+          ).catch((error: unknown) => {
             const inspected = error instanceof Error ? error : new Error(String(error));
-            return {
-              status: 'rejected' as const,
-              name: inspected.name,
-              message: inspected.message,
-            };
-          },
-        );
-        await Promise.resolve();
-        if (writeSettled) throw new Error('file write settled before the close race boundary');
-        const sessionClosing = session.close();
-        const sessionCloseOutcome = sessionClosing.then(
-          () => ({ status: 'fulfilled' as const }),
-          (error: unknown) => {
+            throw new Error(
+              `post-race Scratch reopen rejected: ${inspected.name}: ${inspected.message}`,
+            );
+          });
+          const reopenedManifest = await withTimeout(
+            session.files.readFile('/package.json'),
+            'post-race owner liveness verification',
+            30_000,
+          ).catch((error: unknown) => {
             const inspected = error instanceof Error ? error : new Error(String(error));
-            return {
-              status: 'rejected' as const,
-              name: inspected.name,
-              message: inspected.message,
-            };
-          },
-        );
-        const [concurrentWrite, concurrentSessionClose] = await Promise.all([
-          withTimeout(writeOutcome, 'concurrent file write outcome', 60_000),
-          withTimeout(sessionCloseOutcome, 'concurrent Scratch close outcome', 60_000),
-        ]);
-        if (concurrentSessionClose.status === 'rejected') {
-          throw new Error(
-            `concurrent Scratch close rejected: ${concurrentSessionClose.name}: ${concurrentSessionClose.message}`,
+            throw new Error(
+              `post-race file read rejected: ${inspected.name}: ${inspected.message}`,
+            );
+          });
+          const reopenedCloseRace = await withTimeout(
+            session.files.readFile('/close-race.txt'),
+            'post-race admitted write verification',
+            30_000,
           );
+          await withTimeout(session.close(), 'post-race Scratch close', 60_000);
+          session = null;
+          await withTimeout(workbench.close(), 'Playground Workbench close', 60_000);
+          workbench = null;
+
+          return {
+            created,
+            catalog,
+            exit,
+            closeExit,
+            concurrentWrite,
+            installedVersion,
+            finalScmPaths: finalScmSnapshot.changes.map(({ path }) => path),
+            scmSnapshotPaths,
+            output: chunks.map(({ chunk }) => chunk).join(''),
+            reopenedManifestText: new TextDecoder().decode(reopenedManifest.bytes),
+            reopenedCloseRaceText: new TextDecoder().decode(reopenedCloseRace.bytes),
+          };
+        } finally {
+          detach?.();
+          detachScm?.();
+          if (run !== null) await run.close().catch(() => {});
+          if (session !== null) await session.close().catch(() => {});
+          if (workbench !== null) await workbench.close().catch(() => {});
+          baseElement.remove();
         }
-        session = null;
+      },
+      { argumentMarker: ARGUMENT_MARKER, outputMarker: OUTPUT_MARKER },
+    );
 
-        session = await withTimeout(
-          workbench.openProject(definition),
-          'Scratch reopen before Workbench close',
-          120_000,
-        ).catch((error: unknown) => {
-          const inspected = error instanceof Error ? error : new Error(String(error));
-          throw new Error(
-            `post-race Scratch reopen rejected: ${inspected.name}: ${inspected.message}`,
-          );
-        });
-        const reopenedManifest = await withTimeout(
-          session.files.readFile('/package.json'),
-          'post-race owner liveness verification',
-          30_000,
-        ).catch((error: unknown) => {
-          const inspected = error instanceof Error ? error : new Error(String(error));
-          throw new Error(`post-race file read rejected: ${inspected.name}: ${inspected.message}`);
-        });
-        const reopenedCloseRace = await withTimeout(
-          session.files.readFile('/close-race.txt'),
-          'post-race admitted write verification',
-          30_000,
-        );
-        await withTimeout(session.close(), 'post-race Scratch close', 60_000);
-        session = null;
-        await withTimeout(workbench.close(), 'Playground Workbench close', 60_000);
-        workbench = null;
+    expect(result.created.active).toEqual({ kind: 'scratch' });
+    expect(result.catalog.active).toEqual({ kind: 'scratch' });
+    expect(result.catalog.scratch).toMatchObject({
+      starterId: 'browser-unit-kleur-starter',
+      dirty: false,
+    });
+    expect(result.exit).toEqual({ code: 0, signal: null });
+    expect(result.closeExit).toEqual({ code: 0, signal: null });
+    expect(result.concurrentWrite).toMatchObject({
+      status: 'fulfilled',
+      value: {
+        path: '/close-race.txt',
+        version: expect.any(String),
+      },
+    });
+    expect(result.installedVersion).toBe('4.1.5');
+    expect(result.finalScmPaths).not.toContain('/package-lock.json');
+    expect(result.scmSnapshotPaths.flat()).not.toContain('/package-lock.json');
+    expect(result.reopenedManifestText).toContain('"name":"companion-kleur"');
+    expect(result.reopenedCloseRaceText).toBe('write admitted before session close\n');
 
-        return {
-          created,
-          catalog,
-          exit,
-          closeExit,
-          concurrentWrite,
-          installedVersion,
-          finalScmPaths: finalScmSnapshot.changes.map(({ path }) => path),
-          scmSnapshotPaths,
-          output: chunks.map(({ chunk }) => chunk).join(''),
-          reopenedManifestText: new TextDecoder().decode(reopenedManifest.bytes),
-          reopenedCloseRaceText: new TextDecoder().decode(reopenedCloseRace.bytes),
-        };
-      } finally {
-        detach?.();
-        detachScm?.();
-        if (run !== null) await run.close().catch(() => {});
-        if (session !== null) await session.close().catch(() => {});
-        if (workbench !== null) await workbench.close().catch(() => {});
-        baseElement.remove();
-      }
-    },
-    { argumentMarker: ARGUMENT_MARKER, outputMarker: OUTPUT_MARKER },
-  );
-
-  expect(result.created.active).toEqual({ kind: 'scratch' });
-  expect(result.catalog.active).toEqual({ kind: 'scratch' });
-  expect(result.catalog.scratch).toMatchObject({
-    starterId: 'browser-unit-kleur-starter',
-    dirty: false,
-  });
-  expect(result.exit).toEqual({ code: 0, signal: null });
-  expect(result.closeExit).toEqual({ code: 0, signal: null });
-  expect(result.concurrentWrite).toMatchObject({
-    status: 'fulfilled',
-    value: {
-      path: '/close-race.txt',
-      version: expect.any(String),
-    },
-  });
-  expect(result.installedVersion).toBe('4.1.5');
-  expect(result.finalScmPaths).not.toContain('/package-lock.json');
-  expect(result.scmSnapshotPaths.flat()).not.toContain('/package-lock.json');
-  expect(result.reopenedManifestText).toContain('"name":"companion-kleur"');
-  expect(result.reopenedCloseRaceText).toBe('write admitted before session close\n');
-
-  const installCommand = result.output.indexOf('$ npm install');
-  const install = result.output.indexOf('npm: installing all from package.json');
-  const progress = result.output.indexOf('npm: + kleur@4.1.5');
-  const childOutput = result.output.indexOf(OUTPUT_MARKER);
-  expect(installCommand, result.output).toBeGreaterThanOrEqual(0);
-  expect(install, result.output).toBeGreaterThan(installCommand);
-  expect(progress, result.output).toBeGreaterThan(install);
-  expect(childOutput, result.output).toBeGreaterThan(progress);
-  expect(result.output).toContain(ARGUMENT_MARKER);
-  expect(
-    registryRequests.some((url) => /\/npm-registry\/kleur(?:\/|$)/u.test(new URL(url).pathname)),
-  ).toBe(true);
-});
+    const installCommand = result.output.indexOf('$ npm install');
+    const install = result.output.indexOf('npm: installing all from package.json');
+    const progress = result.output.indexOf('npm: + kleur@4.1.5');
+    const childOutput = result.output.indexOf(OUTPUT_MARKER);
+    expect(installCommand, result.output).toBeGreaterThanOrEqual(0);
+    expect(install, result.output).toBeGreaterThan(installCommand);
+    expect(progress, result.output).toBeGreaterThan(install);
+    expect(childOutput, result.output).toBeGreaterThan(progress);
+    expect(result.output).toContain(ARGUMENT_MARKER);
+    expect(
+      registryRequests.some((url) => /\/npm-registry\/kleur(?:\/|$)/u.test(new URL(url).pathname)),
+    ).toBe(true);
+  },
+);
 
 test('terminal snapshots and the semantic preview registry round-trip through exact project runs', async ({
   page,

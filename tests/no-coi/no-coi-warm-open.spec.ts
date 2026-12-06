@@ -1,5 +1,5 @@
 import { accessNativeReplica, encoded } from '../browser-unit/fixtures/opfs-storage-namespace.ts';
-import { registryLock } from '../registry-locks/locks.ts';
+import { registryLockFile } from '../registry-locks/locks.ts';
 import { nativeReplicaTree } from './fixtures/native-replica-page.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
@@ -44,7 +44,7 @@ async function seed(page: Page, vite = false): Promise<void> {
       type: 'module',
       dependencies: { nanoid: '3.3.18', ...(vite ? { vite: '7.3.6' } : {}) },
     }),
-    '/package-lock.json': registryLock(vite ? 'nocoi-warm-open-vite' : 'nocoi-nanoid'),
+    ...registryLockFile('/package-lock.json', vite ? 'nocoi-warm-open-vite' : 'nocoi-nanoid'),
     '/source.txt': 'saved source',
   };
   if (vite)

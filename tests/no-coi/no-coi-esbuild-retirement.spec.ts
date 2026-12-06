@@ -64,7 +64,8 @@ test('installed no-COI esbuild uses upstream children without loading the legacy
               dependencies: { esbuild: '0.28.0' },
             }),
           );
-          await project.fs.writeFile('package-lock.json', packageLock);
+          if (packageLock !== undefined)
+            await project.fs.writeFile('package-lock.json', packageLock);
           await project.fs.writeFile('probe.cjs', program);
           await project.fs.writeFile(
             'slot.cjs',

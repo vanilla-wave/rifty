@@ -1,15 +1,20 @@
 name: nightly
 
 # The repo's one scheduled workflow: lanes that report, never gate (epic ci-throughput-5x map unit 17;
-# the registry live lanes and the stress lane join here as jobs). A red job here reaches no agent yet:
-# flake-sentry files only `CI`'s pull_request/push reds (map unit 17 records the gap).
+# the stress lane joins here as a job). The registry live lanes are here (ADR-0586 §Nightly): gate lanes
+# on live metadata without test-supplied locks, plus the `@registry-nightly` tests; a red test is filed
+# by flake-sentry (`nightly:<test id>`). 22:17 UTC: CI's quietest hours.
 on:
   schedule:
-    - cron: '23 4 * * *'
+    - cron: '17 22 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env: # registry live lanes (no effect on isolate-host-edges)
+  RIFTY_REGISTRY: live
+  RIFTY_NIGHTLY: '1'
 
 jobs:
   # README §API's measured edges (memoryLimitMb floor, a request line's cost Q) are approximate:
@@ -33,3 +38,108 @@ jobs:
         run: |
           set -o pipefail
           node scripts/measure-edges.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Registry live lanes: ci.yml's job names, shards and steps, minus the gate's test-ids upload.
+  browser-unit-chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45 # >=2x the slowest shard on CI today (15 min); a hang never burns 6 h
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - id: pw-version
+        run: |
+          echo "version=$(node -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+      - id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-chromium
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - run: node tools/ci/run-shard.mjs browser-unit ${{ matrix.shard }}/${{ strategy.job-total }} pnpm test:browser-unit
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-browser-unit-${{ matrix.shard }}
+          path: playwright-report
+
+  no-coi-chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45 # >=2x the slowest shard on CI today (15 min); a hang never burns 6 h
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - id: pw-version
+        run: |
+          echo "version=$(node -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+      - id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-chromium
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - run: node tools/ci/run-shard.mjs no-coi ${{ matrix.shard }}/${{ strategy.job-total }} pnpm test:no-coi
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-no-coi-${{ matrix.shard }}
+          path: playwright-report/no-coi
+
+  # e2e: only the `@registry-nightly` tests (resolution is their subject); both chromium lanes.
+  e2e-chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45 # >=2x the slowest shard on CI today (15 min); a hang never burns 6 h
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - id: pw-version
+        run: |
+          echo "version=$(node -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+      - id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-chromium
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - run: node tools/ci/run-shard.mjs e2e-registry-nightly 1/1 pnpm exec playwright test --project=chromium-heavy --project=chromium-light --workers=1 --grep @registry-nightly
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-e2e-registry-nightly
+          path: |
+            playwright-report
+            test-results

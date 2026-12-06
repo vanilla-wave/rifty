@@ -63,19 +63,20 @@ async function installAndMatchNpm(page: Page, overrideValue: string, marker: str
   await expectTerminalContains(page, marker, 10_000);
 }
 
-test('npm bare-version override pins vitest’s vite edge like npm 11.17.0', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'browser shell requires Chromium COI/SAB');
-  test.setTimeout(900_000);
-  expect(oracle.npm).toBe('11.17.0');
+test(
+  'npm bare-version override pins vitest’s vite edge like npm 11.17.0',
+  { tag: '@registry-nightly' },
+  async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'browser shell requires Chromium COI/SAB');
+    test.setTimeout(900_000);
+    expect(oracle.npm).toBe('11.17.0');
 
-  await bootShell(page);
-  await openShellTerminal(page);
+    await bootShell(page);
+    await openShellTerminal(page);
 
-  const npmSpelling = scenario.manifest.overrides.vite;
-  if (npmSpelling === undefined) throw new Error('oracle scenario has no vite override');
-  await installAndMatchNpm(page, `vite@${npmSpelling}`, 'RIFTY-SPELLING-TREE-OK');
-  await installAndMatchNpm(page, npmSpelling, 'NPM-SPELLING-TREE-OK');
-});
+    const npmSpelling = scenario.manifest.overrides.vite;
+    if (npmSpelling === undefined) throw new Error('oracle scenario has no vite override');
+    await installAndMatchNpm(page, `vite@${npmSpelling}`, 'RIFTY-SPELLING-TREE-OK');
+    await installAndMatchNpm(page, npmSpelling, 'NPM-SPELLING-TREE-OK');
+  },
+);

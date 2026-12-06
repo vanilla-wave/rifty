@@ -1,8 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
-import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
+import {
+  REGISTRY_REPORTER,
+  registryLaneEnv,
+  registryNightlyGrepInvert,
+} from './tools/registry/src/lane-env.ts';
 
-// `/npm-registry` for this lane (ADR-0586): live until its tests install from committed locks.
-registryLaneEnv('live');
+// `/npm-registry` for this lane (ADR-0586): tests install from committed locks.
+registryLaneEnv('lock');
 
 // Chromium crashes when HAR reads a stopped SW's body (crbug 573662744).
 // Keep native SWs and page/DOM tracing; omit only SW network instrumentation.
@@ -30,6 +34,7 @@ process.env.RIFTY_BROWSER_UNIT_T0 ??= String(Date.now());
 
 export default defineConfig({
   testDir: './tests/browser-unit',
+  grepInvert: registryNightlyGrepInvert(),
   globalSetup: './tests/browser-unit/global-setup.ts',
   fullyParallel: false,
   workers: 1,

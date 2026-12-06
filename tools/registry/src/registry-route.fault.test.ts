@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { UNSET_NATIVE_REGISTRY, registryLaneEnv } from './lane-env.ts';
 import RegistryLaneReporter from './lane-reporter.ts';
@@ -250,6 +251,41 @@ describe('lane start: tarballs of the committed locks', () => {
       },
     });
     await expect(lockLane()).rejects.toThrow(/name different integrity for one tarball/);
+  });
+
+  it("a baked snapshot's committed lockfile (ADR-0135) is a gate lock: its tarball is prefetched and served", async () => {
+    answers.set('/@scope/pkg/-/pkg-1.0.0.tgz', tarball);
+    const lockfile = JSON.stringify({
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'snap' },
+        'node_modules/@scope/pkg': {
+          resolved: `${upstreamOrigin}/@scope/pkg/-/pkg-1.0.0.tgz`,
+          integrity: sri(tarball),
+        },
+      },
+    });
+    mkdirSync(join(dir, 'locks'), { recursive: true });
+    writeFileSync(
+      join(dir, 'locks', 'snap-node-modules.json.gz'),
+      gzipSync(JSON.stringify({ templateId: 'snap', lockfile })),
+    );
+    const url = await lockLane();
+    expect(hits).toEqual(['GET /@scope/pkg/-/pkg-1.0.0.tgz']);
+    expect((await fetch(`${url}@scope/pkg/-/pkg-1.0.0.tgz`)).status).toBe(200);
+  });
+
+  it('a baked snapshot without a readable lockfile is a named lane-start error, not a smaller set', async () => {
+    mkdirSync(join(dir, 'locks'), { recursive: true });
+    const snap = join(dir, 'locks', 'snap-node-modules.json.gz');
+    writeFileSync(snap, gzipSync(JSON.stringify({ templateId: 'snap' })));
+    await expect(lockLane()).rejects.toThrow(
+      /snap-node-modules\.json\.gz: baked snapshot has no lockfile field/,
+    );
+    writeFileSync(snap, 'not gzip');
+    await expect(lockLane()).rejects.toThrow(
+      /snap-node-modules\.json\.gz: baked snapshot unreadable/,
+    );
   });
 });
 

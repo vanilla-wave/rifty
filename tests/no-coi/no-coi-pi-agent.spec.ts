@@ -232,7 +232,7 @@ test('same Pi session edits/builds real React, observes preview mode, exits resi
             devDependencies: { ...spec.devDependencies, vite: '7.3.6' },
           }),
         );
-        await project.fs.writeFile('package-lock.json', packageLock);
+        if (packageLock !== undefined) await project.fs.writeFile('package-lock.json', packageLock);
         await sandbox.toolchain.install({ cwd: '/agent-react', registryUrl: '/npm-registry' });
         const lock = await project.fs.readFile('package-lock.json', 'utf8');
         const observed = await proof.sandboxAgentCycle(sandbox, {

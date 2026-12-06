@@ -37,3 +37,13 @@ export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = pro
 }
 
 export const REGISTRY_REPORTER = './tools/registry/src/lane-reporter.ts';
+
+/**
+ * Tests whose subject is live resolution (ADR-0586 §What leaves): tagged `@registry-nightly`,
+ * out of the gate; the nightly (`RIFTY_NIGHTLY=1`) runs them.
+ */
+export function registryNightlyGrepInvert(
+  env: NodeJS.ProcessEnv = process.env,
+): RegExp | undefined {
+  return env.RIFTY_NIGHTLY === '1' ? undefined : /@registry-nightly/;
+}

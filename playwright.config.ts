@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
-import { REGISTRY_REPORTER, registryLaneEnv } from './tools/registry/src/lane-env.ts';
+import {
+  REGISTRY_REPORTER,
+  registryLaneEnv,
+  registryNightlyGrepInvert,
+} from './tools/registry/src/lane-env.ts';
 
 // `/npm-registry` for this lane (ADR-0586): live until its tests install from committed locks.
 registryLaneEnv('live');
@@ -41,6 +45,7 @@ const HEAVY_SPECS = [
 
 export default defineConfig({
   testDir: './tests/e2e',
+  grepInvert: registryNightlyGrepInvert(),
   // One throwaway page load after the webServer is up: absorbs the cold dev
   // server's dep-optimize page RELOAD (dev-only), which otherwise lands on the
   // suite's FIRST spec mid-starter-pick and silently drops the pick.
