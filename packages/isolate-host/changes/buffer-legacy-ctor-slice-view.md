@@ -1,0 +1,1 @@
+- The guest's `Buffer` constructor is Node's (`new Buffer(string)`, `Buffer(x)` without `new`): exceljs's streaming `WorkbookWriter` writes Node's bytes (its string parts were empty, exit 0); the zlib goal carrier is 10/10 = Node.

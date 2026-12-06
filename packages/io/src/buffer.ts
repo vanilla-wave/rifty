@@ -1,7 +1,9 @@
 /**
- * Node-compatible `node:buffer` — `Buffer` is a real subclass of `Uint8Array`
- * (ADR-0030), so `subarray()` / `slice()` / structured-clone preserve the
- * Buffer brand via `Symbol.species`, and `instanceof Uint8Array` is `true`.
+ * Node-compatible `node:buffer` — Node's own shape (`lib/buffer.js`): every Buffer is an instance of
+ * `FastBuffer`, a real subclass of `Uint8Array` (ADR-0030); `Buffer` is a plain function whose
+ * `prototype` is FastBuffer's, callable with or without `new` (the DEP0005 forms), with the statics.
+ * `Buffer[Symbol.species]` is FastBuffer, so typed-array methods (`map`, `Uint8Array.prototype.slice`)
+ * build Buffers without passing through the legacy constructor.
  *
  * Per-instance method impls are installed onto the prototype by
  * `installCoreMethods` / `installIntMethods` / `installExtraMethods` from
@@ -18,6 +20,7 @@ import {
   encode,
   invalidArgType,
   normalizeEncoding,
+  outOfRange,
   resolveEncoding,
 } from './buffer-codec.ts';
 import { installCoreMethods, installExtraMethods, installIntMethods } from './buffer-prototype.ts';
@@ -37,29 +40,14 @@ export type { Encoding };
  */
 const BUFFER_BRAND = Symbol.for('@riftydev/io.Buffer');
 
-class BufferImplementation extends Uint8Array {
-  /**
-   * Ensure `subarray()` / `slice()` and similar typed-array operations that
-   * use `Symbol.species` return a `Buffer`, not a plain `Uint8Array`.
-   */
-  static get [Symbol.species](): typeof Uint8Array {
-    return Buffer as unknown as typeof Uint8Array;
-  }
+/** Node's `kMaxLength` (`validateNumber(size, 'size', 0, kMaxLength)`). */
+const K_MAX_LENGTH = 2 ** 53 - 1;
+// Node's `TypedArrayPrototypeSet` primordial: a guest patch of `%TypedArray%.prototype.set` reaches no `from`.
+const typedArraySet = Uint8Array.prototype.set;
+const reflectApply = Reflect.apply;
 
-  /**
-   * Brand-based `instanceof` so `x instanceof Buffer` holds across DUPLICATE
-   * class copies in the prod bundle (see {@link BUFFER_BRAND}). A plain
-   * `Uint8Array` (no brand) is still not a Buffer. The `Uint8Array` guard keeps
-   * a bare branded plain object from being mis-recognized (Node returns `false`);
-   * every real rifty Buffer is `instanceof` the shared global `Uint8Array`.
-   */
-  static override [Symbol.hasInstance](value: unknown): boolean {
-    return (
-      value instanceof Uint8Array &&
-      (value as unknown as Record<symbol, unknown>)[BUFFER_BRAND] === true
-    );
-  }
-
+/** Node's `FastBuffer`: the class of every Buffer; its prototype is `Buffer.prototype`. */
+class FastBuffer extends Uint8Array {
   declare toString: (encoding?: Encoding, start?: number, end?: number) => string;
   declare equals: (other: Uint8Array) => boolean;
   declare write: {
@@ -150,187 +138,229 @@ class BufferImplementation extends Uint8Array {
     sourceStart?: number,
     sourceEnd?: number,
   ) => number;
+}
 
-  static alloc(size: number, fill?: number | string, encoding?: Encoding): Buffer {
-    const buf = new Buffer(size);
-    // Node: `fill !== undefined && fill !== 0 && size > 0` → `_fill(buf, fill, 0, buf.length, enc)`;
-    // the length is the truncated size.
-    if (fill !== undefined && fill !== 0 && size > 0) buf.fill(fill, 0, buf.length, encoding);
+function validateSize(size: unknown): asserts size is number {
+  if (typeof size !== 'number') throw invalidArgType('size', 'of type number', size);
+  if (!(size >= 0 && size <= K_MAX_LENGTH)) {
+    throw outOfRange('size', `>= 0 && <= ${K_MAX_LENGTH}`, size);
+  }
+}
+
+function alloc(size: number, fill?: number | string | Uint8Array, encoding?: Encoding): Buffer {
+  validateSize(size);
+  const buf = new FastBuffer(size);
+  // Node: `fill !== undefined && fill !== 0 && size > 0` → `_fill(buf, fill, 0, buf.length, enc)`;
+  // the length is the truncated size.
+  if (fill !== undefined && fill !== 0 && size > 0) buf.fill(fill, 0, buf.length, encoding);
+  return buf;
+}
+
+// TODO(backlog: runtime-js/buffer-alloc-events-once-arg-errors) — Node validates `size` here as in `alloc`.
+function allocUnsafe(size: number): Buffer {
+  return new FastBuffer(size);
+}
+
+/**
+ * Node's `Buffer.allocUnsafeSlow` — never drawn from the shared pool. We
+ * don't pool, so it's identical to {@link allocUnsafe}. Present so
+ * `safe-buffer` detects a "real" Buffer: it gates on
+ * `from && alloc && allocUnsafe && allocUnsafeSlow` before re-exporting the
+ * full surface (incl. {@link isBuffer}), which express's `res.send` needs.
+ */
+function allocUnsafeSlow(size: number): Buffer {
+  return new FastBuffer(size);
+}
+
+/** Node's `fromString`: a falsy or non-string encoding is utf8. */
+function fromString(value: string, encoding: unknown): Buffer {
+  const enc = !encoding || typeof encoding !== 'string' ? 'utf8' : resolveEncoding(encoding);
+  const bytes = encode(value, enc);
+  const buf = new FastBuffer(bytes.length);
+  reflectApply(typedArraySet, buf, [bytes]);
+  return buf;
+}
+
+/** Node's `fromArrayLike` (pool aside): copies `length` elements, each `ToUint8`. */
+function fromArrayLike(obj: ArrayLike<number>): Buffer {
+  const length = obj.length;
+  if (length <= 0) return new FastBuffer();
+  // Node fills a pool slice with `TypedArrayPrototypeSet` below half a pool, else `new FastBuffer(obj)`.
+  if (length < 4096) {
+    const buf = new FastBuffer(length);
+    reflectApply(typedArraySet, buf, [obj, 0]);
     return buf;
   }
+  return new FastBuffer(obj);
+}
 
-  static allocUnsafe(size: number): Buffer {
-    return new Buffer(size);
+/** Node's `fromObject`: an array-like / view (copy) or a `toJSON()` record; `undefined` otherwise. */
+function fromObject(obj: Record<string, unknown>): Buffer | undefined {
+  if (obj.length !== undefined || isAnyArrayBuffer(obj.buffer)) {
+    if (typeof obj.length !== 'number') return new FastBuffer();
+    return fromArrayLike(obj as unknown as ArrayLike<number>);
   }
+  if (obj.type === 'Buffer' && Array.isArray(obj.data)) return fromArrayLike(obj.data);
+  return undefined;
+}
 
-  /**
-   * Node's `Buffer.allocUnsafeSlow` — never drawn from the shared pool. We
-   * don't pool, so it's identical to {@link allocUnsafe}. Present so
-   * `safe-buffer` detects a "real" Buffer: it gates on
-   * `from && alloc && allocUnsafe && allocUnsafeSlow` before re-exporting the
-   * full surface (incl. {@link isBuffer}), which express's `res.send` needs.
-   */
-  static allocUnsafeSlow(size: number): Buffer {
-    return new Buffer(size);
-  }
-
-  // Explicit overloads keep the static side assignable to the base
-  // `typeof Uint8Array` while preserving Node's calling conventions.
-  static override from(value: string, encoding?: Encoding): Buffer;
-  static override from(value: ArrayBufferLike, offset?: number, length?: number): Buffer;
-  static override from(value: Uint8Array): Buffer;
-  static override from(value: ArrayLike<number>): Buffer;
-  static override from(value: Iterable<number>): Buffer;
-  static override from(
-    value: string | ArrayBufferLike | ArrayLike<number> | Uint8Array | Iterable<number>,
-    encodingOrOffset?: Encoding | number,
-    length?: number,
-  ): Buffer {
-    if (typeof value === 'string') {
-      // Node `fromString`: a falsy or non-string encoding is utf8.
-      const enc =
-        !encodingOrOffset || typeof encodingOrOffset !== 'string'
-          ? 'utf8'
-          : resolveEncoding(encodingOrOffset);
-      const bytes = encode(value, enc);
-      const buf = new Buffer(bytes.length);
-      buf.set(bytes);
-      return buf;
+// Explicit overloads keep Node's calling conventions typed.
+function from(value: string, encoding?: Encoding): Buffer;
+function from(value: ArrayBufferLike, offset?: number, length?: number): Buffer;
+function from(value: Uint8Array | ArrayLike<number>): Buffer;
+function from(value: unknown, encodingOrOffset?: unknown, length?: unknown): Buffer;
+/** Node's `Buffer.from` (`lib/buffer.js`), step for step. */
+function from(value: unknown, encodingOrOffset?: unknown, length?: unknown): Buffer {
+  if (typeof value === 'string') return fromString(value, encodingOrOffset);
+  if (typeof value === 'object' && value !== null) {
+    if (isAnyArrayBuffer(value)) return fromArrayBuffer(value, encodingOrOffset, length);
+    const obj = value as Record<PropertyKey, unknown> & { valueOf?: () => unknown };
+    // biome-ignore lint/complexity/useOptionalChain: Node's `&&` (a falsy non-function `valueOf` is no call).
+    const valueOf = obj.valueOf && obj.valueOf();
+    if (
+      valueOf != null &&
+      valueOf !== value &&
+      (typeof valueOf === 'string' || typeof valueOf === 'object')
+    ) {
+      return from(valueOf, encodingOrOffset, length);
     }
-    if (isAnyArrayBuffer(value)) {
-      return fromArrayBuffer(value, encodingOrOffset, length);
+    const b = fromObject(obj);
+    if (b) return b;
+    const toPrimitive = obj[Symbol.toPrimitive];
+    if (typeof toPrimitive === 'function') {
+      const primitive = (toPrimitive as (hint: string) => unknown).call(obj, 'string');
+      if (typeof primitive === 'string') return fromString(primitive, encodingOrOffset);
     }
-    if (value instanceof Uint8Array) {
-      // Copy, matching Node's `Buffer.from(uint8)` semantics.
-      const copy = new Buffer(value.length);
-      copy.set(value);
-      return copy;
-    }
-    const arr =
-      typeof (value as ArrayLike<number>).length === 'number'
-        ? (value as ArrayLike<number>)
-        : Array.from(value as Iterable<number>);
-    const out = new Buffer(arr.length);
-    for (let i = 0; i < arr.length; i++) out[i] = arr[i] ?? 0;
-    return out;
   }
+  throw invalidArgType(
+    'first argument',
+    'of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object',
+    value,
+  );
+}
 
-  static concat(list: readonly Uint8Array[], totalLength?: number): Buffer {
-    let len = totalLength;
-    if (len === undefined) {
-      len = 0;
-      for (const a of list) len += a.length;
-    }
-    const out = new Buffer(len);
-    let offset = 0;
-    for (const a of list) {
-      const remaining = len - offset;
-      const take = a.subarray(0, Math.min(a.length, remaining));
-      out.set(take, offset);
-      offset += take.length;
-      if (offset >= len) break;
-    }
-    return out;
+/** Node's `Buffer.of` (an arrow: not constructible). */
+const of = (...items: number[]): Buffer => {
+  const buf = new FastBuffer(items.length);
+  for (let k = 0; k < items.length; k++) buf[k] = items[k] as number;
+  return buf;
+};
+
+function concat(list: readonly Uint8Array[], totalLength?: number): Buffer {
+  let len = totalLength;
+  if (len === undefined) {
+    len = 0;
+    for (const a of list) len += a.length;
   }
-
-  static byteLength(s: string | ArrayBufferView | ArrayBufferLike, encoding?: Encoding): number {
-    if (typeof s !== 'string') {
-      // Node: a view or raw store is its byteLength, whatever the encoding.
-      if (ArrayBuffer.isView(s) || isAnyArrayBuffer(s)) return s.byteLength;
-      throw invalidArgType('string', 'of type string or an instance of Buffer or ArrayBuffer', s);
-    }
-    if (s.length === 0) return 0;
-    // Node falls back to utf8 for a falsy or unknown encoding (no throw).
-    return byteLengthOf(s, (encoding ? bufferEncoding(encoding) : undefined) ?? 'utf8');
+  const out = new FastBuffer(len);
+  let offset = 0;
+  for (const a of list) {
+    const remaining = len - offset;
+    const take = a.subarray(0, Math.min(a.length, remaining));
+    out.set(take, offset);
+    offset += take.length;
+    if (offset >= len) break;
   }
+  return out;
+}
 
-  static isBuffer(v: unknown): boolean {
-    return (
-      v instanceof Uint8Array && (v as unknown as Record<symbol, unknown>)[BUFFER_BRAND] === true
-    );
+function byteLength(s: string | ArrayBufferView | ArrayBufferLike, encoding?: Encoding): number {
+  if (typeof s !== 'string') {
+    // Node: a view or raw store is its byteLength, whatever the encoding.
+    if (ArrayBuffer.isView(s) || isAnyArrayBuffer(s)) return s.byteLength;
+    throw invalidArgType('string', 'of type string or an instance of Buffer or ArrayBuffer', s);
   }
+  if (s.length === 0) return 0;
+  // Node falls back to utf8 for a falsy or unknown encoding (no throw).
+  return byteLengthOf(s, (encoding ? bufferEncoding(encoding) : undefined) ?? 'utf8');
+}
 
-  /** Node's `Buffer.isEncoding`: a non-empty string `normalizeEncoding` maps. */
-  static isEncoding(encoding: unknown): boolean {
-    return (
-      typeof encoding === 'string' &&
-      encoding.length !== 0 &&
-      normalizeEncoding(encoding) !== undefined
-    );
+function isBuffer(v: unknown): boolean {
+  return (
+    v instanceof Uint8Array && (v as unknown as Record<symbol, unknown>)[BUFFER_BRAND] === true
+  );
+}
+
+/** Node's `Buffer.isEncoding`: a non-empty string `normalizeEncoding` maps. */
+function isEncoding(encoding: unknown): boolean {
+  return (
+    typeof encoding === 'string' &&
+    encoding.length !== 0 &&
+    normalizeEncoding(encoding) !== undefined
+  );
+}
+
+/**
+ * Static comparator. Node's runtime honours only the first two args
+ * (verified via parity-runner; `Buffer.compare.length === 2`), but its docs
+ * leave room for range params and the instance method already supports them.
+ * We widen the signature symmetrically — extras honoured via `subarray(...)`
+ * — so a future Node adopting this surface forces no typing churn here.
+ */
+function compare(
+  a: Uint8Array,
+  b: Uint8Array,
+  targetStart = 0,
+  targetEnd: number = b.length,
+  sourceStart = 0,
+  sourceEnd: number = a.length,
+): -1 | 0 | 1 {
+  return compareSlices(a.subarray(sourceStart, sourceEnd), b.subarray(targetStart, targetEnd));
+}
+
+/**
+ * `Buffer.copyBytesFrom(view[, offset[, length]])` (v18.16) — copies a window
+ * of a TypedArray's underlying bytes into a NEW Buffer (explicit copy, NOT the
+ * aliasing `Buffer.from(arrayBuffer)`). `offset`/`length` are in the view's
+ * ELEMENTS, so the byte window is `byteOffset + offset*BYTES_PER_ELEMENT`,
+ * `length*BYTES_PER_ELEMENT` bytes.
+ */
+function copyBytesFrom(
+  view: ArrayBufferView & { BYTES_PER_ELEMENT?: number; length?: number },
+  offset = 0,
+  length?: number,
+): Buffer {
+  // Node requires a TypedArray and explicitly REJECTS a DataView (which is an
+  // ArrayBufferView but has no BYTES_PER_ELEMENT) — match that, never silently
+  // treat a DataView as 1 byte/element.
+  if (!ArrayBuffer.isView(view) || view.BYTES_PER_ELEMENT === undefined) {
+    const e = new TypeError('The "view" argument must be an instance of TypedArray.');
+    (e as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
+    throw e;
   }
-
-  /**
-   * Static comparator. Node's runtime honours only the first two args
-   * (verified via parity-runner; `Buffer.compare.length === 2`), but its docs
-   * leave room for range params and the instance method already supports them.
-   * We widen the signature symmetrically — extras honoured via `subarray(...)`
-   * — so a future Node adopting this surface forces no typing churn here.
-   */
-  static compare(
-    a: Uint8Array,
-    b: Uint8Array,
-    targetStart = 0,
-    targetEnd: number = b.length,
-    sourceStart = 0,
-    sourceEnd: number = a.length,
-  ): -1 | 0 | 1 {
-    return compareSlices(a.subarray(sourceStart, sourceEnd), b.subarray(targetStart, targetEnd));
-  }
-
-  /**
-   * `Buffer.copyBytesFrom(view[, offset[, length]])` (v18.16) — copies a window
-   * of a TypedArray's underlying bytes into a NEW Buffer (explicit copy, NOT the
-   * aliasing `Buffer.from(arrayBuffer)`). `offset`/`length` are in the view's
-   * ELEMENTS, so the byte window is `byteOffset + offset*BYTES_PER_ELEMENT`,
-   * `length*BYTES_PER_ELEMENT` bytes.
-   */
-  static copyBytesFrom(
-    view: ArrayBufferView & { BYTES_PER_ELEMENT?: number; length?: number },
-    offset = 0,
-    length?: number,
-  ): Buffer {
-    // Node requires a TypedArray and explicitly REJECTS a DataView (which is an
-    // ArrayBufferView but has no BYTES_PER_ELEMENT) — match that, never silently
-    // treat a DataView as 1 byte/element.
-    if (!ArrayBuffer.isView(view) || view.BYTES_PER_ELEMENT === undefined) {
-      const e = new TypeError('The "view" argument must be an instance of TypedArray.');
+  // Node validates offset/length with the generic integer validator (ERR_INVALID_ARG_TYPE
+  // for a non-number, ERR_OUT_OF_RANGE for non-integer / out of [0, MAX_SAFE_INTEGER]) —
+  // never silently coerce a string/float/NaN/negative through the Uint8Array ctor.
+  const checkInt = (v: unknown, name: string): void => {
+    if (typeof v !== 'number') {
+      const e = new TypeError(
+        `The "${name}" argument must be of type number. Received ${v === null ? 'null' : `type ${typeof v}`}`,
+      );
       (e as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
       throw e;
     }
-    // Node validates offset/length with the generic integer validator (ERR_INVALID_ARG_TYPE
-    // for a non-number, ERR_OUT_OF_RANGE for non-integer / out of [0, MAX_SAFE_INTEGER]) —
-    // never silently coerce a string/float/NaN/negative through the Uint8Array ctor.
-    const checkInt = (v: unknown, name: string): void => {
-      if (typeof v !== 'number') {
-        const e = new TypeError(
-          `The "${name}" argument must be of type number. Received ${v === null ? 'null' : `type ${typeof v}`}`,
-        );
-        (e as { code?: string }).code = 'ERR_INVALID_ARG_TYPE';
-        throw e;
-      }
-      const rng = (detail: string): RangeError => {
-        const e = new RangeError(`The value of "${name}" is out of range. ${detail}`);
-        (e as { code?: string }).code = 'ERR_OUT_OF_RANGE';
-        return e;
-      };
-      if (!Number.isInteger(v)) throw rng(`It must be an integer. Received ${v}`);
-      if (v < 0 || v > Number.MAX_SAFE_INTEGER) {
-        throw rng(`It must be >= 0 && <= ${Number.MAX_SAFE_INTEGER}. Received ${v}`);
-      }
+    const rng = (detail: string): RangeError => {
+      const e = new RangeError(`The value of "${name}" is out of range. ${detail}`);
+      (e as { code?: string }).code = 'ERR_OUT_OF_RANGE';
+      return e;
     };
-    checkInt(offset, 'offset');
-    if (length !== undefined) checkInt(length, 'length');
-    // Node CLAMPS the element window to the view's bounds (offset > count → empty;
-    // length > remaining → truncated). Use subarray (which clamps) rather than a
-    // hand-computed byte window that would throw "Invalid typed array length".
-    const win = (
-      view as unknown as { subarray(begin: number, end?: number): ArrayBufferView }
-    ).subarray(offset, length === undefined ? undefined : offset + length);
-    const src = new Uint8Array(win.buffer as ArrayBuffer, win.byteOffset, win.byteLength);
-    const out = new Buffer(src.length);
-    out.set(src);
-    return out;
-  }
+    if (!Number.isInteger(v)) throw rng(`It must be an integer. Received ${v}`);
+    if (v < 0 || v > Number.MAX_SAFE_INTEGER) {
+      throw rng(`It must be >= 0 && <= ${Number.MAX_SAFE_INTEGER}. Received ${v}`);
+    }
+  };
+  checkInt(offset, 'offset');
+  if (length !== undefined) checkInt(length, 'length');
+  // Node CLAMPS the element window to the view's bounds (offset > count → empty;
+  // length > remaining → truncated). Use subarray (which clamps) rather than a
+  // hand-computed byte window that would throw "Invalid typed array length".
+  const win = (
+    view as unknown as { subarray(begin: number, end?: number): ArrayBufferView }
+  ).subarray(offset, length === undefined ? undefined : offset + length);
+  const src = new Uint8Array(win.buffer as ArrayBuffer, win.byteOffset, win.byteLength);
+  const out = new FastBuffer(src.length);
+  out.set(src);
+  return out;
 }
 
 const arrayBufferByteLength = /* @__PURE__ */ Object.getOwnPropertyDescriptor(
@@ -388,7 +418,7 @@ function fromArrayBuffer(
     }
   }
 
-  return new Buffer(backingStore as ArrayBuffer, byteOffset, length);
+  return new FastBuffer(backingStore as ArrayBuffer, byteOffset, length);
 }
 
 function bufferOutOfBounds(name: 'offset' | 'length'): RangeError {
@@ -397,15 +427,92 @@ function bufferOutOfBounds(name: 'offset' | 'length'): RangeError {
   return error;
 }
 
-export type Buffer = BufferImplementation;
+/** The `Buffer` value: Node's function and statics (`Buffer` the type is a FastBuffer instance). */
+export interface BufferConstructor {
+  (arg: unknown, encodingOrOffset?: unknown, length?: unknown): Buffer;
+  new (arg: unknown, encodingOrOffset?: unknown, length?: unknown): Buffer;
+  readonly prototype: Buffer;
+  readonly [Symbol.species]: typeof FastBuffer;
+  poolSize: number;
+  from: typeof from;
+  copyBytesFrom: typeof copyBytesFrom;
+  of: typeof of;
+  alloc: typeof alloc;
+  allocUnsafe: typeof allocUnsafe;
+  allocUnsafeSlow: typeof allocUnsafeSlow;
+  isBuffer: typeof isBuffer;
+  compare: typeof compare;
+  isEncoding: typeof isEncoding;
+  concat: typeof concat;
+  byteLength: typeof byteLength;
+}
+
+export type Buffer = FastBuffer;
 // Keep initialization with the exported value so unused root imports can drop it.
 export const Buffer = /* @__PURE__ */ (() => {
-  installCoreMethods(BufferImplementation);
-  installIntMethods(BufferImplementation);
-  installExtraMethods(BufferImplementation);
-  Object.defineProperty(BufferImplementation.prototype, BUFFER_BRAND, { value: true });
-  Object.defineProperty(BufferImplementation, 'name', { configurable: true, value: 'Buffer' });
-  return BufferImplementation;
+  /**
+   * Node's `Buffer(arg, encodingOrOffset, length)`, `new` or not: a number is `Buffer.alloc`, the rest
+   * `Buffer.from` (both read off `Buffer` per call, as Node). A `new` call returns that object, so
+   * `new class extends Buffer {}(…)` is a plain Buffer, as in Node.
+   * DEP0005 is never emitted: Node warns once per process for a caller outside `node_modules`
+   * (its stack walk); rifty has no caller test (ADR-0574 §Corrections) —
+   * TODO(backlog: runtime-js/node-modules-caller-detection).
+   */
+  function Buffer(arg: unknown, encodingOrOffset?: unknown, length?: unknown): FastBuffer {
+    if (typeof arg === 'number') {
+      if (typeof encodingOrOffset === 'string') {
+        throw invalidArgType('string', 'of type string', arg);
+      }
+      return Buffer.alloc(arg);
+    }
+    return Buffer.from(arg, encodingOrOffset, length);
+  }
+  Buffer.prototype = FastBuffer.prototype;
+  FastBuffer.prototype.constructor = Buffer;
+  Object.setPrototypeOf(Buffer, Uint8Array);
+  // Node's own property order and attributes: plain assignments.
+  Buffer.poolSize = 8192;
+  Buffer.from = from;
+  Buffer.copyBytesFrom = copyBytesFrom;
+  Buffer.of = of;
+  Buffer.alloc = alloc;
+  Buffer.allocUnsafe = allocUnsafe;
+  Buffer.allocUnsafeSlow = allocUnsafeSlow;
+  Buffer.isBuffer = isBuffer;
+  Buffer.compare = compare;
+  Buffer.isEncoding = isEncoding;
+  Buffer.concat = concat;
+  Buffer.byteLength = byteLength;
+  Object.defineProperty(Buffer, Symbol.species, {
+    configurable: true,
+    get: function get() {
+      return FastBuffer;
+    },
+  });
+  const ordinaryHasInstance = Function.prototype[Symbol.hasInstance];
+  /**
+   * Brand-based `instanceof` so `x instanceof Buffer` holds across DUPLICATE
+   * copies in the prod bundle (see {@link BUFFER_BRAND}); not Node's (no own
+   * `Symbol.hasInstance`). A plain `Uint8Array` (no brand) is still not a Buffer;
+   * the `Uint8Array` guard keeps a bare branded plain object out (Node: `false`).
+   * A subclass (`class X extends Buffer`) inherits it: it answers ordinarily, as Node.
+   */
+  Object.defineProperty(Buffer, Symbol.hasInstance, {
+    configurable: true,
+    writable: true,
+    value: function (this: unknown, value: unknown): boolean {
+      if (this !== Buffer) return Reflect.apply(ordinaryHasInstance, this, [value]);
+      return isBuffer(value);
+    },
+  });
+  installCoreMethods(FastBuffer);
+  installIntMethods(FastBuffer);
+  installExtraMethods(FastBuffer);
+  Object.defineProperty(FastBuffer.prototype, BUFFER_BRAND, { value: true });
+  // A bundler may rename both (`Buffer3`, `FastBuffer2`); the names are Node's.
+  Object.defineProperty(Buffer, 'name', { value: 'Buffer' });
+  Object.defineProperty(FastBuffer, 'name', { value: 'FastBuffer' });
+  return Buffer as unknown as BufferConstructor;
 })();
 
 export type BufferLike = Buffer;

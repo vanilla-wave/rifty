@@ -3,7 +3,7 @@
  * Acceptance 4): its installed closure laid out as `/workspace/node_modules` in the state
  * and in the oracle's temp dir — the same files — each fixture run as `node <file> <out>`
  * on both sides. The modules that load `node:zlib` load as in Node; the streaming writer
- * deflates with Node's zlib (ADR-0573) and its string parts are stored empty (pinned below); the CSV writer gives Node's bytes; the main entry
+ * deflates with Node's zlib (ADR-0573), its entries Node's; the CSV writer gives Node's bytes; the main entry
  * writes Node's xlsx (PR #440).
  */
 import { readFileSync, realpathSync } from 'node:fs';
@@ -155,10 +155,9 @@ describe('exceljs 4.4.0 loads node:zlib as in Node (Acceptance 4)', () => {
     },
   );
 
-  // archiver-utils 2.1.0 builds each string part with `new Buffer(string)`, which rifty's Buffer reads
-  // as a length (backlog runtime-js/buffer-legacy-constructor): the parts are empty, the run Node's.
+  // archiver-utils 2.1.0 builds each string part with `new Buffer(string)` (the legacy constructor).
   it(
-    "a streaming write deflates through Node's zlib; its string parts are empty (pinned: runtime-js/buffer-legacy-constructor)",
+    "a streaming write deflates through Node's zlib; its entries are Node's",
     { timeout: 180_000 },
     async () => {
       const files = withFixture('stream-write.cjs');
@@ -184,20 +183,8 @@ describe('exceljs 4.4.0 loads node:zlib as in Node (Acceptance 4)', () => {
         }
         return out;
       };
-      expect(entries(guest.file)).toEqual([
-        'xl/theme/theme1.xml 0',
-        '_rels/.rels 0',
-        'xl/worksheets/sheet1.xml 838',
-        '[Content_Types].xml 0',
-        'docProps/app.xml 0',
-        'docProps/core.xml 0',
-        'xl/styles.xml 0',
-        'xl/_rels/workbook.xml.rels 0',
-        'xl/workbook.xml 0',
-      ]);
-      expect(entries(guest.file), 'the pin is a gap against live Node').not.toEqual(
-        entries(oracle.file),
-      );
+      // Byte equality with the clock frozen: the node:zlib carrier's step 1 (zlib-scenario.test.ts).
+      expect(entries(guest.file)).toEqual(entries(oracle.file));
     },
   );
 });

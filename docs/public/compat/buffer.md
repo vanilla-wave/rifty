@@ -11,11 +11,11 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | Feature | Status | Notes |
 |---|---|---|
 | `Buffer.from(string, encoding?)` | ✅ | utf8 default; honors hex/base64/base64url/ascii/latin1/utf16le |
-| `Buffer.from(Uint8Array | array)` | ✅ | Copies input bytes, matching Node |
+| `Buffer.from(Uint8Array | array)`, `Buffer.from(object)` | ✅ | Node's `Buffer.from` step for step: copies a view or array-like (`ToUint8` per element), a `{ type: 'Buffer', data }` record, a `valueOf()` string/object, a `Symbol.toPrimitive` string; anything else `ERR_INVALID_ARG_TYPE` with Node's message (a null-prototype value's `Received` differs: `backlog/runtime-js/inspect-null-prototype-prefix`). Parity `buffer/legacy-constructor` |
 | `Buffer.from(ArrayBuffer | SharedArrayBuffer, byteOffset?, length?)` | ✅ | Aliases the supplied store (ADR-0350); omitted `length` tracks resizable/growable stores, explicit `length` is fixed; coercion/bounds, detach, WASM growth, and cross-realm stores are tested |
-| `new Buffer(string, encoding?)`, `Buffer(x)` (deprecated, DEP0005) | ⚠️ | Silent: the string is taken as a length — `new Buffer('x')` is 0 bytes (Node `x`), `new Buffer('5')` 5 zero bytes (Node `5`); `Buffer(x)` without `new` throws a `TypeError`; `new Buffer(array)` is Node's. Reach: archiver 5's `append(string)` (`archiver-utils` 2.1.0), so exceljs's streaming `WorkbookWriter` writes its XML parts empty, exit 0 — `backlog/runtime-js/buffer-legacy-constructor` |
-| `Buffer.alloc(size, fill?, encoding?)` | ⚠️ | Tiles encoded fill bytes; honors `encoding` for string fill. A negative `size` throws V8's `RangeError: Invalid typed array length` without `code` (Node `ERR_OUT_OF_RANGE`): `backlog/runtime-js/buffer-alloc-events-once-arg-errors` |
-| `Buffer.allocUnsafe(size)` | ✅ | Alias of `Buffer.alloc` semantics (no init guarantee deferred) |
+| `new Buffer(…)`, `Buffer(…)` (deprecated, DEP0005) | ⚠️ | Node's: a plain function, `new` or not — a number is `Buffer.alloc`, the rest `Buffer.from` (both read per call); `Buffer.prototype`, `instanceof`, statics, `Buffer[Symbol.species]` (`FastBuffer`), `class X extends Buffer` (its `new` gives a plain Buffer) as Node; own `Symbol.hasInstance` (not Node's) for duplicated bundle copies. DEP0005 is never emitted (Node: once per process for a caller outside `node_modules`; ADR-0574 §Corrections, `backlog/runtime-js/node-modules-caller-detection`). Parity `buffer/legacy-constructor*`, `packages/isolate-host/tests/buffer-legacy.test.ts`, browser `buffer-*` node-file rows |
+| `Buffer.alloc(size, fill?, encoding?)` | ✅ | Tiles encoded fill bytes; honors `encoding` for string fill; `size` validated as Node (`ERR_INVALID_ARG_TYPE`, `ERR_OUT_OF_RANGE` with Node's message) |
+| `Buffer.allocUnsafe(size)` | ⚠️ | Zero-filled, unpooled; `size` not validated (`allocUnsafe(undefined)` is empty, Node `ERR_INVALID_ARG_TYPE`): `backlog/runtime-js/buffer-alloc-events-once-arg-errors` |
 | `Buffer.concat(list, totalLength?)` | ✅ | |
 | `Buffer.byteLength(string, encoding?)` | ✅ | |
 | `Buffer.isBuffer(v)` | ✅ | Symbol-tag based |
@@ -44,7 +44,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `buf.swap16/32/64` | ✅ | |
 | `buf.subarray(start?, end?)` | ✅ | Returns a `Buffer` via `Symbol.species` (ADR-0030) |
 | `buf.copyWithin(...)` | ✅ | Inherited from `Uint8Array`; operates on the Buffer in place |
-| `Buffer.poolSize`, `Buffer.constants` | ❌ | Pending: `require('buffer').constants` is `undefined` — tar@8's `extractSync` throws a `TypeError` reading it (`backlog/runtime-js/buffer-pending-statics`) |
+| `Buffer.poolSize`, `Buffer.constants` | ⚠️ | `Buffer.poolSize` is `8192`, as Node; rifty has no pool (`backlog/runtime-js/buffer-alloc-unsafe-pool`). Pending: `require('buffer').constants` is `undefined` — tar@8's `extractSync` throws a `TypeError` reading it (`backlog/runtime-js/buffer-pending-statics`) |
 | `Buffer.transcode(buffer, fromEnc, toEnc)` | ❌ | Pending |
 | `kStringMaxLength` / `kMaxLength` | ❌ | Pending |
 | `node:buffer` `Blob` / `File` / `atob` / `btoa` | ✅ | Browser-native re-exports |

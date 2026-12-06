@@ -177,7 +177,7 @@ function admitWrite(
   if (Buffer.isBuffer(chunk)) return { chunk, encoding: 'buffer' };
   if (chunk instanceof Uint8Array) {
     return {
-      chunk: new Buffer(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength),
+      chunk: Buffer.from(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength),
       encoding: 'buffer',
     };
   }

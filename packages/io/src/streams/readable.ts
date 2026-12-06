@@ -486,7 +486,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       if (!filtered) {
         if (typeof chunk === 'string') admitted = Buffer.from(chunk);
         else if (chunk instanceof Uint8Array && !Buffer.isBuffer(chunk)) {
-          admitted = new Buffer(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength);
+          admitted = Buffer.from(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength);
         }
       }
     }

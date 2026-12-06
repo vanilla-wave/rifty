@@ -1,0 +1,1 @@
+- `Buffer`'s `ERR_INVALID_ARG_TYPE` names a value without a constructor name as Node's `inspect` does (`Received …`).

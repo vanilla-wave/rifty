@@ -3,6 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import legacyConstructorNodeModulesCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor-node-modules.case.ts';
+import legacyConstructorCase from '../../../tools/node-parity-runner/cases/buffer/legacy-constructor.case.ts';
 import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events/add-abort-listener.case.ts';
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
@@ -292,6 +294,19 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
   {
     name: 'fs-read-stream-chunk-ownership',
     files: { 'main.js': readStreamChunkOwnershipCase.code, 'o.bin': 'abc' },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-legacy-constructor',
+    files: { 'main.js': legacyConstructorCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'buffer-legacy-constructor-node-modules',
+    files: {
+      'main.js': legacyConstructorNodeModulesCase.code,
+      ...legacyConstructorNodeModulesCase.setup?.files,
+    },
     argv: ['main.js'],
   },
   {
