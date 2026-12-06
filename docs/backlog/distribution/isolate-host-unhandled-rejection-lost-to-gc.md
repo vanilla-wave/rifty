@@ -32,11 +32,11 @@ WebAssembly.instantiate(<8 bytes>); throw new Error('boom') })()`, `exec`: exit 
 them this one). An earlier 79 of 80 (load 30) did not record its cell. GC is not shown: allocation after the settle, kept
 and unkept, lost 0 of 360; nor is a drain race excluded. Likely the cause above; this loss was not re-measured.
 
-Recurrence 2026-12-06, allocation GC, not a GC task (branch `t3/async-wasm-exit-before-settle`, linux-x64 WSL, load 17–21,
-isolated-vm 7.0.2, 8 concurrent `exec`): CI run 47609972608 (isolate-host tests alone in their job), `async-wasm.test.ts`
+Recurrence 2026-12-06, allocation GC, not a GC task: CI run 47609972608 (isolate-host tests alone in their job), `async-wasm.test.ts`
 `compile(12 MB module).then(throw) — sandbox exec`: stdout `ok\n`, exit 0, stderr `''` (Node 1, `Error: boom`). The compile
 settled and its continuation ran (`ok`): the hold (ADR-0529) kept the run; the report was lost — consistent with this
-ceiling (no other path found in the code: a late report still prints and exits 1), not observed in CI itself. Locally, same program:
+ceiling (no other path found in the code: a late report still prints and exits 1), not observed in CI itself. Locally (branch `t3/async-wasm-exit-before-settle`,
+linux-x64 WSL, load 17–21, isolated-vm 7.0.2, 8 concurrent `exec`), same program:
 6 of 10 000 lost; the continuation's promise stored to a global (`globalThis.__p = …then(throw)`): 0 of 10 000; worker
 `--no-incremental-marking-task` added: 3 of 10 000 (not distinguishable from 6; the allocation GC is shown by the forced-GC
 and churn probes below, not by this flag); `queueMicrotask` of 2e5 escaping allocations after the throw: 357 of 400. Same
@@ -49,7 +49,8 @@ Flaky with #589, close only with its fix: every `async-wasm.test.ts` row whose r
 compile/instantiate; throw`, every `.then(throw)` row (the `unhandledRejection`-listener ones too), `.then().then(throw)`,
 `.then(async throw)`, `.finally(throw)`, `.then(() => { Promise.reject() })`, the TypeError and 50 ms-timer rows, the three
 «a failing compile nobody subscribed to» rows (12 MB, builtins getter detaching, 6 bytes; not shown under a forced GC) — and
-`rejection-gc-task.test.ts`. Narrower without #589 (not tried): the platform task's report reaches the guest only after the
+`rejection-gc-task.test.ts`; in `runCode` only rows whose rejecting promise is not the script's last expression
+(`.then(() => { Promise.reject() })`; by the code, not measured row by row). Narrower without #589 (not tried): the platform task's report reaches the guest only after the
 drain (`runtime-js/node-eval-unhandled-rejection-timing`); delivering it before the drain ends would shorten the window
 and remove the declared `exitCode`/`'exit'` difference, not close the loss.
 A forced GC a few microtasks after the rejection loses it every time (`gc` from `--expose-gc`, set for the probe only):
