@@ -6,12 +6,13 @@
  * boundary); route, lane start, reporter and real npm are the shipped ones.
  */
 import { execFile, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { type Server, createServer } from 'node:http';
+import { type Server, createServer, get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { UNSET_NATIVE_REGISTRY, registryLaneEnv } from './lane-env.ts';
@@ -135,7 +136,7 @@ describe('mode', () => {
     expect(registryMode({ CI: 'true', RIFTY_REGISTRY: 'lock' })).toBe('lock');
   });
 
-  it('the committed allowlist is the four measured substitute packuments, nothing wider', () => {
+  it('the committed allowlist is the four measured packuments (3 substitutes + 1 optional dep), nothing wider', () => {
     expect([...readAllowlist()].sort()).toEqual([
       '@napi-rs/lzma-linux-x64-gnu',
       '@rollup/wasm-node',
@@ -205,6 +206,40 @@ describe('lane start: tarballs of the committed locks', () => {
     await expect(lockLane()).rejects.toThrow(/resolved outside the registry upstream/);
     expect(hits).toEqual([]);
   });
+
+  it('lanes starting at once on one cold cache all start (no shared temp file)', async () => {
+    // Real child processes: each lane's server prefetches into the shared cache.
+    const entries: Record<string, { resolved: string; integrity: string }> = {};
+    for (let i = 0; i < 128; i++) {
+      const bytes = new Uint8Array(randomBytes(128 * 1024));
+      answers.set(`/p${i}/-/p${i}-1.0.0.tgz`, bytes);
+      entries[`p${i}`] = {
+        resolved: `${upstreamOrigin}/p${i}/-/p${i}-1.0.0.tgz`,
+        integrity: sri(bytes),
+      };
+    }
+    writeLock('app', entries);
+    const module = fileURLToPath(new URL('./lock-tarballs.ts', import.meta.url));
+    const lane = (cacheDir: string) =>
+      promisify(execFile)(process.execPath, [
+        '--input-type=module',
+        '-e',
+        `const m = await import(${JSON.stringify(module)});
+         const up = ${JSON.stringify(`${upstreamOrigin}/`)};
+         await m.prefetchLockTarballs(m.collectLockTarballs([${JSON.stringify(join(dir, 'locks'))}], up), up, ${JSON.stringify(cacheDir)});`,
+      ]).then(
+        () => 'started',
+        (error: { stderr: string }) => error.stderr.split('\n').find((l) => l.includes('Error')),
+      );
+    for (let round = 0; round < 3; round++) {
+      const cacheDir = join(dir, `cache-${round}`);
+      expect(await Promise.all([lane(cacheDir), lane(cacheDir), lane(cacheDir)])).toEqual([
+        'started',
+        'started',
+        'started',
+      ]);
+    }
+  }, 60_000);
 
   it('two locks naming one tarball with different integrity cannot both hold', async () => {
     lockedPkg();
@@ -433,6 +468,30 @@ describe('live mode', () => {
     expect(again.status).toBe(304);
     expect((await fetch(`${registry.url}nope`)).status).toBe(404);
   });
+
+  it('a client that goes away mid-body takes its upstream request with it', async () => {
+    let upstreamClosed!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      upstreamClosed = resolve;
+    });
+    const slow = await listen(
+      createServer((req, res) => {
+        req.socket.on('close', upstreamClosed);
+        res.writeHead(200, { 'content-type': 'application/octet-stream' });
+        res.write('first chunk; the rest never comes');
+      }),
+    );
+    const registry = await startRegistryServer(
+      { RIFTY_REGISTRY: 'live', RIFTY_REGISTRY_UPSTREAM: `${slow}/` },
+      overrides(),
+    );
+    registries.push(registry);
+    const client = get(`${registry.url}slow/-/slow-1.0.0.tgz`, (res) =>
+      res.once('data', () => client.destroy()),
+    );
+    client.on('error', () => {});
+    await closed;
+  }, 10_000);
 });
 
 /** A real npm package tarball (package/package.json), gzip via the platform. */

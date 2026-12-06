@@ -67,6 +67,7 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
       if (value !== undefined && !HOP_BY_HOP.has(name)) headers[name] = value;
     }
     const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
+    let clientGone = false;
     const outgoing = send(target, { method: req.method, headers }, (answer) => {
       const status = answer.statusCode ?? 502;
       if (options.mode === 'lock' && status >= 400) {
@@ -75,7 +76,14 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
       res.writeHead(status, answer.headers);
       answer.pipe(res);
     });
+    // A client that goes away takes its upstream request with it (as Vite's proxy did).
+    res.on('close', () => {
+      if (res.writableFinished) return;
+      clientGone = true;
+      outgoing.destroy();
+    });
     outgoing.on('error', (error) => {
+      if (clientGone) return;
       log({
         kind: 'upstream',
         key,

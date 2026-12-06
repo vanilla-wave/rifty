@@ -5,7 +5,7 @@
  * unpublished version or bytes that differ from the lock fail here, as
  * themselves, before any test runs.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -140,9 +140,11 @@ async function fetchOne(
     if (!integrityMatches(tarball.integrity, bytes)) {
       return `tarball bytes differ from the lock: ${url}, ${tarball.lock} says ${tarball.integrity}`;
     }
+    // Lanes on one machine share the cache: a temp name per writer, then an atomic rename.
     const file = cacheFile(cacheDir, tarball.integrity);
-    writeFileSync(`${file}.tmp`, bytes);
-    renameSync(`${file}.tmp`, file);
+    const temp = `${file}.${process.pid}-${randomUUID()}.tmp`;
+    writeFileSync(temp, bytes);
+    renameSync(temp, file);
     return undefined;
   }
   return last;
