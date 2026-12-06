@@ -451,6 +451,63 @@ describe('merged-diff audit', () => {
     ]);
   });
 
+  it('a skip call the change touches is read even when its first line is context; moves count one for one', () => {
+    const r = auditDiff(19, [
+      {
+        filename: 'tests/e2e/a.spec.ts',
+        patch: patch(
+          ' test.skip(',
+          '-  !crossOriginIsolated,',
+          '+  !crossOriginIsolated || !!process.env.CI,',
+          "   'needs COI',",
+          ' );',
+        ),
+      },
+      {
+        filename: 'tests/e2e/a2.spec.ts',
+        // a line only removed inside the call: the capability read is gone, CI alone skips
+        patch: patch(
+          ' test.skip(',
+          '-  !crossOriginIsolated &&',
+          '   !!process.env.CI,',
+          "   'x',",
+          ' );',
+        ),
+      },
+      {
+        filename: 'tests/e2e/b.spec.ts',
+        // another test skipped: the removed skip had another title
+        patch: patch(
+          "-test.skip('retired', () => {});",
+          "-test('flaky', () => {});",
+          "+test.skip('flaky', () => {});",
+        ),
+      },
+      {
+        filename: 'tests/e2e/c.spec.ts',
+        // one skip removed, two identical added: one is new
+        patch: patch(
+          "-test.skip('x', () => {});",
+          "+test.skip('x', () => {});",
+          "+test.skip('x', () => {});",
+        ),
+      },
+      {
+        filename: 'tests/d.test.ts',
+        patch: patch('-  const timeoutMs = 60_000 / 2;', '+  const timeoutMs = 60_000 / 1;'),
+      },
+    ]);
+    expect(r.signals.map((s: { where: string }) => s.where)).toEqual([
+      '#19 tests/e2e/a.spec.ts',
+      '#19 tests/e2e/a2.spec.ts',
+      '#19 tests/e2e/b.spec.ts',
+      '#19 tests/e2e/c.spec.ts',
+    ]);
+    expect(r.unreadable).toEqual([
+      '#19 tests/d.test.ts: `const timeoutMs = # / #;` bound not monotone in its numbers',
+    ]);
+  });
+
   it('a non-test file and an unrelated number change are not audited', () => {
     const r = auditDiff(4, [
       {

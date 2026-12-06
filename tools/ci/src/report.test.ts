@@ -271,6 +271,7 @@ describe('non-PR reds (I2)', () => {
     const i2 = inv(r, 'I2') as ReturnType<typeof inv> & { caveats: string[] };
     // clause 1's re-execution step is not shipped: p3's red is non-PR fail-closed, not PR-caused
     expect(i2.value).toMatch(/^75\.0% \(3 \/ 4 heavy runs\)/);
+    expect(i2.verdict).toBe('red');
     expect(i2.details.filter((d) => /no re-execution step/.test(d))).toHaveLength(1);
     expect(i2.caveats[0]).toMatch(/alone: 50\.0% \(2 \/ 4\)/);
   });
@@ -436,6 +437,39 @@ describe('gate wall (I3) and main (I4)', () => {
     const r = await report(w);
     expect(inv(r, 'I3').value).toBe('p50 42 min, p90 42 min (n = 2)');
     expect(inv(r, 'I3').verdict).toBe('red');
+  });
+
+  it('verdicts at their thresholds: I3 25 min green, 26 red; I2 with no heavy run not computed; I1 over budget red', async () => {
+    const at = (gateEnd: number) => {
+      const w = world();
+      w.add({}, [
+        job('Change scope', 0, 1, 'success'),
+        job('browser-unit-chromium (suite)', 1, 20, 'success'),
+        job('CI gate', 21, gateEnd - 21, 'success'),
+      ]);
+      return w;
+    };
+    const r25 = await report(at(25));
+    expect(inv(r25, 'I3').verdict).toBe('green');
+    expect(inv(await report(at(26)), 'I3').verdict).toBe('red');
+    const none = world();
+    none.add({ head_sha: 'p2' }, [
+      job('Change scope', 0, 1, 'success'),
+      job('CI gate', 1, 1, 'success'),
+    ]);
+    expect(inv(await report(none), 'I2').verdict).toBe('not computed');
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({}, ciJobs(10));
+    expect(inv(await report(w, 1), 'I1').verdict).toBe('red');
   });
 
   it('I4: a PR merged before its gate went green, and a direct push without a run, are both named', async () => {

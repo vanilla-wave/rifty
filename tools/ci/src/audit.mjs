@@ -273,16 +273,20 @@ const BOUND_RE = /\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*(?::|=(?![
  * the first `,`/`;` outside brackets or the bracket that closes around it. Strings dropped.
  */
 function boundVals(/** @type {string} */ s) {
-  const src = noStrings(s);
-  /** @type {number[]} */
-  const vals = [];
-  for (const m of src.matchAll(BOUND_RE)) {
-    const from = /** @type {number} */ (m.index) + m[0].length;
-    for (const x of src.slice(from, exprEnd(src, from)).match(NUM_RE) ?? [])
-      vals.push(Number(x.replace(/_/g, '')));
-  }
-  return vals;
+  return boundExprs(s).flatMap((e) =>
+    (e.match(NUM_RE) ?? []).map((x) => Number(x.replace(/_/g, ''))),
+  );
 }
+
+/** The line's bound value expressions, strings emptied. */
+function boundExprs(/** @type {string} */ s) {
+  const src = noStrings(s);
+  return [...src.matchAll(BOUND_RE)].map((m) => {
+    const from = /** @type {number} */ (m.index) + m[0].length;
+    return src.slice(from, exprEnd(src, from));
+  });
+}
+const NON_MONOTONE_RE = /[-/%]/;
 
 /** End of the expression starting at `from`: the first `,`/`;` outside brackets or the bracket closing around it. */
 function exprEnd(/** @type {string} */ src, /** @type {number} */ from) {
@@ -330,24 +334,59 @@ function skipJustified(lines) {
 }
 
 /**
- * A skip call as code, strings emptied, over the lines it spans (from `lines[0]`); one line when
- * it does not close there. Equal on both sides of a hunk = the skip moved, not added.
+ * A skip call from `lines[0]`: how many lines it spans (all read when it does not close) and its
+ * code over them, strings kept. Equal code on both sides of a hunk = the skip moved, not added.
  * @param {string[]} lines
  */
 function skipCall(lines) {
   const src = noStrings(lines.join('\n'));
   const s = SKIP_RE.exec(src);
-  if (!s) return null;
-  let close = s.index + s[0].length;
-  if (/^\s*\(/.test(src.slice(close))) {
+  let close = s ? s.index + s[0].length : 0;
+  if (s && /^\s*\(/.test(src.slice(close))) {
     close = src.indexOf('(', close) + 1;
     for (let depth = 0; close < src.length; close++) {
       if ('([{'.includes(src[close])) depth++;
       else if (')]}'.includes(src[close]) && depth-- === 0) break;
     }
   }
-  const text = close < src.length ? src.slice(s.index, close + 1) : src.split('\n')[0];
-  return text.replace(/\s+/g, ' ').trim();
+  const n = close < src.length ? src.slice(0, close).split('\n').length : lines.length;
+  return { n, text: flat(lines.slice(0, n).join('\n')) };
+}
+
+/**
+ * One side of a hunk as it reads: its lines, which are its own change (`own`), and which follow a
+ * change of the other side (`gap`: a line removed or added just before).
+ * @param {string[]} lines hunk lines with their ` `/`-`/`+` prefix
+ * @param {string} mine `-` or `+`
+ */
+function side(lines, mine) {
+  /** @type {string[]} */
+  const text = [];
+  /** @type {boolean[]} */
+  const own = [];
+  /** @type {boolean[]} */
+  const gap = [];
+  let pending = false;
+  for (const raw of lines) {
+    if (raw.startsWith(mine === '+' ? '-' : '+')) {
+      pending = true;
+      continue;
+    }
+    text.push(raw.slice(1));
+    own.push(raw.startsWith(mine));
+    gap.push(pending);
+    pending = false;
+  }
+  /** Skip calls the change touches: a line of the call is its own, or a change sits inside it. */
+  const skips = () =>
+    text.flatMap((l, i) => {
+      if (!SKIP_RE.test(code(l))) return [];
+      const call = skipCall(text.slice(i, i + 6));
+      const touched =
+        own.slice(i, i + call.n).some(Boolean) || gap.slice(i + 1, i + call.n).some(Boolean);
+      return touched ? [{ i, ...call }] : [];
+    });
+  return { text, skips };
 }
 
 /**
@@ -466,6 +505,12 @@ export function auditDiff(pr, files) {
           const o = olds.filter((l) => shape(l) === sh);
           const n = news.filter((l) => shape(l) === sh);
           if (!o.length) continue;
+          // a number under `/` `-` `%` shrinks as the bound grows: not comparable by its numbers
+          if ([...o, ...n].some((l) => NON_MONOTONE_RE.test(boundExprs(l).join(' ')))) {
+            if (new Set([...o, ...n].map(flat)).size > 1)
+              unreadable.push(`${where}: \`${sh}\` bound not monotone in its numbers`);
+            continue;
+          }
           const raised = raisedOver(o, n);
           for (const line of raised)
             signals.push({ kind: 'raised bound', where, text: `${o[0].trim()} → ${line.trim()}` });
@@ -477,37 +522,32 @@ export function auditDiff(pr, files) {
             );
         }
       }
-      // the hunk after the change (context and added lines): a call is read as it now stands;
-      // before the change likewise, for the skip calls it removed
-      const after = lines.filter((l) => !l.startsWith('-')).map((l) => l.slice(1));
-      const before = lines.filter((l) => !l.startsWith('+')).map((l) => l.slice(1));
-      /** @type {Set<string | null>} */
-      const removedSkips = new Set();
-      let k = -1;
       for (const raw of lines) {
-        if (raw.startsWith('+')) continue;
-        k++;
-        if (raw.startsWith('-') && SKIP_RE.test(code(raw.slice(1))))
-          removedSkips.add(skipCall(before.slice(k, k + 6)));
-      }
-      let j = -1;
-      for (const raw of lines) {
-        if (raw.startsWith('-')) continue;
-        j++;
         if (!raw.startsWith('+')) continue;
         const line = raw.slice(1);
         // exact code, not shape: `retries: 0` → `retries: 2` is a change, not a move
         if (runnerRetry(line, CONFIG_RE.test(f.filename)) && !minusCode.has(flat(line)))
           signals.push({ kind: 'retries', where, text: line.trim() });
-        const s = SKIP_RE.exec(code(line));
-        if (s && !removedSkips.has(skipCall(after.slice(j, j + 6)))) {
-          const kind = s[1];
-          const ok =
-            kind === 'slow'
-              ? measured
-              : (kind === 'skip' || kind === 'skipIf') && skipJustified(after.slice(j, j + 6));
-          if (!ok) signals.push({ kind: `added ${kind}`, where, text: line.trim() });
+      }
+      // skip calls as the hunk reads after the change (context and added lines) that the change
+      // touches; one whose whole code a removed call had (consumed one for one) moved
+      const removed = side(lines, '-')
+        .skips()
+        .map((c) => c.text);
+      const after = side(lines, '+');
+      for (const call of after.skips()) {
+        const was = removed.indexOf(call.text);
+        if (was >= 0) {
+          removed.splice(was, 1);
+          continue;
         }
+        const read = after.text.slice(call.i, call.i + 6);
+        const kind = /** @type {RegExpExecArray} */ (SKIP_RE.exec(code(read[0])))[1];
+        const ok =
+          kind === 'slow'
+            ? measured
+            : (kind === 'skip' || kind === 'skipIf') && skipJustified(read);
+        if (!ok) signals.push({ kind: `added ${kind}`, where, text: read[0].trim() });
       }
     }
   }
