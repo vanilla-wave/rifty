@@ -8,6 +8,7 @@ import {
   calleeOf,
   createCore,
   enclosingFn,
+  isAssignment,
   isFn,
   isLoop,
   norm,
@@ -424,27 +425,57 @@ export function createAnalyzer(opts) {
     go(node);
     return out;
   }
+  const writesMemo = new Map();
+  /** `x = …` / `x += …` of each declaration in `scope` (a function or file). */
+  function writesIn(scope) {
+    if (writesMemo.has(scope)) return writesMemo.get(scope);
+    const map = new Map();
+    const go = (n) => {
+      if (isAssignment(n) && ts.isIdentifier(strip(n.left))) {
+        const d = declOf(strip(n.left));
+        if (d) map.set(d, [...(map.get(d) ?? []), n.right]);
+      }
+      ts.forEachChild(n, go);
+    };
+    go(scope);
+    writesMemo.set(scope, map);
+    return map;
+  }
+
+  /** What defines the value `d` names: its initializer (a destructured one's too), later writes, a helper. */
+  function sourcesOf(d, id) {
+    let decl = d;
+    while (decl && ts.isBindingElement(decl)) decl = decl.parent.parent;
+    const init = decl && ts.isVariableDeclaration(decl) && decl.initializer;
+    const fn = init ? null : fnOf(id);
+    const scope = enclosingFn(d) ?? d.getSourceFile();
+    return [init, fn, ...(writesIn(scope).get(d) ?? [])].filter(Boolean).map(strip);
+  }
+
   /**
-   * Each local value `node` is derived from, `name=init`, transitively (a bound helper by its
-   * text): a reading's oracle.
+   * What `node`'s values derive from, `name=source`, transitively: initializers (destructured too),
+   * later writes, a bound helper's text and the values its body reads. A reading's oracle.
    */
   function derivation(node) {
     const out = [];
     const seen = new Set();
-    const go = (n) => {
+    // `inFn`: inside a helper's body, values are followed, other helpers are not.
+    const go = (n, inFn) => {
       if (ts.isIdentifier(n)) {
         const d = declOf(n);
-        const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);
-        const fn = init ? null : fnOf(n);
-        if ((init || fn) && !seen.has(d)) {
+        if (d && !seen.has(d)) {
           seen.add(d);
-          out.push(`${n.text}=${norm(init || fn)}`);
-          if (init && !isFn(init)) go(init);
+          for (const s of sourcesOf(d, n)) {
+            if (isFn(s) && inFn) continue;
+            out.push(`${n.text}=${norm(s)}`);
+            if (isFn(s)) ts.forEachChild(s, (c) => go(c, true));
+            else go(s, inFn);
+          }
         }
       }
-      if (!isFn(n)) ts.forEachChild(n, go);
+      if (inFn || !isFn(n)) ts.forEachChild(n, (c) => go(c, inFn));
     };
-    go(node);
+    go(node, false);
     return out;
   }
   /** A reading's key: its text, the constants it reads, and a hash of what its values derive from. */

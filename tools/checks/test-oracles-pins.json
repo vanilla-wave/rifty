@@ -473,15 +473,15 @@
       "examples/vite-like-dev › emits an HMR update over WebSocket when a watched file changes ⟫ await nextTick(80) ⟨80 ms⟩"
     ],
     "tests/no-coi/no-coi-agent-network.spec.ts": [
-      " ⟫ await Promise.race([run.completion.then((result) => ({ settled: result })), new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 150))]) ⟨150 ms⟩"
+      "a project Node HTTP listener retains command ownership until Stop closes it ⟫ await Promise.race([run.completion.then((result) => ({ settled: result })), new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 150))]) ⟨150 ms⟩"
     ],
     "tests/no-coi/no-coi-dev-hmr.spec.ts": [
-      " ⟫ await Promise.race([pending.then(() => false, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 500))]) ⟨500 ms⟩",
-      " ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
-      " ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
-      " ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
-      " ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
-      " ⟫ await new Promise((resolve) => setTimeout(resolve, 500)) ⟨500 ms⟩"
+      "late createRequire cannot borrow resident ownership across prior loaders ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await Promise.race([pending.then(() => false, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 500))]) ⟨500 ms⟩",
+      "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await new Promise((resolve) => setTimeout(resolve, 500)) ⟨500 ms⟩",
+      "resident readiness ignores selected auxiliary ports and refuses a delayed rival ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      "resident readiness rejects HTTP and net bind-close before settlement ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      "resident readiness rejects native deferred target-port rivals ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩"
     ],
     "tests/no-coi/no-coi-process-exit-status.spec.ts": [
       " ⟫ await Promise.race([run.completion, timeout]) ⟨20000 ms⟩",
@@ -499,7 +499,7 @@
   "reading": {
     "packages/isolate-guest/tests/host-bridge.test.ts": [
       "createHostBridge argument validation (ADR-0558 §3) › a fired one-shot timer leaves nothing behind in the bridge ⟫ expect(kept).toBeLessThan(4 * 1024 * 1024) #31a7ac8f",
-      "createHostBridge argument validation (ADR-0558 §3) › the guest clock starts with the bridge, never at the host process start ⟫ expect(Math.abs(timeOrigin + functions.now() - Date.now())).toBeLessThan(50)"
+      "createHostBridge argument validation (ADR-0558 §3) › the guest clock starts with the bridge, never at the host process start ⟫ expect(Math.abs(timeOrigin + functions.now() - Date.now())).toBeLessThan(50) #9aff826e"
     ],
     "packages/isolate-guest/tests/template-layer.test.ts": [
       "the layered state reader (ADR-0572 §5) › reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files ⟫ expect(performance.now() - started).toBeLessThan(1500) #b56c3cd4",
@@ -516,30 +516,30 @@
       "runCode limits (I4) › a 256 MiB flood past the cap is discarded, not buffered, by the host ⟫ expect(grownMb).toBeLessThan(64) #ed21496e",
       "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427",
       "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000) #80314427",
-      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250)",
+      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250) #4caa12f9",
       "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000) #80314427",
-      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(maxLagMs).toBeLessThan(250)",
+      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(maxLagMs).toBeLessThan(250) #bca10646",
       "runCode limits (I4) › empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap) ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #190da8c1",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #190da8c1",
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16))",
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16))"
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #e99f475d",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #e99f475d",
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #67311d77",
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #67311d77"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
       "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512)"
     ],
     "packages/isolate-host/tests/pool.test.ts": [
-      "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000)",
-      "worker lifecycle (ADR-0563 §1) › an idle worker does not keep the consumer alive, and does not outlive it ⟫ expect(ms).toBeLessThan(5000)"
+      "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000) #173e592b",
+      "worker lifecycle (ADR-0563 §1) › an idle worker does not keep the consumer alive, and does not outlive it ⟫ expect(ms).toBeLessThan(5000) #aa7764fe"
     ],
     "packages/isolate-host/tests/protocol.test.ts": [
       "consumer treats the child channel as hostile › a channel closed without a result is its own outcome, not the deadline ⟫ expect(Date.now() - started).toBeLessThan(5000) #80314427"
     ],
     "packages/isolate-host/tests/sandbox-abort-table.test.ts": [
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50) #454e91f3"
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50) #2b676692"
     ],
     "packages/isolate-host/tests/sandbox-abort.test.ts": [
       "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ expect(performance.now() - at).toBeLessThan(50) #22570f0b"

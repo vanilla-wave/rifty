@@ -600,6 +600,31 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(at('second')), pinsOf(scan(at('first')))).join()).toMatch(/new sleep/);
   });
 
+  it('a test function extended from an imported one keeps its title', () => {
+    const tree = {
+      'pkg/a.spec.ts': `import { test as base } from '@playwright/test';\nconst test = base.extend({});\ntest.describe('d', () => {\n  test('t', async () => {\n    await new Promise((r) => setTimeout(r, 300));\n  });\n});\n`,
+    };
+    expect(scan(tree).map((f) => f.test)).toEqual(['d › t']);
+  });
+
+  it('weakening a destructured, reassigned or helper-bound measurement is new', () => {
+    const lag = (div: string) =>
+      withBody(
+        `  async function withLag(work: () => Promise<void>) {\n    let maxLagMs = 0;\n    const last = Date.now();\n    await work();\n    maxLagMs = Math.max(maxLagMs, (Date.now() - last) ${div});\n    return { maxLagMs };\n  }\n  const { maxLagMs } = await withLag(run);\n  expect(maxLagMs).toBeLessThan(250);`,
+      );
+    expect(compare(scan(lag('/ 1000')), pinsOf(scan(lag('')))).join()).toMatch(/new reading/);
+    const later = (div: string) =>
+      withBody(
+        `  let elapsed = 0;\n  const start = Date.now();\n  await run();\n  elapsed = (Date.now() - start)${div};\n  expect(elapsed).toBeLessThan(250);`,
+      );
+    expect(compare(scan(later(' / 1000')), pinsOf(scan(later('')))).join()).toMatch(/new reading/);
+    const bound = (limit: number) =>
+      withBody(
+        `  const LIMIT = ${limit};\n  function bound() { return LIMIT; }\n  const start = Date.now();\n  await run();\n  expect(Date.now() - start).toBeLessThan(bound());`,
+      );
+    expect(compare(scan(bound(10)), pinsOf(scan(bound(1)))).join()).toMatch(/new reading/);
+  });
+
   it('raising a delay or bound held in a const object or a bound helper is new', () => {
     const sleep = (ms: number) =>
       withBody(`  const D = { wait: ${ms} };\n  await new Promise((r) => setTimeout(r, D.wait));`);

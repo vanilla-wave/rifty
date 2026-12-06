@@ -347,8 +347,17 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
   function isTestCall(call) {
     let root = chainRootNode(call.expression);
     for (let i = 0; root && i < 8; i++) {
+      if (TEST_FN.has(root.text)) return true;
+      // `import { test as base }`, `const test = base.extend(…)`.
+      const local = localDecl(root);
+      if (
+        local &&
+        ts.isImportSpecifier(local) &&
+        TEST_FN.has((local.propertyName ?? local.name).text)
+      )
+        return true;
       const r = resolveConst(root);
-      if (r === root) return TEST_FN.has(root.text);
+      if (r === root) return false;
       root = chainRootNode(r);
     }
     return false;
