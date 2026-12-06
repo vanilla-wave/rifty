@@ -50,7 +50,6 @@ import { GUEST_DIRS, NATURAL_EXIT, UNCOPYABLE_REJECTION } from '../contract.ts';
 import { FsSnapshotError, type SnapshotOptions, restoreFs, snapshotFs } from '../snapshot.ts';
 import { decodeLayeredState, templateIndex, writeLayeredState } from '../template-layer.ts';
 import { type PortGlobals, createChildProcess, createWorkerThreads } from './ceiling-threads.ts';
-import { createZlib } from './ceiling-zlib.ts';
 import type { Base } from './egress-gaps.ts';
 import { createHttp } from './egress-http.ts';
 import { createNet } from './egress-net.ts';
@@ -60,7 +59,7 @@ import { createBlobClasses } from './node-blob/bindings.ts';
 import { asFileBacked } from './node-blob/byte-store.ts';
 import { bindEncodingRuntime } from './node-encoding.ts';
 import { createEventClasses } from './node-event-target/bindings.ts';
-import { Readable, Writable, createStreamCore } from './node-streams.ts';
+import { Readable, Writable, createStreamCore, loadZlib } from './node-streams.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
 import { defineStreamMembers } from './stream-members.ts';
@@ -220,11 +219,10 @@ function egressModule(name: (typeof EGRESS_MODULES)[number]): Record<string, unk
   return egress[name];
 }
 /**
- * Node-shaped, the host's missing compression engine, processes and workers a
- * named gap at use (ADR-0557 §6, 2026-11-24). Built on first `require`, once per realm.
+ * Node-shaped, the host's missing processes and workers a named gap at use
+ * (ADR-0557 §6, 2026-11-24). Built on first `require`, once per realm.
  */
 const HOST_GAP_MODULES = {
-  zlib: createZlib,
   child_process: createChildProcess,
   worker_threads: () => createWorkerThreads(portGlobals),
 } as const;
@@ -504,6 +502,8 @@ function setUp(): void {
   // Last: the core captures what the host installed above.
   const streamPromises = createStreamCore(events.eventTarget);
   registerBuiltin('stream/promises', () => streamPromises);
+  // Node's lib/zlib.js on the core and the wasm engine (ADR-0573), evaluated at the first require.
+  registerBuiltin('zlib', loadZlib);
   defineStreamMembers(riftyProcess, { Readable, Writable });
   refuseStdinRead(riftyProcess);
 }

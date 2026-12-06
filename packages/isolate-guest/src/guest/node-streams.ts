@@ -7,6 +7,9 @@
  */
 import { loadBuiltin, primordials } from '@riftydev/io';
 import { coreBindings, createNodeStreamCore } from '@riftydev/io/streams/node';
+import { setImmediate } from '@riftydev/runtime-js/builtins/timers';
+import { createNodeZlibBinding } from '@riftydev/runtime-js/zlib-engine';
+import { notImplemented } from './loud.ts';
 import { defineFsStreams, fsForStreams } from './node-fs-streams.ts';
 
 type Module = Record<string, unknown>;
@@ -61,6 +64,34 @@ export let isReadable: unknown;
 export let isWritable: unknown;
 export let isErrored: unknown;
 export let isDisturbed: unknown;
+let load: ((id: string) => unknown) | undefined;
+
+/**
+ * Node's `internalBinding('zlib')` (ADR-0573): the deflate family and `crc32` on the engine, whose
+ * async write completes in a later turn of the loop (Node: the thread pool, then the loop). Brotli and
+ * zstd: no engine — their handles are named gaps, after Node's option validation.
+ */
+function zlibBinding(): unknown {
+  const gap = (stream: string) =>
+    class {
+      constructor() {
+        throw notImplemented(`zlib.${stream}`, 'no engine; backlog runtime-js/zlib-brotli-zstd');
+      }
+    };
+  return {
+    ...createNodeZlibBinding((run) => {
+      (setImmediate as (cb: () => void) => unknown)(run);
+    }),
+    BrotliEncoder: gap('BrotliCompress'),
+    BrotliDecoder: gap('BrotliDecompress'),
+    ZstdCompress: gap('ZstdCompress'),
+    ZstdDecompress: gap('ZstdDecompress'),
+  };
+}
+
+/** `require('zlib')`: Node's `lib/zlib.js` from the core, evaluated at the first require. */
+export const loadZlib = (): Record<string, unknown> =>
+  (load as (id: string) => Record<string, unknown>)('zlib');
 
 /**
  * `eventTarget`: this realm's own `internal/event_target` (ADR-0579), where `bindings.ts` has symbols
@@ -68,8 +99,10 @@ export let isDisturbed: unknown;
  */
 export function createStreamCore(eventTarget: object): Module {
   const { internalBinding, bind } = coreBindings();
+  const internalBindingHere = (id: string): unknown =>
+    id === 'zlib' ? zlibBinding() : internalBinding(id);
   const fs = loadBuiltin('fs') as unknown as Parameters<typeof fsForStreams>[0];
-  const streamsFs = fsForStreams(fs, () => (load('internal/errors') as Module).codes as never);
+  const streamsFs = fsForStreams(fs, () => (core('internal/errors') as Module).codes as never);
   const bindHere = (id: string): unknown => {
     if (id === 'internal/event_target') return eventTarget;
     if (id === 'fs') return streamsFs;
@@ -81,8 +114,13 @@ export function createStreamCore(eventTarget: object): Module {
       here[classes[i] as string] = live(classes[i] as string);
     return here;
   };
-  const load = createNodeStreamCore(internalBinding, bindHere, loadBuiltin('process') as object);
-  Stream = load('stream');
+  const core = createNodeStreamCore(
+    internalBindingHere,
+    bindHere,
+    loadBuiltin('process') as object,
+  );
+  load = core;
+  Stream = core('stream');
   ({
     Readable,
     Writable,
@@ -100,6 +138,6 @@ export function createStreamCore(eventTarget: object): Module {
     isErrored,
     isDisturbed,
   } = Stream as Module);
-  defineFsStreams(fs, load('internal/fs/streams') as Module);
-  return load('stream/promises') as Module;
+  defineFsStreams(fs, core('internal/fs/streams') as Module);
+  return core('stream/promises') as Module;
 }

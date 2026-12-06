@@ -141,11 +141,16 @@ const dependencyPolicyRules = [
     to: { path: TOOL },
   },
   {
-    name: 'zlib-engine-has-no-production-importer',
+    name: 'zlib-engine-reaches-the-isolate-guest-only',
     severity: 'error',
     comment:
-      'ADR-0573 unit 2: the zlib engine + handle reach no builtin, no isolate guest (ceiling-zlib.ts), no bundle — only their tests; unit 3 (zlib-node-lib-port) removes this rule',
-    from: { pathNot: '(?:^|/)runtime-js/src/zlib-engine/' },
+      'ADR-0573 unit 3, isolate half: the zlib engine + handle reach one product module, the isolate guest’s stream core selection (node-streams.ts), and its bundle alone — else their tests; the browser hosts keep their CompressionStream zlib until the streams goal reaches them (zlib-node-lib-port, browser half), which removes this rule',
+    from: {
+      pathNot: [
+        '(?:^|/)runtime-js/src/zlib-engine/',
+        '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$',
+      ],
+    },
     to: { path: '(?:^|/)runtime-js/src/zlib-engine/' },
   },
   {

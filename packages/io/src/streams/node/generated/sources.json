@@ -1,6 +1,6 @@
 {
   "node": "v24.16.0",
-  "sha256": "b067911b2a2c5bf334fb7941be73da96b4558b2ca3c23db9b5a1afd2dfa51d5e",
+  "sha256": "b89a3e87d009e1afbcc64767dfadd61603b7d5c23de27ab6abf6e0a1ff927065",
   "sources": {
     "lib/stream.js": "3dec4d8da73ac37b6fcfd812ed252c12bf8355ccdc71ac6d669e76288f2a1857",
     "lib/internal/streams/operators.js": "656f0f0c3128c77bdc43d0f237eb4531e8d2f085fb2554363aeba854789ac1d9",
@@ -25,6 +25,7 @@
     "lib/internal/streams/duplexpair.js": "693d2e9525a62d7847cf4e4a35990eea34fe5f065e6357ecb3b1c8504a42f4bc",
     "lib/internal/assert.js": "03940c9b646255b631d3a95cf2a9ad156d587db8b0ac223d1a87f3fd5531a807",
     "lib/internal/fs/streams.js": "f43ccd6f33688e4fe585428dba8d9b47e8f5e95358dbffe850c998e09ed4b78e",
+    "lib/zlib.js": "ed5e64bcd4f727fa3f3036fa430de530c3465007a09271f87c98fba475dcb9df",
     "lib/internal/errors.js": "3aec99056e74bbe3d64e89b05bda6ca49e56c9a5b5b2a5a75f2a5b67f42c1ca1",
     "lib/internal/validators.js": "b01b3b0ce9919f157ec0b193bb2cf72ccb1a708cc8c3786acff8afb1287a4f46",
     "lib/internal/util.js": "a6a3fed1d2de1050cb8b119a2d792246e37abdea4099d90d6994d894f506c429",
@@ -60,14 +61,16 @@
     "internal/validators": "selected",
     "internal/webstreams/adapters": "whole",
     "stream": "whole",
-    "stream/promises": "whole"
+    "stream/promises": "whole",
+    "zlib": "whole"
   },
   "bindings": {
     "async_hooks": [
       "AsyncResource"
     ],
     "buffer": [
-      "Buffer"
+      "Buffer",
+      "kMaxLength"
     ],
     "events": [
       "call",
@@ -78,6 +81,9 @@
     "internal/abort_controller": [
       "AbortController",
       "AbortSignal"
+    ],
+    "internal/async_hooks": [
+      "symbols"
     ],
     "internal/blob": [
       "isBlob"
@@ -144,7 +150,8 @@
     "constants",
     "stream_wrap",
     "types",
-    "uv"
+    "uv",
+    "zlib"
   ],
   "hostGlobals": [
     "Infinity",
@@ -155,6 +162,7 @@
   "primordials": [
     "AggregateError",
     "Array",
+    "ArrayBuffer",
     "ArrayIsArray",
     "ArrayPrototypeFilter",
     "ArrayPrototypeIncludes",
@@ -176,15 +184,19 @@
     "MapPrototypeGet",
     "MathAbs",
     "MathFloor",
+    "MathMax",
     "MathMin",
     "Number",
+    "NumberIsFinite",
     "NumberIsInteger",
     "NumberIsNaN",
     "NumberMAX_SAFE_INTEGER",
     "NumberMIN_SAFE_INTEGER",
     "NumberParseInt",
+    "ObjectAssign",
     "ObjectDefineProperties",
     "ObjectDefineProperty",
+    "ObjectEntries",
     "ObjectFreeze",
     "ObjectGetOwnPropertyDescriptor",
     "ObjectGetOwnPropertyDescriptors",
@@ -231,6 +243,7 @@
     "TypedArrayPrototypeGetByteOffset",
     "TypedArrayPrototypeIncludes",
     "TypedArrayPrototypeSet",
+    "Uint32Array",
     "Uint8Array"
   ]
 }

@@ -8,6 +8,9 @@
  */
 import { WasmMemoryError, ZS, Z_STREAM_SIZE, type ZlibEngine } from './engine';
 
+/** Captured at load: a guest's later `globalThis.FinalizationRegistry = …` does not reach a handle. */
+const FinalizationRegistryCtor = FinalizationRegistry;
+
 const [Z_NO_FLUSH, Z_PARTIAL_FLUSH, Z_SYNC_FLUSH, Z_FULL_FLUSH, Z_FINISH, Z_BLOCK] = [
   0, 1, 2, 3, 4, 5,
 ];
@@ -589,6 +592,12 @@ export function createZlibBinding(
     return engine;
   };
 
+  /**
+   * Node's `MakeWeak`: a handle dropped without `close()` frees its zlib state when it is collected.
+   * A handle in a write is held by that write's callback, so it is never collected mid-operation.
+   */
+  const dropped = new FinalizationRegistryCtor<ZlibContext>((ctx) => ctx.close());
+
   class Zlib implements ZlibHandle {
     onerror?: (message: string, errno: number, code: string) => void;
     private readonly mode: number;
@@ -627,7 +636,10 @@ export function createZlibBinding(
       this.writeCallback = writeCallback;
       this.initDone = true;
       // A second init() re-reads the options into the same context: the zlib stream continues.
-      this.ctx ??= new ZlibContext(getEngine, this.mode);
+      if (this.ctx === null) {
+        this.ctx = new ZlibContext(getEngine, this.mode);
+        dropped.register(this, this.ctx, this);
+      }
       this.ctx.init(lv, wb, ml, st, dict);
     }
 
@@ -639,6 +651,7 @@ export function createZlibBinding(
       this.pendingClose = false;
       this.closed = true;
       check(this.initDone, 'close before init');
+      dropped.unregister(this);
       this.context().close();
     }
 
