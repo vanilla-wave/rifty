@@ -96,6 +96,11 @@ describe('lanes', () => {
     expect(gatingLane('lint-and-typecheck')).toBe('static');
     expect(gatingLane('CI gate')).toBe('gate');
     expect(gatingLane('Change scope')).toBe('change-scope');
+    expect(gatingLane('unit-and-conformance (run, 2, 2)')).toBe('node');
+    expect(reportLane('CI', 'unit-and-conformance (run, 2, 2)', true)).toBe('node:run');
+    expect(gatingLane('e2e-deploy')).toBe('browser');
+    expect(reportLane('CI', 'e2e-deploy', true)).toBe('e2e-deploy');
+    expect(gatingLane('build')).toBe('build');
     expect(gatingLane('node-isolate')).toBeNull();
   });
 

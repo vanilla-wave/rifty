@@ -211,11 +211,11 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
 
   it('a red job no lane rule names is listed, never dropped', async () => {
     const w = world();
-    const r = w.run('p1', 'b1', 5, {}, { extra: ['e2e-deploy (prod)'] });
+    const r = w.run('p1', 'b1', 5, {}, { extra: ['perf-bench (prod)'] });
     const c = await go(w, r);
     expect(c.rows).toEqual([
       expect.objectContaining({
-        job: 'e2e-deploy (prod)',
+        job: 'perf-bench (prod)',
         outcome: expect.stringMatching(/no lane rule/),
       }),
     ]);
@@ -223,11 +223,11 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
 
   it('a timed-out job no lane rule names (cancelled, gate ran red) is listed, never dropped', async () => {
     const w = world();
-    const r = w.run('p1', 'b1', 5, {}, { extra: ['e2e-deploy (prod)'], conclusion: 'cancelled' });
+    const r = w.run('p1', 'b1', 5, {}, { extra: ['perf-bench (prod)'], conclusion: 'cancelled' });
     const c = await go(w, r);
     expect(c.rows).toEqual([
       expect.objectContaining({
-        job: 'e2e-deploy (prod)',
+        job: 'perf-bench (prod)',
         outcome: expect.stringMatching(/no lane rule/),
       }),
     ]);

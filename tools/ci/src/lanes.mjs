@@ -1,14 +1,15 @@
 // Job → lane, and a red test job's log → its failing test ids. Rules, not judgment:
 // an unknown job name in the gating workflow is reported, never guessed (goal I2 counts test jobs).
 
-/** @typedef {'change-scope' | 'static' | 'node' | 'browser' | 'gate'} GatingLane */
+/** @typedef {'change-scope' | 'static' | 'build' | 'node' | 'browser' | 'gate'} GatingLane */
 
 /** Gating-workflow job name → lane. First match wins; matrix children carry `(…)`. */
 export const GATING_LANES = /** @type {const} */ ([
   [/^Change scope$/, 'change-scope'],
   [/^lint-and-typecheck\b/, 'static'],
+  [/^build$/, 'build'], // playground-dist for e2e-deploy: no test job
   [/^unit-and-conformance\b/, 'node'],
-  [/^(?:e2e-chromium|browser-unit-chromium|no-coi-chromium)\b/, 'browser'],
+  [/^(?:e2e-chromium|e2e-deploy|browser-unit-chromium|no-coi-chromium)\b/, 'browser'],
   [/^CI gate$/, 'gate'],
 ]);
 
