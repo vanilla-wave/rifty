@@ -206,10 +206,6 @@ export function installCoreMethods(BufferClass: BufferLikeCtor): void {
     return new BufferClass(this.buffer, this.byteOffset + from, to > from ? to - from : 0);
   };
   p.slice = slice;
-  // Node's names; a bundler may rename the functions (`subarray2`).
-  for (const name of ['subarray', 'slice']) {
-    Object.defineProperty(p[name] as () => unknown, 'name', { value: name });
-  }
   p.toString = bufferToString;
   p.equals = bufferEquals;
   p.write = bufferWrite;
