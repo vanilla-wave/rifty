@@ -11,6 +11,7 @@ import {
   i3,
   i4,
   loadReds,
+  queueOutcomes,
 } from './invariants.mjs';
 import { loadModel } from './model.mjs';
 
@@ -18,7 +19,7 @@ import { loadModel } from './model.mjs';
  * @typedef {import('./invariants.mjs').Invariant} Invariant
  * @typedef {{
  *   from: string, to: string, invariants: Invariant[], incomplete: string[],
- *   hours: ReturnType<typeof hoursBreakdown>,
+ *   hours: ReturnType<typeof hoursBreakdown>, queue: ReturnType<typeof queueOutcomes>,
  * }} Report
  */
 
@@ -39,7 +40,7 @@ export async function buildReport(source, { from, to, slots }) {
     p.base_ref === 'main' && p.merge_commit_sha !== null && main.mergeShas.has(p.merge_commit_sha);
   const merged = mergedInWindow.filter(onMain);
   const reds = await loadReds(model, source);
-  const verdicts = await classifyReds(reds, ancestry(source, main));
+  const verdicts = await classifyReds(reds, ancestry(source, main), pulls);
   const docsOnly = await docsOnlyOf(source, merged);
   const invariants = [
     i1(model, { merged, off: mergedInWindow.filter((p) => !onMain(p)) }, docsOnly, slots),
@@ -57,6 +58,7 @@ export async function buildReport(source, { from, to, slots }) {
     invariants,
     incomplete: [...new Set(model.incomplete)],
     hours: hoursBreakdown(model, verdicts),
+    queue: queueOutcomes(model, verdicts),
   };
 }
 
@@ -164,6 +166,16 @@ export function render(report, { fingerprint, maxDetails = 12 }) {
       lines.push(`   - … ${inv.details.length - maxDetails} more (--details all)`);
     lines.push('');
   }
+  const q = report.queue;
+  const n = q.passed.length + q.pr.length + q.nonPr.length + q.none.length;
+  const ids = (/** @type {number[]} */ xs) =>
+    xs.length
+      ? ` (runs ${xs.slice(0, maxDetails).join(' ')}${xs.length > maxDetails ? ' …' : ''})`
+      : '';
+  lines.push(
+    `Merge queue: ${n} candidates (merge_group runs); passed ${q.passed.length}; ejected — PR-caused ${q.pr.length}${ids(q.pr)}, non-PR ${q.nonPr.length}${ids(q.nonPr)}, no verdict (timeout, dequeue, cancel) ${q.none.length}${ids(q.none)}; re-enqueued after an ejection: ${q.reEnqueued.length ? q.reEnqueued.join(' ') : 'none'}`,
+    '',
+  );
   const { total, lane, cause } = report.hours;
   const row = (/** @type {[string, number]} */ [k, h]) =>
     `   ${h.toFixed(1).padStart(8)} h ${((100 * h) / (total || 1)).toFixed(1).padStart(5)}%  ${k}`;

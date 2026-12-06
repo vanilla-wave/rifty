@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-expect-error plain .mjs module without type declarations
-import { TEST_ID_LANES, checkTestIds, evaluateGate } from './ci-gate.mjs';
+import { TEST_ID_LANES, checkTestIds, evaluateGate, expectation } from './ci-gate.mjs';
 
 type Report = { lane: string; shard: number; total: number; listed: string[]; executed: string[] };
 
@@ -16,8 +16,10 @@ function complete(): Report[] {
   });
 }
 
+/** Defaults: the merge queue's candidate run with every lane green (the merge verdict). */
 function gate(overrides: Record<string, unknown>): string[] {
   return evaluateGate({
+    event: 'merge_group',
     code: 'true',
     changeScope: 'success',
     lint: 'success',
@@ -27,15 +29,14 @@ function gate(overrides: Record<string, unknown>): string[] {
     deploy: 'success',
     browserUnit: 'success',
     noCoi: 'success',
-    draft: 'false',
-    bounce: 'false',
+    proof: '',
     testIds: complete(),
     ...overrides,
   });
 }
 
 describe('CI gate reducer', () => {
-  it('passes a code-affecting PR with every job green', () => {
+  it('passes a merge-queue candidate with every job green', () => {
     expect(gate({})).toEqual([]);
   });
 
@@ -87,19 +88,11 @@ describe('CI gate reducer', () => {
     expect(errors[0]).toContain('docs/process/rules/flake-incidents.md');
   });
 
-  it('names the round, not a rerun, when change-scope died on a push to a ready PR', () => {
-    const errors = gate({ code: '', changeScope: 'failure', bounce: 'true', e2e: 'skipped' });
-    const classifier = errors.find((e: string) => e.startsWith('change-scope'));
-    expect(classifier).toContain('returns to draft');
-    expect(classifier).toContain('ready for review');
-  });
-
   it('never advises a rerun when change-scope died', () => {
-    for (const draft of ['true', 'false', ''])
-      for (const bounce of ['true', 'false', ''])
-        for (const lint of ['success', 'failure'])
-          for (const error of gate({ code: '', changeScope: 'failure', draft, bounce, lint }))
-            expect(error).not.toMatch(/re-?run/u);
+    for (const event of ['pull_request', 'merge_group', 'push', ''])
+      for (const lint of ['success', 'failure'])
+        for (const error of gate({ event, code: '', changeScope: 'failure', lint }))
+          expect(error).not.toMatch(/re-?run/u);
   });
 
   it('rejects skipped heavy jobs when the classifier died', () => {
@@ -120,9 +113,6 @@ describe('CI gate reducer', () => {
     expect(errors.some((e: string) => e.includes("invalid code='maybe'"))).toBe(true);
   });
 
-  // Review rounds (draft, or a push to a ready PR) run static + node and
-  // withhold the browser lanes; the gate must not read as a merge verdict (a
-  // skipped or green gate would count as passed for protection).
   const heavySkipped = {
     unit: 'skipped',
     e2e: 'skipped',
@@ -136,67 +126,127 @@ describe('CI gate reducer', () => {
     browserUnit: 'skipped',
     noCoi: 'skipped',
   };
-  // a round's node `run` shards report; browser lanes upload none
-  const roundIds = complete().filter((r) => r.lane === 'node-run');
+  // a PR run's node `run` shards report; browser lanes upload none
+  const prIds = complete().filter((r) => r.lane === 'node-run');
+  const pr = { event: 'pull_request', ...browserSkipped, testIds: prIds };
 
-  it('fails a code-affecting draft PR: node ran, browser lanes withheld', () => {
-    const errors = gate({ draft: 'true', ...browserSkipped, testIds: roundIds });
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain('draft');
-    expect(errors[0]).toContain('ready for review');
+  // A PR (draft or ready) runs static + build + node: its green gate admits it to the
+  // merge queue, whose candidate runs the browser lanes (ADR-0588).
+  it('passes a PR run: static + build + node green, browser lanes skipped', () => {
+    expect(gate(pr)).toEqual([]);
   });
 
-  it('fails a push to a ready PR: browser lanes withheld, back to draft', () => {
-    const errors = gate({ bounce: 'true', ...browserSkipped, testIds: roundIds });
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain('ready PR');
-    expect(errors[0]).toContain('draft');
+  it('fails a PR run whose node lane was withheld or failed, or whose browser lanes ran', () => {
+    expect(gate({ ...pr, unit: 'skipped' })).toEqual([
+      "unit-and-conformance concluded 'skipped'; expected 'success'",
+    ]);
+    expect(gate({ ...pr, unit: 'failure' })).toEqual([
+      "unit-and-conformance concluded 'failure'; expected 'success'",
+    ]);
+    for (const lane of ['e2e', 'deploy', 'browserUnit', 'noCoi'])
+      expect(gate({ ...pr, [lane]: 'success' })).toHaveLength(1);
   });
 
-  it('fails a round whose node lane was withheld, failed or whose browser lanes ran', () => {
-    for (const round of [{ draft: 'true' }, { bounce: 'true' }]) {
-      expect(
-        gate({ ...round, ...heavySkipped }).some((e) => e.includes('unit-and-conformance')),
-      ).toBe(true);
-      expect(
-        gate({ ...round, ...browserSkipped, unit: 'failure', testIds: roundIds }),
-      ).toHaveLength(2);
-      expect(gate(round).filter((e: string) => e.includes("expected 'skipped'"))).toHaveLength(4);
-    }
+  it("fails a PR run whose node `run` shards lost a file; browser lanes' ids are not asked", () => {
+    const lost = prIds.map((r, i) => (i === 0 ? { ...r, executed: [] } : r));
+    const errors = gate({ ...pr, testIds: lost });
+    expect(errors.some((e: string) => e.startsWith('node-run:'))).toBe(true);
+    expect(errors.some((e: string) => /^(e2e|browser-unit|no-coi|landing)/u.test(e))).toBe(false);
   });
 
-  it("fails a round whose node `run` shards lost a file; browser lanes' ids are not asked", () => {
-    const lost = roundIds.map((r, i) => (i === 0 ? { ...r, executed: [] } : r));
-    for (const round of [{ draft: 'true' }, { bounce: 'true' }]) {
-      const errors = gate({ ...round, ...browserSkipped, testIds: lost });
-      expect(errors.some((e: string) => e.startsWith('node-run:'))).toBe(true);
-      expect(errors.some((e: string) => /^(e2e|browser-unit|no-coi|landing)/u.test(e))).toBe(false);
-    }
+  it('passes a docs-only PR or candidate with every heavy lane skipped', () => {
+    for (const event of ['pull_request', 'merge_group', 'push'])
+      expect(gate({ event, code: 'false', ...heavySkipped, testIds: [] })).toEqual([]);
   });
 
-  it('passes a docs-only draft or ready push: nothing applicable was withheld', () => {
-    expect(gate({ draft: 'true', code: 'false', ...heavySkipped })).toEqual([]);
-    expect(gate({ bounce: 'true', code: 'false', ...heavySkipped })).toEqual([]);
-  });
-
-  it('names the dead classifier and the withheld browser lanes on a draft PR', () => {
-    const errors = gate({ draft: 'true', code: '', changeScope: 'failure', ...browserSkipped });
-    expect(errors).toHaveLength(2);
-    const classifier = errors.find((e: string) => e.includes('change-scope'));
-    expect(classifier).toBeDefined();
-    // browser lanes are withheld on draft: "fails open — rerun" would mislead.
-    expect(classifier).not.toContain('fails open');
-    expect(classifier).not.toContain('rerun');
-    expect(classifier).toContain('ready for review');
-    expect(errors.some((e: string) => e.startsWith('draft PR'))).toBe(true);
-  });
-
-  it('fails open to the browser lanes when change-scope died (bounce unknown)', () => {
+  it('fails open on a PR when change-scope died: node runs, browser lanes stay off', () => {
+    expect(gate({ ...pr, code: '', changeScope: 'failure' })).toHaveLength(1);
     expect(
-      gate({ code: '', changeScope: 'failure', bounce: '', ...browserSkipped }).filter(
-        (e: string) => e.includes("expected 'success'"),
+      gate({ ...pr, code: '', changeScope: 'failure', unit: 'skipped' }).some((e: string) =>
+        e.startsWith('unit-and-conformance'),
       ),
-    ).toHaveLength(4);
+    ).toBe(true);
+  });
+
+  // Every lane the candidate skipped, failed or lost is red: the queue never merges it.
+  it('fails a candidate (merge_group) with any lane skipped, failed, cancelled or missing ids', () => {
+    for (const lane of ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi'])
+      for (const result of ['skipped', 'failure', 'cancelled', ''])
+        expect(gate({ [lane]: result }).length, `${lane} ${result}`).toBeGreaterThan(0);
+    for (const lane of TEST_ID_LANES as string[])
+      expect(
+        gate({ testIds: complete().filter((r) => r.lane !== lane) }).some((e: string) =>
+          e.startsWith(`${lane}: no test-ids report`),
+        ),
+        lane,
+      ).toBe(true);
+    // a candidate run as a PR run (browser lanes off): every browser lane and its ids are red
+    const asPr = gate({ ...browserSkipped, testIds: prIds });
+    expect(asPr.filter((e: string) => e.endsWith("expected 'success'"))).toHaveLength(4);
+    expect(asPr.filter((e: string) => e.includes(': no test-ids report'))).toHaveLength(7);
+  });
+
+  // A push to main: proven by a green merge_group run at its SHA → node + browser skipped;
+  // otherwise (no proof, queue off, proof unreadable) the full gate.
+  it('passes a proven push with node and browser lanes skipped', () => {
+    expect(gate({ event: 'push', proof: '123', ...heavySkipped, testIds: [] })).toEqual([]);
+  });
+
+  it('fails a proven push whose static stage or build is red', () => {
+    expect(
+      gate({ event: 'push', proof: '123', lint: 'failure', ...heavySkipped, testIds: [] }),
+    ).toEqual(["lint-and-typecheck concluded 'failure'; expected 'success'"]);
+    expect(
+      gate({ event: 'push', proof: '123', build: 'failure', ...heavySkipped, testIds: [] }),
+    ).toEqual(["build concluded 'failure'; expected 'success'"]);
+  });
+
+  it('fails an unproven push with any lane skipped: no proof means the full gate', () => {
+    expect(gate({ event: 'push' })).toEqual([]);
+    for (const lane of ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi'])
+      expect(gate({ event: 'push', [lane]: 'skipped' }).length, lane).toBeGreaterThan(0);
+    expect(
+      gate({ event: 'push', ...heavySkipped, testIds: [] }).filter((e: string) =>
+        e.endsWith("expected 'success'"),
+      ),
+    ).toHaveLength(5);
+  });
+
+  it('honours a proof only on a classified push to main', () => {
+    for (const event of ['pull_request', 'merge_group', ''])
+      expect(
+        gate({ event, proof: '123', ...heavySkipped, testIds: [] }).some((e: string) =>
+          e.startsWith("queue proof '123'"),
+        ),
+        event,
+      ).toBe(true);
+    // a proof that names no run id (a classifier printing `null`) is no proof
+    for (const proof of ['null', 'undefined', '12a', ' 7'])
+      expect(
+        gate({ event: 'push', proof, ...heavySkipped, testIds: [] }).some((e: string) =>
+          e.startsWith(`queue proof '${proof}'`),
+        ),
+        proof,
+      ).toBe(true);
+    // a dead classifier emits none; a proof beside it is no proof: the full gate binds
+    expect(
+      gate({ event: 'push', proof: '123', code: '', changeScope: 'failure' }).some((e: string) =>
+        e.startsWith("queue proof '123'"),
+      ),
+    ).toBe(true);
+    expect(
+      gate({ event: 'push', proof: '123', code: 'false', ...heavySkipped, testIds: [] }).some(
+        (e: string) => e.startsWith("queue proof '123'"),
+      ),
+    ).toBe(true);
+  });
+
+  it('says on every event which lanes it expects', () => {
+    expect(expectation('pull_request', '')).toContain('browser lanes run in the merge queue');
+    expect(expectation('merge_group', '')).toContain('every lane');
+    expect(expectation('push', '')).toContain('every lane');
+    expect(expectation('push', '123')).toContain('merge_group run 123');
+    expect(expectation('', '')).toContain('every lane');
   });
 
   // Static stage gates the heavy lanes (ADR-0323 correction 2026-12-06): a
@@ -224,8 +274,8 @@ describe('CI gate reducer', () => {
     expect(classifier).not.toContain('rerun');
   });
 
-  // Exhaustive: the gate is green only for the two verdicts a merge may rest on.
-  it('is green only for a full green code gate or a green docs-only gate', () => {
+  // Exhaustive: the gate is green only for the verdicts each event may rest on (ADR-0588).
+  it("is green only for its event's full lane set, a docs-only scope or a proven push", () => {
     const results = ['success', 'failure', 'cancelled', 'skipped', ''];
     // The reducer reads a lane by equality with 'success'/'skipped': 'failure' and '' are
     // 'cancelled''s class there (3^5 lane rows, not 5^5: the run stays under a second).
@@ -233,9 +283,9 @@ describe('CI gate reducer', () => {
     const testIds = complete();
     const lanes = ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi'] as const;
     let greens = 0;
-    for (const code of ['true', 'false', '', 'maybe'])
-      for (const draft of ['true', 'false', ''])
-        for (const bounce of ['true', 'false', ''])
+    for (const event of ['pull_request', 'merge_group', 'push', ''])
+      for (const proof of ['', '7'])
+        for (const code of ['true', 'false', '', 'maybe'])
           for (const changeScope of results)
             for (const lint of results)
               for (const build of results)
@@ -246,33 +296,39 @@ describe('CI gate reducer', () => {
                   );
                   const green =
                     evaluateGate({
+                      event,
                       code,
                       changeScope,
                       lint,
                       build,
                       ...Object.fromEntries(lanes.map((lane, i) => [lane, heavy[i]])),
-                      draft,
-                      bounce,
+                      proof,
                       testIds,
                     }).length === 0;
+                  const [node, ...browser] = heavy;
+                  const all = (r: string) => heavy.every((x) => x === r);
+                  const lanesOk =
+                    code === 'true'
+                      ? proof
+                        ? event === 'push' && all('skipped')
+                        : event === 'pull_request'
+                          ? node === 'success' && browser.every((x) => x === 'skipped')
+                          : all('success')
+                      : code === 'false' && !proof && all('skipped');
                   const allowed =
                     changeScope === 'success' &&
                     lint === 'success' &&
                     build === 'success' &&
-                    ((code === 'true' &&
-                      draft !== 'true' &&
-                      bounce !== 'true' &&
-                      heavy.every((r) => r === 'success')) ||
-                      (code === 'false' && heavy.every((r) => r === 'skipped')));
+                    lanesOk;
                   if (green !== allowed) {
                     throw new Error(
-                      `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ code, draft, bounce, changeScope, lint, build, heavy })}`,
+                      `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ event, proof, code, changeScope, lint, build, heavy })}`,
                     );
                   }
                   if (green) greens++;
                 }
-    // code true × draft false/'' × bounce false/'' + code false × three drafts × three bounces
-    expect(greens).toBe(13);
+    // code true: PR, merge_group, push, unknown event + the proven push; code false: four events
+    expect(greens).toBe(9);
   });
 
   // Build job (ADR-0323 correction 2026-12-06b): heavy lanes do not wait on it; the deploy
@@ -302,17 +358,9 @@ describe('CI gate reducer', () => {
     expect(gate({ deploy: 'cancelled' }).length).toBeGreaterThan(0);
   });
 
-  it('fails a docs-only run or a review round whose build is red', () => {
+  it('fails a docs-only run or a PR run whose build is red', () => {
     expect(gate({ code: 'false', build: 'failure', ...heavySkipped })).toHaveLength(1);
-    for (const round of [{ draft: 'true' }, { bounce: 'true' }])
-      expect(
-        gate({ ...round, build: 'failure', ...browserSkipped, testIds: roundIds }),
-      ).toHaveLength(2);
-  });
-
-  it('treats push and merge_group (no PR payload) as non-draft', () => {
-    expect(gate({ draft: '' })).toEqual([]);
-    expect(gate({ draft: '', ...heavySkipped }).length).toBeGreaterThan(0);
+    expect(gate({ ...pr, build: 'failure' })).toHaveLength(1);
   });
 
   // Completeness (tools/ci/run-shard.mjs reports): a lost or doubled test reds the gate.

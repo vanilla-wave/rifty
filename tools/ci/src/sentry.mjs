@@ -75,9 +75,11 @@ export async function collect(source, { repo, to, runId, all }) {
       job: red.job,
     })),
   );
+  // every PR, closed too: a queue candidate's PR names the branch its other runs ran on
   const verdicts = await classifyReds(
     parts.map((p) => p.red),
     ancestry(source, main),
+    await source.pulls(),
   );
 
   /** @type {Occurrence[]} */

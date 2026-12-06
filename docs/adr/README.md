@@ -294,6 +294,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0481 | Allow explicitly guarded Float16Array at the ES2022 floor |
 | 0585 | Test-oracle ratchet: machine-dependent verdicts pinned, only shrink |
 | 0586 | Gate lanes install from committed lockfiles; no stored registry answers |
+| 0588 | Native merge queue: browser lanes once per merge candidate |
 
 ### protocol
 

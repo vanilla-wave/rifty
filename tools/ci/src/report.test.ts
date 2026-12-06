@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { quantile } from './invariants.mjs';
+import { classifyReds, quantile } from './invariants.mjs';
 // @ts-expect-error plain .mjs module without type declarations
 import { buildReport, exitCode, render } from './report.mjs';
 
@@ -93,7 +93,7 @@ function world() {
     { sha: 'm2', date: t(300), parents: ['m1'] },
   ];
   // main's ref updates, oldest first: m0 before the window, m1 (PR #1's merge), m2 pushed at t(300)
-  const pushes: Array<{ after: string; at?: string }> = [
+  const pushes: Array<{ after: string; at?: string; type?: string }> = [
     { after: 'm0' },
     { after: 'm1', at: t(100) },
     { after: 'm2', at: t(300) },
@@ -164,9 +164,11 @@ function world() {
         at: at(p),
         type: !i
           ? 'branch_creation'
-          : pulls.some((x) => x.merge_commit_sha === p.after)
-            ? 'pr_merge'
-            : 'push',
+          : p.type
+            ? p.type
+            : pulls.some((x) => x.merge_commit_sha === p.after)
+              ? 'pr_merge'
+              : 'push',
       }));
       log.reverse();
       const cut = log.findIndex((u) => u.at < since);
@@ -379,6 +381,41 @@ describe('non-PR reds (I2)', () => {
   });
 });
 
+describe('non-PR reds: one PR across its queue candidates (ADR-0588)', () => {
+  const ID = 'tests/browser-unit/a.spec.ts > flips';
+  let id = 0;
+  const red = (run: Record<string, unknown>) => ({
+    run: { id: ++id, head_sha: `s${id}`, ...run },
+    job: { id: 9000 + id },
+    ids: [ID],
+    flaky: [],
+  });
+  // a rebase rewrites the PR's commits: by ancestry every other run "lacks this diff"
+  const rebased = { lacksDiff: async () => true };
+  // PR 5 closed: the list still names its branch
+  const pulls = [{ number: 5, head_ref: 't3/five', closed_at: t(1), merged_at: t(1) }];
+
+  it("a PR's red on its candidate, its rebased re-candidate or its own PR run is never evidence", async () => {
+    const reds = [
+      red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-5-m1' }),
+      red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-5-m2' }),
+      red({ event: 'pull_request', head_branch: 't3/five' }),
+    ];
+    for (const v of (await classifyReds(reds, rebased, pulls)).values())
+      expect(v.kind, v.red.run.head_branch).toBe('no-reexec');
+  });
+
+  it("another PR's red on a tree without the diff still is", async () => {
+    const reds = [
+      red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-5-m1' }),
+      red({ event: 'merge_group', head_branch: 'gh-readonly-queue/main/pr-6-m1' }),
+      red({ event: 'pull_request', head_branch: 't3/seven' }),
+    ];
+    for (const v of (await classifyReds(reds, rebased, pulls)).values())
+      expect(v.kind, v.red.run.head_branch).toBe('other-tree');
+  });
+});
+
 describe('quantile', () => {
   it('nearest rank: an even count takes the lower middle', () => {
     expect(quantile([30, 20], 0.5)).toBe(20);
@@ -506,6 +543,109 @@ describe('re-roll by rebase (I5)', () => {
       expect.stringMatching(/^#8: run \d+ → \d+ \(history rewritten since the red\)$/),
     ]);
     expect(i5.details.filter((d) => d.startsWith('next run'))).toEqual([]);
+  });
+});
+
+describe('merge queue (ADR-0588)', () => {
+  const Q = (pr: number) => ({
+    event: 'merge_group',
+    head_branch: `gh-readonly-queue/main/pr-${pr}-m0`,
+  });
+
+  it('I3 measures the queue candidate: a green merge_group run with browser lanes is a full run', async () => {
+    const w = world();
+    w.add({ ...Q(1), head_sha: 'm1' }, ciJobs(10));
+    expect(inv(await report(w), 'I3').value).toBe('p50 42 min, p90 42 min (n = 1)');
+  });
+
+  it("I4 reads a queue merge by its merge_group gate on the landed commit, not the PR head's", async () => {
+    const w = world();
+    w.pushes[1].type = 'merge_queue_merge';
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    // the PR head's admission gate is green; the candidate's gate red → named
+    w.add({ head_sha: 'p1' }, ciJobs(0));
+    w.add({ ...Q(1), head_sha: 'm1' }, ciJobs(50, { 'CI gate': 'failure' }));
+    const red = inv(await report(w), 'I4');
+    expect(red.details.join('\n')).toMatch(
+      /#1 merged by the queue .* without a green merge_group CI gate/,
+    );
+    // the candidate's gate green before the merge → not named
+    const w2 = world();
+    w2.pushes[1].type = 'merge_queue_merge';
+    w2.pulls.push({ ...(w.pulls.at(-1) as object) });
+    w2.add({ ...Q(1), head_sha: 'm1' }, ciJobs(50));
+    expect(inv(await report(w2), 'I4').details.join('\n')).not.toMatch(/#1/);
+  });
+
+  it("a merged PR's own red on its PR run and its rebased candidate stays PR-caused", async () => {
+    const w = world();
+    const X = 'packages/a/tests/x.test.ts > broken';
+    // #7 (b7, merged since): PR run on m0 (p2), rebased onto m1 and queued (p3): by ancestry
+    // each lacks the other's diff — only the PR list ties the candidate to b7
+    w.pulls.push({
+      number: 7,
+      head_ref: 'b7',
+      head_sha: 'p3',
+      created_at: t(1),
+      closed_at: t(900),
+      merged_at: t(900),
+      merge_commit_sha: null,
+    });
+    const red = { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' };
+    const own = w.add(
+      { head_sha: 'p2', head_branch: 'b7', conclusion: 'failure' },
+      ciJobs(10, red),
+    );
+    const cand = w.add({ ...Q(7), head_sha: 'p3', conclusion: 'failure' }, ciJobs(150, red));
+    for (const r of [own, cand])
+      w.logs.set((w.jobs.get(r.id) as Job[])[2].id, ` FAIL |node| ${X}\n`);
+    expect((await report(w)).queue.pr).toEqual([cand.id]);
+  });
+
+  it('counts candidates by outcome and names the PRs re-enqueued after an ejection', async () => {
+    const w = world();
+    const X = 'packages/a/tests/x.test.ts > broken';
+    // #1: ejected by a red only its candidate's tree carries (PR-caused), then passed
+    const pr = w.add(
+      { ...Q(1), head_sha: 'p3', conclusion: 'failure' },
+      ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
+    );
+    w.logs.set((w.jobs.get(pr.id) as Job[])[2].id, ` FAIL |node| ${X}\n`);
+    const passed = w.add({ ...Q(1), head_sha: 'p3' }, ciJobs(100));
+    // #2: a red whose log is gone (unclassified: non-PR); #3: no gate concluded (timeout, dequeue)
+    const nonPr = w.add(
+      { ...Q(2), head_sha: 'p2', conclusion: 'failure' },
+      ciJobs(200, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }),
+    );
+    const none = w.add({ ...Q(3), head_sha: 'p4', conclusion: 'cancelled' }, [
+      job('Change scope', 300, 1, 'success'),
+      job('browser-unit-chromium (suite)', 301, 3, 'cancelled'),
+      job('CI gate', 304, 0, 'cancelled', 1, false),
+    ]);
+    // #4: a red static stage (no test job) is the candidate's own
+    const lint = w.add(
+      { ...Q(4), head_sha: 'p2', conclusion: 'failure' },
+      ciJobs(400, { 'lint-and-typecheck': 'failure', 'CI gate': 'failure' }),
+    );
+    const r = await report(w);
+    expect(r.queue).toEqual({
+      passed: [passed.id],
+      pr: [pr.id, lint.id],
+      nonPr: [nonPr.id],
+      none: [none.id],
+      reEnqueued: ['#1'],
+    });
+    expect(render(r, { fingerprint: 'f' })).toContain(
+      `Merge queue: 5 candidates (merge_group runs); passed 1; ejected — PR-caused 2 (runs ${pr.id} ${lint.id}), non-PR 1 (runs ${nonPr.id}), no verdict (timeout, dequeue, cancel) 1 (runs ${none.id}); re-enqueued after an ejection: #1`,
+    );
   });
 });
 

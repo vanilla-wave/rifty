@@ -350,6 +350,28 @@ describe("main's activity log", () => {
 });
 
 describe('missing resources', () => {
+  it('pulls: closed PRs too — a queue candidate of a merged PR names its branch (flake-sentry)', async () => {
+    const pr = (number: number, state: string) => ({
+      number,
+      state,
+      base: { ref: 'main' },
+      head: { ref: `b${number}`, sha: `s${number}` },
+      created_at: 'x',
+      closed_at: state === 'closed' ? 'y' : null,
+      merged_at: state === 'closed' ? 'y' : null,
+      merge_commit_sha: null,
+    });
+    const g = github((p) => ({
+      status: 200,
+      body: /[?&]state=all(&|$)/.test(p) ? [pr(5, 'closed'), pr(6, 'open')] : [pr(6, 'open')],
+    }));
+    const pulls = await githubSource(g.client(), 'o/r').pulls();
+    expect(pulls.map((p: { number: number; head_ref: string }) => [p.number, p.head_ref])).toEqual([
+      [5, 'b5'],
+      [6, 'b6'],
+    ]);
+  });
+
   it('two files of a PR with one content (one blob sha) are two files, not one', async () => {
     const g = github(() => ({
       status: 200,
