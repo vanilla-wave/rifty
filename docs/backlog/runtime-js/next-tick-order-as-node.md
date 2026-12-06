@@ -209,8 +209,9 @@ Rows 21–23 above ran on the hand-written streams. The core (8a, unwired) on th
 
 In the isolate (PR #516, 2026-12-06, `isolate-host/tests/stream-core.test.ts`, each beside live Node with
 `fixtures/rifty-ticks.cjs`), the same, but `exec`'s pipeline row: `c0,got x,c1,c2,done,c3,…`, a job earlier, as row
-22's. `exec`'s entry (`node-entry.ts`, `importNodeMain`'s `finally`) is a promise callback, so it drains the
-ticks too. The row run from a timer gives `c3,done`.
+22's. Loading the main module, the guest adopts a promise of its own: the adoption calls rifty's `then`, whose
+callback drains the ticks too. Measured, `reference/next-tick-order/exec-entry-adoption.mjs`: that one callback
+on the unpatched `then`, `c3,done`. The row run from a timer gives `c3,done` too.
 
 ## Candidates
 
