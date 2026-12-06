@@ -9,7 +9,7 @@ GITHUB_API_URL=<REST API root> GITHUB_REPOSITORY=<owner>/<repo> GH_TOKEN=$(gh au
 ```
 
 Default window: the 14 whole UTC days before today. Exit 0 = I1–I5 green, 1 = an invariant red
-or not computed, 2 = incomplete data (no verdict).
+or not computed, 2 = the window's runs/jobs incomplete (no verdict at all).
 
 - Snapshot: one cache for every worktree, `$RIFTY_CI_CACHE` or `~/.cache/rifty/ci-throughput`
   (`--cache`). Finished resources (a completed attempt's jobs, logs, merged diffs, commits, files
@@ -23,8 +23,9 @@ or not computed, 2 = incomplete data (no verdict).
   `--max-wait`, then exit 2.
 - Loud: a page short of `total_count`, a run whose jobs are gone, a job with a runner but no
   times, a job of the gating workflow with no lane rule (`src/lanes.mjs` `GATING_LANES`), an
-  in-progress run, any file/diff/listing an invariant needs and the API does not serve → exit 2.
-  Never a shorter list, never a zero.
+  in-progress run → exit 2. A file/diff/run one invariant needs and the API does not serve (a
+  patch GitHub omits for a large file, an expired run) → that invariant reads not computed, never
+  green, and lists it as `! missing`. Never a shorter list, never a zero.
 - Rules are code: lanes and failing test ids (`src/lanes.mjs`), non-PR reds (`src/invariants.mjs`
   `classifyReds`), I5 signals (`src/audit.mjs`). Each invariant prints its method's caveats.
 

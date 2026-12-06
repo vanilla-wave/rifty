@@ -147,6 +147,7 @@ function world() {
     mainCommits: async () => ({ head: 'm2', commits: chain.filter((c) => c.date >= FROM) }),
     commit: async (sha: string) => chain.find((c) => c.sha === sha) ?? null,
     runsForSha: async (sha: string) => runs.filter((r) => r.head_sha === sha),
+    mainPushes: async () => runs.filter((r) => r.event === 'push' && r.head_branch === 'main'),
     tree: async () => ['playwright.config.ts', 'package.json', '.github/workflows/ci.yml'],
     file: async (path: string) =>
       path === 'playwright.config.ts' ? 'export default { retries: 0 };' : '{}',
@@ -424,6 +425,30 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(i4.details[0]).toMatch(/^m2 pushed to main 2026-12-01T05:00:00Z/);
   });
 
+  it('I4: an old-dated direct push after the window does not cut the window off main', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(30),
+      merged_at: t(30),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1', created_at: t(10) }, ciJobs(10)); // gate green only after the merge
+    // main head m3: committed before the window, pushed after it
+    w.chain.push({ sha: 'm3', date: t(-200), parents: ['m2'] });
+    const anc = await w.source.commit('m3');
+    expect(anc?.sha).toBe('m3');
+    w.add({ head_sha: 'm3', event: 'push', head_branch: 'main' }, ciJobs(24 * 60 + 60));
+    const src = w.source as unknown as { mainCommits: () => Promise<unknown> };
+    const chain = w.chain;
+    src.mainCommits = async () => ({ head: 'm3', commits: chain.filter((c) => c.date >= FROM) });
+    const i4 = inv(await report(w), 'I4');
+    expect(i4.details.join('\n')).toMatch(/#1 merged/);
+  });
+
   it('I4 green: gate green on the final head before merge; a direct push of a SHA green before it was pushed', async () => {
     const w = world();
     w.pulls.push({
@@ -511,7 +536,7 @@ describe('incomplete data is loud', () => {
     expect((await report(w)).incomplete.join('\n')).toMatch(/ran on a runner, no start\/end time/);
   });
 
-  it("a merged PR's files the API no longer serves: exit 2, not a quieter verdict", async () => {
+  it("a merged PR's files the API no longer serves: I5 names them and is never green", async () => {
     const w = world();
     w.pulls.push({
       number: 1,
@@ -525,8 +550,36 @@ describe('incomplete data is loud', () => {
     w.files.set(1, null);
     w.add({}, ciJobs(10));
     const r = await report(w);
-    expect(r.incomplete.join('\n')).toMatch(/I5: #1: files unavailable/);
-    expect(exitCode(r)).toBe(2);
+    const i5 = inv(r, 'I5') as ReturnType<typeof inv> & { missing: string[] };
+    expect(i5.verdict).toBe('not computed');
+    expect(i5.missing).toEqual(['#1: files unavailable']);
+    expect(render(r, { fingerprint: 'f' })).toMatch(/! missing: #1: files unavailable/);
+    expect(exitCode(r)).toBe(1);
+  });
+
+  it('I4 with jobs gone for the only run that could have been green: not computed, never green', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10));
+    w.add({ head_sha: 'm2', head_branch: 'b9' }, ciJobs(200));
+    w.add({ head_sha: 'm2', event: 'push', head_branch: 'main' }, ciJobs(300));
+    const r0 = await report(w);
+    expect(inv(r0, 'I4').verdict).toBe('green');
+    // the PR run's jobs expire after the window was read once: the I4 lookup sees null
+    const src = w.source;
+    const jobs = src.jobs;
+    let calls = 0;
+    src.jobs = async (run: { id: number }) => (run.id === 1 && ++calls > 1 ? null : jobs(run));
+    const r = await report(w);
+    expect(inv(r, 'I4').verdict).toBe('not computed');
   });
 
   it('I5 never reads green while the outcome-list rule is unbuilt, and says what is missing', async () => {

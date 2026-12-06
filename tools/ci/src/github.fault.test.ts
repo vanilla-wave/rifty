@@ -235,6 +235,59 @@ describe('snapshot and the shared token', () => {
     expect(g.calls).toHaveLength(1);
   });
 
+  it('a newer quota hour keeps the requests still in flight reserved', async () => {
+    // replies held until released: /1 answers first, from a new hour, while /2 and /3 are out
+    const sent: string[] = [];
+    const held: Array<() => void> = [];
+    const fetch = (url: string) => {
+      const path = url.replace('https://api.test', '');
+      const remaining = path === '/rate_limit' ? 1003 : 1003 - sent.push(path);
+      const res = {
+        status: 200,
+        headers: {
+          get: (k: string) =>
+            k === 'x-ratelimit-remaining'
+              ? String(remaining)
+              : k === 'x-ratelimit-reset'
+                ? '2'
+                : null,
+        },
+        text: async () =>
+          path === '/rate_limit'
+            ? JSON.stringify({ resources: { core: { remaining: 1003, reset: 1 } } })
+            : '{}',
+      };
+      if (!['/1', '/2', '/3'].includes(path)) return Promise.resolve(res);
+      return new Promise<typeof res>((r) => held.push(() => r(res)));
+    };
+    const c = github(() => ({ status: 200 })).client({ quotaFloor: 1000, fetch });
+    const out = ['/1', '/2', '/3'].map((p) => c.get(p));
+    await new Promise((r) => setTimeout(r, 0));
+    held.shift()?.(); // /1: 1002 left in a new hour, two requests still out
+    await out[0];
+    await expect(c.get('/4')).rejects.toThrow(/floor/);
+    expect(sent).toEqual(['/1', '/2', '/3']);
+    for (const h of held) h();
+    await Promise.all(out.slice(1));
+  });
+
+  it('a body that drops after the headers retries, then is incomplete data', async () => {
+    const g = github(() => ({ status: 200, body: {} }));
+    let n = 0;
+    const fetch = async (url: string) => ({
+      status: 200,
+      headers: { get: () => null },
+      text: async () => {
+        if (url.endsWith('/rate_limit'))
+          return JSON.stringify({ resources: { core: { remaining: 5000, reset: 1 } } });
+        n++;
+        throw new TypeError('terminated');
+      },
+    });
+    await expect(g.client({ fetch }).get('/b')).rejects.toBeInstanceOf(IncompleteDataError);
+    expect(n).toBe(5);
+  });
+
   it('secondary limit without retry-after: waits ≥ 1 min, growing, then reads', async () => {
     const g = github((_p, n) =>
       n < 3

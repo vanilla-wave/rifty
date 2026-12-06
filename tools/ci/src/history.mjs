@@ -10,9 +10,10 @@ import { IncompleteDataError } from './github.mjs';
 /**
  * Main's first-parent chain back to the last commit that reached main before `since`
  * (inclusive), oldest first. Reached = a recorded arrival (`hints`: PR merged_at, first push run
- * on main), never later than its child's; a commit with none arrived with its child (one push).
- * Commit dates are not arrivals: a direct push keeps its local date. Only the head with no hint
- * falls back to its date.
+ * on main since `since` — every push to main starts one), never later than its child's; a commit
+ * with none arrived with its child (one push). Commit dates are not arrivals: a direct push keeps
+ * its local date. Only a head with no hint (pushed with `[skip ci]`, or a run deleted) falls back to
+ * its date.
  * @param {import('./source.mjs').Source} source
  * @param {string} since ISO
  * @param {Map<string, string>} hints sha → recorded arrival on main

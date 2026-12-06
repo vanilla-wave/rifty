@@ -37,8 +37,7 @@ export async function buildReport(source, { from, to, slots }) {
   };
   for (const p of pulls)
     if (p.merged_at && p.merge_commit_sha) hint(p.merge_commit_sha, p.merged_at);
-  for (const r of model.runs)
-    if (r.event === 'push' && r.head_branch === 'main') hint(r.head_sha, r.created_at);
+  for (const r of await source.mainPushes(from)) hint(r.head_sha, r.created_at);
   const main = await loadMain(source, from, hints);
   const mergedInWindow = pulls.filter(
     (p) => p.merged_at !== null && p.merged_at >= from && p.merged_at < to,
@@ -57,11 +56,14 @@ export async function buildReport(source, { from, to, slots }) {
     await i4(model, source, main, pulls),
     await i5(model, source, main, pulls, merged, reds),
   ];
+  // an invariant's own inputs missing: it is not computed (names them), never green
+  for (const inv of invariants)
+    if (inv.missing.length && inv.verdict === 'green') inv.verdict = 'not computed';
   return {
     from,
     to,
     invariants,
-    incomplete: [...new Set([...model.incomplete, ...invariants.flatMap((i) => i.missing)])],
+    incomplete: [...new Set(model.incomplete)],
     hours: hoursBreakdown(model, verdicts),
   };
 }
@@ -124,12 +126,12 @@ async function i5(model, source, main, pulls, merged, reds) {
     verdict: signals.length ? 'red' : 'not computed',
     caveats: [
       'Not built: widened accepted outcome list (reuse check:test-oracles `race` detector, map unit 3) — I5 cannot read green until it is.',
-      "Retries read at main tips at window start and end (root configs, package.json, workflows), not at every commit; runner retries seen only in red jobs' logs.",
+      "Retries read at main tips at window start and end (every runner config, root package.json, workflows), not at every commit; runner retries seen only in red jobs' logs.",
       "flake-sentry (map unit 12) not shipped: the 'brings the main commits that closed its issues' exception never applies.",
       'A capability-read skip is not checked to still run in a blocking lane; a bound is seen only on a line naming timeout/budget/deadline/memoryLimitMb (a bare positional `}, 60_000)` is not).',
     ],
     details: signals.map((s) => `${s.kind}: ${s.where} — ${s.text}`),
-    missing: unreadable.map((u) => `I5: ${u}`),
+    missing: unreadable,
   };
 }
 
@@ -158,6 +160,9 @@ export function render(report, { fingerprint, maxDetails = 12 }) {
     lines.push(`   value ${inv.value}`);
     lines.push(`   need  ${inv.threshold}`);
     for (const c of inv.caveats) lines.push(`   ~ ${c}`);
+    for (const m of inv.missing.slice(0, maxDetails)) lines.push(`   ! missing: ${m}`);
+    if (inv.missing.length > maxDetails)
+      lines.push(`   ! … ${inv.missing.length - maxDetails} more missing (--details all)`);
     for (const d of inv.details.slice(0, maxDetails)) lines.push(`   - ${d}`);
     if (inv.details.length > maxDetails)
       lines.push(`   - … ${inv.details.length - maxDetails} more (--details all)`);

@@ -61,6 +61,7 @@ export function createClient(options) {
   const quota = { remaining: Number.POSITIVE_INFINITY, reset: 0 };
   /** @type {Promise<void> | null} */
   let quotaRead = null;
+  let inflight = 0; // reserved, not yet answered
 
   /** @param {string} key */
   const cacheFile = (key) => join(cacheDir, `${createHash('sha256').update(key).digest('hex')}.gz`);
@@ -76,7 +77,12 @@ export function createClient(options) {
     if (res.status === 404) return; // rate limiting disabled (GHES)
     if (res.status !== 200)
       throw new IncompleteDataError(`/rate_limit: HTTP ${res.status}, quota unknown`);
-    const core = JSON.parse(await res.text()).resources.core;
+    let core;
+    try {
+      core = JSON.parse(await res.text()).resources.core;
+    } catch (error) {
+      throw new IncompleteDataError(`/rate_limit: ${String(error)}, quota unknown`);
+    }
     quota.remaining = Number(core.remaining);
     quota.reset = Number(core.reset);
   }
@@ -90,6 +96,7 @@ export function createClient(options) {
     await quotaRead;
     stopAtFloor();
     quota.remaining--;
+    inflight++;
   }
 
   function stopAtFloor() {
@@ -101,18 +108,19 @@ export function createClient(options) {
   }
 
   /**
-   * A response's count only lowers the reserved one (a late reply never returns budget), unless
-   * it belongs to a newer quota hour.
+   * A response's count, less the other requests still reserved, only lowers the budget (a late
+   * reply never returns any), unless it belongs to a newer quota hour.
    * @param {FetchResponse} res
    */
   function noteQuota(res) {
     const left = Number(res.headers.get('x-ratelimit-remaining') ?? Number.NaN);
     const reset = Number(res.headers.get('x-ratelimit-reset') ?? Number.NaN);
     if (!Number.isFinite(left)) return;
+    const budget = left - (inflight - 1);
     if (Number.isFinite(reset) && reset > quota.reset) {
-      quota.remaining = left;
+      quota.remaining = budget;
       quota.reset = reset;
-    } else quota.remaining = Math.min(quota.remaining, left);
+    } else quota.remaining = Math.min(quota.remaining, budget);
   }
 
   const headers = () => ({
@@ -144,22 +152,22 @@ export function createClient(options) {
       await guardQuota();
       /** @type {FetchResponse} */
       let res;
+      let body = '';
       try {
         res = await fetch(`${apiUrl}${path}`, { headers: headers() });
+        noteQuota(res);
+        // the body can drop after the headers: same retry as a failed request
+        if (res.status === 200) body = await res.text();
       } catch (error) {
         if (attempt >= MAX_TRIES) throw new IncompleteDataError(`${path}: ${String(error)}`);
         await sleep(1000 * 2 ** attempt);
         continue;
+      } finally {
+        inflight--;
       }
       const status = res.status;
-      noteQuota(res);
       if (status === 200 || status === 404 || status === 410) {
-        const entry = {
-          path: key,
-          status,
-          body: status === 200 ? await res.text() : '',
-          link: res.headers.get('link'),
-        };
+        const entry = { path: key, status, body, link: res.headers.get('link') };
         // tmp + rename: worktrees share the cache; a reader never sees half a file
         const tmp = `${file}.${process.pid}.tmp`;
         writeFileSync(tmp, gzipSync(JSON.stringify(entry)));
@@ -210,7 +218,7 @@ export function createClient(options) {
     }
     if (
       res.status === 429 ||
-      (res.status === 403 && /secondary rate limit/i.test(await res.text()))
+      (res.status === 403 && /secondary rate limit/i.test(await res.text().catch(() => '')))
     )
       return 60_000 * 2 ** (attempt - 1);
     if (res.status >= 500) return 5_000;

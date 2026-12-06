@@ -15,7 +15,7 @@ import { FETCH_LIMIT, mapLimit } from './model.mjs';
  * @typedef {{
  *   id: string, title: string, value: string, threshold: string,
  *   verdict: 'green' | 'red' | 'not computed', caveats: string[], details: string[], missing: string[],
- * }} Invariant missing = data the API did not serve (the report exits 2)
+ * }} Invariant missing = its inputs the API did not serve (then never green)
  */
 
 /** Goal I1: 5 × the peak day's merged PRs (19, 2026-11-29). */
@@ -266,10 +266,12 @@ export async function i4(model, source, main, pulls) {
       )
       .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
     let green = false;
+    /** @type {string[]} */
+    const gone = [];
     for (const run of runs) {
       const jobs = await source.jobs(run);
       if (jobs === null) {
-        missing.push(`run ${run.id}`);
+        gone.push(`run ${run.id}`);
         continue;
       }
       if (
@@ -285,7 +287,10 @@ export async function i4(model, source, main, pulls) {
         break;
       }
     }
-    if (!green) {
+    // a run whose jobs are gone could have been the green one: unknown, not a violation
+    if (!green && gone.length)
+      missing.push(`${c.sha.slice(0, 9)}: jobs gone for ${gone.join(', ')}`);
+    else if (!green) {
       bad.push(
         pr
           ? `#${pr.number} merged ${pr.merged_at} (${c.sha.slice(0, 9)}) without a green CI gate on head ${sha.slice(0, 9)}`
@@ -303,7 +308,7 @@ export async function i4(model, source, main, pulls) {
       'Commits = main first-parent chain by arrival (PR merged_at, first push run on main); a PR merge needs a green gate on its final head completed before merged_at, a direct push one on its SHA completed before it reached main.',
     ],
     details: bad,
-    missing: missing.map((m) => `I4: jobs gone: ${m}`),
+    missing,
   };
 }
 
