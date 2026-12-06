@@ -5,7 +5,7 @@ title: Isolate host — in async-wasm.test.ts the status loop's NATURAL_EXIT rou
 created: 2026-12-06
 why: Removing either mechanism alone reds no async-wasm row, only both (38 red), so no row there guards either on its own; the status loop may be machinery that path is deliverable without.
 sources: [docs/backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc.md, docs/backlog/runtime-js/late-unhandled-rejection-drain.md, docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md, docs/public/compat/isolate-host.md]
-code: [packages/isolate-guest/src/guest/entry.ts, packages/isolate-host/src/child/main.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/isolate-host/tests/async-wasm.test.ts, packages/isolate-host/tests/natural-exit-faults.test.ts]
+code: [packages/isolate-guest/src/guest/entry.ts, packages/isolate-host/src/child/main.ts, packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/isolate-host/tests/async-wasm.test.ts, packages/isolate-host/tests/corpus.ts, packages/isolate-host/tests/parity.test.ts, packages/isolate-host/tests/sandbox-acceptance.test.ts]
 ---
 
 ## Context
@@ -27,7 +27,7 @@ author's counts; reproduced by its round-1 review with these diffs, held file an
 |---|---|
 | `status()`: `if (!quiet)` → `if (false)` | 0 |
 | `awaitDrain` `tick`: `if (idleConfirmed)` → `if (true)` | 0 |
-| both | 38 (every row ending in a rejection but the 50 ms timer's, both lanes) |
+| both | 38 (every row ending in an unhandled rejection but the 50 ms timer's, both lanes) |
 
 Guarded outside this file:
 
@@ -37,8 +37,10 @@ Guarded outside this file:
   (`runtime-js/late-unhandled-rejection-drain`).
 - status loop: by the code (not run), a rejection made in an `'exit'` listener at a natural exit is made after
   `awaitDrain` settled (`entry.ts` `runToExit`: drain → `beginNodeProcessNaturalExit` → `NATURAL_EXIT`), so only a
-  status round can deliver it — PR #486's subject; such programs run in `natural-exit-faults.test.ts`. Whether one
-  of its rows reds on the first mutant: not tried.
+  status round can deliver it — PR #486's subject. Carriers vs live Node: `parity.test.ts` over `corpus.ts`
+  `reject-in-exit-listener*` (both lanes) and its «a gap that rejects in an 'exit' listener» rows;
+  `sandbox-acceptance.test.ts` «a natural exit's 'exit' listeners: a rejection, its listener, a later exitCode»
+  (`natural-exit-faults.test.ts` only as an endless program). Whether they red on the first mutant: not tried.
 
 Owner: distribution (isolate host) for the status loop; runtime-js for the idle confirmation. Trigger: next change
 to the rejection delivery path or to `awaitDrain`'s idle rounds.

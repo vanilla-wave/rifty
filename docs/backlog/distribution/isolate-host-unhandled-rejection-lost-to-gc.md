@@ -60,14 +60,13 @@ the 50 ms timer's; either alone reds none), a rejection delivered while the loop
 Left unheld, GC its subject: `rejection-gc-task.test.ts` — its residual is that flake, an allocation GC taking one of its
 600 reports (0 of 24 070 measured with the flag, above). Left unheld and strict, the same residual: the exit
 differential's `settled:*` cells (`exit-differential-cells.ts`, an empty module's continuation; their `held` is a timer
-keeping the loop, not the promise; 1 loss of 3522 on record, before round 6). Narrower without #589 (not tried): the platform task's report reaches the guest only after the
-drain (`runtime-js/node-eval-unhandled-rejection-timing`); delivering it before the drain ends would shorten the window
+keeping the loop, not the promise; 1 loss of 3522 on record, before round 6). Narrower without #589 (not tried): the
+platform task's report reaches the guest only after the drain (`runtime-js/node-eval-unhandled-rejection-timing`); delivering it before the drain ends would shorten the window
 and remove the declared `exitCode`/`'exit'` difference, not close the loss.
 A forced GC a few microtasks after the rejection loses it every time (`gc` from `--expose-gc`, set for the probe only):
 bare isolated-vm, `Promise.resolve().then(() => { throw new Error('x') }); Promise.resolve().then(() => 0).then(() => 0).then(() => gc());`
-0 reports of 200, the promise kept in a global 200 of 200 (`gc()` in the same synchronous turn, before the rejection exists: 200 of 200; in the next microtask after it: 0 of
-200, 2026-12-06). Through the
-worker, a wasm continuation throwing then that chain: `exec` lost 100 of 100 (compile 12 MB, compile one-function, `await
+0 reports of 200, the promise kept in a global 200 of 200 (`gc()` in the same synchronous turn, before the rejection
+exists: 200 of 200; in the next microtask after it: 0 of 200, 2026-12-06). Through the worker, a wasm continuation throwing then that chain: `exec` lost 100 of 100 (compile 12 MB, compile one-function, `await
 instantiate`, with an `unhandledRejection` listener), kept in a global 0 of 100; `runCode` 0 of 100 — `-e` keeps the script's
 completion value (`node-entry.ts` `completion`), the chain itself when it is the last statement; a timer's `Promise.reject` then
 the chain lost 100 of 100 in both.
