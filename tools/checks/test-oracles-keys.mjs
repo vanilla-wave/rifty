@@ -66,7 +66,12 @@ export function createKeys(core, scanned) {
   }
 
   let callsByName = null;
-  /** Calls of `fn` by its name in scanned files. */
+  const aliases = new Map(); // name → names it is also called by (`import { a as b }`, `const b = a`)
+  const alias = (from, to) => {
+    if (!aliases.has(from)) aliases.set(from, new Set());
+    aliases.get(from).add(to);
+  };
+  /** Calls of `fn` in scanned files, by its name and every alias of it. */
   function callsOf(fn) {
     const name =
       fn.name && ts.isIdentifier(fn.name)
@@ -85,6 +90,13 @@ export function createKeys(core, scanned) {
             callsByName.get(k).push(n);
           }
         }
+        if ((ts.isImportSpecifier(n) || ts.isExportSpecifier(n)) && n.propertyName)
+          alias(n.propertyName.text, n.name.text);
+        if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
+          const x = strip(n.initializer);
+          if (ts.isIdentifier(x)) alias(x.text, n.name.text);
+          if (ts.isPropertyAccessExpression(x)) alias(x.name.text, n.name.text);
+        }
         ts.forEachChild(n, go);
       };
       for (const rel of scanned) {
@@ -92,7 +104,11 @@ export function createKeys(core, scanned) {
         if (sf) go(sf);
       }
     }
-    return (callsByName.get(name) ?? []).filter((c) => fnOf(c.expression) === fn);
+    const names = new Set([name]);
+    for (const n of names) for (const a of aliases.get(n) ?? []) names.add(a);
+    return [...names]
+      .flatMap((n) => callsByName.get(n) ?? [])
+      .filter((c) => fnOf(c.expression) === fn);
   }
 
   /** What callers pass parameter `p`: its default, its function's call sites, `page.evaluate(fn, arg)`. */

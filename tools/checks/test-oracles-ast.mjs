@@ -41,6 +41,9 @@ export function importsOf(sf) {
 
 /** Calls that open a test or suite: their callbacks are test bodies. */
 export const TEST_FN = new Set(['it', 'test', 'describe', 'suite', 'bench']);
+/** Calls that only read what they are handed. */
+const READERS =
+  /^(expect(\.\w+)?|JSON\.stringify|Object\.(freeze|keys|values|entries|isFrozen|getOwnPropertyNames)|structuredClone|String|Number|Boolean|Array\.isArray|console\.\w+)$/;
 /** Methods that change their receiver: a write to it. */
 const MUTATORS = new Set([
   'push',
@@ -326,13 +329,15 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     const go = (n) => {
       if (isAssignment(n)) note(n.left);
       if (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) note(n.operand);
-      // Handed to a function (not `expect`): it may fill any field.
-      if (
-        ts.isCallExpression(n) &&
-        chainRoot(n.expression) !== 'expect' &&
-        n.arguments.some((a) => ts.isIdentifier(strip(a)) && declOf(strip(a)) === d)
-      )
-        out.add('*');
+      // Handed to a function that may fill a field: one whose body writes that parameter, or one
+      // out of sight that is not a known reader (`expect`, `JSON.stringify`, `Object.freeze` …).
+      if (ts.isCallExpression(n) && !READERS.test(n.expression.getText()))
+        n.arguments.forEach((a, i) => {
+          if (!ts.isIdentifier(strip(a)) || declOf(strip(a)) !== d) return;
+          const fn = fnOf(n.expression);
+          const p = fn?.parameters[i];
+          if (!fn || (p && writesOf(p).length > 0)) out.add('*');
+        });
       ts.forEachChild(n, go);
     };
     go(d.getSourceFile());

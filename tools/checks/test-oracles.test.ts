@@ -480,6 +480,13 @@ describe('what is not a machine-dependent oracle stays green', () => {
     expect(scan(tree)).toEqual([]);
   });
 
+  it('a constant fixture handed to a reader stays constant', () => {
+    const tree = withBody(
+      '  const fixture = { elapsedMs: 50 };\n  JSON.stringify(fixture);\n  Object.freeze(fixture);\n  const show = (o: { elapsedMs: number }) => String(o.elapsedMs);\n  show(fixture);\n  expect(fixture.elapsedMs).toBe(50);',
+    );
+    expect(scan(tree)).toEqual([]);
+  });
+
   it('a result object a helper fills is read, not a constant', () => {
     const tree = withBody(
       '  async function timeInto(o: { elapsedMs: number }) {\n    const t0 = Date.now();\n    await run();\n    o.elapsedMs = Date.now() - t0;\n  }\n  const r = { elapsedMs: 0 };\n  await timeInto(r);\n  expect(r.elapsedMs).toBeLessThan(100);',
@@ -682,6 +689,29 @@ describe('the pin list cannot be laundered', () => {
         `  function slowBody(parts: string[], gapMs: number) {\n    return new ReadableStream({\n      async pull(c) {\n        await new Promise((r) => setTimeout(r, gapMs));\n        c.enqueue(parts.shift());\n      },\n    });\n  }\n  await consume(slowBody(['a'], ${gap}));`,
       );
     expect(compare(scan(at(30)), pinsOf(scan(at(10)))).join()).toMatch(/new sleep/);
+  });
+
+  it("raising an argument to a renamed or aliased helper's unknown delay is new", () => {
+    const at = (gap: number, call: string, imports: string) =>
+      withBody(
+        `  await consume(${call}(['a'], ${gap}));`,
+        {
+          'pkg/helpers/body.ts':
+            'export function slowBody(parts: string[], gapMs: number) {\n  return new ReadableStream({\n    async pull(c) {\n      await new Promise((r) => setTimeout(r, gapMs));\n      c.enqueue(parts.shift());\n    },\n  });\n}\n',
+        },
+        imports,
+      );
+    const renamed = `import { slowBody as makeBody } from './helpers/body.ts';\n`;
+    expect(
+      compare(
+        scan(at(3000, 'makeBody', renamed)),
+        pinsOf(scan(at(30, 'makeBody', renamed))),
+      ).join(),
+    ).toMatch(/new sleep/);
+    const aliased = `import { slowBody } from './helpers/body.ts';\nconst make = slowBody;\n`;
+    expect(
+      compare(scan(at(3000, 'make', aliased)), pinsOf(scan(at(30, 'make', aliased)))).join(),
+    ).toMatch(/new sleep/);
   });
 
   it('weakening a namespace-imported helper the reading comes from is new', () => {
