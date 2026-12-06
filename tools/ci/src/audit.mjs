@@ -433,9 +433,28 @@ function runnerRetry(line, config) {
   );
 }
 
-const OPENS_BOUND_RE = /(?:timeout|budget|deadline|memorylimitmb)\w*\s*(?::|=(?![=>])|\()\s*$/i;
 /**
- * Changed lines carrying a number right after a line of their side that opens a bound's value.
+ * Where a bound's value read from `from` stands at the line's end: its bracket depth while open,
+ * -1 once a `,`/`;`/closing bracket ends it or a callback (`setTimeout(() => {`) takes it over.
+ */
+function valueOpen(
+  /** @type {string} */ src,
+  /** @type {number} */ from,
+  /** @type {number} */ depth,
+) {
+  if (/=>|\bfunction\b/.test(src.slice(from))) return -1;
+  for (let i = from; i < src.length; i++) {
+    const ch = src[i];
+    if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch) && depth-- === 0) return -1;
+    else if ((ch === ',' || ch === ';') && depth === 0) return -1;
+  }
+  return depth;
+}
+
+/**
+ * Changed lines carrying a number inside a bound's value that runs past its name's line
+ * (`test.setTimeout(`, `timeout: isCI`, `= Math.max(` ending it): not paired, not read.
  * @param {string[]} lines hunk lines with prefix
  * @returns {Array<[string, string]>} [prefix, line]
  */
@@ -443,14 +462,39 @@ function continuedBounds(lines) {
   /** @type {Array<[string, string]>} */
   const out = [];
   for (const mine of ['-', '+']) {
-    let prev = '';
+    let depth = -1;
     for (const raw of lines) {
       if (raw.startsWith(mine === '-' ? '+' : '-')) continue;
-      const l = raw.slice(1);
-      if (raw.startsWith(mine) && OPENS_BOUND_RE.test(code(prev)) && noStrings(l).match(NUM_RE))
-        out.push([mine, l]);
-      prev = l;
+      const src = noStrings(raw.slice(1));
+      if (depth >= 0) {
+        if (raw.startsWith(mine) && src.match(NUM_RE)) out.push([mine, raw.slice(1)]);
+        depth = valueOpen(src, 0, depth);
+        continue;
+      }
+      const m = [...src.matchAll(BOUND_RE)].at(-1);
+      if (m) depth = valueOpen(src, /** @type {number} */ (m.index) + m[0].length, 0);
     }
+  }
+  return out;
+}
+
+/**
+ * Runs of removed/added lines between context lines: a removed and an added line pair only
+ * inside one.
+ * @param {string[]} lines hunk lines with prefix
+ */
+function changeBlocks(lines) {
+  /** @type {Array<{ minus: string[], plus: string[] }>} */
+  const out = [];
+  let open = false;
+  for (const l of lines) {
+    if (!l.startsWith('-') && !l.startsWith('+')) {
+      open = false;
+      continue;
+    }
+    if (!open) out.push({ minus: [], plus: [] });
+    open = true;
+    out[out.length - 1][l[0] === '-' ? 'minus' : 'plus'].push(l.slice(1));
   }
   return out;
 }
@@ -562,11 +606,12 @@ export function auditDiff(pr, files) {
           unreadable.push(
             `${where}: bound value on the line after its name (${mine}): ${l.trim()}`,
           );
-        const olds = was.filter((l) => boundVals(l).length);
-        const news = now.filter((l) => boundVals(l).length);
-        for (const sh of new Set(news.map(shape))) {
-          const o = olds.filter((l) => shape(l) === sh);
-          const n = news.filter((l) => shape(l) === sh);
+        const bound = (/** @type {string} */ l) => hinted(l) && boundVals(l).length > 0;
+        const blocks = changeBlocks(lines);
+        for (const sh of new Set(now.filter(bound).map(shape))) {
+          const of = (/** @type {string[]} */ ls) => ls.filter((l) => bound(l) && shape(l) === sh);
+          const o = of(was);
+          const n = of(now);
           if (!o.length) continue;
           // a number under `/` `-` `%` shrinks as the bound grows: not comparable by its numbers
           if ([...o, ...n].some((l) => NON_MONOTONE_RE.test(boundExprs(l).join(' ')))) {
@@ -574,15 +619,35 @@ export function auditDiff(pr, files) {
               unreadable.push(`${where}: \`${sh}\` bound not monotone in its numbers`);
             continue;
           }
-          const raised = raisedOver(o, n);
-          for (const line of raised)
-            signals.push({ kind: 'raised bound', where, text: `${o[0].trim()} → ${line.trim()}` });
-          // unequal counts: which removed line an added one replaced is unknown — a pairing
-          // with a grown number is possible, so neither raised nor not
-          if (!raised.length && o.length !== n.length && n.some((p) => o.some((m) => grows(m, p))))
-            unreadable.push(
-              `${where}: ${o.length} removed / ${n.length} added \`${sh}\` pair ambiguously`,
-            );
+          const per = blocks.map((b) => [of(b.minus), of(b.plus)]);
+          for (const [bo, bn] of per) {
+            if (!bo.length || !bn.length) continue;
+            const raised = raisedOver(bo, bn);
+            for (const line of raised)
+              signals.push({
+                kind: 'raised bound',
+                where,
+                text: `${bo[0].trim()} → ${line.trim()}`,
+              });
+            // unequal counts: which removed line an added one replaced is unknown — a pairing
+            // with a grown number is possible, so neither raised nor not
+            if (
+              !raised.length &&
+              bo.length !== bn.length &&
+              bn.some((p) => bo.some((m) => grows(m, p)))
+            )
+              unreadable.push(
+                `${where}: ${bo.length} removed / ${bn.length} added \`${sh}\` pair ambiguously`,
+              );
+          }
+          // one block lost bound lines, another gained some (a test moved, its bound with it):
+          // which pairs is unknown
+          if (
+            per.some(([bo, bn]) => bo.length > bn.length) &&
+            per.some(([bo, bn]) => bn.length > bo.length) &&
+            n.some((p) => o.some((m) => grows(m, p)))
+          )
+            unreadable.push(`${where}: \`${sh}\` bound lines move across change blocks`);
         }
       }
       // exact code, not shape (`retries: 0` → `retries: 2` is a change, not a move), a removed

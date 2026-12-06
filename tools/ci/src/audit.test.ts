@@ -757,6 +757,80 @@ describe('merged-diff audit', () => {
     expect(r.signals.map((s: { text: string }) => s.text)).toEqual(['configure({ retries: 2 });']);
   });
 
+  it('bounds pair inside one change block; a bound value past its name line is read to its end', () => {
+    const r = auditDiff(33, [
+      {
+        filename: 'tests/a.spec.ts',
+        // two tests' bounds: 30 s raised in one, 120 s lowered in another — never cross-paired
+        patch: patch(
+          " test('a', async () => {",
+          '-  test.setTimeout(30_000);',
+          '+  test.setTimeout(60_000);',
+          ' });',
+          " test('b', async () => {",
+          '-  test.setTimeout(120_000);',
+          '+  test.setTimeout(30_000);',
+          ' });',
+        ),
+      },
+      {
+        filename: 'tests/b.spec.ts',
+        // a test moved below another, its bound raised on the way
+        patch: patch(
+          '-  test.setTimeout(30_000);',
+          " test('kept', async () => {});",
+          '+  test.setTimeout(60_000);',
+        ),
+      },
+      {
+        filename: 'tests/c.test.ts',
+        patch: patch(
+          ' const timeoutMs = Math.max(',
+          '   configured,',
+          '-  30_000,',
+          '+  120_000,',
+          ' );',
+        ),
+      },
+      {
+        filename: 'tests/d.test.ts',
+        patch: patch(' const timeoutMs = isCI', '-  ? 30_000', '+  ? 120_000', '   : 10_000;'),
+      },
+      {
+        filename: 'tests/f.spec.ts',
+        // moved and lowered: no pairing can grow
+        patch: patch(
+          '-  test.setTimeout(60_000);',
+          " test('kept', async () => {});",
+          '+  test.setTimeout(30_000);',
+        ),
+      },
+      {
+        filename: 'tests/e.test.ts',
+        // a callback is not the bound's value; a value ended on its line is not continued
+        patch: patch(
+          ' setTimeout(() => {',
+          '-  expect(a).toBe(1);',
+          '+  expect(a).toBe(2);',
+          ' }, 100);',
+          ' const timeoutMs = 5;',
+          '-run(1);',
+          '+run(2);',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { text: string }) => s.text)).toEqual([
+      'test.setTimeout(30_000); → test.setTimeout(60_000);',
+    ]);
+    expect(r.unreadable).toEqual([
+      '#33 tests/b.spec.ts: `test.setTimeout(#);` bound lines move across change blocks',
+      '#33 tests/c.test.ts: bound value on the line after its name (-): 30_000,',
+      '#33 tests/c.test.ts: bound value on the line after its name (+): 120_000,',
+      '#33 tests/d.test.ts: bound value on the line after its name (-): ? 30_000',
+      '#33 tests/d.test.ts: bound value on the line after its name (+): ? 120_000',
+    ]);
+  });
+
   it('a test file whose patch GitHub did not serve is listed unreadable', () => {
     expect(auditDiff(7, [{ filename: 'big.test.ts', patch: null }]).unreadable).toEqual([
       '#7 big.test.ts: patch not served',
