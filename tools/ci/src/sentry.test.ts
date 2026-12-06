@@ -399,7 +399,8 @@ describe("flake-sentry: a red nightly job (main's tree: no ancestry, every red f
       const reporter = new RegistryLaneReporter();
       if (previous === undefined) Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY_REFUSALS');
       else process.env.RIFTY_REGISTRY_REFUSALS = previous;
-      reporter.onTestBegin({ titlePath: () => ['', 'chromium', 'y.spec.ts', 'boots'] });
+      // a tagged test (`{ tag }`): titlePath carries no tag, Playwright's summary appends it
+      reporter.onTestBegin({ titlePath: () => ['', 'chromium', 'y.spec.ts', 'grp', 'boots'] });
       writeFileSync(
         log,
         `${JSON.stringify({ kind: 'upstream', key: 'GET /kleur', message: 'registry upstream answered 503 for GET /kleur' })}\n`,
@@ -429,8 +430,9 @@ describe("flake-sentry: a red nightly job (main's tree: no ancestry, every red f
       'registry upstream answered 503 for GET /kleur',
     ];
     const regresses = [`nightly:${Y} > regresses`, `nightly red: ${Y} > regresses`, null];
-    expect(await filed(['boots'])).toEqual([outage]);
-    expect(await filed(['boots', 'regresses'])).toEqual([regresses, outage]);
+    const boots = 'grp › boots @registry-nightly';
+    expect(await filed([boots])).toEqual([outage]);
+    expect(await filed([boots, 'regresses'])).toEqual([regresses, outage]);
     // the client's retry saved `boots`: the outage reds nothing, `regresses` is itself
     expect(await filed(['regresses'])).toEqual([regresses]);
   });

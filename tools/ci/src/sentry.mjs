@@ -159,8 +159,11 @@ export async function collect(source, { repo, to, runId, all }) {
       // (one job-level issue); every other failing id is filed as itself
       const outage = text === null ? null : parseOutage(text);
       const failed = text === null ? [] : parseTestLog(text).failed;
-      const inOutage = (/** @type {string} */ id) =>
-        outage?.during.some((t) => id === t || id.endsWith(`/${t}`)) ?? false;
+      // Playwright's summary appends a test's tags to its title; the reporter's titlePath has none
+      const inOutage = (/** @type {string} */ id) => {
+        const bare = id.replace(/(?:\s+@[\w-]+)+$/, '');
+        return outage?.during.some((t) => bare === t || bare.endsWith(`/${t}`)) ?? false;
+      };
       const ids = failed.filter((id) => !inOutage(id));
       const occ = {
         job: job.id,
