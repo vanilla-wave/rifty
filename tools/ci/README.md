@@ -65,4 +65,7 @@ reads the real issues, prints what it would write.
 (rules and conditions: `docs/process/rules/flake-incidents.md` §The one re-run). The incident is the
 flake-sentry issue whose state records that job; its first occurrence must be shown and on another
 branch. Journal first: the comment (marker `<!-- ci:rerun:{pr,run,job} -->`) is posted before the
-re-run is requested. Exit 0 requested, 1 refused (nothing written), 3 failure.
+re-run is requested; a failed request is noted with the attempt read back. Exit 0 requested, 1
+refused (nothing written), 3 failure. The report's I5 counts attempts that match a marker apart
+(`audit.mjs` `reRolls`, map M6); known limit: a marker is trusted as written (careless use, not
+forgery, is the threat).

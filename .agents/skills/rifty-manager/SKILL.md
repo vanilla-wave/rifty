@@ -44,7 +44,8 @@ be undone, and set the rest up so threads settle it between themselves.
 - A red no diff explains is a flake-sentry issue
   (`docs/process/rules/flake-incidents.md`). Briefs give a red one route: fix the diff,
   or hold the PR on its incident and merge `main` once when the fix lands. Its one re-run goes
-  through `pnpm ci:rerun`, which checks the incident and journals on it.
+  through `pnpm ci:rerun`, which checks the incident and journals on it. A signature it
+  refused (several red jobs, no failing id) comes to you: read that log yourself and decide.
 - **fix first** on an issue: the next thread on that area is its fix. A PR the issue
   names (changed the test file in the 72 h before first seen) that brought the flaking
   test, with no fix on `main` 24 h after the issue opened: revert it. Named alone is no

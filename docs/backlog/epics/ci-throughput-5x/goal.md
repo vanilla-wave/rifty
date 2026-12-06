@@ -130,6 +130,10 @@ green; the user reads it, nothing else.
 - user 2026-12-06, scheduled refresh of the registry snapshot: «мне кажется этого делать
   вообще не нужно. Как будто в целевой картине нужно периодически гонять набор тестов и все.
   Условно каждую ночь npm vs мы».
+- user 2026-12-06, registry snapshots: «хранить снимки не кажется мне стратегически
+  правильным решением»; asked about "gate lanes install from a committed lockfile; only
+  immutable tarballs fetched with a hash check; nothing stored but lockfiles in git;
+  resolution on live metadata is checked only by the nightly run": «я бы сказал, что пока так».
 - user 2026-12-06: local `pr:check` — decision delegated («реши сам»); the manager's
   choice is recorded in `map.md`.
 - `tier: robust` — the gate is fail-closed: every reachable gate/lane/store fault

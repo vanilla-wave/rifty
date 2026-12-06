@@ -29,6 +29,7 @@ function github() {
   const pull = {
     number: 7,
     state: 'open',
+    draft: false,
     head: { sha: SHA, ref: BRANCH, repo: { full_name: REPO } },
   };
   const runs = new Map<number, Record<string, unknown>>();
@@ -38,16 +39,18 @@ function github() {
   const comments: Array<{ n: number; body: string }> = [];
   const calls: string[] = [];
   const fail = new Map<string, number>(); // `METHOD /path-prefix` → status
+  const lost = new Set<string>(); // `METHOD /path-prefix`: served, then the reply lost (502)
   let nextJob = 9000;
 
   const addRun = (
     id: number,
-    o: { sha?: string; red?: Array<{ name: string; ids: string[] }> } = {},
+    o: { sha?: string; branch?: string; red?: Array<{ name: string; ids: string[] }> } = {},
   ) => {
     runs.set(id, {
       id,
       event: 'pull_request',
       head_sha: o.sha ?? SHA,
+      head_branch: o.branch ?? BRANCH,
       path: '.github/workflows/ci.yml',
       status: 'completed',
       run_attempt: 1,
@@ -175,6 +178,7 @@ function github() {
             : { ...j, run_attempt: n },
         ),
       );
+      if ([...lost].some((k) => route.startsWith(k))) return json(502, {});
       return new Response(null, { status: 201 });
     }
     if (/^GET \/actions\/runs\/\d+$/.test(route)) {
@@ -207,7 +211,7 @@ function github() {
       githubIssues({ apiUrl: API, token: 't', repo: REPO, fetch }),
     );
   const writes = () => calls.filter((c) => !c.startsWith('GET'));
-  return { pull, runs, jobs, issues, comments, calls, fail, addRun, sentry, run, writes };
+  return { pull, runs, jobs, issues, comments, calls, fail, lost, addRun, sentry, run, writes };
 }
 
 /** The eligible case: another branch red first (5 h ago), then this PR's run, filed by the sentry. */
@@ -374,13 +378,25 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
     expect(job.conclusion).toBe('failure');
   });
 
-  it('a closed PR, or one from a fork: refused', async () => {
+  it('a closed PR, a draft, or one from a fork: refused', async () => {
     const { gh, job } = await eligible();
     gh.pull.state = 'closed';
     await refused(run(gh, job.id), /PR #7 is closed/);
     gh.pull.state = 'open';
+    gh.pull.draft = true;
+    await refused(run(gh, job.id), /PR #7 is a draft/);
+    gh.pull.draft = false;
     gh.pull.head.repo.full_name = 'fork/r';
     await refused(run(gh, job.id), /from a fork/);
+    expect(gh.writes()).toEqual([]);
+  });
+
+  it("another PR's job at the same head commit: refused, the run's branch is not this PR's", async () => {
+    const gh = github();
+    await gh.sentry({ at: h(5), job: 1, run: 800, branch: 't3/other' });
+    const [red] = gh.addRun(900, { branch: 't3/twin' });
+    await gh.sentry({ at: h(1), job: (red as Job).id, run: 900, branch: 't3/twin' });
+    await refused(run(gh, (red as Job).id), /run 900 tested t3\/twin @ aaaaaaaaa, not #7's head/);
     expect(gh.writes()).toEqual([]);
   });
 
@@ -405,12 +421,46 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
     expect((gh.runs.get(900) as { run_attempt: number }).run_attempt).toBe(1);
   });
 
-  it('the re-run request fails after the journal: the entry is followed by a note that nothing re-ran', async () => {
+  it('a journal write fails on the second incident: the first entry is followed by a note, nothing re-run', async () => {
+    const gh = github();
+    const other = 'packages/a/tests/y.test.ts > also';
+    await gh.sentry({ at: h(5), job: 1, run: 800, branch: 't3/other' });
+    await gh.sentry({ at: h(5), job: 1, run: 800, branch: 't3/other', id: other });
+    const [red] = gh.addRun(900, {
+      red: [{ name: 'unit-and-conformance (run)', ids: [ID, other] }],
+    });
+    const job = (red as Job).id;
+    await gh.sentry({ at: h(1), job, run: 900, branch: BRANCH });
+    await gh.sentry({ at: h(1), job, run: 900, branch: BRANCH, id: other });
+    gh.fail.set('POST /issues/2/comments', 403);
+    await expect(run(gh, job)).rejects.toThrow(/journal write on #2 failed, nothing re-run/);
+    expect(gh.comments.map((c) => c.n)).toEqual([1, 1]);
+    expect(gh.comments[1]?.body).toMatch(/not requested: the journal write on #2 failed/);
+    expect(gh.writes().filter((c) => c.endsWith('/rerun'))).toEqual([]);
+  });
+
+  it('the re-run request fails after the journal: a note with the attempt read back; the one re-run is not spent', async () => {
     const { gh, job } = await eligible();
     gh.fail.set('POST /actions/jobs/', 502);
     await expect(run(gh, job.id)).rejects.toThrow(/journaled on #1, but the re-run request failed/);
     expect(gh.comments.map((c) => c.n)).toEqual([1, 1]);
-    expect(gh.comments[1]?.body).toMatch(/re-run request failed .*nothing re-ran/);
+    expect(gh.comments[1]?.body).toMatch(
+      /re-run request failed .*run 900 at attempt 1 when read back/,
+    );
+    gh.fail.clear();
+    await run(gh, job.id);
+    expect(gh.comments.map((c) => c.n)).toEqual([1, 1, 1]);
+    expect((gh.runs.get(900) as { run_attempt: number }).run_attempt).toBe(2);
+  });
+
+  it('GitHub took the re-run but its reply was lost: the note says it re-ran (attempt 2), never "nothing"', async () => {
+    const { gh, job } = await eligible();
+    gh.lost.add('POST /actions/jobs/');
+    await expect(run(gh, job.id)).rejects.toThrow(/re-run request failed/);
+    expect(gh.comments[1]?.body).toMatch(/run 900 at attempt 2 when read back/);
+    gh.lost.clear();
+    Object.assign(gh.runs.get(900) as object, { status: 'completed' });
+    await refused(run(gh, job.id), /attempt 2: it was re-run already/);
   });
 });
 

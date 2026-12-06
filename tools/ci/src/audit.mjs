@@ -58,27 +58,38 @@ export async function retrySettings(source, ref) {
 }
 
 /**
- * Re-roll: attempt n > 1 of a gating run whose attempt n − 1 had a red test job.
+ * Re-roll: attempt n > 1 of a gating run whose attempt n − 1 had a red test job. A `ci:rerun`
+ * (attempt 2 re-running only the test job its journal marker names) is the user's allowed one
+ * (2026-12-06): listed apart, never a signal (map M6).
  * @param {Model} model
- * @returns {Signal[]}
+ * @param {import('./source.mjs').RerunMark[]} journal
+ * @returns {{ signals: Signal[], journaled: string[] }}
  */
-export function reRolls(model) {
+export function reRolls(model, journal) {
   /** @type {Signal[]} */
-  const out = [];
+  const signals = [];
+  /** @type {string[]} */
+  const journaled = [];
   for (const r of model.runs) {
     if (!r.gating) continue;
     for (const a of r.attempts) {
       const prev = r.attempts.find((x) => x.n === a.n - 1);
-      if (prev?.jobs.some((j) => j.red && !j.duplicate)) {
-        out.push({
+      if (!prev?.jobs.some((j) => j.red && !j.duplicate)) continue;
+      const where = `run ${r.id} attempt ${a.n}`;
+      const rerun = a.jobs.filter((j) => j.test && !j.duplicate).map((j) => j.name);
+      const marked = journal
+        .filter((m) => m.run === r.id)
+        .map((m) => prev.jobs.find((j) => j.id === m.job)?.name);
+      if (a.n === 2 && rerun.length === 1 && marked.includes(rerun[0])) journaled.push(where);
+      else
+        signals.push({
           kind: 're-roll',
-          where: `run ${r.id} attempt ${a.n}`,
+          where,
           text: `${r.head_branch} @ ${r.head_sha.slice(0, 9)}`,
         });
-      }
     }
   }
-  return out;
+  return { signals, journaled };
 }
 
 /**

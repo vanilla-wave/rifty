@@ -31,6 +31,17 @@ Only choices the summary the user approved does not make (goal Decisions).
 - M4. The summary's «без догоняющих merge» gets one exception: a merge that brings
   the `main` fix closing a non-PR red's flake-sentry issue (the PR waits for it) —
   without it such a PR has no allowed path once `ci:rerun` refuses or its re-run reds.
+- M6. A `ci:rerun` attempt (attempt 2 re-running only the job its journal marker names) is
+  the re-run the user allowed (goal Decisions), not an unjustified re-roll: `audit.mjs`
+  counts it apart and the report prints that count on its own I5 line every time; a re-run
+  without the marker and a re-push without a fix stay I5 signals. I5's goal text unchanged.
+- M7. `ci:rerun`'s reading of «одна джоба»: one re-run per run (attempt 1 only), refused
+  when the run has more than one red job or the red has no failing test id (`unclassified`)
+  — such a red goes to the manager with its signature; no hand re-run.
+- M8. Unit 5: the substitutes' packuments (esbuild-wasm, lightningcss-wasm,
+  @rollup/wasm-node, @napi-rs/lzma-linux-x64-gnu) pass live by a committed allowlist — the
+  product picks a substitute's version by its packument. Kill: `npm-client/shadow-pin-replay-
+  bytes-cold-cache` Q1 (b) (replay may fetch by the lock's recorded acquisition).
 
 ## Items
 
@@ -49,9 +60,15 @@ In flight (one PR each):
 4. `t3/harness-races` (#530) — shadow-recipe `cache:put` order
    (`npm-client/installer-shadow-cache-put-order-flake`), git stdin `EPIPE`; RED
    first. → I2
-5. `t3/registry-replay` — recorded real registry bytes in the gate, loud miss,
-   freshness gate, ADR. User 2026-12-06: the snapshot is published as a release asset of
-   this repo (first upload); no scheduled refresh (goal Decisions, unit 16). → I2
+5. `t3/registry-lock-gate` (#574, ADR-0586 "Gate lanes install from committed lockfiles; no
+   stored registry answers"; replaces #538 / ADR-0584, being closed) — each gate lane
+   installs from committed lockfiles through one `/npm-registry` route
+   (`RIFTY_REGISTRY=lock|live`, CI without a mode refuses to start); only tarballs a lock
+   names are fetched, integrity-checked at lane start; a committed 4-name metadata allowlist
+   is the live residue (M8); any other registry request is a 410 naming the key and the
+   test; nothing stored but lockfiles (user 2026-12-06, goal Decisions). Lanes convert one
+   PR at a time: browser-unit + no-coi, then prod + hosted with preset lock supply, then
+   nightly, then e2e + Node lanes. → I2
 6. `t3/isolate-host-physics-seam` (#533) — AGENTS.md §Fidelity rule + OS-boundary seam,
    ≥ 1 real row per property at ≥ 2× margin kept in the blocking gate; first files: pool-admission, sandbox-faults, limits, pool-template-faults,
    pool-faults. `limits` memoryLimitMb is «примерно X» (user 2026-12-06): watched, never
@@ -95,10 +112,12 @@ Next, in order (each its own item when started):
 15. Count-based perf rows proven by mutation (#397 O(N²) relay must red); only then
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking
     gate for a trend lane (PB-6, `perf/reference/speed-benchmarks.md`). → I2
-16. Registry live watch: no scheduled snapshot refresh (user 2026-12-06, goal Decisions);
-    a nightly run of the registry-reaching tests against the live registry, npm vs rifty;
-    its red blocks no merge and reaches an owner (drift → backlog + compat ⚠️). Rewritten by
-    `t3/registry-nightly-live`. → I2
+16. Registry nightly live (user 2026-12-06, goal Decisions: no stored snapshots, «каждую
+    ночь npm vs мы»): a nightly workflow on `main` runs unit 5's lanes live, without the
+    test-supplied locks — fresh resolution, presets as a user gets them, the 3
+    resolution-subject tests, native oracles. Its red blocks no merge (manager, unit 5's
+    route): flake-sentry issues, plus compat ⚠️ and a backlog item when the drift is real.
+    Lands before unit 5's e2e conversion PR; `t3/registry-nightly-live`. → I2
 17. Nightly: non-blocking stress lane (finds R5) + perf trend; reports, not a gate. → I2
 18. Remaining isolate-host files from 3's pin list; author of 6. → I2, I5
 
@@ -126,10 +145,6 @@ image is a lane input; drift = a non-PR class).
 
 - Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
   2026-12-06; separate tasks. M2 stays.
-- A `ci:rerun` attempt is a re-attempt after a red: I5's re-roll signal lists it and the
-  carrier (`tools/ci/src/audit.mjs` `reRolls`) counts it unjustified, like a bare `gh run
-  rerun`; its journal comment carries a marker (`<!-- ci:rerun:{pr,run,job} -->`) the carrier
-  could read. Is a journaled re-run a justified signal (I5 is the user's text)? — owner: user.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
 - Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
 - Admission of added/changed test files (K× runs, unanimous) — owner: agent —

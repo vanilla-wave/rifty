@@ -86,6 +86,7 @@ function world() {
   const logs = new Map<number, string | null>();
   const pulls: Array<Record<string, unknown>> = [];
   const files = new Map<number, Array<{ filename: string; patch: string | null }> | null>();
+  const journal: Array<{ pr: number; run: number; job: number }> = []; // ci:rerun markers
   // main: m0 (before the window) ← m1 (merge of #1) ← m2 (direct push)
   const chain = [
     { sha: 'm0', date: t(-60), parents: [] as string[] },
@@ -175,6 +176,7 @@ function world() {
     mainCommits: async () => chain.filter((c) => c.date >= FROM),
     commit: async (sha: string) => chain.find((c) => c.sha === sha) ?? null,
     runsForSha: async (sha: string) => runs.filter((r) => r.head_sha === sha),
+    rerunJournal: async () => journal,
     tree: async () => ['playwright.config.ts', 'package.json', '.github/workflows/ci.yml'],
     file: async (path: string) =>
       path === 'playwright.config.ts' ? 'export default { retries: 0 };' : '{}',
@@ -189,7 +191,7 @@ function world() {
     merged_at: t(-60),
     merge_commit_sha: 'm0',
   });
-  return { runs, jobs, logs, pulls, files, chain, pushes, add, source };
+  return { runs, jobs, logs, pulls, files, journal, chain, pushes, add, source };
 }
 
 const report = (w: ReturnType<typeof world>, slots = 20) =>
@@ -376,6 +378,36 @@ describe('non-PR reds (I2)', () => {
     const r = await report(w);
     expect(inv(r, 'I2').value).toMatch(/^100\.0% \(1 \/ 1/);
     expect(inv(r, 'I5').details.join('\n')).toMatch(/re-roll: run \d+ attempt 2/);
+  });
+
+  it('a ci:rerun (attempt 2 re-runs only the job its journal names) is counted apart, never a signal; any other is a re-roll', async () => {
+    const red = 'browser-unit-chromium (suite)';
+    const a1 = ciJobs(10, { [red]: 'failure', 'CI gate': 'failure' });
+    // GitHub's attempt 2 of a one-job re-run: the job and the gate anew, the rest copied
+    const a2 = [
+      ...a1
+        .filter((j) => j.name !== red && j.name !== 'CI gate')
+        .map((j) => ({ ...j, id: j.id + 100000, run_attempt: 2 })),
+      job(red, 60, 40, 'success', 2),
+      job('CI gate', 101, 1, 'success', 2),
+    ];
+    const redId = (a1.find((j) => j.name === red) as Job).id;
+    const once = async (mark: (run: number) => { pr: number; run: number; job: number } | null) => {
+      const w = world();
+      const run = w.add({ run_attempt: 2 }, [...a1, ...a2]);
+      const m = mark(run.id);
+      if (m) w.journal.push(m);
+      return inv(await report(w), 'I5') as { value: string; details: string[]; caveats: string[] };
+    };
+    const journaled = await once((run) => ({ pr: 1, run, job: redId }));
+    expect(journaled.details.join('\n')).not.toMatch(/re-roll/);
+    expect(journaled.caveats[0]).toMatch(/^ci:rerun re-runs .*: 1 — run \d+ attempt 2$/);
+    // no journal entry (a bare `gh run rerun`), or one naming another run's job: a re-roll
+    for (const m of [() => null, (run: number) => ({ pr: 1, run: run + 1, job: redId })]) {
+      const bare = await once(m);
+      expect(bare.details.join('\n')).toMatch(/re-roll: run \d+ attempt 2/);
+      expect(bare.caveats[0]).toMatch(/: 0$/);
+    }
   });
 });
 

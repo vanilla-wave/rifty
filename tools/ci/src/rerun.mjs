@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // pnpm ci:rerun --pr <N> --job <job id> [--workflow ci.yml]
 // The one re-run allowed for a red the PR did not cause (user 2026-12-06, goal Decisions): one red
-// test job of the PR head's newest CI run, once per run, only when an open flake-sentry issue
+// test job of the newest CI run at a ready PR's head, once per run, only when an open flake-sentry issue
 // records that very job, was first seen outside this PR and is at most 48 h old. Journal first:
 // the comment on the incident is written before the re-run is requested, so no re-run goes
-// unrecorded. Closes nothing: the issue stays open, the red stays in I2, both attempts' hours in I1.
+// unrecorded; a re-run request that fails is noted with the attempt read back. Closes nothing: the
+// issue stays open, the red stays in I2, both attempts' hours in I1; the I5 audit counts it apart.
 // Env: GITHUB_API_URL, GITHUB_SERVER_URL, GITHUB_REPOSITORY (owner/name), GITHUB_TOKEN or GH_TOKEN.
 // Exit: 0 journaled and re-run requested, 1 refused (stdout names the condition), 3 tool failure.
 import { realpathSync } from 'node:fs';
@@ -28,9 +29,9 @@ const refuse = (why) => {
 const RED = new Set(['failure', 'timed_out', 'cancelled']);
 
 /**
- * @typedef {{ state: string, head_sha: string, head_ref: string, fork: boolean }} Pull
+ * @typedef {{ state: string, draft: boolean, head_sha: string, head_ref: string, fork: boolean }} Pull
  * @typedef {{ id: number, name: string, run_id: number, conclusion: string | null }} Job
- * @typedef {{ id: number, event: string, head_sha: string, path: string, status: string, run_attempt: number }} Run
+ * @typedef {{ id: number, event: string, head_sha: string, head_branch: string, path: string, status: string, run_attempt: number }} Run
  * @typedef {{
  *   pull(n: number): Promise<Pull>,
  *   job(id: number): Promise<Job>,
@@ -56,12 +57,17 @@ export async function check({ pr: n, jobId, workflow, now }, gh, issues) {
   const pr = await gh.pull(n);
   if (pr.state !== 'open') refuse(`PR #${n} is ${pr.state}`);
   if (pr.fork) refuse(`PR #${n} is from a fork: flake-sentry never files a fork's run`);
+  // a draft's gate is red by design and a re-run keeps the draft payload (traps ci-draft-light-run)
+  if (pr.draft) refuse(`PR #${n} is a draft: its gate stays red whatever re-runs`);
   const job = await gh.job(jobId);
   const run = await gh.run(job.run_id);
   if (run.event !== 'pull_request' || !run.path.endsWith(`/${workflow}`))
     refuse(`job ${jobId}: run ${run.id} is not a ${workflow} pull_request run`);
-  if (run.head_sha !== pr.head_sha)
-    refuse(`job ${jobId}: run ${run.id} tested ${run.head_sha.slice(0, 9)}, not #${n}'s head`);
+  // two PRs can share a head commit: the branch is the PR's identity
+  if (run.head_sha !== pr.head_sha || run.head_branch !== pr.head_ref)
+    refuse(
+      `job ${jobId}: run ${run.id} tested ${run.head_branch} @ ${run.head_sha.slice(0, 9)}, not #${n}'s head`,
+    );
   if (run.status !== 'completed') refuse(`run ${run.id} is ${run.status}`);
   const newest = Math.max(...(await gh.headRuns(pr.head_sha, workflow)));
   // a re-run joins `ci-pr-<N>` and cancels the newer run (traps ci-cancelled-vs-timeout (2))
@@ -115,7 +121,7 @@ export async function check({ pr: n, jobId, workflow, now }, gh, issues) {
     if (!firsts.length)
       refuse(`${ref}: its first occurrence is no longer shown: not provably outside #${n}`);
     // a branch name is the PR's identity (classifyReds' rule): a recreated branch is this PR
-    if (firsts.some((o) => o.branch === pr.head_ref || o.run === run.id))
+    if (firsts.some((o) => o.branch === pr.head_ref))
       refuse(`${ref}: first seen on this PR's branch '${pr.head_ref}'`);
     incidents.push({
       number: issue.number,
@@ -153,7 +159,8 @@ export function journal(e, { now, serverUrl, repo }) {
 
 /**
  * Check, journal on every incident, then request the re-run. A journal write that fails requests
- * nothing; a re-run request that fails after the journal is noted under each entry written.
+ * nothing; a re-run request that fails after the journal is noted under each entry written, with
+ * the run's attempt read back (a request GitHub took before the reply was lost did re-run).
  * @param {{ pr: number, jobId: number, workflow: string, now: string, serverUrl: string, repo: string }} o
  * @param {Actions} gh
  * @param {IssueStore} issues
@@ -182,11 +189,15 @@ export async function rerun(o, gh, issues) {
   try {
     await gh.rerun(e.job.id);
   } catch (error) {
+    const attempt = await gh.run(e.run).then(
+      (r) => `run ${e.run} at attempt ${r.run_attempt} when read back`,
+      () => `run ${e.run}'s attempt unread: whether it re-ran is unknown`,
+    );
     await annotate(
-      `ci:rerun of job ${e.job.id}: the re-run request failed (${String(error)}); nothing re-ran.`,
+      `ci:rerun of job ${e.job.id}: the re-run request failed (${String(error)}); ${attempt}.`,
     );
     throw new Error(
-      `journaled on #${written.join(', #')}, but the re-run request failed: ${String(error)}`,
+      `journaled on #${written.join(', #')}, but the re-run request failed: ${String(error)}; ${attempt}`,
     );
   }
   return e;
@@ -229,6 +240,7 @@ export function githubActions({ apiUrl, token, repo, fetch = globalThis.fetch })
       const p = await get(`/pulls/${n}`);
       return {
         state: p.state,
+        draft: p.draft === true,
         head_sha: p.head.sha,
         head_ref: p.head.ref,
         fork: p.head.repo?.full_name !== repo,
