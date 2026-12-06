@@ -644,6 +644,119 @@ describe('merged-diff audit', () => {
     expect(kinds(r)).toEqual([]);
   });
 
+  it('a grown declared skip table is unreadable; the parity harness bounds are audited', () => {
+    const r = auditDiff(30, [
+      {
+        filename: 'packages/isolate-host/tests/streams-scenario.ts',
+        // c8af4e516: a row added to a renamed table inside the table's own hunk
+        patch: [
+          '@@ -116,17 +116,18 @@ export const WORKBENCH_SKIPPED: Readonly<Record<string, string>> = {',
+          "   'c-transform-big': 'why',",
+          ' };',
+          '-export const WORKBENCH_SKIPPED_ROWS: Readonly<',
+          '+export const BROWSER_SKIPPED_ROWS: Readonly<',
+          '   Record<string, readonly string[]>',
+          ' > = {',
+          "+  m5: ['timers run while a WriteStream writes'],",
+          ' };',
+          // the table named only by the hunk header
+          '@@ -140,3 +141,4 @@ export const BROWSER_SKIPPED_ROWS: Readonly<',
+          "   m4: ['x'],",
+          "+  m6: ['y'],",
+          ' };',
+        ].join('\n'),
+      },
+      {
+        filename: 'tests/no-coi/a.spec.ts',
+        // the table named only in context: the hunk changes something else
+        patch: patch(' const rows = BROWSER_SKIPPED_ROWS[id];', '+expect(rows).toEqual([]);'),
+      },
+      {
+        filename: 'tools/node-parity-runner/src/run-in-node.ts',
+        patch: patch(
+          '-const DEFAULT_CASE_TIMEOUT_MS = 30_000;',
+          '+const DEFAULT_CASE_TIMEOUT_MS = 60_000;',
+        ),
+      },
+      {
+        filename: 'tests/no-coi/b.spec.ts',
+        // a table row only removed: a lifted skip
+        patch: patch("-  WORKBENCH_SKIPPED_ROWS.m5 = ['x'];"),
+      },
+      {
+        filename: 'tests/c.spec.ts',
+        // renamed away from SKIP while it grew
+        patch: patch('-export const WEB_SKIPS = {', '+export const WEB_OFF = {', "+  m5: 'x',"),
+      },
+      {
+        filename: 'tools/node-parity-runner/src/cli.ts',
+        patch: patch("+  args.push('--skip=net');"),
+      },
+      {
+        filename: 'tools/node-parity-runner/cases/timers/a.mjs',
+        patch: patch('-setTimeout(done, 10);', '+setTimeout(done, 20);'),
+      },
+    ]);
+    expect(r.unreadable).toEqual([
+      '#30 packages/isolate-host/tests/streams-scenario.ts: skip table changed',
+      '#30 packages/isolate-host/tests/streams-scenario.ts: skip table changed',
+      '#30 tests/c.spec.ts: skip table changed',
+      '#30 tools/node-parity-runner/src/cli.ts: skip table changed',
+    ]);
+    expect(r.signals.map((s: { where: string }) => s.where)).toEqual([
+      '#30 tools/node-parity-runner/src/run-in-node.ts',
+    ]);
+  });
+
+  it('a skipped declaration spans its title: a body edit does not touch it, an added line in its call does', () => {
+    const r = auditDiff(31, [
+      {
+        filename: 'tests/a.spec.ts',
+        patch: patch(
+          " test.skip('old', async () => {",
+          '-  await a();',
+          '+  await b();',
+          ' });',
+          " describe.skipIf(isCI)('group', () => {",
+          "+  it('x', () => {});",
+          ' });',
+        ),
+      },
+      {
+        filename: 'tests/b.spec.ts',
+        // a skip named only inside a string is no skip
+        patch: patch("+  log('use test.skip() to skip');"),
+      },
+      {
+        filename: 'tests/c.spec.ts',
+        // a pure added line inside a multi-line skip call changes the call
+        patch: patch(
+          ' test.skip(',
+          '   !crossOriginIsolated',
+          '+  || !!process.env.CI,',
+          "   'x',",
+          ' );',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { where: string }) => s.where)).toEqual(['#31 tests/c.spec.ts']);
+  });
+
+  it('test code: a retry policy object or function is not a runner retry count', () => {
+    const r = auditDiff(32, [
+      {
+        filename: 'tests/a.test.ts',
+        patch: patch(
+          '+  fetchWith({ retry: { attempts: 3 } });',
+          '+  fetchWith({ retry: async () => 3 });',
+          '+  fetchWith({ retry: function () { return 3; } });',
+          '+  configure({ retries: 2 });',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { text: string }) => s.text)).toEqual(['configure({ retries: 2 });']);
+  });
+
   it('a test file whose patch GitHub did not serve is listed unreadable', () => {
     expect(auditDiff(7, [{ filename: 'big.test.ts', patch: null }]).unreadable).toEqual([
       '#7 big.test.ts: patch not served',
@@ -652,6 +765,9 @@ describe('merged-diff audit', () => {
     expect(
       auditDiff(7, [{ filename: 'pkg/tests/fixtures/a.pdf', patch: null }]).unreadable,
     ).toEqual([]);
+    expect(auditDiff(7, [{ filename: 'pkg/_test-fixtures/a.ts', patch: null }]).unreadable).toEqual(
+      ['#7 pkg/_test-fixtures/a.ts: patch not served'],
+    );
   });
 });
 

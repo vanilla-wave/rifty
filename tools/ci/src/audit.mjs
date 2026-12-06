@@ -170,6 +170,10 @@ const TEST_PATH_RE =
   /\.(?:test|spec)(?:-[\w-]+)?\.[cm]?[jt]sx?$|(?:^|\/)(?:tests?|__tests__|_?(?:test-)?fixtures?)\/.*\.[cm]?[jt]sx?$/;
 const SKIP_RE =
   /\b(?:test|it|describe)(?:\.(?:describe|serial|parallel|concurrent|only))*\.(skip|skipIf|fixme|slow|todo)\b/;
+// a list of skipped cases declared as data: a `…SKIP…` constant, a runner's `--skip=` filter
+const SKIP_TABLE_RE = /\b[A-Z\d_]*SKIP[A-Z\d_]*\b|--skip=/;
+// the parity runner's harness (not its cases) holds test bounds: `DEFAULT_CASE_TIMEOUT_MS = 30_000`
+const HARNESS_RE = /^tools\/node-parity-runner\/src\/.*\.[cm]?[jt]sx?$/;
 const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
 // CI in any flag spelling (`CI`, `isCI`, `IS_CI`, `inCi`), GitHub Actions, runner, lane
 const NAMES_RUNNER_RE = /\b(?:ci|runners?|lanes?|github actions)\b/i;
@@ -340,29 +344,36 @@ function skipJustified(lines) {
 
 /**
  * A skip call from `lines[0]`: how many lines it spans (all read when it does not close) and its
- * code over them, strings kept. Equal code on both sides of a hunk = the skip moved, not added.
+ * code over them, strings kept. Equal code on both sides of a hunk = the skip moved, not added. A
+ * declaration (`test.skip(title, body)`, curried `skipIf(c)(title, body)`) spans to its title's end:
+ * an edit of the body does not touch the skip.
  * @param {string[]} lines
  */
 function skipCall(lines) {
   const src = noStrings(lines.join('\n'));
   const s = SKIP_RE.exec(src);
-  let close = s ? s.index + s[0].length : 0;
-  if (s && /^\s*\(/.test(src.slice(close))) {
-    close = src.indexOf('(', close) + 1;
-    for (let depth = 0; close < src.length; close++) {
-      if ('([{'.includes(src[close])) depth++;
-      else if (')]}'.includes(src[close]) && depth-- === 0) break;
+  let end = s ? s.index + s[0].length : src.length;
+  // the skip's own call, then a curried one (`it.skipIf(cond)(title, …)`)
+  for (let call = 0; call < 2; call++) {
+    const paren = /^\s*\(/.exec(src.slice(end));
+    if (!paren) break;
+    const from = end + paren[0].length;
+    const title = exprEnd(src, from);
+    if (
+      src[title] === ',' &&
+      /=>|\bfunction\b/.test(src.slice(title + 1, exprEnd(src, title + 1)))
+    ) {
+      end = title;
+      break;
     }
-  }
-  // `it.skipIf(cond)(title, …)`: the curried call names the test
-  if (close < src.length && /^\s*\(/.test(src.slice(close + 1))) {
-    close = src.indexOf('(', close + 1) + 1;
-    for (let depth = 0; close < src.length; close++) {
-      if ('([{'.includes(src[close])) depth++;
-      else if (')]}'.includes(src[close]) && depth-- === 0) break;
+    end = from;
+    for (let depth = 0; end < src.length; end++) {
+      if ('([{'.includes(src[end])) depth++;
+      else if (')]}'.includes(src[end]) && depth-- === 0) break;
     }
+    end++;
   }
-  const n = close < src.length ? src.slice(0, close).split('\n').length : lines.length;
+  const n = src.slice(0, end).split('\n').length; // unclosed: every line read
   return { n, text: flat(lines.slice(0, n).join('\n')) };
 }
 
@@ -393,7 +404,7 @@ function side(lines, mine) {
   /** Skip calls the change touches: a line of the call is its own, or a change sits inside it. */
   const skips = () =>
     text.flatMap((l, i) => {
-      if (!SKIP_RE.test(code(l))) return [];
+      if (!SKIP_RE.test(noStrings(l))) return [];
       const call = skipCall(text.slice(i, i + 6));
       const touched =
         own.slice(i, i + call.n).some(Boolean) || gap.slice(i + 1, i + call.n).some(Boolean);
@@ -507,16 +518,22 @@ export function auditDiff(pr, files) {
   const added = files.flatMap((f) => (f.patch ?? '').split('\n').filter((l) => l.startsWith('+')));
   const measured = added.some(grew);
   for (const f of files) {
-    if (!TEST_PATH_RE.test(f.filename) && !CONFIG_RE.test(f.filename)) continue;
+    if (![TEST_PATH_RE, CONFIG_RE, HARNESS_RE].some((re) => re.test(f.filename))) continue;
     if (f.patch === null) {
       unreadable.push(`#${pr} ${f.filename}: patch not served`);
       continue;
     }
-    for (const hunk of f.patch.split(/^@@[^\n]*\n?/m)) {
-      const lines = hunk.split('\n');
+    for (const hunk of f.patch.split(/^(?=@@)/m)) {
+      const [header, ...lines] = hunk.startsWith('@@')
+        ? hunk.split('\n')
+        : ['', ...hunk.split('\n')];
       const minus = lines.filter((l) => l.startsWith('-')).map((l) => l.slice(1));
       const plus = lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1));
       const where = `#${pr} ${f.filename}`;
+      // a declared skip table (`WORKBENCH_SKIPPED = { row: why }`, `--skip=`) the hunk sits in or
+      // names on a changed line, grown: which row is new is not read
+      if (plus.length && [header, ...minus, ...plus].some((l) => SKIP_TABLE_RE.test(l)))
+        unreadable.push(`${where}: skip table changed`);
       if (!measured) {
         // Every bound-hinted line takes part, kept-as-is copies too (a new test copying an old
         // value must not cancel the old line's pair). A bound line the scanner cannot read alone
@@ -592,7 +609,7 @@ export function auditDiff(pr, files) {
           continue;
         }
         const read = after.text.slice(call.i, call.i + 6);
-        const kind = /** @type {RegExpExecArray} */ (SKIP_RE.exec(code(read[0])))[1];
+        const kind = /** @type {RegExpExecArray} */ (SKIP_RE.exec(noStrings(read[0])))[1];
         const ok =
           kind === 'slow'
             ? measured
