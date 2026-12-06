@@ -146,6 +146,11 @@ image is a lane input; drift = a non-PR class).
 - Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
   2026-12-06; separate tasks. M2 stays.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
+- A non-PR red with no removable input and no failing test id (runner lost, OOM, GitHub
+  outage: `unclassified`, e.g. #569–#571) — `ci:rerun` refuses it (M7), a hand re-run or an
+  empty push is an I5 signal, and no fix reaches `main` to end the hold: the PR waits. The
+  user's 2026-12-06 answer bounds the re-run to an open incident; it does not name this case.
+  What may such a PR do? — owner: user — the user's answer.
 - Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
 - Admission of added/changed test files (K× runs, unanimous) — owner: agent —
   needed only if new-test flake incidents persist 14 days after 3 + 12.

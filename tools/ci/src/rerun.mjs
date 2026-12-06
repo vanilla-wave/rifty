@@ -142,7 +142,7 @@ const MARK_RE = /<!-- ci:(rerun|rerun-void):\{"pr":(\d+),"run":(\d+),"job":(\d+)
 
 /**
  * The markers in one comment body, in order: `rerun` journals a re-run, `rerun-void` follows an
- * entry whose re-run provably did not start. Text that only looks like one (docs quoting it) is none.
+ * entry whose re-run was read back not started (attempt 1). Text that only looks like one (docs quoting it) is none.
  * @param {string} body
  * @returns {Mark[]}
  */
