@@ -14,7 +14,7 @@ import { PAGE_FNS, calleeOf, isFn, norm, strip, walkBody } from './test-oracles-
 const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8);
 
 export function createKeys(core, scanned) {
-  const { declOf, fileOf, fnOf, memberOf, num, sfOf, writesOf } = core;
+  const { declOf, fileOf, fnOf, memberOf, num, sfOf, writesVia } = core;
   const mine = (n) => !!n && scanned.has(fileOf(n));
 
   /** `NAME=value` of each named constant of test code `node` reads: raising one is new. */
@@ -196,14 +196,24 @@ export function createKeys(core, scanned) {
     if (decl && ts.isParameter(decl))
       base = env?.has(decl)
         ? [env.get(decl) ?? (decl.initializer && at(decl.initializer, env))]
-        : argumentsFor(decl).map((a) => a && at(a, null));
+        : // A call site inside a function entered on this path keeps that path's bindings.
+          argumentsFor(decl).map((a) => a && at(a, env));
     else {
       const init = (decl && ts.isVariableDeclaration(decl) && decl.initializer) || iterated;
       const fn = init ? null : fnOf(id);
       base = [(init || fn) && at(init || fn, env)];
     }
     for (const f of fields) base = base.filter(Boolean).flatMap((v) => (f ? project(v, f) : [v]));
-    const writes = [...writesOf(d)].map((w) => at(w, env));
+    // A write a helper makes on `d`, with that helper's parameters bound by the calls handing it.
+    const writes = [...writesVia(d)].map(([w, via]) =>
+      at(
+        w,
+        via.reduce((e, call) => {
+          const fn = fnOf(call.expression);
+          return fn ? bind(fn, call, e) : e;
+        }, env),
+      ),
+    );
     return [...base, ...defaults, ...writes].filter((v) => v && mine(v.n));
   }
 

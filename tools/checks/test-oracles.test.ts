@@ -817,6 +817,34 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(at(1048576)), pinsOf(scan(at(1024)))).join()).toMatch(/new reading/);
   });
 
+  it("another file's call of a helper with an inner closure, or one filling a result, keeps this test's keys", () => {
+    const helpers = {
+      'pkg/helpers/tree.ts':
+        "export function total(src: { kids(n: string): string[] }) {\n  const seen: string[] = [];\n  const walk = (node: string) => {\n    for (const k of src.kids(node)) {\n      seen.push(k);\n      walk(k);\n    }\n  };\n  walk('/');\n  return seen.length;\n}\n",
+      'pkg/helpers/time.ts':
+        'export async function timeInto(out: { elapsedMs: number }, work: () => Promise<void>, scale = 1) {\n  const t0 = Date.now();\n  await work();\n  out.elapsedMs = (Date.now() - t0) / scale;\n}\n',
+    };
+    const a = `${header}import { total } from './helpers/tree.ts';\nimport { timeInto } from './helpers/time.ts';\nit('t', async () => {\n  const r = { elapsedMs: 0 };\n  await timeInto(r, run);\n  expect(r.elapsedMs).toBeLessThan(100);\n  const start = Date.now();\n  const n = total(source);\n  expect(Date.now() - start + n).toBeLessThan(100);\n});\n`;
+    const keys = (b: string) =>
+      scan({ ...helpers, 'pkg/a.test.ts': a, 'pkg/b.test.ts': b })
+        .filter((f) => f.file === 'pkg/a.test.ts')
+        .map(keyOf);
+    const before = keys(`${header}it('u', () => {});\n`);
+    expect(before.length).toBe(2);
+    expect(
+      keys(
+        `${header}import { total } from './helpers/tree.ts';\nimport { timeInto } from './helpers/time.ts';\nit('u', async () => {\n  total({ kids: () => [] });\n  const o = { elapsedMs: 0 };\n  await timeInto(o, run, 1000);\n});\n`,
+      ),
+    ).toEqual(before);
+  });
+
+  it("a parameter rebound inside a helper leaves the caller's constant", () => {
+    const tree = withBody(
+      '  const CFG = { limitMs: 100 };\n  function withDefaults(o: { limitMs: number }) {\n    o = { ...o };\n    return o;\n  }\n  withDefaults(CFG);\n  const start = Date.now();\n  await run();\n  // physical: observed 40, margin 2.5× (local runs)\n  expect(Date.now() - start).toBeLessThan(CFG.limitMs);',
+    );
+    expect(scan(tree)).toEqual([]);
+  });
+
   it("another file's call of a shared helper keeps this test's keys", () => {
     const helper = {
       'pkg/helpers/consumer.ts':

@@ -319,19 +319,24 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
    * Writes to what `d` declares after its initializer: assignments of any operator, `++`/`--` and
    * mutating calls (`times.push(…)`), to it or a property path rooted at it (`x = …`,
    * `o.ms /= 1000`), as whole expressions — also those a helper it is handed to makes on that
-   * parameter, transitively.
+   * parameter, transitively (rebinding the parameter itself, `o = { ...o }`, is not one). Maps each
+   * write to the calls that handed `d` down to where it is made (`[]` for its own).
    */
-  function writesOf(d) {
+  function writesVia(d) {
     if (writesMemo.has(d)) return writesMemo.get(d);
     const { writes, handed } = scopeOf(d);
-    const out = new Set(writes);
+    const out = new Map(writes.map((w) => [w, []]));
     writesMemo.set(d, out); // a cycle reads what is found so far
     for (const { call, i } of handed) {
       const p = fnOf(call.expression)?.parameters[i];
-      if (p) for (const w of writesOf(p)) out.add(w);
+      if (!p) continue;
+      for (const [w, via] of writesVia(p))
+        if (!(isAssignment(w) && ts.isIdentifier(strip(w.left))) && !out.has(w))
+          out.set(w, [call, ...via]);
     }
     return out;
   }
+  const writesOf = (d) => writesVia(d).keys();
 
   const propsMemo = new Map();
   /**
@@ -356,12 +361,15 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
       }
       return name;
     };
-    for (const w of writesOf(d))
+    for (const w of writesOf(d)) {
+      // A parameter rebound (`o = { ...o }`) leaves the caller's object as it was.
+      if (ts.isParameter(d) && isAssignment(w) && ts.isIdentifier(strip(w.left))) continue;
       out.add(
         fieldOf(
           isAssignment(w) ? w.left : ts.isCallExpression(w) ? w.expression.expression : w.operand,
         ),
       );
+    }
     for (const { call, i } of scopeOf(d).handed) {
       const fn = fnOf(call.expression);
       if (!fn) out.add('*');
@@ -493,6 +501,7 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     sfOf,
     isTestCall,
     writesOf,
+    writesVia,
     fileOf,
     exists,
     localDecl,
