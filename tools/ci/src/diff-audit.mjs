@@ -22,6 +22,10 @@ const SKIP_RE =
 const SKIP_TABLE_RE = /\b[A-Z\d_]*SKIP[A-Z\d_]*\b|--skip=/;
 // the parity runner's harness (not its cases) holds test bounds: `DEFAULT_CASE_TIMEOUT_MS = 30_000`
 const HARNESS_RE = /^tools\/node-parity-runner\/src\/.*\.[cm]?[jt]sx?$/;
+// every blocking browser lane runs Chromium: a skip on it runs in none (goal: ≥ 1 blocking lane)
+const ON_CHROMIUM_RE =
+  /\bbrowserName\s*===?\s*['"`]chromium['"`]|['"`]chromium['"`]\s*===?\s*browserName\b/;
+const onChromium = (/** @type {string} */ text) => ON_CHROMIUM_RE.test(code(text));
 const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
 // CI in any flag spelling (`CI`, `isCI`, `IS_CI`, `inCi`), GitHub Actions, runner, lane
 const NAMES_RUNNER_RE = /\b(?:ci|runners?|lanes?|github actions)\b/i;
@@ -200,7 +204,10 @@ function skipJustified(lines) {
   if (!s) return false;
   const after = s.index + s[0].length;
   const open = /^\s*\(/.exec(src.slice(after));
-  if (!open) return CAPABILITY_RE.test(src.split('\n')[0]) && !namesRunner(lines[0]);
+  if (!open)
+    return (
+      CAPABILITY_RE.test(src.split('\n')[0]) && !namesRunner(lines[0]) && !onChromium(lines[0])
+    );
   // `describe…skip(…)` declares a skipped group: never conditional
   if (s[1] === 'skip' && /\bdescribe\b/.test(s[0])) return false;
   const from = after + open[0].length;
@@ -216,7 +223,8 @@ function skipJustified(lines) {
   // `test.skip(cond[, description])`
   if (src[end] === ',' && /=>|\bfunction\b/.test(src.slice(end + 1, exprEnd(src, end + 1))))
     return false;
-  return CAPABILITY_RE.test(src.slice(from, end)) && !namesRunner(lines.slice(0, spans).join('\n'));
+  const call = lines.slice(0, spans).join('\n');
+  return CAPABILITY_RE.test(src.slice(from, end)) && !namesRunner(call) && !onChromium(call);
 }
 
 /**

@@ -1195,6 +1195,26 @@ describe('merged-diff audit', () => {
     ]);
   });
 
+  it('a browserName skip on chromium runs in no blocking lane: unjustified; one off chromium is a capability read', () => {
+    const r = auditDiff(42, [
+      {
+        filename: 'tests/e2e/a.spec.ts',
+        patch: patch(
+          "+  test.skip(browserName === 'chromium', 'temporarily flaky');",
+          "+  test.skip(({ browserName }) => 'chromium' == browserName);",
+          "+const itx = browserName === 'chromium' ? it.skip : it;",
+          "+  test.skip(browserName === 'webkit', 'no SharedArrayBuffer');",
+          "+  test.skip(browserName !== 'chromium', 'chromium only');",
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { text: string }) => s.text)).toEqual([
+      "test.skip(browserName === 'chromium', 'temporarily flaky');",
+      "test.skip(({ browserName }) => 'chromium' == browserName);",
+      "const itx = browserName === 'chromium' ? it.skip : it;",
+    ]);
+  });
+
   it('a test file whose patch GitHub did not serve is listed unreadable', () => {
     expect(auditDiff(7, [{ filename: 'big.test.ts', patch: null }]).unreadable).toEqual([
       '#7 big.test.ts: patch not served',

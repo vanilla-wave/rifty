@@ -437,9 +437,29 @@ describe('re-roll by push (I5)', () => {
       ciJobs(10, { 'unit-and-conformance (run)': 'failure', 'CI gate': 'failure' }),
     );
     w.add({ head_sha: 'p2', head_branch: 'b5' }, ciJobs(12));
+    // a node-only red (no browser job ran) followed by an unchanged run is a signal too
+    w.pulls.push({
+      number: 6,
+      head_ref: 'b6',
+      head_sha: 'p4',
+      created_at: t(0),
+      closed_at: null,
+      merged_at: null,
+      merge_commit_sha: null,
+    });
+    w.files.set(6, [{ filename: 'p6.ts', patch: '' }]);
+    const nodeOnly = (start: number, unit: string, gate: string) => [
+      job('Change scope', start, 1, 'success'),
+      job('unit-and-conformance (run)', start + 1, 30, unit),
+      job('browser-unit-chromium (suite)', start + 1, 0, 'skipped', 1, false),
+      job('CI gate', start + 31, 1, gate),
+    ];
+    w.add({ head_sha: 'p4', head_branch: 'b6' }, nodeOnly(10, 'failure', 'failure'));
+    w.add({ head_sha: 'p4', head_branch: 'b6' }, nodeOnly(60, 'success', 'success'));
     const details = inv(await report(w), 'I5').details.filter((d) => d.startsWith('next run'));
-    expect(details).toHaveLength(1);
+    expect(details).toHaveLength(2);
     expect(details[0]).toMatch(/^next run, no own change: #2 /);
+    expect(details[1]).toMatch(/^next run, no own change: #6 /);
   });
 });
 
@@ -577,7 +597,9 @@ describe('gate wall (I3) and main (I4)', () => {
       merged_at: t(51),
       merge_commit_sha: 'm1',
     });
+    w.add({ head_sha: 'p1' }, ciJobs(-40)); // an older gate, green at t(-29)
     w.add({ head_sha: 'p1' }, ciJobs(10)); // gate created t(51), completed t(52)
+    // the newer gate, pending at the merge, is what GitHub showed: not the older green
     expect(inv(await report(w), 'I4').details.join('\n')).toMatch(/#1 merged/);
   });
 
