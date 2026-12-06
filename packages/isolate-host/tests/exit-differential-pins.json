@@ -1001,7 +1001,41 @@
     },
     "main": "same"
   },
+  "beforeExit/task:zlibGzip:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:zlibStreamWrite:set [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
   "beforeExit/task:randomInt:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:zlibGzip:set [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:zlibStreamWrite:set [file]": {
     "observed": {
       "stdout": "exit#1 0\n",
       "stderr": "",
@@ -1018,7 +1052,41 @@
     },
     "main": "same"
   },
+  "beforeExit/task:zlibGzip:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
+  "beforeExit/task:zlibStreamWrite:rej [e]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "main": "same"
+  },
   "beforeExit/task:randomInt:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:zlibGzip:rej [file]": {
+    "observed": {
+      "stdout": "exit#1 0\n",
+      "stderr": "",
+      "exitCode": 0,
+      "files": {}
+    },
+    "main": "same"
+  },
+  "beforeExit/task:zlibStreamWrite:rej [file]": {
     "observed": {
       "stdout": "exit#1 0\n",
       "stderr": "",
@@ -1545,7 +1613,41 @@
     },
     "main": "differs"
   },
+  "readOnlyExit/task:zlibGzip:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:zlibStreamWrite:set [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
   "readOnlyExit/task:randomInt:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:zlibGzip:set [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:zlibStreamWrite:set [file]": {
     "observed": {
       "stdout": "",
       "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
@@ -1562,7 +1664,41 @@
     },
     "main": "differs"
   },
+  "readOnlyExit/task:zlibGzip:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:zlibStreamWrite:rej [e]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3
+    },
+    "main": "differs"
+  },
   "readOnlyExit/task:randomInt:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:zlibGzip:rej [file]": {
+    "observed": {
+      "stdout": "",
+      "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",
+      "exitCode": 3,
+      "files": {}
+    },
+    "main": "differs"
+  },
+  "readOnlyExit/task:zlibStreamWrite:rej [file]": {
     "observed": {
       "stdout": "",
       "stderr": "TypeError: Cannot assign to read only property '_exiting' of object '#<NodeProcess>'",

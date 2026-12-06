@@ -3,12 +3,14 @@
  * ADR-0575). The guest build puts this module in place of io's hand-written `streams/index.ts`
  * (`scripts/node-stream-core.mjs`): the same names, live bindings assigned by `createStreamCore` —
  * once, at the end of `setUp()`, over the globals the host has installed and before guest code. No
- * module of the bundle reads them while it loads.
+ * module of the bundle reads them while it loads. Being io's `streams/index.ts`, this module loads in
+ * the middle of io's index: what it imports must not reach io back and run at load (runtime-js's
+ * timers does: its process lifecycle sets io's exit probe before io's `deferral.ts` initialises it,
+ * which then resets it — PR #586). Such a dependency is handed to `createStreamCore`.
  */
 import { loadBuiltin, primordials } from '@riftydev/io';
 import { coreBindings, createNodeStreamCore } from '@riftydev/io/streams/node';
-import { queueIoCompletion, setImmediate } from '@riftydev/runtime-js/builtins/timers';
-import { createNodeZlibBinding } from '@riftydev/runtime-js/zlib-engine';
+import { type ScheduleWork, createNodeZlibBinding } from '@riftydev/runtime-js/zlib-engine';
 import { notImplemented } from './loud.ts';
 import { defineFsStreams, fsForStreams } from './node-fs-streams.ts';
 
@@ -66,13 +68,19 @@ export let isErrored: unknown;
 export let isDisturbed: unknown;
 let load: ((id: string) => unknown) | undefined;
 
+/** An async zlib write's turns: `work` in an immediate, `completion` in an I/O completion turn. */
+export interface ZlibTurns {
+  readonly work: ScheduleWork;
+  readonly completion: ScheduleWork;
+}
+
 /**
  * Node's `internalBinding('zlib')` (ADR-0573): the deflate family and `crc32` on the engine. An async
  * write takes async fs's turns (`fs-io-turn.ts`, Node's pool round trip): its work in an immediate,
  * its callback in the next I/O completion turn; serial, no pool (compat isolate-host.md). Brotli and
  * zstd: no engine — their handles are named gaps, after Node's option validation.
  */
-function zlibBinding(): unknown {
+function zlibBinding(turns: ZlibTurns): unknown {
   const gap = (stream: string) =>
     class {
       constructor() {
@@ -83,14 +91,7 @@ function zlibBinding(): unknown {
       }
     };
   return {
-    ...createNodeZlibBinding(
-      (run) => {
-        (setImmediate as (cb: () => void) => unknown)(run);
-      },
-      (run) => {
-        queueIoCompletion(run);
-      },
-    ),
+    ...createNodeZlibBinding(turns.work, turns.completion),
     BrotliEncoder: gap('BrotliCompress'),
     BrotliDecoder: gap('BrotliDecompress'),
     ZstdCompress: gap('ZstdCompress'),
@@ -106,10 +107,10 @@ export const loadZlib = (): Record<string, unknown> =>
  * `eventTarget`: this realm's own `internal/event_target` (ADR-0579), where `bindings.ts` has symbols
  * a host `EventTarget` ignores. Returns `stream/promises`.
  */
-export function createStreamCore(eventTarget: object): Module {
+export function createStreamCore(eventTarget: object, zlibTurns: ZlibTurns): Module {
   const { internalBinding, bind } = coreBindings();
   const internalBindingHere = (id: string): unknown =>
-    id === 'zlib' ? zlibBinding() : internalBinding(id);
+    id === 'zlib' ? zlibBinding(zlibTurns) : internalBinding(id);
   const fs = loadBuiltin('fs') as unknown as Parameters<typeof fsForStreams>[0];
   const streamsFs = fsForStreams(fs, () => (core('internal/errors') as Module).codes as never);
   const bindHere = (id: string): unknown => {

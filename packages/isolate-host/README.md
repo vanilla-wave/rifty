@@ -667,5 +667,5 @@ The engine compiles at the first call that needs it, about 9 ms (`gzipSync` of 1
 16 MiB of text, best of 3: `gzipSync` 27 MB/s (Node 34), `gunzipSync` 235 (Node 365), a `createGzip` stream in 64 KiB writes 23 (Node 31);
 the bytes are Node's. An async write's work and its completion take two turns, as async `fs` (PR #586 review), 2026-12-06, two runs
 each: `gzip` one-shot 23 → 19–22 MB/s (Node 32), `gunzip` one-shot 54–59 → 37–46 (Node 132–140), the `createGzip` stream 19–21 → 18–19 (Node 30);
-`*Sync` unchanged. No thread pool: 500 concurrent `gzip` one-shots in an `exec` take about 1 s (Node 0.09), 1000 about 1.8 s, 3000 about 50 s
+`*Sync` unchanged. No thread pool: 500 concurrent `gzip` one-shots in an `exec` take about 0.5 s (Node 0.09), 1000 about 1.8 s, 3000 about 50 s
 (every state alive at once; compat `isolate-host.md`), watched by `scripts/measure-edges.mjs`.

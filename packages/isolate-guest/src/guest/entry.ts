@@ -19,7 +19,11 @@ import {
   riftyProcess,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
-import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
+import {
+  installTimerGlobals,
+  queueIoCompletion,
+  setImmediate,
+} from '@riftydev/runtime-js/builtins/timers';
 import {
   beginNodeProcessNaturalExit,
   declareNoEsmLoader,
@@ -500,7 +504,14 @@ function setUp(): void {
   };
   setProcessCwd(CWD);
   // Last: the core captures what the host installed above.
-  const streamPromises = createStreamCore(events.eventTarget);
+  const streamPromises = createStreamCore(events.eventTarget, {
+    work: (run) => {
+      setImmediate(run);
+    },
+    completion: (run) => {
+      queueIoCompletion(run);
+    },
+  });
   registerBuiltin('stream/promises', () => streamPromises);
   // Node's lib/zlib.js on the core and the wasm engine (ADR-0573), evaluated at the first require.
   registerBuiltin('zlib', loadZlib);

@@ -79,8 +79,9 @@ const show = (v) => (Buffer.isBuffer(v) ? sha(v) : String(v));
     const out = [];
     const events = [];
     s.on('data', (c) => out.push(c));
+    // `_writeState` at the error: Node leaves the failed write's result unset (AfterThreadPoolWork).
     for (const ev of ['error', 'end', 'finish', 'close'])
-      s.on(ev, (e) => events.push(ev === 'error' ? `error ${err(e)}` : ev));
+      s.on(ev, (e) => events.push(ev === 'error' ? `error ${err(e)} [${s._writeState}]` : ev));
     await new Promise((r) => s.on('close', r));
     console.log(
       'stream',

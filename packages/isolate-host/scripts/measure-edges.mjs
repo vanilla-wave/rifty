@@ -22,9 +22,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** What README §API (zlib: §Cost) states; change both together. */
-const STATED = { runCode: 10, exec: 12, qAscii: 4.0, qWide: 6.0, zlib500: 1.0 };
+const STATED = { runCode: 10, exec: 12, qAscii: 4.0, qWide: 6.0, zlib500: 0.5 };
 /** How far a measurement may sit from it before it is drift (Q: half a copy of the line; zlib: a fivefold worsening). */
-const TOLERANCE = { floor: 1, q: 0.5, zlib: 4 };
+const TOLERANCE = { floor: 1, q: 0.5, zlib: 2 };
 const RUNS = 20;
 const MiB = 2 ** 20;
 

@@ -24,9 +24,11 @@ many rounds interleaves with them: 4 MiB of noise gives Node's `short long`). No
 | `fs.readFile(<64 MiB file>, cb('big')); fs.stat('data.txt', cb('small'))` | `small big` | `big small` |
 
 Pinned: `zlib-programs.test.ts` row `concurrent one-shots`; compat `isolate-host.md` row
-`node:zlib` async completion. fs: same class, not pinned (no fs row yet). crypto's pool work
-(`pbkdf2`, `scrypt`, `randomFill` callbacks) is not in the guest (`crypto.pbkdf2 is not a function`;
-`runtime-js/crypto-sync-subset-expansion`): when it enters, it joins this item.
+`node:zlib` async completion. fs: same class, not pinned (no fs row yet). Node with one pool thread
+(`UV_THREADPOOL_SIZE=1`) prints the guest's `long short`: the order is the pool's width. crypto: `pbkdf2`,
+`scrypt` are not in the guest (`crypto.pbkdf2 is not a function`; `runtime-js/crypto-sync-subset-expansion`):
+when they enter, they join this item; `randomBytes`/`randomFill` complete in a microtask (io
+`deferPool`, user's decision of 2026-11-29 in `deferral.ts`), not a pool turn.
 
 ### Unbounded outstanding work (same cause, seen as cost)
 
@@ -44,7 +46,7 @@ Reviewer's runs: 3000 at `memoryLimitMb` 256 → 81 s, exit 0; 5000 at 512 → `
 concurrent holds every state at once — each write's work (the lazy `deflateInit2_` touches its
 ~250 KB) runs before any completion, so nothing closes until all have started; Node's pool has at most
 four in progress and closes each before more start. Watched, not pinned: `scripts/measure-edges.mjs`
-(nightly) times 500 concurrent one-shots (about 0.9 s, red past 5 s); their bytes: `zlib-programs.test.ts`
+(nightly) times 500 concurrent one-shots (about 0.5 s, red past 2.5 s); their bytes: `zlib-programs.test.ts`
 `concurrent.js 500 = Node`.
 
 Open streams (state alive in Node too), reviewer's runs: 2000 `createGzip()` + `write('x')` took 16–39 s at

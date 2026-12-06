@@ -132,6 +132,9 @@ export const TASK_APIS: Readonly<Record<string, string>> = {
   randomBytes: "require('crypto').randomBytes(4, %)",
   randomFill: "require('crypto').randomFill(Buffer.alloc(4), %)",
   randomInt: "require('crypto').randomInt(4, %)",
+  // PR #586: zlib's async write, work then an I/O completion turn (`node-streams.ts`).
+  zlibGzip: "require('zlib').gzip('x', %)",
+  zlibStreamWrite: "require('zlib').createGzip().write('x', %)",
   callbackify: "require('util').callbackify(async () => 1)(%)",
   callbackifyRejects: "require('util').callbackify(async () => { throw new Error('cb') })(%)",
   readableData: `{ ${READABLE} __r.on('data', %); __r.push('x') }`,
@@ -156,6 +159,12 @@ const TASK_CALLBACKS: Readonly<Record<string, string>> = {
   set: '() => { process.exitCode = 9 }',
   rej: "() => { Promise.reject(new Error('rj')) }",
 };
+/** PR #586: a zlib write pending when the exit begins — natural (the loop runs it) or `exit()`. */
+const PENDING: Readonly<Record<string, (act: string) => string>> = {
+  natural: (act) => act,
+  exit: (act) => `${act}; process.exit(0);`,
+};
+const PENDING_APIS = ['zlibGzip', 'zlibStreamWrite'] as const;
 /** Top-level WebAssembly: whether it settles before the drain ends is PR #485's. */
 const WASM_AT_TOP = (place: string, api: string): boolean =>
   place === 'flagged' && api.startsWith('wasm');
@@ -655,6 +664,13 @@ export function cells(): Cell[] {
           code: `${PRELUDE} ${at(call.replaceAll('%', callback))}`,
         });
       }
+  for (const [when, at] of Object.entries(PENDING))
+    for (const api of PENDING_APIS)
+      for (const [kind, callback] of Object.entries(TASK_CALLBACKS))
+        out.push({
+          id: `pending:${when}/task:${api}:${kind}`,
+          code: `${PRELUDE} ${at((TASK_APIS[api] ?? '').replaceAll('%', callback))}`,
+        });
   for (const [held, prefix] of Object.entries(HELD))
     for (const [api, promise] of Object.entries(SETTLED_BY))
       for (const [name, at] of Object.entries(CONTINUATIONS))

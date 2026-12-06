@@ -143,10 +143,11 @@ Workbench per-call cost of the no-signal path after this unit: not established, 
 ### Completion order (PR #586 review, 2026-12-06)
 
 The same root seen from another call's completion: a multi-round operation completes after
-one-round work queued beside it in Node, before it here. Node v24.16.0 linux-x64, 100/100; guest =
-`exec`, every run:
+one-round work queued beside it in Node, before it here — in Node mostly, not always: Node v24.16.0
+linux-x64 `stat readFile` 297/300 by a reviewer (`readFile stat` 3/300; 50/50 on one loaded CPU),
+300/300 here; guest = `exec`, Node's rare order every run:
 
-| from an fs callback | Node | guest |
+| from an fs callback | Node (mostly) | guest |
 |---|---|---|
 | `fs.readFile(f, cb('readFile')); fs.stat(f, cb('stat'))` | `stat readFile` | `readFile stat` |
 
