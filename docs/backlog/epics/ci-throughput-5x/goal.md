@@ -85,7 +85,8 @@ green; the user reads it, nothing else.
   recorded registry, event wait), never by retry, quarantine, raised bound or widened
   outcome list. In the window CI test-runner retries are 0 and the carrier's audit of
   merged diffs and runs (map unit 8) finds no unjustified signal. Signals: a re-roll —
-  a re-attempt of a gating run (`run_attempt` > 1); a PR's next gating run (heavy or
+  a re-attempt of a gating run (`run_attempt` > 1) whose previous attempt had a red
+  test job; a PR's next gating run (heavy or
   node-only) after its red run whose diff since that red neither changes the PR's
   own files nor — when that red had non-PR reds — brings the `main` commits that
   closed their flake-sentry issues; a raised numeric

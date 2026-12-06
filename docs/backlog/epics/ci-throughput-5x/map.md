@@ -76,7 +76,9 @@ Next, in order (each its own item when started):
     main→branch catch-up merge without a conflict, except M4; ADR-0323 amendment;
     skills. → I1, I3
 12. flake-sentry (issue per non-PR red signature) + revert rule (a PR
-    whose new test flakes, < 72 h old, unfixed in 24 h, is reverted; MTTR ≤ 2 h). → I2, I5
+    whose new test flakes, < 72 h old, unfixed in 24 h, is reverted; MTTR ≤ 2 h);
+    rewrites the rerun advice in `traps.md` ci-cancelled-vs-timeout and
+    ci-draft-light-run and in agent skills. → I2, I5
 13. e2e `retries` 2 → 0 after the counting week; `trace: retain-on-failure`. → I5
 14. Declared-race rows (19 → 81) → Node invariant with parity reference, or a
     product fix; from 3's pin list. → I5
@@ -113,9 +115,11 @@ image is a lane input; drift = a non-PR class).
 - `ci:rerun` (plan decision 9: one failed job, open incident first seen outside the
   PR, ≤ 48 h, logged) vs the summary's «закрыть каналы ретраев»: closed until the
   user allows it; a re-push without a fix or a `gh run rerun` is the same channel
-  (I5 signals) — today's agent rule «rerun the failed job once» included. Until
-  then a non-PR red with no removable input (runner lost, GitHub outage) leaves the
-  PR waiting — owner: user — the user's answer.
+  (I5 signals). Still in force until unit 12 lands (before the carrier's window,
+  unmeasured): the manager briefs' «rerun only the failed job once» (outside the
+  repo) and `docs/process/traps.md` ci-cancelled-vs-timeout (2). After that a
+  non-PR red with no removable input (runner lost, GitHub outage) leaves the PR
+  waiting — owner: user — the user's answer.
 - Does closing need an observed window at 5× pace (queue wait, pace-dependent
   h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (next
   question) — owner: user — the user's answer.
