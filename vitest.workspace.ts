@@ -1,4 +1,5 @@
 import { configDefaults, defineWorkspace } from 'vitest/config';
+import { nativeRegistryGuard } from './tools/registry/src/playwright-lane.ts';
 
 export default defineWorkspace([
   'apps/playground/vitest.config.ts',
@@ -30,6 +31,8 @@ export default defineWorkspace([
       globalSetup: ['packages/isolate-host/tests/global-setup.ts'],
       environment: 'node',
       testTimeout: 60_000,
+      // Replay lane (packed-consumer): a native package manager without `--registry` fails loudly (ADR-0584).
+      env: nativeRegistryGuard(),
     },
   },
   {

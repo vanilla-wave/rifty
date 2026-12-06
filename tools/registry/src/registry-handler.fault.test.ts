@@ -5,15 +5,17 @@
  * servers (network egress is the mocked boundary); handler, store, journal,
  * bundles and checks are the real ones.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { snapshotViolations } from './check-snapshot.ts';
+import { registryLaneEnv } from './playwright-lane.ts';
 import { registryMisses } from './playwright-teardown.ts';
 import { publishViolations } from './publish-check.ts';
 import { registryMode } from './registry-config.ts';
@@ -323,6 +325,67 @@ describe('record faults keep nothing false', () => {
     const first = readFileSync(path, 'utf8');
     writeManifest(path, readManifest(path));
     expect(readFileSync(path, 'utf8')).toBe(first);
+  });
+});
+
+describe('native package managers in a replay lane', () => {
+  const laneEnv = () => {
+    const env: NodeJS.ProcessEnv = { ...process.env, RIFTY_REGISTRY: undefined };
+    // An inherited registry (any case) never outranks the guard.
+    env.NPM_CONFIG_REGISTRY = `${upstreamOrigin}/`;
+    registryLaneEnv(env);
+    return env;
+  };
+  const project = () => {
+    const cwd = mkdtempSync(join(dir, 'native-'));
+    writeFileSync(join(cwd, 'package.json'), '{"name":"native","version":"1.0.0"}');
+    return cwd;
+  };
+
+  it.each([
+    ['npm', ['install', '--no-audit', '--no-fund', '--cache', '.npm', '@scope/pkg@1.0.0']],
+    ['pnpm', ['add', '--store-dir', '.store', '@scope/pkg@1.0.0']],
+  ])(
+    '%s without --registry fails at once, naming the fix, and reaches nothing',
+    (bin, args) => {
+      const started = Date.now();
+      // Bounded: without the guard this would wait on the in-process upstream it blocks.
+      const run = spawnSync(bin, args, {
+        cwd: project(),
+        env: laneEnv(),
+        encoding: 'utf8',
+        timeout: 20_000,
+      });
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain('pass-the-lane-replay-registry-explicitly');
+      expect(Date.now() - started).toBeLessThan(15_000);
+      expect(upstreamHits).toEqual([]);
+    },
+    30_000,
+  );
+
+  it('an explicit --registry still reads the lane replay registry', async () => {
+    const manifest = await recordAll(['/@scope%2fpkg']);
+    upstreamHits = [];
+    const origin = await serve({ mode: 'replay', manifest, missLog: join(dir, 'misses') });
+    // Async: the replay server answers from this process.
+    const run = await promisify(execFile)(
+      'npm',
+      ['view', '@scope/pkg', 'version', '--registry', `${origin}/`, '--cache', '.npm'],
+      {
+        cwd: project(),
+        env: laneEnv(),
+      },
+    );
+    expect(run.stdout.trim()).toBe('1.0.0');
+    expect(upstreamHits).toEqual([]);
+    expect(registryMisses(join(dir, 'misses'))).toEqual([]);
+  }, 30_000);
+
+  it('a live lane keeps the configured registry', () => {
+    const env: NodeJS.ProcessEnv = { RIFTY_REGISTRY: 'live', npm_config_registry: 'x' };
+    registryLaneEnv(env);
+    expect(env.npm_config_registry).toBe('x');
   });
 });
 
