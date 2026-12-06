@@ -4,7 +4,7 @@ status: draft
 title: fs.close and fs.closeSync close a standard descriptor (1, 2) as Node
 created: 2026-12-01
 why: rifty's fs.close(1) is EBADF where Node closes stdout, so a write stream over fd 1 or 2 (`fs.createWriteStream(null, { fd: 1 })`) writes its bytes and then emits an error, uncaught in a program that has no listener
-sources: [docs/backlog/runtime-js/fs-streams-node-source-isolate.md]
+sources: [docs/backlog/epics/node-streams-as-in-node/map.md]
 code: [packages/runtime-js/src/builtins/fs.ts, packages/isolate-host/tests/fixtures/fs-streams/fds.cjs]
 ---
 

@@ -8,8 +8,7 @@ branch changes only docs and a compat inventory generator). Chromium results nam
 ## Items
 
 Status (the manager, round 4): **ready** — 0, 2, 3, 4 (none depends on route B or the budget).
-**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482).
-**In work** — 8c-i and 9-i, one PR (#516; #519 merged into it).
+**Done** — 1 (PR #462), 4 (PR #468), 4b (PR #457), 7 (PRs #472, #494), 8a (PR #471), 8b (PR #496), E (PR #482), 8c-i and 9-i (PR #516).
 **Draft** — 4c, 5, P, AL, 8c-b, 9r, 9w; each carries «Open findings (review round 4)»
 verbatim, closed when the unit is taken into work (8c-i has none of its own: its share of 8c-b's).
 **Order:** the isolate first, browser hosts later — the user, 2026-12-01 (goal §Decisions). The
@@ -103,7 +102,7 @@ Core, four PRs (ADR-0575 §7 and its corrections of 2026-11-30 and 2026-12-01):
   for internal consumers and non-stream objects, green on today's core (§Regression risk): 28 consumers
   from the code, 14 programs on four hosts (`packages/isolate-host/tests/stream-consumers.ts`), each
   differing row pinned with its owner. What it leaves 8c: that item's «What 8b leaves this unit».
-- **8c-i** `runtime-js/stream-core-node-sources-isolate` — the isolate guest's `node:stream` is the
+- **8c-i** ~~stream-core-node-sources-isolate~~ **done** (PR #516, with 9-i; item file deleted) — the isolate guest's `node:stream` is the
   generated core; every other host's artifact is unchanged and `packages/io/src/streams` stays. One
   realm, one core. Stands on 8a, 8b, 1, 2, E, 7; not on AL (the isolate's `EventTarget` is Node's).
   Its rows: the isolate share of 8c's (the isolate pins of 8b, the isolate `m`-rows, unit 7's
@@ -149,7 +148,7 @@ fs streams, split by side:
   «9w ← 9r» rows are an artefact of the last-owner rule, not a code dependency. Today's 16 MiB write stream on Workbench takes 518 ms,
   and it stays so until 9w. → I5, I8 (write programs).
 
-- **9-i** `runtime-js/fs-streams-node-source-isolate` — the manager's decision of 2026-12-01, not the user's words: 9r and
+- **9-i** ~~fs-streams-node-source-isolate~~ **done** (PR #516, with 8c-i; #519 merged into it; item file deleted) — the manager's decision of 2026-12-01, not the user's words: 9r and
   9w split by host, and the isolate takes both sides at once, in the unit after 8c-i; PR #516 does not merge alone, the two
   merge adjacent. Ground: Node's core over rifty's fs classes gives false successes and hangs no accessor repair removes
   (#516's review; 262 hangs and 200 false successes of 4085 lifecycle cells). Stands on 8c-i, 1, 2, 4, 4b, 7; not on 4c, P

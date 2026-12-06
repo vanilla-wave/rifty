@@ -1,6 +1,6 @@
 /**
  * The isolate guest's fs streams are Node v24.16.0's `lib/internal/fs/streams.js` (unit 9-i,
- * docs/backlog/runtime-js/fs-streams-node-source-isolate.md): each program by live `node <file>` in a
+ * PR #516): each program by live `node <file>` in a
  * directory of its own and by a sandbox `exec` of the same file, row by row (`<row> => <value>`). A row that
  * is not Node's is named here with its value and owner; a named row that turns equal is red.
  *

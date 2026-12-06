@@ -5,7 +5,7 @@ title: A file descriptor keeps the file it opened after an unlink, a rename or a
 created: 2026-12-01
 why: rifty's descriptor record is a path, so after unlink or rename-away a read, write or fstat by descriptor is ENOENT, and after a rename-over or unlink-and-recreate it silently reads and overwrites the other file (a named gap in the isolate guest), where Node's descriptor is the opened file
 user_story: As a program that unlinks its temp file once opened, or whose file is replaced by an atomic rename while a stream reads it, I want the descriptor to stay on the file it opened, but today rifty errors or works on the other file
-sources: [docs/adr/vfs/0576-fssync-positional-read-and-write-by-range.md, docs/backlog/runtime-js/fs-streams-node-source-isolate.md, docs/backlog/epics/node-streams-as-in-node/map.md]
+sources: [docs/adr/vfs/0576-fssync-positional-read-and-write-by-range.md, docs/backlog/epics/node-streams-as-in-node/map.md]
 code: [packages/runtime-js/src/builtins/fs.ts, packages/isolate-guest/src/guest/open-file.ts, packages/isolate-host/tests/fixtures/fs-streams/open-file.cjs, packages/vfs/src/memory-backend.ts]
 ---
 

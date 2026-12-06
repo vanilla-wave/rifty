@@ -76,7 +76,7 @@ pdfkit's font load.
   `crypto.subtle`, `CompressionStream`, `URLPattern`, `Performance*`.
 - Ceiling module exports that are a silent `undefined` or throw under another name
   (`require('crypto').subtle`, `stream/web.*`): `distribution/isolate-guest-ceiling-module-exports-silent`.
-- `fs.createReadStream` reads: `node-streams-as-in-node` unit 9-i (`runtime-js/fs-streams-node-source-isolate`).
+- `fs.createReadStream` reads: `node-streams-as-in-node` unit 9-i (PR #516, done).
 - Every-host gaps found by `reference/today`: `events.addAbortListener` (`node-streams-as-in-node`
   unit 3), `util.aborted` (`runtime-js/util-aborted-missing`), `stream.addAbortSignal` argument
   check (`io/src/streams/readable.ts:1399`) and `stream/promises.pipeline` with a generator stage —

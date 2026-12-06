@@ -1,6 +1,6 @@
 /**
  * The isolate guest's `node:stream` is Node v24.16.0's generated core (unit 8c-i,
- * docs/backlog/runtime-js/stream-core-node-sources-isolate.md): the goal's matrices, 8a's programs and
+ * PR #516): the goal's matrices, 8a's programs and
  * every parity `cases/stream` case, each by live `node <file>` and a sandbox `exec` of the same file,
  * compared whole by 8a's comparator (`tests/integration/node-streams-differential/compare.ts`): exit,
  * stderr without frames and the version line, every stdout line. What differs is pinned beside Node's

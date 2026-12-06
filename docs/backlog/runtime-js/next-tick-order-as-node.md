@@ -289,7 +289,7 @@ the place is approximate by construction (AGENTS §Fidelity).
     of them wait for the fs-stream units) and the office libraries show; if real code observes
     the difference, the isolate (question 1) first;
   - whoever closes unit 8c (`runtime-js/stream-core-node-sources`) owes the user that data.
-    (2026-12-01, the manager: 8c is split by host — 8c-i, `runtime-js/stream-core-node-sources-isolate`,
+    (2026-12-01, the manager: 8c is split by host — 8c-i (PR #516),
     owes it for the isolate and the office libraries; 8c-b for the browser hosts.)
   What was before the user when they answered (the manager's messages in that thread): rows equal
   to Node per host as the table stood at the question — isolate 8/18, Workbench 8/21, SDK 8/19;

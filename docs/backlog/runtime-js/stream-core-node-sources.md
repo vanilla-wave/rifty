@@ -14,7 +14,7 @@ Unit 8c-b «Core wiring, browser hosts and removal» of goal node-streams-as-in-
 bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and `toolchain-build/worker-bundle-shared-runtime-dedup`.
 
 Split 2026-12-01 (the user's order, goal §Decisions: the isolate first): the isolate guest's wiring is
-8c-i, `runtime-js/stream-core-node-sources-isolate`. Whatever below names the isolate (its rows, its 9 pins,
+8c-i, PR #516 (done). Whatever below names the isolate (its rows, its 9 pins,
 S1/S7's isolate share, the nextTick data for the office libraries, and what PR #471 adds to this text
 for the wiring: core creation after `setUp()`, the primordials key-set, `kIsNodeError`'s binding) is
 8c-i's in the isolate; this unit keeps
@@ -60,7 +60,7 @@ Acceptance:
   re-bound as Node internals. Kernel Workers (Workbench, SDK) have the browser's classes before module
   code, and the pre-entry hook (`installNodeRuntime`) then replaces `fetch`, `global` and (COI)
   `TextDecoder` — none captured. So creation goes after the pre-entry hook and before the guest entry
-  (the isolate guest's `setUp()`: `runtime-js/stream-core-node-sources-isolate`);
+  (the isolate guest's `setUp()`: 8c-i, PR #516);
 - which core a same-realm `node` child gets, and what caches it (PR #471 review round 5, S1, at its
   `8846056be`; 8a's registry, `nodeStreamModule` keyed by the active process, is gone with it).
   `child_process-exec.ts`'s child process object (no `nextTick`, `emitWarning`, `platform`) is the active
