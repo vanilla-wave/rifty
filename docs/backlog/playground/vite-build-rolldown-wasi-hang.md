@@ -27,7 +27,7 @@ the `@napi-rs/wasm-runtime@1.1.6` override, then rolldown on WASI.
 | 142446833975 | 12-01 | stream-core-node-sources-unwired | 8846056 |
 
 All 5 on AWS-hosted runners (13 of 33 green runs were AWS; P ≈ 0.009 by chance) —
-a signal, small sample. Cost: +4.5 min on the critical path and a full rerun each.
+a signal, small sample. Cost: +4.5 min on the critical path each; a rerun in 3 of 5.
 Source: CI analysis 2026-12-05 (browser red classification, cluster C4).
 
 Unknown: where the build stops — rolldown WASI threads, the `@napi-rs/wasm-runtime` worker

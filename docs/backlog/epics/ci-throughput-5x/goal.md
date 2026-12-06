@@ -26,11 +26,11 @@ verdict is a sample, not a function of the tree — it reads wall-clock and RSS/
 registry; no mechanism keeps such inputs out. The process pays for it in volume. Fix
 both sides of one root: close those inputs by class; compute each verdict once.
 
-5× = 95 merged PRs/day (peak 2026-11-29: 19).
+5× = 95 merged PRs/day (peak 2026-11-29: 19) — agent reading, unconfirmed (Decisions).
 
 ## User scenario
 
-Over any 14 consecutive days the user merges what agents produce and does none of:
+Over a 14-day window ending at closure the user merges what agents produce and does none of:
 rerun a red job, triage a flake, raise a timeout, wait on a CI queue, think about
 the job quota. The throughput report (map: acceptance carrier) over those 14 days shows I1–I5
 green; the user reads it, nothing else.
@@ -64,26 +64,29 @@ green; the user reads it, nothing else.
   scenario's "wait on a CI queue" is not observed by it — map Open questions, owner user.
 - I2. Heavy runs with ≥ 1 non-PR red job ≤ 3% of completed heavy runs (a heavy run
   carries the node lanes too); node-only runs are reported, no threshold (no
-  baseline). Non-PR red: a red job whose failing test
-  signature reds on a tree without this PR's diff within the window, or on the same
-  SHA turns green with no commit. The definition is complete here; the carrier
-  implements it.
+  baseline). Non-PR red: a red heavy job whose one re-execution on the same SHA, in a
+  run outside the PR's checks (the verdict stays red; its hours count in I1), goes
+  green, or whose failing test signature reds on a tree without this PR's diff within
+  the window. Complete here; the carrier implements it and re-measures the baseline
+  with it (RED on today's main).
 - I3. Green full gate run (the candidate's run) wall time p50 ≤ 25 min, created → `CI
   gate` completed.
 - I4. Every commit reaching `main` had a green `CI gate` at that time — its PR head's,
   or its own if pushed directly.
 - I5. A non-PR red is closed by removing its input (product fix, OS-boundary seam,
   recorded registry, event wait), never by retry, quarantine, raised bound or widened
-  outcome list: in the window CI test-runner retries are 0, no merged diff raises a
-  test timeout/budget or adds an accepted outcome without a Node invariant and parity
-  reference, no test is skipped for flaking (measured by the carrier's audit of
-  merged diffs, map unit 8). A job rerun closes nothing: the red still counts in I2.
+  outcome list. In the window CI test-runner retries are 0 and the carrier's audit of
+  merged diffs (map unit 8) finds no unjustified signal. Signals: a raised numeric
+  test timeout/budget/`memoryLimitMb`, an added `skip`/`fixme`, a widened accepted
+  outcome list. Justified only by a line in the same diff: measured work growth
+  (duration before/after) for a bound, a Node invariant + parity reference for an
+  outcome.
 
 ## Decisions
 
 - user 2026-12-06: no move to a GitHub organization for now ⇒ no native merge queue.
 - user 2026-12-06: «остальное делаем» answers the analysis summary's §План 1–4 minus
-  the org move. Its text, so nothing is added or dropped: (1) determinism at the
+  the org move. Its text, condensed: (1) determinism at the
   input by class — `check:test-oracles` ratchet; seam for RSS/heap/clock/free moment
   + ≥ 1 real row at ≥ 2× margin; registry replay (live = canary, drift → ceiling);
   R5 fixes; revert instead of stabilizing; retry channels closed. (2) verdict once —
@@ -94,9 +97,11 @@ green; the user reads it, nothing else.
   light 4–5. (3) «≥ 40 slots mandatory», org + Team recommended over Pro + own train
   — whether «остальное» covers Pro + own train is unconfirmed (spend is
   confirm-first): map Open questions, owner user. (4) local — no heavy `pr:check`;
-  static pre-push; fork cap; heavy work as a CI probe.
-- user's unit of work: «x5 от объема работы … в самые активные дни» read as 5 × the
-  peak day's merged PRs (19, 2026-11-29) — unconfirmed: map Open questions, owner user.
+  static pre-push via `core.hooksPath`; fork cap; heavy work as a CI probe; the heavy
+  lock only for measurements.
+- agent reading of the unit of work: «x5 от объема работы … в самые активные дни» =
+  5 × the peak day's merged PRs (19, 2026-11-29) — unconfirmed: map Open questions,
+  owner user.
 - user 2026-12-06: local `pr:check` — decision delegated («реши сам»); the manager's
   choice is recorded in `map.md`.
 - `tier: robust` — the gate is fail-closed: every reachable gate/lane/store fault

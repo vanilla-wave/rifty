@@ -8,8 +8,8 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
 - Today: 12.6 runner-h/merged PR (CI only; 13.08 with Netlify); full run 170 runner-min p50 (78% browser), wall
   p50 50 min; 5× ≈ 1200 runner-h/day vs ≈ 336 usable at 20 slots (U ≤ 0.7).
 - Hours are mostly granularity (what runs when): 63–81%; flakes directly ~19%.
-- After the analysis's phase 1 — units 1, 2, 4, 9, 10, 12 (est.): ~9.5 h/PR at
-  today's pace (10.4 at 5×), wall p50 ≤ 25 min.
+- After the analysis's phase 1 — units 1, 2, 4, 9, 10, 11's no-catch-up rule, 12
+  (est.): ~9.5 h/PR at today's pace (10.4 at 5×, plan uncorrected), wall p50 ≤ 25 min.
 - Endpoint of this route (no train, no native queue): the plan's "candidate + full
   main per code merge" variant, 6.76 h/PR, U40 0.67 — uncorrected, so a floor; its
   corrected neighbour (native MQ) is ~7.3–8 → U40 ≈ 0.72–0.79, over I1's 7.07 at
@@ -26,24 +26,22 @@ Only choices the summary the user approved does not make (goal Decisions).
 - M2. No own merge train (GitHub App) while the repo is user-owned: it pays only at
   ≥ 38 slots, and a later org move brings a native queue, making it throwaway.
   Pending the user's answer on Pro + own train (Open questions) — a yes overturns it.
-- M3. `ci:rerun` (plan decision 9; not in the summary, which closes retry channels):
-  one failed job, open incident first seen outside the PR, ≤ 48 h, logged; the red
-  still counts in I2. The user may forbid it.
-- M4. The oracle ratchet blocks new violations from day one; existing ones pinned.
+- M3. The oracle ratchet blocks new violations from day one; existing ones pinned.
 
 ## Items
 
 In flight (one PR each):
 
 1. `t3/local-gate-static` — static `pr:check` default + `.githooks/pre-push`, local
-   vitest worker cap, no auto rerun, DoD (M1). Its worker cap answers the cap part
+   vitest worker cap, no auto rerun, DoD, `/tmp/rifty-heavy.lock` for measurements
+   only (M1). Its worker cap answers the cap part
    of `process-meta/pr-check-vitest-resource-starvation` (its telemetry stays). → I1, I5
 2. `t3/ci-stages` (#531) — red static stops heavy lanes with `CI gate` red; Chromium-only
    CI install, loud on failure; e2e report always + retry count (counting week);
    Netlify off draft/docs-only. → I1, I5
 3. `t3/test-oracles-ratchet` — `tools/checks/test-oracles.mjs`: sleep-as-sync,
    clock/RSS/heap asserted without ≥ 2× margin, race lists without Node invariant,
-   in-test retry (M4). Its pin list = conversion scope of 6, 14, 18. → I5
+   in-test retry (M3). Its pin list = conversion scope of 6, 14, 18. → I5
 4. `t3/harness-races` (#530) — shadow-recipe `cache:put` order
    (`npm-client/installer-shadow-cache-put-order-flake`), git stdin `EPIPE`; RED
    first. → I2
@@ -58,8 +56,8 @@ Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
    flight; measures 1–6 after the fact): `tools/ci/` throughput report — I1–I5 from
-   the Actions API with the goal's method, plus an audit of merged diffs for I5
-   (timeout/budget raises, accepted outcomes, skips); RED on today's main. → all
+   the Actions API with the goal's method: I2's same-SHA classification run outside
+   the PR's checks, I5's audit of merged diffs; RED on today's main. → all
 9. `ci.yml` shards: browser-unit 4–5 and no-coi 2 (LPT by recorded durations), e2e
    light 8 → 4–5, packed consumer apart, prod + hosted one job, node-isolate its own
    job; executed test-ids = `--list` checked by `CI gate`; Vite re-optimize reload
@@ -71,7 +69,7 @@ Next, in order (each its own item when started):
 11. Draft rounds / candidate (goal Decisions): rounds = static + node, browser once
     on ready, a push to a ready PR returns it to draft, opt-in `probe.yml`; no
     main→branch catch-up merge without a conflict; ADR-0323 amendment; skills. → I1, I3
-12. flake-sentry (issue per non-PR red signature) + `ci:rerun` (M3) + revert rule (a PR
+12. flake-sentry (issue per non-PR red signature) + revert rule (a PR
     whose new test flakes, < 72 h old, unfixed in 24 h, is reverted; MTTR ≤ 2 h). → I2, I5
 13. e2e `retries` 2 → 0 after the counting week; `trace: retain-on-failure`. → I5
 14. Declared-race rows (19 → 81) → Node invariant with parity reference, or a
@@ -104,8 +102,11 @@ image is a lane input; drift = a non-PR class).
   S = 40 only the train variant. Choices: Pro + train / org later / amend I1 —
   owner: user — the user's answer; a saturation probe (64 × `sleep 300`) then
   measures S.
-- Unit of work: is 5× counted in merged PRs (95/day; splitting PRs lowers h/PR)? —
-  owner: user — the user's answer.
+- Unit of work: is 5× counted in merged PRs (95/day; splitting PRs lowers h/PR), and
+  against the peak day (19) or the top days' mean? — owner: user — the user's answer.
+- `ci:rerun` (plan decision 9: one failed job, open incident first seen outside the
+  PR, ≤ 48 h, logged) vs the summary's «закрыть каналы ретраев»: closed until the
+  user allows it — owner: user — the user's answer.
 - Does closing need an observed window at 5× pace (queue wait, pace-dependent
   h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (next
   question) — owner: user — the user's answer.
@@ -118,7 +119,8 @@ image is a lane input; drift = a non-PR class).
 
 ## Out of scope
 
-- Test retries, quorum of N runs, raised budgets, quarantine (Outcome, I5).
+- Retries (test and job; `ci:rerun` only on the user's answer), quorum of N runs,
+  raised budgets, quarantine (Outcome, I5, summary §Не делаем).
 - Verdict cache keyed by input hash: ≈ 7% of hours for the largest fidelity risk.
 - `vitest --changed` / `--only-changed` selection: a heuristic, 4–12% gain.
 - Self-hosted runners on the public repo; spot runners in the gate.
