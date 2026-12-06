@@ -172,6 +172,44 @@ describe('merged-diff audit', () => {
     expect(kinds(r)).toEqual(['retries', 'retries', 'retries', 'retries']);
   });
 
+  it('code is read as JS tokens; removed and added bounds pair one to one; skip overloads by callee', () => {
+    const r = auditDiff(12, [
+      {
+        filename: 'tests/a.test.ts',
+        patch: patch(
+          "-  /* don't wait forever */ const timeout = 1000;",
+          "+  /* don't wait forever */ const timeout = 9000;",
+          '-  test.setTimeout(1000);//old bound',
+          '+  test.setTimeout(9000);//new bound',
+        ),
+      },
+      {
+        filename: 'tests/b.test.ts',
+        // no pairing of {1000, 9000} → {4000, 5000} avoids growth: one raised, not zero
+        patch: patch(
+          '-  { deadlineMs: 1_000 },',
+          '-  { deadlineMs: 9_000 },',
+          '+  { deadlineMs: 4_000 },',
+          '+  { deadlineMs: 5_000 },',
+        ),
+      },
+      {
+        filename: 'tests/c.spec.ts',
+        patch: patch(
+          "+  test.describe.skip(() => { test('works', async ({ browserName }) => {}); });",
+          "+  test.skip('firefox' === browserName, 'unsupported');",
+          '+  const s = `retry: ${n}`; // retry: 2',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
+      'raised bound #12 tests/a.test.ts',
+      'raised bound #12 tests/a.test.ts',
+      'raised bound #12 tests/b.test.ts',
+      'added skip #12 tests/c.spec.ts',
+    ]);
+  });
+
   it('a non-test file and an unrelated number change are not audited', () => {
     const r = auditDiff(4, [
       {

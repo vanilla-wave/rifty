@@ -236,6 +236,8 @@ export function i3(model) {
   };
 }
 
+const PR_MERGES = new Set(['pr_merge', 'merge_queue_merge']);
+
 /**
  * @param {Model} model
  * @param {Source} source
@@ -255,8 +257,16 @@ export async function i4(model, source, main, pulls) {
   /** @type {string[]} */
   const missing = [];
   for (const c of inWindow) {
-    // every commit a PR merge brought (a rebase merge brings several) is that PR's
-    const pr = c.update.type === 'pr_merge' ? byMerge.get(c.update.after) : byMerge.get(c.sha);
+    // every commit a PR merge brought (a rebase merge brings several) is that PR's; a merge no
+    // merged PR into main names is unknown, never judged as a direct push
+    const merge = PR_MERGES.has(c.update.type);
+    const pr = byMerge.get(merge ? c.update.after : c.sha);
+    if (merge && !pr) {
+      missing.push(
+        `${c.sha.slice(0, 9)}: reached main by ${c.update.type} ${c.update.after.slice(0, 9)}, no PR merged into main names it`,
+      );
+      continue;
+    }
     const sha = pr ? pr.head_sha : c.sha;
     const runs = (await source.runsForSha(sha)).filter(
       (r) =>

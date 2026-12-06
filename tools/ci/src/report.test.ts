@@ -626,6 +626,25 @@ describe('gate wall (I3) and main (I4)', () => {
     ]);
   });
 
+  it('I4: a PR merge no merged PR into main names is missing, never judged as a direct push', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      base_ref: 'feature', // not into main: its merge commit names no main PR
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'm1', head_branch: 'b9' }, ciJobs(10)); // a green gate on m1 itself
+    const i4 = inv(await report(w), 'I4') as ReturnType<typeof inv> & { missing: string[] };
+    expect(i4.missing).toEqual([
+      'm1: reached main by pr_merge m1, no PR merged into main names it',
+    ]);
+  });
+
   it('I4: the push, not its push run, is when a commit reached main: a gate green in between is late', async () => {
     const w = world();
     w.pulls.push({

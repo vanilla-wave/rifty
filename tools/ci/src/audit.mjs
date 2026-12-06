@@ -1,6 +1,8 @@
 // Goal I5 audit: CI test-runner retries, re-rolls of red runs, and merged diffs that raise a
 // bound or skip a test without the justification line the goal names. Every rule is a regex
-// over API data; what a rule cannot read is listed, and an unbuilt rule keeps I5 from green.
+// over API data (code lines as JS tokens); what a rule cannot read is listed, and an unbuilt rule
+// keeps I5 from green.
+import ts from 'typescript';
 
 /**
  * @typedef {import('./model.mjs').Model} Model
@@ -176,17 +178,45 @@ const grew = (/** @type {string} */ line) => {
   if (!m) return false;
   return Number(m[3]) * UNIT_MS[m[4].toLowerCase()] > Number(m[1]) * UNIT_MS[m[2].toLowerCase()];
 };
-/** Code part of a line: a trailing `// …` comment (outside strings) edited alongside a bound must not hide it. */
-function code(/** @type {string} */ s) {
-  const lits = literals(s);
-  for (const m of s.matchAll(/(^|\s)\/\//g)) {
-    const at = /** @type {number} */ (m.index) + m[1].length;
-    if (!lits.some(([a, b]) => a < at && at < b)) return s.slice(0, m.index);
+/**
+ * A line as JS tokens (TypeScript's scanner: quotes inside comments, `//` inside strings, regex
+ * aside): comments dropped; `strings: false` empties every string/template literal to `''`.
+ * @param {string} line
+ * @param {boolean} strings
+ */
+function lex(line, strings) {
+  const s = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, line);
+  let out = '';
+  let depth = 0;
+  /** @type {number[]} brace depth at each open `${` */
+  const tpl = [];
+  for (let k = s.scan(); k !== K.EndOfFileToken; k = s.scan()) {
+    if (k === K.CloseBraceToken && tpl.at(-1) === depth) k = s.reScanTemplateToken(false);
+    if (k === K.SingleLineCommentTrivia || k === K.MultiLineCommentTrivia) {
+      out += ' ';
+      continue;
+    }
+    if (k === K.OpenBraceToken) depth++;
+    else if (k === K.CloseBraceToken) depth--;
+    else if (k === K.TemplateHead) tpl.push(depth);
+    else if (k === K.TemplateTail) tpl.pop();
+    out += !strings && LITERALS.has(k) ? "''" : s.getTokenText();
   }
-  return s;
+  return out;
 }
+const K = ts.SyntaxKind;
+const LITERALS = new Set([
+  K.StringLiteral,
+  K.NoSubstitutionTemplateLiteral,
+  K.TemplateHead,
+  K.TemplateMiddle,
+  K.TemplateTail,
+]);
+/** Code of a line: comments (edited alongside a bound or not) never hide or move it. */
+const code = (/** @type {string} */ s) => lex(s, true);
+const noStrings = (/** @type {string} */ s) => lex(s, false);
 const flat = (/** @type {string} */ s) => code(s).replace(/\s+/g, ' ').trim();
-const shape = (/** @type {string} */ s) => code(s).replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
+const shape = (/** @type {string} */ s) => flat(s).replace(NUM_RE, '#');
 const BOUND_RE = /\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*(?::|=(?![=>])|\()/gi;
 /**
  * Every number in the line's bound value expressions (`timeout: n`, `testTimeout = isCI ? a : b`,
@@ -194,7 +224,7 @@ const BOUND_RE = /\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*(?::|=(?![
  * the first `,`/`;` outside brackets or the bracket that closes around it. Strings dropped.
  */
 function boundVals(/** @type {string} */ s) {
-  const src = noStrings(code(s));
+  const src = noStrings(s);
   /** @type {number[]} */
   const vals = [];
   for (const m of src.matchAll(BOUND_RE)) {
@@ -219,17 +249,18 @@ function exprEnd(/** @type {string} */ src, /** @type {number} */ from) {
 
 /**
  * A skip conditioned on a capability read: `test.skip(<cond>, …)` / `it.skipIf(<cond>)` whose
- * condition (strings aside) reads one. `test.skip('title', body)` skips unconditionally.
+ * condition reads one. Unconditional: `test.skip('title', body)` (a lone string first),
+ * `test.skip()`, and every `describe…skip` (its argument is the group, never a condition).
  */
 function capabilitySkip(/** @type {string} */ line) {
-  const src = code(line);
+  const src = noStrings(line);
   const s = SKIP_RE.exec(src);
   if (!s) return false;
+  if (s[1] === 'skip' && /\bdescribe\b/.test(s[0])) return false;
   const open = /^\s*\(/.exec(src.slice(s.index + s[0].length));
   if (!open) return false;
   const from = s.index + s[0].length + open[0].length;
-  const cond = src.slice(from, exprEnd(src, from)).trim();
-  return cond !== '' && !/^['"`]/.test(cond) && CAPABILITY_RE.test(noStrings(cond));
+  return CAPABILITY_RE.test(src.slice(from, exprEnd(src, from)));
 }
 
 /**
@@ -240,41 +271,43 @@ function capabilitySkip(/** @type {string} */ line) {
  * @param {boolean} config
  */
 function runnerRetry(line, config) {
-  const src = code(line);
-  const m = RETRY_RE.exec(src);
+  // test code: a `retry:` inside a message or fixture string is not one
+  const m = RETRY_RE.exec(config ? code(line) : noStrings(line));
   if (!m) return false;
   const value = m[1].trim().replace(/['"]/g, '');
   if (value === '0' || value === 'false') return false;
   if (config) return true;
-  return !inString(src, m.index) && (/^[\d_]+$/.test(value) || value.includes('?'));
+  return /^[\d_]+$/.test(value) || value.includes('?');
 }
 
-/** Whether `at` falls inside a '…', "…" or `…` literal of `src` (escapes honoured). */
-function inString(/** @type {string} */ src, /** @type {number} */ at) {
-  return literals(src).some(([a, b]) => a < at && at < b);
-}
-
-/** `src` with every string literal emptied (`'…'` → `''`). */
-const noStrings = (/** @type {string} */ src) =>
-  literals(src).reduceRight((out, [a, b]) => out.slice(0, a + 1) + out.slice(b), src);
-
-/** [open, close] quote indexes of every '…', "…", `…` literal (escapes honoured; an unclosed one runs to the end). */
-function literals(/** @type {string} */ src) {
-  /** @type {Array<[number, number]>} */
-  const out = [];
-  /** @type {number} */
-  let start = -1;
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    if (start >= 0 && ch === '\\') i++;
-    else if (start < 0 && (ch === "'" || ch === '"' || ch === '`')) start = i;
-    else if (start >= 0 && ch === src[start]) {
-      out.push([start, i]);
-      start = -1;
+/**
+ * Added lines no one-to-one pairing with removed ones leaves without a grown bound number: as
+ * many as a maximum pairing of not-grown (old, new) pairs falls short of min(|olds|, |news|).
+ * Surplus added lines are new bounds, not raised ones.
+ * @param {string[]} olds
+ * @param {string[]} news
+ */
+function raisedOver(olds, news) {
+  const ok = (/** @type {number} */ p, /** @type {number} */ m) => {
+    const was = boundVals(olds[m]);
+    return !boundVals(news[p]).some((v, i) => v > was[i]);
+  };
+  /** @type {Array<number | undefined>} old index → new index */
+  const owner = [];
+  const take = (/** @type {number} */ p, /** @type {Set<number>} */ seen) => {
+    for (let m = 0; m < olds.length; m++) {
+      if (seen.has(m) || !ok(p, m)) continue;
+      seen.add(m);
+      const q = owner[m];
+      if (q === undefined || take(q, seen)) {
+        owner[m] = p;
+        return true;
+      }
     }
-  }
-  if (start >= 0) out.push([start, src.length]);
-  return out;
+    return false;
+  };
+  const unpaired = news.filter((_, p) => !take(p, new Set()));
+  return unpaired.slice(0, Math.min(olds.length, news.length) - (news.length - unpaired.length));
 }
 
 /**
@@ -307,23 +340,26 @@ export function auditDiff(pr, files) {
       const plus = lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1));
       const minusShapes = new Set(minus.map(shape));
       const minusCode = new Set(minus.map(flat));
-      for (const line of plus) {
-        const where = `#${pr} ${f.filename}`;
-        const vals = boundVals(line);
-        // a line kept as is (another line of its shape changed around it) moved nothing
-        if (vals.length && !measured && !minusCode.has(flat(line))) {
-          // paired by shape (any number may move), judged by the bound's own number only
-          // raised over every removed line it could be paired with, not just the first
-          const olds = minus.filter((m) => shape(m) === shape(line));
-          const old = olds[0];
-          const raised = (/** @type {string} */ m) => {
-            const was = boundVals(m);
-            return vals.some((v, i) => v > was[i]);
-          };
-          if (old !== undefined && olds.every(raised)) {
-            signals.push({ kind: 'raised bound', where, text: `${old.trim()} → ${line.trim()}` });
-          }
+      const plusCode = new Set(plus.map(flat));
+      const where = `#${pr} ${f.filename}`;
+      if (!measured) {
+        // a removed and an added bound line of one shape (any number may move) pair one to one;
+        // raised = no pairing avoids a grown bound number. Lines kept as is moved nothing.
+        const bounds = (/** @type {string[]} */ ls, /** @type {Set<string>} */ kept) =>
+          ls.filter((l) => boundVals(l).length && !kept.has(flat(l)));
+        const was = bounds(minus, plusCode);
+        for (const sh of new Set(bounds(plus, minusCode).map(shape))) {
+          const olds = was.filter((m) => shape(m) === sh);
+          const news = bounds(plus, minusCode).filter((l) => shape(l) === sh);
+          for (const line of raisedOver(olds, news))
+            signals.push({
+              kind: 'raised bound',
+              where,
+              text: `${olds[0].trim()} → ${line.trim()}`,
+            });
         }
+      }
+      for (const line of plus) {
         // exact code, not shape: `retries: 0` → `retries: 2` is a change, not a move
         if (runnerRetry(line, CONFIG_RE.test(f.filename)) && !minusCode.has(flat(line)))
           signals.push({ kind: 'retries', where, text: line.trim() });
