@@ -1,0 +1,1 @@
+- `pnpm ci:report` I5 merged-diff audit: a timeout added where the runner default applied (`describe(t, { timeout })`, `}, n)`, a new `testTimeout:`/`test.setTimeout(`) is an `added bound` signal like a raised one, justified only by a measured before/after line; a block declaring a new test brings its own.

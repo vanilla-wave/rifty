@@ -436,6 +436,28 @@ function grownOrGone(was, now, named = false) {
     : '';
 }
 
+/** Titles of the tests/groups the lines declare: `it('t', …`, or `it(` with the title next line. */
+function titles(/** @type {string[]} */ lines) {
+  return lines.flatMap((l, i) => {
+    const m = /\b(?:it|test|describe)(?:\.\w+)*\s*\(\s*(.*)$/.exec(code(l));
+    if (!m) return [];
+    const t = /^(['"`])((?:\\.|(?!\1).)*)\1/.exec(m[1] || code(lines[i + 1] ?? '').trim());
+    return t ? [t[2]] : [];
+  });
+}
+const TIMEOUT_NAME_RE = /[Tt]imeout|TIMEOUT|[Bb]udget|BUDGET/;
+/**
+ * A line setting a runner timeout: a timeout/budget-named bound, by number or name (`timeout: n`,
+ * `testTimeout: n`, `test.setTimeout(n)`, `ROW_BUDGET = { … }`), or a number ≥ 1000 closing a
+ * callback's call (`}, 12_000)`; a timer's closing `}, n)` reads as one too.
+ */
+function timeoutLine(/** @type {string} */ l) {
+  const src = noStrings(l);
+  const closing = /\}\s*,\s*(\d[\d_]*)\s*\)/.exec(src);
+  if (closing && Number(closing[1].replace(/_/g, '')) >= 1000) return true;
+  return [...src.matchAll(BOUND_RE)].some((m) => TIMEOUT_NAME_RE.test(m[0]));
+}
+
 /**
  * Runs of removed/added lines between context lines: a removed and an added line pair only
  * inside one.
@@ -504,7 +526,8 @@ function raisedOver(olds, news) {
 
 /**
  * Merged-diff signals of one PR: a raised numeric timeout/budget/deadline/`memoryLimitMb` (a
- * removed and an added line of one hunk, the same but for the bound's own number, grown), an added
+ * removed and an added line of one hunk, the same but for the bound's own number, grown), a timeout
+ * added over the runner default (`added bound`), an added
  * `test.slow`/`skip`/`skipIf`/`runIf`/`fixme`/`todo`, an added `retries:`/`retry:` other than 0. Justified
  * only by an added line of the same diff: a bound or slow by measured growth `before … <n>ms …
  * after … <m>ms` (m > n); a skip by its own line reading a capability and naming no
@@ -578,6 +601,30 @@ export function auditDiff(pr, files) {
         }
         const bound = (/** @type {string} */ l) => boundVals(l).length > 0;
         const blocks = changeBlocks(lines);
+        // a timeout added where the runner default applied (`describe(t, { timeout })`, `}, n)`,
+        // a new `testTimeout:`): a raise over the implicit default. Counted over the hunk (a
+        // bound moved between blocks is no new one); a block declaring a new test (a title on no
+        // removed line) brings its own.
+        const oldTitles = titles(minus);
+        const pt = blocks
+          .filter((b) =>
+            titles(b.plus).every((t) => {
+              const i = oldTitles.indexOf(t);
+              if (i >= 0) oldTitles.splice(i, 1);
+              return i >= 0;
+            }),
+          )
+          .flatMap((b) => b.plus.filter(timeoutLine));
+        const mt = minus.filter(timeoutLine).map(shape);
+        const surplus = pt.length - mt.length;
+        const left = pt.filter((l) => {
+          const i = mt.indexOf(shape(l));
+          if (i >= 0) mt.splice(i, 1);
+          return i < 0;
+        });
+        if (surplus > 0)
+          for (const l of left.slice(-surplus))
+            signals.push({ kind: 'added bound', where, text: l.trim() });
         for (const sh of new Set(now.filter(bound).map(shape))) {
           const of = (/** @type {string[]} */ ls) => ls.filter((l) => bound(l) && shape(l) === sh);
           const o = of(was);

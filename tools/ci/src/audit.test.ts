@@ -586,6 +586,8 @@ describe('merged-diff audit', () => {
       '#20 tests/c.test.ts: bound lines changed form (1 removed / 1 added)',
     ]);
     expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
+      // one bound more than the hunk removed and no new test declared in it
+      'added bound #20 tests/b.test.ts',
       'added skipIf #20 tests/d.test.ts',
       'added fixme #20 packages/x/src/runtime-smoke-child.test-helper.ts',
     ]);
@@ -1242,6 +1244,64 @@ describe('merged-diff audit', () => {
     expect(auditDiff(7, [{ filename: 'pkg/_test-fixtures/a.ts', patch: null }]).unreadable).toEqual(
       ['#7 pkg/_test-fixtures/a.ts: patch not served'],
     );
+  });
+
+  it('a timeout added where the default applied is a signal; one a new test brings is not', () => {
+    const over = (filename: string, ...lines: string[]) => ({ filename, patch: patch(...lines) });
+    const files = [
+      // #577: a describe option through a constant
+      over(
+        'packages/w/src/a.contract.test.ts',
+        "-describe('group', () => {",
+        '+const ROW_BUDGET = { timeout: 12_000 };',
+        "+describe('group', ROW_BUDGET, () => {",
+        "   it('row', async () => {",
+      ),
+      over(
+        'b.test.ts',
+        "-it('row', async () => {",
+        "+it('row', { timeout: 12_000 }, async () => {",
+      ),
+      over(
+        'c.test.ts',
+        "   it('row', async () => {",
+        '     await work();',
+        '-  });',
+        '+  }, 12_000);',
+      ),
+      over('d.spec.ts', "   test('row', async () => {", '+    test.setTimeout(60_000);'),
+      over('vitest.config.ts', '   test: {', '+    testTimeout: 10_000,'),
+      // a multi-line declaration whose options line is added
+      over('e.test.ts', '   it(', "     'row',", '+    { timeout: 30_000 },', '     async () => {'),
+    ];
+    const r = auditDiff(30, files);
+    expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
+      'added bound #30 packages/w/src/a.contract.test.ts',
+      'added bound #30 b.test.ts',
+      'added bound #30 c.test.ts',
+      'added bound #30 d.spec.ts',
+      'added bound #30 vitest.config.ts',
+      'added bound #30 e.test.ts',
+    ]);
+    // justified like a raise: measured growth in the same diff
+    const measured = over('docs/x.md', '+row CI max before 3.8 s, after 5.2 s');
+    expect(auditDiff(30, [...files, measured]).signals).toEqual([]);
+    // a new test (its title on no removed line), one line or several, brings its own bound
+    const fresh = auditDiff(31, [
+      over('f.test.ts', "+it('new row', { timeout: 30_000 }, async () => {", '+});'),
+      over(
+        'g.test.ts',
+        '+  it(',
+        "+    'new row',",
+        '+    { timeout: 30_000 },',
+        '+    async () => {',
+      ),
+      over('h.test.ts', "+it('new row', async () => {", '+  await work();', '+}, 30_000);'),
+      // a global timer's delay bounds nothing; an unchanged bound line is context
+      over('i.test.ts', '+  await new Promise((r) => setTimeout(r, 0));', '   timeout: 5000,'),
+    ]);
+    expect(fresh.signals).toEqual([]);
+    expect(fresh.unreadable).toEqual([]);
   });
 });
 
