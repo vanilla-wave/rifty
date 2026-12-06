@@ -313,9 +313,14 @@ export function auditDiff(pr, files) {
         // a line kept as is (another line of its shape changed around it) moved nothing
         if (vals.length && !measured && !minusCode.has(flat(line))) {
           // paired by shape (any number may move), judged by the bound's own number only
-          const old = minus.find((m) => shape(m) === shape(line));
-          const was = old === undefined ? [] : boundVals(old);
-          if (old !== undefined && vals.some((v, i) => v > was[i])) {
+          // raised over every removed line it could be paired with, not just the first
+          const olds = minus.filter((m) => shape(m) === shape(line));
+          const old = olds[0];
+          const raised = (/** @type {string} */ m) => {
+            const was = boundVals(m);
+            return vals.some((v, i) => v > was[i]);
+          };
+          if (old !== undefined && olds.every(raised)) {
             signals.push({ kind: 'raised bound', where, text: `${old.trim()} → ${line.trim()}` });
           }
         }

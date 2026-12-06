@@ -22,7 +22,8 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
   ≤ `--quota-floor` (default 1000 of 5000/h) left: the report stops with exit 2 and the next run
   resumes from the snapshot. Rate limits wait (`retry-after`, reset, secondary ≥ 1 min) up to
   `--max-wait`, then exit 2.
-- Loud: a main activity log that does not chain (force push) or stops short of the window, a page short of `total_count`, a run whose jobs are gone, a job with a runner but no
+- Loud: a main activity log with a gap (an update's `before` ≠ the older `after`), a rewrite
+  (force push: a first-parent walk that never reaches `before`) or that stops short of the window, a page short of `total_count`, a run whose jobs are gone, a job with a runner but no
   times, a job of the gating workflow with no lane rule (`src/lanes.mjs` `GATING_LANES`), an
   in-progress run → exit 2. A file/diff/run one invariant needs and the API does not serve (a
   patch GitHub omits for a large file, an expired run) → that invariant reads not computed, never

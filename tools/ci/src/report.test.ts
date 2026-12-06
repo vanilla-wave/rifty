@@ -686,15 +686,59 @@ describe('gate wall (I3) and main (I4)', () => {
       const real = src.mainLog;
       src.mainLog = async (since) => f(await real(since)) as Array<{ before: string }>;
     };
+    const gap = world();
+    wrap(gap, (log) => [{ ...log[0], before: 'mX' }, ...log.slice(1)]); // an update not served
+    await expect(report(gap)).rejects.toThrow(/m2\) does not follow m1/);
     const forced = world();
-    wrap(forced, (log) => [{ ...log[0], before: 'mX' }, ...log.slice(1)]); // a force push
-    await expect(report(forced)).rejects.toThrow(/m2\) does not follow m1/);
+    forced.chain.push({ sha: 'mF', date: t(390), parents: ['m0'] }); // m1, m2 rewritten away
+    forced.chain[0].parents = ['m-1']; // stops at m0, the older tip, never walks on
+    forced.pushes.push({ after: 'mF', at: t(400) });
+    await expect(report(forced)).rejects.toThrow(/mF's first parents never reach m2/);
+    const empty = world();
+    wrap(empty, () => []);
+    await expect(report(empty)).rejects.toThrow(/main activity log empty/);
     const foxtrot = world();
     foxtrot.chain[2].parents = ['m0', 'm1']; // main moved onto a merge whose first parent is not main
     await expect(report(foxtrot)).rejects.toThrow(/m2's first parents never reach m1/);
     const short = world();
     wrap(short, (log) => log.slice(0, 2)); // pages end at m1, inside the window
     await expect(report(short)).rejects.toThrow(/does not follow anything served/);
+  });
+
+  it("main's tip at the window start is the update before it; a branch created inside the window has none", async () => {
+    const w = world();
+    const i5 = (await report(w)).invariants.find((i: { id: string }) => i.id === 'I5') as {
+      missing: string[];
+    };
+    expect(i5.missing.join('\n')).not.toMatch(/unknown/);
+    const young = world();
+    const src = young.source as unknown as {
+      mainLog: (s: string) => Promise<Array<{ at: string }>>;
+    };
+    const real = src.mainLog;
+    // the branch itself created at t(10): no update before the window, and that is not a gap
+    src.mainLog = async (since) =>
+      (await real(since)).map((u, i, all) => (i === all.length - 1 ? { ...u, at: t(10) } : u));
+    const r = await report(young);
+    const y5 = r.invariants.find((i: { id: string }) => i.id === 'I5') as { missing: string[] };
+    expect(y5.missing.join('\n')).toMatch(/main tip at 2026-12-01T00:00:00Z unknown/);
+  });
+
+  it('I4 window: an update exactly at `from` is in, one exactly at `to` is out', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(-90),
+      closed_at: FROM,
+      merged_at: FROM,
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1', created_at: t(-60) }, ciJobs(-60));
+    w.add({ head_sha: 'p2', head_branch: 'b2' }, ciJobs(10)); // the window's gating workflow
+    w.pushes[2].at = TO;
+    expect(inv(await report(w), 'I4').value).toBe('0 of 1 main commits without one');
   });
 
   it('I1 within budget at an assumed S is not computed, never green', async () => {

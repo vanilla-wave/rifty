@@ -93,7 +93,7 @@ export function ancestry(source, main) {
         if (mb.merge_base === base) return true;
         const up = await source.compare(mb.merge_base, base);
         if (!up) return null;
-        return up.status === 'ahead' || up.status === 'identical';
+        return up.status === 'ahead';
       })();
       memo.set(key, p);
     }
