@@ -2,7 +2,7 @@
 // its threshold and the caveats of its method; data the rule cannot read is listed, never zero.
 import { requiresHeavyCi } from '../../checks/ci-change-scope.mjs';
 import { GATE_JOB, parseTestLog } from './lanes.mjs';
-import { FETCH_LIMIT, mapLimit } from './model.mjs';
+import { FETCH_LIMIT, attemptsOf, mapLimit } from './model.mjs';
 
 /**
  * @typedef {import('./model.mjs').Model} Model
@@ -270,28 +270,31 @@ export async function i4(model, source, main, pulls) {
         (r) =>
           model.gatingWorkflows.includes(r.workflow) &&
           (pr ? r.event === 'pull_request' : true) &&
-          r.created_at <= deadline,
+          // strictly before: a direct push's own run is created by its arrival
+          r.created_at < deadline,
       )
       .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
-    /** @type {import('./source.mjs').Job[]} */
-    const gates = [];
+    // The verdict GitHub holds at the deadline is the latest run's latest attempt begun by then:
+    // its `CI gate` (created only once every lane it needs has finished) green by the deadline.
+    // No gate yet = pending = not green; an earlier run's or attempt's green does not count.
+    const latest = runs[0];
     /** @type {string[]} */
     const gone = [];
-    for (const run of runs) {
-      const jobs = await source.jobs(run);
-      if (jobs === null) gone.push(`run ${run.id}`);
-      else gates.push(...jobs.filter((j) => j.name === GATE_JOB && j.created_at <= deadline));
+    let green = false;
+    if (latest) {
+      const jobs = await source.jobs(latest);
+      if (jobs === null) gone.push(`run ${latest.id}`);
+      else {
+        const begun = attemptsOf(jobs).filter((a) => a.start <= ms(deadline));
+        const gate = begun.at(-1)?.jobs.find((j) => j.name === GATE_JOB);
+        green =
+          gate !== undefined &&
+          gate.conclusion === 'success' &&
+          gate.completed_at !== null &&
+          gate.completed_at <= deadline;
+      }
     }
-    // the check GitHub reads is the latest: a later red (re-run, reopen) replaces an earlier green
-    const last = gates
-      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id)
-      .at(-1);
-    const green =
-      last !== undefined &&
-      last.conclusion === 'success' &&
-      last.completed_at !== null &&
-      last.completed_at <= deadline;
-    // a run whose jobs are gone could hold the latest gate: unknown, not a verdict
+    // the deciding run's jobs gone: unknown, not a verdict
     if (gone.length) missing.push(`${c.sha.slice(0, 9)}: jobs gone for ${gone.join(', ')}`);
     else if (!green) {
       bad.push(
@@ -308,7 +311,7 @@ export async function i4(model, source, main, pulls) {
     threshold: '0',
     verdict: bad.length === 0 ? 'green' : 'red',
     caveats: [
-      'Commits = main first-parent chain by arrival (PR merged_at, first push run on main); a PR merge needs the latest CI gate on its final head before merged_at to be green, a direct push the latest on its SHA before it reached main.',
+      'Commits = main first-parent chain by arrival (PR merged_at, first push run on main); a PR merge needs the latest run on its final head (latest attempt begun before merged_at) to have a CI gate green by then, a direct push the same on its SHA before it reached main.',
     ],
     details: bad,
     missing,

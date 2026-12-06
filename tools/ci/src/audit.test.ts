@@ -82,11 +82,18 @@ describe('merged-diff audit', () => {
           "+it('b', { retry: 0, timeout: 50_000 }, async () => {",
           '+  const s = session({ retry: { enabled: false } });',
           '+  const t = session({ retry: false });',
+          '+  retry: async (r) => ({ ...r, code: 0 }),',
+          '+  throw new Error(`never echoed after retries: ${line}`);',
+          '+  const fixture = `export default { workers: 1, retries: 2 }`;',
+          "+it('c', { retry: 2 }, async () => {});",
+          '+  retries: process.env.CI ? 2 : 0,',
         ),
       },
     ]);
-    expect(r.signals.map((x: { text: string }) => x.text)).toEqual([
-      "it('b', { retry: 0, timeout: 5_000 }, async () => { → it('b', { retry: 0, timeout: 50_000 }, async () => {",
+    expect(r.signals.map((x: { kind: string; text: string }) => `${x.kind}: ${x.text}`)).toEqual([
+      "raised bound: it('b', { retry: 0, timeout: 5_000 }, async () => { → it('b', { retry: 0, timeout: 50_000 }, async () => {",
+      "retries: it('c', { retry: 2 }, async () => {});",
+      'retries: retries: process.env.CI ? 2 : 0,',
     ]);
   });
 

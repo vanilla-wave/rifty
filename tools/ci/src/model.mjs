@@ -43,6 +43,36 @@ export const GATING_EVENTS = new Set(['pull_request', 'push']);
 /** Final run conclusions that never get jobs: invalid workflow, fork run awaiting approval. */
 const NO_JOBS = new Set(['cancelled', 'skipped', 'startup_failure', 'action_required']);
 
+/** GitHub copies a re-run's untouched jobs into the new attempt with the same times. */
+export const copyKey = (/** @type {Job} */ j) => `${j.name}|${j.started_at}|${j.completed_at}`;
+
+/**
+ * A run's jobs by attempt, ascending, each with its own start (ms): its copies of earlier jobs
+ * carry the earlier attempt's dates, so they do not count. Jobs sorted by creation.
+ * @param {Job[]} all
+ * @returns {Array<{ n: number, jobs: Job[], start: number }>}
+ */
+export function attemptsOf(all) {
+  /** @type {Map<number, Job[]>} */
+  const by = new Map();
+  for (const j of all) by.set(j.run_attempt, [...(by.get(j.run_attempt) ?? []), j]);
+  const prior = new Set();
+  return [...by.keys()]
+    .sort((a, b) => a - b)
+    .map((n) => {
+      const jobs = /** @type {Job[]} */ (by.get(n)).sort(
+        (a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id,
+      );
+      const own = jobs.filter((j) => !prior.has(copyKey(j)));
+      for (const j of jobs) prior.add(copyKey(j));
+      return {
+        n,
+        jobs,
+        start: Math.min(...(own.length ? own : jobs).map((j) => ms(j.created_at))),
+      };
+    });
+}
+
 /**
  * @param {import('./source.mjs').Source} source
  * @param {string} from ISO
@@ -96,23 +126,11 @@ export async function loadModel(source, from, to) {
     const gating = gatingWorkflow && GATING_EVENTS.has(run.event);
     // An attempt belongs to the window when it started before `to` (a later re-run of a run
     // created in the window must not change the window's report).
-    /** @type {Map<number, Job[]>} */
-    const byAttempt = new Map();
-    for (const j of all) byAttempt.set(j.run_attempt, [...(byAttempt.get(j.run_attempt) ?? []), j]);
     const seen = new Set();
-    const prior = new Set();
-    // GitHub copies a re-run's untouched jobs into the new attempt with the same times.
-    const copyKey = (/** @type {Job} */ j) => `${j.name}|${j.started_at}|${j.completed_at}`;
     /** @type {Attempt[]} */
     const attempts = [];
-    for (const n of [...byAttempt.keys()].sort((a, b) => a - b)) {
-      const jobs = /** @type {Job[]} */ (byAttempt.get(n));
-      // the attempt's own start: its copies carry the earlier attempt's dates
-      const own = jobs.filter((j) => !prior.has(copyKey(j)));
-      for (const j of jobs) prior.add(copyKey(j));
-      const start = Math.min(...(own.length ? own : jobs).map((j) => ms(j.created_at)));
+    for (const { n, jobs, start } of attemptsOf(all)) {
       if (n > 1 && start >= ms(to)) continue;
-      jobs.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
       const gateJob = jobs.find((j) => j.name === GATE_JOB);
       const gate = gateJob ? gateJob.conclusion : null;
       // gate concluded success/failure ⇒ no run-level cancel: a test job `cancelled` with a runner

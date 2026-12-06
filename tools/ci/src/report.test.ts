@@ -451,6 +451,31 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(i4.details.join('\n')).toMatch(/#1 merged/);
   });
 
+  it('I4: merged while the heavy run on its head had no gate yet: an earlier light green does not count', async () => {
+    const w = world();
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(60),
+      merged_at: t(60),
+      merge_commit_sha: 'm1',
+    });
+    // draft-light run: gate green at t(12)
+    w.add({ head_sha: 'p1' }, [
+      job('Change scope', 10, 1, 'success'),
+      job('CI gate', 11, 1, 'success'),
+    ]);
+    // ready: heavy run created t(50); its gate (needs every lane) only appears at t(91), red
+    w.add(
+      { head_sha: 'p1', created_at: t(50) },
+      ciJobs(50, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }),
+    );
+    const i4 = inv(await report(w), 'I4');
+    expect(i4.details.join('\n')).toMatch(/#1 merged/);
+  });
+
   it('I4: a direct push before the window, under a PR merge in it, stays out of the window', async () => {
     const w = world();
     // m0 ← mP (pushed directly at t(-60), its push run says so) ← m1 (merge of #1) ← m2

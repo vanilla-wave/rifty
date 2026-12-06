@@ -187,6 +187,24 @@ const boundVals = (/** @type {string} */ s) =>
   [...code(s).matchAll(BOUND_NUM_RE)].map((m) => Number(m[2].replace(/_/g, '')));
 
 /**
+ * A line setting runner retries above 0. In a runner config any value but 0 counts; in test code
+ * only a number or a ternary outside a string literal (`{ retry: 2 }`, `configure({ retries: 1 })`)
+ * — an app's retry policy (`retry: { … }`, `retry: async …`) or a message/fixture string is not.
+ * @param {string} line
+ * @param {boolean} config
+ */
+function runnerRetry(line, config) {
+  const src = code(line);
+  const m = RETRY_RE.exec(src);
+  if (!m) return false;
+  const value = m[1].trim().replace(/['"]/g, '');
+  if (value === '0' || value === 'false') return false;
+  if (config) return true;
+  const quotes = (src.slice(0, m.index).match(/[`'"]/g) ?? []).length;
+  return quotes % 2 === 0 && (/^[\d_]+$/.test(value) || value.includes('?'));
+}
+
+/**
  * Merged-diff signals of one PR: a raised numeric timeout/budget/deadline/`memoryLimitMb` (a
  * removed and an added line of one hunk, the same but for the bound's own number, grown), an added
  * `test.slow`/`skip`/`skipIf`/`fixme`/`todo`, an added `retries:`/`retry:` other than 0. Justified
@@ -226,16 +244,8 @@ export function auditDiff(pr, files) {
             signals.push({ kind: 'raised bound', where, text: `${old.trim()} → ${line.trim()}` });
           }
         }
-        const retry = RETRY_RE.exec(code(line));
         // exact code, not shape: `retries: 0` → `retries: 2` is a change, not a move
-        // an object value is an app's retry policy under test, not the runner's
-        const value = retry ? retry[1].trim().replace(/['"]/g, '') : '';
-        if (
-          retry &&
-          !['0', 'false'].includes(value) &&
-          !value.startsWith('{') &&
-          !minusCode.has(flat(line))
-        )
+        if (runnerRetry(line, CONFIG_RE.test(f.filename)) && !minusCode.has(flat(line)))
           signals.push({ kind: 'retries', where, text: line.trim() });
         const s = SKIP_RE.exec(line);
         if (s && !minusShapes.has(shape(line))) {
