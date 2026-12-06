@@ -26,6 +26,7 @@ import { PreviewPanel, type PreviewPanelTarget } from '../components/PreviewPane
 import { ProjectDialogs } from '../components/ProjectDialogs.tsx';
 import { ProjectSwitcherChip } from '../components/ProjectSwitcherChip.tsx';
 import type { RowAction } from '../components/ProjectsTab.tsx';
+import { RepositoryLink, resolveRepositoryUrl } from '../components/RepositoryLink.tsx';
 import { ScmPanel } from '../components/ScmPanel.tsx';
 import { Splitter } from '../components/Splitter.tsx';
 import { StatusBar } from '../components/StatusBar.tsx';
@@ -1488,16 +1489,7 @@ export function App(props: AppProps) {
           <span class="rf-kbd">⌘K</span>
         </button>
         <span class="rf-spacer" />
-        <a
-          class="rf-iconbtn"
-          href="https://github.com/vanilla-wave/rifty"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="rifty on GitHub"
-          aria-label="rifty on GitHub"
-        >
-          <Icon name="github" size={16} />
-        </a>
+        <RepositoryLink url={resolveRepositoryUrl(import.meta.env.VITE_RIFTY_REPOSITORY_URL)} />
         <button
           type="button"
           class="rf-btn"

@@ -1,5 +1,5 @@
 // rifty-arch — compact interactive architecture explorer (web component).
-// Data mirrors apps/landing/src/explorer/data.ts (vanilla-wave/rifty@main).
+// Data mirrors apps/landing/src/explorer/data.ts (rifty-labs/rifty@main).
 (function(){
 if (customElements.get('rifty-arch')) return;
 const AC='#C7F05A', WARN='#E0A45C';

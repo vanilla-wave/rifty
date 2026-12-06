@@ -7,12 +7,12 @@
   "author": "vanilla-wave <vizetmail@gmail.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vanilla-wave/rifty.git",
+    "url": "git+https://github.com/rifty-labs/rifty.git",
     "directory": "packages/npm-client"
   },
-  "homepage": "https://github.com/vanilla-wave/rifty#readme",
+  "homepage": "https://github.com/rifty-labs/rifty#readme",
   "bugs": {
-    "url": "https://github.com/vanilla-wave/rifty/issues"
+    "url": "https://github.com/rifty-labs/rifty/issues"
   },
   "keywords": ["rifty", "browser", "webcontainer", "npm", "semver", "install"],
   "sideEffects": false,
