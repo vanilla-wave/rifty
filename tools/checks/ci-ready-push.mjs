@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// probe: throwaway code edit
 // A code push to a ready PR returns it to draft (ADR-0323 correction 2026-12-06c):
 // review rounds run static + node; the browser lanes run once, on the candidate.
 // One decision from the `synchronize` payload, shared by ci.yml (withholds that run's
