@@ -65,6 +65,11 @@ export function createKeys(core, scanned) {
     return [...new Set(out)];
   }
 
+  const LOGICAL = new Set([
+    ts.SyntaxKind.AmpersandAmpersandToken,
+    ts.SyntaxKind.BarBarToken,
+    ts.SyntaxKind.QuestionQuestionToken,
+  ]);
   /**
    * What decides whether and how often `node` runs, up to `stop`: the conditions around it, and the
    * call a closure holding it is handed to with its other arguments (`setInterval(…, 10)`).
@@ -75,6 +80,11 @@ export function createKeys(core, scanned) {
       if (ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p))
         out.push(p.expression);
       else if (ts.isForStatement(p) && p.condition) out.push(p.condition);
+      else if ((ts.isForOfStatement(p) || ts.isForInStatement(p)) && c === p.statement)
+        out.push(p.expression);
+      else if (ts.isConditionalExpression(p) && c !== p.condition) out.push(p.condition);
+      else if (ts.isBinaryExpression(p) && c === p.right && LOGICAL.has(p.operatorToken.kind))
+        out.push(p.left);
       else if (ts.isCaseClause(p)) out.push(p.expression, p.parent.parent.expression);
       else if (isFn(c) && ts.isCallExpression(p) && p.arguments.includes(c))
         out.push(p.expression, ...p.arguments.filter((a) => a !== c));
