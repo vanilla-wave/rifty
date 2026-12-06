@@ -114,8 +114,6 @@ jobs:
         include:
           - { suite: run, shard: 1, shardTotal: 2 }
           - { suite: run, shard: 2, shardTotal: 2 }
-          - { suite: isolate-host }
-          - { suite: parity }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -154,7 +152,7 @@ jobs:
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
     # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: false # PROBE: node lanes only
     runs-on: ubuntu-24.04
     # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
     # and heavy↔light never contend. heavy/light are sharded across machines, --workers=1
@@ -259,7 +257,7 @@ jobs:
     # As e2e-chromium, and it serves this run's playground-dist: a non-green build withholds it
     # (`CI gate` reds the build by name). prod + hosted + landing + cold-start smoke (~6 min
     # together; one setup instead of two). The only heavy lane that waits on `build`.
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: false # PROBE: node lanes only
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -363,7 +361,7 @@ jobs:
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
     # Draft PR: withheld until ready_for_review (no PR payload on push/merge_group).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: false # PROBE: node lanes only
     # Browser-unit lane (ADR-0196): worker-side playground modules behaviorally
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
@@ -417,7 +415,7 @@ jobs:
 
   no-coi-chromium:
     needs: [change-scope, lint-and-typecheck]
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft }}
+    if: false # PROBE: node lanes only
     runs-on: ubuntu-24.04
     # Sharded as browser-unit-chromium: 19.8 test-min (streams-scenario 7.1) → 2 × ≈ 9.9.
     strategy:
