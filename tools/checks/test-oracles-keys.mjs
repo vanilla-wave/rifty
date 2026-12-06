@@ -104,9 +104,10 @@ export function createKeys(core, scanned) {
     return out;
   }
   /**
-   * A closure handed to a call whose handle is held (`const timer = setInterval(…)`) runs until the
-   * handle is used (`clearInterval(timer)`): the statements up to that use are the window it runs
-   * in — cancelling before the work is new.
+   * A closure handed to a call whose handle is held (`const timer = setInterval(…)`) samples only
+   * from there to the handle's first use (`clearInterval(timer)`): what runs in that window, and
+   * what is awaited before it in its block, tagged by side — cancelling before the work, or
+   * starting after it, is new; a field added to the result is not.
    */
   function windowOf(call) {
     let x = call;
@@ -129,7 +130,19 @@ export function createKeys(core, scanned) {
       !!ts.forEachChild(n, (c) => uses(c) || undefined);
     const after = list.slice(list.indexOf(st) + 1);
     const end = after.findIndex(uses);
-    return end < 0 ? [] : after.slice(0, end + 1);
+    if (end < 0) return [];
+    // Outermost awaits (before) or awaits and calls (during), not inside closures.
+    const found = (n, calls, tag, out) => {
+      if (isFn(n)) return out;
+      if (ts.isAwaitExpression(n) || (calls && ts.isCallLikeExpression(n)))
+        out.push({ tagged: n, tag });
+      else ts.forEachChild(n, (k) => void found(k, calls, tag, out));
+      return out;
+    };
+    return [
+      ...list.slice(0, list.indexOf(st)).flatMap((n) => found(n, false, 'before', [])),
+      ...after.slice(0, end + 1).flatMap((n) => found(n, true, 'during', [])),
+    ];
   }
   const handed = new Map(); // named closure → what the calls handing it by name add
   /** Calls handing a named closure in its scope, with their other arguments (`setInterval(f, 10)`). */
@@ -164,7 +177,8 @@ export function createKeys(core, scanned) {
    * A value at a place in the data flow: `env` binds the parameters of the helpers entered on the
    * way to it to the arguments of the very call that entered them (`{ n, env }` each).
    */
-  const at = (n, env) => ({ n: strip(n), env });
+  const at = (n, env) =>
+    n?.tagged ? { n: strip(n.tagged), env, tag: n.tag } : { n: strip(n), env };
   /** `env` plus `fn`'s parameters bound to the arguments of `call` (made in `env`); `fn` marks it entered. */
   const bind = (fn, call, env) =>
     new Map([
@@ -202,6 +216,7 @@ export function createKeys(core, scanned) {
 
   /** What `v` yields for field `name`: that property of an object it builds or a test helper returns. */
   function project(v, name, depth = 0) {
+    if (v.tag) return [v]; // a sampler's window decides the value, it does not hold it
     let x = v.n;
     if (ts.isAwaitExpression(x)) x = strip(x.expression);
     if (ts.isObjectLiteralExpression(x)) {
@@ -386,7 +401,7 @@ export function createKeys(core, scanned) {
         for (const r of returnsOf(v.n)) follow(`${name}()`, at(r, v.env), depth + 1);
         return;
       }
-      out.add(`${name}=${norm(v.n)}`);
+      out.add(`${name}${v.tag ? ` ${v.tag}` : ''}=${norm(v.n)}`);
       go(v.n, v.env, depth + 1);
     };
     const go = (n, env, depth) => {

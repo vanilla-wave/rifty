@@ -877,6 +877,14 @@ describe('the pin list cannot be laundered', () => {
     expect(
       compare(scan(cancelled('    clearInterval(timer);\n')), pinsOf(scan(cancelled('')))).join(),
     ).toMatch(/new reading/);
+    // A field added to the result is not the window.
+    const plain = cancelled('');
+    const debug = {
+      ...plain,
+      'pkg/a.test.ts': plain['pkg/a.test.ts'].replace('maxLagMs };', 'maxLagMs, debug: 1 };'),
+    };
+    expect(debug['pkg/a.test.ts']).toContain('debug: 1');
+    expect(scan(debug).map(keyOf)).toEqual(scan(plain).map(keyOf));
   });
 
   it('a sampler handed by name, or a field built before the work it waits on, is new', () => {
@@ -894,6 +902,26 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(declared(60_000)), pinsOf(scan(declared(20)))).join()).toMatch(
       /new reading/,
     );
+    // Sampling started only after the work; the RSS helper through an alias.
+    const late = withBody(
+      `  let peakMb = 0;\n  function sample(): void {\n    const kb = rssKb(pid);\n    if (kb !== null) peakMb = Math.max(peakMb, kb / 1024);\n  }\n  await run();\n  const sampler = setInterval(sample, 20);\n  clearInterval(sampler);\n  expect(peakMb).toBeLessThan(896);`,
+    );
+    expect(compare(scan(late), pinsOf(scan(declared(20)))).join()).toMatch(/new reading/);
+    for (const alias of [
+      ["import { rssKb as readKb } from './support.ts';\n", ''],
+      ['', '  const readKb = rssKb;\n'],
+    ])
+      expect(
+        scan(
+          withBody(
+            `${alias[1]}  expect(readKb(pid)).toBeLessThan(896);`,
+            {
+              'pkg/support.ts': 'export function rssKb(pid: number): number {\n  return pid;\n}\n',
+            },
+            alias[0],
+          ),
+        ).map((f) => f.rule),
+      ).toEqual(['reading']);
     // Which arm runs: `default:` by every case, `catch` by its `try`.
     const arms = (kase: string, tried: string) =>
       withBody(

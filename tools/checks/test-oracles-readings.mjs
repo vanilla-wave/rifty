@@ -133,6 +133,23 @@ export function createReadings(core) {
   const fnState = new Map();
   const bound = new Set();
 
+  /** The names a callee goes by: as called, and as declared through imports and `const` aliases. */
+  function namesOf(c) {
+    const names = [];
+    for (let x = c, i = 0; x && i < 8; i++) {
+      if (ts.isPropertyAccessExpression(x)) return [...names, x.name.text];
+      if (!ts.isIdentifier(x)) return names;
+      names.push(x.text);
+      const d = declOf(x);
+      if (d && ts.isImportSpecifier(d)) return [...names, (d.propertyName ?? d.name).text];
+      if (d && isFn(d)) return d.name ? [...names, d.name.text] : names;
+      if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name)) return names;
+      names.push(d.name.text);
+      x = d.initializer && strip(d.initializer);
+    }
+    return names;
+  }
+
   function sourceKind(n) {
     if (ts.isCallExpression(n)) {
       const c = strip(n.expression);
@@ -152,12 +169,8 @@ export function createReadings(core) {
         if (owner === 'memoryUsage' || MEMORY_METHODS.has(name)) return 'mem';
       } else if (ts.isIdentifier(c) && MEMORY_METHODS.has(c.text)) return 'mem';
       // A helper named for what it returns (`rssKb(pid)`, `heapBytes()`), like a variable.
-      const named = ts.isIdentifier(c)
-        ? c.text
-        : ts.isPropertyAccessExpression(c)
-          ? c.name.text
-          : '';
-      if (readingName(named)) return readingName(named);
+      const named = namesOf(c).map(readingName).find(Boolean);
+      if (named) return named;
       if (/^readFile(Sync)?$/.test(calleeName(n) ?? '')) {
         const path = n.arguments[0] && strip(n.arguments[0]);
         if (path && /\/proc\/.*\/(?:status|statm|smaps)/.test(path.getText())) return 'mem';
