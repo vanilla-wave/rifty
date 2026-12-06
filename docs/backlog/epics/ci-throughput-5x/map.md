@@ -112,7 +112,8 @@ image is a lane input; drift = a non-PR class).
   against the peak day (19) or the top days' mean? — owner: user — the user's answer.
 - `ci:rerun` (plan decision 9: one failed job, open incident first seen outside the
   PR, ≤ 48 h, logged) vs the summary's «закрыть каналы ретраев»: closed until the
-  user allows it; a re-push without a fix is the same channel (I5 re-roll). Until
+  user allows it; a re-push without a fix or a `gh run rerun` is the same channel
+  (I5 signals) — today's agent rule «rerun the failed job once» included. Until
   then a non-PR red with no removable input (runner lost, GitHub outage) leaves the
   PR waiting — owner: user — the user's answer.
 - Does closing need an observed window at 5× pace (queue wait, pace-dependent

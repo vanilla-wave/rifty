@@ -41,8 +41,8 @@ green; the user reads it, nothing else.
      window, all workflows of the repo (CI + Netlify share the account's job pool;
      other repos of the account are not counted). Runner-hours = job completed −
      started, jobs with a runner only, rerun duplicates and queued-then-cancelled
-     jobs dropped. I2/I5 count only runs of the gating workflow (`ci.yml`, carries
-     `CI gate`); nightly/probe runs are reported apart. Test job = a browser- or
+     jobs dropped. I2/I5 count only gating runs: `pull_request`/`push` runs of the
+     workflow carrying `CI gate`; nightly/probe/dispatch runs are reported apart. Test job = a browser- or
      node-lane job (not change-scope, lint or `CI gate`) that ran on a runner;
      skipped and never-started jobs don't count. Heavy run = a gating run in which
      ≥ 1 browser test job ran; heavy job = a test job of a heavy run; red run = a run
@@ -68,8 +68,9 @@ green; the user reads it, nothing else.
   with pace — plan phase 1, uncorrected: 9.24 at 1× → 10.41 at 5×) and U is modelled, so the
   scenario's "wait on a CI queue" is not observed by it — map Open questions, owner user.
 - I2. Heavy runs with ≥ 1 non-PR red job ≤ 3% of heavy runs with ≥ 1 heavy job
-  concluded success/failure (a run cancelled after that still counts); node-only runs are reported, no threshold (no baseline). Non-PR red: a
-  red heavy job whose failing tests all pass when its own last step (every test job
+  concluded success/failure (a run cancelled after that still counts); node-only
+  runs' share is reported, no threshold (no baseline). Non-PR red: a red test job
+  whose failing tests all pass when its own last step (every test job
   has it) re-executes them
   once with runner retries 0 (same job, SHA and context; the step never changes the
   job's verdict, its time counts in I1, it is not a retry); or whose failing test id
@@ -85,9 +86,10 @@ green; the user reads it, nothing else.
   recorded registry, event wait), never by retry, quarantine, raised bound or widened
   outcome list. In the window CI test-runner retries are 0 and the carrier's audit of
   merged diffs and runs (map unit 8) finds no unjustified signal. Signals: a re-roll —
-  a PR's next gating run (heavy or node-only) after its red run whose diff since
-  that red neither changes the PR's own files nor brings the `main` commits that
-  closed every non-PR red's flake-sentry issue of it; a raised numeric
+  a re-attempt of a gating run (`run_attempt` > 1); a PR's next gating run (heavy or
+  node-only) after its red run whose diff since that red neither changes the PR's
+  own files nor — when that red had non-PR reds — brings the `main` commits that
+  closed their flake-sentry issues; a raised numeric
   test timeout/budget/`memoryLimitMb`, an added `test.slow`/`skip`/`fixme`, a widened accepted
   outcome list. Justified only by a line in the same diff: measured work growth
   (duration before/after) for a bound, a Node invariant + parity reference for an
