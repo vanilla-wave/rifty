@@ -253,6 +253,31 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     return isFn(x) ? x : fnOf(x, depth + 1);
   }
 
+  const propsMemo = new Map();
+  /** Property names written anywhere in its file on the object `d` declares (`d.x = …`, `d['x']++`). */
+  function writtenProps(d) {
+    if (propsMemo.has(d)) return propsMemo.get(d);
+    const out = new Set();
+    const note = (t) => {
+      const x = strip(t);
+      const named = ts.isPropertyAccessExpression(x)
+        ? x.name.text
+        : ts.isElementAccessExpression(x) && ts.isStringLiteralLike(x.argumentExpression)
+          ? x.argumentExpression.text
+          : null;
+      const obj = named !== null && strip(x.expression);
+      if (obj && ts.isIdentifier(obj) && declOf(obj) === d) out.add(named);
+    };
+    const go = (n) => {
+      if (isAssignment(n)) note(n.left);
+      if (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) note(n.operand);
+      ts.forEachChild(n, go);
+    };
+    go(d.getSourceFile());
+    propsMemo.set(d, out);
+    return out;
+  }
+
   function memberOf(objId, name) {
     const local = localDecl(objId);
     if (local && ts.isNamespaceImport(local)) {
@@ -266,8 +291,13 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
       return exp ? follow(pick(exp.declarations), 0) : null;
     }
     const d = declOf(objId);
-    const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);
-    if (!init || !ts.isObjectLiteralExpression(init)) return null;
+    const init =
+      d &&
+      ts.isVariableDeclaration(d) &&
+      ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const &&
+      d.initializer &&
+      strip(d.initializer);
+    if (!init || !ts.isObjectLiteralExpression(init) || writtenProps(d).has(name)) return null;
     return (
       init.properties.find(
         (p) =>

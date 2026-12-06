@@ -523,8 +523,8 @@
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #e99f475d",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #e99f475d",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #cf3bb49a",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #cf3bb49a",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #67311d77",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #67311d77"
     ],

@@ -41,8 +41,20 @@ const TIMER_MODULES = /^(node:)?timers(\/promises)?$/;
 
 export function createAnalyzer(opts) {
   const core = createCore(opts);
-  const { declOf, localDecl, importSource, fnOf, isTestCall, num, sfOf, exists, resolveConst } =
-    core;
+  const {
+    declOf,
+    localDecl,
+    importSource,
+    fnOf,
+    isTestCall,
+    num,
+    sfOf,
+    exists,
+    fileOf,
+    resolveConst,
+  } = core;
+  // Test and support files: code the oracle is written in. The rest is the code under test.
+  const scanned = new Set(opts.scanned ?? opts.files);
   const readings = createReadings(core);
   const { inPollLoop, clockLoop, retryLoop, retriesItself, acts } = createLoops(core, readings);
   const { fakeAt } = createFakeTimers(core);
@@ -449,12 +461,15 @@ export function createAnalyzer(opts) {
     const init = decl && ts.isVariableDeclaration(decl) && decl.initializer;
     const fn = init ? null : fnOf(id);
     const scope = enclosingFn(d) ?? d.getSourceFile();
-    return [init, fn, ...(writesIn(scope).get(d) ?? [])].filter(Boolean).map(strip);
+    return [init, fn, ...(writesIn(scope).get(d) ?? [])]
+      .filter((s) => s && scanned.has(fileOf(s)))
+      .map(strip);
   }
 
   /**
    * What `node`'s values derive from, `name=source`, transitively: initializers (destructured too),
-   * later writes, a bound helper's text and the values its body reads. A reading's oracle.
+   * later writes, a bound helper's text and the values its body reads. A reading's oracle: test
+   * and support code only; a product helper or limit is what the test checks, edited by product PRs.
    */
   function derivation(node) {
     const out = [];

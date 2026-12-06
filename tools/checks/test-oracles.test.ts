@@ -625,6 +625,31 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(bound(10)), pinsOf(scan(bound(1)))).join()).toMatch(/new reading/);
   });
 
+  it('a refactor of a product helper the bound comes from keeps the key', () => {
+    const at = (local: string) =>
+      withBody(
+        '  const start = Date.now();\n  await run();\n  expect(Date.now() - start).toBeLessThan(ceiling());',
+        {
+          'pkg/src/limits.ts': `export function ceiling() {\n  const ${local} = 100;\n  return ${local} * 2;\n}\n`,
+        },
+        `import { ceiling } from './src/limits.ts';\n`,
+      );
+    expect(scan(at('total')).map(keyOf)).toEqual(scan(at('sum')).map(keyOf));
+  });
+
+  it('a property of an object the file writes to is not a constant', () => {
+    const written = withBody(
+      '  const state = { delayMs: 0 };\n  state.delayMs = 300;\n  await new Promise((r) => setTimeout(r, state.delayMs));',
+    );
+    expect(scan(written).map((f) => f.text)).toEqual([
+      'await new Promise((r) => setTimeout(r, state.delayMs)) ⟨? ms⟩',
+    ]);
+    const reassigned = withBody(
+      '  let opts = { wait: 5 };\n  opts = { wait: 400 };\n  await new Promise((r) => setTimeout(r, opts.wait));',
+    );
+    expect(rules(reassigned)).toEqual(['sleep']);
+  });
+
   it('raising a delay or bound held in a const object or a bound helper is new', () => {
     const sleep = (ms: number) =>
       withBody(`  const D = { wait: ${ms} };\n  await new Promise((r) => setTimeout(r, D.wait));`);

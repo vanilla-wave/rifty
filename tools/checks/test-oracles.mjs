@@ -72,7 +72,13 @@ export function discover(root, paths, readFile) {
 export function measure(root, paths, readFile) {
   const { tests, support, lookup, parsed } = discover(root, paths, readFile);
   const files = [...tests, ...support];
-  const { scanFile } = createAnalyzer({ root, files: [...files, ...lookup], readFile, parsed });
+  const { scanFile } = createAnalyzer({
+    root,
+    files: [...files, ...lookup],
+    scanned: files,
+    readFile,
+    parsed,
+  });
   return { files: files.length, findings: files.flatMap((f) => scanFile(f)) };
 }
 
