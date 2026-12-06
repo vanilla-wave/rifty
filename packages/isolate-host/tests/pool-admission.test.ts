@@ -85,14 +85,15 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
     // then samples idle; call 2's request is read after.
     await wire.read(1);
     wire.run(2, WAITS, 32);
-    // Then call 3's line, all but its end: once the worker holds it, call 2 was read whole and joined.
+    // Then call 3's line, all but its end: 16 MiB, past any socket buffer, so once the worker holds
+    // all of it but what the pipe holds, call 2 was read whole and joined.
     wire.write('{"type":"run","call":3,"code":"console.log(3)//');
-    writeMiB(wire, 2);
+    writeMiB(wire, 16);
     await wire.flushed();
     // The watchdog's read while call 2 runs, those bytes still queued (≥ 768 + the worker's own):
     // over call 2's own ceiling (256 + 3 × 32 MiB) by 2 ×.
     expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([32]));
-    wire.write(`","memoryLimitMb":64,"maxOutputBytes":${MiB}}\n`);
+    wire.write(`","memoryLimitMb":256,"maxOutputBytes":${MiB}}\n`);
     wire.releaseFrames();
     await wire.until(KIND.output, 2);
     cancel(wire, 2);
