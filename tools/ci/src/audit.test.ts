@@ -656,6 +656,8 @@ describe('merged-diff audit', () => {
           '+  it.skipIf(!crossOriginIsolated)("x", () => {});',
           '+  describe.skipIf(!globalThis.crossOriginIsolated)("ring", () => {});',
           "+  test.skip(!(await page.evaluate(() => crossOriginIsolated)), 'needs COI');",
+          "+  test.skip(browserName !== 'chromium' || !globalThis.crossOriginIsolated, 'COI');",
+          "+  test.skip(browserName !== 'chromium' || !(await page.evaluate(() => crossOriginIsolated)));",
           "+  test.skip('crossOriginIsolated unavailable', async () => {});",
           "+  test.skip('works', async ({ browserName }) => {",
         ),
@@ -667,6 +669,7 @@ describe('merged-diff audit', () => {
       'added slow: test.slow();',
       'added skipIf: it.skipIf(!crossOriginIsolated)("x", () => {});',
       'added skipIf: describe.skipIf(!globalThis.crossOriginIsolated)("ring", () => {});',
+      "added skip: test.skip(browserName !== 'chromium' || !globalThis.crossOriginIsolated, 'COI');",
       "added skip: test.skip('crossOriginIsolated unavailable', async () => {});",
       "added skip: test.skip('works', async ({ browserName }) => {",
     ]);

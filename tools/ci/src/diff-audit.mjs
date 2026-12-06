@@ -27,10 +27,25 @@ const HARNESS_RE = /^tools\/node-parity-runner\/src\/.*\.[cm]?[jt]sx?$/;
 const ON_CHROMIUM_RE =
   /\bbrowserName\s*(?:===?\s*['"`]chromium['"`]|!==?\s*['"`](?!chromium['"`]))|['"`](?:chromium['"`]\s*===?|(?!chromium['"`])[\w-]+['"`]\s*!==?)\s*browserName\b/;
 const onChromium = (/** @type {string} */ text) => ON_CHROMIUM_RE.test(code(text));
-// a skip condition runs in Node (Vitest `environment: 'node'`, Playwright's runner), where
-// `crossOriginIsolated` is never true: only a page's own (`page.evaluate(…)`) is a capability read
-const CAPABILITY_RE =
-  /\bevaluate\s*\([\s\S]*crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
+const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
+/**
+ * Whether a skip condition (code, strings emptied) reads a capability. It runs in Node (Vitest
+ * `environment: 'node'`, Playwright's runner), where `crossOriginIsolated` is never true: a read
+ * outside a page's own `evaluate(…)` skips everywhere, whatever else the condition reads.
+ * @param {string} cond
+ */
+function capability(cond) {
+  let runner = cond;
+  for (let m = /\bevaluate\s*\(/.exec(runner); m; m = /\bevaluate\s*\(/.exec(runner)) {
+    let i = m.index + m[0].length;
+    for (let depth = 0; i < runner.length; i++) {
+      if ('([{'.includes(runner[i])) depth++;
+      else if (')]}'.includes(runner[i]) && depth-- === 0) break;
+    }
+    runner = runner.slice(0, m.index) + runner.slice(i + 1);
+  }
+  return CAPABILITY_RE.test(cond) && !/crossOriginIsolated/.test(runner);
+}
 // CI in any flag spelling (`CI`, `isCI`, `IS_CI`, `inCi`), GitHub Actions, runner, lane
 const NAMES_RUNNER_RE = /\b(?:ci|runners?|lanes?|github actions)\b/i;
 /** Whether `text` names CI/runner/lane in any identifier spelling (`isCI`, `RUNNER_OS`, `isNodeLane`). */
@@ -209,9 +224,7 @@ function skipJustified(lines) {
   const after = s.index + s[0].length;
   const open = /^\s*\(/.exec(src.slice(after));
   if (!open)
-    return (
-      CAPABILITY_RE.test(src.split('\n')[0]) && !namesRunner(lines[0]) && !onChromium(lines[0])
-    );
+    return capability(src.split('\n')[0]) && !namesRunner(lines[0]) && !onChromium(lines[0]);
   // `describe…skip(…)` declares a skipped group: never conditional
   if (s[1] === 'skip' && /\bdescribe\b/.test(s[0])) return false;
   const from = after + open[0].length;
@@ -228,7 +241,7 @@ function skipJustified(lines) {
   if (src[end] === ',' && /=>|\bfunction\b/.test(src.slice(end + 1, exprEnd(src, end + 1))))
     return false;
   const call = lines.slice(0, spans).join('\n');
-  return CAPABILITY_RE.test(src.slice(from, end)) && !namesRunner(call) && !onChromium(call);
+  return capability(src.slice(from, end)) && !namesRunner(call) && !onChromium(call);
 }
 
 /**
