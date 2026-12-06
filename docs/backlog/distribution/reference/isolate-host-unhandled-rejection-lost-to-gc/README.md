@@ -1,7 +1,7 @@
 # Lost rejections: the probe and its baselines
 
 `lost.mjs` (its header: how to run; about 30–60 s a mode). `rate.mjs`: the user rate of ordinary crashing programs, `exec` and
-`runCode`, no forced GC (its header; the 2026-12-06 counts are in the item). A `dist` is `pnpm --filter @riftydev/isolate-guest build && pnpm --filter
+`runCode`, and the zlib scenario's `6-ws.js`, no forced GC (its header; the 2026-12-06 counts are in the item). A `dist` is `pnpm --filter @riftydev/isolate-guest build && pnpm --filter
 @riftydev/isolate-host build` at the commit; to compare builds, copy each `packages/isolate-host/dist` to a directory of its own **inside**
 `packages/isolate-host` (it resolves `isolated-vm` from there). Each count is exit 0 with an empty stderr where Node exits 1 with its report.
 
