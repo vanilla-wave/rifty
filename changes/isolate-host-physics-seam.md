@@ -1,0 +1,1 @@
+- AGENTS.md §Fidelity: an OS reading rifty code decides on (RSS, heap, the moment of free, time) may be supplied by a seam replacing only that reading; each property keeps a real-reading row in the blocking gate ≥2× from its line; a documented number is tested at exactly its value, and one that cannot hold 2× is escalated, the test unchanged.

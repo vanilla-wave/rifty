@@ -1,6 +1,7 @@
 /**
  * A real worker (`dist/child.js`) driven over its wire (`src/protocol.ts`), as the pool spawns it,
- * its frames recorded in order (pool-admission, retire-after-dispose).
+ * its frames recorded in order (pool-admission, retire-after-dispose). With `os`, its RSS reads
+ * cross a socket at fd 4 (`fixtures/os-rss`): the test sees each read and may supply what a run left.
  */
 import { type ChildProcess, spawn } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
@@ -12,6 +13,9 @@ const WORKER_ENTRY = fileURLToPath(new URL('../dist/child.js', import.meta.url))
 export const MANUAL_CLOCK = fileURLToPath(
   new URL('./fixtures/watchdog-clock/manual.mjs', import.meta.url),
 );
+/** Preload: the worker's RSS reads go out on fd 4, a supplied amount comes in (`supply`). */
+const OS_RSS = fileURLToPath(new URL('./fixtures/os-rss/os-rss.mjs', import.meta.url));
+const OS_FD = 4;
 export const MiB = 1 << 20;
 
 export interface Frame {
@@ -25,12 +29,34 @@ export class Wire {
   readonly frames: Frame[] = [];
   readonly child: ChildProcess;
   exit: { code: number | null; signal: string | null } | undefined;
+  /** With `os`: every RSS read the worker took, in bytes, in order. */
+  readonly reads: number[] = [];
+  #supplied = 0;
   readonly #wake = new Set<() => void>();
-  constructor(flags: readonly string[] = []) {
-    this.child = spawn(process.execPath, ['--no-node-snapshot', ...flags, WORKER_ENTRY], {
-      env: {},
-      stdio: ['pipe', 'ignore', 'ignore', 'pipe'],
-    });
+  constructor(flags: readonly string[] = [], { os = false } = {}) {
+    const preload = os ? ['--import', OS_RSS] : [];
+    this.child = spawn(
+      process.execPath,
+      ['--no-node-snapshot', ...preload, ...flags, WORKER_ENTRY],
+      {
+        env: {},
+        stdio: ['pipe', 'ignore', 'ignore', 'pipe', ...(os ? (['pipe'] as const) : [])],
+      },
+    );
+    if (os) {
+      let text = '';
+      (this.child.stdio[OS_FD] as Readable).setEncoding('utf8').on('data', (chunk: string) => {
+        text += chunk;
+        const lines = text.split('\n');
+        text = lines.pop() ?? '';
+        for (const line of lines) {
+          const [what, n] = line.split(' ');
+          if (what === 'rss') this.reads.push(Number(n));
+          else this.#supplied++;
+        }
+        for (const wake of this.#wake) wake();
+      });
+    }
     // A worker that died meanwhile surfaces through 'close', not an EPIPE (as in the pool).
     (this.child.stdin as Writable).on('error', () => {});
     const reader = new FrameReader(() => 2 ** 31);
@@ -79,18 +105,41 @@ export class Wire {
   }
   /** A frame of `kind` for `call`, or the worker's end. */
   until(kind: number, call: number): Promise<void> {
+    return this.#when(() => this.frames.some((f) => f.kind === kind && f.call === call));
+  }
+  /** `done()` holds, or the worker ended. */
+  #when(done: () => boolean): Promise<void> {
     return new Promise((resolve) => {
       const check = (): void => {
-        if (
-          this.exit !== undefined ||
-          this.frames.some((f) => f.kind === kind && f.call === call)
-        ) {
+        if (this.exit !== undefined || done()) {
           this.#wake.delete(check);
           resolve();
         }
       };
       this.#wake.add(check);
       check();
+    });
+  }
+  /** With `os`: every later RSS read of the worker is `mib` MiB over the OS's, from when this resolves. */
+  supply(mib: number): Promise<void> {
+    const before = this.#supplied;
+    (this.child.stdio[OS_FD] as Writable).write(`${mib}\n`);
+    return this.#when(() => this.#supplied > before);
+  }
+  /**
+   * With `os` and `MANUAL_CLOCK`: one watchdog sample (SIGUSR2) — its RSS read, or `undefined` if
+   * the worker ended first. Taken at a quiet moment, that read is the sample's.
+   */
+  async sample(): Promise<number | undefined> {
+    const n = this.reads.length;
+    process.kill(this.child.pid as number, 'SIGUSR2');
+    await this.#when(() => this.reads.length > n);
+    return this.reads[n];
+  }
+  /** Everything written so far is in the worker's stdin pipe: it has read all but what the pipe holds. */
+  flushed(): Promise<void> {
+    return new Promise((resolve) => {
+      (this.child.stdin as Writable).write(new Uint8Array(0), () => resolve());
     });
   }
   /**
