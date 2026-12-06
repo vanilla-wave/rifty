@@ -65,7 +65,8 @@ green; the user reads it, nothing else.
 - I2. Heavy runs with ≥ 1 non-PR red job ≤ 3% of completed heavy runs (a heavy run
   carries the node lanes too); node-only runs are reported, no threshold (no
   baseline). Non-PR red: a red heavy job whose one re-execution on the same SHA, in a
-  run outside the PR's checks (the verdict stays red; its hours count in I1), goes
+  workflow with no job named like a required check (`CI gate`), so it never satisfies
+  the ruleset (the verdict stays red; its hours count in I1), goes
   green, or whose failing test signature reds on a tree without this PR's diff within
   the window. Complete here; the carrier implements it and re-measures the baseline
   with it (RED on today's main).
@@ -80,6 +81,7 @@ green; the user reads it, nothing else.
   test timeout/budget/`memoryLimitMb`, an added `skip`/`fixme`, a widened accepted
   outcome list. Justified only by a line in the same diff: measured work growth
   (duration before/after) for a bound, a Node invariant + parity reference for an
+  outcome, a static capability predicate (browser/SAB/env) for a skip — never a run
   outcome.
 
 ## Decisions
