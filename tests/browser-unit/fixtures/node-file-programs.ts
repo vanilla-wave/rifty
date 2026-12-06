@@ -7,6 +7,19 @@ import addAbortListenerCase from '../../../tools/node-parity-runner/cases/events
 import onceSignalCase from '../../../tools/node-parity-runner/cases/events/once-signal.case.ts';
 import asyncWriteBufferMomentCase from '../../../tools/node-parity-runner/cases/fs/async-write-buffer-moment.case.ts';
 import {
+  cpIdentity,
+  cpIdentityNode,
+  cpOtherProcess,
+  cpOtherProcessNode,
+  cpReplacedFd,
+  cpReplacedFdNode,
+} from '../../../tools/node-parity-runner/cases/fs/cp-replaced-fd-program.ts';
+import cpReplacesFileCase from '../../../tools/node-parity-runner/cases/fs/cp-replaces-file.case.ts';
+import fdAppendPositionalWriteCase from '../../../tools/node-parity-runner/cases/fs/fd-append-positional-write.case.ts';
+import fdPositionValuesCase from '../../../tools/node-parity-runner/cases/fs/fd-position-values.case.ts';
+import fdWriteOffsetFormsCase from '../../../tools/node-parity-runner/cases/fs/fd-write-offset-forms.case.ts';
+import fdWriteZeroLengthCase from '../../../tools/node-parity-runner/cases/fs/fd-write-zero-length.case.ts';
+import {
   FILE_SIGNAL_EXIT_CHILD,
   FILE_SIGNAL_EXIT_LISTENER,
   FILE_SIGNAL_EXIT_NODE,
@@ -282,6 +295,58 @@ export const builtinPrograms: readonly NodeFileProgram[] = [
     argv: ['main.js'],
   },
   {
+    name: 'fs-fd-write-zero-length',
+    files: { 'main.js': fdWriteZeroLengthCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-fd-position-values',
+    files: { 'main.js': fdPositionValuesCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-fd-write-offset-forms',
+    files: { 'main.js': fdWriteOffsetFormsCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-fd-append-positional-write',
+    files: { 'main.js': fdAppendPositionalWriteCase.code },
+    argv: ['main.js'],
+  },
+  {
+    name: 'fs-cp-replaces-file',
+    files: { 'main.js': cpReplacesFileCase.code },
+    argv: ['main.js'],
+  },
+  {
+    // Pinned: an fd is a path (ADR-0576).
+    name: 'fs-cp-replaced-fd',
+    files: { 'main.js': cpReplacedFd },
+    argv: ['main.js'],
+    nodeStdout: cpReplacedFdNode,
+  },
+  {
+    // Pinned: runtime-js/fs-cp-replaced-file-identity.
+    name: 'fs-cp-identity',
+    files: { 'main.js': cpIdentity },
+    argv: ['main.js'],
+    nodeStdout: cpIdentityNode,
+  },
+  {
+    // no-COI pinned: a newline per write (runtime-js/default-realm-stdout-console-sink).
+    name: 'fs-write-stdio-position-values',
+    files: {
+      'main.js': `const fs = require('node:fs');
+for (const position of [undefined, null, NaN, -5, 1.5, 1n, '1'])
+  fs.writeSync(1, String(position) + '\\n', position);
+for (const data of ['x', '']) try { fs.writeSync(1, data, 0); } catch (e) { console.log(e.code); }
+fs.write(1, 'last\\n', NaN, (e, n) => console.log(e, n));
+`,
+    },
+    argv: ['main.js'],
+  },
+  {
     name: 'events-add-abort-listener',
     files: { 'main.js': addAbortListenerCase.code },
     argv: ['main.js'],
@@ -424,6 +489,13 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
     name: 'fs-write-shared-array-buffer-ownership',
     files: { 'main.js': writeSharedArrayBufferOwnershipCase.code },
     argv: ['main.js'],
+  },
+  {
+    // Pinned: the fd table is the realm's (ADR-0576).
+    name: 'fs-cp-other-process',
+    files: { 'main.js': cpOtherProcess },
+    argv: ['main.js'],
+    nodeStdout: cpOtherProcessNode,
   },
 ];
 

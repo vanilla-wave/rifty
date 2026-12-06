@@ -13,7 +13,8 @@ sources: [docs/backlog/epics/node-streams-as-in-node/reference/results/b1-bindin
 Unit 5 of goal node-streams-as-in-node (map), a binding of verbatim fs streams (ADR-0575).
 `b1` row «fs.writev / fs.fsync …»: Node `function` ×5, rifty `undefined` ×5. Route B `m5` «member
 types»: `_writev:object` (null) where Node has `function`. Scope: callback and Sync forms, the
-`position` argument of `writev`, `fsync` on each VFS backend (OPFS: the durable-or-throw flush, trap
+`position` argument of `writev` (measured as `write`'s, all 24 values of
+`fs/fd-position-values`: a safe integer >= 0, anything else the fd's offset), `fsync` on each VFS backend (OPFS: the durable-or-throw flush, trap
 `write-ack-not-durable`).
 
 ## Open findings (review round 4)
