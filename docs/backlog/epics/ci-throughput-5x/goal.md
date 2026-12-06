@@ -26,7 +26,7 @@ verdict is a sample, not a function of the tree — it reads wall-clock and RSS/
 registry; no mechanism keeps such inputs out. The process pays for it in volume. Fix
 both sides of one root: close those inputs by class; compute each verdict once.
 
-5× = 95 merged PRs/day (peak 2026-11-29: 19) — agent reading, unconfirmed (Decisions).
+5× = 95 merged PRs/day (peak 2026-11-29: 19) — user 2026-12-06 (Decisions).
 
 ## User scenario
 
@@ -66,7 +66,8 @@ green; the user reads it, nothing else.
   concurrent-job cap measured by a saturation probe (S = 20 → ≤ 3.54 h/PR; S = 40 →
   ≤ 7.07 h/PR). An extrapolation: h/PR is measured at the window's pace (it grows
   with pace — plan phase 1, uncorrected: 9.24 at 1× → 10.41 at 5×) and U is modelled, so the
-  scenario's "wait on a CI queue" is not observed by it — map Open questions, owner user.
+  scenario's "wait on a CI queue" is not observed by it; closing on this extrapolation is the
+  user's answer of 2026-12-06 (Decisions).
 - I2. Heavy runs with ≥ 1 non-PR red job ≤ 3% of heavy runs with ≥ 1 heavy job
   concluded success/failure (a run cancelled after that still counts); node-only
   runs' share is reported, no threshold (no baseline). Non-PR red: a red test job
@@ -118,9 +119,17 @@ green; the user reads it, nothing else.
   confirm-first): answered 2026-12-06 — out of scope (above). (4) local — no heavy `pr:check`;
   static pre-push via `core.hooksPath`; fork cap; heavy work as a CI probe; the heavy
   lock only for measurements.
-- agent reading of the unit of work: «x5 от объема работы … в самые активные дни» =
-  5 × the peak day's merged PRs (19, 2026-11-29) — unconfirmed: map Open questions,
-  owner user.
+- user 2026-12-06, re-run of a failed job on a red the PR did not cause. Asked: «ограниченный
+  или никакого? Рекомендую ограниченный: одна джоба, только по открытому инциденту, впервые
+  замеченному вне этого PR и не старше 48 часов, с записью в журнал». Answer: «ок».
+- user 2026-12-06, three clarifications asked together — (a) 5× counts merged PRs per day:
+  95 against 19 on the peak of 2026-11-29; (b) the epic closes on a 14-day extrapolation,
+  without really running two weeks at the 5× pace; (c) capacity (slots, subscription, RAM) is
+  out of scope, so the 5× criterion does not close in this epic — it stays open on that
+  criterion until a separate capacity task; the goal is not rewritten. Answer: «ок».
+- user 2026-12-06, scheduled refresh of the registry snapshot: «мне кажется этого делать
+  вообще не нужно. Как будто в целевой картине нужно периодически гонять набор тестов и все.
+  Условно каждую ночь npm vs мы».
 - user 2026-12-06: local `pr:check` — decision delegated («реши сам»); the manager's
   choice is recorded in `map.md`.
 - `tier: robust` — the gate is fail-closed: every reachable gate/lane/store fault

@@ -15,7 +15,7 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   corrected neighbour (native MQ) is ~7.3–8 → U40 ≈ 0.72–0.79, over I1's 7.07 at
   S = 40. Only the train variant (~6–6.6, corrected) meets I1 at S = 40; at S = 20
   no variant closes. This route cannot close I1 by S alone; capacity is out of scope by the
-  user 2026-12-06, a separate task (Open questions).
+  user 2026-12-06: the 5× criterion stays open until a separate capacity task (goal Decisions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
 
 ## Manager decisions (reversible — not the user's; the user may overturn)
@@ -30,11 +30,7 @@ Only choices the summary the user approved does not make (goal Decisions).
 - M3. The oracle ratchet blocks new violations from day one; existing ones pinned.
 - M4. The summary's «без догоняющих merge» gets one exception: a merge that brings
   the `main` fix closing a non-PR red's flake-sentry issue (the PR waits for it) —
-  without it such a PR has no allowed path while `ci:rerun` is closed.
-- M5. Until unit 12 lands, the manager briefs' «rerun only the failed job once»
-  (outside the repo) and `traps.md` ci-cancelled-vs-timeout (2) stay — without
-  flake-sentry a non-PR red has no other path. When unit 12 merges, the manager
-  removes the rule from its briefs.
+  without it such a PR has no allowed path once `ci:rerun` refuses or its re-run reds.
 
 ## Items
 
@@ -55,12 +51,19 @@ In flight (one PR each):
    first. → I2
 5. `t3/registry-replay` — recorded real registry bytes in the gate, loud miss,
    freshness gate, ADR. User 2026-12-06: the snapshot is published as a release asset of
-   this repo (first upload; updates are a separate question). → I2
+   this repo (first upload); no scheduled refresh (goal Decisions, unit 16). → I2
 6. `t3/isolate-host-physics-seam` (#533) — AGENTS.md §Fidelity rule + OS-boundary seam,
    ≥ 1 real row per property at ≥ 2× margin kept in the blocking gate; first files: pool-admission, sandbox-faults, limits, pool-template-faults,
    pool-faults. `limits` memoryLimitMb is «примерно X» (user 2026-12-06): watched, never
    pinned — this item's next PR. → I2, I5
 7. `t3/ci-throughput-epic` — this goal/map. —
+19. `t3/ci-rerun-incident` — `pnpm ci:rerun` (`tools/ci/src/rerun.mjs`): the user's bounded
+    re-run (goal Decisions) — one red test job of the head's newest run, once per run, the
+    run's only red, each failing id's open flake-sentry issue recording that job, first seen
+    ≤ 48 h ago on another branch; journal comment first; closes nothing. Rules:
+    `flake-incidents.md` §The one re-run. An `unclassified` red (no failing id: lost runner,
+    OOM) is refused — its lane-wide signature proves nothing about this red — and follows
+    the manager's route. → I1, I5
 
 Next, in order (each its own item when started):
 
@@ -92,8 +95,10 @@ Next, in order (each its own item when started):
 15. Count-based perf rows proven by mutation (#397 O(N²) relay must red); only then
     wall-clock thresholds (`opfs-parallel-drain`, `child-fs`) leave the blocking
     gate for a trend lane (PB-6, `perf/reference/speed-benchmarks.md`). → I2
-16. Registry live canary (every 6 h, refresh PR, drift → backlog + compat ⚠️,
-    snapshot date in the compat matrix); author of 5. → I2
+16. Registry live watch: no scheduled snapshot refresh (user 2026-12-06, goal Decisions);
+    a nightly run of the registry-reaching tests against the live registry, npm vs rifty;
+    its red blocks no merge and reaches an owner (drift → backlog + compat ⚠️). Rewritten by
+    `t3/registry-nightly-live`. → I2
 17. Nightly: non-blocking stress lane (finds R5) + perf trend; reports, not a gate. → I2
 18. Remaining isolate-host files from 3's pin list; author of 6. → I2, I5
 
@@ -121,17 +126,10 @@ image is a lane input; drift = a non-PR class).
 
 - Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
   2026-12-06; separate tasks. M2 stays.
-- Unit of work: is 5× counted in merged PRs (95/day; splitting PRs lowers h/PR), and
-  against the peak day (19) or the top days' mean? — owner: user — the user's answer.
-- `ci:rerun` (plan decision 9: one failed job, open incident first seen outside the
-  PR, ≤ 48 h, logged) vs the summary's «закрыть каналы ретраев»: closed until the
-  user allows it; a re-push without a fix or a `gh run rerun` is the same channel
-  (I5 signals); the rerun allowed before unit 12 is M5. After unit 12 a non-PR red
-  with no removable input (runner lost, GitHub outage) leaves the PR waiting —
-  owner: user — the user's answer.
-- Does closing need an observed window at 5× pace (queue wait, pace-dependent
-  h/PR), or does I1's extrapolation suffice? Pace depends on agent throughput (agent
-  RAM: out of scope) — owner: user — the user's answer.
+- A `ci:rerun` attempt is a re-attempt after a red: I5's re-roll signal lists it and the
+  carrier (`tools/ci/src/audit.mjs` `reRolls`) counts it unjustified, like a bare `gh run
+  rerun`; its journal comment carries a marker (`<!-- ci:rerun:{pr,run,job} -->`) the carrier
+  could read. Is a journaled re-run a justified signal (I5 is the user's text)? — owner: user.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
 - Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
 - Admission of added/changed test files (K× runs, unanimous) — owner: agent —
@@ -141,7 +139,7 @@ image is a lane input; drift = a non-PR class).
 
 ## Out of scope
 
-- Retries (test and job; `ci:rerun` only on the user's answer), quorum of N runs,
+- Retries (test and job) beyond `ci:rerun`'s one (unit 19), quorum of N runs,
   raised budgets, quarantine (Outcome, I5, summary §Не делаем).
 - Verdict cache keyed by input hash: ≈ 7% of hours for the largest fidelity risk.
 - `vitest --changed` / `--only-changed` selection: a heuristic, 4–12% gain.

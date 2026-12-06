@@ -59,5 +59,10 @@ its state (deflated in the last marker: every job of the last 8 days, the newest
 that failed or was replaced in the queue; duplicates from a race fold into the lowest number. Dry:
 reads the real issues, prints what it would write.
 
-Seam for `ci:rerun` (user's open question, not built): an open `flake-sentry` issue whose recorded
-occurrences include a run outside the PR is the incident such a wrapper would check.
+## ci:rerun
+
+`pnpm ci:rerun --pr <N> --job <id>` (`src/rerun.mjs`): the one re-run of a red the PR did not cause
+(rules and conditions: `docs/process/rules/flake-incidents.md` §The one re-run). The incident is the
+flake-sentry issue whose state records that job; its first occurrence must be shown and on another
+branch. Journal first: the comment (marker `<!-- ci:rerun:{pr,run,job} -->`) is posted before the
+re-run is requested. Exit 0 requested, 1 refused (nothing written), 3 failure.
