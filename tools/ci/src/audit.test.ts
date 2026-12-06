@@ -139,10 +139,7 @@ describe('merged-diff audit', () => {
 
 describe('retry settings', () => {
   const src = (files: Record<string, string>) => ({
-    rootFiles: async (_ref: string, dir: string) =>
-      Object.keys(files)
-        .filter((p) => (dir ? p.startsWith(`${dir}/`) : !p.includes('/')))
-        .map((p) => p.slice(dir ? dir.length + 1 : 0)),
+    tree: async () => Object.keys(files),
     file: async (p: string) => files[p] ?? null,
   });
 
@@ -152,6 +149,8 @@ describe('retry settings', () => {
         'playwright.config.ts': 'export default {\n  retries: process.env.CI ? 2 : 0,\n};',
         'playwright.no-coi.config.ts': 'export default { retries: 0 };',
         'vitest.workspace.ts': 'test: { retry: 1 }',
+        'apps/playground/vitest.config.ts': 'test: { retry: 2 }',
+        'docs/retries.md': 'retries: 3',
         'package.json': '{"scripts":{"e2e":"playwright test --retries=1"}}',
         '.github/workflows/ci.yml': 'run: pnpm test:e2e',
       }),
@@ -160,6 +159,7 @@ describe('retry settings', () => {
     expect(out.signals.map((s: { where: string }) => s.where)).toEqual([
       'playwright.config.ts:2@abcdef123',
       'vitest.workspace.ts:1@abcdef123',
+      'apps/playground/vitest.config.ts:1@abcdef123',
       'package.json:1@abcdef123',
     ]);
   });

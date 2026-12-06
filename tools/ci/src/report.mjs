@@ -29,7 +29,17 @@ import { loadModel } from './model.mjs';
 export async function buildReport(source, { from, to, slots }) {
   const model = await loadModel(source, from, to);
   const pulls = await source.pulls();
-  const main = await loadMain(source, from);
+  /** @type {Map<string, string>} sha → earliest recorded arrival on main */
+  const hints = new Map();
+  const hint = (/** @type {string} */ sha, /** @type {string} */ t) => {
+    const was = hints.get(sha);
+    if (was === undefined || t < was) hints.set(sha, t);
+  };
+  for (const p of pulls)
+    if (p.merged_at && p.merge_commit_sha) hint(p.merge_commit_sha, p.merged_at);
+  for (const r of model.runs)
+    if (r.event === 'push' && r.head_branch === 'main') hint(r.head_sha, r.created_at);
+  const main = await loadMain(source, from, hints);
   const mergedInWindow = pulls.filter(
     (p) => p.merged_at !== null && p.merged_at >= from && p.merged_at < to,
   );

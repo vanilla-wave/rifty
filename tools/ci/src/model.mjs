@@ -40,6 +40,8 @@ export async function mapLimit(items, limit, fn) {
   return out;
 }
 export const GATING_EVENTS = new Set(['pull_request', 'push']);
+/** Final run conclusions that never get jobs: invalid workflow, fork run awaiting approval. */
+const NO_JOBS = new Set(['cancelled', 'skipped', 'startup_failure', 'action_required']);
 
 /**
  * @param {import('./source.mjs').Source} source
@@ -60,7 +62,8 @@ export async function loadModel(source, from, to) {
   for (const [i, run] of listed.entries()) {
     // a re-run started after `to` is outside the window: its attempt is dropped below
     const laterRerun = run.run_attempt > 1 && run.run_started_at >= to;
-    if (run.status !== 'completed' && !laterRerun)
+    // a fork run awaiting approval has not run: 0 h, nothing to wait for in this window
+    if (run.status !== 'completed' && run.status !== 'action_required' && !laterRerun)
       incomplete.push(`run ${run.id} (${run.workflow}) is ${run.status}`);
     const jobs = fetched[i];
     if (jobs === null) {
@@ -69,7 +72,7 @@ export async function loadModel(source, from, to) {
       );
       continue;
     }
-    if (jobs.length === 0 && run.conclusion !== 'cancelled' && run.conclusion !== 'skipped') {
+    if (jobs.length === 0 && !NO_JOBS.has(String(run.conclusion))) {
       incomplete.push(
         `run ${run.id} (${run.workflow}, ${run.conclusion}): completed with no jobs listed`,
       );

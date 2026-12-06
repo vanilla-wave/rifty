@@ -11,13 +11,15 @@
  * @typedef {{ kind: string, where: string, text: string }} Signal
  */
 
-const CONFIG_RE = /^(?:playwright[\w.-]*\.config|vitest\.(?:config|workspace))\.[cm]?[jt]s$/;
+// a runner config at any depth (apps/*/vitest.config.ts is in the gating workspace)
+const CONFIG_RE = /(?:^|\/)(?:playwright[\w.-]*\.config|vitest\.(?:config|workspace))\.[cm]?[jt]s$/;
 const RETRY_RE = /\bretr(?:ies|y)\s*:\s*([^,}\n]+)/;
 const CLI_RETRY_RE = /--retr(?:ies|y)[= ](\S+)/;
 
 /**
- * Retry settings at a main commit: root Playwright/Vitest configs (`retries:` / `retry:`) and
- * `--retries` in package.json scripts and workflow files. Anything but literal 0 is a signal;
+ * Retry settings at a main commit: every Playwright/Vitest config in the tree (`retries:` /
+ * `retry:`), `--retries` in root package.json scripts and workflow files. Anything but literal 0
+ * is a signal;
  * a listing or file not served is unreadable (missing data, not a signal and not a pass).
  * @param {Source} source
  * @param {string} ref
@@ -29,13 +31,13 @@ export async function retrySettings(source, ref) {
   /** @type {string[]} */
   const unreadable = [];
   const at = `@${ref.slice(0, 9)}`;
-  const root = await source.rootFiles(ref, '');
-  const workflows = await source.rootFiles(ref, '.github/workflows');
-  if (root === null || workflows === null) {
-    return { signals: out, unreadable: [`root or .github/workflows listing${at} not served`] };
-  }
-  const flows = workflows.map((n) => `.github/workflows/${n}`);
-  const paths = [...root.filter((n) => CONFIG_RE.test(n)), 'package.json', ...flows];
+  const tree = await source.tree(ref);
+  if (tree === null) return { signals: out, unreadable: [`tree${at} not served`] };
+  const paths = [
+    ...tree.filter((p) => CONFIG_RE.test(p)),
+    'package.json',
+    ...tree.filter((p) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(p)),
+  ];
   for (const path of paths) {
     const text = await source.file(path, ref);
     if (text === null) {

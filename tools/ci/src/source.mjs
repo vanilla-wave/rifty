@@ -32,7 +32,7 @@ import { IncompleteDataError, MissingError } from './github.mjs';
  *   mainCommits(since: string): Promise<{ head: string, commits: Commit[] }>,
  *   commit(sha: string): Promise<Commit | null>,
  *   runsForSha(sha: string): Promise<Run[]>,
- *   rootFiles(ref: string, dir: string): Promise<string[] | null>,
+ *   tree(ref: string): Promise<string[] | null>,
  *   file(path: string, ref: string): Promise<string | null>,
  * }} Source
  */
@@ -215,10 +215,14 @@ export function githubSource(client, repo) {
       );
       return /** @type {ApiRun[]} */ (/** @type {unknown} */ (raw)).map(toRun);
     },
-    rootFiles: (ref, dir) =>
+    // every file path at a commit; a truncated tree is missing data, not a smaller repo
+    tree: (ref) =>
       orMissing(async () => {
-        const items = JSON.parse((await client.get(`${base}/contents/${dir}?ref=${ref}`)).body);
-        return items.map((/** @type {{ name: string }} */ i) => i.name);
+        const json = JSON.parse((await client.get(`${base}/git/trees/${ref}?recursive=1`)).body);
+        if (json.truncated) throw new MissingError(`tree ${ref} truncated`, 206);
+        return json.tree
+          .filter((/** @type {{ type: string }} */ e) => e.type === 'blob')
+          .map((/** @type {{ path: string }} */ e) => e.path);
       }),
     file: (path, ref) =>
       orMissing(async () => {

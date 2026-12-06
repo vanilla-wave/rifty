@@ -147,12 +147,21 @@ function world() {
     mainCommits: async () => ({ head: 'm2', commits: chain.filter((c) => c.date >= FROM) }),
     commit: async (sha: string) => chain.find((c) => c.sha === sha) ?? null,
     runsForSha: async (sha: string) => runs.filter((r) => r.head_sha === sha),
-    rootFiles: async (_ref: string, dir: string) =>
-      dir === '' ? ['playwright.config.ts', 'package.json'] : ['ci.yml'],
+    tree: async () => ['playwright.config.ts', 'package.json', '.github/workflows/ci.yml'],
     file: async (path: string) =>
       path === 'playwright.config.ts' ? 'export default { retries: 0 };' : '{}',
   };
-  return { runs, jobs, logs, pulls, files, add, source };
+  // m0 reached main by a PR merged before the window (main always has one)
+  pulls.push({
+    number: 100,
+    head_ref: 'b0',
+    head_sha: 'p0',
+    created_at: t(-90),
+    closed_at: t(-60),
+    merged_at: t(-60),
+    merge_commit_sha: 'm0',
+  });
+  return { runs, jobs, logs, pulls, files, chain, add, source };
 }
 
 const report = (w: ReturnType<typeof world>, slots = 20) =>
@@ -396,6 +405,25 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(i4.details[0]).toMatch(/^m2 pushed to main 2026-12-01T05:00:00Z/);
   });
 
+  it('I4: a direct push keeps its local commit date; it is checked by when it reached main', async () => {
+    const w = world();
+    w.chain[2].date = t(-120); // committed before the window, pushed in it
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10));
+    w.add({ head_sha: 'm2', event: 'push', head_branch: 'main' }, ciJobs(300));
+    const i4 = inv(await report(w), 'I4');
+    expect(i4.value).toBe('1 of 2 main commits without one');
+    expect(i4.details[0]).toMatch(/^m2 pushed to main 2026-12-01T05:00:00Z/);
+  });
+
   it('I4 green: gate green on the final head before merge; a direct push of a SHA green before it was pushed', async () => {
     const w = world();
     w.pulls.push({
@@ -463,6 +491,16 @@ describe('incomplete data is loud', () => {
       ciJobs(10),
     );
     expect((await report(later)).incomplete).toEqual([]);
+  });
+
+  it('a run that never gets jobs (invalid workflow, fork run awaiting approval) is final, not missing', async () => {
+    const w = world();
+    w.add({ conclusion: 'startup_failure' }, []);
+    w.add({ status: 'action_required', conclusion: 'action_required' }, []);
+    w.add({ conclusion: 'failure' }, []);
+    expect((await report(w)).incomplete).toEqual([
+      expect.stringMatching(/run 3 .*completed with no jobs listed/),
+    ]);
   });
 
   it('a finished job that held a runner but has no end time is incomplete, never 0 h', async () => {

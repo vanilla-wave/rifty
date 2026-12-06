@@ -88,12 +88,16 @@ export function createClient(options) {
   async function guardQuota() {
     quotaRead ??= readQuota();
     await quotaRead;
+    stopAtFloor();
+    quota.remaining--;
+  }
+
+  function stopAtFloor() {
     if (quota.remaining <= quotaFloor) {
       throw new IncompleteDataError(
         `token quota ${quota.remaining} ≤ floor ${quotaFloor}: stopped before the next request (resets ${new Date(quota.reset * 1000).toISOString()}); a rerun resumes from the snapshot`,
       );
     }
-    quota.remaining--;
   }
 
   /**
@@ -171,6 +175,7 @@ export function createClient(options) {
           `${path}: rate limited for ${Math.ceil(wait / 1000)} s (> --max-wait)`,
         );
       }
+      stopAtFloor(); // an exhausted token: waiting for its reset would end at the floor anyway
       onWait(`${path}: HTTP ${status}, waiting ${Math.ceil(wait / 1000)} s`);
       await sleep(wait);
     }

@@ -217,6 +217,16 @@ describe('snapshot and the shared token', () => {
     expect(g.calls).toEqual(['/a', '/b', '/c']);
   });
 
+  it('an exhausted token stops at once: no sleep until its reset', async () => {
+    const reset = String(Math.floor(Date.now() / 1000) + 600);
+    const g = github(() => ({
+      status: 403,
+      headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset },
+    }));
+    await expect(g.client().get('/y')).rejects.toThrow(/quota 0 ≤ floor 1000/);
+    expect(g.slept).toEqual([]);
+  });
+
   it('concurrent requests reserve quota: six at once with one call above the floor send one', async () => {
     const g = github(() => ({ status: 200, body: { ok: 1 } }), { remaining: 1001 });
     const c = g.client({ quotaFloor: 1000 });

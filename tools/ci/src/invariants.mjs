@@ -244,7 +244,7 @@ export function i3(model) {
  * @returns {Promise<Invariant>}
  */
 export async function i4(model, source, main, pulls) {
-  const inWindow = main.chain.filter((c) => c.date >= model.from && c.date < model.to);
+  const inWindow = main.chain.filter((c) => c.reached >= model.from && c.reached < model.to);
   const byMerge = new Map(
     pulls.filter((p) => p.merged_at && p.merge_commit_sha).map((p) => [p.merge_commit_sha, p]),
   );
@@ -255,15 +255,9 @@ export async function i4(model, source, main, pulls) {
   for (const c of inWindow) {
     const pr = byMerge.get(c.sha);
     const sha = pr ? pr.head_sha : c.sha;
-    const all = await source.runsForSha(sha);
-    // reached main: the merge, or for a direct push its first push run on main (the commit date
-    // when none: never later than the push)
-    const pushed = all
-      .filter((r) => r.event === 'push' && r.head_branch === 'main')
-      .map((r) => r.created_at)
-      .sort()[0];
-    const deadline = pr ? /** @type {string} */ (pr.merged_at) : (pushed ?? c.date);
-    const runs = all
+    // a PR merge: merged_at; a direct push: when it reached main (history.mjs)
+    const deadline = pr ? /** @type {string} */ (pr.merged_at) : c.reached;
+    const runs = (await source.runsForSha(sha))
       .filter(
         (r) =>
           model.gatingWorkflows.includes(r.workflow) &&
@@ -306,7 +300,7 @@ export async function i4(model, source, main, pulls) {
     threshold: '0',
     verdict: bad.length === 0 ? 'green' : 'red',
     caveats: [
-      'Commits = main first-parent chain; a PR merge needs a green gate on its final head completed before merged_at, a direct push one on its SHA completed before its first push run on main (or its commit date).',
+      'Commits = main first-parent chain by arrival (PR merged_at, first push run on main); a PR merge needs a green gate on its final head completed before merged_at, a direct push one on its SHA completed before it reached main.',
     ],
     details: bad,
     missing: missing.map((m) => `I4: jobs gone: ${m}`),
