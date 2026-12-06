@@ -159,7 +159,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # chromium comes from the cache/install below
-      - if: matrix.lane != 'packed' # packed serves its own loopback registry
+      - id: registry
+        if: matrix.lane != 'packed' # packed serves its own loopback registry
         uses: ./.github/actions/registry-snapshot # ADR-0584 lane start, before any test
       # Cache the browser binary keyed by runner image + resolved Playwright version so a
       # version bump (lockfile) busts it but day-to-day runs skip the uncached,
@@ -226,7 +227,7 @@ jobs:
       # Every deploy lane runs even when another failed: each reports its test ids. Own
       # --output each: a playwright run clears its outputDir, which would wipe a red lane's traces.
       - name: Hosted HTTPS journey
-        if: ${{ !cancelled() && matrix.lane == 'deploy' }}
+        if: ${{ !cancelled() && matrix.lane == 'deploy' && steps.registry.outcome == 'success' }} # a lane-start fetch red stays itself
         run: node tools/ci/run-shard.mjs e2e-hosted 1/1 pnpm test:e2e:hosted --output test-results/hosted
       - name: Landing browser regression
         if: ${{ !cancelled() && matrix.lane == 'deploy' }}

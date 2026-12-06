@@ -40,8 +40,13 @@ import { spawn } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { registryLaneEnv } from '../registry/src/playwright-lane.ts';
+import registryTeardown from '../registry/src/playwright-teardown.ts';
 import { buildArtifact, verifyEddyInstallProof, verifyTransportPin } from './src/aggregate.mjs';
 import { assertPerfPortFree, publishPerfArtifact } from './src/runner-io.mjs';
+
+// `/npm-registry` replays the recorded snapshot unless the caller chose, with a miss log (ADR-0584).
+registryLaneEnv();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '../..');
@@ -214,12 +219,7 @@ async function assertPreviewDocumentOk(page, label) {
 }
 
 function startDevServer(withResolver) {
-  // `/npm-registry` replays the recorded snapshot unless the caller chose (ADR-0584).
-  const env = {
-    ...process.env,
-    RIFTY_PLAYGROUND_PORT: String(PORT),
-    RIFTY_REGISTRY: process.env.RIFTY_REGISTRY ?? 'replay',
-  };
+  const env = { ...process.env, RIFTY_PLAYGROUND_PORT: String(PORT) };
   if (REGISTRY_URL) env.VITE_RIFTY_REGISTRY_URL = REGISTRY_URL;
   // The resolver is baked into the dev bundle at transform time, so the eddy vs
   // standard baseline needs two dev servers. Delete (not just omit) it for the
@@ -726,6 +726,7 @@ async function main() {
     presetBoot,
   });
 
+  registryTeardown(); // any replay miss fails the run, also one the harness survived
   publishPerfArtifact(OUT, `${JSON.stringify(artifact, null, 2)}\n`);
   console.log(`\nartifact → ${OUT}\n${JSON.stringify(artifact.metrics, null, 2)}`);
 }
