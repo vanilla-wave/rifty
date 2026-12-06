@@ -167,7 +167,10 @@ const SKIP_RE =
   /\b(?:test|it|describe)(?:\.(?:describe|serial|parallel|concurrent|only))*\.(skip|skipIf|fixme|slow|todo)\b/;
 const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
 // CI in any flag spelling (`CI`, `isCI`, `IS_CI`, `inCi`), GitHub Actions, runner, lane
-const NAMES_RUNNER_RE = /ci(?![a-z])|github_actions|\brunner\b|\blane\b/i;
+const NAMES_RUNNER_RE = /\b(?:ci|runners?|lanes?|github actions)\b/i;
+/** Whether `text` names CI/runner/lane in any identifier spelling (`isCI`, `RUNNER_OS`, `isNodeLane`). */
+const namesRunner = (/** @type {string} */ text) =>
+  NAMES_RUNNER_RE.test(text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' '));
 const MEASURED_RE =
   /\bbefore\b[^\n]*?(\d+(?:\.\d+)?)\s*(ms|s|min)\b[^\n]*?\bafter\b[^\n]*?(\d+(?:\.\d+)?)\s*(ms|s|min)\b/i;
 const UNIT_MS = /** @type {Record<string, number>} */ ({ ms: 1, s: 1000, min: 60_000 });
@@ -205,8 +208,9 @@ function lex(line, strings, errors = { count: 0 }) {
   for (let k = s.scan(); k !== K.EndOfFileToken; k = s.scan()) {
     if (k === K.CloseBraceToken && tpl.at(-1) === depth) k = s.reScanTemplateToken(false);
     // `/` where no operand ends: a regex literal, its quotes no string
-    if ((k === K.SlashToken || k === K.SlashEqualsToken) && !ENDS_OPERAND.has(prev))
-      k = s.reScanSlashToken();
+    const operand =
+      ENDS_OPERAND.has(prev) || (prev > K.LastReservedWord && ts.tokenIsIdentifierOrKeyword(prev));
+    if ((k === K.SlashToken || k === K.SlashEqualsToken) && !operand) k = s.reScanSlashToken();
     if (k === K.SingleLineCommentTrivia || k === K.MultiLineCommentTrivia) {
       out += s.getTokenText().replace(/[^\n]/g, '') || ' ';
       continue;
@@ -216,7 +220,11 @@ function lex(line, strings, errors = { count: 0 }) {
     else if (k === K.CloseBraceToken) depth--;
     else if (k === K.TemplateHead) tpl.push(depth);
     else if (k === K.TemplateTail) tpl.pop();
-    out += !strings && LITERALS.has(k) ? "''" : s.getTokenText();
+    // an emptied literal keeps its line breaks: callers count the lines a call spans
+    out +=
+      !strings && LITERALS.has(k)
+        ? `''${s.getTokenText().replace(/[^\n]/g, '')}`
+        : s.getTokenText();
   }
   return out;
 }
@@ -302,7 +310,7 @@ function skipJustified(lines) {
   if (!s) return false;
   const after = s.index + s[0].length;
   const open = /^\s*\(/.exec(src.slice(after));
-  if (!open) return CAPABILITY_RE.test(src.split('\n')[0]) && !NAMES_RUNNER_RE.test(lines[0]);
+  if (!open) return CAPABILITY_RE.test(src.split('\n')[0]) && !namesRunner(lines[0]);
   // `describe…skip(…)` declares a skipped group: never conditional
   if (s[1] === 'skip' && /\bdescribe\b/.test(s[0])) return false;
   const from = after + open[0].length;
@@ -318,10 +326,28 @@ function skipJustified(lines) {
   // `test.skip(cond[, description])`
   if (src[end] === ',' && /=>|\bfunction\b/.test(src.slice(end + 1, exprEnd(src, end + 1))))
     return false;
-  return (
-    CAPABILITY_RE.test(src.slice(from, end)) &&
-    !NAMES_RUNNER_RE.test(lines.slice(0, spans).join('\n'))
-  );
+  return CAPABILITY_RE.test(src.slice(from, end)) && !namesRunner(lines.slice(0, spans).join('\n'));
+}
+
+/**
+ * A skip call as code, strings emptied, over the lines it spans (from `lines[0]`); one line when
+ * it does not close there. Equal on both sides of a hunk = the skip moved, not added.
+ * @param {string[]} lines
+ */
+function skipCall(lines) {
+  const src = noStrings(lines.join('\n'));
+  const s = SKIP_RE.exec(src);
+  if (!s) return null;
+  let close = s.index + s[0].length;
+  if (/^\s*\(/.test(src.slice(close))) {
+    close = src.indexOf('(', close) + 1;
+    for (let depth = 0; close < src.length; close++) {
+      if ('([{'.includes(src[close])) depth++;
+      else if (')]}'.includes(src[close]) && depth-- === 0) break;
+    }
+  }
+  const text = close < src.length ? src.slice(s.index, close + 1) : src.split('\n')[0];
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -413,7 +439,6 @@ export function auditDiff(pr, files) {
       const lines = hunk.split('\n');
       const minus = lines.filter((l) => l.startsWith('-')).map((l) => l.slice(1));
       const plus = lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1));
-      const minusShapes = new Set(minus.map(shape));
       const minusCode = new Set(minus.map(flat));
       const where = `#${pr} ${f.filename}`;
       if (!measured) {
@@ -452,8 +477,19 @@ export function auditDiff(pr, files) {
             );
         }
       }
-      // the hunk after the change (context and added lines): a call is read as it now stands
+      // the hunk after the change (context and added lines): a call is read as it now stands;
+      // before the change likewise, for the skip calls it removed
       const after = lines.filter((l) => !l.startsWith('-')).map((l) => l.slice(1));
+      const before = lines.filter((l) => !l.startsWith('+')).map((l) => l.slice(1));
+      /** @type {Set<string | null>} */
+      const removedSkips = new Set();
+      let k = -1;
+      for (const raw of lines) {
+        if (raw.startsWith('+')) continue;
+        k++;
+        if (raw.startsWith('-') && SKIP_RE.test(code(raw.slice(1))))
+          removedSkips.add(skipCall(before.slice(k, k + 6)));
+      }
       let j = -1;
       for (const raw of lines) {
         if (raw.startsWith('-')) continue;
@@ -464,7 +500,7 @@ export function auditDiff(pr, files) {
         if (runnerRetry(line, CONFIG_RE.test(f.filename)) && !minusCode.has(flat(line)))
           signals.push({ kind: 'retries', where, text: line.trim() });
         const s = SKIP_RE.exec(code(line));
-        if (s && !minusShapes.has(shape(line))) {
+        if (s && !removedSkips.has(skipCall(after.slice(j, j + 6)))) {
           const kind = s[1];
           const ok =
             kind === 'slow'

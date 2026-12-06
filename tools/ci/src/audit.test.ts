@@ -357,6 +357,100 @@ describe('merged-diff audit', () => {
     ]);
   });
 
+  it('pairing is a true matching; no growth or an exact equal-count pairing is never unreadable', () => {
+    const r = auditDiff(17, [
+      // greedy would pair 2000 with 9000 and report 8000 raised; 2000→3000, 8000→9000 lowers both
+      {
+        filename: 'tests/a.test.ts',
+        patch: patch(
+          '-  t.setTimeout(9_000);',
+          '-  t.setTimeout(3_000);',
+          '+  t.setTimeout(2_000);',
+          '+  t.setTimeout(8_000);',
+        ),
+      },
+      // unequal counts, nothing grows: readable
+      {
+        filename: 'tests/b.test.ts',
+        patch: patch(
+          '-  t.setTimeout(3_000);',
+          '-  t.setTimeout(2_000);',
+          '+  t.setTimeout(1_000);',
+        ),
+      },
+      // equal counts: the matching decides (4000→5000, 8000→9000), a growing pair aside
+      {
+        filename: 'tests/c.test.ts',
+        patch: patch(
+          '-  t.setTimeout(5_000);',
+          '-  t.setTimeout(9_000);',
+          '+  t.setTimeout(4_000);',
+          '+  t.setTimeout(8_000);',
+        ),
+      },
+      // `number` is a contextual keyword: the `/` after it divides, it opens no regex
+      {
+        filename: 'tests/d.test.ts',
+        patch: patch(
+          "-  const t = number / 2; f('/', { timeout: 1000 });",
+          "+  const t = number / 2; f('/', { timeout: 9000 });",
+        ),
+      },
+    ]);
+    expect([r.signals.map((s: { where: string }) => s.where), r.unreadable]).toEqual([
+      ['#17 tests/d.test.ts'],
+      [],
+    ]);
+  });
+
+  it('skips: runner/lane in any spelling; a multi-line skip changed below its first line is added', () => {
+    const r = auditDiff(18, [
+      {
+        filename: 'tests/e2e/a.spec.ts',
+        patch: patch(
+          "+  test.skip(browserName === 'webkit' && !!process.env.RUNNER_OS, 'x');",
+          "+  test.skip(browserName === 'webkit' && !!process.env.LANE_NAME, 'x');",
+          "+  test.skip(browserName === 'webkit' && isNodeLane, 'x');",
+          "+  test.skip(browserName === 'webkit' && ciMode, 'x');",
+          '+const itx = crossOriginIsolated && !isCI ? it : it.skip;',
+        ),
+      },
+      {
+        filename: 'tests/e2e/b.spec.ts',
+        patch: patch(
+          '-test.skip(',
+          '-  !crossOriginIsolated,',
+          '+test.skip(',
+          '+  !crossOriginIsolated || !!process.env.CI,',
+          "   'needs COI',",
+          ' );',
+        ),
+      },
+      {
+        filename: 'tests/e2e/c.spec.ts',
+        // the whole call re-indented: moved, not added
+        patch: patch(
+          '-test.skip(',
+          '-  !!process.env.CI,',
+          "-  'flaky',",
+          '-);',
+          '+  test.skip(',
+          '+    !!process.env.CI,',
+          "+    'flaky',",
+          '+  );',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { where: string }) => s.where)).toEqual([
+      '#18 tests/e2e/a.spec.ts',
+      '#18 tests/e2e/a.spec.ts',
+      '#18 tests/e2e/a.spec.ts',
+      '#18 tests/e2e/a.spec.ts',
+      '#18 tests/e2e/a.spec.ts',
+      '#18 tests/e2e/b.spec.ts',
+    ]);
+  });
+
   it('a non-test file and an unrelated number change are not audited', () => {
     const r = auditDiff(4, [
       {
