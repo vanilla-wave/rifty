@@ -43,7 +43,7 @@ function world() {
     branch: string,
     h: number,
     reds: Record<string, string | null>,
-    o: { event?: string; repo?: string; extra?: string[] } = {},
+    o: { event?: string; repo?: string; extra?: string[]; conclusion?: string } = {},
   ) => {
     const rid = id++;
     const mk = (name: string, conclusion: string): Job => ({
@@ -61,7 +61,7 @@ function world() {
       mk('Change scope', 'success'),
       mk('lint-and-typecheck', 'success'),
       ...Object.keys(reds).map((n) => mk(n, 'failure')),
-      ...(o.extra ?? []).map((n) => mk(n, 'failure')),
+      ...(o.extra ?? []).map((n) => mk(n, o.conclusion ?? 'failure')),
       mk('CI gate', 'failure'),
     ];
     for (const j of js) if (j.name in reds) logs.set(j.id, reds[j.name] ?? null);
@@ -204,6 +204,18 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
   it('a red job no lane rule names is listed, never dropped', async () => {
     const w = world();
     const r = w.run('p1', 'b1', 5, {}, { extra: ['e2e-deploy (prod)'] });
+    const c = await go(w, r);
+    expect(c.rows).toEqual([
+      expect.objectContaining({
+        job: 'e2e-deploy (prod)',
+        outcome: expect.stringMatching(/no lane rule/),
+      }),
+    ]);
+  });
+
+  it('a timed-out job no lane rule names (cancelled, gate ran red) is listed, never dropped', async () => {
+    const w = world();
+    const r = w.run('p1', 'b1', 5, {}, { extra: ['e2e-deploy (prod)'], conclusion: 'cancelled' });
     const c = await go(w, r);
     expect(c.rows).toEqual([
       expect.objectContaining({

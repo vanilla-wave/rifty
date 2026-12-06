@@ -148,14 +148,21 @@ export async function collect(source, { repo, to, runId, all }) {
     });
   }
   // a red job of a gating run that no lane rule names is no test job the rules know: listed loud
+  // red = the model's rule for a test job: failure/timed_out, or cancelled while the gate ran
   for (const run of model.runs.filter(inScope))
-    for (const job of run.jobs)
-      if (job.lane.startsWith('unknown:') && RED.has(String(job.conclusion)) && !job.duplicate)
-        rows.push({
-          ...base(run, job),
-          what: '—',
-          outcome: 'unclassified, not filed: no lane rule (tools/ci/src/lanes.mjs GATING_LANES)',
-        });
+    for (const { jobs, gate } of run.attempts)
+      for (const job of jobs)
+        if (
+          job.lane.startsWith('unknown:') &&
+          !job.duplicate &&
+          (RED.has(String(job.conclusion)) ||
+            (job.conclusion === 'cancelled' && (gate === 'success' || gate === 'failure')))
+        )
+          rows.push({
+            ...base(run, job),
+            what: '—',
+            outcome: 'unclassified, not filed: no lane rule (tools/ci/src/lanes.mjs GATING_LANES)',
+          });
   // a run whose jobs are gone or unreadable hides its reds: listed loud (in-progress runs file
   // themselves when they end)
   const runOf = (/** @type {string} */ m) => Number(/\brun (\d+)\b/.exec(m)?.[1]);

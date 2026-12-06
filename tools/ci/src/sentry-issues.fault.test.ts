@@ -77,7 +77,10 @@ const opts = (o: Record<string, unknown> = {}) => ({
   introducedBy: async () => ({ path: 'packages/a/tests/x.test.ts', prs: [41] }),
   ...o,
 });
-const recorded = (i: Issue) => stateOf(i.body).occurrences.map((x: { job: number }) => x.job);
+const recorded = (i: Issue) => stateOf(i.body).seen.map(([job]: [number, number]) => job);
+const deny = (label: string) => [
+  { length: label.length, sha256: createHash('sha256').update(label).digest('hex') },
+];
 
 describe('flake-sentry issues: one per signature, opened then bumped', () => {
   it('opens one issue, then bumps it: count in 7 days, fix first at 2, a comment per new red', async () => {
@@ -133,6 +136,21 @@ describe('flake-sentry issues: one per signature, opened then bumped', () => {
     expect(recorded(api.issue(0))).toEqual([a.job, b.job]);
   });
 
+  it('a refused write fails the run after the other signatures are filed', async () => {
+    const api = issuesApi();
+    await fileOccurrences([occ(h(30))], api.store, opts());
+    const other = 'packages/a/tests/x.test.ts > suite > other';
+    api.failOn('update');
+    await expect(
+      fileOccurrences(
+        [occ(h(2), { run: 78 }), occ(h(2), { sig: `test:${other}`, title: `flake: ${other}` })],
+        api.store,
+        opts(),
+      ),
+    ).rejects.toThrow(/not filed: test:packages\/a\/tests\/x.test.ts > suite > flaky: .*403/);
+    expect(api.issues.map((i) => i.title)).toEqual([`flake: ${ID}`, `flake: ${other}`]);
+  });
+
   it('a lost comment costs a notification, never a recorded red (state is written first)', async () => {
     const api = issuesApi();
     await fileOccurrences([occ(h(30))], api.store, opts());
@@ -167,6 +185,78 @@ describe('flake-sentry issues: one per signature, opened then bumped', () => {
   });
 });
 
+describe('flake-sentry issues: state that holds for any window', () => {
+  it("a window of 3000 reds of one signature: the body stays under GitHub's 65536 and replays write nothing", async () => {
+    const api = issuesApi();
+    const many = Array.from({ length: 3000 }, (_, i) =>
+      occ(h(1 + (i % 160)), {
+        run: 1000 + i,
+        assertion: `AssertionError: ${'x'.repeat(190)} ${i}`,
+      }),
+    );
+    await fileOccurrences(many, api.store, opts());
+    expect((api.issue(0).body as string).length).toBeLessThanOrEqual(65536);
+    expect(recorded(api.issue(0))).toHaveLength(3000);
+    expect(api.issue(0).body).toContain('| count in 7 days | 3000 — **fix first** |');
+    expect(await fileOccurrences(many, api.store, opts())).toEqual([]);
+  });
+
+  it('the count decays with time: the body is refreshed, no comment posted', async () => {
+    const api = issuesApi();
+    const a = occ(h(30));
+    const b = occ(h(2), { run: 78 });
+    await fileOccurrences([a, b], api.store, opts());
+    expect(api.issue(0).body).toContain('| count in 7 days | 2 — **fix first** |');
+    const later = new Date(Date.parse(NOW) + 6 * 864e5).toISOString().replace('.000Z', 'Z');
+    const actions = await fileOccurrences([], api.store, opts({ now: later }));
+    expect(actions.map((x: { kind: string }) => x.kind)).toEqual(['update']);
+    expect(api.issue(0).body).toContain('| count in 7 days | 1 |');
+    expect(api.issue(0).body).toContain(`| first seen | ${h(30)} |`);
+    expect(api.comments).toEqual([]);
+    expect(await fileOccurrences([], api.store, opts({ now: later }))).toEqual([]);
+  });
+
+  it('a note a person appends under the state does not split the signature', async () => {
+    const api = issuesApi();
+    const a = occ(h(30));
+    await fileOccurrences([a], api.store, opts());
+    api.issue(0).body += '\n\nCause: OOM on the runner (manager)';
+    const b = occ(h(2), { run: 78 });
+    await fileOccurrences([a, b], api.store, opts());
+    expect(api.issues).toHaveLength(1);
+    expect(recorded(api.issue(0))).toEqual([a.job, b.job]);
+  });
+
+  it('an issue written by the first version (state v1, #547) is read, not duplicated', async () => {
+    const api = issuesApi();
+    const a = occ(h(30));
+    const { sig, title, ...rec } = a;
+    const v1 = { v: 1, sig, title, introduced: null, occurrences: [rec] };
+    const enc = Buffer.from(JSON.stringify(v1)).toString('base64url');
+    api.issues.push({
+      number: 1,
+      title,
+      body: `old\n\n<!-- flake-sentry:${enc} -->`,
+      state: 'open',
+      closed_at: null,
+    });
+    const b = occ(h(2), { run: 78 });
+    await fileOccurrences([a, b], api.store, opts());
+    expect(api.issues).toHaveLength(1);
+    expect(recorded(api.issue(0))).toEqual([a.job, b.job]);
+    expect(api.comments).toHaveLength(1);
+  });
+
+  it('one job seen twice under one signature is one red, in the state and the comment', async () => {
+    const api = issuesApi();
+    await fileOccurrences([occ(h(30))], api.store, opts());
+    const b = occ(h(2), { run: 78 });
+    await fileOccurrences([b, { ...b }], api.store, opts());
+    expect(recorded(api.issue(0))).toHaveLength(2);
+    expect(api.comments[0]?.body.match(/\[run 78\]/g)).toHaveLength(1);
+  });
+});
+
 describe('flake-sentry issues are public: untrusted text stays inert', () => {
   it('a test id or branch cannot break the table, close its code span, mention or spoof the state', async () => {
     const api = issuesApi();
@@ -198,6 +288,37 @@ describe('flake-sentry issues are public: untrusted text stays inert', () => {
     );
     const body = api.issue(0).body as string;
     expect(body).toContain('withheld: names an internal host');
+    expect(JSON.stringify(stateOf(body))).not.toContain(label);
+    expect(body).not.toContain(label);
+  });
+
+  it('two test ids naming an internal host stay two signatures, both withheld', async () => {
+    const api = issuesApi();
+    const label = 'corp-mirror';
+    const ids = [`a.test.ts > ${label} one`, `a.test.ts > ${label} two`];
+    await fileOccurrences(
+      ids.map((id) => occ(h(3), { sig: `test:${id}`, title: `flake: ${id}` })),
+      api.store,
+      opts({ denied: deny(label) }),
+    );
+    expect(api.issues).toHaveLength(2);
+    for (const i of api.issues) {
+      expect(`${i.title}\n${i.body}\n${JSON.stringify(stateOf(i.body))}`).not.toContain(label);
+    }
+  });
+
+  it('the path the introducer resolves is withheld in the recorded state too', async () => {
+    const api = issuesApi();
+    const label = 'corp-mirror';
+    await fileOccurrences(
+      [occ(h(3))],
+      api.store,
+      opts({
+        denied: deny(label),
+        introducedBy: async () => ({ path: `packages/${label}/tests/x.test.ts`, prs: [41] }),
+      }),
+    );
+    const body = api.issue(0).body as string;
     expect(JSON.stringify(stateOf(body))).not.toContain(label);
     expect(body).not.toContain(label);
   });

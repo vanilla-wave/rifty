@@ -4,10 +4,11 @@ A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput
 
 ## Your PR's run is red
 
-1. Read each red test job's failing test ids. The diff explains one → fix it in the PR, push.
+1. Read each red test job: its failing test ids, or why it has none (timeout, crash, OOM). The diff explains the red → fix it in the PR, push. An `unclassified red` issue never excuses a red your diff can cause: reproduce the job's tests on the branch first.
 2. Otherwise find its incident: `gh issue list --label flake-sentry --state all`, title = `flake: <test id>` or `unclassified red: …`. flake-sentry files it minutes after the run ends; its run summary lists every red of the run with the outcome.
-   - Summary says `not filed: red only on trees carrying this diff` → it is yours until seen elsewhere: reproduce the test on the branch (single test file) and fix it. It does not reproduce → step 3 with the run link; a second sighting on another tree files it.
-3. An incident → report it (issue or run link) to whoever assigned the PR and hold the PR. When its fix reaches `main`, merge `main` into the branch once and push: that run is the verdict (the one catch-up merge, map M4).
+   - Summary says `not filed: red only on trees carrying this diff` → it is yours until seen elsewhere: reproduce the test on the branch (single test file) and fix it. It does not reproduce → report the run link to whoever assigned the PR, who decides; no incident means no hold, and a re-run or an empty push is never the way out.
+   - No flake-sentry run for your CI run, or it is red → nothing was filed: the red is yours (step 1) until an issue exists; report the sentry run with it.
+3. An incident (`flake:`, or `unclassified` after step 1 ruled out your diff) → report it (issue or run link) to whoever assigned the PR and hold the PR. When its fix reaches `main`, merge `main` into the branch once and push: that run is the verdict (the one catch-up merge, map M4).
 
 The test keeps running in its blocking lane and every attempt counts. A red is never turned green by a re-run of the job or run, a push with no change, a retry, a skip/`fixme`/quarantine, a raised bound or a widened outcome list: each is a re-roll the throughput report audits (I5). Whether `ci:rerun` (one logged re-run against an open incident) is ever allowed is the user's open question (map Open questions); until answered there is none.
 
@@ -26,6 +27,7 @@ The test keeps running in its blocking lane and every attempt counts. A red is n
 - red within 7 days on a tree without this run's diff (another run of the same PR branch never counts) → issue `flake: <test id>`, one per id across shards and projects;
 - log gone, no failing id, ancestry undecidable → issue `unclassified red: <reason> (<lane>)`;
 - red only on trees carrying this diff → not filed, listed in the run summary;
-- a fork's run → never filed, never evidence.
+- a fork's run → never filed, never evidence;
+- only `pull_request` and `push` runs are read (gating); a merge-queue run is not.
 
 Issues are public: test id, one assertion line, branch, run links; a field naming an internal host is withheld (ADR-0583). A sentry failure (API limit, lost logs) reds only the flake-sentry run, never a PR.

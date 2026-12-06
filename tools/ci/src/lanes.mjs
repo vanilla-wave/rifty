@@ -49,8 +49,9 @@ export const RED = new Set(['failure', 'timed_out']);
 const TS = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escapes in raw CI logs
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+// file-level failure: `FAIL file [ file ]`; a test title keeps its own trailing `[…]`
 const VITEST_FAIL =
-  /^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.+?))?(?:\s+\[[^\]]*\])?\s*$/;
+  /^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.+?)|\s+\[[^\]]*\])?\s*$/;
 const PW_COUNT = /^\s+(\d+) (failed|flaky)$/;
 const PW_TEST =
   /^\s{3,}(?:\[[^\]]+\]\s+›\s+)?(\S+?\.(?:spec|test)\.[cm]?[jt]sx?):\d+(?::\d+)?\s+›\s+(.+?)\s*$/;

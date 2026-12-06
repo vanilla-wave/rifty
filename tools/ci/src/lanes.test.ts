@@ -38,6 +38,17 @@ describe('parseTestLog', () => {
     });
   });
 
+  it('keeps a test title ending in brackets: `[e]` and `[file]` stay two ids (exit-differential lanes)', () => {
+    const log = [
+      ' FAIL |isolate-host| packages/isolate-host/tests/exit-differential.test.ts > exit > exit/throw [e]',
+      ' FAIL |isolate-host| packages/isolate-host/tests/exit-differential.test.ts > exit > exit/throw [file]',
+    ].join('\n');
+    expect(parseTestLog(log).failed).toEqual([
+      'packages/isolate-host/tests/exit-differential.test.ts > exit > exit/throw [e]',
+      'packages/isolate-host/tests/exit-differential.test.ts > exit > exit/throw [file]',
+    ]);
+  });
+
   it("reads Playwright's end summary: failed and flaky blocks, ids without line/column or project", () => {
     expect(parseTestLog(PLAYWRIGHT)).toEqual({
       failed: [
