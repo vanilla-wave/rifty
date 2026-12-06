@@ -95,7 +95,7 @@
     "refs:check": "node tools/refs/check.mjs",
     "docs:check": "pnpm backlog:check && pnpm refs:check",
     "pr:check": "node tools/checks/pr-check.mjs",
-    "postinstall": "playwright install chromium firefox webkit || true",
+    "postinstall": "node tools/checks/postinstall-browsers.mjs",
     "prepare": "node tools/checks/git-hooks.mjs",
     "snapshots:bake": "pnpm --filter @riftydev/playground snapshots:bake",
     "agent-bench": "tsx tools/agent-bench/src/cli.ts"
