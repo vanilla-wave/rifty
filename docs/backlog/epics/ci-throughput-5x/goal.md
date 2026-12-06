@@ -64,12 +64,13 @@ green; the user reads it, nothing else.
   scenario's "wait on a CI queue" is not observed by it — map Open questions, owner user.
 - I2. Heavy runs with ≥ 1 non-PR red job ≤ 3% of completed heavy runs (a heavy run
   carries the node lanes too); node-only runs are reported, no threshold (no
-  baseline). Non-PR red: a red heavy job whose one re-execution on the same SHA, in a
-  workflow with no job named like a required check (`CI gate`), so it never satisfies
-  the ruleset (the verdict stays red; its hours count in I1), goes
+  baseline). Non-PR red: a red heavy job whose one re-execution on the same SHA goes
   green, or whose failing test signature reds on a tree without this PR's diff within
-  the window. Complete here; the carrier implements it and re-measures the baseline
-  with it (RED on today's main).
+  the window. The re-execution never satisfies a required check (the verdict stays
+  red; its hours count in I1) and writes no shared state (no secrets, read-only
+  token, no cache save); a red from a PR that changes CI definitions is classified by
+  signature only. Complete here; the carrier implements it and re-measures the
+  baseline with it (RED on today's main).
 - I3. Green full gate run (the candidate's run) wall time p50 ≤ 25 min, created → `CI
   gate` completed.
 - I4. Every commit reaching `main` had a green `CI gate` at that time — its PR head's,
@@ -81,9 +82,9 @@ green; the user reads it, nothing else.
   test timeout/budget/`memoryLimitMb`, an added `test.slow`/`skip`/`fixme`, a widened accepted
   outcome list. Justified only by a line in the same diff: measured work growth
   (duration before/after) for a bound, a Node invariant + parity reference for an
-  outcome, a static capability predicate (browser/SAB/env) for a skip under which the
-  test still runs in ≥ 1 blocking lane — never keyed to `CI`/runner/lane identity or
-  a run outcome.
+  outcome, a capability read directly (`crossOriginIsolated`, `typeof
+  SharedArrayBuffer`, browser name) for a skip under which the test still runs in
+  ≥ 1 blocking lane — never a flag naming CI/runner/lane, never a run outcome.
 
 ## Decisions
 
