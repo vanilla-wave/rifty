@@ -100,6 +100,10 @@ export function stateOf(body) {
   }
 }
 
+/** The hold rule (flake-incidents §Fix first); a nightly red holds nothing (§Nightly reds). */
+const fixFirst = (/** @type {string} */ sig, /** @type {number} */ n) =>
+  n >= 2 && !sig.startsWith('nightly:');
+
 /**
  * @param {State} s
  * @param {{ serverUrl: string, repo: string }} o
@@ -131,7 +135,7 @@ export function render(s, { serverUrl, repo }, { scan, code } = cleaner(undefine
     `| signature | ${code(s.sig)} |`,
     `| first seen | ${s.first} |`,
     `| last seen | ${occ.at(-1)?.at ?? '—'} |`,
-    `| count in 7 days | ${n}${n >= 2 ? ' — **fix first**' : ''} |`,
+    `| count in 7 days | ${n}${fixFirst(s.sig, n) ? ' — **fix first**' : ''} |`,
     `| PRs that changed the test file on main in the 72 h before first seen | ${introText} |`,
     '',
     `### Latest occurrences (${occ.length} newest)`,
@@ -290,7 +294,7 @@ export async function fileOccurrences(occurrences, store, o) {
     }
     if (fresh.length) {
       const text = [
-        `Seen again — count in 7 days: ${count}${count >= 2 ? ' (**fix first**)' : ''}.${reopen ? ' Reopened: red on main (a push or the nightly) created after this closed (fix incomplete).' : closedAt ? ' Closed: recorded only (a run created before the close, or a PR run: stale merge ref or PR-caused); a red on main (a push or the nightly) created after the close reopens it.' : ''}`,
+        `Seen again — count in 7 days: ${count}${fixFirst(sig, count) ? ' (**fix first**)' : ''}.${reopen ? ' Reopened: red on main (a push or the nightly) created after this closed (fix incomplete).' : closedAt ? ' Closed: recorded only (a run created before the close, or a PR run: stale merge ref or PR-caused); a red on main (a push or the nightly) created after the close reopens it.' : ''}`,
         '',
         ...fresh
           .slice(-SHOWN)

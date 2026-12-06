@@ -26,7 +26,9 @@ export async function prepareRoute(
 ): Promise<{ route: RegistryRoute; mode: string }> {
   const mode = registryMode(env);
   const upstream = registryUpstream(env);
-  if (mode === 'live') return { route: createRegistryRoute({ mode, upstream }), mode };
+  const refusalLog = env.RIFTY_REGISTRY_REFUSALS;
+  // live logs only outages (the lane reporter prints them as the registry's, not the test's)
+  if (mode === 'live') return { route: createRegistryRoute({ mode, upstream, refusalLog }), mode };
   const cacheDir = overrides.cacheDir ?? TARBALL_CACHE_DIR;
   const tarballs = collectLockTarballs(overrides.lockRoots ?? LANE_LOCK_ROOTS, upstream);
   const { fetched } = await prefetchLockTarballs(
@@ -42,7 +44,7 @@ export async function prepareRoute(
     tarballs,
     cacheDir,
     allowlist: readAllowlist(overrides.allowlistPath),
-    refusalLog: env.RIFTY_REGISTRY_REFUSALS,
+    refusalLog,
   });
   return { route, mode };
 }

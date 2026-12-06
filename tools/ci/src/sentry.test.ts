@@ -1,4 +1,8 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import RegistryLaneReporter from '../../registry/src/lane-reporter.ts';
 // @ts-expect-error plain .mjs module without type declarations
 import { IncompleteDataError } from './github.mjs';
 // @ts-expect-error plain .mjs module without type declarations
@@ -381,6 +385,50 @@ describe("flake-sentry: a red nightly job (main's tree: no ancestry, every red f
       ['nightly:job:no-coi-chromium', 'nightly red: job no-coi-chromium (no failing test id)'],
     ]);
     expect(c.rows).toHaveLength(4);
+  });
+
+  it('a registry outage in a nightly job is one job-level issue, not a red per failing test', async () => {
+    // the lane reporter's real output for one upstream event (the block sentry reads)
+    const log = join(mkdtempSync(join(tmpdir(), 'sentry-outage-')), 'events.jsonl');
+    writeFileSync(
+      log,
+      `${JSON.stringify({ kind: 'upstream', key: 'GET /kleur', message: 'registry upstream answered 503 for GET /kleur' })}\n`,
+    );
+    const printed: string[] = [];
+    const error = console.error;
+    console.error = (line: string) => printed.push(line);
+    try {
+      const previous = process.env.RIFTY_REGISTRY_REFUSALS;
+      process.env.RIFTY_REGISTRY_REFUSALS = log;
+      const reporter = new RegistryLaneReporter();
+      if (previous === undefined) Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY_REFUSALS');
+      else process.env.RIFTY_REGISTRY_REFUSALS = previous;
+      reporter.onTestBegin({ titlePath: () => ['', 'chromium', 'y.spec.ts', 'boots'] });
+      reporter.onEnd();
+    } finally {
+      console.error = error;
+    }
+    const block = printed.map((p) => p.replace(/^/gm, '2026-12-05T22:30:00.0000000Z ')).join('\n');
+    const w = world();
+    const r = w.nightly(
+      5,
+      { 'browser-unit-chromium (2/6)': 'failure' },
+      { 'browser-unit-chromium (2/6)': `${pw(Y, 'boots')}${block}\n` },
+    );
+    const c = await go(w, r);
+    expect(
+      c.occurrences.map((o: { sig: string; title: string; assertion: string | null }) => [
+        o.sig,
+        o.title,
+        o.assertion,
+      ]),
+    ).toEqual([
+      [
+        'nightly:job:browser-unit-chromium:registry-outage',
+        'nightly red: job browser-unit-chromium: registry outage',
+        'registry upstream answered 503 for GET /kleur',
+      ],
+    ]);
   });
 
   it('a green nightly files nothing', async () => {

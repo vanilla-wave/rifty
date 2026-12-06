@@ -22,6 +22,15 @@ const GUARDED =
 
 export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = process.env): void {
   env.RIFTY_REGISTRY ??= mode;
+  // a nightly job that lost either would replay the gate's locks or drop the tagged tests, green
+  if (
+    env.GITHUB_WORKFLOW === 'nightly' &&
+    (env.RIFTY_REGISTRY !== 'live' || env.RIFTY_NIGHTLY !== '1')
+  ) {
+    throw new Error(
+      `nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1, got ${JSON.stringify(env.RIFTY_REGISTRY)} / ${JSON.stringify(env.RIFTY_NIGHTLY)}`,
+    );
+  }
   env.RIFTY_REGISTRY_REFUSALS ??= join(
     tmpdir(),
     `rifty-registry-refusals-${process.pid}-${Date.now()}.jsonl`,

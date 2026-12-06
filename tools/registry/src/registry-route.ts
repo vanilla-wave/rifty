@@ -80,7 +80,8 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
     };
     const outgoing = send(target, { method: req.method, headers }, (answer) => {
       const status = answer.statusCode ?? 502;
-      if (options.mode === 'lock' && status >= 400) {
+      // live: only an outage (5xx/429); a 404 there is an answer a test may assert
+      if (options.mode === 'lock' ? status >= 400 : status >= 500 || status === 429) {
         log({ kind: 'upstream', key, message: `registry upstream answered ${status} for ${key}` });
       }
       res.writeHead(status, answer.headers);

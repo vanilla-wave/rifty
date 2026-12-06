@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { UNSET_NATIVE_REGISTRY, registryLaneEnv } from './lane-env.ts';
+import { UNSET_NATIVE_REGISTRY, registryLaneEnv, registryNightlyGrepInvert } from './lane-env.ts';
 import RegistryLaneReporter from './lane-reporter.ts';
 import { cacheFile } from './lock-tarballs.ts';
 import type { PrepareOverrides } from './prepare-route.ts';
@@ -552,6 +552,29 @@ describe('native package managers in a lock lane', () => {
   });
 });
 
+describe('nightly selection', () => {
+  it('the gate drops `@registry-nightly`; the nightly keeps it', () => {
+    expect(registryNightlyGrepInvert({})?.test('t @registry-nightly')).toBe(true);
+    const nightly = { GITHUB_WORKFLOW: 'nightly', RIFTY_NIGHTLY: '1', RIFTY_REGISTRY: 'live' };
+    registryLaneEnv('lock', nightly);
+    expect([nightly.RIFTY_REGISTRY, registryNightlyGrepInvert(nightly)]).toEqual([
+      'live',
+      undefined,
+    ]);
+  });
+
+  it('a nightly job that lost its switch or its live mode fails at lane start, never runs green', () => {
+    for (const env of [
+      { RIFTY_NIGHTLY: 'true', RIFTY_REGISTRY: 'live' }, // the tagged tests would drop
+      { RIFTY_NIGHTLY: '1' }, // the lane's own `lock` would replay the gate's locks
+    ]) {
+      expect(() => registryLaneEnv('lock', { GITHUB_WORKFLOW: 'nightly', ...env })).toThrow(
+        /nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1/,
+      );
+    }
+  });
+});
+
 describe('live mode', () => {
   it('passes status, headers and conditional requests through unchanged', async () => {
     answers.set('/pkg', new TextEncoder().encode('{"name":"pkg"}'));
@@ -569,6 +592,33 @@ describe('live mode', () => {
     const again = await fetch(`${registry.url}pkg`, { headers: { 'if-none-match': '"v1"' } });
     expect(again.status).toBe(304);
     expect((await fetch(`${registry.url}nope`)).status).toBe(404);
+  });
+
+  it('an outage (5xx, 429) is logged as one; a 404 is an answer, not logged', async () => {
+    answers.set('/down', 503);
+    answers.set('/busy', 429);
+    const registry = await startRegistryServer(
+      {
+        RIFTY_REGISTRY: 'live',
+        RIFTY_REGISTRY_UPSTREAM: `${upstreamOrigin}/`,
+        RIFTY_REGISTRY_REFUSALS: refusals(),
+      },
+      overrides(),
+    );
+    registries.push(registry);
+    for (const [path, status] of [
+      ['down', 503],
+      ['busy', 429],
+      ['nope', 404],
+    ] as const) {
+      const answer = await fetch(`${registry.url}${path}`);
+      await answer.arrayBuffer();
+      expect(answer.status).toBe(status);
+    }
+    expect(events().map((e) => [e.kind, e.key])).toEqual([
+      ['upstream', 'GET /down'],
+      ['upstream', 'GET /busy'],
+    ]);
   });
 
   it('a client that goes away mid-body takes its upstream request with it', async () => {

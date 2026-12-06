@@ -201,6 +201,10 @@ describe('flake-sentry issues: one per signature, opened then bumped', () => {
       branch: 'main',
     };
     await fileOccurrences([occ(h(30), n)], api.store, opts());
+    // a second night: counted, no hold (the nightly gates nothing, §Nightly reds)
+    await fileOccurrences([occ(h(20), { ...n, run: 80, created: h(21) })], api.store, opts());
+    expect(api.issue(0).body).toContain('| count in 7 days | 2 |');
+    expect(api.comments.at(-1)?.body).not.toMatch(/fix first/);
     await api.store.update(1, { state: 'closed' });
     api.issue(0).closed_at = h(10);
     // a night that started before the close ran the old tree: recorded only

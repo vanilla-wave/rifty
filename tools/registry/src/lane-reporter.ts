@@ -1,7 +1,8 @@
 /**
- * Playwright reporter for lock lanes (ADR-0586): every route refusal and
+ * Playwright reporter for registry lanes (ADR-0586): every route refusal and
  * upstream failure is attributed to the tests running when it was logged, and
- * the run fails on any refusal, also one a test caught and survived.
+ * the run fails on any refusal, also one a test caught and survived. An upstream
+ * failure is printed as an outage (in live: transport, 5xx, 429), never fails the run.
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import type { RouteEvent } from './registry-route.ts';
@@ -11,6 +12,9 @@ interface TestLike {
   titlePath(): string[];
 }
 type RunStatus = 'passed' | 'failed' | 'timedout' | 'interrupted';
+
+/** Heads the outage block in a lane's log; flake-sentry files a nightly job carrying it as one outage. */
+export const REGISTRY_OUTAGE = 'upstream failed — registry outage, not the test';
 
 export function readEvents(log: string | undefined): RouteEvent[] {
   if (log === undefined || !existsSync(log)) return [];
@@ -53,9 +57,7 @@ export default class RegistryLaneReporter {
     const refusals = this.attributed.filter((a) => a.event.kind !== 'upstream');
     const outages = this.attributed.filter((a) => a.event.kind === 'upstream');
     if (outages.length > 0) {
-      console.error(
-        `npm-registry lock lane: the live residue (allowlist) failed upstream — registry outage, not the test:\n${outages.map(line).join('\n')}`,
-      );
+      console.error(`npm-registry: ${REGISTRY_OUTAGE}:\n${outages.map(line).join('\n')}`);
     }
     if (refusals.length === 0) return undefined;
     console.error(
