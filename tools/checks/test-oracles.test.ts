@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TASKS } from './pr-check.mjs';
 import { baseApi, compare, growth, keyOf, measure, pinsOf, sinceBase } from './test-oracles.mjs';
@@ -458,6 +459,27 @@ describe('what is not a machine-dependent oracle stays green', () => {
     expect(rules(tree)).toEqual(['reading']);
   });
 
+  it('an aliased test function keeps its own test boundary for fake timers', () => {
+    const tree = {
+      'pkg/a.test.ts': `${header}const carrier = it;\ndescribe('d', () => {\n  beforeEach(() => { vi.useFakeTimers(); });\n  carrier('real', () => { vi.useRealTimers(); });\n  carrier('t', async () => {\n    const p = new Promise((r) => setTimeout(r, 100));\n    vi.advanceTimersByTime(100);\n    await p;\n  });\n});\n`,
+    };
+    expect(scan(tree)).toEqual([]);
+  });
+
+  it('an afterAll reset does not end a beforeAll switch for the tests it follows', () => {
+    const tree = {
+      'pkg/a.test.ts': `${header}beforeAll(() => { vi.useFakeTimers(); });\nafterAll(() => { vi.useRealTimers(); });\nit('a', () => {});\nit('t', async () => {\n  const start = Date.now();\n  await vi.advanceTimersByTimeAsync(50);\n  expect(Date.now() - start).toBe(50);\n});\n`,
+    };
+    expect(scan(tree)).toEqual([]);
+  });
+
+  it('fake timers with shorthand options', () => {
+    const tree = withBody(
+      '  const now = 0;\n  vi.useFakeTimers({ now });\n  const start = Date.now();\n  await vi.advanceTimersByTimeAsync(50);\n  expect(Date.now() - start).toBe(50);',
+    );
+    expect(scan(tree)).toEqual([]);
+  });
+
   it('a helper with overload signatures or a declare function does not crash the scan', () => {
     const tree = withBody(
       `  expect(size('x')).toBe(1);\n  await wait('x');\n  expect(probe()).toBe(1);`,
@@ -567,6 +589,33 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(at('(1 << 20)', 640)), base).join()).toMatch(/new reading/);
   });
 
+  it('moving a pinned line into another test of an aliased test function is new', () => {
+    const at = (where: 'first' | 'second') => {
+      const sleep = '    await new Promise((r) => setTimeout(r, 300));\n';
+      return {
+        'pkg/a.test.ts': `${header}const carrier = it;\ndescribe('d', () => {\n  carrier('fixed one', async () => {\n${where === 'first' ? sleep : ''}  });\n  carrier('brand new test', async () => {\n${where === 'second' ? sleep : ''}  });\n});\n`,
+      };
+    };
+    expect(scan(at('first')).map((f) => f.test)).toEqual(['d › fixed one']);
+    expect(compare(scan(at('second')), pinsOf(scan(at('first')))).join()).toMatch(/new sleep/);
+  });
+
+  it('raising a delay or bound held in a const object or a bound helper is new', () => {
+    const sleep = (ms: number) =>
+      withBody(`  const D = { wait: ${ms} };\n  await new Promise((r) => setTimeout(r, D.wait));`);
+    expect(compare(scan(sleep(900)), pinsOf(scan(sleep(300)))).join()).toMatch(/new sleep/);
+    const read = (ms: number) =>
+      withBody(
+        `  const CFG = { limit: ${ms} };\n  const start = Date.now();\n  await run();\n  expect(Date.now() - start).toBeLessThan(CFG.limit);`,
+      );
+    expect(compare(scan(read(900)), pinsOf(scan(read(100)))).join()).toMatch(/new reading/);
+    const helper = (ms: number) =>
+      withBody(
+        `  function bound() { return ${ms}; }\n  const start = Date.now();\n  await run();\n  expect(Date.now() - start).toBeLessThan(bound());`,
+      );
+    expect(compare(scan(helper(900)), pinsOf(scan(helper(100)))).join()).toMatch(/new reading/);
+  });
+
   it('raising a pinned delay is a new violation', () => {
     const raised = withBody('  await new Promise((r) => setTimeout(r, 900));');
     expect(compare(scan(raised), pins).join()).toMatch(/new sleep/);
@@ -671,5 +720,13 @@ describe('wiring', () => {
   it('runs in the static stage of pr:check', () => {
     const tasks = TASKS as { name: string; stage: string }[];
     expect(tasks.find((t) => t.name === 'check:test-oracles')?.stage).toBe('static');
+  });
+
+  it("CI's job running it checks out the history its origin/main merge-base needs", () => {
+    const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+    const jobs = ci.split(/\n(?= {2}[\w-]+:\n)/);
+    const job = jobs.find((j) => /check:test-oracles|pr:check --stage static/.test(j));
+    expect(job, 'no CI job runs check:test-oracles').toBeDefined();
+    expect(job).toMatch(/fetch-depth: 0\b/);
   });
 });

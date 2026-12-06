@@ -5,9 +5,7 @@
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import {
-  TEST_FN,
   calleeOf,
-  chainRoot,
   createCore,
   enclosingFn,
   isFn,
@@ -42,7 +40,8 @@ const TIMER_MODULES = /^(node:)?timers(\/promises)?$/;
 
 export function createAnalyzer(opts) {
   const core = createCore(opts);
-  const { declOf, localDecl, importSource, fnOf, num, sfOf, exists, resolveConst } = core;
+  const { declOf, localDecl, importSource, fnOf, isTestCall, num, sfOf, exists, resolveConst } =
+    core;
   const readings = createReadings(core);
   const { inPollLoop, clockLoop, retryLoop, retriesItself, acts } = createLoops(core, readings);
   const { fakeAt } = createFakeTimers(core);
@@ -363,7 +362,7 @@ export function createAnalyzer(opts) {
   function titleOf(node) {
     const parts = [];
     for (let p = node.parent; p; p = p.parent) {
-      if (!ts.isCallExpression(p) || !TEST_FN.has(chainRoot(p.expression) ?? '')) continue;
+      if (!ts.isCallExpression(p) || !isTestCall(p)) continue;
       const a = p.arguments[0] && strip(p.arguments[0]);
       if (a) parts.unshift(ts.isStringLiteralLike(a) ? a.text : norm(a));
     }
@@ -416,16 +415,19 @@ export function createAnalyzer(opts) {
   function constsOf(node) {
     const out = [];
     const go = (n) => {
-      if (ts.isIdentifier(n)) {
-        const v = num(n);
-        if (v !== undefined && !out.includes(`${n.text}=${v}`)) out.push(`${n.text}=${v}`);
-      }
-      ts.forEachChild(n, go);
+      const named =
+        ts.isIdentifier(n) || (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression));
+      const v = named ? num(n) : undefined;
+      if (v !== undefined && !out.includes(`${norm(n)}=${v}`)) out.push(`${norm(n)}=${v}`);
+      if (v === undefined) ts.forEachChild(n, go);
     };
     go(node);
     return out;
   }
-  /** Each local value `node` is derived from, `name=init`, transitively: a reading's oracle. */
+  /**
+   * Each local value `node` is derived from, `name=init`, transitively (a bound helper by its
+   * text): a reading's oracle.
+   */
   function derivation(node) {
     const out = [];
     const seen = new Set();
@@ -433,10 +435,11 @@ export function createAnalyzer(opts) {
       if (ts.isIdentifier(n)) {
         const d = declOf(n);
         const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);
-        if (init && !isFn(init) && !seen.has(d)) {
+        const fn = init ? null : fnOf(n);
+        if ((init || fn) && !seen.has(d)) {
           seen.add(d);
-          out.push(`${n.text}=${norm(init)}`);
-          go(init);
+          out.push(`${n.text}=${norm(init || fn)}`);
+          if (init && !isFn(init)) go(init);
         }
       }
       if (!isFn(n)) ts.forEachChild(n, go);
@@ -523,7 +526,7 @@ export function createAnalyzer(opts) {
     };
 
     const retryOption = (call) => {
-      if (!TEST_FN.has(chainRoot(call.expression) ?? '')) return;
+      if (!isTestCall(call)) return;
       for (const a of call.arguments) {
         let o = strip(a);
         if (ts.isIdentifier(o)) o = heldCondition(o) && strip(heldCondition(o));

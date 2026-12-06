@@ -114,8 +114,13 @@ export function calleeName(call) {
 
 /** Root identifier of a callee chain: `test.describe.configure(` → `test`, `it.each(t)(` → `it`. */
 export function chainRoot(e) {
+  return chainRootNode(e)?.text ?? null;
+}
+
+/** The identifier a call chain starts from (`it` of `it.each(…)(…)`), or null. */
+function chainRootNode(e) {
   for (let x = strip(e); x; ) {
-    if (ts.isIdentifier(x)) return x.text;
+    if (ts.isIdentifier(x)) return x;
     if (ts.isPropertyAccessExpression(x) || ts.isCallExpression(x)) x = strip(x.expression);
     else if (ts.isTaggedTemplateExpression(x)) x = strip(x.tag);
     else return null;
@@ -300,6 +305,17 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
           return undefined;
       }
     }
+    // `CFG.wait`: a property of a `const` object literal, or a namespace import's `const`.
+    if (ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression)) {
+      const m = memberOf(x.expression, x.name.text);
+      const held =
+        m && ts.isPropertyAssignment(m)
+          ? m.initializer
+          : m && ts.isVariableDeclaration(m) && ts.getCombinedNodeFlags(m) & ts.NodeFlags.Const
+            ? m.initializer
+            : null;
+      return held ? num(held, undefined, depth + 1) : undefined;
+    }
     if (ts.isIdentifier(x)) {
       const d = declOf(x);
       if (!d) return undefined;
@@ -327,9 +343,21 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
       : x;
   }
 
+  /** A call of a test function (`it`, `describe.each(…)`), also through a `const` alias (`carrier`). */
+  function isTestCall(call) {
+    let root = chainRootNode(call.expression);
+    for (let i = 0; root && i < 8; i++) {
+      const r = resolveConst(root);
+      if (r === root) return TEST_FN.has(root.text);
+      root = chainRootNode(r);
+    }
+    return false;
+  }
+
   return {
     program,
     sfOf,
+    isTestCall,
     fileOf,
     exists,
     localDecl,

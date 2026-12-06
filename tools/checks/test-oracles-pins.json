@@ -33,17 +33,17 @@
       "Writable.fromWeb › web controller.error(err) → node writable emits error(err) and is destroyed ⟫ await tick(30) ⟨30 ms⟩"
     ],
     "packages/isolate-guest/tests/host-bridge.test.ts": [
-      "createHostBridge argument validation (ADR-0558 §3) ⟫ await sleep(30) ⟨30 ms⟩",
-      "createHostBridge argument validation (ADR-0558 §3) ⟫ await sleep(30) ⟨30 ms⟩",
-      "createHostBridge argument validation (ADR-0558 §3) ⟫ await sleep(40) ⟨40 ms⟩",
-      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(100) ⟨100 ms⟩",
-      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(100) ⟨100 ms⟩",
-      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(30) ⟨30 ms⟩",
-      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(30) ⟨30 ms⟩",
-      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(50) ⟨50 ms⟩",
-      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(50) ⟨50 ms⟩",
-      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ await sleep(50) ⟨50 ms⟩",
-      "per-guest host resources (ADR-0563 §7) ⟫ await sleep(50) ⟨50 ms⟩"
+      "createHostBridge argument validation (ADR-0558 §3) › a throwing fire hook stays inside the bridge and ends that timer ⟫ await sleep(30) ⟨30 ms⟩",
+      "createHostBridge argument validation (ADR-0558 §3) › the guest clock starts with the bridge, never at the host process start ⟫ await sleep(30) ⟨30 ms⟩",
+      "createHostBridge argument validation (ADR-0558 §3) › timers fire by id; close() stops every timer and arms no new one ⟫ await sleep(40) ⟨40 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) › a hook returning no promise keeps the interval running ⟫ await sleep(100) ⟨100 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) › a rejected delivery ends its timer; a clear while in flight is not undone ⟫ await sleep(30) ⟨30 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) › a rejected delivery ends its timer; a clear while in flight is not undone ⟫ await sleep(50) ⟨50 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) › a repeating timer fires again only after its delivery settled ⟫ await sleep(100) ⟨100 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) › a repeating timer fires again only after its delivery settled ⟫ await sleep(50) ⟨50 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) › close() ends an interval whose delivery is still in flight ⟫ await sleep(30) ⟨30 ms⟩",
+      "interval backpressure (Node: an interval re-arms after its callback ran) › close() ends an interval whose delivery is still in flight ⟫ await sleep(50) ⟨50 ms⟩",
+      "per-guest host resources (ADR-0563 §7) › a stale delivery of a reused id neither re-arms nor ends the new timer ⟫ await sleep(50) ⟨50 ms⟩"
     ],
     "packages/isolate-host/tests/abort-event-target.test.ts": [
       "lifecycle › a sandbox stopped with timeout signals and listeners pending ends, leaving no busy worker ⟫ await burnedAfter(300) ⟨25 ms⟩"
@@ -129,8 +129,8 @@
       "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ await destroyAt({ code: 'for (;;) {}', options: { timeoutMs: 20000 } }, 'in flight') ⟨300 ms⟩"
     ],
     "packages/isolate-host/tests/sandbox-faults.test.ts": [
-      "a refused write leaves the state as it was, times included (Greptile, PR #419) ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
-      "external review round 2 (manager 2026-11-23) ⟫ await new Promise((r) => setTimeout(r, 300)) ⟨300 ms⟩"
+      "a refused write leaves the state as it was, times included (Greptile, PR #419) › overwrite, new file, new directories: the next run sees the same times ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
+      "external review round 2 (manager 2026-11-23) › a request that fails half-written rejects its call (no rerun) and ends that worker ⟫ await new Promise((r) => setTimeout(r, 300)) ⟨300 ms⟩"
     ],
     "packages/isolate-host/tests/sandbox-template-layer.test.ts": [
       "the template layer on the wire (ADR-0572 §1, §5) › a lost worker’s run reruns on a worker that gets the template again ⟫ await new Promise((r) => setTimeout(r, 800)) ⟨800 ms⟩",
@@ -473,15 +473,15 @@
       "examples/vite-like-dev › emits an HMR update over WebSocket when a watched file changes ⟫ await nextTick(80) ⟨80 ms⟩"
     ],
     "tests/no-coi/no-coi-agent-network.spec.ts": [
-      "a project Node HTTP listener retains command ownership until Stop closes it ⟫ await Promise.race([run.completion.then((result) => ({ settled: result })), new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 150))]) ⟨150 ms⟩"
+      " ⟫ await Promise.race([run.completion.then((result) => ({ settled: result })), new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 150))]) ⟨150 ms⟩"
     ],
     "tests/no-coi/no-coi-dev-hmr.spec.ts": [
-      "late createRequire cannot borrow resident ownership across prior loaders ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
-      "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await Promise.race([pending.then(() => false, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 500))]) ⟨500 ms⟩",
-      "real Vite HMR survives explicit wedge restart and reports the dirty boundary — designed RED ⟫ await new Promise((resolve) => setTimeout(resolve, 500)) ⟨500 ms⟩",
-      "resident readiness ignores selected auxiliary ports and refuses a delayed rival ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
-      "resident readiness rejects HTTP and net bind-close before settlement ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
-      "resident readiness rejects native deferred target-port rivals ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩"
+      " ⟫ await Promise.race([pending.then(() => false, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 500))]) ⟨500 ms⟩",
+      " ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      " ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      " ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      " ⟫ await new Promise((resolve) => setTimeout(resolve, 50)) ⟨50 ms⟩",
+      " ⟫ await new Promise((resolve) => setTimeout(resolve, 500)) ⟨500 ms⟩"
     ],
     "tests/no-coi/no-coi-process-exit-status.spec.ts": [
       " ⟫ await Promise.race([run.completion, timeout]) ⟨20000 ms⟩",
@@ -498,8 +498,8 @@
   },
   "reading": {
     "packages/isolate-guest/tests/host-bridge.test.ts": [
-      "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(Math.abs(timeOrigin + functions.now() - Date.now())).toBeLessThan(50)",
-      "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(kept).toBeLessThan(4 * 1024 * 1024) #31a7ac8f"
+      "createHostBridge argument validation (ADR-0558 §3) › a fired one-shot timer leaves nothing behind in the bridge ⟫ expect(kept).toBeLessThan(4 * 1024 * 1024) #31a7ac8f",
+      "createHostBridge argument validation (ADR-0558 §3) › the guest clock starts with the bridge, never at the host process start ⟫ expect(Math.abs(timeOrigin + functions.now() - Date.now())).toBeLessThan(50)"
     ],
     "packages/isolate-guest/tests/template-layer.test.ts": [
       "the layered state reader (ADR-0572 §5) › reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files ⟫ expect(performance.now() - started).toBeLessThan(1500) #b56c3cd4",
@@ -523,23 +523,23 @@
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #a562041e",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #a562041e",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #190da8c1",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #190da8c1",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16))",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16))"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
-      "bounded worker memory (ADR-0563 §5) ⟫ expect(mb).toBeLessThanOrEqual(512)"
+      "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512)"
     ],
     "packages/isolate-host/tests/pool.test.ts": [
-      "worker lifecycle (ADR-0563 §1) ⟫ expect(ms).toBeLessThan(5000)",
-      "worker lifecycle (ADR-0563 §1) ⟫ expect(ms).toBeLessThan(5000)"
+      "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000)",
+      "worker lifecycle (ADR-0563 §1) › an idle worker does not keep the consumer alive, and does not outlive it ⟫ expect(ms).toBeLessThan(5000)"
     ],
     "packages/isolate-host/tests/protocol.test.ts": [
       "consumer treats the child channel as hostile › a channel closed without a result is its own outcome, not the deadline ⟫ expect(Date.now() - started).toBeLessThan(5000) #80314427"
     ],
     "packages/isolate-host/tests/sandbox-abort-table.test.ts": [
-      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50) #b7a8ea58"
+      "an abort before the run has a result: AbortError at once, files of before, the isolate stopped › name ⟫ expect(outcome.ms).toBeLessThan(50) #454e91f3"
     ],
     "packages/isolate-host/tests/sandbox-abort.test.ts": [
       "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ expect(performance.now() - at).toBeLessThan(50) #22570f0b"
@@ -616,7 +616,7 @@
       "[fault: observable-order][fault: provenance-lie] an abandoned parallel read never poisons the NEXT operation window ⟫ expect.soft([failureA, failureB]).toContain(diffRejection)"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
-      "host-side floods change a neighbour only by delay (ADR-0563 §7) ⟫ expect(['timeout', 'memory']).toContain(v.culprit.termination)"
+      "host-side floods change a neighbour only by delay (ADR-0563 §7) › %s: the culprit ends, neighbours exact ⟫ expect(['timeout', 'memory']).toContain(v.culprit.termination)"
     ],
     "packages/workbench/src/glue/install-stamp-invalid-manifest.contract.test.ts": [
       "demotes prior=%s with a %s manifest before real replacement ⟫ expect(['absent', 'pending']).toContain((await createInstallStampAuthority(io).check(identity)).status)"

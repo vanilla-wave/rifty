@@ -53,7 +53,9 @@ jobs:
   lint-and-typecheck:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4 # shallow: no step reads history
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # check:test-oracles compares against the origin/main merge-base
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
         with:

@@ -5,21 +5,20 @@
  * without a branch or a function boundary (a `try` block is fine) in an enclosing test body, the
  * file's top level, or a `before*` hook. Anything that may switch back counts wherever it is:
  * `useRealTimers` before the node at any depth or through a helper, in a `before*` hook, or in an
- * `afterEach`/`afterAll` after a `beforeAll`/top-level switch. A browser callback
+ * `afterEach` after a `beforeAll`/top-level switch (`afterAll` runs after its tests). A browser callback
  * (`page.evaluate(…)`) runs in another realm: nothing there is fake.
  */
 import ts from 'typescript';
-import { TEST_FN, calleeOf, chainRoot, inPage, isFn, strip } from './test-oracles-ast.mjs';
+import { calleeOf, inPage, isFn, strip } from './test-oracles-ast.mjs';
 
 /** What vitest 2 `useFakeTimers()` fakes by default: timers and `Date`, not `performance`. */
 const VI_FAKES = ['setTimeout', 'setInterval', 'setImmediate', 'Date'];
 const HOOK = /^(beforeAll|beforeEach|afterEach|afterAll)$/;
 
 export function createFakeTimers(core) {
-  const { fnOf, resolveConst } = core;
+  const { fnOf, isTestCall, resolveConst } = core;
 
-  const isTestCallback = (n) =>
-    isFn(n) && ts.isCallExpression(n.parent) && TEST_FN.has(chainRoot(n.parent.expression) ?? '');
+  const isTestCallback = (n) => isFn(n) && ts.isCallExpression(n.parent) && isTestCall(n.parent);
 
   /** `vi.useFakeTimers(…)` / `jest.useFakeTimers(…)`. */
   const switchesOn = (call) => {
@@ -58,13 +57,17 @@ export function createFakeTimers(core) {
     if (!ts.isObjectLiteralExpression(opts)) return new Set();
     const key = (p) =>
       p.name && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) ? p.name.text : '';
-    if (opts.properties.some((p) => !ts.isPropertyAssignment(p) || !key(p))) return new Set();
-    const prop = (name) => opts.properties.find((p) => key(p) === name);
-    const advance = prop('shouldAdvanceTime');
-    if (advance && strip(advance.initializer).kind !== ts.SyntaxKind.FalseKeyword) return new Set();
-    const list = prop('toFake');
-    if (!list) return new Set(VI_FAKES);
-    const items = resolveConst(list.initializer);
+    const plain = (p) => ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p);
+    if (opts.properties.some((p) => !plain(p) || !key(p))) return new Set();
+    // `{ now }` holds what the name `now` holds.
+    const valueOf = (name) => {
+      const p = opts.properties.find((q) => key(q) === name);
+      return p && resolveConst(ts.isShorthandPropertyAssignment(p) ? p.name : p.initializer);
+    };
+    const advance = valueOf('shouldAdvanceTime');
+    if (advance && advance.kind !== ts.SyntaxKind.FalseKeyword) return new Set();
+    const items = valueOf('toFake');
+    if (!items) return new Set(VI_FAKES);
     return ts.isArrayLiteralExpression(items) && items.elements.every(ts.isStringLiteralLike)
       ? new Set(items.elements.map((x) => x.text))
       : new Set();
@@ -101,6 +104,8 @@ export function createFakeTimers(core) {
         if (ts.isCallExpression(n)) {
           const name = calleeOf(n);
           if (!hook && HOOK.test(name)) {
+            // `afterAll` runs after every test of its scope: it switches nothing for them.
+            if (name === 'afterAll') return;
             const p = /^before/.test(name) ? (name === 'beforeAll' ? 'all' : 'each') : 'after';
             for (const a of n.arguments) if (isFn(strip(a))) collect(strip(a), p, strip(a));
             return;
