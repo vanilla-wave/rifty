@@ -6,6 +6,7 @@ import {
   terminalBuffer,
   terminalHistoryExitCode,
 } from './helpers/playground.ts';
+import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
 // Acceptance of goal vitest-run-in-browser; durable evidence below.
 // Expected lines/counts/exit codes = real-Node oracle (Node v24.16.0, npm 11.17.0) in
@@ -104,10 +105,16 @@ async function run(page: Page, line: string, timeout: number): Promise<CommandRe
   };
 }
 
-async function bootScenario(page: Page, manifest: object): Promise<void> {
+async function bootScenario(page: Page, manifest: object, lockScenario?: string): Promise<void> {
   await bootShell(page);
   await openShellTerminal(page);
+  // Lock mode (ADR-0586): the install replays a committed npm lock of `manifest`, fetched
+  // while the starter tree still lets `node` run; the seed line drops that tree.
+  const locked =
+    lockScenario !== undefined &&
+    (await seedRegistryScenario(page, lockScenario, { 'package-lock.json': 'registry-lock.json' }));
   expect(await exitOf(page, seedLine(manifest), 30_000)).toBe(0);
+  if (locked) expect(await exitOf(page, 'mv registry-lock.json package-lock.json', 30_000)).toBe(0);
 }
 
 async function install(page: Page): Promise<string> {
@@ -177,7 +184,7 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
     test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
     test.setTimeout(900_000);
 
-    await bootScenario(page, MANIFEST);
+    await bootScenario(page, MANIFEST, 'e2e-vitest-4.1.11');
     const installed = await install(page);
     expect(installed).toContain('lightningcss-wasm@1.32.0');
     expect(installed).toContain('substituted from shadow registry');
