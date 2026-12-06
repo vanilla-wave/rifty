@@ -480,6 +480,13 @@ describe('what is not a machine-dependent oracle stays green', () => {
     expect(scan(tree)).toEqual([]);
   });
 
+  it('a result object a helper fills is read, not a constant', () => {
+    const tree = withBody(
+      '  async function timeInto(o: { elapsedMs: number }) {\n    const t0 = Date.now();\n    await run();\n    o.elapsedMs = Date.now() - t0;\n  }\n  const r = { elapsedMs: 0 };\n  await timeInto(r);\n  expect(r.elapsedMs).toBeLessThan(100);',
+    );
+    expect(rules(tree)).toEqual(['reading']);
+  });
+
   it('constant fixture fields named like readings', () => {
     const tree = withBody(
       '  const stats = { elapsedMs: 50, rss: 100 };\n  expect(stats.elapsedMs).toBe(50);\n  expect(stats.rss).toBe(100);',
@@ -687,6 +694,29 @@ describe('the pin list cannot be laundered', () => {
         `import * as timing from './helpers/time.ts';\n`,
       );
     expect(compare(scan(at(' / 1000')), pinsOf(scan(at('')))).join()).toMatch(/new reading/);
+  });
+
+  it('a shared helper re-keys a reading only through the field it returns', () => {
+    const at = (extra: string, ms: string) =>
+      withBody(
+        '  const { ms } = await consumer(`a`);\n  expect(ms).toBeLessThan(5000);\n  const r = await consumer(`b`);\n  expect(r.ms).toBeLessThan(5000);',
+        {
+          'pkg/helpers/consumer.ts': `export async function consumer(body: string) {\n  const script = \`run(\${body});${extra}\`;\n  const started = Date.now();\n  const value = await spawn(script);\n  return { value, ms: ${ms} };\n}\n`,
+        },
+        `import { consumer } from './helpers/consumer.ts';\n`,
+      );
+    const base = scan(at('', 'Date.now() - started'));
+    expect(base.length).toBe(2);
+    expect(scan(at(' const pid = 1;', 'Date.now() - started')).map(keyOf)).toEqual(base.map(keyOf));
+    const weaker = compare(scan(at('', '(Date.now() - started) / 1000')), pinsOf(base));
+    expect(weaker.filter((p) => /new reading/.test(p)).length).toBe(2);
+  });
+
+  it('raising a cap passed into a page callback is new', () => {
+    const at = (cap: number) => ({
+      'pkg/a.spec.ts': `import { test } from '@playwright/test';\nconst CAP = ${cap};\ntest('t', async ({ page }) => {\n  await page.evaluate(async ({ cap }) => {\n    await new Promise((r) => setTimeout(r, cap));\n  }, { cap: CAP });\n});\n`,
+    });
+    expect(compare(scan(at(5000)), pinsOf(scan(at(100)))).join()).toMatch(/new sleep/);
   });
 
   it('a product constant in a bound is the code under test: changing it keeps the key', () => {

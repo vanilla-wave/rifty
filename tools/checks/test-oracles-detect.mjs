@@ -1,8 +1,3 @@
-/**
- * Rules of `check:test-oracles` (see test-oracles.mjs) over one TypeScript program of test files
- * and the helpers they import.
- */
-import { createHash } from 'node:crypto';
 import ts from 'typescript';
 import {
   calleeOf,
@@ -15,6 +10,7 @@ import {
   walkBody,
 } from './test-oracles-ast.mjs';
 import { createFakeTimers } from './test-oracles-fake.mjs';
+import { createKeys } from './test-oracles-keys.mjs';
 import { createLoops } from './test-oracles-loops.mjs';
 import {
   comparisons,
@@ -40,22 +36,13 @@ const TIMER_MODULES = /^(node:)?timers(\/promises)?$/;
 
 export function createAnalyzer(opts) {
   const core = createCore(opts);
-  const {
-    declOf,
-    localDecl,
-    importSource,
-    fnOf,
-    isTestCall,
-    num,
-    sfOf,
-    exists,
-    fileOf,
-    memberOf,
-    resolveConst,
-    writesOf,
-  } = core;
+  const { declOf, localDecl, importSource, fnOf, isTestCall, num, sfOf, exists, resolveConst } =
+    core;
   // Test and support files: code the oracle is written in. The rest is the code under test.
-  const scanned = new Set(opts.scanned ?? opts.files);
+  const { fingerprint, keyText, derivedFrom } = createKeys(
+    core,
+    new Set(opts.scanned ?? opts.files),
+  );
   const readings = createReadings(core);
   const { inPollLoop, clockLoop, retryLoop, retriesItself, acts } = createLoops(core, readings);
   const { fakeAt } = createFakeTimers(core);
@@ -414,151 +401,6 @@ export function createAnalyzer(opts) {
   const fnName = (fn) =>
     fn.name?.getText() ??
     (ts.isVariableDeclaration(fn.parent) ? fn.parent.name.getText() : '<anonymous>');
-
-  /**
-   * `head {…} #hash`: a loop or function pinned by its whole canonical text and the constants it
-   * reads, so editing its body or raising its bound makes a new key.
-   */
-  function fingerprint(head, node) {
-    const hash = createHash('sha256')
-      .update(`${norm(node)}|${constsOf(node).join(',')}`)
-      .digest('hex')
-      .slice(0, 8);
-    return `${head} #${hash}`;
-  }
-
-  /** `NAME=value` of each named constant `node` reads: part of its key, so raising one is new. */
-  function constsOf(node) {
-    const out = [];
-    const go = (n) => {
-      const named =
-        ts.isIdentifier(n) || (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression));
-      // A product constant is the code under test, not the oracle (see `derivation`).
-      const at =
-        named &&
-        (ts.isIdentifier(n)
-          ? declOf(n)
-          : (memberOf(n.expression, n.name.text) ?? declOf(n.expression)));
-      const v = named && (!at || scanned.has(fileOf(at))) ? num(n) : undefined;
-      if (v !== undefined && !out.includes(`${norm(n)}=${v}`)) out.push(`${norm(n)}=${v}`);
-      if (v === undefined) ts.forEachChild(n, go);
-    };
-    go(node);
-    return out;
-  }
-  /** What defines the value `d` names: its initializer (a destructured one's too), later writes, a helper. */
-  function sourcesOf(d, id) {
-    let decl = d;
-    while (decl && ts.isBindingElement(decl)) decl = decl.parent.parent;
-    // `for (const ms of times)`: each value comes from what the loop iterates.
-    const list = decl?.parent?.parent;
-    const iterated =
-      decl &&
-      ts.isVariableDeclaration(decl) &&
-      list &&
-      (ts.isForOfStatement(list) || ts.isForInStatement(list))
-        ? list.expression
-        : null;
-    const init = (decl && ts.isVariableDeclaration(decl) && decl.initializer) || iterated;
-    const fn = init || ts.isParameter(d) ? null : fnOf(id);
-    // A parameter holds what its function's callers pass (and its default).
-    const passed = ts.isParameter(d) ? [d.initializer, ...argumentsFor(d)] : [];
-    return [init, fn, ...passed, ...writesOf(d)]
-      .filter((s) => s && scanned.has(fileOf(s)))
-      .map(strip);
-  }
-
-  let callsByName = null;
-  /** Arguments passed for parameter `p` at the calls of its (named) function in scanned files. */
-  function argumentsFor(p) {
-    const fn = p.parent;
-    const name =
-      fn.name && ts.isIdentifier(fn.name)
-        ? fn.name.text
-        : ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name)
-          ? fn.parent.name.text
-          : null;
-    if (!name) return [];
-    if (!callsByName) {
-      callsByName = new Map();
-      for (const rel of scanned) {
-        const go = (n) => {
-          if (ts.isCallExpression(n)) {
-            const c = strip(n.expression);
-            const k = ts.isIdentifier(c)
-              ? c.text
-              : ts.isPropertyAccessExpression(c)
-                ? c.name.text
-                : '';
-            if (k) {
-              if (!callsByName.has(k)) callsByName.set(k, []);
-              callsByName.get(k).push(n);
-            }
-          }
-          ts.forEachChild(n, go);
-        };
-        const sf = sfOf(rel);
-        if (sf) go(sf);
-      }
-    }
-    const i = fn.parameters.indexOf(p);
-    return (callsByName.get(name) ?? [])
-      .filter((c) => fnOf(c.expression) === fn)
-      .map((c) => c.arguments[i])
-      .filter(Boolean);
-  }
-
-  /**
-   * What `node`'s values derive from, `name=source`, transitively: initializers (destructured too),
-   * later writes of any operator, to it or its properties, helpers' text and what their bodies
-   * read. Test and support code only: a product helper or limit is what the test checks, edited
-   * by product PRs.
-   */
-  function derivation(node) {
-    const out = [];
-    const seen = new Set();
-    const follow = (name, s, inFn) => {
-      out.push(`${name}=${norm(s)}`);
-      if (isFn(s)) ts.forEachChild(s, (c) => go(c, true));
-      else go(s, inFn);
-    };
-    const go = (n, inFn) => {
-      if (ts.isIdentifier(n)) {
-        const d = declOf(n);
-        if (d && !seen.has(d)) {
-          seen.add(d);
-          for (const s of sourcesOf(d, n)) follow(n.text, s, inFn);
-        }
-      }
-      // `timing.elapsed()`: a namespace import's member, by its own declaration.
-      if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression)) {
-        const m = memberOf(n.expression, n.name.text);
-        const s = m && (m.initializer ?? m);
-        if (s && !seen.has(m) && scanned.has(fileOf(m))) {
-          seen.add(m);
-          follow(norm(n), strip(s), inFn);
-        }
-      }
-      if (inFn || !isFn(n)) ts.forEachChild(n, (c) => go(c, inFn));
-    };
-    go(node, false);
-    return out;
-  }
-  const derivedFrom = (node) => {
-    const d = derivation(node);
-    return d.length > 0
-      ? ` #${createHash('sha256').update(d.join('|')).digest('hex').slice(0, 8)}`
-      : '';
-  };
-  /**
-   * The key of a verdict (a reading, an outcome list): its text, the constants it reads, and a hash
-   * of what its values derive from, so weakening any of them is new.
-   */
-  const keyText = (text, node) => {
-    const c = constsOf(node);
-    const consts = c.length > 0 ? ` [${c.join(', ')}]` : '';
-    return `${text}${consts}${derivedFrom(node)}`;
-  };
 
   /** What a `const` named by `id` holds (a condition, an options object), or null. */
   const heldCondition = (id) => {

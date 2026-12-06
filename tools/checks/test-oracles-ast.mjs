@@ -64,7 +64,7 @@ export const calleeOf = (call) => {
   return ts.isIdentifier(c) ? c.text : ts.isPropertyAccessExpression(c) ? c.name.text : '';
 };
 
-const PAGE_FNS =
+export const PAGE_FNS =
   /^(evaluate|evaluateHandle|evaluateAll|\$eval|\$\$eval|waitForFunction|addInitScript)$/;
 /** `node` is in a callback a Playwright page runs in the browser: another realm, another clock. */
 export function inPage(node) {
@@ -326,6 +326,13 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     const go = (n) => {
       if (isAssignment(n)) note(n.left);
       if (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) note(n.operand);
+      // Handed to a function (not `expect`): it may fill any field.
+      if (
+        ts.isCallExpression(n) &&
+        chainRoot(n.expression) !== 'expect' &&
+        n.arguments.some((a) => ts.isIdentifier(strip(a)) && declOf(strip(a)) === d)
+      )
+        out.add('*');
       ts.forEachChild(n, go);
     };
     go(d.getSourceFile());
@@ -352,7 +359,9 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
       ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const &&
       d.initializer &&
       strip(d.initializer);
-    if (!init || !ts.isObjectLiteralExpression(init) || writtenProps(d).has(name)) return null;
+    if (!init || !ts.isObjectLiteralExpression(init)) return null;
+    const written = writtenProps(d);
+    if (written.has(name) || written.has('*')) return null;
     return (
       init.properties.find(
         (p) =>
