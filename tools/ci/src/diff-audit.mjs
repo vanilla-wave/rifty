@@ -392,13 +392,17 @@ function orphanNumbers(lines) {
  * @param {number[]} now
  */
 function grownOrGone(was, now) {
+  const rest = [...was];
   const left = now.filter((n) => {
-    const i = was.indexOf(n);
+    const i = rest.indexOf(n);
     if (i < 0) return true;
-    was.splice(i, 1);
+    rest.splice(i, 1);
     return false;
   });
-  return was.length && (!left.length || Math.max(...left) > Math.min(...was))
+  // grown: over the smallest removed one, whichever added copy cancelled it (a new test copying
+  // the old value must not hide the raise beside it)
+  const min = Math.min(...was);
+  return (rest.length && !left.length) || left.some((n) => n > min)
     ? `${was.join(', ')} → ${left.join(', ') || 'none'}`
     : '';
 }
@@ -602,8 +606,11 @@ export function auditDiff(pr, files) {
         for (const b of blocks) {
           // a block only removing (a test deleted) raises nothing
           if (!b.plus.length) continue;
+          // removed bound lines no added bound line takes over (`{ timeout: n }` → a helper's
+          // position) count as unnamed: their numbers went somewhere
+          const named = b.plus.some((l) => boundVals(l).length > 0);
           const left = grownOrGone(
-            big(b.minus.filter(unnamed('-'))),
+            big(b.minus.filter((l) => !listed.has(`-${l}`) && (!named || unnamed('-')(l)))),
             big(b.plus.filter(unnamed('+'))),
           );
           if (left)

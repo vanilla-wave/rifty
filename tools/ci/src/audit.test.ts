@@ -1132,9 +1132,53 @@ describe('merged-diff audit', () => {
     ]);
     expect(r.unreadable).toEqual([
       '#40 packages/isolate-host/tests/pool-faults.test.ts: bound lines changed form (3 removed / 2 added)',
-      '#40 packages/isolate-host/tests/pool-faults.test.ts: bound inside a string changed (1500 → 4000)',
+      '#40 packages/isolate-host/tests/pool-faults.test.ts: bound inside a string changed (1500, 5000 → 4000)',
       '#40 packages/isolate-host/tests/pool-faults.test.ts: bound inside a string changed (64 → none)',
       '#40 packages/isolate-host/tests/b.test.ts: bound inside a string changed (4000 → 8000)',
+    ]);
+  });
+
+  it('unnamed numbers: a copy of the old value never hides a raise; a named bound moved to a position is read', () => {
+    const one = (n: string, ...l: string[]) => ({
+      filename: `tests/e2e/${n}.spec.ts`,
+      patch: patch(...l),
+    });
+    const r = auditDiff(41, [
+      one(
+        'copy',
+        "-  await expectTerminalContains(page, 'a', 30_000);",
+        "+  await expectTerminalContains(page, 'a', 60_000);",
+        "+  await expectTerminalContains(page, 'b', 30_000);",
+      ),
+      one(
+        'named',
+        "-  await expect(page.getByText('ready')).toBeVisible({ timeout: 30_000 });",
+        "+  await expectTerminalContains(page, 'ready', 120_000);",
+      ),
+      // two calls merged into one between their values: 5 s may have grown to 30 s
+      one(
+        'merge',
+        "-  await go(page, 'a', 5_000);",
+        "-  await go(page, 'b', 60_000);",
+        "+  await go(page, 'ab', 30_000);",
+      ),
+      one(
+        'edge',
+        '-  await closeLauncherIfOpen(page, 1_000);',
+        '+  await closeLauncherIfOpen(page, 5_000);',
+      ),
+      // lowered into a position: nothing raised
+      one(
+        'lowered',
+        '-  await expect(x).toBeVisible({ timeout: 30_000 });',
+        "+  await expectTerminalContains(page, 'ready', 10_000);",
+      ),
+    ]);
+    expect(r.unreadable).toEqual([
+      '#41 tests/e2e/copy.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 60000)',
+      '#41 tests/e2e/named.spec.ts: numbers ≥ 1000 no bound name reads changed (30000 → 120000)',
+      '#41 tests/e2e/merge.spec.ts: numbers ≥ 1000 no bound name reads changed (5000, 60000 → 30000)',
+      '#41 tests/e2e/edge.spec.ts: numbers ≥ 1000 no bound name reads changed (1000 → 5000)',
     ]);
   });
 
