@@ -23,13 +23,14 @@ function writeMiB(wire: Wire, mib: number): void {
 }
 
 /**
- * Call `call` (`memoryLimitMb` 1024) printing its number, its `code` padded by a `mib` Mi-character
- * comment held two bytes a character (`Ā`): what it leaves is garbage of the worker's own heap.
+ * Call `call` (`memoryLimitMb` 2048: a `code` up to 256 Mi characters runs) printing its number, its
+ * `code` padded by a 192 Mi-character comment held two bytes a character (`Ā`). What it leaves: its
+ * request's garbage in the worker's heap (≈ 600 MiB), and its isolate until isolated-vm frees it.
  */
-function writeRequest(wire: Wire, call: number, mib: number): void {
+function writeBigRequest(wire: Wire, call: number): void {
   wire.write(`{"type":"run","call":${call},"code":"console.log(${call})//Ā`);
-  writeMiB(wire, mib);
-  wire.write(`","memoryLimitMb":1024,"maxOutputBytes":${MiB}}\n`);
+  writeMiB(wire, 192);
+  wire.write(`","memoryLimitMb":2048,"maxOutputBytes":${MiB}}\n`);
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -41,11 +42,17 @@ afterEach(() => {
 });
 
 /** A real worker whose RSS reads cross `fixtures/os-rss`, its watchdog sampling only on SIGUSR2. */
-function osWorker(): Wire {
-  const wire = new Wire(['--import', MANUAL_CLOCK], { os: true });
+function osWorker(flags: readonly string[] = []): Wire {
+  const wire = new Wire(['--import', MANUAL_CLOCK, ...flags], { os: true });
   wires.push(wire);
   return wire;
 }
+/**
+ * For a row on the real reading: V8's memory reducer off, so a request's garbage stays in the heap
+ * until a GC an allocation calls for, not one an idle timer starts (seconds after, however late the
+ * sample). What the worker reads and decides is unchanged.
+ */
+const KEEPS_GARBAGE = ['--no-memory-reducer'];
 /** A call that prints `a`, then waits until cancelled. */
 const WAITS = "console.log('a'); setTimeout(() => {}, 2 ** 30)";
 const cancel = (wire: Wire, call: number): void =>
@@ -82,15 +89,15 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
     });
   }, 60_000);
 
-  it('on the real reading: a 112 Mi-character request’s garbage left by the earlier run does not kill the next call', async () => {
-    const wire = osWorker();
-    writeRequest(wire, 1, 112);
+  it('on the real reading: a 192 Mi-character request’s garbage left by the earlier run does not kill the next call', async () => {
+    const wire = osWorker(KEEPS_GARBAGE);
+    writeBigRequest(wire, 1);
     await wire.left(1);
     expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
     wire.run(2, WAITS, 32);
     await wire.until(KIND.output, 2);
-    // The worker's own read, what that garbage left (≈ 790 MiB on linux-x64, for seconds), is over
-    // call 2's own ceiling (256 + 3 × 32 MiB) by 2 ×.
+    // The worker's own read, what call 1 left (≥ 1070 MiB on linux-x64 under load), is over call 2's
+    // own ceiling (256 + 3 × 32 MiB) by 2 ×.
     expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([32]));
     cancel(wire, 2);
     await wire.left(2);
@@ -321,18 +328,18 @@ describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
     });
   }, 60_000);
 
-  it('on the real reading: a 112 Mi-character request’s garbage left between two samples', async () => {
-    const wire = osWorker();
+  it('on the real reading: a 192 Mi-character request’s garbage left between two samples', async () => {
+    const wire = osWorker(KEEPS_GARBAGE);
     wire.run(1, WAITS, 16);
     await wire.until(KIND.output, 1);
     await wire.sample();
-    writeRequest(wire, 2, 112);
+    writeBigRequest(wire, 2);
     await wire.left(2);
-    // The worker's own read, what that garbage left (≈ 800 MiB on linux-x64, for seconds): over call
-    // 1's own ceiling (256 + 3 × 16 MiB) by 2 ×, under the allowance with call 2 by 2 ×.
+    // The worker's own read, what call 2 left (≥ 700 MiB on linux-x64 under load, its isolate freed
+    // or not): over call 1's own ceiling (256 + 3 × 16 MiB) by 2 ×, under the allowance with call 2 by 2 ×.
     const read = (await wire.sample()) ?? 0;
     expect(read).toBeGreaterThan(2 * rssCeilingBytes([16]));
-    expect(2 * read).toBeLessThan(rssCeilingBytes([16, 1024]));
+    expect(2 * read).toBeLessThan(rssCeilingBytes([16, 2048]));
     cancel(wire, 1);
     await wire.left(1);
     expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
