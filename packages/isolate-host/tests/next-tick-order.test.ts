@@ -186,6 +186,14 @@ describe("rifty's ticks in live Node: their domain (PR #516 review)", () => {
       "const tick = process.nextTick;\nglobalThis.process = { _exiting: true };\ntick(() => console.log('tick'));\n",
     'not a function':
       "try { process.nextTick(1); } catch (e) { console.log(e.code); }\nprocess.nextTick(() => console.log('ran'));\n",
+    'a tick throws, heard':
+      "process.on('uncaughtException', (e) => console.log('caught', e.message));\nprocess.nextTick(() => { console.log('throw'); throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    'a tick throws, monitored and heard':
+      "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.on('uncaughtException', (e) => console.log('caught', e.message));\nprocess.nextTick(() => { throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    'a tick throws under a promise callback, heard':
+      "process.on('uncaughtException', (e) => console.log('caught', e.message));\nPromise.resolve().then(() => 'a').then(() => console.log('later'), () => console.log('swallowed'));\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'Function.prototype.call replaced':
+      "const call = Function.prototype.call;\nFunction.prototype.call = function (receiver, ...args) { if (this.name === 'then') throw new Error('intercepted'); return Reflect.apply(call, this, [receiver, ...args]); };\ntry { Promise.resolve().then(() => console.log('then')); } catch (e) { Function.prototype.call = call; console.log(e.message); }\nFunction.prototype.call = call;\n",
     'a tick queued once exiting':
       "process.on('exit', () => { console.log('exit'); process.nextTick(() => console.log('late')); });\nprocess.nextTick(() => console.log('tick'));\n",
   };
@@ -206,18 +214,21 @@ describe("rifty's ticks in live Node: their domain (PR #516 review)", () => {
     });
   const outside = {
     'a tick throws': "process.nextTick(() => { throw new Error('x'); });\n",
-    'a tick throws, heard':
-      "process.on('uncaughtException', () => console.log('caught'));\nprocess.nextTick(() => { throw new Error('x'); });\n",
-    'a tick throws under a promise callback':
-      "Promise.resolve().then(() => 'a').then(() => console.log('later'), (e) => console.log('swallowed'));\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'a tick throws, its listener throws':
+      "process.on('uncaughtException', () => { throw new Error('y'); });\nprocess.nextTick(() => { throw new Error('x'); });\n",
     'a tick exits': 'process.nextTick(() => process.exit(5));\n',
+    'a tick exits, its exit listener throws':
+      "process.on('exit', () => { throw new Error('exit-listener'); });\nprocess.nextTick(() => { try { process.exit(5); } catch { console.log('caught'); } });\n",
+    'a tick throws, its listener exits':
+      "process.on('uncaughtException', () => process.exit(3));\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    'a tick aborts': 'process.nextTick(() => process.abort());\n',
   };
   for (const [name, text] of Object.entries(outside))
     it(`${name}: refused`, () => {
       const node = inNode(text);
       expect({ exit: node.status, stderr: node.stderr }).toEqual({
         exit: 99,
-        stderr: expect.stringMatching(/^rifty-ticks: a tick (?:threw|exited), not modelled\n/),
+        stderr: expect.stringMatching(/^rifty-ticks: .+, not modelled\n/),
       });
     });
 });

@@ -1,8 +1,10 @@
 // rifty's `process.nextTick` (`packages/runtime-js/src/builtins/process.ts`: one array a microtask
 // drains, and each promise callback first) in live Node: what a program gives there because of the
 // tick order alone (runtime-js/next-tick-order-as-node).
-// Its domain: a program none of whose ticks throws or exits. What rifty's process then does (dispatch, its
-// fatal, its exit) is not the tick order and is not modelled here: such a program ends with 99 and says so.
+// Its domain: a program whose ticks neither exit nor throw but to an `uncaughtException` listener that hears it
+// (`drainNextTicks` → `dispatchUncaughtException`: the monitor, the listeners, the queue goes on). What rifty's
+// process does past that (its fatal, its exit) is not the tick order and is not modelled here: such a program ends
+// with 99 and says so.
 const { writeSync } = require('node:fs');
 // Captured before the program, as the guest's are.
 const proc = process;
@@ -23,8 +25,16 @@ function drain() {
     draining = true;
     try {
       apply(tick.fn, undefined, tick.args);
-    } catch {
-      refuse('a tick threw');
+    } catch (error) {
+      // Its listeners too: an exit of theirs is out of the domain.
+      let heard = false;
+      try {
+        proc.emit('uncaughtExceptionMonitor', error, 'uncaughtException');
+        heard = proc.emit('uncaughtException', error, 'uncaughtException');
+      } catch {
+        refuse('a listener of a tick’s throw threw');
+      }
+      if (!heard) refuse('a tick threw, heard by none');
     } finally {
       draining = false;
     }
@@ -32,10 +42,17 @@ function drain() {
   queue.length = 0;
   head = 0;
 }
-proc.reallyExit = function (code) {
-  if (draining) refuse('a tick exited');
-  return apply(reallyExit, this, [code]);
-};
+// Every way out of a tick, at its start.
+for (const name of ['exit', 'reallyExit', 'abort']) {
+  const own = proc[name];
+  if (typeof own !== 'function') continue;
+  proc[name] = {
+    [name](...args) {
+      if (draining) refuse('a tick exited');
+      return apply(own, this, args);
+    },
+  }[name];
+}
 proc.nextTick = function nextTick(fn, ...args) {
   // Node's own refusal of a callback that is none; nothing is queued once the process is exiting.
   if (typeof fn !== 'function') return apply(nodeNextTick, proc, [fn]);
@@ -52,5 +69,5 @@ const first = (fn) =>
       }
     : fn;
 Promise.prototype.then = function (ok, err) {
-  return apply(then, this, [first(ok), first(err)]);
+  return then.call(this, first(ok), first(err)); // as the guest's
 };
