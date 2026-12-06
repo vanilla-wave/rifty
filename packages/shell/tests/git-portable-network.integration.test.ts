@@ -103,6 +103,14 @@ function startGitServer(
       const stdin = cgi.stdin;
       const stdout = cgi.stdout;
       if (!stdin || !stdout) throw new Error('CGI spawned without stdio pipes');
+      // As a CGI server (Apache mod_cgi: "script stopped reading"): git decides whether it reads
+      // the body — a GET never does — and its verdict is the response on stdout. EPIPE is that
+      // choice, not a failure; any other write error is a 500.
+      stdin.on('error', (error: NodeJS.ErrnoException) => {
+        if (error.code === 'EPIPE') return;
+        res.statusCode = 500;
+        res.end();
+      });
       if (bodyAfter) void bodyAfter.then(() => stdin.end(body));
       else stdin.end(body);
 
