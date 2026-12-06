@@ -295,5 +295,29 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     return undefined;
   }
 
-  return { program, sfOf, fileOf, exists, localDecl, declOf, importSource, fnOf, num };
+  /** `e`, or what the `const` it names holds (through `const` chains). */
+  function resolveConst(e, depth = 0) {
+    const x = strip(e);
+    if (!x || depth > 8 || !ts.isIdentifier(x)) return x;
+    const d = declOf(x);
+    return d &&
+      ts.isVariableDeclaration(d) &&
+      d.initializer &&
+      ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const
+      ? resolveConst(d.initializer, depth + 1)
+      : x;
+  }
+
+  return {
+    program,
+    sfOf,
+    fileOf,
+    exists,
+    localDecl,
+    declOf,
+    importSource,
+    fnOf,
+    num,
+    resolveConst,
+  };
 }

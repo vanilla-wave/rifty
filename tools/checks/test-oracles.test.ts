@@ -155,6 +155,69 @@ describe('each forbidden construct added to a clean test turns it red', () => {
     'a waitFor callback that acts': [
       `  await vi.waitFor(async () => {\n    await page.click('#go');\n    expect(await read()).toBe(1);\n  });`,
     ],
+    'a deadline held in a const': [
+      '  const deadline = Date.now() + 100;\n  await work();\n  expect(Date.now()).toBeLessThan(deadline);',
+    ],
+    'a deadline throw outside a poll': [
+      "  const deadline = Date.now() + 100;\n  await work();\n  if (Date.now() > deadline) throw new Error('slow');",
+    ],
+    'a helper re-exported through a plainly named module': [
+      '  await settle();',
+      {
+        'pkg/support.ts': `export { settle } from './settle.ts';\n`,
+        'pkg/settle.ts': 'export const settle = () => new Promise((r) => setTimeout(r, 100));\n',
+      },
+      `import { settle } from './support.ts';\n`,
+    ],
+    'a plainly named helper calling a sleep in a third module': [
+      '  await settle();',
+      {
+        'pkg/settle.ts': `import { sleep } from './sleep.ts';\nexport const settle = () => sleep(100);\n`,
+        'pkg/sleep.ts':
+          'export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));\n',
+      },
+      `import { settle } from './settle.ts';\n`,
+    ],
+    'a helper whose long wait follows a short one': [
+      '  await settle();',
+      {
+        'pkg/settle.ts':
+          'export async function settle() {\n  await new Promise((r) => setTimeout(r, 0));\n  await new Promise((r) => setTimeout(r, 100));\n}\n',
+      },
+      `import { settle } from './settle.ts';\n`,
+    ],
+    'a loop driven by its own string flag': [
+      "  let state = 'pending';\n  while (state === 'pending') {\n    state = 'done';\n    await new Promise((r) => setTimeout(r, 100));\n  }",
+    ],
+    'a loop driven by its own property flag': [
+      '  const state = { once: true };\n  while (state.once) {\n    state.once = false;\n    await new Promise((r) => setTimeout(r, 100));\n  }',
+    ],
+    'a retry that breaks after its try': [
+      '  for (let i = 0; i < 3; i++) {\n    try {\n      await flaky();\n    } catch (e) {\n      if (i === 2) throw e;\n      continue;\n    }\n    break;\n  }',
+    ],
+    'a retry over a const attempt list': [
+      '  const attempts = [1, 2, 3];\n  for (const attempt of attempts) {\n    try {\n      await flaky();\n      break;\n    } catch {}\n  }',
+    ],
+    'a retry through .catch(self)': [
+      '  const go = (): Promise<void> => flaky().catch(go);\n  await go();',
+    ],
+    'a real clock under Date-only fake timers': [
+      "  vi.useFakeTimers({ toFake: ['Date'] });\n  const start = performance.now();\n  await work();\n  expect(performance.now() - start).toBeLessThan(10);",
+    ],
+    'performance under default fake timers (vitest fakes Date, not performance)': [
+      '  vi.useFakeTimers();\n  const start = performance.now();\n  await work();\n  expect(performance.now() - start).toBeLessThan(10);',
+    ],
+    'a real timer under Date-only fake timers': [
+      "  vi.useFakeTimers({ toFake: ['Date'] });\n  await new Promise((r) => setTimeout(r, 100));",
+    ],
+    'a timer after useRealTimers': [
+      '  vi.useFakeTimers();\n  vi.useRealTimers();\n  await new Promise((r) => setTimeout(r, 100));',
+    ],
+    'an imported outcome list over an awaited value': [
+      '  const out = await run();\n  expect(OUTCOMES).toContain(out);',
+      { 'pkg/outcomes.ts': `export const OUTCOMES = ['a', 'b'];\n` },
+      `import { OUTCOMES } from './outcomes.ts';\n`,
+    ],
     'an any-of outcome list': [`  const out = await run();\n  expect(['a', 'b']).toContain(out);`],
     toPass: ['  await expect(async () => { expect(await read()).toBe(1); }).toPass();'],
     'a polled callback that acts': [
@@ -208,6 +271,14 @@ describe('what is not a machine-dependent oracle stays green', () => {
       '  vi.useFakeTimers();\n  const p = new Promise((r) => setTimeout(r, 300));\n  vi.advanceTimersByTime(300);\n  await p;',
     'a value awaited once, then read':
       "  const settled = await Promise.race([work(), new Promise((_, reject) => setTimeout(reject, 300))]);\n  expect(await settled.text()).toBe('x');",
+    'a poll with a deadline held in a const':
+      "  const deadline = Date.now() + 5000;\n  while (!(await ready())) {\n    if (Date.now() > deadline) throw new Error('stuck');\n    await new Promise((r) => setTimeout(r, 50));\n  }",
+    'a poll with an inline deadline':
+      "  const t0 = Date.now();\n  while (!(await ready())) {\n    if (Date.now() - t0 > 5000) throw new Error('stuck');\n    await new Promise((r) => setTimeout(r, 50));\n  }",
+    'a timeout rethrown by its catch stays a hang guard':
+      '  await Promise.race([work(), new Promise((_, reject) => setTimeout(reject, 100))]).catch((e) => {\n    throw e;\n  });',
+    'a clock loop under fake timers':
+      '  vi.useFakeTimers();\n  while (Date.now() < 100) {\n    vi.advanceTimersByTime(1);\n  }',
     'a walk up the directories until one has the file':
       "  for (let dir = from; ; dir = dirname(dir)) {\n    try {\n      return await readFile(join(dir, 'x'));\n    } catch {}\n  }",
     'a counter loop whose attempt differs each time':

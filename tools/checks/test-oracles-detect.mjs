@@ -33,6 +33,8 @@ export const BLOCKING = ['sleep', 'reading', 'retry', 'race'];
 export const RULES = BLOCKING;
 /** A parity reference names a test that runs the case (in Node and rifty). */
 const PARITY_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+/** What vitest 2 `useFakeTimers()` fakes by default: timers and `Date`, not `performance`. */
+const VI_FAKES = ['setTimeout', 'setInterval', 'setImmediate', 'Date'];
 
 const TEST_FN = new Set(['it', 'test', 'describe', 'suite', 'bench']);
 const ANY_OF = new Set(['toContain', 'toContainEqual']);
@@ -40,7 +42,7 @@ const TIMER_MODULES = /^(node:)?timers(\/promises)?$/;
 
 export function createAnalyzer(opts) {
   const core = createCore(opts);
-  const { declOf, localDecl, importSource, fnOf, num, sfOf, exists } = core;
+  const { declOf, localDecl, importSource, fnOf, num, sfOf, exists, resolveConst } = core;
   const readings = createReadings(core);
   const { inPollLoop, clockLoop, retryLoop, retriesItself, acts } = createLoops(core, readings);
 
@@ -118,8 +120,12 @@ export function createAnalyzer(opts) {
     for (let p = node.parent; p; p = p.parent) {
       if (ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression)) {
         const m = p.expression.name.text;
-        if (m === 'catch' || (m === 'then' && p.arguments.length > 1) || m === 'allSettled')
-          return true;
+        const h = m === 'catch' ? p.arguments[0] : m === 'then' ? p.arguments[1] : null;
+        const handler = h && strip(h);
+        // `.catch((e) => { throw e; })` keeps the rejection a failure.
+        const rethrows =
+          handler && isFn(handler) && ts.isBlock(handler.body) && endsInThrow(handler.body);
+        if ((h && !rethrows) || m === 'allSettled') return true;
       }
       if (ts.isTryStatement(p) && p.catchClause && ignoresError(p.catchClause)) return true;
       if (p === top || isFn(p)) {
@@ -160,7 +166,8 @@ export function createAnalyzer(opts) {
     if (fn.asteriskToken) return null; // a generator's call returns at once
     let found = null;
     const consider = (expr) => {
-      for (const w of waitsIn(expr)) if (!found && !inPollLoop(w.node, fn)) found = w;
+      for (const w of waitsIn(expr))
+        if (!found && !(w.ms < SLEEP_MIN_MS) && !inPollLoop(w.node, fn)) found = w;
     };
     if (!ts.isBlock(fn.body)) consider(fn.body);
     else
@@ -196,7 +203,7 @@ export function createAnalyzer(opts) {
       if (ts.isNewExpression(n)) {
         const t = timerPromise(n);
         if (t && (!t.rejects || converted(n, expr)))
-          out.push({ node: n, delayExpr: t.delay, ms: num(t.delay, params) });
+          out.push({ node: n, delayExpr: t.delay, ms: num(t.delay, params), host: true });
       }
       if (ts.isCallExpression(n)) {
         const d = promiseTimerDelay(n);
@@ -211,7 +218,7 @@ export function createAnalyzer(opts) {
             if (v !== undefined) bound.set(p, v);
           });
           const ms = num(inner.delayExpr, bound);
-          out.push({ node: n, delayExpr: inner.delayExpr, ms, via: fn });
+          out.push({ node: n, delayExpr: inner.delayExpr, ms, via: fn, host: inner.host });
         }
       }
       if (n !== expr && isFn(n)) return;
@@ -250,13 +257,12 @@ export function createAnalyzer(opts) {
     };
   }
 
-  /** A list of candidates written in the test: a literal, or a const of this file (not data imported). */
+  /** A list of candidates: a literal, or a const holding one. */
   function literalList(e) {
     const x = strip(e);
     if (ts.isArrayLiteralExpression(x)) return x;
     if (!ts.isIdentifier(x)) return null;
     const d = declOf(x);
-    if (d && d.getSourceFile() !== x.getSourceFile()) return null;
     const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);
     return init &&
       ts.isArrayLiteralExpression(init) &&
@@ -271,8 +277,12 @@ export function createAnalyzer(opts) {
     ts.SyntaxKind.FalseKeyword,
     ts.SyntaxKind.NullKeyword,
   ]);
+  /** A literal, or an object/array literal of literals: a static value, not an outcome. */
   const isLiteral = (e) => {
     const x = strip(e);
+    if (ts.isObjectLiteralExpression(x))
+      return x.properties.every((p) => ts.isPropertyAssignment(p) && isLiteral(p.initializer));
+    if (ts.isArrayLiteralExpression(x)) return x.elements.every(isLiteral);
     return (
       ts.isStringLiteralLike(x) ||
       ts.isNumericLiteral(x) ||
@@ -394,49 +404,77 @@ export function createAnalyzer(opts) {
     return `${head} #${hash}`;
   }
 
-  const FAKE_RE = /\buseFakeTimers\s*\(|\bclock\.install\s*\(/;
   /**
-   * The clock is fake where `node` runs: `useFakeTimers()` / `clock.install()` in the file's
-   * top level, an enclosing `describe`/`it` body, or a `beforeEach`/`beforeAll` there.
+   * What is fake where `node` runs (`setTimeout`, `Date`, `performance` …): `useFakeTimers` /
+   * `clock.install` in the file's top level, an enclosing `describe`/`it` body before `node`, or a
+   * `beforeEach`/`beforeAll` there, outer scope first; `useRealTimers` clears it.
    */
-  function underFakeClock(node) {
+  function fakeAt(node) {
+    const scopes = [];
     for (let p = node.parent; p; p = p.parent) {
-      const stmts = ts.isSourceFile(p)
-        ? p.statements
-        : isFn(p) &&
-            ts.isCallExpression(p.parent) &&
-            TEST_FN.has(chainRoot(p.parent.expression) ?? '') &&
-            ts.isBlock(p.body)
-          ? p.body.statements
-          : null;
-      if (!stmts) continue;
+      if (ts.isSourceFile(p)) scopes.unshift(p.statements);
+      else if (
+        isFn(p) &&
+        ts.isCallExpression(p.parent) &&
+        TEST_FN.has(chainRoot(p.parent.expression) ?? '') &&
+        ts.isBlock(p.body)
+      )
+        scopes.unshift(p.body.statements);
+    }
+    let fake = new Set();
+    const apply = (call) => {
+      const name = calleeOf(call);
+      if (name === 'useRealTimers') fake = new Set();
+      else if (name === 'install' && /clock\.install$/.test(strip(call.expression).getText()))
+        fake = new Set([...VI_FAKES, 'performance']);
+      else if (name === 'useFakeTimers') {
+        const opts = call.arguments[0] && resolveConst(call.arguments[0]);
+        const list =
+          opts && ts.isObjectLiteralExpression(opts)
+            ? opts.properties.find((p) => p.name?.getText() === 'toFake')
+            : null;
+        const items = list && ts.isPropertyAssignment(list) && resolveConst(list.initializer);
+        fake =
+          items && ts.isArrayLiteralExpression(items)
+            ? new Set(items.elements.filter(ts.isStringLiteralLike).map((x) => x.text))
+            : new Set(VI_FAKES);
+      }
+    };
+    const calls = (n, out = []) => {
+      if (ts.isCallExpression(n)) out.push(n);
+      ts.forEachChild(n, (c) => {
+        calls(c, out);
+      });
+      return out;
+    };
+    for (const stmts of scopes)
       for (const st of stmts) {
         if (!ts.isExpressionStatement(st)) continue;
         const e = strip(
           ts.isAwaitExpression(st.expression) ? st.expression.expression : st.expression,
         );
         if (!ts.isCallExpression(e)) continue;
-        const name = calleeOf(e);
-        const hook = /^(beforeEach|beforeAll)$/.test(name);
-        if (FAKE_RE.test(hook ? e.getText() : `${e.expression.getText()}(`)) return true;
+        if (/^(beforeEach|beforeAll)$/.test(calleeOf(e))) for (const c of calls(e)) apply(c);
+        else if (st.end <= node.pos) apply(e);
       }
-    }
-    return false;
+    return fake;
   }
   const calleeOf = (call) => {
     const c = strip(call.expression);
     return ts.isIdentifier(c) ? c.text : ts.isPropertyAccessExpression(c) ? c.name.text : '';
   };
 
-  /** A boolean held in a const resolves to the comparison it holds. */
+  /** What a `const` named by `id` holds (a condition, an options object), or null. */
   const heldCondition = (id) => {
-    const d = declOf(id);
-    return d &&
-      ts.isVariableDeclaration(d) &&
-      d.initializer &&
-      ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const
-      ? d.initializer
-      : null;
+    const r = resolveConst(id);
+    return r === strip(id) ? null : r;
+  };
+
+  /** A clock loop under fake timers covering every clock it reads. */
+  const fakeLoop = (loop) => {
+    const fake = fakeAt(loop);
+    const clocks = fake.size > 0 ? readings.clocks(loop) : new Set();
+    return clocks.size > 0 && [...clocks].every((c) => fake.has(c));
   };
 
   /** Findings of one file: `{ rule, file, line, test, text, detail }`. */
@@ -455,9 +493,10 @@ export function createAnalyzer(opts) {
       });
 
     const sleeps = (n) => {
-      if (underFakeClock(n)) return;
+      const fakeTimers = fakeAt(n).has('setTimeout');
       const fn = enclosingFn(n);
       for (const w of waitsIn(n.expression)) {
+        if (fakeTimers && w.host) continue;
         if (w.ms !== undefined && w.ms < SLEEP_MIN_MS) continue;
         if (fn && inPollLoop(w.node, fn)) continue;
         const own = w.via ? w.node : w.delayExpr;
@@ -475,7 +514,7 @@ export function createAnalyzer(opts) {
       if (chain.poll && polled && acts(polled))
         add('retry', call, 'a polled callback acts on the page');
       const pairs = expectComparisons(chain, heldCondition);
-      const opts = { fakeClock: underFakeClock(call) };
+      const opts = { fake: fakeAt(call) };
       for (const why of readings.physicalProblems(pairs, annotationOf(call), opts))
         add('reading', call, why);
       const value = anyOfValue(chain);
@@ -519,7 +558,7 @@ export function createAnalyzer(opts) {
 
     const visit = (n) => {
       if (ts.isAwaitExpression(n)) sleeps(n);
-      if (isLoop(n) && clockLoop(n))
+      if (isLoop(n) && clockLoop(n) && !fakeLoop(n))
         add('sleep', n, 'a loop waits on the clock alone', fingerprint(`${loopHead(n)} {…}`, n));
       if (isLoop(n) && retryLoop(n))
         add(
@@ -541,12 +580,14 @@ export function createAnalyzer(opts) {
         const chain = expectChain(n);
         if (chain) expects(chain, n);
       }
-      if (ts.isIfStatement(n) && endsInThrow(n.thenStatement)) {
+      // A poll's own deadline (`if (Date.now() > end) throw` in a loop re-testing the world) is how
+      // a wait on a condition ends, not a verdict on time.
+      if (ts.isIfStatement(n) && endsInThrow(n.thenStatement) && !inPollLoop(n, enclosingFn(n))) {
         const pairs = comparisons(n.expression, heldCondition).map((p) => ({
           ...p,
           op: negate(p.op),
         }));
-        const opts = { fakeClock: underFakeClock(n) };
+        const opts = { fake: fakeAt(n) };
         for (const why of readings.physicalProblems(pairs, annotationOf(n), opts))
           add('reading', n, why, `if (${norm(n.expression)}) throw`);
       }

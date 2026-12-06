@@ -23,6 +23,6 @@ why behavioral proof is impossible.
 ## Machine-dependent oracles
 A verdict must not depend on the machine. `pnpm check:test-oracles` (static stage, ADR-0585) refuses new ones; today's are pinned in `tools/checks/test-oracles-pins.json` and only shrink.
 - No sleep as synchronization (awaited timer ≥ 20 ms, `waitForTimeout`, a waiting helper): wait on the event, or poll a condition.
-- No clock/RSS/heap amount asserted without `// physical: observed <n>, margin <k>× (<ref>)`, bound/observed ≥ 2, against a constant bound. Fine: order between clock stamps, a floor on elapsed time, a quantity asserted positive, any clock under fake timers.
+- No clock/RSS/heap amount asserted without `// physical: observed <n>, margin <k>× (<ref>)`, bound/observed ≥ 2, against a constant bound. Fine: order between clock stamps, a floor on elapsed time, a quantity asserted positive, a poll's own deadline, a clock its fake timers fake (vitest 2 default: `Date`, not `performance`).
 - No retry inside a test: retry loops, `toPass`, a polled/`waitFor` callback that acts, per-test `retry`/`retries`.
 - Accepted-outcome lists (`expect([a, b]).toContain(x)`) state the Node invariant: `// invariant: … parity: <test file that proves it>`.

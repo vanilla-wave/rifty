@@ -4,14 +4,14 @@
  * callback that acts).
  */
 import ts from 'typescript';
-import { isAssignment, isFn, isLoop, strip, walkBody } from './test-oracles-ast.mjs';
+import { isAssignment, isFn, isLoop, norm, strip, walkBody } from './test-oracles-ast.mjs';
 
 /** Playwright calls that act on the page: polling them re-runs an action. */
 const ACTIONS =
   /^(click|dblclick|fill|press|pressSequentially|type|check|uncheck|selectOption|setInputFiles|tap|dispatchEvent|dragTo|goto|reload|goBack|goForward|insertText)$/;
 
 export function createLoops(core, readings) {
-  const { declOf, fnOf, num } = core;
+  const { declOf, fnOf, num, resolveConst } = core;
 
   /** Exit tests of a loop: its condition and the conditions of `if`s that leave it. */
   function exitTests(loop) {
@@ -39,7 +39,7 @@ export function createLoops(core, readings) {
   /** `for (const attempt of [1, 2, 3])`: a counted loop spelled as a list. */
   const countedForOf = (loop) => {
     if (!ts.isForOfStatement(loop)) return false;
-    const x = strip(loop.expression);
+    const x = resolveConst(loop.expression);
     return ts.isArrayLiteralExpression(x) && x.elements.every((e) => num(e) !== undefined);
   };
 
@@ -56,26 +56,34 @@ export function createLoops(core, readings) {
   }
 
   /**
-   * What a loop drives itself: its counters, and outer variables it writes only constants to
-   * (`once = false`), not values read from the world (`done = await check()`).
+   * What a loop drives itself: its counters, and outer variables or properties its own body (not
+   * a callback in it) writes only constants to (`once = false`, `state.phase = 'done'`), not
+   * values read from the world (`done = await check()`). Declarations, and property paths as text.
    */
   function ownState(loop) {
     const own = counters(loop);
     const writes = new Map();
     const note = (target, constant) => {
       const t = strip(target);
-      const d = ts.isIdentifier(t) ? declOf(t) : null;
-      if (d) writes.set(d, (writes.get(d) ?? true) && constant);
+      const key = ts.isIdentifier(t)
+        ? declOf(t)
+        : ts.isPropertyAccessExpression(t)
+          ? norm(t)
+          : null;
+      if (key) writes.set(key, (writes.get(key) ?? true) && constant);
     };
     const constant = (e) => {
       const x = strip(e);
       return (
         num(x) !== undefined ||
+        ts.isStringLiteralLike(x) ||
         x.kind === ts.SyntaxKind.TrueKeyword ||
-        x.kind === ts.SyntaxKind.FalseKeyword
+        x.kind === ts.SyntaxKind.FalseKeyword ||
+        x.kind === ts.SyntaxKind.NullKeyword
       );
     };
     const go = (n) => {
+      if (isFn(n)) return;
       if (isAssignment(n)) note(n.left, constant(n.right));
       if (
         (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) &&
@@ -85,7 +93,8 @@ export function createLoops(core, readings) {
       ts.forEachChild(n, go);
     };
     ts.forEachChild(loop, go);
-    for (const [d, c] of writes) if (c && !(d.pos >= loop.pos && d.end <= loop.end)) own.add(d);
+    const inside = (d) => typeof d !== 'string' && d.pos >= loop.pos && d.end <= loop.end;
+    for (const [k, c] of writes) if (c && !inside(k)) own.add(k);
     return own;
   }
 
@@ -95,6 +104,7 @@ export function createLoops(core, readings) {
     const go = (n) => {
       if (hit) return;
       if (ts.isExpression(n) && readings.operandKind(n) === 'stamp') return;
+      if (ts.isPropertyAccessExpression(n) && own.has(norm(n))) return;
       if (ts.isCallExpression(n) || ts.isAwaitExpression(n) || ts.isPropertyAccessExpression(n))
         hit = true;
       else if (ts.isIdentifier(n)) {
@@ -144,7 +154,10 @@ export function createLoops(core, readings) {
     return false;
   }
 
-  /** The `try` block's success ends the loop: it breaks/returns, or sets what the loop tests. */
+  /**
+   * The `try` block's success ends the loop: it (or a statement after the `try`, reached only on
+   * success when the `catch` continues) breaks/returns, or it sets what the loop tests.
+   */
   function successExits(loop, t) {
     let hit = false;
     const go = (n) => {
@@ -153,6 +166,10 @@ export function createLoops(core, readings) {
       ts.forEachChild(n, go);
     };
     go(t.tryBlock);
+    const block = t.parent;
+    if (ts.isBlock(block))
+      for (const st of block.statements.slice(block.statements.indexOf(t) + 1))
+        if (!ts.isIfStatement(st)) go(st);
     if (hit) return true;
     const set = new Set();
     walkBody(t.tryBlock, (n) => {
@@ -268,6 +285,7 @@ export function createLoops(core, readings) {
         const arg = m === 'catch' ? n.arguments[0] : m === 'then' ? n.arguments[1] : null;
         const handler = arg && strip(arg);
         if (handler && isFn(handler)) callsFn(handler.body);
+        else if (handler && fnOf(handler) === fn) hit = true; // `.catch(go)`
       }
       if (isFn(n)) return;
       ts.forEachChild(n, go);

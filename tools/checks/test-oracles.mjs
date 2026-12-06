@@ -43,7 +43,7 @@ const SEP = ' ⟫ ';
 
 /**
  * Test files (outside `docs/`: reference probes never run), the test helpers they import, and
- * other modules they import by relative path (`lookup`: read for definitions, not scanned).
+ * other modules reached by relative imports (`lookup`: read for definitions, not scanned).
  */
 export function discover(root, paths, readFile) {
   const code = new Set(paths.filter((p) => CODE_RE.test(p)));
@@ -61,10 +61,8 @@ export function discover(root, paths, readFile) {
       const target = resolveImport(file, spec, (p) => code.has(p));
       if (!target || seen.has(target)) continue;
       seen.add(target);
-      if (SUPPORT_RE.test(target)) {
-        support.add(target);
-        queue.push(target);
-      } else lookup.add(target);
+      (SUPPORT_RE.test(target) ? support : lookup).add(target);
+      queue.push(target);
     }
   }
   return { tests, support: [...support].sort(), lookup: [...lookup].sort(), parsed };
@@ -191,26 +189,34 @@ export function sinceBase(api, root, paths, readFile, basePins) {
   return api.growth(api.pinsOf(api.measure(root, paths, readFile).findings), basePins);
 }
 
-/** Pins at the origin/main merge-base, whether this check changed since, or why unknown. */
-function baseline(root) {
-  let base;
+/**
+ * The origin/main merge-base: its pins (at the path the base itself names) and, when this check
+ * changed since, the base's own modules (`api`); or why unknown.
+ */
+async function baseline(root) {
+  let sha;
   try {
-    base = git(root, 'merge-base', 'origin/main', 'HEAD').trim();
+    sha = git(root, 'merge-base', 'origin/main', 'HEAD').trim();
   } catch {
     return {
       error: 'no origin/main merge-base: fetch origin/main, the ratchet compares against it',
     };
   }
-  let pins = null;
   try {
-    pins = JSON.parse(git(root, 'show', `${base}:${PINS}`));
+    git(root, 'cat-file', '-e', `${sha}:tools/checks/test-oracles.mjs`);
   } catch {
-    // The gate's own first PR: nothing to shrink from.
+    return { sha, pins: null }; // the gate's own first PR: nothing to shrink from
   }
-  const changed = git(root, 'diff', '--name-only', base, '--', 'tools/checks/')
+  const changed = git(root, 'diff', '--name-only', sha, '--', 'tools/checks/')
     .split('\n')
     .some((f) => SELF_RE.test(f));
-  return { sha: base, pins, detectorChanged: changed };
+  const api = changed ? await baseApi(root, sha) : null;
+  const path = api?.PINS ?? PINS;
+  try {
+    return { sha, pins: JSON.parse(git(root, 'show', `${sha}:${path}`)), api };
+  } catch (e) {
+    return { error: `cannot read the base pin list ${sha}:${path}: ${e.message}` };
+  }
 }
 
 async function main() {
@@ -249,10 +255,10 @@ async function main() {
       console.log(`  ${f.rule.padEnd(7)} ${f.file}:${f.line}  ${f.detail} — ${f.text}`);
 
   const problems = compare(findings, pins);
-  const base = baseline(root);
+  const base = await baseline(root);
   if (base.error) problems.push(base.error);
   else if (base.pins) {
-    const api = base.detectorChanged ? await baseApi(root, base.sha) : null;
+    const { api } = base;
     const added = api
       ? sinceBase(api, root, paths, readFile, base.pins)
       : growth(pinsOf(findings), base.pins);

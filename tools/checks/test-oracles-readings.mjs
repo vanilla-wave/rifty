@@ -120,7 +120,7 @@ export function expectComparisons(chain, held) {
 }
 
 export function createReadings(core) {
-  const { declOf, fnOf, num } = core;
+  const { declOf, fnOf, num, resolveConst } = core;
   const declState = new Map();
   const fnState = new Map();
   const bound = new Set();
@@ -359,7 +359,7 @@ export function createReadings(core) {
 
   /** `stamp ± k`: `{ k }` (k undefined when not a constant), or null. */
   function shifted(e) {
-    const x = strip(e);
+    const x = resolveConst(e);
     if (!ts.isBinaryExpression(x)) return null;
     const plus = x.operatorToken.kind === ts.SyntaxKind.PlusToken;
     if (!plus && x.operatorToken.kind !== ts.SyntaxKind.MinusToken) return null;
@@ -382,13 +382,15 @@ export function createReadings(core) {
    * and bound/observed (an upper bound) or observed/bound (a lower one) at least 2 and at least
    * k: equality, or a bound that is not a constant, has no margin to state.
    */
-  function physicalProblems(pairs, annotation, { fakeClock = false } = {}) {
+  function physicalProblems(pairs, annotation, { fake = new Set() } = {}) {
     const problems = [];
-    const kindOf = (e) => {
-      const k = operandKind(e);
-      return fakeClock && (k === 'stamp' || k === 'dur') ? 'other' : k;
-    };
     for (const p of pairs) {
+      const own = fake.size > 0 ? new Set([...clocks(p.a), ...clocks(p.b)]) : new Set();
+      const fakeClock = own.size > 0 && [...own].every((c) => fake.has(c));
+      const kindOf = (e) => {
+        const k = operandKind(e);
+        return fakeClock && (k === 'stamp' || k === 'dur') ? 'other' : k;
+      };
       let ka = kindOf(p.a);
       let kb = kindOf(p.b);
       let limit;
@@ -445,5 +447,39 @@ export function createReadings(core) {
     return problems;
   }
 
-  return { valueOf, operandKind, physicalProblems };
+  const clockMemo = new Map();
+  /**
+   * Clocks `e` reads (`Date`, `performance`, `process`), through the bindings and functions it
+   * uses: a fake clock covers a verdict only if it fakes each of them. Memoized per node.
+   */
+  function clocks(e) {
+    if (!e) return new Set();
+    if (clockMemo.has(e)) return clockMemo.get(e);
+    const out = new Set();
+    clockMemo.set(e, out); // a cycle reads what is found so far
+    const add = (set) => {
+      for (const c of set) out.add(c);
+    };
+    const go = (n) => {
+      if (ts.isPropertyAccessExpression(n)) {
+        const owner = strip(n.expression).getText();
+        if (owner === 'Date' && n.name.text === 'now') out.add('Date');
+        if (owner === 'performance') out.add('performance');
+        if (/^process(\.hrtime)?$/.test(owner) && /^(hrtime|uptime|bigint)$/.test(n.name.text))
+          out.add('process');
+      }
+      if (ts.isNewExpression(n) && n.expression.getText() === 'Date') out.add('Date');
+      if (ts.isIdentifier(n)) {
+        let d = declOf(n);
+        while (d && ts.isBindingElement(d)) d = d.parent?.parent;
+        if (d && ts.isVariableDeclaration(d)) add(clocks(d.initializer));
+      }
+      if (ts.isCallExpression(n)) add(clocks(fnOf(n.expression)?.body));
+      ts.forEachChild(n, go);
+    };
+    go(e);
+    return out;
+  }
+
+  return { valueOf, operandKind, physicalProblems, clocks };
 }
