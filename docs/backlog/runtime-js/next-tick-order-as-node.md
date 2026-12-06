@@ -142,7 +142,8 @@ once, the immediate first 5/5 another time); `beforeExit` is never emitted
 pinned). Without listeners (isolate `runCode` / `exec` 5/5, S probe 1 run, Node 20/20; W not run): a fatal tick
 after a queued `then` — Node exit 1 without it, rifty prints `then-ran` first (S: status `null`)
 (`runtime-js/sync-fatal-queued-microtasks`); an unhandled rejection beside an immediate and a
-timer — Node exit 1 before either, rifty runs both, exit 1 (`runtime-js/node-eval-unhandled-rejection-timing`).
+timer — Node exit 1 before either, rifty runs both, exit 1; the isolate since ADR-0587 `exec` Node's, `runCode`
+the timer only (`runtime-js/node-eval-unhandled-rejection-timing`).
 
 ### Who observes it today
 
@@ -254,6 +255,24 @@ cells; `exit-differential` `stream:cleared:iterating/{pushEnd,resumePushEnd} [e]
 Found on the way: an fs callback is delivered from a promise job (`fs-callback.ts` `deliver`), so before
 `runNodeCallback` became a scope its ticks waited for the whole checkpoint (`cb,p,tick`; Node `cb,tick,p`):
 row 14 and `destroyedInFlight` caught it.
+
+Found by the outside review (PR #585, 2026-12-06; rows in `next-tick-order.test.ts`):
+- async `crypto` completions (`randomBytes`, `randomFill`, `randomInt`) went through io's `deferPool`, no scope
+  (`cb,q,t`; Node and main `cb,t,q`): the guest bundle makes every pool and task completion a scope
+  (`deferral.ts`), the class's chokepoint (dropping it reds the 4 crypto rows; no other guest-reachable site
+  delivers user code: `fs.read(0)` already through `runNodeCallback`, stdin, `child_process`, `worker_threads`
+  loud). Two completions one call queued share one checkpoint (`runtime-js/pool-completions-share-a-checkpoint`).
+- a heard throw from a tick with a `setImmediate` queued: Node `ue:a,ue:b,imm,t3,p` 30/30, the isolate
+  `…,t3,p,imm` (main too): `runtime-js/sync-fatal-queued-microtasks`.
+- a rejection handled later in Node's tick loop, after a re-entry, is reported, exit 1, where main was Node's:
+  RED, to the user (`distribution/isolate-host-rejection-handled-across-host-calls`).
+- rejections reported together now run every listener before their microtasks, as Node (was one per task:
+  this head closes `distribution/isolate-host-rejections-delivered-one-per-task`; the item stays until it merges).
+
+**Hold (the review's finding; decision pending with the user):** Node's order over host re-entry, asynchronous or
+synchronous alike (each host call is its own isolated-vm task), breaks a rejection handled later in Node's tick loop:
+ordinary shapes reach it (`const a = read(), b = fail(); await a; try { await b } catch {}`). Return condition:
+isolated-vm keeps rejection records across tasks (`distribution/isolate-host-rejection-handled-across-host-calls`).
 
 Cost (2026-12-06, linux-x64 WSL, 20 cores, quiet: load 0.8–1.7, under `/tmp/rifty-heavy.lock`; approximate, watched,
 not pinned):

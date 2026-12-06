@@ -34,6 +34,13 @@ Same class from a tick (2026-11-29, `runtime-js/next-tick-order-as-node` probes)
 `Promise.resolve().then(() => console.log('then-ran')); process.nextTick(() => { throw new Error('boom') })`
 — Node prints nothing on stdout, exit 1 (20/20); isolate `runCode` / `exec` `then-ran`, exit 1 (5/5).
 
+Same class from a handled throw (2026-12-06, PR #585 outside review, Node v24.16.0): Node runs no microtask
+and no later tick after a tick that threw and was heard until the next callback scope closes (the queued
+`setImmediate(noop)`, R4 of `runtime-js/next-tick-order-as-node`). An `uncaughtException` listener, two ticks
+that throw, a third tick, a `then`, a `setImmediate`: Node `ue:a,ue:b,imm,t3,p` (30/30); isolate `runCode` /
+`exec` (main and ADR-0587 alike) `ue:a,ue:b,t3,p,imm` — the isolate's call ends with V8's checkpoint, which JS
+cannot skip. Pinned: `isolate-host/tests/next-tick-order.test.ts` «R4, two ticks throw, an immediate queued».
+
 ## Question
 
 Can the CommonJS loader or eval runner reach the dispatch and the terminal

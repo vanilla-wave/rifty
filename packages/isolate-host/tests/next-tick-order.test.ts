@@ -118,7 +118,7 @@ describe('process.nextTick order vs promise jobs, isolate guest', () => {
  * replaces what the tick loop uses: exit status and stdout, Node's. Programs with no Node race (no
  * timer or immediate beside the ordered work, or none Node reaches).
  */
-describe('ticks that throw, exit or meet replaced intrinsics', () => {
+describe('ticks that throw, exit, follow a pool completion or meet replaced intrinsics', () => {
   const log =
     "const out = [];\nconst log = (s) => out.push(s);\nprocess.on('exit', () => console.log(out.join(',')));\n";
   const rows: Readonly<Record<string, string>> = {
@@ -138,6 +138,35 @@ describe('ticks that throw, exit or meet replaced intrinsics', () => {
       "process.on('uncaughtException', () => process.exit(3));\nprocess.nextTick(() => { throw new Error('x'); });\n",
     'R3, unheard, beside an immediate and a timer':
       "Promise.reject(new Error('x'));\nsetImmediate(() => console.log('imm'));\nsetTimeout(() => console.log('timer'), 0);\n",
+    'R3, caught by a tick queued in a microtask':
+      "const p = Promise.reject(new Error('x'));\nconst H = () => { console.log('caught'); p.catch(() => console.log('handled')); };\nqueueMicrotask(() => process.nextTick(H));\n",
+    'R3, caught by a tick queued in a microtask, heard':
+      "process.on('unhandledRejection', (e) => console.log('ur:' + e.message));\nconst p = Promise.reject(new Error('x'));\nconst H = () => { console.log('caught'); p.catch(() => console.log('handled')); };\nqueueMicrotask(() => process.nextTick(H));\n",
+    'R3, caught by a tick queued after await':
+      "const p = Promise.reject(new Error('x'));\nconst H = () => { console.log('caught'); p.catch(() => console.log('handled')); };\n(async () => { await null; process.nextTick(H); })();\n",
+    'R3, caught by a tick queued after await, heard':
+      "process.on('unhandledRejection', (e) => console.log('ur:' + e.message));\nconst p = Promise.reject(new Error('x'));\nconst H = () => { console.log('caught'); p.catch(() => console.log('handled')); };\n(async () => { await null; process.nextTick(H); })();\n",
+    'R3, caught by a tick a thenable queued':
+      "const p = Promise.reject(new Error('x'));\nconst H = () => { console.log('caught'); p.catch(() => console.log('handled')); };\nPromise.resolve({ then(r) { process.nextTick(H); r(); } });\n",
+    'R3, caught by a tick a thenable queued, heard':
+      "process.on('unhandledRejection', (e) => console.log('ur:' + e.message));\nconst p = Promise.reject(new Error('x'));\nconst H = () => { console.log('caught'); p.catch(() => console.log('handled')); };\nPromise.resolve({ then(r) { process.nextTick(H); r(); } });\n",
+    'R3, caught after awaiting a stream':
+      "const { Readable } = require('stream');\nconst read = async () => { let s = ''; for await (const c of Readable.from(['a'])) s += c; return s; };\nconst fail = async () => { throw new Error('x'); };\n(async () => { const a = read(), b = fail(); console.log(await a); try { await b; } catch (e) { console.log('caught', e.message); } })();\n",
+    'R3, two rejections heard, each queueing a microtask':
+      "process.on('unhandledRejection', (r) => { console.log('ur', r.message); queueMicrotask(() => console.log('mt', r.message)); });\nPromise.reject(new Error('a'));\nPromise.reject(new Error('b'));\n",
+    'R3, exitCode set across two handlers':
+      "process.on('unhandledRejection', (r) => { if (r.message === 'a') queueMicrotask(() => { process.exitCode = 1; }); else process.exitCode = 0; });\nPromise.reject(new Error('a'));\nPromise.reject(new Error('b'));\n",
+    'R3, exitCode set across two handlers, rejections made in exit':
+      "process.on('unhandledRejection', (r) => { if (r.message === 'a') queueMicrotask(() => { process.exitCode = 1; }); else process.exitCode = 0; });\nprocess.on('exit', () => { Promise.reject(new Error('a')); Promise.reject(new Error('b')); });\n",
+    'R4, two ticks throw, an immediate queued': `${log}process.on('uncaughtException', (e) => log('ue:' + e.message));\nprocess.nextTick(() => { throw new Error('a'); });\nprocess.nextTick(() => { throw new Error('b'); });\nprocess.nextTick(() => log('t3'));\nPromise.resolve().then(() => log('p'));\nsetImmediate(() => log('imm'));\n`,
+    'R1, a crypto.randomBytes callback':
+      "const o = [];\nprocess.on('exit', () => console.log(o.join(',')));\nconst P = (n) => () => { o.push(n); process.nextTick(() => o.push(n + 't')); queueMicrotask(() => o.push(n + 'q')); };\nrequire('crypto').randomBytes(8, P('a'));\n",
+    'R1, a crypto.randomFill callback':
+      "const o = [];\nprocess.on('exit', () => console.log(o.join(',')));\nconst P = (n) => () => { o.push(n); process.nextTick(() => o.push(n + 't')); queueMicrotask(() => o.push(n + 'q')); };\nrequire('crypto').randomFill(Buffer.alloc(8), P('a'));\n",
+    'R1, a crypto.randomInt callback':
+      "const o = [];\nprocess.on('exit', () => console.log(o.join(',')));\nconst P = (n) => () => { o.push(n); process.nextTick(() => o.push(n + 't')); queueMicrotask(() => o.push(n + 'q')); };\nrequire('crypto').randomInt(10, P('a'));\n",
+    'R1, two crypto.randomBytes callbacks':
+      "const o = [];\nprocess.on('exit', () => console.log(o.join(',')));\nconst P = (n) => () => { o.push(n); process.nextTick(() => o.push(n + 't')); queueMicrotask(() => o.push(n + 'q')); };\nrequire('crypto').randomBytes(8, P('a'));\nrequire('crypto').randomBytes(8, P('b'));\n",
     'R5, a tick exits':
       "process.nextTick(() => process.exit(5));\nprocess.nextTick(() => console.log('t2'));\nPromise.resolve().then(() => console.log('p'));\n",
     'R5, in a timer':
@@ -159,12 +188,24 @@ describe('ticks that throw, exit or meet replaced intrinsics', () => {
     'Function.prototype.call replaced':
       "const call = Function.prototype.call;\nFunction.prototype.call = function (receiver, ...args) { if (this.name === 'then') throw new Error('intercepted'); return Reflect.apply(call, this, [receiver, ...args]); };\ntry { Promise.resolve().then(() => console.log('then')); } catch (e) { Function.prototype.call = call; console.log(e.message); }\nFunction.prototype.call = call;\n",
   };
-  /**
-   * `runCode` rows not Node's, with today's result. The rejection is reported a host turn late, so the
-   * due timer runs first — `runtime-js/node-eval-unhandled-rejection-timing`.
-   */
-  const runCodePins: Readonly<Record<string, { exit: number; stdout: string }>> = {
-    'R3, unheard, beside an immediate and a timer': { exit: 1, stdout: 'timer\n' },
+  type Outcome = { readonly exit: number | null; readonly stdout: string };
+  /** Rows not Node's, per API, with today's result; each is checked to differ from Node's too. */
+  const pins: Readonly<Record<string, { readonly exec?: Outcome; readonly runCode?: Outcome }>> = {
+    // The rejection is reported a host turn late, so the due timer runs first:
+    // `runtime-js/node-eval-unhandled-rejection-timing`.
+    'R3, unheard, beside an immediate and a timer': { runCode: { exit: 1, stdout: 'timer\n' } },
+    // Node runs no microtask after a handled throw until the next scope (the immediate's); isolated-vm's
+    // checkpoint ends the call with them: `runtime-js/sync-fatal-queued-microtasks`.
+    'R4, two ticks throw, an immediate queued': {
+      exec: { exit: 0, stdout: 'ue:a,ue:b,t3,p,imm\n' },
+      runCode: { exit: 0, stdout: 'ue:a,ue:b,t3,p,imm\n' },
+    },
+    // Both completions are microtasks of one checkpoint, not two loop turns:
+    // `runtime-js/pool-completions-share-a-checkpoint`.
+    'R1, two crypto.randomBytes callbacks': {
+      exec: { exit: 0, stdout: 'a,at,b,bt,aq,bq\n' },
+      runCode: { exit: 0, stdout: 'a,at,b,bt,aq,bq\n' },
+    },
   };
   const inNode = (text: string) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-next-tick-')));
@@ -189,12 +230,13 @@ describe('ticks that throw, exit or meet replaced intrinsics', () => {
           exec: { exit: guest.exitCode, stdout: guest.stdout },
           runCode: { exit: code.exitCode, stdout: code.stdout },
         }).toEqual({
-          exec: node,
-          runCode: runCodePins[name] ?? { exit: evaled.code, stdout: evaled.stdout },
+          exec: pins[name]?.exec ?? node,
+          runCode: pins[name]?.runCode ?? { exit: evaled.code, stdout: evaled.stdout },
         });
-        if (runCodePins[name] !== undefined)
+        if (pins[name]?.exec) expect(node, 'node').not.toEqual(pins[name]?.exec);
+        if (pins[name]?.runCode)
           expect({ exit: evaled.code, stdout: evaled.stdout }, 'node -e').not.toEqual(
-            runCodePins[name],
+            pins[name]?.runCode,
           );
       } finally {
         await sandbox.destroy();

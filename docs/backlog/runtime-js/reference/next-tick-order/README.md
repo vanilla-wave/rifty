@@ -117,7 +117,7 @@ hops let no due timer, port message or page message in, 108 and 148.
   `t,q,a` 20/20; isolate `runCode` / `exec` `q,a,t` 5/5; W, S, D, E pinned by the carriers.
 - Without listeners (Node 20/20, isolate `runCode` / `exec` 5/5): `fatal-tick-after-then` Node `""`
   exit 1, rifty `then-ran` exit 1; `fatal-rejection-beside-callbacks` Node `""` exit 1, rifty
-  `imm,timer` exit 1.
+  `imm,timer` exit 1 (since ADR-0587 `exec` `""`, `runCode` `timer`, 20/20 each).
 - `unhandled-rejection` under `node -e` (E): `t,p,imm,ur:x,tu,pu` 5/5 (06:48, load 4.5–5, beside the
   Node oracle loop), `t,p,ur:x,tu,pu,imm` 10/10 (07:10, load 6) and in the carrier's batch run.
 

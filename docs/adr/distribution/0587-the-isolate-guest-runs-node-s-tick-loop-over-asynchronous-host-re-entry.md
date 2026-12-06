@@ -33,7 +33,8 @@ sandboxes' calls on its worker — the embedder's guarantee; 1 and 2 trade it.
 
 1. Guest bundle only (`isolate-guest/scripts/next-tick-loop.mjs`, anchors checked at build): runtime-js's
    tick queue arms no microtask and the `then` patch is gone (its in-realm `child_process` caller throws);
-   `runNodeCallback` is a callback scope. Every other bundle is unchanged byte for byte.
+   `runNodeCallback` and io's pool and task completions (`deferPool`, `deferTask`, `deferTickThenPool`: async
+   `crypto` among them) are callback scopes. Every other bundle is unchanged byte for byte.
 2. `tick-loop.ts`: a callback scope drains the ticks when the outermost one closes (R1) — `run`,
    `runFile`, `fire`, `rejection`, `ticks`, and `runNodeCallback` (an fs completion the runtime delivers
    from a promise job is Node's callback from the loop). A tick queued outside every scope calls the host's
@@ -54,6 +55,12 @@ sandboxes' calls on its worker — the embedder's guarantee; 1 and 2 trade it.
   Real programs (the `c-*` carriers, pdfkit, exceljs through streams): within noise of main (item §Isolate half).
 - A scope with no tick queued takes no step: an allocation between a listener's rejection and isolated-vm's read
   of its weak record lost reports (`distribution/isolate-host-unhandled-rejection-lost-to-gc`).
+- isolated-vm decides a rejection is unhandled at the end of each host call, Node once its tick loop has no
+  tick left: a rejection handled later in that loop, after a re-entry (a tick a promise job queued, an `await` a
+  stream's ticks resolve), is reported, exit 1, where `main` was Node's — RED rows, to the user
+  (`distribution/isolate-host-rejection-handled-across-host-calls`). Rejections reported together run their
+  listeners before their microtasks, as Node (was one per task:
+  `distribution/isolate-host-rejections-delivered-one-per-task`).
 - A spinning tick ends as its own culprit; neighbours keep their result (`pool-faults.test.ts`, «a spinning
   tick on a shared worker»).
 - Return condition for 1 or 2: the slowdown hurts real programs and an embedder accepts the hold (or runs
