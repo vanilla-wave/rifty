@@ -10,11 +10,7 @@ import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import { notImplemented } from './loud.ts';
 
 /** Captured before guest code: a program that replaces `Reflect`'s members reaches none of these. */
-const { ReflectApply, ReflectDeleteProperty, ReflectSet } = primordials as unknown as {
-  ReflectApply: typeof Reflect.apply;
-  ReflectDeleteProperty: typeof Reflect.deleteProperty;
-  ReflectSet: typeof Reflect.set;
-};
+const { ReflectApply } = primordials as unknown as { ReflectApply: typeof Reflect.apply };
 
 type Class = new (path: unknown, options?: unknown) => object;
 
@@ -51,7 +47,7 @@ interface Codes {
 
 /**
  * What the file reads as `require('fs')`: the program's own object, live (a member it replaced is the one
- * called, what it sets is set there), and the two members it lacks until `runtime-js/fs-writev-fsync`
+ * called, on `fs`), and the two members it lacks until `runtime-js/fs-writev-fsync`
  * (then this goes):
  * - `writev`: a batch is one write of the joined bytes, as one `pwritev` is, by the program's `fs.write`:
  *   where a program replaced the members it found, the descriptor is the replacement's;
@@ -86,27 +82,26 @@ export function fsForStreams(fs: Fs, codes: () => Codes): object {
       });
     },
   };
-  // The program's `fs.read` as it is at the call (graceful-fs replaces it), but over stdin.
-  const readHere = function (this: unknown, ...args: Parameters<Transfer>): void {
-    if (args[0] !== 0) return void ReflectApply(fs.read, this, args);
-    args[5](
+  // Over stdin: a call can't tell a replacement's own bytes from one that reaches the guest's read of fd 0.
+  const overStdin = (cb: Done): void =>
+    cb(
       notImplemented('isolate-host.fs.stream-over-stdin', 'stdin has no input here and never ends'),
     );
-  };
-  // Over an object of its own: a target's frozen `read` would bind what a get of it may answer.
+  // Over an object of its own (a frozen `fs`'s members bind what a get of them answers): the program's member as
+  // it is at the get, the streams' call of it a call on `fs`, as Node's; one not a function as it is, for Node's check.
   return new Proxy(
     {} as Fs,
     {
       __proto__: null as never,
       get(_: object, key: string) {
-        if (key === 'read') return readHere;
-        const member = (fs as unknown as Record<string, unknown>)[key];
-        return key in own && !(key in fs) ? own[key] : member;
+        const member =
+          key in own && !(key in fs) ? own[key] : (fs as unknown as Record<string, unknown>)[key];
+        if (typeof member !== 'function') return member;
+        return (...args: unknown[]): unknown => {
+          if (key === 'read' && args[0] === 0) return void overStdin(args[5] as Done);
+          return ReflectApply(member, fs, args);
+        };
       },
-      // What it sets or deletes, it does on `fs`.
-      set: (_: object, key: string, value: unknown) => ReflectSet(fs, key, value),
-      has: (_: object, key: string) => key in fs,
-      deleteProperty: (_: object, key: string) => ReflectDeleteProperty(fs, key),
     } as ProxyHandler<Fs>,
   );
 }

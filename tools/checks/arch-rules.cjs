@@ -73,7 +73,9 @@ const NODE_STREAM_CORE_ENTRY_RULE = 'node-stream-core-selection-entry-has-no-imp
 const PRODUCTION = `(?:^|/)(?:${[...ALL, ...SERVICES].join('|')})/src/`;
 /** A build or check tool: under `tools/` but no product package there (the shadow registry), or a `scripts/` dir. */
 const TOOL = `(?:^|/)tools/(?!(?:${ALL.join('|')})/)|(?:^|/)scripts/`;
-const TOOL_RULE = 'product-imports-no-tool';
+/** A test module or a test's fixture, out of the graph (`runtimeOptions.exclude`) or used by tests alone. */
+const TEST = '/(?:tests?|__tests__|__mocks__|test-fixtures?)/|\\.test(?:-fixture)?\\.[cm]?[jt]sx?$';
+const TOOL_RULE = 'product-imports-no-tool-or-test';
 const NODE_STREAM_CORE_SUBPATH = '@riftydev/io/streams/node';
 const NODE_STREAM_CORE_RULE = 'node-stream-core-has-no-production-importer';
 
@@ -134,7 +136,7 @@ const dependencyPolicyRules = [
     name: TOOL_RULE,
     severity: 'error',
     comment:
-      'a product module imports no build or check tool: a tool names product files as data, so no import rule reads it (the core’s generator, check:arch), and it reaches a bundle only through a product module',
+      'a product module imports no build or check tool, nor a test: a tool names product files as data and a test is out of the graph, so no import rule reads either (the core’s generator, check:arch); each reaches a bundle only through a product module (the test half: the literal scan)',
     from: { path: PRODUCTION },
     to: { path: TOOL },
   },
@@ -239,6 +241,7 @@ function nodeStreamCoreLiteralImporters(paths) {
   const wiringImporter = new RegExp(NODE_STREAM_CORE_WIRING_IMPORTER);
   const production = new RegExp(PRODUCTION);
   const tool = new RegExp(TOOL);
+  const test = new RegExp(TEST);
   const exclude = new RegExp(runtimeOptions.exclude.path);
   const violations = [];
   const visit = (abs) => {
@@ -249,7 +252,8 @@ function nodeStreamCoreLiteralImporters(paths) {
       for (const e of fs.readdirSync(abs)) visit(path.join(abs, e));
       return;
     }
-    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(rel) || !production.test(rel)) return;
+    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(rel) || !production.test(rel) || test.test(`/${rel}`))
+      return;
     if (core.test(rel) || wiring.test(rel)) return;
     const from = path.posix.dirname(rel);
     const scan = (n) => {
@@ -261,8 +265,9 @@ function nodeStreamCoreLiteralImporters(paths) {
           red(NODE_STREAM_CORE_RULE);
         if (wiring.test(target) && !wiringImporter.test(rel)) red(NODE_STREAM_CORE_WIRING_RULE);
         if (wiringImporter.test(target)) red(NODE_STREAM_CORE_ENTRY_RULE);
-        // A relative specifier: a product module's other strings name its own runtime's paths.
-        if (/^\.\.?\//.test(n.text) && tool.test(`${target}/`)) red(TOOL_RULE);
+        // A relative specifier (a product module's other strings name its own runtime's paths).
+        if (/^\.\.?\//.test(n.text) && (tool.test(`${target}/`) || test.test(`/${target}`)))
+          red(TOOL_RULE);
       }
       ts.forEachChild(n, scan);
     };

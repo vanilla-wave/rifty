@@ -170,19 +170,65 @@ const wrote = (ws, f) => {
     'FileHandle',
     attempt(() => typeof fs.promises.open),
   );
-})().then(() => {
-  // Last: a program that froze `fs` (PR #516 review). The streams read its members as they are.
-  Object.freeze(fs);
-  let read = '';
-  fs.createReadStream('in.txt')
-    .on('error', (e) => say('frozen fs: createReadStream', `error ${e.code ?? e.name}`))
-    .on('data', (c) => {
-      read += c;
-    })
-    .on('close', () => {
-      say('frozen fs: createReadStream', read);
-      fs.createWriteStream('frozen.txt')
-        .on('error', (e) => say('frozen fs: createWriteStream', `error ${e.code ?? e.name}`))
-        .end('w', () => say('frozen fs: createWriteStream', fs.readFileSync('frozen.txt', 'utf8')));
-    });
-});
+})()
+  .then(
+    () =>
+      new Promise((done) => {
+        // A replaced `fs.read` that puts itself back through its `this` (PR #516 review).
+        const row = 'a replaced fs.read that puts itself back by `this`';
+        const read = fs.read;
+        let keys;
+        fs.read = function (...a) {
+          if (keys === undefined) {
+            keys = Object.keys(this).includes('read');
+            Object.defineProperty(this, 'read', {
+              value: read,
+              writable: true,
+              configurable: true,
+              enumerable: true,
+            });
+          }
+          return Reflect.apply(read, this, a);
+        };
+        fs.createReadStream('in.txt')
+          .on('error', (e) => say(row, `error ${e.code ?? e.name}`))
+          .on('close', () => {
+            say(row, `${fs.read === read} ${keys}`);
+            fs.read = read;
+            done();
+          })
+          .resume();
+      }),
+  )
+  .then(() => {
+    const read = fs.read;
+    fs.read = undefined;
+    say(
+      'fs.read not a function: createReadStream',
+      attempt(() => {
+        fs.createReadStream('in.txt')
+          .on('error', () => {})
+          .destroy();
+        return 'made';
+      }),
+    );
+    fs.read = read;
+  })
+  .then(() => {
+    // Last: a program that froze `fs` (PR #516 review). The streams read its members as they are.
+    Object.freeze(fs);
+    let read = '';
+    fs.createReadStream('in.txt')
+      .on('error', (e) => say('frozen fs: createReadStream', `error ${e.code ?? e.name}`))
+      .on('data', (c) => {
+        read += c;
+      })
+      .on('close', () => {
+        say('frozen fs: createReadStream', read);
+        fs.createWriteStream('frozen.txt')
+          .on('error', (e) => say('frozen fs: createWriteStream', `error ${e.code ?? e.name}`))
+          .end('w', () =>
+            say('frozen fs: createWriteStream', fs.readFileSync('frozen.txt', 'utf8')),
+          );
+      });
+  });

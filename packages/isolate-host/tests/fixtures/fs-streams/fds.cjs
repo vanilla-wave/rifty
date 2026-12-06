@@ -25,6 +25,16 @@ const CASES = {
     };
     heard(fs.createReadStream('', { fd: 0 }));
   },
+  // A replacement that serves its own bytes (PR #516 review, round 2).
+  'stdin, fs.read replaced, its own bytes': () => {
+    let sent = false;
+    fs.read = (fd, b, at, size, position, cb) => {
+      const n = sent ? 0 : b.write('abc', at);
+      sent = true;
+      cb(null, n, b);
+    };
+    heard(fs.createReadStream('', { fd: 0 }));
+  },
   'stdin, piped': () =>
     heard(fs.createReadStream(null, { fd: 0 })).pipe(heard(fs.createWriteStream('o'))),
   stdout: () => heard(fs.createWriteStream(null, { fd: 1 })).end('out\n'),

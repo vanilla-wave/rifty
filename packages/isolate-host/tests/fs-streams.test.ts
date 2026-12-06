@@ -207,7 +207,7 @@ const REPLACED_BATCH =
 describe('the classes', () => {
   it('names, text, descriptors, call shapes, option errors', { timeout: 120_000 }, () =>
     check(
-      { text: fixture('classes'), rows: 94 },
+      { text: fixture('classes'), rows: 96 },
       {
         'Buffer path': { owner: BUFFER_PATH, node: 'hello', here: 'undefined' },
         FileHandle: { owner: FILE_HANDLE, node: 'function', here: 'undefined' },
@@ -231,8 +231,6 @@ describe('the classes', () => {
           node: `open,close ${REPLACED_BATCH}`,
           here: `open,write,close ${REPLACED_BATCH}`,
         },
-        // The object the streams see is `fs` but for those two members.
-        'the `this` of a replaced fs.open': { owner: WRITEV, node: 'true', here: 'false' },
       },
     ),
   );
@@ -369,6 +367,12 @@ describe('a stream over a standard descriptor', async () => {
       owner: STDIN,
       here: { stderr: 'error NotImplementedError/isolate-host.fs.stream-over-stdin\nclose \n' },
     },
+    // A replacement's own bytes are refused too: what reaches the guest's own read of fd 0 never calls
+    // back (graceful-fs's), and no call tells the two apart.
+    'stdin, fs.read replaced, its own bytes': {
+      owner: STDIN,
+      here: { stderr: 'error NotImplementedError/isolate-host.fs.stream-over-stdin\nclose \n' },
+    },
     'stdin, piped': {
       owner: STDIN,
       here: {
@@ -378,7 +382,7 @@ describe('a stream over a standard descriptor', async () => {
     },
     stdout: { owner: STDIO_CLOSE, here: { stderr: 'finish \nerror EBADF/close\nclose \n' } },
   };
-  it('has its cases', () => expect(cases).toHaveLength(8));
+  it('has its cases', () => expect(cases).toHaveLength(9));
   for (const name of cases)
     test(name, { timeout: 60_000 }, async () => {
       const node = await inNode(text, [name]);

@@ -284,9 +284,11 @@ drain cap). The runner's bounds are not this unit's.
   Inventory from live Node, operation table and their tests: `isolate-host/tests/stream-objects.test.ts`.
 - The manager, 2026-12-06 (PR #516 review): the members keep their state in a holder reached through `this`, as Node reads
   `this._writableState`, on a chain as deep as Node's (`writable` two prototypes up, stdin's `readable` three); the holder is one
-  enumerable own symbol, `Symbol(rifty.stdioState)`, on each object. Reason: receivers that inherit from stdout (`Object.create`, a
+  enumerable own symbol, one per member as Node's two states (`Symbol(rifty.writableState)` on stdout/stderr,
+  `Symbol(rifty.readableState)` on stdin); a receiver that reaches a core state (a core stream of the program's below the object)
+  gets Node's accessor. Reason: receivers that inherit from stdout (`Object.create`, a
   Proxy, a clone) read and set the object's state in Node, and lost writes or finished early here. Rows: every receiver shape × each
-  object, set and delete at each depth, live Node (`isolate-host/tests/fixtures/stream-core/stdio-receivers.cjs`). The stdin loss above
+  object, set and delete at each depth, a core stream below it, each object as another's receiver, live Node (`isolate-host/tests/fixtures/stream-core/stdio-receivers.cjs`). The stdin loss above
   is 25 cells, not 20: five are main's `cb null` beside Node's `cb undefined`, one outcome. Owner and kill condition of this exception:
   `runtime-js/process-stdio-core-stream-isolate` (stdout/stderr the core's own stream).
 

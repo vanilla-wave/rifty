@@ -281,7 +281,7 @@ describe('check:arch layer boundaries', () => {
     expect(ruleNames([root])).not.toContain('node-stream-core-selection-has-one-importer');
   });
 
-  it('flags a way to the core through its one importer, or through a tool (PR #516 review)', () => {
+  it('flags a way to the core through its one importer, a tool or a test (PR #516 review)', () => {
     const core = { 'io/src/streams/node/bindings.ts': 'export const b = 1;\n' };
     const entry = {
       'isolate-guest/src/guest/node-streams.ts':
@@ -312,7 +312,7 @@ describe('check:arch layer boundaries', () => {
       // A tool, which no rule reads for the core, reached from a product module.
       [
         { ...tool, 'kernel/src/a.ts': "export * from '../../tools/load.mjs';\n" },
-        'product-imports-no-tool',
+        'product-imports-no-tool-or-test',
       ],
       [
         {
@@ -320,7 +320,7 @@ describe('check:arch layer boundaries', () => {
           'kernel/src/a.ts':
             "const t = '../../tools/load.mjs';\nexport const l = () => import(t);\n",
         },
-        'product-imports-no-tool',
+        'product-imports-no-tool-or-test',
       ],
       [
         {
@@ -328,7 +328,23 @@ describe('check:arch layer boundaries', () => {
           'kernel/src/a.ts': "export * from '../../isolate-guest/scripts/x.mjs';\n",
           'isolate-guest/scripts/x.mjs': 'export const x = 1;\n',
         },
-        'product-imports-no-tool',
+        'product-imports-no-tool-or-test',
+      ],
+      // A test module, which no rule reads either (round 2).
+      [
+        {
+          'tests/integration/core.mts': "export * from '../../io/src/streams/node/bindings.ts';\n",
+          'isolate-host/src/zz/s.ts': "export * from '../../../tests/integration/core.mts';\n",
+        },
+        'product-imports-no-tool-or-test',
+      ],
+      [
+        {
+          'io/tests/core.ts': "export * from '../src/streams/node/bindings.ts';\n",
+          'kernel/src/a.ts':
+            "const t = '../../io/tests/core.ts';\nexport const l = () => import(t);\n",
+        },
+        'product-imports-no-tool-or-test',
       ],
     ] as const) {
       const root = fixture({ ...core, ...files });
@@ -340,8 +356,11 @@ describe('check:arch layer boundaries', () => {
       ...tool,
       'tools/shadow-registry/src/a.ts': 'export const a = 1;\n',
       'kernel/src/a.ts': "export * from '../../tools/shadow-registry/src/a.ts';\n",
+      // Its own package's build output.
+      'isolate-host/src/pool.ts':
+        "export const child = new URL('../dist/child.js', import.meta.url);\n",
     });
-    expect(ruleNames([root])).not.toContain('product-imports-no-tool');
+    expect(ruleNames([root])).not.toContain('product-imports-no-tool-or-test');
   });
 
   it('allows computed import() / new URL elsewhere, the core reaching itself, and its tests', () => {

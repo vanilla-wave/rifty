@@ -2,7 +2,7 @@
 // through each receiver shape a program makes of it, and through each prototype of its chain; a run each
 // (PR #516 review: receivers that inherit from stdout). `list`: every row.
 'use strict';
-const { Duplex, Readable, finished } = require('node:stream');
+const { Duplex, Readable, Writable, finished } = require('node:stream');
 const NAMES = ['stdout', 'stderr', 'stdin'];
 const SHAPES = {
   exact: (o) => o,
@@ -48,6 +48,25 @@ const OPS = {
           d.on('error', (e) => done(`error ${e2s(e)}`));
           d.write('K\n', (e) => done(`cb ${e2s(e)}`));
         }),
+  // A core stream of the program's own whose prototype it set to the object: its state is its own.
+  ownState(s, o, m) {
+    const C =
+      m === 'writable'
+        ? class extends Writable {
+            _write(c, e, cb) {
+              cb();
+            }
+          }
+        : class extends Readable {
+            _read() {}
+          };
+    const x = new C();
+    Object.setPrototypeOf(C.prototype, o);
+    x[m] = false;
+    return [x[m], o[m]];
+  },
+  // The object's accessor over each stdio object as the receiver.
+  cross: (s, o, m) => NAMES.map((n) => Reflect.get(o, m, process[n])),
   ...Object.fromEntries(
     [1, 2, 3].flatMap((depth) => [
       [
@@ -73,8 +92,8 @@ const OPS = {
   ),
 };
 const ROWS = Object.keys(OPS).flatMap((op) =>
-  (/^(?:set|delete)\d$/.test(op) ? ['exact'] : Object.keys(SHAPES)).flatMap((shape) =>
-    NAMES.map((name) => [op, shape, name]),
+  (/^(?:(?:set|delete)\d|ownState|cross)$/.test(op) ? ['exact'] : Object.keys(SHAPES)).flatMap(
+    (shape) => NAMES.map((name) => [op, shape, name]),
   ),
 );
 const [op, shape, name] = process.argv.slice(2);

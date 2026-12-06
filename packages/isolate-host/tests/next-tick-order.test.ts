@@ -166,6 +166,13 @@ describe("rifty's ticks in live Node: a tick that throws (PR #516 review)", () =
       "process.nextTick(() => { console.log('throw'); throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
     heard:
       "process.on('uncaughtException', (e) => console.log('caught', e.message));\nprocess.nextTick(() => { console.log('throw'); throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    // The tick's error is no rejection of the promise callback that drained it.
+    'under a promise callback':
+      "Promise.resolve().then(() => 'a').then(() => console.log('later ran'), (e) => console.log('swallowed', e.message));\nprocess.nextTick(() => { throw new Error('x'); });\n",
+    monitored:
+      "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.on('uncaughtException', (e) => console.log('caught', e.message));\nprocess.nextTick(() => { throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
+    'monitored, unheard':
+      "process.on('uncaughtExceptionMonitor', (e) => console.log('monitor', e.message));\nprocess.nextTick(() => { throw new Error('x'); });\nprocess.nextTick(() => console.log('after'));\n",
   };
   for (const [name, text] of Object.entries(programs))
     it(name, async () => {

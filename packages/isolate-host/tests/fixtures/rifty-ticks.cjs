@@ -9,13 +9,18 @@ function drain() {
     try {
       Reflect.apply(tick.fn, undefined, tick.args);
     } catch (error) {
-      // Heard: the queue goes on. Not: the process ends here, no later tick runs.
-      if (process.listenerCount('uncaughtException') > 0)
+      // Heard: the monitor, the listener, and the queue goes on. Not: no later tick runs, and the error is
+      // thrown from a microtask of its own (`rethrowUndispatched`), not from what drained the queue.
+      if (process.listenerCount('uncaughtException') > 0) {
+        process.emit('uncaughtExceptionMonitor', error, 'uncaughtException');
         process.emit('uncaughtException', error, 'uncaughtException');
-      else {
+      } else {
         queue.length = 0;
         head = 0;
-        throw error;
+        queueMicrotask(() => {
+          throw error;
+        });
+        return;
       }
     }
   }
