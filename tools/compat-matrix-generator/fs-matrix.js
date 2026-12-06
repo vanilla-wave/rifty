@@ -93,12 +93,12 @@ export const fsMatrix = {
     [
       'fd reads after `unlink` / rename',
       '⚠️',
-      'No open-file handle: a read through an fd after its file is unlinked or renamed away is `ENOENT`, after a rename-over it sees the new file (Node keeps reading the inode; ADR-0576).',
+      'No open-file handle (Node keeps the inode; ADR-0576): a read through an fd after its file is unlinked or renamed away is `ENOENT`; the fd reads and writes a file later put at its path — by a rename-over, by `copyFile`/`promises.copyFile` or `writeFileSync` after an unlink, by a `cpSync` tree without a filter writing in place over a different file put there (Node: the old file). Owner: `backlog/vfs/fs-sync-fd-api-and-fsync-durability`.',
     ],
     [
       '`cp` over an existing file',
       '⚠️',
-      "Where Node unlinks it first (a file; a `promises.cp` tree; a `cpSync` tree with a `filter`; not `copyFile`, not a `cpSync` tree without a filter: in place, as Node), this process's fds on a file the copy writes over, or on a path whose file they lost before the copy and that it creates (any `cp` form), are `ENOENT` for read, write, `fstat`, `ftruncate`, `futimes`, sync and callback (Node: the old file), never the new file, also with a write racing the copy; a refused copy leaves them (`fs/cp-replaces-file`). Declared (`backlog/runtime-js/fs-cp-replaced-file-identity`): the destination keeps its `ino` and `birthtime`; the same bytes copied again over a file an fd reads make it `ENOENT` (Node reads them); a tree copy that fails in one store call, or any copy that fails across sync-RPC, makes every planned file's fd `ENOENT`; an fd of another process or worker realm sees the new file; a failed copy leaves the old file.",
+      "Where Node unlinks it first (a file; a `promises.cp` tree; a `cpSync` tree with a `filter`; not `copyFile`, not a `cpSync` tree without a filter: in place, as Node), this process's fds on a file the copy writes over, or on a path whose file they lost before the copy and that it creates (any `cp` form), are `ENOENT` permanently for read, write, `fstat`, `ftruncate`, `futimes`, sync and callback (Node: the old file), never the new file, also with a write racing the copy; a copy rifty refuses before calling the store leaves them (`fs/cp-replaces-file`). Declared (`backlog/runtime-js/fs-cp-replaced-file-identity`): the destination keeps its `ino` and `birthtime`; once the store is called the fds are `ENOENT` whatever it answers — also after a copy it refuses (quota, a claim path, a refused file) or stops midway, and when the same bytes are copied again (Node reads the old bytes); the file renamed back does not revive the fd; an fd of another process or worker realm sees the new file; a failed copy leaves the old file.",
     ],
     [
       '`fs` on stdio descriptors 0–2',

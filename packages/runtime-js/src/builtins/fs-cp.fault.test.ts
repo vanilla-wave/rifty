@@ -96,12 +96,14 @@ describe('cp against a store that fails', () => {
     );
 
   for (const [name, copy] of copies) {
-    it(`${name}: refused (quota) — loud, the old file and the fd on it stay`, async () => {
+    // Declared (runtime-js/fs-cp-replaced-file-identity): once the store is called the fd is ENOENT,
+    // whatever it answers. Node: the fd reads OLDER (its path is gone: the copy unlinked it first).
+    it(`${name}: refused by the store (quota) — loud, the old file stays, its fd is ENOENT`, async () => {
       const inner = store();
       setSyncMirror(over(inner, { cpSync: quota, copyFileSync: quota }));
       const fd = openSync('/t/f', 'r');
       expect(await outcome(copy('/s/f', '/t/f'))).toBe('EDQUOT');
-      expect([read(fd), readFileSync('/t/f', 'utf8')]).toEqual(['OLDER', 'OLDER']);
+      expect([read(fd), readFileSync('/t/f', 'utf8')]).toEqual(['ENOENT read', 'OLDER']);
     });
 
     it(`${name}: stopped midway — the replaced file is off its fd, the rest is as before`, async () => {
@@ -159,7 +161,7 @@ describe('a store error that crossed the transport after the owner applied the c
     ['cpSync file filter', async () => cpSync('/s/f', '/t/f', { filter: () => true })],
     ['promises.cp file', () => promises.cp('/s/f', '/t/f')],
   ] as const)
-    it(`${name}: a VfsError from the owner proves nothing: the fd is off the file`, async () => {
+    it(`${name}: the owner applies, then answers a VfsError: the fd is off the file`, async () => {
       const owner = store();
       const handlers = new Map<string, (payload: unknown) => unknown>();
       installRuntimeJsFsHandlers(

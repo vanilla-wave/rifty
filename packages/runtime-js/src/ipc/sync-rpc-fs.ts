@@ -10,7 +10,6 @@
 
 import { type FsSync, type VfsDirent, VfsError, type VfsErrorCode } from '@riftydev/vfs';
 import { assertReadRange } from '@riftydev/vfs/internal';
-import { transported } from '../builtins/fs-fd.ts';
 import { setSyncMirror } from '../builtins/fs-sync-mirror.ts';
 import {
   FS_METHODS,
@@ -42,12 +41,6 @@ const VFS_ERROR_CODES = new Set<VfsErrorCode>([
 ]);
 
 function restoreTransportVfsError(error: unknown): unknown {
-  const restored = restoredVfsError(error);
-  if (typeof restored === 'object' && restored !== null) transported.add(restored);
-  return restored;
-}
-
-function restoredVfsError(error: unknown): unknown {
   if (error instanceof VfsError) return error;
   if (!(error instanceof Error) || error.name !== 'VfsError') return error;
   const transported = error as Error & { code?: unknown; path?: unknown };

@@ -59,7 +59,7 @@ export function copyPaths(
     const tree = !isFile && !!opts?.recursive && !intoItself;
     const inPlace = tree && !async;
     withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dst, () =>
-      isFile || tree ? replacingFiles(srcAbs, dstAbs, { single: isFile, inPlace }, copy) : copy(),
+      isFile || tree ? replacingFiles(srcAbs, dstAbs, inPlace, copy) : copy(),
     );
     return;
   }
@@ -111,7 +111,7 @@ function cpEntry(
   }
   const copy = () => syncMirror().copyFileSync(srcAbs, dstAbs);
   withSyscall({ default: 'copyfile', ENOTDIR: 'lstat' }, dstDisplay, () =>
-    replacingFiles(srcAbs, dstAbs, { single: true, inPlace: !replaces }, copy),
+    replacingFiles(srcAbs, dstAbs, !replaces, copy),
   );
   if (opts.preserveTimestamps) {
     const m = withSyscall('stat', srcDisplay, () => syncMirror().statSync(srcAbs)).mtime ?? 0;
