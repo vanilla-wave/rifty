@@ -7,7 +7,7 @@ Date: 2026-12
 
 ## Context
 
-Live registry drift was the one red no code change causes: after the draft gate 14 heavy attempts / 37 runner-h (4.1%), main red 6.6 h (C2: transitive `@babel/runtime` moved a pinned module count). Both dev proxies (`vite.config.ts`, `vite.no-coi.config.ts`; ADR-0005) passed through uncached, and two Node-side tests ran real `npm` at the live registry (no-coi `no-coi-pdf-text`, isolate-host `packed-consumer`). The registry is an external boundary (AGENTS.md §Fidelity): recording its real answers is allowed, inventing them is not.
+Live registry drift was the one red no code change causes: after the draft gate 14 heavy attempts / 37 runner-h (4.1%), main red 6.6 h (C2: transitive `@babel/runtime` moved a pinned module count). Both dev proxies (`vite.config.ts`, `vite.no-coi.config.ts`; ADR-0005) passed through uncached, and three Node-side tests ran real `npm` at the live registry (no-coi `no-coi-pdf-text`, isolate-host `packed-consumer`, the e2e `http-close-command-drain` native oracle). The registry is an external boundary (AGENTS.md §Fidelity): recording its real answers is allowed, inventing them is not.
 
 Mechanism sweep (fault-classes §Class-kill): existing registry stand-ins are `tests/integration/fixtures/local-registry.ts` (synthesized packuments, unit fixture), `tests/no-coi/fixtures/npm-install-registry.ts` and the packed-consumer registry (local packages, own scenarios), node-parity-runner `fixtures/npm` and dep-snapshot tarball caches (lock-pinned bytes). None records what a lane read from the real registry; this is the first record/replay at the `/npm-registry` boundary, one chokepoint (`tools/registry/src/registry-handler.ts`) for every lane.
 
@@ -56,4 +56,4 @@ Owner: the live canary workflow (next PR) runs refresh on a schedule and opens t
 - Gate scenarios run against the snapshot's versions: "similar but different" is held by the canary (drift → backlog + compat ⚠️), not by the gate; until the canary lands, by nothing.
 - A new registry request is red on the PR that adds it, with the record command; recording needs live network, uploading needs `gh` rights on this repo.
 - Lane start still reads the registry for tarballs on a cache miss: immutable bytes, one step, distinct failure — not a test red.
-- Proof that clients cannot tell: `tests/integration/registry-replay-identity.opt-in.test.ts` (npm-client direct = record = replay, byte-identical trees and lockfile); real `npm` through replay in isolate-host `packed-consumer` and no-coi `no-coi-pdf-text`.
+- Proof that clients cannot tell: `tests/integration/registry-replay-identity.opt-in.test.ts` (npm-client direct = record = replay, byte-identical trees and lockfile); real `npm` (11, full packuments: the same keys npm-client asks) through replay in isolate-host `packed-consumer`, no-coi `no-coi-pdf-text` and the e2e `http-close-command-drain` oracle.

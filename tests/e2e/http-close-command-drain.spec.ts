@@ -77,7 +77,7 @@ const cases = [
 ];
 
 for (const scenario of cases) {
-  test(`Express command drain: ${scenario.name}`, async ({ page }) => {
+  test(`Express command drain: ${scenario.name}`, async ({ page, baseURL }) => {
     test.setTimeout(120_000);
     const reference = mkdtempSync(join(tmpdir(), 'rifty-http-close-'));
     let expected: { exit: number; out: string };
@@ -91,6 +91,11 @@ for (const scenario of cases) {
           '--ignore-scripts',
           '--no-audit',
           '--no-fund',
+          // Native npm reads the lane's `/npm-registry` (ADR-0584) with an empty cache, as rifty does.
+          '--registry',
+          new URL('/npm-registry/', baseURL).href,
+          '--cache',
+          join(reference, '.npm'),
           'express@4.21.2',
         ],
         { encoding: 'utf8', timeout: 60_000 },
