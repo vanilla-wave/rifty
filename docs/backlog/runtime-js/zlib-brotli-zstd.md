@@ -5,7 +5,7 @@ title: node:zlib brotli and zstd members are loud NotImplementedError on every h
 created: 2026-11-25
 why: Deferred out of goal node-zlib-on-every-host by the manager's decision (the user delegated it); recorded so the gap stays explicit, with today's per-host outcome and what delivering it would take
 sources: [docs/backlog/runtime-js/reference/zlib-brotli-zstd-probe/results/z1-brotli-zstd.txt, docs/backlog/epics/node-zlib-on-every-host/goal.md, docs/public/compat/zlib.md]
-code: [packages/runtime-js/src/builtins/zlib.ts, packages/isolate-guest/src/guest/ceiling-zlib.ts]
+code: [packages/runtime-js/src/builtins/zlib.ts, packages/isolate-guest/src/guest/node-streams.ts]
 ---
 
 ## Context
@@ -25,7 +25,9 @@ Today (`reference/zlib-brotli-zstd-probe/results/z1-brotli-zstd.txt`, one progra
   surface) and in the isolate host. The decompress rows stop at their inner `*CompressSync` call;
   the members not probed (`brotliDecompress*`, `BrotliDecompress`, the zstd ones) throw too by code
   (`packages/runtime-js/src/builtins/zlib.ts:385-394`, `:423-425`;
-  `packages/isolate-guest/src/guest/ceiling-zlib.ts:23-39`, `:80-90`);
+  isolate guest since 2026-12-06: Node's `lib/zlib.js` validates the options as Node does, then the
+  handle throws `NotImplementedError('zlib.BrotliCompress' …)` — `node-streams.ts` `zlibBinding`, pinned in
+  `packages/isolate-host/tests/zlib-programs.test.ts` `gaps.js`);
 - the callback forms throw synchronously where Node calls back — by code (`zlib.ts:55-59` `notImpl`
   throws at the call); the probe prints both cases alike;
 - `constants.BROTLI_PARAM_QUALITY` and `constants.ZSTD_c_compressionLevel` equal Node's (2 of 14 rows);
@@ -35,9 +37,9 @@ Chromium (Workbench, SDK) was not run: the in-process column runs the same `runt
 browser hosts load.
 
 Likely route, not decided (no ADR chooses an engine for them; ADR-0573 §7 only draws the boundary):
-Node's `deps/brotli` and `deps/zstd` built to wasm by the same pipeline as `runtime-js/zlib-engine`,
-for Node's bytes, Node's own handles for them, and `lib/zlib.js`'s brotli/zstd classes over them once
-zlib unit 3 has ported `lib/zlib.js`. Size: not measured.
+Node's `deps/brotli` and `deps/zstd` built to wasm by the same pipeline as the zlib engine (ADR-0573, `runtime-js/src/zlib-engine/`),
+for Node's bytes, Node's own handles for them, and `lib/zlib.js`'s brotli/zstd classes over them (in the
+isolate guest `lib/zlib.js` is Node's since 2026-12-06). Size: not measured.
 
 Consumers: none in the zlib carrier. `pdfkit` 0.17.2 → `fontkit` 2.0.4 decodes WOFF2 through the
 pure-JS `brotli` 1.3.3 package, not `node:zlib`. Other consumers (e.g. HTTP clients decoding

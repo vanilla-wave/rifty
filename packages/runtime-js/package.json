@@ -41,7 +41,8 @@
     "./builtins/os": "./src/builtins/os.ts",
     "./builtins/path": "./src/builtins/path.ts",
     "./builtins/perf_hooks": "./src/builtins/perf_hooks.ts",
-    "./builtins/fs": "./src/builtins/fs.ts"
+    "./builtins/fs": "./src/builtins/fs.ts",
+    "./zlib-engine": "./src/zlib-engine/index.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {

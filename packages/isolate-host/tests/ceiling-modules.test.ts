@@ -1,8 +1,9 @@
 /**
  * `node:zlib`, `node:child_process`, `node:worker_threads` in the isolate guest (unit
  * PR #438 (isolate ceiling modules), ADR-0557 §6 correction
- * 2026-11-24): Node's shape and real members, against live `node`; every use of the
- * missing compression engine, processes or workers a named gap at use, never at load.
+ * 2026-11-24): Node's shape and real members, against live `node`; every use of
+ * processes, workers or the brotli/zstd engines a named gap at use, never at load. zlib is Node's
+ * own `lib/zlib.js` since 2026-12-06 (ADR-0573; its behaviour: `zlib-programs.test.ts`).
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -16,12 +17,7 @@ const fixture = (name: string): string =>
  * Declared shape deviation (unit §Out of scope): a loud-constructed class keeps Node's
  * chain but none of its own prototype members.
  */
-const LOUD_CONSTRUCTED = [
-  'child_process.ChildProcess value',
-  'worker_threads.Worker value',
-  'base ~Zlib ',
-  'base ~ZlibBase ',
-];
+const LOUD_CONSTRUCTED = ['child_process.ChildProcess value', 'worker_threads.Worker value'];
 const declared = (line: string): string =>
   LOUD_CONSTRUCTED.some((p) => line.startsWith(p))
     ? line.replace(/ protoOwn=\S+/, ' protoOwn=constructor')
@@ -51,54 +47,17 @@ describe('real members equal live node -e (Acceptance 2)', () => {
   });
 });
 
-const ONE_SHOTS = [
-  'deflate',
-  'gzip',
-  'deflateRaw',
-  'unzip',
-  'inflate',
-  'gunzip',
-  'inflateRaw',
-  'brotliCompress',
-  'brotliDecompress',
-  'zstdCompress',
-  'zstdDecompress',
-];
-const STREAMS = [
-  'Deflate',
-  'Inflate',
-  'DeflateRaw',
-  'InflateRaw',
-  'Gzip',
-  'Gunzip',
-  'Unzip',
-  'BrotliCompress',
-  'BrotliDecompress',
-  'ZstdCompress',
-  'ZstdDecompress',
-];
-
 /** [what the guest does, the feature its gap names]. */
 const LOUD: readonly (readonly [string, string])[] = [
-  ["zlib.crc32('x')", 'zlib.crc32'],
-  ...ONE_SHOTS.flatMap((f) => [
-    [`zlib.${f}(Buffer.from('x'), () => {})`, `zlib.${f}`] as const,
-    [`zlib.${f}Sync(Buffer.from('x'))`, `zlib.${f}Sync`] as const,
-  ]),
-  ...STREAMS.flatMap((c) => [
-    [`zlib.create${c}()`, `zlib.create${c}`] as const,
+  // Brotli and zstd: Node's option validation runs, then the handle is the gap.
+  ...['BrotliCompress', 'BrotliDecompress', 'ZstdCompress', 'ZstdDecompress'].flatMap((c) => [
+    [`zlib.create${c}()`, `zlib.${c}`] as const,
     [`new zlib.${c}()`, `zlib.${c}`] as const,
     [`new (class extends zlib.${c} {})()`, `zlib.${c}`] as const,
   ]),
-  ['zlib.Gzip()', 'zlib.Gzip'],
-  ['zlib.DeflateRaw({})', 'zlib.DeflateRaw'],
-  // crc32-stream 6: `class DeflateCRC32Stream extends zlib.DeflateRaw` + `super(options)`.
-  ['new (class extends zlib.DeflateRaw { constructor(o) { super(o) } })({})', 'zlib.DeflateRaw'],
-  ['function G() { zlib.Gzip.call(this) } util.inherits(G, zlib.Gzip); new G()', 'zlib.Gzip'],
-  ['new (Object.getPrototypeOf(zlib.Gzip))()', 'zlib.Zlib'],
-  ['new (Object.getPrototypeOf(Object.getPrototypeOf(zlib.Gzip)))()', 'zlib.ZlibBase'],
-  ['new (Object.getPrototypeOf(zlib.BrotliCompress))()', 'zlib.Brotli'],
-  ['new (Object.getPrototypeOf(zlib.ZstdCompress))()', 'zlib.Zstd'],
+  ["zlib.brotliCompressSync('x')", 'zlib.BrotliCompress'],
+  ["zlib.brotliCompress('x', () => {})", 'zlib.BrotliCompress'],
+  ['zlib.zstdDecompressSync(Buffer.alloc(4))', 'zlib.ZstdDecompress'],
   ['child_process._forkChild(3)', 'child_process._forkChild'],
   ["child_process.exec('ls', () => {})", 'child_process.exec'],
   ["child_process.execFile('ls', [], () => {})", 'child_process.execFile'],
@@ -214,10 +173,10 @@ describe('engine, process and worker use is a named gap; load, reads and subclas
   });
 
   it('an uncaught gap fails the run as Node fails on an uncaught error', async () => {
-    const result = await runCode("require('zlib').gzipSync('x')");
+    const result = await runCode("require('zlib').brotliCompressSync('x')");
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
-      'NotImplementedError: Not implemented: isolate-host.zlib.gzipSync (',
+      'NotImplementedError: Not implemented: isolate-host.zlib.BrotliCompress (',
     );
   });
 });

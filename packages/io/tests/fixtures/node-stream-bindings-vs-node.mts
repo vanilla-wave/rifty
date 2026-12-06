@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import nodePrimordials from '../../src/primordials/generated/primordials.js';
 import { primordials as shared } from '../../src/primordials/node-primordials.ts';
 import { PRIMORDIALS } from '../../src/streams/node/generated/node-streams.js';
+import { ZLIB_CONSTANTS } from '../../src/streams/node/zlib-constants.ts';
 
 const primordials = shared as Readonly<Record<string, unknown>>;
 
@@ -20,6 +21,19 @@ const shape = (v: unknown) =>
   typeof v === 'function'
     ? { type: 'function', name: v.name, length: v.length }
     : { type: typeof v };
+/** An object's prototype, extensibility and the distinct descriptor attributes of its own keys. */
+const objectShape = (o: object) => ({
+  proto: Object.getPrototypeOf(o) === null ? null : 'object',
+  extensible: Object.isExtensible(o),
+  attributes: [
+    ...new Set(
+      Reflect.ownKeys(o).map((k) => {
+        const { value: _, ...attributes } = Object.getOwnPropertyDescriptor(o, k) ?? {};
+        return JSON.stringify(attributes);
+      }),
+    ),
+  ],
+});
 const rows = (PRIMORDIALS as readonly string[]).map((n) => {
   const a = primordials[n];
   const b = node.primordials[n];
@@ -51,6 +65,7 @@ process.stdout.write(
     onlyRifty: keys(primordials).filter((k) => !nodeKeys.includes(k)),
     onlyNode: nodeKeys.filter((k) => !keys(primordials).includes(k)),
     zlib: Object.entries(zlib).map(([k, v]) => [k, String(v)]),
+    zlibShape: { node: objectShape(zlib), rifty: objectShape(ZLIB_CONSTANTS) },
     streamWrap: Object.fromEntries(
       ['kReadBytesOrError', 'kArrayBufferOffset', 'kBytesWritten', 'kLastWriteWasAsync'].map(
         (k) => [k, streamWrap[k]],
