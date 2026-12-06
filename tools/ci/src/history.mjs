@@ -29,6 +29,9 @@ export async function loadMain(source, since) {
   const chain = [];
   for (const [i, u] of log.entries()) {
     const older = log[i + 1];
+    // re-created in the window after a deletion: main's history before it is not its first parents
+    if (u.type === 'branch_deletion' || (u.type === 'branch_creation' && older && u.at >= since))
+      throw new IncompleteDataError(`main activity log: main deleted and re-created at ${u.at}`);
     if (older ? older.after !== u.before : u.at >= since && u.type !== 'branch_creation')
       throw new IncompleteDataError(
         `main activity log: ${u.type} at ${u.at} (${u.before.slice(0, 9)} → ${u.after.slice(0, 9)}) does not follow ${older ? older.after.slice(0, 9) : 'anything served'}`,

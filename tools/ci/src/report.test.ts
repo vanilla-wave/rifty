@@ -713,6 +713,14 @@ describe('gate wall (I3) and main (I4)', () => {
     forced.chain[0].parents = ['m-1']; // stops at m0, the older tip, never walks on
     forced.pushes.push({ after: 'mF', at: t(400) });
     await expect(report(forced)).rejects.toThrow(/mF's first parents never reach m2/);
+    const deleted = world();
+    wrap(deleted, (log) => [
+      log[0],
+      { ...log[1], before: '0000000000', type: 'branch_creation' },
+      { ...log[1], before: 'm1', after: '0000000000', type: 'branch_deletion' },
+      ...log.slice(1),
+    ]);
+    await expect(report(deleted)).rejects.toThrow(/main deleted and re-created at/);
     const empty = world();
     wrap(empty, () => []);
     await expect(report(empty)).rejects.toThrow(/main activity log empty/);

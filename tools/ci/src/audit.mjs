@@ -166,7 +166,8 @@ const TEST_PATH_RE =
 const SKIP_RE =
   /\b(?:test|it|describe)(?:\.(?:describe|serial|parallel|concurrent|only))*\.(skip|skipIf|fixme|slow|todo)\b/;
 const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
-const NAMES_RUNNER_RE = /\bCI\b|process\.env\.CI|\brunner\b|\blane\b/i;
+// CI in any flag spelling (`CI`, `isCI`, `IS_CI`, `inCi`), GitHub Actions, runner, lane
+const NAMES_RUNNER_RE = /ci(?![a-z])|github_actions|\brunner\b|\blane\b/i;
 const MEASURED_RE =
   /\bbefore\b[^\n]*?(\d+(?:\.\d+)?)\s*(ms|s|min)\b[^\n]*?\bafter\b[^\n]*?(\d+(?:\.\d+)?)\s*(ms|s|min)\b/i;
 const UNIT_MS = /** @type {Record<string, number>} */ ({ ms: 1, s: 1000, min: 60_000 });
@@ -185,17 +186,24 @@ const grew = (/** @type {string} */ line) => {
  * @param {boolean} strings
  */
 function lex(line, strings) {
-  const s = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, line);
+  // a block comment's inner line (`* timeout: 1000`) or its close (`*/ code`): the comment part is no code
+  const text = line.replace(/^[ \t]*\*(?!\/).*$/gm, '').replace(/^[ \t]*\*\//gm, '');
+  const s = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text);
   let out = '';
   let depth = 0;
+  let prev = K.Unknown;
   /** @type {number[]} brace depth at each open `${` */
   const tpl = [];
   for (let k = s.scan(); k !== K.EndOfFileToken; k = s.scan()) {
     if (k === K.CloseBraceToken && tpl.at(-1) === depth) k = s.reScanTemplateToken(false);
+    // `/` where no operand ends: a regex literal, its quotes no string
+    if ((k === K.SlashToken || k === K.SlashEqualsToken) && !ENDS_OPERAND.has(prev))
+      k = s.reScanSlashToken();
     if (k === K.SingleLineCommentTrivia || k === K.MultiLineCommentTrivia) {
-      out += ' ';
+      out += s.getTokenText().replace(/[^\n]/g, '') || ' ';
       continue;
     }
+    if (k !== K.WhitespaceTrivia && k !== K.NewLineTrivia) prev = k;
     if (k === K.OpenBraceToken) depth++;
     else if (k === K.CloseBraceToken) depth--;
     else if (k === K.TemplateHead) tpl.push(depth);
@@ -205,6 +213,24 @@ function lex(line, strings) {
   return out;
 }
 const K = ts.SyntaxKind;
+const ENDS_OPERAND = new Set([
+  K.Identifier,
+  K.NumericLiteral,
+  K.BigIntLiteral,
+  K.StringLiteral,
+  K.NoSubstitutionTemplateLiteral,
+  K.TemplateTail,
+  K.RegularExpressionLiteral,
+  K.CloseParenToken,
+  K.CloseBracketToken,
+  K.CloseBraceToken,
+  K.ThisKeyword,
+  K.TrueKeyword,
+  K.FalseKeyword,
+  K.NullKeyword,
+  K.PlusPlusToken,
+  K.MinusMinusToken,
+]);
 const LITERALS = new Set([
   K.StringLiteral,
   K.NoSubstitutionTemplateLiteral,
@@ -248,19 +274,31 @@ function exprEnd(/** @type {string} */ src, /** @type {number} */ from) {
 }
 
 /**
- * A skip conditioned on a capability read: `test.skip(<cond>, …)` / `it.skipIf(<cond>)` whose
- * condition reads one. Unconditional: `test.skip('title', body)` (a lone string first),
- * `test.skip()`, and every `describe…skip` (its argument is the group, never a condition).
+ * A skip conditioned on a capability read and naming no CI/runner/lane: `test.skip(<cond>, …)` /
+ * `it.skipIf(<cond>)` whose condition reads one, the call read across the lines it spans; a skip
+ * as a value (`crossOriginIsolated ? it : it.skip`) by its own line. Unconditional:
+ * `test.skip('title', body)`, `test.skip()`, every `describe…skip` (its argument is the group).
+ * @param {string[]} lines the added line and the ones after it in the hunk
  */
-function capabilitySkip(/** @type {string} */ line) {
-  const src = noStrings(line);
+function skipJustified(lines) {
+  const src = noStrings(lines.join('\n'));
   const s = SKIP_RE.exec(src);
   if (!s) return false;
   if (s[1] === 'skip' && /\bdescribe\b/.test(s[0])) return false;
-  const open = /^\s*\(/.exec(src.slice(s.index + s[0].length));
-  if (!open) return false;
-  const from = s.index + s[0].length + open[0].length;
-  return CAPABILITY_RE.test(src.slice(from, exprEnd(src, from)));
+  const after = s.index + s[0].length;
+  const open = /^\s*\(/.exec(src.slice(after));
+  if (!open) return CAPABILITY_RE.test(src.split('\n')[0]) && !NAMES_RUNNER_RE.test(lines[0]);
+  const from = after + open[0].length;
+  let close = from;
+  for (let depth = 0; close < src.length; close++) {
+    if ('([{'.includes(src[close])) depth++;
+    else if (')]}'.includes(src[close]) && depth-- === 0) break;
+  }
+  const spans = src.slice(0, close).split('\n').length;
+  return (
+    CAPABILITY_RE.test(src.slice(from, exprEnd(src, from))) &&
+    !NAMES_RUNNER_RE.test(lines.slice(0, spans).join('\n'))
+  );
 }
 
 /**
@@ -280,6 +318,12 @@ function runnerRetry(line, config) {
   return /^[\d_]+$/.test(value) || value.includes('?');
 }
 
+/** Whether a bound number of `now` exceeds its place in `was`. */
+function grows(/** @type {string} */ was, /** @type {string} */ now) {
+  const before = boundVals(was);
+  return boundVals(now).some((v, i) => v > before[i]);
+}
+
 /**
  * Added lines no one-to-one pairing with removed ones leaves without a grown bound number: as
  * many as a maximum pairing of not-grown (old, new) pairs falls short of min(|olds|, |news|).
@@ -288,10 +332,7 @@ function runnerRetry(line, config) {
  * @param {string[]} news
  */
 function raisedOver(olds, news) {
-  const ok = (/** @type {number} */ p, /** @type {number} */ m) => {
-    const was = boundVals(olds[m]);
-    return !boundVals(news[p]).some((v, i) => v > was[i]);
-  };
+  const ok = (/** @type {number} */ p, /** @type {number} */ m) => !grows(olds[m], news[p]);
   /** @type {Array<number | undefined>} old index → new index */
   const owner = [];
   const take = (/** @type {number} */ p, /** @type {Set<number>} */ seen) => {
@@ -351,27 +392,33 @@ export function auditDiff(pr, files) {
         for (const sh of new Set(bounds(plus, minusCode).map(shape))) {
           const olds = was.filter((m) => shape(m) === sh);
           const news = bounds(plus, minusCode).filter((l) => shape(l) === sh);
-          for (const line of raisedOver(olds, news))
+          const raised = raisedOver(olds, news);
+          for (const line of raised)
             signals.push({
               kind: 'raised bound',
               where,
               text: `${olds[0].trim()} → ${line.trim()}`,
             });
+          // unequal counts: which removed line an added one replaced is unknown — a pairing
+          // with a grown number is possible, so neither raised nor not
+          const grown = news.some((p) => olds.some((m) => grows(m, p)));
+          if (!raised.length && olds.length && olds.length !== news.length && grown)
+            unreadable.push(
+              `${where}: ${olds.length} removed / ${news.length} added \`${sh}\` pair ambiguously`,
+            );
         }
       }
-      for (const line of plus) {
+      for (const [i, line] of plus.entries()) {
         // exact code, not shape: `retries: 0` → `retries: 2` is a change, not a move
         if (runnerRetry(line, CONFIG_RE.test(f.filename)) && !minusCode.has(flat(line)))
           signals.push({ kind: 'retries', where, text: line.trim() });
-        const s = SKIP_RE.exec(line);
+        const s = SKIP_RE.exec(code(line));
         if (s && !minusShapes.has(shape(line))) {
           const kind = s[1];
           const ok =
             kind === 'slow'
               ? measured
-              : (kind === 'skip' || kind === 'skipIf') &&
-                capabilitySkip(line) &&
-                !NAMES_RUNNER_RE.test(line);
+              : (kind === 'skip' || kind === 'skipIf') && skipJustified(plus.slice(i, i + 6));
           if (!ok) signals.push({ kind: `added ${kind}`, where, text: line.trim() });
         }
       }

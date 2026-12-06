@@ -210,6 +210,74 @@ describe('merged-diff audit', () => {
     ]);
   });
 
+  it('bounds: unequal pairings are unreadable, not hidden; regex literals and block comments read right', () => {
+    const r = auditDiff(13, [
+      {
+        filename: 'tests/a.test.ts',
+        patch: patch(
+          '-  test.setTimeout(5_000);',
+          '-  test.setTimeout(60_000);',
+          '+  test.setTimeout(10_000);',
+          '+  test.setTimeout(50_000);',
+        ),
+      },
+      {
+        filename: 'tests/b.test.ts',
+        // a removed test's 180 s, a neighbour 30 → 60 s: which replaced which is unknown
+        patch: patch(
+          '-  test.setTimeout(180_000);',
+          '-  test.setTimeout(30_000);',
+          '+  test.setTimeout(60_000);',
+        ),
+      },
+      {
+        filename: 'tests/c.test.ts',
+        patch: patch(
+          "-  /'/.test(x); expect(x, { timeout: 1000 });",
+          "+  /'/.test(x); expect(x, { timeout: 9000 });",
+          '-   * timeout: 1000',
+          '+   * timeout: 2000',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
+      'raised bound #13 tests/a.test.ts',
+      'raised bound #13 tests/c.test.ts',
+    ]);
+    expect(r.unreadable).toEqual([
+      '#13 tests/b.test.ts: 2 removed / 1 added `test.setTimeout(#);` pair ambiguously',
+    ]);
+  });
+
+  it('skips: a flag naming CI in any spelling, a call over several lines, a skip as a value, a commented skip', () => {
+    const r = auditDiff(14, [
+      {
+        filename: 'tests/e2e/a.spec.ts',
+        patch: patch(
+          "+  test.skip(browserName !== 'chromium' || isCI, 'x');",
+          '+  it.skipIf(!crossOriginIsolated || IS_CI)("x", () => {});',
+          '+  it.skipIf(!crossOriginIsolated || !!process.env.GITHUB_ACTIONS)("x", () => {});',
+          '+  test.skip(',
+          '+    !crossOriginIsolated,',
+          "+    'needs SharedArrayBuffer; the long reason prettier wraps',",
+          '+  );',
+          '+  test.skip(',
+          '+    !crossOriginIsolated,',
+          "+    'flaky on CI',",
+          '+  );',
+          '+const itCoi = crossOriginIsolated ? it : it.skip;',
+          '+  // test.skip() was here',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { text: string }) => s.text)).toEqual([
+      "test.skip(browserName !== 'chromium' || isCI, 'x');",
+      'it.skipIf(!crossOriginIsolated || IS_CI)("x", () => {});',
+      'it.skipIf(!crossOriginIsolated || !!process.env.GITHUB_ACTIONS)("x", () => {});',
+      'test.skip(',
+    ]);
+  });
+
   it('a non-test file and an unrelated number change are not audited', () => {
     const r = auditDiff(4, [
       {
