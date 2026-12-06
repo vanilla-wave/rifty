@@ -904,7 +904,7 @@ describe('the pin list cannot be laundered', () => {
     );
     // Sampling started only after the work; the RSS helper through an alias.
     const late = withBody(
-      `  let peakMb = 0;\n  function sample(): void {\n    const kb = rssKb(pid);\n    if (kb !== null) peakMb = Math.max(peakMb, kb / 1024);\n  }\n  await run();\n  const sampler = setInterval(sample, 20);\n  clearInterval(sampler);\n  expect(peakMb).toBeLessThan(896);`,
+      '  let peakMb = 0;\n  function sample(): void {\n    const kb = rssKb(pid);\n    if (kb !== null) peakMb = Math.max(peakMb, kb / 1024);\n  }\n  await run();\n  const sampler = setInterval(sample, 20);\n  clearInterval(sampler);\n  expect(peakMb).toBeLessThan(896);',
     );
     expect(compare(scan(late), pinsOf(scan(declared(20)))).join()).toMatch(/new reading/);
     for (const alias of [
