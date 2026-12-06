@@ -105,7 +105,7 @@ async function i5(model, source, main, pulls, merged, reds) {
     }
     const a = auditDiff(p.number, files);
     signals.push(...a.signals);
-    unreadable.push(...a.unreadable.map((u) => `${u}: patch not served`));
+    unreadable.push(...a.unreadable);
   }
   /** @type {Map<string, number>} */
   const kinds = new Map();

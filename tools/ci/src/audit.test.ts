@@ -278,6 +278,85 @@ describe('merged-diff audit', () => {
     ]);
   });
 
+  it('fail-closed: a bound change the reader cannot pair exactly is unreadable, never clean', () => {
+    const r = auditDiff(15, [
+      {
+        filename: 'tests/a.test.ts',
+        // repeated lines cancel one for one: [1000, 1000, 9000] → [1000, 9000, 9000] raises one
+        patch: patch(
+          '-  test.setTimeout(1000);',
+          '-  test.setTimeout(1000);',
+          '-  test.setTimeout(9000);',
+          '+  test.setTimeout(1000);',
+          '+  test.setTimeout(9000);',
+          '+  test.setTimeout(9000);',
+        ),
+      },
+      {
+        filename: 'tests/b.test.ts',
+        patch: patch(
+          "-it('works', { timeout: 1000 }, fn);",
+          "+it('works slowly', { timeout: 9000 }, fn);",
+        ),
+      },
+      {
+        filename: 'tests/c.test.ts',
+        patch: patch(
+          "-  if (ok) /'/.test(text); test.setTimeout(1000);",
+          "+  if (ok) /'/.test(text); test.setTimeout(9000);",
+        ),
+      },
+      {
+        filename: 'tests/d.spec.ts',
+        // the call as it now stands: title and body are context, the added line is in the body
+        patch: patch(
+          '-test(',
+          '+test.skip(',
+          '   "works",',
+          '   () => {',
+          '+    expect(crossOriginIsolated).toBe(true);',
+          '   }',
+          ' );',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
+      'raised bound #15 tests/a.test.ts',
+      'added skip #15 tests/d.spec.ts',
+    ]);
+    expect(r.unreadable).toEqual([
+      '#15 tests/b.test.ts: bound lines changed form (1 removed / 1 added)',
+      "#15 tests/c.test.ts: bound line the scanner cannot read alone: if (ok) /'/.test(text); test.setTimeout(1000);",
+      "#15 tests/c.test.ts: bound line the scanner cannot read alone: if (ok) /'/.test(text); test.setTimeout(9000);",
+    ]);
+  });
+
+  it('a skipped declaration is unconditional whatever its title reads; an unclosed call is unjustified', () => {
+    const r = auditDiff(16, [
+      {
+        filename: 'tests/e2e/a.spec.ts',
+        patch: patch(
+          '+  it.skip(name(crossOriginIsolated), () => {});',
+          '+  test.skip(String(crossOriginIsolated), async () => {});',
+          '+  test.skip(',
+          '+    !crossOriginIsolated,',
+          '+    [',
+          "+      'a',",
+          "+      'b',",
+          "+      'c',",
+          "+      'on CI', // past the lines read: the call never closes there",
+          "+    ].join(' '),",
+          '+  );',
+        ),
+      },
+    ]);
+    expect(r.signals.map((s: { text: string }) => s.text)).toEqual([
+      'it.skip(name(crossOriginIsolated), () => {});',
+      'test.skip(String(crossOriginIsolated), async () => {});',
+      'test.skip(',
+    ]);
+  });
+
   it('a non-test file and an unrelated number change are not audited', () => {
     const r = auditDiff(4, [
       {
@@ -322,7 +401,7 @@ describe('merged-diff audit', () => {
 
   it('a test file whose patch GitHub did not serve is listed unreadable', () => {
     expect(auditDiff(7, [{ filename: 'big.test.ts', patch: null }]).unreadable).toEqual([
-      '#7 big.test.ts',
+      '#7 big.test.ts: patch not served',
     ]);
     // fixture data and binaries carry no bound or skip: not audited, not unreadable
     expect(
