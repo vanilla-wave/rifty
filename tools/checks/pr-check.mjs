@@ -216,6 +216,7 @@ const STAGES = {
     'check:runtime-adapter-boundary',
     'check:lockfile-registry', // docs-only diffs too: PR #443 leaked a lock under docs/
     'check:internal-hosts', // docs-only diffs too: recorded runs and prose carry hosts (ADR-0583)
+    'check:registry-snapshot', // replay snapshot fresh, packed, publishable (ADR-0584)
     'refs:check',
   ],
   build: [
