@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { snapshotViolations } from './check-snapshot.ts';
-import { registryLaneEnv } from './playwright-lane.ts';
+import { UNSET_NATIVE_REGISTRY, registryLaneEnv } from './playwright-lane.ts';
 import { registryMisses } from './playwright-teardown.ts';
 import { publishViolations } from './publish-check.ts';
 import { registryMode } from './registry-config.ts';
@@ -331,8 +331,10 @@ describe('record faults keep nothing false', () => {
 describe('native package managers in a replay lane', () => {
   const laneEnv = () => {
     const env: NodeJS.ProcessEnv = { ...process.env, RIFTY_REGISTRY: undefined };
-    // An inherited registry (any case) never outranks the guard.
+    // An inherited registry or slow retry (any spelling) never outranks the guard.
     env.NPM_CONFIG_REGISTRY = `${upstreamOrigin}/`;
+    env.PNPM_CONFIG_REGISTRY = `${upstreamOrigin}/`;
+    env['npm_config_fetch-retry-mintimeout'] = '60000';
     registryLaneEnv(env);
     return env;
   };
@@ -381,6 +383,14 @@ describe('native package managers in a replay lane', () => {
     expect(upstreamHits).toEqual([]);
     expect(registryMisses(join(dir, 'misses'))).toEqual([]);
   }, 30_000);
+
+  it.skipIf(process.env.RIFTY_REGISTRY === 'live')(
+    'vitest lanes themselves run under the guard',
+    () => {
+      expect(process.env.npm_config_registry).toBe(UNSET_NATIVE_REGISTRY);
+      expect(process.env.pnpm_config_registry).toBe(UNSET_NATIVE_REGISTRY);
+    },
+  );
 
   it('a live lane keeps the configured registry', () => {
     const env: NodeJS.ProcessEnv = { RIFTY_REGISTRY: 'live', npm_config_registry: 'x' };
