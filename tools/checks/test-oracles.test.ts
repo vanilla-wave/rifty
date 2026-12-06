@@ -473,6 +473,20 @@ describe('what is not a machine-dependent oracle stays green', () => {
     expect(scan(tree)).toEqual([]);
   });
 
+  it('a duration reassigned from a fake clock', () => {
+    const tree = withBody(
+      '  vi.useFakeTimers();\n  let elapsed = 0;\n  const start = Date.now();\n  await vi.advanceTimersByTimeAsync(50);\n  elapsed = Date.now() - start;\n  expect(elapsed).toBe(50);',
+    );
+    expect(scan(tree)).toEqual([]);
+  });
+
+  it('constant fixture fields named like readings', () => {
+    const tree = withBody(
+      '  const stats = { elapsedMs: 50, rss: 100 };\n  expect(stats.elapsedMs).toBe(50);\n  expect(stats.rss).toBe(100);',
+    );
+    expect(scan(tree)).toEqual([]);
+  });
+
   it('fake timers with shorthand options', () => {
     const tree = withBody(
       '  const now = 0;\n  vi.useFakeTimers({ now });\n  const start = Date.now();\n  await vi.advanceTimersByTimeAsync(50);\n  expect(Date.now() - start).toBe(50);',
@@ -625,6 +639,36 @@ describe('the pin list cannot be laundered', () => {
     expect(compare(scan(bound(10)), pinsOf(scan(bound(1)))).join()).toMatch(/new reading/);
   });
 
+  it('weakening a measurement by a compound or property write is new', () => {
+    const prop = (w: string) =>
+      withBody(
+        `  const outcome = { ms: 0 };\n  const start = Date.now();\n  await run();\n  outcome.ms = Date.now() - start;\n${w}  expect(outcome.ms).toBeLessThan(50);`,
+      );
+    expect(compare(scan(prop('  outcome.ms /= 1000;\n')), pinsOf(scan(prop('')))).join()).toMatch(
+      /new reading/,
+    );
+    const op = (o: string) =>
+      withBody(
+        `  let elapsed = 0;\n  const start = Date.now();\n  await run();\n  elapsed ${o} Date.now() - start;\n  expect(elapsed).toBeLessThan(250);`,
+      );
+    expect(compare(scan(op('/=')), pinsOf(scan(op('+=')))).join()).toMatch(/new reading/);
+  });
+
+  it('raising an unknown delay or widening a const outcome list is new', () => {
+    const delay = (ms: number) =>
+      withBody(
+        `  const state = { delayMs: 0 };\n  state.delayMs = ${ms};\n  await new Promise((r) => setTimeout(r, state.delayMs));`,
+      );
+    expect(compare(scan(delay(3000)), pinsOf(scan(delay(300)))).join()).toMatch(/new sleep/);
+    const list = (xs: string) =>
+      withBody(
+        `  const outcomes = [${xs}];\n  const x = await run();\n  expect(outcomes).toContain(x);`,
+      );
+    expect(compare(scan(list("'a', 'b', 'c'")), pinsOf(scan(list("'a', 'b'")))).join()).toMatch(
+      /new race/,
+    );
+  });
+
   it('a refactor of a product helper the bound comes from keeps the key', () => {
     const at = (local: string) =>
       withBody(
@@ -641,7 +685,7 @@ describe('the pin list cannot be laundered', () => {
     const written = withBody(
       '  const state = { delayMs: 0 };\n  state.delayMs = 300;\n  await new Promise((r) => setTimeout(r, state.delayMs));',
     );
-    expect(scan(written).map((f) => f.text)).toEqual([
+    expect(scan(written).map((f) => f.text.replace(/ #\w+$/, ''))).toEqual([
       'await new Promise((r) => setTimeout(r, state.delayMs)) ⟨? ms⟩',
     ]);
     const reassigned = withBody(

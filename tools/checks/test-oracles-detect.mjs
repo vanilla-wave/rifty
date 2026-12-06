@@ -8,7 +8,6 @@ import {
   calleeOf,
   createCore,
   enclosingFn,
-  isAssignment,
   isFn,
   isLoop,
   norm,
@@ -52,6 +51,7 @@ export function createAnalyzer(opts) {
     exists,
     fileOf,
     resolveConst,
+    writesOf,
   } = core;
   // Test and support files: code the oracle is written in. The rest is the code under test.
   const scanned = new Set(opts.scanned ?? opts.files);
@@ -437,51 +437,30 @@ export function createAnalyzer(opts) {
     go(node);
     return out;
   }
-  const writesMemo = new Map();
-  /** `x = …` / `x += …` of each declaration in `scope` (a function or file). */
-  function writesIn(scope) {
-    if (writesMemo.has(scope)) return writesMemo.get(scope);
-    const map = new Map();
-    const go = (n) => {
-      if (isAssignment(n) && ts.isIdentifier(strip(n.left))) {
-        const d = declOf(strip(n.left));
-        if (d) map.set(d, [...(map.get(d) ?? []), n.right]);
-      }
-      ts.forEachChild(n, go);
-    };
-    go(scope);
-    writesMemo.set(scope, map);
-    return map;
-  }
-
   /** What defines the value `d` names: its initializer (a destructured one's too), later writes, a helper. */
   function sourcesOf(d, id) {
     let decl = d;
     while (decl && ts.isBindingElement(decl)) decl = decl.parent.parent;
     const init = decl && ts.isVariableDeclaration(decl) && decl.initializer;
     const fn = init ? null : fnOf(id);
-    const scope = enclosingFn(d) ?? d.getSourceFile();
-    return [init, fn, ...(writesIn(scope).get(d) ?? [])]
-      .filter((s) => s && scanned.has(fileOf(s)))
-      .map(strip);
+    return [init, fn, ...writesOf(d)].filter((s) => s && scanned.has(fileOf(s))).map(strip);
   }
 
   /**
    * What `node`'s values derive from, `name=source`, transitively: initializers (destructured too),
-   * later writes, a bound helper's text and the values its body reads. A reading's oracle: test
-   * and support code only; a product helper or limit is what the test checks, edited by product PRs.
+   * later writes of any operator, to it or its properties, helpers' text and what their bodies
+   * read. Test and support code only: a product helper or limit is what the test checks, edited
+   * by product PRs.
    */
   function derivation(node) {
     const out = [];
     const seen = new Set();
-    // `inFn`: inside a helper's body, values are followed, other helpers are not.
     const go = (n, inFn) => {
       if (ts.isIdentifier(n)) {
         const d = declOf(n);
         if (d && !seen.has(d)) {
           seen.add(d);
           for (const s of sourcesOf(d, n)) {
-            if (isFn(s) && inFn) continue;
             out.push(`${n.text}=${norm(s)}`);
             if (isFn(s)) ts.forEachChild(s, (c) => go(c, true));
             else go(s, inFn);
@@ -493,14 +472,20 @@ export function createAnalyzer(opts) {
     go(node, false);
     return out;
   }
-  /** A reading's key: its text, the constants it reads, and a hash of what its values derive from. */
+  const derivedFrom = (node) => {
+    const d = derivation(node);
+    return d.length > 0
+      ? ` #${createHash('sha256').update(d.join('|')).digest('hex').slice(0, 8)}`
+      : '';
+  };
+  /**
+   * The key of a verdict (a reading, an outcome list): its text, the constants it reads, and a hash
+   * of what its values derive from, so weakening any of them is new.
+   */
   const keyText = (text, node) => {
     const c = constsOf(node);
-    const d = derivation(node);
     const consts = c.length > 0 ? ` [${c.join(', ')}]` : '';
-    const from =
-      d.length > 0 ? ` #${createHash('sha256').update(d.join('|')).digest('hex').slice(0, 8)}` : '';
-    return `${text}${consts}${from}`;
+    return `${text}${consts}${derivedFrom(node)}`;
   };
 
   /** What a `const` named by `id` holds (a condition, an options object), or null. */
@@ -542,7 +527,9 @@ export function createAnalyzer(opts) {
         if (fn && w.ms === undefined && delayOf(fn).length > 0 && waitsOnOwnParam(own, fn))
           continue;
         const ms = w.ms === undefined ? '?' : String(w.ms);
-        add('sleep', n, `waits ${ms} ms`, `${norm(n)} ⟨${ms} ms⟩`);
+        // An unknown delay is keyed by what it derives from: raising it is new.
+        const from = ms === '?' ? derivedFrom(w.delayExpr) : '';
+        add('sleep', n, `waits ${ms} ms`, `${norm(n)} ⟨${ms} ms⟩${from}`);
       }
     };
 
@@ -568,6 +555,7 @@ export function createAnalyzer(opts) {
         note
           ? `parity reference ${note[1]} is not a test file in the repo`
           : 'any-of outcomes with no `// invariant: … parity: <test file>`',
+        keyText(norm(call), call),
       );
     };
 

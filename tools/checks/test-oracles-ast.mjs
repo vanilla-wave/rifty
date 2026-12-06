@@ -253,6 +253,38 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     return isFn(x) ? x : fnOf(x, depth + 1);
   }
 
+  const writesMemo = new Map();
+  /**
+   * Writes to what `d` declares after its initializer: assignments of any operator and `++`/`--`,
+   * to it or a property path rooted at it (`x = …`, `o.ms /= 1000`), as whole expressions.
+   */
+  function writesOf(d) {
+    const scope = enclosingFn(d) ?? d.getSourceFile();
+    if (!writesMemo.has(scope)) {
+      const map = new Map();
+      const note = (target, n) => {
+        let x = strip(target);
+        while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x))
+          x = strip(x.expression);
+        const at = ts.isIdentifier(x) && declOf(x);
+        if (at) map.set(at, [...(map.get(at) ?? []), n]);
+      };
+      const go = (n) => {
+        if (isAssignment(n)) note(n.left, n);
+        if (
+          (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) &&
+          (n.operator === ts.SyntaxKind.PlusPlusToken ||
+            n.operator === ts.SyntaxKind.MinusMinusToken)
+        )
+          note(n.operand, n);
+        ts.forEachChild(n, go);
+      };
+      go(scope);
+      writesMemo.set(scope, map);
+    }
+    return writesMemo.get(scope).get(d) ?? [];
+  }
+
   const propsMemo = new Map();
   /** Property names written anywhere in its file on the object `d` declares (`d.x = …`, `d['x']++`). */
   function writtenProps(d) {
@@ -397,6 +429,7 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
     program,
     sfOf,
     isTestCall,
+    writesOf,
     fileOf,
     exists,
     localDecl,

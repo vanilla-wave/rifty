@@ -128,7 +128,7 @@ export function expectComparisons(chain, held) {
 }
 
 export function createReadings(core) {
-  const { declOf, fnOf, memberOf, num, resolveConst } = core;
+  const { declOf, fnOf, memberOf, num, resolveConst, writesOf } = core;
   const declState = new Map();
   const fnState = new Map();
   const bound = new Set();
@@ -159,7 +159,8 @@ export function createReadings(core) {
     if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Date')
       return (n.arguments?.length ?? 0) === 0 ? 'stamp' : null;
     if (ts.isPropertyAccessExpression(n)) {
-      const k = readingName(n.name.text);
+      // A constant field named like a reading (`{ elapsedMs: 50 }.elapsedMs`) is not one.
+      const k = num(n) === undefined && readingName(n.name.text);
       if (k) return k;
       if (n.name.text === 'memory' && strip(n.expression).getText() === 'performance') return 'mem';
     }
@@ -491,7 +492,10 @@ export function createReadings(core) {
       if (ts.isIdentifier(n)) {
         let d = declOf(n);
         while (d && ts.isBindingElement(d)) d = d.parent?.parent;
-        if (d && ts.isVariableDeclaration(d)) add(clocks(d.initializer));
+        if (d && ts.isVariableDeclaration(d)) {
+          add(clocks(d.initializer));
+          for (const w of writesOf(d)) add(clocks(w));
+        }
       }
       if (ts.isCallExpression(n)) add(clocks(fnOf(n.expression)?.body));
       ts.forEachChild(n, go);
