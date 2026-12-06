@@ -885,6 +885,23 @@ describe('the pin list cannot be laundered', () => {
         `  let maxLagMs = 0;\n  let last = performance.now();\n  const sample = () => {\n    const now = performance.now();\n    maxLagMs = Math.max(maxLagMs, now - last - 10);\n    last = now;\n  };\n  const timer = setInterval(sample, ${every});\n  await run();\n  clearInterval(timer);\n  expect(maxLagMs).toBeLessThan(250);`,
       );
     expect(compare(scan(named(60_000)), pinsOf(scan(named(10)))).join()).toMatch(/new reading/);
+    // A function declaration, an RSS helper named for what it returns (limits.test.ts peakMb).
+    const declared = (every: number) =>
+      withBody(
+        `  let peakMb = 0;\n  function sample(): void {\n    const kb = rssKb(pid);\n    if (kb !== null) peakMb = Math.max(peakMb, kb / 1024);\n  }\n  const sampler = setInterval(sample, ${every});\n  await run();\n  clearInterval(sampler);\n  expect(peakMb).toBeLessThan(896);`,
+      );
+    expect(scan(declared(20)).map((f) => f.rule)).toEqual(['reading']);
+    expect(compare(scan(declared(60_000)), pinsOf(scan(declared(20)))).join()).toMatch(
+      /new reading/,
+    );
+    // Which arm runs: `default:` by every case, `catch` by its `try`.
+    const arms = (kase: string, tried: string) =>
+      withBody(
+        `  let ms = 0;\n  const s = performance.now();\n  switch (mode()) {\n    case ${kase}:\n      break;\n    default:\n      ms = performance.now() - s;\n  }\n  try {\n    ${tried};\n  } catch {\n    ms = performance.now() - s;\n  }\n  expect(ms).toBeLessThan(100);`,
+      );
+    const armed = pinsOf(scan(arms("'a'", 'await run()')));
+    expect(compare(scan(arms("'b'", 'await run()')), armed).join()).toMatch(/new reading/);
+    expect(compare(scan(arms("'a'", 'await run(1)')), armed).join()).toMatch(/new reading/);
     const built = (result: string) =>
       withBody(
         `  async function withLag(work: () => Promise<void>) {\n    let maxLagMs = 0;\n    let last = performance.now();\n    const timer = setInterval(() => {\n      const now = performance.now();\n      maxLagMs = Math.max(maxLagMs, now - last - 10);\n      last = now;\n    }, 10);\n    const r = ${result};\n    clearInterval(timer);\n    return r;\n  }\n  const { maxLagMs } = await withLag(run);\n  expect(maxLagMs).toBeLessThan(250);`,

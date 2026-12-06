@@ -515,6 +515,7 @@
       "runCode limits (I4) › 1e6 one-byte writes past a 512 KiB cap stay bounded in the consumer ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
       "runCode limits (I4) › a 256 MiB flood past the cap is discarded, not buffered, by the host ⟫ expect(grownMb).toBeLessThan(64) #d1f93c3a",
       "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427",
+      "runCode limits (I4) › a catastrophic allocation ends with termination memory, child RSS held near 256 + 3 × limit ⟫ expect(peakMb).toBeLessThan((256 + 3 * 64) * 2) #c9597ccb",
       "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000) #80314427",
       "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(maxLagMs).toBeLessThan(250) #a3520c21",
       "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000) #80314427",
@@ -523,13 +524,23 @@
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #80314427"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #840b23be",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #840b23be",
+      "a call pays for its own request, and only for it (ADR-0563 §5) › a request still arriving is no call’s: it does not lose its busy neighbour’s worker ⟫ expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #93014fb9",
+      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ expect(held).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #736d7329",
+      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ expect(held).toBeLessThan(rssCeilingBytes([16]) + state * MiB) [state=336, MiB=1048576] #f5498c29",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #38320a97",
+      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #38320a97",
+      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #e5cfed99",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #7c429c46",
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #7c429c46"
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #7c429c46",
+      "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ expect(beside).toBeLessThan(24 * MiB) [MiB=1048576] #4d165efc",
+      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ expect(await cost('x'.repeat(mib * MiB))).toBeLessThan(5) [mib=48, MiB=1048576] #7e116386",
+      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ expect(await cost(`${'x'.repeat(mib * MiB)}中`)).toBeGreaterThan(5) [mib=48, MiB=1048576] #a7ed003e"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
       "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512) #1f87a504"
+    ],
+    "packages/isolate-host/tests/pool-template-faults.test.ts": [
+      "a template is no call’s memory (ADR-0563 §5, ADR-0572 §1) › one arriving at a busy worker does not lose the call already running there ⟫ expect(peak).toBeGreaterThan(rssCeilingBytes([32]) + 32 * MiB) [MiB=1048576] #db2e06d9"
     ],
     "packages/isolate-host/tests/pool.test.ts": [
       "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000) #c369b5fb",
@@ -623,7 +634,7 @@
     ],
     "packages/workbench/src/workers/playground-archive-integration.contract.test.ts": [
       " ⟫ expect([originalPaths, []]).toContainEqual(publicPaths(h.content)) #75de182e",
-      " ⟫ expect([originalPaths, []]).toContainEqual(snapshot) #1d5e97a7"
+      " ⟫ expect([originalPaths, []]).toContainEqual(snapshot) #4074c283"
     ],
     "packages/workbench/src/workers/playground-legacy-catalog-migration.fault.test.ts": [
       "legacy torn-state recovery › $name during lazy adoption › $name ⟫ expect(durableRef?.phase.kind === 'source-cleanup' || durableRef?.phase.kind === 'adopted', 'source may disappear only after the adopted catalog mark is durable').toBe(true) #618c9b3b"
@@ -638,7 +649,7 @@
       "sass-embedded public compatibility contract › pins exact acquisition, the omitted watcher, and every named loud gap ⟫ expect(['contract-red', 'final-green']).toContain(value.state) #98737b4d"
     ],
     "tools/node-parity-runner/cases/process/next-tick-order.test.ts": [
-      "process.nextTick order vs promise jobs, in-process (owner runtime-js/next-tick-order-as-node) › node -e in a kernel Worker: exit-in-tick (declared race: the late promise runs or is cut off) ⟫ expect(['t1,exit,p', 'p cut off']).toContain(rifty) #197a065d"
+      "process.nextTick order vs promise jobs, in-process (owner runtime-js/next-tick-order-as-node) › node -e in a kernel Worker: exit-in-tick (declared race: the late promise runs or is cut off) ⟫ expect(['t1,exit,p', 'p cut off']).toContain(rifty) #879fd73a"
     ]
   }
 }

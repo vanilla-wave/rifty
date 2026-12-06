@@ -151,6 +151,13 @@ export function createReadings(core) {
           return 'mem';
         if (owner === 'memoryUsage' || MEMORY_METHODS.has(name)) return 'mem';
       } else if (ts.isIdentifier(c) && MEMORY_METHODS.has(c.text)) return 'mem';
+      // A helper named for what it returns (`rssKb(pid)`, `heapBytes()`), like a variable.
+      const named = ts.isIdentifier(c)
+        ? c.text
+        : ts.isPropertyAccessExpression(c)
+          ? c.name.text
+          : '';
+      if (readingName(named)) return readingName(named);
       if (/^readFile(Sync)?$/.test(calleeName(n) ?? '')) {
         const path = n.arguments[0] && strip(n.arguments[0]);
         if (path && /\/proc\/.*\/(?:status|statm|smaps)/.test(path.getText())) return 'mem';

@@ -76,7 +76,11 @@ export function createKeys(core, scanned) {
    */
   function controlsOf(node, stop) {
     const out = [];
-    for (let c = node, p = node.parent; p && p !== stop; c = p, p = p.parent)
+    for (let c = node, p = node.parent; p; c = p, p = p.parent) {
+      const handedHere = ts.isCallExpression(p) && p.arguments.includes(c);
+      // A named closure (`function sample()` too, declared right in `stop`) by its calls.
+      if (isFn(c) && !handedHere) out.push(...handedByName(c));
+      if (p === stop) break;
       if (ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p))
         out.push(p.expression);
       else if (ts.isForStatement(p) && p.condition) out.push(p.condition);
@@ -85,10 +89,18 @@ export function createKeys(core, scanned) {
       else if (ts.isConditionalExpression(p) && c !== p.condition) out.push(p.condition);
       else if (ts.isBinaryExpression(p) && c === p.right && LOGICAL.has(p.operatorToken.kind))
         out.push(p.left);
-      else if (ts.isCaseClause(p)) out.push(p.expression, p.parent.parent.expression);
-      else if (isFn(c) && ts.isCallExpression(p) && p.arguments.includes(c))
+      else if (ts.isCaseClause(p) || ts.isDefaultClause(p))
+        // `default:` runs when no case matches: every case decides it.
+        out.push(
+          p.parent.parent.expression,
+          ...(ts.isCaseClause(p) ? [p] : p.parent.clauses.filter(ts.isCaseClause)).map(
+            (k) => k.expression,
+          ),
+        );
+      else if (ts.isCatchClause(p)) out.push(p.parent.tryBlock);
+      else if (isFn(c) && handedHere)
         out.push(p.expression, ...p.arguments.filter((a) => a !== c), ...windowOf(p));
-      else if (isFn(c)) out.push(...handedByName(c));
+    }
     return out;
   }
   /**
