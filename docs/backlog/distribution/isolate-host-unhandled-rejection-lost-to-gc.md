@@ -35,7 +35,8 @@ and unkept, lost 0 of 360; nor is a drain race excluded. Likely the cause above;
 Recurrence 2026-12-06, allocation GC, not a GC task (branch `t3/async-wasm-exit-before-settle`, linux-x64 WSL, load 17–21,
 isolated-vm 7.0.2, 8 concurrent `exec`): CI run 47609972608 (isolate-host tests alone in their job), `async-wasm.test.ts`
 `compile(12 MB module).then(throw) — sandbox exec`: stdout `ok\n`, exit 0, stderr `''` (Node 1, `Error: boom`). The compile
-settled and its continuation ran (`ok`): the hold (ADR-0529) kept the run; the report was lost. Locally, same program:
+settled and its continuation ran (`ok`): the hold (ADR-0529) kept the run; the report was lost — consistent with this
+ceiling (no other path found in the code: a late report still prints and exits 1), not observed in CI itself. Locally, same program:
 6 of 10 000 lost; the continuation's promise stored to a global (`globalThis.__p = …then(throw)`): 0 of 10 000; worker
 `--no-incremental-marking-task` added: 3 of 10 000 (not distinguishable from 6; the allocation GC is shown by the forced-GC
 and churn probes below, not by this flag); `queueMicrotask` of 2e5 escaping allocations after the throw: 357 of 400. Same
@@ -46,8 +47,11 @@ rejection rethrown, `instantiate(…).then(throw)`. Not equal, declared (compat 
 (`process.on('exit', …)` sees 0, Node 1; `process.exitCode = 5` first exits 5, Node 1; 3/3, cross-review of PR #539).
 Flaky with #589, close only with its fix: every `async-wasm.test.ts` row whose report is an unheld promise's — `await
 compile/instantiate; throw`, every `.then(throw)` row (the `unhandledRejection`-listener ones too), `.then().then(throw)`,
-`.then(async throw)`, `.finally(throw)`, `.then(() => { Promise.reject() })`, the TypeError and 50 ms-timer rows, «a failing
-compile nobody subscribed to» (not shown under a forced GC) — and `rejection-gc-task.test.ts`.
+`.then(async throw)`, `.finally(throw)`, `.then(() => { Promise.reject() })`, the TypeError and 50 ms-timer rows, the three
+«a failing compile nobody subscribed to» rows (12 MB, builtins getter detaching, 6 bytes; not shown under a forced GC) — and
+`rejection-gc-task.test.ts`. Narrower without #589 (not tried): the platform task's report reaches the guest only after the
+drain (`runtime-js/node-eval-unhandled-rejection-timing`); delivering it before the drain ends would shorten the window
+and remove the declared `exitCode`/`'exit'` difference, not close the loss.
 A forced GC a few microtasks after the rejection loses it every time (`gc` from `--expose-gc`, set for the probe only):
 bare isolated-vm, `Promise.resolve().then(() => { throw new Error('x') }); Promise.resolve().then(() => 0).then(() => 0).then(() => gc());`
 0 reports of 200, the promise kept in a global 200 of 200 (`gc()` in the very next microtask: 200 of 200, too early). Through the
@@ -131,11 +135,9 @@ Upstream: https://github.com/laverdet/isolated-vm/issues/589 (filed 2026-11-19 b
   fixing https://github.com/laverdet/isolated-vm/issues/589 (bump the pin, promote the ceiling rows, delete this
   item), or a user decision for the fork.
 
-## Decisions
-
 - 2026-11-25 — user: no upstream PR to isolated-vm for now («…кроме отправления [PR в isolated-vm], а его пока не отправляем»); stays declared ⚠️; the agent tools' `run_node` text and the examples recommend `.catch` (`epics/isolate-host-agent-tools`).
 
-## Open
+## Question
 
 - 2026-12-06, for the manager/user (epic `ci-throughput-5x`, reruns): keep the flaky rows unheld (they prove the
   program as written, and stay flaky until #589's fix), or let the rows whose subject is the hold or the delivery keep
