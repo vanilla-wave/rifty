@@ -25,3 +25,8 @@ Window 2026-11-14..12-05: 38 red attempts / 103 h were oracles reading time, RSS
 - ~12–25 s in the static stage; ~2× when the PR changes the check itself (the base's detectors run too).
 - The base pin list is read at the path the base names (its own `PINS`); unreadable while the base has any `test-oracles*.mjs` → red. None at the base → the first PR, nothing to shrink from.
 - The ratchet runs the PR's own `main()`: editing it can switch the comparison off. Only review guards that, as for every self-check.
+
+## Known limits
+
+- A syntactic ratchet, not a proof: it stops accidental and lazy violations, not a deliberate one. A pin key is a hash over the verdict's data flow plus approximations of *when* things run (a sampler's window, a stamp's interval, the conditions and callbacks deciding a write); every approximation leaves a reshaping that weakens a pinned verdict without a new key, or an unrelated edit that re-keys one (review rounds 14–20 kept finding one more of each: moved cancels, late samplers, aliases, self-cancelling callbacks, moved stamps, literal encodings, shared-helper machinery).
+- Second line: review of the PR's pin-list diff. A re-keyed pin (one removed, one added) is a changed oracle — read the test change behind it as a new verdict.
