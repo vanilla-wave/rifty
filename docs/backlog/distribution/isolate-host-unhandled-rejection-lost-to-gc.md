@@ -58,7 +58,9 @@ the third): no hold (`hold` returns V8's promise: the 12 MB rows), the copy swal
 subscribed» rows), the status loop's `NATURAL_EXIT` round and the drain's idle confirmation both gone (every held row but
 the 50 ms timer's; either alone reds none), a rejection delivered while the loop runs dropped (the 50 ms timer row).
 Left unheld, GC its subject: `rejection-gc-task.test.ts` — its residual is that flake, an allocation GC taking one of its
-600 reports (0 of 24 070 measured with the flag, above). Narrower without #589 (not tried): the platform task's report reaches the guest only after the
+600 reports (0 of 24 070 measured with the flag, above). Left unheld and strict, the same residual: the exit
+differential's `settled:*` cells (`exit-differential-cells.ts`, a 1-function module's continuation; 1 loss of 3522 on
+record, before round 6). Narrower without #589 (not tried): the platform task's report reaches the guest only after the
 drain (`runtime-js/node-eval-unhandled-rejection-timing`); delivering it before the drain ends would shorten the window
 and remove the declared `exitCode`/`'exit'` difference, not close the loss.
 A forced GC a few microtasks after the rejection loses it every time (`gc` from `--expose-gc`, set for the probe only):
@@ -126,7 +128,8 @@ Pinned: `packages/isolate-host/tests/corpus.ts` rows `reject-then-gc`, `reject-n
 README-embedder lanes; a fixed isolated-vm turns them red (checked with the rebuilt addon: exactly these 8 tests).
 Deterministic, `tests/isolated-vm-589.test.ts` (2026-12-06): bare isolated-vm in a `node --expose-gc` child, the isolate's
 `gc()` a few microtasks after `Promise.resolve().then(throw)`, before the epilogue: unheld 0 of 200 reports, held 200 of
-200, unheld without `gc()` 200 of 200; #589's fix turns the unheld arm red (the kill condition).
+200, the same microtask chain unheld without `gc()` 200 of 200; #589's fix should turn the unheld arm red (the kill
+condition; by the mechanism, not tried with a fixed addon).
 Their churn stores each object to a global: with a non-escaping `let a; … a = { i }` inside the timer callback the
 optimizing tiers drop the allocations once the loop tiers up, which depends on load, so no GC ran and the report
 survived — `reject-in-timer-then-gc` passed 1–8/160 at 16 concurrent `runCode` under CPU load (two reviewers and
@@ -176,7 +179,8 @@ Upstream: https://github.com/laverdet/isolated-vm/issues/589 (filed 2026-11-19 b
 - 2026-12-06 — user (epic `ci-throughput-5x`): split the tests, do not touch isolated-vm (no fork, no upstream PR).
   `async-wasm.test.ts` rows whose subject is the hold, the continuation or the delivery keep their promise; the ceiling
   is pinned once, `isolated-vm-589.test.ts`. The unheld user program is covered by the compat ⚠️ row, this item, the
-  corpus `reject-*-then-gc` pins and that pin; `rejection-gc-task.test.ts` stays unheld.
+  corpus `reject-*-then-gc` pins, that pin and the exit differential's `settled:*` cells; `rejection-gc-task.test.ts`
+  stays unheld.
 
 ## Question
 
