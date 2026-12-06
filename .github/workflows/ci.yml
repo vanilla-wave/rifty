@@ -146,6 +146,7 @@ jobs:
         with:
           path: node_modules/.cache/rifty-registry/blobs
           key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+          restore-keys: registry- # blobs are content-addressed and re-verified: a prior snapshot's cache leaves only the delta to fetch
       - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
         if: matrix.suite == 'run'
       - run: pnpm test:${{ matrix.suite }}
@@ -201,6 +202,7 @@ jobs:
         with:
           path: node_modules/.cache/rifty-registry/blobs
           key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+          restore-keys: registry- # blobs are content-addressed and re-verified: a prior snapshot's cache leaves only the delta to fetch
       - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
       # Cache the browser binary keyed by runner image + resolved Playwright version so a
       # version bump (lockfile) busts it but day-to-day runs skip the uncached,
@@ -342,6 +344,7 @@ jobs:
         with:
           path: node_modules/.cache/rifty-registry/blobs
           key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+          restore-keys: registry- # blobs are content-addressed and re-verified: a prior snapshot's cache leaves only the delta to fetch
       - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
       - id: pw-version
         run: |
@@ -388,6 +391,7 @@ jobs:
         with:
           path: node_modules/.cache/rifty-registry/blobs
           key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+          restore-keys: registry- # blobs are content-addressed and re-verified: a prior snapshot's cache leaves only the delta to fetch
       - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
       - id: pw-version
         run: |

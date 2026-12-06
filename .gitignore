@@ -38,3 +38,5 @@ docs/superpowers/
 
 # Local Netlify folder
 .netlify
+# registry snapshot merge lock (ADR-0584), transient
+tools/registry/snapshot/manifest.json.lock

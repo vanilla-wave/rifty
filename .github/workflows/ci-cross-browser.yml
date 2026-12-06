@@ -36,6 +36,7 @@ jobs:
         with:
           path: node_modules/.cache/rifty-registry/blobs
           key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+          restore-keys: registry- # blobs are content-addressed and re-verified: a prior snapshot's cache leaves only the delta to fetch
       - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
       - id: pw-version
         run: |
