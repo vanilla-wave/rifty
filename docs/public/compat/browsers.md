@@ -82,7 +82,7 @@ Current cross-engine commands, build IDs, failure classes and native API probes:
 Storage fault RED/GREEN:
 [admission evidence](../../backlog/vfs/reference/browser-support-storage-evidence.md).
 
-Named manual [CI run 36356372850](https://github.com/vanilla-wave/rifty/actions/runs/36356372850),
+Named manual [CI run 36356372850](https://github.com/rifty-labs/rifty/actions/runs/36356372850),
 2026-09-28 local date, source850eeee26, Playwright1.60.0 on Ubuntu:
 
 | Non-COI engine/build | Result | Classification |

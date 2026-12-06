@@ -92,7 +92,7 @@ if [ -n "$DRY" ]; then
   echo "✓ dry run complete — packed cleanly."
 else
   echo "✓ published. Next: on npmjs.com add a GitHub Actions trusted publisher to"
-  echo "  each published name (owner=vanilla-wave, repo=rifty, workflow=release.yml)."
+  echo "  each published name (owner=rifty-labs, repo=rifty, workflow=release.yml)."
   echo "  Then 'git tag vX.Y.Z && git push origin vX.Y.Z' publishes tokenlessly."
   echo "  Revoke this token once that is verified."
 fi

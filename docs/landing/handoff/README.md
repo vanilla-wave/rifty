@@ -9,7 +9,7 @@
 > correction.
 
 ## Overview
-Redesign of the rifty.dev landing (repo `vanilla-wave/rifty`, `apps/landing`). Same information architecture and copy source as the current landing (hero → demos → architecture explorer → package graph → quick start → CTA), restyled as a dark "brutalist poster": 2px rule grid, Archivo Black display type, a single lime accent, and three quiet visual nods to Peter Watts' *Rifters* trilogy (sonar ping behind the hero, a depth gauge along the right edge, a faint glow on the accent).
+Redesign of the rifty.dev landing (repo `rifty-labs/rifty`, `apps/landing`). Same information architecture and copy source as the current landing (hero → demos → architecture explorer → package graph → quick start → CTA), restyled as a dark "brutalist poster": 2px rule grid, Archivo Black display type, a single lime accent, and three quiet visual nods to Peter Watts' *Rifters* trilogy (sonar ping behind the hero, a depth gauge along the right edge, a faint glow on the accent).
 
 ## About the design files
 Files in this bundle are **design references written in HTML** — they show intended look and behavior, not production code. Recreate them inside `apps/landing` using its existing setup (Vite, TypeScript, plain DOM `render*()` section functions, per-section CSS files, `buildPresetHref` / `buildPlaygroundHref` from `playground-url.ts`). Keep the existing `explorer/data.ts` as the data source for the architecture map.
@@ -28,7 +28,7 @@ Root: `background:#15171D; color:#F2F4F8; position:relative`. Content column `ma
 Flex row, items stretch, bottom rule 2px.
 - Logo cell: `RIFTY`, Archivo Black 18px, padding `16px 24px`, right rule 2px.
 - Links: `DEMOS · OVERVIEW · ARCH · PACKAGES · START`, Roboto Mono 12px, `rgba(255,255,255,0.6)`, gap 22px, padding `0 24px`. Anchor to page sections.
-- Right cell (margin-left:auto, left rule 2px, padding `0 24px`, gap 18px): `PLAY.RIFTY.DEV` (Roboto Mono 12/600, `rgba(255,255,255,0.7)`, → `buildPlaygroundHref`) and `GITHUB ↗` (`#C7F05A`, → github.com/vanilla-wave/rifty).
+- Right cell (margin-left:auto, left rule 2px, padding `0 24px`, gap 18px): `PLAY.RIFTY.DEV` (Roboto Mono 12/600, `rgba(255,255,255,0.7)`, → `buildPlaygroundHref`) and `GITHUB ↗` (`#C7F05A`, → github.com/rifty-labs/rifty).
 
 ### 1. Hero
 Padding `56px 40px 44px`, `position:relative; overflow:hidden` (hosts the sonar).
