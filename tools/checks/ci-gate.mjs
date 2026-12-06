@@ -100,11 +100,13 @@ export const QUEUE_PROOF_JOBS = {
 };
 
 /** What this event's gate expects: printed on every run, green or red. */
-export function expectation(event, proof) {
+export function expectation(event, proof, code) {
+  if (event === 'push' && proof)
+    return `push: tree proven by merge_group run ${proof} (same SHA, its CI gate green there) — node and browser lanes skipped`;
+  if (code === 'false')
+    return `${event || 'unknown event'}: documentation-only — static + build; node and browser lanes skipped`;
   if (event === 'pull_request')
     return 'pull_request: static + build + node; browser lanes run in the merge queue (merge_group) — this gate admits the PR to the queue, it is not the merge verdict';
-  if (event === 'push' && proof)
-    return `push: tree proven by merge_group run ${proof} (same SHA, every lane green there) — node and browser lanes skipped`;
   return `${event || 'unknown event'}: every lane on this tree (static, build, node, browser)`;
 }
 
@@ -193,7 +195,7 @@ function readTestIds(dir) {
 function main() {
   const event = process.env.EVENT ?? '';
   const proof = process.env.PROOF ?? '';
-  process.stdout.write(`${expectation(event, proof)}\n`);
+  process.stdout.write(`${expectation(event, proof, process.env.CODE ?? '')}\n`);
   const errors = evaluateGate({
     event,
     code: process.env.CODE ?? '',

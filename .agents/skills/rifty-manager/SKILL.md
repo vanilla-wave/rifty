@@ -61,8 +61,18 @@ Merge = enqueue (ADR-0588). The queue tests the PR merged with current `main` (e
 lane, static included) and merges only on that run's green `CI gate`; one PR per
 candidate, so a red names its PR.
 
-- Enqueue with `gh pr merge <N>`, then `watch_pull_request` on it: the watch wakes you
-  when the PR merges or leaves the queue. You own that outcome; nothing else polls.
+- Enqueue the reviewed head, once its PR `CI gate` reads green at that SHA, then
+  `watch_pull_request` on it: the watch wakes you when the PR merges or leaves the queue.
+  You own that outcome; nothing else polls.
+
+  ```sh
+  gh api graphql -f query='mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{position}}}' \
+    -f id="$(gh pr view <N> --json id -q .id)" -f sha=<reviewed head SHA>
+  ```
+
+  `expectedHeadOid` refuses a head that moved after the review. This is the one route:
+  `gh pr merge` and the T3 merge tool refuse here (auto-merge is off in the repo
+  settings, traps automerge-no-required-checks).
 - Merged → settle the PR's threads.
 - Ejected → read the candidate's `merge_group` run (`gh run list --event merge_group`,
   branch `gh-readonly-queue/main/pr-<N>-…`) and its flake-sentry summary, then by cause:

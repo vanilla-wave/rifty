@@ -1,0 +1,2 @@
+- Merge route: enqueue with the GraphQL `enqueuePullRequest` + `expectedHeadOid` (the reviewed head); `gh pr merge` and the T3 merge tool refuse with the merge queue on (auto-merge off). ADR-0588 records the first queue entries as observed.
+- `CI gate` names a documentation-only scope in its expectation line (it printed "every lane" on a docs-only candidate while expecting the lanes skipped).

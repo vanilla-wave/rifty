@@ -247,6 +247,12 @@ describe('CI gate reducer', () => {
     expect(expectation('push', '')).toContain('every lane');
     expect(expectation('push', '123')).toContain('merge_group run 123');
     expect(expectation('', '')).toContain('every lane');
+    // a docs-only scope expects the heavy lanes skipped: the line says so (#595's candidate
+    // 47694395572 printed "every lane" while its gate rightly expected them skipped)
+    for (const event of ['pull_request', 'merge_group', 'push'])
+      expect(expectation(event, '', 'false')).toContain('documentation-only');
+    expect(expectation('merge_group', '', 'true')).toContain('every lane');
+    expect(expectation('push', '123', 'true')).toContain('merge_group run 123');
   });
 
   // Static stage gates the heavy lanes (ADR-0323 correction 2026-12-06): a
