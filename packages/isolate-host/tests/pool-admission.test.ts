@@ -22,6 +22,16 @@ function writeMiB(wire: Wire, mib: number): void {
   for (let i = 0; i < mib; i++) wire.write(piece);
 }
 
+/**
+ * Call `call` (`memoryLimitMb` 1024) printing its number, its `code` padded by a `mib` Mi-character
+ * comment held two bytes a character (`Ā`): what it leaves is garbage of the worker's own heap.
+ */
+function writeRequest(wire: Wire, call: number, mib: number): void {
+  wire.write(`{"type":"run","call":${call},"code":"console.log(${call})//Ā`);
+  writeMiB(wire, mib);
+  wire.write(`","memoryLimitMb":1024,"maxOutputBytes":${MiB}}\n`);
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const rssBytes = (wire: Wire): number => (rssKb(wire.child.pid as number) ?? 0) * 1024;
 
@@ -42,7 +52,8 @@ const cancel = (wire: Wire, call: number): void =>
   wire.write(`${JSON.stringify({ type: 'cancel', call })}\n`);
 
 /**
- * Call 1 (`memoryLimitMb` 1024) ends with its worker reading 1 GiB over the OS's from then on: what a
+ * Call 1 (`memoryLimitMb` 1024) runs and ends with its worker reading 1 GiB over the OS's (supplied
+ * before it starts: its end settles, then samples idle, on that read): what a
  * run can leave resident (a 96 MiB request's garbage measured ≥ 400 MiB RSS on linux-x64, for
  * seconds or less as GC goes). Supplied at the OS boundary (`fixtures/os-rss`): the worker's
  * judgement, not when its garbage goes, decides. Resolves once call 1 has left.
@@ -63,6 +74,24 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
     await wire.until(KIND.output, 2);
     // The watchdog's read while call 2 runs is over call 2's own ceiling (256 + 3 × 64 MiB) by far.
     expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([64]));
+    cancel(wire, 2);
+    await wire.left(2);
+    expect({ trace: wire.trace().slice(3), exit: wire.exit }).toEqual({
+      trace: ['output:2=a\n', 'exit:2=1', 'gone:2'],
+      exit: undefined,
+    });
+  }, 60_000);
+
+  it('on the real reading: a 112 Mi-character request’s garbage left by the earlier run does not kill the next call', async () => {
+    const wire = osWorker();
+    writeRequest(wire, 1, 112);
+    await wire.left(1);
+    expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
+    wire.run(2, WAITS, 32);
+    await wire.until(KIND.output, 2);
+    // The worker's own read, what that garbage left (≈ 790 MiB on linux-x64, for seconds), is over
+    // call 2's own ceiling (256 + 3 × 32 MiB) by 2 ×.
+    expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([32]));
     cancel(wire, 2);
     await wire.left(2);
     expect({ trace: wire.trace().slice(3), exit: wire.exit }).toEqual({
@@ -281,6 +310,26 @@ describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
     // What call 2 left resident, as the OS shows it: the read is over call 1's own ceiling
     // (256 + 3 × 16 MiB) by far, under the allowance with call 2 (256 + 3 × 1040 MiB) by far.
     await wire.supply(1024);
+    const read = (await wire.sample()) ?? 0;
+    expect(read).toBeGreaterThan(2 * rssCeilingBytes([16]));
+    expect(2 * read).toBeLessThan(rssCeilingBytes([16, 1024]));
+    cancel(wire, 1);
+    await wire.left(1);
+    expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
+      trace: ['output:1=a\n', 'output:2=2\n', 'exit:2=0', 'gone:2', 'exit:1=1', 'gone:1'],
+      exit: undefined,
+    });
+  }, 60_000);
+
+  it('on the real reading: a 112 Mi-character request’s garbage left between two samples', async () => {
+    const wire = osWorker();
+    wire.run(1, WAITS, 16);
+    await wire.until(KIND.output, 1);
+    await wire.sample();
+    writeRequest(wire, 2, 112);
+    await wire.left(2);
+    // The worker's own read, what that garbage left (≈ 800 MiB on linux-x64, for seconds): over call
+    // 1's own ceiling (256 + 3 × 16 MiB) by 2 ×, under the allowance with call 2 by 2 ×.
     const read = (await wire.sample()) ?? 0;
     expect(read).toBeGreaterThan(2 * rssCeilingBytes([16]));
     expect(2 * read).toBeLessThan(rssCeilingBytes([16, 1024]));
