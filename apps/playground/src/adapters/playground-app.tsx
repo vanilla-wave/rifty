@@ -673,11 +673,11 @@ export function App(props: AppProps) {
       const current = bound()?.context.plan;
       if (current?.id === 'scratch' && current.starterId === starterId && store.dirty()) {
         store.closeLauncher();
+        if (lock !== undefined) flashError(`lock= not applied: ${starterId} has unsaved changes`);
         return;
       }
       const preset = presetForId(starterId);
-      const lockfile =
-        lock === undefined ? undefined : await fetchPresetLock(lock, location, fetch);
+      const lockfile = lock === undefined ? lock : await fetchPresetLock(lock, location, fetch);
       const plan = planFor('scratch', starterId, lockfile);
       await transition(
         (app) => app.createScratch(plan, { preserveDirtySameStarter: true }),

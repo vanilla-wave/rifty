@@ -27,6 +27,16 @@ Mechanism sweep (fault-classes §Class-kill): registry stand-ins today — `test
 - **No lockfile in a product template** (§Fidelity, never a starter pin). A preset test supplies the lock; the cold install as the user gets it is nightly's.
 - **No scheduled lock regeneration.** A lock changes only in a PR that needs it.
 
+### Presets
+
+A from-scratch preset runs `npm install && <dev>` the moment it opens, and its first install clears a foreign lock, so a test cannot lay one down. The lock is therefore an input of the first install, not part of the project:
+
+- Workbench: `PlaygroundFirstMaterialization` `{kind:'install', lockfile?}` — written to `<root>/package-lock.json` before the first install, which replays it on the ordinary lock path (same boot line, no second install path). Not in identity, never in `plan.files`, so a reopen without it matches. Root sections must equal the plan's package.json (else loud `TypeError`: npm would silently re-resolve); supplied to an already-installed project → loud error.
+- Playground: `?preset=<id>&lock=<same-origin path>` (`apps/playground/src/glue/preset-deep-link.ts`). A refused path, failed fetch, rejected lock, or instant preset is a visible error and opens nothing — never a cold install instead. After open `preset`/`autorun`/`lock` leave the URL, so a reload reopens. Without `lock=` nothing changes. On the deploy `lock=` gets `index.html` (SPA fallback) → loud "not JSON".
+- Fixture locks: `tests/e2e/fixtures/preset-locks/<preset>/package-lock.json`, written by rifty's own client (`pnpm --filter @riftydev/playground preset-locks:write <preset>`) from the plan's package.json — the tree the product resolves cold, so replay keeps their bytes. `apps/playground/src/adapters/preset-locks.contract.test.ts` reds when a template's ranges change without regenerating, naming the command. Served by `/__e2e-fixtures` (dev and `vite preview`; not in `dist`).
+- What the gate stops proving for these presets: the launcher click → cold install (nightly's). The click itself stays covered by the instant presets, which read no registry.
+- prod + hosted lanes → `lock`: express-sqlite (fullstack-demo), hono-api, koa-api, webpack-dev-server, npm-dev-server-node-ws open via `lock=`; no test leaves the gate.
+
 ### Allowlist
 
 `tools/registry/metadata-allowlist.json` — the declared residue of the live registry in the gate; a metadata request outside it is red. Measured 2026-12-06 (npm 11 locks replayed by rifty, clean VFS):
