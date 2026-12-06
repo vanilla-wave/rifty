@@ -209,9 +209,11 @@ Rows 21–23 above ran on the hand-written streams. The core (8a, unwired) on th
 
 In the isolate (PR #516, 2026-12-06, `isolate-host/tests/stream-core.test.ts`, each beside live Node with
 `fixtures/rifty-ticks.cjs`), the same, but `exec`'s pipeline row: `c0,got x,c1,c2,done,c3,…`, a job earlier, as row
-22's. Loading the main module, the guest adopts a promise of its own: the adoption calls rifty's `then`, whose
-callback drains the ticks too. Measured, `reference/next-tick-order/exec-entry-adoption.mjs`: that one callback
-on the unpatched `then`, `c3,done`. The row run from a timer gives `c3,done` too.
+22's. Loading the main module (`module-loader/loader.ts`), the guest's own promise callbacks go through rifty's
+`then` and drain the ticks too: `loadAsyncResolved`, an `async` function, returns a promise (its adoption calls
+`then`), and `loaded.finally(keepaliveUnref)`. Measured (PR #516 round 9): the adoption's callback alone on the
+unpatched `then` gives `c3,done` (`reference/next-tick-order/exec-entry-adoption.mjs`); with the adoption gone
+(`return await`), the `finally` alone still gives `c2,done`; both gone, `c3,done`. From a timer: `c3,done`.
 
 ## Candidates
 

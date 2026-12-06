@@ -153,10 +153,9 @@ async function check(item: Item): Promise<void> {
     }
 }
 /**
- * rifty's ticks where `exec`'s main-module load adds a promise callback of its own: it drains the ticks too, one
- * promise job earlier than a program's own (the same row from a timer: the shim's line). Which callback (an
- * adoption, through rifty's `then`): `next-tick-order-as-node`'s `reference/next-tick-order/exec-entry-adoption.mjs`.
- * Owner the same, its row 22.
+ * rifty's ticks where `exec`'s main-module load adds promise callbacks of its own: they drain the ticks too, one
+ * promise job earlier than a program's own. Checked here: it is the load's (the same row from a timer: the shim's
+ * line); which callbacks, measured: `next-tick-order-as-node` §Node's stream core. Owner the same, its row 22.
  */
 const ENTRY_DRAIN = new Map([
   [

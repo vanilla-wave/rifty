@@ -53,8 +53,8 @@ const EXEC: Readonly<Record<string, Pin>> = {
   // A tick queued in an `'exit'` listener runs nothing, as Node (`_exiting`; PR #486).
   'tick-in-exit-listener': 'node',
   // Node's stream core over rifty's ticks (unit 8c-i): what live Node gives with them
-  // (`fixtures/rifty-ticks.cjs`), `exec`'s `done` one link earlier. One promise callback at the second
-  // link gives that line there too; which callback of the entry's it is was not established.
+  // (`fixtures/rifty-ticks.cjs`), `exec`'s `done` one link earlier: the main-module load's own promise
+  // callbacks drain the ticks too (`next-tick-order-as-node` §Node's stream core).
   'review-map': 'c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2',
   'review-pipeline': 'c0,got,c1,c2,done,c3,c4,c5,c6,c7,c8,c9,c10,c11',
   'review-for-await': 'ita,tickaA,paA,itb,tickbA,pbA,end',
