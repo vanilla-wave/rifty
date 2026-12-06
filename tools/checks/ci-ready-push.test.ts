@@ -247,13 +247,14 @@ describe('ci-ready-push CLI', () => {
 });
 
 describe('ready-push workflow', () => {
-  it('runs the base branch classifier on pushes to ready PRs and never checks out PR code', () => {
+  it("runs the PR's own classifier on pushes to ready PRs, then converts and comments", () => {
     const workflow = readFileSync('.github/workflows/ready-push.yml', 'utf8');
-    expect(workflow).toContain('pull_request_target:\n    types: [synchronize]');
+    expect(workflow).toContain('  pull_request:\n    types: [synchronize]');
     expect(workflow).toContain('if: ${{ !github.event.pull_request.draft }}');
     expect(workflow).toContain('pull-requests: write');
-    expect(workflow).not.toMatch(/ref:\s*\$\{\{\s*github\.event\.pull_request/u);
-    expect(workflow).toContain('node tools/checks/ci-ready-push.mjs');
+    expect(workflow).toContain('fetch-depth: 0');
+    expect(workflow).toContain('node tools/checks/ci-ready-push.mjs pull_request "$ACTION"');
     expect(workflow).toContain('gh pr ready --undo');
+    expect(workflow).toContain('gh pr comment');
   });
 });

@@ -4,11 +4,12 @@ name: Ready push
 # review rounds run static + node, the browser lanes run once on the candidate
 # (ready after a clean review). ci.yml withholds the pushed run's browser lanes from
 # the same classifier, so the gate stays red even if this job fails or waits.
-# pull_request_target: the workflow and the classifier come from the base branch (a PR
-# cannot edit its bounce away) and the token can convert a fork PR. No PR code runs:
-# git only reads the PR's objects.
+# `pull_request`, not `_target`: the classifier is the PR's own, the same version its
+# ci.yml run used, so both sides agree; GitHub runs `_target` from the default branch
+# only (no probe before merge). A fork's read-only token fails the conversion loudly;
+# that run's gate is red regardless.
 on:
-  pull_request_target:
+  pull_request:
     types: [synchronize]
 
 permissions:
@@ -17,7 +18,7 @@ permissions:
 
 # The newest push decides.
 concurrency:
-  group: ready-push-${{ github.event.pull_request.number }}
+  group: ready-push-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -25,7 +26,7 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4 # the base branch: its classifier, never the PR's
+      - uses: actions/checkout@v4 # the merge ref: base + head history, as change-scope
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -35,16 +36,12 @@ jobs:
       - id: classify
         name: Classify the push
         env:
-          NUMBER: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          # A failed fetch leaves AFTER unknown: the classifier bounces.
-          git fetch --no-tags origin "+refs/pull/$NUMBER/head:refs/remotes/pr/head" || true
-          node tools/checks/ci-ready-push.mjs pull_request_target "$ACTION" "$DRAFT" "$BEFORE" "$AFTER" "$BASE_SHA" >> "$GITHUB_OUTPUT"
+        run: node tools/checks/ci-ready-push.mjs pull_request "$ACTION" "$DRAFT" "$BEFORE" "$AFTER" "$BASE_SHA" >> "$GITHUB_OUTPUT"
       - if: steps.classify.outputs.bounce == 'true'
         name: Return the PR to draft
         env:
