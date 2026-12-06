@@ -189,7 +189,7 @@ describe('CI change scope', () => {
       // A non-green static stage withholds them (correction 2026-12-06): the
       // gate then reads red, never cancelled.
       // Review rounds run static + node: the node lane runs on drafts; drafts and
-      // a code push to a ready PR withhold the browser lanes; push/merge_group carry
+      // a push to a ready PR withhold the browser lanes; push/merge_group carry
       // no PR payload, so `!...draft` is true there and bounce is false
       // (ADR-0323 corrections 2026-11-24, 2026-12-06c).
       const common =
@@ -200,10 +200,17 @@ describe('CI change scope', () => {
           : `${common} && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}`,
       );
     }
-    expect(scope).toContain('node tools/checks/ci-ready-push.mjs');
-    expect(scope).toContain('bounce: ${{ steps.ready-push.outputs.bounce }}');
-    expect(scope).toContain('checks: read'); // previous head's `CI gate`
-    expect(scope).toContain('GH_TOKEN: ${{ github.token }}');
+    // Same payload test as ready-push.yml: every push to a ready PR, or a PR opened
+    // ready, is a review round.
+    const bounce =
+      "${{ !github.event.pull_request.draft && (github.event.action == 'opened' || github.event.action == 'synchronize') }}";
+    expect(scope).toContain(`bounce: ${bounce}`);
+    const readyPush = readFileSync('.github/workflows/ready-push.yml', 'utf8');
+    expect(readyPush).toContain('  pull_request:\n    types: [opened, synchronize]');
+    expect(readyPush).toContain('if: ${{ !github.event.pull_request.draft }}');
+    expect(readyPush).toContain('contents: write\n  pull-requests: write'); // conversion needs both
+    expect(readyPush).not.toMatch(/uses:|checkout/); // the write token never meets PR code
+    expect(readyPush).toContain('gh pr ready --undo');
 
     const gate = jobBlock(workflow, 'ci-gate');
     expect(gate).toContain('name: CI gate');
@@ -242,9 +249,11 @@ describe('CI Node CLI eval oracle', () => {
     }
     expect(nodeVersions(jobBlock(crossBrowser, 'e2e'))).toEqual([version]);
     for (const file of readdirSync('.github/workflows')) {
-      const pins = nodeVersions(readFileSync(join('.github/workflows', file), 'utf8'));
-      expect(pins.length, file).toBeGreaterThan(0);
-      expect(new Set(pins), file).toEqual(new Set([version]));
+      const text = readFileSync(join('.github/workflows', file), 'utf8');
+      const pins = nodeVersions(text);
+      // a workflow without Node (ready-push.yml: gh only) pins none
+      if (pins.length === 0) expect(text, file).not.toMatch(/setup-node|\bnode |\bpnpm /u);
+      else expect(new Set(pins), file).toEqual(new Set([version]));
     }
     expect(readFileSync('netlify.toml', 'utf8')).toContain(`NODE_VERSION = "${version}"`);
   });

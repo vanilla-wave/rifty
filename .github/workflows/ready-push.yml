@@ -1,18 +1,20 @@
 name: Ready push
 
-# A code push to a ready PR returns it to draft (ADR-0323 correction 2026-12-06c):
-# review rounds run static + node, the browser lanes run once on the candidate
-# (ready after a clean review). ci.yml withholds the pushed run's browser lanes from
-# the same classifier, so the gate stays red even if this job fails or waits.
-# `pull_request`, not `_target`: the classifier is the PR's own, the same version its
-# ci.yml run used, so both sides agree; GitHub runs `_target` from the default branch
-# only (no probe before merge). A fork's read-only token fails the conversion loudly;
-# that run's gate is red regardless.
+# A push to a ready PR, or a PR opened ready, returns it to draft (ADR-0323
+# correction 2026-12-06c): review rounds run static + node, the browser lanes run
+# once on the candidate (ready after a clean review). ci.yml withholds that run's
+# browser lanes on the same payload (`bounce`), so the gate stays red even if this
+# job fails or waits. Runs no PR code: a fork's read-only token fails the
+# conversion loudly; that run's gate is red regardless.
 on:
   pull_request:
-    types: [synchronize]
+    types: [opened, synchronize]
 
-permissions: {}
+# convertPullRequestToDraft refuses a token without contents: write ("Resource not
+# accessible by integration", probe PR #545).
+permissions:
+  contents: write
+  pull-requests: write
 
 # The newest push decides.
 concurrency:
@@ -20,45 +22,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Runs the PR's code: read-only token. A step can rewrite later steps' PATH/env
-  # (`$GITHUB_PATH`, `$GITHUB_ENV`, sudo), so the write token lives in a job that
-  # checks out and runs nothing of the PR's.
-  classify:
+  bounce:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      checks: read # previous head's `CI gate`
-    outputs:
-      bounce: ${{ steps.classify.outputs.bounce }}
-    steps:
-      - uses: actions/checkout@v4 # the merge ref: base + head history, as change-scope
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.16.0
-      - id: classify
-        name: Classify the push
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ACTION: ${{ github.event.action }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node tools/checks/ci-ready-push.mjs pull_request "$ACTION" "$DRAFT" "$BEFORE" "$AFTER" "$BASE_SHA" >> "$GITHUB_OUTPUT"
-
-  bounce:
-    needs: classify
-    if: ${{ needs.classify.outputs.bounce == 'true' }}
-    runs-on: ubuntu-24.04
-    # convertPullRequestToDraft refuses a token without contents: write ("Resource not
-    # accessible by integration", probe PR #545). A fork's token stays read-only.
-    permissions:
-      contents: write
-      pull-requests: write
     steps:
       - name: Return the PR to draft
         env:
@@ -74,7 +40,7 @@ jobs:
           fi
           gh pr ready --undo "$NUMBER"
           gh pr comment "$NUMBER" --body-file - <<EOF
-          Returned to draft: \`$AFTER\` was pushed to a ready PR and is not provably code-free on a head with a green \`CI gate\`, so its CI run withheld the browser lanes (\`CI gate\` red by design).
+          Returned to draft: \`$AFTER\` reached a ready PR without a ready mark, so its CI run withheld the browser lanes (\`CI gate\` red on a code-affecting PR, by design).
 
-          Review rounds run on the draft (static + node). After a clean review, mark it ready (\`gh pr ready $NUMBER\`): that run's \`CI gate\` is the merge verdict. Docs-only pushes and conflict-free merges of the base branch onto a head with a green \`CI gate\` do not bounce (ADR-0323, traps \`ready-push-bounce\`).
+          Review rounds run on the draft (static + node). After a clean review, mark it ready (\`gh pr ready $NUMBER\`): that run's \`CI gate\` is the merge verdict (ADR-0323, traps \`ready-push-bounce\`).
           EOF

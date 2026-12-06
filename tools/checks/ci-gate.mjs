@@ -5,7 +5,7 @@ import { join } from 'node:path';
 // Heavy jobs carry `!cancelled() && code != 'false'` conditions, so when
 // change-scope dies they fail open and run; the gate still names the dead
 // dependency instead of miscalling its empty output an invalid classification.
-// Review rounds (a draft, or a code push to a ready PR) run static + node and
+// Review rounds (a draft, or a push to a ready PR) run static + node and
 // withhold the browser lanes: the gate then fails, never reads as a merge verdict
 // (ADR-0323 corrections 2026-11-24, 2026-12-06c). A non-green static stage
 // (lint-and-typecheck) withholds them too: red, never a cancelled or absent
@@ -126,7 +126,7 @@ export function evaluateGate({
   } else if (code !== 'false' && bounce === 'true') {
     browserExpected = 'skipped';
     errors.push(
-      'code pushed to a ready PR: browser lanes withheld, the PR returns to draft (ready-push.yml) — after a clean review mark it ready for review',
+      'push to a ready PR (or opened ready): browser lanes withheld, the PR returns to draft (ready-push.yml) — after a clean review mark it ready for review',
     );
   }
   if (lint !== 'success' && heavyExpected === 'success') {

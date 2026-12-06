@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
     # ready_for_review: a draft (review rounds) runs static + node; turning ready
-    # runs the full gate on the candidate. A code push to a ready PR withholds the
+    # runs the full gate on the candidate. A push to a ready PR withholds the
     # browser lanes and ready-push.yml returns the PR to draft (ADR-0323 2026-12-06c).
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
@@ -37,12 +37,11 @@ jobs:
   change-scope:
     name: Change scope
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      checks: read # ci-ready-push.mjs reads the previous head's `CI gate`
     outputs:
       code: ${{ steps.classify.outputs.code }}
-      bounce: ${{ steps.ready-push.outputs.bounce }}
+      # A push to a ready PR, or a PR opened ready, is a review round: ready-push.yml
+      # returns it to draft; the browser lanes wait for the ready mark.
+      bounce: ${{ !github.event.pull_request.draft && (github.event.action == 'opened' || github.event.action == 'synchronize') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,18 +53,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node tools/checks/ci-change-scope.mjs "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
-      # Same classifier as ready-push.yml: a code push to a ready PR is a review round.
-      - id: ready-push
-        name: Classify a push to a ready PR
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          ACTION: ${{ github.event.action }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-          BEFORE: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: node tools/checks/ci-ready-push.mjs "$EVENT_NAME" "$ACTION" "$DRAFT" "$BEFORE" "$HEAD_SHA" "$BASE_SHA" >> "$GITHUB_OUTPUT"
 
   lint-and-typecheck:
     runs-on: ubuntu-24.04
@@ -138,8 +125,8 @@ jobs:
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
-    # Draft PR or a code push to a ready one: withheld until ready_for_review (no PR
-    # payload on push/merge_group; empty bounce = classifier died → fail open).
+    # Draft PR or a push to a ready one: withheld until ready_for_review (no PR
+    # payload on push/merge_group: not draft, no bounce).
     if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
     runs-on: ubuntu-24.04
     # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
@@ -305,8 +292,8 @@ jobs:
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
     # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
-    # Draft PR or a code push to a ready one: withheld until ready_for_review (no PR
-    # payload on push/merge_group; empty bounce = classifier died → fail open).
+    # Draft PR or a push to a ready one: withheld until ready_for_review (no PR
+    # payload on push/merge_group: not draft, no bounce).
     if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && !github.event.pull_request.draft && needs.change-scope.outputs.bounce != 'true' }}
     # Browser-unit lane (ADR-0196): worker-side playground modules behaviorally
     # tested against the REAL owner worker under COI — thin harness page, no App

@@ -44,7 +44,7 @@ be undone, and set the rest up so threads settle it between themselves.
   refs-check-docs-prefix). Then it marks the PR ready, once: that candidate run is the
   only browser run and its `CI gate` the merge verdict. It reports that head once the
   gate is green; a red the PR caused sends it back to draft and into a new round. A
-  code push to a ready PR returns it to draft by mechanism (traps ready-push-bounce).
+  push to a ready PR returns it to draft by mechanism (traps ready-push-bounce).
   You merge a head whose `CI gate` is green and that is a clean-reviewed head plus, at
   most, the deletion. Any other new head gets a new review.
 

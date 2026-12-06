@@ -98,7 +98,7 @@ describe('CI gate reducer', () => {
     expect(errors.some((e: string) => e.includes("invalid code='maybe'"))).toBe(true);
   });
 
-  // Review rounds (draft, or a code push to a ready PR) run static + node and
+  // Review rounds (draft, or a push to a ready PR) run static + node and
   // withhold the browser lanes; the gate must not read as a merge verdict (a
   // skipped or green gate would count as passed for protection).
   const heavySkipped = {
@@ -116,7 +116,7 @@ describe('CI gate reducer', () => {
     expect(errors[0]).toContain('ready for review');
   });
 
-  it('fails a code push to a ready PR: browser lanes withheld, back to draft', () => {
+  it('fails a push to a ready PR: browser lanes withheld, back to draft', () => {
     const errors = gate({ bounce: 'true', ...browserSkipped, testIds: [] });
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('ready PR');
@@ -150,7 +150,7 @@ describe('CI gate reducer', () => {
     expect(errors.some((e: string) => e.startsWith('draft PR'))).toBe(true);
   });
 
-  it('fails open to the browser lanes when the classifier died on a ready push (bounce unknown)', () => {
+  it('fails open to the browser lanes when change-scope died (bounce unknown)', () => {
     expect(
       gate({ code: '', changeScope: 'failure', bounce: '', ...browserSkipped }).filter(
         (e: string) => e.includes("expected 'success'"),
