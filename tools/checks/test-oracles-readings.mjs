@@ -175,6 +175,12 @@ export function createReadings(core) {
         const path = n.arguments[0] && strip(n.arguments[0]);
         if (path && /\/proc\/.*\/(?:status|statm|smaps)/.test(path.getText())) return 'mem';
       }
+      // `ps -o rss=` run by a child process: memory however the helper is named.
+      if (/^(?:exec|execFile|spawn)(?:Sync)?$/.test(calleeName(n) ?? '')) {
+        const [cmd, args] = n.arguments.map((a) => strip(a).getText());
+        if (/^['"`]ps\b/.test(cmd ?? '') && /\b(?:rss|vsz)\b/.test(`${cmd} ${args ?? ''}`))
+          return 'mem';
+      }
     }
     if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Date')
       return (n.arguments?.length ?? 0) === 0 ? 'stamp' : null;

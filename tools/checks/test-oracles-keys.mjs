@@ -105,13 +105,29 @@ export function createKeys(core, scanned) {
   }
   /**
    * A closure handed to a call whose handle is held (`const timer = setInterval(…)`) samples only
-   * from there to the handle's first use (`clearInterval(timer)`): what runs in that window, and
+   * from there to where the handle is handed on (`clearInterval(timer)`): what runs in that window, and
    * what is awaited before it in its block, tagged by side — cancelling before the work, or
    * starting after it, is new; a field added to the result is not.
    */
   function windowOf(call) {
     let x = call;
-    while (ts.isParenthesizedExpression(x.parent) || ts.isAwaitExpression(x.parent)) x = x.parent;
+    // `(setInterval(…) as T)`, `setInterval(…)!`, `setInterval(…).unref()`: still the handle.
+    for (;;)
+      if (
+        ts.isParenthesizedExpression(x.parent) ||
+        ts.isAwaitExpression(x.parent) ||
+        ts.isAsExpression(x.parent) ||
+        ts.isNonNullExpression(x.parent) ||
+        ts.isSatisfiesExpression(x.parent)
+      )
+        x = x.parent;
+      else if (
+        ts.isPropertyAccessExpression(x.parent) &&
+        /^(?:unref|ref)$/.test(x.parent.name.text) &&
+        ts.isCallExpression(x.parent.parent)
+      )
+        x = x.parent.parent;
+      else break;
     const target =
       ts.isVariableDeclaration(x.parent) && x.parent.initializer === x
         ? x.parent
@@ -125,12 +141,18 @@ export function createKeys(core, scanned) {
       st?.parent && (ts.isBlock(st.parent) || ts.isSourceFile(st.parent))
         ? st.parent.statements
         : [];
-    const uses = (n) =>
-      (ts.isIdentifier(n) && n !== x.parent.name && declOf(n) === target) ||
-      !!ts.forEachChild(n, (c) => uses(c) || undefined);
+    // It ends where the handle is handed to a call (`clearInterval(timer)`, `timers.push(timer)`),
+    // also in a callback passed inline (`.finally(() => clearInterval(timer))`), not in a closure
+    // kept for later; never handed on, it runs to the end of the block.
+    const handle = (a) => ts.isIdentifier(strip(a)) && declOf(strip(a)) === target;
+    const inline = (n) => ts.isCallExpression(n.parent) && n.parent.arguments.includes(n);
+    const ends = (n) =>
+      (!isFn(n) || inline(n)) &&
+      ((ts.isCallExpression(n) && n.arguments.some(handle)) ||
+        !!ts.forEachChild(n, (c) => ends(c) || undefined));
     const after = list.slice(list.indexOf(st) + 1);
-    const end = after.findIndex(uses);
-    if (end < 0) return [];
+    const cut = after.findIndex(ends);
+    const end = cut < 0 ? after.length - 1 : cut;
     // Outermost awaits (before) or awaits and calls (during), not inside closures.
     const found = (n, calls, tag, out) => {
       if (isFn(n)) return out;

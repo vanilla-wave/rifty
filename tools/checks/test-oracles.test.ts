@@ -922,6 +922,27 @@ describe('the pin list cannot be laundered', () => {
           ),
         ).map((f) => f.rule),
       ).toEqual(['reading']);
+    // RSS by its source, however the helper is named: `ps -o rss=`.
+    expect(
+      scan(
+        withBody(
+          '  expect(readPs(1) ?? 0).toBeLessThan(896);',
+          {
+            'pkg/support.ts':
+              "import { execFileSync } from 'node:child_process';\nexport function readPs(pid: number): number | null {\n  const out = execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim();\n  return out === '' ? null : Number(out);\n}\n",
+          },
+          "import { readPs } from './support.ts';\n",
+        ),
+      ).map((f) => f.rule),
+    ).toEqual(['reading']);
+    // Registered in a `try` whose `finally` cancels it: the window is the rest of that block.
+    const tried = (work: string) =>
+      withBody(
+        `  let peakMb = 0;\n  let sampler: ReturnType<typeof setInterval> | undefined;\n  try {\n    sampler = setInterval(() => {\n      peakMb = Math.max(peakMb, rssKb(pid) / 1024);\n    }, 20).unref();\n${work}  } finally {\n    clearInterval(sampler);\n  }\n  expect(peakMb).toBeLessThan(896);`,
+      );
+    expect(compare(scan(tried('')), pinsOf(scan(tried('    await run();\n')))).join()).toMatch(
+      /new reading/,
+    );
     // Which arm runs: `default:` by every case, `catch` by its `try`.
     const arms = (kase: string, tried: string) =>
       withBody(
