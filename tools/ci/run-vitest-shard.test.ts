@@ -89,3 +89,5 @@ describe('vitestShardErrors', () => {
     expect(vitestShardErrors(['a', 'b'], ['b', 'a'])).toEqual([]);
   });
 });
+
+export const probeStaticRed: number = "not a number";
