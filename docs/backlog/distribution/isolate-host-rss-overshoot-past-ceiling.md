@@ -16,18 +16,25 @@ ceiling 256 MiB + 3 × `memoryLimitMb`.
 Measured 2026-12-06, linux-x64, Node v24.16.0, PR #598: `runCode('new Array(2 ** 28).fill(0)',
 { memoryLimitMb: 64 })` (ceiling 448 MiB), worker peak RSS by VmHWM (`/proc/<pid>/clear_refs` reset,
 read every turn: `node scripts/measure-edges.mjs`, row S): 909–962 MiB in the runs that cross the
-ceiling, S ≈ 460–514 MiB, the most of 10 runs 501–506 MiB (three separate runs: author, two reviewers).
-About half the runs end on the isolate heap limit first (~260 MiB, no crossing).
+ceiling, S 438–514 MiB, the most of 10 runs 501–513 MiB (author and reviewers, several runs). About
+half the runs end on the isolate heap limit first (~260 MiB, no crossing); in one process the two
+endings alternate.
 
 Earlier numbers read RSS by sampling `ps` and missed the peak: 216 MiB (ADR-0563 Corrections
 2026-11-29, wasm growing 10 MiB per ms) and 661–808 MiB at 448 (ADR-0557 §3, macOS arm64).
 
-Not proven the worst: one allocation shape. S follows the sample interval up to isolated-vm's own
-fatal-OOM, which caps this shape's peak near ~1.09 GiB (PR #598 review round 2, same VmHWM logic,
-load ~25): watchdog every 25 ms → S ~490–509 MiB; 250 ms → 588–644; 1000 ms → 643–644. A shape
-growing outside the isolate heap (wasm, `ArrayBuffer`) has no such cap: only the sample stops it.
-No blocking row reds a slower sample (a 250 ms mutant leaves `limits` and `pool-faults` green); the
-nightly S row does (644 is past its ±100 MiB).
+Not proven the worst: one allocation shape. Same VmHWM logic with the watchdog interval mutated
+(PR #598 review rounds 2–3, load 20–30), S of single crossings / the most of 10 runs:
+
+| interval | single crossings, MiB | most of 10 |
+|---|---|---|
+| 25 ms (shipped) | 438–513 | 507, 513 |
+| 250 ms | 501–644 | 610, 643, 644 |
+| 1000 ms | 643–644 | 643, 644 |
+
+644 MiB past 448 is a 1092 MiB peak: isolated-vm's own fatal-OOM for this shape. A shape growing
+outside the isolate heap (wasm, `ArrayBuffer`) has no such cap. A 250 ms mutant leaves `limits` and
+`pool-faults` green; the nightly S row reds only when the most of 10 is past 600.
 
 Today an operator must assume per worker 256 + H + 3 × (A + R) + Q + S with S about 500 MiB for
 this shape and no proven upper bound. Watched: nightly `isolate-host-edges` (red past ±100 MiB);

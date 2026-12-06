@@ -117,7 +117,7 @@ describe('runCode limits (I4)', () => {
 
   it('a catastrophic allocation ends with termination memory', async () => {
     // Ends either by the isolate heap limit (peak ~260 MiB) or past the RSS watchdog's 448 MiB
-    // ceiling, one sample late (isolated-vm lets it grow to ~1.1 GiB before its fatal-OOM callback):
+    // ceiling, one sample late (isolated-vm lets it grow to ~1092 MiB before its fatal-OOM callback):
     // how far past the ceiling (S) is a measured edge, watched by `scripts/measure-edges.mjs`.
     // A watchdog that never kills reds the real rows of pool-faults.test.ts (guest memory outside
     // the isolate heap); here isolated-vm's own OOM would end it `memory` too.
@@ -148,7 +148,7 @@ describe('runCode limits (I4)', () => {
       // memoryLimitMb 224 → worker RSS ceiling 928 MiB, 2.3 × the worker's peak through this run
       // (physical: 237–401 MiB VmHWM over 20 runs, linux-x64 at load average 40, 2026-12-06): a worker
       // keeping the flood (≥ 1140 MiB) is lost (ADR-0563 §5), and the call, rerun alone, ends
-      // `memory`, not exit 0. One keeping under ~75 % of it passes. The run takes 14–15 s there.
+      // `memory`, not exit 0. The run takes 14–15 s there.
       { maxOutputBytes: 1 << 20, timeoutMs: 60_000, memoryLimitMb: 224 },
     );
     expect(value).toEqual({
