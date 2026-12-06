@@ -218,6 +218,43 @@ describe('each forbidden construct added to a clean test turns it red', () => {
       { 'pkg/outcomes.ts': `export const OUTCOMES = ['a', 'b'];\n` },
       `import { OUTCOMES } from './outcomes.ts';\n`,
     ],
+    'a quoted toFake that leaves timers real': [
+      '  vi.useFakeTimers({ "toFake": ["Date"] });\n  await new Promise((r) => setTimeout(r, 100));',
+    ],
+    'a page clock: it fakes the browser, not this Node timer': [
+      '  await page.clock.install();\n  await new Promise((r) => setTimeout(r, 100));',
+    ],
+    'real timers restored inside a nested block': [
+      '  vi.useFakeTimers();\n  try {\n    vi.useRealTimers();\n    await new Promise((r) => setTimeout(r, 300));\n  } finally {\n    vi.useFakeTimers();\n  }',
+    ],
+    "a helper's long wait after a short parameterized one": [
+      '  await settle(0);',
+      {
+        'pkg/settle.ts':
+          'export async function settle(ms: number) {\n  await new Promise((r) => setTimeout(r, ms));\n  await new Promise((r) => setTimeout(r, 100));\n}\n',
+      },
+      `import { settle } from './settle.ts';\n`,
+    ],
+    'a loop driven by its own flag set from a const': [
+      '  const NO = false;\n  let once = true;\n  while (once) {\n    await new Promise((r) => setTimeout(r, 100));\n    once = NO;\n  }',
+    ],
+    'stamps imported from another module': [
+      '  expect(t1 - t0).toBeLessThan(100);',
+      { 'pkg/clock.ts': 'export const t0 = Date.now();\nexport const t1 = Date.now();\n' },
+      `import { t0, t1 } from './clock.ts';\n`,
+    ],
+    'an outcome list through a const alias': [
+      "  const outcomes = ['done', 'pending'];\n  const accepted = outcomes;\n  expect(accepted).toContain(await outcome());",
+    ],
+    'outcomes held in a const boolean': [
+      "  const r = await run();\n  const ok = r.code === 'ECONNRESET' || r.code === 'EPIPE';\n  expect(ok).toBe(true);",
+    ],
+    'outcomes in a const Set': [
+      "  const r = await run();\n  const OK = new Set(['A', 'B']);\n  expect(OK.has(r.code)).toBe(true);",
+    ],
+    'a retry until a property flag set on success': [
+      '  const state = { ok: false };\n  while (!state.ok) {\n    try {\n      await flaky();\n      state.ok = true;\n    } catch {}\n  }',
+    ],
     'an any-of outcome list': [`  const out = await run();\n  expect(['a', 'b']).toContain(out);`],
     toPass: ['  await expect(async () => { expect(await read()).toBe(1); }).toPass();'],
     'a polled callback that acts': [
@@ -277,6 +314,11 @@ describe('what is not a machine-dependent oracle stays green', () => {
       "  const t0 = Date.now();\n  while (!(await ready())) {\n    if (Date.now() - t0 > 5000) throw new Error('stuck');\n    await new Promise((r) => setTimeout(r, 50));\n  }",
     'a timeout rethrown by its catch stays a hang guard':
       '  await Promise.race([work(), new Promise((_, reject) => setTimeout(reject, 100))]).catch((e) => {\n    throw e;\n  });',
+    'membership in a set collected from data':
+      '  const allowed = new Set([ROOT, ...before.dirs]);\n  for (const d of (await read()).dirs) expect(allowed.has(d)).toBe(true);',
+    'a one-element list is not a choice': `  expect(['a']).toContain(await run());`,
+    'fake timers turned on inside a try around the reading':
+      "  try {\n    vi.useFakeTimers({ toFake: ['performance'] });\n    const t0 = performance.now();\n    await vi.advanceTimersByTimeAsync(200);\n    expect(performance.now() - t0).toBe(200);\n  } finally {\n    vi.useRealTimers();\n  }",
     'a clock loop under fake timers':
       '  vi.useFakeTimers();\n  while (Date.now() < 100) {\n    vi.advanceTimersByTime(1);\n  }',
     'a walk up the directories until one has the file':
@@ -323,6 +365,13 @@ describe('what is not a machine-dependent oracle stays green', () => {
       'pkg/a.test.ts': `${header}describe('d', () => {\n  beforeEach(() => { vi.useFakeTimers(); });\n  it('t', async () => {\n    const start = Date.now();\n    await vi.advanceTimersByTimeAsync(50);\n    expect(Date.now() - start).toBe(50);\n  });\n});\n`,
     };
     expect(scan(tree)).toEqual([]);
+  });
+
+  it('fake timers in a helper defined beside the test do not cover it', () => {
+    const tree = withBody(
+      '  const prepare = () => {\n    vi.useFakeTimers();\n  };\n  await new Promise((r) => setTimeout(r, 100));',
+    );
+    expect(rules(tree)).toEqual(['sleep']);
   });
 
   it('fake timers in a sibling test do not cover this one', () => {

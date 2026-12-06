@@ -329,6 +329,7 @@ export function createReadings(core) {
     if (ts.isIdentifier(e)) {
       bindFile(e.getSourceFile());
       const d = declOf(e);
+      if (d) bindFile(d.getSourceFile()); // imported: bound where it is declared
       return (d && declState.get(d)) ?? false;
     }
     if (ts.isPropertyAccessExpression(e)) {

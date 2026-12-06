@@ -499,8 +499,7 @@
   "reading": {
     "packages/isolate-guest/tests/host-bridge.test.ts": [
       "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(Math.abs(timeOrigin + functions.now() - Date.now())).toBeLessThan(50)",
-      "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(kept).toBeLessThan(4 * 1024 * 1024)",
-      "interval backpressure (Node: an interval re-arms after its callback ran) ⟫ expect(starts.map((t) => t - t0)).toEqual([200, 400, 600, 800, 1000])"
+      "createHostBridge argument validation (ADR-0558 §3) ⟫ expect(kept).toBeLessThan(4 * 1024 * 1024)"
     ],
     "packages/isolate-guest/tests/template-layer.test.ts": [
       "the layered state reader (ADR-0572 §5) › reads a wide hostile state in time linear in it: 20 000 rows under a directory of 20 000 files ⟫ expect(performance.now() - started).toBeLessThan(1500)",

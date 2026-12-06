@@ -25,7 +25,7 @@
  * branching (`if (r.x) expect… else expect…`), helpers imported from packages.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importsOf, parse, resolveImport } from './test-oracles-ast.mjs';
@@ -176,7 +176,9 @@ export async function baseApi(root, sha) {
   const dir = join(root, 'node_modules/.cache/test-oracles-base', sha);
   for (const f of files) {
     mkdirSync(dirname(join(dir, f)), { recursive: true });
-    writeFileSync(join(dir, f), git(root, 'show', `${sha}:${f}`));
+    const tmp = `${join(dir, f)}.${process.pid}`; // another run may be importing this file
+    writeFileSync(tmp, git(root, 'show', `${sha}:${f}`));
+    renameSync(tmp, join(dir, f));
   }
   return import(pathToFileURL(join(dir, 'tools/checks/test-oracles.mjs')).href);
 }
@@ -202,11 +204,10 @@ async function baseline(root) {
       error: 'no origin/main merge-base: fetch origin/main, the ratchet compares against it',
     };
   }
-  try {
-    git(root, 'cat-file', '-e', `${sha}:tools/checks/test-oracles.mjs`);
-  } catch {
-    return { sha, pins: null }; // the gate's own first PR: nothing to shrink from
-  }
+  const own = git(root, 'ls-tree', '--name-only', sha, 'tools/checks/')
+    .split('\n')
+    .some((f) => SELF_RE.test(f));
+  if (!own) return { sha, pins: null }; // the gate's own first PR: nothing to shrink from
   const changed = git(root, 'diff', '--name-only', sha, '--', 'tools/checks/')
     .split('\n')
     .some((f) => SELF_RE.test(f));

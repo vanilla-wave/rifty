@@ -159,20 +159,19 @@ export function createAnalyzer(opts) {
   }
 
   const delayMemo = new Map();
-  /** A function that waits a fixed time when awaited: its wait (delay in its own terms) or null. */
+  /** A function's waits when awaited, not known short (delays in its own terms); [] if none. */
   function delayOf(fn) {
     if (delayMemo.has(fn)) return delayMemo.get(fn);
-    delayMemo.set(fn, null);
-    if (fn.asteriskToken) return null; // a generator's call returns at once
-    let found = null;
+    delayMemo.set(fn, []);
+    if (fn.asteriskToken) return []; // a generator's call returns at once
+    const found = [];
     const consider = (expr) => {
       for (const w of waitsIn(expr))
-        if (!found && !(w.ms < SLEEP_MIN_MS) && !inPollLoop(w.node, fn)) found = w;
+        if (!(w.ms < SLEEP_MIN_MS) && !inPollLoop(w.node, fn)) found.push(w);
     };
     if (!ts.isBlock(fn.body)) consider(fn.body);
     else
       walkBody(fn.body, (n) => {
-        if (found) return false;
         if (ts.isReturnStatement(n) && n.expression) consider(n.expression);
         if (ts.isAwaitExpression(n)) consider(n.expression);
       });
@@ -208,17 +207,19 @@ export function createAnalyzer(opts) {
       if (ts.isCallExpression(n)) {
         const d = promiseTimerDelay(n);
         const fn = d ? null : fnOf(n.expression);
-        const inner = fn && delayOf(fn);
+        const inner = fn ? delayOf(fn) : [];
         if (d) out.push({ node: n, delayExpr: d, ms: num(d, params) });
-        else if (inner) {
+        else if (inner.length > 0) {
           const bound = new Map(params ?? []);
           fn.parameters.forEach((p, i) => {
             const arg = n.arguments[i];
             const v = arg ? num(arg, params) : p.initializer ? num(p.initializer) : undefined;
             if (v !== undefined) bound.set(p, v);
           });
-          const ms = num(inner.delayExpr, bound);
-          out.push({ node: n, delayExpr: inner.delayExpr, ms, via: fn, host: inner.host });
+          // With this call's arguments: its first wait not short, else its first.
+          const waits = inner.map((w) => ({ w, ms: num(w.delayExpr, bound) }));
+          const { w, ms } = waits.find((x) => !(x.ms < SLEEP_MIN_MS)) ?? waits[0];
+          out.push({ node: n, delayExpr: w.delayExpr, ms, via: fn, host: w.host });
         }
       }
       if (n !== expr && isFn(n)) return;
@@ -259,17 +260,9 @@ export function createAnalyzer(opts) {
 
   /** A list of candidates: a literal, or a const holding one. */
   function literalList(e) {
-    const x = strip(e);
-    if (ts.isArrayLiteralExpression(x)) return x;
-    if (!ts.isIdentifier(x)) return null;
-    const d = declOf(x);
-    const init = d && ts.isVariableDeclaration(d) && d.initializer && strip(d.initializer);
-    return init &&
-      ts.isArrayLiteralExpression(init) &&
-      init.elements.length > 1 &&
-      ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const
-      ? init
-      : null;
+    const x = resolveConst(e);
+    const listed = ts.isArrayLiteralExpression(x) && !x.elements.some(ts.isSpreadElement);
+    return listed && x.elements.length > 1 ? x : null; // a spread is collected data
   }
 
   const LITERAL_KINDS = new Set([
@@ -302,19 +295,20 @@ export function createAnalyzer(opts) {
       (['toBe', 'toEqual'].includes(chain.matcher) &&
         strip(chain.args[0])?.kind === ts.SyntaxKind.TrueKeyword);
     if (!truthy) return null;
-    if (ts.isCallExpression(s) && ts.isPropertyAccessExpression(s.expression)) {
-      const obj = strip(s.expression.expression);
-      const m = s.expression.name.text;
-      if (m === 'includes' && literalList(obj)) return s.arguments[0] ?? null;
+    const c = resolveConst(s);
+    if (ts.isCallExpression(c) && ts.isPropertyAccessExpression(c.expression)) {
+      const obj = resolveConst(c.expression.expression);
+      const m = c.expression.name.text;
+      if (m === 'includes' && literalList(obj)) return c.arguments[0] ?? null;
       if (
         m === 'has' &&
         ts.isNewExpression(obj) &&
         obj.arguments?.[0] &&
         literalList(obj.arguments[0])
       )
-        return s.arguments[0] ?? null;
+        return c.arguments[0] ?? null;
     }
-    const eqs = comparisons(s);
+    const eqs = comparisons(c);
     if (eqs.length < 2 || !eqs.every((p) => p.op === '==')) return null;
     const value = [eqs[0].a, eqs[0].b].find((x) => !isLiteral(x));
     const key = value && norm(value);
@@ -404,59 +398,79 @@ export function createAnalyzer(opts) {
     return `${head} #${hash}`;
   }
 
+  const isTestCallback = (n) =>
+    isFn(n) && ts.isCallExpression(n.parent) && TEST_FN.has(chainRoot(n.parent.expression) ?? '');
+
+  const encloses = (fn, node) => !fn || (fn.pos <= node.pos && node.end <= fn.end);
+
+  const scopeMemo = new Map();
+  /** Timer-switch calls of a scope: in its `before*` hooks, and elsewhere (not in other tests). */
+  function switchesOf(scope) {
+    if (scopeMemo.has(scope)) return scopeMemo.get(scope);
+    const hooks = [];
+    const calls = [];
+    const go = (n, inHook) => {
+      if (isTestCallback(n)) return;
+      if (ts.isCallExpression(n)) {
+        const name = calleeOf(n);
+        if (/^(afterEach|afterAll)$/.test(name)) return;
+        if (/^(beforeEach|beforeAll)$/.test(name)) inHook = true;
+        else if (/^(useFakeTimers|useRealTimers)$/.test(name)) (inHook ? hooks : calls).push(n);
+      }
+      ts.forEachChild(n, (c) => {
+        go(c, inHook);
+      });
+    };
+    ts.forEachChild(scope, (c) => {
+      go(c, false);
+    });
+    const out = { hooks, calls };
+    scopeMemo.set(scope, out);
+    return out;
+  }
+
   /**
-   * What is fake where `node` runs (`setTimeout`, `Date`, `performance` …): `useFakeTimers` /
-   * `clock.install` in the file's top level, an enclosing `describe`/`it` body before `node`, or a
-   * `beforeEach`/`beforeAll` there, outer scope first; `useRealTimers` clears it.
+   * What is fake in this Node realm where `node` runs (`setTimeout`, `Date`, `performance` …):
+   * `useFakeTimers` in the file or an enclosing `describe`/`it` before `node` on its own path (in
+   * a function enclosing `node`, not a helper defined beside it), or in their `before*` hooks, outer scope first; `useRealTimers` clears it. Its `toFake`, else
+   * vitest 2's default; options it cannot read fake nothing. `page.clock` fakes the browser only.
    */
   function fakeAt(node) {
     const scopes = [];
-    for (let p = node.parent; p; p = p.parent) {
-      if (ts.isSourceFile(p)) scopes.unshift(p.statements);
-      else if (
-        isFn(p) &&
-        ts.isCallExpression(p.parent) &&
-        TEST_FN.has(chainRoot(p.parent.expression) ?? '') &&
-        ts.isBlock(p.body)
-      )
-        scopes.unshift(p.body.statements);
-    }
+    for (let p = node.parent; p; p = p.parent)
+      if (ts.isSourceFile(p)) scopes.unshift(p);
+      else if (isTestCallback(p)) scopes.unshift(p.body);
     let fake = new Set();
     const apply = (call) => {
-      const name = calleeOf(call);
-      if (name === 'useRealTimers') fake = new Set();
-      else if (name === 'install' && /clock\.install$/.test(strip(call.expression).getText()))
-        fake = new Set([...VI_FAKES, 'performance']);
-      else if (name === 'useFakeTimers') {
-        const opts = call.arguments[0] && resolveConst(call.arguments[0]);
-        const list =
-          opts && ts.isObjectLiteralExpression(opts)
-            ? opts.properties.find((p) => p.name?.getText() === 'toFake')
-            : null;
-        const items = list && ts.isPropertyAssignment(list) && resolveConst(list.initializer);
-        fake =
-          items && ts.isArrayLiteralExpression(items)
-            ? new Set(items.elements.filter(ts.isStringLiteralLike).map((x) => x.text))
-            : new Set(VI_FAKES);
+      if (calleeOf(call) === 'useRealTimers') {
+        fake = new Set();
+        return;
       }
-    };
-    const calls = (n, out = []) => {
-      if (ts.isCallExpression(n)) out.push(n);
-      ts.forEachChild(n, (c) => {
-        calls(c, out);
-      });
-      return out;
-    };
-    for (const stmts of scopes)
-      for (const st of stmts) {
-        if (!ts.isExpressionStatement(st)) continue;
-        const e = strip(
-          ts.isAwaitExpression(st.expression) ? st.expression.expression : st.expression,
-        );
-        if (!ts.isCallExpression(e)) continue;
-        if (/^(beforeEach|beforeAll)$/.test(calleeOf(e))) for (const c of calls(e)) apply(c);
-        else if (st.end <= node.pos) apply(e);
+      const opts = call.arguments[0] && resolveConst(call.arguments[0]);
+      if (!opts) {
+        fake = new Set(VI_FAKES);
+        return;
       }
+      const key = (p) =>
+        p.name && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) ? p.name.text : '';
+      const list = ts.isObjectLiteralExpression(opts)
+        ? opts.properties.find((p) => key(p) === 'toFake')
+        : opts;
+      if (ts.isObjectLiteralExpression(opts) && !list) {
+        fake = new Set(VI_FAKES);
+        return;
+      }
+      const items = list && ts.isPropertyAssignment(list) && resolveConst(list.initializer);
+      fake =
+        items && ts.isArrayLiteralExpression(items)
+          ? new Set(items.elements.filter(ts.isStringLiteralLike).map((x) => x.text))
+          : new Set();
+    };
+    for (const scope of scopes) {
+      const { hooks, calls } = switchesOf(scope);
+      for (const c of hooks) apply(c);
+      for (const c of calls) if (c.end <= node.pos && encloses(enclosingFn(c), node)) apply(c);
+    }
     return fake;
   }
   const calleeOf = (call) => {
@@ -500,7 +514,8 @@ export function createAnalyzer(opts) {
         if (w.ms !== undefined && w.ms < SLEEP_MIN_MS) continue;
         if (fn && inPollLoop(w.node, fn)) continue;
         const own = w.via ? w.node : w.delayExpr;
-        if (fn && w.ms === undefined && delayOf(fn) && waitsOnOwnParam(own, fn)) continue;
+        if (fn && w.ms === undefined && delayOf(fn).length > 0 && waitsOnOwnParam(own, fn))
+          continue;
         const ms = w.ms === undefined ? '?' : String(w.ms);
         add('sleep', n, `waits ${ms} ms`, `${norm(n)} ⟨${ms} ms⟩`);
       }

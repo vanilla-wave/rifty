@@ -73,7 +73,7 @@ export function createLoops(core, readings) {
       if (key) writes.set(key, (writes.get(key) ?? true) && constant);
     };
     const constant = (e) => {
-      const x = strip(e);
+      const x = resolveConst(e);
       return (
         num(x) !== undefined ||
         ts.isStringLiteralLike(x) ||
@@ -174,8 +174,8 @@ export function createLoops(core, readings) {
     const set = new Set();
     walkBody(t.tryBlock, (n) => {
       const x = isAssignment(n) ? strip(n.left) : null;
-      const d = x && ts.isIdentifier(x) ? declOf(x) : null;
-      if (d) set.add(d);
+      if (x && ts.isIdentifier(x) && declOf(x)) set.add(declOf(x));
+      if (x && ts.isPropertyAccessExpression(x)) set.add(norm(x));
     });
     return exitTests(loop).some((e) => readsAny(e, set));
   }
@@ -254,10 +254,12 @@ export function createLoops(core, readings) {
     return out;
   }
 
+  /** `node` reads one of `decls` (declarations, or property paths as text). */
   function readsAny(node, decls) {
     let hit = false;
     const go = (n) => {
       if (!hit && ts.isIdentifier(n) && decls.has(declOf(n))) hit = true;
+      if (!hit && ts.isPropertyAccessExpression(n) && decls.has(norm(n))) hit = true;
       if (!hit) ts.forEachChild(n, go);
     };
     go(node);
