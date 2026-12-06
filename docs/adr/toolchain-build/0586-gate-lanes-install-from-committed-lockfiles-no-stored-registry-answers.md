@@ -63,7 +63,7 @@ Lane by lane, as each lane's tests are converted (sequence below); the nightly w
 
 ### Nightly
 
-`.github/workflows/nightly.yml`, `17 22 * * *` (22:17 UTC: 7-day CI-creation histogram, 21–00 UTC 2–5 runs/h vs 35 at 04 UTC). Jobs as `ci.yml` names and shards them: `browser-unit-chromium` (6), `no-coi-chromium` (2), `e2e-chromium` (1: `--grep @registry-nightly`, both chromium projects); workflow env `RIFTY_REGISTRY=live` (wins over a config's mode: `??=`), `RIFTY_NIGHTLY=1`. The switch: `registryLock()` returns the lock only when `RIFTY_REGISTRY=lock`, else nothing is seeded (fresh resolution, as the user gets it); `no-coi-pdf-text` in live runs its pre-lock named installs (native `npm install <spec> --prefer-online`, rifty `npm install <spec>`). A red test is filed by flake-sentry as `nightly:<test id>`.
+`.github/workflows/nightly.yml`, `17 22 * * *` (22:17 UTC: 7-day CI-creation histogram, 21–00 UTC 2–5 runs/h vs 35 at 04 UTC). Jobs as `ci.yml` names and shards them: `browser-unit-chromium` (6), `no-coi-chromium` (2), `e2e-chromium` (1: `--grep @registry-nightly`, both chromium projects); workflow env `RIFTY_REGISTRY=live` (wins over a config's mode: `??=`), `RIFTY_NIGHTLY=1`. The switch: `registryLock()` returns the lock only when `RIFTY_REGISTRY=lock`, else nothing is seeded (fresh resolution, as the user gets it); `no-coi-pdf-text` in live runs its pre-lock named installs (native `npm install <spec> --prefer-online`, rifty `npm install <spec>`). A red test is filed by flake-sentry as `nightly:<test id>`, a red job without test ids as `nightly:job:<job>`; closed by hand with a pointer, reopened by the next red night (`docs/process/rules/flake-incidents.md` §Nightly reds).
 
 ## Consequences
 
