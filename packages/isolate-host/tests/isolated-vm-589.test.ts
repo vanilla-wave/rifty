@@ -4,8 +4,9 @@
  * Bare isolated-vm (no rifty) in a `node --expose-gc` child; the isolate's own `gc()` runs a few
  * microtasks after the rejection, before the epilogue. Controls, each reporting every run: the same
  * program holding the promise, and the same microtask chain unheld without `gc()`.
- * The day an isolated-vm release fixes #589 the unheld arm reports too and this goes red: bump the
- * pin, delete `backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`.
+ * The day an isolated-vm release fixes #589 the unheld arm should report too and this go red (not
+ * tried with a fixed addon): bump the pin, delete
+ * `backlog/distribution/isolate-host-unhandled-rejection-lost-to-gc`.
  */
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +50,7 @@ it('isolated-vm#589: a GC before the task epilogue loses an unheld rejection’s
   const r = spawnSync(process.execPath, ['--expose-gc', '-e', PROBE], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
     encoding: 'utf8',
-    // A sentinel never reported would block the worker past vitest's own timeout.
+    // A hung addon fails here instead of blocking the worker past vitest's own timeout.
     timeout: 30_000,
   });
   expect(r.stderr).toBe('');
