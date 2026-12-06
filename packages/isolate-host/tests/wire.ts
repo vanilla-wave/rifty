@@ -136,6 +136,17 @@ export class Wire {
     await this.#when(() => this.reads.length > n);
     return this.reads[n];
   }
+  /** With `os`: the worker has taken at least `n` RSS reads, or ended. */
+  read(n: number): Promise<void> {
+    return this.#when(() => this.reads.length >= n);
+  }
+  /** Frames stop being read: what the worker writes stays queued in it (a consumer not reading). */
+  holdFrames(): void {
+    (this.child.stdio[FRAME_CHANNEL_FD] as Readable).pause();
+  }
+  releaseFrames(): void {
+    (this.child.stdio[FRAME_CHANNEL_FD] as Readable).resume();
+  }
   /** Everything written so far is in the worker's stdin pipe: it has read all but what the pipe holds. */
   flushed(): Promise<void> {
     return new Promise((resolve) => {
@@ -147,9 +158,9 @@ export class Wire {
    * left out: when it comes follows the worker's RSS sampling (a big request still arriving at
    * an idle worker retires it too).
    */
-  trace(): string[] {
+  trace(keep: (f: Frame) => boolean = () => true): string[] {
     return this.frames
-      .filter((f) => f.kind !== KIND.retire)
+      .filter((f) => f.kind !== KIND.retire && keep(f))
       .map((f) => {
         if (f.kind === KIND.exit) return `exit:${f.call}=${f.payload[0]}`;
         if (f.kind === KIND.output)
