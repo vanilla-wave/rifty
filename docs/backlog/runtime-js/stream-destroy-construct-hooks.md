@@ -51,3 +51,6 @@ streams.md `_destroy` / `_construct` row ❌.
 ## Challenge
 
 challenge: 2026-11-24 — none (factual capture, matrix vs live Node)
+
+Isolate, unit 8c-i (2026-12-01): the hook matrix (76 rows) and the destroy moment equal live Node
+(`isolate-host/tests/stream-core.test.ts`: `m1-hooks-matrix`, row of this name in `absorbed-drafts.cjs`). The other hosts: 8c-b.

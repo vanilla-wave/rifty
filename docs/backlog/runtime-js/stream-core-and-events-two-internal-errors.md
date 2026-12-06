@@ -42,3 +42,7 @@ the generators' common steps.
 ## Challenge
 
 challenge: 2026-12-01 — finding capture; no premise critic (README §Challenge)
+
+Isolate, unit 8c-i (PR #516): observable there since the core is wired — `events.once(…, { signal })`'s `AbortError` against
+`addAbortSignal`'s: `constructor` and both `instanceof` false, Node true (pinned, `isolate-host/tests/stream-core.test.ts` `members`). An
+`ERR_INVALID_ARG_TYPE` of each set has one `constructor`, as in Node.

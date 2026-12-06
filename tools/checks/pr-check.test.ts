@@ -152,15 +152,20 @@ describe('pr:check picks its stage (default: static)', () => {
 describe('CI runs the same stages', () => {
   const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
-  it('lint-and-typecheck runs the static and build stages through pr:check, no lane listed twice', () => {
-    const job = ci.slice(
-      ci.indexOf('\n  lint-and-typecheck:'),
-      ci.indexOf('\n  unit-and-conformance:'),
-    );
-    const runs = [...job.matchAll(/^\s+- run: (.+?)\s*(?:#.*)?$/gmu)].map((m) => m[1]);
-    expect(runs).toEqual([
+  const runs = (job: string, next: string) =>
+    [
+      ...ci
+        .slice(ci.indexOf(`\n  ${job}:`), ci.indexOf(`\n  ${next}:`))
+        .matchAll(/^\s+- run: (.+?)\s*(?:#.*)?$/gmu),
+    ].map((m) => m[1]);
+
+  it('lint-and-typecheck runs the static stage and build the build stage through pr:check, no lane listed twice', () => {
+    expect(runs('lint-and-typecheck', 'build')).toEqual([
       'pnpm install --frozen-lockfile',
       'pnpm pr:check --stage static',
+    ]);
+    expect(runs('build', 'unit-and-conformance')).toEqual([
+      'pnpm install --frozen-lockfile',
       'pnpm pr:check --stage build',
     ]);
   });

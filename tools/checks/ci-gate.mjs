@@ -8,12 +8,16 @@ import { join } from 'node:path';
 // Draft PRs withhold the heavy lanes: the gate then fails, never reads as a
 // merge verdict (ADR-0323 correction 2026-11-24). A non-green static stage
 // (lint-and-typecheck) withholds them too: red, never a cancelled or absent
-// gate (correction 2026-12-06). When the heavy lanes had to run, every Playwright lane's
-// shards (tools/ci/run-shard.mjs) must together execute its full --list, each test once.
+// gate (correction 2026-12-06). Heavy lanes wait on the static stage only; the build job runs
+// beside them and the deploy lane, which serves its playground-dist, waits on it: a non-green
+// build is red here and withholds that lane. When the heavy lanes had to run, every sharded
+// lane (tools/ci/run-shard.mjs, run-vitest-shard.mjs) must together execute its full list, each
+// test once.
 import { fileURLToPath } from 'node:url';
 
 /** Lanes whose shards upload `test-ids-<lane>-<i>` (ci.yml); a report of any other lane is red. */
 export const TEST_ID_LANES = [
+  'node-run',
   'browser-unit',
   'no-coi',
   'e2e-heavy',
@@ -84,8 +88,10 @@ export function evaluateGate({
   code,
   changeScope,
   lint,
+  build,
   unit,
   e2e,
+  deploy,
   browserUnit,
   noCoi,
   draft,
@@ -96,6 +102,7 @@ export function evaluateGate({
     if (actual !== expected) errors.push(`${name} concluded '${actual}'; expected '${expected}'`);
   };
   require('lint-and-typecheck', lint, 'success');
+  require('build', build, 'success');
 
   let heavyExpected = 'success';
   if (code === 'true') {
@@ -125,8 +132,14 @@ export function evaluateGate({
     );
   }
 
+  let deployExpected = heavyExpected;
+  if (deployExpected === 'success' && build !== 'success') {
+    deployExpected = 'skipped';
+    errors.push('e2e-deploy withheld behind non-green build (its playground-dist) — fix and push');
+  }
   require('unit-and-conformance', unit, heavyExpected);
   require('e2e-chromium', e2e, heavyExpected);
+  require('e2e-deploy', deploy, deployExpected);
   require('browser-unit-chromium', browserUnit, heavyExpected);
   require('no-coi-chromium', noCoi, heavyExpected);
   if (heavyExpected === 'success') errors.push(...checkTestIds(testIds));
@@ -145,8 +158,10 @@ function main() {
     code: process.env.CODE ?? '',
     changeScope: process.env.CHANGE_SCOPE_RESULT ?? '',
     lint: process.env.LINT_RESULT ?? '',
+    build: process.env.BUILD_RESULT ?? '',
     unit: process.env.UNIT_RESULT ?? '',
     e2e: process.env.E2E_RESULT ?? '',
+    deploy: process.env.DEPLOY_RESULT ?? '',
     browserUnit: process.env.BROWSER_UNIT_RESULT ?? '',
     noCoi: process.env.NO_COI_RESULT ?? '',
     draft: process.env.DRAFT ?? '',

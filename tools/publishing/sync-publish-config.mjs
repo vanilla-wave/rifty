@@ -64,6 +64,8 @@ const SPEC = {
     dir: 'packages/io',
     noticesLink: true, // bundles third-party code (Node's lib/events.js): dist/THIRD_PARTY_NOTICES.md
     sideEffects: false,
+    // Node's stream core, for the guest bundle's build (ADR-0575 §7).
+    dropExports: ['./streams/node'],
     keywords: ['stream', 'buffer', 'eventemitter'],
   },
   '@riftydev/vfs': {

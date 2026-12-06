@@ -43,3 +43,6 @@ its current-headroom hint (minimum 1), independent of requested `n`.
 Own HWM projection in core `Readable.read(n)`, never in individual adapters.
 ADR-0034 currently says `_read(min(hwm,n))`; promotion to `ready` requires a
 superseding ADR for that sized-demand clause.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

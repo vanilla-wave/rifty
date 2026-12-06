@@ -56,3 +56,7 @@ Leftover references (PR #482, 2026-11-30): four product comments name the delete
 `packages/runtime-js/src/builtins/events.ts:3`, the header of
 `packages/io/src/events/generated/node-events.js` and its constant in
 `tools/publishing/generate-node-events.mjs:21`. Repoint to ADR-0580 in the next change that touches those files.
+
+2026-12-01 (unit 8c-i, PR #516): the isolate's stream core reads as Node's text (`String(fn)` 228 of 229), inserted
+into `guest.js` verbatim. The same insertion could give `node:events` Node's `String(fn)` there (today `async function
+once2(…)`): a candidate, checked only for the stream core.

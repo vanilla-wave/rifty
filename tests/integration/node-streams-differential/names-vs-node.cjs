@@ -1,8 +1,9 @@
-// The generated core after esbuild against Node's own modules (`require(id)` with
+// The generated core against Node's own modules (`require(id)` with
 // --expose-internals): name and length of every function reachable from each module's exports —
 // the export, its own properties, a function's statics and prototype members (values, getters,
 // setters), one level into plain export objects. A selected module is compared on its exports.
-// Prints the differing paths as JSON. usage: node --expose-internals names-vs-node.cjs
+// Red on an esbuild-minified output (24 paths: `minifySyntax` drops names of function expressions, its
+// renamer renames shadowed classes), so none is committed. Prints the differing paths as JSON. usage: node --expose-internals names-vs-node.cjs
 'use strict';
 const { join } = require('node:path');
 const { load } = require('./node-core.cjs');

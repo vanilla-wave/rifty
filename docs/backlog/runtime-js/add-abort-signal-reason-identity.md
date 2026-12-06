@@ -34,3 +34,6 @@ exposes the raw reason as `error.cause` for pre-aborted and later-aborted signal
 ## Decisions
 
 Refinement must establish Node validation and timing before `ready`.
+
+Isolate, unit 8c-i (2026-12-01): this repro equals live Node (`isolate-host/tests/stream-core.test.ts`, row of this
+name in `fixtures/stream-core/absorbed-drafts.cjs`). The other hosts: 8c-b.

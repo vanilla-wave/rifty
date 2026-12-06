@@ -12,9 +12,10 @@
  *   checked against the constant bound;
  * - `retry`: a loop re-running a failed attempt, a function re-calling itself after a failure,
  *   `toPass`, a polled callback that acts, a per-test `retry`/`retries`;
- * - `race`: an any-of outcome list without `// invariant: … parity: <test file>`.
+ * - `race`: an any-of outcome list without `// invariant: … parity: <test file>` — reported with
+ *   locations, never red: a static enumeration of valid values is the same syntax.
  *
- * Today's findings are pinned in test-oracles-pins.json, keyed rule + test title + normalized
+ * Today's blocking findings are pinned in test-oracles-pins.json, keyed rule + test title + normalized
  * code (the file only groups them): exact match, so a new one is red and a fixed one must leave
  * the list. Against the origin/main merge-base nothing may be added: the base's own detectors
  * (from git) run on this tree and may find no more than the base pins, so a detector change
@@ -194,7 +195,9 @@ export async function baseApi(root, sha) {
  * the detectors became since.
  */
 export function sinceBase(api, root, paths, readFile, basePins) {
-  return api.growth(api.pinsOf(api.measure(root, paths, readFile).findings), basePins);
+  return api
+    .growth(api.pinsOf(api.measure(root, paths, readFile).findings), basePins)
+    .filter((g) => BLOCKING.includes(g.slice(0, g.indexOf(':')))); // the base may gate more rules
 }
 
 /**
@@ -257,9 +260,8 @@ async function main() {
   );
   for (const [pkg, row] of rows)
     console.log(`  ${RULES.map((r) => String(row[r]).padStart(4)).join('')}  ${pkg}`);
-  if (argv.includes('--list'))
-    for (const f of findings)
-      console.log(`  ${f.rule.padEnd(7)} ${f.file}:${f.line}  ${f.detail} — ${f.text}`);
+  for (const f of argv.includes('--list') ? findings : findings.filter((x) => x.rule === 'race'))
+    console.log(`  ${f.rule.padEnd(7)} ${f.file}:${f.line}  ${f.detail} — ${f.text}`);
 
   const problems = compare(findings, pins);
   const base = await baseline(root);

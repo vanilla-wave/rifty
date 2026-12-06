@@ -41,6 +41,10 @@ Minimal calls (Node v24.16.0 verified 2026-11-25; rifty from `gen.out.txt` and t
 - **rifty throws where Node succeeds** — `cpSync('/a/x', '/m/n', { recursive: true })` with the
   destination's parent missing: rifty `ENOENT`, Node creates the parents (69 × at the `FsSync`
   level, 10 × in the guest sample).
+  The same for a single file, no option (`cpSync('s', 'm/n/d')`, isolate guest vs Node v24.16.0, 2026-12-06): rifty
+  `ENOENT … copyfile 'm/n/d'`, Node creates the parents and copies.
+- **Silent success** — `cpSync(src, dst, 'nope')` and `cpSync(src, dst, { mode: -1 })` (isolate guest vs Node v24.16.0,
+  2026-12-06): rifty copies, Node throws `ERR_INVALID_ARG_TYPE` (options of type object) / `ERR_OUT_OF_RANGE` (`mode` 0–7).
 - At the `FsSync` level a non-recursive `rm` of a directory is `ENOTEMPTY` (Node's `fs.rmSync`:
   `ERR_FS_EISDIR`); the guest's `fs.rmSync` maps it (absent from the guest sample) — interface,
   not observable.

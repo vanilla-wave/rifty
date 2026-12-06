@@ -28,6 +28,10 @@ What the review of PR #517 established (its own figures, 2026-12-01; no raw here
   `distribution/isolate-host-starved-deadline-outcome`.
 - The machine was under heavy memory pressure that day (`/proc/pressure/memory` full ≈ 2 635 s since boot, ~97 GiB swapped out). Which of these it was is not proven.
 
+2026-12-01 (PR #516, on a tree without PR #517, linux-x64): two adjacent rows of `stream-core.test.ts` («hangs of the tick order») ended at vitest's 60 s test limit in one
+run of five test files, outside the machine lock (what else ran was not recorded); whether the isolate call or the live Node child (`spawnSync`, its limit 60 s too) held them was not
+recorded. The same programs alone: 600 isolate `exec`s (3 and 8 concurrent) and 1500 Node runs (4 and 16 concurrent), none slow; ten more runs of the same five files, none.
+
 ## Question
 
 What held that call. A design question for whoever owns this next, not a decision: for an unwound run the worker now disposes first and reports after, so a call whose `dispose` hung would lose its own reply (its frame is
