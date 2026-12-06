@@ -91,17 +91,20 @@ export function reRolls(model) {
  * The PR whose branch a `pull_request` run ran for (branch names are reused: by time span).
  * @param {Pull[]} pulls
  * @param {RunX} run
+ * @returns {Pull | null | 'ambiguous'}
  */
 export function pullOf(pulls, run) {
   if (run.event !== 'pull_request') return null;
-  return (
-    pulls.find(
-      (p) =>
-        p.head_ref === run.head_branch &&
-        p.created_at <= run.created_at &&
-        (p.closed_at === null || run.created_at <= p.closed_at),
-    ) ?? null
+  const open = pulls.filter(
+    (p) =>
+      p.head_ref === run.head_branch &&
+      p.created_at <= run.created_at &&
+      (p.closed_at === null || run.created_at <= p.closed_at),
   );
+  // two open PRs on one branch name (forks' `patch-1`): the one at this head, else unknown
+  if (open.length < 2) return open[0] ?? null;
+  const at = open.filter((p) => p.head_sha === run.head_sha);
+  return at.length === 1 ? at[0] : 'ambiguous';
 }
 
 /**
@@ -122,7 +125,9 @@ export async function nextRunsWithoutChange(model, source, pulls) {
   const byPr = new Map();
   for (const r of model.runs) {
     const p = r.gating ? pullOf(pulls, r) : null;
-    if (p) byPr.set(p.number, [...(byPr.get(p.number) ?? []), r]);
+    if (p === 'ambiguous')
+      unknown.push(`run ${r.id}: branch ${r.head_branch} names several open PRs`);
+    else if (p) byPr.set(p.number, [...(byPr.get(p.number) ?? []), r]);
   }
   const pullByNumber = new Map(pulls.map((p) => [p.number, p]));
   for (const [n, runs] of [...byPr].sort((a, b) => a[0] - b[0])) {
@@ -417,6 +422,28 @@ function runnerRetry(line, config) {
   );
 }
 
+const OPENS_BOUND_RE = /(?:timeout|budget|deadline|memorylimitmb)\w*\s*(?::|=(?![=>])|\()\s*$/i;
+/**
+ * Changed lines carrying a number right after a line of their side that opens a bound's value.
+ * @param {string[]} lines hunk lines with prefix
+ * @returns {Array<[string, string]>} [prefix, line]
+ */
+function continuedBounds(lines) {
+  /** @type {Array<[string, string]>} */
+  const out = [];
+  for (const mine of ['-', '+']) {
+    let prev = '';
+    for (const raw of lines) {
+      if (raw.startsWith(mine === '-' ? '+' : '-')) continue;
+      const l = raw.slice(1);
+      if (raw.startsWith(mine) && OPENS_BOUND_RE.test(code(prev)) && noStrings(l).match(NUM_RE))
+        out.push([mine, l]);
+      prev = l;
+    }
+  }
+  return out;
+}
+
 /** `lines` less those matched, one for one, by the same code in `other`. */
 function unmatched(/** @type {string[]} */ lines, /** @type {string[]} */ other) {
   const left = other.map(flat);
@@ -489,7 +516,6 @@ export function auditDiff(pr, files) {
       const lines = hunk.split('\n');
       const minus = lines.filter((l) => l.startsWith('-')).map((l) => l.slice(1));
       const plus = lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1));
-      const minusCode = new Set(minus.map(flat));
       const where = `#${pr} ${f.filename}`;
       if (!measured) {
         // Every bound-hinted line takes part, kept-as-is copies too (a new test copying an old
@@ -512,6 +538,12 @@ export function auditDiff(pr, files) {
         )
           unreadable.push(
             `${where}: bound lines changed form (${was.length} removed / ${now.length} added)`,
+          );
+        // a bound whose value sits on the line after its name (`test.setTimeout(` / `timeout:`
+        // ending a line): a changed number there is not read
+        for (const [mine, l] of continuedBounds(lines))
+          unreadable.push(
+            `${where}: bound value on the line after its name (${mine}): ${l.trim()}`,
           );
         const olds = was.filter((l) => boundVals(l).length);
         const news = now.filter((l) => boundVals(l).length);
@@ -536,12 +568,16 @@ export function auditDiff(pr, files) {
             );
         }
       }
+      // exact code, not shape (`retries: 0` → `retries: 2` is a change, not a move), a removed
+      // copy consumed one for one
+      const removedCode = minus.map(flat);
       for (const raw of lines) {
         if (!raw.startsWith('+')) continue;
         const line = raw.slice(1);
-        // exact code, not shape: `retries: 0` → `retries: 2` is a change, not a move
-        if (runnerRetry(line, CONFIG_RE.test(f.filename)) && !minusCode.has(flat(line)))
-          signals.push({ kind: 'retries', where, text: line.trim() });
+        if (!runnerRetry(line, CONFIG_RE.test(f.filename))) continue;
+        const was = removedCode.indexOf(flat(line));
+        if (was >= 0) removedCode.splice(was, 1);
+        else signals.push({ kind: 'retries', where, text: line.trim() });
       }
       // skip calls as the hunk reads after the change (context and added lines) that the change
       // touches; one whose whole code a removed call had (consumed one for one) moved

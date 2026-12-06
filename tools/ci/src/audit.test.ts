@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
-import { auditDiff, retrySettings } from './audit.mjs';
+import { auditDiff, pullOf, retrySettings } from './audit.mjs';
 
 const patch = (...lines: string[]) => ['@@ -1,4 +1,4 @@', ...lines].join('\n');
 const kinds = (r: { signals: Array<{ kind: string }> }) => r.signals.map((s) => s.kind);
@@ -558,6 +558,48 @@ describe('merged-diff audit', () => {
       'added skipIf #20 tests/d.test.ts',
       'added fixme #20 packages/x/src/runtime-smoke-child.test-helper.ts',
     ]);
+  });
+
+  it('a bound value on the line after its name is unreadable; a removed retry covers one added copy', () => {
+    const r = auditDiff(21, [
+      {
+        filename: 'tests/a.test.ts',
+        patch: patch(' test.setTimeout(', '-  30_000,', '+  120_000,', ' );'),
+      },
+      {
+        filename: 'tests/e2e/b.spec.ts',
+        patch: patch(
+          '-test.describe.configure({ retries: 2 });',
+          '+test.describe.configure({ retries: 2 });',
+          '+test.describe.configure({ retries: 2 });',
+        ),
+      },
+    ]);
+    expect(r.unreadable).toEqual([
+      '#21 tests/a.test.ts: bound value on the line after its name (-): 30_000,',
+      '#21 tests/a.test.ts: bound value on the line after its name (+): 120_000,',
+    ]);
+    expect(r.signals.map((s: { kind: string }) => s.kind)).toEqual(['retries']);
+  });
+
+  it("a run's PR by branch name: two open PRs on one name are told apart by head, else ambiguous", () => {
+    const pr = (number: number, head_sha: string) => ({
+      number,
+      head_ref: 'patch-1',
+      head_sha,
+      created_at: '2026-12-01T00:00:00Z',
+      closed_at: null,
+    });
+    const run = (head_sha: string) => ({
+      event: 'pull_request',
+      head_branch: 'patch-1',
+      head_sha,
+      created_at: '2026-12-02T00:00:00Z',
+    });
+    const pulls = [pr(1, 'a'), pr(2, 'b')];
+    expect(pullOf(pulls, run('b'))?.number).toBe(2);
+    expect(pullOf(pulls, run('c'))).toBe('ambiguous');
+    expect(pullOf([pr(1, 'a')], run('c'))?.number).toBe(1);
   });
 
   it('a non-test file and an unrelated number change are not audited', () => {
