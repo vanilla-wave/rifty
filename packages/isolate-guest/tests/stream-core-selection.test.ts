@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import {
   coreExpression,
   nodeStreamCore,
+  withLostFile,
   withOpenedFile,
   withStreamCore,
   withoutAssembly,
@@ -209,37 +210,44 @@ describe('a replacement that is not met fails the build', () => {
     const mark = '__RIFTY_NODE_STREAM_CORE__';
     expect(() => withStreamCore(`${mark};${mark}`)).toThrow(/found 2 times/);
   });
-  it('fs.ts’s two places of a descriptor: none, or two; the text it puts there', () => {
-    const fs = read('runtime-js/src/builtins/fs.ts');
-    const lines = fs.split('\n');
-    const edited = withOpenedFile(fs).split('\n');
+  it('fs.ts’s record of a descriptor and fs-fd.ts’s one point: none, or two; the text put there', () => {
     const path = JSON.stringify(join(PACKAGES, 'isolate-guest/src/guest/open-file.ts')).slice(
       1,
       -1,
     );
-    // The whole edit: three lines more, none less.
-    const added: string[] = [];
-    let at = 0;
-    for (const line of edited) {
-      if (line === lines[at]) at++;
-      else added.push(line);
-    }
-    expect([at, added]).toEqual([
-      lines.length,
-      [
-        '  assertOpenedFile(record);',
-        '    ino: inodeOf(resolvePath(p)),',
-        `import { assertOpenedFile, inodeOf } from '${path}';`,
-      ],
+    /** The lines `edit` adds to `text`, and that it removes none. */
+    const added = (text: string, edited: string): string[] => {
+      const lines = text.split('\n');
+      const more: string[] = [];
+      let at = 0;
+      for (const line of edited.split('\n')) {
+        if (line === lines[at]) at++;
+        else more.push(line);
+      }
+      expect(at).toBe(lines.length);
+      return more;
+    };
+    const fs = read('runtime-js/src/builtins/fs.ts');
+    const fd = read('runtime-js/src/builtins/fs-fd.ts');
+    expect(added(fs, withOpenedFile(fs))).toEqual([
+      '    ino: inodeOf(resolvePath(p)),',
+      `import { inodeOf } from '${path}';`,
     ]);
-    const twice = (anchor: string): string => fs.replace(anchor, `${anchor}${anchor}`);
-    for (const anchor of [
-      '  fdTable.set(fd, {\n    path: resolvePath(p),\n',
-      "  if (!record) throw fsError('EBADF', undefined, syscall);\n  return record;\n}\n",
-    ]) {
-      expect(() => withOpenedFile(fs.replace(anchor, ''))).toThrow(/found 0 times/);
-      expect(() => withOpenedFile(twice(anchor))).toThrow(/found 2 times/);
+    expect(added(fd, withLostFile(fd))).toEqual([
+      '    if (lostItsFile(record)) record.replaced = true;',
+      `import { lostItsFile } from '${path}';`,
+    ]);
+    const twice = (text: string, anchor: string): string =>
+      text.replace(anchor, `${anchor}${anchor}`);
+    for (const [edit, text, anchor] of [
+      [withOpenedFile, fs, '  fdTable.set(fd, {\n    path: resolvePath(p),\n'],
+      [withLostFile, fd, "    if (record.replaced) throw new VfsError('ENOENT', record.path);\n"],
+    ] as const) {
+      expect(() => edit(text.replace(anchor, ''))).toThrow(/found 0 times/);
+      expect(() => edit(twice(text, anchor))).toThrow(/found 2 times/);
     }
+    // `fs.ts` reaches a descriptor's file only through that point.
+    expect([fs.match(/record\.path\b/g), fs.match(/onFdFile\(/g)?.length]).toEqual([null, 6]);
     // The one point a call by descriptor passes: no other read of the table but `close`'s delete.
     expect(fs.match(/fdTable\.\w+\(/g)).toEqual([
       'fdTable.get(',

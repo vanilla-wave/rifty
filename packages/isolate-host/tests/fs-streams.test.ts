@@ -281,45 +281,34 @@ const CP = ['cpOver', 'cpOverTimes', 'cpOverPromise'];
 function loud(row: string, value: string): string {
   const change = row.slice(row.lastIndexOf(' ') + 1);
   expect([...GONE, ...REPLACED, ...CP], `${row}: ${OPEN_FILE}`).toContain(change);
-  const replaced = 'isolate-host\\.fs\\.replaced-open-file';
-  // `cp` is loud by the realm's fd table (ENOENT) or by the file's identity: either way, never the other file.
-  const gap = GONE.includes(change)
-    ? 'ENOENT'
-    : CP.includes(change)
-      ? `(?:ENOENT|${replaced})`
-      : replaced;
+  // No file there, another file, or one a `cp` replaced: the descriptor lost its file (`fs-fd.ts`).
+  const gap = 'ENOENT';
   expect(value, row).toMatch(new RegExp(`(?:error|threw) ${gap};`));
   return change;
 }
 describe('a descriptor whose file is changed under it', () => {
   const text = fixture('open-file');
-  it(
-    'in place: Node’s; no file there: ENOENT; another file: the named gap',
-    { timeout: 120_000 },
-    async () => {
-      // TODO(backlog: runtime-js/fs-fd-keeps-the-opened-file)
-      const { n, h } = await columns({ text, turns: true, rows: 272 });
-      const diff = differing(n, h);
-      // Whole: what was read or landed before the change, and the directory after.
-      expect(Object.fromEntries(diff.map(({ row, here: value }) => [row, value]))).toEqual(
-        openFile,
-      );
-      expect([...new Set(diff.map(({ row, here: v }) => loud(row, v)))].sort()).toEqual(
-        [...GONE, ...REPLACED].sort(),
-      );
-      for (const { row, node, here: value } of diff) {
-        const [got = ''] = value.split(/ ?(?:error|threw) /);
-        if (row.startsWith('read stream')) expect(node.startsWith(got), row).toBe(true);
-        // The other file is untouched, as in Node (the whole directory: the pin).
-        const other = row.endsWith('unlinkDirectory') ? ' f/' : ' f=bbbb';
-        if (REPLACED.some((change) => row.endsWith(` ${change}`)))
-          expect([value, node], row).toEqual([
-            expect.stringContaining(other),
-            expect.stringContaining(other),
-          ]);
-      }
-    },
-  );
+  it('in place: Node’s; no file there, or another: ENOENT', { timeout: 120_000 }, async () => {
+    // TODO(backlog: runtime-js/fs-fd-keeps-the-opened-file)
+    const { n, h } = await columns({ text, turns: true, rows: 272 });
+    const diff = differing(n, h);
+    // Whole: what was read or landed before the change, and the directory after.
+    expect(Object.fromEntries(diff.map(({ row, here: value }) => [row, value]))).toEqual(openFile);
+    expect([...new Set(diff.map(({ row, here: v }) => loud(row, v)))].sort()).toEqual(
+      [...GONE, ...REPLACED].sort(),
+    );
+    for (const { row, node, here: value } of diff) {
+      const [got = ''] = value.split(/ ?(?:error|threw) /);
+      if (row.startsWith('read stream')) expect(node.startsWith(got), row).toBe(true);
+      // The other file is untouched, as in Node (the whole directory: the pin).
+      const other = row.endsWith('unlinkDirectory') ? ' f/' : ' f=bbbb';
+      if (REPLACED.some((change) => row.endsWith(` ${change}`)))
+        expect([value, node], row).toEqual([
+          expect.stringContaining(other),
+          expect.stringContaining(other),
+        ]);
+    }
+  });
   it('a file of a template layer: as one of the sandbox’s own', { timeout: 120_000 }, async () => {
     const rows = JSON.parse((await inNode(text, ['list'])).stdout) as string[];
     expect(rows).toHaveLength(320);
@@ -345,26 +334,21 @@ describe('a descriptor whose file is changed under it', () => {
     expect([flat.exit, rowsOf(flat.stdout).size]).toEqual(['0', 320]);
     expect(await run(smallArtifact(files, 'open-file'))).toEqual(flat);
   });
-  // Red until `t3/fs-fd-write-cp-as-node` is merged: the store's `cp` writes the file in place.
-  it(
-    'cp over it, which replaces the file: Node’s, or the named gap',
-    { timeout: 120_000 },
-    async () => {
-      const item = { text, args: ['0', CP.join()], rows: 48 };
-      const node = rowsOf((await inNode(text, item.args)).stdout);
-      const guest = rowsOf((await inIsolate(text, [TURNS, CP.join()])).stdout);
-      expect([...guest.keys()]).toEqual([...node.keys()]);
-      expect(node.size).toBe(item.rows);
-      for (const { row, node: value, here: h } of differing(node, guest)) {
-        loud(row, h);
-        const f = (v: string) => / f=\S*/.exec(v)?.[0];
-        expect(f(h), row).toBe(f(value));
-      }
-    },
-  );
+  it('cp over it, which replaces the file: Node’s, or ENOENT', { timeout: 120_000 }, async () => {
+    const item = { text, args: ['0', CP.join()], rows: 48 };
+    const node = rowsOf((await inNode(text, item.args)).stdout);
+    const guest = rowsOf((await inIsolate(text, [TURNS, CP.join()])).stdout);
+    expect([...guest.keys()]).toEqual([...node.keys()]);
+    expect(node.size).toBe(item.rows);
+    for (const { row, node: value, here: h } of differing(node, guest)) {
+      loud(row, h);
+      const f = (v: string) => / f=\S*/.exec(v)?.[0];
+      expect(f(h), row).toBe(f(value));
+    }
+  });
 });
 describe('what the streams reach of the shared fs', () => {
-  // Red until `t3/fs-fd-write-cp-as-node` is merged: nothing here is this unit's.
+  // `fs-fd.ts` since PR #520: nothing here is this unit's.
   it('writes by descriptor', { timeout: 60_000 }, () =>
     check({ text: fixture('shared-fs'), turns: true, rows: 9 }),
   );
