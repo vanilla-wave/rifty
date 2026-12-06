@@ -2,6 +2,7 @@
 /**
  * Snapshot maintenance (ADR-0584):
  *   record -- <lane command>  run a gate lane against the live registry, keep every answer it read
+ *   fetch                     lane-start step: every blob present and verified (store bundles, registry tarballs)
  *   refresh                   re-ask the registry every mutable answer (packuments, 4xx); tarballs are immutable
  *   pack                      bundle unpacked blobs for the store (publishability-checked)
  *   upload                    put outbox bundles on the store release (publishes: confirm first)
@@ -22,10 +23,10 @@ import {
   registryUpstream,
 } from './registry-config.ts';
 import { createRegistryHandler } from './registry-handler.ts';
-import { BUNDLE_SUFFIX, outboxBundles, packPending } from './snapshot-bundles.ts';
+import { BUNDLE_SUFFIX, ensureBlobs, outboxBundles, packPending } from './snapshot-bundles.ts';
 import {
   type SnapshotManifest,
-  isTarballKey,
+  isImmutableEntry,
   mergeJournal,
   readManifest,
   writeManifest,
@@ -93,7 +94,7 @@ async function refresh(): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const keys = Object.entries(manifest.entries)
-    .filter(([key, entry]) => !(isTarballKey(key) && entry.status === 200))
+    .filter(([key, entry]) => !isImmutableEntry(key, entry))
     .map(([key]) => key);
   const failed: string[] = [];
   const queue = [...keys];
@@ -117,7 +118,10 @@ async function refresh(): Promise<number> {
 
 function pack(): number {
   const manifest = readManifest(manifestPath);
-  const pending = Object.keys(manifest.entries).filter((k) => !manifest.entries[k]?.bundle);
+  // Everything that would be uploaded, i.e. every unpacked mutable answer.
+  const pending = Object.entries(manifest.entries)
+    .filter(([k, e]) => e.bundle === undefined && !isImmutableEntry(k, e))
+    .map(([k]) => k);
   const violations = publishViolations(manifest, blobDir, pending);
   for (const v of violations) console.error(`[rifty-registry] not publishable: ${v}`);
   if (violations.length > 0) return 1;
@@ -158,17 +162,34 @@ function upload(): number {
   return result.status ?? 1;
 }
 
+/** Fails as itself, before any test: never read as a test red. */
+async function fetchBlobs(): Promise<number> {
+  try {
+    const { fetched } = await ensureBlobs(readManifest(manifestPath), blobDir);
+    console.log(
+      `[rifty-registry] snapshot verified${fetched.length > 0 ? `; fetched ${fetched.join(', ')}` : ' (all local)'}`,
+    );
+    return 0;
+  } catch (error) {
+    console.error(`[rifty-registry] ${(error as Error).message}`);
+    return 1;
+  }
+}
+
 const [subcommand, ...rest] = process.argv.slice(2);
 const separator = rest.indexOf('--');
 const commands: Record<string, () => number | Promise<number>> = {
   record: () => record(separator === -1 ? rest : rest.slice(separator + 1)),
+  fetch: fetchBlobs,
   refresh,
   pack,
   upload,
 };
 const run = commands[subcommand ?? ''];
 if (run === undefined) {
-  console.error('Usage: tools/registry/src/cli.ts record -- <cmd> | refresh | pack | upload');
+  console.error(
+    'Usage: tools/registry/src/cli.ts record -- <cmd> | fetch | refresh | pack | upload',
+  );
   process.exit(2);
 }
 process.exit(await run());

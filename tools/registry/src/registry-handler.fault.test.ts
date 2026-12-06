@@ -30,6 +30,7 @@ const tarball = new Uint8Array([0x1f, 0x8b, 8, 0, 1, 2, 3, 4]);
 const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
 let upstreamStatus = 200;
 let upstreamHits: string[] = [];
+let tarballServed: Uint8Array | number = tarball;
 let upstreamHeaders: Record<string, unknown> = {};
 
 function packument(origin: string, tarballIntegrity = integrity) {
@@ -75,6 +76,7 @@ beforeEach(async () => {
   upstreamStatus = 200;
   upstreamHits = [];
   packumentIntegrity = integrity;
+  tarballServed = tarball;
   upstream = createServer((req, res) => {
     upstreamHits.push(`${req.url} ${req.headers.accept ?? ''}`);
     upstreamHeaders = req.headers;
@@ -90,8 +92,9 @@ beforeEach(async () => {
       return res.end(JSON.stringify(packument(upstreamOrigin, packumentIntegrity)));
     }
     if (req.url === '/@scope/pkg/-/pkg-1.0.0.tgz') {
+      if (typeof tarballServed === 'number') return void res.writeHead(tarballServed).end();
       res.setHeader('content-type', 'application/octet-stream');
-      return res.end(tarball);
+      return res.end(tarballServed);
     }
     res.statusCode = 404;
     res.setHeader('content-type', 'application/json');
@@ -110,7 +113,8 @@ const empty: SnapshotManifest = { version: 1, upstream: 'https://upstream.invali
 async function recordAll(paths: string[]): Promise<SnapshotManifest> {
   const origin = await serve({ mode: 'record' });
   for (const path of paths) await (await fetch(`${origin}${path}`)).arrayBuffer();
-  return mergeJournal(empty, join(dir, 'journal'), join(dir, 'blobs')).manifest;
+  const base = { ...empty, upstream: `${upstreamOrigin}/` };
+  return mergeJournal(base, join(dir, 'journal'), join(dir, 'blobs')).manifest;
 }
 
 describe('record → replay', () => {
@@ -168,9 +172,9 @@ describe('replay faults are loud, never live', () => {
     const origin = await serve({ mode: 'replay', manifest, missLog });
     const response = await fetch(`${origin}/@scope%2fpkg`);
     expect(response.status).toBe(410);
-    expect(await response.text()).toContain('blob missing for GET /@scope%2fpkg');
+    expect(await response.text()).toContain('blob missing for GET /@scope%2Fpkg');
     await expect(ensureBlobs(manifest, join(dir, 'blobs'))).rejects.toThrow(
-      'recorded but never packed: GET /@scope%2fpkg',
+      'recorded but never packed: GET /@scope%2Fpkg',
     );
   });
 
@@ -231,7 +235,7 @@ describe('record faults keep nothing false', () => {
     };
     appendFileSync(journal, `${JSON.stringify(ghost)}\n{"key":"GET /torn","ent`);
     const result = mergeJournal(empty, join(dir, 'journal'), join(dir, 'blobs'));
-    expect(Object.keys(result.manifest.entries)).toEqual(['GET /@scope%2fpkg']);
+    expect(Object.keys(result.manifest.entries)).toEqual(['GET /@scope%2Fpkg']);
     expect(result.refused).toEqual([
       expect.stringContaining('torn line'),
       expect.stringContaining('blob missing for GET /ghost'),
@@ -302,20 +306,55 @@ describe('store bundles', () => {
       hits: () => storeHits,
     };
   }
+  const tgzKey = 'GET /@scope/pkg/-/pkg-1.0.0.tgz';
+  const tgzHits = () => upstreamHits.filter((h) => h.startsWith('/@scope/pkg/-/')).length;
 
-  it('a fresh checkout fetches the bundle, verifies it, then replays', async () => {
+  it('the store holds mutable answers only; tarballs come from the registry, verified', async () => {
     const { manifest, result, hits } = await packed();
-    expect(result.blobs).toBe(3);
-    expect(Object.values(manifest.entries).every((e) => e.bundle === result.bundle)).toBe(true);
+    expect(result.blobs).toBe(2);
+    expect(manifest.entries[tgzKey]?.bundle).toBeUndefined();
+    expect(manifest.entries['GET /absent']?.bundle).toBe(result.bundle);
     expect(snapshotViolations(manifest, new Date())).toEqual([]);
     const fresh = join(dir, 'fresh-blobs');
-    expect((await ensureBlobs(manifest, fresh)).fetched).toEqual([result.bundle]);
+    upstreamHits = [];
+    expect((await ensureBlobs(manifest, fresh)).fetched).toEqual([result.bundle, '1 tarball(s)']);
+    expect(tgzHits()).toBe(1);
+    // Cache hit: verified locally, neither store nor registry touched.
     expect((await ensureBlobs(manifest, fresh)).fetched).toEqual([]);
-    expect(hits()).toBe(1);
-    const origin = await serve({ mode: 'replay', manifest, blobDir: fresh });
-    expect(
-      new Uint8Array(await (await fetch(`${origin}/@scope/pkg/-/pkg-1.0.0.tgz`)).arrayBuffer()),
-    ).toEqual(tarball);
+    expect([hits(), tgzHits()]).toEqual([1, 1]);
+    const origin = await serve({ mode: 'replay', manifest, blobDir: fresh, upstream: undefined });
+    const body = await (await fetch(`${origin}/@scope/pkg/-/pkg-1.0.0.tgz`)).arrayBuffer();
+    expect(new Uint8Array(body)).toEqual(tarball);
+  });
+
+  it('registry tarball bytes that differ from the record fail as such, never retried', async () => {
+    const { manifest } = await packed();
+    tarballServed = new Uint8Array([0x1f, 0x8b, 9, 9]);
+    upstreamHits = [];
+    await expect(ensureBlobs(manifest, join(dir, 'fresh-blobs'))).rejects.toThrow(
+      `tarball bytes differ from the record: ${tgzKey}`,
+    );
+    expect(tgzHits()).toBe(1);
+  });
+
+  it('an unpublished or taken-down version is named, not retried', async () => {
+    const { manifest } = await packed();
+    tarballServed = 404;
+    upstreamHits = [];
+    await expect(ensureBlobs(manifest, join(dir, 'fresh-blobs'))).rejects.toThrow(
+      `registry tarball no longer published (404: unpublished or taken down): ${tgzKey}`,
+    );
+    expect(tgzHits()).toBe(1);
+  });
+
+  it('a registry outage at lane start fails as itself after retries', async () => {
+    const { manifest } = await packed();
+    tarballServed = 503;
+    upstreamHits = [];
+    await expect(ensureBlobs(manifest, join(dir, 'fresh-blobs'))).rejects.toThrow(
+      'registry unavailable at lane start',
+    );
+    expect(tgzHits()).toBe(3);
   });
 
   it('a store asset whose bytes differ from its hash name is refused', async () => {
@@ -329,20 +368,34 @@ describe('store bundles', () => {
   it('a bundle missing from the store is a loud throw, not an empty snapshot', async () => {
     const { manifest } = await packed();
     const gone = { ...manifest, store: `${manifest.store}gone/` };
-    await expect(ensureBlobs(gone, join(dir, 'fresh-blobs'))).rejects.toThrow('404');
+    await expect(ensureBlobs(gone, join(dir, 'fresh-blobs'))).rejects.toThrow(
+      'bundle missing from the store',
+    );
   });
 
-  it('an unpacked entry fails the static gate', async () => {
-    const manifest = await recordAll(['/@scope%2fpkg']);
-    expect(
-      snapshotViolations({ ...manifest, store: 'https://store.invalid/' }, new Date()),
-    ).toEqual([expect.stringContaining('not in a store bundle')]);
+  it('the static gate refuses unpacked mutable answers and tarballs in the store', async () => {
+    const manifest = await recordAll(['/@scope%2fpkg', '/@scope/pkg/-/pkg-1.0.0.tgz']);
+    const withStore = { ...manifest, store: 'https://store.invalid/' };
+    expect(snapshotViolations(withStore, new Date())).toEqual([
+      expect.stringContaining('GET /@scope%2Fpkg: not in a store bundle'),
+    ]);
+    const stored = {
+      ...withStore,
+      entries: { [tgzKey]: { ...manifest.entries[tgzKey]!, bundle: 'f'.repeat(64) } },
+    };
+    expect(snapshotViolations(stored, new Date())).toContainEqual(
+      expect.stringContaining('tarball in the store'),
+    );
   });
 
   it('re-observing the same bytes keeps the entry in its bundle', async () => {
     const { manifest, result } = await packed();
     const again = mergeJournal(manifest, join(dir, 'journal'), join(dir, 'blobs')).manifest;
-    expect(Object.values(again.entries).every((e) => e.bundle === result.bundle)).toBe(true);
+    expect(again.entries['GET /@scope%2Fpkg']?.bundle).toBe(result.bundle);
+  });
+
+  it('percent-escape case is URI identity, not a different request', () => {
+    expect(requestKey('GET', '/@napi-rs%2fcanvas', undefined)).toBe('GET /@napi-rs%2Fcanvas');
   });
 });
 
@@ -356,7 +409,7 @@ describe('publication', () => {
     expect(Object.keys(upstreamHeaders)).not.toContain('cookie');
     expect(Object.keys(upstreamHeaders)).not.toContain('npm-session');
     const { manifest } = mergeJournal(empty, join(dir, 'journal'), join(dir, 'blobs'));
-    expect(manifest.entries['GET /@scope%2fpkg']?.headers).toEqual({
+    expect(manifest.entries['GET /@scope%2Fpkg']?.headers).toEqual({
       'content-type': 'application/json',
       'cache-control': 'public, max-age=300',
     });
@@ -371,13 +424,13 @@ describe('publication', () => {
     const label = '127';
     const denied = [{ length: 3, sha256: createHash('sha256').update(label).digest('hex') }];
     expect(publishViolations(manifest, join(dir, 'blobs'), undefined, denied)).toEqual([
-      expect.stringMatching(/^GET \/@scope%2fpkg: .*denied internal-host label/),
+      expect.stringMatching(/^GET \/@scope%2Fpkg: .*denied internal-host label/),
     ]);
   });
 
   it('a header outside the kept set is not publishable', async () => {
     const manifest = await recordAll(['/@scope%2fpkg']);
-    const key = 'GET /@scope%2fpkg';
+    const key = 'GET /@scope%2Fpkg';
     const leaky = {
       ...manifest,
       entries: { [key]: { ...manifest.entries[key]!, headers: { 'set-cookie': 'x' } } },

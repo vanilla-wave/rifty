@@ -1,9 +1,12 @@
 /**
- * Store bundles (ADR-0584 §Store): blobs travel as `<sha256>.tar.gz` assets of
- * one fixed release; the manifest names each entry's bundle by hash. A fetched
- * bundle is checked against its name, every blob against its address.
+ * Store bundles (ADR-0584 §Store): mutable answers travel as `<sha256>.tar.gz`
+ * assets of one fixed release; the manifest names each entry's bundle by hash.
+ * Version tarballs never enter the store: they come from the registry at their
+ * recorded path, immutable there. A fetched bundle is checked against its name,
+ * every blob against its address.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -21,6 +24,7 @@ import {
   SnapshotError,
   type SnapshotManifest,
   getBlob,
+  isImmutableEntry,
   putBlob,
   sha256Hex,
 } from './snapshot-store.ts';
@@ -37,13 +41,15 @@ function blobIntact(blobDir: string, key: string, entry: SnapshotEntry): boolean
   }
 }
 
-/** Packs every not-yet-bundled entry's blob into one bundle in `outbox`. */
+/** Packs every not-yet-bundled mutable entry's blob into one bundle in `outbox`. */
 export function packPending(
   manifest: SnapshotManifest,
   blobDir: string,
   outbox: string,
 ): { manifest: SnapshotManifest; bundle?: string; blobs: number } {
-  const pending = Object.entries(manifest.entries).filter(([, e]) => e.bundle === undefined);
+  const pending = Object.entries(manifest.entries).filter(
+    ([k, e]) => e.bundle === undefined && !isImmutableEntry(k, e),
+  );
   if (pending.length === 0) return { manifest, blobs: 0 };
   for (const [key, entry] of pending) getBlob(blobDir, key, entry);
   const shas = [...new Set(pending.map(([, entry]) => entry.sha256))];
@@ -58,7 +64,10 @@ export function packPending(
     mkdirSync(outbox, { recursive: true });
     renameSync(archive, join(outbox, `${bundle}${BUNDLE_SUFFIX}`));
     const entries = Object.fromEntries(
-      Object.entries(manifest.entries).map(([key, e]) => [key, e.bundle ? e : { ...e, bundle }]),
+      Object.entries(manifest.entries).map(([key, e]) => [
+        key,
+        e.bundle || isImmutableEntry(key, e) ? e : { ...e, bundle },
+      ]),
     );
     return { manifest: { ...manifest, entries }, bundle, blobs: shas.length };
   } finally {
@@ -72,19 +81,26 @@ function walk(dir: string): string[] {
   );
 }
 
-async function download(url: string, doFetch: typeof fetch): Promise<Uint8Array> {
+/**
+ * GET with retries for transport failures only. A definitive answer (404,
+ * 410, other 4xx) is returned as is: the caller names what it means.
+ */
+async function download(
+  url: string,
+  doFetch: typeof fetch,
+): Promise<{ bytes: Uint8Array } | { status: number }> {
   let last: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const response = await doFetch(url);
-      if (response.ok) return new Uint8Array(await response.arrayBuffer());
+      if (response.ok) return { bytes: new Uint8Array(await response.arrayBuffer()) };
+      if (response.status < 500 && response.status !== 429) return { status: response.status };
       last = new Error(`${response.status} ${response.statusText}`);
-      if (response.status < 500 && response.status !== 429) break;
     } catch (error) {
       last = error;
     }
   }
-  throw new SnapshotError(`registry snapshot bundle ${url}: ${(last as Error).message}`);
+  throw new SnapshotError(`registry unavailable at lane start: ${url}: ${(last as Error).message}`);
 }
 
 /**
@@ -97,19 +113,27 @@ export async function ensureBlobs(
   doFetch: typeof fetch = fetch,
 ): Promise<{ fetched: readonly string[] }> {
   const missing = Object.entries(manifest.entries).filter(([k, e]) => !blobIntact(blobDir, k, e));
-  const unpacked = missing.filter(([, e]) => e.bundle === undefined).map(([k]) => k);
+  const tarballs = missing.filter(([k, e]) => isImmutableEntry(k, e));
+  const stored = missing.filter(([k, e]) => !isImmutableEntry(k, e));
+  const unpacked = stored.filter(([, e]) => e.bundle === undefined).map(([k]) => k);
   if (unpacked.length > 0) {
     throw new SnapshotError(
       `registry snapshot entries recorded but never packed: ${unpacked.slice(0, 5).join(', ')}${unpacked.length > 5 ? ` (+${unpacked.length - 5})` : ''}. Run pnpm registry:pack && pnpm registry:upload`,
     );
   }
-  const bundles = [...new Set(missing.map(([, e]) => e.bundle as string))].sort();
+  const bundles = [...new Set(stored.map(([, e]) => e.bundle as string))].sort();
   if (bundles.length > 0 && manifest.store === undefined) {
     throw new SnapshotError('registry snapshot manifest names bundles but no store');
   }
   for (const bundle of bundles) {
     const url = `${manifest.store}${bundle}${BUNDLE_SUFFIX}`;
-    const bytes = await download(url, doFetch);
+    const got = await download(url, doFetch);
+    if (!('bytes' in got)) {
+      throw new SnapshotError(
+        `registry snapshot bundle missing from the store: ${url}: ${got.status}`,
+      );
+    }
+    const bytes = got.bytes;
     const actual = sha256Hex(bytes);
     if (actual !== bundle) {
       throw new SnapshotError(`registry snapshot bundle ${url} has sha256 ${actual}`);
@@ -128,8 +152,39 @@ export async function ensureBlobs(
       rmSync(work, { recursive: true, force: true });
     }
   }
+  // Tarballs: the registry's immutable bytes at the recorded path, held to the recorded sha256.
+  // A mismatch is a verdict, never retried.
+  const queue = [...tarballs];
+  await Promise.all(
+    Array.from({ length: 16 }, async () => {
+      for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+        const [key, entry] = next;
+        const url = new URL(key.slice('GET /'.length), manifest.upstream).href;
+        const got = await download(url, doFetch);
+        if (!('bytes' in got)) {
+          throw new SnapshotError(
+            `registry tarball no longer published (${got.status}: unpublished or taken down): ${key}. Re-record the lane that reads it: pnpm registry:record -- <lane>`,
+          );
+        }
+        const actual = sha256Hex(got.bytes);
+        const [algorithm = '', sri = ''] = (entry.integrity ?? '').split('-', 2);
+        if (
+          actual !== entry.sha256 ||
+          sri === '' ||
+          createHash(algorithm).update(got.bytes).digest('base64') !== sri
+        ) {
+          throw new SnapshotError(
+            `tarball bytes differ from the record: ${key}: want sha256 ${entry.sha256} and ${entry.integrity}, got sha256 ${actual}`,
+          );
+        }
+        putBlob(blobDir, got.bytes);
+      }
+    }),
+  );
   for (const [key, entry] of missing) getBlob(blobDir, key, entry);
-  return { fetched: bundles };
+  return {
+    fetched: [...bundles, ...(tarballs.length > 0 ? [`${tarballs.length} tarball(s)`] : [])],
+  };
 }
 
 export function outboxBundles(outbox: string): string[] {

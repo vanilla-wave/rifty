@@ -141,6 +141,13 @@ jobs:
         # downloads (chromium only in CI, loud on failure); parity launches none.
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: ${{ matrix.suite == 'parity' && '1' || '' }}
+      - uses: actions/cache@v4 # accelerator only: a hit is re-verified by hash, a miss fetches (ADR-0584)
+        if: matrix.suite == 'run'
+        with:
+          path: node_modules/.cache/rifty-registry/blobs
+          key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+      - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
+        if: matrix.suite == 'run'
       - run: pnpm test:${{ matrix.suite }}
 
   e2e-chromium:
@@ -190,6 +197,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # chromium comes from the cache/install below
+      - uses: actions/cache@v4 # accelerator only: a hit is re-verified by hash, a miss fetches (ADR-0584)
+        with:
+          path: node_modules/.cache/rifty-registry/blobs
+          key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+      - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
       # Cache the browser binary keyed by runner image + resolved Playwright version so a
       # version bump (lockfile) busts it but day-to-day runs skip the uncached,
       # CDN-variable download. On a cache hit NO apt runs at all: ubuntu-24.04
@@ -326,6 +338,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - uses: actions/cache@v4 # accelerator only: a hit is re-verified by hash, a miss fetches (ADR-0584)
+        with:
+          path: node_modules/.cache/rifty-registry/blobs
+          key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+      - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
       - id: pw-version
         run: |
           echo "version=$(node -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
@@ -367,6 +384,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - uses: actions/cache@v4 # accelerator only: a hit is re-verified by hash, a miss fetches (ADR-0584)
+        with:
+          path: node_modules/.cache/rifty-registry/blobs
+          key: registry-${{ hashFiles('tools/registry/snapshot/manifest.json') }}
+      - run: pnpm registry:fetch # lane start: replay snapshot present and verified before any test (ADR-0584)
       - id: pw-version
         run: |
           echo "version=$(node -e "console.log(require('@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"

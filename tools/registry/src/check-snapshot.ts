@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * `pnpm check:registry-snapshot` (ADR-0584): static, no lane, no network.
- * Red when the oldest mutable answer is older than `MAX_AGE_DAYS`, when an
- * entry is not in a store bundle, or when an entry carries a field or header
- * the store may not publish. Blob bytes are proven where they are used: a
+ * Red when the oldest mutable answer is older than `MAX_AGE_DAYS`, when a
+ * mutable entry is not in a store bundle, a tarball lacks its integrity or sits
+ * in the store, or an entry carries a field or header the store may not publish. Blob bytes are proven where they are used: a
  * replay server verifies every blob before it starts.
  */
 import { MANIFEST_PATH } from './registry-config.ts';
@@ -11,6 +11,7 @@ import {
   KEPT_HEADERS,
   type SnapshotEntry,
   type SnapshotManifest,
+  isImmutableEntry,
   readManifest,
   snapshotAge,
 } from './snapshot-store.ts';
@@ -57,7 +58,10 @@ export function snapshotViolations(manifest: SnapshotManifest, now: Date): strin
   if (manifest.store === undefined) violations.push('registry snapshot names no store');
   for (const [key, entry] of Object.entries(manifest.entries)) {
     violations.push(...entryViolations(key, entry));
-    if (entry.bundle === undefined) {
+    if (isImmutableEntry(key, entry)) {
+      if (entry.integrity === undefined) violations.push(`${key}: tarball without integrity`);
+      if (entry.bundle !== undefined) violations.push(`${key}: tarball in the store`);
+    } else if (entry.bundle === undefined) {
       violations.push(`${key}: not in a store bundle — pnpm registry:pack && pnpm registry:upload`);
     }
   }

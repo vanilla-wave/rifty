@@ -3,47 +3,55 @@
 Status: Proposed
 Date: 2026-12
 
-> TL;DR: gate lanes read `/npm-registry` from a committed manifest of real, content-addressed registry answers whose bytes live in one fixed release of this repo; a miss is a loud red; the live registry is the canary's job.
+> TL;DR: gate lanes read `/npm-registry` from a committed manifest of real, content-addressed registry answers; mutable answers live in one fixed release of this repo, version tarballs come from the registry by recorded hash; a miss is a loud red; the live registry is the canary's job.
 
 ## Context
 
-Live registry drift was the one red no code change causes: after the draft gate 14 heavy attempts / 37 runner-h (4.1%), main red 6.6 h (C2: transitive `@babel/runtime` moved a pinned module count). Both dev proxies (`vite.config.ts`, `vite.no-coi.config.ts`; ADR-0005) passed through uncached, and two Node-side tests ran real `npm` at the live registry (`no-coi-pdf-text`, isolate-host `packed-consumer`). The registry is an external boundary (AGENTS.md §Fidelity): recording its real answers is allowed, inventing them is not.
+Live registry drift was the one red no code change causes: after the draft gate 14 heavy attempts / 37 runner-h (4.1%), main red 6.6 h (C2: transitive `@babel/runtime` moved a pinned module count). Both dev proxies (`vite.config.ts`, `vite.no-coi.config.ts`; ADR-0005) passed through uncached, and two Node-side tests ran real `npm` at the live registry (no-coi `no-coi-pdf-text`, isolate-host `packed-consumer`). The registry is an external boundary (AGENTS.md §Fidelity): recording its real answers is allowed, inventing them is not.
 
-Mechanism sweep (fault-classes §Class-kill): existing registry stand-ins are `tests/integration/fixtures/local-registry.ts` (synthesized packuments, unit fixture), `tests/no-coi/fixtures/npm-install-registry.ts` and the packed-consumer registry (local packages, own scenarios), node-parity-runner `fixtures/npm` and dep-snapshot tarball caches (lock-pinned bytes). None records what a lane read from the real registry, so none can replace the proxy; this is the first record/replay at the `/npm-registry` boundary, one chokepoint for every lane.
+Mechanism sweep (fault-classes §Class-kill): existing registry stand-ins are `tests/integration/fixtures/local-registry.ts` (synthesized packuments, unit fixture), `tests/no-coi/fixtures/npm-install-registry.ts` and the packed-consumer registry (local packages, own scenarios), node-parity-runner `fixtures/npm` and dep-snapshot tarball caches (lock-pinned bytes). None records what a lane read from the real registry; this is the first record/replay at the `/npm-registry` boundary, one chokepoint (`tools/registry/src/registry-handler.ts`) for every lane.
 
 ## Decision
 
-- **One switch** `RIFTY_REGISTRY=replay|record|live` (`tools/registry/src/registry-config.ts`). Playwright configs and `tools/perf/bench.mjs` default to `replay`; unset off CI = `live` (a human's `pnpm dev`); unset on CI = server refuses to start. No live fallback in replay.
-- **Route**: a Vite plugin (dev + preview) serves `/npm-registry`; Node tests running real `npm` use the same handler as a local server (`registry-server.ts`).
-- **Key** = method + exact path/query + accept class (full vs `application/vnd.npm.install-v1+json`). **Entry** = status, `content-type` + `cache-control`, sha256, size, `recordedAt`, tarball `integrity`, bundle. Bodies are stored decoded (no `content-encoding`); fetch clients observe the same bytes. Not kept: etag/last-modified (so clients never send conditionals), cookies, every request header (the recorder forwards only `accept`).
-- **Record**: 2xx/4xx kept; 429/5xx shown to the client, never kept; 3xx refused (its `Location` would lead replay to live); non-GET/HEAD refused in every mode; a tarball is kept only if its sha512 (or legacy sha1) equals its packument's `dist.integrity`. Blob written atomically before its journal line; `mergeJournal` drops torn lines and entries whose blob is absent. A snapshot records from one upstream (`.npmrc` `registry=` or `RIFTY_REGISTRY_UPSTREAM`; D-004).
+- **One switch** `RIFTY_REGISTRY=replay|record|live`. Playwright configs and `tools/perf/bench.mjs` default to `replay`; unset off CI = `live` (a human's `pnpm dev`); unset on CI = the server refuses to start. No live fallback in replay.
+- **Route**: a Vite plugin (dev + preview) serves `/npm-registry`; Node tests running real `npm` use the same handler as a local registry (`registry-server.ts`).
+- **Key** = method + path/query up to URI equivalence (percent-escape case: npm sends `%2f`, npm-client `%2F`) + accept class (full vs `application/vnd.npm.install-v1+json`). **Entry** = status, `content-type` + `cache-control`, sha256, size, `recordedAt`, tarball `integrity`, bundle. Bodies are stored decoded; fetch clients observe the same bytes. Not kept: etag/last-modified (clients never send conditionals), cookies, every request header (the recorder forwards only `accept`).
+- **Record**: 2xx/4xx kept; 429/5xx shown to the client, never kept; 3xx refused (its `Location` would lead replay to live); non-GET/HEAD refused in every mode; a tarball is kept only if its sha512 (or legacy sha1) equals its packument's `dist.integrity`. Blob written atomically before its journal line; `mergeJournal` drops torn lines and entries whose blob is absent. A snapshot records from one upstream (`.npmrc` `registry=` or `RIFTY_REGISTRY_UPSTREAM`, D-004); a different one is refused.
 - **Replay**: every blob is re-hashed on read; a miss, a missing blob or a hash mismatch answers 410 + `x-rifty-registry: miss` (never 404: a test expecting a real 404 must not pass on a miss) and appends to a miss log; the Playwright global teardown fails the run on any miss, also one a test swallowed; `startRegistryServer().misses()` does the same for Node tests.
-- **Freshness**: `pnpm check:registry-snapshot` (static, lint job) is red when the oldest mutable answer (packument, 4xx) is > 7 days old, an entry is not in a store bundle, or an entry carries a field/header outside the publishable set. Version tarballs do not age: npm refuses republish and the integrity pins them.
+- **Freshness**: `pnpm check:registry-snapshot` (static, `pr-check` static stage + CI lint job) is red when the oldest mutable answer (packument, 4xx) is > 7 days old, a mutable entry is not in a store bundle, a tarball lacks `integrity` or sits in the store, or an entry carries a field/header outside the publishable set.
 
 ### Store
 
-Measured (local record of every registry-reading lane): see §Measurements. Full packuments dominate (`@types/node` 11 MB, `webpack` 5 MB, `electron-to-chromium` 5 MB); npm-client asks for them, so replay serves them unabridged. 70 of the first 303 packuments (119 MB) changed within 7 days: git would grow ~35 MB per weekly refresh, forever. So blobs are not in git:
-
-- `tools/registry/snapshot/manifest.json` (committed) names each entry's blob by sha256 and its bundle by sha256, plus `store` = the download base of **one fixed release** of this repo (`registry-snapshot-store`, a prerelease, never `latest`). Assets are `<sha256>.tar.gz`; a new record adds an asset, no new release or tag, so watchers are not notified per refresh. Unreferenced assets are deletable.
-- A replay server first runs `ensureBlobs`: fetches the bundles holding missing blobs, checks each bundle against its name and each blob against its address, into `node_modules/.cache/rifty-registry/blobs`. A CI cache of that directory may only accelerate it.
-- Mutability of a fixed release does not weaken this: an asset changed or deleted under its hash name is a loud throw at server start, never different bytes served. Do not enable GitHub immutable releases on it (assets are added over time).
-- Nothing lists releases or reads `releases/latest`: `release.yml` triggers on `v*` tags only, no workflow listens to `release` events; the `rifty-release` skill now compares against the previous `vX.Y.Z` release.
-- **Publication** (`registry:pack`): only response bodies and the kept headers; ADR-0583's internal-host labels are scanned in every new blob (tarballs decompressed) before bundling. Covered by tests, not convention.
-- Upload (`registry:upload` → `gh release upload`) publishes: confirm first.
+- `tools/registry/snapshot/manifest.json` (committed) names each blob by sha256. **Mutable answers** are bundled as `<sha256>.tar.gz` assets of **one fixed release** of this repo (`registry-snapshot-store`, a prerelease, never `latest`); the manifest names each entry's bundle by hash and the release's download base as `store`. A new record adds an asset, never a release or tag, so watchers are not notified per refresh; unreferenced assets are deletable.
+- **Version tarballs never enter the store**: npm refuses republish, so the registry is their immutable store. The manifest's recorded path, sha256 and the packument's `integrity` pin them. Also keeps third-party package contents (one in the gate carries an ADR-0583 label) out of this repo's releases, and the store at ~1/3 the size.
+- **Lane start** (`pnpm registry:fetch`, one CI step before any test; a replay server runs the same check at start): fetch the bundles and tarballs a fresh cache lacks, check each bundle against its name and each blob against its sha256 (+ tarball `integrity`), into `node_modules/.cache/rifty-registry/blobs`. It fails as itself: `registry unavailable at lane start` (transport, 3 tries), `registry tarball no longer published` (404/410, not retried), `tarball bytes differ from the record` (never retried), `bundle missing from the store`. An `actions/cache` keyed by the manifest hash only accelerates: a hit is re-verified and touches neither store nor registry; eviction = the fetch.
+- An asset changed or deleted under its hash name is a loud throw at lane start, never different bytes; a fixed release's mutability therefore costs no immutability. Do not enable GitHub immutable releases on it (assets are added over time).
+- Nothing lists releases or reads `releases/latest`: `release.yml` triggers on `v*` tags only, no workflow listens to `release` events; the `rifty-release` skill compares against the previous `vX.Y.Z` release.
+- **Publication** (`registry:pack`, every record and refresh): what would be uploaded is only mutable response bodies + kept headers; every new blob is scanned for ADR-0583's internal-host labels before bundling (fault tests, not convention). Upload (`registry:upload` → `gh release upload`) publishes: confirm first.
+- A refreshed packument that trips the label scan: `registry:pack` refuses, naming the key; that refresh cannot ship, the snapshot keeps the package's previous answer, and the freshness gate turns red on day 8 — the choice (scenario change, or a declared ceiling) goes to the user. Never an exception list.
+- **Unpublished or taken-down version** (npm security takedowns replace it with a placeholder): every lane fails at lane start with `registry tarball no longer published (404 …): <key>` — no test runs, so it never reads as a test red. Fix: re-record the lanes that read it (a new resolution), via the refresh PR. The canary sees it first.
 
 ### Refresh
 
-`pnpm registry:refresh` re-asks the registry every mutable key through the same recorder (no lane run), `registry:pack`, `registry:upload`, PR. Honest replay: each answer is a real observation at its own `recordedAt`; unchanged bytes keep their bundle. A refreshed packument can move a lock-less resolution to a version whose tarball was never recorded: that is a miss on the refresh PR's gate, fixed by `registry:record -- <that lane/spec>` — never served from live. Re-recording only packuments whose `time.modified` moved is equivalent (unchanged bytes are a no-op) but saves only the download of unchanged packuments; not worth a second path.
+`pnpm registry:refresh` re-asks the registry every mutable key through the same recorder (no lane run), then `registry:pack`, `registry:upload`, PR through the full gate. Honest replay: each answer is a real observation at its own `recordedAt`; unchanged bytes keep their bundle. A refreshed packument can move a lock-less resolution to a version whose tarball was never recorded: a miss on the refresh PR's gate, fixed by `registry:record -- <that spec>` — never served from live. Re-asking only packuments whose `time.modified` moved would be equivalent (unchanged bytes are a no-op) and saves only the download of unchanged ones; one path is enough.
 
 Owner: the live canary workflow (next PR) runs refresh on a schedule and opens the PR; until it lands, the author of this ADR refreshes by hand. Without a refresh the gate is red on day 8.
 
-## Measurements
+## Measurements (2026-12-06, local record of every registry-reading lane)
 
-<filled from the record run>
+| | entries | raw | packed |
+|---|---|---|---|
+| mutable (packuments, 404) | 627 | 419 MB | 68 MB bundle |
+| version tarballs | 751 | 145 MB | not stored |
+
+- Full packuments dominate (`@types/node` 11 MB, `webpack` 5 MB, `electron-to-chromium` 5 MB); npm-client asks for them, so replay serves them unabridged. 70 of the first 303 packuments (119 MB) had changed within 7 days: in git that is ~35 MB of history per weekly refresh, so no blob is committed.
+- Refresh: 627 mutable answers re-asked in 19 s (~420 MB download, one machine); 0 changed over ~4 h. Lane start, cold cache: 10 s (bundle + 751 tarballs); warm: 1.2 s (hash check only).
+- Full re-record of every lane: ~2.5 h wall locally with 5 lanes in parallel ≈ the heavy gate's runner time; needed only for misses a refresh exposes, per spec.
 
 ## Consequences
 
-- Registry drift can no longer turn a PR red; drift reaches the gate only through a refresh PR, where it is attributable.
+- Registry drift can no longer turn a PR red; it reaches the gate only through a refresh PR, where it is attributable.
 - Gate scenarios run against the snapshot's versions: "similar but different" is held by the 7-day gate plus the canary (drift → backlog + compat ⚠️), not by the gate itself.
-- A new registry request is a red on the PR that adds it, with the record command; recording needs live network and `gh` publish rights for the upload.
-- Opt-in proof: `tests/integration/registry-replay-identity.opt-in.test.ts` (npm-client direct = record = replay, byte-identical trees and lockfile); real npm through replay in isolate-host `packed-consumer`.
+- A new registry request is red on the PR that adds it, with the record command; recording needs live network, uploading needs `gh` rights on this repo.
+- Lane start still reads the registry for tarballs on a cache miss: immutable bytes, one step, distinct failure — not a test red.
+- Proof that clients cannot tell: `tests/integration/registry-replay-identity.opt-in.test.ts` (npm-client direct = record = replay, byte-identical trees and lockfile); real `npm` through replay in isolate-host `packed-consumer` and no-coi `no-coi-pdf-text`.

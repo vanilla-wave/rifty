@@ -35,6 +35,7 @@
     "check:lockfile-registry": "node tools/checks/lockfile-registry.mjs",
     "check:registry-snapshot": "node tools/registry/src/check-snapshot.ts",
     "registry:record": "node tools/registry/src/cli.ts record",
+    "registry:fetch": "node tools/registry/src/cli.ts fetch",
     "registry:refresh": "node tools/registry/src/cli.ts refresh",
     "registry:pack": "node tools/registry/src/cli.ts pack",
     "registry:upload": "node tools/registry/src/cli.ts upload",

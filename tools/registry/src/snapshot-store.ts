@@ -43,12 +43,17 @@ export interface SnapshotManifest {
 export const KEPT_HEADERS = ['content-type', 'cache-control'] as const;
 
 /**
- * Request identity. A packument has two representations (full JSON vs
+ * Request identity, up to URI equivalence. A packument has two representations (full JSON vs
  * `application/vnd.npm.install-v1+json`), so the accept class is part of the key.
  */
 export function requestKey(method: string, path: string, accept: string | undefined): string {
   const corgi = accept?.includes('application/vnd.npm.install-v1+json') === true;
-  return `${method === 'HEAD' ? 'GET' : method} ${path}${corgi ? ' corgi' : ''}`;
+  return `${method === 'HEAD' ? 'GET' : method} ${normalizePath(path)}${corgi ? ' corgi' : ''}`;
+}
+
+/** Percent-escape hex case is not part of a URI's identity (RFC 3986 §6.2.2.1): npm sends `%2f`, npm-client `%2F`. */
+export function normalizePath(path: string): string {
+  return path.replace(/%[0-9a-f]{2}/gi, (escape) => escape.toUpperCase());
 }
 
 export function sha256Hex(bytes: Uint8Array): string {
@@ -187,6 +192,11 @@ export function isTarballKey(key: string): boolean {
   return /^GET \S+\/-\/[^/\s]+\.tgz(?:\?\S*)?$/.test(key);
 }
 
+/** A 200 tarball: never in the store; fetched from the registry by its recorded address. */
+export function isImmutableEntry(key: string, entry: SnapshotEntry): boolean {
+  return isTarballKey(key) && entry.status === 200;
+}
+
 /**
  * Oldest `recordedAt` among mutable answers (packuments, 404s): the snapshot
  * is as stale as its stalest one. Tarballs cannot drift, so they do not age.
@@ -194,7 +204,7 @@ export function isTarballKey(key: string): boolean {
 export function snapshotAge(manifest: SnapshotManifest, now: Date): number | undefined {
   let oldest: number | undefined;
   for (const [key, entry] of Object.entries(manifest.entries)) {
-    if (isTarballKey(key) && entry.status === 200) continue;
+    if (isImmutableEntry(key, entry)) continue;
     const at = Date.parse(entry.recordedAt);
     if (oldest === undefined || at < oldest) oldest = at;
   }
