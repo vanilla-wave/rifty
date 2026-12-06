@@ -1,0 +1,2 @@
+- AGENTS.md §Fidelity: a reading and the threshold a test chooses for it are both counted from zero; a difference the test takes (`after − before`) is its own quantity, threshold and reading both that difference.
+- Workflow `isolate-host edges` (weekly, not a gate): `packages/isolate-host/scripts/measure-edges.mjs` measures the `memoryLimitMb` floor and a request line's cost Q that README §API states as approximate; the table goes to the run summary, the run is red when one moved past its tolerance.

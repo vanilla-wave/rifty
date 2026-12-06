@@ -13,17 +13,20 @@ import type { Writable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import { KIND, rssCeilingBytes } from '../src/protocol.ts';
-import { consumer, rssKb } from './support.ts';
+import { consumer } from './support.ts';
 import { MANUAL_CLOCK, MiB, Wire } from './wire.ts';
 
-/** `mib` MiB of `x` into the request line being written. */
-function writeMiB(wire: Wire, mib: number): void {
-  const piece = 'x'.repeat(MiB);
+/** `mib` MiB of `char` into the request line being written. */
+function writeMiB(wire: Wire, mib: number, char = 'x'): void {
+  const piece = char.repeat(MiB);
   for (let i = 0; i < mib; i++) wire.write(piece);
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const rssBytes = (wire: Wire): number => (rssKb(wire.child.pid as number) ?? 0) * 1024;
+/** Code that holds `steps` × 10 MiB of wasm pages, really touched, prints `grew`, then waits. */
+const grows = (steps: number): string =>
+  `const m = new WebAssembly.Memory({ initial: 1, maximum: 65536 }); for (let k = 0; k < ${steps}; k++) { m.grow(160); const u = new Uint8Array(m.buffer); for (let i = 0; i < u.length; i += 4096) u[i] = 1 } console.log('grew'); setTimeout(() => m, 2 ** 30)`;
+/** What an idle worker holds beside a state arriving, either way, at most (MiB). */
+const BESIDE = 12;
 
 const wires: Wire[] = [];
 afterEach(() => {
@@ -102,22 +105,18 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
     const printed = wire.frames
       .filter((f) => f.kind === KIND.output && f.call === 1)
       .reduce((n, f) => n + f.payload.byteLength - 2, 0);
+    // Call 1 left before call 2 joined; calls 2 and 3 run side by side: each in its own order.
     expect({
       printed,
-      trace: wire.trace((f) => !(f.kind === KIND.output && f.call === 1)).sort(),
+      first: wire.trace((f) => !(f.kind === KIND.output && f.call === 1)).slice(0, 2),
+      2: wire.trace((f) => f.call === 2),
+      3: wire.trace((f) => f.call === 3),
       exit: wire.exit,
     }).toEqual({
       printed: held * MiB,
-      trace: [
-        'exit:1=0',
-        'exit:2=1',
-        'exit:3=0',
-        'gone:1',
-        'gone:2',
-        'gone:3',
-        'output:2=a\n',
-        'output:3=3\n',
-      ],
+      first: ['exit:1=0', 'gone:1'],
+      2: ['output:2=a\n', 'exit:2=1', 'gone:2'],
+      3: ['output:3=3\n', 'exit:3=0', 'gone:3'],
       exit: undefined,
     });
   }, 60_000);
@@ -126,11 +125,7 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
     const wire = await afterALeftover();
     expect(wire.trace()).toEqual(['output:1=1\n', 'exit:1=0', 'gone:1']);
     // 700 MiB of wasm pages, really touched, at memoryLimitMb 64: 3.6 × its allowance of 3 × 64 MiB.
-    wire.run(
-      2,
-      "const m = new WebAssembly.Memory({ initial: 1, maximum: 65536 }); for (let k = 0; k < 70; k++) { m.grow(160); const u = new Uint8Array(m.buffer); for (let i = 0; i < u.length; i += 4096) u[i] = 1 } console.log('grew'); setTimeout(() => {}, 2 ** 30)",
-      64,
-    );
+    wire.run(2, grows(70), 64);
     await wire.until(KIND.output, 2);
     await wire.sample();
     await wire.left(2);
@@ -143,18 +138,23 @@ describe('the RSS ceiling counts from what the worker holds when it goes busy (A
 });
 
 describe('a call pays for its own request, and only for it (ADR-0563 §5)', () => {
-  it('a fresh worker is lost when a call’s own request alone passes that call’s ceiling', async () => {
-    const wire = new Wire();
-    wires.push(wire);
-    // 384 MiB in a field the worker parses and keeps with the request (a `code` that size would
-    // need an isolate of > 8 × it): the bytes are this call's, over its ceiling at memoryLimitMb
-    // 32 (352 MiB). Counted from the RSS at its admission (request included) it would survive.
-    wire.write('{"type":"run","call":1,"code":"setTimeout(() => console.log(1), 2000)","pad":"');
+  it('a call’s own request counts against its own ceiling: alone past it, the worker is lost', async () => {
+    const wire = osWorker();
+    // A field the worker parses and keeps with the request (a `code` that size would need an
+    // isolate of > 8 × it): 384 Mi characters, one above U+00FF, so 768 MiB held (a line's decoded
+    // text, so its parse, stays under V8's ~512 Mi-character string); the call waits.
+    wire.write(`{"type":"run","call":1,"code":${JSON.stringify(WAITS)},"pad":"中`);
     writeMiB(wire, 384);
-    wire.write(`","memoryLimitMb":32,"maxOutputBytes":${MiB}}\n`);
+    wire.write(`","memoryLimitMb":40,"maxOutputBytes":${MiB}}\n`);
+    await wire.until(KIND.output, 1);
+    // The watchdog's read while it runs (≥ 768 MiB + the worker's own): over its ceiling (256 +
+    // 3 × 40 MiB) by 2 ×. A base read as it joined (that request included) would keep the worker:
+    // the read since then grows by its isolate (≈ 54 MiB), under 3 × 40.
+    expect(await wire.sample()).toBeGreaterThan(2 * rssCeilingBytes([40]));
     await wire.left(1);
+    // A shared worker blames nobody: no terminal frame, the worker killed itself.
     expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
-      trace: [],
+      trace: ['output:1=a\n'],
       exit: { code: null, signal: 'SIGKILL' },
     });
   }, 60_000);
@@ -163,21 +163,22 @@ describe('a call pays for its own request, and only for it (ADR-0563 §5)', () =
     const wire = osWorker();
     wire.run(1, WAITS, 16);
     await wire.until(KIND.output, 1);
-    // Call 2's line, all but its end: 320 MiB of `code` held by the worker as a partial line.
-    wire.write('{"type":"run","call":2,"code":"console.log(2)//');
-    writeMiB(wire, 320);
+    // The next line, all but its end: 500 MiB held by the worker as a partial line (JSON whitespace,
+    // so that once whole its parse keeps none of it; a line stays under V8's ~512 Mi-character
+    // string). It is call 1's cancel.
+    wire.write('{"type":"cancel",');
+    writeMiB(wire, 500, ' ');
     await wire.flushed();
-    // The watchdog's read, with those bytes: over call 1's ceiling (256 + 3 × 16 MiB).
-    expect(await wire.sample()).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
-    wire.write(`","memoryLimitMb":4096,"maxOutputBytes":${MiB}}\n`);
-    await wire.left(2);
-    cancel(wire, 1);
+    // The watchdog's read, with those bytes (≈ 620 MiB): over call 1's ceiling (256 + 3 × 16 MiB),
+    // by 2 ×.
+    expect(await wire.sample()).toBeGreaterThan(rssCeilingBytes([16]));
+    wire.write('"call":1}\n');
     await wire.left(1);
     expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
-      trace: ['output:1=a\n', 'output:2=2\n', 'exit:2=0', 'gone:2', 'exit:1=1', 'gone:1'],
+      trace: ['output:1=a\n', 'exit:1=1', 'gone:1'],
       exit: undefined,
     });
-  }, 90_000);
+  }, 60_000);
 });
 
 describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () => {
@@ -185,18 +186,18 @@ describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () 
     const wire = osWorker();
     wire.run(1, WAITS, 16);
     await wire.until(KIND.output, 1);
-    // A 336 MiB state; all but its last MiB arrive and are held.
-    const state = 336;
+    // A 576 MiB state; all but its last MiB arrive and are held.
+    const state = 576;
     const request = wire.sandbox(2, 4096, state * MiB);
     wire.write(request.bytes);
     const piece = new Uint8Array(MiB).fill(7);
     for (let i = 0; i < state - 1; i++) wire.write(piece);
     await wire.flushed();
-    // The watchdog's read, with those bytes: over call 1's ceiling (256 + 3 × 16 MiB).
+    // The watchdog's read, with those bytes: over call 1's ceiling (256 + 3 × 16 MiB) by 2 ×.
     const held = (await wire.sample()) ?? 0;
-    expect(held).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB);
-    // The operator's bound (README §API): a live call at 16 (S ≈ 0: it waits) and Q, the bytes of
-    // the request arriving. Without them its text would say 304 MiB here.
+    expect(held).toBeGreaterThan(2 * rssCeilingBytes([16]));
+    // The operator's bound (README §API), at its value: a live call at 16 (S ≈ 0: it waits) and Q,
+    // the bytes of the request arriving. Without them its text would say 304 MiB here.
     expect(held).toBeLessThan(rssCeilingBytes([16]) + state * MiB);
     wire.write(piece);
     wire.write(request.line);
@@ -209,32 +210,31 @@ describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () 
       exit: undefined,
     });
   }, 90_000);
+});
 
-  it('a fresh worker is lost when a call’s own state alone passes that call’s ceiling', async () => {
-    // The watchdog samples only on SIGUSR2: one in the idle wait, while 384 MiB of state are pending
-    // (its base must not be them), one while the bundle still compiles, before any restore.
-    const wire = new Wire(['--import', MANUAL_CLOCK]);
-    wires.push(wire);
-    const sample = (): void => {
-      process.kill(wire.child.pid as number, 'SIGUSR2');
-    };
-    const state = 384;
-    const request = wire.sandbox(1, 32, state * MiB);
-    wire.write(request.bytes);
+describe("a template's pack still arriving is no call's (ADR-0563 §5, ADR-0572 §1)", () => {
+  it('arriving at an idle worker, it is not the next call’s base: that call, past its own ceiling, loses the worker', async () => {
+    const wire = osWorker();
+    // A template's pack (raw bytes, as a state's: held in one buffer as read), all of it but what the
+    // pipe holds arrived at an idle worker; the watchdog samples there.
+    const pack = 1024;
+    wire.write(`${JSON.stringify({ type: 'bytes', bytes: pack * MiB })}\n`);
     const piece = new Uint8Array(MiB).fill(7);
-    for (let i = 0; i < state; i++) wire.write(piece);
-    const end = Date.now() + 20_000;
-    while (rssBytes(wire) < state * MiB && Date.now() < end) await sleep(20);
-    sample();
-    await sleep(100);
-    wire.write(request.line);
-    await sleep(40);
-    sample();
+    for (let i = 0; i < pack; i++) wire.write(piece);
+    await wire.flushed();
+    await wire.sample();
+    // Whole, it is held (H: left out of every read); then call 1 at 16 MiB holds 580 MiB of wasm
+    // pages, really touched (wasm counts in no isolate's memoryLimit), and waits.
+    wire.write(`${JSON.stringify({ type: 'template', key: 'k' })}\n`);
+    wire.run(1, grows(58), 16);
+    await wire.until(KIND.output, 1);
+    // The watchdog's read less the pack (≈ 700 MiB): over call 1's ceiling (256 + 3 × 16 MiB) by
+    // 2 ×. A base that took the pack as left by finished calls (≥ 1024 MiB + the worker's own) would
+    // keep the worker.
+    expect(((await wire.sample()) ?? 0) - pack * MiB).toBeGreaterThan(2 * rssCeilingBytes([16]));
     await wire.left(1);
-    // Its ceiling is 256 + 3 × 32 MiB, its state 384; a base of what was pending would let it run on
-    // to a refused restore.
     expect({ trace: wire.trace(), exit: wire.exit }).toEqual({
-      trace: [],
+      trace: ['output:1=grew\n'],
       exit: { code: null, signal: 'SIGKILL' },
     });
   }, 60_000);
@@ -242,46 +242,20 @@ describe("a sandbox run's state still arriving is no call's (ADR-0563 §5)", () 
 
 describe('what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5)', () => {
   it('300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in', async () => {
-    const wire = new Wire();
-    wires.push(wire);
-    await sleep(1500);
-    const before = rssBytes(wire);
+    const wire = osWorker();
     const state = 301;
     wire.write(wire.sandbox(1, 1024, state * MiB).bytes);
     const piece = new Uint8Array(MiB).fill(7);
-    for (let i = 0; i < state - 1; i++) wire.write(piece);
-    const end = Date.now() + 20_000;
-    while (rssBytes(wire) < before + (state - 1) * MiB && Date.now() < end) await sleep(20);
-    await sleep(500);
+    // Its first MiB, past the pipe's buffer: the worker reads. Its own RSS then, as it read it.
+    wire.write(piece);
+    await wire.flushed();
+    const before = (await wire.sample()) ?? 0;
+    for (let i = 1; i < state - 1; i++) wire.write(piece);
+    await wire.flushed();
     // Only its bytes are pending (they are no call's): a byte beside them counts against whoever runs here.
-    const beside = rssBytes(wire) - before - (state - 1) * MiB;
-    expect(beside).toBeGreaterThan(-8 * MiB);
-    expect(beside).toBeLessThan(24 * MiB);
-  }, 60_000);
-});
-
-describe('what one request line costs its worker while it is parsed (README §API, Q)', () => {
-  /** A `cancel` line of `mib` MiB: parsed, then nothing runs. The worker's peak RSS over what it held before, per line byte. */
-  async function cost(pad: string): Promise<number> {
-    const wire = new Wire();
-    wires.push(wire);
-    await sleep(1200);
-    const base = rssBytes(wire);
-    const line = `${JSON.stringify({ type: 'cancel', call: 99, pad })}\n`;
-    wire.write(line);
-    let peak = base;
-    const end = Date.now() + 6000;
-    while (Date.now() < end) {
-      peak = Math.max(peak, rssBytes(wire));
-      await sleep(1);
-    }
-    return (peak - base) / Buffer.byteLength(line);
-  }
-
-  it('a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less', async () => {
-    const mib = 48;
-    expect(await cost(`${'x'.repeat(mib * MiB)}中`)).toBeGreaterThan(5);
-    expect(await cost('x'.repeat(mib * MiB))).toBeLessThan(5);
+    const beside = ((await wire.sample()) ?? 0) - before - (state - 2) * MiB;
+    expect(beside).toBeGreaterThan(-BESIDE * MiB);
+    expect(beside).toBeLessThan(BESIDE * MiB);
   }, 60_000);
 });
 
@@ -310,7 +284,6 @@ describe('a request cut by the end of stdin (its consumer gone)', () => {
     wires.push(cut);
     cut.write(bytes);
     cut.write(state.subarray(0, state.byteLength - 1));
-    await sleep(500);
     (cut.child.stdin as Writable).end();
     await cut.left(1);
     expect({ trace: cut.trace(), exit: cut.exit }).toEqual({
@@ -346,11 +319,10 @@ describe('the allowance counts a call as it joins (ADR-0563 §5)', () => {
   it('on the real reading: call 1 holding 700 MiB, call 2 joined and left before the sample', async () => {
     const wire = osWorker();
     // Call 1 at 16 MiB holds 700 MiB of wasm pages, really touched, live while it runs; no sample yet.
-    wire.run(
-      1,
-      "const m = new WebAssembly.Memory({ initial: 1, maximum: 65536 }); for (let k = 0; k < 70; k++) { m.grow(160); const u = new Uint8Array(m.buffer); for (let i = 0; i < u.length; i += 4096) u[i] = 1 } console.log('grew'); setTimeout(() => m, 2 ** 30)",
-      16,
-    );
+    // Premises, both in the trace: wasm pages count in no isolate's memoryLimit (else call 1 ends
+    // `memory`, not by its cancel), and the ceiling is the worker's, B + 3 × A (README §API): past
+    // its own 3 × 16, call 1 is judged with the A call 2 raised, not alone.
+    wire.run(1, grows(70), 16);
     await wire.until(KIND.output, 1);
     wire.run(2, 'console.log(2)', 1024);
     await wire.left(2);

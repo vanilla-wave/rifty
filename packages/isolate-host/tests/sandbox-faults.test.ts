@@ -306,41 +306,66 @@ describe('plain data (I8)', () => {
   });
 });
 
+/**
+ * A first sort of 5e6 doubles (~9 s on an M3) ignores termination (ADR-0563 §4): a run there keeps
+ * its isolate going past its cancel or deadline, so `destroy()` can resolve only once it has stopped.
+ */
+const SORT = 'const a = Array.from({ length: 5e6 }, () => Math.random()); a.sort()';
+/** The consumer spins this much of its own CPU to see whether a worker still computes (ms). */
+const SPIN = 300;
+
 describe('the isolate of a run ends with it', () => {
-  // The guest holds 300 MiB, then waits: its worker past 400 MiB RSS is the event that it runs.
-  const HOLD = 'globalThis.hold = new Uint8Array(300 << 20).fill(1); for (;;) {}';
-  const body = (end: string) => `
-    const sb = await createSandbox();
-    await sb.writeFile('hold.js', ${JSON.stringify(HOLD)});
-    const running = settle(sb.exec('hold.js', { memoryLimitMb: 512, timeoutMs: ${end === 'timeout' ? 2000 : 60000} }));
-    const rss = (pid) => Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim() || 0);
-    const pid = await waitFor(() => children().find((p) => rss(p) > 400 * 1024), 15000);
-    ${end === 'destroy' ? 'const destroyed = sb.destroy();' : ''}
-    const result = await running;
-    // I5: once destroy() resolves, the isolate is gone — read at that moment, no wait.
-    ${end === 'destroy' ? 'await destroyed; let atResolve; try { atResolve = rss(pid) < 300 * 1024 } catch { atResolve = true }' : 'const atResolve = true;'}
-    // Disposed: its worker gives the 300 MiB back (or is gone).
-    const freed = await waitFor(() => { try { return rss(pid) < 300 * 1024 ? true : undefined } catch { return true } }, 10000).catch(() => false);
-    out({ result, freed: freed && atResolve });`;
+  carrier(
+    'destroy during a run rejects it, and once destroy() resolves no isolate of it runs (I5)',
+    async () => {
+      const { value } = await consumer(
+        `
+      const sb = await createSandbox();
+      await sb.writeFile('sort.js', ${JSON.stringify(SORT)});
+      const running = settle(sb.exec('sort.js', { timeoutMs: 120000 }));
+      // Its worker has burned 2 s of CPU: the run is in its sort (boot and array take ~0.5 s).
+      const pid = await until(() => children().find((p) => (cpu(p) ?? 0) >= 2));
+      const destroyed = sb.destroy();
+      const result = await running;
+      await destroyed;
+      // What its worker burns while this process spins ${SPIN} ms of CPU: a run still sorting burns
+      // about as much (a destroy() resolved at the result leaves it seconds of its sort).
+      out({ result, burned: burnedBeside(pid, ${SPIN}) });`,
+        { timeoutMs: 110_000 },
+      );
+      const { burned, ...rest } = value as { burned: number };
+      expect(rest).toEqual({
+        result: {
+          rejected: 'isolate-host sandbox: destroyed',
+          code: 'ERR_ISOLATE_HOST_SANDBOX_DESTROYED',
+        },
+      });
+      expect(burned).toBeLessThan(SPIN / 1000 / 4);
+    },
+    120_000,
+  );
 
-  carrier('destroy during a run rejects it and disposes its isolate', async () => {
-    const { value } = await consumer(body('destroy'));
-    expect(value).toEqual({
-      result: {
-        rejected: 'isolate-host sandbox: destroyed',
-        code: 'ERR_ISOLATE_HOST_SANDBOX_DESTROYED',
-      },
-      freed: true,
-    });
-  });
-
-  carrier('a run past timeoutMs ends as timeout and its isolate is disposed', async () => {
-    const { value } = await consumer(body('timeout'));
-    expect(value).toEqual({
-      result: { stdout: '', stderr: '', exitCode: null, termination: 'timeout' },
-      freed: true,
-    });
-  });
+  carrier(
+    'a run past timeoutMs ends as timeout; its isolate is disposed and its memory leaves the worker',
+    async () => {
+      // The guest holds 768 MiB, then spins: its worker past 400 MiB RSS is the event that it runs.
+      // Disposed, it is freed on isolated-vm's own thread after dispose() returns (ADR-0572
+      // Corrections 2026-12-03): the worker falls under 300 MiB, or ends — waited for, not read at a moment.
+      const { value } = await consumer(`
+      const sb = await createSandbox();
+      await sb.writeFile('hold.js', 'globalThis.hold = new Uint8Array(768 << 20).fill(1); for (;;) {}');
+      const running = settle(sb.exec('hold.js', { memoryLimitMb: 1024, timeoutMs: 2000 }));
+      const rss = (pid) => Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim() || 0);
+      const pid = await until(() => children().find((p) => rss(p) > 400 * 1024));
+      const result = await running;
+      await until(() => (rss(pid) < 300 * 1024 ? true : undefined));
+      out({ result, freed: true });`);
+      expect(value).toEqual({
+        result: { stdout: '', stderr: '', exitCode: null, termination: 'timeout' },
+        freed: true,
+      });
+    },
+  );
 
   carrier('timeoutMs runs from the moment a run leaves the queue', async () => {
     const sb = await createSandbox();
@@ -908,22 +933,30 @@ describe('destroy of a light run on a shared worker (PR #419 review)', () => {
 });
 
 describe('external review round 1 (manager 2026-11-23)', () => {
-  carrier('destroy after a timed-out run waits until that isolate has stopped', async () => {
-    // A builtin ignoring termination (ADR-0563 §4) keeps the isolate past its deadline; it
-    // holds 300 MiB, so its worker's RSS tells whether it is still there.
-    const { value } = await consumer(`
+  carrier(
+    'destroy after a timed-out run waits until that isolate has stopped',
+    async () => {
+      // A builtin ignoring termination (ADR-0563 §4) keeps the isolate past its deadline, which falls
+      // inside the first sort (later sorts of the sorted array are fast).
+      const { value } = await consumer(
+        `
       const sb = await createSandbox();
-      await sb.writeFile('s.js', "globalThis.h = new Uint8Array(300 << 20).fill(1); const a = Array.from({ length: 5e6 }, () => Math.random()); for (;;) a.sort()");
-      const rss = (pid) => Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim() || 0);
-      // Deadline inside the first sort of 5e6 doubles (~9 s on an M3; later sorts of the
-      // sorted array are fast): the 300 MiB is held by then even on a loaded host.
-      const r = await sb.exec('s.js', { timeoutMs: 4000, memoryLimitMb: 768 });
-      const pid = children().find((p) => rss(p) > 400 * 1024);
+      await sb.writeFile('s.js', ${JSON.stringify(`${SORT}; for (;;) a.sort()`)});
+      const r = await sb.exec('s.js', { timeoutMs: 4000 });
+      const pid = children()[0];
+      // Its worker burns on after the result (the isolate still sorts), and nothing once destroy() resolves.
+      const after = burnedBeside(pid, ${SPIN});
       await sb.destroy();
-      let atResolve; try { atResolve = pid === undefined || rss(pid) < 300 * 1024 } catch { atResolve = true }
-      out({ termination: r.termination, held: pid !== undefined, atResolve });`);
-    expect(value).toEqual({ termination: 'timeout', held: true, atResolve: true });
-  });
+      out({ termination: r.termination, after, destroyed: burnedBeside(pid, ${SPIN}) });`,
+        { timeoutMs: 110_000 },
+      );
+      const { after, destroyed, ...rest } = value as { after: number; destroyed: number };
+      expect(rest).toEqual({ termination: 'timeout' });
+      expect(after).toBeGreaterThan(SPIN / 1000 / 2);
+      expect(destroyed).toBeLessThan(SPIN / 1000 / 4);
+    },
+    120_000,
+  );
 
   carrier('the queue keeps no result: a dropped snapshot is collectable', async () => {
     const { value } = await consumer(

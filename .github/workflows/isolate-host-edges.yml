@@ -1,0 +1,32 @@
+name: isolate-host edges — watched, not a gate
+
+# README §API's measured edges (memoryLimitMb floor, a request line's cost Q) are approximate:
+# measured here weekly, never pinned in a blocking test (the user, 2026-12-06). The table goes to
+# the run summary; the run is red when one moved past its tolerance — then the README changes.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  edges:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: pnpm --filter @riftydev/isolate-host run build
+      - working-directory: packages/isolate-host
+        run: |
+          set -o pipefail
+          node scripts/measure-edges.mjs | tee -a "$GITHUB_STEP_SUMMARY"
