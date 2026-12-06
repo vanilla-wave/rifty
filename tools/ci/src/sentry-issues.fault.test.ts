@@ -176,6 +176,13 @@ describe('flake-sentry issues: one per signature, opened then bumped', () => {
     await fileOccurrences([occ(h(5), { run: 80, created: h(6) })], api.store, opts());
     expect(api.issue(0).state).toBe('closed');
     expect(api.comments.at(-1)?.body).toMatch(/recorded only/);
+    // a same-repo PR from main into another branch: head branch main, event pull_request
+    await fileOccurrences(
+      [occ(h(5), { branch: 'main', run: 79, created: h(6) })],
+      api.store,
+      opts(),
+    );
+    expect(api.issue(0).state).toBe('closed');
     // a push to main created before the close (its tree predates the fix): recorded only
     const main = { branch: 'main', event: 'push' };
     await fileOccurrences([occ(h(5), { ...main, run: 81, created: h(11) })], api.store, opts());

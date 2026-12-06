@@ -15,8 +15,8 @@ import { loadModel } from './model.mjs';
  * @typedef {{
  *   sig: string, title: string, job: number, jobName: string, run: number, attempt: number,
  *   at: string, created: string, event: string, branch: string, assertion: string | null,
- * }} Occurrence one red of a signature; `at` = the job's end, `created` = its run's creation (a PR
- *   run tests its merge with the main of that moment)
+ * }} Occurrence one red of a signature; `at` = the job's end, `created` = its run's creation (a push
+ *   to main created after a close carries the fix)
  * @typedef {{ run: number, job: string, event: string, branch: string, what: string, outcome: string }} Row
  *   the run summary's line for each red: filed under a signature, or why not
  * @typedef {{ from: string, to: string, tip: string, occurrences: Occurrence[], rows: Row[] }} Collected
