@@ -29,5 +29,5 @@ GitHub facts this rests on: a required check must be green on the PR head to enq
 - A queue timeout ejects with no red: nothing files it; the manager reads the run.
 - Proven pushes run no test lane, so a recurrence after a `flake:` fix is seen on queue runs only (no auto-reopen; flake-incidents.md).
 - Docs-only candidates inherit `toolchain-build/ci-scope-doc-inputs-skip-tests`.
-- Rollback leaves PR gates that are green without browser lanes: the rollback converts open PRs to draft before the rule goes and merges the revert of this ADR's change first (PR #—, body).
+- Rollback leaves PR gates that are green without browser lanes: the rollback converts open PRs to draft before the rule goes and merges the revert of this ADR's change first (PR #588 body).
 - Proven by tests: lane conditions (structure), gate per event × lane result (exhaustive), proof rules, merge_group diff, sentry/report on `merge_group` runs. Only the first queued PR proves GitHub's side: landing SHA = candidate SHA, the push run's proof, `gh pr merge` enqueueing, flake-sentry waking on `merge_group`.
