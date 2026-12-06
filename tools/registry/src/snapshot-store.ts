@@ -7,11 +7,14 @@
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -88,6 +91,38 @@ export function writeManifest(path: string, manifest: SnapshotManifest): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(tmp, `${JSON.stringify({ ...manifest, entries }, null, 1)}\n`);
   renameSync(tmp, path);
+}
+
+const LOCK_WAIT_MS = 120_000;
+
+/**
+ * Runs one read–modify–write of the manifest at `path` alone: concurrent
+ * record/refresh/pack commands each land instead of the last write dropping the
+ * others' entries. A lock left by a killed command is a loud timeout naming it.
+ */
+export function withManifestLock<T>(path: string, update: () => T): T {
+  const lock = `${path}.lock`;
+  mkdirSync(dirname(path), { recursive: true });
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      closeSync(openSync(lock, 'wx'));
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (Date.now() > deadline) {
+        throw new Error(
+          `registry manifest locked: ${lock} (remove it if no registry command runs)`,
+        );
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try {
+    return update();
+  } finally {
+    rmSync(lock, { force: true });
+  }
 }
 
 function blobPath(blobDir: string, sha256: string): string {

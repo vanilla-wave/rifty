@@ -5,7 +5,7 @@
  * servers (network egress is the mocked boundary); handler, store, journal,
  * bundles and checks are the real ones.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:http';
@@ -136,6 +136,7 @@ async function recordAll(paths: string[]): Promise<SnapshotManifest> {
 
 const CHECK_SNAPSHOT = new URL('./check-snapshot.ts', import.meta.url).pathname;
 const tgzKeyTop = 'GET /@scope/pkg/-/pkg-1.0.0.tgz';
+const CLI = new URL('./cli.ts', import.meta.url).pathname;
 
 /** A recorded, packed manifest whose store is named (no store server). */
 async function packedManifest() {
@@ -277,6 +278,43 @@ describe('record faults keep nothing false', () => {
       expect.stringContaining('blob missing for GET /ghost'),
     ]);
   });
+
+  it('concurrent record commands both land: the manifest merge is serialized', async () => {
+    const manifestPath = join(dir, 'manifest.json');
+    const store = new URL('./snapshot-store.ts', import.meta.url).href;
+    // Each lane journals N answers, then waits for the other so both merges start together.
+    const lane = (tag: string, other: string) => `
+      import { appendJournal, putBlob } from ${JSON.stringify(store)};
+      import { existsSync, writeFileSync } from 'node:fs';
+      for (let i = 0; i < 1500; i++) {
+        const bytes = new TextEncoder().encode('${tag}-' + i);
+        const sha256 = putBlob(process.env.RIFTY_REGISTRY_BLOBS, bytes);
+        appendJournal(process.env.RIFTY_REGISTRY_JOURNAL, 'GET /${tag}-' + i,
+          { status: 200, headers: {}, sha256, size: bytes.byteLength, recordedAt: new Date().toISOString() });
+      }
+      writeFileSync(${JSON.stringify(join(dir, `${tag}.ready`))}, '');
+      while (!existsSync(${JSON.stringify(join(dir, `${other}.ready`))})) await new Promise((r) => setTimeout(r, 5));
+    `;
+    const record = (tag: string, other: string) =>
+      new Promise<number | null>((resolve) => {
+        const child = spawn(
+          process.execPath,
+          [CLI, 'record', '--', process.execPath, '--input-type=module', '-e', lane(tag, other)],
+          {
+            env: {
+              ...process.env,
+              RIFTY_REGISTRY_MANIFEST: manifestPath,
+              RIFTY_REGISTRY_BLOBS: join(dir, 'blobs'),
+              RIFTY_REGISTRY_UPSTREAM: `${upstreamOrigin}/`,
+            },
+            stdio: 'ignore',
+          },
+        );
+        child.on('exit', resolve);
+      });
+    expect(await Promise.all([record('a', 'b'), record('b', 'a')])).toEqual([0, 0]);
+    expect(Object.keys(readManifest(manifestPath).entries)).toHaveLength(3000);
+  }, 60_000);
 
   it('the manifest file is byte-stable for an unchanged snapshot', async () => {
     const manifest = await recordAll(['/@scope%2fpkg', '/absent']);

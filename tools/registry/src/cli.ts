@@ -30,6 +30,7 @@ import {
   mergeJournal,
   readManifest,
   snapshotRecordedAt,
+  withManifestLock,
   writeManifest,
 } from './snapshot-store.ts';
 
@@ -49,8 +50,11 @@ function baseManifest(upstream: string): SnapshotManifest {
 }
 
 function merge(journalDir: string, upstream: string): number {
-  const result = mergeJournal(baseManifest(upstream), journalDir, blobDir);
-  writeManifest(manifestPath, result.manifest);
+  const result = withManifestLock(manifestPath, () => {
+    const merged = mergeJournal(baseManifest(upstream), journalDir, blobDir);
+    writeManifest(manifestPath, merged.manifest);
+    return merged;
+  });
   rmSync(journalDir, { recursive: true, force: true });
   console.log(
     `[rifty-registry] +${result.added} new, ${result.replaced} changed, ${Object.keys(result.manifest.entries).length} total → ${manifestPath}`,
@@ -118,22 +122,24 @@ async function refresh(): Promise<number> {
 }
 
 function pack(): number {
-  const manifest = readManifest(manifestPath);
-  // Everything that would be uploaded, i.e. every unpacked mutable answer.
-  const pending = Object.entries(manifest.entries)
-    .filter(([k, e]) => e.bundle === undefined && !isImmutableEntry(k, e))
-    .map(([k]) => k);
-  const violations = publishViolations(manifest, blobDir, pending);
-  for (const v of violations) console.error(`[rifty-registry] not publishable: ${v}`);
-  if (violations.length > 0) return 1;
-  const result = packPending(manifest, blobDir, outbox);
-  writeManifest(manifestPath, result.manifest);
-  console.log(
-    result.bundle === undefined
-      ? '[rifty-registry] nothing to pack'
-      : `[rifty-registry] packed ${result.blobs} blob(s) → ${join(outbox, `${result.bundle}${BUNDLE_SUFFIX}`)}; next: pnpm registry:upload`,
-  );
-  return 0;
+  return withManifestLock(manifestPath, () => {
+    const manifest = readManifest(manifestPath);
+    // Everything that would be uploaded, i.e. every unpacked mutable answer.
+    const pending = Object.entries(manifest.entries)
+      .filter(([k, e]) => e.bundle === undefined && !isImmutableEntry(k, e))
+      .map(([k]) => k);
+    const violations = publishViolations(manifest, blobDir, pending);
+    for (const v of violations) console.error(`[rifty-registry] not publishable: ${v}`);
+    if (violations.length > 0) return 1;
+    const result = packPending(manifest, blobDir, outbox);
+    writeManifest(manifestPath, result.manifest);
+    console.log(
+      result.bundle === undefined
+        ? '[rifty-registry] nothing to pack'
+        : `[rifty-registry] packed ${result.blobs} blob(s) → ${join(outbox, `${result.bundle}${BUNDLE_SUFFIX}`)}; next: pnpm registry:upload`,
+    );
+    return 0;
+  });
 }
 
 /** `<store>` = `https://<host>/<owner>/<repo>/releases/download/<tag>/`: the one fixed release. */
