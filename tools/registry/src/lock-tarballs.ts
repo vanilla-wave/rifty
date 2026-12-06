@@ -30,16 +30,19 @@ export interface LockTarball {
   readonly native?: Platform;
 }
 
+/** As npm writes it: the manifest's array or one string. */
 interface Platform {
-  readonly cpu?: string[];
-  readonly os?: string[];
+  readonly cpu?: string | readonly string[];
+  readonly os?: string | readonly string[];
 }
 
 export class LaneStartError extends Error {}
 
-/** npm-install-checks `checkList`: `any`; a `!x` excludes x; non-negated entries must name `value`. */
-function npmChecks(list: readonly string[] | undefined, value: string): boolean {
-  if (list === undefined || (list.length === 1 && list[0] === 'any')) return true;
+/** npm-install-checks `checkList`: a string is one entry; `any`; a `!x` excludes x; non-negated entries must name `value`. */
+function npmChecks(field: Platform['os'], value: string): boolean {
+  if (field === undefined) return true;
+  const list = typeof field === 'string' ? [field] : field;
+  if (list.length === 1 && list[0] === 'any') return true;
   const allowed = list.filter((entry) => !entry.startsWith('!'));
   if (list.some((entry) => entry === `!${value}`)) return false;
   return allowed.length === 0 || allowed.includes(value);
@@ -52,7 +55,8 @@ function npmChecks(list: readonly string[] | undefined, value: string): boolean 
  */
 function laneRequests(platform: Platform): boolean {
   return (
-    nativeSupported(platform) ||
+    // A string `cpu` reads as absent: over-fetched (rifty's replay rejects it as malformed).
+    nativeSupported({ cpu: Array.isArray(platform.cpu) ? [...platform.cpu] : undefined }) ||
     (npmChecks(platform.os, process.platform) && npmChecks(platform.cpu, process.arch))
   );
 }
@@ -160,7 +164,7 @@ async function fetchOne(
   policy: FetchPolicy,
   budget: AbortSignal,
 ): Promise<string | undefined> {
-  // 20 s: a stalled attempt leaves room for two retries inside the 60 s budget.
+  // 20 s: two stalled attempts still leave a third inside the 60 s budget.
   const { fetch: doFetch = fetch, deadlineMs = 20_000, retryBaseMs = 1_000 } = policy;
   const url = new URL(tarball.path.slice(1), upstream).href;
   let last = '';

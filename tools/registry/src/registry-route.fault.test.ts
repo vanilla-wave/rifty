@@ -76,7 +76,10 @@ afterEach(async () => {
 /** A committed-lock stand-in naming `entries` (path → integrity). */
 function writeLock(
   name: string,
-  entries: Record<string, { resolved: string; integrity?: string; cpu?: string[]; os?: string[] }>,
+  entries: Record<
+    string,
+    { resolved: string; integrity?: string; cpu?: string | string[]; os?: string | string[] }
+  >,
 ) {
   const root = join(dir, 'locks', name);
   mkdirSync(root, { recursive: true });
@@ -255,7 +258,8 @@ describe('lane start: tarballs of the committed locks', () => {
 });
 
 describe('lane start: only what a lane consumer can request', () => {
-  const entry = (name: string, platform: { cpu?: string[]; os?: string[] }) => {
+  // npm keeps a manifest's `os`/`cpu` as written: an array or one string.
+  const entry = (name: string, platform: { cpu?: string | string[]; os?: string | string[] }) => {
     answers.set(`/${name}/-/${name}-1.0.0.tgz`, tarball);
     return {
       resolved: `${upstreamOrigin}/${name}/-/${name}-1.0.0.tgz`,
@@ -268,6 +272,9 @@ describe('lane start: only what a lane consumer can request', () => {
     const foreignOs = process.platform === 'darwin' ? 'win32' : 'darwin';
     writeLock('app', {
       native: entry('native', { cpu: ['x64'], os: [foreignOs] }),
+      'native-str': entry('native-str', { cpu: ['x64'], os: foreignOs }),
+      // fsevents' shape: rifty admits an os-only entry (ADR-0051), so it is fetched.
+      osonly: entry('osonly', { os: [foreignOs] }),
       wasm: entry('wasm', { cpu: ['wasm32'] }),
       host: entry('host', { cpu: [process.arch], os: [process.platform] }),
       plain: entry('plain', {}),
@@ -277,13 +284,14 @@ describe('lane start: only what a lane consumer can request', () => {
       lines.push(line);
     });
     const url = await lockLane().finally(() => log.mockRestore());
-    expect(lines.join('\n')).toContain('3 prefetched, 1 skipped as native');
+    expect(lines.join('\n')).toContain('4 prefetched, 2 skipped as native');
     expect(hits.sort()).toEqual([
       'GET /host/-/host-1.0.0.tgz',
+      'GET /osonly/-/osonly-1.0.0.tgz',
       'GET /plain/-/plain-1.0.0.tgz',
       'GET /wasm/-/wasm-1.0.0.tgz',
     ]);
-    for (const name of ['wasm', 'host', 'plain']) {
+    for (const name of ['wasm', 'osonly', 'host', 'plain']) {
       expect((await fetch(`${url}${name}/-/${name}-1.0.0.tgz`)).status).toBe(200);
     }
     const res = await fetch(`${url}native/-/native-1.0.0.tgz`);
@@ -292,7 +300,12 @@ describe('lane start: only what a lane consumer can request', () => {
     expect(message).toContain('native binary this lane does not prefetch');
     expect(message).toContain(`cpu: ["x64"], os: ["${foreignOs}"]`);
     expect(message).not.toMatch(/restart the lane|in no committed gate lock/);
-    expect(hits).toHaveLength(3);
+    const str = await fetch(`${url}native-str/-/native-str-1.0.0.tgz`);
+    expect([str.status, await str.text()]).toEqual([
+      410,
+      expect.stringContaining(`os: "${foreignOs}"`),
+    ]);
+    expect(hits).toHaveLength(4);
   });
 });
 

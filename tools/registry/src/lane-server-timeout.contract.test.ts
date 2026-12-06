@@ -3,16 +3,17 @@
  * LANE_START_BUDGET_MS, so every lock-capable lane's webServer must wait longer
  * than that budget — else the same outage reads as "webServer timed out".
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LANE_START_BUDGET_MS, REPO_ROOT } from './registry-mode.ts';
 
-/** Lock-capable: the config names a registry lane mode. */
+/** Serves no `/npm-registry` route: the landing site is its own static app. */
+const NOT_A_REGISTRY_LANE = ['playwright.landing.config.ts'];
+
+/** Every root Playwright config is a lane unless excluded above by name, however it wires its registry. */
 const configs = readdirSync(REPO_ROOT).filter(
-  (file) =>
-    /^playwright\..*\.ts$/.test(file) &&
-    readFileSync(join(REPO_ROOT, file), 'utf8').includes('registryLaneEnv('),
+  (file) => /^playwright\..*\.ts$/.test(file) && !NOT_A_REGISTRY_LANE.includes(file),
 );
 
 describe('lock-capable Playwright lanes', () => {
