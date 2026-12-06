@@ -111,6 +111,7 @@ jobs:
           path: playwright-report/no-coi
 
   # e2e: only the `@registry-nightly` tests (resolution is their subject); both chromium lanes.
+  # --retries=0: a drift that passes on a retry is a green job, and flake-sentry files only reds.
   e2e-chromium:
     runs-on: ubuntu-24.04
     timeout-minutes: 45 # >=2x the slowest shard on CI today (15 min); a hang never burns 6 h
@@ -135,7 +136,7 @@ jobs:
           key: ${{ runner.os }}-${{ steps.pw-version.outputs.image }}-playwright-${{ steps.pw-version.outputs.version }}-chromium
       - if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
-      - run: node tools/ci/run-shard.mjs e2e-registry-nightly 1/1 pnpm exec playwright test --project=chromium-heavy --project=chromium-light --workers=1 --grep @registry-nightly
+      - run: node tools/ci/run-shard.mjs e2e-registry-nightly 1/1 pnpm exec playwright test --project=chromium-heavy --project=chromium-light --workers=1 --retries=0 --grep @registry-nightly
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

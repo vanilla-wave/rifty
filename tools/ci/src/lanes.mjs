@@ -112,6 +112,42 @@ export function parseTestLog(text) {
   return { failed: [...failed].sort(), flaky: [...flaky].sort() };
 }
 
+/** The lane reporter's outage head (`tools/registry/src/lane-reporter.ts` REGISTRY_OUTAGE). */
+const OUTAGE_HEAD = 'upstream failed — registry outage, not the test:';
+const SPEC_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
+
+/**
+ * The lane reporter's registry-outage block of one job log: its first outage line and the tests
+ * (`file > title path`, project dropped) it names as running then (`during:`).
+ * @param {string} text raw job log
+ * @returns {{ first: string | null, during: string[] } | null}
+ */
+export function parseOutage(text) {
+  const lines = text
+    .split('\n')
+    .map((raw) => raw.replace(TS, '').replace(ANSI, '').replace(/\r$/, ''));
+  const at = lines.findIndex((line) => line.endsWith(OUTAGE_HEAD));
+  if (at < 0) return null;
+  /** @type {string | null} */
+  let first = null;
+  const during = new Set();
+  for (const line of lines.slice(at + 1)) {
+    const item = /^\s+- (.+)$/.exec(line);
+    if (item) {
+      first ??= item[1] ?? null;
+      continue;
+    }
+    const tests = /^\s+during: (.+)$/.exec(line);
+    if (!tests) break;
+    for (const test of (tests[1] ?? '').split(' | ')) {
+      const parts = test.split(' › ');
+      const file = parts.findIndex((p) => SPEC_FILE.test(p));
+      if (file >= 0) during.add(parts.slice(file).join(' > '));
+    }
+  }
+  return { first, during: [...during] };
+}
+
 // Playwright's numbered failure header: `  1) [project] › file:line:col › title ───`
 const PW_HEADER =
   /^\s+\d+\)\s+(?:\[[^\]]+\]\s+›\s+)?(\S+?\.(?:spec|test)\.[cm]?[jt]sx?):\d+(?::\d+)?\s+›\s+(.+?)\s*$/;

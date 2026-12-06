@@ -5,7 +5,7 @@
 import { IncompleteDataError } from './github.mjs';
 import { ancestry, loadMain } from './history.mjs';
 import { classifyReds, loadReds } from './invariants.mjs';
-import { RED, assertionLines, parseTestLog } from './lanes.mjs';
+import { RED, assertionLines, parseOutage, parseTestLog } from './lanes.mjs';
 import { loadModel } from './model.mjs';
 
 /**
@@ -37,9 +37,6 @@ const UNCLASSIFIED = /** @type {const} */ ({
 const unsharded = (/** @type {string} */ name) => name.replace(/\s*\(.*$/, '');
 const laneOf = (/** @type {JobX} */ j) => unsharded(j.lane);
 const NIGHTLY = 'nightly';
-/** The lane reporter's outage block (`tools/registry/src/lane-reporter.ts` REGISTRY_OUTAGE) and its first line. */
-const REGISTRY_OUTAGE =
-  /upstream failed — registry outage, not the test:\r?\n[^\n]*?- (registry upstream [^\r\n]*)/;
 
 /**
  * Classify the reds of the window ending at `to` and return the occurrences in scope: run `runId`'s
@@ -158,9 +155,13 @@ export async function collect(source, { repo, to, runId, all }) {
       if (!red || job.duplicate) continue;
       const text = await source.log(job.id);
       const name = unsharded(job.name);
-      // a registry outage (lane reporter's block) is one job-level issue, not a red per test
-      const outage = text === null ? null : REGISTRY_OUTAGE.exec(text);
-      const ids = text === null || outage ? [] : parseTestLog(text).failed;
+      // a failing test the reporter names as running during a registry outage is the outage's
+      // (one job-level issue); every other failing id is filed as itself
+      const outage = text === null ? null : parseOutage(text);
+      const failed = text === null ? [] : parseTestLog(text).failed;
+      const inOutage = (/** @type {string} */ id) =>
+        outage?.during.some((t) => id === t || id.endsWith(`/${t}`)) ?? false;
+      const ids = failed.filter((id) => !inOutage(id));
       const occ = {
         job: job.id,
         jobName: job.name,
@@ -181,14 +182,15 @@ export async function collect(source, { repo, to, runId, all }) {
         });
         rows.push({ ...base(run, job), what: id, outcome: 'filed: nightly red' });
       }
-      if (ids.length) continue;
-      if (outage) {
+      if (outage && (ids.length < failed.length || !failed.length)) {
         const sig = `nightly:job:${name}:registry-outage`;
         const title = `nightly red: job ${name}: registry outage`;
-        occurrences.push({ ...occ, sig, title, assertion: outage[1] ?? null });
-        rows.push({ ...base(run, job), what: '—', outcome: 'filed: nightly red, registry outage' });
+        occurrences.push({ ...occ, sig, title, assertion: outage.first });
+        const what = failed.filter(inOutage).join(', ') || '—';
+        rows.push({ ...base(run, job), what, outcome: 'filed: nightly red, registry outage' });
         continue;
       }
+      if (ids.length) continue;
       const title = `nightly red: job ${name} (no failing test id)`;
       occurrences.push({ ...occ, sig: `nightly:job:${name}`, title, assertion: null });
       rows.push({

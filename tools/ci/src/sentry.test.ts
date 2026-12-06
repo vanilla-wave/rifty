@@ -387,13 +387,9 @@ describe("flake-sentry: a red nightly job (main's tree: no ancestry, every red f
     expect(c.rows).toHaveLength(4);
   });
 
-  it('a registry outage in a nightly job is one job-level issue, not a red per failing test', async () => {
-    // the lane reporter's real output for one upstream event (the block sentry reads)
+  it('a test red during a registry outage is the outage (one job issue); a red outside it is itself', async () => {
+    // the lane reporter's real output: one upstream event while `boots` ran
     const log = join(mkdtempSync(join(tmpdir(), 'sentry-outage-')), 'events.jsonl');
-    writeFileSync(
-      log,
-      `${JSON.stringify({ kind: 'upstream', key: 'GET /kleur', message: 'registry upstream answered 503 for GET /kleur' })}\n`,
-    );
     const printed: string[] = [];
     const error = console.error;
     console.error = (line: string) => printed.push(line);
@@ -404,31 +400,39 @@ describe("flake-sentry: a red nightly job (main's tree: no ancestry, every red f
       if (previous === undefined) Reflect.deleteProperty(process.env, 'RIFTY_REGISTRY_REFUSALS');
       else process.env.RIFTY_REGISTRY_REFUSALS = previous;
       reporter.onTestBegin({ titlePath: () => ['', 'chromium', 'y.spec.ts', 'boots'] });
+      writeFileSync(
+        log,
+        `${JSON.stringify({ kind: 'upstream', key: 'GET /kleur', message: 'registry upstream answered 503 for GET /kleur' })}\n`,
+      );
       reporter.onEnd();
     } finally {
       console.error = error;
     }
     const block = printed.map((p) => p.replace(/^/gm, '2026-12-05T22:30:00.0000000Z ')).join('\n');
-    const w = world();
-    const r = w.nightly(
-      5,
-      { 'browser-unit-chromium (2/6)': 'failure' },
-      { 'browser-unit-chromium (2/6)': `${pw(Y, 'boots')}${block}\n` },
-    );
-    const c = await go(w, r);
-    expect(
-      c.occurrences.map((o: { sig: string; title: string; assertion: string | null }) => [
-        o.sig,
-        o.title,
-        o.assertion,
-      ]),
-    ).toEqual([
-      [
-        'nightly:job:browser-unit-chromium:registry-outage',
-        'nightly red: job browser-unit-chromium: registry outage',
-        'registry upstream answered 503 for GET /kleur',
-      ],
-    ]);
+    const summary = (titles: string[]) =>
+      `  ${titles.length} failed\n${titles.map((t) => `    [chromium] › ${Y}:3:1 › ${t} \n`).join('')}\n`;
+    const filed = async (titles: string[]) => {
+      const w = world();
+      const job = 'browser-unit-chromium (2/6)';
+      const r = w.nightly(5, { [job]: 'failure' }, { [job]: `${summary(titles)}${block}\n` });
+      return (await go(w, r)).occurrences.map(
+        (o: { sig: string; title: string; assertion: string | null }) => [
+          o.sig,
+          o.title,
+          o.assertion,
+        ],
+      );
+    };
+    const outage = [
+      'nightly:job:browser-unit-chromium:registry-outage',
+      'nightly red: job browser-unit-chromium: registry outage',
+      'registry upstream answered 503 for GET /kleur',
+    ];
+    const regresses = [`nightly:${Y} > regresses`, `nightly red: ${Y} > regresses`, null];
+    expect(await filed(['boots'])).toEqual([outage]);
+    expect(await filed(['boots', 'regresses'])).toEqual([regresses, outage]);
+    // the client's retry saved `boots`: the outage reds nothing, `regresses` is itself
+    expect(await filed(['regresses'])).toEqual([regresses]);
   });
 
   it('a green nightly files nothing', async () => {
