@@ -496,6 +496,19 @@ describe('gate wall (I3) and main (I4)', () => {
     expect(inv(r, 'I3').verdict).toBe('red');
   });
 
+  it('I3 nearest-rank p50/p90 over mixed walls: the middle wall decides, not a lower one', async () => {
+    const w = world();
+    for (const [i, end] of [60, 10, 40, 20, 50].entries())
+      w.add({ head_sha: `q${i}` }, [
+        job('Change scope', 0, 1, 'success'),
+        job('browser-unit-chromium (suite)', 1, 5, 'success'),
+        job('CI gate', 6, end - 6, 'success'),
+      ]);
+    const r = await report(w);
+    expect(inv(r, 'I3').value).toBe('p50 40 min, p90 60 min (n = 5)');
+    expect(inv(r, 'I3').verdict).toBe('red');
+  });
+
   it('verdicts at their thresholds: I3 25 min green, 26 red; I2 with no heavy run not computed; I1 over budget red', async () => {
     const at = (gateEnd: number) => {
       const w = world();

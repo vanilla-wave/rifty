@@ -1195,7 +1195,7 @@ describe('merged-diff audit', () => {
     ]);
   });
 
-  it('a browserName skip on chromium runs in no blocking lane: unjustified; one off chromium is a capability read', () => {
+  it('a browserName skip that covers chromium (on it, or off another browser) runs in no blocking lane: unjustified; one off chromium is a capability read', () => {
     const r = auditDiff(42, [
       {
         filename: 'tests/e2e/a.spec.ts',
@@ -1205,6 +1205,9 @@ describe('merged-diff audit', () => {
           "+const itx = browserName === 'chromium' ? it.skip : it;",
           "+  test.skip(browserName === 'webkit', 'no SharedArrayBuffer');",
           "+  test.skip(browserName !== 'chromium', 'chromium only');",
+          "+  test.skip(browserName !== 'webkit', 'WebKit only');",
+          "+  test.skip(({ browserName }) => 'firefox' != browserName);",
+          "+  test.skip('firefox' === browserName, 'no OPFS');",
         ),
       },
     ]);
@@ -1212,6 +1215,8 @@ describe('merged-diff audit', () => {
       "test.skip(browserName === 'chromium', 'temporarily flaky');",
       "test.skip(({ browserName }) => 'chromium' == browserName);",
       "const itx = browserName === 'chromium' ? it.skip : it;",
+      "test.skip(browserName !== 'webkit', 'WebKit only');",
+      "test.skip(({ browserName }) => 'firefox' != browserName);",
     ]);
   });
 

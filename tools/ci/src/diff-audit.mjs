@@ -22,9 +22,10 @@ const SKIP_RE =
 const SKIP_TABLE_RE = /\b[A-Z\d_]*SKIP[A-Z\d_]*\b|--skip=/;
 // the parity runner's harness (not its cases) holds test bounds: `DEFAULT_CASE_TIMEOUT_MS = 30_000`
 const HARNESS_RE = /^tools\/node-parity-runner\/src\/.*\.[cm]?[jt]sx?$/;
-// every blocking browser lane runs Chromium: a skip on it runs in none (goal: ≥ 1 blocking lane)
+// every blocking browser lane runs Chromium: a skip on it (`=== 'chromium'`, `!== 'webkit'`) runs
+// in none (goal: ≥ 1 blocking lane)
 const ON_CHROMIUM_RE =
-  /\bbrowserName\s*===?\s*['"`]chromium['"`]|['"`]chromium['"`]\s*===?\s*browserName\b/;
+  /\bbrowserName\s*(?:===?\s*['"`]chromium['"`]|!==?\s*['"`](?!chromium['"`]))|['"`](?:chromium['"`]\s*===?|(?!chromium['"`])[\w-]+['"`]\s*!==?)\s*browserName\b/;
 const onChromium = (/** @type {string} */ text) => ON_CHROMIUM_RE.test(code(text));
 const CAPABILITY_RE = /crossOriginIsolated|typeof\s+SharedArrayBuffer|browserName/;
 // CI in any flag spelling (`CI`, `isCI`, `IS_CI`, `inCi`), GitHub Actions, runner, lane
@@ -326,10 +327,11 @@ function runnerRetry(line, config) {
 function valueOpen(
   /** @type {string} */ src,
   /** @type {number} */ from,
-  /** @type {number} */ depth,
+  /** @type {number} */ open,
   /** @type {boolean} */ args,
 ) {
   if (/=>|\bfunction\b/.test(src.slice(from))) return -1;
+  let depth = open;
   for (let i = from; i < src.length; i++) {
     const ch = src[i];
     if ('([{'.includes(ch)) depth++;
