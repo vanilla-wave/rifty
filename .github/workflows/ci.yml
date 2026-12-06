@@ -84,6 +84,13 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # launches no browser
       - run: pnpm pr:check --stage build # build:playground among them; e2e-deploy serves this build
+      # ADR-0573: rebuild zlib.wasm from the sha256-pinned Node tarball with the pinned wasi-sdk
+      # (generated/sources.json) and require the committed bytes; downloads cached by their sha256.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/rifty-zlib-wasm/dl
+          key: ${{ runner.os }}-zlib-wasm-${{ hashFiles('packages/runtime-js/src/zlib-engine/generated/sources.json') }}
+      - run: pnpm zlib-wasm:rebuild
       # One playground build per run: e2e-deploy downloads it. A draft withholds it: none needed.
       - if: ${{ !github.event.pull_request.draft }}
         uses: actions/upload-artifact@v4

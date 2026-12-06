@@ -287,6 +287,7 @@ export const STAGES = {
     'check:eval-compiler-drift',
     'check:fetch-classes-drift',
     'check:url-legacy-drift',
+    'check:zlib-wasm-drift',
     'check:node-encoding-drift',
     'check:node-blob-drift',
     'check:node-streams-drift',
