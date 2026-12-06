@@ -153,8 +153,8 @@ export function render(s, { serverUrl, repo }, { scan, code } = cleaner(undefine
 /**
  * File occurrences: open an issue per new signature, record new jobs on an existing one (body
  * rewritten from state, one comment naming them). Duplicates (two racing runs both opened one)
- * fold into the lowest number and close. A closed issue reopens only on a red of a push to main
- * after it closed: a PR branch may still predate the fix.
+ * fold into the lowest number and close. A closed issue reopens only on a red of a run created
+ * after it closed (a PR run tests its merge with that main): an older run may predate the fix.
  * @param {Occurrence[]} occurrences
  * @param {IssueStore} store
  * @param {{
@@ -265,7 +265,7 @@ export async function fileOccurrences(occurrences, store, o) {
     const n = keep.issue.number;
     const closedAt = keep.issue.state === 'closed' ? keep.issue.closed_at : null;
     const reopen =
-      closedAt !== null && fresh.some((x) => x.mainPush && x.at > /** @type {string} */ (closedAt));
+      closedAt !== null && fresh.some((x) => x.created > /** @type {string} */ (closedAt));
     // state first: a comment lost after it costs a notification, never a recorded red
     await act({ kind: 'update', number: n, title: keep.issue.title, body }, () =>
       store.update(n, reopen ? { body, state: 'open' } : { body }),
@@ -279,7 +279,7 @@ export async function fileOccurrences(occurrences, store, o) {
     }
     if (fresh.length) {
       const text = [
-        `Seen again — count in 7 days: ${count}${count >= 2 ? ' (**fix first**)' : ''}.${reopen ? ' Reopened: red on a push to main after this closed.' : closedAt ? ' Closed: these reds are on PR branches that may predate the fix; a red on a push to main reopens it.' : ''}`,
+        `Seen again — count in 7 days: ${count}${count >= 2 ? ' (**fix first**)' : ''}.${reopen ? ' Reopened: red in a run created after this closed (fix incomplete).' : closedAt ? ' Closed: these reds are of runs created before it closed (they may predate the fix); a red of a run created after reopens it.' : ''}`,
         '',
         ...fresh
           .slice(-SHOWN)

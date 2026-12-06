@@ -136,7 +136,7 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
         sig: `test:${X}`,
         run: r,
         branch: 'b1',
-        mainPush: false,
+        created: t(5),
         assertion: `AssertionError: expected 2 to be 1 (${X})`,
       }),
     ]);
@@ -231,19 +231,6 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
         outcome: expect.stringMatching(/no lane rule/),
       }),
     ]);
-  });
-
-  it('a push to main marks its occurrence: only it may reopen a closed issue', async () => {
-    const w = world();
-    w.run('p2', 'b2', 1, { 'unit-and-conformance (run)': vitest(X) });
-    const r = w.run(
-      'p3',
-      'main',
-      5,
-      { 'unit-and-conformance (run)': vitest(X) },
-      { event: 'push' },
-    );
-    expect((await go(w, r)).occurrences[0].mainPush).toBe(true);
   });
 
   it('a run it cannot read is incomplete data (the sentry run goes red), never an empty filing', async () => {

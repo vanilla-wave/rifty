@@ -64,9 +64,9 @@ const occ = (at: string, o: Record<string, unknown> = {}) => ({
   run: 77,
   attempt: 1,
   at,
+  created: at,
   event: 'pull_request',
   branch: 'b1',
-  mainPush: false,
   assertion: 'AssertionError: expected 2 to be 1',
   ...o,
 });
@@ -167,19 +167,17 @@ describe('flake-sentry issues: one per signature, opened then bumped', () => {
     expect(recorded(api.issue(0))).toContain(b.job);
   });
 
-  it('a closed issue: PR-branch reds are recorded unreopened; a push to main after the close reopens it', async () => {
+  it('a closed issue: a red of a run created before the close is recorded only; one created after reopens it', async () => {
     const api = issuesApi();
     await fileOccurrences([occ(h(30))], api.store, opts());
-    await api.store.update(1, { state: 'closed' }); // closed at NOW − 0 h
+    await api.store.update(1, { state: 'closed' });
     api.issue(0).closed_at = h(10);
-    await fileOccurrences([occ(h(5), { run: 80 })], api.store, opts());
+    // red after the close, but its run (and the main it merged) predates it
+    await fileOccurrences([occ(h(5), { run: 80, created: h(12) })], api.store, opts());
     expect(api.issue(0).state).toBe('closed');
-    expect(api.comments.at(-1)?.body).toMatch(/may predate the fix/);
-    await fileOccurrences(
-      [occ(h(4), { run: 81, branch: 'main', event: 'push', mainPush: true })],
-      api.store,
-      opts(),
-    );
+    expect(api.comments.at(-1)?.body).toMatch(/created before it closed/);
+    // a PR run created after the close tests its merge with main, fix included: fix incomplete
+    await fileOccurrences([occ(h(4), { run: 81, created: h(6) })], api.store, opts());
     expect(api.issue(0).state).toBe('open');
     expect(api.comments.at(-1)?.body).toMatch(/Reopened/);
   });
