@@ -52,6 +52,8 @@ describe('merged-diff audit', () => {
           '+  await new Promise((r) => setTimeout(r, 300));',
           '-  expect(computeBudget()).toBe(1000);',
           '+  expect(computeBudget()).toBe(2000);',
+          "-  it('handles // comments', { timeout: 5_000 }, async () => {",
+          "+  it('handles // comments', { timeout: 50_000 }, async () => {",
           '-  { timeout: 1_000 },',
           '-  { timeout: 9_000 },',
           '+  { timeout: 9_000 },',
@@ -72,6 +74,7 @@ describe('merged-diff audit', () => {
       'timeoutMs: options.timeoutMs ?? 5_000,',
       'await vi.waitFor(fn, { timeout: Math.max(20_000, n) });',
       'const timeout = Math.max(n, 10_000);',
+      "it('handles // comments', { timeout: 50_000 }, async () => {",
     ]);
   });
 
@@ -151,6 +154,7 @@ describe('merged-diff audit', () => {
         patch: patch(
           '+test.describe.configure({ retries: 2 });',
           "+it('x', { retry: 3 }, () => {});",
+          "+it('parses // in titles', { retry: 1 }, () => {});",
           '+test.describe.configure({ retries: 0 });',
         ),
       },
@@ -162,7 +166,7 @@ describe('merged-diff audit', () => {
         ),
       },
     ]);
-    expect(kinds(r)).toEqual(['retries', 'retries', 'retries']);
+    expect(kinds(r)).toEqual(['retries', 'retries', 'retries', 'retries']);
   });
 
   it('a non-test file and an unrelated number change are not audited', () => {
@@ -187,10 +191,17 @@ describe('merged-diff audit', () => {
           '+  test.slow();',
           '+  it.skipIf(!crossOriginIsolated)("x", () => {});',
           "+  test.skip('crossOriginIsolated unavailable', async () => {});",
+          "+  test.skip('works', async ({ browserName }) => {",
         ),
       },
     ]);
-    expect(kinds(r)).toEqual(['added skip', 'added fixme', 'added slow', 'added skip']);
+    expect(kinds(r)).toEqual([
+      'added skip',
+      'added fixme',
+      'added slow',
+      'added skip',
+      'added skip',
+    ]);
   });
 
   it('a skip moved, not added (same line removed in the hunk), is not a signal', () => {

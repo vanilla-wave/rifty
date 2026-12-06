@@ -160,7 +160,11 @@ function world() {
         before: i ? pushes[i - 1].after : '0000000000',
         after: p.after,
         at: at(p),
-        type: i ? 'push' : 'branch_creation',
+        type: !i
+          ? 'branch_creation'
+          : pulls.some((x) => x.merge_commit_sha === p.after)
+            ? 'pr_merge'
+            : 'push',
       }));
       log.reverse();
       const cut = log.findIndex((u) => u.at < since);
@@ -287,6 +291,20 @@ describe('non-PR reds (I2)', () => {
     w.logs.set(redOnTop[3].id, FAIL(ID));
     const i2 = inv(await report(w), 'I2') as ReturnType<typeof inv> & { caveats: string[] };
     // m2's tree lacks p4's diff: p4's red is non-PR. p4 carries m2: m2's red stays PR-caused.
+    expect(i2.caveats[0]).toMatch(/alone: 50\.0% \(1 \/ 2\)/);
+  });
+
+  it('two pushes to main in one second: the later one is judged against the earlier, not by the clock', async () => {
+    const w = world();
+    w.pushes[1].at = t(300); // m1 and m2 pushed within the same second
+    const red1 = ciJobs(301, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    w.add({ head_sha: 'm1', event: 'push', head_branch: 'main', created_at: t(301) }, red1);
+    w.logs.set(red1[3].id, FAIL(ID));
+    const red2 = ciJobs(302, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' });
+    w.add({ head_sha: 'm2', event: 'push', head_branch: 'main', created_at: t(302) }, red2);
+    w.logs.set(red2[3].id, FAIL(ID));
+    const i2 = inv(await report(w), 'I2') as ReturnType<typeof inv> & { caveats: string[] };
+    // m1's tree lacks m2's own diff: m2's red is non-PR; m2 carries m1, so m1's stays PR-caused
     expect(i2.caveats[0]).toMatch(/alone: 50\.0% \(1 \/ 2\)/);
   });
 
@@ -583,6 +601,28 @@ describe('gate wall (I3) and main (I4)', () => {
       'green',
       '0 of 3 main commits without one',
       [],
+    ]);
+  });
+
+  it('I4: every commit a rebase merge brings is judged by its PR head gate', async () => {
+    const w = world();
+    // m0 ← r1 ← m1: #1 rebase-merged, two commits in one pr_merge update
+    w.chain.splice(1, 0, { sha: 'r1', date: t(90), parents: ['m0'] });
+    w.chain[2].parents = ['r1'];
+    w.pulls.push({
+      number: 1,
+      head_ref: 'b1',
+      head_sha: 'p1',
+      created_at: t(0),
+      closed_at: t(100),
+      merged_at: t(100),
+      merge_commit_sha: 'm1',
+    });
+    w.add({ head_sha: 'p1' }, ciJobs(10));
+    const i4 = inv(await report(w), 'I4');
+    expect([i4.value, i4.details.join('\n')]).toEqual([
+      '1 of 3 main commits without one',
+      'm2 pushed to main 2026-12-01T05:00:00Z without a green CI gate of its own',
     ]);
   });
 

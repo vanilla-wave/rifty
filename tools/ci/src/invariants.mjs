@@ -255,7 +255,8 @@ export async function i4(model, source, main, pulls) {
   /** @type {string[]} */
   const missing = [];
   for (const c of inWindow) {
-    const pr = byMerge.get(c.sha);
+    // every commit a PR merge brought (a rebase merge brings several) is that PR's
+    const pr = c.update.type === 'pr_merge' ? byMerge.get(c.update.after) : byMerge.get(c.sha);
     const sha = pr ? pr.head_sha : c.sha;
     const runs = (await source.runsForSha(sha)).filter(
       (r) =>
@@ -294,7 +295,7 @@ export async function i4(model, source, main, pulls) {
     threshold: '0',
     verdict: bad.length === 0 ? 'green' : 'red',
     caveats: [
-      "Commits = main first-parent chain, each at the time GitHub's activity log records main moving onto it. Green = the `CI gate` check GitHub showed for the PR's final head (a direct push: its SHA) when it reached main — the latest gate created by then, succeeded by then. A draft-light run's gate counts like any other (goal: 'had a green CI gate'); whether a light gate should is the goal owner's call.",
+      "Commits = main first-parent chain, each at the time GitHub's activity log records main moving onto it. Green = the `CI gate` check GitHub showed for the PR's final head (every commit its merge brought; a direct push: its SHA) when it reached main — the latest gate created by then, succeeded by then. A draft-light run's gate counts like any other (goal: 'had a green CI gate'); whether a light gate should is the goal owner's call.",
       'A run deleted by hand leaves no trace in the API: its gate is read as never there (no green), not as missing.',
     ],
     details: bad,

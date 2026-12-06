@@ -3,8 +3,10 @@
 import { IncompleteDataError } from './github.mjs';
 
 /**
- * @typedef {import('./source.mjs').Commit & { at: string }} MainCommit reached main at `at`
- * @typedef {{ chain: MainCommit[], at(sha: string): string | undefined, tipBefore(t: string): string | null, mergeShas: Set<string> }} Main
+ * @typedef {import('./source.mjs').RefUpdate} RefUpdate
+ * @typedef {import('./source.mjs').Commit & { at: string, update: RefUpdate }} MainCommit
+ *   reached main at `at`, brought by `update`
+ * @typedef {{ chain: MainCommit[], update(sha: string): RefUpdate | undefined, tipBefore(t: string): string | null, mergeShas: Set<string> }} Main
  */
 
 const MAX_PUSH = 1000; // commits one ref update may bring; past it the walk left main's chain
@@ -42,18 +44,18 @@ export async function loadMain(source, since) {
         );
       const c = bySha.get(sha) ?? (await source.commit(sha));
       if (!c) throw new IncompleteDataError(`main commit ${sha} missing from the API`);
-      chain.push({ ...c, at: u.at });
+      chain.push({ ...c, at: u.at, update: u });
       if (sha === stop) break;
       sha = c.parents[0];
     }
     if (stop === u.after) break;
   }
   chain.reverse();
-  const at = new Map(chain.map((c) => [c.sha, c.at]));
+  const by = new Map(chain.map((c) => [c.sha, c.update]));
   return {
     chain,
-    mergeShas: new Set(at.keys()),
-    at: (sha) => at.get(sha),
+    mergeShas: new Set(by.keys()),
+    update: (sha) => by.get(sha),
     // main's tip just before t; null before the chain's start
     tipBefore(t) {
       let tip = null;
@@ -78,8 +80,9 @@ export function ancestry(source, main) {
    * @param {string} other head sha of the other run
    */
   function lacksDiff(run, other) {
-    // a push to main: the tip before that push, its own commits excluded
-    const base = main.tipBefore((run.event === 'push' && main.at(run.head_sha)) || run.created_at);
+    // a push to main: main before that update (its `before`), its own commits excluded
+    const pushed = run.event === 'push' ? main.update(run.head_sha) : undefined;
+    const base = pushed ? pushed.before : main.tipBefore(run.created_at);
     const key = `${run.head_sha}|${base}|${other}`;
     let p = memo.get(key);
     if (!p) {

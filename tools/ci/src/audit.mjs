@@ -176,8 +176,15 @@ const grew = (/** @type {string} */ line) => {
   if (!m) return false;
   return Number(m[3]) * UNIT_MS[m[4].toLowerCase()] > Number(m[1]) * UNIT_MS[m[2].toLowerCase()];
 };
-/** Code part of a line: a trailing `// …` comment edited alongside a bound must not hide it. */
-const code = (/** @type {string} */ s) => s.replace(/(^|\s)\/\/.*$/, '');
+/** Code part of a line: a trailing `// …` comment (outside strings) edited alongside a bound must not hide it. */
+function code(/** @type {string} */ s) {
+  const lits = literals(s);
+  for (const m of s.matchAll(/(^|\s)\/\//g)) {
+    const at = /** @type {number} */ (m.index) + m[1].length;
+    if (!lits.some(([a, b]) => a < at && at < b)) return s.slice(0, m.index);
+  }
+  return s;
+}
 const flat = (/** @type {string} */ s) => code(s).replace(/\s+/g, ' ').trim();
 const shape = (/** @type {string} */ s) => code(s).replace(NUM_RE, '#').replace(/\s+/g, ' ').trim();
 const BOUND_RE = /\b\w*(?:timeout|budget|deadline|memorylimitmb)\w*\s*(?::|=(?![=>])|\()/gi;
@@ -192,16 +199,37 @@ function boundVals(/** @type {string} */ s) {
   const vals = [];
   for (const m of src.matchAll(BOUND_RE)) {
     const from = /** @type {number} */ (m.index) + m[0].length;
-    let i = from;
-    for (let depth = 0; i < src.length; i++) {
-      const ch = src[i];
-      if ('([{'.includes(ch)) depth++;
-      else if (')]}'.includes(ch) && depth-- === 0) break;
-      else if ((ch === ',' || ch === ';') && depth === 0) break;
-    }
-    for (const x of src.slice(from, i).match(NUM_RE) ?? []) vals.push(Number(x.replace(/_/g, '')));
+    for (const x of src.slice(from, exprEnd(src, from)).match(NUM_RE) ?? [])
+      vals.push(Number(x.replace(/_/g, '')));
   }
   return vals;
+}
+
+/** End of the expression starting at `from`: the first `,`/`;` outside brackets or the bracket closing around it. */
+function exprEnd(/** @type {string} */ src, /** @type {number} */ from) {
+  let i = from;
+  for (let depth = 0; i < src.length; i++) {
+    const ch = src[i];
+    if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch) && depth-- === 0) break;
+    else if ((ch === ',' || ch === ';') && depth === 0) break;
+  }
+  return i;
+}
+
+/**
+ * A skip conditioned on a capability read: `test.skip(<cond>, …)` / `it.skipIf(<cond>)` whose
+ * condition (strings aside) reads one. `test.skip('title', body)` skips unconditionally.
+ */
+function capabilitySkip(/** @type {string} */ line) {
+  const src = code(line);
+  const s = SKIP_RE.exec(src);
+  if (!s) return false;
+  const open = /^\s*\(/.exec(src.slice(s.index + s[0].length));
+  if (!open) return false;
+  const from = s.index + s[0].length + open[0].length;
+  const cond = src.slice(from, exprEnd(src, from)).trim();
+  return cond !== '' && !/^['"`]/.test(cond) && CAPABILITY_RE.test(noStrings(cond));
 }
 
 /**
@@ -301,7 +329,7 @@ export function auditDiff(pr, files) {
             kind === 'slow'
               ? measured
               : (kind === 'skip' || kind === 'skipIf') &&
-                CAPABILITY_RE.test(noStrings(code(line))) &&
+                capabilitySkip(line) &&
                 !NAMES_RUNNER_RE.test(line);
           if (!ok) signals.push({ kind: `added ${kind}`, where, text: line.trim() });
         }

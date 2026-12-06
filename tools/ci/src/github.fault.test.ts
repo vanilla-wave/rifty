@@ -299,6 +299,42 @@ describe('snapshot and the shared token', () => {
   });
 });
 
+describe("main's activity log", () => {
+  it('follows the `after` cursor newest-first, stops at the first update before `since`; snapshot and --refresh like any list', async () => {
+    const u = (n: number) => ({
+      before: `s${n - 1}`,
+      after: `s${n}`,
+      timestamp: `2026-12-0${n}T00:00:00Z`,
+      activity_type: 'pr_merge',
+    });
+    const next = (c: string) => ({
+      link: `<https://api.test/repositories/1/activity?ref=refs%2Fheads%2Fmain&per_page=100&after=${c}>; rel="next"`,
+    });
+    const g = github((p) => {
+      if (p.includes('after=C2')) return { status: 200, body: [u(2), u(1)], headers: next('C3') };
+      if (p.endsWith('per_page=100'))
+        return { status: 200, body: [u(4), u(3)], headers: next('C2') };
+      throw new Error(`unexpected ${p}`); // past since, or a cursor never served
+    });
+    const read = (c: ReturnType<typeof g.client>) =>
+      githubSource(c, 'o/r').mainLog('2026-12-03T00:00:00Z');
+    const want = [
+      { before: 's3', after: 's4', at: '2026-12-04T00:00:00Z', type: 'pr_merge' },
+      { before: 's2', after: 's3', at: '2026-12-03T00:00:00Z', type: 'pr_merge' },
+      { before: 's1', after: 's2', at: '2026-12-02T00:00:00Z', type: 'pr_merge' },
+    ];
+    expect(await read(g.client())).toEqual(want);
+    expect(g.calls).toEqual([
+      '/repos/o/r/activity?ref=refs%2Fheads%2Fmain&per_page=100',
+      '/repos/o/r/activity?ref=refs%2Fheads%2Fmain&per_page=100&after=C2',
+    ]);
+    expect(await read(g.client())).toEqual(want);
+    expect(g.calls).toHaveLength(2);
+    await read(g.client({ refresh: true }));
+    expect(g.calls).toHaveLength(4);
+  });
+});
+
 describe('missing resources', () => {
   it('a run whose jobs were deleted reads as null (missing), not as no jobs; the 404 stays in the snapshot', async () => {
     const g = github(() => ({ status: 404, body: { message: 'Not Found' } }));
