@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import {
   REGISTRY_REPORTER,
+  laneServerTimeout,
   registryLaneEnv,
   registryNightlyGrepInvert,
 } from './tools/registry/src/lane-env.ts';
@@ -59,7 +60,7 @@ export default defineConfig({
     // Poll the harness page itself: proves the file is served, not just index.
     url: `http://localhost:${port}/unit-harness.html`,
     reuseExistingServer: false,
-    timeout: 90_000,
+    timeout: laneServerTimeout(90_000),
     env: {
       ...(process.env as Record<string, string>),
       RIFTY_PLAYGROUND_PORT: String(port),

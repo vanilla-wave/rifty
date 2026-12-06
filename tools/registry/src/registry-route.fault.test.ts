@@ -1,8 +1,9 @@
 /**
  * Lock-lane route faults (ADR-0586): metadata outside the allowlist, tarball
  * bytes that differ from the lock, a lock outside the upstream, registry
- * 404/5xx at lane start, refusals a test swallowed, the native package-manager
- * guard. The registry is a local HTTP server (network egress is the mocked
+ * 404/5xx at lane start, a registry too slow for the lane-start budget, native
+ * binaries no consumer requests, refusals a test swallowed, the native
+ * package-manager guard. The registry is a local HTTP server (network egress is the mocked
  * boundary); route, lane start, reporter and real npm are the shipped ones.
  */
 import { execFile, spawnSync } from 'node:child_process';
@@ -15,10 +16,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UNSET_NATIVE_REGISTRY, registryLaneEnv, registryNightlyGrepInvert } from './lane-env.ts';
 import RegistryLaneReporter from './lane-reporter.ts';
-import { cacheFile } from './lock-tarballs.ts';
+import { LaneStartError, cacheFile } from './lock-tarballs.ts';
 import type { PrepareOverrides } from './prepare-route.ts';
 import { readAllowlist, registryMode } from './registry-mode.ts';
 import { startRegistryServer } from './registry-server.ts';
@@ -76,7 +77,10 @@ afterEach(async () => {
 /** A committed-lock stand-in naming `entries` (path → integrity). */
 function writeLock(
   name: string,
-  entries: Record<string, { resolved: string; integrity?: string }>,
+  entries: Record<
+    string,
+    { resolved: string; integrity?: string; cpu?: string | string[]; os?: string | string[] }
+  >,
 ) {
   const root = join(dir, 'locks', name);
   mkdirSync(root, { recursive: true });
@@ -287,6 +291,75 @@ describe('lane start: tarballs of the committed locks', () => {
       /snap-node-modules\.json\.gz: baked snapshot unreadable/,
     );
   });
+});
+
+describe('lane start: only what a lane consumer can request', () => {
+  // npm keeps a manifest's `os`/`cpu` as written: an array or one string.
+  const entry = (name: string, platform: { cpu?: string | string[]; os?: string | string[] }) => {
+    answers.set(`/${name}/-/${name}-1.0.0.tgz`, tarball);
+    return {
+      resolved: `${upstreamOrigin}/${name}/-/${name}-1.0.0.tgz`,
+      integrity: sri(tarball),
+      ...platform,
+    };
+  };
+
+  it('a native binary neither rifty nor npm on this host installs is not fetched; a request for it is a precise refusal', async () => {
+    const foreignOs = process.platform === 'darwin' ? 'win32' : 'darwin';
+    writeLock('app', {
+      native: entry('native', { cpu: ['x64'], os: [foreignOs] }),
+      'native-str': entry('native-str', { cpu: ['x64'], os: foreignOs }),
+      // fsevents' shape: rifty admits an os-only entry (ADR-0051), so it is fetched.
+      osonly: entry('osonly', { os: [foreignOs] }),
+      wasm: entry('wasm', { cpu: ['wasm32'] }),
+      host: entry('host', { cpu: [process.arch], os: [process.platform] }),
+      plain: entry('plain', {}),
+    });
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => {
+      lines.push(line);
+    });
+    const url = await lockLane().finally(() => log.mockRestore());
+    expect(lines.join('\n')).toContain('4 prefetched, 2 skipped as native');
+    expect(hits.sort()).toEqual([
+      'GET /host/-/host-1.0.0.tgz',
+      'GET /osonly/-/osonly-1.0.0.tgz',
+      'GET /plain/-/plain-1.0.0.tgz',
+      'GET /wasm/-/wasm-1.0.0.tgz',
+    ]);
+    for (const name of ['wasm', 'osonly', 'host', 'plain']) {
+      expect((await fetch(`${url}${name}/-/${name}-1.0.0.tgz`)).status).toBe(200);
+    }
+    const res = await fetch(`${url}native/-/native-1.0.0.tgz`);
+    expect([res.status, res.headers.get('x-rifty-registry')]).toEqual([410, 'refused-tarball']);
+    const message = await res.text();
+    expect(message).toContain('native binary this lane does not prefetch');
+    expect(message).toContain(`cpu: ["x64"], os: ["${foreignOs}"]`);
+    expect(message).not.toMatch(/restart the lane|in no committed gate lock/);
+    const str = await fetch(`${url}native-str/-/native-str-1.0.0.tgz`);
+    expect([str.status, await str.text()]).toEqual([
+      410,
+      expect.stringContaining(`os: "${foreignOs}"`),
+    ]);
+    expect(hits).toHaveLength(4);
+  });
+});
+
+describe('lane start: a slow registry', () => {
+  it('stalling past the lane-start budget fails as a named LaneStartError, not a server timeout', async () => {
+    const stall = await listen(createServer(() => {}));
+    writeLock('app', {
+      pkg: { resolved: `${stall}/pkg/-/pkg-1.0.0.tgz`, integrity: sri(tarball) },
+    });
+    const start = startRegistryServer(
+      { ...lockEnv(), RIFTY_REGISTRY_UPSTREAM: `${stall}/` },
+      overrides({ fetchPolicy: { retryBaseMs: 1, budgetMs: 300 } }),
+    );
+    await expect(start).rejects.toThrow(LaneStartError);
+    await expect(start).rejects.toThrow(
+      /registry too slow at lane start: 0 of 1 tarball\(s\) verified in 0\.3 s[\s\S]*cut by the lane-start budget: .*pkg-1\.0\.0\.tgz/,
+    );
+  }, 10_000);
 });
 
 describe('lock lane: metadata is red unless allowlisted', () => {

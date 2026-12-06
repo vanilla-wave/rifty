@@ -7,7 +7,7 @@
  */
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { RegistryMode } from './registry-mode.ts';
+import { LANE_START_BUDGET_MS, type RegistryMode } from './registry-mode.ts';
 
 /**
  * Where a native package manager spawned without an explicit registry goes in
@@ -44,6 +44,9 @@ export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = pro
   }
   env.npm_config_update_notifier = 'false';
 }
+
+/** webServer timeout: the lane-start budget (a slow registry fails first, as LaneStartError) + the server's own boot. */
+export const laneServerTimeout = (bootMs: number): number => LANE_START_BUDGET_MS + bootMs;
 
 export const REGISTRY_REPORTER = './tools/registry/src/lane-reporter.ts';
 

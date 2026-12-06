@@ -20,6 +20,12 @@ export const LANE_LOCK_ROOTS = [
 ].map((root) => join(REPO_ROOT, root));
 
 /**
+ * Whole lock-lane start (prefetch included): past it a slow registry fails as a
+ * named LaneStartError. CI 2026-12-06: ~16 s unfiltered, so ≥2× headroom.
+ */
+export const LANE_START_BUDGET_MS = 60_000;
+
+/**
  * lock: tarballs named by a committed lock only (fetched, verified, at start);
  *       metadata red unless its package is on the committed allowlist.
  * live: pass-through to the upstream registry.
