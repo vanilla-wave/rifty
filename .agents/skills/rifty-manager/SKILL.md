@@ -41,7 +41,7 @@ be undone, and set the rest up so threads settle it between themselves.
   (`docs/process/rules/fault-classes.md` §Class-kill), not another patch.
 - After a clean review with no open red the review thread pushes the deletion: the
   finished goal/item docs, with the referrer edits `pnpm docs:check` asks for (traps
-  refs-check-docs-prefix). Then it marks the PR ready, once: that candidate run is the
+  refs-check-docs-prefix). Then it marks the PR ready, once per candidate: that run is the
   only browser run and its `CI gate` the merge verdict. It reports that head once the
   gate is green; a red the PR caused sends it back to draft and into a new round. A
   push to a ready PR returns it to draft by mechanism (traps ready-push-bounce).
