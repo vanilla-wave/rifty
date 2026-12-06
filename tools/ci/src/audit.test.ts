@@ -1292,6 +1292,23 @@ describe('merged-diff audit', () => {
         '+  test.describe.configure({ timeout: 90_000 });',
         " test('row', async () => {",
       ),
+      // parametrized rows, an expression callback, a named hook callback
+      over(
+        'p.test.ts',
+        "-it.each([1, 2])('row %i', async (n) => {",
+        "+it.each([1, 2])('row %i', { timeout: 30_000 }, async (n) => {",
+      ),
+      over(
+        'q.test.ts',
+        "-test.for([1])('row', async () => {",
+        "+test.for([1])('row', { timeout: 30_000 }, async () => {",
+      ),
+      over(
+        'r.test.ts',
+        "-it('row', async () => work());",
+        "+it('row', async () => work(), 30_000);",
+      ),
+      over('s.test.ts', '-beforeAll(prepare);', '+beforeAll(prepare, 30_000);'),
     ];
     const r = auditDiff(30, files);
     expect(r.signals.map((s: { kind: string; where: string }) => `${s.kind} ${s.where}`)).toEqual([
@@ -1304,6 +1321,10 @@ describe('merged-diff audit', () => {
       'added bound #30 j.test.ts',
       'added bound #30 k.test.ts',
       'added bound #30 l.spec.ts',
+      'added bound #30 p.test.ts',
+      'added bound #30 q.test.ts',
+      'added bound #30 r.test.ts',
+      'added bound #30 s.test.ts',
     ]);
     // justified like a raise: measured growth in the same diff
     const measured = over('docs/x.md', '+row CI max before 3.8 s, after 5.2 s');
@@ -1342,6 +1363,21 @@ describe('merged-diff audit', () => {
         '+    setTimeout(() => {',
         '+      ctrl.abort();',
         '+    }, 2000);',
+      ),
+      // timers and sockets named `setTimeout` bound no test; a new parametrized row brings its own
+      over(
+        't.test.ts',
+        "   it('row', async () => {",
+        '+    window.setTimeout(() => done(), 10);',
+        '+    await new Promise((r) => globalThis.setTimeout(r, 10));',
+        '+    await timers.setTimeout(10);',
+        '+    socket.setTimeout(30_000);',
+      ),
+      over(
+        'u.test.ts',
+        "+it.each([1, 2])('new row %i', async (n) => {",
+        '+  await go(n);',
+        '+}, 30_000);',
       ),
       // a new file (#482's helpers, #492's vendored fixtures) brings its own
       {

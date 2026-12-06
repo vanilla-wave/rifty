@@ -437,19 +437,22 @@ function grownOrGone(was, now, named = false) {
 }
 
 /** Titles of the tests/groups the lines declare: `it('t', …`, or `it(` with the title next line. */
-const TIMEOUT_NAME_RE = /[Tt]imeout|TIMEOUT|[Bb]udget|BUDGET/;
 const timeoutNamed = (/** @type {string} */ s) =>
-  [...noStrings(s).matchAll(BOUND_RE)].some((m) => TIMEOUT_NAME_RE.test(m[0]));
+  [...noStrings(s).matchAll(BOUND_RE)].some((m) => /timeout|budget/i.test(m[0]));
 const RUNNER_CALLEE_RE =
   /(?:^|[^\w$.])(?:it|test|describe|bench|beforeEach|afterEach|beforeAll|afterAll)(?:\.\w+)*$/;
-const DECL_OPEN = '\\b(?:it|test|describe|bench)(?:\\.\\w+)*\\s*\\(\\s*';
-
+// a chain, `.each(table)`/`.for(table)` included: `it.each([1, 2])('row %i', …`
+const CHAIN = '(?:\\.(?:each|for)\\s*\\([^()]*\\)|\\.\\w+)*';
+const DECL_OPEN = `\\b(?:it|test|describe|bench)${CHAIN}\\s*\\(\\s*`;
+const TABLE_RE = /\.(?:each|for)\s*\([^()]*\)$/;
 /** Callee of the call whose `(` encloses `src[at]` (strings emptied); null when it opens above. */
 function calleeAt(/** @type {string} */ src, /** @type {number} */ at) {
   for (let i = at - 1, depth = 0; i >= 0; i--) {
     if (')]}'.includes(src[i])) depth++;
     else if ('([{'.includes(src[i]) && depth-- === 0)
-      return src[i] === '(' ? /[\w$.]*$/.exec(src.slice(0, i).trimEnd())?.[0] || null : '';
+      return src[i] === '('
+        ? /[\w$.]*$/.exec(src.slice(0, i).trimEnd().replace(TABLE_RE, ''))?.[0] || null
+        : '';
   }
   return null;
 }
@@ -458,8 +461,7 @@ function calleeAt(/** @type {string} */ src, /** @type {number} */ at) {
 function declBudget(/** @type {string} */ rest) {
   const src = noStrings(rest);
   const args = /** @type {string[]} */ ([]);
-  let from = 0;
-  let i = 0;
+  let [from, i] = [0, 0];
   for (let depth = 0; i < src.length; i++) {
     if ('([{'.includes(src[i])) depth++;
     else if (')]}'.includes(src[i]) && depth-- === 0) break;
@@ -476,11 +478,10 @@ function declBudget(/** @type {string} */ rest) {
 }
 
 /**
- * A runner budget `text[i]` sets (not an operation's own `{ timeout }`): a test/group's options
- * (`describe(t, ROW_BUDGET, …`, `it(t, { timeout }, …`, or the line after a title), a number ≥
- * 1000 or `{ timeout }` closing a test/hook call (`}, 12_000)`; opened above the hunk: counted),
- * `test.setTimeout(n)`, `testTimeout:`/`hookTimeout:`, `configure`/`setConfig({ timeout })`; in a
- * runner config any timeout-named bound. `text`: one side of a hunk as it reads.
+ * A runner budget `text[i]` (one side of a hunk) sets, not an operation's `{ timeout }`: a test or
+ * group's options (`describe(t, ROW_BUDGET, …`, `it(t, { timeout }, …`, the line after a title), a
+ * last argument closing a test/hook call, `test.setTimeout(n)`, `testTimeout:`/`hookTimeout:`,
+ * `configure`/`setConfig({ timeout })`; in a runner config any timeout-named bound.
  */
 function runnerBudget(/** @type {string[]} */ text, /** @type {number} */ i, config = false) {
   if (config) return timeoutNamed(text[i]);
@@ -488,16 +489,16 @@ function runnerBudget(/** @type {string[]} */ text, /** @type {number} */ i, con
   const base = all.lastIndexOf('\n') + 1;
   const src = all.slice(base);
   const named =
-    /\.setTimeout\s*\(\s*[^\s)]|\b(?:test|hook|teardown)Timeout\s*:|\b(?:configure|setConfig)\s*\(\s*\{[^}]*\btimeout\b/i;
+    /(?:^|[^\w$.])(?:test|t|testInfo|test\.info\(\))\.setTimeout\s*\(\s*[^\s)]|\b(?:test|hook|teardown)Timeout\s*:|\b(?:configure|setConfig)\s*\(\s*\{[^}]*\btimeout\b/i;
   if (named.test(src)) return true;
-  for (const m of src.matchAll(/\}\s*,\s*(?:(\d[\d_]*)|\{[^{}]*\btimeout\s*:[^{}]*\})\s*\)/g)) {
-    if (m[1] && Number(m[1].replace(/_/g, '')) < 1000) continue;
+  // `}, 12_000)`, `run(), 30_000)`, `beforeAll(f, n)`; a `}` one whose call opens above: counted
+  for (const m of src.matchAll(/(\}\s*)?,\s*(?:(\d[\d_]*)|\{[^{}]*\btimeout\s*:[^{}]*\})\s*\)/g)) {
+    if (m[2] && Number(m[2].replace(/_/g, '')) < 1000) continue;
     const callee = calleeAt(all, base + /** @type {number} */ (m.index) + m[0].length - 1);
-    if (callee === null || RUNNER_CALLEE_RE.test(callee)) return true;
+    if (callee === null ? m[1] : RUNNER_CALLEE_RE.test(callee)) return true;
   }
   const d = new RegExp(`${DECL_OPEN}(['"\`])(?:\\\\.|(?!\\1).)*\\1\\s*,(.*)$`).exec(code(text[i]));
   if (d) return declBudget(d[2]);
-  // `it(` / its title / options on their own lines
   return (
     i >= 2 &&
     /^\s*(['"`]).*\1\s*,\s*$/.test(code(text[i - 1])) &&
@@ -508,8 +509,9 @@ function runnerBudget(/** @type {string[]} */ text, /** @type {number} */ i, con
 
 /** `text[i]` declares a test (not a group or step): `it('t', …`, or `it(` titled next line. */
 function declaresTest(/** @type {string[]} */ text, /** @type {number} */ i) {
-  const m = /\b(?:it|test)((?:\.\w+)*)\s*\(\s*(.*)$/.exec(code(text[i]));
-  if (!m || /describe|step|configure|setTimeout|use|extend|info/.test(m[1])) return false;
+  const m = new RegExp(`\\b(?:it|test)(${CHAIN})\\s*\\(\\s*(.*)$`).exec(code(text[i]));
+  if (!m || /describe|step|configure|setTimeout|use|extend|info/.test(m[1].replace(/\(.*\)/, '')))
+    return false;
   return /^['"`]/.test(m[2] || code(text[i + 1] ?? '').trim());
 }
 
@@ -656,10 +658,9 @@ export function auditDiff(pr, files) {
         }
         const bound = (/** @type {string} */ l) => boundVals(l).length > 0;
         const blocks = changeBlocks(lines);
-        // a runner budget added where the default applied (`describe(t, { timeout })`, `}, n)`, a
-        // new `testTimeout:`): a raise over the implicit default. Counted over the hunk (a bound
-        // moved between blocks is no new one): budgets added beyond those removed and beyond the
-        // tests the hunk adds (each may bring its own); a new file brings its own.
+        // a runner budget added where the default applied: a raise over the implicit default.
+        // Per hunk (a bound moved between blocks is no new one): budgets added beyond those
+        // removed and the tests the hunk adds (each may bring its own); a new file brings its own.
         const config = CONFIG_RE.test(f.filename);
         const [rm, ad] = ['-', '+'].map((mine) => {
           const { text, own } = side(lines, mine);
