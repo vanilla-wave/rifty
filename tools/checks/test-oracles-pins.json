@@ -51,17 +51,6 @@
     "packages/isolate-host/tests/lifecycle.test.ts": [
       "runCode lifecycle faults › a child whose consumer dies is not orphaned ⟫ await new Promise((resolve) => setTimeout(resolve, 1000)) ⟨1000 ms⟩"
     ],
-    "packages/isolate-host/tests/pool-admission.test.ts": [
-      "a request cut by the end of stdin (its consumer gone) › a sandbox run whose state's bytes stop midway never runs: no frame, the worker ends ⟫ await sleep(500) ⟨500 ms⟩",
-      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › a fresh worker is lost when a call’s own state alone passes that call’s ceiling ⟫ await sleep(100) ⟨100 ms⟩",
-      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › a fresh worker is lost when a call’s own state alone passes that call’s ceiling ⟫ await sleep(40) ⟨40 ms⟩",
-      "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ await sleep(1500) ⟨1500 ms⟩",
-      "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ await sleep(500) ⟨500 ms⟩",
-      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ await cost('x'.repeat(mib * MiB)) ⟨1200 ms⟩",
-      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ await cost(`${'x'.repeat(mib * MiB)}中`) ⟨1200 ms⟩",
-      "what one request line costs its worker while it is parsed (README §API, Q) ⟫ await sleep(1200) ⟨1200 ms⟩",
-      "what one request line costs its worker while it is parsed (README §API, Q) ⟫ while (Date.now() < end) {…} #6bb97275"
-    ],
     "packages/isolate-host/tests/pool-stdin-faults.test.ts": [
       "a write the worker's stdin refuses › only the call it cut rejects: one sent whole and one not sent at all rerun, each its own result once ⟫ await sleep(100) ⟨100 ms⟩",
       "a write the worker's stdin refuses › rejects the call it cut, by name: no silent rerun ⟫ await sleep(300) ⟨300 ms⟩",
@@ -512,10 +501,7 @@
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #7913605a",
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #7913605a",
-      "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ expect(beside).toBeLessThan(24 * MiB) [MiB=1048576] #4d165efc",
-      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ expect(await cost('x'.repeat(mib * MiB))).toBeLessThan(5) [mib=48, MiB=1048576] #7e116386",
-      "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ expect(await cost(`${'x'.repeat(mib * MiB)}中`)).toBeGreaterThan(5) [mib=48, MiB=1048576] #a7ed003e"
+      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #7913605a"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
       "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512) #a8b15878"

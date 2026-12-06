@@ -95,6 +95,12 @@ Next, in order (each its own item when started):
 16. Registry live canary (every 6 h, refresh PR, drift → backlog + compat ⚠️,
     snapshot date in the compat matrix); author of 5. → I2
 17. Nightly: non-blocking stress lane (finds R5) + perf trend; reports, not a gate. → I2
+    `.github/workflows/nightly.yml` exists (PR #576: job `isolate-host-edges`, README's measured
+    edges); lanes join it as jobs. Gap: its red reaches no agent — flake-sentry files only `CI`'s
+    pull_request/push test-lane reds (`tools/ci/src/model.mjs` gating, `lanes.mjs` test ids). To take
+    it: `workflow_run` on `nightly` too; its scheduled runs on main as non-PR reds by definition; a
+    signature for a red that is no test id (job + first failing line, e.g. a drift row). Until then a
+    red nightly run is the signal.
 18. Remaining isolate-host files from 3's pin list; author of 6. → I2, I5
 
 Product bugs load reveals (R5), owned in their areas → I2:
