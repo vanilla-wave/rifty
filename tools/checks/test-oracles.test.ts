@@ -845,6 +845,19 @@ describe('the pin list cannot be laundered', () => {
     expect(scan(tree)).toEqual([]);
   });
 
+  it("weakening a helper's second fill, or the sampler deciding a write, is new", () => {
+    const twice = (scale: number) =>
+      withBody(
+        `  async function collect(out: { elapsedMs: number }, scale: number) {\n    const start = performance.now();\n    await run();\n    out.elapsedMs = (performance.now() - start) / scale;\n  }\n  const r = { elapsedMs: 0 };\n  await collect(r, 1);\n  await collect(r, ${scale});\n  expect(r.elapsedMs).toBeLessThan(100);`,
+      );
+    expect(compare(scan(twice(1000)), pinsOf(scan(twice(1)))).join()).toMatch(/new reading/);
+    const sampled = (every: number) =>
+      withBody(
+        `  async function withLag(work: () => Promise<void>) {\n    let maxLagMs = 0;\n    let last = performance.now();\n    const timer = setInterval(() => {\n      const now = performance.now();\n      maxLagMs = Math.max(maxLagMs, now - last - 10);\n      last = now;\n    }, ${every});\n    await work();\n    clearInterval(timer);\n    return { maxLagMs };\n  }\n  const { maxLagMs } = await withLag(run);\n  expect(maxLagMs).toBeLessThan(250);`,
+      );
+    expect(compare(scan(sampled(60_000)), pinsOf(scan(sampled(10)))).join()).toMatch(/new reading/);
+  });
+
   it("another file's call of a shared helper keeps this test's keys", () => {
     const helper = {
       'pkg/helpers/consumer.ts':

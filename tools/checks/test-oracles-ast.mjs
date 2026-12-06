@@ -320,19 +320,21 @@ export function createCore({ root, files, readFile, parsed = new Map() }) {
    * mutating calls (`times.push(…)`), to it or a property path rooted at it (`x = …`,
    * `o.ms /= 1000`), as whole expressions — also those a helper it is handed to makes on that
    * parameter, transitively (rebinding the parameter itself, `o = { ...o }`, is not one). Maps each
-   * write to the calls that handed `d` down to where it is made (`[]` for its own).
+   * write to every chain of calls that hands `d` down to where it is made (`[[]]` for its own).
    */
   function writesVia(d) {
     if (writesMemo.has(d)) return writesMemo.get(d);
     const { writes, handed } = scopeOf(d);
-    const out = new Map(writes.map((w) => [w, []]));
+    const out = new Map(writes.map((w) => [w, [[]]]));
     writesMemo.set(d, out); // a cycle reads what is found so far
     for (const { call, i } of handed) {
       const p = fnOf(call.expression)?.parameters[i];
       if (!p) continue;
-      for (const [w, via] of writesVia(p))
-        if (!(isAssignment(w) && ts.isIdentifier(strip(w.left))) && !out.has(w))
-          out.set(w, [call, ...via]);
+      for (const [w, vias] of writesVia(p)) {
+        if (isAssignment(w) && ts.isIdentifier(strip(w.left))) continue;
+        const mine = out.get(w) ?? [];
+        out.set(w, [...mine, ...vias.slice(0, 8).map((via) => [call, ...via])].slice(0, 16));
+      }
     }
     return out;
   }

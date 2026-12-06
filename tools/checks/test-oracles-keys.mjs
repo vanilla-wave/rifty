@@ -9,7 +9,16 @@
  */
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
-import { PAGE_FNS, calleeOf, isFn, norm, strip, walkBody } from './test-oracles-ast.mjs';
+import {
+  PAGE_FNS,
+  calleeOf,
+  enclosingFn,
+  isAssignment,
+  isFn,
+  norm,
+  strip,
+  walkBody,
+} from './test-oracles-ast.mjs';
 
 const hash = (text) => createHash('sha256').update(text).digest('hex').slice(0, 8);
 
@@ -49,16 +58,37 @@ export function createKeys(core, scanned) {
     if (!ts.isBlock(fn.body)) return [fn.body];
     const out = [];
     walkBody(fn.body, (n) => {
-      if (!ts.isReturnStatement(n) || !n.expression) return;
-      out.push(n.expression);
-      for (let p = n.parent; p && p !== fn.body; p = p.parent)
-        if (ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p))
-          out.push(p.expression);
-        else if (ts.isForStatement(p) && p.condition) out.push(p.condition);
-        else if (ts.isCaseClause(p)) out.push(p.expression, p.parent.parent.expression);
+      if (ts.isReturnStatement(n) && n.expression)
+        out.push(n.expression, ...controlsOf(n, fn.body));
     });
     return [...new Set(out)];
   }
+
+  /**
+   * What decides whether and how often `node` runs, up to `stop`: the conditions around it, and the
+   * call a closure holding it is handed to with its other arguments (`setInterval(…, 10)`).
+   */
+  function controlsOf(node, stop) {
+    const out = [];
+    for (let c = node, p = node.parent; p && p !== stop; c = p, p = p.parent)
+      if (ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p))
+        out.push(p.expression);
+      else if (ts.isForStatement(p) && p.condition) out.push(p.condition);
+      else if (ts.isCaseClause(p)) out.push(p.expression, p.parent.parent.expression);
+      else if (isFn(c) && ts.isCallExpression(p) && p.arguments.includes(c))
+        out.push(p.expression, ...p.arguments.filter((a) => a !== c));
+    return out;
+  }
+  /** Where the variable a write targets is declared: its controls stop there. */
+  const scopeOfWrite = (w) => {
+    let x = strip(
+      isAssignment(w) ? w.left : ts.isCallExpression(w) ? w.expression.expression : w.operand,
+    );
+    while (ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x))
+      x = strip(x.expression);
+    const d = ts.isIdentifier(x) && declOf(x);
+    return d ? (enclosingFn(d)?.body ?? d.getSourceFile()) : null;
+  };
 
   /**
    * A value at a place in the data flow: `env` binds the parameters of the helpers entered on the
@@ -204,15 +234,16 @@ export function createKeys(core, scanned) {
       base = [(init || fn) && at(init || fn, env)];
     }
     for (const f of fields) base = base.filter(Boolean).flatMap((v) => (f ? project(v, f) : [v]));
-    // A write a helper makes on `d`, with that helper's parameters bound by the calls handing it.
-    const writes = [...writesVia(d)].map(([w, via]) =>
-      at(
-        w,
-        via.reduce((e, call) => {
+    // A write (and what decides it runs) — one a helper makes on `d` with that helper's
+    // parameters bound by each chain of calls handing it.
+    const writes = [...writesVia(d)].flatMap(([w, vias]) =>
+      vias.flatMap((via) => {
+        const e = via.reduce((acc, call) => {
           const fn = fnOf(call.expression);
-          return fn ? bind(fn, call, e) : e;
-        }, env),
-      ),
+          return fn ? bind(fn, call, acc) : acc;
+        }, env);
+        return [w, ...controlsOf(w, scopeOfWrite(w))].map((n) => at(n, e));
+      }),
     );
     return [...base, ...defaults, ...writes].filter((v) => v && mine(v.n));
   }
