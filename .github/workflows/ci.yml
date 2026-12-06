@@ -133,8 +133,10 @@ jobs:
         # downloads (chromium only in CI, loud on failure); parity/isolate-host launch none.
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: ${{ matrix.suite != 'run' && '1' || '' }}
+      # Through pnpm as `pnpm test:run` was: tests that nest pnpm read its env
+      # (pnpm_config_verify_deps_before_run; tests/integration/pr-check.test.ts).
       - if: matrix.suite == 'run'
-        run: node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**'
+        run: pnpm exec node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**'
       - if: matrix.suite == 'isolate-host'
         run: pnpm test:run --project isolate-host
       - if: matrix.suite == 'parity'
