@@ -1,11 +1,10 @@
 name: Ready push
 
-# A push to a ready PR, or a PR opened ready, returns it to draft (ADR-0323
-# correction 2026-12-06c): review rounds run static + node, the browser lanes run
-# once on the candidate (ready after a clean review). ci.yml withholds that run's
-# browser lanes on the same payload (`bounce`), so the gate stays red even if this
-# job fails or waits. Runs no PR code: a fork's read-only token fails the
-# conversion loudly; that run's gate is red regardless.
+# A push to a ready PR, or a PR opened ready, returns it to draft (ADR-0323 correction
+# 2026-12-06c, ADR-0588): the ready mark says "this head passed its review"; a draft cannot
+# be enqueued, so a head pushed after the mark never reaches the merge queue unreviewed.
+# (A push also drops a queued PR from the queue: GitHub's own rule.) No CI lane reads the
+# draft state. Runs no PR code: a fork's read-only token fails the conversion loudly.
 on:
   pull_request:
     types: [opened, synchronize]
@@ -40,7 +39,7 @@ jobs:
           fi
           gh pr ready --undo "$NUMBER"
           gh pr comment "$NUMBER" --body-file - <<EOF
-          Returned to draft: \`$AFTER\` reached a ready PR without a ready mark, so its CI run withheld the browser lanes (\`CI gate\` red on a code-affecting PR, by design).
+          Returned to draft: \`$AFTER\` reached a ready PR (pushed after the ready mark, or opened ready): no review has seen it.
 
-          Review rounds run on the draft (static + node). After a clean review, mark it ready (\`gh pr ready $NUMBER\`): that run's \`CI gate\` is the merge verdict (ADR-0323, traps \`ready-push-bounce\`).
+          Review rounds run on the draft (CI: static + build + node). After a clean review, mark it ready (\`gh pr ready $NUMBER\`); the manager enqueues it, and the merge queue's run on the candidate (every lane, browser included) is the merge verdict (ADR-0588, traps \`ready-push-bounce\`).
           EOF
