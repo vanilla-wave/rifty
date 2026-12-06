@@ -142,8 +142,8 @@ describe('.githooks/pre-push on a real git push', () => {
     }
   };
   // A clone wired as `prepare` wires it, carrying the hook, the gate and a package whose
-  // static lanes are `exit 0` but for `lint`, which reads RED.
-  const setup = () => {
+  // static lanes are `exit 0` but for `lint`, which reads RED unless the test gives its own.
+  const setup = (lint = "node -e \"process.exit(require('fs').existsSync('RED')?1:0)\"") => {
     const dir = mkdtempSync(join(tmpdir(), 'pc-hook-'));
     tmps.push(dir);
     const remote = join(dir, 'remote.git');
@@ -159,12 +159,7 @@ describe('.githooks/pre-push on a real git push', () => {
       cpSync(join(root, f), join(work, f));
     }
     const scripts = Object.fromEntries(
-      STAGES.static.map((lane: string) => [
-        lane,
-        lane === 'lint'
-          ? "node -e \"process.exit(require('fs').existsSync('RED')?1:0)\""
-          : 'exit 0',
-      ]),
+      STAGES.static.map((lane: string) => [lane, lane === 'lint' ? lint : 'exit 0']),
     );
     writeFileSync(
       join(work, 'package.json'),
@@ -241,6 +236,20 @@ describe('.githooks/pre-push on a real git push', () => {
     expect(annotations()).toEqual([
       '::error::pr:check static stage: lint is red (its output is in this step log)',
     ]);
+  }, 60_000);
+
+  it('from a linked worktree, a lane running git elsewhere never acts on this repo', () => {
+    // git hands the hook GIT_DIR (and other repo-local vars) in a linked worktree.
+    const { work, remote } = setup(
+      'cd "$(mktemp -d)" && git init -q && git config probe.leak yes && git config --get probe.leak',
+    );
+    const wt = join(dirname(work), 'wt');
+    git(work, 'worktree', 'add', '-q', '-b', 'feature', wt);
+    const pushed = push(wt, 'feature');
+    expect(pushed.out).toContain('pr:check passed');
+    expect(pushed.code).toBe(0);
+    expect(remoteHead(remote, 'feature')).toBe(git(wt, 'rev-parse', 'HEAD').trim());
+    expect(() => git(work, 'config', '--get', 'probe.leak')).toThrow();
   }, 60_000);
 
   it('a delete push runs no lane, whatever the tree holds', () => {
