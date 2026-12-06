@@ -100,7 +100,7 @@ green; the user reads it, nothing else.
 
 ## Decisions
 
-- user 2026-12-06: no move to a GitHub organization for now ⇒ no native merge queue.
+- user 2026-12-06 (later that day; replaces "no move to an organization for now ⇒ no native merge queue"): the repo is in the organization `rifty-labs` since 2026-12-06 and GitHub's native merge queue is used (ADR-0588).
 - user 2026-12-06: «RAM и подписка - отдельные куски задачи. Пока out of scope.» — CI
   capacity (GitHub Pro / an organization) and agent-session RAM are not in this goal for
   now. I1 stays as written: at the measured S = 20 this route cannot meet it (map Route);

@@ -499,10 +499,6 @@
       "runCode limits (I4) › empty writes count against nothing and buffer nothing (1e6 × write('') at a 1 KiB cap) ⟫ expect((process.memoryUsage().rss - before) / (1 << 20)).toBeLessThan(64) #6076595c",
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #cb3e18c6"
     ],
-    "packages/isolate-host/tests/pool-admission.test.ts": [
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #7913605a",
-      "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #7913605a"
-    ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
       "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512) #a8b15878"
     ],

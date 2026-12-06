@@ -349,7 +349,7 @@ describe('no module of the bundle reads a stream class before the core is create
   async function load(extra = ''): Promise<string> {
     // CommonJS, so that each use is a property read when it runs, not a binding resolved at build.
     const throwing = `const g = (k) => { throw new Error('read at load: ' + k) };
-module.exports = { createStreamCore() { globalThis.__created = true; return require('@riftydev/io/streams/node') }, ${NAMES.map((n) => `get ${n}() { return g('${n}') }`).join(', ')} };`;
+module.exports = { createStreamCore() { globalThis.__created = true; return require('@riftydev/io/streams/node') }, loadZlib() { return g('zlib') }, ${NAMES.map((n) => `get ${n}() { return g('${n}') }`).join(', ')} };`;
     const stub: Plugin = {
       name: 'stub',
       setup(b) {
@@ -368,7 +368,7 @@ module.exports = { createStreamCore() { globalThis.__created = true; return requ
       stub,
       instead(
         'isolate-guest/src/guest/node-streams.ts',
-        `export { createStreamCore, ${NAMES.join(', ')} } from 'stub:streams';`,
+        `export { createStreamCore, loadZlib, ${NAMES.join(', ')} } from 'stub:streams';`,
       ),
       entryWith(extra),
       nodeStreamCore,

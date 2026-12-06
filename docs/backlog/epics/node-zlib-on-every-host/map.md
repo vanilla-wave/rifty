@@ -7,20 +7,19 @@ so Node's `lib/zlib.js` comes to rifty only on a `Transform` equal to Node's on 
 ## Items
 
 1. `runtime-js/zlib-node-acceptance-carrier` — **carrier** (delivered, PR #453; decisions in `packages/isolate-host/tests/zlib-scenario.ts`) — the User scenario as 10 parity
-   cases (isolate sandbox and both browser hosts vs a live `node` on the same runner), each pinning
-   today's measured outcome; all ten expected green after unit 3 (case 4's isolate stop at
-   fontkit's `TextDecoder('ascii')` closed by ADR-0577; it now stops at `zlib.deflateSync`).
-2. `runtime-js/zlib-engine` — **engine build + handle, no guest surface** (ready) — ADR-0573's wasm
-   build from a pinned toolchain, rebuilt on Linux CI to the committed sha256, licence record; a port of
-   Node's handle proven against Node without rifty's `Transform` (binding-level matrix; Node's own
-   `lib/zlib.js` over it in a Node-hosted test); no bundle carries either.
+   cases (isolate sandbox and both browser hosts vs a live `node` on the same runner). Isolate,
+   2026-12-06: 9/10 = Node; case 1 stops at `runtime-js/buffer-legacy-constructor` (exceljs's string
+   parts empty; its deflated sheet is Node's bytes), pinned. Browser hosts: pinned until the browser half.
+2. `runtime-js/zlib-engine` — **engine build + handle** (delivered with unit 3's isolate half, PR
+   t3/zlib-isolate absorbing PR #452) — ADR-0573's wasm build from a pinned toolchain, rebuilt on Linux
+   CI to the committed sha256, licence record, the handle port proven against Node.
 3. `runtime-js/zlib-node-lib-port` — **Node's `lib/zlib.js` whole + `crc32` + the engine entering the
-   bundles** (draft) — classes, `*Sync`, callback one-shots, `create*`, `info`, `_processChunk`,
-   `crc32`; lazy compile with the import instrumentation test, the Chromium 108 floor run, the
-   chunk/budget measurement; today's browser `Gzip`/`CompressionStream` leaves in the same step;
-   `FinalizationRegistry` as Node's `MakeWeak`. Entry: `zlib-diff.mjs` state group = 0 (today 26/45
-   scenarios, 154 fields). Exit: the same scenarios against product `node:zlib` in the isolate and in
-   Chromium. Absorbs `runtime-js/zlib-crc32`, `runtime-js/zlib-trailing-bytes-after-stream-end`,
+   bundles**. Isolate half delivered (PR t3/zlib-isolate): `zlib-diff` state 0/45, load 0/1 in the
+   isolate; real programs = Node (`packages/isolate-host/tests/zlib-programs.test.ts`). Browser half
+   (draft): lazy compile with the import instrumentation test, the Chromium 108 floor run, the
+   chunk/budget measurement, the exact pin of the engine's base64 in `check:esbuild-legacy-retirement`
+   (ADR-0391); today's browser `Gzip`/`CompressionStream` leaves in the same step. Absorbs the browser
+   rows of `runtime-js/zlib-crc32`, `runtime-js/zlib-trailing-bytes-after-stream-end`,
    `runtime-js/zlib-class-call-shape`, `runtime-js/zlib-web-compression-subset`. → I1–I5, all carrier
    cases.
 4. `runtime-js/zlib-streams-under-load` — **hypothesis** (draft) — exists only if the carrier after
@@ -52,9 +51,18 @@ in `lib/zlib.js`. The load group is 0/1 (`docs/backlog/epics/node-streams-as-in-
 
 ## Open questions
 
-- Whether Node's own `test/parallel/test-zlib*.js` can run inside rifty as an extra parity corpus for
-  unit 3 (in real Node 36 of its 47 deflate-family files write through the engine) — owner: agent — a
-  trial run of `test/common` in the isolate host during unit 3.
+- Answered by trial 2026-12-06 (unit 3, isolate half): Node's `test/parallel/test-zlib*.js` is **not** a
+  corpus in the isolate yet. The 47 files with Node's `test/common` (v24.16.0 tree) run by `exec`: as
+  they are, `test/common` stops at load (`process.config.variables`); with a shim (`process.config`,
+  `process.umask`, `NODE_SKIP_FLAG_CHECK`) 2/47 pass. First stops, none in zlib: `test/common`'s
+  global-leak check 20 (`distribution/isolate-guest-global-descriptors`); `util.getCallSites` 6
+  (`runtime-js/util-surface-completions`); brotli/zstd 6 (`runtime-js/zlib-brotli-zstd`); `node:test` 4
+  (`runtime-js/node-test-runner-built-in`); `assert.throws` with a RegExp 1
+  (`runtime-js/assert-throws-regexp-against-message`); `buffer.kMaxLength` patch 1
+  (`runtime-js/buffer-pending-statics`); `--expose-gc` and `test/common/gc.js` 2 (`exec` takes no Node
+  flags; no item); `zlib.constants` read-only 1 (fixed in unit 3). Unit 3's parity rides on its own
+  programs (`packages/isolate-host/tests/zlib-programs.test.ts`, `zlib-diff.test.ts`). Retry the trial
+  when the leak check and `getCallSites` land.
 
 ## Decisions
 

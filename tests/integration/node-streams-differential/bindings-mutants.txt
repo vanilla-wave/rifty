@@ -1,15 +1,12 @@
 # mutate-bindings.mts: each binding of bindings-vs-node.mts swapped for the wrong forms of its kind
-# node v24.16.0, 2026-12-01, HEAD 1edab253c, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
-# generated 212, killed 212, declared 0, survived or stale 0; controls 3/3 unchanged
+# node v24.16.0, 2026-12-06, HEAD b2b1445ba + working tree, 1 part(s) of at most 12 min under /tmp/rifty-heavy.lock
+# generated 216, killed 216, declared 0, survived or stale 0; controls 3/3 unchanged
 killed    bind(rifty-io/errors).kIsNodeError~fresh-symbol  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
 killed    bind(rifty-io/errors).kIsNodeError~registered  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
 killed    bind(rifty-io/errors).kIsNodeError~undefined  by  bind(rifty-io/errors).kIsNodeError: not io/errors' kIsNodeError
 killed    bind(async_hooks)~other-module  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~fresh-copy  by  bind(async_hooks): not the registry's module
 killed    bind(async_hooks)~undefined  by  bind(async_hooks): not the registry's module
-killed    bind(buffer)~other-module  by  bind(buffer): not the registry's module
-killed    bind(buffer)~fresh-copy  by  bind(buffer): not the registry's module
-killed    bind(buffer)~undefined  by  bind(buffer): not the registry's module
 killed    bind(events)~other-module  by  bind(events): not the registry's module
 killed    bind(events)~fresh-copy  by  bind(events): not the registry's module
 killed    bind(events)~undefined  by  bind(events): not the registry's module
@@ -33,6 +30,9 @@ killed    bind(internal/abort_controller).AbortSignal~live-global  by  first rea
 killed    bind(internal/abort_controller).AbortSignal~bind-time-global  by  first read marks: rifty ["globalThis.AbortSignal get"] / Node []
 killed    bind(internal/abort_controller).AbortSignal~wrapped  by  bind(internal/abort_controller).AbortSignal source: rifty false / Node true
 killed    bind(internal/abort_controller).AbortSignal~undefined  by  bind(internal/abort_controller).AbortSignal source: rifty false / Node true
+killed    bind(internal/async_hooks).symbols~renamed  by  bind(internal/async_hooks).symbols scenario: rifty returned string symbol owner / Node returned string symbol owner_symbol
+killed    bind(internal/async_hooks).symbols~a string  by  bind(internal/async_hooks).symbols scenario: rifty returned string string / Node returned string symbol owner_symbol
+killed    bind(internal/async_hooks).symbols~undefined  by  bind(internal/async_hooks).symbols shape: rifty undefined / Node object
 killed    bind(internal/blob).isBlob~instanceof  by  bind(internal/blob).isBlob call Object.create(Blob.prototype): rifty boolean true / Node boolean false
 killed    bind(internal/blob).isBlob~live-instanceof  by  bind(internal/blob).isBlob call Object.create(Blob.prototype): rifty boolean true / Node boolean false
 killed    bind(internal/blob).isBlob~tag  by  bind(internal/blob).isBlob call Object.create(Blob.prototype): rifty boolean true / Node boolean false
@@ -54,6 +54,10 @@ killed    bind(internal/buffer).FastBuffer~noop  by  bind(internal/buffer).FastB
 killed    bind(internal/buffer).FastBuffer~undefined  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
 killed    bind(internal/buffer).FastBuffer~Uint8Array  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
 killed    bind(internal/buffer).FastBuffer~independent-copy  by  bind(internal/buffer).FastBuffer relation: rifty false / Node true
+killed    bind(buffer).Buffer~bind-time-read  by  bind(buffer).Buffer: not the registry module's member, read live
+killed    bind(buffer).Buffer~other-module  by  bind(buffer).Buffer: not the registry module's member, read live
+killed    bind(buffer).Buffer~undefined  by  bind(buffer).Buffer: not the registry module's member, read live
+killed    bind(buffer).kMaxLength~off-by-one  by  bind(buffer).kMaxLength data: rifty number 9007199254740992 / Node number 9007199254740991
 killed    bind(internal/encoding).TextEncoder~live-global  by  first read marks: rifty ["globalThis.TextEncoder get"] / Node []
 killed    bind(internal/encoding).TextEncoder~bind-time-global  by  first read marks: rifty ["globalThis.TextEncoder get"] / Node []
 killed    bind(internal/encoding).TextEncoder~wrapped  by  bind(internal/encoding).TextEncoder source: rifty false / Node true
@@ -215,4 +219,4 @@ killed    source~absent-rifty-member-undefined  by  without util.inspect core bi
 killed    source~absent-species-undefined  by  without buffer.Buffer[Symbol.species] core bindings: rifty created / Node node-streams: this realm has no buffer.Buffer[Symbol.species] when the core is created
 control   bind(internal/blob).isBlob~control
 control   internalBinding(uv).UV_EOF~control
-control   bind(buffer)~control
+control   bind(util)~control

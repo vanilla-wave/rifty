@@ -254,6 +254,17 @@ function isBacklogUnit(root, unit) {
   return front !== null && /^status:[ \t]*\S/mu.test(front[1]);
 }
 
+/** `sourcesKey`: a key of sources.json, or a dotted path through own keys of plain objects. */
+function pinAt(json, key) {
+  let at = json;
+  for (const k of key.split('.')) {
+    if (at === null || typeof at !== 'object' || Array.isArray(at) || !Object.hasOwn(at, k))
+      return undefined;
+    at = at[k];
+  }
+  return at;
+}
+
 /** Static manifest faults: records name real files, add non-empty texts, cover every vendor/generated file. */
 export function validateManifest(root, manifest, pkgDirs = []) {
   const out = [];
@@ -270,8 +281,10 @@ export function validateManifest(root, manifest, pkgDirs = []) {
       bad(`generated ${dir}`, `unshipped names no backlog unit docs/backlog/${r.unshipped}.md`);
     const sources = join(root, dir, 'sources.json');
     if (!existsSync(sources)) continue;
-    const pinned = JSON.parse(readFileSync(sources, 'utf8'))[r.sourcesKey];
+    const pinned = pinAt(JSON.parse(readFileSync(sources, 'utf8')), r.sourcesKey ?? '');
     if (!r.sourcesKey) bad(`generated ${dir}`, 'has sources.json but no sourcesKey');
+    else if (typeof pinned !== 'string')
+      bad(`generated ${dir}`, `sources.json "${r.sourcesKey}" is no string pin`);
     else if (pinned !== r.version)
       bad(
         `generated ${dir}`,

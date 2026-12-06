@@ -13,6 +13,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `Buffer.from(string, encoding?)` | ✅ | utf8 default; honors hex/base64/base64url/ascii/latin1/utf16le |
 | `Buffer.from(Uint8Array | array)` | ✅ | Copies input bytes, matching Node |
 | `Buffer.from(ArrayBuffer | SharedArrayBuffer, byteOffset?, length?)` | ✅ | Aliases the supplied store (ADR-0350); omitted `length` tracks resizable/growable stores, explicit `length` is fixed; coercion/bounds, detach, WASM growth, and cross-realm stores are tested |
+| `new Buffer(string, encoding?)`, `Buffer(x)` (deprecated, DEP0005) | ⚠️ | Silent: the string is taken as a length — `new Buffer('x')` is 0 bytes (Node `x`), `new Buffer('5')` 5 zero bytes (Node `5`); `Buffer(x)` without `new` throws a `TypeError`; `new Buffer(array)` is Node's. Reach: archiver 5's `append(string)` (`archiver-utils` 2.1.0), so exceljs's streaming `WorkbookWriter` writes its XML parts empty, exit 0 — `backlog/runtime-js/buffer-legacy-constructor` |
 | `Buffer.alloc(size, fill?, encoding?)` | ⚠️ | Tiles encoded fill bytes; honors `encoding` for string fill. A negative `size` throws V8's `RangeError: Invalid typed array length` without `code` (Node `ERR_OUT_OF_RANGE`): `backlog/runtime-js/buffer-alloc-events-once-arg-errors` |
 | `Buffer.allocUnsafe(size)` | ✅ | Alias of `Buffer.alloc` semantics (no init guarantee deferred) |
 | `Buffer.concat(list, totalLength?)` | ✅ | |
@@ -20,7 +21,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `Buffer.isBuffer(v)` | ✅ | Symbol-tag based |
 | `Buffer.compare(a, b)` (static) | ✅ | |
 | `buf.toString(encoding?, start?, end?)` | ✅ | utf8/utf16le/ascii/latin1/hex/base64/base64url |
-| `buf.slice(start?, end?)` | ✅ | Returns a Buffer-tagged subarray |
+| `buf.slice(start?, end?)` | ⚠️ | Returns a copy, not a view (Node: `subarray`): a write through the slice does not reach the parent, silently — `backlog/runtime-js/buffer-slice-is-a-copy` |
 | `buf.equals(other)` | ✅ | |
 | `buf.write(s, offset?, length?, encoding?)` | ✅ | Honors `length` truncation (whole utf8 sequences / utf16 units, as Node) and `encoding`; flexible overloads |
 | `buf.compare(other, ...)` (instance) | ✅ | |
@@ -43,7 +44,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `buf.swap16/32/64` | ✅ | |
 | `buf.subarray(start?, end?)` | ✅ | Returns a `Buffer` via `Symbol.species` (ADR-0030) |
 | `buf.copyWithin(...)` | ✅ | Inherited from `Uint8Array`; operates on the Buffer in place |
-| `Buffer.poolSize`, `Buffer.constants` | ❌ | Pending — no real consumer hit yet |
+| `Buffer.poolSize`, `Buffer.constants` | ❌ | Pending: `require('buffer').constants` is `undefined` — tar@8's `extractSync` throws a `TypeError` reading it (`backlog/runtime-js/buffer-pending-statics`) |
 | `Buffer.transcode(buffer, fromEnc, toEnc)` | ❌ | Pending |
 | `kStringMaxLength` / `kMaxLength` | ❌ | Pending |
 | `node:buffer` `Blob` / `File` / `atob` / `btoa` | ✅ | Browser-native re-exports |

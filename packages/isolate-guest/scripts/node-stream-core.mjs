@@ -56,8 +56,8 @@ const LOADS = {
   [FS]: (text) => ({ contents: withOpenedFile(text), loader: 'ts' }),
   [FS_FD]: (text) => ({ contents: withLostFile(text), loader: 'ts' }),
   [STREAM]: (text) => ({ contents: withoutAssembly(text), loader: 'ts' }),
-  // Its `class Gzip extends Transform` evaluates at load. The guest registers its own `zlib`
-  // (`ceiling-zlib.ts`) before guest code, and this module's only importer registers it.
+  // Its `class Gzip extends Transform` evaluates at load. The guest's `zlib` is Node's lib/zlib.js
+  // from the core (`node-streams.ts` `loadZlib`), and this module's only importer registers it.
   [ZLIB]: () => ({ contents: 'export default undefined;\n', loader: 'ts' }),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
   [CORE]: () => ({ contents: `${IMPORT}export default ${MARK}(setPrimordials);\n`, loader: 'js' }),

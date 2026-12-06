@@ -163,7 +163,15 @@ function rifty(id: string): Mod {
 const MODULES = {
   __proto__: null,
   async_hooks: () => rifty('async_hooks'),
-  buffer: () => rifty('buffer'),
+  // `Buffer` read from the live module at each read, as Node's core reads its `buffer` (a guest's patch
+  // reaches it). `kMaxLength` (zlib.js): Node's on 64-bit, V8's TypedArray maximum 2^53 - 1; rifty's
+  // `buffer` has none (backlog runtime-js/buffer-pending-statics).
+  buffer: () => ({
+    get Buffer() {
+      return rifty('buffer').Buffer;
+    },
+    kMaxLength: 9007199254740991,
+  }),
   events: () => rifty('events'),
   fs: () => rifty('fs'),
   // ADR-0581: this realm's `kIsNodeError`, in place of `internal/errors`' module-local one.
@@ -175,6 +183,8 @@ const MODULES = {
     AbortController: host().AbortController,
     AbortSignal: host().AbortSignal,
   }),
+  // Node's `internalBinding('symbols').owner_symbol`: the key a zlib handle names its stream by.
+  'internal/async_hooks': () => ({ symbols: { owner_symbol: SymbolCtor('owner_symbol') } }),
   // Node: `object?.[kHandle] !== undefined`, the brand of its own Blob; here the host's (or the
   // isolate's Node) Blob brand.
   'internal/blob': () => ({ isBlob: (object: unknown) => branded(host().blobSize, object) }),
@@ -236,7 +246,7 @@ const MODULES = {
 /** `internalBinding(id)` (the generator's `EXPECTED.internalBindings`). */
 const INTERNAL = {
   __proto__: null,
-  // Only `.zlib` is read (adapters.js:94); the data, no zlib module.
+  // Only `.zlib` is read (adapters.js:94, zlib.js:75): the data.
   constants: () => ({ zlib: ZLIB_CONSTANTS }),
   // StreamBase handles: Node's field indices (src/stream_base.h), no native handle to wrap.
   stream_wrap: () => ({
@@ -251,6 +261,9 @@ const INTERNAL = {
   // C++ IsNativeError/IsPromise: rifty's `util.types` (its declared brand approximation).
   types: () => ({ isNativeError: atCreation().isNativeError, isPromise: atCreation().isPromise }),
   uv: () => ({ UV_EOF: -4095, errname: gap('uv.errname'), getErrorMap: gap('uv.getErrorMap') }),
+  // The engine is runtime-js's (ADR-0573): a host binds it over this id (the isolate guest's
+  // `node-streams.ts`); a core created without it names the gap at `require('zlib')`.
+  zlib: gap('zlib engine binding'),
 } as unknown as Table;
 
 /** The ids the tables bind (the test holds them to the generated `BINDINGS`/`INTERNAL_BINDINGS`). */
