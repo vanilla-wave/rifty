@@ -52,19 +52,9 @@
       "runCode lifecycle faults › a child whose consumer dies is not orphaned ⟫ await new Promise((resolve) => setTimeout(resolve, 1000)) ⟨1000 ms⟩"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
-      " ⟫ await sleep(300) ⟨300 ms⟩",
-      "a call pays for its own request, and only for it (ADR-0563 §5) › a request still arriving is no call’s: it does not lose its busy neighbour’s worker ⟫ await sleep(300) ⟨300 ms⟩",
-      "a call pays for its own request, and only for it (ADR-0563 §5) › a request still arriving is no call’s: it does not lose its busy neighbour’s worker ⟫ await sleep(300) ⟨300 ms⟩",
       "a request cut by the end of stdin (its consumer gone) › a sandbox run whose state's bytes stop midway never runs: no frame, the worker ends ⟫ await sleep(500) ⟨500 ms⟩",
       "a sandbox run's state still arriving is no call's (ADR-0563 §5) › a fresh worker is lost when a call’s own state alone passes that call’s ceiling ⟫ await sleep(100) ⟨100 ms⟩",
       "a sandbox run's state still arriving is no call's (ADR-0563 §5) › a fresh worker is lost when a call’s own state alone passes that call’s ceiling ⟫ await sleep(40) ⟨40 ms⟩",
-      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ await sleep(300) ⟨300 ms⟩",
-      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ await sleep(300) ⟨300 ms⟩",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ await afterABigRequest() ⟨300 ms⟩",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ await afterABigRequest() ⟨300 ms⟩",
-      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sample() ⟨200 ms⟩",
-      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sample() ⟨200 ms⟩",
-      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ await sleep(200) ⟨200 ms⟩",
       "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ await sleep(1500) ⟨1500 ms⟩",
       "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ await sleep(500) ⟨500 ms⟩",
       "what one request line costs its worker while it is parsed (README §API, Q) › a line with one character above U+00FF is decoded at two bytes a character: more than 5 ×, an ASCII one less ⟫ await cost('x'.repeat(mib * MiB)) ⟨1200 ms⟩",
@@ -78,9 +68,6 @@
       "a write the worker's stdin refuses › rejects the call whose last write, its line, alone failed: its state is on the worker, its request is not ⟫ await sleep(300) ⟨300 ms⟩",
       "a write the worker's stdin refuses › rejects the call whose state it cut midway: part of the bytes on the worker, then a failure ⟫ await sleep(300) ⟨300 ms⟩",
       "a write the worker's stdin refuses › reruns a sandbox run whose first write, the bytes line, alone failed: nothing of it reached the worker ⟫ await sleep(300) ⟨300 ms⟩"
-    ],
-    "packages/isolate-host/tests/pool-template-faults.test.ts": [
-      "a template is no call’s memory (ADR-0563 §5, ADR-0572 §1) › one arriving at a busy worker does not lose the call already running there ⟫ await sleep(500) ⟨500 ms⟩"
     ],
     "packages/isolate-host/tests/retire-after-dispose.test.ts": [
       "a read over 256 MiB right after the worker disposed an isolate (ADR-0572 §1) › is not a retirement when the isolate is freed within the wait ⟫ await sleep(300) ⟨300 ms⟩",
@@ -524,12 +511,6 @@
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #cb3e18c6"
     ],
     "packages/isolate-host/tests/pool-admission.test.ts": [
-      "a call pays for its own request, and only for it (ADR-0563 §5) › a request still arriving is no call’s: it does not lose its busy neighbour’s worker ⟫ expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #93014fb9",
-      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ expect(held).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #736d7329",
-      "a sandbox run's state still arriving is no call's (ADR-0563 §5) › its bytes, held as read, do not lose its busy neighbour’s worker; whole, they are its own call’s ⟫ expect(held).toBeLessThan(rssCeilingBytes([16]) + state * MiB) [state=336, MiB=1048576] #f5498c29",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › a call admitted after the earlier run ended is not killed for the RSS that run left resident ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #38320a97",
-      "the RSS ceiling counts from what the worker holds when it goes busy (ADR-0563 §5) › on that worker a call growing past its own allowance still loses the worker ⟫ expect(rssBytes).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #38320a97",
-      "the allowance counts a call as it joins (ADR-0563 §5) › a call that starts and ends between two watchdog samples still raised it ⟫ expect(rssBytes(wire)).toBeGreaterThan(rssCeilingBytes([16]) + 64 * MiB) [MiB=1048576] #e5cfed99",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeGreaterThan(256 + 3 * (16 + 16)) #7913605a",
       "through the pool: a call already on its way to a worker that goes idle (ADR-0563 §5) › runs there once, not rerun; the worker retired: the next call goes elsewhere, it ends ⟫ expect(rssMb).toBeLessThan(256 + 3 * (1024 + 16)) #7913605a",
       "what a worker holds of a state still arriving is its bytes and nothing else (ADR-0563 §5) › 300 MiB of a state held by an idle worker: its RSS is those bytes over what it held before, not the read buffers they came in ⟫ expect(beside).toBeLessThan(24 * MiB) [MiB=1048576] #4d165efc",
@@ -538,9 +519,6 @@
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [
       "bounded worker memory (ADR-0563 §5) › a worker left holding a big call’s memory is recycled, never kept warm above 512 MiB ⟫ expect(mb).toBeLessThanOrEqual(512) #a8b15878"
-    ],
-    "packages/isolate-host/tests/pool-template-faults.test.ts": [
-      "a template is no call’s memory (ADR-0563 §5, ADR-0572 §1) › one arriving at a busy worker does not lose the call already running there ⟫ expect(peak).toBeGreaterThan(rssCeilingBytes([32]) + 32 * MiB) [MiB=1048576] #db2e06d9"
     ],
     "packages/isolate-host/tests/pool.test.ts": [
       "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000) #26fb2a97",
