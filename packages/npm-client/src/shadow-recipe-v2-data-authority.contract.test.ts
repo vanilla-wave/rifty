@@ -395,10 +395,14 @@ function exactMultiset(
 
 function expectEventLedger(actual: readonly string[], testCase: MatrixCase): void {
   const expected = expectedEvents(testCase);
+  // Fresh transitive acquires host + twin concurrently (installer-walk `acquirePin`); each put
+  // waits on its own `crypto.subtle.digest` (threadpool), so cross-package put order is the
+  // scheduler's. Not a contract: the cache is keyed per package, the walk joins acquisitions by
+  // pin, npm (pacote/cacache) orders none either. Held: the microtask-ordered prefix (each
+  // package's get → tarball) stays exact, puts follow it, exactly once each.
   const concurrentFreshPuts =
     testCase.outcome === 'supported' &&
     testCase.source === 'fresh' &&
-    testCase.recipe.name === 'lightningcss' &&
     testCase.shape === 'transitive';
   if (!concurrentFreshPuts) {
     expect(actual).toEqual(expected);

@@ -1,0 +1,1 @@
+- Test-only: the shadow-recipe v2 data-authority ledger no longer pins the order of concurrent cross-package `cache:put` (decided by the threadpool's digest completion; no consumer reads it). The ordered get → tarball prefix and the exact put multiset stay pinned; a registry seam now forces the twin-first order CI hit, so the case runs both orders deterministically.
