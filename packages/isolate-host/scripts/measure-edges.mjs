@@ -11,7 +11,7 @@
  * - Q: a request line's peak cost to its worker while it is parsed, × its bytes, for an ASCII line
  *   and for one with a character above U+00FF (README §API, Q);
  * - S: how far a guest allocating as fast as it can gets past its worker's RSS ceiling before the
- *   watchdog's sample stops it (README §API, S): the most over RUNS runs.
+ *   watchdog's sample stops it (README §API, S): the most over 10 runs.
  *
  * Prints a markdown table (the `nightly` workflow puts it in its run summary) and exits 1 when a value
  * is further than its tolerance from what the README states: then the README changes, with this

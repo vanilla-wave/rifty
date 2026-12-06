@@ -488,8 +488,6 @@
       "post-guest paths: what the host owes whatever the guest replaced › `${label} — resolves, bounded, no host text, no host failure` ⟫ expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS) [SETTLE_BY_MS=4000] #36a7895c"
     ],
     "packages/isolate-host/tests/limits.test.ts": [
-      "runCode limits (I4) › a never-draining event loop is killed at the deadline ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000) #2e898126",
-      "runCode limits (I4) › a synchronous busy loop is killed at the deadline without blocking the host ⟫ expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000) #3130775b",
       "runCode limits (I4) › isolate heap growth past memoryLimitMb ends with termination memory ⟫ expect(Date.now() - started).toBeLessThan(61000) #cb3e18c6"
     ],
     "packages/isolate-host/tests/pool-faults.test.ts": [

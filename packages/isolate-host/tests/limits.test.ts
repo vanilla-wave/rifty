@@ -14,13 +14,16 @@ import { runCode } from '../src/index.ts';
 async function withLag<T>(work: () => Promise<T>): Promise<{ value: T; maxLagMs: number }> {
   let maxLagMs = 0;
   let last = performance.now();
-  const timer = setInterval(() => {
+  const tick = (): void => {
     const now = performance.now();
     maxLagMs = Math.max(maxLagMs, now - last - 10);
     last = now;
-  }, 10);
+  };
+  const timer = setInterval(tick, 10);
   try {
-    return { value: await work(), maxLagMs };
+    const value = await work();
+    tick(); // a block just before the settle has no later interval to see it
+    return { value, maxLagMs };
   } finally {
     clearInterval(timer);
   }
@@ -42,8 +45,11 @@ describe('runCode limits (I4)', () => {
       runCode("console.log('spin'); for (;;) {}", { timeoutMs: 1500 }),
     );
     expect(value).toEqual({ stdout: 'spin\n', stderr: '', exitCode: null, termination: 'timeout' });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1500 - 5);
-    expect(Date.now() - started).toBeLessThanOrEqual(1500 + 1000);
+    const overrunMs = Date.now() - started - 1500;
+    expect(overrunMs).toBeGreaterThanOrEqual(-5);
+    // README §API: every call settles within `timeoutMs` + 1 s.
+    // physical: observed 8 ms, margin 125× (linux-x64, 30 runs at load average 29, 2026-12-06)
+    expect(overrunMs).toBeLessThanOrEqual(1000);
     // A consumer blocked by the run is blocked for its length (≥ 1000 ms here).
     // physical: observed 16 ms, margin 15× (linux-x64, 20 cores under 40 busy shells, 2026-12-06)
     expect(maxLagMs).toBeLessThan(250);
@@ -61,8 +67,11 @@ describe('runCode limits (I4)', () => {
       termination: 'timeout',
     });
     // libuv fires timers on its cached loop time, up to ~1 ms early by the wall clock.
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1000 - 5);
-    expect(Date.now() - started).toBeLessThanOrEqual(1000 + 1000);
+    const overrunMs = Date.now() - started - 1000;
+    expect(overrunMs).toBeGreaterThanOrEqual(-5);
+    // README §API: every call settles within `timeoutMs` + 1 s.
+    // physical: observed 8 ms, margin 125× (linux-x64, 30 runs at load average 29, 2026-12-06)
+    expect(overrunMs).toBeLessThanOrEqual(1000);
     // physical: observed 16 ms, margin 15× (linux-x64, 20 cores under 40 busy shells, 2026-12-06)
     expect(maxLagMs).toBeLessThan(250);
   });
@@ -107,9 +116,9 @@ describe('runCode limits (I4)', () => {
   });
 
   it('a catastrophic allocation ends with termination memory', async () => {
-    // isolated-vm lets this guest grow far past memoryLimit (probe: ~1.26 GB before its fatal-OOM
-    // callback); the RSS watchdog (ceiling 448 MiB here) stops it first, one sample late: how far
-    // past the ceiling (S) is a measured edge, watched by `scripts/measure-edges.mjs`, not pinned.
+    // Ends either by the isolate heap limit (peak ~260 MiB) or past the RSS watchdog's 448 MiB
+    // ceiling, one sample late (isolated-vm lets it grow to ~1.1 GiB before its fatal-OOM callback):
+    // how far past the ceiling (S) is a measured edge, watched by `scripts/measure-edges.mjs`.
     // A watchdog that never kills reds the real rows of pool-faults.test.ts (guest memory outside
     // the isolate heap); here isolated-vm's own OOM would end it `memory` too.
     const value = await runCode("console.log('big'); new Array(2 ** 28).fill(0)", {
@@ -133,13 +142,14 @@ describe('runCode limits (I4)', () => {
 
   // The consumer refuses an output frame past the cap or with no new bytes (protocol.test.ts,
   // 'output past the cap in two frames', 'output with no new bytes'): it holds at most the cap.
-  it('a 512 MiB flood past the cap is discarded, not buffered, by its worker', async () => {
+  it('a 1 GiB flood past the cap is discarded, not buffered, by its worker', async () => {
     const value = await runCode(
-      "const s = 'z'.repeat(1 << 20); for (let i = 0; i < 512; i++) process.stdout.write(s); console.error('end')",
-      // memoryLimitMb 96 → worker RSS ceiling 544 MiB, ≥ 2 × the worker's peak through this run
-      // (238 MiB, VmHWM, linux-x64, 2026-12-06): a worker keeping the flood (≥ 750 MiB) is lost
-      // (ADR-0563 §5), and the call, rerun alone, ends `memory`, not exit 0.
-      { maxOutputBytes: 1 << 20, timeoutMs: 60_000, memoryLimitMb: 96 },
+      "const s = 'z'.repeat(1 << 20); for (let i = 0; i < 1024; i++) process.stdout.write(s); console.error('end')",
+      // memoryLimitMb 224 → worker RSS ceiling 928 MiB, 2.3 × the worker's peak through this run
+      // (physical: 237–401 MiB VmHWM over 20 runs, linux-x64 at load average 40, 2026-12-06): a worker
+      // keeping the flood (≥ 1140 MiB) is lost (ADR-0563 §5), and the call, rerun alone, ends
+      // `memory`, not exit 0.
+      { maxOutputBytes: 1 << 20, timeoutMs: 60_000, memoryLimitMb: 224 },
     );
     expect(value).toEqual({
       stdout: 'z'.repeat(1 << 20),

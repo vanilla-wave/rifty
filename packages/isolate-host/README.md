@@ -138,8 +138,10 @@ spawn); a call whose `timeoutMs` is below ~115 ms placed then can time out witho
   (`scripts/measure-edges.mjs`, red when one moved more than 0.5 ×).
 - S: what a guest allocates within one 25 ms sample. Approximate, measured (linux-x64, peak RSS,
   2026-12-06): about 500 MiB past a 448 MiB ceiling for `new Array(2 ** 28).fill(0)` (the most
-  of 10 runs; earlier, by sampled `ps`: 216 MiB for wasm growing 10 MiB per ms). Watched daily
-  with the floor and Q (`scripts/measure-edges.mjs`), not pinned.
+  of 10 runs; earlier, by sampled `ps`: 216 MiB for wasm growing 10 MiB per ms). One allocation
+  shape, not proven the most there is; nothing bounds S but the sample
+  (`docs/backlog/distribution/isolate-host-rss-overshoot-past-ceiling.md`). Watched daily with the
+  floor and Q (`scripts/measure-edges.mjs`), not pinned.
 
 Example: a call at 1024 and a call at 64 run together (A = 1088); the 1024 one ends
 and the 64 one goes on alone — that worker may still reach 256 + 3 × 1088 = 3520 MiB
