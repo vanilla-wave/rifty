@@ -56,11 +56,9 @@ Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
    flight; measures 1–6 after the fact): `tools/ci/` throughput report — I1–I5 from
-   the Actions API with the goal's method: I2's same-SHA classification run (workflow
-   file from `main`, no job named like a required check, checkout of the exact SHA,
-   read-only token, no secrets, cache restore only; a red job with no same-named
-   job in `main`'s workflow, or from a PR touching `.github/workflows/**`, goes by
-   signature only), I5's audit of merged diffs; RED on today's main. → all
+   the Actions API with the goal's method: I2's classify job in `ci.yml` (re-runs
+   only the failing test ids, outside `CI gate`'s needs), I5's audit of merged diffs;
+   RED on today's main. → all
 9. `ci.yml` shards: browser-unit 5 and no-coi 2 (LPT by recorded durations), e2e
    light 8 → 4–5, packed consumer apart, prod + hosted one job, node-isolate its own
    job; executed test-ids = `--list` checked by `CI gate`; Vite re-optimize reload

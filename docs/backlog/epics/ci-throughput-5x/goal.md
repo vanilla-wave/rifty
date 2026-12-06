@@ -64,12 +64,11 @@ green; the user reads it, nothing else.
   scenario's "wait on a CI queue" is not observed by it — map Open questions, owner user.
 - I2. Heavy runs with ≥ 1 non-PR red job ≤ 3% of completed heavy runs (a heavy run
   carries the node lanes too); node-only runs are reported, no threshold (no
-  baseline). Non-PR red: a red heavy job whose one re-execution on the same SHA goes
-  green, or whose failing test signature reds on a tree without this PR's diff within
-  the window. The re-execution never satisfies a required check (the verdict stays
-  red; its hours count in I1) and writes no shared state (no secrets, read-only
-  token, no cache save); a red from a PR that changes CI definitions is classified by
-  signature only. Complete here; the carrier implements it and re-measures the
+  baseline). Non-PR red: a red heavy job whose failing tests, re-executed once by a
+  classify job in the same run (same SHA, same workflow, the PR's own context; it
+  never changes `CI gate`, its hours count in I1 and it is not itself a sample),
+  pass; or whose failing test signature reds within the window on a tree without
+  this PR's diff. Complete here; the carrier implements it and re-measures the
   baseline with it (RED on today's main).
 - I3. Green full gate run (the candidate's run) wall time p50 ≤ 25 min, created → `CI
   gate` completed.

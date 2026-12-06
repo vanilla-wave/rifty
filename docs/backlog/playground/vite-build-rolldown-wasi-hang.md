@@ -13,8 +13,8 @@ code: [tests/browser-unit/vite-build-failure-containment.fault.spec.ts]
 ## Context
 
 `tests/browser-unit/vite-build-failure-containment.fault.spec.ts:77` — `Test timeout of
-300000ms exceeded` inside `execLineOutcome(page, 'vite build')`: 2 jobs at `:138` (plain
-build), 3 at `:156` (build with a late throw in worker teardown). The 33 green runs of
+300000ms exceeded` inside `execLineOutcome(page, 'vite build')`: 2 jobs at `:138` (the
+expected-failure build), 3 at `:156` (build with a late throw in worker teardown). The 33 green runs of
 the window took 27.6–42.1 s: a hang, not slowness. Live `npm install` of Vite 8 with
 the `@napi-rs/wasm-runtime@1.1.6` override, then rolldown on WASI.
 
