@@ -70,12 +70,11 @@ green; the user reads it, nothing else.
 - I2. Heavy runs with ≥ 1 non-PR red job ≤ 3% of heavy runs with ≥ 1 heavy job
   concluded success/failure (a run cancelled after that still counts); node-only
   runs' share is reported, no threshold (no baseline). Non-PR red: a red test job
-  whose failing tests all pass when its own last step (every test job
-  has it) re-executes them
-  once with runner retries 0 (same job, SHA and context; the step never changes the
-  job's verdict, its time counts in I1, it is not a retry); or whose failing test id
-  reds within the window on a tree without this run's diff. Fail-closed: a red
-  heavy job with no failing test id, or whose re-execution step did not complete,
+  whose failing tests all pass when its own last step (every test job has it)
+  re-executes them once with runner retries 0 (same job, SHA and context; the step
+  never changes the job's verdict, its time counts in I1, it is not a retry); or
+  whose failing test id reds within the window on a tree without this run's diff.
+  Fail-closed: a red test job with no failing test id, or whose re-execution step did not complete,
   counts as non-PR, listed apart in the report. Complete here; the carrier
   implements it and re-measures the baseline with it (RED on today's main).
 - I3. Green full gate run (the candidate's run) wall time p50 ≤ 25 min, created → `CI
