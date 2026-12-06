@@ -1,39 +1,23 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-expect-error plain .mjs module without type declarations
 import {
+  PARALLEL,
   SOURCE_LANES,
+  STAGES,
   TASKS,
   classifyDiff,
-  failedFiles,
-  runChecks,
+  planTasks,
+  prePushVerdict,
   scopeTasks,
   selectTasks,
   workingTreePaths,
 } from './pr-check.mjs';
-
-const timeout = (file: string) => ({
-  name: file,
-  status: 'failed',
-  assertionResults: [
-    { status: 'passed', failureMessages: [] },
-    { status: 'failed', failureMessages: ['Error: Test timed out in 5000ms.'] },
-  ],
-});
-const assertion = (file: string) => ({
-  name: file,
-  status: 'failed',
-  assertionResults: [{ status: 'failed', failureMessages: ['AssertionError: expected 1 to be 2'] }],
-});
-const passed = (file: string) => ({
-  name: file,
-  status: 'passed',
-  assertionResults: [{ status: 'passed', failureMessages: [] }],
-});
 
 describe('pr:check lanes follow the diff class', () => {
   it('checks package and playground outputs after both builds', () => {
@@ -108,51 +92,6 @@ describe('pr:check lanes follow the diff class', () => {
   });
 });
 
-describe('pr:check reruns every failed file once in isolation and counts the time-outs', () => {
-  it('collects each failed file with its failure and vitest time-out counts', () => {
-    const report = {
-      testResults: [
-        passed('/r/a.test.ts'),
-        timeout('/r/b.test.ts'),
-        assertion('/r/c.test.ts'),
-        timeout('/r/d.test.ts'),
-      ],
-    };
-    expect(failedFiles(report)).toEqual([
-      { file: '/r/b.test.ts', failed: 1, timeouts: 1 },
-      { file: '/r/c.test.ts', failed: 1, timeouts: 0 },
-      { file: '/r/d.test.ts', failed: 1, timeouts: 1 },
-    ]);
-  });
-
-  it('keeps a suite-level failure (no assertion results) as a failed file and returns nothing without a report', () => {
-    expect(
-      failedFiles({
-        testResults: [{ name: '/r/d.test.ts', status: 'failed', assertionResults: [] }],
-      }),
-    ).toEqual([{ file: '/r/d.test.ts', failed: 0, timeouts: 0 }]);
-    expect(failedFiles(null)).toEqual([]);
-    expect(failedFiles({})).toEqual([]);
-  });
-
-  it('runChecks replaces a failed task with the retry result and keeps the failure when retry declines', async () => {
-    const fail = { name: 'x', command: 'sh', args: ['-c', 'exit 1'] };
-    const replaced = await runChecks([fail], {
-      retry: async (r: { name: string; output: string }) => ({
-        ...r,
-        code: 0,
-        durationMs: 1,
-        note: 'isolated rerun',
-      }),
-    });
-    expect(replaced.ok).toBe(true);
-    expect(replaced.results[0].note).toBe('isolated rerun');
-    const kept = await runChecks([fail], { retry: async () => null });
-    expect(kept.ok).toBe(false);
-    expect(kept.results[0].code).toBe(1);
-  });
-});
-
 describe('pr:check scopes the test lanes to the diff (PR-6)', () => {
   it('runs related tests only and parity only when its inputs changed; unknown diff keeps the full set', () => {
     const names = (tasks: { name: string; args?: string[] }[]) => tasks.map((t) => t.name);
@@ -170,5 +109,171 @@ describe('pr:check scopes the test lanes to the diff (PR-6)', () => {
     ).toContain('test:parity');
     expect(scopeTasks(TASKS, null, 'abc123')).toBe(TASKS);
     expect(scopeTasks(TASKS, ['packages/io/src/a.ts'], null)).toBe(TASKS);
+  });
+});
+
+describe('pr:check picks its stage (default: static)', () => {
+  const names = (tasks: { name: string }[]) => tasks.map((t) => t.name);
+  const docsOnly = ['docs/process/traps.md'];
+
+  it('runs the static stage over the whole repo by default and from the pre-push hook', () => {
+    for (const flags of [{}, { 'pre-push': true }]) {
+      expect(names(planTasks(flags, docsOnly, 'abc123').tasks)).toEqual(STAGES.static);
+    }
+    expect(STAGES.static).toContain('typecheck'); // a source lane, kept on a docs-only tree
+  });
+
+  it('runs one named stage whole and refuses an unknown one', () => {
+    expect(names(planTasks({ stage: 'build' }).tasks)).toEqual(STAGES.build);
+    expect(names(planTasks({ stage: 'test' }).tasks)).toEqual(['test:run', 'test:parity']);
+    expect(() => planTasks({ stage: 'lint' })).toThrow(/unknown stage 'lint'/u);
+  });
+
+  it('reaches the heavy lanes only by flag: --full follows the diff, --all takes every lane whole', () => {
+    expect(planTasks({ all: true }).tasks).toBe(TASKS);
+    const full = planTasks({ full: true }, ['packages/io/src/a.ts'], 'abc123').tasks;
+    expect(names(full)).toEqual(names(TASKS));
+    expect(full.find((t: { name: string }) => t.name === 'test:run').args).toContain('--changed');
+    const docs = names(planTasks({ full: true }, docsOnly, 'abc123').tasks);
+    for (const lane of SOURCE_LANES) expect(docs).not.toContain(lane);
+    expect(planTasks({ full: true }, null, null).tasks).toEqual(TASKS);
+  });
+
+  it('refuses two modes at once', () => {
+    expect(() => planTasks({ full: true, stage: 'static' })).toThrow(/pick one/u);
+    expect(() => planTasks({ all: true, 'pre-push': true })).toThrow(/pick one/u);
+  });
+
+  it('runs only static lanes side by side', () => {
+    expect(Object.keys(PARALLEL)).toEqual(['static']);
+  });
+});
+
+describe('CI runs the same stages', () => {
+  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+
+  it('lint-and-typecheck runs the static and build stages through pr:check, no lane listed twice', () => {
+    const job = ci.slice(
+      ci.indexOf('\n  lint-and-typecheck:'),
+      ci.indexOf('\n  unit-and-conformance:'),
+    );
+    const runs = [...job.matchAll(/^\s+- run: (.+?)\s*(?:#.*)?$/gmu)].map((m) => m[1]);
+    expect(runs).toEqual([
+      'pnpm install --frozen-lockfile',
+      'pnpm pr:check --stage static',
+      'pnpm pr:check --stage build',
+    ]);
+  });
+});
+
+describe('pre-push judges only the commit it can see', () => {
+  const head = 'a'.repeat(40);
+  const zero = '0'.repeat(40);
+  const ref = (localRef: string, commit: string | null, extra: object = {}) => ({
+    localRef,
+    localSha: commit ?? 'f'.repeat(40),
+    commit,
+    known: false,
+    ...extra,
+  });
+  const run = { run: true, refusal: null };
+  const pass = { run: false, refusal: null };
+
+  it('runs on new HEAD code from a clean tree, a branch or a tag on HEAD', () => {
+    expect(prePushVerdict([ref('refs/heads/x', head)], head, '')).toEqual(run);
+    expect(
+      prePushVerdict([ref('refs/tags/v1', head, { localSha: 'b'.repeat(40) })], head, ''),
+    ).toEqual(run);
+  });
+
+  it('refuses a dirty or untracked tree: the stage would judge bytes the commit lacks', () => {
+    expect(prePushVerdict([ref('refs/heads/x', head)], head, '?? new.ts\n').refusal).toMatch(
+      /new\.ts/u,
+    );
+    expect(prePushVerdict([ref('refs/heads/x', head)], head, ' M a.ts\n').refusal).toMatch(
+      /differs/u,
+    );
+  });
+
+  it('refuses new code other than HEAD and a ref that names no commit', () => {
+    expect(prePushVerdict([ref('refs/heads/old', 'c'.repeat(40))], head, '').refusal).toMatch(
+      /refs\/heads\/old/u,
+    );
+    expect(prePushVerdict([ref('refs/tags/tree', null)], head, '').refusal).toMatch(
+      /refs\/tags\/tree/u,
+    );
+  });
+
+  it('passes what brings no new code, whatever the tree holds: deletes, commits the remote has, nothing', () => {
+    expect(
+      prePushVerdict([ref('refs/heads/gone', null, { localSha: zero })], head, '?? x\n'),
+    ).toEqual(pass);
+    expect(
+      prePushVerdict([ref('refs/tags/v2', 'c'.repeat(40), { known: true })], head, '?? x\n'),
+    ).toEqual(pass);
+    expect(prePushVerdict([], head, ' M a.ts\n')).toEqual(pass);
+  });
+});
+
+describe('the hook ships wired', () => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+
+  it('.githooks/pre-push is committed executable and runs the pre-push stage', () => {
+    const entry = execFileSync('git', ['ls-files', '-s', '.githooks/pre-push'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    expect(entry).toMatch(/^100755 /u);
+    expect(readFileSync(join(root, '.githooks/pre-push'), 'utf8')).toContain(
+      'node tools/checks/pr-check.mjs --pre-push',
+    );
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    expect(pkg.scripts.prepare).toBe('node tools/checks/git-hooks.mjs');
+  });
+});
+
+describe('prepare wires the hooks only at the root of a git work tree', () => {
+  const script = fileURLToPath(new URL('./git-hooks.mjs', import.meta.url));
+  const dirs: string[] = [];
+  afterAll(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  const tmp = () => {
+    const d = mkdtempSync(join(tmpdir(), 'rifty-git-hooks-'));
+    dirs.push(d);
+    return d;
+  };
+  const hooksPath = (cwd: string) => {
+    try {
+      return execFileSync('git', ['config', '--get', 'core.hooksPath'], { cwd, encoding: 'utf8' });
+    } catch {
+      return null;
+    }
+  };
+
+  it('sets core.hooksPath at a work tree root', () => {
+    const repo = tmp();
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    execFileSync(process.execPath, [script], { cwd: repo });
+    expect(hooksPath(repo)?.trim()).toBe('.githooks');
+  });
+
+  it('leaves a surrounding repo alone and passes without git (tarball, extracted archive)', () => {
+    const outer = tmp();
+    execFileSync('git', ['init', '-q'], { cwd: outer });
+    const inner = join(outer, 'rifty');
+    mkdirSync(inner);
+    expect(execFileSync(process.execPath, [script], { cwd: inner, encoding: 'utf8' })).toMatch(
+      /not wired/u,
+    );
+    expect(hooksPath(outer)).toBeNull();
+    const bare = tmp();
+    expect(
+      execFileSync(process.execPath, [script], {
+        cwd: bare,
+        encoding: 'utf8',
+        env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(bare) },
+      }),
+    ).toMatch(/not wired/u);
   });
 });

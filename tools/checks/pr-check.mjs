@@ -1,31 +1,32 @@
 #!/usr/bin/env node
 /**
- * Local static/build/unit/parity PR gate. Browser lanes run separately.
- * Tasks run sequentially — test:run and test:parity each saturate every core;
- * scheduled concurrently they time-fail each other. Any failure fails the gate.
- * Stages run cheapest first — static → build → test — and a red stage stops the
- * gate: later stages are listed as not run, never reported green. Every lane of
- * the red stage still runs, so one pass names all its reds.
+ * PR gate over one lane list (STAGES), cheapest first: static → build → test.
+ * CI's lint-and-typecheck job runs the static and build stages from this list
+ * (`--stage`), so the local and CI lists cannot drift.
  *
- * Lanes follow the diff: a documentation-only working tree (vs the origin/main
- * merge-base, CI's own classifier) skips the source lanes and names them;
- * `--all` forces the full gate; no merge-base → full gate (fail-open).
- * A red test:run reruns its failed files once in isolation and labels the
- * outcome (how many were vitest time-outs, host load): the gate's own worker
- * pool is the main contention (2026-09-03: 34.9 s in the full run vs 5.8 s
- * isolated under the same host load). A failure that reproduces in isolation
- * stays red; a pass on rerun is reported as such, never hidden. No JSON
- * report (vitest aborted before its summary) → no rerun.
+ *   (default)     static stage, whole repo: lint, typecheck, cheap checks; reads no
+ *                 build output. `--pre-push` = the same, run by `.githooks/pre-push`.
+ *   --stage <s>   one stage, whole input.
+ *   --full        every stage, lanes follow the diff since the origin/main merge-base:
+ *                 a docs-only tree skips the source lanes, test:run takes the tests
+ *                 related to the changed files, test:parity runs only when its inputs
+ *                 changed; no merge-base → whole input (fail-open).
+ *   --all         every stage, whole input.
+ *
+ * Static lanes run 4 at a time: none times anything (2026-12-06, 20 cpus: 47 s vs 80 s
+ * one at a time). Build and test lanes run one at a time: test:run and test:parity
+ * each take every core they get. A red stage runs to its end, then stops the gate:
+ * later stages are listed as not run, never green. A red lane stays red: no rerun.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { cpus, loadavg, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { cpus, loadavg } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { isDocumentationOnlyPath } from './ci-change-scope.mjs';
 
 /** @typedef {{ name: string, command: string, args?: string[], stage?: string }} Task */
-/** @typedef {{ name: string, code: number, output: string, durationMs: number, note?: string }} Result */
+/** @typedef {{ name: string, code: number, output: string, durationMs: number }} Result */
 
 /** Lanes whose inputs are source, never docs. */
 export const SOURCE_LANES = new Set([
@@ -38,7 +39,9 @@ export const SOURCE_LANES = new Set([
   'test:run',
   'test:parity',
 ]);
-export const TIMEOUT_RE = /Test timed out in \d+ms/u;
+
+/** Lanes of a stage that may run at once; absent → 1. */
+export const PARALLEL = { static: 4 };
 
 function runOne(/** @type {Task} */ task) {
   return new Promise((/** @type {(r: Result) => void} */ resolve) => {
@@ -62,25 +65,39 @@ function runOne(/** @type {Task} */ task) {
 }
 
 /**
- * Run tasks one at a time in declaration order. A failed task may be replaced by
- * `retry(result)` — a second Result (e.g. an isolated rerun) or null to keep the failure.
- * When the stage changes and a task so far failed, the rest is not run: `notRun` names it.
+ * Run tasks stage by stage (a stage = consecutive tasks with one `stage`), up to
+ * `parallel[stage]` of a stage at once (default 1); results in declaration order,
+ * `onResult` as each finishes. After a stage with a red, the rest is not run: `notRun`.
  * @param {Task[]} tasks
- * @param {{ onResult?: (r: Result) => void, retry?: (r: Result) => Promise<Result | null> }} [opts]
+ * @param {{ onResult?: (r: Result) => void, parallel?: Record<string, number> }} [opts]
  * @returns {Promise<{ results: Result[], ok: boolean, notRun: string[] }>}
  */
-export async function runChecks(tasks, { onResult, retry } = {}) {
+export async function runChecks(tasks, { onResult, parallel = {} } = {}) {
+  /** @type {Task[][]} */
+  const stages = [];
+  for (const [i, task] of tasks.entries()) {
+    if (i === 0 || task.stage !== tasks[i - 1].stage) stages.push([]);
+    stages[stages.length - 1].push(task);
+  }
   /** @type {Result[]} */
   const results = [];
-  for (const [i, task] of tasks.entries()) {
-    const red = results.some((r) => r.code !== 0);
-    if (red && task.stage !== tasks[i - 1].stage) {
-      return { results, ok: false, notRun: tasks.slice(i).map((t) => t.name) };
+  for (const [i, stage] of stages.entries()) {
+    if (results.some((r) => r.code !== 0)) {
+      return { results, ok: false, notRun: stages.slice(i).flatMap((s) => s.map((t) => t.name)) };
     }
-    let result = await runOne(task);
-    if (result.code !== 0 && retry) result = (await retry(result)) ?? result;
-    results.push(result);
-    onResult?.(result);
+    /** @type {Result[]} */
+    const out = [];
+    let next = 0;
+    const lane = async () => {
+      while (next < stage.length) {
+        const j = next++;
+        out[j] = await runOne(stage[j]);
+        onResult?.(out[j]);
+      }
+    };
+    const width = Math.min(parallel[stage[0].stage ?? ''] ?? 1, stage.length);
+    await Promise.all(Array.from({ length: width }, lane));
+    results.push(...out);
   }
   return { results, ok: results.every((r) => r.code === 0), notRun: [] };
 }
@@ -148,30 +165,71 @@ export function workingTreePaths(cwd = process.cwd(), base = mergeBase(cwd)) {
   }
 }
 
-/**
- * Failed files of a vitest JSON report, each with the count of failed tests and how
- * many of them were vitest time-outs. Empty when the report is missing (aborted run).
- * @param {{ testResults?: { name: string, status: string, assertionResults?: { status: string, failureMessages?: string[] }[] }[] } | null | undefined} report
- * @returns {{ file: string, failed: number, timeouts: number }[]}
- */
-export function failedFiles(report) {
-  if (!report?.testResults) return [];
-  const files = [];
-  for (const tr of report.testResults) {
-    if (tr.status !== 'failed') continue;
-    const failed = (tr.assertionResults ?? []).filter((a) => a.status === 'failed');
-    const timeouts = failed.filter((a) =>
-      (a.failureMessages ?? []).some((m) => TIMEOUT_RE.test(m)),
-    ).length;
-    files.push({ file: tr.name, failed: failed.length, timeouts });
-  }
-  return files;
-}
-
-export function hostLoad() {
+function hostLoad() {
   return `load ${loadavg()
     .map((l) => l.toFixed(1))
     .join('/')} on ${cpus().length} cpus`;
+}
+
+/** @typedef {{ localRef: string, localSha: string, commit: string | null, known: boolean }} PushedRef */
+
+/**
+ * What the pre-push gate does with a push: run the static stage, refuse, or pass
+ * (nothing to judge). A delete (all-zero local sha) and a commit the remote already
+ * has (`known`: reachable from its tracking refs, e.g. a release tag at a CI-green
+ * SHA) bring no new code. The stage reads the working tree, so it speaks for new
+ * code only when that is the checked-out HEAD commit and the tree holds nothing
+ * else (`dirty`: `git status --porcelain`, untracked files included).
+ * @param {PushedRef[]} refs @param {string} head @param {string} dirty
+ * @returns {{ run: boolean, refusal: string | null }}
+ */
+export function prePushVerdict(refs, head, dirty) {
+  const fresh = refs.filter((r) => !/^0+$/u.test(r.localSha) && !r.known);
+  const other = fresh.filter((r) => r.commit !== head);
+  if (other.length > 0) {
+    return {
+      run: false,
+      refusal: `pushes new commits other than the checked-out HEAD (${other.map((r) => r.localRef).join(', ')}); check it out and push from there`,
+    };
+  }
+  if (fresh.length > 0 && dirty !== '') {
+    return {
+      run: false,
+      refusal: `the working tree differs from HEAD; commit or remove:\n${dirty.trimEnd()}`,
+    };
+  }
+  return { run: fresh.length > 0, refusal: null };
+}
+
+/**
+ * Pre-push stdin lines `<local ref> <local sha> <remote ref> <remote sha>`: each sha's
+ * commit (null: names none) and whether `remote`'s tracking refs already reach it.
+ */
+function pushedRefs(
+  /** @type {string} */ stdin,
+  /** @type {string} */ remote,
+  cwd = process.cwd(),
+) {
+  const git = (/** @type {string[]} */ ...args) =>
+    execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  return stdin
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .map((line) => {
+      const [localRef, localSha] = line.split(' ');
+      let commit = null;
+      try {
+        commit = git('rev-parse', '--verify', '--quiet', `${localSha}^{commit}`);
+      } catch {}
+      const known =
+        commit !== null &&
+        git('rev-list', '-n', '1', commit, '--not', `--remotes=${remote}`) === '';
+      return { localRef, localSha, commit, known };
+    });
 }
 
 // Playwright lanes are not here:
@@ -179,20 +237,24 @@ export function hostLoad() {
 // starve the timing-sensitive parity/stream checks. Run them separately:
 // `pnpm test:e2e` and `pnpm test:browser-unit` (CI keeps its own e2e-chromium
 // and browser-unit-chromium jobs).
-// Stages, cheapest first (2026-11-29: static ≈ 45 s, build ≈ 160 s, test minutes).
-// `static` lanes read no build output (fs-hook probe, 2026-11-29), bar
-// check:lockfile-registry / check:internal-hosts reading the rebuilt vendor/lib-bundle.json
+// `static` lanes read no build output (fs-hook probe 2026-11-29; a fresh worktree
+// without a build is green, 2026-12-06), bar check:lockfile-registry /
+// check:internal-hosts reading the rebuilt vendor/lib-bundle.json
 // (TypeScript lib text, no lock markers, no internal host). A lane that reads `dist`, packed files or the
 // generated sw.js goes in `build`, after both builds.
 /** @type {Record<string, string[]>} */
-const STAGES = {
+export const STAGES = {
   static: [
-    'lint',
+    // longest first: run side by side, the stage lasts as long as its last-started long lane
     'typecheck',
+    'check:internal-hosts', // docs-only diffs too: recorded runs and prose carry hosts (ADR-0583)
+    'check:lockfile-registry', // docs-only diffs too: PR #443 leaked a lock under docs/
+    'lint',
     'check:parity-coverage',
     'check:e2e-coverage',
     // Generated artifacts must match their inventories.
     'check:compat-drift',
+    'test:docs-contract', // source↔compat/ADR honesty guards; docs-only diffs too
     'check:esbuild-runtime-drift',
     'check:eval-compiler-drift',
     'check:fetch-classes-drift',
@@ -213,18 +275,16 @@ const STAGES = {
     'check:dir-owner',
     'check:file-size',
     'check:install-stamp-writers',
-    'check:runtime-adapter-boundary',
-    'check:lockfile-registry', // docs-only diffs too: PR #443 leaked a lock under docs/
-    'check:internal-hosts', // docs-only diffs too: recorded runs and prose carry hosts (ADR-0583)
+    'check:runtime-adapter-boundary', // ADR-0308
     'refs:check',
   ],
   build: [
-    'build:libs',
+    'build:libs', // publish build stays green (ADR-0070)
     'build:playground',
-    'check:es-floor', // package and playground bundles
+    'check:es-floor', // package and playground bundles (ADR-0469)
     'check:third-party-notices', // packed files of build:libs
     'check:esbuild-legacy-retirement', // packages/*/dist workers
-    'check:arch', // these three also read sw.js
+    'check:arch', // D-002; these three also read sw.js
     'check:sync-sha256-cores',
     'backlog:check',
   ],
@@ -236,101 +296,81 @@ export const TASKS = Object.entries(STAGES).flatMap(([stage, names]) =>
   names.map((name) => ({ name, command: 'pnpm', args: ['run', name], stage })),
 );
 
+/**
+ * The lanes a run takes and how it reads. `paths`/`base` (the diff) matter only to `--full`.
+ * @param {{ stage?: string, full?: boolean, all?: boolean, 'pre-push'?: boolean }} flags
+ * @param {string[] | null} [paths] @param {string | null} [base]
+ * @returns {{ tasks: Task[], scope: string }}
+ */
+export function planTasks(flags, paths = null, base = null) {
+  const modes = ['stage', 'full', 'all', 'pre-push'].filter(
+    (k) => flags[/** @type {keyof typeof flags} */ (k)] !== undefined,
+  );
+  if (modes.length > 1) throw new Error(`pr:check: pick one of --${modes.join(', --')}`);
+  const stage = flags.stage ?? 'static';
+  if (flags.all) return { tasks: TASKS, scope: 'every stage, whole input' };
+  if (flags.full) {
+    const diffClass = classifyDiff(paths);
+    const tasks = scopeTasks(selectTasks(TASKS, diffClass), paths, base);
+    if (paths === null || base === null)
+      return { tasks, scope: 'every stage; no origin/main merge-base: whole input' };
+    const skipped = TASKS.filter((t) => !tasks.some((s) => s.name === t.name)).map((t) => t.name);
+    return {
+      tasks,
+      scope: `every stage, diff-scoped (${paths.length} paths since ${base.slice(0, 12)}, ${diffClass}): test:run --changed${skipped.length > 0 ? `; skipped ${skipped.join(', ')}` : ''}`,
+    };
+  }
+  if (!(stage in STAGES)) {
+    throw new Error(`pr:check: unknown stage '${stage}' (${Object.keys(STAGES).join(', ')})`);
+  }
+  return { tasks: TASKS.filter((t) => t.stage === stage), scope: `${stage} stage, whole input` };
+}
+
 async function main() {
   const cwd = process.cwd();
-  const base = mergeBase(cwd);
-  const paths = workingTreePaths(cwd, base);
-  const all = process.argv.includes('--all');
-  const diffClass = all ? 'full' : classifyDiff(paths);
-  const tasks = all
-    ? selectTasks(TASKS, 'full')
-    : scopeTasks(selectTasks(TASKS, diffClass), paths, base);
-  const reportPath = join(mkdtempSync(join(tmpdir(), 'rifty-pr-check-')), 'test-run.json');
-  for (const t of tasks) {
-    if (t.name === 'test:run')
-      t.args = [
-        ...(t.args ?? []),
-        '--reporter=default',
-        '--reporter=json',
-        `--outputFile=${reportPath}`,
-      ];
-  }
-  const skipped = TASKS.filter((t) => !tasks.includes(t)).map((t) => t.name);
-  console.log(
-    `pr:check — ${tasks.length} checks, sequential, static → build → test (a red stage stops the gate); ${hostLoad()}`,
-  );
-  if (diffClass === 'docs-only') {
-    console.log(`  docs-only diff (${paths?.length ?? 0} paths): skipping ${skipped.join(', ')}`);
-  } else if (all) {
-    console.log('  --all: full gate');
-  } else if (paths === null) {
-    console.log('  no origin/main merge-base: full gate');
-  } else {
-    const parity = tasks.some((t) => t.name === 'test:parity');
-    console.log(
-      `  diff-scoped (${paths.length} paths since ${base.slice(0, 12)}): test:run --changed (tests importing the changed files); test:parity ${parity ? 'inputs changed' : 'skipped — no runtime source or case changed'}; --all forces the full gate (CI runs it on every non-docs PR push)`,
-    );
-  }
-  console.log('');
-  const { results, ok, notRun } = await runChecks(tasks, {
-    onResult: (r) => {
-      const mark = r.code === 0 ? '✓' : '✗';
-      console.log(
-        `  ${mark} ${r.name} (${(r.durationMs / 1000).toFixed(1)}s)${r.note ? ` — ${r.note}` : ''}`,
-      );
+  const { values: flags, positionals } = parseArgs({
+    allowPositionals: true, // pre-push: <remote name> <url>
+    options: {
+      stage: { type: 'string' },
+      full: { type: 'boolean' },
+      all: { type: 'boolean' },
+      'pre-push': { type: 'boolean' },
     },
-    retry: async (r) => {
-      if (r.name !== 'test:run') return null;
-      /** @type {ReturnType<typeof JSON.parse> | null} */
-      let report = null;
-      try {
-        report = JSON.parse(readFileSync(reportPath, 'utf8'));
-      } catch {
-        console.log('  … test:run: no JSON report — vitest aborted before its summary; no rerun');
-        return null;
-      }
-      const failed = failedFiles(report);
-      if (failed.length === 0) return null;
-      const files = failed.map((f) =>
-        f.file.startsWith(`${cwd}/`) ? f.file.slice(cwd.length + 1) : f.file,
-      );
-      const timeouts = failed.reduce((n, f) => n + f.timeouts, 0);
-      const tests = failed.reduce((n, f) => n + f.failed, 0);
-      const load = hostLoad();
-      console.log(
-        `  … test:run: ${files.length} file(s) failed (${tests} tests, ${timeouts} vitest time-outs; ${load}); isolated rerun: ${files.join(', ')}`,
-      );
-      const rerun = await runOne({
-        name: 'test:run',
-        command: 'pnpm',
-        args: ['run', 'test:run', ...files],
-      });
-      if (rerun.code !== 0) {
-        return {
-          ...rerun,
-          output: `${r.output}\n\n--- isolated rerun (still failing) ---\n${rerun.output}`,
-        };
-      }
-      return {
-        ...rerun,
-        durationMs: r.durationMs + rerun.durationMs,
-        note: `${files.length} file(s) passed on isolated rerun (${tests} failures, ${timeouts} vitest time-outs; ${load})`,
-      };
+  });
+  if (flags['pre-push']) {
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+    const dirty = execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
+    const refs = pushedRefs(readFileSync(0, 'utf8'), positionals[0] ?? 'origin', cwd);
+    const { run, refusal } = prePushVerdict(refs, head, dirty);
+    if (refusal !== null) {
+      console.log(`✗ pre-push: the static stage cannot judge this push: ${refusal}`);
+      process.exit(1);
+    }
+    if (!run) process.exit(0); // deletes, or commits the remote already has
+  }
+  const base = flags.full ? mergeBase(cwd) : null;
+  const { tasks, scope } = planTasks(flags, flags.full ? workingTreePaths(cwd, base) : null, base);
+  console.log(`pr:check — ${tasks.length} checks: ${scope}; ${hostLoad()}\n`);
+  const { results, ok, notRun } = await runChecks(tasks, {
+    parallel: PARALLEL,
+    onResult: (r) => {
+      console.log(`  ${r.code === 0 ? '✓' : '✗'} ${r.name} (${(r.durationMs / 1000).toFixed(1)}s)`);
     },
   });
   const failed = results.filter((r) => r.code !== 0);
   for (const r of failed) {
     console.log(`\n${'─'.repeat(60)}\n✗ ${r.name}\n${'─'.repeat(60)}\n${r.output.trimEnd()}`);
   }
-  const scope =
-    diffClass === 'docs-only'
-      ? ` (docs-only: ${results.length}/${results.length}; skipped ${skipped.join(', ')})`
-      : '';
   const stopped =
     notRun.length > 0 ? `; not run (an earlier stage is red): ${notRun.join(', ')}` : '';
   console.log(
-    `\n${ok ? `✓ pr:check passed${scope}` : `✗ pr:check failed (${failed.length}/${results.length}): ${failed.map((r) => r.name).join(', ')}${stopped}`}`,
+    `\n${ok ? `✓ pr:check passed (${results.length})` : `✗ pr:check failed (${failed.length}/${results.length}): ${failed.map((r) => r.name).join(', ')}${stopped}`}`,
   );
+  if (ok && !flags.full && !flags.all) {
+    console.log(
+      '  heavier lanes: --full (diff-scoped build + tests + parity); CI at HEAD runs them all',
+    );
+  }
   process.exit(ok ? 0 : 1);
 }
 

@@ -753,11 +753,17 @@ async function validateMatrixSources() {
   return seen.size;
 }
 
+/** Unchanged bytes are not rewritten: lanes reading docs/public/compat run beside `check:compat-drift`. */
+async function writeIfChanged(url, text) {
+  const current = await readFile(url, 'utf8').catch(() => null);
+  if (current !== text) await writeFile(url, text);
+}
+
 await mkdir(matrixDir, { recursive: true });
 const sourceCount = await validateMatrixSources();
-await writeFile(new URL('README.md', matrixDir), renderReadme(legend));
+await writeIfChanged(new URL('README.md', matrixDir), renderReadme(legend));
 for (const matrix of matrices) {
-  await writeFile(new URL(matrix.file, matrixDir), renderMatrix(matrix));
+  await writeIfChanged(new URL(matrix.file, matrixDir), renderMatrix(matrix));
 }
 
 const tests = await listFilesRecursive(conformanceDir);

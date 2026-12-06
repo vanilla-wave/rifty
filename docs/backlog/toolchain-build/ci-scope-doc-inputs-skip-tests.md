@@ -15,16 +15,15 @@ counts `docs/**`, `.agents/**`, `.claude/**` and the basenames `README.md(x)`,
 `CHANGELOG.md`, `LICENSE`/`LICENSE.md`/`LICENSE.txt` (case-insensitive), `AGENTS.md`, `CLAUDE.md` and contributor/security
 docs as documentation at any depth. A diff of only such paths skips
 `unit-and-conformance`, `e2e-chromium`, `browser-unit-chromium`, `no-coi-chromium`
-in CI, and every `SOURCE_LANES` task (`pr-check.mjs:28`, incl. `test:run`,
-`test:parity`) in `pnpm pr:check` (`pr-check.mjs:82`, same predicate).
+in CI, and every `SOURCE_LANES` task (incl. `test:run`, `test:parity`) in
+`pnpm pr:check --full` (`selectTasks`, same predicate).
 Unconditional in CI only: `pnpm test:docs-contract` (`ci.yml:74`),
-`check:compat-drift`, lint, backlog/refs. `pr:check` has no `test:docs-contract`
-task: locally a docs-only diff runs not even those tests (they live only in `test:run`).
+`check:compat-drift`, lint, backlog/refs — since 2026-12-06 one list with the
+`pr:check` static stage (the pre-push gate), `test:docs-contract` included.
 
 ADR-0323 §3 already decided "the focused source↔compat/ADR contract tests remain
 unconditional" (its Context: such guards lived inside the full unit run); the
-list below is the gap in that decision's completeness, and `pr:check` does not
-carry it out at all.
+list below is the gap in that decision's completeness.
 
 Observed: #461 changed `packages/isolate-host/README.md` (+ CHANGELOG, docs,
 `tools/publishing/first-publish.sh`). Its local `pr:check` was green

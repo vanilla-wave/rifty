@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { runChecks } from '../../tools/checks/pr-check.mjs';
+import { STAGES, runChecks } from '../../tools/checks/pr-check.mjs';
 
 const node = process.execPath;
 const ok = (name: string) => ({ name, command: node, args: ['-e', 'process.exit(0)'] });
@@ -84,26 +86,148 @@ describe('runChecks', () => {
     expect(notRun).toEqual(['d', 'e']);
   });
 
-  it('a red rescued by retry does not stop the next stage', async () => {
+  it('a red lane stays red: no rerun, the next stage does not run', async () => {
     const tasks = [
       { ...fail('a', 1), stage: 's1' },
       { ...ok('b'), stage: 's2' },
     ];
-    const {
-      results,
-      ok: pass,
-      notRun,
-    } = await runChecks(tasks, {
-      retry: async (r) => ({ ...r, code: 0, note: 'passed on rerun' }),
-    });
-    expect(pass).toBe(true);
-    expect(results.map((r) => r.name)).toEqual(['a', 'b']);
-    expect(notRun).toEqual([]);
+    const { results, ok: pass, notRun } = await runChecks(tasks);
+    expect(pass).toBe(false);
+    expect(results.map((r) => [r.name, r.code])).toEqual([['a', 1]]);
+    expect(notRun).toEqual(['b']);
   });
+
+  it('runs a stage side by side up to its width, results in declaration order', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pc-parallel-'));
+    tmps.push(dir);
+    // each exits 0 only once it has seen the other's mark: one at a time ends red after 30 s
+    const meet = (me: string, other: string) => ({
+      name: me,
+      command: node,
+      args: [
+        '-e',
+        `const fs=require('fs');fs.writeFileSync(${JSON.stringify(join(dir, me))},'1');let n=0;const t=setInterval(()=>{if(fs.existsSync(${JSON.stringify(join(dir, other))}))process.exit(0);if(++n>3000)process.exit(1)},10)`,
+      ],
+      stage: 's',
+    });
+    const { results, ok: pass } = await runChecks([meet('x', 'y'), meet('y', 'x')], {
+      parallel: { s: 2 },
+    });
+    expect(results.map((r) => r.name)).toEqual(['x', 'y']);
+    expect(pass).toBe(true);
+  }, 60_000);
 
   it('tasks without a stage form one stage: a red never stops the rest', async () => {
     const { results, notRun } = await runChecks([fail('a', 1), ok('b')]);
     expect(results.map((r) => r.name)).toEqual(['a', 'b']);
     expect(notRun).toEqual([]);
   });
+});
+
+describe('.githooks/pre-push on a real git push', () => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dirname(node)}${delimiter}${process.env.PATH}` },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  const push = (cwd: string, ...args: string[]) => {
+    try {
+      return { code: 0, out: git(cwd, 'push', 'origin', ...args) };
+    } catch (e) {
+      const err = e as { status: number; stdout: string; stderr: string };
+      return { code: err.status, out: `${err.stdout}${err.stderr}` };
+    }
+  };
+  // A clone wired as `prepare` wires it, carrying the hook, the gate and a package whose
+  // static lanes are `exit 0` but for `lint`, which reads RED.
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pc-hook-'));
+    tmps.push(dir);
+    const remote = join(dir, 'remote.git');
+    const work = join(dir, 'work');
+    execFileSync('git', ['init', '-q', '--bare', remote]);
+    execFileSync('git', ['init', '-q', '-b', 'main', work]);
+    for (const f of [
+      '.githooks/pre-push',
+      'tools/checks/pr-check.mjs',
+      'tools/checks/ci-change-scope.mjs',
+    ]) {
+      mkdirSync(join(work, dirname(f)), { recursive: true });
+      cpSync(join(root, f), join(work, f));
+    }
+    const scripts = Object.fromEntries(
+      STAGES.static.map((lane: string) => [
+        lane,
+        lane === 'lint'
+          ? "node -e \"process.exit(require('fs').existsSync('RED')?1:0)\""
+          : 'exit 0',
+      ]),
+    );
+    writeFileSync(
+      join(work, 'package.json'),
+      JSON.stringify({ name: 'w', private: true, scripts }),
+    );
+    writeFileSync(join(work, '.gitignore'), 'node_modules\n');
+    git(work, 'add', '-A');
+    git(work, 'commit', '-qm', 'c1');
+    git(work, 'remote', 'add', 'origin', remote);
+    git(work, 'config', 'core.hooksPath', '.githooks');
+    return { work, remote };
+  };
+  const remoteHead = (remote: string, ref: string) => {
+    try {
+      return git(remote, 'rev-parse', ref).trim();
+    } catch {
+      return null;
+    }
+  };
+
+  it('a green static stage lets HEAD out; a red one, a dirty tree or another commit keep it home', () => {
+    const { work, remote } = setup();
+    const green = push(work, 'main');
+    expect(green.out).toContain('pr:check passed');
+    expect(green.code).toBe(0);
+    expect(remoteHead(remote, 'main')).toBe(git(work, 'rev-parse', 'HEAD').trim());
+
+    git(work, 'commit', '-q', '--allow-empty', '-m', 'c2');
+    writeFileSync(join(work, 'RED'), '');
+    const dirty = push(work, 'HEAD:refs/heads/dirty');
+    expect(dirty.code).not.toBe(0);
+    expect(dirty.out).toContain('working tree differs from HEAD');
+    expect(dirty.out).toContain('RED');
+    expect(remoteHead(remote, 'dirty')).toBeNull();
+
+    git(work, 'add', 'RED');
+    git(work, 'commit', '-qm', 'c3');
+    const red = push(work, 'HEAD:refs/heads/red');
+    expect(red.code).not.toBe(0);
+    expect(red.out).toContain('✗ lint');
+    expect(remoteHead(remote, 'red')).toBeNull();
+
+    git(work, 'commit', '-q', '--allow-empty', '-m', 'c4');
+    const old = push(work, 'HEAD~1:refs/heads/old');
+    expect(old.code).not.toBe(0);
+    expect(old.out).toContain('other than the checked-out HEAD');
+    expect(remoteHead(remote, 'old')).toBeNull();
+
+    // a tag at a commit the remote already has brings no new code: no lane runs
+    git(work, 'tag', 'v1', 'origin/main');
+    const tag = push(work, 'v1');
+    expect(tag.code).toBe(0);
+    expect(tag.out).not.toContain('pr:check —');
+    expect(remoteHead(remote, 'v1')).toBe(git(work, 'rev-parse', 'origin/main').trim());
+  }, 120_000);
+
+  it('a delete push runs no lane, whatever the tree holds', () => {
+    const { work, remote } = setup();
+    git(work, 'push', '-q', '--no-verify', 'origin', 'main:refs/heads/gone');
+    writeFileSync(join(work, 'stray'), '');
+    const del = push(work, '--delete', 'gone');
+    expect(del.code).toBe(0);
+    expect(del.out).not.toContain('pr:check —');
+    expect(remoteHead(remote, 'gone')).toBeNull();
+  }, 60_000);
 });
