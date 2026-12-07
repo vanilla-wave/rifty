@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 /** Lanes whose shards upload `test-ids-<lane>-<i>` (ci.yml); a report of any other lane is red. */
 export const TEST_ID_LANES = [
   'node-run',
+  'isolate-host',
   'browser-unit',
   'no-coi',
   'e2e-heavy',
@@ -25,6 +26,8 @@ export const TEST_ID_LANES = [
   'e2e-hosted',
   'landing',
 ];
+/** The node lanes' sharded jobs: every run with heavy lanes, a PR's included. */
+export const NODE_TEST_ID_LANES = ['node-run', 'isolate-host'];
 
 const sample = (ids) =>
   `${ids.slice(0, 5).join('; ')}${ids.length > 5 ? ` (+${ids.length - 5} more)` : ''}`;
@@ -177,10 +180,10 @@ export function evaluateGate({
   require('e2e-deploy', deploy, deployExpected);
   require('browser-unit-chromium', browserUnit, browserExpected);
   require('no-coi-chromium', noCoi, browserExpected);
-  // every lane that had to run ran its full list: a PR's node `run` shards, or every lane
+  // every lane that had to run ran its full list: a PR's node shards, or every lane
   if (heavyExpected === 'success')
     errors.push(
-      ...checkTestIds(testIds, browserExpected === 'success' ? TEST_ID_LANES : ['node-run']),
+      ...checkTestIds(testIds, browserExpected === 'success' ? TEST_ID_LANES : NODE_TEST_ID_LANES),
     );
   return errors;
 }
