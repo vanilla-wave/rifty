@@ -19,6 +19,9 @@ os.setEncoding('utf8').on('data', (chunk) => {
     os.write(`supplied ${mib}\n`);
   }
 });
+// A watchdog sample (SIGUSR2, `watchdog-clock/manual.mjs`) goes out as `sample` before its read: this
+// listener, added at preload, runs before the watchdog's.
+process.on('SIGUSR2', () => os.write('sample\n'));
 const rss = process.memoryUsage.rss;
 process.memoryUsage.rss = () => {
   const read = rss() + extra;

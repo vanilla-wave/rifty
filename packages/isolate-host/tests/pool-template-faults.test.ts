@@ -9,7 +9,7 @@ import { packTemplate, templateIndex, writeLayeredState } from '@riftydev/isolat
 import { LayeredFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type CallSpec, Pool } from '../src/pool.ts';
-import { KIND, rssCeilingBytes } from '../src/protocol.ts';
+import { KIND, RECYCLE_RSS_BYTES, rssCeilingBytes } from '../src/protocol.ts';
 import { MANUAL_CLOCK, MiB, Wire } from './wire.ts';
 
 const BIG = { maxBytes: 1 << 30 };
@@ -190,5 +190,28 @@ describe('a template is no call’s memory (ADR-0563 §5, ADR-0572 §1)', () => 
       trace: ['output:1=a\n', 'output:2=2\n', 'exit:2=0', 'gone:2', 'exit:1=1', 'gone:1'],
       exit: undefined,
     });
+  }, 60_000);
+
+  it('an idle worker holding one is not retired for it by the watchdog sample', async () => {
+    const wire = new Wire(['--import', MANUAL_CLOCK], { os: true });
+    wires.push(wire);
+    // A pack past the 256 MiB retire line on its own, held; then a call, which ends the worker idle.
+    const size = 400;
+    wire.write(`${JSON.stringify({ type: 'bytes', bytes: size * MiB })}\n`);
+    const piece = new Uint8Array(MiB).fill(7);
+    for (let i = 0; i < size; i++) wire.write(piece);
+    wire.write(`${JSON.stringify({ type: 'template', key: 'big@1' })}\n`);
+    wire.run(1, 'console.log(1)', 16);
+    await wire.left(1);
+    // One idle sample: its read, pack included, is over the 256 MiB retire line; the worker's own
+    // RSS is not.
+    expect(await wire.sample()).toBeGreaterThan(RECYCLE_RSS_BYTES);
+    // A retire it decided is written before the next call's frames.
+    wire.run(2, 'console.log(2)', 16);
+    await wire.left(2);
+    const kinds = wire.frames.map(
+      (f) => `${Object.entries(KIND).find(([, k]) => k === f.kind)?.[0]}:${f.call}`,
+    );
+    expect(kinds).toEqual(['output:1', 'exit:1', 'gone:1', 'output:2', 'exit:2', 'gone:2']);
   }, 60_000);
 });
