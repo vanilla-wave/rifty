@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { NodeCliEvalRawOutcome } from '../../../tools/node-parity-runner/src/node-cli-eval.ts';
+import type { ExecResult } from '../src/index.ts';
 
 /** The live oracle: `node -e <code>` by this very Node executable, empty env, fresh cwd. */
 export function nodeEval(code: string, flags: readonly string[] = []): NodeCliEvalRawOutcome {
@@ -307,3 +308,24 @@ export const FAKE_WORKER_REQUESTS = `const onRequests = (handle) => {
     }
   });
 };`;
+
+type End = Pick<ExecResult, 'exitCode' | 'termination' | 'truncated' | 'stateRefused'>;
+/**
+ * How an isolate run ended, for a failure message: a killed run keeps only the output that had reached
+ * the host, so a timeout reads as missing lines unless its end is shown (#602).
+ */
+export const ended = (r: End): string =>
+  [
+    r.termination === undefined ? `exit ${r.exitCode}` : `termination ${r.termination}`,
+    ...(r.truncated === true ? ['output truncated'] : []),
+    ...(r.stateRefused === undefined ? [] : [`state refused ${r.stateRefused}`]),
+  ].join(', ');
+
+/** The run's stdout as JSON; stdout that is not names how the run ended. */
+export function stdoutJson<T>(r: End & Pick<ExecResult, 'stdout'>): T {
+  try {
+    return JSON.parse(r.stdout) as T;
+  } catch (error) {
+    throw new Error(`stdout is not JSON (${ended(r)}): ${(error as Error).message}`);
+  }
+}
