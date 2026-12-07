@@ -1,0 +1,33 @@
+# Throwaway #565 probe: rolldown WASI `vite build` under plain Node on CI runners. Branch deleted after the read.
+name: probe-565-node-oracle
+on:
+  push:
+    branches: [probe/565-node-oracle]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: CPU
+        run: grep -m1 'model name' /proc/cpuinfo; nproc
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+      - name: Install (wasm32 binding only)
+        working-directory: probe-565-node/proj
+        run: npm ci --cpu=wasm32 --no-audit --no-fund && ls node_modules/@rolldown
+      - name: Oracle (1000 builds, stop on first trap)
+        working-directory: probe-565-node
+        run: node gen.mjs && node driver.mjs "$PWD/proj" 1000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oracle-${{ matrix.shard }}
+          path: probe-565-node/oracle-results.ndjson

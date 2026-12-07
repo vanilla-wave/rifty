@@ -1206,11 +1206,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "stack-realms": {
-      "stdout": "worker-desc\t[\"function\",\"ErrorPrepareStackTrace\",true,false,true]\nworker-late\t\"Error: late\"\nworker-posted\t\"Error: late\"\n",
-      "stderr": "Uncaught Error: late (<root>/worker.js:5)\n",
-      "exitCode": 0
-    },
+    "stack-realms": "node",
     "stack-vm-contexts": {
       "stdout": "typeof\t\"undefined\"\nlate\t\"    at E (eval.js:1:46)\"\nhook\t\"    at <eval> (eval.js:1:49)\\n\"\nread-in-main\t\"    at E (eval.js:1:46)\"\nmain-hook\t\"    at <eval> (eval.js:1:10)\\n\"\n",
       "stderr": "",
@@ -1337,6 +1333,36 @@
       "exitCode": 0
     },
     "fs-fd-write-offset-forms": "node",
+    "worker-error-paths": "node",
+    "worker-error-errors": {
+      "stdout": "type-error error TypeError true [object Error] \"TypeError\" \"bad type\"  - \"TypeError: bad type\"\ntype-error exit 1\ncustom error Error true [object Error] \"CustomName\" \"custom boom\" \"E_CUSTOM\" name|extra|code \"CustomName: custom boom\"\ncustom exit 1\nwasm error Error true [object Error] \"RuntimeError\" \"unreachable\"  - \"RuntimeError: unreachable\"\nwasm exit 1\nuncloneable-prop error Error true [object Error] \"Error\" \"with fn\"  - \"Error: with fn\"\nuncloneable-prop exit 1\ncause-cycle error Error true [object Error] \"Error\" \"cyclic\"  cause \"Error: cyclic\"\ncause-cycle cause {}\ncause-cycle exit 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-error-non-errors": "node",
+    "worker-error-serializer": "node",
+    "worker-error-gaps": {
+      "stdout": "buffer-thrown error Buffer false [object Uint8Array]    0|1 undefined\nbuffer-thrown exit 1\nrevoked-proxy error Error true [object Error] \"Error\" \"Serializing an uncaught exception failed\" \"ERR_WORKER_UNSERIALIZABLE_ERROR\" code \"Error: Serializing an uncaught exception failed\"\nrevoked-proxy exit 1\nrevoked-proxy-timer error Error true [object Error] \"Error\" \"Serializing an uncaught exception failed\" \"ERR_WORKER_UNSERIALIZABLE_ERROR\" code \"Error: Serializing an uncaught exception failed\"\nrevoked-proxy-timer exit 1\naccessor-with-view error Error true [object Error] \"NotImplementedError\" \"Not implemented: child_process.serialization.advanced.accessor-with-view (a Buffer brand behind an accessor is unknowable after the clone)\"  name|feature \"NotImplementedError: Not implemented: child_process.serialization.advanced.accessor-with-view (a Buffer brand behind an accessor is unknowable after the clone)\"\naccessor-with-view exit 1\nurl-prop error Error true [object Error] \"NotImplementedError\" \"Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"  name|feature \"NotImplementedError: Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"\nurl-prop exit 1\npost-uncloneable error Error true [object Error] \"NotImplementedError\" \"Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"  name|feature \"NotImplementedError: Not implemented: child_process.serialization.advanced.host-object (Node's serializer writes platform objects its own way)\"\npost-uncloneable exit 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-error-order": "node",
+    "worker-error-thread-listeners": "node",
+    "worker-error-error-listener-only": "node",
+    "worker-error-rethrown": {
+      "stdout": "parent exit 1\n",
+      "stderr": "worker (tid = 1) sent an error! unreachable\nUncaught RuntimeError: unreachable (<root>/main.js:5)\n",
+      "exitCode": 1
+    },
+    "worker-error-unlistened": {
+      "stdout": "parent exit 1\n",
+      "stderr": "Uncaught TypeError: bad type (<runtime>/packages/io/src/events/generated/node-events.js)\n",
+      "exitCode": 1
+    },
+    "worker-error-preload": "node",
+    "worker-error-terminate-race": "node",
+    "worker-error-sibling-survives": "node",
+    "worker-error-parent-waits": "node",
     "function-identity-across-modules-cjs": "node",
     "function-identity-across-modules-esm": "node",
     "function-import-base-across-modules": "node",

@@ -1203,16 +1203,21 @@ describe('external review round 2 (manager 2026-11-23)', () => {
         return spawn.apply(this, a);
       };
       try {
-        await expect(
-          pool.run({
-            ...spec,
-            sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: 8 << 20, state: () => bytes },
-          }),
-        )
-          .rejects.toThrow('piece unreadable')
-          .finally(() => {
-            Socket.prototype.write = write;
-          });
+        try {
+          await expect(
+            pool.run({
+              ...spec,
+              sandbox: {
+                path: '/workspace/a.js',
+                args: [],
+                maxFsBytes: 8 << 20,
+                state: () => bytes,
+              },
+            }),
+          ).rejects.toThrow('piece unreadable');
+        } finally {
+          Socket.prototype.write = write;
+        }
         expect({ lines: linesAtThrow, first: written[0] }).toEqual({
           lines: 1,
           first: expect.stringContaining('{"type":"bytes"'),

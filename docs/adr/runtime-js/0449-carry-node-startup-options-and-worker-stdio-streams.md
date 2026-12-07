@@ -114,8 +114,8 @@ same-realm cases above, and package resolution in `import.meta.resolve` from a
 non-`file:` parent (`module.import.meta.resolve.parent`). Not claimed (compat ⚠️): the order between a worker's
 stdout and its `'message'` events (Node varies, evidence §Stdio), and the port
 hold an `unref()`'d Worker's read `stdout: true` stream takes in Node. A
-failing preload in a Worker exits 1 without Node's `'error'` (compat ❌, the
-existing kernel-path `'error'` gap `runtime-js/worker-threads-kernel-error-event`).
+failing preload in a Worker exited 1 without Node's `'error'`; since 2026-12-07
+(#565) `'error'` then `'exit'` 1 as Node (row `worker-error-preload`).
 
 ## Consequences
 

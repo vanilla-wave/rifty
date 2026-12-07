@@ -155,6 +155,32 @@ describe('installNodeProcessShim fork-IPC (ADR-0045)', () => {
     expect(frames).toEqual([{ kind: 'ipc:message', payload: { after: true } }]);
   });
 
+  it("throws a raw-clone send's guest getter error without closing the channel", async () => {
+    const ipc = new MessageChannel();
+    const process = installNodeProcessShim({
+      ...spec(),
+      stdio: { ...spec().stdio, ipc: ipc.port1 },
+    });
+    const frames: unknown[] = [];
+    ipc.port2.onmessage = (event) => frames.push(event.data);
+    ipc.port2.start();
+    const boom = new Error('getter boom');
+    const hostile = {
+      get a(): never {
+        throw boom;
+      },
+    };
+
+    expect(() => process.send?.(hostile)).toThrow(boom);
+    expect(process.send?.({ after: true })).toBe(true);
+    expect(() => process.exit(3)).toThrow(expect.objectContaining({ exitCode: 3 }));
+    await tick();
+    expect(frames).toEqual([
+      { kind: 'ipc:message', payload: { after: true } },
+      { kind: 'control:self-exit', code: 3 },
+    ]);
+  });
+
   it('reports an exact child-side failure for a malformed private frame', async () => {
     const ipc = new MessageChannel();
     installNodeProcessShim({

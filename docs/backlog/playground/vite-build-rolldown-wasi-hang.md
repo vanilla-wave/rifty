@@ -3,11 +3,11 @@ area: playground
 status: draft
 title: "`vite build` (Vite 8 + rolldown WASI) in a Workbench page sometimes never finishes"
 created: 2026-12-06
-why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a product hang the user can hit unless hypothesis 0 (test harness) holds; cause not yet located
+why: 7 CI jobs (2026-11-26..12-07, main twice, one merge-queue ejection of #601) hung `vite build` to the 300 s test budget where it passes in 27.6–42.1 s; a probe (2026-12-07) showed a wasm trap in a rolldown WASI thread that rifty turned into a hang (no Worker `'error'`) — the hang half is fixed; the trap's cause (upstream or rifty) is open
 user_story: As a developer building a Vite 8 project in the Workbench, I want `vite build` to finish or fail, but today it sometimes never returns
 epic: ci-throughput-5x
-sources: [issue 565, CI jobs 139675035408 141246603543 141268850813 141613618291 142446833975 146193292355 146329038345, probe run 47736570014]
-code: [tests/browser-unit/vite-build-failure-containment.fault.spec.ts, tests/browser-unit/fixtures/hang-snapshot.ts]
+sources: [issue 565, CI jobs 139675035408 141246603543 141268850813 141613618291 142446833975 146193292355 146329038345, probe runs 47736570014 47741276485, Node oracle runs 47746266684 47749003063]
+code: [tests/browser-unit/vite-build-failure-containment.fault.spec.ts, tests/browser-unit/fixtures/hang-snapshot.ts, tests/registry-locks/bu-vite8/package-lock.json]
 ---
 
 ## Context
@@ -50,6 +50,10 @@ The traces cannot tell apart: the `vite` realm's thread is blocked; it ended and
 settled; it is alive, terminated the starting thread (a standalone probe of a live parent's
 `terminate()` leaves the same unfinished module request) and awaits something that never settles.
 
+Shown once since (probe 2, job 146372786187; §Cause), and the CI traces fit it: thread 1 trapped;
+its `failure` exit SIGTERMed the starting thread 2 (`terminateDescendants` of the pid both threads
+share) and the `vite` realm awaited an `'error'` that never came. The seven CI reds captured no trap.
+
 ## Ruled out (2026-12-07)
 
 - Registry drift: fixed lock bytes in both newest reds.
@@ -66,22 +70,56 @@ Found on the way, a different defect (`docs/backlog/runtime-js/worker-threads-pr
 `worker_threads` Worker deadlocks — deterministic, Node returns in ~30 ms; the second thread above
 is not needed by `vite`, so this is not shown to be #565.
 
-## Hypotheses, ranked
+## Cause (2026-12-07)
 
-0. Test harness, not product: Playwright attaches every nested Worker over CDP (paused start,
-   `Target.setAutoAttach` `waitForDebuggerOnStart`, plus a Network session; playwright-core 1.60),
-   or the Vite dev server stalls. Both traces show the stuck Worker resumed and loading modules, so a
-   Worker left paused does not fit; the per-Worker CDP session and a server stall are not excluded
-   (the route ruling above changed that same session). Falsify: the hang on a page Playwright does
-   not attach to, or a pending module URL that answers when fetched again.
-1. `vite`'s `process.exit(1)` while its second thread realm is starting: the exit/settle path does
-   not complete (near `kernel/nested-worker-notice-drop-residuals`). After PR #614 an explicit
-   `exit()` blocks in `Atomics.wait` until terminated, so a `vite` realm that called it does not
-   answer a snapshot by design.
-2. A sync-RPC from the `vite` realm to the owner left unanswered (ring wake lost), blocking it.
-3. The `vite` realm stays alive but awaits something that never settles after the thread start
-   fails or is terminated.
-4. Anything else that stops the `vite` realm's thread right after it spawns a Worker.
+Two halves; the second is open.
+
+1. **rifty turned a thread's trap into a hang — fixed** (PR `t3/worker-thread-error-event`). A
+   rolldown WASI thread that traps dies; Node gives its parent Worker `'error'`, emnapi's
+   wasi-threads handler prints `worker (tid = N) sent an error! <msg>`, terminates the pool and
+   rethrows, and `vite` exits 1. rifty emitted only `'exit'` 1 (the stack on the thread's stderr);
+   the pool listens to `'error'` only, so `vite` awaited forever. Now `'error'` arrives as Node's
+   (compat process.md); the spec's first check per build, `not.toContain('sent an error!')`, makes
+   such a build a red that names the trap instead of a 300 s timeout.
+2. **The trap — cause open.** Node traps too, but with another signature; whether rifty's
+   trap is the same upstream defect, or rifty-caused (WASI I/O, thread reuse), is not shown. Node oracle
+   (`reference/rolldown-wasi-node-oracle/`: same project and two configs as the spec, builds in
+   one process, Node v24.16.0, WASI binding forced, 2 threads per build; 6 CI jobs, stop at the
+   first trap):
+   - lock `bu-vite8` (vite 8.0.16, rolldown + `@rolldown/binding-wasm32-wasi` 1.0.3,
+     `@napi-rs/wasm-runtime` 1.1.6, `@emnapi/*` 1.10.0 / wasi-threads 1.2.1, run 47746266684):
+     4 traps in ~3196 builds — EPYC 7763 3/2433, 9V74 1/763; locally (i5-13600KF) 0/1300.
+     `worker (tid = 43) sent an error! memory access out of bounds`, `wasm-function[15114]`
+     under 12149 → 21780 → 33426 → 2240 → 232; `vite` exits 1 after ~290 ms.
+   - newest (vite 8.4.1, rolldown + binding 1.3.4, bundled `@emnapi/core`/`runtime` 2.0.0,
+     wasi-threads 2.2.0, `@napi-rs/wasm-runtime` 1.2.6, `@tybys/wasm-util` 0.10.3 — the bundle
+     makes the 1.1.6 override inapplicable, run without it; run 47749003063): 0 in 6000
+     (9V45 3000, 9V74 2000, 7763 1000). At the 8.0.16 rates ≈3.9 traps expected on the shared
+     classes, P(0) ≈ 0.02; 9V45 has no 8.0.16 baseline.
+   - rifty's one captured stack (probe 2) differs: `unreachable` in `wasm-function[34023]`
+     (a lone `unreachable`; 33836/33832/33834/33831 `call; unreachable` adapters; caller 21715 —
+     Rust panic → abort), thread 1's second start after reuse. Its panic line is lost to
+     `runtime-wasi/node-wasi-stdio-fd-routing`. Not shown to be the same defect as Node's.
+
+Open, one line each:
+- The gating rate (2 hangs in 26–30 gating runs) is several times the probes' (3 in 321 spec runs:
+  2/209, 1/112) and nothing explains it.
+- rifty's one stack differs from Node's four: rifty's trap may be rifty-caused; its panic line
+  (lost to `runtime-wasi/node-wasi-stdio-fd-routing`) would name it.
+
+Next: bump `bu-vite8` to the newest versions in a follow-up PR (8.0.16 stays the compat
+affected range, vite-command.md). A red that prints `sent an error!` after it = the trap remains.
+
+### Draft upstream report (not posted; the user decides)
+
+> rolldown WASI binding: rare wasm trap in a worker thread during `vite build` (Node 24.16.0,
+> linux x64, `@rolldown/binding-wasm32-wasi` 1.0.3 via vite 8.0.16). 4 in ~3196 sequential builds
+> in one process on GitHub-hosted runners (AMD EPYC 7763 / 9V74), 0 in 1300 on an Intel desktop.
+> `worker (tid = 43) sent an error! RuntimeError: memory access out of bounds at
+> wasm-function[15114]:0x829c1d …[12149] …[21780] …[33426] …[2240] …[232]`. Repro: the scripts in
+> `reference/rolldown-wasi-node-oracle/`. Not reproduced on 1.3.4 (0 in 6000), so possibly fixed.
+> (A different signature, `unreachable` after a panic, was seen once in a browser runtime; not
+> claimed here.)
 
 ## Observability
 

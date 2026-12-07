@@ -51,6 +51,7 @@ import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
+import { workerErrorPrograms } from './worker-error-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
@@ -526,6 +527,7 @@ console.log('after abort');
 /** Rows that need `SharedArrayBuffer`, Workers or child processes: the COI host only (no-COI has none by construction). */
 export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...nextTickCoiNodeFilePrograms,
+  ...workerErrorPrograms,
   ...workerSyncWaitPrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',
