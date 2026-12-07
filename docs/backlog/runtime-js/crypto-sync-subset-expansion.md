@@ -32,9 +32,10 @@ What remains:
 - Loud `NotImplementedError`: sha224, sha512-224/256, sha3-*, shake*, ripemd160, blake2*, sm3,
   md5-sha1; the OpenSSL aliases of every algorithm (`SHA-512`, `sha2-256`, `RSA-SHA256`, OIDs, …;
   Node resolves them);
-  `createHmac` over a `CryptoKey`.
+  `createHmac` over a `CryptoKey`; `crypto.hash`'s third argument other than a Buffer encoding or
+  `'buffer'` (an options object, `''`, unknown, non-string).
 - Divergent: `createHash` ignores `options` (`outputLength` ≠ digest size: Node throws); `createHmac`
-  ignores `options.encoding` (utf8); `getHashes()` lists the five only; a name Node rejects throws
+  ignores `options.encoding` (utf8); `getHashes()` lists the five only; a `SharedArrayBuffer` HMAC key throws `ERR_INVALID_ARG_TYPE`; a name Node rejects throws
   `NotImplementedError`, not Node's `Digest method not supported`.
 
 ## Options or Next
