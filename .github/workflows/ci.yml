@@ -128,7 +128,7 @@ jobs:
     # project lands in `run` by default. `run` (test step 19–20 min after the isolate-host
     # split) and isolate-host are each sharded across 2 machines by recorded file durations (LPT,
     # tools/ci/run-vitest-shard.mjs); `CI gate` checks each lane's shards ran its full file list
-    # once. isolate-host: one file (exit-differential, ~722 s on EPYC 7763) is the job's floor;
+    # once. isolate-host: exit-differential (~722 s on EPYC 7763) runs as 4 files by cell family;
     # inside a shard its files start longest first (tools/ci/vitest-duration-sequencer.ts).
     strategy:
       fail-fast: false
