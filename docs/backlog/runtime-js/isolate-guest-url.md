@@ -5,7 +5,7 @@ title: The isolate guest's `URL` and `URLSearchParams` are Node 24's, installed 
 created: 2026-11-24
 why: both are ceiling throwers in the guest, and runtime-js captured them as `undefined` at load — `pathToFileURL`, `import()` by `file:` URL, `createRequire('file:…')` leak `URLConstructor is not a constructor`
 epic: isolate-guest-modern-code
-sources: [docs/backlog/epics/isolate-guest-web-api/reference/sources-native/README.md, docs/backlog/epics/isolate-guest-web-api/reference/seam-esm/README.md, docs/backlog/runtime-js/isolate-web-globals-captured-at-load.md]
+sources: [docs/backlog/epics/isolate-guest-web-api/reference/sources-native/README.md, docs/backlog/epics/isolate-guest-web-api/reference/seam-esm/README.md, docs/backlog/runtime-js/isolate-web-globals-captured-at-load.md, docs/backlog/distribution/reference/isolate-library-probe/README.md]
 code: [packages/isolate-guest/src/guest/web-shim.ts, packages/runtime-js/src/internal/posix-file-url.ts, packages/runtime-js/src/builtins/url.ts]
 ---
 
@@ -29,3 +29,9 @@ is the goal's question 3); the WPT/setter numbers above are the parser's without
 
 Next: ADR (semantic copy of Node's wrapper over a pinned whatwg-url, `ada::idna` port shared with
 `runtime-js/node-url-legacy-api-port` if its user choice is (d)), then the contract. Compat ❌ isolate-host.md ceiling row.
+
+Consumer measured by the isolate library probe (2026-12-07, `5dbf7d077`, sandbox `exec` vs Node
+v24.16.0, `gen/pdfparse-read.cjs`): `require('pdf-parse')` of pdf-parse 2.4.5 (13.5 M weekly
+downloads; pdf.js 5.4.296 bundled in its CommonJS entry) stops at
+`NotImplementedError('isolate-host.URLSearchParams')` at load (`dist/pdf-parse/cjs/index.cjs:1`);
+Node extracts the text. Same stop as `isolate-pdf-text-probe` (2026-11-26), unchanged.

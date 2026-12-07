@@ -3,7 +3,6 @@
  * `require` behaves as Node 24 launched with `--no-require-module` — the oracle here, live,
  * over the same files. `<root>` = the oracle's cwd (realpath) and the guest's `/workspace`.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
 import { closureFiles, inNode, inSandbox } from './package-closure.ts';
+import { nodeRun } from './support.ts';
 
 const FLAG = '--no-require-module';
 
@@ -93,15 +93,12 @@ type Row = readonly unknown[];
 
 const writeFiles = `const fs = require('fs'); for (const [p, c] of Object.entries(${JSON.stringify(FILES)})) { fs.mkdirSync(require('path').dirname(p), { recursive: true }); fs.writeFileSync(p, c); }`;
 
-function nodeEvalIn(code: string): { stdout: string; stderr: string; exitCode: number | null } {
+async function nodeEvalIn(
+  code: string,
+): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-require-esm-')));
   try {
-    const r = spawnSync(process.execPath, [FLAG, '-e', code], {
-      cwd: root,
-      env: {},
-      encoding: 'utf8',
-      timeout: 30_000,
-    });
+    const r = await nodeRun([FLAG, '-e', code], { cwd: root, env: {} });
     return { stdout: r.stdout, stderr: r.stderr.split(root).join('<root>'), exitCode: r.status };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -195,7 +192,7 @@ function expectNodeWarnings(stderr: string): void {
 describe('isolate require as Node --no-require-module', () => {
   it('from -e: features, ERR_REQUIRE_ESM rows, SyntaxError rows, module-sync, the .js hook without a parent', async () => {
     const code = `${writeFiles}\n${PROBE}`;
-    const node = nodeEvalIn(code);
+    const node = await nodeEvalIn(code);
     expect(node.exitCode, node.stderr).toBe(0);
     expectNodeWarnings(node.stderr);
     const guest = await runCode(code);

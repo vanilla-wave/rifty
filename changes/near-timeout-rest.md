@@ -1,0 +1,1 @@
+- Vitest `unit`/`conformance`/`integration` projects import the generated TypeScript compiler chunk (ADR-0381) natively instead of through vite-node's transform: the first test that preloads it no longer pays 1.5 s locally / 2.7–5.0 s in CI inside its 5 s timeout (#600: `vite-like-dev` "serves index.html…" timed out at 5010 ms on an EPYC 7763 VM).

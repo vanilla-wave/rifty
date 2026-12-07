@@ -20,7 +20,7 @@ for (const [name, expression] of Object.entries(sources)) {
   it(`denies ${name}`, async () => {
     const code = `try { console.log(Object.prototype.toString.call(${expression})) }
       catch (e) { console.log(e.name, e.feature) }`;
-    expect(nodeEval(code).stdout).toBe('[object SharedArrayBuffer]\n');
+    expect((await nodeEval(code)).stdout).toBe('[object SharedArrayBuffer]\n');
     expect(await runCode(code, off)).toEqual(ok(gap));
   });
 }
@@ -34,7 +34,7 @@ it('matches disabled V8 for feature detection, fallback and direct construction'
       try { console.log(new SharedArrayBuffer(8, options).byteLength) }
       catch (error) { console.log(error.name) }
     }`;
-  const oracle = nodeEval(code, ['--enable-sharedarraybuffer-per-context']);
+  const oracle = await nodeEval(code, ['--enable-sharedarraybuffer-per-context']);
   expect(oracle.code).toBe(0);
   expect(oracle.stdout).toBe('undefined false true\nfallback 1\nReferenceError\nReferenceError\n');
   expect(await runCode(code, off)).toEqual(ok(oracle.stdout));
@@ -47,7 +47,7 @@ const behavior = `
     Object.getPrototypeOf(b).constructor === SharedArrayBuffer, ${wasmMemory}.buffer.byteLength);
 `;
 it('keeps explicit allow and the default at live Node behavior', async () => {
-  const raw = nodeEval(behavior);
+  const raw = await nodeEval(behavior);
   expect(raw.code).toBe(0);
   for (const options of [undefined, { ...off, allowSharedArrayBuffer: true }]) {
     expect(await runCode(behavior, options)).toEqual(ok(raw.stdout));
@@ -69,7 +69,7 @@ it('ordinary backing stores and their prototype constructors stay unshared', asy
     for (const f of ['wait', 'waitAsync']) try { console.log(Atomics[f](v, 0, 0, 0)) }
       catch (e) { console.log(e.name) }
     console.log(Atomics.store(v, 0, 42), Atomics.load(v, 0), Atomics.notify(v, 0), m.buffer.byteLength);`;
-  const raw = nodeEval(code);
+  const raw = await nodeEval(code);
   expect(raw.code).toBe(0);
   expect(await runCode(code, off)).toEqual(ok(raw.stdout));
 });

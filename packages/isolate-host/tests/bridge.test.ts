@@ -6,12 +6,12 @@
  *    it: that validation is the export's `createHostBridge`, tested in
  *    `packages/isolate-guest/tests/host-bridge.test.ts` (relocated, ADR-0558).
  */
-import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { IMPORT_GAP } from '@riftydev/isolate-guest';
 import { describe, expect, it } from 'vitest';
 import { importGapError } from '../src/child/bridge.ts';
 import { runCode } from '../src/index.ts';
+import { childOut } from './support.ts';
 
 describe('host bridge reachability from the guest (I3)', () => {
   it('no bridge object or host function is reachable in the guest realm', async () => {
@@ -59,7 +59,7 @@ describe('the import() rejection a guest sees (I3)', () => {
   // requested, before the guest's own `.catch` runs. So this drives a real
   // isolated-vm isolate whose `import()` rejects with the child's error, and
   // reads `e.stack` as the guest sees it.
-  it('names no host frame, path or module', () => {
+  it('names no host frame, path or module', async () => {
     const error = importGapError();
     const ivmPath = createRequire(import.meta.url).resolve('isolated-vm');
     const script = `
@@ -72,9 +72,7 @@ describe('the import() rejection a guest sees (I3)', () => {
       const context = isolate.createContextSync();
       context.eval("import('node:fs').then(() => 'resolved', (e) => String(e.stack))", { promise: true, copy: true })
         .then((seen) => { process.stdout.write(JSON.stringify(seen)); isolate.dispose() });`;
-    const seen = JSON.parse(
-      execFileSync(process.execPath, ['--no-node-snapshot', '-e', script], { encoding: 'utf8' }),
-    );
+    const seen = JSON.parse(await childOut(process.execPath, ['--no-node-snapshot', '-e', script]));
     // isolated-vm appends its boundary and the guest's own frame; nothing of the host's.
     expect(seen.startsWith(`Error: ${IMPORT_GAP}\n    at (<isolated-vm boundary>)`)).toBe(true);
     expect(seen).not.toMatch(/file:|child|dist\/|\.ts:|\.js:/);

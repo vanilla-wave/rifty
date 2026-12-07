@@ -97,7 +97,7 @@ describe('write → run → error → fix → run (scenario 1–3)', () => {
       { files: { 'main.js': BUGGY, 'input.bin': INPUT }, run: ['main.js', 'out/report.pdf'] },
       { files: { 'main.js': FIXED, 'lib/pdf.js': PDF_LIB }, run: ['main.js', 'out/report.pdf'] },
     ];
-    const oracle = nodeSequence(steps);
+    const oracle = await nodeSequence(steps);
     const sb = await createSandbox();
     try {
       await sb.writeFile('main.js', BUGGY);
@@ -173,7 +173,7 @@ require('fs').writeFileSync(__dirname + '/n.txt', String(require('./m').count));
       },
       { files: {}, run: ['b.js'] },
     ];
-    const oracle = nodeSequence(steps);
+    const oracle = await nodeSequence(steps);
     const sb = await createSandbox();
     try {
       for (const [name, data] of Object.entries(steps[0]?.files ?? {}))
@@ -295,7 +295,7 @@ describe('ESM entries are a loud gap (I2)', () => {
   for (const [form, files] of Object.entries(FORMS)) {
     carrier(`${form}: the named gap; real node runs it`, async () => {
       const entry = Object.keys(files)[0] as string;
-      expect(nodeSequence([{ files, run: [entry] }])[0]?.exitCode).toBe(0);
+      expect((await nodeSequence([{ files, run: [entry] }]))[0]?.exitCode).toBe(0);
       const sb = await createSandbox();
       try {
         for (const [name, data] of Object.entries(files)) await sb.writeFile(name, data);
@@ -526,7 +526,7 @@ process.on('exit', () => { queueMicrotask(() => { fs.writeFileSync('late', '1');
 describe('node <path> corpus in sequences (scenario 2, 5, I2)', () => {
   for (const row of CORPUS) {
     carrier(row.label, async () => {
-      const oracle = nodeSequence(
+      const oracle = await nodeSequence(
         row.runs.map((run, i) => ({ files: i === 0 ? row.files : {}, run })),
       );
       const sb = await createSandbox();
@@ -563,7 +563,7 @@ Promise.resolve().then(() => fs.writeFileSync('late', '1'));`,
   };
   for (const [label, code] of Object.entries(QUEUED)) {
     carrier(`${label} still writes its file (Node: never)`, async () => {
-      const o = nodeSequence([{ files: { 'q.js': code }, run: ['q.js'] }])[0];
+      const o = (await nodeSequence([{ files: { 'q.js': code }, run: ['q.js'] }]))[0];
       expect(Object.keys(o?.files ?? {})).toEqual([`${W}/q.js`]);
       const sb = await createSandbox();
       try {
@@ -602,7 +602,7 @@ describe('declared: an exit-listener microtask after an explicit exit() (compat 
     const code = `const fs = require('fs');
 process.on('exit', () => { queueMicrotask(() => { fs.writeFileSync('late', '1'); console.log('micro') }); console.log('listener') });
 process.exit(0);`;
-    const o = nodeSequence([{ files: { 'exp.js': code }, run: ['exp.js'] }])[0];
+    const o = (await nodeSequence([{ files: { 'exp.js': code }, run: ['exp.js'] }]))[0];
     expect(o?.stdout).toBe('listener\n');
     expect(Object.keys(o?.files ?? {})).toEqual([`${W}/exp.js`]);
     const sb = await createSandbox();
@@ -623,7 +623,7 @@ describe('declared: a run Node ends at once but this host only at its deadline (
       const code =
         "require('fs').writeFileSync('w', '1'); (function f() { queueMicrotask(f) })(); throw new Error('boom')";
       // Node exits 1 at once and keeps `w`.
-      const o = nodeSequence([{ files: { 'c.js': code }, run: ['c.js'] }])[0];
+      const o = (await nodeSequence([{ files: { 'c.js': code }, run: ['c.js'] }]))[0];
       expect(o?.exitCode).toBe(1);
       expect(Object.keys(o?.files ?? {})).toContain(`${W}/w`);
       const sb = await createSandbox();
@@ -650,7 +650,7 @@ describe('declared: the run ends where runCode does, with its file outcome (comp
       const code =
         "require('fs').writeFileSync('w', '1'); queueMicrotask(() => { for (;;) {} }); process.exit(3)";
       // Node exits 3 inside exit() and keeps `w`.
-      const o = nodeSequence([{ files: { 'x.js': code }, run: ['x.js'] }])[0];
+      const o = (await nodeSequence([{ files: { 'x.js': code }, run: ['x.js'] }]))[0];
       expect(o?.exitCode).toBe(3);
       expect(Object.keys(o?.files ?? {})).toContain(`${W}/w`);
       const sb = await createSandbox();
@@ -700,7 +700,7 @@ describe('nothing of the guest runs after its run has ended (ADR-0568 §3)', () 
   };
   for (const [label, { code, exitCode }] of Object.entries(ROWS)) {
     carrier(label, async () => {
-      const o = nodeSequence([{ files: { 't.js': code }, run: ['t.js'] }])[0];
+      const o = (await nodeSequence([{ files: { 't.js': code }, run: ['t.js'] }]))[0];
       expect(o?.exitCode).toBe(exitCode);
       // The same files every time: the 0 ms timer was kept only sometimes before.
       for (let i = 0; i < 3; i++) {
@@ -748,7 +748,7 @@ describe('no host delivery reaches the guest after its run has ended (ADR-0568 �
   };
   for (const [label, { code, report }] of Object.entries(ROWS)) {
     carrier(label, async () => {
-      const o = nodeSequence([{ files: { 'r.js': code }, run: ['r.js'] }])[0];
+      const o = (await nodeSequence([{ files: { 'r.js': code }, run: ['r.js'] }]))[0];
       const sb = await createSandbox();
       try {
         await sb.writeFile('r.js', code);
@@ -773,7 +773,7 @@ describe("the guest's realm while its state is captured (compat ⚠️ sandbox o
   carrier("what it prints there is not the run's output", async () => {
     const code =
       "const fs = require('fs'); fs.writeFileSync('a', '1'); const original = DataView.prototype.setUint32; DataView.prototype.setUint32 = function (...args) { DataView.prototype.setUint32 = original; console.log('AFTER'); console.error('AFTER'); fs.writeFileSync('after', '1'); return Reflect.apply(original, this, args) }";
-    const o = nodeSequence([{ files: { 'c.js': code }, run: ['c.js'] }])[0];
+    const o = (await nodeSequence([{ files: { 'c.js': code }, run: ['c.js'] }]))[0];
     const sb = await createSandbox();
     try {
       await sb.writeFile('c.js', code);
@@ -789,7 +789,9 @@ describe("the guest's realm while its state is captured (compat ⚠️ sandbox o
     async () => {
       const code =
         "require('fs').writeFileSync('a', 'x'); const o = DataView.prototype.setUint16; DataView.prototype.setUint16 = function (off, v, le) { return o.call(this, off, v === 97 ? 98 : v, le) }";
-      const o = nodeSequence([{ files: { 'keep.txt': 'k', 'c.js': code }, run: ['c.js'] }])[0];
+      const o = (
+        await nodeSequence([{ files: { 'keep.txt': 'k', 'c.js': code }, run: ['c.js'] }])
+      )[0];
       expect(o?.exitCode).toBe(0);
       expect(Object.keys(o?.files ?? {})).toContain(`${W}/keep.txt`);
       const sb = await createSandbox();
@@ -810,7 +812,7 @@ describe("the guest's realm while its state is captured (compat ⚠️ sandbox o
     async () => {
       const code =
         "require('fs').writeFileSync('a', '1'); DataView.prototype.setUint32 = function () { for (;;) {} }";
-      const o = nodeSequence([{ files: { 'c.js': code }, run: ['c.js'] }])[0];
+      const o = (await nodeSequence([{ files: { 'c.js': code }, run: ['c.js'] }]))[0];
       expect(o?.exitCode).toBe(0);
       const sb = await createSandbox();
       try {

@@ -10,7 +10,6 @@
  * too: its subject is the hold, the continuation or the delivery, not the GC. Unheld, isolated-vm's
  * weak record loses the report to a GC (laverdet/isolated-vm#589): `isolated-vm-589.test.ts`.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -22,7 +21,7 @@ import {
 } from '../../../tests/browser-unit/fixtures/host-async-keepalive-cases.ts';
 import { nodeFileExpected } from '../../../tests/browser-unit/fixtures/node-file-programs.ts';
 import { createSandbox, runCode } from '../src/index.ts';
-import { nodeEval } from './support.ts';
+import { nodeEval, nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GEN = readFileSync(join(here, 'fixtures/wasm/module-bytes.cjs'), 'utf8');
@@ -224,11 +223,11 @@ const projected = (oracle: Outcome): Outcome =>
 const FILE = 'async-wasm.cjs';
 
 /** `node <FILE>` over `code` in a fresh dir, empty env: the oracle of a sandbox `exec`. */
-function nodeFile(code: string): Outcome {
+async function nodeFile(code: string): Promise<Outcome> {
   const dir = mkdtempSync(join(tmpdir(), 'async-wasm-'));
   try {
     writeFileSync(join(dir, FILE), source(code));
-    const r = spawnSync(process.execPath, [FILE], { cwd: dir, env: {}, encoding: 'utf8' });
+    const r = await nodeRun([FILE], { cwd: dir, env: {} });
     const stderr = r.stderr.replaceAll(dir, '/workspace');
     return projected({ stdout: r.stdout, stderr, exitCode: r.status });
   } finally {
@@ -269,7 +268,7 @@ describe('async WebAssembly with nothing else pending equals Node v24.16.0', () 
       const sb = await createSandbox({ maxFsBytes: 16 << 20 });
       try {
         await sb.writeFile(FILE, source(row.code));
-        await expectRow(row, nodeFile(row.code), async () => {
+        await expectRow(row, await nodeFile(row.code), async () => {
           const r = await sb.exec(FILE, { timeoutMs: 60_000 });
           return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode };
         });
@@ -279,7 +278,7 @@ describe('async WebAssembly with nothing else pending equals Node v24.16.0', () 
     });
 
     it(`${row.id} — runCode`, { timeout: 120_000 }, async () => {
-      const raw = nodeEval(source(row.code));
+      const raw = await nodeEval(source(row.code));
       const node = projected({ stdout: raw.stdout, stderr: raw.stderr, exitCode: raw.code });
       await expectRow(row, node, async () => {
         const r = await runCode(source(row.code), { timeoutMs: 60_000 });
@@ -309,8 +308,8 @@ const STREAMING_DECLARED = [
 
 describe('WebAssembly streaming entry points: Node shape, named gap', () => {
   let node: string[];
-  beforeAll(() => {
-    const raw = nodeEval(STREAMING);
+  beforeAll(async () => {
+    const raw = await nodeEval(STREAMING);
     expect(raw.code).toBe(0);
     node = raw.stdout.trimEnd().split('\n');
     // Node rejects bytes: not a Response.
@@ -436,7 +435,7 @@ const expectedRefs = (oracle: string[]): string[] =>
 
 describe('the hold runs no guest code: poisoned prototypes around each call (ADR-0529)', () => {
   it('sandbox exec', async () => {
-    const oracle = nodeFile(wasmPoisonContractSource);
+    const oracle = await nodeFile(wasmPoisonContractSource);
     const sb = await createSandbox();
     try {
       await sb.writeFile(FILE, source(wasmPoisonContractSource));
@@ -454,7 +453,7 @@ describe('the hold runs no guest code: poisoned prototypes around each call (ADR
   });
 
   it('runCode', async () => {
-    const raw = nodeEval(source(wasmPoisonContractSource));
+    const raw = await nodeEval(source(wasmPoisonContractSource));
     const r = await runCode(source(wasmPoisonContractSource));
     const want = poisonView(raw.stdout).node;
     expect({ exitCode: r.exitCode, stderr: r.stderr, ...poisonView(r.stdout) }).toEqual({
@@ -534,7 +533,7 @@ const THENABLE: readonly {
 describe('declared: a guest then on the result object (ADR-0529 hold)', () => {
   for (const row of THENABLE) {
     it(`${row.id} — sandbox exec`, { timeout: 60_000 }, async () => {
-      expect(nodeFile(row.code)).toMatchObject({ ...row.node, stderr: '' });
+      expect(await nodeFile(row.code)).toMatchObject({ ...row.node, stderr: '' });
       const sb = await createSandbox();
       try {
         await sb.writeFile(FILE, source(row.code));
@@ -555,7 +554,7 @@ describe('declared: a guest then on the result object (ADR-0529 hold)', () => {
     });
 
     it(`${row.id} — runCode`, { timeout: 60_000 }, async () => {
-      const raw = nodeEval(source(row.code));
+      const raw = await nodeEval(source(row.code));
       expect({ stdout: raw.stdout, exitCode: raw.code, stderr: raw.stderr }).toEqual({
         ...row.node,
         stderr: '',

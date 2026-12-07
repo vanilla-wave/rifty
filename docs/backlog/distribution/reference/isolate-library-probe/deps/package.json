@@ -2,11 +2,21 @@
   "name": "isolate-library-probe-deps",
   "private": true,
   "version": "0.0.0",
-  "description": "The four libraries the isolate guest gets as node_modules (probe only).",
+  "description": "The libraries the isolate guest gets as node_modules (probe only).",
   "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
     "docx": "9.15.3",
+    "docxtemplater": "3.71.1",
     "exceljs": "4.4.0",
+    "jspdf": "4.2.1",
+    "jszip": "3.10.2",
+    "mammoth": "1.13.1",
     "pdf-lib": "1.17.1",
-    "pptxgenjs": "4.0.1"
+    "pdf-parse": "2.4.5",
+    "pdfkit": "0.17.2",
+    "pdfmake": "0.3.16",
+    "pizzip": "3.3.0",
+    "pptxgenjs": "4.0.1",
+    "xlsx": "0.18.5"
   }
 }

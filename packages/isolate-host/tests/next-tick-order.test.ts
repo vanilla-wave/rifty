@@ -8,7 +8,6 @@
  * module row (this host has no ES module loader) and no Worker / child row (none here). An
  * unhandled rejection against a queued callback is `runtime-js/node-eval-unhandled-rejection-timing`'s.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +18,7 @@ import {
   nextTickSource,
 } from '../../../tests/browser-unit/fixtures/next-tick-order-programs.ts';
 import { type Sandbox, createSandbox, runCode } from '../src/index.ts';
-import { nodeEval } from './support.ts';
+import { nodeEval, nodeRun } from './support.ts';
 
 type Pin = string | 'node';
 
@@ -81,16 +80,11 @@ const withWitness = (line: string, witness: string | undefined) =>
   witness === undefined ? line : `${line} witness=${witness}`;
 
 /** Live `node main.js` in a fresh dir; its line, with the witness when the row has one. */
-function nodeFile(name: string): string {
+async function nodeFile(name: string): Promise<string> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-next-tick-')));
   try {
     writeFileSync(join(dir, 'main.js'), source(name));
-    const r = spawnSync(process.execPath, ['main.js'], {
-      cwd: dir,
-      env: {},
-      encoding: 'utf8',
-      timeout: 30_000,
-    });
+    const r = await nodeRun(['main.js'], { cwd: dir, env: {} });
     let witness: string | undefined;
     if (program(name).nodeWitness !== undefined) {
       try {
@@ -122,7 +116,7 @@ describe('process.nextTick order vs promise jobs, isolate guest (owner runtime-j
   it('runCode (node -e)', async () => {
     const rows = [];
     for (const name of Object.keys(RUN_CODE)) {
-      const node = nextTickLine(nodeEval(source(name)).stdout);
+      const node = nextTickLine((await nodeEval(source(name))).stdout);
       const result = await runCode(source(name));
       expect(result.exitCode, name).toBe(0);
       rows.push({ name, node, rifty: nextTickLine(result.stdout) });
@@ -147,7 +141,7 @@ describe('process.nextTick order vs promise jobs, isolate guest (owner runtime-j
       }
       rows.push({
         name,
-        node: nodeFile(name),
+        node: await nodeFile(name),
         rifty: withWitness(nextTickLine(result.stdout), witness),
       });
     }
@@ -165,15 +159,11 @@ describe('process.nextTick order vs promise jobs, isolate guest (owner runtime-j
  */
 describe("rifty's ticks in live Node: their domain (PR #516 review)", () => {
   const shim = join(import.meta.dirname, 'fixtures/rifty-ticks.cjs');
-  const inNode = (text: string) => {
+  const inNode = async (text: string) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rifty-ticks-')));
     try {
       writeFileSync(join(dir, 'main.js'), text);
-      return spawnSync(process.execPath, ['-r', shim, 'main.js'], {
-        cwd: dir,
-        env: {},
-        encoding: 'utf8',
-      });
+      return await nodeRun(['-r', shim, 'main.js'], { cwd: dir, env: {} });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -200,7 +190,7 @@ describe("rifty's ticks in live Node: their domain (PR #516 review)", () => {
   };
   for (const [name, text] of Object.entries(within))
     it(name, async () => {
-      const node = inNode(text);
+      const node = await inNode(text);
       const sandbox = await createSandbox();
       try {
         await sandbox.writeFile('/workspace/main.js', text);
@@ -229,8 +219,8 @@ describe("rifty's ticks in live Node: their domain (PR #516 review)", () => {
     'a tick aborts': 'process.nextTick(() => process.abort());\n',
   };
   for (const [name, text] of Object.entries(outside))
-    it(`${name}: refused`, () => {
-      const node = inNode(text);
+    it(`${name}: refused`, async () => {
+      const node = await inNode(text);
       expect({ exit: node.status, stderr: node.stderr }).toEqual({
         exit: 99,
         stderr: expect.stringMatching(/^rifty-ticks: .+, not modelled\n/),

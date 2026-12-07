@@ -61,7 +61,7 @@ console.log(JSON.stringify({
 
 describe('navigator has Node 24 shape (parity cases 1–4)', () => {
   it('descriptors, keys, brand checks, illegal constructor, inspect and global writes equal node -e', async () => {
-    const oracle = nodeEval(SHAPE);
+    const oracle = await nodeEval(SHAPE);
     expect(oracle.code).toBe(0);
     expect(oracle.stdout).toContain('d.locks ');
     expect(await runCode(SHAPE)).toEqual({ stdout: oracle.stdout, stderr: '', exitCode: 0 });
@@ -73,7 +73,7 @@ describe('navigator has Node 24 shape (parity cases 1–4)', () => {
     const code =
       "try { new Navigator() } catch (e) { console.log(String(e)); console.log(e.stack.split('\\n')[0]); console.log(Object.getPrototypeOf(e) === TypeError.prototype) }";
     const label = 'TypeError [ERR_ILLEGAL_CONSTRUCTOR]: Illegal constructor\n';
-    expect(nodeEval(code).stdout).toBe(`${label}${label}false\n`);
+    expect((await nodeEval(code)).stdout).toBe(`${label}${label}false\n`);
     const plain = 'TypeError: Illegal constructor\n';
     expect((await runCode(code)).stdout).toBe(`${plain}${plain}true\n`);
   });
@@ -81,7 +81,7 @@ describe('navigator has Node 24 shape (parity cases 1–4)', () => {
 
 describe("navigator values are the guest's identity (parity cases 5–7)", () => {
   it('userAgent, hardwareConcurrency, os.cpus(), language and languages relate to process/os/Intl as in Node', async () => {
-    const oracle = nodeEval(RELATIONS);
+    const oracle = await nodeEval(RELATIONS);
     expect(oracle.stdout).toBe(
       `${JSON.stringify({ userAgent: true, hardwareConcurrency: true, cpus: true, language: true, languages: true })}\n`,
     );
@@ -94,7 +94,7 @@ describe("navigator values are the guest's identity (parity cases 5–7)", () =>
     );
     expect(guest.exitCode).toBe(0);
     const [arch, platform, navigatorPlatform] = JSON.parse(guest.stdout) as string[];
-    const rule = nodeEval(
+    const rule = await nodeEval(
       `console.log(require('internal/navigator').getNavigatorPlatform(${JSON.stringify(arch)}, ${JSON.stringify(platform)}))`,
       ['--expose-internals'],
     );
@@ -146,7 +146,7 @@ console.log(JSON.stringify([
 describe('core-js loads in a sandbox (acceptance 2)', () => {
   it("require('core-js/actual') runs as under node <file> over the same node_modules", async () => {
     const files = { ...coreJsFiles(), 'main.js': new TextEncoder().encode(CORE_JS_MAIN) };
-    const [oracle] = nodeSequence([{ files, run: ['main.js'] }]);
+    const [oracle] = await nodeSequence([{ files, run: ['main.js'] }]);
     expect(oracle?.exitCode).toBe(0);
     const fs = new MemoryFsSync();
     for (const dir of GUEST_DIRS) fs.mkdirSync(dir, { recursive: true });

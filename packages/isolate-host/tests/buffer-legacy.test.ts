@@ -15,7 +15,7 @@ for (const [name, code] of [
   ['buf.slice is a view', slice.code],
 ] as const) {
   it(`runCode: ${name} = node -e`, { timeout: 60_000 }, async () => {
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(oracle, oracle.stderr).toMatchObject({ code: 0, stderr: '' });
     const result = await runCode(code, { timeoutMs: 30_000 });
     expect({ stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode }).toEqual({
@@ -44,7 +44,7 @@ it('sandbox exec: a package calling the legacy constructor = node <file>, no DEP
 // the manager's 2026-12-06 extension of the DEP0169 ceiling; the user may overturn).
 it('declared: no DEP0005 for a caller outside node_modules (pinned: runtime-js/node-modules-caller-detection)', async () => {
   const code = `new Buffer('x'); Buffer(1); console.log('ok')`;
-  const oracle = nodeEval(code);
+  const oracle = await nodeEval(code);
   expect(oracle.stdout).toBe('ok\n');
   expect(oracle.stderr).toContain(
     '[DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues.',
