@@ -92,3 +92,9 @@ Owner: npm-client. Trigger: a user scenario that installs after a frozen
 snapshot or on a cold cache with shadow pins (a committed rifty lock on fresh
 browser storage, inferred from the clean-VFS probe 2026-12-06) (agent adding a package in a
 frozen-prepared editor), or a support report of this error.
+
+Observed 2026-12-07 (CI-throughput PR D, e2e lane): the `real-vite` preset's
+rifty-written gate lock (`tests/e2e/fixtures/preset-locks/real-vite/`) fails
+replay in a fresh browser with this refusal (esbuild-wasm). An npm-written lock
+installs but replay rewrites `package-lock.json` (`git status` dirty). Five e2e
+tests hold the e2e lane's flip to `lock` until Q1 is built (ADR-0586 §Presets).
