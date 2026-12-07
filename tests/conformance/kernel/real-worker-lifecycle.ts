@@ -1,3 +1,4 @@
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { Worker, type WorkerOptions } from 'node:worker_threads';
 
 const LIFECYCLE_TIMEOUT_MS = 30_000;
@@ -13,21 +14,51 @@ interface ExitOutcome {
 interface WorkerRecord {
   readonly worker: Worker;
   readonly exited: Promise<ExitOutcome>;
+  /** What this Worker reported, `<event>@<ms since lifecycle start>` (#624: a deadline names its phase). */
+  readonly seen: string[];
+  /** Captured at spawn: `worker.threadId` reads -1 once the Worker exits. */
+  readonly threadId: number;
+  online: boolean;
+  exitSeen: boolean;
   teardown: boolean;
 }
 
 export interface RealWorkerScope {
   spawn(filename: string | URL, options: WorkerOptions): Worker;
+  /** A test-owned reading (a shared cell) printed in a deadline error. */
+  watch(name: string, read: () => unknown): void;
+}
+
+function messageLabel(message: unknown): string {
+  const type = (message as { type?: unknown } | null)?.type;
+  return typeof type === 'string' ? `message:${type}` : 'message';
+}
+
+function workerPhase(record: WorkerRecord): string {
+  if (record.exitSeen) return 'exited';
+  if (!record.online) return "NOT ONLINE (thread start or bootstrap never reported 'online')";
+  return 'online, NOT EXITED';
+}
+
+/** `name=value` per Int32 cell of `buffer`, read atomically — a `watch` reading. */
+export function readInt32Cells(buffer: SharedArrayBuffer, names: readonly string[]): string {
+  const cells = new Int32Array(buffer, 0, names.length);
+  return names.map((name, index) => `${name}=${String(Atomics.load(cells, index))}`).join(' ');
 }
 
 function asError(reason: unknown): Error {
   return reason instanceof Error ? reason : new Error(String(reason));
 }
 
-function beforeDeadline<T>(operation: Promise<T>, deadline: number, message: string): Promise<T> {
+function beforeDeadline<T>(
+  operation: Promise<T>,
+  deadline: number,
+  message: string,
+  report: () => string,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const remainingMs = Math.max(0, deadline - performance.now());
-    const timer = setTimeout(() => reject(new Error(message)), remainingMs);
+    const timer = setTimeout(() => reject(new Error(`${message}\n${report()}`)), remainingMs);
     void operation.then(
       (value) => {
         clearTimeout(timer);
@@ -44,9 +75,34 @@ function beforeDeadline<T>(operation: Promise<T>, deadline: number, message: str
 export async function runRealWorkerLifecycle<T>(
   execute: (scope: RealWorkerScope) => Promise<T>,
 ): Promise<T> {
-  const lifecycleDeadline = performance.now() + LIFECYCLE_TIMEOUT_MS;
+  const startedAt = performance.now();
+  const lifecycleDeadline = startedAt + LIFECYCLE_TIMEOUT_MS;
   const operationDeadline = lifecycleDeadline - CLEANUP_RESERVE_MS;
   const records: WorkerRecord[] = [];
+  const watches: { readonly name: string; readonly read: () => unknown }[] = [];
+  const loopDelay = monitorEventLoopDelay({ resolution: 10 });
+  loopDelay.enable();
+  const at = (): string => `@${String(Math.round(performance.now() - startedAt))}ms`;
+  const report = (): string => {
+    const lines = records.map(
+      (record, index) =>
+        `  worker#${String(index + 1)} thread ${String(record.threadId)}: ${workerPhase(record)} — ${record.seen.join(' ')}`,
+    );
+    if (records.length === 0) lines.push('  no Worker spawned');
+    for (const { name, read } of watches) {
+      let value: string;
+      try {
+        value = String(read());
+      } catch (error) {
+        value = `<read threw: ${asError(error).message}>`;
+      }
+      lines.push(`  ${name} = ${value}`);
+    }
+    lines.push(
+      `  parent event-loop delay: max ${(loopDelay.max / 1e6).toFixed(1)}ms p99 ${(loopDelay.percentile(99) / 1e6).toFixed(1)}ms`,
+    );
+    return lines.join('\n');
+  };
   let admissionClosed = false;
   let rejectFatal: ((error: Error) => void) | undefined;
   const fatal = new Promise<never>((_, reject) => {
@@ -63,19 +119,40 @@ export async function runRealWorkerLifecycle<T>(
       const exited = new Promise<ExitOutcome>((resolve) => {
         resolveExit = resolve;
       });
-      const record: WorkerRecord = { worker, exited, teardown: false };
+      const record: WorkerRecord = {
+        worker,
+        exited,
+        seen: [`spawned${at()}`],
+        threadId: worker.threadId,
+        online: false,
+        exitSeen: false,
+        teardown: false,
+      };
       records.push(record);
+      worker.once('online', () => {
+        record.online = true;
+        record.seen.push(`online${at()}`);
+      });
+      worker.on('message', (message: unknown) => {
+        record.seen.push(`${messageLabel(message)}${at()}`);
+      });
       worker.once('error', (error) => {
+        record.seen.push(`error(${error.message})${at()}`);
         firstError = error;
         if (!record.teardown) rejectFatal?.(error);
       });
       worker.once('exit', (code) => {
+        record.exitSeen = true;
+        record.seen.push(`exit(${String(code)})${at()}`);
         resolveExit?.({ code, error: firstError });
         if (!record.teardown && (firstError !== undefined || code !== 0)) {
           rejectFatal?.(firstError ?? new Error(`real Worker exited with code ${code}`));
         }
       });
       return worker;
+    },
+    watch(name, read) {
+      watches.push({ name, read });
     },
   };
 
@@ -96,6 +173,7 @@ export async function runRealWorkerLifecycle<T>(
       Promise.race([operation, fatal]),
       operationDeadline,
       `real Worker operation exceeded its ${String(LIFECYCLE_TIMEOUT_MS)}ms lifecycle`,
+      report,
     );
   } catch (error) {
     primaryError = asError(error);
@@ -118,6 +196,7 @@ export async function runRealWorkerLifecycle<T>(
       ]),
       lifecycleDeadline,
       `real Worker cleanup exceeded its ${String(LIFECYCLE_TIMEOUT_MS)}ms lifecycle`,
+      report,
     );
     const failures = terminationOutcomes.flatMap((result) =>
       result.status === 'rejected' ? [asError(result.reason)] : [],
@@ -127,6 +206,8 @@ export async function runRealWorkerLifecycle<T>(
   } catch (error) {
     cleanupError = asError(error);
   }
+
+  loopDelay.disable();
 
   if (primaryError !== undefined && cleanupError !== undefined) {
     throw new AggregateError(

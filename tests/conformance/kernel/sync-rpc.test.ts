@@ -19,7 +19,13 @@ import { describe, expect, it } from 'vitest';
 import { createSabRing } from '../../../packages/kernel/src/ipc/sab-ring.ts';
 import { SyncRpcDispatcher } from '../../../packages/kernel/src/ipc/sync-dispatch.ts';
 import { SYNC_RPC_PROTOCOL_VERSION } from '../../../packages/kernel/src/ipc/sync-rpc.ts';
-import { REAL_WORKER_TEST_TIMEOUT_MS, runRealWorkerLifecycle } from './real-worker-lifecycle.ts';
+import {
+  REAL_WORKER_TEST_TIMEOUT_MS,
+  readInt32Cells,
+  runRealWorkerLifecycle,
+} from './real-worker-lifecycle.ts';
+
+const RING_HEADER_CELLS = ['version', 'reqState', 'repState', 'reqLen', 'repLen'] as const;
 
 const hasSab =
   typeof SharedArrayBuffer === 'function' &&
@@ -63,6 +69,7 @@ describe.skipIf(!hasSab)('SyncRpc — real Worker round-trip (ADR-0011 phase 3)'
       const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 1 });
       try {
         await runRealWorkerLifecycle(async (scope) => {
+          scope.watch('ring', () => readInt32Cells(sab, RING_HEADER_CELLS));
           dispatcher.register('echo', (p) => p);
           dispatcher.attach(ring);
           const worker = scope.spawn(fileURLToPath(fixtureUrl), {
@@ -101,6 +108,7 @@ describe.skipIf(!hasSab)('SyncRpc — real Worker round-trip (ADR-0011 phase 3)'
       const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 1 });
       try {
         await runRealWorkerLifecycle(async (scope) => {
+          scope.watch('ring', () => readInt32Cells(sab, RING_HEADER_CELLS));
           dispatcher.attach(ring);
           const worker = scope.spawn(fileURLToPath(fixtureUrl), {
             workerData: {
@@ -140,6 +148,7 @@ describe.skipIf(!hasSab)('SyncRpc — real Worker round-trip (ADR-0011 phase 3)'
       ) => void;
       try {
         await runRealWorkerLifecycle(async (scope) => {
+          scope.watch('ring', () => readInt32Cells(sab, RING_HEADER_CELLS));
           register.call(dispatcher, 'binary-echo', (payload) => payload, {
             decodeBinaryRequest: (payload) => ({ bytes: [...payload] }),
           });
@@ -185,6 +194,7 @@ describe.skipIf(!hasSab)('SyncRpc — real Worker round-trip (ADR-0011 phase 3)'
           ]);
 
           const production = createSabRing({ payloadCapacity });
+          scope.watch('production ring', () => readInt32Cells(production.sab, RING_HEADER_CELLS));
           dispatcher.attach(production.ring);
           const productionWorker = scope.spawn(fileURLToPath(productionClientUrl), {
             workerData: { sab: production.sab, payloadCapacity },

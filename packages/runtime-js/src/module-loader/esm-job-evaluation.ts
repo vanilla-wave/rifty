@@ -22,6 +22,7 @@ import {
   type EsmLoaderDeps,
   type PreparedEsm,
 } from './esm-job-types.ts';
+import { sharedFunction } from './function-construct-sites.ts';
 import { createFunctionImportRouting } from './function-import-routing.ts';
 import { createGlobalWriteKeyCheck } from './global-write-key.ts';
 import { metaResolveRequest } from './import-meta-resolve-parent.ts';
@@ -270,6 +271,7 @@ function factoryArguments(
     assetPath,
     metaResolve,
     routedConstructors.Function,
+    sharedFunction,
     createGlobalWriteKeyCheck(
       'module-loader.esm-global-function-assignment',
       `ESM module ${resolved.id} writes, calls or constructs the global Function property through a runtime key; rifty cannot emulate that without mutating or handing out the host constructor`,

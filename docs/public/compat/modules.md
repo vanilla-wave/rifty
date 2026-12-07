@@ -49,7 +49,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | ESM module code strict mode | ❌ | Module bodies run sloppy: undeclared writes create globals (Node: `ReferenceError`), top-level and plain-call `this` is an object (Node: `undefined`), and a call of an imported function gets the source namespace as `this`. Tracked in `backlog/runtime-js/esm-module-code-sloppy-mode` |
 | CJS cycles (half-populated exports visible) | ✅ | |
 | CJS `module` metadata and lifecycle | ✅ | One registry record owns `id`, `filename`, `path`, search `paths`, first `parent`, `children`, cache identity, cycle publication, `loaded`, and failed-load unlink (ADR-0325; Node 24 parity). `require.cache` is that registry's CJS view (row below). The entry is Node's main module: `require.main`, `process.mainModule`, `id` `.`, `parent` null; `createRequire` hangs from a detached module (ADR-0571). |
-| CJS stack positions | ⚠️ | Every line keeps its native number (the wrapper prefix shares line 1, ADR-0450 2026-11-22) and the top-level frame reads `Object.<anonymous>`, including guest/frozen stack hooks. In `err.stack`, line-1 columns sit right of the source by the wrapper prefix and anonymous functions read V8's `eval` (Node: no name); the fatal report prints Node's form (`process.md` "Fatal error stderr bytes"). The factory's `name` is `Object.<anonymous>` (Node `''`, visible through a sloppy `arguments.callee` or a guest `CallSite.getFunctionName()`). Columns on a line holding `import()` or a computed global write (`globalThis[k] = …`) move by rifty's rewrite; a plain `Function` reference keeps them, a shorthand `{ Function }` key moves them by 10, and a V8 message names the helper (`$r000000.foo is not a function`, Node `Function.foo …`; `backlog/runtime-js/function-rewrite-visible`). A one-line (minified) CJS bundle's frames all sit on line 1, so a source-map consumer (source-map-support, an error reporter) maps them to a wrong original position. The fatal report also projects a guest `Function`/`eval` whose `//# sourceURL` names a loaded module (its line-1 columns move by that module's prefix). The module function's text (`arguments.callee.toString()`) starts `function(exports,require,module,__filename,__dirname){` on the source's first line (Node `function (exports, require, module, __filename, __dirname) {` and a newline), and a leading `-->` comment reads `//>` there (ADR-0450 2026-11-22 N3; the file loads as in Node, entry row `first-line-html-close`). `backlog/runtime-js/cjs-wrapper-stack-positions` |
+| CJS stack positions | ⚠️ | Every line keeps its native number (the wrapper prefix shares line 1, ADR-0450 2026-11-22) and the top-level frame reads `Object.<anonymous>`, including guest/frozen stack hooks. In `err.stack`, line-1 columns sit right of the source by the wrapper prefix and anonymous functions read V8's `eval` (Node: no name); the fatal report prints Node's form (`process.md` "Fatal error stderr bytes"). The factory's `name` is `Object.<anonymous>` (Node `''`, visible through a sloppy `arguments.callee` or a guest `CallSite.getFunctionName()`). Columns on a line holding `import()` or a computed global write (`globalThis[k] = …`) move by rifty's rewrite; a `Function` reference keeps them, and V8 messages name `Function` (`Function.foo is not a function`, as Node). A one-line (minified) CJS bundle's frames all sit on line 1, so a source-map consumer (source-map-support, an error reporter) maps them to a wrong original position. The fatal report also projects a guest `Function`/`eval` whose `//# sourceURL` names a loaded module (its line-1 columns move by that module's prefix). The module function's text (`arguments.callee.toString()`) starts `function(exports,require,module,__filename,__dirname){` on the source's first line (Node `function (exports, require, module, __filename, __dirname) {` and a newline), and a leading `-->` comment reads `//>` there (ADR-0450 2026-11-22 N3; the file loads as in Node, entry row `first-line-html-close`). `backlog/runtime-js/cjs-wrapper-stack-positions` |
 | ESM stack positions | ⚠️ | Untransformed `.mjs`/`.js` ESM frames are shifted by the loader rewrite (measured +5 lines nested, +7 top-level with the column changed; the offset depends on module shape — a lone top-level `throw` is +5, column kept), name the bare module path instead of Node's `file://` URL, and top-level frames read `eval`. Tracked in `backlog/runtime-js/esm-stack-positions` |
 | CJS wrapper `arguments` | ✅ | Node's five `(exports, require, module, __filename, __dirname)`; rifty's loader helpers are closed over, not arguments. Parity `node-file-parity` row `entry-facts` |
 | Module code's own `//# sourceURL=` | ⚠️ | The loader appends its own `sourceURL` after module code, so a module's own comment does not name its frames (Node: the own name; measured for CJS). Host-realm `vm` scripts honour it (ADR-0450). Tracked in `backlog/runtime-js/loader-guest-source-url-override` |
@@ -71,16 +71,37 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 ## Known limitations (M2)
 
 - Identifier rewriter for live bindings is AST-based (acorn + scope-tracking walker — ADR 0009). Same-name local shadowing of imported bindings is handled correctly.
-- Function-constructor `import()` routing is loader-scoped (ADR-0171): the lexical
-  `Function` constructor inside CJS/ESM module evaluation resolves VFS imports against
-  the constructing module while preserving native `name`, `length`, prototype-chain,
-  and `instanceof` observables. Code that intentionally reaches `globalThis.Function`
-  inside a rifty-loaded module hits the directed global-Function ceiling below. Code
-  that uses a host constructor pre-captured outside the rifty module-loader context
+- Function-constructor `import()` routing is loader-scoped (ADR-0171 and its
+  §Corrections 2026-12-07): every CJS/ESM module of a realm sees one `Function` value
+  (`===`, `instanceof`, Map keys across modules as in Node; parity
+  `modules/function-identity-across-modules-*`; host rows on the isolate (CJS), Workbench and SDK),
+  native `name`, `length`, prototype chain. `import()` in source built by a `Function` at exactly
+  these shapes in a module — the rows of parity `modules/function-import-base-across-modules`
+  (e.g. `new Function(…)`, `Reflect.apply(Function, …)`) — resolves from that module, as Node
+  resolves it from the module whose code calls the constructor. Any other spelling (computed
+  member `Function['call']`, optional chain, bind as tag, compositions) is the ceiling below.
+  ❌ Any other path to the constructor with an `import()`-bearing body — a `Function` passed
+  from another module, an alias (`const F = Function; new F(src)`), `(0, Function)(src)`,
+  a stored `Function.bind(…)`, `class extends Function` (`super(src)`), `new Function(…)` inside
+  an ES module's direct `eval`, an aliased `Reflect` method — the built function's `import()`
+  rejects with `NotImplementedError('module-loader.function-constructor-passed')` where Node
+  resolves it. Before 2026-12-07 every such construct call running in the module that writes
+  `Function` resolved as Node (a class, not a list: ADR-0171 §Corrections); passed values and a
+  stored `bind` called in another module resolved silently against the wrong module. A body without
+  `import` runs as in Node through any path. Tracked in
+  `docs/backlog/runtime-js/function-constructor-passed-import-base.md`.
+  ❌ The module `Function` is not the host constructor: `fn.constructor === Function`,
+  `Function.prototype.constructor === Function`, `new Function('return Function')() === Function`,
+  `vm.runInThisContext('Function') === Function` and `Object.getPrototypeOf(AsyncFunction) ===
+  Function` are `false` (Node `true`); `String(Function)` is `function () { [native code] }`
+  (Node `function Function() { [native code] }`); reading
+  `globalThis.Function` hits the directed global-Function ceiling below (its message says the
+  module reads it). Tracked in `docs/backlog/runtime-js/function-host-constructor-identity.md`.
+  Code that uses a host constructor pre-captured outside the rifty module-loader context
   has no trustworthy module base and is not claimed.
-  Because routing needs a lexical proxy, identity probes like
-  `Function === globalThis.Function` and `Function.prototype.constructor === Function`
-  are outside the claim.
+  ⚠️ `Reflect.construct(Function, [body], O)` with an `import()`-bearing body gives the function
+  `Function.prototype`, not `O.prototype` (Node `O.prototype`; a body without `import` as Node).
+  Tracked in `docs/backlog/runtime-js/function-routed-construct-new-target.md`.
 - Derived host constructors (`fn.constructor`, `Function.prototype.constructor`,
   and similar `.constructor` paths) used to compile source that statically
   contains `import` throw
@@ -129,7 +150,7 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   `eval(...a)` or a local `eval` bound to another function). V8 messages, stack
   columns and `fn.toString()` of that line show the helper
   (`global[__riftyGlobalKey(...)] is not a constructor`, Node `global[k] is not a constructor`;
-  `backlog/runtime-js/function-rewrite-visible`).
+  `backlog/runtime-js/global-key-rewrite-visible`).
   Tracked in `docs/backlog/runtime-js/cjs-global-function-assignment.md`.
   ❌ False positive: a non-literal `Object.assign(globalThis, src)` rejects the
   module at load even in a branch that never runs — `fetch-blob@3.2.0`
