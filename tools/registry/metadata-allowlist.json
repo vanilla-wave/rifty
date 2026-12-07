@@ -1,8 +1,8 @@
 {
-  "$comment": "Live packument reads left in the gate (ADR-0586 §Allowlist, 2026-12-07): 4 names for 2 npm-lock subjects; every other gate lock naming a shadow trigger is rifty-written and reads none. `locks`: the npm-written gate locks whose replay reads it (gate-locks.contract.test.ts holds the set exact). `subjects`: the only tests whose install reads it, `<spec file> › … › <title>` — the lane reporter reds a read outside them and a subject that passed without it. Answers are fixed by the lock or the catalog (no drift). Kill condition per entry: its subject lock goes, or the product stops needing a packument for an npm-lock trigger.",
+  "$comment": "Live packument reads left in the gate (ADR-0586 §Allowlist, 2026-12-07): 4 names for 3 subjects (2 npm-lock replays, 1 refused named install); every other gate lock naming a shadow trigger is rifty-written and reads none. `locks`: the npm-written gate locks whose replay reads it (gate-locks.contract.test.ts holds the set exact). `subjects`: the only tests whose install reads it, `<spec file> › … › <title>` — the lane reporter reds a read outside them and a subject that passed without it. Answers are fixed by the lock or the catalog (no drift). Kill condition per entry: its subject lock goes, or the product stops needing a packument for an npm-lock trigger.",
   "packuments": {
     "esbuild-wasm": {
-      "why": "esbuild → esbuild-wasm (ADR-0051), child-fs npm lock (perf native golden pairs with it); version = the lock's esbuild (COI) or the catalog's 0.28.0 (no-COI).",
+      "why": "esbuild → esbuild-wasm (ADR-0051), child-fs npm lock (perf native golden pairs with it); version = the lock's esbuild (COI) or the catalog's 0.28.0 (no-COI). Also the refused `npm install esbuild@999.0.0` (esbuild-vite-contract): the refusal is its subject.",
       "locks": [
         "tools/perf/child-fs/scenario-lock.json"
       ],
@@ -11,7 +11,6 @@
         "child-fs-orchestrator-cli.spec.ts › bench:child-fs CLI runs both real lanes and publishes canonical evidence",
         "child-fs-product-lane.spec.ts › canonical anchors follow the recorded real sealed-Workbench product path",
         "no-coi-sandbox-build-loop.spec.ts › build parity: headerless SDK dist equals live COI product bytes — designed RED",
-        "esbuild-vite-contract.spec.ts › direct CJS require and ESM import share exact esbuild 0.28.0 without Vite",
         "esbuild-vite-contract.spec.ts › missing esbuild keeps Node MODULE_NOT_FOUND and unresolvable install leaves the tree unchanged"
       ]
     },
