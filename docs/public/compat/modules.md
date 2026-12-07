@@ -81,7 +81,8 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   has no trustworthy module base and is not claimed.
   Because routing needs a lexical proxy, identity probes like
   `Function === globalThis.Function` and `Function.prototype.constructor === Function`
-  are outside the claim.
+  are outside the claim, and `Function.toString()` / `String(Function)` read
+  `function () { [native code] }` (Node `function Function() { [native code] }`).
 - Derived host constructors (`fn.constructor`, `Function.prototype.constructor`,
   and similar `.constructor` paths) used to compile source that statically
   contains `import` throw

@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: Small Buffers share Node's 8 KiB pool slab — allocUnsafe, Buffer.from(string | view | array-like), fs.readFileSync
+title: Small Buffers share Node's 8 KiB pool slab — allocUnsafe, Buffer.from(string | view | array-like), concat, copyBytesFrom, fs.readFileSync
 created: 2026-11-26
-why: Node hands small allocUnsafe/from(string)/from(view or array-like) Buffers, and fs.readFileSync results, as views into one 8 KiB pool ArrayBuffer (byteOffset > 0, shared `.buffer`); in the isolate rifty allocates each one alone, so code reading `.buffer`/`byteOffset` sees other values
+why: Node hands small allocUnsafe/from(string)/from(view or array-like)/concat/copyBytesFrom Buffers, and fs.readFileSync results, as views into one 8 KiB pool ArrayBuffer (byteOffset > 0, shared `.buffer`); in the isolate rifty allocates each one alone, so code reading `.buffer`/`byteOffset` sees other values
 sources: [PR-469-external-review, docs/backlog/distribution/reference/isolate-library-probe/README.md]
 code: [packages/io/src/buffer.ts, packages/runtime-js/src/builtins/fs.ts]
 ---
@@ -39,7 +39,9 @@ The path is not `allocUnsafe`/`from(string)`: rifty's `readFileSync` returns `ow
 `Buffer.from(Uint8Array)` (`fs.ts` `decodeResult`), Node's draws from the pool (`tryCreateBuffer`).
 Same run (cross-review of PR #617, 2026-12-07): `Buffer.from(new Uint8Array(n))` and
 `Buffer.from([…])` small — Node pool slices, rifty not; so a pool for `allocUnsafe`/`from(string)`
-alone leaves S1 as is. Acceptance includes `gen/pdf-jpg-pooled.cjs` equal to Node.
+alone leaves S1 as is. Round 2 of that review, Node v24.16.0: `concat`, `copyBytesFrom` small are
+pool slices too, rifty's are not; `alloc`, callback `readFile` and `fs.promises.readFile` are
+unpooled in Node as well. Acceptance includes `gen/pdf-jpg-pooled.cjs` equal to Node.
 
 ## Challenge
 

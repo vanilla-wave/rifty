@@ -46,7 +46,7 @@ const mask = (t) =>
 // `diff-ids`: as `diff`, each random id (a GUID, docx's 21-character `rId…`) replaced by its order of
 // first appearance in its document — one numbering per side across all parts of a package, parts in
 // name order — so two outputs that differ only in fresh ids compare equal while the places that
-// reference each id, in any part, still must agree.
+// reference each id, in any part, still must agree. A nested package numbers its own ids.
 const IDS =
   /\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?|rId[A-Za-z0-9_-]{21}\b/g;
 let normalizeIds = false;

@@ -28,7 +28,7 @@ host, Node / rifty): `(function(){}).constructor === Function` `true` / `false`,
 `Function.prototype.constructor === Function` `true` / `false`, `new Map([[Function, 1]]).get(fn.constructor)`
 `1` / `undefined`, `Function.toString()` `function Function() { [native code] }` /
 `function () { [native code] }`. The first two are the declared ADR-0171 §4 ceiling
-(`modules.md` §Known limitations); `toString` was undeclared (now in the `modules.md` row). So one
+(`modules.md` §Known limitations); `toString` was undeclared (now in §Known limitations too). So one
 proxy shared by all modules closes this item (pdf-lib's check) and leaves those; only the realm's
 own `Function` as each module's binding removes both. Cause (source, not traced further): `cjs.ts:1777` builds
 `createFunctionImportRouting(dynamicImport, filename)` per module and passes

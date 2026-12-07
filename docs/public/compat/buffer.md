@@ -16,7 +16,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `new Buffer(…)`, `Buffer(…)` (deprecated, DEP0005) | ⚠️ | Node's: a plain function, `new` or not — a number is `Buffer.alloc`, the rest `Buffer.from` (both read per call); `Buffer.prototype`, `instanceof`, statics, `Buffer[Symbol.species]` (`FastBuffer`), `class X extends Buffer` (its `new` gives a plain Buffer) as Node; own `Symbol.hasInstance` (not Node's) for duplicated bundle copies. DEP0005 is never emitted — no stderr line, no `'warning'` event, `--throw-deprecation` does not exit (Node: once per process for a caller outside `node_modules`; the manager's 2026-12-06 extension of ADR-0574 §Corrections; pinned `buffer-legacy.test.ts` `declared: no DEP0005 …`; `backlog/runtime-js/node-modules-caller-detection`). Parity `buffer/legacy-constructor*`, `packages/isolate-host/tests/buffer-legacy.test.ts`, browser `buffer-*` node-file rows |
 | `Buffer.alloc(size, fill?, encoding?)` | ✅ | Tiles encoded fill bytes; honors `encoding` for string fill; `size` validated as Node (`ERR_INVALID_ARG_TYPE`, `ERR_OUT_OF_RANGE` with Node's message) |
 | `Buffer.allocUnsafe(size)` | ⚠️ | Zero-filled, unpooled (`backlog/runtime-js/buffer-alloc-unsafe-pool`); `size` not validated (`allocUnsafe(undefined)` is empty, Node `ERR_INVALID_ARG_TYPE`): `backlog/runtime-js/buffer-alloc-events-once-arg-errors` |
-| `Buffer.concat(list, totalLength?)` | ✅ | |
+| `Buffer.concat(list, totalLength?)` | ⚠️ | Unpooled — its own `ArrayBuffer` at offset 0 (Node: a pool slice when small; `backlog/runtime-js/buffer-alloc-unsafe-pool`) |
 | `Buffer.byteLength(string, encoding?)` | ✅ | |
 | `Buffer.isBuffer(v)` | ✅ | Symbol-tag based |
 | `Buffer.compare(a, b)` (static) | ✅ | |
@@ -38,7 +38,7 @@ implemented (throws `NotImplementedError` or `TypeError`).
 | `buf.readBig{U}Int64{BE,LE}` | ✅ | |
 | `buf.writeBig{U}Int64{BE,LE}` | ✅ | |
 | `buf.toJSON()` | ✅ | `{ type: 'Buffer', data: [...] }` round-trip |
-| `Buffer.copyBytesFrom(view, offset?, length?)` | ✅ | Explicit byte-window copy (elements) of a TypedArray |
+| `Buffer.copyBytesFrom(view, offset?, length?)` | ⚠️ | Explicit byte-window copy (elements) of a TypedArray; unpooled — its own `ArrayBuffer` at offset 0 (Node: a pool slice when small; `backlog/runtime-js/buffer-alloc-unsafe-pool`) |
 | `buf.readFloat{BE,LE}` / `buf.writeFloat{BE,LE}` | ✅ | |
 | `buf.readDouble{BE,LE}` / `buf.writeDouble{BE,LE}` | ✅ | |
 | `buf.swap16/32/64` | ✅ | |

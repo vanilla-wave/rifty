@@ -150,11 +150,14 @@ route / of the empty file on the same state; Node max RSS MiB; files compared.
 Totals: 52 routes (5 `diag*` files apart) — 39 `= Node`, 1 silent, 0 hang, 12 loud stops (2
 undeclared, 10 declared). Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no
 file: stdout only). Comparison tightened after the main run (PR #617 cross-review: `diff-ids` had
-numbered ids per part, so a reference broken across parts compared equal; secondary ZIPs' CRCs
-were not checked; `equal` did not require step 7): the routes that change could reach —
-`docx-layout`, `pptx-masters`, `xlsx-features`, `xlsx-stream-read`, and the five writing more than
-one ZIP (`pptx-outputs`, `docx-packer`, `docx-patch`, `jszip-roundtrip`, `sheetjs-write`) — re-run
-on the fixed probe: all `equal`; the table keeps the main run's numbers. Noise
+numbered ids per part, so a reference broken across parts compared equal; CRCs of secondary ZIPs
+and of nested packages were not checked; `equal` did not require step 7): the routes that change
+could reach — `docx-layout`, `pptx-masters`, `xlsx-features`, `xlsx-stream-read`; the five writing
+more than one ZIP (`pptx-outputs`, `docx-packer`, `docx-patch`, `jszip-roundtrip`,
+`sheetjs-write`); the six whose pptx nests chart xlsx (`pptx`, `pptx-bundle`, `pptx-charts`,
+`pptx-handled`, `pptx-notnode`, `pptx-write`) — re-run on the fixed probe: all `equal`; every
+other `= Node` route writes at most one ZIP, its main output, which its reader read with CRCs
+checked in the main run. The table keeps the main run's numbers. Noise
 the comparison had to separate (Node differs from Node): docx's random `rId…` relationship ids
 (`docx-layout`), pptxgenjs section GUIDs (`pptx-masters`, `Math.random`, `pptxgen.cjs.js:665`),
 exceljs conditional-format `x14:id` GUIDs (`xlsx-features`) — equal with ids normalized; pptxgenjs
