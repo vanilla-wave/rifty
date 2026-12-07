@@ -28,4 +28,9 @@ realm trap is installed (module load, init) and a crashed or out-of-memory brows
 `ERR_WORKER_INIT_FAILED` / `ERR_WORKER_OUT_OF_MEMORY` as `'error'`) — each ends with `'exit'` 1
 and no `'error'`. Attempted: the node-file rows above; none reaches these.
 
+Open question (#622 review): a thread whose control port is closed can neither post its
+`'error'` nor request its exit (`#requestSelfExit` throws), so it never ends. No guest path sets
+`#controlClosed` since #622 (a message's clone throw keeps the port); should a closed control
+still end the thread (`self.close()`, the parent's `'exit'`), so a future path cannot hang it?
+
 Compat: none — no guest-observable row today.
