@@ -15,3 +15,10 @@ process.getBuiltinModule)")` → `undefined`, a call → `TypeError: process.get
 function`; Node v24.16.0: `function`, `getBuiltinModule('fs').readFileSync` a function. No source in
 `packages/runtime-js/src` names it (code read: every host). Owner: runtime-js process. Trigger: a
 package calling it. No compat row yet.
+
+Consumer, 2026-12-07 (PR `t3/isolate-guest-url`, isolate library probe `pdfparse-read`): pdf-parse
+2.4.5's pdf.js warns `Cannot access the require function: "TypeError: process.getBuiltinModule is not
+a function"` at load, so it cannot reach `@napi-rs/canvas` for `DOMMatrix`, and stops with `ReferenceError:
+DOMMatrix is not defined` (`distribution/isolate-host-pdf-text-extraction`); with the method, the
+native package itself is the next need. RED row: isolate-host `tests/corpus.ts`
+`process-getBuiltinModule-createRequire` (expected failure, red once the method exists).

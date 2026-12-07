@@ -1,0 +1,92 @@
+{
+  "node": {
+    "version": "v24.16.0",
+    "url": "https://nodejs.org/dist/v24.16.0/node-v24.16.0.tar.xz",
+    "sha256": "2ff84a6de70b6165290111b0fc656ded1ad207a799816fe720cc7c31232df30f"
+  },
+  "toolchain": {
+    "release": "wasi-sdk-34",
+    "hosts": {
+      "darwin-arm64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-arm64-macos.tar.gz",
+        "sha256": "9c59398106b417f8f14913380fdf0097a8cc0ff4af9eb3ce0065a859e88d49e9"
+      },
+      "linux-x64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz",
+        "sha256": "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-arm64-linux.tar.gz",
+        "sha256": "f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971"
+      }
+    }
+  },
+  "binaryen": {
+    "release": "version_133",
+    "node": "v24.16.0",
+    "url": "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-node.tar.gz",
+    "sha256": "3507aedecef25c46f2889530a7da304677e97122869274125f782b586cb508ab"
+  },
+  "build": {
+    "sources": [
+      "ada.cpp",
+      "node-url-binding.cpp"
+    ],
+    "inputs": {
+      "deps/ada/ada.cpp": "ac8fba37ceddb7c10ca5a24fd57a0f0a0ca32cd3d391e40c6f9f6b7af3801fd4",
+      "deps/ada/ada.h": "f20418137a442ee59208d1e25dbae5f12c63c361c935ca31002af45896f3ad6f",
+      "src/node_url.cc": "b4381f1c991e093c1fd9ac780471a25570ac52ffcd82216e37a05e2ce95b0588",
+      "tools/publishing/ada-wasm/node-url-binding.cpp": "a89568f349f5376581fab6fd08aa9da2bc9bbb21ca27b3b14c4f2fd223f5831b"
+    },
+    "flags": [
+      "--target=wasm32-wasip1",
+      "-mexec-model=reactor",
+      "-std=c++20",
+      "-Oz",
+      "-fno-exceptions",
+      "-DNDEBUG",
+      "-DADA_INCLUDE_URL_PATTERN=0",
+      "-I."
+    ],
+    "link": [
+      "-Wl,--no-entry",
+      "-Wl,--strip-debug",
+      "-Wl,--export=rifty_alloc",
+      "-Wl,--export=rifty_free",
+      "-Wl,--export=rifty_out_of_memory",
+      "-Wl,--export=rifty_href_data",
+      "-Wl,--export=rifty_href_size",
+      "-Wl,--export=rifty_components",
+      "-Wl,--export=rifty_parse",
+      "-Wl,--export=rifty_can_parse",
+      "-Wl,--export=rifty_update"
+    ],
+    "wasmOpt": [
+      "-Oz",
+      "--strip-debug",
+      "--strip-producers",
+      "--strip-target-features"
+    ],
+    "toolchain": "wasi-sdk 34.0 (llvm 23.1.0 895aa2c896ad, wasi-libc 2e6fb9d8ee0c) + wasm-opt version 133 (version_133) (node v24.16.0)"
+  },
+  "wasm": {
+    "bytes": 317891,
+    "sha256": "237fea4fb7f92fd3d74dba62d8dccebf8e42b4b0274423de025a77623162bc1d"
+  },
+  "deflate": {
+    "level": 9,
+    "memLevel": 4,
+    "windowBits": 15,
+    "strategy": 0,
+    "bytes": 121114,
+    "sha256": "ce7b2d12388ea8c3cc1a87c7d7734225ca54b1d55497dff9fa139db98d8b9ea2"
+  },
+  "licence": "779156478a6324adab1538ac072235da74110e22cafb01bfa6f87fea94f201b1",
+  "fixtures": {
+    "test/fixtures/wpt/LICENSE.md": "5fac07febb0e2a97fb0d7b0def149ec08b642e1ba4b9c345283ab1cbd2af6570",
+    "test/fixtures/wpt/url/resources/urltestdata.json": "cdccbdd24648f8b6935f2271f4f5ea285bf036ad1a8a7727e77a76d0287aa019",
+    "test/fixtures/wpt/url/resources/setters_tests.json": "3eb50af867645b1c1fc9818d82a53ac40ca8d448d0625f08b8f68c3b8b729c21",
+    "test/fixtures/wpt/url/resources/IdnaTestV2.json": "202ad4244074bf86988f158b9ca04a6641631cf66782f5c05cca14bd2d46ce77",
+    "test/fixtures/wpt/url/resources/toascii.json": "34c9b15276001ef02deb7aa656c3f4492372a16a59137e48006f1349d691a39a"
+  }
+}

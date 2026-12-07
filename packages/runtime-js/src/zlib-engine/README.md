@@ -1,8 +1,8 @@
 # zlib-engine (ADR-0573)
 
 Node v24.16.0's `deps/zlib` as `zlib.wasm` and a port of Node's native zlib handle over it.
-Imported by tests and, in production, by the isolate guest's `node-streams.ts` alone (`index.ts`,
-`createNodeZlibBinding`; `check:arch` rule `zlib-engine-reaches-the-isolate-guest-only`, until zlib unit
+Imported by tests and, in production, by the isolate guest's `node-streams.ts` (`index.ts`,
+`createNodeZlibBinding`) and its URL engine `node-url/ada.ts` (`zlibModule`, `decodeBase64`, ADR-0590; `check:arch` rule `zlib-engine-reaches-the-isolate-guest-only`, until zlib unit
 3's browser half; it sees imports, not `new URL('…', import.meta.url)` asset references — none exist).
 `./zlib-engine` is a source-only subpath, dropped from the published `exports`.
 
@@ -16,7 +16,7 @@ Imported by tests and, in production, by the isolate guest's `node-streams.ts` a
   transferred away before the call reads as length 0, as Node (every caller buffer enters through
   `nodeBytes`); where `off + len > 0` (Node aborts)
   it is `onerror('stream error', Z_STREAM_ERROR)`; an internal failure is a loud exception.
-- `wasm-bytes.ts` — the committed module's bytes.
+- `wasm-bytes.ts` — the committed module's bytes, and the module compiled once per realm (`zlibModule`), shared with the isolate guest's URL engine (ADR-0590); captured intrinsics only.
 - `generated/` — output of `tools/publishing/generate-zlib-wasm.mjs`; never edit by hand.
 
 ## Regenerating

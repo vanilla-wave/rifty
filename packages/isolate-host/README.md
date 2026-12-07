@@ -43,7 +43,7 @@ workers.
 |---|---|---|
 | `allowSharedArrayBuffer` | true | false removes the global (`typeof SharedArrayBuffer === 'undefined'`), matching Node with `--enable-sharedarraybuffer-per-context`. Access to a shared wasm backing buffer throws `NotImplementedError('isolate-host.SharedArrayBuffer')` for this call. Ordinary buffers, wasm and Atomics keep their semantics. |
 | `timeoutMs` | 30 000 | wall-clock deadline from the call |
-| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 12) the rifty runtime itself does not fit and the run ends as `termination: 'memory'`. Approximate, not a promise: the isolate pays for the guest bundle's text (7.8 MB), so the floor moves with `guest.js`'s size — leave headroom over it (measured 2026-12-06, linux-x64, 100 runs each, all CPUs / two: `runCode('console.log(1)')` at 9 none ran, at 10 100 / 97; `exec` of the same file at 10 none, at 11 99 / 88, at 12 100 / 100). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). With `node:zlib` in the guest (7.9 MB, 2026-12-06, 20 runs each): `runCode` at 10 all, `exec` at 11 none, at 12 all (§Cost). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
+| `memoryLimitMb` | 256 | isolate heap limit (min 8); adds 3 × this to its worker's RSS ceiling (B + 3 × the sum over the worker's calls, B ≥ 256 MiB: below). Below about 10 MiB (a sandbox `exec`: about 13) the rifty runtime itself does not fit and the run ends as `termination: 'memory'` (an `exec` whose files do not fit: `stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'`, no guest code ran). Approximate, not a promise: the isolate pays for the guest bundle's text (8.1 MB), so the floor moves with `guest.js`'s size — leave headroom over it. Measured 2026-12-07, linux-x64, with the guest `URL` engine (ADR-0590): `runCode('console.log(1)')` at 10 all of 3 × 20; a sandbox `exec` of a file that writes one file at 12 295 of 300 (the other 5 refused as above), at 13 all of 100 (before it, 2026-12-06, 100 runs each, all CPUs / two: `runCode` at 9 none, at 10 100 / 97; `exec` at 11 99 / 88, at 12 100 / 100). Watched daily by `scripts/measure-edges.mjs` (workflow `nightly`: its run summary, red when the floor moved more than 1 MiB from these). The guest's files count in it: one write of N bytes needs up to 2N during the call, after it N plus what the program still holds |
 | `maxOutputBytes` | 1 MiB | stdout + stderr bytes kept |
 
 Result:
@@ -356,7 +356,14 @@ await sandbox.destroy();
 - **Intake.** `registerTemplate(bytes)` or `createSandbox({ template: bytes })` accepts gzip or br,
   profile `replay` or `frozen`, and decodes an artifact once per process, concurrent calls included
   (the same bytes again cost a sha256 of them); your buffer is read at the call. The artifact is
-  your CI's output, trusted input: no decompression bound beyond Node's own. br carries no
+  your CI's output, trusted input: no decompression bound beyond Node's own. The decode is
+  synchronous: your event loop waits for it — the four libraries: the row `registerTemplate`, first
+  (below); a template of 12 000 levels (one file under a chain, a tar without directory entries)
+  about 3 s (2026-12-07, i5-13600KF; watched daily by `scripts/measure-edges.mjs`); the same chain
+  with an entry per directory costs the cube of its depth at intake (2 000 levels: 5 s). A chain
+  costs the square of its depth: its pack holds each entry's whole path, its budget charges each
+  entry's depth and path (12 000 levels: a 276 MiB pack, a 6.7 GiB budget); no depth or size
+  ceiling is declared (backlog `distribution/isolate-host-template-pack-quadratic-in-depth`). br carries no
   checksum: a corrupted br artifact is refused or registers under another `version` — compare it
   with the producer's `snapshotId`. A registered template is kept for the process's life (there is no unregister;
   each distinct artifact holds ~1× its encoded state). A broken, truncated or unsupported artifact
@@ -493,7 +500,10 @@ the cwd, and `/tmp`, rifty's `os.tmpdir()`; a sandbox run: the sandbox's files),
 the 33 encodings where Node equals WHATWG; big5, euc-jp, iso-2022-jp, shift_jis, euc-kr throw
 `NotImplementedError` at construction),
 `atob`/`btoa`, `crypto.getRandomValues`/`randomUUID` and `performance.now`, and `node:zlib`'s deflate family
-(Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib`, ADR-0573: Node's bytes).
+(Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib`, ADR-0573: Node's bytes),
+`URL`/`URLSearchParams` (Node v24.16.0's own `internal/url` over a wasm build of Node's `deps/ada`,
+ADR-0590: Node's parsing, setters and errors; the engine starts at the first parse; `URL.createObjectURL`
+throws `NotImplementedError`: no blob URL store).
 Parity with `node -e` on Node 24 is tested on a corpus of model-style
 snippets (`tests/parity.test.ts`).
 
@@ -502,13 +512,13 @@ Not available. Each of these throws `NotImplementedError` naming the API:
 - network: `fetch`, `WebSocket`, any network use of `node:http`/`https`/`net`
   (they load with Node's shape; a request, server, socket or an Agent's pool
   throws when used), `node:tls`/`dgram`/`http2`;
-- `URL`, `URLSearchParams`, `structuredClone`, web streams,
+- `structuredClone`, web streams,
   `AbortController`/`AbortSignal`, `Event`/`EventTarget`/`CustomEvent`,
   `Blob`/`File`, `Request`/`Response`/`Headers`/`FormData`,
   `MessageChannel`/`MessagePort`/`BroadcastChannel`, the other web-stream,
   `Performance*`, `Crypto*` and event classes, `URLPattern`, `navigator.locks`,
-  `crypto.subtle`, `performance.mark`/`measure`/`nodeTiming`/…. Static members of these (`URL.canParse`,
-  `AbortSignal.timeout`, …) are missing and give a plain `TypeError`;
+  `crypto.subtle`, `performance.mark`/`measure`/`nodeTiming`/…. Static members of these (`AbortSignal.timeout`,
+  …) are missing and give a plain `TypeError`;
 - ESM syntax in the code (`import … from`, top-level `await`). Node runs such
   input as a module; this host evaluates CommonJS only, so use `require()`.
   `import()` ends the run: its named error goes to stderr and the run exits 1,
@@ -678,3 +688,10 @@ under load 7–13, interleaved with the build before it, no cost seen: 1e6 × `w
 44–47 s (49–55), one 10 MB utf8 write 144–165 ms (153–247), floors as below;
 floors ×20: `runCode` 9: 0, 10: 20; `exec` 11: 1, 12: 20 (unchanged); an empty `runCode`, median of 20: 36.3 → 36.2 ms; 1e6 × `process.stdout.write('')` 45.9 → 46.7 s, 1e6 one-byte writes 48.1 → 47.7 s, 1e5 `console.log` 4.9 → 5.1 s
 (one host call a write dominates).
+Node's `URL` over ada.wasm (ADR-0590), 2026-12-07, linux-x64, under the lock, load 6–11, approximate: `guest.js` 7 920 027 →
+8 140 971 B (+221 KB: the deflated module's 161 KB base64, Node's `internal/url` ~33 KB), `gzip -9` 1 713 213 → 1 847 347; floors as §API
+(`exec` about 13); an empty `runCode`, median of 40, three alternating series: 41.0–46.3 → 41.8–45.3 ms (no cost above the noise). The
+engine starts at the first parse, medians of 20: `new URL` 14.7 ms in `runCode` (zlib.wasm compiled too; 12.6 ms when the program
+already used `node:zlib`), 15.0 ms in an `exec` (its startup parses none), then 0.2 ms (Node: 0.021 ms first); 1e5 × `new URL`
+173 ms (Node 49). After the first parse, one embedder isolate after GC: heap +~50 KB over a run without it, external (wasm) memory
++0.2–0.5 MB, process RSS +7.9–9.7 MB (compiled ada and zlib code, their memories; +0.5–0.8 without a parse).

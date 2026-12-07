@@ -1,5 +1,5 @@
 // Process control wire frame codec, shared by the kernel manager and the runtime-js process shim.
-import { decodeWorkerStdioOrderFrame } from './worker-stdio-drain.ts';
+import { decodeWorkerControlSealFrame, decodeWorkerStdioOrderFrame } from './worker-stdio-drain.ts';
 
 /**
  * Wire frame for the shared user-IPC/process-control channel between
@@ -23,6 +23,8 @@ export type IpcFrame =
       /** The receiving realm ends with this kill: release, never terminate (ADR-0548). */
       readonly cascade: boolean;
     }
+  /** The child's last control frame before its exit message (`sealWorkerControl`). */
+  | { readonly kind: 'control:sealed'; readonly attestation: string }
   | {
       readonly kind: 'control:stdio-order';
       readonly stream: 'stdout' | 'stderr';
@@ -144,6 +146,8 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
     }
     case 'control:stdio-order':
       return decodeWorkerStdioOrderFrame(value);
+    case 'control:sealed':
+      return decodeWorkerControlSealFrame(value);
     case 'control:listening': {
       const hasScope = Object.prototype.hasOwnProperty.call(value, 'previewScope');
       const record = fields(hasScope ? ['ports', 'previewScope'] : ['ports']);

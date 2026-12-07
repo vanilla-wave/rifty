@@ -1,0 +1,2 @@
+- e2e gate lane installs from committed locks (`RIFTY_REGISTRY=lock`, ADR-0586 §Presets): real-vite's rifty-written lock replays since PR #646, so the five `@registry-lock-ceiling` tests run on it and the tag goes. Nightly `e2e-lock-chromium` is deleted; nightly `e2e-chromium` runs the whole e2e lane live (heavy 1 + light 2, gate's retries) instead of only `@registry-nightly`/`@registry-cold`.
+- A contract row reds a gate Playwright config that does not resolve to `lock` when no env names a mode (#654's regression row).

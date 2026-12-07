@@ -20,7 +20,7 @@ nanoid 5 (`runtime-js/esm-import-binding-asi`); diagnostics differ (stack line, 
 file URL, no source header — direction F); `data:` imports are rifty's gap on every host.
 Warm call unchanged by removing the declaration (≈0 ms).
 
-Needs `runtime-js/isolate-guest-url`. Leaves ADR-0557's 2026-11-24 `--no-require-module` entry.
+`URL` is no longer the blocker: the guest has Node's since ADR-0590 (2026-12-07; `import()` by `file:` URL of CommonJS loads, `require-esm.test.ts`). Leaves ADR-0557's 2026-11-24 `--no-require-module` entry.
 `-e` ES modules: goal `isolate-guest-modern-code` open questions. Compat ❌ isolate-host.md row "ES modules".
 
 Consumers measured by the isolate library probe (2026-12-07, `5dbf7d077`, sandbox `exec` vs Node

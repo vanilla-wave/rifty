@@ -21,8 +21,9 @@ const GAP = '(not available in the rifty isolate host, ADR-0557)';
 const DECLARED: Readonly<Record<string, string>> = {
   // Web streams are outside the isolate guest (Acceptance 5).
   'blob.stream()': `throw NotImplementedError: Not implemented: isolate-host.ReadableStream ${GAP}`,
-  // A static member of the `URL` ceiling (compat row "Static members of those ceiling globals").
-  'URL.createObjectURL': 'throw TypeError: URL.createObjectURL is not a function',
+  // Node's `URL.createObjectURL` up to its blob store; no store in this host (ADR-0590).
+  'URL.createObjectURL':
+    'throw NotImplementedError: Not implemented: isolate-host.URL.createObjectURL (no blob URL store in the rifty isolate host, ADR-0590)',
   // rifty's eager `openAsBlob` (`runtime-js/fs-open-as-blob-eager-read`): a plain Blob, so its
   // type is lower-cased and an overwrite does not make it unreadable.
   'fs.openAsBlob': '"true 3 text/x abc"',
