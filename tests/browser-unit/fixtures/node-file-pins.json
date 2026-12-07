@@ -1345,6 +1345,12 @@
       "exitCode": 0
     },
     "worker-error-non-errors": "node",
+    "worker-error-serializer": "node",
+    "worker-error-inspect-gaps": {
+      "stdout": "buffer-thrown error Buffer false [object Uint8Array]    0|1 undefined\nbuffer-thrown exit 1\nrevoked-proxy error Error true [object Error] \"Error\" \"Serializing an uncaught exception failed\" \"ERR_WORKER_UNSERIALIZABLE_ERROR\" code \"Error: Serializing an uncaught exception failed\"\nrevoked-proxy exit 1\nrevoked-proxy-timer error Error true [object Error] \"Error\" \"Serializing an uncaught exception failed\" \"ERR_WORKER_UNSERIALIZABLE_ERROR\" code \"Error: Serializing an uncaught exception failed\"\nrevoked-proxy-timer exit 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "worker-error-order": "node",
     "worker-error-thread-listeners": "node",
     "worker-error-error-listener-only": "node",

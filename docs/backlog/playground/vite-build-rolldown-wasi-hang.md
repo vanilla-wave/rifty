@@ -50,9 +50,9 @@ The traces cannot tell apart: the `vite` realm's thread is blocked; it ended and
 settled; it is alive, terminated the starting thread (a standalone probe of a live parent's
 `terminate()` leaves the same unfinished module request) and awaits something that never settles.
 
-Explained since (§Cause): thread 1 trapped; its `failure` exit SIGTERMed the starting thread 2
-(`terminateDescendants` of the pid both threads share) and the `vite` realm awaited an `'error'`
-that never came.
+Shown once since (probe 2, job 146372786187; §Cause), and the CI traces fit it: thread 1 trapped;
+its `failure` exit SIGTERMed the starting thread 2 (`terminateDescendants` of the pid both threads
+share) and the `vite` realm awaited an `'error'` that never came. The seven CI reds captured no trap.
 
 ## Ruled out (2026-12-07)
 
@@ -72,7 +72,7 @@ is not needed by `vite`, so this is not shown to be #565.
 
 ## Cause (2026-12-07)
 
-Two halves; only the second is open.
+Two halves; the second is open.
 
 1. **rifty turned a thread's trap into a hang — fixed** (PR `t3/worker-thread-error-event`). A
    rolldown WASI thread that traps dies; Node gives its parent Worker `'error'`, emnapi's
@@ -81,7 +81,8 @@ Two halves; only the second is open.
    the pool listens to `'error'` only, so `vite` awaited forever. Now `'error'` arrives as Node's
    (compat process.md); the spec's first check per build, `not.toContain('sent an error!')`, makes
    such a build a red that names the trap instead of a 300 s timeout.
-2. **The trap is upstream** — in Node too, so nothing in rifty to fix. Node oracle
+2. **The trap — cause open.** Node traps too, but with another signature; whether rifty's
+   trap is the same upstream defect, or rifty-caused (WASI I/O, thread reuse), is not shown. Node oracle
    (`reference/rolldown-wasi-node-oracle/`: same project and two configs as the spec, builds in
    one process, Node v24.16.0, WASI binding forced, 2 threads per build; 6 CI jobs, stop at the
    first trap):
@@ -103,7 +104,8 @@ Two halves; only the second is open.
 Open, one line each:
 - The gating rate (2 hangs in 26–30 gating runs) is several times the probes' (3 in 321 spec runs:
   2/209, 1/112) and nothing explains it.
-- rifty's one stack differs from Node's four.
+- rifty's one stack differs from Node's four: rifty's trap may be rifty-caused; its panic line
+  (lost to `runtime-wasi/node-wasi-stdio-fd-routing`) would name it.
 
 Next: bump `bu-vite8` to the newest versions in a follow-up PR (8.0.16 stays the compat
 affected range, vite-command.md). A red that prints `sent an error!` after it = the trap remains.

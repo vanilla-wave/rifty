@@ -32,6 +32,19 @@ const kinds = {
   function: () => { throw function thrownFn() {}; },
   'uncloneable-prop': () => { const e = new Error('with fn'); e.extra = { f() {} }; throw e; },
   'cause-cycle': () => { const e = new Error('cyclic'); e.cause = e; throw e; },
+  'buffer-prop': () => { const e = new Error('with buffer'); e.extra = Buffer.from('ab'); throw e; },
+  'buffer-thrown': () => { throw Buffer.from('cd'); },
+  // A getter read once by Node's serializer; a second read would see a function.
+  'getter-flip': () => {
+    const e = new Error('flip');
+    let reads = 0;
+    e.extra = { get x() { reads += 1; return reads === 1 ? 1 : () => {}; } };
+    throw e;
+  },
+  // v8.serialize refuses a SharedArrayBuffer: the props fall through to the plain Error.
+  'sab-prop': () => { const e = new Error('with sab'); e.extra = new SharedArrayBuffer(1); throw e; },
+  'revoked-proxy': () => { const p = Proxy.revocable({}, {}); p.revoke(); throw p.proxy; },
+  'revoked-proxy-timer': () => setTimeout(() => { const p = Proxy.revocable({}, {}); p.revoke(); throw p.proxy; }, 0),
   wasm: () => {
     const bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 7, 5,
       1, 1, 102, 0, 0, 10, 5, 1, 3, 0, 0, 11]);
@@ -65,6 +78,7 @@ kinds[require('node:worker_threads').workerData]();
 /** Runs `kinds` one Worker at a time; each prints its messages, `'error'` and `'exit'`. */
 const each = (
   kinds: readonly string[],
+  extra = false,
 ): string => `const { Worker } = require('node:worker_threads');
 const path = require('node:path');
 const util = require('node:util');
@@ -77,6 +91,7 @@ const run = (i) => {
   w.on('error', (e) => {
     console.log(kind, 'error', show(e));
     if (e !== null && typeof e === 'object' && 'cause' in e) console.log(kind, 'cause', util.inspect(e.cause));
+    ${extra ? "if (e !== null && typeof e === 'object' && 'extra' in e) console.log(kind, 'extra', Object.prototype.toString.call(e.extra), e.extra?.constructor?.name, Buffer.isBuffer(e.extra), JSON.stringify(e.extra));" : ''}
   });
   w.on('exit', (code) => {
     console.log(kind, 'exit', code);
@@ -87,9 +102,9 @@ const run = (i) => {
 run(0);
 `;
 
-const row = (name: string, kinds: readonly string[]): NodeFileProgram => ({
+const row = (name: string, kinds: readonly string[], extra = false): NodeFileProgram => ({
   name,
-  files: { 'main.js': each(kinds), 'thread.js': THREAD },
+  files: { 'main.js': each(kinds, extra), 'thread.js': THREAD },
   argv: ['main.js'],
 });
 
@@ -99,6 +114,13 @@ export const workerErrorPrograms: readonly NodeFileProgram[] = [
   // but rifty's `util.inspect` reads no custom hook — `{}` (compat isolate-host.md `util.inspect.custom` ❌).
   row('worker-error-errors', ['type-error', 'custom', 'wasm', 'uncloneable-prop', 'cause-cycle']),
   row('worker-error-non-errors', ['string', 'number', 'null', 'object', 'symbol', 'function']),
+  // Node's v8.serialize value table, a snapshot read once (ADR-0448 codec).
+  row('worker-error-serializer', ['buffer-prop', 'getter-flip', 'sab-prop'], true),
+  // Pinned (compat isolate-host.md `util.inspect.custom` ❌): a thrown Buffer is no custom-inspected
+  // object (rifty's Buffer has no hook) but arrives as a Buffer; rifty's `util.inspect` throws on a
+  // revoked Proxy (Node: `<Revoked Proxy>`), so the parent gets Node's ERR_WORKER_UNSERIALIZABLE_ERROR
+  // — an 'error', never none.
+  row('worker-error-inspect-gaps', ['buffer-thrown', 'revoked-proxy', 'revoked-proxy-timer']),
   row('worker-error-order', ['post-then-throw', 'in-message-handler']),
   row('worker-error-thread-listeners', [
     'exit-listener-code',

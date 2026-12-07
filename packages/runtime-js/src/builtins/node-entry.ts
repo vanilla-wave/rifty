@@ -124,6 +124,19 @@ function formatNodeModuleNotFound(err: ModuleLoadError): string {
   return `Error: ${err.message}\n{\n  code: '${err.code}',\n  requireStack: ${inspected}\n}`;
 }
 
+/** A guest value whose traps throw (a revoked Proxy) is no loader miss. */
+function isLoaderMiss(err: unknown): err is ModuleLoadError {
+  try {
+    return (
+      err instanceof ModuleLoadError &&
+      err.code === 'MODULE_NOT_FOUND' &&
+      err.requireStack !== undefined
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Surface an uncaught `MODULE_NOT_FOUND` as Node's CJS-loader Error. The kernel
  * worker-entry writes `err.stack` to the child stderr, so set it to the printed
@@ -140,11 +153,7 @@ function formatNodeModuleNotFound(err: ModuleLoadError): string {
  * `err.stack`). TODO(backlog: runtime-js/esm-import-miss-err-module-not-found)
  */
 function asNodePrintedError(err: unknown): unknown {
-  if (
-    err instanceof ModuleLoadError &&
-    err.code === 'MODULE_NOT_FOUND' &&
-    err.requireStack !== undefined
-  ) {
+  if (isLoaderMiss(err)) {
     const out = new Error(err.message) as Error & {
       code?: string;
       requireStack?: readonly string[];

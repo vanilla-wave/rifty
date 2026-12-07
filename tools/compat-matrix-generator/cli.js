@@ -170,7 +170,7 @@ const viteCommandMatrix = {
     [
       'Vite 8.0.16 build: rolldown WASI thread trap',
       '⚠️',
-      'Upstream, in Node too: rarely a rolldown WASI thread traps and `vite build` exits 1 with `worker (tid = N) sent an error! <trap>` (Node 24.16.0 on CI runners, rolldown 1.0.3 binding: 4 in ~3196 builds; vite 8.4.1 / rolldown 1.3.4: 0 in 6000). rifty delivers it as Node does (exit 1, not a hang). Draft `backlog/playground/vite-build-rolldown-wasi-hang`',
+      'Rarely a rolldown WASI thread traps; `vite build` then exits 1 with `worker (tid = N) sent an error! <trap>`, as Node does with a trap (was: a hang). Cause open: the one trap captured in rifty is `unreachable` (a Rust panic, its line lost); Node 24.16.0 on the same lock traps too, with another signature (`memory access out of bounds`, 4 in ~3196 builds on CI runners; vite 8.4.1 / rolldown 1.3.4: 0 in 6000). Draft `backlog/playground/vite-build-rolldown-wasi-hang`',
     ],
     [
       'Vite 8.0.16 esbuild isolation',

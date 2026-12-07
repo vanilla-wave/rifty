@@ -23,6 +23,9 @@ Since PR `t3/worker-thread-error-event` a guest fatal leaves through `ipc:error`
 
 Still reachable, no guest path found: `_failStdioProtocol` (stdio protocol fault),
 `_workerError` when the thread's control port is already closed (`fatalToParent` returns
-null), `record.fail`. Attempted: the node-file rows above; none reaches these.
+null), `record.fail`; also, by reading, not run: a thread whose bootstrap fails before its
+realm trap is installed (module load, init) and a crashed or out-of-memory browser Worker (Node:
+`ERR_WORKER_INIT_FAILED` / `ERR_WORKER_OUT_OF_MEMORY` as `'error'`) — each ends with `'exit'` 1
+and no `'error'`. Attempted: the node-file rows above; none reaches these.
 
 Compat: none — no guest-observable row today.

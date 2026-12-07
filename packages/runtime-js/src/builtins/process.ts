@@ -57,6 +57,7 @@ import {
   attachNodeProcessExit,
   dispatchUncaughtException,
   isActiveProcessNodeExiting,
+  isRiftyProcessExit,
   rethrowUndispatched,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessBrand, defineNodeProcessRelease } from './process-own-identity.ts';
@@ -70,7 +71,7 @@ import {
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
-import { serializeWorkerError } from './worker-error-serdes.ts';
+import { serializeWorkerFatal } from './worker-error-serdes.ts';
 
 const NODE_PROCESS_TERMINAL_BOOTSTRAP = Symbol.for(
   'rifty.runtime-js.process-terminal-bootstrap.v1',
@@ -83,7 +84,6 @@ const NODE_PROCESS_DESCENDANT_AUTHORITY = Symbol.for(
 const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
-const RIFTY_PROCESS_EXIT = 'RIFTY_PROCESS_EXIT';
 let processExitErrorTrapInstalled = false;
 const nextTickQueue: Array<{ fn: (...args: unknown[]) => void; args: unknown[] }> = [];
 // Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
@@ -114,12 +114,8 @@ function installProcessExitErrorTrap(): void {
   processExitErrorTrapInstalled = true;
   target.addEventListener('error', (event) => {
     if (typeof event !== 'object' || event === null) return;
-    const error = (event as { error?: unknown }).error;
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      (error as { code?: unknown }).code === RIFTY_PROCESS_EXIT
-    ) {
+    // Never a throw of its own: a guest value's traps (a revoked Proxy) would report a second error.
+    if (isRiftyProcessExit((event as { error?: unknown }).error)) {
       (event as { preventDefault?: () => void }).preventDefault?.();
     }
   });
@@ -337,7 +333,7 @@ export class NodeProcess extends EventEmitter {
         ? (error) =>
             this.#ipcPort?.postMessage({
               kind: 'ipc:error',
-              payload: serializeWorkerError(error),
+              payload: serializeWorkerFatal(error),
             } satisfies IpcFrame)
         : null,
   });

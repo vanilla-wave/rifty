@@ -1,22 +1,31 @@
 import { primordials } from '@riftydev/io';
+import {
+  type AdvancedIpcPayload,
+  decodeAdvancedIpcMessage,
+  encodeAdvancedIpcMessage,
+} from '../internal/node-ipc-advanced.ts';
 import { inspect } from '../repl/inspect.ts';
 
 /**
  * Node v24 `internal/error_serdes` for a worker thread's fatal error crossing to its parent's
- * `'error'` event: the same branches in the same order, structured clone in place of
- * `v8.serialize` (its refusal falls to the next branch, as Node's throw does).
+ * `'error'` event: the same branches in the same order, the advanced IPC codec (ADR-0448: Node's
+ * v8-serializer table, a snapshot taken once) in place of `v8.serialize` (its refusal falls to
+ * the next branch, as Node's throw does).
  */
 export type WorkerErrorWire =
-  | {
-      readonly kind: 'error';
-      readonly ctor: string;
-      readonly props: Record<PropertyKey, PropertyDescriptor>;
-    }
-  | { readonly kind: 'value'; readonly value: unknown }
+  | { readonly kind: 'error'; readonly payload: AdvancedIpcPayload }
+  | { readonly kind: 'value'; readonly payload: AdvancedIpcPayload }
   | { readonly kind: 'inspected'; readonly text: string }
   | { readonly kind: 'symbol'; readonly text: string }
   | { readonly kind: 'custom-inspected'; readonly text: string }
-  | { readonly kind: 'circular' };
+  | { readonly kind: 'circular' }
+  /** Node `COULD_NOT_SERIALIZE_ERROR`: serializing threw (`internal/main/worker_thread`). */
+  | { readonly kind: 'unserializable' };
+
+type ErrorRecord = {
+  readonly constructor: string;
+  readonly properties: Record<PropertyKey, PropertyDescriptor>;
+};
 
 const ERRORS: Readonly<Record<string, ErrorConstructor>> = {
   Error,
@@ -29,13 +38,22 @@ const ERRORS: Readonly<Record<string, ErrorConstructor>> = {
 };
 const { ObjectDefineProperty, ObjectGetOwnPropertyDescriptor, ObjectGetPrototypeOf, ReflectApply } =
   primordials;
-const clone = globalThis.structuredClone;
 const objectCreate = Object.create;
+const objectAssign = Object.assign;
 const ownNames = Object.getOwnPropertyNames;
 const objectToString = Object.prototype.toString;
 const hasOwn = Object.prototype.hasOwnProperty;
 const symbolFor = Symbol.for;
 const customInspect = Symbol.for('nodejs.util.inspect.custom');
+
+/** Node's worker `_fatalException`: a throwing serializer still sends the parent an `'error'`. */
+export function serializeWorkerFatal(error: unknown): WorkerErrorWire {
+  try {
+    return serializeWorkerError(error);
+  } catch {
+    return { kind: 'unserializable' };
+  }
+}
 
 export function serializeWorkerError(error: unknown, seen: object[] = []): WorkerErrorWire {
   if (typeof error === 'symbol') return { kind: 'symbol', text: inspect(error) };
@@ -53,13 +71,11 @@ export function serializeWorkerError(error: unknown, seen: object[] = []): Worke
           ? ObjectGetOwnPropertyDescriptor(ctor, 'name')?.value
           : undefined;
         if (typeof name === 'string' && ReflectApply(hasOwn, ERRORS, [name])) {
-          const wire = {
-            kind: 'error',
-            ctor: name,
-            props: allProperties(error, error, seen),
-          } as const;
-          clone(wire);
-          return wire;
+          const record: ErrorRecord = {
+            constructor: name,
+            properties: allProperties(error, error, seen),
+          };
+          return { kind: 'error', payload: encodeAdvancedIpcMessage(record) };
         }
         current = ObjectGetPrototypeOf(current) as object | null;
       }
@@ -75,7 +91,7 @@ export function serializeWorkerError(error: unknown, seen: object[] = []): Worke
     // Node: "Continue regardless of error."
   }
   try {
-    return { kind: 'value', value: clone(error) };
+    return { kind: 'value', payload: encodeAdvancedIpcMessage(error) };
   } catch {
     return { kind: 'inspected', text: inspect(error) };
   }
@@ -135,7 +151,9 @@ function allProperties(
 export function deserializeWorkerError(wire: WorkerErrorWire): unknown {
   switch (wire.kind) {
     case 'error': {
-      const props = wire.props;
+      const { constructor: ctorName, properties: props } = decodeAdvancedIpcMessage(
+        wire.payload,
+      ) as ErrorRecord;
       ObjectDefineProperty(props, Symbol.toStringTag, {
         value: { value: 'Error', configurable: true },
         enumerable: true,
@@ -144,11 +162,11 @@ export function deserializeWorkerError(wire: WorkerErrorWire): unknown {
       if (cause !== undefined && 'value' in cause) {
         cause.value = deserializeWorkerError(cause.value as WorkerErrorWire);
       }
-      const ctor = ReflectApply(hasOwn, ERRORS, [wire.ctor]) ? ERRORS[wire.ctor] : Error;
+      const ctor = ReflectApply(hasOwn, ERRORS, [ctorName]) ? ERRORS[ctorName] : Error;
       return objectCreate((ctor as ErrorConstructor).prototype, props);
     }
     case 'value':
-      return wire.value;
+      return decodeAdvancedIpcMessage(wire.payload);
     case 'inspected':
       return wire.text;
     case 'symbol':
@@ -159,5 +177,9 @@ export function deserializeWorkerError(wire: WorkerErrorWire): unknown {
     }
     case 'circular':
       return { __proto__: null, [customInspect]: () => '[Circular object]' };
+    case 'unserializable':
+      return objectAssign(new Error('Serializing an uncaught exception failed'), {
+        code: 'ERR_WORKER_UNSERIALIZABLE_ERROR',
+      });
   }
 }
