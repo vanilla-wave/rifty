@@ -10,9 +10,6 @@ import { OUTPUT_FD, type OutputFdSource } from './stdio-fd-source.ts';
 
 // --- stdio plumbing (shared by spec + no-spec processes) ---
 
-/** Captured at load: a guest's `globalThis.Uint8Array = …` reaches no write (the isolate's stdio sink). */
-const Uint8ArrayCtor = Uint8Array;
-
 function encodeChunk(chunk: string | Uint8Array, encoding: Encoding = 'utf8'): Uint8Array {
   return typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk;
 }
@@ -110,7 +107,7 @@ export function makeStdioWriter(
     },
     write(bytes) {
       if (closed) throw badFd();
-      port.write(new Uint8ArrayCtor(bytes));
+      port.write(new Uint8Array(bytes));
     },
     close() {
       if (closed) throw badFd();

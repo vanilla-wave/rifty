@@ -8,6 +8,7 @@ import {
   TextDecoder as GuestDecoder,
   TextEncoder as GuestEncoder,
 } from '../src/guest/node-encoding.ts';
+import { encodeLatin1, encodeUtf8, encodeUtf16le } from '../src/guest/text-codec.ts';
 
 // Deterministic PRNG so a failure reproduces.
 function prng(seed: number): () => number {
@@ -136,5 +137,61 @@ describe('guest UTF-8 codec vs Node', () => {
       );
       expect(new GuestDecoder().decode(astral)).toBe(new TextDecoder().decode(astral));
     }
+  });
+});
+
+describe("the stdio sink's native encodes vs Node's Buffer.from", () => {
+  const ENCODES = [
+    ['utf8', encodeUtf8],
+    ['latin1', encodeLatin1],
+    ['ascii', encodeLatin1],
+    ['utf16le', encodeUtf16le],
+  ] as const;
+  const same = (s: string): void => {
+    for (const [encoding, encode] of ENCODES)
+      expect(
+        Buffer.compare(encode(s), Buffer.from(s, encoding)),
+        `${encoding} ${JSON.stringify(s.slice(0, 20))}`,
+      ).toBe(0);
+  };
+
+  it('edges: empty, non-BMP, lone and reversed surrogates, past U+00FF, odd lengths', () => {
+    for (const s of [
+      '',
+      'a',
+      '\u{1F600}',
+      'a\u{1F600}b',
+      '\uD800',
+      '\uDC00',
+      '\uDC00\uD800',
+      'x\uDBFF',
+      '\uD83D\uD83D\uDE00',
+      '\u00e9\u00ff\u0100\u20ac\uffff',
+      '\u007f\u0080\u07ff\u0800',
+      'abc',
+    ])
+      same(s);
+  });
+
+  it('2000 random strings over the edge code units', () => {
+    const rand = prng(5);
+    const units = [
+      0x0, 0x7f, 0x80, 0xff, 0x100, 0x7ff, 0x800, 0xd7ff, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0xe000,
+      0xffff,
+    ];
+    for (let i = 0; i < 2000; i++)
+      same(
+        String.fromCharCode(
+          ...Array.from({ length: Math.floor(rand() * 12) }, () =>
+            rand() < 0.5
+              ? (units[Math.floor(rand() * units.length)] as number)
+              : Math.floor(rand() * 0x10000),
+          ),
+        ),
+      );
+  });
+
+  it('a 10 MB string, astral pairs across every offset', () => {
+    same('\u00e9\u{1F600}a'.repeat(2_500_000));
   });
 });

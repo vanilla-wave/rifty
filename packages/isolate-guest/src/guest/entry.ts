@@ -66,11 +66,10 @@ import { createEventClasses } from './node-event-target/bindings.ts';
 import { Duplex, Readable, createStreamCore, loadZlib } from './node-streams.ts';
 import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
-import { installStdioStreams } from './stdio-streams.ts';
+import { installStdioStreams, writeToHost } from './stdio-streams.ts';
 import { defineStreamMembers } from './stream-members.ts';
 import {
   bindEventClasses,
-  bridge,
   fireTimer,
   installCeilingGlobals,
   onSettled,
@@ -461,7 +460,7 @@ function setUp(): void {
   // Node writes nothing after exit(); work this realm already queued still runs
   // (backlog runtime-js/node-eval-work-queued-at-exit-runs), its output is dropped.
   setDefaultProcessOutputSink((fd, bytes) => {
-    if (readNodeProcessTerminal(riftyProcess) === null) bridge.write(fd, bytes);
+    writeToHost(riftyProcess, fd, bytes);
   });
   // Node's global console is `require('console')`: util.format over process.stdout/stderr.
   (globalThis as { console?: unknown }).console = nodeConsole;
@@ -519,6 +518,7 @@ function setUp(): void {
   installStdioStreams(riftyProcess, {
     Duplex,
     Socket: net.Socket,
+    Buffer,
     completion: (run) => {
       queueIoCompletion(run);
     },

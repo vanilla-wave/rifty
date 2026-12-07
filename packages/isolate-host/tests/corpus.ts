@@ -30,22 +30,38 @@ export interface Row {
  */
 export const GC_CHURN = 'for (let i = 0; i < 2e6; i++) globalThis.gcChurn = { i };';
 
-/** What the stdio sink path reads, each replaced by a throwing function: `[name, [owner expression, key expression]]`. */
-const SINK_READS: readonly (readonly [string, readonly [string, string]])[] = [
-  ['Buffer.from', ['Buffer', "'from'"]],
-  ['Buffer.concat', ['Buffer', "'concat'"]],
-  ['TextEncoder.prototype.encode', ['TextEncoder.prototype', "'encode'"]],
-  ['Uint8Array', ['globalThis', "'Uint8Array'"]],
-  ['%TypedArray%.prototype.set', ['Object.getPrototypeOf(Uint8Array.prototype)', "'set'"]],
-  ['Array.prototype.map', ['Array.prototype', "'map'"]],
-  ['Array.prototype[Symbol.iterator]', ['Array.prototype', 'Symbol.iterator']],
-  ['Object.assign', ['Object', "'assign'"]],
-  ['WeakMap.prototype.get', ['WeakMap.prototype', "'get'"]],
-  ['WeakMap.prototype.set', ['WeakMap.prototype', "'set'"]],
+/**
+ * Samples of intrinsics a guest replaces, against the sink's contract (`stdio-streams.ts`: every line from `_write` to
+ * the host is under `primordials-only.mjs`, `primordials-only.test.ts`): `[name, owner expression, key expression]`.
+ */
+const REPLACED: readonly (readonly [string, string, string])[] = [
+  ['Buffer.from', 'Buffer', "'from'"],
+  ['Buffer.concat', 'Buffer', "'concat'"],
+  ['TextEncoder.prototype.encode', 'TextEncoder.prototype', "'encode'"],
+  ['Uint8Array', 'globalThis', "'Uint8Array'"],
+  ['%TypedArray%.prototype.set', 'Object.getPrototypeOf(Uint8Array.prototype)', "'set'"],
+  ['String.prototype.charCodeAt', 'String.prototype', "'charCodeAt'"],
+  ['Array.prototype.map', 'Array.prototype', "'map'"],
+  ['Array.prototype[Symbol.iterator]', 'Array.prototype', 'Symbol.iterator'],
+  ['Object.assign', 'Object', "'assign'"],
+  ['WeakMap.prototype.get', 'WeakMap.prototype', "'get'"],
+  ['WeakMap.prototype.set', 'WeakMap.prototype', "'set'"],
 ];
-/** Replace `o[k]`, then print through every stdio path; `caught` holds what a write threw. */
-const POISON = ([o, k]: readonly [string, string]): string =>
-  `const buf = Buffer.from('buf\\n'); const o = ${o}; const k = ${k}; const saved = o[k]; o[k] = function () { throw new Error('replaced') }; const caught = []; const t = (f) => { try { f() } catch (e) { caught.push(e.message) } }; t(() => console.log('log')); t(() => process.stdout.write('str\\n')); t(() => process.stdout.write(buf)); t(() => process.stderr.write('err\\n')); t(() => console.error('cerr')); t(() => { process.stdout.cork(); process.stdout.write('c1\\n'); process.stdout.write('c2\\n'); process.stdout.uncork() });`;
+/** Accessors a guest redefines to throw: read inside captured functions (a species, a length), not by syntax. */
+const REDEFINED: readonly (readonly [string, string, string])[] = [
+  ['%TypedArray%.prototype.length', 'Object.getPrototypeOf(Uint8Array.prototype)', "'length'"],
+  ['Uint8Array[Symbol.species]', 'Uint8Array', 'Symbol.species'],
+  ['Uint8Array.prototype.constructor', 'Uint8Array.prototype', "'constructor'"],
+  ['ArrayBuffer[Symbol.species]', 'ArrayBuffer', 'Symbol.species'],
+];
+/** Every stdio path, each write's throw kept in `caught`; `buf` made before the replacement. */
+const PRINTS =
+  "const caught = []; const t = (f) => { try { f() } catch (e) { caught.push(e.message) } }; t(() => console.log('log')); t(() => process.stdout.write('str\\n')); t(() => process.stdout.write(buf)); t(() => process.stdout.write('l\\u00e9\\n', 'latin1')); t(() => process.stdout.write('a\\n', 'ascii')); t(() => process.stdout.write('u\\n', 'utf16le')); t(() => process.stderr.write('err\\n')); t(() => console.error('cerr')); t(() => { process.stdout.cork(); process.stdout.write('c1\\n'); process.stdout.write('c2\\n', 'latin1'); process.stdout.uncork() });";
+const AFTER = "console.log('after', caught.join()); setTimeout(() => console.log('timer'), 1)";
+const replace = (o: string, k: string): string =>
+  `const buf = Buffer.from('buf\\n'); const o = ${o}; const k = ${k}; const saved = o[k]; o[k] = function () { throw new Error('replaced') }; ${PRINTS}`;
+const redefine = (o: string, k: string): string =>
+  `const buf = Buffer.from('buf\\n'); const o = ${o}; const k = ${k}; const d = Object.getOwnPropertyDescriptor(o, k); Object.defineProperty(o, k, { get() { throw new Error('redefined') }, configurable: true }); ${PRINTS} if (d) Object.defineProperty(o, k, d); else delete o[k];`;
 
 export const CORPUS: readonly Row[] = [
   {
@@ -582,17 +598,39 @@ console.log(JSON.stringify(errnos));`,
     label: 'stdio-fs-write-after-end-epipe',
     code: "process.stdout.end('a\\n'); setTimeout(() => { try { require('fs').writeSync(1, 'c\\n') } catch (e) { console.error(e.code, e.syscall, e.errno, e.message) } }, 1)",
   },
-  // The sink reads no intrinsic a guest replaces after start (`stdio-streams.ts`, `primordials-only.mjs`): Node prints all.
-  ...SINK_READS.map(
-    ([name, target]): Row => ({
+  // The sink reads nothing a guest replaces after start: Node prints all of it. Samples, not the contract.
+  ...REPLACED.map(
+    ([name, o, k]): Row => ({
       label: `stdio-sink-replaced ${name}`,
-      code: `${POISON(target)} o[k] = saved; console.log('after', caught.join()); setTimeout(() => console.log('timer'), 1)`,
+      code: `${replace(o, k)} o[k] = saved; ${AFTER}`,
+    }),
+  ),
+  ...REDEFINED.map(
+    ([name, o, k]): Row => ({
+      label: `stdio-sink-redefined ${name}`,
+      code: `${redefine(o, k)} ${AFTER}`,
     }),
   ),
   {
     label: 'stdio-sink-replaced Buffer.from, fatal report',
-    code: `${POISON(['Buffer', "'from'"])} throw new Error('boom')`,
+    code: `${replace('Buffer', "'from'")} throw new Error('boom')`,
     evalError: true,
+  },
+  // Node's `handleWriteReq` sends a non-native spelling through the live `Buffer.from`: replaced, Node's stdout sticks too.
+  {
+    label: 'stdio-sink-replaced Buffer.from, a hex write',
+    code: "const saved = Buffer.from; Buffer.from = () => { throw new Error('replaced') }; let caught = ''; try { process.stdout.write('6869', 'hex') } catch (e) { caught = e.message } Buffer.from = saved; process.stdout.write('later\\n'); require('fs').writeSync(2, `caught ${caught} writing ${process.stdout._writableState.writing} ${process.stdout.writableLength}\\n`)",
+  },
+  // Off the sink: a non-native spelling's `Buffer.from` is io's codec, which reads the live intrinsics (Node's: C++).
+  {
+    label: 'stdio-sink-replaced String.prototype.charCodeAt, a hex write',
+    code: "const saved = String.prototype.charCodeAt; String.prototype.charCodeAt = function () { throw new Error('replaced') }; try { process.stdout.write('6869\\n', 'hex') } catch {} String.prototype.charCodeAt = saved; console.log('later')",
+    ceiling: 'runtime-js/post-guest-paths-use-replaceable-intrinsics (io Buffer codec)',
+  },
+  // Encodes against Node's native writes.
+  {
+    label: 'stdio-encode utf8, latin1, ascii, utf16le edges',
+    code: "const w = (s, e) => process.stdout.write(s, e); w('a\\u{1F600}b\\uD800c\\uDC00d\\uDBFF\\n'); w(''); w(Buffer.alloc(0)); w('\\u00e9\\u0100\\u20ac\\uD83D\\n', 'latin1'); w('\\u00e9\\u0100\\u20ac\\n', 'ascii'); w('h\\uD83D\\uDE00\\uD800\\n', 'utf16le'); w('x\\n', 'binary'); w('y\\n', 'utf-16le'); w('z\\n', 'UTF8'); process.stdout.cork(); w('\\u00ff', 'latin1'); w('\\u{1F600}'); w('q', 'ucs2'); process.stdout.uncork(); console.log('\\u{1F600}\\uD800')",
   },
   // A core stream whose `_write` throws: the caller sees it, later writes queue behind it — Node's own core too.
   {

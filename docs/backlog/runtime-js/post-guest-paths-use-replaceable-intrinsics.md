@@ -27,7 +27,7 @@ Node's bindings complete every one; pinned in `tests/integration/node-streams-di
 - `Function.prototype.call`: the hosts' `Promise.prototype.then` patch (`process.ts`
   `patchPromiseForNextTick`, `origThen.call`);
 - `TextEncoder.prototype.encode`: io `Buffer.from(string)` (`buffer-codec.ts` `encode`), from the
-  core's `Writable.write` string path — captured since PR #632; `%TypedArray%.prototype.set`: still differs after `Buffer.from` captured
+  core's `Writable.write` string path (the isolate's stdio no longer reaches it: PR #632); `%TypedArray%.prototype.set`: still differs after `Buffer.from` captured
   it (PR t3/buffer-legacy-ctor-slice-view; `Buffer.concat` captured too: still differs), site not located;
 - `Map.prototype.get`: `timers.ts` `runImmediateTurn` (`immediates.get`), an uncaught throw in an
   immediate: exit 1, the row lost;
@@ -47,19 +47,27 @@ too); the guest's piped stdout drops the line silently — `process-stdio-writer
 with the public `Buffer.from`. Found by parity `buffer/legacy-constructor` (its `patched` row prints
 after the restore); browser hosts not measured.
 
-PR #632 round 3 (2026-12-07, isolate `runCode` vs live `node -e`): the isolate's stdout/stderr sink reads only
-load-time captures (`isolate-guest/src/guest/stdio-streams.ts`, now in `tools/checks/primordials-only.mjs`; the
-descriptor's `Uint8Array` in `process-stdio-writer.ts`; io `buffer-codec.ts`'s utf8 encode; `console.ts`'s
-`SafeWeakMap`s and argument pass without spread). Closed there, each a corpus row
-(`isolate-host/tests/corpus.ts` `stdio-sink-replaced *`): a replaced `Buffer.from`, `Buffer.concat`,
-`TextEncoder.prototype.encode`, `Uint8Array`, `%TypedArray%.prototype.set`, `Array.prototype.map`, the array
-iterator, `Object.assign`, `WeakMap.prototype.get`/`set`, then `console.*`, `write(string|Buffer)`, a corked
-`writev`, stderr (and, under `Buffer.from`, the fatal report): every byte as Node (before, a throwing `Buffer.from` left the core's
-`writing` set and lost all later output, exit 0). io `Buffer.from(string)` no longer reads
-`TextEncoder.prototype.encode` (every host). Left: a non-utf8 string write (`write(s, 'hex'|'latin1'|'base64')`)
-goes through io's codec, which reads the live `Uint8Array`/`atob`; `fs.writeSync(1, string)` reads the public
-`Buffer.from`; browser hosts' stdio writer (`process-stdio-writer.ts` `encodeChunk`) too; a `_write` that throws
-anyway leaves the core's state stuck — Node's own core does the same (corpus `stdio-core-write-throws`).
+PR #632 (2026-12-07, isolate `runCode` vs live `node -e` v24.16.0). Closed: the isolate's stdout/stderr **sink** —
+from the core's `_write`/`_writev` to the host — runs only code `tools/checks/primordials-only.mjs` checks
+(`isolate-guest/src/guest/stdio-streams.ts` and every file it imports, derived: `primordials-only.test.ts`). Node's
+native encodings (utf8, latin1/binary, ascii, ucs2/utf16le, exact spellings, and Buffer chunks) are encoded there
+(`text-codec.ts`); the others through the live `Buffer.from`, as Node's `handleWriteReq` (a replaced `Buffer.from` sticks
+Node's stdout too: corpus `stdio-sink-replaced Buffer.from, a hex write`). Samples, each a corpus row
+(`isolate-host/tests/corpus.ts` `stdio-sink-*`), equal to Node: a replaced `Buffer.from`, `Buffer.concat`,
+`TextEncoder.prototype.encode`, `Uint8Array`, `%TypedArray%.prototype.set`, `String.prototype.charCodeAt`,
+`Array.prototype.map`, the array iterator, `Object.assign`, `WeakMap.prototype.get`/`set`; a redefined
+`%TypedArray%.prototype.length`, `Uint8Array[Symbol.species]`, `Uint8Array.prototype.constructor`,
+`ArrayBuffer[Symbol.species]` — then `write` (string in each native encoding, Buffer), a corked `writev`, stderr,
+`console.*` with plain arguments (before: a throwing `Buffer.from` left the core's `writing` set and lost all later
+output, exit 0). `console.ts`'s own maps and argument pass read captures too. Left, off the sink:
+- `console.*`'s format/inspect (rifty's `util`: `String.prototype.slice/indexOf`, … read live; on `main` too);
+- io's `Buffer` codec wherever it runs: a non-native write (`write(s, 'hex'|'base64')`) under a replaced
+  `String.prototype.charCodeAt` loses the line and all later output, Node prints (corpus ceiling
+  `stdio-sink-replaced String.prototype.charCodeAt, a hex write`); a corked `writev` of hex/base64 goes through the live
+  `Buffer.from` where Node's writev encodes natively; `fs.writeSync(1, string)` reads the public `Buffer.from`; the
+  browser hosts' stdio writer (`process-stdio-writer.ts` `encodeChunk`) too;
+- a `_write` that throws anyway leaves the core's state stuck — Node's own core does the same (corpus
+  `stdio-core-write-throws`).
 
 PR #486 round 5 (2026-11-30): on the isolate host the exit signal, the exit code's coercion, the pool join, the lifecycle
 slot and `nextTick` read captured primordials; a fatal's status is Node's under every replacement measured

@@ -6,14 +6,34 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { check } from './primordials-only.mjs';
+import { CAPTURE_ROOT, FILES, check, importClosure } from './primordials-only.mjs';
 
 describe('primordials-only', () => {
   it('the files on the paths node:events reaches read no intrinsic past load', () => {
     expect(check()).toEqual([]);
   });
 
+  // PR #632: from the core's `_write` to the host, every line is checked — the set is derived, not listed.
+  it('the isolate stdio sink: every file stdio-streams.ts reaches by value import is checked', () => {
+    const reached = importClosure('packages/isolate-guest/src/guest/stdio-streams.ts');
+    expect(reached).toContain('packages/isolate-guest/src/guest/text-codec.ts');
+    expect(reached.filter((f) => f !== CAPTURE_ROOT && !(f in FILES))).toEqual([]);
+  });
+
   const dir = mkdtempSync(join(tmpdir(), 'primordials-only-'));
+  it('the walk follows a binding to its declaring file, side-effect imports, not types', () => {
+    const files: Record<string, string> = {
+      'a.ts':
+        "import { x } from './barrel.ts';\nimport type { T } from './t.ts';\nimport './side.ts';\nexport const a: T = x;",
+      'barrel.ts': "export { x } from './c.ts';",
+      'c.ts': "import { y } from './d.ts';\nexport const x = y;",
+      'd.ts': 'export const y = 1;',
+      't.ts': 'export type T = number;',
+      'side.ts': 'export {};',
+    };
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    expect(importClosure('a.ts', dir, 'none')).toEqual(['a.ts', 'c.ts', 'd.ts', 'side.ts']);
+  });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   it('refuses each form, and allows only the listed captures', () => {
     writeFileSync(
