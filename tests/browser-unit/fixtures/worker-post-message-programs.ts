@@ -3,22 +3,27 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 // `worker_threads` postMessage refusals: Node throws to the caller and the channel lives on
 // (until 2026-12-07 rifty's kernel closed the channel instead; compat process.md).
 
-/** Each uncloneable shape posted through `post`: one line per shape, what the caller caught. */
+/** Each uncloneable shape (value, transferList) posted through `post`: one line per shape, what the caller caught. */
 const SHAPES = `const { MessageChannel } = require('node:worker_threads');
 const show = (e) => [e.constructor.name, e.name, e.code, JSON.stringify(e.message)].join(' ');
 exports.tryShapes = (post) => {
   const detached = new ArrayBuffer(4);
   structuredClone(detached, { transfer: [detached] });
+  const port = () => new MessageChannel().port1;
   const shapes = {
-    function: { f() {} },
-    arrow: [1, () => {}],
-    symbol: Symbol('s'),
-    'port-in-message': { port: new MessageChannel().port1 },
-    'detached-buffer': detached,
-    'getter-throws': { get a() { throw new Error('getter boom'); } },
+    function: [{ f() {} }],
+    arrow: [[1, () => {}]],
+    symbol: [Symbol('s')],
+    'port-in-message': [{ port: port() }],
+    'detached-buffer': [detached],
+    'getter-throws': [{ get a() { throw new Error('getter boom'); } }],
+    // A list that does not name the message's port: Node's refusal, not a transfer gap.
+    'port-in-message-empty-list': [{ port: port() }, []],
+    'port-in-message-buffer-list': [{ port: port() }, [new ArrayBuffer(2)]],
+    'port-in-message-empty-transfer': [{ port: port() }, { transfer: [] }],
   };
-  return Object.entries(shapes).map(([name, value]) => {
-    try { post(value); return name + ' posted'; } catch (e) { return name + ' ' + show(e); }
+  return Object.entries(shapes).map(([name, [value, list]]) => {
+    try { post(value, list); return name + ' posted'; } catch (e) { return name + ' ' + show(e); }
   });
 };
 `;
@@ -34,7 +39,7 @@ export const workerPostMessagePrograms: readonly NodeFileProgram[] = [
 const path = require('node:path');
 const { tryShapes } = require('./shapes.js');
 const w = new Worker(path.join(__dirname, 'thread.js'));
-for (const line of tryShapes((m) => w.postMessage(m))) console.log('parent early', line);
+for (const line of tryShapes((m, l) => w.postMessage(m, l))) console.log('parent early', line);
 const snapshot = { v: 1 };
 w.postMessage(snapshot);
 snapshot.v = 2;
@@ -42,7 +47,7 @@ w.postMessage('go');
 w.on('message', (m) => {
   if (Array.isArray(m)) {
     for (const line of m) console.log('thread', line);
-    for (const line of tryShapes((v) => w.postMessage(v))) console.log('parent live', line);
+    for (const line of tryShapes((v, l) => w.postMessage(v, l))) console.log('parent live', line);
     w.postMessage('end');
   } else console.log('parent got', m);
 });
@@ -53,7 +58,7 @@ w.on('exit', (code) => console.log('exit', code));
       'thread.js': `const { parentPort } = require('node:worker_threads');
 const { tryShapes } = require('./shapes.js');
 parentPort.on('message', (m) => {
-  if (m === 'go') parentPort.postMessage(tryShapes((v) => parentPort.postMessage(v)));
+  if (m === 'go') parentPort.postMessage(tryShapes((v, l) => parentPort.postMessage(v, l)));
   else if (m === 'end') {
     process.stdout.write('thread stdout after its refused posts\\n');
     parentPort.postMessage('bye');
