@@ -47,6 +47,8 @@ export interface HostHooks {
    * A throw or a rejection ends that timer.
    */
   fire(id: number): unknown;
+  /** The guest's `exhausted()`: end the run as out of memory (the embedder's `termination`). */
+  exhausted(): void;
 }
 
 export interface HostBridge {
@@ -133,6 +135,9 @@ export function createHostBridge(hooks: HostHooks): HostBridge {
       clear(id);
     }),
     now: guard('now', () => performance.now() - origin),
+    exhausted: guard('exhausted', () => {
+      hooks.exhausted();
+    }),
     random: guard('random', (n: unknown) => {
       if (!isInt(n, 0, 65536)) refuse('random: length must be an integer in 0..65536');
       return new Uint8Array(randomBytes(n));

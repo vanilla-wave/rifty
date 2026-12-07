@@ -13,8 +13,9 @@ import {
 import { resolve as resolvePath } from './path.ts';
 import { legacy } from './url-legacy/bindings.ts';
 
-export const URL = URLConstructor;
-export const URLSearchParams = globalThis.URLSearchParams;
+// No binding named `URL`/`URLSearchParams` here: a bundle holding one renames a bundled class of
+// that name (the isolate guest's Node `URL` would print as `URL2`, bundle-public-names.test.ts).
+const URLSearchParamsConstructor = globalThis.URLSearchParams;
 
 export function pathToFileURL(p: string): URL {
   let resolved = resolvePath(p);
@@ -48,8 +49,8 @@ const url = {
   resolve: node.resolve,
   resolveObject: node.resolveObject,
   format: node.format,
-  URL,
-  URLSearchParams,
+  URL: URLConstructor,
+  URLSearchParams: URLSearchParamsConstructor,
   domainToASCII,
   domainToUnicode,
   pathToFileURL,

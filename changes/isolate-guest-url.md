@@ -1,0 +1,1 @@
+- `pnpm ada-wasm:generate`/`ada-wasm:rebuild` and `node-url:generate` (ADR-0590): Node's `deps/ada` built by the pinned wasi-sdk (`tools/publishing/wasm-toolchain.mjs`, shared with zlib) and Node's `internal/url`; static stage runs `check:ada-wasm-drift` and `check:node-url-drift`.

@@ -1,10 +1,9 @@
 /**
- * ADR-0574 Acceptance 2–5 in the isolate guest (no `URL` when the runtime loads): Node
- * v24.16.0's own url/querystring test calls and IdnaTestV2 hosts (`runtime-js/tests/fixtures/
- * url-legacy`), each as `node program.cjs <in> <out>` in a sandbox and in live Node over the same
- * files. Equal on every row, except the rows whose hostname reaches Node's `toASCII` with a
- * non-ASCII or `xn--` label (`idnaStep`, recorded from Node's own lib/url.js): there the
- * named gap, until the isolate has a host `URL` (Acceptance 4, the user's choice 2026-11-24).
+ * ADR-0574 Acceptance 2–5 in the isolate guest: Node v24.16.0's own url/querystring test calls and
+ * IdnaTestV2 hosts (`runtime-js/tests/fixtures/url-legacy`), each as `node program.cjs <in> <out>`
+ * in a sandbox and in live Node over the same files. Equal on every row: the rows whose hostname
+ * reaches `toASCII` with a non-ASCII or `xn--` label (`idnaStep`) included, since the guest's `URL`
+ * is Node's own ada (ADR-0590; before it, the named gap `url.toASCII`).
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -26,7 +25,6 @@ const FIXTURES = fileURLToPath(
   new URL('../../runtime-js/tests/fixtures/url-legacy/', import.meta.url),
 );
 const read = (name: string): string => readFileSync(join(FIXTURES, name), 'utf8');
-const GAP = 'Not implemented: url.toASCII';
 
 interface Outcome {
   readonly stdout: string;
@@ -115,47 +113,64 @@ async function corpus(name: string): Promise<{ node: Rec[]; rifty: Rec[]; step: 
   };
 }
 
-/** Rows that differ from Node, outside the named-gap rows; and gap rows that are not the gap. */
+/** Rows that differ from Node, and how many of them reach `toASCII` with a non-ASCII label. */
 function verdict({ node, rifty, step }: { node: Rec[]; rifty: Rec[]; step: Set<number> }) {
   expect(rifty.length).toBe(node.length);
   const wrong: { i: number; node: Rec; rifty: Rec | undefined }[] = [];
   node.forEach((expected, i) => {
     const actual = rifty[i];
-    const gap =
-      actual?.throw?.name === 'NotImplementedError' && actual.throw.message?.startsWith(GAP);
-    if (step.has(i) ? !gap : JSON.stringify(expected) !== JSON.stringify(actual))
+    if (JSON.stringify(expected) !== JSON.stringify(actual))
       wrong.push({ i, node: expected, rifty: actual });
   });
-  return { count: wrong.length, first: wrong.slice(0, 5) };
+  const inStep = wrong.filter((w) => step.has(w.i)).length;
+  return { count: wrong.length, inStep, first: wrong.slice(0, 5), wrong };
 }
 
 describe('isolate guest: legacy node:url and node:querystring are Node v24.16.0s', () => {
-  it('url: 1 314 calls; the 44 non-ASCII-hostname parses are the named gap', async () => {
+  it('url: 1 314 calls, the 44 non-ASCII-hostname parses included', async () => {
     const result = await corpus('url-calls.json');
     expect(result.step.size).toBe(44);
-    expect(verdict(result)).toEqual({ count: 0, first: [] });
+    expect(verdict(result)).toMatchObject({ count: 0, inStep: 0, first: [] });
   }, 240_000);
 
   it('querystring: every call of test-querystring*.js', async () => {
-    expect(verdict(await corpus('querystring-calls.json'))).toEqual({ count: 0, first: [] });
+    expect(verdict(await corpus('querystring-calls.json'))).toMatchObject({
+      count: 0,
+      inStep: 0,
+      first: [],
+    });
   }, 240_000);
 
-  it('IdnaTestV2 + probe hosts: ASCII rows equal, non-ASCII/xn-- rows the named gap', async () => {
-    expect(verdict(await corpus('hosts.json'))).toEqual({ count: 0, first: [] });
+  // `toASCII` is the browser host's (`to-ascii.ts`: the WHATWG host parser, here ada's, plus ada's
+  // punycode decoder), not ada's `idna::to_ascii`: its declared classes (C0 controls and `%` in a
+  // Unicode label, an `xn--` Unicode label, `xn---…`) are the Chromium residual's, row for row.
+  it('IdnaTestV2 + probe hosts: equal but for 36 rows of the declared Chromium residual', async () => {
+    const { wrong } = verdict(await corpus('hosts.json'));
+    const residual = new Map(
+      (
+        JSON.parse(read('chromium-residual.json')) as {
+          rows: { i: number; node: Rec; rifty: Rec }[];
+        }
+      ).rows.map((row) => [row.i, row]),
+    );
+    const outside = wrong.filter(
+      (w) =>
+        JSON.stringify([w.node, w.rifty]) !==
+        JSON.stringify([residual.get(w.i)?.node, residual.get(w.i)?.rifty]),
+    );
+    expect({ count: wrong.length, outside }).toEqual({ count: 36, outside: [] });
   }, 240_000);
 
-  it('a URL the guest assigns later is never called', async () => {
+  it("a URL the guest assigns later is never called: toASCII keeps Node's", async () => {
     const files = {
       'main.js': `globalThis.URL = function URL() { throw new Error('guest URL called'); };
 const url = require('url');
 console.log(url.parse('http://a.com/').hostname);
-try { url.parse('http://ñ.com/'); } catch (e) { console.log(e.name, e.message); }`,
+try { url.parse('http://ñ.com/').hostname === 'xn--ida.com' || console.log('not Node'); } catch (e) { console.log(e.name, e.message); }`,
     };
     const r = await inSandbox(files, ['main.js']);
-    expect(r.stdout.split('\n').slice(0, 2)).toEqual([
-      'a.com',
-      expect.stringMatching(/^NotImplementedError Not implemented: url\.toASCII/),
-    ]);
+    expect(r.stdout).toBe('a.com\n');
+    expect(r.exitCode).toBe(0);
   }, 120_000);
 });
 
@@ -255,18 +270,16 @@ const mask = (stderr: string): string =>
 describe('user scenario: parseurl 1.3.3 + legacy url in a sandbox (Acceptance 1)', () => {
   const closure = closureFiles('parseurl', realpathSync(join(here, '../node_modules/parseurl')));
   const files = new Map(closure).set('main.js', readFileSync(join(FIXTURES, 'scenario-main.js')));
-  it('Node prints five lines and DEP0169; the isolate stops at the non-ASCII host (declared, Acceptance 4), no DEP0169 (declared)', async () => {
+  it("Node's five lines, the non-ASCII host's included (ADR-0590); no DEP0169 (declared)", async () => {
     const node = closureInNode(files, 'main.js', 'unused');
     const rifty = await closureInSandbox(files, 'main.js', 'unused');
     expect(node.exitCode, node.stderr).toBe(0);
-    const lines = node.stdout.split('\n');
-    expect(lines[3]).toBe('xn--ida.com');
-    // Declared isolate outcome: Node's first three lines, then the named gap, exit 1. Flips
-    // to Node's full output once the isolate translates hostnames (option (d) or a guest URL).
-    expect(rifty.stdout).toBe(`${lines.slice(0, 3).join('\n')}\n`);
-    expect(rifty.exitCode).toBe(1);
+    expect(node.stdout.split('\n')[3]).toBe('xn--ida.com');
+    expect({ stdout: rifty.stdout, exitCode: rifty.exitCode }).toEqual({
+      stdout: node.stdout,
+      exitCode: 0,
+    });
     expect(stderrWithoutDep0169(mask(node.stderr))).toBe('');
-    expect(mask(rifty.stderr)).not.toContain('DEP0169');
-    expect(rifty.stderr).toContain('NotImplementedError: Not implemented: url.toASCII');
+    expect(mask(rifty.stderr)).toBe('');
   }, 120_000);
 });

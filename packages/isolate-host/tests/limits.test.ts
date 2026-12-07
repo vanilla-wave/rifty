@@ -103,7 +103,7 @@ describe('runCode limits (I4)', () => {
     });
   }, 120_000);
 
-  // README §API's floor (about 10 for runCode, about 12 for exec) is a measured edge that moves with
+  // README §API's floor (about 10 for runCode, about 13 for exec) is a measured edge that moves with
   // the guest bundle's size: watched by `scripts/measure-edges.mjs`, not pinned here (the user,
   // 2026-12-06). Here only the option's validated minimum, well under it (exec: sandbox-faults).
   it('at memoryLimitMb 8, the least it takes, the rifty runtime does not fit: termination memory', async () => {

@@ -99,3 +99,11 @@ matter only if a goal installs them before).
 
 Owner: runtime-js with isolate-guest, goal `isolate-guest-modern-code` (its `URL` rows, the seam). Compat ❌
 isolate-host.md rows "Web globals absent when the runtime loads", "`url.parse` / `url.resolve`".
+
+2026-12-07 — the `URL`/`URLSearchParams` rows close (ADR-0590, PR `t3/isolate-guest-url`): Node's
+`URL` is installed before the runtime loads; `createRequire('file:…')`, `pathToFileURL`/`fileURLToPath`, `new url.URL`/`url.URLSearchParams` (`===`
+the globals) equal Node, before and after the guest replaces `globalThis.URL`
+(`packages/isolate-host/tests/url-cases.test.ts`); `import('file:…')` is the declared
+`isolate-host.esm` gap (ADR-0568; its text no longer names `URL`); `fs.readFileSync({})` is the browser hosts' code-less
+text (`runtime-js/fs-path-invalid-arg-type`, declared there). Nothing of this item's scope is left
+(other rows: `Blob` done, the rest moved above).

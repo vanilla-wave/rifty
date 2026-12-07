@@ -215,6 +215,13 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   global `URLSearchParams` at load: `NotImplementedError('isolate-host.URLSearchParams')`. Repro:
   `new URLSearchParams('a=1')`. Compat `isolate-host.md` ceiling row (`URL`, `URLSearchParams`, …);
   owner `runtime-js/isolate-guest-url` (consumer added). Same as `../isolate-pdf-text-probe`.
+  2026-12-07, with the guest's Node `URL` (ADR-0590, PR `t3/isolate-guest-url`, re-run of this route
+  alone): passes `URLSearchParams`, stops at load with `ReferenceError: DOMMatrix is not defined`
+  (`dist/pdf-parse/cjs/index.cjs:1:191957`) after pdf.js warns `Cannot access the require function:
+  "TypeError: process.getBuiltinModule is not a function"`: its way to `@napi-rs/canvas` (Node's
+  `DOMMatrix`). Owners: `runtime-js/process-get-builtin-module` (RED parity row
+  `process-getBuiltinModule-createRequire`, isolate-host `corpus.ts`), then the native package itself
+  (0.1.80 ships no wasm32-wasi build: native modules are not a goal, `distribution/isolate-host-pdf-text-extraction`).
 - **D4** `xlsx-protect` — `crypto.createHash('sha512')` absent (`diag-repro`): `Hash algorithm
   'sha512' not supported!`. Owner `runtime-js/crypto-sync-subset-expansion`; fixed by PR #612 (row above).
 - **D5** `xlsx-browser` — exceljs's browser bundle needs `crypto.subtle` at `require`. Compat

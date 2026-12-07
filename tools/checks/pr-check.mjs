@@ -299,6 +299,8 @@ export const STAGES = {
     'check:zlib-wasm-drift',
     'check:node-encoding-drift',
     'check:node-blob-drift',
+    'check:node-url-drift',
+    'check:ada-wasm-drift', // ADR-0590: no toolchain; `ada-wasm:rebuild` reproduces the bytes
     'check:node-streams-drift',
     'check:node-events-drift',
     'check:node-primordials-drift',

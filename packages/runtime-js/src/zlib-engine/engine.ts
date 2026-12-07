@@ -67,9 +67,13 @@ export class ZlibEngine {
   /** `zlibVersion()` — the pointer deflateInit2_/inflateInit2_ check against. */
   readonly version: number;
 
-  constructor(bytes: Uint8Array) {
+  /** `source`: the module's bytes, or a function that returns it compiled (`zlibModule`). */
+  constructor(source: Uint8Array | (() => WebAssembly.Module)) {
     try {
-      const module = new WebAssembly.Module(bytes as Uint8Array<ArrayBuffer>);
+      const module =
+        typeof source === 'function'
+          ? source()
+          : new WebAssembly.Module(source as Uint8Array<ArrayBuffer>);
       this.x = new WebAssembly.Instance(module, {}).exports as unknown as ZlibExports;
       this.x._initialize();
     } catch (cause) {

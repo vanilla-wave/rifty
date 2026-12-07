@@ -45,6 +45,30 @@ export const FILES = {
     'unitsBuffer',
   ],
   'packages/isolate-guest/src/guest/host-bridge.ts': ['bridge'],
+  // The isolate guest's URL engine from `new URL` to its instance, and zlib.wasm's bytes and module
+  // it inflates with (ADR-0590; manager condition: nothing on that path is a guest's).
+  'packages/isolate-guest/src/guest/node-url/ada.ts': [
+    'apply',
+    'InstanceCtor',
+    'ModuleCtor',
+    'instanceExports',
+    'memoryBuffer',
+    'TypedArrayPrototype',
+    'typedArraySet',
+    'typedArrayLength',
+    'Uint8ArrayCtor',
+    'Uint32ArrayCtor',
+    'TypeErrorCtor',
+    'RangeErrorCtor',
+    'ErrorCtor',
+    'defineProperty',
+  ],
+  'packages/runtime-js/src/zlib-engine/wasm-bytes.ts': [
+    'apply',
+    'charCodeAt',
+    'Uint8ArrayCtor',
+    'ModuleCtor',
+  ],
 };
 
 const ACCESSORS = new Set([

@@ -24,7 +24,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** What README §API (zlib: §Cost) states; change both together. */
-const STATED = { runCode: 10, exec: 12, qAscii: 4.0, qWide: 6.0, s: 500, zlib500: 0.5 };
+const STATED = { runCode: 10, exec: 13, qAscii: 4.0, qWide: 6.0, s: 500, zlib500: 0.5 };
 /**
  * How far a measurement may sit from it before it is drift (Q: half a copy of the line; S: 100 MiB;
  * zlib: a fivefold worsening).

@@ -670,6 +670,14 @@ console.log(JSON.stringify(errnos));`,
     code: "const { Writable } = require('stream'); let fail = true; const got = []; const w = new Writable({ write(c, e, cb) { if (fail) { fail = false; throw new Error('sink') } got.push(String(c)); cb() } }); let caught = ''; try { w.write('a') } catch (e) { caught = e.message } w.write('b'); setTimeout(() => console.log(JSON.stringify({ caught, got, writing: w._writableState.writing, length: w.writableLength })), 5)",
   },
   {
+    // pdf.js 5.4.296's way to `@napi-rs/canvas` (its `DOMMatrix`), pdf-parse 2.4.5's next stop
+    // after ADR-0590 (isolate library probe `pdfparse-read`, 2026-12-07).
+    label: 'process-getBuiltinModule-createRequire',
+    code: "const m = process.getBuiltinModule('module'); console.log(typeof m.createRequire(process.cwd() + '/x.js')('node:fs').readFileSync, process.getBuiltinModule('fs') === require('fs'))",
+    evalError: true,
+    ceiling: 'process.getBuiltinModule absent (runtime-js/process-get-builtin-module)',
+  },
+  {
     label: 'uncaught-handler',
     code: "process.on('uncaughtException', (e) => { console.log('caught', e.message); process.exitCode = 4 }); setTimeout(() => { throw new Error('handled') }, 1)",
   },
