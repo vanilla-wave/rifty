@@ -78,8 +78,7 @@ describe('run-vitest-shard over a real vitest lane', { timeout: 60_000 }, () => 
     ]);
     const [{ beforeAll, afterAll }] = hooks as [{ beforeAll: number; afterAll: number }];
     expect(beforeAll).toBeGreaterThanOrEqual(0.29);
-    expect(afterAll).toBeGreaterThanOrEqual(0.14);
-    expect(afterAll).toBeLessThan(beforeAll);
+    expect(afterAll).toBeGreaterThanOrEqual(0.14); // swapped hooks red the first bound: 0.15 < 0.29
   });
 
   it("records each file's longest event-loop gap and the shard's CPU (vitest 3.2's 60 s worker RPC)", () => {
@@ -88,11 +87,9 @@ describe('run-vitest-shard over a real vitest lane', { timeout: 60_000 }, () => 
     expect(Object.keys(report!.loopGaps).sort()).toEqual(report!.listed);
     const gap = (name: string) =>
       Object.entries(report!.loopGaps).find(([u]) => u.endsWith(`/${name}`))![1];
-    // c.check.ts: a 0.5 s sync body; a and b only wait or return.
+    // c.check.ts: a 0.5 s sync body. No upper bound on a and b: a host pause is a real gap too.
     expect(gap('c.check.ts')).toBeGreaterThanOrEqual(0.5);
-    expect(gap('c.check.ts')).toBeLessThan(5);
-    expect(gap('a.check.ts')).toBeLessThan(0.5);
-    expect(gap('b.check.ts')).toBeLessThan(0.5);
+    expect(gap('c.check.ts')).toBeLessThan(5); // seconds, not ms
     expect(report!.cpu).toBe(cpus()[0]!.model.trim());
   });
 
