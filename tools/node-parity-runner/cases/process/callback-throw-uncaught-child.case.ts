@@ -3,17 +3,25 @@
  * `util.callbackify`) is an uncaught exception — `uncaughtException` with
  * origin `uncaughtException`, never an `unhandledRejection` — and the program
  * continues. One forked child per source, so rows carry no cross-source order.
+ * Each child holds its loop with an interval until the throw is reported (caught
+ * or, on a wrong host, unhandled), then arms `after`: no window raced against the
+ * I/O, and the callback's own loop hold is not this case's fact — rifty's gzip
+ * holds none (`runtime-js/zlib-gzip-stream-lost-output-at-exit`); a host that never
+ * reports the throw hangs into the runner's bound.
  */
 import type { ParityCase } from '../../src/types.ts';
 
 const HEAD = `const out = (s) => process.stdout.write(s + '\\n');
 process.on('exit', (c) => out('exit ' + c + ' ' + process.exitCode));
-process.on('unhandledRejection', (r) => out('unhandled ' + (r && r.message)));
-process.on('uncaughtException', (e, o) => {
-  out('caught ' + e.message + ' ' + o);
-  // The program continues: a turn armed after the catch still runs (no window raced against the I/O).
+const hold = setInterval(() => {}, 1000);
+const reported = (line) => {
+  out(line);
+  clearInterval(hold);
+  // The program continues: a turn armed after the report still runs.
   setTimeout(() => out('after'), 0);
-});`;
+};
+process.on('unhandledRejection', (r) => reported('unhandled ' + (r && r.message)));
+process.on('uncaughtException', (e, o) => reported('caught ' + e.message + ' ' + o));`;
 
 const children: Readonly<Record<string, string>> = {
   'fs-stat.js': "require('node:fs').stat(__filename, () => { throw new Error('fs-stat'); });",

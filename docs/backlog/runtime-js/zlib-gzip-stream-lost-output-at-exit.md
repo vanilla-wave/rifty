@@ -26,6 +26,10 @@ pipeline(Readable.from([Buffer.from('hello '), Buffer.from('world')]), zlib.crea
   day, load average about 5): 44 / 5 / 1. A race between the run's end and the compressed bytes: no
   pin, the program is not run in-process (`consumer-guards.test.ts`); the other Gzip rows are. With
   another pending timer the pipeline completes (those rows), so what is lost is the loop hold.
+- Also on the runner's `child-worker` kind (a forked physical-worker child): `zlib.gzip('x', cb)` as the
+  child's only pending work, its `cb` never ran and the child exited 0 (`process/callback-throw-uncaught-child`
+  once its 100 ms keepalive timer was removed, PR #626 CI run 47761792224, 2026-12-07; not reproduced
+  in 3 local runs). That case now holds its loop until the throw is reported.
 - The in-process host is a test harness, not a shipped host. Whether a shipped host loses output here
   is not known: on Workbench and the SDK the pipeline completed in every run made (its row is green
   there), and why they keep the run alive long enough was not investigated. The isolate host has no
