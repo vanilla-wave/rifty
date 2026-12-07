@@ -26,7 +26,11 @@ async function runShard(spec: string, env: Record<string, string> = {}) {
   const child = spawn(
     process.execPath,
     [RUN_SHARD, 'fixture', spec, process.execPath, PLAYWRIGHT, 'test', '--config', CONFIG],
-    { cwd, env: { ...process.env, ...env, FIXTURE_OUTPUT_DIR: join(cwd, 'out') } },
+    {
+      cwd,
+      env: { ...process.env, ...env, FIXTURE_OUTPUT_DIR: join(cwd, 'out') },
+      stdio: ['ignore', 'pipe', 'pipe'], // spawnSync's stdin: EOF at once
+    },
   );
   let stdout = '';
   child.stdout.setEncoding('utf8').on('data', (d: string) => {

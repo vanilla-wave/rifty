@@ -19,7 +19,8 @@ const server = {
 // (cpus − 1) on its own runner.
 const LOCAL_MAX_WORKERS = 4;
 
-// Every project: the file's longest event-loop gap into the test-ids artifact (the file says why).
+// Every project: a macrotask turn before and after every row, and the file's longest event-loop gap
+// into the test-ids artifact (the file says why).
 const LOOP_GAP = 'tools/ci/vitest-loop-gap.ts';
 
 // File start order: isolate-host's longest first (the sequencer says why).

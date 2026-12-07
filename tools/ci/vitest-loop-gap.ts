@@ -2,9 +2,11 @@
 // worker, from a coarse 50 ms tick, into the file task's meta → vitest-ids-reporter → the
 // `test-ids-*` artifact; `CI gate` notes a gap over 40 s. Vitest 3.2's worker RPC has a fixed
 // 60 s timer: a worker blocked ≥ 60 s fails the run naming no file (trap vitest-worker-blocked-60s).
-// One macrotask turn before and after every row: Vitest gives none between sync items, so a file's
-// back-to-back sync rows, or a sync beforeAll and its first row, were one block. Uncut: an item's
-// own beforeEach + body + afterEach, an afterAll with the next suite's beforeAll, the file's import.
+// One macrotask turn before and after every row (I/O poll included): Vitest gives none between sync
+// items, so a file's back-to-back sync rows, or a sync beforeAll and its first row, were one block.
+// Uncut: an item's own beforeEach + body + afterEach, and after this afterEach its beforeEach cleanups,
+// test.extend fixture teardown and onTestFinished; an afterAll with the next suite's beforeAll; the
+// file's import. File-level beforeAll cleanups and fixture teardown run after this afterAll: unrecorded.
 // Real clock and timers captured at setup, before any test file runs: fake timers and rifty's
 // timer globals replace the globals, not these. Unref'd: invisible to getActiveResourcesInfo.
 import timers from 'node:timers';

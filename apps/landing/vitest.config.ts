@@ -7,7 +7,8 @@ export default defineConfig({
     name: 'landing',
     include: ['src/**/*.test.ts', 'tools/**/*.test.ts'],
     environment: 'node',
-    // The file's longest event-loop gap into the test-ids artifact (the file says why).
+    // A macrotask turn before and after every row; the file's longest event-loop gap into the
+    // test-ids artifact (the file says why).
     setupFiles: [fileURLToPath(new URL('../../tools/ci/vitest-loop-gap.ts', import.meta.url))],
   },
 });
