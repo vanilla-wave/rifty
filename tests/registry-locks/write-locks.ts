@@ -1,9 +1,13 @@
 /**
  * Rifty-written gate locks (ADR-0586 §Allowlist): `tsx tests/registry-locks/write-locks.ts <scenario…>`
  * runs rifty's own `install()` of `<scenario>/package.json` in the tier of the lane that seeds it
- * (`lockTier`), replaying the committed lock when there is one (an npm lock's tree stays: only the
- * shadow entries change), and commits the lock it leaves. A tree with a shadow trigger needs one: an npm lock
+ * (`lockTier`), replaying the committed lock (an npm lock's tree stays: only the shadow entries
+ * change), and commits the lock it leaves. A tree with a shadow trigger needs one: an npm lock
  * records no substitute, so its replay reads the substitute's packument. Never hand-edit a lock.
+ * New scenario or refresh (a deliberate bump of its package.json): write npm's lock first (the
+ * npm command in `locks.ts`), then run this on it — the non-shadow tree stays npm's. That is a
+ * fresh resolution: review its name@version diff as a behaviour change of the scenario. Rerun on
+ * a rifty lock: replay, no change.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { RegistryClient, install } from '@riftydev/npm-client';
@@ -25,11 +29,13 @@ for (const scenario of scenarios) {
   const { vfs } = createMemoryFs();
   await vfs.mkdir(ROOT, { recursive: true });
   await vfs.writeFile(`${ROOT}/package.json`, readFileSync(new URL('package.json', dir), 'utf8'));
-  // A committed lock is replayed, as `npm install` keeps it: its tree stays, rifty adds its facts.
-  // Delete it to resolve afresh.
+  // Replayed, as `npm install` keeps a lock: its tree stays, rifty adds its facts. Never rifty's
+  // own fresh resolution: its tree is not the one npm users get.
   const target = new URL('package-lock.json', dir);
-  if (existsSync(target))
-    await vfs.writeFile(`${ROOT}/package-lock.json`, readFileSync(target, 'utf8'));
+  if (!existsSync(target)) {
+    throw new Error(`${scenario}: no package-lock.json — write npm's first (locks.ts), then this`);
+  }
+  await vfs.writeFile(`${ROOT}/package-lock.json`, readFileSync(target, 'utf8'));
   const registry = new RegistryClient({
     baseUrl: registryBaseUrl,
     fetch: (input, init) => fetch(input, init),

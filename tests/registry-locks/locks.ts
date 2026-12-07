@@ -1,10 +1,11 @@
 /**
  * Committed gate locks (ADR-0586): `<scenario>/package-lock.json` for `<scenario>/package.json`.
- * A tree with a shadow trigger (esbuild, lightningcss, sass-embedded; rollup's companion) is
- * written by rifty (`write-locks.ts`) in its lane's tier — the prefix: `bu-`/`e2e-` COI,
- * `nocoi-` no-COI — so replay reads no packument and rewrites nothing. Any other tree: written by
- * real npm (in the dir: `npx -y npm@11.17.0 install --package-lock-only --ignore-scripts --no-audit
- * --no-fund`). Lock mode: a test seeds the lock into its project, so the lane installs with zero
+ * Every lock starts as real npm's (in the dir: `npx -y npm@11.17.0 install --package-lock-only
+ * --ignore-scripts --no-audit --no-fund`). A tree with a shadow trigger (esbuild, lightningcss,
+ * sass-embedded; rollup's companion) is then replayed by rifty (`write-locks.ts`) in its lane's
+ * tier — the prefix: `bu-`/`e2e-` COI, `nocoi-` no-COI — so replay reads no packument and
+ * rewrites nothing. Refresh = a deliberate bump: both steps again, the tree diff reviewed as a
+ * behaviour change. Lock mode: a test seeds the lock into its project, so the lane installs with zero
  * registry metadata. Live (nightly): no lock — fresh resolution, as the user gets it. A lock
  * changes only in a PR that needs it.
  */

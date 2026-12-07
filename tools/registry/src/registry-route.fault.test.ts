@@ -611,6 +611,29 @@ describe('lane reporter', () => {
       expect((await run('replays the npm lock', false, 'failed')).verdict).toBeUndefined();
     });
 
+    it('a read beside a running non-subject has no owner: red, though a subject also runs and passes', async () => {
+      const allowlistPath = subjectAllowlist();
+      const url = await lockLane({ allowlistPath });
+      const reporter = withLog(() => new RegistryLaneReporter({ allowlistPath }));
+      reporter.onTestBegin(test('replays the npm lock'));
+      reporter.onTestBegin(test('installs from a rifty lock'));
+      await (await fetch(`${url}allowed`)).arrayBuffer();
+      reporter.onTestEnd(test('installs from a rifty lock'), { status: 'passed' });
+      reporter.onTestEnd(test('replays the npm lock'), { status: 'passed' });
+      const errors: string[] = [];
+      const original = console.error;
+      console.error = (message: string) => errors.push(message);
+      try {
+        expect(reporter.onEnd()).toEqual({ status: 'failed' });
+      } finally {
+        console.error = original;
+      }
+      expect(errors.join('\n')).toContain("allowlisted read(s) outside the entry's subjects");
+      expect(errors.join('\n')).toContain(
+        'during: chromium › a.spec.ts › replays the npm lock | chromium › a.spec.ts › installs from a rifty lock',
+      );
+    });
+
     it('a live lane (nightly) logs no allowlisted read: a subject that passed without one stays green', async () => {
       const { verdict, printed } = await run(
         'replays the npm lock',

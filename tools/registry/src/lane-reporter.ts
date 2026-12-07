@@ -4,7 +4,8 @@
  * the run fails on any refusal, also one a test caught and survived. An upstream
  * failure is printed as an outage (in live: transport, 5xx, 429), never fails the run.
  * In a lock lane an allowlisted live read is held to its entry's subjects (§Allowlist): read
- * while no subject ran, or a subject that passed without reading it, fails the run. A live
+ * while any running test is not a subject (or none runs), or a subject that passed without
+ * reading it, fails the run — a read beside a non-subject has no owner, so it is red. A live
  * lane (nightly) forwards everything and logs no read: no subject is held there.
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
@@ -95,10 +96,13 @@ export default class RegistryLaneReporter {
     const refusals = this.attributed.filter(
       (a) => a.event.kind !== 'upstream' && a.event.kind !== 'allowlisted',
     );
-    // A read no running test is a subject of.
+    // A read with no running test, or beside one that is not its subject: no owner.
     const stray = reads.filter(({ event, tests }) => {
       const subjects = this.allowlist.get(event.name ?? '')?.subjects ?? [];
-      return !tests.some((test) => subjects.includes(this.subjects.get(test) ?? ''));
+      return (
+        tests.length === 0 ||
+        !tests.every((test) => subjects.includes(this.subjects.get(test) ?? ''))
+      );
     });
     if (reads.length > 0) {
       const counts = new Map<string, number>();
