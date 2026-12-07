@@ -3,7 +3,7 @@ area: toolchain-build
 status: draft
 title: A timer-distance oracle in a parity case's guest program reaches CI unseen by any static stage
 created: 2026-12-07
-why: a careless new parity case whose printed output rides the distance between two guest timers, or a timer and an I/O/worker completion, reaches CI as a flake no static stage reds; #623 (4 ms apart, red twice in 70 min, real Node too) was one of 19 such programs found by hand
+why: a careless new parity case whose printed output rides the distance between two guest timers, or a timer and an I/O/worker completion, reaches CI as a flake no static stage reds; #623 (4 ms apart, red twice in 70 min, real Node too) was one of 17 such programs found by hand
 epic: ci-throughput-5x
 sources: [https://github.com/rifty-labs/rifty/issues/623, https://github.com/rifty-labs/rifty/pull/626, docs/backlog/epics/ci-throughput-5x/map.md]
 code: [tools/checks/test-oracles.mjs, tools/node-parity-runner/cases/stream/readable-async-helpers-concurrency.case.ts]

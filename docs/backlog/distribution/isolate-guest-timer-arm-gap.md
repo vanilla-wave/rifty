@@ -33,7 +33,9 @@ the process). On the isolate guest it also holds the worker main thread's wait f
 Can host load on the isolate worker reorder two timers a guest arms back to back — longer first,
 shorter second, nothing between — where Node, on the same program, does not? Probe that settles
 it: guest `setTimeout(() => log('20'), 20); setTimeout(() => log('5'), 5);` in one block, the
-worker's main thread held (a synchronous host task of ≥ 30 ms queued between the two
-`timerStart` calls, e.g. a second call on the same worker); compare the order with real Node on the
-same program. Red = `20` first on isolate-host only → a product divergence (and a leak of one call's
-load into another's timer order). Do not prescribe the fix before the probe.
+worker's main thread held by a synchronous host task of ≥ 30 ms that runs between the two
+`timerStart` calls — proved by host timestamps of both calls ≥ 30 ms apart, else the run proves
+nothing; which real host work (if any) can sit there is part of the question. Compare the order
+with real Node on the same program. Red = `20` first on isolate-host only → a product divergence
+(and, if another call's work can be that task, a leak of one call's load into another's timer
+order). Do not prescribe the fix before the probe.
