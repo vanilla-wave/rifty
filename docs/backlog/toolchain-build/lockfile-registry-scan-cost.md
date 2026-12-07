@@ -22,8 +22,8 @@ Measured 2026-12-07, main 1f4e313a7:
   compressed, `apps/playground/public/snapshots/*-node-modules.json.gz` (12–19 MB), decode to
   37–68 MB.
 - `lockfile-registry.test.ts:770` (in-process scan) and `:776` (CLI via `spawnSync` + a red
-  probe repo) under Vitest's 5 s default: 11.0–11.3 s on EPYC 7763 (3 CI jobs after #631;
-  12.6–13.3 s before), 8.1–8.5 s on 9V74. Green past the timeout: the scan is sync, so no
+  probe repo) under Vitest's 5 s default: 11.0–11.3 s and 9.5–9.9 s on EPYC 7763 (3 CI jobs after
+  #631; 12.6, 13.3 s before), 8.1–8.5 s on 9V74. Green past the timeout: the scan is sync, so no
   timeout fires and the row has no working hang guard (the near-timeout list's "left" row).
 - Per push: the local pre-push static stage and CI `lint-and-typecheck` each run
   `check:lockfile-registry` (`tools/checks/pr-check.mjs` static stage); the node lane's two rows
