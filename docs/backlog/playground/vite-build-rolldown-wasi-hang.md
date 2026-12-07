@@ -27,8 +27,8 @@ Since #592 the lane installs from the committed lock `tests/registry-locks/bu-vi
 | 146193292355 | 12-06 | main push, shard 4 | teardown-fault build |
 | 146329038345 | 12-07 | merge-group candidate of #601, shard 6 (EPYC 9V45) | first expected-failure build |
 
-Rate since the merge queue (2026-12-06 19:22Z): 1 (146329038345) in 16 completed `merge_group` runs
-to 2026-12-07 (push runs skip browser-unit); 146193292355 is the main push run created 17:33Z,
+Rate since the merge queue (2026-12-06 19:22Z): 1 (146329038345) in 15 completed `merge_group` runs
+that ran browser-unit, to 2026-12-07 02:23Z (push runs and 47694395572 skipped it); 146193292355 is the main push run created 17:33Z,
 before it.
 
 ## Where it stops (traces of the two newest jobs)
@@ -39,8 +39,8 @@ been spawned, then that thread realm stopped mid-boot and the `vite` realm made 
 request or output (the traces carry no other signal from it):
 
 - 146193292355: the thread realm's last requests are its runtime-wasi static graph; it never
-  requested the lazy QuickJS chunk the other two realms fetched ~170 ms after that point; 0 requests
-  pending. Fits a realm that never got its init (Chromium delivers it to a starting nested Worker
+  requested the QuickJS chunk or `node-entry-bootstrap`, which the other two realms fetched
+  ~30–45 ms after the same point; 0 requests pending. Fits a realm that never got its init (Chromium delivers it to a starting nested Worker
   only through the parent's thread) and one that got it and blocked before the chunk.
 - 146329038345: the `node-entry-bootstrap` graph stops with 10 module requests never answered
   (`-1`), then 297 s of silence. Fits a blocked or terminated Worker (standalone Chromium probe,
@@ -99,8 +99,10 @@ The spec attaches `hang-snapshot-<build>-*.json` when a build is still running 6
   (`docs/process/traps.md` nested-worker-notice-drop), OR (after #614) it called `exit()`.
 - `-alive` present, `realm-<n>` missing: the realm runs tasks; the `import()` did not finish.
 - The read is a task in the stuck realm and may release a lost wake, so a build that settles after
-  the snapshot fired prints `[hang-snapshot #565] <build> settled <ms>` and a GitHub `::warning::`,
-  and carries a `hang-snapshot-565` annotation: an occurrence even on a green row (or merely a
-  build slower than 60 s — the settle time tells which).
+  the snapshot fired prints `[hang-snapshot #565] <build> settled` and a GitHub `::warning::`
+  (`returned|threw <ms>`), and carries a `hang-snapshot-565` annotation: an occurrence even on a
+  green row — or merely a build slower than 60 s; nothing recorded tells the two apart. A red row
+  prints it too, as `threw` at ~300 000 ms (the page closing at the timeout rejects the command).
 
-Probe run 47736570014 (6 jobs, this spec repeated, once) is the first read.
+Probe run 47736570014 (6 jobs, this spec repeated, once; commit 1d15e1a4 = the first version of
+the snapshot, without `-alive`, `lineInFlight` or the settle report) is the first read.
