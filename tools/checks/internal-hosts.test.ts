@@ -73,12 +73,14 @@ describe('a denied label in committed bytes', () => {
   });
 });
 
+// The whole-tree scan is not a row here: it is the static stage's `check:internal-hosts` (CI
+// `lint-and-typecheck`, required by `CI gate` on every event; the same function over the same
+// tracked paths). As a row it repeated that 24-44 s sync scan with no working timer.
 describe('the repository tree', () => {
-  it('names no denied label; the list holds digests only', () => {
+  it('the list holds digests only', () => {
     expect(DENIED.length).toBeGreaterThan(0);
     for (const row of DENIED) expect(row.sha256).toMatch(/^[0-9a-f]{64}$/u);
-    expect(checkInternalHosts(process.cwd(), repoPaths()).violations).toEqual([]);
-  }, 120_000);
+  });
 
   it('the CLI scans tracked files only and never prints the label', () => {
     const cli = join(process.cwd(), 'tools/checks/internal-hosts.mjs');
