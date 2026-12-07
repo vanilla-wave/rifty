@@ -320,7 +320,9 @@ describe('lane start: only what a lane consumer can request', () => {
       lines.push(line);
     });
     const url = await lockLane().finally(() => log.mockRestore());
-    expect(lines.join('\n')).toContain('lock lane: 6 lock tarball(s): 4 prefetched, 2 skipped as native');
+    expect(lines.join('\n')).toContain(
+      'lock lane: 6 lock tarball(s): 4 prefetched, 2 skipped as native',
+    );
     expect(hits.sort()).toEqual([
       'GET /host/-/host-1.0.0.tgz',
       'GET /osonly/-/osonly-1.0.0.tgz',

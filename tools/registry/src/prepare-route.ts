@@ -29,7 +29,9 @@ export async function prepareRoute(
   const refusalLog = env.RIFTY_REGISTRY_REFUSALS;
   // stderr: Playwright's webServer drops stdout, and the job log must show what was seeded
   if (mode === 'live') {
-    console.error('[rifty-registry] live lane: 0 lock tarballs prefetched; every request resolves upstream');
+    console.error(
+      '[rifty-registry] live lane: 0 lock tarballs prefetched; every request resolves upstream',
+    );
     return { route: createRegistryRoute({ mode, upstream, refusalLog }), mode };
   }
   const cacheDir = overrides.cacheDir ?? TARBALL_CACHE_DIR;

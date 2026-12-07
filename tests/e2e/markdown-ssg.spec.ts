@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
 import {
   capturePageProblems,
   expectTerminalContains,
-  selectPreset,
+  openPresetForLane,
   terminalBuffer,
 } from './helpers/playground.ts';
 
@@ -18,13 +18,7 @@ test.describe('Markdown SSG template through the SW preview bridge', () => {
   test('preset builds markdown to dist and serves generated HTML', async ({ page }) => {
     test.setTimeout(240_000);
     const problems = capturePageProblems(page);
-    await page.goto('/');
-
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
-      timeout: 15_000,
-    });
-
-    await selectPreset(page, 'markdown-ssg');
+    await openPresetForLane(page, 'markdown-ssg');
 
     await expectTerminalContains(
       page,

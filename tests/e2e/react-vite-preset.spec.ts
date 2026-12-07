@@ -18,8 +18,8 @@ import {
   capturePageProblems,
   expectTerminalContains,
   expectViteDevServerReady,
+  openPresetForLane,
   openShellTerminal,
-  pickStarter,
   runTerminalLineSettled,
   terminalBuffer,
 } from './helpers/playground.ts';
@@ -54,11 +54,7 @@ test.describe('Real npm project (React + Vite issue tracker)', () => {
     test.setTimeout(300_000);
     const problems = capturePageProblems(page);
 
-    await page.goto('/');
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
-      timeout: 20_000,
-    });
-    await pickStarter(page, 'real-vite');
+    await openPresetForLane(page, 'real-vite');
 
     // from-scratch: the install really runs — asserted on the installer's OWN
     // per-package lines (`npm: + <name>@<version>`), never on the echoed

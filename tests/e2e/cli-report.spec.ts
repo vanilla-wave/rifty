@@ -25,10 +25,10 @@ import {
   type TerminalSessionTarget,
   capturePageProblems,
   expectTerminalContains,
+  openPresetForLane,
   openShellTerminal,
   runTerminalLine,
   runTerminalLineSettled,
-  selectPreset,
   terminalBuffer,
   terminalHistoryExitCode,
 } from './helpers/playground.ts';
@@ -416,11 +416,7 @@ async function renderedMarkerColors(
 }
 
 async function bootCliReport(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
-    timeout: 15_000,
-  });
-  await selectPreset(page, 'cli-report');
+  await openPresetForLane(page, 'cli-report');
   await expectTerminalContains(page, 'cli: running CLI report', 120_000);
   await expectTerminalContains(page, 'npm: + yaml@', 120_000);
   await expectTerminalContains(page, '[cli] package report', 30_000);

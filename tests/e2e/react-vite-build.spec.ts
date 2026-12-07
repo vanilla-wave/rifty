@@ -12,8 +12,8 @@ import { type Page, expect, test } from '@playwright/test';
 import {
   expectTerminalContains,
   expectViteDevServerReady,
+  openPresetForLane,
   openShellTerminal,
-  pickStarter,
   runTerminalLine,
   runTerminalLineSettled,
   terminalBuffer,
@@ -66,12 +66,7 @@ test.describe('React + Vite template production build', () => {
     test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
     test.setTimeout(420_000);
 
-    await page.goto('/');
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
-      timeout: 20_000,
-    });
-    await expect(page.locator('[data-testid="launcher"]')).toBeVisible({ timeout: 15_000 });
-    await pickStarter(page, 'real-vite');
+    await openPresetForLane(page, 'real-vite');
     await expectViteDevServerReady(page, PORT, 180_000);
 
     await openShellTerminal(page);

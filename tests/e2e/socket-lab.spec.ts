@@ -6,7 +6,7 @@
  * socket probes in the worker that owns the HTTP/WebSocket port registry.
  */
 import { type Page, expect, test } from '@playwright/test';
-import { expectTerminalContains, pickStarter, terminalBuffer } from './helpers/playground.ts';
+import { expectTerminalContains, openPresetForLane, terminalBuffer } from './helpers/playground.ts';
 
 const PORT = 3220;
 
@@ -51,15 +51,8 @@ test.describe('Socket Lab preset — honest socket capability gate', () => {
     page.on('console', (msg) => {
       if (msg.type() === 'error') console.log('[console.error]', msg.text());
     });
-    await page.goto('/');
-
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
-      timeout: 15_000,
-    });
-    // ADR-0165 §9: the gallery lives in the launcher modal now — open the chip,
-    // pick the card. The launcher closes on pick and the process's own listening
-    // line below proves that boot proceeds.
-    await pickStarter(page, 'socket-lab');
+    // The process's own listening line below proves that boot proceeds.
+    await openPresetForLane(page, 'socket-lab');
     await expectTerminalContains(page, 'socket lab listening on port 3220', 180_000);
     expect(await terminalBuffer(page)).not.toContain('[nodemon]');
 

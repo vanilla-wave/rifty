@@ -3,6 +3,7 @@ import {
   expectTerminalContains,
   expectViteDevServerReady,
   openShellTerminal,
+  presetLockQuery,
   runTerminalLineSettled,
   terminalBuffer,
 } from './helpers/playground.ts';
@@ -18,7 +19,7 @@ import {
 // would boot the default and never print `npm install` (the RED state).
 test('?preset=real-vite&autorun=1 cold-boots real-vite and auto-installs', async ({ page }) => {
   test.setTimeout(180_000);
-  await page.goto('/?preset=real-vite&autorun=1');
+  await page.goto(`/?preset=real-vite&autorun=1${presetLockQuery('real-vite')}`);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
     timeout: 20_000,
   });

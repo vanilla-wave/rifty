@@ -6,6 +6,7 @@ import type { AgentTrace } from '../../packages/agent/src/index.ts';
 import { agentModelServer } from './fixtures/agent-model-server.ts';
 import {
   openActiveProjectFromLauncher,
+  openPresetForLane,
   openShellTerminal,
   pickStarter,
   runTerminalLineSettled,
@@ -84,8 +85,7 @@ test('lazy +chat streams real React edits/build/preview into editor, SCM, Agent 
   ]);
   model.holdFinal('Preview checked.');
   try {
-    await page.goto('/');
-    await pickStarter(page, 'real-vite');
+    await openPresetForLane(page, 'real-vite');
     expect(
       requests.filter((url) =>
         /\/ai\/|\/packages\/agent\/|pi-agent-core|pi-ai|openai-completions/.test(url),
@@ -490,8 +490,7 @@ test('agent leaf-component write reaches the live React preview before and after
     if (/vite|hmr|refresh/i.test(message.text())) messages.push(message.text());
   });
   try {
-    await page.goto('/');
-    await pickStarter(page, 'real-vite');
+    await openPresetForLane(page, 'real-vite');
     const frame = page.frameLocator('[data-testid="preview"] iframe');
     await expect(frame.locator('#root')).toContainText('Trackline', { timeout: 180_000 });
     await frame.getByRole('link', { name: 'Issues', exact: true }).click();
