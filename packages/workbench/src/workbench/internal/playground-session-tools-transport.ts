@@ -284,7 +284,7 @@ function clonePlainData(value: unknown, label: string, ancestors = new Set<objec
 
   if (value instanceof Uint8Array) {
     if (Object.getPrototypeOf(value) !== Uint8Array.prototype) throw invalid(label);
-    return value.slice();
+    return new Uint8Array(value);
   }
   if (value instanceof ArrayBuffer) {
     if (

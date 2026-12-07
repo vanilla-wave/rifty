@@ -27,17 +27,25 @@ Node's bindings complete every one; pinned in `tests/integration/node-streams-di
 - `Function.prototype.call`: the hosts' `Promise.prototype.then` patch (`process.ts`
   `patchPromiseForNextTick`, `origThen.call`);
 - `TextEncoder.prototype.encode`: io `Buffer.from(string)` (`buffer-codec.ts` `encode`), from the
-  core's `Writable.write` string path; `%TypedArray%.prototype.set`: `Buffer.from` (`buffer.ts`);
-  `%TypedArray%.prototype.subarray`: `Buffer#toString` (`buffer-prototype.ts`);
+  core's `Writable.write` string path; `%TypedArray%.prototype.set`: still differs after `Buffer.from` captured
+  it (PR t3/buffer-legacy-ctor-slice-view; `Buffer.concat` captured too: still differs), site not located;
 - `Map.prototype.get`: `timers.ts` `runImmediateTurn` (`immediates.get`), an uncaught throw in an
   immediate: exit 1, the row lost;
 - `Map.prototype.delete`: the same turn (`immediates.delete`), exit 1, the row lost; also
   `clearImmediate`. `Set.prototype.delete` is equal (fs's in-flight set captures it). Both measured
   2026-12-01 on main `8a80fcb67`; before #486 the in-process run of either ended with exit 7;
 - `Math.min`: the vfs range read (`vfs/src/fs-sync.ts` `sliceReadRange`).
-Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill`,
+Equal to Node there: `Set.prototype.has`, `Math.max`, `%TypedArray%.prototype.slice/fill/subarray`
+(Buffer's own `subarray` since PR t3/buffer-legacy-ctor-slice-view),
 `JSON.stringify`, `Array.isArray`, `ArrayBuffer.isView`, `Symbol.for`,
 `String.prototype.toLowerCase/indexOf/charCodeAt`, `RegExp.prototype.exec`, `Object.assign/entries`.
+
+A public static (2026-12-06, another run: isolate `runCode` vs live `node -e` v24.16.0, PR
+t3/buffer-legacy-ctor-slice-view): `Buffer.from = () => 'x'; console.log('lost'); Buffer.from = saved`
+→ Node prints `lost` to a pipe or TTY (to a file `x`: its fs stream reads the public `Buffer.from`
+too); the guest's piped stdout drops the line silently — `process-stdio-writer.ts` builds the chunk
+with the public `Buffer.from`. Found by parity `buffer/legacy-constructor` (its `patched` row prints
+after the restore); browser hosts not measured.
 
 PR #486 round 5 (2026-11-30): on the isolate host the exit signal, the exit code's coercion, the pool join, the lifecycle
 slot and `nextTick` read captured primordials; a fatal's status is Node's under every replacement measured
@@ -273,7 +281,8 @@ the class came back four rounds running, so no more point captures there):
 
 Isolate over Node's core (unit 8c-i, PR #516, `isolate-host/tests/stream-core.test.ts` `p1 …`, `captured`): 43 of 46 `p1` rows
 equal Node run from a timer; `TextEncoder.prototype.encode`, `%TypedArray%.prototype.set` and `.subarray` differ (io's
-`Buffer`), and `Buffer[Symbol.species]` (a replaced species reaches rifty's `Buffer`, Node's reads none). While the main module's
+`Buffer`), and `Buffer[Symbol.species]` (a replaced species reaches rifty's `Buffer`, Node's reads none); since PR #599
+(2026-12-06) `.subarray` (Buffer's own) and the species row equal Node, pins dropped. While the main module's
 promise is pending, rifty's loader also reads live intrinsics: `String.prototype.slice/indexOf/charCodeAt`,
 `RegExp.prototype.exec`, `Object.create` (acorn, the CJS lexer), `Map.prototype.get/set`, `Set.prototype.add` (module registry,
 static names), `Promise.prototype.then/finally` (`runNodeEntry`).

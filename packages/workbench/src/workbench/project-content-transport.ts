@@ -105,7 +105,7 @@ function cloneFileRead(
 ): ProjectDocumentReadEntry {
   return Object.freeze({
     ...frame.entry,
-    content: frame.entry.content.slice(),
+    content: new Uint8Array(frame.entry.content),
     ownerEpoch: frame.ownerEpoch,
     treeRevision: frame.treeRevision,
   });

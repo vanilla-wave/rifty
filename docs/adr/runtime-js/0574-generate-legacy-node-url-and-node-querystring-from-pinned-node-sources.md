@@ -90,3 +90,9 @@ points, 1 mapped `%`, 4 Unicode labels whose ASCII part starts with `xn--`), Chr
   (Node's output without its DEP0169). Consequences (review round 4): no `'warning'` event for it, and
   `process.throwDeprecation` does not end the process (Node: exit 1 on the uncaught DEP0169; row
   `dep0169-ceiling.cjs`).
+- 2026-12-06 — the manager's decision (not the user's 2026-11-24 «ок», which covers DEP0169 only; the
+  user may overturn): the same ceiling for DEP0005 on the same ground (no caller walk) — the legacy
+  `Buffer()`/`new Buffer()` (PR t3/buffer-legacy-ctor-slice-view) never warns: no stderr line, no
+  `'warning'` event, `--throw-deprecation` does not exit. Declared: compat buffer.md `new Buffer(…)`;
+  pinned row in `packages/isolate-host/tests/buffer-legacy.test.ts`; owner
+  `backlog/runtime-js/node-modules-caller-detection`.

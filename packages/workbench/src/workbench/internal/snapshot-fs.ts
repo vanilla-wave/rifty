@@ -201,7 +201,7 @@ export class SnapshotFs {
     if (!node.content) {
       throw new Error(`"${path}" is ${node.size} bytes — too large to preview from the worker`);
     }
-    return node.content.slice();
+    return new Uint8Array(node.content);
   }
 
   readdirSync(path: string): readonly VfsDirent[] {
@@ -243,7 +243,7 @@ export class SnapshotFs {
           kind: node.kind,
           size: node.size,
           version: node.version,
-          content: node.content?.slice(),
+          content: node.content == null ? undefined : new Uint8Array(node.content),
           contentOmitted: node.contentOmitted,
         };
       });
@@ -318,7 +318,7 @@ function snapshotNode(entry: VfsSnapshotEntry): Node {
     kind: entry.kind,
     size: entry.size,
     version: entry.version,
-    content: entry.content?.slice(),
+    content: entry.content == null ? undefined : new Uint8Array(entry.content),
     contentOmitted: entry.contentOmitted,
   };
 }

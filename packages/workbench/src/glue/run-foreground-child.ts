@@ -123,7 +123,7 @@ function trackUtf8Tail(state: Utf8Tail, bytes: Uint8Array, order: number): void 
     return;
   }
   const start = combined.length - length;
-  state.bytes = combined.slice(start);
+  state.bytes = new Uint8Array(combined.subarray(start));
   state.order = start < previousLength ? (state.order ?? order) : order;
 }
 

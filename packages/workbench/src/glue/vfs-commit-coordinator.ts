@@ -126,7 +126,7 @@ function createCoordinatorNonce(): string {
 function createRequest(operation: HostCommitOperation, operationId: string): HostCommitRequest {
   switch (operation.kind) {
     case 'write':
-      return { ...operation, operationId, data: operation.data.slice() };
+      return { ...operation, operationId, data: new Uint8Array(operation.data) };
     case 'mkdir':
     case 'remove':
     case 'rename':

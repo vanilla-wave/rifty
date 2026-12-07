@@ -229,7 +229,7 @@ class ChunkDecoder {
     }
     const rem = this.unit === 1 ? 0 : buf.length % this.unit;
     if (rem > 0) {
-      this.carry = buf.slice(buf.length - rem);
+      this.carry = new Uint8Array(buf.subarray(buf.length - rem));
       buf = buf.subarray(0, buf.length - rem);
     }
     if (buf.length === 0) return '';
@@ -601,7 +601,7 @@ class FileWriteStream extends EventEmitter {
       }
       this.bytes =
         exists && !this.flags.truncate && !this.flags.append
-          ? syncMirror().readFileBytesSync(np).slice()
+          ? new Uint8Array(syncMirror().readFileBytesSync(np))
           : new Uint8Array();
       this.pos = 0;
       this.opened = true;
@@ -772,7 +772,7 @@ class FileWriteStream extends EventEmitter {
 
   private recordWrite(buf: Uint8Array): void {
     if (this.flags.append) {
-      this.appendChunks.push(buf.slice());
+      this.appendChunks.push(new Uint8Array(buf));
       return;
     }
     this.overlay(buf);

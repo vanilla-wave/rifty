@@ -328,7 +328,7 @@ function definitionTree(id: string, definition: InspectedPlaygroundProjectDefini
       directories.add(parent);
       parent = dirname(parent);
     }
-    files.push(Object.freeze({ path: relative, bytes: bytes.slice() }));
+    files.push(Object.freeze({ path: relative, bytes: new Uint8Array(bytes) }));
   }
   return metadataImage(
     id,
@@ -1595,7 +1595,7 @@ export async function createPlaygroundProjectAuthority(
     const current = migration;
     if (current === null || !current.refs.some((ref) => ref.phase.kind === 'adopted')) return;
     validateMigrationState(authority, stored, current, options.legacyWorkspacePrefix);
-    const before = authority.readFileBytesSync(MIGRATION_JOURNAL_FILE).slice();
+    const before = new Uint8Array(authority.readFileBytesSync(MIGRATION_JOURNAL_FILE));
     const next = Object.freeze({
       ...current,
       refs: Object.freeze(current.refs.filter((ref) => ref.phase.kind !== 'adopted')),

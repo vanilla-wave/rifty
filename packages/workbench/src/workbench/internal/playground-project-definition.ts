@@ -175,7 +175,7 @@ function exactByteView(value: unknown, path: string): Uint8Array {
       fail(`${path}[${key}]`, 'must be an enumerable byte data property');
     }
   }
-  return value.slice();
+  return new Uint8Array(value);
 }
 
 function recordEntries(value: unknown, path: string): readonly [string, unknown][] {

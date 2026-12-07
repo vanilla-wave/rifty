@@ -129,7 +129,7 @@ function templateNodeModulesFiles(
   const files: Record<string, Uint8Array> = {};
   for (const [path, bytes] of Object.entries(definition.files)) {
     if (!path.startsWith('/node_modules/')) continue;
-    defineOwnEnumerableProperty(files, `${projectRoot}${path}`, bytes.slice());
+    defineOwnEnumerableProperty(files, `${projectRoot}${path}`, new Uint8Array(bytes));
   }
   return Object.freeze(files);
 }

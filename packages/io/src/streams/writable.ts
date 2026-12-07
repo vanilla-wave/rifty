@@ -9,7 +9,7 @@
  * Fields mirror Node's `internal/streams/state.js`.
  */
 import { unknownEncodingError } from '../buffer-codec.ts';
-import { Buffer, type Encoding } from '../buffer.ts';
+import { Buffer, type Encoding, bufferView } from '../buffer.ts';
 import { readBuiltinUncached } from '../builtin-registry.ts';
 import { EventEmitter } from '../event-emitter.ts';
 import {
@@ -177,7 +177,7 @@ function admitWrite(
   if (Buffer.isBuffer(chunk)) return { chunk, encoding: 'buffer' };
   if (chunk instanceof Uint8Array) {
     return {
-      chunk: new Buffer(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength),
+      chunk: bufferView(chunk.buffer, chunk.byteOffset, chunk.byteLength),
       encoding: 'buffer',
     };
   }

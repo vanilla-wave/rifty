@@ -269,7 +269,7 @@ export function createProjectTerminal(_options: {
     try {
       acknowledged =
         operation.kind === 'data'
-          ? port.writeStdin(id, state.rid, (operation.data as Uint8Array).slice())
+          ? port.writeStdin(id, state.rid, new Uint8Array(operation.data as Uint8Array))
           : port.endStdin(id, state.rid);
     } catch (error) {
       acknowledged = Promise.reject(error);
@@ -605,7 +605,7 @@ export function createProjectTerminal(_options: {
         if (state.stdinEnded) return Promise.reject(new StdinClosedError());
         const operation: InputOperation = {
           kind: 'data',
-          data: typeof data === 'string' ? textEncoder.encode(data) : data.slice(),
+          data: typeof data === 'string' ? textEncoder.encode(data) : new Uint8Array(data),
           deferred: deferred<void>(),
         };
         state.inputQueue.push(operation);

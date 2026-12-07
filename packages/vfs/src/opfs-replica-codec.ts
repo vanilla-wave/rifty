@@ -217,7 +217,7 @@ export async function decodeSegment(
     const length = readSize();
     if (length === 0 || length > bytes.length - cursor) return corrupt('Invalid metadata range');
     const offset = cursor;
-    const raw = bytes.slice(cursor, cursor + length);
+    const raw = new Uint8Array(bytes.subarray(cursor, cursor + length));
     cursor += length;
     return { value: object(parse(raw)), offset, raw };
   };
@@ -250,7 +250,9 @@ export async function decodeSegment(
           if (typeof value.digest !== 'string' || !DIGEST.test(value.digest))
             corrupt('Invalid content identity');
           fileDigest = value.digest;
-          const content = bytes.slice(dataStart + offset, dataStart + offset + size);
+          const content = new Uint8Array(
+            bytes.subarray(dataStart + offset, dataStart + offset + size),
+          );
           if ((await replicaDigest(content)) !== fileDigest) corrupt('Content checksum mismatch');
           record = { kind: 'file', path, ...times, bytes: content };
         }

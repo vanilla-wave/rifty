@@ -240,7 +240,7 @@ export async function readRawClaim(io: StampReadIo, root: string): Promise<Uint8
   const bytes = io.claimIo
     ? io.claimIo.read(root)
     : await readExactFileBytes(io, installStampPath(root));
-  return bytes === null ? null : bytes.slice();
+  return bytes === null ? null : new Uint8Array(bytes);
 }
 
 export function decodeRawClaim(bytes: Uint8Array | null, root: string): InstallStamp | null {

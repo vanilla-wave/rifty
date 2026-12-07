@@ -545,17 +545,18 @@ export class OpfsFsSync implements FsSync {
     }
     if (parentEntry.kind !== 'dir') throw new VfsError('ENOTDIR', path);
     if (this.index.get(normalized)?.kind === 'dir') throw new VfsError('EISDIR', path);
-    // In-cache write (ADR-0072): ONE defensive slice shared by the content
+    // In-cache write (ADR-0072): ONE defensive copy shared by the content
     // cache and the async write-through (#3, perf audit 2026-06-05: 2N->N
-    // copies/write). This single entry-point slice is the SOLE barrier
+    // copies/write). This single entry-point copy is the SOLE barrier
     // severing the caller buffer (and WASI fd_write's in-place reuse, fd.ts:88)
     // from cached content — readFileBytesSync returns the cache by reference.
     // NEVER cache `data` directly; merging the two slices is safe, dropping the
     // copy is the regression (Q-2026-06-06-319 aliasing gate, verdict
     // safe-to-proceed). The write-through consumer (OpfsVfs.writeFile) is
-    // read-only, so the two surfaces can share one copy.
+    // read-only, so the two surfaces can share one copy. `new Uint8Array`, never
+    // `.slice()`: a Buffer's `slice` is a view, as Node's.
     // TODO(backlog: perf/opfs-writefilesync-shared-slice)
-    const copy = data.slice();
+    const copy = new Uint8Array(data);
     this.content.set(normalized, copy);
     const wasKnown = this.index.has(normalized);
     const previousTimes = this.times.get(normalized);
@@ -673,7 +674,7 @@ export class OpfsFsSync implements FsSync {
     const times = this.times.get(path) ?? { atime: 0, mtime: 0 };
     return entry.kind === 'dir'
       ? { kind: 'dir', path, ...times }
-      : { kind: 'file', path, ...times, bytes: this.readCachedContent(path, path).slice() };
+      : { kind: 'file', path, ...times, bytes: new Uint8Array(this.readCachedContent(path, path)) };
   }
 
   private captureReplicaRecords(operations: readonly PersistOperation[]): readonly ReplicaRecord[] {
@@ -995,7 +996,7 @@ export class OpfsFsSync implements FsSync {
       throw new VfsError('ENOENT', dst);
     }
     if (parentEntry.kind !== 'dir') throw new VfsError('ENOTDIR', dst);
-    const bytes = this.readCachedContent(s, src).slice();
+    const bytes = new Uint8Array(this.readCachedContent(s, src));
     // writeFileSync updates content/index/attachChild + enqueues OPFS write-through.
     this.writeFileSync(d, bytes);
     // A copy is a new file → dst mtime = now (ADR-0090; OPFS mtime via side-table).
@@ -1092,7 +1093,7 @@ export class OpfsFsSync implements FsSync {
         fileMoves.push({
           oldPath: oldP,
           newPath: newP,
-          ...(bytes !== undefined && !this.replica ? { bytes: bytes.slice() } : {}),
+          ...(bytes !== undefined && !this.replica ? { bytes: new Uint8Array(bytes) } : {}),
         });
       }
       const t = this.times.get(oldP);

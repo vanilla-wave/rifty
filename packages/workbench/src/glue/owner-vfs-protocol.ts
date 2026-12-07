@@ -203,7 +203,7 @@ export interface VfsVersionConflictDetails {
 function cloneEntry(entry: OwnerVfsSnapshotEntry | null): OwnerVfsSnapshotEntry | null {
   if (entry === null) return null;
   if (entry.kind === 'dir') return { ...entry };
-  return { ...entry, content: entry.content.slice() };
+  return { ...entry, content: new Uint8Array(entry.content) };
 }
 
 export class VfsVersionConflictError extends Error {
@@ -224,7 +224,8 @@ export class VfsVersionConflictError extends Error {
     this.expectedVersion = details.expectedVersion;
     this.actualVersion = details.actualVersion;
     this.actualEntry = cloneEntry(details.actualEntry);
-    this.actualBytes = this.actualEntry?.kind === 'file' ? this.actualEntry.content.slice() : null;
+    this.actualBytes =
+      this.actualEntry?.kind === 'file' ? new Uint8Array(this.actualEntry.content) : null;
     this.ownerEpoch = details.ownerEpoch;
     this.treeRevision = details.treeRevision;
   }

@@ -239,7 +239,7 @@ function stageFiles(
       paths.stage,
       PLAYGROUND_ARCHIVE_V1_LIMITS,
       'reject',
-    ).map(({ path, bytes }) => Object.freeze({ path, bytes: bytes.slice() })),
+    ).map(({ path, bytes }) => Object.freeze({ path, bytes: new Uint8Array(bytes) })),
   );
 }
 

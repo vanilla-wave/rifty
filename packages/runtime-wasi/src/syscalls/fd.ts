@@ -312,7 +312,7 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       if (sizeNum === existing.length) {
         next = existing;
       } else if (sizeNum < existing.length) {
-        next = existing.slice(0, sizeNum);
+        next = new Uint8Array(existing.subarray(0, sizeNum));
       } else {
         const grown = allocateFileBytes(sizeNum);
         if (!grown) return E_INVAL;

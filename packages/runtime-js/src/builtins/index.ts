@@ -1,4 +1,9 @@
-import { bindNodeEventsUtil, registerBuiltin, setEncodingNameFormat } from '@riftydev/io';
+import {
+  bindNodeEventsUtil,
+  registerBuiltin,
+  setEncodingNameFormat,
+  setReceivedInspect,
+} from '@riftydev/io';
 import assertModule, { strict as assertStrict } from './assert.ts';
 import bufferModule from './buffer.ts';
 import childProcessModule, { ensureExecSyncHandlerInstalled } from './child_process.ts';
@@ -78,6 +83,9 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   bindNodeEventsUtil(utilModule);
   // Captured, not read live: a guest's `util.format = …` must not reach ERR_UNKNOWN_ENCODING.
   setEncodingNameFormat((enc) => utilFormat('%s', enc));
+  // Node's internal `inspect(v, { depth: -1 })` of an `ERR_INVALID_ARG_TYPE` value without a constructor name.
+  const utilInspect = utilModule.inspect;
+  setReceivedInspect((value) => utilInspect(value, { depth: -1 }));
   registerBuiltin('util/types', () => utilTypesModule);
   registerBuiltin('querystring', () => querystringModule);
   registerBuiltin('url', () => urlModule);

@@ -26,6 +26,10 @@ rows declared in `egress-modules.test.ts` (`DECLARED_FORMAT_ROWS`); a fix turns 
 Silent (no throw): a printed value differs from Node. Browser hosts share `repl/inspect.ts` by
 source, not probed there.
 
+Also through `inspect(v, { depth: -1 })` (2026-12-06, in-process, PR t3/buffer-legacy-ctor-slice-view):
+`Buffer.from(Object.create(null))` (and `new Buffer(…)`/`Buffer(…)` of it) → Node `ERR_INVALID_ARG_TYPE …
+Received [Object: null prototype] {}`, rifty `… Received [Object]`.
+
 Also through `%s` (PR #462 review N6, verified in-process 2026-11-26; every host shares the
 formatter): `new StringDecoder(Object.create(null))` and `readable.setEncoding(Object.create(null))`
 → Node `Unknown encoding: [Object: null prototype] {}`, rifty `Unknown encoding: {}`.

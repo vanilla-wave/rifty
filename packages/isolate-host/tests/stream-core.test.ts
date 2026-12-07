@@ -226,11 +226,10 @@ function listed(text: string): string[] {
 }
 // A `marked` row names the caller by its file: the guest's frames are all the bundle's.
 const P1_ROWS = listed(P1).filter((name) => !name.endsWith(' marked'));
-/** Read live, and loud: the first three by io's `Buffer`, the others by rifty's `fs` and store. */
+/** Read live, and loud: the first two by io's `Buffer`, the others by rifty's `fs` and store. */
 const P1_LIVE = [
   'TextEncoder.prototype.encode',
   '%TypedArray%.prototype.set',
-  '%TypedArray%.prototype.subarray',
   'Array.prototype.slice',
   'Map.prototype.set',
   'Math.min',
@@ -394,7 +393,7 @@ const held = (code: string): string =>
   code.replace(/^(\s*)\(async \(\) => \{/m, '$1globalThis.__held = (async () => {');
 describe('every parity cases/stream case', async () => {
   const names = readdirSync(CASES).filter((n) => n.endsWith('.case.ts') && !NOT_RUN.includes(n));
-  it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([69, 1]));
+  it('is run or listed', () => expect([names.length, NOT_RUN.length]).toEqual([70, 1]));
   const cases = await Promise.all(
     names.map(
       async (name) =>
@@ -453,17 +452,7 @@ const RECEIVERS = readFileSync(join(here, 'fixtures/stream-core/stdio-receivers.
 
 describe('the core in this realm', () => {
   all([
-    // Node's `Buffer` reads no species; rifty's does, live.
-    own('captured', {
-      pins: [
-        row(
-          INTRINSICS,
-          'bytes',
-          'Bufferhi',
-          'threw TypeError|undefined|object.constructor[Symbol.species] is not a constructor',
-        ),
-      ],
-    }),
+    own('captured'),
     own('functions', {
       pins: [
         row(
