@@ -1,6 +1,46 @@
+import { fileURLToPath } from 'node:url';
 import type { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { REAL_WORKER_TEST_TIMEOUT_MS, runRealWorkerLifecycle } from './real-worker-lifecycle.ts';
+import {
+  REAL_WORKER_TEST_TIMEOUT_MS,
+  readInt32Cells,
+  runRealWorkerLifecycle,
+} from './real-worker-lifecycle.ts';
+
+const holdPath = fileURLToPath(new URL('./fixtures/worker-hold.cjs', import.meta.url));
+
+// ES2024 `Atomics.waitAsync`; the workspace lib is ES2023.
+const { waitAsync } = Atomics as unknown as {
+  waitAsync(
+    cells: Int32Array,
+    index: number,
+    value: number,
+  ): { async: false } | { async: true; value: Promise<unknown> };
+};
+
+/** Resolves once the Worker holding `hold` has reached its hold point (cell 1). */
+async function reachedHold(hold: SharedArrayBuffer): Promise<void> {
+  const cells = new Int32Array(hold);
+  while (Atomics.load(cells, 1) === 0) {
+    const wait = waitAsync(cells, 1, 0);
+    if (wait.async) await wait.value;
+  }
+}
+
+/** Runs `execute` until it settles, then moves the lifecycle past its operation deadline. */
+async function deadlineReport(
+  execute: Parameters<typeof runRealWorkerLifecycle>[0],
+  arrived: () => Promise<void>,
+): Promise<string> {
+  vi.useFakeTimers();
+  const lifecycle = runRealWorkerLifecycle(execute).then(
+    () => 'lifecycle resolved',
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  await arrived();
+  await vi.advanceTimersByTimeAsync(25_000);
+  return lifecycle;
+}
 
 function waitForMessage(worker: Worker): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -108,4 +148,96 @@ describe('real Worker lifecycle owner', () => {
     },
     REAL_WORKER_TEST_TIMEOUT_MS,
   );
+
+  describe('a deadline names what each Worker reported (#624)', () => {
+    it(
+      'a Worker held before it came online is named NOT ONLINE beside one that exited',
+      async () => {
+        const hold = new SharedArrayBuffer(8);
+        const message = await deadlineReport(
+          async (scope) => {
+            scope.watch('hold', () => readInt32Cells(hold, ['released', 'reached']));
+            const first = scope.spawn(
+              `require('node:worker_threads').parentPort.postMessage({ type: 'ready' });`,
+              { eval: true },
+            );
+            await new Promise<void>((resolve) => first.once('exit', () => resolve()));
+            scope.spawn('void 0', {
+              eval: true,
+              workerData: { hold },
+              execArgv: ['--require', holdPath],
+            });
+            await new Promise<never>(() => undefined);
+          },
+          async () => {
+            await reachedHold(hold);
+          },
+        );
+        expect(message).toMatch(/^real Worker operation exceeded its 30000ms lifecycle\n/);
+        expect(message).toMatch(
+          /worker#1 thread \d+: exited — spawned@\d+ms online@\d+ms message:ready@\d+ms exit\(0\)@\d+ms\n/,
+        );
+        expect(message).toMatch(
+          /worker#2 thread \d+: NOT ONLINE \(thread start or bootstrap never reported 'online'\) — spawned@\d+ms\n/,
+        );
+        expect(message).toContain('hold = released=0 reached=1');
+        expect(message).toMatch(/parent event-loop delay: max \d+\.\dms p99 \d+\.\dms$/);
+      },
+      REAL_WORKER_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'a Worker that came online but never reported is named online, NOT EXITED, with no message',
+      async () => {
+        const hold = new SharedArrayBuffer(8);
+        const message = await deadlineReport(
+          async (scope) => {
+            scope.spawn(holdPath, { workerData: { hold } });
+            await new Promise<never>(() => undefined);
+          },
+          () => reachedHold(hold),
+        );
+        expect(message).toMatch(
+          /worker#1 thread \d+: online, NOT EXITED — spawned@\d+ms online@\d+ms\n/,
+        );
+      },
+      REAL_WORKER_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'a Worker that reported its result but never exited is named online, NOT EXITED after its messages',
+      async () => {
+        const hold = new SharedArrayBuffer(8);
+        let returned: (() => void) | undefined;
+        const executeReturned = new Promise<void>((resolve) => {
+          returned = resolve;
+        });
+        const message = await deadlineReport(
+          async (scope) => {
+            const worker = scope.spawn(
+              `const { parentPort } = require('node:worker_threads');
+               parentPort.postMessage({ type: 'ready' });
+               parentPort.postMessage({ type: 'done' });
+               require(${JSON.stringify(holdPath)});`,
+              { eval: true, workerData: { hold } },
+            );
+            await new Promise<void>((resolve) => {
+              worker.on('message', (m: { type: string }) => {
+                if (m.type === 'done') resolve();
+              });
+            });
+            returned?.();
+          },
+          async () => {
+            await executeReturned;
+            await reachedHold(hold);
+          },
+        );
+        expect(message).toMatch(
+          /worker#1 thread \d+: online, NOT EXITED — spawned@\d+ms online@\d+ms message:ready@\d+ms message:done@\d+ms\n/,
+        );
+      },
+      REAL_WORKER_TEST_TIMEOUT_MS,
+    );
+  });
 });

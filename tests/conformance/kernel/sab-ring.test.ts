@@ -21,7 +21,12 @@ import {
   createSabRing,
 } from '../../../packages/kernel/src/ipc/sab-ring.ts';
 import { SYNC_RPC_PROTOCOL_VERSION } from '../../../packages/kernel/src/ipc/sync-rpc.ts';
-import { REAL_WORKER_TEST_TIMEOUT_MS, runRealWorkerLifecycle } from './real-worker-lifecycle.ts';
+import {
+  REAL_WORKER_TEST_TIMEOUT_MS,
+  type RealWorkerScope,
+  readInt32Cells,
+  runRealWorkerLifecycle,
+} from './real-worker-lifecycle.ts';
 
 const hasSab =
   typeof SharedArrayBuffer === 'function' &&
@@ -136,6 +141,20 @@ function observeContender(worker: Worker): {
   };
 }
 
+const RING_HEADER_CELLS = ['version', 'reqState', 'repState', 'reqLen', 'repLen'] as const;
+
+/** Deadline readings (#624): the ring header plus each one-cell gate the row owns. */
+function watchCells(
+  scope: RealWorkerScope,
+  ring: SharedArrayBuffer,
+  gates: Record<string, SharedArrayBuffer>,
+): void {
+  scope.watch('ring', () => readInt32Cells(ring, RING_HEADER_CELLS));
+  for (const [name, gate] of Object.entries(gates)) {
+    scope.watch(name, () => readInt32Cells(gate, [name]));
+  }
+}
+
 function startContenders(startSab: SharedArrayBuffer): void {
   const start = new Int32Array(startSab);
   Atomics.store(start, 0, 1);
@@ -196,6 +215,7 @@ describe.skipIf(!hasSab)('SabRing — real Worker round-trip (ADR-0011 phase 1)'
       expect(sab.byteLength).toBe(SAB_RING_HEADER_BYTES + payloadCapacity * 2);
 
       await runRealWorkerLifecycle(async (scope) => {
+        watchCells(scope, sab, { successorPublicationGate: successorPublicationGateSab });
         const worker = scope.spawn(fileURLToPath(fixtureUrl), {
           workerData: {
             sab,
@@ -269,6 +289,7 @@ describe.skipIf(!hasSab)('SabRing — real Worker round-trip (ADR-0011 phase 1)'
       const startSab = new SharedArrayBuffer(4);
       const attemptsSab = new SharedArrayBuffer(4);
       await runRealWorkerLifecycle(async (scope) => {
+        watchCells(scope, sab, { start: startSab, attempts: attemptsSab });
         const observed: ReturnType<typeof observeContender>[] = [];
         try {
           for (const marker of [11, 22]) {
@@ -319,6 +340,11 @@ describe.skipIf(!hasSab)('SabRing — real Worker round-trip (ADR-0011 phase 1)'
       const admissionGateSab = new SharedArrayBuffer(4);
       const admissionGate = new Int32Array(admissionGateSab);
       await runRealWorkerLifecycle(async (scope) => {
+        watchCells(scope, sab, {
+          start: startSab,
+          attempts: attemptsSab,
+          admissionGate: admissionGateSab,
+        });
         const observed: ReturnType<typeof observeContender>[] = [];
         try {
           for (const marker of [1, 2]) {
