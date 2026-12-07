@@ -10,6 +10,7 @@
 import { restoreFs, snapshotBudget, snapshotFs } from '@riftydev/isolate-guest';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
+import { loadCodec } from '../src/codec-loader.ts';
 import { type Sandbox, createSandbox, registerTemplate } from '../src/index.ts';
 import { registeredTemplate } from '../src/template.ts';
 import { smallArtifact } from './small-template.ts';
@@ -437,6 +438,39 @@ for (let i = 0; i < 80; i++) fs.copyFileSync('/node_modules/${name}', '/tmp/' + 
     open.push(sb);
     await sb.writeFile('/workspace/a', 'a');
     expect(await sb.list('/node_modules')).toEqual([{ name: 'd', type: 'directory', size: 0 }]);
+  }, 120_000);
+
+  // A path-addressed call resolves its path from `/`: one per level made registration quadratic in
+  // depth with a heavy constant (30 s at 12 000 levels, the event loop held throughout). Counted on
+  // the codec's own class, passed through: the same calls for 3 000 and 12 000 levels.
+  it('registering a deeper template makes no more path-addressed calls on its fs', async () => {
+    const { MemoryFsSync: Codec } = await loadCodec();
+    const proto = Codec.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
+    const methods = Object.getOwnPropertyNames(proto).filter(
+      (m) => m !== 'constructor' && m !== 'describe' && typeof proto[m] === 'function',
+    );
+    const calls: Record<string, number> = {};
+    const own = methods.map((m) => [m, proto[m]] as const);
+    for (const [m, f] of own)
+      proto[m] = function (this: unknown, ...args: unknown[]) {
+        calls[m] = (calls[m] ?? 0) + 1;
+        return f?.apply(this, args);
+      };
+    const seen: Record<number, Record<string, number>> = {};
+    try {
+      for (const levels of [3_000, 12_000]) {
+        for (const m of Object.keys(calls)) delete calls[m];
+        await registerTemplate(
+          smallArtifact({ [`${'d/'.repeat(levels)}f`]: 'x' }, `calls-${levels}`),
+        );
+        seen[levels] = { ...calls };
+      }
+    } finally {
+      for (const [m, f] of own) proto[m] = f as (...args: unknown[]) => unknown;
+    }
+    // Per tar entry: the guest dirs and the mount made, each entry made and its times restored.
+    const per = { mkdirSync: 5, writeFileSync: 1, restoreStatSync: 2 };
+    expect(seen).toEqual({ 3000: per, 12000: per });
   }, 120_000);
 
   it('a removed root stays removed: what is made after it is what is there', async () => {
