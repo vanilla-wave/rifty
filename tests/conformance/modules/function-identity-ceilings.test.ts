@@ -6,9 +6,8 @@ import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 
-// ADR-0171 §Corrections 2026-12-07: every module sees one `Function`; only an in-place
-// `new Function(…)`/`Function(…)`/`` Function`…` ``/`Function.call|apply(…)`/`Function.bind(…)` called at once/
-// `Reflect.construct|apply(Function, …)`
+// ADR-0171 §Corrections 2026-12-07: every module sees one `Function`; only a `Function` called or
+// constructed in place (`ROUTED_FORMS`, parity modules/function-import-base-across-modules)
 // carries its module's import() base. Declared gaps pinned against live Node (the oracle runs
 // the same files): a fix turns a row red. Equal rows: parity modules/function-identity-across-*,
 // modules/function-import-base-across-modules.

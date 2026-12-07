@@ -4,27 +4,49 @@ import type { ParityCase } from '../../src/types.ts';
 // whose code calls the constructor (Node: the top frame's script), wherever the function is
 // later called. Each source text is unique: V8's eval cache keys Function bodies by text, not
 // caller. Passed/aliased constructors: conformance function-identity-ceilings.
-const imp = (tag: string): string => `"return import('./x.mjs').then((m) => m.default) // ${tag}"`;
+
+const body = (tag: string): string => `return import('./x.mjs').then((m) => m.default) // ${tag}`;
+
+/**
+ * One row per routed form, keyed by its name in `ROUTED_FORMS`
+ * (runtime-js `function-construct-sites.ts`; `function-construct-sites.test.ts` holds the two
+ * lists equal): the expression module `a` writes, building a function from a source text in
+ * place. Each runs in a CJS and an ES module; Node answers `a-dir` for every row.
+ */
+export const ROUTED_FORM_ROWS: Readonly<Record<string, (tag: string) => string>> = {
+  'Reflect.construct(Function, …)': (t) => `Reflect.construct(Function, [${q(t)}])`,
+  'Reflect.apply(Function, …)': (t) => `Reflect.apply(Function, null, [${q(t)}])`,
+  'Function.bind(…).call(…)': (t) => `Function.bind(null).call(null, ${q(t)})`,
+  'Function.bind(…).apply(…)': (t) => `Function.bind(null).apply(null, [${q(t)}])`,
+  'Function.bind(…)(…)': (t) => `Function.bind(null, ${q(t)})()`,
+  'new (Function.bind(…))(…)': (t) => `new (Function.bind(null, ${q(t)}))()`,
+  'Function.call(…)': (t) => `Function.call(null, ${q(t)})`,
+  'Function.apply(…)': (t) => `Function.apply(null, [${q(t)}])`,
+  'Function`…`': (t) => `Function\`${body(t)}\``,
+  'new Function(…)': (t) => `new Function(${q(t)})`,
+  'Function?.(…)': (t) => `Function?.(${q(t)})`,
+  'Function(…)': (t) => `Function(${q(t)})`,
+};
+
+function q(tag: string): string {
+  return JSON.stringify(body(tag));
+}
+
+const forms = (kind: string): string =>
+  Object.entries(ROUTED_FORM_ROWS)
+    .map(([name, row], i) => `  ${JSON.stringify(name)}: () => ${row(`${kind}-${i}`)},`)
+    .join('\n');
+
 const c: ParityCase = {
   setup: {
     files: {
       'x.mjs': "export default 'main-dir';\n",
       'a/x.mjs': "export default 'a-dir';\n",
+      'a/forms.cjs': `module.exports = {\n${forms('cjs')}\n};\n`,
+      'a/forms.mjs': `export const forms = {\n${forms('esm')}\n};\n`,
       'a/mod.cjs': `
-        exports.top = new Function(${imp('a-top')});
+        exports.top = new Function(${q('a-top')});
         exports.build = (src) => new Function(src);
-        exports.call = () => Function.call(null, ${imp('a-call')});
-        exports.reflect = () => Reflect.construct(Function, [${imp('a-reflect')}]);
-        exports.optional = () => Function?.(${imp('a-optional')});
-        exports.tag = () => Function\`return import('./x.mjs').then((m) => m.default) // a-tag\`;
-        exports.bindNow = () => Function.bind(null, ${imp('a-bind')})();
-        exports.newBind = () => new (Function.bind(null, ${imp('a-new-bind')}))();
-      `,
-      'a/mod.mjs': `
-        export const top = new Function(${imp('am-top')});
-        export const build = (src) => new Function(src);
-        export const apply = () => Function.apply(null, [${imp('am-apply')}]);
-        export const tag = () => Function\`return import('./x.mjs').then((m) => m.default) // am-tag\`;
       `,
     },
   },
@@ -36,15 +58,10 @@ const c: ParityCase = {
     const a = require('./a/mod.cjs');
     show('cjsTopCalledHere', () => a.top());
     show('cjsBuildInA', () => a.build(src())());
-    show('cjsCallInA', () => a.call()());
-    show('cjsReflectInA', () => a.reflect()());
-    show('cjsOptionalInA', () => a.optional()());
-    show('cjsTagInA', () => a.tag()());
-    show('cjsBindNowInA', () => a.bindNow()());
-    show('cjsNewBindInA', () => a.newBind()());
     show('own', () => new Function(src())());
-    show('ownCall', () => Function.bind(null, src())()());
-    show('esm', () => import('./a/mod.mjs').then((m) => Promise.all([m.top(), m.build(src())(), m.apply()(), m.tag()()])));
+    for (const [name, make] of Object.entries(require('./a/forms.cjs'))) show('cjs ' + name, () => make()());
+    show('esm', () => import('./a/forms.mjs').then((m) =>
+      Promise.all(Object.entries(m.forms).map(([name, make]) => Promise.resolve().then(() => make()).then((f) => f()).then((v) => [name, v], (e) => [name, 'ERR ' + (e && (e.code || e.name))])))));
     Promise.all(rows).then((r) => console.log(JSON.stringify(r)));
   `,
 };

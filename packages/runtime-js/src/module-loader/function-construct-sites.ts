@@ -20,13 +20,37 @@ interface SiteNode {
   readonly [key: string]: unknown;
 }
 
+type SiteMatcher = (node: SiteNode, reflectShadowed: boolean) => unknown;
+
 /**
- * Renames to `helper` (the module's routed constructor, same length) each `Function` that `node`
- * calls or constructs in place: a call's, `new`'s or tag's callee, `Function.call|apply(…)`,
- * `Function.bind(…)` called or constructed at once, the first argument of
- * `Reflect.construct|apply`. Any other `Function` (a stored `bind`, `Function.valueOf()`) stays
- * `sharedFunction`.
+ * ADR-0171 §Corrections 2026-12-07: every form that calls or constructs `Function` recognisably at
+ * its own site, without following a value. Ordered: the first form whose shape a node has names
+ * its site (`Reflect.apply` before the generic `.apply`). Each name has a row in CJS and ESM in
+ * parity `modules/function-import-base-across-modules` (`function-construct-sites.test.ts`). Any
+ * other `Function` (alias, stored `bind`, passed value, `(0, Function)`) stays `sharedFunction`.
  */
+export const ROUTED_FORMS: readonly (readonly [name: string, site: SiteMatcher])[] = [
+  ['Reflect.construct(Function, …)', (n, r) => reflectCall(n, r, 'construct')],
+  ['Reflect.apply(Function, …)', (n, r) => reflectCall(n, r, 'apply')],
+  ['Function.bind(…).call(…)', (n) => boundObject(memberCall(n, 'call')?.object)],
+  ['Function.bind(…).apply(…)', (n) => boundObject(memberCall(n, 'apply')?.object)],
+  ['Function.bind(…)(…)', (n) => (n.type === 'CallExpression' ? boundObject(n.callee) : undefined)],
+  [
+    'new (Function.bind(…))(…)',
+    (n) => (n.type === 'NewExpression' ? boundObject(n.callee) : undefined),
+  ],
+  ['Function.call(…)', (n) => memberCall(n, 'call')?.object],
+  ['Function.apply(…)', (n) => memberCall(n, 'apply')?.object],
+  ['Function`…`', (n) => (n.type === 'TaggedTemplateExpression' ? n.tag : undefined)],
+  ['new Function(…)', (n) => (n.type === 'NewExpression' ? n.callee : undefined)],
+  [
+    'Function?.(…)',
+    (n) => (n.type === 'CallExpression' && n.optional === true ? n.callee : undefined),
+  ],
+  ['Function(…)', (n) => (n.type === 'CallExpression' ? n.callee : undefined)],
+];
+
+/** Renames `node`'s routed `Function` to `helper` (this module's constructor, same length). */
 export function routeFunctionConstructSites(
   node: SiteNode,
   isShadowed: (name: string) => boolean,
@@ -34,37 +58,36 @@ export function routeFunctionConstructSites(
   edits: Edit[],
 ): void {
   if (isShadowed('Function')) return;
-  for (const site of constructSites(node, isShadowed('Reflect'))) {
-    const s = site as SiteNode | undefined;
-    if (s?.type === 'Identifier' && s.name === 'Function') {
-      edits.push({ start: s.start, end: s.end, text: helper });
+  const reflectShadowed = isShadowed('Reflect');
+  for (const [, match] of ROUTED_FORMS) {
+    const site = match(node, reflectShadowed) as SiteNode | undefined;
+    if (site === undefined) continue;
+    if (site.type === 'Identifier' && site.name === 'Function') {
+      edits.push({ start: site.start, end: site.end, text: helper });
     }
+    return;
   }
 }
 
-function constructSites(node: SiteNode, reflectShadowed: boolean): unknown[] {
-  if (node.type === 'TaggedTemplateExpression') return [node.tag];
-  if (node.type !== 'NewExpression' && node.type !== 'CallExpression') return [];
-  const callee = node.callee as SiteNode | undefined;
-  const bound = callee?.type === 'CallExpression' ? memberCall(callee) : undefined;
-  if (bound?.method === 'bind') return [bound.object];
-  if (node.type === 'NewExpression') return [callee];
-  const member = memberCall(node);
-  if (!member) return [callee];
-  if (member.method === 'call' || member.method === 'apply') return [member.object];
-  const isReflectCall =
-    !reflectShadowed &&
-    (member.object as SiteNode | undefined)?.type === 'Identifier' &&
-    (member.object as SiteNode).name === 'Reflect' &&
-    (member.method === 'construct' || member.method === 'apply');
-  return isReflectCall ? [(node.arguments as unknown[])[0]] : [];
+/** `node` is `object.method(…)` (non-computed method): its object. */
+function memberCall(node: SiteNode | undefined, method: string): { object: SiteNode } | undefined {
+  if (node?.type !== 'CallExpression') return undefined;
+  const callee = node.callee as SiteNode;
+  if (callee.type !== 'MemberExpression' || callee.computed === true) return undefined;
+  if ((callee.property as { name?: unknown }).name !== method) return undefined;
+  return { object: callee.object as SiteNode };
 }
 
-/** `object.method(…)` with a non-computed method name. */
-function memberCall(call: SiteNode): { object: unknown; method: unknown } | undefined {
-  const callee = call.callee as SiteNode | undefined;
-  if (callee?.type !== 'MemberExpression' || callee.computed === true) return undefined;
-  return { object: callee.object, method: (callee.property as { name?: unknown }).name };
+/** `node` is `X.bind(…)`: `X`. */
+function boundObject(node: unknown): unknown {
+  return memberCall(node as SiteNode | undefined, 'bind')?.object;
+}
+
+function reflectCall(node: SiteNode, reflectShadowed: boolean, method: string): unknown {
+  const object = memberCall(node, method)?.object;
+  if (reflectShadowed || object?.type !== 'Identifier' || object.name !== 'Reflect')
+    return undefined;
+  return (node.arguments as unknown[])[0];
 }
 
 export interface FunctionRoutingFlags {

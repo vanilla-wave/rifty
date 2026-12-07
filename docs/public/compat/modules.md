@@ -75,18 +75,17 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
   §Corrections 2026-12-07): every CJS/ESM module of a realm sees one `Function` value
   (`===`, `instanceof`, Map keys across modules as in Node; parity
   `modules/function-identity-across-modules-*`; host rows on the isolate (CJS), Workbench and SDK),
-  native `name`, `length`, prototype chain. `import()` in source built by `new Function(…)`,
-  `Function(…)`, `` Function`…` ``, `Function.call|apply(…)`, `Function.bind(…)` called or
-  constructed at once, or `Reflect.construct|apply(Function, …)` written in a module resolves
-  from that module, as Node resolves it from the module whose code calls the constructor
-  (parity `modules/function-import-base-across-modules`).
+  native `name`, `length`, prototype chain. `import()` in source built by a `Function` called
+  or constructed in place in a module (a form recognisable at its own site: the rows of parity
+  `modules/function-import-base-across-modules`, e.g. `new Function(…)`, `Reflect.apply(Function, …)`)
+  resolves from that module, as Node resolves it from the module whose code calls the constructor.
   ❌ Any other path to the constructor with an `import()`-bearing body — a `Function` passed
   from another module, an alias (`const F = Function; new F(src)`), `(0, Function)(src)`,
   a stored `Function.bind(…)`, `class extends Function` (`super(src)`), `new Function(…)` inside
   an ES module's direct `eval`, an aliased `Reflect` method — the built function's `import()`
   rejects with `NotImplementedError('module-loader.function-constructor-passed')` where Node
-  resolves it (alias, `(0, Function)`, subclass and ESM direct-`eval` forms resolved as Node
-  before 2026-12-07; passed and stored-`bind` forms silently against the wrong module); a body without
+  resolves it (4 forms resolved as Node before 2026-12-07: alias, `(0, Function)`, subclass, ESM
+  direct `eval`; passed and stored-`bind` forms silently against the wrong module); a body without
   `import` runs as in Node through any path. Tracked in
   `docs/backlog/runtime-js/function-constructor-passed-import-base.md`.
   ❌ The module `Function` is not the host constructor: `fn.constructor === Function` and
