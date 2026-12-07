@@ -94,4 +94,5 @@ Observed 2026-12-07 (CI-throughput PR D, e2e lane): the `real-vite` preset's
 rifty-written gate lock (`tests/e2e/fixtures/preset-locks/real-vite/`) fails
 replay in a fresh browser with this refusal (esbuild-wasm). An npm-written lock
 installs but replay rewrites `package-lock.json` (`git status` dirty). Five e2e
-tests hold the e2e lane's flip to `lock` until Q1 is built (ADR-0586 §Presets).
+tests held the e2e lane's flip to `lock` until Q1 was built; released 2026-12-07
+(PR 2a, Remaining above).
