@@ -3,28 +3,38 @@ area: runtime-js
 status: draft
 title: node:crypto beyond the sync-hash subset (ciphers/KDF/sign)
 created: 2026-06-11
-why: crypto is a deliberate sync subset (sha256/sha1/md5 + HMAC + random); auth/JWT/cookie-signing libs need pbkdf2/scrypt/createCipheriv/sign — recorded so the deliberate limit is auditable, with the real cost (SubtleCrypto is async-only) noted
-user_story: As a dev running a JWT/auth/session lib in rifty, I want `crypto.pbkdf2`/`scrypt`/`createCipheriv`/`sign` (AES-GCM, sha512); currently `node:crypto` is a sync subset (sha256/sha1/md5 + HMAC + random) and everything else loud-throws by design.
+why: crypto is a deliberate sync subset (sha1/sha256/md5/sha384/sha512 + HMAC + random); auth/JWT/cookie-signing libs need pbkdf2/scrypt/createCipheriv/sign — recorded so the deliberate limit is auditable, with the real cost (SubtleCrypto is async-only) noted
+user_story: As a dev running a JWT/auth/session lib in rifty, I want `crypto.pbkdf2`/`scrypt`/`createCipheriv`/`sign` (AES-GCM); currently `node:crypto` is a sync subset (sha1/sha256/md5/sha384/sha512 + HMAC + random) and the rest is absent or loud.
 sources: [docs/research/open-webcontainers-alternative-2026-06.md, ADR-0010]
-code: [packages/runtime-js/src/builtins/crypto.ts]
+code: [packages/runtime-js/src/builtins/crypto.ts, packages/runtime-js/src/builtins/crypto-sha512.ts]
 ---
 
 ## Context
 
-`crypto.ts` implements a documented sync subset — pure-JS sha256/sha1/md5 + HMAC + `getRandomValues`-
-backed random — because SubtleCrypto is async-only and Vite (the primary consumer) needs synchronous
-hashing. Everything else (pbkdf2/scrypt/hkdf, `createCipheriv`/`Decipheriv` AES-GCM/CBC, sign/verify,
-`generateKeyPair`, sha512/384) loud-throws by design (the same loud-throw posture as ADR-0010). This
-is correct today, but auth/session/JWT/cookie-signing libraries remain a real consumer class for
-broader package compatibility. Expanding is NOT a thin SubtleCrypto mapping — the SYNC primitives
-real code calls can't be backed by async SubtleCrypto on the calling worker, so it realistically
-needs pure-JS implementations (as already done for the hashes), with correctness/timing risk.
-Parked: record the deferral + its gate; don't build speculatively.
+`crypto.ts` implements a documented sync subset — pure-JS sha1/sha256/md5/sha384/sha512 + HMAC +
+`getRandomValues`-backed random — because SubtleCrypto is async-only and Vite (the primary consumer)
+needs synchronous hashing. Expanding is NOT a thin SubtleCrypto mapping — the SYNC primitives real
+code calls can't be backed by async SubtleCrypto on the calling worker, so it realistically needs
+pure-JS implementations (as done for the hashes), with correctness/timing risk. Parked: record the
+deferral + its gate; don't build speculatively. Rows: `docs/public/compat/crypto.md`.
 
-Consumer observed 2026-11-24 (isolate-host sandbox, `docs/backlog/distribution/reference/isolate-library-probe/gen/diag-outputs.cjs`):
-exceljs 4.4.0 `worksheet.protect(password)` → `Error: Hash algorithm 'sha512' not supported!`
-(`crypto.getHashes()` lacks it; `crypto.createHash('sha512')` → `NotImplementedError`) — a sheet
-password is a plausible agent request for xlsx output.
+Closed 2026-12-07: sha512/sha384 (`crypto-sha512.ts`) with every OpenSSL spelling Node resolves, and
+the shared Hash/Hmac surface (`copy()`, any view, every Buffer encoding, Node's errors) — parity
+`cases/crypto/sha512-*`; consumer exceljs 4.4.0 `worksheet.protect` (observed 2026-11-24 in the
+isolate-host sandbox: `Hash algorithm 'sha512' not supported!`) writes Node's protection
+(`library-exceljs.test.ts`).
+
+What remains:
+
+- Absent (`typeof` `undefined`, a call `TypeError: … is not a function`, not loud): pbkdf2/scrypt/hkdf,
+  `createCipheriv`/`Decipheriv`, sign/verify, `generateKeyPair`, `createSecretKey`/`KeyObject`, DH/ECDH
+  (note below).
+- Loud `NotImplementedError`: sha224, sha512-224/256, sha3-*, shake*, ripemd160, blake2*, sm3,
+  md5-sha1; the OpenSSL aliases of sha1/sha256/md5 (`sha-256`, `RSA-SHA256`, …; Node resolves them);
+  `createHmac` over a `CryptoKey`.
+- Divergent: `createHash` ignores `options` (`outputLength` ≠ digest size: Node throws); `createHmac`
+  ignores `options.encoding` (utf8); `getHashes()` lists the five only; a name Node rejects throws
+  `NotImplementedError`, not Node's `Digest method not supported`.
 
 ## Options or Next
 

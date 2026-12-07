@@ -90,7 +90,7 @@ export const BASELINE = [
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },
   { file: 'packages/ts-language-service/src/worker/protocol.ts', max: 890 },
   { file: 'packages/workbench/src/workers/workbench-project-vfs.ts', max: 875 },
-  { file: 'packages/runtime-js/src/builtins/crypto.ts', max: 874 },
+  { file: 'packages/runtime-js/src/builtins/crypto.ts', max: 827 },
 ];
 
 /** @returns {{ file: string, lines: number }[]} every prod source file under `rel` */

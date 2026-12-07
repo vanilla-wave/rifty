@@ -291,3 +291,42 @@ describe('crypto.hash — one-shot', () => {
     });
   });
 });
+
+// Hashes past the sync subset (sha1/sha256/md5/sha384/sha512) stay loud (compat ❌,
+// backlog runtime-js/crypto-sync-subset-expansion); Node v24.16.0 resolves every name here.
+describe('crypto hashes beyond the subset stay loud', () => {
+  it.each([
+    'sha224',
+    'SHA2-224',
+    'sha512-256',
+    'sha-512/256',
+    'sha512-224',
+    'sha3-256',
+    'shake256',
+    'ripemd160',
+    'blake2b512',
+    'sm3',
+    'md5-sha1',
+  ])('%s', (alg) => {
+    expect(errorOf(() => cryptoModule.createHash(alg))).toMatchObject({
+      name: 'NotImplementedError',
+    });
+    expect(errorOf(() => cryptoModule.createHmac(alg, 'k'))).toMatchObject({
+      name: 'NotImplementedError',
+    });
+    expect(errorOf(() => cryptoModule.hash(alg, 'x'))).toMatchObject({
+      name: 'NotImplementedError',
+    });
+  });
+
+  it('an HMAC over a CryptoKey', async () => {
+    const key = await globalThis.crypto.subtle.generateKey(
+      { name: 'HMAC', hash: 'SHA-512' },
+      true,
+      ['sign'],
+    );
+    expect(errorOf(() => cryptoModule.createHmac('sha512', key as never))).toMatchObject({
+      name: 'NotImplementedError',
+    });
+  });
+});
