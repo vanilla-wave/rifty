@@ -98,6 +98,15 @@ In flight (one PR each):
     they only balance; membership is checkTestIds') — units without a record, records no shard ran,
     units past 2× and 60 s.
 
+22. `t3/candidate-critical-path` — candidate 47851003515 (main 5ae0ee6b5): 1217 s, lanes waited
+    for `lint-and-typecheck` (+226 s, its full-blob checkout 91 s); last job `e2e-chromium (packed)`
+    979 s on 7763, whose budgets step rebuilt + repacked (124 s) what the consumer step had built.
+    Fix: lint checkout `blob:none` (test-oracles fetches a base blob on demand); one build + pack
+    for both packed proofs, each its own install and verdict; durations recorded from that
+    candidate, `CI gate` notes shrink (< ½, 60 s) as it notes growth; gate download bounded 5 min
+    (`toolchain-build/ci-test-jobs-no-timeout`). Est. 7763 ≈ 1217 → ~1005 s; next last:
+    browser-unit (streams-scenario 772 s, one file). → I3
+
 Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in

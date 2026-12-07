@@ -93,8 +93,9 @@ export function checkTestIds(reports, lanes = TEST_ID_LANES) {
  * browser lane's stale record would surface only on the queue candidate (an ejection for a
  * weight line). Per lane: units with no record (they weigh the mean), records no shard ran
  * (renamed, split, deleted or moved out of the lane; judged only for a lane whose reports are
- * complete) and units over 2× and 60 s past their record. A record or report it cannot read is
- * one more notice, never a throw.
+ * complete) and units over 2× or under ½ their record and 60 s off it (either way misweighs the
+ * plan). A record or report it cannot read is one more
+ * notice, never a throw. Seen as `::notice::` annotations of the `CI gate` job, run summary page.
  */
 export function durationNotes(reports, readRecord) {
   try {
@@ -118,9 +119,12 @@ function judgeDurations(reports, recorded) {
       checkTestIds(reports, [lane]).length > 0
         ? []
         : Object.keys(rec).filter((u) => !(u in seconds));
-    const grown = Object.entries(seconds)
-      .filter(([u, s]) => u in rec && s > 2 * rec[u] && s - rec[u] > 60)
-      .map(([u, s]) => `${u} ${Math.round(s)} s (recorded ${rec[u]})`);
+    const off = (past) =>
+      Object.entries(seconds)
+        .filter(([u, s]) => u in rec && past(s, rec[u]) && Math.abs(s - rec[u]) > 60)
+        .map(([u, s]) => `${u} ${Math.round(s)} s (recorded ${rec[u]})`);
+    const grown = off((s, r) => s > 2 * r);
+    const shrunk = off((s, r) => s < r / 2);
     if (missing.length > 0)
       notes.push(
         `${lane}: ${missing.length} units without a recorded duration: ${sample(missing)}`,
@@ -129,6 +133,8 @@ function judgeDurations(reports, recorded) {
       notes.push(`${lane}: ${gone.length} recorded units no shard ran: ${sample(gone)}`);
     if (grown.length > 0)
       notes.push(`${lane}: ${grown.length} units past 2× their record: ${sample(grown)}`);
+    if (shrunk.length > 0)
+      notes.push(`${lane}: ${shrunk.length} units under ½ their record: ${sample(shrunk)}`);
   }
   if (notes.length > 0)
     notes.push('refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>');

@@ -517,6 +517,25 @@ describe('recorded durations against the units a lane ran (notices, never red)',
     ).toEqual([]);
   });
 
+  it('notes units under ½ their record and 60 s below it; under ½ but under 60 s is not noted', () => {
+    expect(
+      durationNotes(lane({ a: 1, b: 100 }), () =>
+        JSON.stringify({ 'isolate-host': { a: 1, b: 428 } }),
+      ),
+    ).toEqual(['isolate-host: 1 units under ½ their record: b 100 s (recorded 428)', REFRESH]);
+    // exactly ½: not under it
+    expect(
+      durationNotes(lane({ a: 1, b: 214 }), () =>
+        JSON.stringify({ 'isolate-host': { a: 1, b: 428 } }),
+      ),
+    ).toEqual([]);
+    expect(
+      durationNotes(lane({ a: 1, b: 10 }), () =>
+        JSON.stringify({ 'isolate-host': { a: 1, b: 50 } }),
+      ),
+    ).toEqual([]);
+  });
+
   it('judges no record "not run" for a lane with a missing shard (checkTestIds reds that)', () => {
     const one = lane({ a: 1, b: 2 }).slice(0, 1);
     expect(durationNotes(one, () => JSON.stringify({ 'isolate-host': { a: 1, b: 2 } }))).toEqual(

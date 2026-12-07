@@ -51,14 +51,24 @@ import { provePackedScopedPreview } from './workbench-scoped-preview-proof.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const surfaceOnly = process.argv.includes('--surface-only');
-const checkBudgets = process.argv.includes('--check-budgets');
-if (checkBudgets && !surfaceOnly) throw new Error('--check-budgets requires --surface-only');
-const fixtureRoot = resolve(
-  repoRoot,
-  surfaceOnly
-    ? 'tests/integration/fixtures/no-coi-packed-toolchain-consumer'
-    : 'tests/integration/fixtures/workbench-vite-consumer',
-);
+// --with-budgets: both proofs (surface + budgets, then the journey) from one build and one pack
+// of the union closure; each still installs its own fixture from its own closure's registry.
+const withBudgets = process.argv.includes('--with-budgets');
+if (withBudgets && surfaceOnly) throw new Error('--with-budgets runs the surface proof itself');
+const checkBudgets = withBudgets || process.argv.includes('--check-budgets');
+if (checkBudgets && !surfaceOnly && !withBudgets) {
+  throw new Error('--check-budgets requires --surface-only');
+}
+const proofs = surfaceOnly ? ['surface'] : withBudgets ? ['surface', 'journey'] : ['journey'];
+const fixtureRoots = {
+  surface: resolve(repoRoot, 'tests/integration/fixtures/no-coi-packed-toolchain-consumer'),
+  journey: resolve(repoRoot, 'tests/integration/fixtures/workbench-vite-consumer'),
+};
+const packedRoots = (proof) => [
+  '@riftydev/sdk',
+  '@riftydev/workbench',
+  ...(proof === 'journey' ? ['@riftydev/agent'] : []),
+];
 const workbenchRoot = resolve(repoRoot, 'packages/workbench');
 const keepTemp = process.argv.includes('--keep');
 const archiveModelIndex = process.argv.indexOf('--archive-model-config');
@@ -79,6 +89,7 @@ const unknownArguments = process.argv
         '--keep',
         '--surface-only',
         '--check-budgets',
+        '--with-budgets',
         '--archive-model-config',
         archiveModelPath,
       ].includes(argument),
@@ -203,10 +214,9 @@ function workspaceDependencyNames(manifest) {
     .map(([name]) => name);
 }
 
-async function packedDependencyClosure() {
+async function packedDependencyClosure(roots) {
   const packages = await workspacePackages();
-  const pending = ['@riftydev/sdk', '@riftydev/workbench'];
-  if (!surfaceOnly) pending.push('@riftydev/agent');
+  const pending = [...roots];
   const closure = new Map();
   while (pending.length > 0) {
     const name = pending.pop();
@@ -246,7 +256,7 @@ async function resolveFixtureExternal(name, version, contexts) {
   );
 }
 
-async function externalDependencyClosure(workspaceClosure) {
+async function externalDependencyClosure(workspaceClosure, fixtureRoot) {
   const fixtureManifest = await readJson(resolve(fixtureRoot, 'package.json'));
   const pending = [];
   for (const [, workspacePackage] of workspaceClosure) {
@@ -1106,10 +1116,129 @@ async function runChromiumJourney(consumerRoot, registryPackages) {
   }
 }
 
+async function installConsumer(plan, tempRoot, workspaceTarballs, externalTarballs) {
+  const consumerRoot = resolve(
+    tempRoot,
+    proofs.length === 1 ? 'consumer' : `consumer-${plan.proof}`,
+  );
+  await cp(fixtureRoots[plan.proof], consumerRoot, { recursive: true });
+  // Only this proof's closure: the same first-party deps and registry it had installing alone.
+  const tarballs = new Map(
+    plan.workspaceClosure.map(([name]) => [name, workspaceTarballs.get(name)]),
+  );
+  const installedRegistry = await startBrowserRegistry(
+    await registryEntries(plan.externalClosure, externalTarballs),
+  );
+  try {
+    await writePackedConsumerManifest(consumerRoot, tarballs);
+    await run(
+      'npm',
+      ['install', '--no-audit', '--no-fund', '--registry', installedRegistry.origin],
+      {
+        cwd: consumerRoot,
+        timeoutMs: 600_000,
+        env: {
+          npm_config_cache: resolve(tempRoot, `npm-cache-${plan.proof}`),
+          npm_config_offline: 'false',
+        },
+      },
+    );
+    await assertTarballInstall(consumerRoot, tarballs, installedRegistry);
+  } finally {
+    await installedRegistry.close();
+  }
+  return { consumerRoot, tarballs };
+}
+
+async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
+  const failures = [];
+  for (const [script, timeoutMs] of [
+    ['typecheck', 180_000],
+    ['build', 300_000],
+  ]) {
+    try {
+      await run('npm', ['run', script], { cwd: consumerRoot, timeoutMs });
+    } catch (error) {
+      failures.push(error instanceof Error ? error.stack : String(error));
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`Packed toolchain surface failures:\n\n${failures.join('\n\n')}`);
+  }
+  await stat(resolve(consumerRoot, 'dist/main.js'));
+  await stat(resolve(consumerRoot, 'dist/worker.js'));
+  const report = () => readJson(resolve(consumerRoot, 'measure/report.json'));
+  const boot = await provePackedCompilerLoading(consumerRoot, await report());
+  await provePackedVmSelection(consumerRoot, await report());
+  await proveSdkPackaging(consumerRoot, await report());
+  await provePackedInstallLoading(consumerRoot, await report());
+  await proveNoCoiEsbuildGraph(consumerRoot);
+  await provePackedNoCoiChildren(consumerRoot, await report(), repoRoot);
+  await provePackedNodeEventsNames(consumerRoot, await report(), repoRoot);
+  const agentRegistry = await startBrowserRegistry(await browserRegistryPackages(repoRoot));
+  try {
+    await provePackedAgent(consumerRoot, agentRegistry.origin);
+    assert(
+      agentRegistry.responses.some(
+        (response) =>
+          response.kind === 'tarball' && response.packageName === 'vite' && response.status === 200,
+      ),
+      'agent build must install the original Vite npm tarball',
+    );
+  } finally {
+    await agentRegistry.close();
+  }
+  if (checkBudgets) {
+    const measured = await report();
+    assertClientBundleBudgets(measured, boot);
+    for (const row of measured.rows.filter((row) => row.name in CLIENT_BUNDLE_BUDGETS)) {
+      const ceiling = CLIENT_BUNDLE_BUDGETS[row.name];
+      console.log(
+        `${row.name}: min ${row.min}/${ceiling.min} B; gzip ${row.gzip}/${ceiling.gzip} B`,
+      );
+    }
+  }
+  console.log(
+    `Packed toolchain surface passed: ${firstPartyCount} first-party + ${externalCount} external tarballs, strict TypeScript + generic SDK/Worker graphs`,
+  );
+}
+
+async function proveJourney(consumerRoot, firstPartyCount, externalCount) {
+  await run('npm', ['run', 'typecheck'], { cwd: consumerRoot, timeoutMs: 180_000 });
+  await run('npm', ['run', 'build'], { cwd: consumerRoot, timeoutMs: 300_000 });
+  await stat(resolve(consumerRoot, 'dist/index.html'));
+  const registryPackages = await browserRegistryPackages(repoRoot);
+  await runChromiumJourney(consumerRoot, registryPackages);
+  await run(
+    'pnpm',
+    [
+      'exec',
+      'playwright',
+      'test',
+      '-c',
+      'tools/agent-bench/playwright.config.ts',
+      'reference-host.spec.ts',
+    ],
+    { timeoutMs: 600_000 },
+  );
+  console.log('Packed benchmark shared reference host passed');
+  console.log(
+    `Packed Workbench consumer passed: ${firstPartyCount} first-party + ${externalCount} external tarballs, packed TypeScript/build, fresh Chromium`,
+  );
+}
+
 async function main() {
   await assertExtractedWorkbench();
-  const workspaceClosure = await packedDependencyClosure();
-  const externalClosure = await externalDependencyClosure(workspaceClosure);
+  const plans = [];
+  for (const proof of proofs) {
+    const workspaceClosure = await packedDependencyClosure(packedRoots(proof));
+    const externalClosure = await externalDependencyClosure(workspaceClosure, fixtureRoots[proof]);
+    plans.push({ proof, workspaceClosure, externalClosure });
+  }
+  const union = (key) =>
+    [...new Map(plans.flatMap((plan) => plan[key])).entries()].sort(([left], [right]) =>
+      left.localeCompare(right),
+    );
   const tempRootPromise = mkdtemp(join(tmpdir(), 'rifty-workbench-packed-consumer-'));
   resources.register(async () => {
     const path = await tempRootPromise.catch(() => undefined);
@@ -1125,152 +1254,45 @@ async function main() {
   });
   const tempRoot = await tempRootPromise;
   const tarballRoot = resolve(tempRoot, 'tarballs');
-  const consumerRoot = resolve(tempRoot, 'consumer');
-  const npmCacheRoot = resolve(tempRoot, 'npm-cache');
   const npmPackCacheRoot = resolve(tempRoot, 'npm-pack-cache');
-  await cp(fixtureRoot, consumerRoot, { recursive: true });
   await mkdir(tarballRoot, { recursive: true });
 
-  let failure;
+  const failures = [];
   try {
+    const buildRoots = [...new Set(proofs.flatMap(packedRoots))];
     await run(
       'pnpm',
-      [
-        '-r',
-        '--filter',
-        '@riftydev/sdk...',
-        '--filter',
-        '@riftydev/workbench...',
-        ...(!surfaceOnly ? ['--filter', '@riftydev/agent...'] : []),
-        'run',
-        'build',
-      ],
-      {
-        timeoutMs: 600_000,
-      },
+      ['-r', ...buildRoots.flatMap((name) => ['--filter', `${name}...`]), 'run', 'build'],
+      { timeoutMs: 600_000 },
     );
-    const workspaceTarballs = await packPackages(workspaceClosure, tarballRoot);
+    const workspaceTarballs = await packPackages(union('workspaceClosure'), tarballRoot);
     const externalTarballs = await packInstalledPackages(
-      externalClosure,
+      union('externalClosure'),
       tarballRoot,
       npmPackCacheRoot,
       run,
     );
-    const installedPackages = await registryEntries(externalClosure, externalTarballs);
-    const installedRegistry = await startBrowserRegistry(installedPackages);
-    try {
-      await writePackedConsumerManifest(consumerRoot, workspaceTarballs);
-      await run(
-        'npm',
-        ['install', '--no-audit', '--no-fund', '--registry', installedRegistry.origin],
-        {
-          cwd: consumerRoot,
-          timeoutMs: 600_000,
-          env: { npm_config_cache: npmCacheRoot, npm_config_offline: 'false' },
-        },
-      );
-      await assertTarballInstall(consumerRoot, workspaceTarballs, installedRegistry);
-    } finally {
-      await installedRegistry.close();
-    }
-    if (surfaceOnly) {
-      const failures = [];
-      for (const [script, timeoutMs] of [
-        ['typecheck', 180_000],
-        ['build', 300_000],
-      ]) {
-        try {
-          await run('npm', ['run', script], { cwd: consumerRoot, timeoutMs });
-        } catch (error) {
-          failures.push(error instanceof Error ? error.stack : String(error));
-        }
-      }
-      if (failures.length > 0) {
-        throw new Error(`Packed toolchain surface failures:\n\n${failures.join('\n\n')}`);
-      }
-      await stat(resolve(consumerRoot, 'dist/main.js'));
-      await stat(resolve(consumerRoot, 'dist/worker.js'));
-      const boot = await provePackedCompilerLoading(
-        consumerRoot,
-        await readJson(resolve(consumerRoot, 'measure/report.json')),
-      );
-      await provePackedVmSelection(
-        consumerRoot,
-        await readJson(resolve(consumerRoot, 'measure/report.json')),
-      );
-      await proveSdkPackaging(
-        consumerRoot,
-        await readJson(resolve(consumerRoot, 'measure/report.json')),
-      );
-      await provePackedInstallLoading(
-        consumerRoot,
-        await readJson(resolve(consumerRoot, 'measure/report.json')),
-      );
-      await proveNoCoiEsbuildGraph(consumerRoot);
-      await provePackedNoCoiChildren(
-        consumerRoot,
-        await readJson(resolve(consumerRoot, 'measure/report.json')),
-        repoRoot,
-      );
-      await provePackedNodeEventsNames(
-        consumerRoot,
-        await readJson(resolve(consumerRoot, 'measure/report.json')),
-        repoRoot,
-      );
-      const agentRegistry = await startBrowserRegistry(await browserRegistryPackages(repoRoot));
+    // Each proof's own verdict: one red does not hide the other's.
+    for (const plan of plans) {
       try {
-        await provePackedAgent(consumerRoot, agentRegistry.origin);
-        assert(
-          agentRegistry.responses.some(
-            (response) =>
-              response.kind === 'tarball' &&
-              response.packageName === 'vite' &&
-              response.status === 200,
-          ),
-          'agent build must install the original Vite npm tarball',
+        const { consumerRoot, tarballs } = await installConsumer(
+          plan,
+          tempRoot,
+          workspaceTarballs,
+          externalTarballs,
         );
-      } finally {
-        await agentRegistry.close();
+        const prove = plan.proof === 'surface' ? proveSurface : proveJourney;
+        await prove(consumerRoot, tarballs.size, plan.externalClosure.length);
+      } catch (error) {
+        console.error(`Packed ${plan.proof} proof failed`);
+        failures.push(error);
       }
-      if (checkBudgets) {
-        const report = await readJson(resolve(consumerRoot, 'measure/report.json'));
-        assertClientBundleBudgets(report, boot);
-        for (const row of report.rows.filter((row) => row.name in CLIENT_BUNDLE_BUDGETS)) {
-          const ceiling = CLIENT_BUNDLE_BUDGETS[row.name];
-          console.log(
-            `${row.name}: min ${row.min}/${ceiling.min} B; gzip ${row.gzip}/${ceiling.gzip} B`,
-          );
-        }
-      }
-      console.log(
-        `Packed toolchain surface passed: ${workspaceTarballs.size} first-party + ${externalTarballs.size} external tarballs, strict TypeScript + generic SDK/Worker graphs`,
-      );
-    } else {
-      await run('npm', ['run', 'typecheck'], { cwd: consumerRoot, timeoutMs: 180_000 });
-      await run('npm', ['run', 'build'], { cwd: consumerRoot, timeoutMs: 300_000 });
-      await stat(resolve(consumerRoot, 'dist/index.html'));
-      const registryPackages = await browserRegistryPackages(repoRoot);
-      await runChromiumJourney(consumerRoot, registryPackages);
-      await run(
-        'pnpm',
-        [
-          'exec',
-          'playwright',
-          'test',
-          '-c',
-          'tools/agent-bench/playwright.config.ts',
-          'reference-host.spec.ts',
-        ],
-        { timeoutMs: 600_000 },
-      );
-      console.log('Packed benchmark shared reference host passed');
-      console.log(
-        `Packed Workbench consumer passed: ${workspaceTarballs.size} first-party + ${externalTarballs.size} external tarballs, packed TypeScript/build, fresh Chromium`,
-      );
     }
   } catch (error) {
-    failure = error;
+    failures.push(error);
   }
+  const failure =
+    failures.length <= 1 ? failures[0] : new AggregateError(failures, 'Packed proofs failed');
 
   try {
     await resources.cleanup();
