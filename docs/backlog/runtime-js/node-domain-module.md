@@ -16,6 +16,14 @@ Found by unit E's carrier (Node's own `test-event-emitter-no-error-provided-to-e
 `code: 'MODULE_NOT_FOUND'`. `node:domain` is not in the builtin registry nor among the loud stubs, and
 compat `modules.md` has no row. `events.js` reads `EventEmitter.usingDomains` (false) only.
 
+2026-12-07, seen again in the #635 review (parity runner, one process, in-process kernel `node -e` vs live Node v24.16.0, merge-base `1f4e313a7`): a timer's throw inside `domain.create().run()` with
+an `'error'` listener, beside a queued timer. Node: `dom:a`, `queued`, exit 0. rifty (kernel child, not
+only the isolate): the runner refused the row, as rifty's raw eval stderr carries the loader's absolute
+frame (`at moduleNotFound (…/packages/runtime-js/src/module-loader/resolver.ts:311:12)`); the same program
+as a file through `runInRifty` throws `Cannot find module 'domain'` (`Require stack: - /work/main.js`),
+nothing printed. Compat: isolate-host.md
+lists `domain` (❌); `modules.md` still has no row for the other hosts.
+
 ## Next
 
 Owner runtime-js. A named throw (`NotImplementedError('domain')`) + compat ❌, or Node's

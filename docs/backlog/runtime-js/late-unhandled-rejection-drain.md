@@ -99,3 +99,8 @@ already delivered and names this case Out of scope;
 no-COI invocation; `same-realm-child-async-throw-ownership` concerns fallback
 callback exceptions. None owns callback order against Chromium's
 rejection task.
+
+2026-12-07, the #635 review (parity runner, one process, in-process kernel `node -e` vs live Node v24.16.0, merge-base `1f4e313a7`): no parity row holds a rejection inside a timer.
+`setTimeout(() => { Promise.reject(new Error('r')) }, 1); setTimeout(() => out('queued'), 1)` → Node: the
+report, no stdout, exit 1; rifty: `queued`, then the report, exit 1. Named here: the order such a row
+would pin is the one this item owns.
