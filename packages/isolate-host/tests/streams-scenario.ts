@@ -160,6 +160,16 @@ export const NODE_RACE_ROWS: Readonly<
       why: "Node's pool read is done or not by the poll after the timer (an immediate pending, poll does not wait): Node v24.16.0 macOS `timer,read cb,immediate` 284/300 alone, 276/300 under load, else `timer,immediate,read cb`; Linux CI 35/36 (PR #471 run 45788011611); Linux 2026-12-07, 4 × 600 (plain, busy loop after or before the calls, one shared core): `timer,read cb,immediate` 1771, `timer,immediate,read cb` 629, no third order (8a's RACES). PR #468",
       node: ['timer,read cb,immediate', 'timer,immediate,read cb'],
     },
+    {
+      row: 'fs.write then fs.close in the same tick: bytes land',
+      why: "two pool requests, either completes first, rarely the close before the write ran; counts in 8a's RACES `write-close` (live Node v24.16.0 Linux 2026-12-07, 4 × 600: write first 1981, close first 413, an EBADF order 6). Only the line is dropped: `w.txt` empty in the EBADF orders stays in the comparison",
+      node: [
+        'write cb ok,close cb ok,"data"',
+        'close cb ok,write cb ok,"data"',
+        'write cb EBADF:EBADF: bad file descriptor, write,close cb ok,""',
+        'close cb ok,write cb EBADF:EBADF: bad file descriptor, write,""',
+      ],
+    },
   ],
 };
 /** `o` without its program's Node-race rows; `fromNode`: each race line must be one of Node's orders. */

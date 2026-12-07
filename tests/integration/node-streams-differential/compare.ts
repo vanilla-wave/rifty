@@ -215,7 +215,7 @@ export function compareColumns(
       cur = next.o;
       if (col !== 'rifty' || r.rifty === undefined || next.outcome === r.rifty.outcome) continue;
       unpinnedEqual.push(
-        `race ${r.id} (${r.rifty.owner}): rifty gives outcome ${next.outcome}, pinned ${r.rifty.outcome}: rifty's order changed (a fix: drop the pin)`,
+        `race ${r.id} (${r.rifty.owner}): rifty gives outcome ${next.outcome}, pinned ${r.rifty.outcome}: rifty's order changed: a regression, unless the owner's fix (then drop the pin)`,
       );
     }
     return cur;
