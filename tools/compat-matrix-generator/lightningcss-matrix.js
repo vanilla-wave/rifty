@@ -22,7 +22,7 @@ export const lightningcssMatrix = {
     [
       'npm-written lock pinning another version',
       '⚠️',
-      'An npm lock pinning another version in range (npm pins 1.33.0 for Vite 8.0.16\'s `^1.32.0`) is installed as 1.32.0 in both tiers: the substitution line is printed and the rewritten lock pins 1.32.0 (declared ceiling, `docs/backlog/npm-client/no-coi-fixed-twin-replaces-lock-pin.md`).',
+      "An npm lock pinning another version in range (npm pins 1.33.0 for Vite 8.0.16's `^1.32.0`) is installed as 1.32.0 in both tiers: the substitution line is printed and the rewritten lock pins 1.32.0 (declared ceiling, `docs/backlog/npm-client/no-coi-fixed-twin-replaces-lock-pin.md`).",
     ],
     [
       'Acquisition dependency projection drift',
