@@ -2,3 +2,4 @@
 - Nightly runs one test per from-scratch preset cold (`@registry-cold`, stays in the gate on its lock), the hosted `npm-dev-server-node-ws` included.
 - Every `/npm-registry` lane start prints its mode to stderr, so a job log shows what was seeded: `lock lane: N lock tarball(s): P prefetched…` or `live lane: 0 lock tarballs prefetched…`.
 - `generic-dev-server-lifecycle`'s preset switch targets instant `vite8` (was a hono-api cold install).
+- Nightly `e2e-lock-chromium` runs the converted e2e specs in `lock` (`RIFTY_NIGHTLY=lock`) while the gate's e2e lane is live; the 5 real-vite tests are tagged `@registry-lock-ceiling` and drop there (kill condition: backlog Q1 built → the lane flips, the tag and the job go).
