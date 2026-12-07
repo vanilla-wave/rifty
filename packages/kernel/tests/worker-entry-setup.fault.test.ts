@@ -25,13 +25,18 @@ const ORIGINAL_DEFINE_PROPERTY = Object.defineProperty;
 function fakePort(): MessagePort & {
   readonly close: ReturnType<typeof vi.fn>;
   readonly postMessage: ReturnType<typeof vi.fn>;
+  /** `close` as created: the bootstrap wraps the control port's own (`watchWorkerControlClose`). */
+  readonly closeSpy: ReturnType<typeof vi.fn>;
 } {
+  const close = vi.fn();
   return {
-    close: vi.fn(),
+    close,
+    closeSpy: close,
     postMessage: vi.fn(),
   } as unknown as MessagePort & {
     readonly close: ReturnType<typeof vi.fn>;
     readonly postMessage: ReturnType<typeof vi.fn>;
+    readonly closeSpy: ReturnType<typeof vi.fn>;
   };
 }
 
@@ -106,11 +111,13 @@ function expectReaped(
     code: 1,
     attestation: workerOutputAttestation(outputState),
   });
-  expect(ports[3]?.postMessage.mock.calls.map(([frame]) => frame)).toStrictEqual(
-    expectedOrderFrames,
-  );
+  // The control port's last frame: the finalizer's seal (#649).
+  expect(ports[3]?.postMessage.mock.calls.map(([frame]) => frame)).toStrictEqual([
+    ...expectedOrderFrames,
+    { kind: 'control:sealed', attestation: workerOutputAttestation(outputState) },
+  ]);
   expect(target.nativeClose).toHaveBeenCalledTimes(1);
-  for (const port of ports) expect(port.close).toHaveBeenCalledTimes(1);
+  for (const port of ports) expect(port.closeSpy).toHaveBeenCalledTimes(1);
 }
 
 describe('worker-entry setup transaction', () => {

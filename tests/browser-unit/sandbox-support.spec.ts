@@ -1,4 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
@@ -211,6 +213,34 @@ test('[fault: corrupt-input] missing probe configuration throws before any probe
   expect(result.observations).toBe(0);
 });
 
+test('[fault: corrupt-input] a page request naming another host never leaves the Vite upstream', async ({
+  page,
+}) => {
+  let connections = 0;
+  const internal = createServer((_req, res) => res.end('INTERNAL-SECRET'));
+  internal.on('connection', () => connections++);
+  await new Promise<void>((resolve) => internal.listen(0, '127.0.0.1', resolve));
+  const at = `127.0.0.1:${(internal.address() as AddressInfo).port}`;
+  try {
+    await page.goto(`${host.url}/coi/normal/page`);
+    const answers = await page.evaluate(
+      async (paths) =>
+        Promise.all(
+          paths.map(async (path) => {
+            const response = await fetch(`${location.origin}${path}`);
+            return `${response.status} ${await response.text()}`;
+          }),
+        ),
+      [`//${at}/secret`, `/http://${at}/secret`, `/\\\\${at}/secret`],
+    );
+    for (const answer of answers) expect.soft(answer).not.toContain('INTERNAL-SECRET');
+    expect(connections).toBe(0);
+  } finally {
+    internal.closeAllConnections();
+    await new Promise((resolve) => internal.close(resolve));
+  }
+});
+
 test('published probe assets perform real browser operations', async ({ page }) => {
   const probeBaseUrl = await open(page, 'published');
   const report = await check(page, { probeBaseUrl, persistence: 'required' });
@@ -292,6 +322,7 @@ for (const variant of ['dead', 'stalled']) {
     const probeBaseUrl = await open(page, variant);
     const started = Date.now();
     const report = await check(page, { probeBaseUrl, timeoutMs: 600 });
+    // physical: observed 639 ms, margin 8× (Chromium, WSL2 linux-x64, 3 runs each, 2026-12-07)
     expect(Date.now() - started).toBeLessThan(5000);
     expect(report.modes.coi.conclusion).not.toBe('supported');
     expect(report.modes.nonCoi.conclusion).not.toBe('supported');
@@ -398,6 +429,7 @@ test('[fault: quota-perm-fail] an observed cleanup rejection outranks a stalled 
   });
   const started = Date.now();
   const report = await check(page, { probeBaseUrl, persistence: 'required', timeoutMs: 1000 });
+  // physical: observed 1053 ms, margin 9× (Chromium, WSL2 linux-x64, 3 runs each, 2026-12-07)
   expect(Date.now() - started).toBeLessThan(10_000);
   // The deadline also expired here; a failure the probe saw is never dropped for it.
   expect(report.cleanup.status, report.cleanup.reason).toBe('failed');
@@ -413,6 +445,7 @@ for (const rejectAfterMs of [0, 40]) {
     await denyRemoveEntry(page, 'probe lock persists', 'NoModificationAllowedError', rejectAfterMs);
     const started = Date.now();
     const report = await check(page, { probeBaseUrl, persistence: 'required', timeoutMs: 300 });
+    // physical: observed 354 ms, margin 14× (Chromium, WSL2 linux-x64, 3 runs each, 2026-12-07)
     expect(Date.now() - started).toBeLessThan(5000);
     expect(report.cleanup.status, report.cleanup.reason).toBe('incomplete');
     expect(report.cleanup.reason).toMatch(/NoModificationAllowedError/);
@@ -486,6 +519,7 @@ test('[fault: unbounded-read] cleanup stall is bounded and incomplete', async ({
   });
   const started = Date.now();
   const report = await check(page, { probeBaseUrl, timeoutMs: 600 });
+  // physical: observed 687 ms, margin 7× (Chromium, WSL2 linux-x64, 3 runs each, 2026-12-07)
   expect(Date.now() - started).toBeLessThan(5000);
   expect(report.cleanup.status).toBe('incomplete');
 });

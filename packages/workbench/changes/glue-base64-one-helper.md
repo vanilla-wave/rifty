@@ -1,0 +1,1 @@
+- Dependency snapshot production and archive base64 run ≈2× faster (LightningCSS replay snapshot 3.0 → 1.5 s, one run, Node 24), and decoding an archive entry past ~100 MB no longer aborts with `invalid array length`: one shared byte-exact base64 helper replaces a per-byte `Uint8Array.from(string, mapFn)` decode and three spread-based encoders in `glue`.

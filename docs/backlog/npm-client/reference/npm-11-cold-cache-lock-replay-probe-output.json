@@ -1,0 +1,148 @@
+{
+  "node": "v24.16.0",
+  "cases": {
+    "ci:plain": {
+      "exit": 0,
+      "code": null,
+      "installed": true,
+      "lockUnchanged": true,
+      "cacheContentFiles": 1,
+      "requests": {
+        "registry": ["/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "ci:npmjs-resolved": {
+      "exit": 0,
+      "code": null,
+      "installed": true,
+      "lockUnchanged": true,
+      "cacheContentFiles": 1,
+      "requests": {
+        "registry": ["/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "ci:foreign-origin": {
+      "exit": 0,
+      "code": null,
+      "installed": true,
+      "lockUnchanged": true,
+      "cacheContentFiles": 1,
+      "requests": {
+        "registry": [],
+        "foreign": ["/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "ci:integrity-mismatch": {
+      "exit": 1,
+      "code": "EINTEGRITY",
+      "installed": false,
+      "lockUnchanged": true,
+      "cacheContentFiles": 0,
+      "requests": {
+        "registry": ["/pinned/-/pinned-1.0.0.tgz", "/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "ci:non-tarball": {
+      "exit": 1,
+      "code": "EINTEGRITY",
+      "installed": false,
+      "lockUnchanged": true,
+      "cacheContentFiles": 0,
+      "requests": {
+        "html": ["/pinned/-/pinned-1.0.0.tgz", "/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "ci:truncated": {
+      "exit": 1,
+      "code": "ECONNRESET",
+      "installed": false,
+      "lockUnchanged": true,
+      "cacheContentFiles": 0,
+      "requests": {
+        "truncated": ["/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "ci:offline": {
+      "exit": 1,
+      "code": "ENOTCACHED",
+      "installed": false,
+      "lockUnchanged": true,
+      "cacheContentFiles": 0,
+      "requests": {
+        "registry": []
+      }
+    },
+    "install:plain": {
+      "exit": 0,
+      "code": null,
+      "installed": true,
+      "lockUnchanged": true,
+      "cacheContentFiles": 1,
+      "requests": {
+        "registry": ["/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "install:npmjs-resolved": {
+      "exit": 0,
+      "code": null,
+      "installed": true,
+      "lockUnchanged": true,
+      "cacheContentFiles": 1,
+      "requests": {
+        "registry": ["/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "install:foreign-origin": {
+      "exit": 0,
+      "code": null,
+      "installed": true,
+      "lockUnchanged": true,
+      "cacheContentFiles": 1,
+      "requests": {
+        "registry": [],
+        "foreign": ["/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "install:integrity-mismatch": {
+      "exit": 1,
+      "code": "EINTEGRITY",
+      "installed": false,
+      "lockUnchanged": true,
+      "cacheContentFiles": 0,
+      "requests": {
+        "registry": ["/pinned/-/pinned-1.0.0.tgz", "/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "install:non-tarball": {
+      "exit": 1,
+      "code": "EINTEGRITY",
+      "installed": false,
+      "lockUnchanged": true,
+      "cacheContentFiles": 0,
+      "requests": {
+        "html": ["/pinned/-/pinned-1.0.0.tgz", "/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "install:truncated": {
+      "exit": 1,
+      "code": "ECONNRESET",
+      "installed": false,
+      "lockUnchanged": true,
+      "cacheContentFiles": 0,
+      "requests": {
+        "truncated": ["/pinned/-/pinned-1.0.0.tgz"]
+      }
+    },
+    "install:offline": {
+      "exit": 1,
+      "code": "ENOTCACHED",
+      "installed": false,
+      "lockUnchanged": true,
+      "cacheContentFiles": 0,
+      "requests": {
+        "registry": []
+      }
+    }
+  },
+  "npm": "11.21.3"
+}

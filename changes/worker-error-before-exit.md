@@ -1,0 +1,1 @@
+- worker_threads: a thread's messages and its `'error'` always reach the parent before `'exit'` (#649; kernel control-port seal). New COI node-file row `worker-messages-before-exit`; kernel seam rows in `worker-terminal-drain.fault.test.ts` and `kernel-process-terminal-drain-real-worker.spec.ts`.

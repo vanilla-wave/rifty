@@ -318,6 +318,7 @@ export async function install(
         opts.signal === undefined ? {} : { signal: opts.signal },
       );
     },
+    ...(opts.registry === undefined ? { registryUnavailable: true as const } : {}),
     ...(opts.signal === undefined ? {} : { signal: opts.signal }),
   };
   const substitutions = createSubstitutionReporter(
