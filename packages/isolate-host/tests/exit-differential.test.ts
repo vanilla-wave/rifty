@@ -20,9 +20,6 @@ const FS_IN_LISTENER =
 const CLASS_NAME =
   "the TypeError of a read-only process._exiting names '#<NodeProcess>', Node '#<process>' (rifty's process class name); status and output are Node's";
 
-const INTRINSICS =
-  "an intrinsic a guest replaced around exit(): rifty's exit path reaches it, Node's reads primordials (compat isolate-host.md \"Guest code replacing JS intrinsics rifty's runtime uses\"; backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics)";
-
 const POISONED_REPORT =
   "a fatal whose report meets a replaced intrinsic: the status is Node's, the text names the replacement's throw (or the run times out, as on main) (backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics)";
 
@@ -54,7 +51,6 @@ function owner(key: string): string | undefined {
     return LABEL;
   if (place.startsWith('late:hook:')) return HOOK;
   if (place.startsWith('late:')) return QUEUED_AT_FATAL;
-  if (place.startsWith('swap') && action === 'exit') return INTRINSICS;
   if (place.startsWith('poison:')) return POISONED_REPORT;
   if (place === 'beforeExit') return BEFORE_EXIT;
   if (place === 'readOnlyExit' || action === 'exit') return CLASS_NAME;

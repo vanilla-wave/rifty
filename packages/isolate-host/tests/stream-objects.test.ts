@@ -33,14 +33,6 @@ const OPS = read('stream-object-ops.cjs');
 const OTHERS: Readonly<
   Record<string, { readonly entries: readonly string[]; readonly owner: string }>
 > = {
-  'process.stdout': {
-    entries: ['process stdout'],
-    owner: 'runtime-js/process-stdio-writable-end-surface',
-  },
-  'process.stderr': {
-    entries: ['process stderr'],
-    owner: 'runtime-js/process-stdio-writable-end-surface',
-  },
   'process.stdin': {
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
     owner: 'runtime-js/process-stdio-writable-end-surface (stdin, its pull-API gap)',
@@ -52,6 +44,19 @@ const OTHERS: Readonly<
   'crypto.Hmac': {
     entries: ['crypto Hmac', "crypto.createHmac('sha256', 'k')"],
     owner: 'runtime-js/crypto-hash-not-transform',
+  },
+};
+
+/**
+ * Core streams the guest builds where Node's own code builds them (`isolate-guest/src/guest/stdio-streams.ts`):
+ * `core` in the inventory, still in the operation table, and the owner of what is not Node's.
+ */
+const BUILT: Readonly<Record<string, { readonly owner: string }>> = {
+  'process.stdout': {
+    owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
+  },
+  'process.stderr': {
+    owner: 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)',
   },
 };
 
@@ -116,7 +121,8 @@ describe('Node’s stream functions over the guest’s own objects', () => {
     }).stdout,
   ) as [string[], string[]];
   rmSync(dir, { recursive: true, force: true });
-  it('has every object', () => expect(names).toEqual(Object.keys(OTHERS)));
+  it('has every object', () =>
+    expect([...names].sort()).toEqual([...Object.keys(OTHERS), ...Object.keys(BUILT)].sort()));
   const pins = opsPins as Readonly<
     Record<string, { readonly node: string; readonly here: string }>
   >;
@@ -129,7 +135,7 @@ describe('Node’s stream functions over the guest’s own objects', () => {
       const cell = `${op} ${name}`;
       const pin = pins[cell];
       test(
-        pin === undefined ? cell : `${cell} — pinned: ${OTHERS[name]?.owner}`,
+        pin === undefined ? cell : `${cell} — pinned: ${(OTHERS[name] ?? BUILT[name])?.owner}`,
         { timeout: 60_000 },
         async () => {
           const outcome = (out: string): string =>

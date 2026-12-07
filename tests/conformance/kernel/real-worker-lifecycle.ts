@@ -3,6 +3,8 @@ import { Worker, type WorkerOptions } from 'node:worker_threads';
 
 const LIFECYCLE_TIMEOUT_MS = 30_000;
 const CLEANUP_RESERVE_MS = 5_000;
+/** Events a Worker's report keeps after `spawned`: the latest ones (a chatty Worker must not grow it). */
+const SEEN_KEPT = 32;
 
 export const REAL_WORKER_TEST_TIMEOUT_MS = LIFECYCLE_TIMEOUT_MS + CLEANUP_RESERVE_MS;
 
@@ -12,12 +14,14 @@ interface ExitOutcome {
 }
 
 interface WorkerRecord {
+  /** `worker#<spawn order> thread <id>`: names it in a deadline report and in its own failure. */
+  readonly label: string;
   readonly worker: Worker;
   readonly exited: Promise<ExitOutcome>;
   /** What this Worker reported, `<event>@<ms since lifecycle start>` (#624: a deadline names its phase). */
   readonly seen: string[];
-  /** Captured at spawn: `worker.threadId` reads -1 once the Worker exits. */
-  readonly threadId: number;
+  /** Events dropped from `seen` (oldest after `spawned`) to keep it at SEEN_KEPT. */
+  dropped: number;
   online: boolean;
   exitSeen: boolean;
   teardown: boolean;
@@ -48,6 +52,26 @@ export function readInt32Cells(buffer: SharedArrayBuffer, names: readonly string
 
 function asError(reason: unknown): Error {
   return reason instanceof Error ? reason : new Error(String(reason));
+}
+
+function note(record: WorkerRecord, event: string): void {
+  record.seen.push(event);
+  if (record.seen.length <= SEEN_KEPT + 1) return;
+  record.seen.splice(1, 1);
+  record.dropped += 1;
+}
+
+function events(record: WorkerRecord): string {
+  const [spawned, ...rest] = record.seen;
+  const gap = record.dropped > 0 ? [`(${String(record.dropped)} earlier dropped)`] : [];
+  return [spawned, ...gap, ...rest].join(' ');
+}
+
+/** A Worker's own failure, named: which Worker, and its error (kept as `cause`) or exit code. */
+function workerFailure(record: WorkerRecord, failure: Error | number): Error {
+  if (typeof failure === 'number')
+    return new Error(`${record.label} exited with code ${String(failure)}`);
+  return new Error(`${record.label} failed: ${failure.message}`, { cause: failure });
 }
 
 function beforeDeadline<T>(
@@ -85,8 +109,7 @@ export async function runRealWorkerLifecycle<T>(
   const at = (): string => `@${String(Math.round(performance.now() - startedAt))}ms`;
   const report = (): string => {
     const lines = records.map(
-      (record, index) =>
-        `  worker#${String(index + 1)} thread ${String(record.threadId)}: ${workerPhase(record)} — ${record.seen.join(' ')}`,
+      (record) => `  ${record.label}: ${workerPhase(record)} — ${events(record)}`,
     );
     if (records.length === 0) lines.push('  no Worker spawned');
     for (const { name, read } of watches) {
@@ -120,10 +143,12 @@ export async function runRealWorkerLifecycle<T>(
         resolveExit = resolve;
       });
       const record: WorkerRecord = {
+        // threadId captured at spawn: it reads -1 once the Worker exits
+        label: `worker#${String(records.length + 1)} thread ${String(worker.threadId)}`,
         worker,
         exited,
         seen: [`spawned${at()}`],
-        threadId: worker.threadId,
+        dropped: 0,
         online: false,
         exitSeen: false,
         teardown: false,
@@ -131,22 +156,24 @@ export async function runRealWorkerLifecycle<T>(
       records.push(record);
       worker.once('online', () => {
         record.online = true;
-        record.seen.push(`online${at()}`);
+        note(record, `online${at()}`);
       });
       worker.on('message', (message: unknown) => {
-        record.seen.push(`${messageLabel(message)}${at()}`);
+        note(record, `${messageLabel(message)}${at()}`);
       });
-      worker.once('error', (error) => {
-        record.seen.push(`error(${error.message})${at()}`);
+      // a Worker's throw of a non-Error arrives as that value (`throw 'x'` → 'x')
+      worker.once('error', (reason: unknown) => {
+        const error = asError(reason);
+        note(record, `error(${error.message})${at()}`);
         firstError = error;
-        if (!record.teardown) rejectFatal?.(error);
+        if (!record.teardown) rejectFatal?.(workerFailure(record, error));
       });
       worker.once('exit', (code) => {
         record.exitSeen = true;
-        record.seen.push(`exit(${String(code)})${at()}`);
+        note(record, `exit(${String(code)})${at()}`);
         resolveExit?.({ code, error: firstError });
         if (!record.teardown && (firstError !== undefined || code !== 0)) {
-          rejectFatal?.(firstError ?? new Error(`real Worker exited with code ${code}`));
+          rejectFatal?.(workerFailure(record, firstError ?? code));
         }
       });
       return worker;
@@ -159,9 +186,9 @@ export async function runRealWorkerLifecycle<T>(
   const operation = (async () => {
     const value = await execute(scope);
     const outcomes = await Promise.all(records.map(({ exited }) => exited));
-    const failed = outcomes.find(({ code, error }) => code !== 0 || error !== undefined);
-    if (failed?.error !== undefined) throw failed.error;
-    if (failed !== undefined) throw new Error(`real Worker exited with code ${failed.code}`);
+    for (const [index, { code, error }] of outcomes.entries())
+      if (code !== 0 || error !== undefined)
+        throw workerFailure(records[index] as WorkerRecord, error ?? code);
     return value;
   })();
   void operation.catch(() => undefined);

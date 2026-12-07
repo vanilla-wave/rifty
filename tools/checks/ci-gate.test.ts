@@ -132,7 +132,7 @@ describe('CI gate reducer', () => {
     browserUnit: 'skipped',
     noCoi: 'skipped',
   };
-  // a PR run's node shards (`run`, isolate-host) report; browser lanes upload none
+  // a PR run's node lanes report (`run`, isolate-host, host-load); browser lanes upload none
   const prIds = complete().filter((r) => (NODE_TEST_ID_LANES as string[]).includes(r.lane));
   const pr = { event: 'pull_request', ...browserSkipped, testIds: prIds };
 
@@ -158,6 +158,13 @@ describe('CI gate reducer', () => {
     const errors = gate({ ...pr, testIds: lost });
     expect(errors.some((e: string) => e.startsWith('node-run:'))).toBe(true);
     expect(errors.some((e: string) => /^(e2e|browser-unit|no-coi|landing)/u.test(e))).toBe(false);
+  });
+
+  it('fails a PR run whose host-load step did not report (skipped, crashed or ran zero files)', () => {
+    const errors = gate({ ...pr, testIds: prIds.filter((r) => r.lane !== 'node-host-load') });
+    expect(errors).toEqual([
+      'node-host-load: no test-ids report — a shard never ran or did not upload',
+    ]);
   });
 
   it('fails a PR run whose isolate-host shard is missing, empty or lost a file', () => {

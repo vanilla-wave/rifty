@@ -549,7 +549,8 @@ async function snapshotTree(vfs: MemoryVfs, root: string): Promise<Record<string
       } else {
         snapshot[childRelative] = {
           kind: 'file',
-          bytes: (await vfs.readFile(childPath)).slice(),
+          // a copy (`Buffer#slice` would alias the VFS bytes), one class for the byte tester
+          bytes: new Uint8Array(await vfs.readFile(childPath)),
         };
       }
     }

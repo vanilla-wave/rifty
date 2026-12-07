@@ -1,17 +1,17 @@
 /**
- * `node:stream` over the guest's objects that carry members of Node's names without its state (unit 8c-i,
- * `isolate-guest/src/guest/stream-members.ts`): each object × each state of its life × each operation,
- * against live Node. A member's value alone proves nothing: the core concludes from it (PR #516's review
- * round 1, B1: a true `writable === false` at `end()` made `finished` succeed before the bytes landed).
+ * `node:stream` over the guest's process stdio, against live Node with piped stdio: stdout/stderr are the core's
+ * streams of Node's pipe shape (`isolate-guest/src/guest/stdio-streams.ts`), stdin rifty's object with Node's
+ * `readable` (`stream-members.ts`); each object × each state of its life × each operation. A member's value alone
+ * proves nothing: the core concludes from it (PR #516's review round 1, B1: a true `writable === false` at `end()`
+ * made `finished` succeed before the bytes landed).
  *
  * `stream-lifecycle.json` holds each cell that is not Node's: Node's line, main's (recorded at
  * `0c56bb4d6`, whose guest ran rifty's hand-written streams) and the guest's; `forbidden` names an outcome no
  * cell may have and `lost` a cell main had right, both computed here, so one more of either is red:
  * - `false success`: success where Node errors; `hang`: the operation is pending when the process has run
  *   out of work, where Node's settles.
- * Owner: `runtime-js/process-stdio-writable-end-surface`; of the ten hangs after the guest's own clear (a pin's
- * `owner`), `runtime-js/process-stdio-core-stream-isolate`. `fs` streams are Node's own classes
- * (`fs-streams.test.ts`).
+ * Owner: `runtime-js/process-stdio-writable-end-surface`; a pin of another has its `owner` (`OWNERS`), and every
+ * stdout/stderr pin has one. `fs` streams are Node's own classes (`fs-streams.test.ts`).
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -29,11 +29,30 @@ interface Pin {
   readonly here: string;
   readonly forbidden?: string;
   readonly lost?: boolean;
-  /** Where it is not the file's owner's. */
+  /** Where it is not the file's owner's: one of `OWNERS`. */
   readonly owner?: string;
 }
 const pins = recorded as Readonly<Record<string, Pin>>;
-const SELF = 'runtime-js/process-stdio-core-stream-isolate';
+/** Owners of pins that are not the file's owner's, and which cells of theirs the pins are. */
+const OWNERS: Readonly<Record<string, (op: string, object: string, state: string) => boolean>> = {
+  // `fs.closeSync(1)` is EBADF here: the state is not reached.
+  'runtime-js/fs-close-of-a-standard-descriptor': (_, object, state) =>
+    object !== 'process.stdin' && state === 'closedFd',
+  // `Writable.toWeb` meets the guest's `WritableStream` gap.
+  'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)': (
+    op,
+    _,
+    state,
+  ) => op === 'writableToWeb' && state !== 'closedFd',
+  // A tick queued in a promise job runs before later promise jobs: `pipeline` of a generator into a stream whose
+  // `writable` the guest cleared misses `eos`'s early callback; a core `Duplex({ readable: false, emitClose: false })`
+  // hangs the same (`stream-core.test.ts` «hangs of the tick order»). Main: rejects `TypeError`.
+  'runtime-js/next-tick-order-as-node': (op, _, state) =>
+    op === 'pipelineGen' && state === 'cleared',
+  // The guest cleared stdin's `readable` member, then read or finished a `compose`/`Duplex.from` over it.
+  'runtime-js/process-stdin-no-input-never-ends': (_, object, state) =>
+    object === 'process.stdin' && state === 'cleared',
+};
 const FIXTURE = fileURLToPath(
   new URL('./fixtures/stream-core/stream-lifecycle.cjs', import.meta.url),
 );
@@ -100,11 +119,11 @@ const UNREACHED = (cell: Cell): boolean => cell[1] === 'process.stdin' && cell[2
 
 /** Every forbidden and lost pin, so that one added by hand shows here too. */
 const COUNTS: Readonly<Record<string, number>> = {
-  // The guest set `writable` / `readable` to false itself, then composed the object: 10 cells, owner and kill
-  // condition `runtime-js/process-stdio-core-stream-isolate` (`SELF`).
-  'process.stdout hang': 3,
-  'process.stderr hang': 3,
-  // 4 of them as above; 3 (`finished` while reading: the isolate has no stdin to end) main has too.
+  // `OWNERS`: the tick order.
+  'process.stdout hang': 1,
+  'process.stderr hang': 1,
+  // 4 after the guest cleared `readable` (`OWNERS`); 3 (`finished` while reading: the isolate has no stdin to end)
+  // main has too.
   'process.stdin hang': 7,
   // `Duplex.from({ readable: process.stdin, writable })`: main constructs it, here its pull API's gap throws.
   'process.stdin lost': 25,
@@ -213,15 +232,20 @@ describe('node:stream over each of them, in each state of its life', () => {
     }
     expect(counts).toEqual(COUNTS);
   });
-  it('the hangs after the guest cleared the member are the core stream item’s, ten', () => {
+  it('a pin of another owner names one of OWNERS, and every stdout/stderr pin has one', () => {
     const owned = Object.entries(pins).filter(([, pin]) => pin.owner !== undefined);
-    expect(owned.every(([, pin]) => pin.owner === SELF)).toBe(true);
-    expect(owned.map(([cell]) => cell).sort()).toEqual(
-      Object.entries(pins)
-        .filter(([cell, pin]) => pin.forbidden === 'hang' && cell.endsWith(' cleared'))
-        .map(([cell]) => cell)
-        .sort(),
-    );
-    expect(owned).toHaveLength(10);
+    const theirs = ([cell, pin]: [string, Pin]): boolean =>
+      OWNERS[pin.owner as string]?.(...(cell.split(' ') as [string, string, string])) === true;
+    expect(owned.filter((entry) => !theirs(entry))).toEqual([]);
+    expect(
+      Object.keys(pins).filter((cell) => !cell.includes(' process.stdin ') && !pins[cell]?.owner),
+    ).toEqual([]);
+    const count = (owner: string): number => owned.filter(([, pin]) => pin.owner === owner).length;
+    expect(Object.fromEntries(Object.keys(OWNERS).map((owner) => [owner, count(owner)]))).toEqual({
+      'runtime-js/fs-close-of-a-standard-descriptor': 72,
+      'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)': 18,
+      'runtime-js/next-tick-order-as-node': 2,
+      'runtime-js/process-stdin-no-input-never-ends': 4,
+    });
   });
 });

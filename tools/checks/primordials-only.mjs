@@ -30,6 +30,21 @@ export const FILES = {
   'packages/io/src/builtin-registry.ts': [],
   'packages/runtime-js/src/builtins/process-bootstrap-identity.ts': [],
   'packages/runtime-js/src/builtins/process-public.ts': ['realm'],
+  // The isolate guest's stdout/stderr sink and what it imports (`primordials-only.test.ts` derives the set).
+  'packages/isolate-guest/src/guest/stdio-streams.ts': ['PROCESS_FDS', 'LIFECYCLE'],
+  'packages/isolate-guest/src/guest/text-codec.ts': [
+    'Uint8ArrayPrimordial',
+    'Uint16ArrayPrimordial',
+    'TypeErrorPrimordial',
+    'reflectApplyPrimordial',
+    'fromCharCodePrimordial',
+    'charCodeAtPrimordial',
+    'objectAssignPrimordial',
+    'TypedArrayPrototype',
+    'typedArrayLengthPrimordial',
+    'unitsBuffer',
+  ],
+  'packages/isolate-guest/src/guest/host-bridge.ts': ['bridge'],
 };
 
 const ACCESSORS = new Set([
@@ -43,20 +58,69 @@ const ACCESSORS = new Set([
   '__proto__',
 ]);
 
+const TYPED_ARRAY = /^(Big)?(Ui|I)nt(8|16|32|64)(Clamped)?Array$|^Float(16|32|64)Array$/;
+
+const OPTIONS = {
+  target: ts.ScriptTarget.ES2022,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  allowImportingTsExtensions: true,
+  lib: ['lib.es2023.d.ts', 'lib.dom.d.ts'],
+  strict: true,
+  noEmit: true,
+  skipLibCheck: true,
+  types: [],
+};
+
+/** Node's own primordials, captured when io evaluates: where an import walk stops. */
+export const CAPTURE_ROOT = 'packages/io/src/primordials/node-primordials.ts';
+
+/**
+ * Every file `entry` reaches through value imports, by declaration (a barrel's re-export resolves to the file
+ * that declares the binding), walking on through each; `stopAt` is not walked into. Type-only imports skipped.
+ */
+export function importClosure(entry, root = ROOT, stopAt = CAPTURE_ROOT) {
+  const program = ts.createProgram([resolve(root, entry)], OPTIONS);
+  const checker = program.getTypeChecker();
+  const seen = new Set();
+  const queue = [resolve(root, entry)];
+  while (queue.length > 0) {
+    const path = queue.pop();
+    const rel = relative(root, path);
+    if (seen.has(rel)) continue;
+    seen.add(rel);
+    if (rel === stopAt) continue;
+    const sf = program.getSourceFile(path);
+    if (sf === undefined) throw new Error(`importClosure: ${rel} not in the program`);
+    for (const st of sf.statements) {
+      if (!ts.isImportDeclaration(st) || st.importClause?.isTypeOnly) continue;
+      const clause = st.importClause;
+      const names = [];
+      if (clause?.name) names.push(clause.name);
+      const bindings = clause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) names.push(bindings.name);
+      if (bindings && ts.isNamedImports(bindings))
+        for (const el of bindings.elements) if (!el.isTypeOnly) names.push(el.name);
+      if (names.length === 0 || (bindings && ts.isNamespaceImport(bindings))) {
+        // A side-effect or namespace import runs the whole module.
+        const target = checker.getSymbolAtLocation(st.moduleSpecifier)?.valueDeclaration;
+        if (target) queue.push(target.getSourceFile().fileName);
+      }
+      for (const name of names) {
+        let sym = checker.getSymbolAtLocation(name);
+        if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
+        if (!sym || (sym.flags & ts.SymbolFlags.Value) === 0) continue;
+        for (const decl of sym.declarations ?? []) queue.push(decl.getSourceFile().fileName);
+      }
+    }
+  }
+  return [...seen].sort();
+}
+
 /** Violations of `files` (path → captures), as `file:line:col message`. */
 export function check(files = FILES, root = ROOT) {
   const paths = Object.keys(files).map((f) => resolve(root, f));
-  const program = ts.createProgram(paths, {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-    allowImportingTsExtensions: true,
-    lib: ['lib.es2023.d.ts', 'lib.dom.d.ts'],
-    strict: true,
-    noEmit: true,
-    skipLibCheck: true,
-    types: [],
-  });
+  const program = ts.createProgram(paths, OPTIONS);
   const checker = program.getTypeChecker();
   const isLib = (decl) => program.isSourceFileDefaultLibrary(decl.getSourceFile());
   const fromLib = (sym) => {
@@ -120,6 +184,15 @@ export function check(files = FILES, root = ROOT) {
         if (fromLib(checker.getSymbolAtLocation(node.name)))
           report(node, `prototype accessor read: ${node.getText(sf)}`);
       }
+      // A typed array's `length` is `%TypedArray%.prototype`'s getter (an array's or a string's is own).
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        node.name.text === 'length' &&
+        (checker.getSymbolAtLocation(node.name)?.declarations ?? []).some(
+          (d) => isLib(d) && TYPED_ARRAY.test(d.parent?.name?.text ?? ''),
+        )
+      )
+        report(node, `prototype accessor read: ${node.getText(sf)}`);
       if (ts.isBinaryExpression(node)) {
         if (node.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword)
           report(node, 'instanceof reads Symbol.hasInstance');

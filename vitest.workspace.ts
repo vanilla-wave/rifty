@@ -5,9 +5,9 @@ import { registryLaneEnv } from './tools/registry/src/lane-env.ts';
 // live until the Node lanes' native package-manager tests install from committed locks.
 registryLaneEnv('live');
 
-// The 3.6 MB generated compiler chunk (ADR-0381) is plain ESM: import it natively, as the browser
-// does (0.13 s locally), not through vite-node's transform (1.5 s locally, paid inside the first
-// test that preloads it: #600, 5 s timeout hit on a CI VM).
+// The 3.6 MB generated compiler chunk (ADR-0381) is plain ESM: Node's native import (0.13 s
+// locally), not vite-node's transform (1.5 s locally, paid inside the first test that preloads
+// it: #600, 5 s timeout hit on a CI VM).
 const server = {
   deps: { external: [/\/runtime-js\/src\/module-loader\/generated\/typescript-browser\.js$/] },
 };
