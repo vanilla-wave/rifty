@@ -91,18 +91,11 @@ const EVAL_MODE: Readonly<Record<string, Pin>> = {
 };
 
 /**
- * Late work under `node -e` races the kernel Worker's teardown (a late tick is cut off about 1 ms
- * in). Row 18 is a declared race: exactly the observed outcomes accepted, anything else red.
- * - row 18: the promise queued before `exit()` in a tick runs (stdout `t1,exit,p`, writes `before`,
- *   `before,p`: `runtime-js/node-eval-work-queued-at-exit-runs`) or is cut off (only `before`
- *   written). It runs microseconds after `exit()`, inside that call's checkpoint, the cut-off a
- *   round trip later: 100/100 runs (load 15–35), declared because nothing guarantees the margin.
- *   A promise job, not a tick: `_exiting` does not refuse it (Node's `exit()` never returns).
- * - row 19: a tick queued in an `'exit'` listener is refused (`_exiting`, PR #486): Node's `exit`,
- *   pinned (was a race: cut off before or after its log, or not at all).
+ * Rows 18–19 under `node -e`: Node's line. Row 18: `exit()` in a tick never returns (the kernel
+ * ends the Worker on its exit frame), so the promise queued before it never runs — no `p`, no
+ * `,p` write (was a declared race, #564). Row 19: a tick queued in an `'exit'` listener is
+ * refused (`_exiting`, PR #486).
  */
-const EXIT_IN_TICK_WRITES = ['before', 'before,p'];
-
 const program = (name: string) => {
   const p = nextTickOrderPrograms.find((row) => row.name === name);
   if (p === undefined) throw new Error(`no next-tick program ${name}`);
@@ -186,26 +179,18 @@ describe('process.nextTick order vs promise jobs, in-process (owner runtime-js/n
       ],
     }));
 
-  it('node -e in a kernel Worker: exit-in-tick (declared race: the late promise runs or is cut off)', async () => {
+  it("node -e in a kernel Worker: exit-in-tick (Node's: exit() never returns)", async () => {
     const testCase = evalCase('exit-in-tick');
     expect(program('exit-in-tick').nodeWitness).toBe('before');
-    expect(evalLine(await runInNode(testCase))).toBe(program('exit-in-tick').node);
-    let rifty: string;
-    try {
-      // The audit rejects any write beyond the pinned ones, and a pinned one that did not happen.
-      rifty = evalLine(
-        await runInRifty(testCase, {
-          nodeCliEvalVfsProbe: { expectedGuestMutations: writes(EXIT_IN_TICK_WRITES) },
-        }),
-      );
-    } catch (error) {
-      // The other outcome: exactly the late promise's write missing, nothing else.
-      expect(String(error)).toContain(
-        `node-cli-eval VFS audit mismatch: ${JSON.stringify({ missing: writes(['before,p']), unexpected: [] })}`,
-      );
-      rifty = 'p cut off';
-    }
-    expect(['t1,exit,p', 'p cut off']).toContain(rifty);
+    const node = evalLine(await runInNode(testCase));
+    expect(node).toBe(program('exit-in-tick').node);
+    // The audit rejects any write beyond `before` (the late promise's `,p`) and a missing one.
+    const rifty = evalLine(
+      await runInRifty(testCase, {
+        nodeCliEvalVfsProbe: { expectedGuestMutations: writes(['before']) },
+      }),
+    );
+    expect(rifty).toBe(node);
   }, 60_000);
 
   it("node -e in a kernel Worker: tick-in-exit-listener (Node's: the tick is refused)", async () => {

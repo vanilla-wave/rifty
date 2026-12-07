@@ -52,5 +52,16 @@ the drop. Next probe: commit the 21-Worker carrier above as RED, then decide
 between an upstream Chromium report (publishing — user confirm) and a
 topology that keeps Workers out of guest realms.
 
+2026-12-07 (#614 review, prod playground `test:e2e:prod`, Chromium, fresh page per series, extra
+kernel Workers counted 8 s after each command): the guest-kill and child-exit shapes above leak on
+`main` (5dbf7d077). Dev browser-unit server (5 s after): `terminate(); exit()` 0 of 6, `spawn` →
+`'close'` → `exit()` 5 of 10 (#614: 0 of 6, 4 of 10). Production: `w.terminate();
+process.exit(4)` with a booted `worker_threads` Worker: 20 of 20 runs left a Worker (main and #614 alike;
+an earlier 6-run series on main 3, then 4-run 2). `spawn('node', …)` → `'close'` → `process.exit(8)`: 9 of
+20 on main, 11 of 20 with #614 (its exit path is main's there). Same shapes leave 0 on both: `exit()` beside a
+live thread, in `'online'`, inside the thread, after `execSync`. Each leaked Worker keeps its realm and wasm
+memory (`kernel/coi-page-wasm-out-of-memory-after-many-children`). #614 blocks `exit()` only in a realm that
+never created a Worker, so it adds no such shape (`runtime-js/node-eval-work-queued-at-exit-runs`).
+
 Dedup: no backlog item, goal map, trap or declined concept covered the drop
 before ADR-0548; this records only what ADR-0548 leaves.

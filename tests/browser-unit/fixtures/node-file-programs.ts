@@ -69,12 +69,6 @@ interface NodeFileProgramBase {
    * appended to stdout as `witness=<content|absent>`: shows work that ran after the last print.
    */
   readonly witness?: string;
-  /**
-   * rifty's output races on a host (declares rifty, not Node): its stdout is exactly one of these
-   * (stderr and status still the pin's); the pin's own stdout must be one of them. `nodeFileRacy`
-   * declares the same of rifty in one form: an extra line after the pin.
-   */
-  readonly raceStdout?: Partial<Readonly<Record<NodeFileHost, readonly string[]>>>;
 }
 
 /** What a pinned row says of Node: its recorded line, that it races, or nothing (one at most). */
@@ -1118,8 +1112,7 @@ type NodeFilePin = NodeFileOutcome | 'node';
 
 /**
  * Rows whose rifty outcome races (declares rifty, not Node; two timers due in one host turn): the pin
- * holds without stdout, which is the pin's or the pin's plus this line. A set of outcomes per host is
- * `raceStdout`; Node racing is `nodeRaces`.
+ * holds without stdout, which is the pin's or the pin's plus this line. Node racing is `nodeRaces`.
  */
 export const nodeFileRacy: Readonly<Record<string, string>> = {
   'fatal-with-queued-timer': 'queued\n',
@@ -1163,13 +1156,6 @@ export function nodeFileVerdict(
     if (row.program.nodeRaces !== undefined)
       throw new Error(`${label}: Node races, it cannot be pinned "node"`);
     assert(row.actual, `${label} vs Node`).toEqual(row.expected);
-    return;
-  }
-  const race = row.program.raceStdout?.[host];
-  if (race !== undefined) {
-    assert(race, `${label}: the pin is one of the race's outcomes`).toContain(pin.stdout);
-    assert(race, `${label}: a declared race (one of its outcomes)`).toContain(row.actual.stdout);
-    assert({ ...row.actual, stdout: '' }, `${label} vs its pin`).toEqual({ ...pin, stdout: '' });
     return;
   }
   const racy = nodeFileRacy[row.program.name];
