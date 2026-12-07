@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import recorded from './stream-lifecycle.json' with { type: 'json' };
+import { ended } from './support.ts';
 
 interface Pin {
   readonly node: string;
@@ -46,7 +47,12 @@ const key = (cell: Cell): string => cell.join(' ');
 const lines = (output: string): [string, string][] =>
   [...output.matchAll(/@@(\S+ \S+ \S+) => (.*)/g)].map((m) => [m[1] as string, m[2] as string]);
 
-function inNode(args: string[]): Promise<string> {
+/** A run's output and how it ended: a killed run prints no line, only its end tells why (#602). */
+interface Run {
+  readonly out: string;
+  readonly end: string;
+}
+function inNode(args: string[]): Promise<Run> {
   const dir = mkdtempSync(join(tmpdir(), 'stream-lifecycle-'));
   return new Promise((done) => {
     const child = spawn(process.execPath, [FIXTURE, ...args], { cwd: dir, env: {}, stdio: 'pipe' });
@@ -56,18 +62,18 @@ function inNode(args: string[]): Promise<string> {
         out += `${d}`;
       });
     child.stdin.end();
-    child.on('close', () => {
+    child.on('close', (code, signal) => {
       rmSync(dir, { recursive: true, force: true });
-      done(out);
+      done({ out, end: signal === null ? `exit ${code}` : `signal ${signal}` });
     });
   });
 }
-async function inIsolate(args: string[]): Promise<string> {
+async function inIsolate(args: string[]): Promise<Run> {
   const sb = await createSandbox();
   try {
     await sb.writeFile('main.cjs', text);
     const r = await sb.exec('main.cjs', { args, timeoutMs: 20_000 });
-    return `${r.stdout}\n${r.stderr}`;
+    return { out: `${r.stdout}\n${r.stderr}`, end: ended(r) };
   } finally {
     await sb.destroy();
   }
@@ -106,15 +112,24 @@ const COUNTS: Readonly<Record<string, number>> = {
 
 const node = new Map<string, string>();
 const here = new Map<string, string>();
+/** How each cell's process ended. */
+const nodeEnds = new Map<string, string>();
+const hereEnds = new Map<string, string>();
+/** A cell's line, or none with how its run ended. */
+const lineOf = (side: Map<string, string>, ends: Map<string, string>, cell: string): string =>
+  side.get(cell) ?? `no line (${ends.get(cell) ?? 'not run'})`;
 beforeAll(async () => {
   // A cell a process: a stdio object's state is the process's own, and an uncaught throw is nobody's.
   const left = CELLS.flatMap((cell) => [
-    { run: inNode, args: [...cell], into: node },
-    { run: inIsolate, args: [...cell], into: here },
+    { run: inNode, args: [...cell], into: node, ends: nodeEnds },
+    { run: inIsolate, args: [...cell], into: here, ends: hereEnds },
   ]);
   const work = async (): Promise<void> => {
-    for (let job = left.shift(); job !== undefined; job = left.shift())
-      for (const [cell, line] of lines(await job.run(job.args))) job.into.set(cell, line);
+    for (let job = left.shift(); job !== undefined; job = left.shift()) {
+      const { out, end } = await job.run(job.args);
+      job.ends.set(job.args.join(' '), end);
+      for (const [cell, line] of lines(out)) job.into.set(cell, line);
+    }
   };
   // Several at once only where that starves no other file of the job.
   await Promise.all(Array.from({ length: availableParallelism() >= 16 ? 8 : 2 }, work));
@@ -125,6 +140,17 @@ describe('node:stream over each of them, in each state of its life', () => {
     expect(CELLS).toHaveLength(912);
     const cells = new Set(CELLS.map(key));
     expect(Object.keys(pins).filter((k) => !cells.has(k))).toEqual([]);
+    const missing = [...cells].flatMap((cell) =>
+      (
+        [
+          ['Node', node, nodeEnds],
+          ['here', here, hereEnds],
+        ] as const
+      )
+        .filter(([, side]) => !side.has(cell))
+        .map(([name, side, ends]) => `${name}: ${cell} => ${lineOf(side, ends, cell)}`),
+    );
+    expect(missing).toEqual([]);
     expect([[...node.keys()].sort(), [...here.keys()].sort()]).toEqual([
       [...cells].sort(),
       [...cells].sort(),
@@ -134,8 +160,8 @@ describe('node:stream over each of them, in each state of its life', () => {
     const cells = CELLS.filter(UNREACHED).map(key);
     expect(cells).toHaveLength(24);
     for (const cell of cells) {
-      expect([cell, node.get(cell)], 'Node').not.toEqual([cell, 'state not reached']);
-      expect([cell, here.get(cell)]).toEqual([cell, 'state not reached']);
+      expect([cell, lineOf(node, nodeEnds, cell)], 'Node').not.toEqual([cell, 'state not reached']);
+      expect([cell, lineOf(here, hereEnds, cell)]).toEqual([cell, 'state not reached']);
     }
     expect(cells.filter((cell) => pins[cell] !== undefined)).toEqual([]);
   });
@@ -149,10 +175,13 @@ describe('node:stream over each of them, in each state of its life', () => {
       expect(cells).toHaveLength(count);
       const differ: Record<string, unknown> = {};
       for (const cell of cells.map(key)) {
-        const n = node.get(cell) ?? 'no line';
-        const h = here.get(cell) ?? 'no line';
+        const n = lineOf(node, nodeEnds, cell);
+        const h = lineOf(here, hereEnds, cell);
         const pin = pins[cell];
-        if (pin === undefined ? n === h : n === pin.node && h === pin.here && n !== h) continue;
+        // A missing line equals nothing, not even the other side's.
+        const both = node.has(cell) && here.has(cell);
+        if (both && (pin === undefined ? n === h : n === pin.node && h === pin.here && n !== h))
+          continue;
         differ[cell] = { node: n, here: h, pin };
       }
       expect(differ).toEqual({});
