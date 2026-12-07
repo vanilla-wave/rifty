@@ -38,7 +38,6 @@ import {
   WHENCE_END,
   WHENCE_SET,
   type WasiCtx,
-  dec,
   enc,
 } from './shared.ts';
 
@@ -105,9 +104,14 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
         const ptr = view.getUint32(iovs + i * 8, true);
         const len = view.getUint32(iovs + i * 8 + 4, true);
         const slice = bytes.subarray(ptr, ptr + len);
-        if (fdEntry.type === 'stdout') ctx.onStdout(dec.decode(slice));
-        else if (fdEntry.type === 'stderr') ctx.onStderr(dec.decode(slice));
-        else if (fdEntry.type === 'file') {
+        if (fdEntry.type === 'stdout' || fdEntry.type === 'stderr') {
+          // A copy: the guest may reuse its buffer, and shared memory must not leak out.
+          const errno = ctx.stdio.write(fdEntry.type === 'stdout' ? 1 : 2, slice.slice());
+          if (errno !== E_SUCCESS) {
+            if (written > 0) break; // POSIX writev: the bytes already written are the result
+            return errno;
+          }
+        } else if (fdEntry.type === 'file') {
           const existing = fdEntry.data ?? new Uint8Array(0);
           const cur =
             (fdEntry.fdflags ?? 0) & FDFLAGS_APPEND ? existing.length : (fdEntry.cursor ?? 0);
@@ -128,9 +132,10 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
       const fdEntry = ctx.fds.get(fd);
       // Guests rely on E_BADF to detect mis-tracked fds; E_SUCCESS + 0 bytes masks bugs.
       if (!fdEntry) return E_BADF;
-      // Stdin from the `onStdin` callback (esbuild's `transform` feeds source bytes).
-      // Residual buffer on the fd entry delivers a chunk larger than the guest's
-      // iovec across reads; `null`/empty from the callback with empty residual = EOF.
+      // Stdin from `ctx.stdio.read`. Residual buffer on the fd entry delivers a chunk
+      // larger than the guest's iovec across reads; an empty chunk = EOF. Pull only
+      // while nothing is read yet: POSIX readv returns what is available, and a
+      // blocking source must not wait for more once bytes are in hand.
       if (fdEntry.type === 'stdin') {
         const view = ctx.view();
         const bytes = ctx.bytes();
@@ -142,8 +147,10 @@ export function fdSyscalls(ctx: WasiCtx): WebAssembly.ModuleImports {
           const len = view.getUint32(iovs + i * 8 + 4, true);
           if (len === 0) continue;
           if (cursor >= residual.length) {
-            const next = ctx.onStdin();
-            if (!next || next.length === 0) break; // EOF
+            if (readTotal > 0) break;
+            const next = ctx.stdio.read(len);
+            if (typeof next === 'number') return next;
+            if (next.length === 0) break; // EOF
             residual = next;
             cursor = 0;
           }

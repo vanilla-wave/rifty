@@ -33,13 +33,13 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 | `fd_prestat_get` | ✅ | Reports preopen type + name length |
 | `fd_prestat_dir_name` | ✅ | Copies preopen name into guest memory |
 | `fd_pwrite` | ✅ | Positional write into fd data; leaves cursor unchanged, zero-fills gaps, enforces `RIGHTS_FD_WRITE` + `RIGHTS_FD_SEEK` per preview1 (`E_NOTCAPABLE` if absent), writes through to `syncMirror()` when the fd has a path. Invalid/unsafe offsets → `E_INVAL`; out-of-memory iovecs → `E_FAULT` |
-| `fd_read` | ✅ | Reads from fd's in-memory data buffer and enforces `RIGHTS_FD_READ` (`E_NOTCAPABLE` if absent); stdin (fd 0) pulls from the `onStdin` callback with a residual buffer for chunked delivery, EOF on `null` (ADR-0049 — esbuild's `transform` surface feeds source over stdin) |
+| `fd_read` | ✅ | Reads from fd's in-memory data buffer and enforces `RIGHTS_FD_READ` (`E_NOTCAPABLE` if absent); stdin (fd 0) pulls from `WasiOptions.stdio.read` or the `stdin` callback, with a residual buffer for chunked delivery, EOF on an empty chunk / `null` (ADR-0049 — esbuild's `transform` surface feeds source over stdin). Pulls only while nothing is read yet: a multi-iovec read returns what is available, as POSIX `readv`; a source errno reaches the guest |
 | `fd_readdir` | ✅ | Enumerates VFS dir entries with a real `d_type` (ADR-0041). Returns `E_NOTDIR` (not `E_BADF`) on a valid non-directory fd so Go/WASIp1 guests (esbuild) treat it as "file, read it as one" rather than a hard error (ADR-0049). Cookie semantics per preview1 — each entry emits `d_next = index + 1`, the call skips entries with `index < cookie`, so paginating guests get every entry exactly once. Stable ordering assumes the backend's `readdirSync` is deterministic for a fixed tree (MemoryFsSync + OpfsFsSync satisfy this) |
 | `fd_renumber` | ✅ | Moves fd entry to a new id |
 | `fd_seek` | ✅ | All three `whence` modes; enforces `RIGHTS_FD_SEEK` (`E_NOTCAPABLE` if absent); negative results or unsafe offsets → `E_INVAL` |
 | `fd_sync` | ⚠️ | `E_SUCCESS` — in-memory writes are immediately visible |
 | `fd_tell` | ✅ | Returns current cursor |
-| `fd_write` | ✅ | Writes through cursor, honors `FDFLAGS_APPEND`, and writes through `syncMirror()` for file fds; stdio routed to `onStdout` / `onStderr`. Enforces `RIGHTS_FD_WRITE` — returns `E_NOTCAPABLE` if absent (preview1 errno for rights violations). Directory fds → `E_ISDIR`, stdin → `E_BADF` (was: silent fake success). |
+| `fd_write` | ⚠️ | Writes through cursor, honors `FDFLAGS_APPEND`, and writes through `syncMirror()` for file fds. Stdio: bytes (a copy) to `WasiOptions.stdio.write` — `node:wasi` and its rows below; a sink errno reaches the guest (after a written iovec: the count written, as POSIX `writev`). Caveat: the `stdout`/`stderr` text callbacks (`runWasi`, the kernel WASI runner) get each iovec decoded alone — a BOM per write dropped, invalid bytes → U+FFFD, a split code point broken (backlog `runtime-wasi/wasi-guest-bytes-decode`). Enforces `RIGHTS_FD_WRITE` — returns `E_NOTCAPABLE` if absent (preview1 errno for rights violations). Directory fds → `E_ISDIR`, stdin → `E_BADF` (was: silent fake success). |
 | `path_create_directory` | ✅ | Non-recursive; `EEXIST` mapped from VFS |
 | `path_filestat_get` | ✅ | Reports filetype + size; atime/ctime/nlink = 0 |
 | `path_filestat_set_times` | ❌ | `E_NOSYS` |
@@ -62,8 +62,8 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
 
 ## Summary
 
-- **Implemented (✅):** 25 — `args_*` (2), `environ_*` (2), `fd_close`, `fd_fdstat_get`, `fd_fdstat_set_flags`, `fd_filestat_get`, `fd_filestat_set_size`, `fd_pread`, `fd_prestat_*` (2), `fd_pwrite`, `fd_read`, `fd_readdir`, `fd_renumber`, `fd_seek`, `fd_tell`, `fd_write`, `path_create_directory`, `path_filestat_get`, `path_remove_directory`, `path_unlink_file`, `proc_exit`, `random_get`.
-- **Partial / no-op (⚠️):** 8 — `clock_res_get`, `clock_time_get`, `fd_advise`, `fd_datasync`, `fd_sync`, `path_open`, `path_rename`, `sched_yield`.
+- **Implemented (✅):** 24 — `args_*` (2), `environ_*` (2), `fd_close`, `fd_fdstat_get`, `fd_fdstat_set_flags`, `fd_filestat_get`, `fd_filestat_set_size`, `fd_pread`, `fd_prestat_*` (2), `fd_pwrite`, `fd_read`, `fd_readdir`, `fd_renumber`, `fd_seek`, `fd_tell`, `path_create_directory`, `path_filestat_get`, `path_remove_directory`, `path_unlink_file`, `proc_exit`, `random_get`.
+- **Partial / no-op (⚠️):** 9 — `clock_res_get`, `clock_time_get`, `fd_advise`, `fd_datasync`, `fd_sync`, `fd_write`, `path_open`, `path_rename`, `sched_yield`.
 - **Not implemented — honest `E_NOSYS` (❌):** 13 — `fd_allocate`, `fd_fdstat_set_rights`, `fd_filestat_set_times`, `path_filestat_set_times`, `path_link`, `path_readlink`, `path_symlink`, `poll_oneoff`, `proc_raise`, `sock_*` (4).
 
 ## Notes
@@ -82,3 +82,19 @@ implemented — call returns `E_NOSYS` and behaviour is documented.
   NOT implement — it loud-throws `NotImplementedError` rather than flatten to
   preview1 under the wrong namespace (backlog
   `runtime-wasi/wasi-unstable-version-support`).
+
+## `node:wasi` stdio options
+
+Node's `stdin`/`stdout`/`stderr` are host fd numbers (default 0/1/2). Parity:
+`tools/node-parity-runner/cases/wasi/`.
+
+| Behaviour | Status | Notes |
+|---|---|---|
+| Default options: guest fd 0/1/2 ↔ the process's stdin/stdout/stderr | ✅ | Bytes, synchronous, as `fs.readSync(0)` / `fs.writeSync(1/2)` in the WASI's realm: a BOM per write, invalid bytes and a split code point reach the process unchanged |
+| `stdin`/`stdout`/`stderr` = 0, 1 or 2, cross-routed too (`stdout: 2`) | ✅ | |
+| Option validation | ✅ | Not an int32 number → `ERR_INVALID_ARG_TYPE`; non-integer / outside 0…2147483647 → `ERR_OUT_OF_RANGE` |
+| Host fd > 2 (e.g. `stdout: fs.openSync(…)`) | ❌ | `NotImplementedError('wasi.WASI.options.<name>')` at construction; Node writes to that fd (backlog `runtime-wasi/node-wasi-stdio-fd-routing`) |
+| A stdio fd mapped to the other end (`stdin: 1`, `stdout: 0`) | ⚠️ | Guest gets `EBADF` (rifty's stdin is read-only, stdout/stderr write-only); Node follows the host fd — a socketpair reads/writes both ways, a pipe gives `EBADF` |
+| Guest stdin read in a process without synchronous stdin | ❌ | `NotImplementedError('fs.readSync.stdin')`, as `fs.readSync(0)` there; a process with kernel pull stdin (e.g. a spawned child) reads its bytes, then EOF |
+| WASI inside a `worker_threads` thread | ⚠️ | Guest fd 1/2 reach the process's stdout/stderr through the thread's own streams, so a `Worker` built with `stdout: true` / `stderr: true` captures them; Node writes them to the host fd, past the capture (backlog `runtime-js/worker-thread-fd-writes-bypass-capture`) |
+| `ExperimentalWarning` on `require('node:wasi')` | ❌ | Not emitted (backlog `runtime-js/wasi-experimental-warning`) |
