@@ -38,8 +38,6 @@ export interface WorkerStdioOutputReceiverEvents {
 export interface WorkerStdioOutputReceiver {
   acceptOrderFrame(frame: unknown): void;
   acceptControlSeal(frame: unknown): void;
-  /** The parent closed its control port: nothing more arrives there, the seal included. */
-  controlClosed(): void;
   cut(targets: unknown): void;
   abandon(): void;
 }
@@ -332,8 +330,12 @@ function snapshotTargets(access: WorkerOutputStateAccess): WorkerOutputTargets {
 /** Control ports the child closed itself: a seal posted there never arrives, so none is recorded. */
 const closedControlPorts = new WeakSet<object>();
 
-/** Child bootstrap: notes the runtime's own close of its control port. */
+/** Each control port's `postMessage`, bound at bootstrap: a guest's later replacement never gets the seal. */
+const controlPosts = new WeakMap<object, (message: unknown) => void>();
+
+/** Child bootstrap, before guest code: binds the port's `postMessage`, notes the runtime's own close. */
 export function watchWorkerControlClose(port: MessagePort): void {
+  controlPosts.set(port, port.postMessage.bind(port));
   const close = port.close.bind(port);
   port.close = (): void => {
     closedControlPorts.add(port);
@@ -349,7 +351,7 @@ export function watchWorkerControlClose(port: MessagePort): void {
 export function sealWorkerControl(state: WorkerOutputState, port: MessagePort): void {
   if (closedControlPorts.has(port)) return;
   const access = stateAccess(state);
-  port.postMessage({
+  (controlPosts.get(port) ?? port.postMessage.bind(port))({
     kind: 'control:sealed',
     attestation: outputAttestation(access),
   } satisfies WorkerControlSealFrame);
@@ -515,7 +517,6 @@ export function bindWorkerStdioOutputReceiver(
   let nextOrder = 0;
   let projecting = false;
   let controlSealSeen = false;
-  let controlOpen = true;
 
   const isStopped = (): boolean => phase === 'failed' || phase === 'abandoned';
 
@@ -544,7 +545,7 @@ export function bindWorkerStdioOutputReceiver(
       paired.stderr !== targets.stderr ||
       witnessTotal !== total ||
       nextOrder !== total ||
-      (targets.controlSealed === true && !controlSealSeen && controlOpen)
+      (targets.controlSealed === true && !controlSealSeen)
     ) {
       return;
     }
@@ -657,10 +658,6 @@ export function bindWorkerStdioOutputReceiver(
         return;
       }
       controlSealSeen = true;
-      maybeDrain();
-    },
-    controlClosed() {
-      controlOpen = false;
       maybeDrain();
     },
     cut(value) {
