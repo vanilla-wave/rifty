@@ -127,7 +127,7 @@ route / of the empty file on the same state; Node max RSS MiB; files compared.
 | `xlsx-features.cjs` exceljs@4.4.0 | styles, number formats, merges, rich text, validation, conditional formats, shared/array formulas, defined name, autofilter, freeze, notes, table, page setup | = Node (ids normalized) | 1550 / 220 | 105 / 95 | 85 | 1 |
 | `xlsx-images.cjs` exceljs@4.4.0 | `addImage` by filename (PNG, JPEG) and buffer, tl/ext anchor, image link, background | = Node | 1740 / 240 | 105 / 95 | 86 | 1 |
 | `xlsx-load.cjs` exceljs@4.4.0 | `xlsx.load(bytes)`, values back, modify, `writeFile`, `readFile` | = Node | 1688 / 280 | 105 / 95 | 84 | 1 |
-| `xlsx-protect.cjs` exceljs@4.4.0 | `worksheet.protect(password)` | stop D4 | 1656 / 220 | — / 95 | 85 | 1 |
+| `xlsx-protect.cjs` exceljs@4.4.0 | `worksheet.protect(password)` | fixed by PR #612, re-run: `silent` on the random salt only — `sheet1.xml` `hashValue`/`saltValue`, which two Node runs differ in too (`selfDiffers`); Node recomputes the guest's hash in `library-exceljs.test.ts` (main run: stop D4) | 1446 / 240 (re-run) | — / 95 | 85 | 1 |
 | `xlsx-stream-read.cjs` exceljs@4.4.0 | `stream.xlsx.WorkbookReader` (`for await` sheets and rows) | = Node | 1550 / 300 | 105 / 95 | 80 | 0 |
 | `xlsx-stream-write.cjs` exceljs@4.4.0 | `stream.xlsx.WorkbookWriter` to a file, 100 000 rows × 6 | = Node | 5992 / 2450 | 115 / 95 | 188 | 1 |
 | `xlsx-workbook.cjs` exceljs@4.4.0 | canonical over `exceljs/lib/doc/workbook` (2026-11-24 route) | = Node | 1233 / 120 | 99 / 95 | 70 | 1 |
@@ -149,7 +149,7 @@ route / of the empty file on the same state; Node max RSS MiB; files compared.
 
 Totals: 52 routes (5 `diag*` files apart) — 41 `= Node`, 1 silent, 0 hang, 10 loud stops (all
 declared). Main run: 39 `= Node`, 12 loud (2 undeclared: U1, fixed by PR #619 since, its two routes
-re-run). Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no
+re-run; D4 fixed by PR #612 since, its route re-run: row). Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no
 file: stdout only). Comparison tightened after the main run (PR #617 cross-review: `diff-ids` had
 numbered ids per part, so a reference broken across parts compared equal; CRCs of secondary ZIPs
 and of nested packages were not checked; `equal` did not require step 7): the routes that change
@@ -216,7 +216,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   `new URLSearchParams('a=1')`. Compat `isolate-host.md` ceiling row (`URL`, `URLSearchParams`, …);
   owner `runtime-js/isolate-guest-url` (consumer added). Same as `../isolate-pdf-text-probe`.
 - **D4** `xlsx-protect` — `crypto.createHash('sha512')` absent (`diag-repro`): `Hash algorithm
-  'sha512' not supported!`. Owner `runtime-js/crypto-sync-subset-expansion`; in flight (PR #612).
+  'sha512' not supported!`. Owner `runtime-js/crypto-sync-subset-expansion`; fixed by PR #612 (row above).
 - **D5** `xlsx-browser` — exceljs's browser bundle needs `crypto.subtle` at `require`. Compat
   ceiling row; unchanged since 2026-11-24.
 
@@ -247,7 +247,7 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
    (13.5 M weekly), the pdf.js-based text extractors, and the prerequisite of 1.
 
 Ranked second in the main run, fixed since: U1 (`Function` across CommonJS modules; pdf-lib
-form fill, 37.5 M weekly), by PR #619 — its routes re-run `= Node` (above). Not ranked: D4 (PR #612 in flight), D5 (a browser bundle Node users do not pick), S1 (reached only
+form fill, 37.5 M weekly), by PR #619 — its routes re-run `= Node` (above). Not ranked: D4 (fixed by PR #612), D5 (a browser bundle Node users do not pick), S1 (reached only
 through a pdf-lib bug on small files).
 
 ### Not verified (2026-12-07)
