@@ -1,0 +1,1 @@
+- Vitest 2.1.9 → 3.2.7 (every workspace project; vite stays 5.4): from 3.2.0 the runner arms a row's or hook's timer before its body and fails it when it settles past its bound, so a sync body, sync prefix or turn-less tail no longer runs past its timeout green (trap `timeout-cannot-fire`).
