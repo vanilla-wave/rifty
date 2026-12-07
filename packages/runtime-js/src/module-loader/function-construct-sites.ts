@@ -23,9 +23,9 @@ interface SiteNode {
 type SiteMatcher = (node: SiteNode, reflectShadowed: boolean) => unknown;
 
 /**
- * ADR-0171 §Corrections 2026-12-07: every form that calls or constructs `Function` recognisably at
- * its own site, without following a value. Ordered: the first form whose shape a node has names
- * its site (`Reflect.apply` before the generic `.apply`). Each name has a row in CJS and ESM in
+ * ADR-0171 §Corrections 2026-12-07: exactly the shapes that route `Function` (the contract; a new
+ * one only for a real package). Ordered: the first form whose shape a node has names its site
+ * (`Reflect.apply` before the generic `.apply`). Each name has a row in CJS and ESM in
  * parity `modules/function-import-base-across-modules` (conformance `function-routed-forms`). Any
  * other `Function` (alias, stored `bind`, passed value, `(0, Function)`) stays `sharedFunction`.
  */

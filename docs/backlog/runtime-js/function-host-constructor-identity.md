@@ -21,6 +21,8 @@ Measured 2026-12-07, Node v24.16.0 vs rifty in-process loader (conformance
 | `Function.prototype.constructor === Function` | true | false |
 | `new Function('return Function')() === Function` | true | false |
 | `Object.getPrototypeOf(AsyncFunction) === Function` (`AsyncFunction` via `async function` proto) | true | false |
+| `require('node:vm').runInThisContext('Function') === Function` | true | false |
+| `String(Function)` | `function Function() { [native code] }` | `function () { [native code] }` |
 
 `Function` across modules is one value since ADR-0171 §Corrections 2026-12-07 (parity
 `modules/function-identity-across-modules-*`); `===`, `instanceof`, Map keys hold. What stays: the

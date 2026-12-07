@@ -25,6 +25,11 @@ const FILES: Record<string, string> = {
     exports.made = function () {};
     exports.bound = Function.bind(null);
     exports.Callable = class extends Function { constructor(s) { super(s); } };
+    exports.storedBind = () => { const B = Function.bind(null); return B(${imp('a-stored-bind')}); };
+    exports.reflectAlias = () => { const { apply } = Reflect; return apply(Function, null, [${imp('a-reflect-alias')}]); };
+    exports.computedMember = () => Function['call'](null, ${imp('a-computed')});
+    exports.composition = () => Function.call.call(Function, null, ${imp('a-composition')});
+    exports.withTarget = (O) => Reflect.construct(Function, [${imp('a-target')}], O);
   `,
   'a/mod.mjs': 'export const F = Function;\n',
   'a/eval.mjs': `
@@ -52,6 +57,13 @@ const FILES: Record<string, string> = {
         row('boundInA', () => a.bound(src())()),
         row('subclassInA', () => new a.Callable(src())()),
         row('esmDirectEvalInA', () => import('./a/eval.mjs').then((e) => e.viaEval()())),
+        row('storedBindInA', () => a.storedBind()()),
+        row('reflectAliasInA', () => a.reflectAlias()()),
+        row('computedMemberInA', () => a.computedMember()()),
+        row('compositionInA', () => a.composition()()),
+        row('newTargetProto', () => { class O {} return Object.getPrototypeOf(a.withTarget(O)) === O.prototype; }),
+        row('functionToString', () => String(Function)),
+        row('vmFunction', () => require('node:vm').runInThisContext('Function') === Function),
         row('foreignConstructor', () => a.made.constructor === Function),
         row('ownConstructor', () => (function () {}).constructor === Function),
         row('protoConstructor', () => Function.prototype.constructor === Function),
@@ -105,6 +117,13 @@ describe('Function identity and import() base: declared gaps vs live Node', () =
       boundInA: 'main-dir',
       subclassInA: 'a-dir',
       esmDirectEvalInA: 'a-dir',
+      storedBindInA: 'a-dir',
+      reflectAliasInA: 'a-dir',
+      computedMemberInA: 'a-dir',
+      compositionInA: 'a-dir',
+      newTargetProto: true,
+      functionToString: 'function Function() { [native code] }',
+      vmFunction: true,
       foreignConstructor: true,
       ownConstructor: true,
       protoConstructor: true,
@@ -114,24 +133,33 @@ describe('Function identity and import() base: declared gaps vs live Node', () =
       readsGlobalEsm: true,
     });
     expect(rifty).toEqual({
-      // backlog runtime-js/function-constructor-passed-import-base; `aliasInA` and `sequenceInA`
-      // equalled Node before ADR-0171 §Corrections 2026-12-07 (manager decision H).
+      // backlog runtime-js/function-constructor-passed-import-base (ADR-0171 §Corrections
+      // 2026-12-07, decision H): a construct call in `a` reaching `Function` through a followed
+      // value equalled Node at main (`aliasInA` … `reflectAliasInA`); passed values and a stored
+      // `bind` called elsewhere were silently wrong there.
       passedHere: PASSED,
       ownPassedToA: PASSED,
       aliasInA: PASSED,
       sequenceInA: PASSED,
       esmPassedHere: PASSED,
-      // A stored `Function.bind(…)` answered `a-dir` before this row (silently wrong); the
-      // subclass and ESM direct-eval rows equalled Node before ADR-0171 §Corrections 2026-12-07.
       boundInA: PASSED,
       subclassInA: PASSED,
       esmDirectEvalInA: PASSED,
+      storedBindInA: PASSED,
+      reflectAliasInA: PASSED,
+      // Not a `ROUTED_FORMS` shape (a computed member, a composition): the same loud ceiling.
+      computedMemberInA: PASSED,
+      compositionInA: PASSED,
+      // backlog runtime-js/function-routed-construct-new-target.
+      newTargetProto: false,
       // backlog runtime-js/function-host-constructor-identity.
       foreignConstructor: false,
       ownConstructor: false,
       protoConstructor: false,
       bodyFunction: false,
       asyncProto: false,
+      vmFunction: false,
+      functionToString: 'function () { [native code] }',
       // backlog runtime-js/cjs-global-function-assignment.
       readsGlobalCjs: 'ERR module-loader.cjs-global-function-assignment',
       readsGlobalEsm: 'ERR module-loader.esm-global-function-assignment',
