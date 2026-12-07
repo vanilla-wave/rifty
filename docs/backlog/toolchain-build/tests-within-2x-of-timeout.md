@@ -56,7 +56,7 @@ counted and sync/microtask-only work after an `await` gives the timer no turn (t
 `timeout-cannot-fire`). Such a row first gets a boundary — the sync work in a child process
 awaited async, or a macrotask turn every N inputs in the test's own loop (never in product
 code) — then its measured bound; a row whose subject is the in-process sync call stays,
-recorded with its numbers and this reason. Runtime detector: `passed-past-own-timeout-detector`.
+recorded with its numbers and this reason. Vitest ≥ 3.2 reds a row or hook that settles past its bound (#647); Playwright: `passed-past-own-timeout-detector`.
 
 ### Vitest — a row past its timeout, green
 | test (file:line) | row | CI s | timeout s | max/timeout |
