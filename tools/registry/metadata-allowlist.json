@@ -3,9 +3,7 @@
   "packuments": {
     "esbuild-wasm": {
       "why": "esbuild → esbuild-wasm (ADR-0051), child-fs npm lock (perf native golden pairs with it); version = the lock's esbuild (COI) or the catalog's 0.28.0 (no-COI). Also the refused `npm install esbuild@999.0.0` (esbuild-vite-contract): the refusal is its subject.",
-      "locks": [
-        "tools/perf/child-fs/scenario-lock.json"
-      ],
+      "locks": ["tools/perf/child-fs/scenario-lock.json"],
       "subjects": [
         "child-fs-in-realm-lane.spec.ts › canonical anchors run through one recorded real in-realm Worker",
         "child-fs-orchestrator-cli.spec.ts › bench:child-fs CLI runs both real lanes and publishes canonical evidence",
@@ -16,18 +14,14 @@
     },
     "lightningcss-wasm": {
       "why": "lightningcss → lightningcss-wasm (ADR-0051): an npm lock records no substitute, so replay of the #254 npm-lock fixture asks the packument; version fixed by the catalog (1.32.0). Subject: npm-lock replay is a shipped capability.",
-      "locks": [
-        "tests/e2e/fixtures/npm-lock-replay/vite8/package-lock.json"
-      ],
+      "locks": ["tests/e2e/fixtures/npm-lock-replay/vite8/package-lock.json"],
       "subjects": [
         "npm-lock-replay.spec.ts › npm-authored lockfile replay (epic faithful-npm-lock-replay) › #254/#247: Vite 8 lock builds and an unresolved import stays a command failure"
       ]
     },
     "@rollup/wasm-node": {
       "why": "rollup's lockstep companion (ADR-0188), child-fs npm lock; version = the lock's rollup (4.68.9). Its tarball passes live too (no lock names it).",
-      "locks": [
-        "tools/perf/child-fs/scenario-lock.json"
-      ],
+      "locks": ["tools/perf/child-fs/scenario-lock.json"],
       "subjects": [
         "child-fs-in-realm-lane.spec.ts › canonical anchors run through one recorded real in-realm Worker",
         "child-fs-orchestrator-cli.spec.ts › bench:child-fs CLI runs both real lanes and publishes canonical evidence",
@@ -37,9 +31,7 @@
     },
     "@napi-rs/lzma-linux-x64-gnu": {
       "why": "not a substitute: exact optionalDependency (1.5.3) of the child-fs companion @rollup/wasm-node@4.68.9, absent from the npm lock; version fixed by that published manifest.",
-      "locks": [
-        "tools/perf/child-fs/scenario-lock.json"
-      ],
+      "locks": ["tools/perf/child-fs/scenario-lock.json"],
       "subjects": [
         "child-fs-in-realm-lane.spec.ts › canonical anchors run through one recorded real in-realm Worker",
         "child-fs-orchestrator-cli.spec.ts › bench:child-fs CLI runs both real lanes and publishes canonical evidence",
