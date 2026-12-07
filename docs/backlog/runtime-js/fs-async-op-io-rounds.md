@@ -93,7 +93,9 @@ unlinked inside the `aborted` getter once a chunk was read: program, contexts an
 Rows (`tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts`; in-process, isolate
 `abort-event-target.test.ts`, Workbench and SDK `node-file-parity` rows `fs-signal-too-late-*`) pin
 rifty's line, red when rounds are modelled; of Node they assert only its line where it held in every
-run below; where Node races (`node.races`, one declaration for every carrier) nothing. Node v24.16.0,
+run below; where Node races (`node.invariant`, one declaration for every carrier) the invariant every
+measured run kept, of live Node's line and rifty's (2026-12-07, `t3/determined-outcomes`: 200 more runs
+idle and 200 on one core shared with a spinner kept it; one stalled run gave rifty's `sibling-callback` line). Node v24.16.0,
 900 runs at 16 parallel (load 6→15) + 300 sequential (load 15→7), 2026-11-29; the rows added in
 review round 1 of #494: 900 at 16 parallel (load 9→16) and 300 sequential (load 14→10; the
 callback getter row 300 sequential):

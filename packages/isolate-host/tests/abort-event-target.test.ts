@@ -203,8 +203,13 @@ describe('parity case fs/file-signal: the guest equals Node v24.16.0', () => {
   // late in rifty (`file-signal-too-late-program.ts`: Node's line and rifty's).
   for (const row of tooLate) {
     it(`declared: too late, ${row.name}`, { timeout: 60_000 }, async () => {
-      expect((await runCode(row.case.code)).stdout).toBe(row.rifty);
-      if ('line' in row.node) {
+      const rifty = (await runCode(row.case.code)).stdout;
+      expect.soft(rifty).toBe(row.rifty);
+      if ('invariant' in row.node) {
+        const { text, broken } = row.node.invariant;
+        expect(broken(rifty), `rifty: ${text}`).toBeNull();
+        expect(broken(inNode(`${row.name}.cjs`, row.case.code).stdout), `Node: ${text}`).toBeNull();
+      } else {
         const node = inNode(`${row.name}.cjs`, row.case.code);
         expect({ stdout: node.stdout, exitCode: node.exitCode }, row.node.holds).toEqual({
           stdout: row.node.line,

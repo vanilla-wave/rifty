@@ -87,6 +87,8 @@ const TICK = 'runtime-js/next-tick-order-as-node';
 // rifty's fs completion turn after a submitting immediate: Node's later order, always.
 // TODO(backlog: runtime-js/loop-phase-of-current-turn)
 const LOOP_PHASE = 'runtime-js/loop-phase-of-current-turn';
+/** What fixes rifty's outcome of a pool race: fs calls run and complete in call order. */
+const FS_IO_TURN = 'runtime-js fs-io-turn.ts (call order)';
 // TODO(backlog: runtime-js/fs-empty-path-opens-cwd)
 const EMPTY_PATH = 'runtime-js/fs-empty-path-opens-cwd';
 // TODO(backlog: runtime-js/post-guest-paths-use-replaceable-intrinsics)
@@ -430,7 +432,10 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
   'b1-bindings': [
     {
       id: 'write-close',
-      why: 'write and close are two pool requests: either completes first, rarely the close before the write ran (live Node v24.16.0, 2026-11-29, 300 runs 20 at a time: close first 168, write first 131, EBADF 1; 100 one at a time: 52/48/0)',
+      why: 'write and close are two pool requests: either completes first, rarely the close before the write ran (live Node v24.16.0, 2026-11-29, 300 runs 20 at a time: close first 168, write first 131, EBADF 1; 100 one at a time: 52/48/0). Invariant of every run: both callbacks once, the bytes land iff the write is ok',
+      // rifty: operations, then completions, in call order (`fs-io-turn.ts`: an immediate each, then
+      // the I/O completion queue): the write's, then the close's. 30 of 30, 10 of them on one stalled core.
+      rifty: { outcome: 0, owner: FS_IO_TURN },
       outcomes: [
         [
           'write cb ok,close cb ok,"data"',
@@ -448,27 +453,20 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
     },
     {
       id: 'read-vs-timer',
-      why: 'the pool read completes before or after the check phase (live Node: `timer,read cb,immediate` 298 of 300, `timer,immediate,read cb` 2 of 300, review round 3); rifty gives the second 20 of 20: pinned',
+      why: 'the pool read completes before or after the check phase (live Node: `timer,read cb,immediate` 298 of 300, `timer,immediate,read cb` 2 of 300, review round 3); rifty gives the second 20 of 20: pinned. Invariant of every run: the timer first, then the read callback and the immediate once each',
       outcomes: ['timer,read cb,immediate', 'timer,immediate,read cb'].map((v) => ({
         lines: [`fs.read callback vs a timer due now => ${v}`],
       })),
       rifty: { outcome: 1, owner: LOOP_PHASE },
     },
   ],
-  'm1-hooks-matrix': [
-    {
-      id: 'destroy-timers',
-      why: 'a 1 ms and a 3 ms timer fire in one loop turn or two (CI run 2026-11-26: live Node one order, the core on Node bindings the other)',
-      outcomes: [
-        'D,sync errored=e,t1,Dcb,error e,close',
-        'D,sync errored=e,Dcb,error e,close,t1',
-      ].map((v) => ({ lines: [`Writable async _destroy callback => ${v}`] })),
-    },
-  ],
   'w1-fs-windows': [
     {
       id: 'win-4',
-      why: 'ws.destroy(err) on the first data of a pipe: whether the chunk lands before the close is the open/write race in the libuv pool (live Node v24.16.0: 0 B in 1 of 300 sequential and 6 of 300 at 20 parallel, review round 2; 12 of 300 sequential on a machine at load >100, 2026-11-29; else the first 1024 B)',
+      why: 'ws.destroy(err) on the first data of a pipe: whether the chunk lands before the close is the open/write race in the libuv pool (live Node v24.16.0: 0 B in 1 of 300 sequential and 6 of 300 at 20 parallel, review round 2; 12 of 300 sequential on a machine at load >100, 2026-11-29; else the first 1024 B). Invariant of every run: no byte past the first chunk',
+      // rifty: the open, then the write, in call order (`fs-io-turn.ts`): the chunk lands. 30 of 30,
+      // 10 of them on one stalled core.
+      rifty: { outcome: 1, owner: FS_IO_TURN },
       outcomes: [
         { files: { 'win-4.out': SHA_EMPTY } },
         // the first 1024 B of win.txt

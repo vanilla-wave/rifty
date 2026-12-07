@@ -1,6 +1,7 @@
-// `nodeFileVerdict` (the Workbench/SDK `node-file-parity` rows' assertion): a row declared «Node races»
-// (`nodeRaces`) asserts nothing about Node — with Node's output equal to rifty's pin it passes — while
-// a pinned row without it fails there («pinned row equals Node»).
+// `nodeFileVerdict` (the Workbench/SDK `node-file-parity` rows' assertion): a row whose Node races
+// (`nodeInvariant`) asserts the race's invariant of live Node and rifty — with Node's output equal to
+// rifty's pin it passes, with a line breaking it it fails — while a pinned row without one fails on
+// Node's output equal to the pin («pinned row equals Node»).
 import { describe, expect, it } from 'vitest';
 import {
   type NodeFileOutcome,
@@ -19,7 +20,7 @@ const pinned = (name: string) => nodeFilePins['no-COI'][name] as NodeFileOutcome
 describe("nodeFileVerdict with Node giving rifty's pinned line", () => {
   it('a row whose Node races passes', () => {
     const name = 'fs-signal-too-late-sibling-rejection';
-    expect(program(name).nodeRaces).toBeDefined();
+    expect(program(name).nodeInvariant).toBeDefined();
     const verdict = () =>
       nodeFileVerdict(expect, 'no-COI', {
         program: program(name),
@@ -28,10 +29,33 @@ describe("nodeFileVerdict with Node giving rifty's pinned line", () => {
       });
     expect(verdict).not.toThrow();
   });
+  // Each line a measured Node run never gave, as the live oracle's output.
+  it.each([
+    ['fs-signal-too-late-sibling-rejection', 'A ABORT_ERR ABORT_ERR ""\n', 'the read is ENOENT'],
+    ['fs-signal-too-late-sibling-rejection', 'A ENOENT ok ""\n', 'the write is ok'],
+    ['fs-signal-too-late-sibling-rejection', 'A ENOENT ABORT_ERR "new"\n', 'the write is ok'],
+    ['fs-signal-too-late-sibling-callback', 'B w=ok r1=ABORT_ERR r2=ok "new"\n', 'r1 is ok'],
+    ['fs-signal-too-late-sibling-callback', 'B w=ok r1=ok r2=ok ""\n', 'the write is ok'],
+    ['fs-signal-too-late-sibling-callback', 'B w=ABORT_ERR r1=ok r2=ok "new"\n', 'the write is ok'],
+    [
+      'fs-signal-too-late-sibling-callback',
+      'B w=ok r1=ok r2=ENOENT "new"\n',
+      'r2 is ok or ABORT_ERR',
+    ],
+  ])('%s: Node giving %j fails (%s)', (name, stdout, clause) => {
+    const verdict = () =>
+      nodeFileVerdict(expect, 'no-COI', {
+        program: program(name),
+        expected: { ...pinned(name), stdout },
+        actual: pinned(name),
+      });
+    // The received value: the clause the line breaks.
+    expect(verdict).toThrow(`expected '${clause}`);
+  });
   it('a pinned row without it fails', () => {
     const name = 'fs-signal-too-late-write-immediate';
     const row = { ...program(name), nodeStdout: undefined };
-    expect(row.nodeRaces).toBeUndefined();
+    expect(row.nodeInvariant).toBeUndefined();
     const verdict = () =>
       nodeFileVerdict(expect, 'no-COI', {
         program: row,
