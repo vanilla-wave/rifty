@@ -249,8 +249,7 @@ function update(href: string, action: number, value: string): string | false {
     return updated;
   });
   // Node: CHECK(out), a process abort. Reachable: ada can emit an href it does not re-parse
-  // (a `ws:` URL with host `\u{1F600}xn--a` and a backtick query, then `host = ''`); here a loud
-  // Error the program can catch.
+  // (`new URL('http://ςxn--/')`, then any setter); here a loud Error the program can catch (compat).
   if (out === null) throw new ErrorCtor('isolate-guest URL engine: update of an unparsable href');
   return out;
 }

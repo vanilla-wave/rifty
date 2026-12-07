@@ -369,6 +369,8 @@ const runtimeUses = () => [
   url.fileURLToPath(new url.URL('file:///tmp/%C3%BC')),
   fs.readFileSync(new url.URL('file:///tmp/url-cases/f%20a.txt'), 'utf8'),
   fs.existsSync(new url.URL('file:///tmp/url-cases/nope')),
+  fs.readFileSync(Buffer.from('/tmp/url-cases/f a.txt'), 'utf8'),
+  fs.statSync(Buffer.from('/tmp/url-cases/f a.txt')).size,
   createRequire('file:///tmp/url-cases/dir/x.js')('./m.js'),
   createRequire(new url.URL('file:///tmp/url-cases/dir/')).resolve('./m.js'),
   new url.URL('file:///x').href,
