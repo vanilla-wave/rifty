@@ -160,7 +160,10 @@ describe('node:stream over each of them, in each state of its life', () => {
     const cells = CELLS.filter(UNREACHED).map(key);
     expect(cells).toHaveLength(24);
     for (const cell of cells) {
-      expect([cell, lineOf(node, nodeEnds, cell)], 'Node').not.toEqual([cell, 'state not reached']);
+      // Reached in Node = a line there, and not this one.
+      const n = lineOf(node, nodeEnds, cell);
+      const reached = node.has(cell) && n !== 'state not reached';
+      expect([cell, reached], `Node: ${n}`).toEqual([cell, true]);
       expect([cell, lineOf(here, hereEnds, cell)]).toEqual([cell, 'state not reached']);
     }
     expect(cells.filter((cell) => pins[cell] !== undefined)).toEqual([]);
@@ -191,7 +194,10 @@ describe('node:stream over each of them, in each state of its life', () => {
     const now: Record<string, string> = {};
     const pinned: Record<string, string> = {};
     for (const cell of CELLS.filter((c) => !UNREACHED(c)).map(key)) {
-      const token = forbidden(node.get(cell) ?? '', here.get(cell) ?? '');
+      const n = node.get(cell);
+      const h = here.get(cell);
+      // A missing line is no outcome: neither 'false success' nor a silent pass.
+      const token = n === undefined || h === undefined ? 'no line' : forbidden(n, h);
       if (token !== undefined) now[cell] = token;
       if (pins[cell]?.forbidden !== undefined) pinned[cell] = pins[cell].forbidden;
     }
