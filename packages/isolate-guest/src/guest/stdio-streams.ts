@@ -26,6 +26,7 @@ const {
   ObjectAssign,
   ObjectDefineProperty,
   ReflectConstruct,
+  StringPrototypeToLowerCase,
   TypedArrayPrototypeGetLength,
   TypedArrayPrototypeSet,
   Uint8Array: Uint8ArrayCtor,
@@ -34,6 +35,7 @@ const {
   ObjectAssign: typeof Object.assign;
   ObjectDefineProperty: typeof Object.defineProperty;
   ReflectConstruct: typeof Reflect.construct;
+  StringPrototypeToLowerCase: (self: string) => string;
   TypedArrayPrototypeGetLength: (view: Uint8Array) => number;
   TypedArrayPrototypeSet: (view: Uint8Array, source: Uint8Array, offset: number) => void;
   Uint8Array: Uint8ArrayConstructor;
@@ -81,8 +83,8 @@ const fsBrokenPipe = (): Error =>
 
 /**
  * A chunk's bytes as Node's stream write takes them: its native encodings (`handleWriteReq`'s cases, exact
- * spellings), the rest through the live `Buffer.from` (a corked `writev` encodes `hex`/`base64` natively in Node:
- * here the live `Buffer.from` too). A view is copied: the host must not see the guest's later changes.
+ * spellings), the rest through the live `Buffer.from`. A view is copied: the host must not see the guest's later
+ * changes.
  */
 function bytesOf(chunk: string | Uint8Array, encoding: string, buffer: LiveBuffer): Uint8Array {
   if (typeof chunk !== 'string') return new Uint8ArrayCtor(chunk);
@@ -104,14 +106,18 @@ function bytesOf(chunk: string | Uint8Array, encoding: string, buffer: LiveBuffe
   }
 }
 
-/** `writev`'s chunks as one write, as libuv's `uv_write` of several buffers. */
+/**
+ * `writev`'s chunks as one write, as libuv's `uv_write` of several buffers. Node's `writev` parses each encoding
+ * in any case (C++ `ParseEncoding`) and encodes every one natively: here the native ones in any case, `hex`/`base64`
+ * through the live `Buffer.from` (`backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics`).
+ */
 function joined(chunks: readonly Chunk[], buffer: LiveBuffer): Uint8Array {
   // Null prototype: an index store meets no setter the guest put on `Array.prototype`.
   const parts: Record<number, Uint8Array> = { __proto__: null } as never;
   let length = 0;
   for (let i = 0; i < chunks.length; i++) {
     const { chunk, encoding } = chunks[i] as Chunk;
-    parts[i] = bytesOf(chunk, encoding, buffer);
+    parts[i] = bytesOf(chunk, StringPrototypeToLowerCase(encoding), buffer);
     length += TypedArrayPrototypeGetLength(parts[i] as Uint8Array);
   }
   const out = new Uint8ArrayCtor(length);

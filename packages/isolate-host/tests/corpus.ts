@@ -621,6 +621,11 @@ console.log(JSON.stringify(errnos));`,
     label: 'stdio-sink-replaced Buffer.from, a hex write',
     code: "const saved = Buffer.from; Buffer.from = () => { throw new Error('replaced') }; let caught = ''; try { process.stdout.write('6869', 'hex') } catch (e) { caught = e.message } Buffer.from = saved; process.stdout.write('later\\n'); require('fs').writeSync(2, `caught ${caught} writing ${process.stdout._writableState.writing} ${process.stdout.writableLength}\\n`)",
   },
+  // Node's `writev` parses an encoding in any case and encodes it natively: a corked `'UTF8'` meets no `Buffer.from`.
+  {
+    label: 'stdio-sink-replaced Buffer.from, a corked UTF8 and LATIN1',
+    code: "const saved = Buffer.from; Buffer.from = () => { throw new Error('replaced') }; let caught = ''; process.stdout.cork(); process.stdout.write('abc', 'UTF8'); process.stdout.write('\\u00e9', 'LATIN1'); process.stdout.write('u', 'UTF16LE'); process.stdout.write('|\\n'); try { process.stdout.uncork() } catch (e) { caught = e.message } Buffer.from = saved; process.stdout.write('later\\n'); require('fs').writeSync(2, `caught ${caught} writing ${process.stdout._writableState.writing} ${process.stdout.writableLength}\\n`)",
+  },
   // Off the sink: a non-native spelling's `Buffer.from` is io's codec, which reads the live intrinsics (Node's: C++).
   {
     label: 'stdio-sink-replaced String.prototype.charCodeAt, a hex write',
@@ -630,7 +635,7 @@ console.log(JSON.stringify(errnos));`,
   // Encodes against Node's native writes.
   {
     label: 'stdio-encode utf8, latin1, ascii, utf16le edges',
-    code: "const w = (s, e) => process.stdout.write(s, e); w('a\\u{1F600}b\\uD800c\\uDC00d\\uDBFF\\n'); w(''); w(Buffer.alloc(0)); w('\\u00e9\\u0100\\u20ac\\uD83D\\n', 'latin1'); w('\\u00e9\\u0100\\u20ac\\n', 'ascii'); w('h\\uD83D\\uDE00\\uD800\\n', 'utf16le'); w('x\\n', 'binary'); w('y\\n', 'utf-16le'); w('z\\n', 'UTF8'); process.stdout.cork(); w('\\u00ff', 'latin1'); w('\\u{1F600}'); w('q', 'ucs2'); process.stdout.uncork(); console.log('\\u{1F600}\\uD800')",
+    code: "const w = (s, e) => process.stdout.write(s, e); w('a\\u{1F600}b\\uD800c\\uDC00d\\uDBFF\\n'); w(''); w(Buffer.alloc(0)); w('\\u00e9\\u0100\\u20ac\\uD83D\\n', 'latin1'); w('\\u00e9\\u0100\\u20ac\\n', 'ascii'); w('h\\uD83D\\uDE00\\uD800\\n', 'utf16le'); w('x\\n', 'binary'); w('y\\n', 'utf-16le'); w('z\\n', 'UTF8'); w('\\u00c3\\u00a9 \\u0100\\u00c3\\u00a9\\n', 'latin1'); w('\\u00c3\\u00a9\\n', 'ascii'); w('\\ua9c3\\u0a0a', 'utf16le'); process.stdout.cork(); w('\\u00ff', 'latin1'); w('\\u{1F600}'); w('q', 'ucs2'); process.stdout.uncork(); console.log('\\u{1F600}\\uD800')",
   },
   // A core stream whose `_write` throws: the caller sees it, later writes queue behind it — Node's own core too.
   {

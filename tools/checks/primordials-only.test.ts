@@ -42,7 +42,7 @@ describe('primordials-only', () => {
         'const captured = Object.keys;',
         'const notListed = Array.isArray;',
         'interface Own { m(): number }',
-        'export function f(s: string, m: Map<string, number>, o: object, own: Own, xs: number[]) {',
+        'export function f(s: string, m: Map<string, number>, o: object, own: Own, xs: number[], u: Uint8Array) {',
         "  s.startsWith('a');",
         "  m.get('a');",
         '  Object.hasOwn(o, "a");',
@@ -57,6 +57,7 @@ describe('primordials-only', () => {
         '  [...xs];',
         '  for (const x of xs) x;',
         '  const [a] = xs;',
+        '  u.length + xs.length + s.length;',
         '  return [captured, notListed, a];',
         '}',
       ].join('\n'),
@@ -78,6 +79,7 @@ describe('primordials-only', () => {
       '16:4 spread reads the live array iterator',
       '17:3 for…of reads the live iterator',
       '18:9 array destructuring reads the live iterator',
+      '19:3 prototype accessor read: u.length',
     ]);
   });
 });

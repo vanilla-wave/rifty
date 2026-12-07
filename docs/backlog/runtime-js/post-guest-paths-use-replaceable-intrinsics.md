@@ -61,10 +61,11 @@ Node's stdout too: corpus `stdio-sink-replaced Buffer.from, a hex write`). Sampl
 `console.*` with plain arguments (before: a throwing `Buffer.from` left the core's `writing` set and lost all later
 output, exit 0). `console.ts`'s own maps and argument pass read captures too. Left, off the sink:
 - `console.*`'s format/inspect (rifty's `util`: `String.prototype.slice/indexOf`, … read live; on `main` too);
-- io's `Buffer` codec wherever it runs: a non-native write (`write(s, 'hex'|'base64')`) under a replaced
-  `String.prototype.charCodeAt` loses the line and all later output, Node prints (corpus ceiling
-  `stdio-sink-replaced String.prototype.charCodeAt, a hex write`); a corked `writev` of hex/base64 goes through the live
-  `Buffer.from` where Node's writev encodes natively; `fs.writeSync(1, string)` reads the public `Buffer.from`; the
+- io's `Buffer` codec wherever it runs: a write in a spelling `handleWriteReq` does not take natively (`'hex'`,
+  `'base64'`, `'UTF-8'`, `'UTF8'`, …) under a replaced `String.prototype.charCodeAt` (`'UTF-8'`: `TextEncoder.prototype.encode`)
+  loses the line and all later output, Node prints (corpus ceiling `stdio-sink-replaced String.prototype.charCodeAt, a hex
+  write`); a corked `writev` of hex/base64 goes through the live `Buffer.from` where Node's writev encodes natively (its
+  native encodings in any case are the sink's: corpus `stdio-sink-replaced Buffer.from, a corked UTF8 and LATIN1`); `fs.writeSync(1, string)` reads the public `Buffer.from`; the
   browser hosts' stdio writer (`process-stdio-writer.ts` `encodeChunk`) too;
 - a `_write` that throws anyway leaves the core's state stuck — Node's own core does the same (corpus
   `stdio-core-write-throws`).

@@ -58,6 +58,8 @@ const ACCESSORS = new Set([
   '__proto__',
 ]);
 
+const TYPED_ARRAY = /^(Big)?(Ui|I)nt(8|16|32|64)(Clamped)?Array$|^Float(16|32|64)Array$/;
+
 const OPTIONS = {
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.ESNext,
@@ -182,6 +184,15 @@ export function check(files = FILES, root = ROOT) {
         if (fromLib(checker.getSymbolAtLocation(node.name)))
           report(node, `prototype accessor read: ${node.getText(sf)}`);
       }
+      // A typed array's `length` is `%TypedArray%.prototype`'s getter (an array's or a string's is own).
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        node.name.text === 'length' &&
+        (checker.getSymbolAtLocation(node.name)?.declarations ?? []).some(
+          (d) => isLib(d) && TYPED_ARRAY.test(d.parent?.name?.text ?? ''),
+        )
+      )
+        report(node, `prototype accessor read: ${node.getText(sf)}`);
       if (ts.isBinaryExpression(node)) {
         if (node.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword)
           report(node, 'instanceof reads Symbol.hasInstance');
