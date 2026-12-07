@@ -12,7 +12,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | COI upstream source / range admission | ✅ | Complete upstream tarball bytes retained; one thin name/types/bin facade, selected version unchanged. Other resolved versions are admitted without a verified-version allowlist. |
 | COI async API and lifecycle | ✅ | Live Node differential: transform/diagnostics, build/metadata, plugins, contexts/rebuild/cancel/watch/dispose, initialize/stop/restart; CLI pipe, TTY and file output. The file-output quirk follows stock Node, not native esbuild. |
 | COI context.serve | ⚠️ | Same upstream WebAssembly limitation/error as esbuild-wasm on Node; no independent native-esbuild serve claim. |
-| COI Sync family | ⚠️ | Named NotImplementedError on both upstream routes: worker_threads.workerData.structuredClone or child_process.execFileSync. Stock startup can hit this capability gap before option validation; real Sync execution is not implemented. |
+| COI Sync family | ⚠️ | Named NotImplementedError on both upstream routes: worker_threads.Worker.transferList.MessagePort (esbuild lists its port in the Worker transferList; until 2026-12-08 worker_threads.workerData.structuredClone) or child_process.execFileSync. Stock startup can hit this capability gap before option validation; real Sync execution is not implemented. |
 | No-COI upstream Node client | ⚠️ | Transform/build and fresh invocation parity are browser-proven at 0.28.0. Ranges admitting 0.28.0 retain that version; incompatible requests or pins fail by name with no-COI, never silently downpin. The generated client and its former D4 gates are absent from this execution path. |
 
 ## Test Sources

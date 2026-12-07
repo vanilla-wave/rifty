@@ -5,7 +5,6 @@ title: lightningcss twin exists at one version — vite ≥ 8.2 (`lightningcss ^
 created: 2026-12-07
 why: the only lightningcss recipe substitutes exact lightningcss-wasm 1.32.0 under `semver-admits`, so every vite ≥ 8.2 project (`lightningcss ^1.33.0`) fails `npm install` with `NotImplementedError('lightningcss.version')` — a "needs exact X@V" ceiling (AGENTS.md §Fidelity)
 user_story: As a developer creating a vite 8.4 project in the Workbench, I want `npm install` to give me a lightningcss that works, but today the install is refused because rifty's twin exists only at 1.32.0
-blocked_by: [runtime-js/worker-threads-kernel-workerdata-structured-clone]
 sources: [docs/public/compat/lightningcss.md, docs/public/compat/vite-command.md, real-COI-rifty-reproduction 2026-12-07 (vite 8.4.1 lock)]
 code: [tools/shadow-registry/src/internal/catalog-source.ts, tools/shadow-registry/src/internal/recipe-selection.ts, packages/npm-client/src/internal/shadow/admission.ts]
 ---
@@ -43,12 +42,12 @@ work. Nothing is built yet.
 
 ## Order rule
 
-The install refusal must not be lifted before
-`runtime-js/worker-threads-kernel-workerdata-structured-clone` is closed, or a
-loud refusal becomes a silent hang. Past the install (lightningcss overridden
-to 1.32.0), vite 8.4.1 `vite --version` did not return: its rolldown WASI
-binding passes SharedArrayBuffer `workerData`, and rifty refuses that inside
-the wasm `thread-spawn` import, where emnapi swallows the throw (measured; see
-that item's 2026-12-07 section). Lifting it also changes `vitest-run`'s
+Met 2026-12-08: kernel `workerData` crosses by structured clone (SharedArrayBuffer
+shared); past the install (lightningcss overridden to 1.32.0) vite 8.4.1
+`vite --version` returns in ≈3–4 s, COI Workbench, 3 of 3 runs (Node ≈0.2 s).
+Before that the install refusal must not have been lifted, or a loud refusal
+became a silent hang (the rolldown WASI binding's SharedArrayBuffer `workerData`
+was refused inside the wasm `thread-spawn` import, where emnapi swallows the
+throw). Lifting it also changes `vitest-run`'s
 deliberate live step, which expects the latest Vite to fail with
 `lightningcss.version` (`toolchain-build/e2e-installs-resolve-ranges-in-live-registry`).

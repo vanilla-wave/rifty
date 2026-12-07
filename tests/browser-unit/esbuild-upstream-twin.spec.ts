@@ -255,7 +255,7 @@ if(globalThis.__riftyShadowRegistry?.esbuild) throw new Error('generated esbuild
               name: 'NotImplementedError',
               feature:
                 route === 'workers'
-                  ? 'worker_threads.workerData.structuredClone'
+                  ? 'worker_threads.Worker.transferList.MessagePort'
                   : 'child_process.execFileSync',
             });
           }
