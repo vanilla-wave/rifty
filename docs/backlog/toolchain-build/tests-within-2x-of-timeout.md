@@ -128,10 +128,9 @@ a child's own limit; after, `Test timed out` at the bound, no process left.
   the runtime-js/vfs graph: a fresh VM's tsx cache is cold (`TSX_DISABLE_CACHE=1` reproduces it:
   1.1 → 2.2 s locally a row) — not a defect of the row.
 - **Sync loops → a macrotask turn every N inputs in the test's loop**: `patch-differential` `:970`
-  (6.9 s, green past 5 → 15 s), `:986` (3.9 → 10 s), `ci-gate.test` exhaustive `:319` (≈ 972 000
-  reducer calls; 7.1 s on 7763 since #631, 9.0 s once on a loaded 8370C → 20 s; 2.8 s locally,
-  not "under a second"). The bound guards
-  the loop's total, not one hanging sync call.
+  (6.9 s, green past 5 → 15 s), `:986` (3.9 → 10 s), `ci-gate.test` exhaustive `:320` (≈ 972 000
+  reducer calls; ≤ 7.1 s on 7763 since #631, 8370C 4.2 and 9.0 s → 20 s, 2× the sample max; 2.8 s
+  locally, not "under a second"). The bound guards the loop's total, not one hanging sync call.
 - **Own work, async** (its timer can fire): `run-in-rifty` `:153` — three disposable Worker boots
   (`runInDisposableWorker`), each checking the options inside the Worker; 3.8 s → 10 s.
   `dep-snapshot` `:202` (2.9 s → 10 s), `npm-shell-update-parity` `:18` (13 rows, ≤ 2.7 s a row →
