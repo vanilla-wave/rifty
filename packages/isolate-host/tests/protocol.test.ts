@@ -6,7 +6,6 @@
  * kill it and reject with a distinct protocol error — never throw, never hang,
  * never hold more than the output cap (I4).
  */
-import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +21,7 @@ import {
   type WorkerRequest,
   frame,
 } from '../src/protocol.ts';
-import { consumer } from './support.ts';
+import { childOut, consumer } from './support.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'isolate-host-hostile-'));
@@ -84,7 +83,12 @@ function hostilePackage(label: string, body: string): string {
 }
 
 /** Run `runCode('1', options)` in a separate consumer process; a throw there is reported, not fatal. */
-function consume(entry: string, options: string, flags: string[] = [], before = ''): unknown {
+async function consume(
+  entry: string,
+  options: string,
+  flags: string[] = [],
+  before = '',
+): Promise<unknown> {
   const script = `const { runCode } = await import(${JSON.stringify(new URL(`file://${entry}`).href)});
     const t = Date.now();
     process.on('uncaughtException', (e) => { console.log(JSON.stringify({ uncaught: e.message })); process.exit(0); });
@@ -93,10 +97,7 @@ function consume(entry: string, options: string, flags: string[] = [], before = 
       async (r) => console.log(JSON.stringify({ resolved: r, ms: Date.now() - t, held: await globalThis.held })),
       async (e) => console.log(JSON.stringify({ rejected: e.message, ms: Date.now() - t, held: await globalThis.held })),
     );`;
-  const stdout = execFileSync(process.execPath, [...flags, '--input-type=module', '-e', script], {
-    encoding: 'utf8',
-    timeout: 30_000,
-  });
+  const stdout = await childOut(process.execPath, [...flags, '--input-type=module', '-e', script]);
   // The last line: an uncaught throw after the call settled is printed after its result.
   return JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
 }
@@ -126,11 +127,11 @@ const STARVED_AT_GRACE = `const { execFileSync } = await import('node:child_proc
 
 describe('consumer treats the child channel as hostile', () => {
   for (const [label, body] of Object.entries(HOSTILE)) {
-    it(label, () => {
-      const report = consume(
+    it(label, async () => {
+      const report = (await consume(
         hostilePackage(label, body),
         '{ timeoutMs: 5000, maxOutputBytes: 1024 }',
-      ) as { rejected?: string; ms?: number };
+      )) as { rejected?: string; ms?: number };
       expect(report.rejected).toMatch(/^isolate-host child protocol violation: /);
       expect(report.ms).toBeLessThan(1000);
     });
@@ -166,20 +167,20 @@ describe('consumer treats the child channel as hostile', () => {
     expect(v.workers).toBe(0);
   });
 
-  it('a legal header with a never-completed payload buffers at most one legal frame', () => {
+  it('a legal header with a never-completed payload buffers at most one legal frame', async () => {
     // Announces a 1026-byte output frame (cap 1024), sends 1000 bytes of it, then stalls.
     const entry = hostilePackage(
       'stalled frame',
       'raw([0, 0, 0x04, 0x02, 1, ...C, 1, 0, ...new Array(998).fill(65)])',
     );
-    const report = consume(entry, '{ timeoutMs: 2000, maxOutputBytes: 1024 }') as {
+    const report = (await consume(entry, '{ timeoutMs: 2000, maxOutputBytes: 1024 }')) as {
       resolved?: { termination?: string; stdout: string };
     };
     expect(report.resolved?.termination).toBe('timeout');
     expect(report.resolved?.stdout).toBe('');
   });
 
-  it('accepted output is copied, never kept as views into received buffers', () => {
+  it('accepted output is copied, never kept as views into received buffers', async () => {
     // 2^16 valid one-byte frames, then the child idles. While the call is pending the
     // consumer holds the bytes (64 KiB) in one buffer, not 2^16 received chunk objects.
     // Judged by the live holders of bytes the call added (Uint8Array incl. Buffer, DataView,
@@ -190,7 +191,7 @@ describe('consumer treats the child channel as hostile', () => {
       'valid one-byte flood',
       'for (let i = 0; i < 1 << 16; i++) f(1, [1, 0, 65])',
     );
-    const report = consume(
+    const report = (await consume(
       entry,
       '{ timeoutMs: 6000, maxOutputBytes: 1 << 20 }',
       ['--disable-warning=ExperimentalWarning'],
@@ -198,38 +199,38 @@ describe('consumer treats the child channel as hostile', () => {
        const views = () => [Uint8Array, DataView, ArrayBuffer].reduce((n, c) => n + queryObjects(c, { format: 'count' }), 0);
        const base = views();
        setTimeout(() => { globalThis.held = views() - base; }, 4500);`,
-    ) as { resolved?: { stdout: string; termination?: string }; held?: number };
+    )) as { resolved?: { stdout: string; termination?: string }; held?: number };
     expect(report.resolved?.stdout.length).toBe(1 << 16);
     expect(report.resolved?.termination).toBe('timeout');
     // The call's own buffers (stdout, stderr, frame reader): a handful; one holder per frame is 2^16.
     expect(report.held).toBeLessThan(64);
   }, 30_000);
 
-  it('a frame fed one byte at a time is accepted whole', () => {
+  it('a frame fed one byte at a time is accepted whole', async () => {
     const entry = hostilePackage(
       'byte-by-byte valid',
       'for (const b of [0, 0, 0, 5, 1, ...C, 1, 0, 104, 105, 33]) raw([b]); for (const b of [0, 0, 0, 1, 2, ...C, 7]) raw([b])',
     );
-    const report = consume(entry, '{ timeoutMs: 5000, maxOutputBytes: 1024 }') as {
+    const report = (await consume(entry, '{ timeoutMs: 5000, maxOutputBytes: 1024 }')) as {
       resolved?: { stdout: string; exitCode: number | null };
     };
     expect(report.resolved).toEqual({ stdout: 'hi!', stderr: '', exitCode: 7 });
   });
 
-  it('bytes after a terminal frame are ignored, in its chunk or after it', () => {
+  it('bytes after a terminal frame are ignored, in its chunk or after it', async () => {
     for (const [label, body] of [
       ['same chunk', 'f(2, [3]); raw([0xff, 0xff, 0xff, 0xff, 9])'],
       ['later chunk', 'f(2, [3]); setTimeout(() => raw([0xff, 0xff, 0xff, 0xff, 9]), 20)'],
     ] as const) {
-      const report = consume(
+      const report = (await consume(
         hostilePackage(`trailing garbage ${label}`, body),
         '{ timeoutMs: 5000, maxOutputBytes: 1024 }',
-      ) as { resolved?: { exitCode: number | null } };
+      )) as { resolved?: { exitCode: number | null } };
       expect(report.resolved?.exitCode, label).toBe(3);
     }
   });
 
-  it('a child that closes the channel and exits is reported by its own exit code', () => {
+  it('a child that closes the channel and exits is reported by its own exit code', async () => {
     // Both the closed channel and the exit describe this run; the exit is the
     // precise one, so it must win over the channel-closed outcome — also when
     // the consumer reads it only after the grace timer is due.
@@ -237,27 +238,27 @@ describe('consumer treats the child channel as hostile', () => {
       'closed then exit',
       "process.on('SIGUSR2', () => process.exit(7)); closeSync(3)",
     );
-    const report = consume(
+    const report = (await consume(
       entry,
       // No reachable deadline: two attempts with their stalls are not a budget question.
       '{ timeoutMs: 2 ** 31 - 1, maxOutputBytes: 1024 }',
       [],
       STARVED_AT_GRACE,
-    ) as { rejected?: string };
+    )) as { rejected?: string };
     expect(report.rejected).toBe('isolate-host child exited unexpectedly (code 7, signal null)');
   });
 
   // A starved consumer judges its deadline by what it reads first, not by when the
   // child sent it: reading late cannot tell a frame sent in time from one sent after
   // (backlog distribution/isolate-host-starved-deadline-outcome). Pinned both ways.
-  it('a starved consumer: a result sent after the deadline loses to it (timeout)', () => {
+  it('a starved consumer: a result sent after the deadline loses to it (timeout)', async () => {
     const sent = join(work, 'late-frame-sent');
     const entry = hostilePackage(
       'result after a starved deadline',
       // Its timer starts after the call did: the frame leaves after the 1500 ms deadline.
       `setTimeout(() => { f(2, [5]); writeFileSync(${JSON.stringify(sent)}, '') }, 1600)`,
     );
-    const report = consume(
+    const report = (await consume(
       entry,
       '{ timeoutMs: 1500, maxOutputBytes: 1024 }',
       [],
@@ -266,7 +267,7 @@ describe('consumer treats the child channel as hostile', () => {
          const end = Date.now() + 10000;
          while (!existsSync(${JSON.stringify(sent)})) if (Date.now() > end) throw new Error('no frame');
        });`,
-    ) as { resolved?: unknown };
+    )) as { resolved?: unknown };
     expect(report.resolved).toEqual({
       stdout: '',
       stderr: '',
@@ -275,7 +276,7 @@ describe('consumer treats the child channel as hostile', () => {
     });
   });
 
-  it('a starved consumer: a rerun that finishes after the deadline is a lost call (F1)', () => {
+  it('a starved consumer: a rerun that finishes after the deadline is a lost call (F1)', async () => {
     // Order imposed, no start in the budget: the call lands on a warm worker the consumer
     // kills at once; its solo rerun may boot as slowly as it likes while the consumer
     // stalls (from the check phase: the next turn runs the due deadline before its poll),
@@ -295,7 +296,7 @@ describe('consumer treats the child channel as hostile', () => {
        answer(JSON.parse(String(d).split('\\n')[0]));
        process.stdin.on('data', (more) => answer(JSON.parse(String(more).split('\\n')[0])))`,
     );
-    const report = consume(
+    const report = await consume(
       entry,
       '{ timeoutMs: 3000, maxOutputBytes: 1024 }',
       [],
@@ -414,7 +415,7 @@ describe('consumer treats the child channel as hostile', () => {
     expect(value).toEqual({ results: [ok, ok, ok, ok, ok], next: ok, servedBy: 'healthy' });
   });
 
-  it('a starved consumer: a result sent before the deadline but read after it is timeout (declared, compat ⚠️)', () => {
+  it('a starved consumer: a result sent before the deadline but read after it is timeout (declared, compat ⚠️)', async () => {
     // From the call on the consumer does not run until the child has written its exit
     // frame and the deadline is due; the frame waits unread. Node has no such deadline:
     // the honest outcome is the result; today it is `timeout`.
@@ -423,7 +424,7 @@ describe('consumer treats the child channel as hostile', () => {
       'result before a starved deadline',
       `f(2, [5]); writeFileSync(${JSON.stringify(marker)}, '')`,
     );
-    const report = consume(
+    const report = (await consume(
       entry,
       '{ timeoutMs: 1500, maxOutputBytes: 1024 }',
       [],
@@ -434,7 +435,7 @@ describe('consumer treats the child channel as hostile', () => {
          while (!existsSync(${JSON.stringify(marker)})) if (Date.now() > end) throw new Error('no frame');
          while (performance.now() < due + 5);
        });`,
-    ) as { resolved?: unknown };
+    )) as { resolved?: unknown };
     expect(report.resolved).toEqual({
       stdout: '',
       stderr: '',
@@ -443,7 +444,7 @@ describe('consumer treats the child channel as hostile', () => {
     });
   });
 
-  it('a starved consumer: a worker lost before the deadline but read after it is timeout, no rerun (declared, compat ⚠️)', () => {
+  it('a starved consumer: a worker lost before the deadline but read after it is timeout, no rerun (declared, compat ⚠️)', async () => {
     // The child dies at once (channel and exit together); the consumer does not run
     // until it is a zombie and the deadline is due. The honest outcome is a lost worker
     // and its rerun; today the deadline is read first.
@@ -451,7 +452,7 @@ describe('consumer treats the child channel as hostile', () => {
       'lost before a starved deadline',
       "process.kill(process.pid, 'SIGKILL')",
     );
-    const report = consume(
+    const report = (await consume(
       entry,
       '{ timeoutMs: 1500, maxOutputBytes: 1024 }',
       [],
@@ -464,7 +465,7 @@ describe('consumer treats the child channel as hostile', () => {
          while (!zombie()) if (Date.now() > end) throw new Error('no exit');
          while (performance.now() < due + 5);
        });`,
-    ) as { resolved?: unknown };
+    )) as { resolved?: unknown };
     expect(report.resolved).toEqual({
       stdout: '',
       stderr: '',
@@ -473,11 +474,11 @@ describe('consumer treats the child channel as hostile', () => {
     });
   });
 
-  it('a channel closed without a result is its own outcome, not the deadline', () => {
+  it('a channel closed without a result is its own outcome, not the deadline', async () => {
     // The child closes fd 3 and lives on; the call must not wait for timeoutMs.
     const entry = hostilePackage('channel closed', 'closeSync(3)');
     const started = Date.now();
-    const report = consume(entry, '{ timeoutMs: 20000, maxOutputBytes: 1024 }') as {
+    const report = (await consume(entry, '{ timeoutMs: 20000, maxOutputBytes: 1024 }')) as {
       rejected?: string;
       ms?: number;
     };
@@ -485,6 +486,7 @@ describe('consumer treats the child channel as hostile', () => {
     expect(report.rejected).toBe(
       'isolate-host child exited unexpectedly (code null, signal SIGKILL) after closing its result channel without a result',
     );
+    // physical: observed 459 ms (whole row; max of 10 CI jobs), margin 10.9× (EPYC 7763, 2026-12-06/07)
     expect(Date.now() - started).toBeLessThan(5000);
     expect(report.ms).toBeLessThan(1000);
   });

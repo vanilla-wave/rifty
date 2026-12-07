@@ -3,12 +3,12 @@
  * the child, not this (consumer) process, with a distinct `termination`; the
  * output cap truncates and discards. Every case runs a real child + isolate.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
+import { nodeRun } from './support.ts';
 
 /** Max main-thread lag of this process while `work` runs. */
 async function withLag<T>(work: () => Promise<T>): Promise<{ value: T; maxLagMs: number }> {
@@ -221,11 +221,7 @@ describe('a refused timer keeps nothing alive (I4)', () => {
       "for (let i = 0; i < 2000; i++) { const big = new Array(1e4).fill(i); try { setTimeout(() => big, 1n) } catch {} } console.log('done')";
     const cwd = mkdtempSync(join(tmpdir(), 'isolate-host-oracle-'));
     try {
-      const node = spawnSync(process.execPath, ['--max-old-space-size=64', '-e', code], {
-        cwd,
-        env: {},
-        encoding: 'utf8',
-      });
+      const node = await nodeRun(['--max-old-space-size=64', '-e', code], { cwd, env: {} });
       expect({ stdout: node.stdout, code: node.status }).toEqual({ stdout: 'done\n', code: 0 });
     } finally {
       rmSync(cwd, { recursive: true, force: true });

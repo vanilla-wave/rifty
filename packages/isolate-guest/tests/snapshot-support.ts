@@ -1,9 +1,9 @@
 /** Shared carriers for the snapshot tests (ADR-0567). */
-import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MemoryFsSync } from '@riftydev/vfs/internal';
+import { childOut } from '../../isolate-host/tests/support.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 /** isolated-vm as rifty's host installs it (7.0.2). */
@@ -51,11 +51,11 @@ export interface StepResult {
 }
 
 /** Run `steps` in one embedder process over real isolated-vm (`snapshot-driver.mjs`). */
-export function drive(steps: readonly Step[]): StepResult[] {
-  const out = execFileSync(
+export async function drive(steps: readonly Step[]): Promise<StepResult[]> {
+  const out = await childOut(
     process.execPath,
     ['--no-node-snapshot', join(PACKAGE_DIR, 'tests/snapshot-driver.mjs'), WORKSPACE_IVM],
-    { input: JSON.stringify(steps), encoding: 'utf8', timeout: 120_000, maxBuffer: 1 << 30 },
+    { input: JSON.stringify(steps) },
   );
   return out
     .trim()

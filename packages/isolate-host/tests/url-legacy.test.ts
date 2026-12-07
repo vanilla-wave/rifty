@@ -6,7 +6,6 @@
  * non-ASCII or `xn--` label (`idnaStep`, recorded from Node's own lib/url.js): there the
  * named gap, until the isolate has a host `URL` (Acceptance 4, the user's choice 2026-11-24).
  */
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -20,6 +19,7 @@ import {
   inNode as closureInNode,
   inSandbox as closureInSandbox,
 } from './package-closure.ts';
+import { nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = fileURLToPath(
@@ -35,11 +35,11 @@ interface Outcome {
   readonly out?: string;
 }
 
-function inNode(
+async function inNode(
   files: Readonly<Record<string, string>>,
   args: readonly string[],
   out?: string,
-): Outcome {
+): Promise<Outcome> {
   expect(process.version).toBe('v24.16.0');
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-url-legacy-')));
   try {
@@ -47,12 +47,7 @@ function inNode(
       mkdirSync(dirname(join(dir, rel)), { recursive: true });
       writeFileSync(join(dir, rel), text);
     }
-    const r = spawnSync(process.execPath, args, {
-      cwd: dir,
-      env: {},
-      encoding: 'utf8',
-      timeout: 120_000,
-    });
+    const r = await nodeRun(args, { cwd: dir, env: {} });
     let text: string | undefined;
     try {
       if (out !== undefined) text = readFileSync(join(dir, out), 'utf8');
@@ -108,7 +103,7 @@ async function corpus(name: string): Promise<{ node: Rec[]; rifty: Rec[]; step: 
     'in.json': read(name),
   };
   const args = ['program.cjs', 'in.json', 'out.json'];
-  const node = inNode(files, args, 'out.json');
+  const node = await inNode(files, args, 'out.json');
   const rifty = await inSandbox(files, args, 'out.json');
   expect(node.exitCode, node.stderr).toBe(0);
   expect(rifty.exitCode, rifty.stderr).toBe(0);
@@ -172,24 +167,29 @@ const GUEST_ROWS = requireFixture('./guest-rows.cjs') as Record<
   { hosts: string[]; files: Record<string, string> }
 >;
 
+// physical: stack-edge-with-owner (oracle + guest) observed ≤ 61.2 s on EPYC 7763 (CI, 10 jobs
+// 2026-12-06/07), margin 2.04×: its guest recurses to the isolate thread's stack, 8.3× Node's depth
+// (backlog distribution/isolate-host-guest-stack-depth-not-nodes), so 8.3× its calls at the edge.
+const GUEST_ROW_MS: Readonly<Record<string, number>> = { 'stack-edge-with-owner': 125_000 };
+
 describe('isolate guest: guest programs around url (guest-rows)', () => {
   for (const [name, row] of Object.entries(GUEST_ROWS)) {
     if (!row.hosts.includes('isolate')) continue;
-    it(name, async () => {
-      const node = inNode(row.files, ['main.js']);
+    it(name, { timeout: GUEST_ROW_MS[name] ?? 60_000 }, async () => {
+      const node = await inNode(row.files, ['main.js']);
       const rifty = await inSandbox(row.files, ['main.js']);
       expect({ stdout: rifty.stdout, exitCode: rifty.exitCode }).toEqual({
         stdout: withoutDep0169(node.stdout),
         exitCode: node.exitCode,
       });
-    }, 60_000);
+    });
   }
 });
 
 describe('isolate guest: DEP0169 (declared, never emitted) and DEP0170 rows', () => {
   for (const [name, files] of Object.entries(DEP_ROWS)) {
     it(name, async () => {
-      const node = inNode(files, ['main.js']);
+      const node = await inNode(files, ['main.js']);
       const rifty = await inSandbox(files, ['main.js']);
       expect({ stdout: rifty.stdout, exitCode: rifty.exitCode }).toEqual({
         stdout: withoutDep0169(node.stdout),
@@ -206,7 +206,7 @@ const ERROR_ROWS = requireFixture('./error-state-rows.cjs') as Record<
 describe("isolate guest: a guest's Error state never breaks url.parse", () => {
   for (const [name, row] of Object.entries(ERROR_ROWS)) {
     it(name, async () => {
-      const node = inNode(row.files, ['main.js']);
+      const node = await inNode(row.files, ['main.js']);
       const rifty = await inSandbox(row.files, ['main.js']);
       expect({ stdout: rifty.stdout, exitCode: rifty.exitCode }).toEqual({
         stdout: withoutDep0169(node.stdout),
@@ -236,7 +236,7 @@ const CEILING = requireFixture('./dep0169-ceiling.cjs') as Record<
 describe('isolate guest: DEP0169 ceiling rows (each still differs from Node)', () => {
   for (const [name, row] of Object.entries(CEILING)) {
     it(name, async () => {
-      const node = inNode(row.files, ['main.js']);
+      const node = await inNode(row.files, ['main.js']);
       const rifty = await inSandbox(row.files, ['main.js']);
       expect([
         { stdout: node.stdout, exitCode: node.exitCode },

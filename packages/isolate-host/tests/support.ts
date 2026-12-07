@@ -1,4 +1,4 @@
-import { ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   mkdirSync,
@@ -11,21 +11,104 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { afterAll } from 'vitest';
 import type { NodeCliEvalRawOutcome } from '../../../tools/node-parity-runner/src/node-cli-eval.ts';
 import type { ExecResult } from '../src/index.ts';
 import { FRAME_CHANNEL_FD, KIND } from '../src/protocol.ts';
 
+/** What a child left: its output, as text, and how it ended. */
+export interface ChildOutcome {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly status: number | null;
+  readonly signal: NodeJS.Signals | null;
+}
+
+/**
+ * Process groups of live children: what a row or hook that timed out left is killed at the file's
+ * end. Not after each row: `it.concurrent` rows share the file, their children still running.
+ */
+const groups = new Set<number>();
+afterAll(() => {
+  for (const pid of groups) {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // ESRCH: the group already ended
+    }
+  }
+  groups.clear();
+});
+
+/**
+ * `command args` to its end, async: a sync child (`spawnSync`, `execFileSync`) runs before the
+ * row's timeout is armed (Vitest arms it once the row's synchronous prefix returns), so the bound
+ * could not fire over it. Own process group, killed with what it spawned if still running at the file's end.
+ */
+export async function childRun(
+  command: string,
+  args: readonly string[],
+  options: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    input?: string | Uint8Array;
+    /** As `spawnSync`'s: the child is sent SIGTERM past it. */
+    timeout?: number;
+  } = {},
+): Promise<ChildOutcome> {
+  // spawn, not execFile: execFile drops `detached`.
+  const child = spawn(command, args, {
+    cwd: options.cwd,
+    env: options.env,
+    timeout: options.timeout,
+    detached: true,
+    stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+  });
+  const pid = child.pid;
+  if (pid !== undefined) groups.add(pid);
+  if (options.input !== undefined) child.stdin?.end(options.input);
+  let stdout = '';
+  let stderr = '';
+  child.stdout?.setEncoding('utf8').on('data', (s: string) => {
+    stdout += s;
+  });
+  child.stderr?.setEncoding('utf8').on('data', (s: string) => {
+    stderr += s;
+  });
+  try {
+    const [status, signal] = (await once(child, 'close')) as [number | null, NodeJS.Signals | null];
+    return { stdout, stderr, status, signal };
+  } finally {
+    if (pid !== undefined) groups.delete(pid);
+  }
+}
+
+/** `node args` by this very Node executable (`childRun`). */
+export const nodeRun = (
+  args: readonly string[],
+  options?: Parameters<typeof childRun>[2],
+): Promise<ChildOutcome> => childRun(process.execPath, args, options);
+
+/** `childRun`'s stdout; a non-zero end throws with its stderr, as `execFileSync` would. */
+export async function childOut(
+  command: string,
+  args: readonly string[],
+  options?: Parameters<typeof childRun>[2],
+): Promise<string> {
+  const r = await childRun(command, args, options);
+  if (r.status !== 0)
+    throw new Error(`${command} ${args.join(' ')}: ${r.status ?? r.signal}\n${r.stderr}`);
+  return r.stdout;
+}
+
 /** The live oracle: `node -e <code>` by this very Node executable, empty env, fresh cwd. */
-export function nodeEval(code: string, flags: readonly string[] = []): NodeCliEvalRawOutcome {
+export async function nodeEval(
+  code: string,
+  flags: readonly string[] = [],
+): Promise<NodeCliEvalRawOutcome> {
   const cwd = mkdtempSync(join(tmpdir(), 'isolate-host-oracle-'));
   try {
-    const r = spawnSync(process.execPath, [...flags, '-e', code], {
-      cwd,
-      env: {},
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 30_000,
-    });
+    const r = await nodeRun([...flags, '-e', code], { cwd, env: {}, timeout: 30_000 });
     return { stdout: r.stdout, stderr: r.stderr, frames: [], code: r.status, signal: r.signal };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -241,27 +324,23 @@ function readTree(root: string, dir: string, out: Record<string, string>): void 
  * this very Node executable over one fresh temporary directory, empty env,
  * cwd = that directory; its real path reads as `/workspace` in the output.
  */
-export function nodeSequence(steps: readonly NodeStep[]): NodeStepOutcome[] {
+export async function nodeSequence(steps: readonly NodeStep[]): Promise<NodeStepOutcome[]> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-host-sandbox-oracle-')));
   const norm = (s: string): string => s.split(dir).join('/workspace');
   try {
-    return steps.map((step) => {
+    const outcomes: NodeStepOutcome[] = [];
+    for (const step of steps) {
       for (const [rel, data] of Object.entries(step.files)) {
         const file = join(dir, rel);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, data);
       }
-      const r = spawnSync(process.execPath, [...step.run], {
-        cwd: dir,
-        env: {},
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: 30_000,
-      });
+      const r = await nodeRun(step.run, { cwd: dir, env: {}, timeout: 30_000 });
       const files: Record<string, string> = {};
       readTree(dir, dir, files);
-      return { stdout: norm(r.stdout), stderr: norm(r.stderr), exitCode: r.status, files };
-    });
+      outcomes.push({ stdout: norm(r.stdout), stderr: norm(r.stderr), exitCode: r.status, files });
+    }
+    return outcomes;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -10,7 +10,7 @@
  * its bytes are in the file, a hang Node does not have — is searched for over every cell, whatever owner it
  * has: none but the six hangs `TICKS` names.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -21,6 +21,7 @@ import { closureFiles } from './closure-files.ts';
 import lifecycleTicks from './fs-stream-lifecycle-ticks.json' with { type: 'json' };
 import openFile from './fs-stream-open-file.json' with { type: 'json' };
 import { smallArtifact } from './small-template.ts';
+import { nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
@@ -429,7 +430,7 @@ describe('PR #516’s outside review, rounds 1 and 2: the hand-written file stre
         mkdirSync(dirname(join(dir, path)), { recursive: true });
         writeFileSync(join(dir, path), data);
       }
-      const r = spawnSync(process.execPath, ['main.cjs'], { cwd: dir, encoding: 'utf8', env: {} });
+      const r = await nodeRun(['main.cjs'], { cwd: dir, env: {} });
       expect([r.status, r.stderr]).toEqual([0, '']);
       node = r.stdout;
     } finally {

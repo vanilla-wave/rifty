@@ -6,7 +6,6 @@
  * A cell is Node's, or it is listed in `fs-stream-midway-ticks.json` and is what live Node gives with rifty's tick order
  * (`fixtures/rifty-ticks.cjs`, run here): `runtime-js/next-tick-order-as-node`. None of those is a hang or a false success.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import listed from './fs-stream-midway-ticks.json' with { type: 'json' };
+import { nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, 'fixtures/fs-streams/midway.cjs');
@@ -31,19 +31,13 @@ const rows = (stdout: string): Map<string, string> =>
       return at < 0 ? [] : [[line.slice(0, at), line.slice(at + 4)]];
     }),
   );
-function inNode(args: readonly string[], preload: readonly string[] = []): string {
+async function inNode(args: readonly string[], preload: readonly string[] = []): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'fs-midway-'));
   try {
-    const r = spawnSync(
-      process.execPath,
-      [...preload.flatMap((p) => ['-r', p]), FIXTURE, ...args],
-      {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { PATH: '/usr/bin:/bin' },
-        timeout: 120_000,
-      },
-    );
+    const r = await nodeRun([...preload.flatMap((p) => ['-r', p]), FIXTURE, ...args], {
+      cwd: dir,
+      env: { PATH: '/usr/bin:/bin' },
+    });
     expect([r.status, r.stderr]).toEqual([0, '']);
     return r.stdout;
   } finally {
@@ -65,7 +59,7 @@ function forbidden(node: string, guest: string): string[] {
   );
 }
 
-const shape = JSON.parse(inNode(['list'])) as Record<string, string[]>;
+const shape = JSON.parse(await inNode(['list'])) as Record<string, string[]>;
 const TICKED = new Set(listed);
 describe('an fs stream interrupted midway', () => {
   it('has its waiters and its listed cells', () => {
@@ -78,7 +72,7 @@ describe('an fs stream interrupted midway', () => {
   for (const [object, waiters] of Object.entries(shape))
     for (const waiter of waiters)
       test(`${object} ${waiter}`, { timeout: 180_000 }, async () => {
-        const node = rows(inNode([object, waiter]));
+        const node = rows(await inNode([object, waiter]));
         const sb = await createSandbox();
         let guest: Map<string, string>;
         try {
@@ -95,7 +89,8 @@ describe('an fs stream interrupted midway', () => {
         expect(node.size).toBeGreaterThan(100);
         expect([...guest.keys()]).toEqual([...node.keys()]);
         const mine = [...TICKED].filter((cell) => cell.startsWith(`${object} ${waiter} `));
-        const ticks = mine.length === 0 ? new Map() : rows(inNode([object, waiter], [RIFTY_TICKS]));
+        const ticks =
+          mine.length === 0 ? new Map() : rows(await inNode([object, waiter], [RIFTY_TICKS]));
         const differ: string[] = [];
         for (const [row, value] of node) {
           const g = guest.get(row) as string;

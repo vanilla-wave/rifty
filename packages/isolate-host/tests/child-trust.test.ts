@@ -9,12 +9,12 @@
  * `dist/guest.js` is a stub, so it tests the child's own judgement rather than
  * the real guest's goodwill.
  */
-import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { childOut } from './support.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'isolate-host-guest-stub-'));
@@ -54,25 +54,22 @@ function stubPackage(label: string, run: string): string {
   return join(dir, 'dist', 'index.js');
 }
 
-function consume(entry: string): { resolved?: Record<string, unknown>; rejected?: string } {
+async function consume(
+  entry: string,
+): Promise<{ resolved?: Record<string, unknown>; rejected?: string }> {
   const script = `const { runCode } = await import(${JSON.stringify(new URL(`file://${entry}`).href)});
     process.on('uncaughtException', (e) => { console.log(JSON.stringify({ uncaught: e.message })); process.exit(0) });
     runCode('console.log(1)', { timeoutMs: 2000 }).then(
       (r) => console.log(JSON.stringify({ resolved: r })),
       (e) => console.log(JSON.stringify({ rejected: e.message })),
     );`;
-  return JSON.parse(
-    execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-      encoding: 'utf8',
-      timeout: 20_000,
-    }),
-  );
+  return JSON.parse(await childOut(process.execPath, ['--input-type=module', '-e', script]));
 }
 
 describe('the child judges what the isolate hands it', () => {
   for (const [label, run] of Object.entries(STUBS)) {
-    it(label, () => {
-      const report = consume(stubPackage(label, run));
+    it(label, async () => {
+      const report = await consume(stubPackage(label, run));
       expect(report.rejected).toBeUndefined();
       if (label === 'never settles') {
         // Nothing to judge: the deadline owns it, with a distinct termination.
@@ -93,15 +90,15 @@ describe('the child judges what the isolate hands it', () => {
     }, 30_000);
   }
 
-  it("a status the child accepts is the run's, so the stubs above are judged, not ignored", () => {
-    const report = consume(stubPackage('an accepted status', '() => 7'));
+  it("a status the child accepts is the run's, so the stubs above are judged, not ignored", async () => {
+    const report = await consume(stubPackage('an accepted status', '() => 7'));
     expect(report.resolved).toEqual({ stdout: '', stderr: '', exitCode: 7 });
   }, 30_000);
 
-  it("a guest bundle with no entry at all is the child's own failure, not a clean run", () => {
+  it("a guest bundle with no entry at all is the child's own failure, not a clean run", async () => {
     const entry = stubPackage('no guest entry', '() => 0');
     writeFileSync(join(entry, '..', 'guest.js'), '/* nothing is published */');
-    const report = consume(entry);
+    const report = await consume(entry);
     expect(report.resolved).toBeUndefined();
     expect(report.rejected).toMatch(/^isolate-host child failed: /);
   }, 30_000);

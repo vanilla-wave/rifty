@@ -423,9 +423,6 @@
       "worker lifecycle (ADR-0563 §1) › a spawn that throws synchronously rejects the call and holds nothing: the consumer exits on its own ⟫ expect(ms).toBeLessThan(5000) #26fb2a97",
       "worker lifecycle (ADR-0563 §1) › an idle worker does not keep the consumer alive, and does not outlive it ⟫ expect(ms).toBeLessThan(5000) #e2f8e17b"
     ],
-    "packages/isolate-host/tests/protocol.test.ts": [
-      "consumer treats the child channel as hostile › a channel closed without a result is its own outcome, not the deadline ⟫ expect(Date.now() - started).toBeLessThan(5000) #c2c046d8"
-    ],
     "packages/isolate-host/tests/sandbox-abort.test.ts": [
       "a consumer listener that stops the abort event does not stop the cancel (as Node) › the run in flight and an op queued behind it are cancelled; execFile on the same signal too ⟫ expect(performance.now() - at).toBeLessThan(50) #e682478e"
     ],

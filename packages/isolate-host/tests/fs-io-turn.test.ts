@@ -7,7 +7,6 @@
  * declared here (`runtime-js/loop-phase-of-current-turn`): the guest runs on its own thread beside
  * the host loop, so its immediates and timers interleave by race.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,19 +29,14 @@ import {
 } from '../../../tools/node-parity-runner/cases/fs/io-turn-replaced-bind-program.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { inSandbox } from './package-closure.ts';
-import { nodeEval } from './support.ts';
+import { nodeEval, nodeRun } from './support.ts';
 
 /** `node <file> [arg]` in a fresh dir; the file `out` it leaves, if any. */
-function nodeFile(source: string, arg: string, out: string) {
+async function nodeFile(source: string, arg: string, out: string) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-fs-io-turn-')));
   try {
     writeFileSync(join(dir, 'main.cjs'), source);
-    const r = spawnSync(process.execPath, ['main.cjs', arg], {
-      cwd: dir,
-      env: {},
-      encoding: 'utf8',
-      timeout: 30_000,
-    });
+    const r = await nodeRun(['main.cjs', arg], { cwd: dir, env: {} });
     let file: string | undefined;
     try {
       file = readFileSync(join(dir, out), 'utf8');
@@ -63,7 +57,7 @@ describe('fs completions take their own loop turn, as in Node (isolate guest)', 
         .replace(/,?timeout[<>]/gu, '')
         .replace(/: ,/gu, ': ')
         .replace(/: (?=;|$)/gmu, ': -');
-    const node = nodeEval(callbackTurnOrder.code);
+    const node = await nodeEval(callbackTurnOrder.code);
     expect(node.code).toBe(0);
     const result = await runCode(callbackTurnOrder.code);
     expect(result.termination).toBeUndefined();
@@ -80,7 +74,7 @@ describe('fs completions take their own loop turn, as in Node (isolate guest)', 
     ['append-file-rm-callbacks', appendFileRm],
   ] as const) {
     it(`parity case fs/${name}`, async () => {
-      const node = nodeEval(testCase.code);
+      const node = await nodeEval(testCase.code);
       const result = await runCode(testCase.code);
       expect({ stdout: result.stdout, exitCode: result.exitCode }).toEqual({
         stdout: node.stdout,
@@ -91,7 +85,7 @@ describe('fs completions take their own loop turn, as in Node (isolate guest)', 
 
   // No process-end step reads a turn that was never made (`io-turn-replaced-bind-program.ts`).
   it('a throw while an fs call schedules its turn: output and exit 0 as Node', async () => {
-    const node = nodeEval(replacedBind.code);
+    const node = await nodeEval(replacedBind.code);
     expect({ stdout: node.stdout, code: node.code }).toEqual({ stdout: replacedBindNode, code: 0 });
     const result = await runCode(replacedBind.code);
     expect({ stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode }).toEqual({
@@ -104,7 +98,7 @@ describe('fs completions take their own loop turn, as in Node (isolate guest)', 
   // The fault row of `ioTurn`'s fix: `setImmediate` throws (a guest `Map.prototype.set`) while the
   // turn is scheduled; exit 0 as Node, the callback's error declared.
   it('a throwing Map.prototype.set while an fs call schedules its turn: exit 0 as Node', async () => {
-    const node = nodeEval(replacedMapSet.code);
+    const node = await nodeEval(replacedMapSet.code);
     expect({ stdout: node.stdout, code: node.code }).toEqual({
       stdout: replacedMapSetNode,
       code: 0,
@@ -118,7 +112,7 @@ describe('fs completions take their own loop turn, as in Node (isolate guest)', 
   }, 60_000);
 
   it('a program whose only work is 1000 chained readFile callbacks: exit after the last', async () => {
-    const node = nodeEval(FS_IO_TURN_CHAIN);
+    const node = await nodeEval(FS_IO_TURN_CHAIN);
     const result = await runCode(FS_IO_TURN_CHAIN);
     expect({ stdout: result.stdout, exitCode: result.exitCode }).toEqual({
       stdout: node.stdout,
@@ -133,7 +127,7 @@ describe('fs completions take their own loop turn, as in Node (isolate guest)', 
         'const mode = process.argv[2];',
         `const mode = ${JSON.stringify(mode)};`,
       );
-      const node = nodeFile(source, mode, 'e.txt');
+      const node = await nodeFile(source, mode, 'e.txt');
       const r = await inSandbox(new Map([['main.cjs', Buffer.from(source)]]), 'main.cjs', 'e.txt');
       expect({
         stdout: r.stdout,

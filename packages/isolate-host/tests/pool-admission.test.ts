@@ -578,3 +578,42 @@ describe('poolReruns (ADR-0563 §6)', () => {
     expect(value).toEqual({ code: 'ERR_ISOLATE_HOST_WORKER_LOST', reruns: 0 });
   });
 });
+
+describe('the idle retire line, 256 MiB (README §API: B > 256 MiB ⇒ retired)', () => {
+  it('at that value: an idle read 16 MiB under it keeps the worker, 16 MiB over retires it', async () => {
+    const wire = osWorker();
+    const line = 256 * MiB;
+    // Call 1 runs and leaves; idle, the OS's read, then one 16 MiB under the README's line.
+    wire.run(1, 'console.log(1)', 16);
+    await wire.left(1);
+    const os1 = ((await wire.sample()) ?? 0) / MiB;
+    await wire.supply(256 - os1 - 16);
+    const under = await wire.sample();
+    // Back to the OS's own: call 2 runs and leaves. Its frames come after any retire that read sent.
+    await wire.supply(0);
+    wire.run(2, 'console.log(2)', 16);
+    await wire.left(2);
+    // Idle again: one read 16 MiB over the line. A call on its way to a retired worker runs there.
+    const os2 = ((await wire.sample()) ?? 0) / MiB;
+    await wire.supply(256 - os2 + 16);
+    const over = await wire.sample();
+    wire.run(3, 'console.log(3)', 16);
+    await wire.left(3);
+    expect(under).toBeLessThan(line);
+    expect(over).toBeGreaterThan(line);
+    const name = (kind: number): string =>
+      Object.entries(KIND).find(([, k]) => k === kind)?.[0] ?? String(kind);
+    expect(wire.frames.map((f) => `${name(f.kind)}:${f.call}`)).toEqual([
+      'output:1',
+      'exit:1',
+      'gone:1',
+      'output:2',
+      'exit:2',
+      'gone:2',
+      'retire:0',
+      'output:3',
+      'exit:3',
+      'gone:3',
+    ]);
+  }, 60_000);
+});
