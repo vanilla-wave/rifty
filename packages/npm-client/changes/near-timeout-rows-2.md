@@ -1,0 +1,1 @@
+- Tests: shadow-install tree snapshots keep file bytes as `Uint8Array` (compared by bytes) instead of number arrays; the sass-embedded contract file's 60 s `testTimeout` is gone (its rows were the byte comparison: 25–55 s in CI, now < 0.5 s locally); the replay-authority offline replay rows carry an 8 s budget (3.6 s under a CPUQuota=50% scope). No product change.

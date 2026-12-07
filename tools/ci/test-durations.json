@@ -317,7 +317,6 @@
     "[integration] › tests/integration/npm-tar-install-identity.test.ts": 0.1,
     "[integration] › tests/integration/package-install-finalizer.test.ts": 0.2,
     "[integration] › tests/integration/playground-workbench-consumer-boundary.test.ts": 0.8,
-    "[integration] › tests/integration/pr-check.test.ts": 34.8,
     "[integration] › tests/integration/prod-npm-registry-proxy.test.ts": 0.1,
     "[integration] › tests/integration/real-install.test.ts": 0.3,
     "[integration] › tests/integration/real-packages.test.ts": 0.4,

@@ -375,7 +375,7 @@ export async function eddyBundleFor(
 
 export type TreeEntry =
   | Readonly<{ kind: 'directory' }>
-  | Readonly<{ kind: 'file'; bytes: readonly number[] }>;
+  | Readonly<{ kind: 'file'; bytes: Uint8Array }>;
 
 export async function snapshotTree(
   vfs: MemoryVfs,
@@ -390,7 +390,7 @@ export async function snapshotTree(
         snapshot[childRelative] = { kind: 'directory' };
         await visit(childPath, childRelative);
       } else {
-        snapshot[childRelative] = { kind: 'file', bytes: [...(await vfs.readFile(childPath))] };
+        snapshot[childRelative] = { kind: 'file', bytes: (await vfs.readFile(childPath)).slice() };
       }
     }
   };

@@ -50,10 +50,16 @@ const invocations: readonly NodeCliEvalInvocation[] = [
   ),
   // `exit()` never returns (Node `reallyExit`): what was written before it arrives, nothing after it
   // runs — no `finally`/`catch`, no queued microtask, `await` continuation or `-p` reorder.
-  evalRow(
-    'exit-delivers',
-    "process.stdout.write('o\\n');process.stderr.write('e\\n');process.exit(3)",
-  ),
+  // Its exit row writes stderr: frames are the parent's read order of two pipes, and a stdout write
+  // after the switch to stderr can be read with the first one (#629: Node read `o`, `exit 3 3`, `e`).
+  // Stdout first, then only stderr, is the order Node's parent reads unstalled and stalled.
+  {
+    label: 'exit-delivers',
+    nodeArgv: [
+      '-e',
+      "process.on('exit',c=>process.stderr.write('exit '+c+' '+process.exitCode+'\\n'));process.stdout.write('o\\n');process.stderr.write('e\\n');process.exit(3)",
+    ],
+  },
   evalRow('exit-finally', "try{process.exit(4)}finally{process.stdout.write('finally\\n')}"),
   evalRow(
     'exit-catch',

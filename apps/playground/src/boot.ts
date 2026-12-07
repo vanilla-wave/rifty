@@ -175,7 +175,11 @@ export async function bootstrapPlayground(deps: BootstrapPlaygroundDeps = {}): P
   (deps.injectPreconnects ?? injectDefaultPreconnects)();
   const vfsBoot = await bootstrap(deps.detectVfs);
   const storage = await (deps.probeStorage ?? (() => probeStoragePersistence()))();
-  const swRegister = deps.registerSw ?? ((url: string) => registerServiceWorker(url));
+  // Classic, as Workbench registers the same URL: a type unlike the active worker's is
+  // an update — each load would install and claim a new version under a navigating
+  // page (#627).
+  const swRegister =
+    deps.registerSw ?? ((url: string) => registerServiceWorker(url, { type: 'classic' }));
   try {
     await swRegister('/sw.js');
     return { vfsBoot, storage };

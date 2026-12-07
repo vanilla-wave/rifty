@@ -71,7 +71,48 @@
           animation: none;
         }
       }
+      #rf-boot[data-boot="entry-failed"] {
+        color: #fecaca;
+        text-align: center;
+        padding: 24px;
+      }
+      #rf-boot button {
+        font: inherit;
+        color: inherit;
+        background: #3b1f1f;
+        border: 1px solid #7f1d1d;
+        border-radius: 6px;
+        padding: 6px 14px;
+        cursor: pointer;
+      }
     </style>
+    <script>
+      // A module script's graph failed to fetch (script `error` event: network
+      // failure only, never a slow boot) → replace the skeleton with a visible
+      // error (#627). Error events do not bubble: capture on window. Classic +
+      // inline: registered before any module script runs.
+      addEventListener(
+        'error',
+        function (event) {
+          var script = event.target;
+          var boot = document.getElementById('rf-boot');
+          if (!(script instanceof HTMLScriptElement) || script.type !== 'module' || !boot) return;
+          var message = document.createElement('div');
+          message.textContent =
+            'rifty failed to load: ' + script.src + ' or a module it imports could not be fetched.';
+          var reload = document.createElement('button');
+          reload.type = 'button';
+          reload.textContent = 'Reload';
+          reload.onclick = function () {
+            location.reload();
+          };
+          boot.setAttribute('role', 'alert');
+          boot.setAttribute('data-boot', 'entry-failed');
+          boot.replaceChildren(message, reload);
+        },
+        true,
+      );
+    </script>
   </head>
   <body>
     <div id="app">

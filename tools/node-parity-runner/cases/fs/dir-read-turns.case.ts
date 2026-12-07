@@ -5,6 +5,7 @@ import type { ParityCase } from '../../src/types.ts';
  * entries (32), a read the buffer answers on `process.nextTick`, a call made while a request
  * is in flight queued behind it; the closed-handle errors. No promise is printed beside a
  * tick (the in-process runner's tick-vs-promise artifact). Node v24.16.0 240/240 under load (16 parallel).
+ * The two 20 ms timers read only tick/immediate answers (the buffer, a closed handle): pure delays.
  */
 const c: ParityCase = {
   code: `
@@ -71,9 +72,10 @@ const c: ParityCase = {
       const dir = fs.opendirSync('d');
       const log = [];
       dir.read(() => log.push('read1'));
-      dir.close((e) => log.push('close ' + (e && e.code)));
+      // Read after the close completes (pool I/O), not after a fixed wait: Node drops read2 then;
+      // an answer it got at the close would be a tick or an immediate, before this one.
+      dir.close((e) => { log.push('close ' + (e && e.code)); setImmediate(() => out(log.join(', '))); });
       dir.read((e, d) => log.push('read2 ' + (e && e.code) + ' ' + (d && d.name)));
-      setTimeout(() => out(log.join(', ')), 30);
     });
     (async () => { for (const run of rows) await run(); })();
   `,

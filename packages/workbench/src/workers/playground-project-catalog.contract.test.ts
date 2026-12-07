@@ -1742,6 +1742,10 @@ describe('Playground catalog crash recovery', () => {
         await expectUntrustedSaveOfflineOpen(recoveredPostTree, 'project');
       }
     },
+    // physical: every persisted primitive crashed and replayed; observed 5.6 s under a local
+    // CPUQuota=50% scope (it reproduces this repo's EPYC 7763 CI maxima within 5%); 15.2 s on EPYC
+    // 7763 in CI before the byte tester. Margin 2.1×.
+    12_000,
   );
 });
 

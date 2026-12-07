@@ -54,10 +54,10 @@ const c: ParityCase = {
           if (chunks === 3) stop();
         });
         worker.stdout?.on('end', () => rows.push('end'));
-        // Node delivers three chunks within milliseconds of 'online'; the
-        // fallback only stops a worker whose output never reaches the stream
-        // (a row diff, not a hang).
-        worker.on('online', () => setTimeout(() => { if (chunks < 3) stop(); }, 5000));
+        // No fallback timer (a 5 s one printed chunks>=3=false under a stall): a
+        // worker whose output never reaches the stream is never stopped, and the
+        // runner's case bound fails that hang loudly. The 50 ms below waits only
+        // for 'end' (a tick after 'exit') and the resolve (a microtask).
         worker.on('exit', (code) => {
           rows.push('exit ' + code);
           setTimeout(() => done('terminate ' + rows.join(' | ') + ' | chunks>=3=' + (chunks >= 3) + ' | resolved=' + resolved), 50);

@@ -3,8 +3,10 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * A self-import started while CJS evaluation is in flight must settle from the
  * final record: before or after `module.exports` reassignment it sees the final
- * outer, while a throwing evaluation rejects with that same error. Every wait
- * has a finite timer so a broken loader produces a timeout row, not a hung case.
+ * outer, while a throwing evaluation rejects with that same error. No watchdog
+ * timer (a 250 ms one raced a loaded host's import): an import that never settles
+ * leaves no line at all, a diff against Node's rows, and the runner's own bound
+ * fails a hang.
  */
 const c: ParityCase = {
   setup: {
@@ -40,21 +42,11 @@ const c: ParityCase = {
     },
   },
   code: `
-    function settleWithin(label, promise, onFulfilled, onRejected) {
-      return new Promise((resolve) => {
-        let done = false;
-        const finish = (value) => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          resolve(value);
-        };
-        const timer = setTimeout(() => finish({ label, status: 'timeout' }), 250);
-        Promise.resolve(promise).then(
-          (value) => finish({ label, status: 'fulfilled', ...onFulfilled(value) }),
-          (error) => finish({ label, status: 'rejected', ...onRejected(error) }),
-        );
-      });
+    function settled(label, promise, onFulfilled, onRejected) {
+      return Promise.resolve(promise).then(
+        (value) => ({ label, status: 'fulfilled', ...onFulfilled(value) }),
+        (error) => ({ label, status: 'rejected', ...onRejected(error) }),
+      );
     }
 
     globalThis.__cjsThrowState = { runs: 0, error: null, selfImport: null };
@@ -66,7 +58,7 @@ const c: ParityCase = {
 
     (async () => {
       const rows = await Promise.all([
-        settleWithin(
+        settled(
           'after-reassign',
           after.report(),
           (namespace) => ({
@@ -77,7 +69,7 @@ const c: ParityCase = {
           }),
           (error) => ({ message: error && error.message }),
         ),
-        settleWithin(
+        settled(
           'before-reassign',
           before.report(),
           (namespace) => ({
@@ -88,7 +80,7 @@ const c: ParityCase = {
           }),
           (error) => ({ message: error && error.message }),
         ),
-        settleWithin(
+        settled(
           'throwing-outer-import',
           throwingOuterImport,
           (namespace) => ({ defaultType: typeof namespace.default }),
@@ -97,7 +89,7 @@ const c: ParityCase = {
             return { message: error && error.message };
           },
         ),
-        settleWithin(
+        settled(
           'throwing-getter',
           throwingGetter.report(),
           (namespace) => ({
@@ -108,7 +100,7 @@ const c: ParityCase = {
           (error) => ({ message: error && error.message }),
         ),
       ]);
-      rows.push(await settleWithin(
+      rows.push(await settled(
         'throwing-self-import',
         globalThis.__cjsThrowState.selfImport,
         (namespace) => ({ defaultType: typeof namespace.default }),
