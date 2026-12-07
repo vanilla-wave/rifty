@@ -10,8 +10,13 @@ import { reprojectShadowLockfile } from '../../../packages/npm-client/src/intern
 import { lockTier } from '../../../tests/registry-locks/locks.ts';
 import { internalsShims } from '../../shadow-registry/src/index.ts';
 import { builtinShadowSubstitutionCatalog } from '../../shadow-registry/src/internal/index.ts';
-import { lockText, locksUnder } from './lock-tarballs.ts';
-import { LANE_LOCK_ROOTS, REPO_ROOT, readAllowlistEntries } from './registry-mode.ts';
+import { collectLockTarballs, lockText, locksUnder, registryPath } from './lock-tarballs.ts';
+import {
+  LANE_LOCK_ROOTS,
+  REPO_ROOT,
+  readAllowlistEntries,
+  registryUpstream,
+} from './registry-mode.ts';
 
 /** Installed names whose replay under an npm lock reads a packument: substitution triggers, companion owners. */
 const TRIGGERS = new Set([
@@ -43,6 +48,28 @@ describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () 
       .filter(({ lock }) => lock.rifty === undefined && triggersOf(lock).length > 0)
       .map(({ file }) => file);
     expect(npmWithTrigger.sort()).toEqual([...declaredNpmLocks].sort());
+  });
+
+  it('every substitute a rifty lock records is a tarball lane start prefetches (its `packages` entry)', () => {
+    const upstream = registryUpstream({});
+    const prefetched = collectLockTarballs(LANE_LOCK_ROOTS, upstream);
+    const unserved = locks.flatMap(({ file, lock }) => {
+      const applied =
+        (
+          lock.rifty as {
+            shadowSubstitutions?: { applied?: { acquisition?: Record<string, string> }[] };
+          }
+        )?.shadowSubstitutions?.applied ?? [];
+      return applied
+        .map((fact) => fact.acquisition)
+        .filter((acquisition) => acquisition?.kind === 'registry')
+        .filter((acquisition) => {
+          const path = registryPath(acquisition!.resolved!, upstream);
+          return path === undefined || prefetched.get(path)?.integrity !== acquisition!.integrity;
+        })
+        .map((acquisition) => `${file}: ${acquisition!.name}@${acquisition!.version}`);
+    });
+    expect(unserved).toEqual([]);
   });
 
   const registryLocks = locks.filter(

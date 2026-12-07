@@ -41,16 +41,18 @@ A from-scratch preset runs `npm install && <dev>` the moment it opens, and its f
 
 ### Allowlist
 
-`tools/registry/metadata-allowlist.json` — the declared residue of the live registry in the gate; a metadata request outside it is red. Measured 2026-12-06 (npm 11 locks replayed by rifty, clean VFS):
+`tools/registry/metadata-allowlist.json` — the declared live reads left in the gate; a metadata request outside it is red. Measured 2026-12-06 (npm 11 locks replayed by rifty, clean VFS): four packuments, asked by every npm-written gate lock naming a shadow trigger (esbuild, lightningcss, sass-embedded; rollup's lockstep companion).
 
-| Name | Why |
-|---|---|
-| `esbuild-wasm` | esbuild → esbuild-wasm substitution (ADR-0051): an npm lock names esbuild; replay resolves the substitute version |
-| `lightningcss-wasm` | lightningcss → lightningcss-wasm (vite 8): same |
-| `@rollup/wasm-node` | rollup's companion, pinned to rollup's version; asked on npm-lock replay of rollup 4 |
-| `@napi-rs/lzma-linux-x64-gnu` | not a substitute: exact optionalDependency of the companion `@rollup/wasm-node@4.70.0`, absent from an npm lock of rollup |
+**2026-12-07 (CI-throughput PR 2b; manager decision) — not emptied: 4 live packument reads remain in the gate, for 2 subjects.** What 2b removes is every other lock's dependence on them: since ADR-0547 §Decisions 2026-12-07 a rifty-written lock replays a substituted pin from the acquisition it records (lane start prefetches that tarball, 0 packuments), so the 13 npm-written trigger locks under `tests/registry-locks/` are rifty-written (`tests/registry-locks/write-locks.ts`), each in the tier of the lane that seeds it (prefix `bu-`/`e2e-` COI, `nocoi-` no-COI — a lock of the other tier is reprojected, i.e. rewritten, on replay; `vite-7.3.6-dev`, seeded by both, split into `bu-`/`nocoi-vite-7.3.6-dev`). Two npm locks stay, because the npm lock is their subject:
 
-Their tarballs pass live too (no lock names them), so an outage of the residue can still red a test — the one live input left, printed as an outage. **Kill condition**: the backlog question `docs/backlog/npm-client/shadow-pin-replay-bytes-cold-cache.md` Q1 resolves to option (b) — lock replay may fetch a substitute by the acquisition the lock already records (name, version, resolved, integrity) → the allowlist goes to empty (an inference: seeded-cache replays of those trees ask 0 packuments). Gate locks stay npm-written until then: a rifty-written lock of these trees ends in `EBROKENLOCK` on a clean VFS.
+| Name | Subject lock (npm-written) | Why the lock must be npm's | Subject tests |
+|---|---|---|---|
+| `lightningcss-wasm` | `tests/e2e/fixtures/npm-lock-replay/vite8` | replaying an npm-written lock with a trigger is a shipped capability (#254); its browser proof stays in the gate | `npm-lock-replay.spec.ts` #254/#247 |
+| `esbuild-wasm`, `@rollup/wasm-node`, `@napi-rs/lzma-linux-x64-gnu` | `tools/perf/child-fs/scenario-lock.json` | the perf native golden pairs with it (`npm ci`, lock sha256); npm cannot replay a rifty lock (a trigger entry has no `resolved`). Twin lock: backlog `toolchain-build/child-fs-rifty-twin-lock` | no-coi `no-coi-sandbox-build-loop.spec.ts` build parity; browser-unit: the file's `subjects` |
+
+The rule this bends: gate lanes install from committed locks; fresh resolution is the nightly's. These reads are not fresh resolution of a project's tree — each answer is fixed by the committed lock or the catalog, so a new publish cannot change the installed tree: `esbuild-wasm` = the lock's esbuild version (COI recipe `$version`) or the catalog's 0.28.0 (no-COI recipe, trigger 0.28.0 only); `lightningcss-wasm` = the catalog's 1.32.0; `@rollup/wasm-node` = the lock's rollup version (lockstep companion, ADR-0188); `@napi-rs/lzma-linux-x64-gnu` = the exact `1.5.3` optionalDependency of that companion's published manifest. What remains live is availability (outage, unpublish).
+
+Enforced: each entry names its `locks` and `subjects`. `gate-locks.contract.test.ts` (PR run): the npm-written gate locks naming a trigger are exactly the entries' `locks`; every rifty-written `tests/registry-locks` lock is already its tier's projection (mutants: an npm lock put back, a lock of the other tier → red). The lane reporter (queue candidate, nightly): an allowlisted read is logged; one while no subject test runs is red (a 5th key, or a known key from another test), a subject that passed without its read is red (an unused entry must not survive). Limit: a read is attributed to the tests running when it was logged — in a lane with parallel workers a running subject covers a stray read beside it (browser-unit and no-coi run 1 worker; e2e heavy 1). An outage of a read prints `npm-registry: upstream failed — registry outage, not the test` with the key and the test (`registry-route.fault.test.ts` "an outage of the residue…"), so an ejection by it is classified at a look. **Kill condition** per entry: its subject lock goes, or the product stops needing a packument for an npm-lock trigger.
 
 ### What leaves the PR gate for nightly
 
