@@ -64,9 +64,9 @@ const HEADER =
 
 interface SwPluginOptions {
   /**
-   * Output format. The playground registers the SW with the default
-   * `type: 'module'` (see `packages/service-worker/src/register.ts`), so
-   * `'esm'` is the matching format. Override only if registration changes.
+   * Output format. The page (`src/boot.ts`) and Workbench both register the SW
+   * classic (#627), so `'iife'` is the matching format. Override only if
+   * registration changes.
    */
   format?: 'esm' | 'iife';
 }
@@ -96,7 +96,7 @@ async function bundleServiceWorker(format: 'esm' | 'iife'): Promise<void> {
 }
 
 export function rifySwPlugin(options: SwPluginOptions = {}): Plugin {
-  const format = options.format ?? 'esm';
+  const format = options.format ?? 'iife';
   let server: ViteDevServer | undefined;
 
   return {
