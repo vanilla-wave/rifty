@@ -247,10 +247,11 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
       const { value } = await consumer(`
       ${PRINTED}
       const t0 = now();
-      // Its guest needs 5 s, its deadline is 4 s: lost once it runs, its rerun cannot finish in time.
-      const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 5000)", { timeoutMs: 4000 }));
+      // Its guest needs 3 s, its deadline is 4 s; lost 1.5 s in (its second print): its rerun cannot
+      // finish inside what is left of the 4 s, it could inside a fresh 4 s.
+      const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 1500); setTimeout(() => console.log('z'), 3000)", { timeoutMs: 4000 }));
       const [first] = children();
-      await printed(1);
+      await printed(2);
       kill(first);
       // The rerun is attempted (a new worker), not refused up front.
       await waitFor(() => children().find((p) => p !== first), 2000);

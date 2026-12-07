@@ -128,10 +128,11 @@ async function destroyAt(
     const outcome = await exec;
     if (moment === 'after await') destroying = ref.destroy(sb);
     await destroying;
+    const destroyed = performance.now();
     const burned = await burnedAfter(500);
     // In flight at the destroy → DESTROYED; settled before it → its own outcome.
     expect(outcome.rejected === DESTROYED, JSON.stringify(outcome)).toBe(!ref.settledFirst);
-    return { outcome, burned };
+    return { outcome, burned, destroyed };
   } finally {
     pool.run = run;
   }
@@ -146,14 +147,15 @@ describe('after destroy() no isolate of the sandbox runs: every end × every mom
   it('in flight: the run is cancelled and stopped', async () => {
     // A deadline far past the observation: only the cancel can stop it in time.
     const at = performance.now();
-    const { outcome, burned } = await destroyAt(
+    const { outcome, burned, destroyed } = await destroyAt(
       { code: "console.log('r'); for (;;) {}", options: { timeoutMs: 20_000 } },
       'in flight',
     );
     expect(outcome).toEqual({ rejected: 'ERR_ISOLATE_HOST_SANDBOX_DESTROYED' });
     expect(burned).toBeLessThan(0.1);
-    // physical: observed 800 ms, margin 6× (linux-x64, WSL2, 2026-12-07)
-    expect(performance.now() - at).toBeLessThan(5000);
+    // Up to destroy() resolved, not the CPU window after it (paced by this process's CPU share).
+    // physical: observed 300 ms, margin 16× (linux-x64, WSL2, 2026-12-07)
+    expect(destroyed - at).toBeLessThan(5000);
   });
   for (const [name, end] of Object.entries(ENDS))
     for (const moment of MOMENTS)

@@ -191,4 +191,26 @@ describe('a template is no call’s memory (ADR-0563 §5, ADR-0572 §1)', () => 
       exit: undefined,
     });
   }, 60_000);
+
+  it('an idle worker holding one is not retired for it by the watchdog sample', async () => {
+    const wire = new Wire(['--import', MANUAL_CLOCK], { os: true });
+    wires.push(wire);
+    // A pack past the 256 MiB retire line on its own, held; then a call, which ends the worker idle.
+    const size = 400;
+    wire.write(`${JSON.stringify({ type: 'bytes', bytes: size * MiB })}\n`);
+    const piece = new Uint8Array(MiB).fill(7);
+    for (let i = 0; i < size; i++) wire.write(piece);
+    wire.write(`${JSON.stringify({ type: 'template', key: 'big@1' })}\n`);
+    wire.run(1, 'console.log(1)', 16);
+    await wire.left(1);
+    // One idle sample: its read, pack included, is over the line; the worker's own RSS is not.
+    expect(await wire.sample()).toBeGreaterThan(size * MiB);
+    // A retire it decided is written before the next call's frames.
+    wire.run(2, 'console.log(2)', 16);
+    await wire.left(2);
+    const kinds = wire.frames.map(
+      (f) => `${Object.entries(KIND).find(([, k]) => k === f.kind)?.[0]}:${f.call}`,
+    );
+    expect(kinds).toEqual(['output:1', 'exit:1', 'gone:1', 'output:2', 'exit:2', 'gone:2']);
+  }, 60_000);
 });

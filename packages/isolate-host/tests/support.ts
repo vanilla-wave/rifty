@@ -320,7 +320,10 @@ const proto = ChildProcess.prototype as ChildProcess & {
 };
 export interface Spawned {
   readonly child: ChildProcess;
-  /** Its channel's frames as `kind:call`, in order, each once this process's pool has read it. */
+  /**
+   * Its channel's frames as `kind:call`, in order, each once the pool's own listener ran on it
+   * (frames the pool drops after a call ended included).
+   */
   readonly frames: string[];
   /** Resolves at its 'close', after the pool's own handler (where it judges the loss and reruns). */
   readonly closed: Promise<void>;
