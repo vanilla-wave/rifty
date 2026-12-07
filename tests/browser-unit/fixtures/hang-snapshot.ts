@@ -4,7 +4,8 @@ import { sealedWorkbenchFixtureUrl } from '../fixtures.ts';
 /**
  * #565 diagnostics: a command still running past `afterMs` gets one snapshot of the page's
  * kernel realms attached to the test. It captures, never judges: the row's verdict stays
- * with its own budget. A realm that never answers is one whose thread is blocked. Reads only what the dev-served realms already hold (no `src/` hook).
+ * with its own budget. Reads only what the dev-served realms already hold (no `src/` hook).
+ * Reading the files: `docs/backlog/playground/vite-build-rolldown-wasi-hang.md` §Observability.
  */
 
 const workspacePath = process.cwd().replaceAll('\\', '/');
@@ -44,18 +45,25 @@ function shortUrl(url: string): string {
   return url.replace(/^https?:\/\/[^/]+/u, '').replace(`/@fs${workspacePath}`, '');
 }
 
-/** Runs inside one realm: its process spec and its ProcessManager's records. */
-async function readRealm(pmUrl: string): Promise<Record<string, unknown>> {
+/** Runs inside one realm, no import: answers iff a task runs there. */
+function readAlive(): Record<string, unknown> {
   const read = (target: unknown, key: string): unknown =>
     typeof target === 'object' && target !== null ? Reflect.get(target, key) : undefined;
   const spec = read(globalThis, '__riftyProcessSpec__');
-  const out: Record<string, unknown> = {
+  return {
     href: typeof location === 'undefined' ? null : location.href,
     spec:
       spec === undefined
         ? null
         : { pid: read(spec, 'pid'), ppid: read(spec, 'ppid'), argv: read(spec, 'argv') },
   };
+}
+
+/** Runs inside one realm: its ProcessManager's records (the realm's own module instance). */
+async function readRealm(pmUrl: string): Promise<Record<string, unknown>> {
+  const read = (target: unknown, key: string): unknown =>
+    typeof target === 'object' && target !== null ? Reflect.get(target, key) : undefined;
+  const out: Record<string, unknown> = {};
   try {
     const manager = read(await import(/* @vite-ignore */ pmUrl), 'globalProcessManager');
     const rows = (records: Iterable<unknown>): unknown[] =>
@@ -96,8 +104,9 @@ async function readRealm(pmUrl: string): Promise<Record<string, unknown>> {
 type Attach = (name: string, value: unknown) => void;
 
 /**
- * Fire one read per realm; each answer is attached when it arrives (`realm-<n>`). A realm whose
- * thread is blocked never answers, so its file is absent — nothing waits on a clock for it.
+ * Fire two reads per realm, each attached when it settles: `realm-<n>-alive` (no import) and
+ * `realm-<n>` (needs `import()`). Nothing waits for them: an unanswered read leaves no file, or
+ * an `evaluateError` when the context closes at the row's own timeout.
  */
 function readRealmsAsTheyAnswer(
   page: Page,
@@ -105,13 +114,15 @@ function readRealmsAsTheyAnswer(
   attach: Attach,
   startedAt: number,
 ): void {
-  const reads: [string, () => Promise<unknown>][] = [
-    ...workers.map((worker): [string, () => Promise<unknown>] => [
-      shortUrl(worker.url()),
-      () => worker.evaluate(readRealm, processManagerUrl),
+  const reads: [string, string, () => Promise<unknown>][] = [
+    ...workers.flatMap((worker, index): [string, string, () => Promise<unknown>][] => [
+      [`${String(index)}-alive`, shortUrl(worker.url()), () => worker.evaluate(readAlive)],
+      [String(index), shortUrl(worker.url()), () => worker.evaluate(readRealm, processManagerUrl)],
     ]),
-    ['page', () => page.evaluate(readRealm, processManagerUrl)],
+    [`${String(workers.length)}-alive`, 'page', () => page.evaluate(readAlive)],
+    [String(workers.length), 'page', () => page.evaluate(readRealm, processManagerUrl)],
     [
+      String(workers.length + 1),
       'owner-health',
       () =>
         page.evaluate(async (fixtureUrl) => {
@@ -120,16 +131,20 @@ function readRealmsAsTheyAnswer(
         }, sealedWorkbenchFixtureUrl),
     ],
   ];
-  reads.forEach(([url, read], index) => {
+  for (const [name, url, read] of reads) {
     void read().then(
-      (realm) =>
-        attach(`realm-${String(index)}`, { url, answeredMs: Date.now() - startedAt, realm }),
-      (error: unknown) => attach(`realm-${String(index)}`, { url, evaluateError: String(error) }),
+      (realm) => attach(`realm-${name}`, { url, answeredMs: Date.now() - startedAt, realm }),
+      (error: unknown) =>
+        attach(`realm-${name}`, {
+          url,
+          erroredMs: Date.now() - startedAt,
+          evaluateError: String(error),
+        }),
     );
-  });
+  }
 }
 
-/** The synchronous part: realms asked (by index), Worker births/closes, requests in flight. */
+/** The synchronous part: realms asked (by `<n>`), Worker births/closes, requests in flight. */
 export function hangSnapshot(
   activity: PageActivity,
   workers: readonly Worker[],
@@ -161,8 +176,8 @@ export function hangSnapshot(
 }
 
 /**
- * Run `command`; if it is still running after `afterMs`, attach `hang-snapshot-<label>.json`
- * and one `hang-snapshot-<label>-realm-<n>.json` per realm that answers (also printed). The
+ * Run `command`; if it is still running after `afterMs`, attach `hang-snapshot-<label>-base.json`
+ * and `hang-snapshot-<label>-realm-<n>[-alive].json` per read as it settles (also printed). The
  * command's own outcome is returned unchanged.
  */
 export async function withHangSnapshot<T>(
