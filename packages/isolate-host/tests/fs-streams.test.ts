@@ -6,9 +6,9 @@
  *
  * `lifecycle.cjs`: every operation over every state of both classes, 4085 cells. No clock decides one (its
  * header), so one Node run is the oracle: two ordinary runs and two with one pool thread kept busy gave the
- * same cells (2026-12-01). What an agent must not ship — a success Node does not report, a success before
- * its bytes are in the file, a hang Node does not have — is searched for over every cell, whatever owner it
- * has: none but the six hangs `TICKS` names.
+ * same cells (2026-12-01); a pool write late moved `pipelineFile`'s (#653), rows below. What an agent must
+ * not ship — a success Node does not report, a success before its bytes are in the file, a hang Node does
+ * not have — is searched for over every cell, whatever owner it has: none but the six hangs `TICKS` names.
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

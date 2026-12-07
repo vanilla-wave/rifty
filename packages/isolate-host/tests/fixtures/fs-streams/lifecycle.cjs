@@ -686,16 +686,24 @@ const READ_OPS = {
       ),
     ),
   pipelineFile: async (o) => {
-    const v = await ok(sp.pipeline(o, fs.createWriteStream(P('copy'))));
+    const given = [];
+    const emit = o.emit;
+    o.emit = function (event, ...args) {
+      if (event === 'data') given.push(Buffer.from(args[0]));
+      return Reflect.apply(emit, this, [event, ...args]);
+    };
+    const out = fs.createWriteStream(P('copy'));
+    const v = await ok(sp.pipeline(o, out));
     if (!fs.existsSync(P('copy'))) return `${v} absent`;
-    const copy = fs.readFileSync(P('copy'), 'utf8');
+    const copy = fs.readFileSync(P('copy'));
+    // The bytes the copy's stream counted are in it, in every Node run.
+    const kept = copy.length >= out.bytesWritten ? '' : ' NOT IN THE FILE';
     // Rejected, the pipeline destroyed the copy's stream mid-flight: its buffered chunks dropped, a
-    // write in flight landing when the thread pool gets to it. What a cell may say then is a prefix.
-    const file =
-      typeof o.path === 'string' ? fs.statSync(o.path, { throwIfNoEntry: false }) : undefined;
-    const source = file?.isFile() ? fs.readFileSync(o.path, 'utf8') : null;
-    const prefix = v.startsWith('rejects') && source !== null && source.startsWith(copy);
-    return `${v} ${prefix ? 'copy a prefix of the source' : copy}`;
+    // write in flight landing when the thread pool gets to it. What a cell may say then is a prefix
+    // of what the source gave it.
+    const prefix =
+      v.startsWith('rejects') && copy.equals(Buffer.concat(given).subarray(0, copy.length));
+    return `${v} ${prefix ? 'copy a prefix of the source' : copy.toString('utf8')}${kept}`;
   },
   pipelineFailing: (o) =>
     cb((f) =>
