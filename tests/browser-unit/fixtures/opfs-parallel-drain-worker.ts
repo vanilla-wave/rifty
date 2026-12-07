@@ -15,9 +15,15 @@
  * and an EXACT-ENTRY dir-set match (stray empty dirs fail).
  */
 import { OpfsFsSync, OpfsVfs, type PersistFailureReport } from '@riftydev/vfs';
-import type { PendingProbeRound } from './opfs-drain-overhead.ts';
+import { OpfsCallObserver, type PhaseCalls } from './opfs-call-observer.ts';
+import type { TimedPendingProbeRound } from './opfs-drain-overhead.ts';
 
 const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
+
+/** Counts every native OPFS call per phase (count rows of the spec); times
+ * only the probe windows. */
+const opfsCalls = new OpfsCallObserver();
+opfsCalls.install();
 
 /** Shape of tests/browser-unit/fixtures/real-tree-manifest.json. */
 interface RealTreeManifest {
@@ -65,8 +71,19 @@ interface AcceptanceResult {
    *     OPFS cost, flush machinery amortized (the product's own shape);
    * (c) { mkdirSync(fresh dir); await flush() } — exact per-mkdir shape;
    * (d) K fresh-dir mkdirs drained by ONE awaited flush.
-   * The spec gates the MEDIAN over rounds (opfs-drain-overhead.ts). */
-  readonly pendingProbeRounds: ReadonlyArray<PendingProbeRound>;
+   * Each window also carries its native-await mean (opfs-call-observer.ts);
+   * the spec prints both median projections (opfs-drain-overhead.ts) and
+   * gates their call counts. */
+  readonly pendingProbeRounds: ReadonlyArray<TimedPendingProbeRound>;
+  /** Native OPFS calls per phase: faithful, empty-flush, probe-{a,b,c,d},
+   * product (opfs-call-observer.ts). */
+  readonly opfsCalls: Record<string, PhaseCalls>;
+  /** getDirectoryHandle calls the manifest implies — each persist walks its
+   * path from the OPFS root: product = ns mkdir + every distinct dir's chain +
+   * every file's parent chain; faithful = every file's parent chain twice
+   * (mkdir before write). */
+  readonly expectedProductDirWalks: number;
+  readonly expectedFaithfulDirWalks: number;
   /** RAW unrounded faithful/product ratio — the asserted I3 gate. */
   readonly speedupRaw: number;
   /** Log convenience only (2-decimal rounding of speedupRaw) — never asserted. */
@@ -110,25 +127,24 @@ const FILL_STRIDE = 251;
  * After the faithful variant fully drains, N empty awaited flush() calls on
  * the SAME instance measure the SHIPPED per-flush overhead every run; the
  * spec gates emptyFlushMeanMs × faithfulOpCount ≤ 0.1 × faithfulMs. This
- * probe bounds the EMPTY shape ONLY — pending-only overhead is closed by the
- * SINGLE_PENDING_PROBE_K delta probes below (write + mkdir); together the
- * three sweep the faithful loop's entire flush population — empty,
- * pending-write, pending-mkdir — and the batched shape is the product's own. */
+ * probe bounds the EMPTY shape ONLY — pending-only overhead is covered by the
+ * SINGLE_PENDING_PROBE_K probes below (write + mkdir): their call counts in
+ * the gate (I/O), rifty's own share under RIFTY_NIGHTLY (CPU). */
 const EMPTY_FLUSH_PROBE_N = 2000;
 
 /** Same-directory serial probes isolate per-shape flush placement: K awaited
  * single-op flushes versus one batched flush, for writes and mkdirs separately.
- * Both shapes retain the scheduler's sibling order. Their positive per-call
- * deltas are weighted by their actual faithful-loop populations and SUMMED
- * under one10% bound; empty-flush overhead has its separate guard above. */
+ * Both shapes retain the scheduler's sibling order. The spec gates their
+ * native call counts (equal ⇒ flush() does no I/O); their positive per-call
+ * deltas, weighted by the faithful-loop populations and summed, are printed —
+ * wall-clock and rifty's own share (wall − native); empty-flush overhead has
+ * its separate guard above. */
 const SINGLE_PENDING_PROBE_K = 200;
 
-/** Rounds of the four pending-shape windows. One window is ~0.6 s; a runner
- * stall inside it shifts that round's mean by ~1 ms, which the ×26 811
- * projection turns into ~27 s of phantom overhead (red main runs
- * 39375394764, 39888233973 with vfs unchanged vs the neighbouring green run).
- * The gate takes the median over rounds: up to two disturbed rounds are
- * ignored, a cost present in every round is not. Odd, so no tie. */
+/** Rounds of the four pending-shape windows. A native OPFS stall (100–440 ms,
+ * #650) inside one window shifts that round's wall mean by ~1 ms, ×26 811 in
+ * the projection; the printed projections take the median over rounds. Odd,
+ * so no tie. */
 const PENDING_PROBE_ROUNDS = 5;
 
 /** Tiny payload for the single-pending probe — probe cost must be flush
@@ -158,6 +174,28 @@ function distinctDirs(files: ReadonlyArray<readonly [string, number]>): string[]
     }
   }
   return [...dirs].sort();
+}
+
+/** Path segments of a ns-relative dir ('' = the ns root itself). */
+function depth(rel: string): number {
+  return rel === '' ? 0 : rel.split('/').length;
+}
+
+/** getDirectoryHandle calls each variant's persists imply (see
+ * AcceptanceResult.expectedProductDirWalks): +1 per walk for the ns segment. */
+function expectedDirWalks(
+  files: ReadonlyArray<readonly [string, number]>,
+  sortedDirs: ReadonlyArray<string>,
+): { expectedProductDirWalks: number; expectedFaithfulDirWalks: number } {
+  let parentWalks = 0;
+  for (const [rel] of files)
+    parentWalks += 1 + depth(rel.slice(0, Math.max(0, rel.lastIndexOf('/'))));
+  let dirWalks = 1; // the ns root mkdir
+  for (const dir of sortedDirs) dirWalks += 1 + depth(dir);
+  return {
+    expectedProductDirWalks: dirWalks + parentWalks,
+    expectedFaithfulDirWalks: 2 * parentWalks,
+  };
 }
 
 /** Fetch + validate the manifest, build the byte specs ONCE (~167 MB). */
@@ -296,7 +334,7 @@ interface VariantOutcome {
   readonly emptyFlushMeanMs: number | null;
   /** Faithful only (null on product): PENDING_PROBE_ROUNDS rounds of the
    * four pending-shape windows, see SINGLE_PENDING_PROBE_K. */
-  readonly pendingProbeRounds: ReadonlyArray<PendingProbeRound> | null;
+  readonly pendingProbeRounds: ReadonlyArray<TimedPendingProbeRound> | null;
   readonly tree: TreeProof;
 }
 
@@ -309,6 +347,7 @@ async function runVariant(
   specs: ReadonlyArray<FileSpec>,
   sortedDirs: ReadonlyArray<string>,
 ): Promise<VariantOutcome> {
+  opfsCalls.enter('other');
   const ns = `/pd256-${label}-${crypto.randomUUID()}`;
   const surface = new OpfsVfs();
   await surface.init();
@@ -318,11 +357,12 @@ async function runVariant(
   let ms: number;
   let report: PersistFailureReport;
   let emptyFlushMeanMs: number | null = null;
-  let pendingProbeRounds: PendingProbeRound[] | null = null;
+  let pendingProbeRounds: TimedPendingProbeRound[] | null = null;
   if (label === 'faithful') {
     // Faithful serial — the epic's baseline, the pre-dedup #256 regime
     // (mkdir before EVERY write, ~2 persist ops/file), serialized by the
     // per-op awaited flush regardless of drain internals.
+    opfsCalls.enter('faithful');
     const t0 = performance.now();
     let last: PersistFailureReport | null = null;
     for (const spec of specs) {
@@ -338,6 +378,7 @@ async function runVariant(
     // Same-run flush-overhead probe (see EMPTY_FLUSH_PROBE_N): on the fully
     // drained instance, OUTSIDE the timed window — times the SHIPPED empty
     // flush() call itself.
+    opfsCalls.enter('empty-flush');
     const p0 = performance.now();
     for (let i = 0; i < EMPTY_FLUSH_PROBE_N; i++) await fs.flush();
     emptyFlushMeanMs = (performance.now() - p0) / EMPTY_FLUSH_PROBE_N;
@@ -348,6 +389,7 @@ async function runVariant(
     // the exact-entry oracle stays unaffected BY CONSTRUCTION — cleaning a
     // scratch inside `ns` would need rm+flush machinery mutating the verified
     // tree between drain and proof.
+    opfsCalls.enter('probe-setup');
     const probeNs = `/pd256-probe-${crypto.randomUUID()}`;
     fs.mkdirSync(probeNs, { recursive: true });
     await fs.flush();
@@ -356,12 +398,17 @@ async function runVariant(
       // (a) single-pending shape — the faithful loop's exact per-op shape:
       // ONE pending op per awaited flush, fresh path each iteration.
       let lastProbe: PersistFailureReport | null = null;
+      opfsCalls.enter('probe-a');
+      opfsCalls.startTiming();
       const a0 = performance.now();
       for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
         fs.writeFileSync(`${probeNs}/sp-${r}-${i}`, PROBE_BYTES);
         lastProbe = await fs.flush();
       }
       const singlePendingFlushMeanMs = (performance.now() - a0) / SINGLE_PENDING_PROBE_K;
+      const singlePendingNativeMeanMs = opfsCalls.stopTiming() / SINGLE_PENDING_PROBE_K;
+      opfsCalls.enter('probe-b');
+      opfsCalls.startTiming();
       // (b) batched shape — K fresh-path writes, ONE awaited flush: raw per-op
       // OPFS cost with flush machinery amortized to one call (the product's
       // own shape).
@@ -371,6 +418,7 @@ async function runVariant(
       }
       const batchedReport = await fs.flush();
       const batchedPerOpMeanMs = (performance.now() - b0) / SINGLE_PENDING_PROBE_K;
+      const batchedNativeMeanMs = opfsCalls.stopTiming() / SINGLE_PENDING_PROBE_K;
       // Ledger `total` is the WHOLE cumulative unhealed set — dirty here means
       // the probes timed error paths, not flush machinery: fail loudly.
       if (lastProbe === null || lastProbe.total !== 0 || batchedReport.total !== 0) {
@@ -380,12 +428,17 @@ async function runVariant(
       // shape: ONE pending mkdir per awaited flush, fresh scratch dir each
       // iteration, same scratch namespace outside the verified tree.
       let lastMkdirProbe: PersistFailureReport | null = null;
+      opfsCalls.enter('probe-c');
+      opfsCalls.startTiming();
       const c0 = performance.now();
       for (let i = 0; i < SINGLE_PENDING_PROBE_K; i++) {
         fs.mkdirSync(`${probeNs}/spm-${r}-${i}`, { recursive: true });
         lastMkdirProbe = await fs.flush();
       }
       const singlePendingMkdirFlushMeanMs = (performance.now() - c0) / SINGLE_PENDING_PROBE_K;
+      const singlePendingMkdirNativeMeanMs = opfsCalls.stopTiming() / SINGLE_PENDING_PROBE_K;
+      opfsCalls.enter('probe-d');
+      opfsCalls.startTiming();
       // (d) batched mkdir shape — K fresh-dir mkdirs, ONE awaited flush: raw
       // per-op OPFS mkdir cost with flush machinery amortized to one call (the
       // product's own shape).
@@ -395,6 +448,8 @@ async function runVariant(
       }
       const batchedMkdirReport = await fs.flush();
       const batchedMkdirPerOpMeanMs = (performance.now() - d0) / SINGLE_PENDING_PROBE_K;
+      const batchedMkdirNativeMeanMs = opfsCalls.stopTiming() / SINGLE_PENDING_PROBE_K;
+      opfsCalls.enter('other');
       if (lastMkdirProbe === null || lastMkdirProbe.total !== 0 || batchedMkdirReport.total !== 0) {
         throw new Error('single-pending mkdir probe flush ledger dirty');
       }
@@ -403,6 +458,10 @@ async function runVariant(
         batchedPerOpMeanMs,
         singlePendingMkdirFlushMeanMs,
         batchedMkdirPerOpMeanMs,
+        singlePendingNativeMeanMs,
+        batchedNativeMeanMs,
+        singlePendingMkdirNativeMeanMs,
+        batchedMkdirNativeMeanMs,
       });
     }
     await removeNamespace(probeNs);
@@ -411,6 +470,7 @@ async function runVariant(
     // one mkdir per distinct dir (sorted, recursive), one write per file,
     // ONE flush. On main this drains the serial FIFO; post-ADR-0358 through
     // ~16 per-path lanes.
+    opfsCalls.enter('product');
     const t0 = performance.now();
     fs.mkdirSync(ns, { recursive: true }); // apply()'s root mkdir, once
     for (const dir of sortedDirs) {
@@ -422,6 +482,7 @@ async function runVariant(
     report = await fs.flush();
     ms = performance.now() - t0;
   }
+  opfsCalls.enter('other');
 
   // Whole-tree durability proven through a FRESH surface, never the writing
   // one — outside the timed window.
@@ -466,6 +527,8 @@ async function runAcceptance(manifestUrl: string): Promise<AcceptanceResult> {
     // Mkdir flushes awaited by the faithful loop: one per file.
     faithfulMkdirCount: specs.length,
     pendingProbeRounds: faithful.pendingProbeRounds,
+    opfsCalls: opfsCalls.snapshot(),
+    ...expectedDirWalks(manifest.files, sortedDirs),
     speedupRaw,
     speedup: Math.round(speedupRaw * 100) / 100,
     faithfulReportTotal: faithful.reportTotal,

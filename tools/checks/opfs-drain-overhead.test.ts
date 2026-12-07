@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import {
   type PendingProbeRound,
+  type TimedPendingProbeRound,
+  pendingFlushJsOverheadMs,
   pendingFlushOverheadMs,
 } from '../../tests/browser-unit/fixtures/opfs-drain-overhead.ts';
 
@@ -168,4 +170,53 @@ it('median is order-independent and takes the upper middle of an even count', ()
 
 it('refuses an empty round set', () => {
   expect(() => pendingFlushOverheadMs({ ...population, pendingProbeRounds: [] })).toThrow(/round/);
+});
+
+// Local #650 probe (10 runs, Chromium, WSL): wall − native per op stays
+// 0.03–0.12 ms in every window; a native OPFS stall moves only the native part.
+function timed(
+  wall: Partial<PendingProbeRound>,
+  native: readonly [number, number, number, number],
+): TimedPendingProbeRound {
+  return {
+    ...quiet,
+    ...wall,
+    singlePendingNativeMeanMs: native[0],
+    batchedNativeMeanMs: native[1],
+    singlePendingMkdirNativeMeanMs: native[2],
+    batchedMkdirNativeMeanMs: native[3],
+  };
+}
+// Quiet: rifty's share ≈ 0.09 single vs 0.07 batched per write.
+const quietTimed = timed({}, [1.503, 1.504, 0.47, 0.46]);
+// Same round with a 300 ms native stall inside the single-write window.
+const stalledTimed = timed({ singlePendingFlushMeanMs: quiet.singlePendingFlushMeanMs + 1.5 }, [
+  1.503 + 1.5,
+  1.504,
+  0.47,
+  0.46,
+]);
+
+it("a native OPFS stall moves the wall projection, not rifty's own share", () => {
+  const wall = pendingFlushOverheadMs({ ...population, pendingProbeRounds: [stalledTimed] });
+  expect(wall).toBeGreaterThan(0.1 * 100_000);
+  const js = pendingFlushJsOverheadMs({ ...population, pendingProbeRounds: [stalledTimed] });
+  expect(js).toBeCloseTo(
+    pendingFlushJsOverheadMs({ ...population, pendingProbeRounds: [quietTimed] }),
+    9,
+  );
+  expect(js).toBeLessThanOrEqual(0.1 * 100_000);
+});
+
+it('a CPU-only per-flush cost (no native call) reds the JS-only projection', () => {
+  // +0.5 ms of rifty's own work on every awaited write flush, natives unchanged.
+  const costly = timed(
+    { singlePendingFlushMeanMs: quiet.singlePendingFlushMeanMs + 0.5 },
+    [1.503, 1.504, 0.47, 0.46],
+  );
+  const js = pendingFlushJsOverheadMs({
+    ...population,
+    pendingProbeRounds: [costly, costly, costly, costly, costly],
+  });
+  expect(js).toBeGreaterThan(0.1 * 120125);
 });
