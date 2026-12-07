@@ -12,8 +12,9 @@ import {
  * PROD-build acceptance for #614: `process.exit()` beside nested Workers leaves none behind. A kernel
  * child blocks in `exit()` unless it has ever created a Worker (ADR-0548 notice drop). In a production
  * build the node-entry bundle spawns through its own kernel copy while `process` comes from the kernel
- * bundle (traps: prod-dual-copy-buffer), so the latch is realm-wide; the dev server shares one module
- * and cannot show the split. Shapes here leave 0 Workers on main too; `terminate(); exit()` and an
+ * bundle (traps: prod-dual-copy-buffer), so the latch is realm-wide (the split itself: kernel
+ * `spawn-worker-latch.fault.test.ts`). This row proves the shipped build: exit codes, output and no
+ * Worker left. Shapes here leave 0 Workers on main too; `terminate(); exit()` and an
  * async child then `exit()` leak on main in prod (backlog kernel/nested-worker-notice-drop-residuals).
  * Node v24.16.0 (5/5 each): the exit codes and `TX|` rows below; `TX|late` never prints. A realm
  * that created a Worker may print it (declared: compat process.md «Work already queued when

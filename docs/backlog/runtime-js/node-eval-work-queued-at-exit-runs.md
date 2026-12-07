@@ -94,7 +94,11 @@ before its reap (`spawn` → `'close'` → `exit(8)`: prod, Workers left after 4
 With the latch at creation the latched path is main's code (for `node <file>` only the latch read differs;
 under `node -e` the flush resolves a few microtasks sooner, same task). Prod, 20 runs, fresh page each side:
 `terminate(); exit(4)` 20/20 runs left a Worker on both; `spawn` → `'close'` → `exit(8)` 11/20 vs main 9/20,
-queued `late` printed 10/20 vs 15/20 — the residual `kernel/nested-worker-notice-drop-residuals` owns. The
+queued `late` printed 10/20 vs 15/20 (dev: 4 of 10 vs main 5 of 10) — the residual
+`kernel/nested-worker-notice-drop-residuals` owns; the rows assert no Worker count for these two shapes. Not latched: a
+guest's own DOM `Worker` (not Node's; the realm exposes the browser global) — a probe `new Worker(blob)` →
+`onmessage` → `terminate(); exit(9)` exited 0 before its Worker answered (dev 10/10, main too), 0 left;
+open question whether a program that keeps the loop alive for it leaks. The
 thread's own realm creates no Worker, so `process.exit()` inside a `worker_threads` thread blocks: its queued
 work no longer runs (dev main printed it 3/6). No reset: no script-visible signal says a notice arrived. Kill
 conditions: Chromium delivers a child's notice queued before its parent's shutdown (ADR-0548's), or nested
