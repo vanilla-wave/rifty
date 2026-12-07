@@ -1,1 +1,1 @@
-- exceljs 4.4.0 `worksheet.protect(password)` writes the sheet protection Node writes (SHA-512, 100000 spins: about 0.8 s, Node about 0.2 s); `guest.js` 7 891 824 → 7 900 437 B, floors unchanged.
+- exceljs 4.4.0 `worksheet.protect(password)` writes the sheet protection Node writes (SHA-512, 100000 spins: about 0.8 s, Node about 0.2 s); `guest.js` 7 905 358 → 7 913 971 B, floors unchanged.
