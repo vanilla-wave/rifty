@@ -7,7 +7,7 @@ import {
 } from './tools/registry/src/lane-env.ts';
 
 // `/npm-registry` for this lane (ADR-0586): tests install from committed locks.
-registryLaneEnv('lock');
+registryLaneEnv('lock', { tier: 'coi' });
 
 // Chromium crashes when HAR reads a stopped SW's body (crbug 573662744).
 // Keep native SWs and page/DOM tracing; omit only SW network instrumentation.

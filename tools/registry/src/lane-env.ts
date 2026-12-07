@@ -20,8 +20,19 @@ export const UNSET_NATIVE_REGISTRY =
 const GUARDED =
   /^p?npm_config_(registry|fetch[-_]retr(ies|y[-_]mintimeout|y[-_]maxtimeout)|update[-_]notifier)$/i;
 
-export function registryLaneEnv(mode: RegistryMode, env: NodeJS.ProcessEnv = process.env): void {
+/** The runtime tier a lane's guests run in: the tier its rifty-written locks must be written in. */
+export type LaneTier = 'coi' | 'no-coi';
+
+export function registryLaneEnv(
+  mode: RegistryMode,
+  { tier, env = process.env }: { readonly tier?: LaneTier; readonly env?: NodeJS.ProcessEnv } = {},
+): void {
   env.RIFTY_REGISTRY ??= mode;
+  // `registryLock` holds a seeded rifty lock to it: a lock of another tier is rewritten on replay.
+  if (tier !== undefined) env.RIFTY_LANE_TIER ??= tier;
+  if (env.RIFTY_REGISTRY === 'lock' && env.RIFTY_LANE_TIER === undefined) {
+    throw new Error('a lock lane names its runtime tier: registryLaneEnv(mode, { tier })');
+  }
   // a nightly job that lost either would replay the gate's locks or drop the tagged tests, green
   const nightlyLive = env.RIFTY_REGISTRY === 'live' && env.RIFTY_NIGHTLY === '1';
   if (env.GITHUB_WORKFLOW === 'nightly' && !nightlyLive) {

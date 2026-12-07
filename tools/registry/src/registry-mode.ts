@@ -58,8 +58,22 @@ export function registryUpstream(env: Env): string {
   return value.endsWith('/') ? value : `${value}/`;
 }
 
-/** Package names whose packuments pass live in lock mode, with why (ADR-0586 §Allowlist). */
+/** One allowlist entry: why its packument passes live, and the only tests whose install reads it. */
+export interface AllowlistEntry {
+  readonly why: string;
+  /** The npm-written gate locks whose replay reads it (repo-relative). */
+  readonly locks: readonly string[];
+  /** `<spec file under its lane's testDir> › <test title>`: each must read it, nothing else may. */
+  readonly subjects: readonly string[];
+}
+
+export function readAllowlistEntries(path = ALLOWLIST_PATH): ReadonlyMap<string, AllowlistEntry> {
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
+    packuments: Record<string, AllowlistEntry>;
+  };
+  return new Map(Object.entries(parsed.packuments));
+}
+
 export function readAllowlist(path = ALLOWLIST_PATH): ReadonlySet<string> {
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as { packuments: Record<string, string> };
-  return new Set(Object.keys(parsed.packuments));
+  return new Set(readAllowlistEntries(path).keys());
 }

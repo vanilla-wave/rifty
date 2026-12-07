@@ -18,6 +18,7 @@ Found in the PR #643 review (rounds 1–3); dedup: no backlog item, trap or decl
    - a decoded `%2F` inside an allowlisted first segment passes the lock verdict under that name while the encoded path goes upstream: `/esbuild-wasm%2F..%2Flodash`, `/@rollup%2Fwasm-node%2F..%2F..%2Flodash`, `/%2Fesbuild-wasm` → forwarded as sent; npmjs answers 405/404 (it does not normalize decoded `..`). An upstream that decodes `%2F` and then normalizes would read lodash.
    - `forward` passes the upstream's hop-by-hop response headers (`connection`, `keep-alive`) to the client; a `Connection: close` client waited for the keep-alive timeout (~30 s) in a probe.
    - refusal keys: `escape`/`malformed` log the raw url, `metadata`/`tarball`/`method` the decoded path.
+   - in live mode a malformed percent-escape (`GET /pkg%zz`) is answered by the route's own `410 refused-malformed`, where the live contract (pass-through) would give the upstream's answer (PR #643 body; before #643: a crash).
 
 Reach: dev/preview servers and Node-test lanes only. Production serves `/npm-registry` through Netlify `_redirects` and Caddy, neither of these implementations, and has no `/__e2e-fixtures`.
 

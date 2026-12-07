@@ -150,7 +150,7 @@ function npmInstall(...specs: string[]) {
 
 /** Same cold-cache text as the Vite carrier, for the LightningCSS pin, when the registry cannot serve it. */
 const refusal =
-  /^EBROKENLOCK: package-lock\.json installs lightningcss@\S+ from its substitute lightningcss-wasm@\S+ \(shadow recipe \S+\), but the tarball cache holds no intact copy of it\. Downloading it from \S+ failed \(Failed to fetch tarball: 404\)\. The lockfile is unchanged: run install again once that URL serves the tarball\. If it no longer will, delete package-lock\.json and run install again: it re-resolves through the registry, and installed versions may change\.$/;
+  /^EBROKENLOCK: package-lock\.json installs lightningcss@\S+ from its substitute lightningcss-wasm@\S+ \(shadow recipe \S+\), but the tarball cache holds no intact copy of it\. Downloading it from \S+ failed \(Failed to fetch tarball \S+: 404\)\. The lockfile is unchanged: run install again once that URL serves the tarball\. If it no longer will, delete package-lock\.json and run install again: it re-resolves through the registry, and installed versions may change\.$/;
 
 describe('explicit install after a prepared snapshot (ADR-0547 install semantics)', () => {
   it('frozen on a cold shared cache, registry reachable: installs with the recorded substitute tarball only, 0 packuments, lock byte-identical', async () => {
