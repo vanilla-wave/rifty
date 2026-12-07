@@ -1351,11 +1351,8 @@ test('direct CJS require and ESM import share exact esbuild 0.28.0 without Vite'
     );
     expect(
       registryRequests(requests).map((request) => new URL(request).pathname),
-      'direct esbuild cold install must make only the exact ordinary twin requests once',
-    ).toEqual([
-      '/npm-registry/esbuild-wasm',
-      '/npm-registry/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz',
-    ]);
+      'direct esbuild lock replay on a cold cache fetches only the twin tarball its lock records, once (no packument)',
+    ).toEqual(['/npm-registry/esbuild-wasm/-/esbuild-wasm-0.28.0.tgz']);
 
     await closeOwner(page);
     ownerOpen = false;

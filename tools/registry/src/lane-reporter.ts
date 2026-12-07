@@ -19,8 +19,9 @@ interface ResultLike {
   readonly status: string;
 }
 
-/** `<spec file> › … › <title>`: the title path without its root and project. */
-const subjectOf = (test: TestLike) => test.titlePath().filter(Boolean).slice(1).join(' › ');
+/** `<spec file> › … › <title>`: the title path without its root and project (a lane without named projects has an empty one). */
+const subjectOf = (test: TestLike) => test.titlePath().slice(2).join(' › ');
+const idOf = (test: TestLike) => test.titlePath().filter(Boolean).join(' › ');
 
 /** Heads the outage block in a lane's log; flake-sentry files a nightly job carrying it as one outage. */
 export const REGISTRY_OUTAGE = 'upstream failed — registry outage, not the test';
@@ -39,6 +40,8 @@ export default class RegistryLaneReporter {
   private seen = 0;
   /** Running test → the allowlisted names read while it ran. */
   private readonly running = new Map<string, Set<string>>();
+  /** Test id → its subject. */
+  private readonly subjects = new Map<string, string>();
   private readonly attributed: { event: RouteEvent; tests: string[] }[] = [];
   private readonly unread: string[] = [];
 
@@ -58,12 +61,13 @@ export default class RegistryLaneReporter {
 
   onTestBegin(test: TestLike): void {
     this.collect();
-    this.running.set(test.titlePath().filter(Boolean).join(' › '), new Set());
+    this.running.set(idOf(test), new Set());
+    this.subjects.set(idOf(test), subjectOf(test));
   }
 
   onTestEnd(test: TestLike, result?: ResultLike): void {
     this.collect();
-    const id = test.titlePath().filter(Boolean).join(' › ');
+    const id = idOf(test);
     const read = this.running.get(id) ?? new Set<string>();
     this.running.delete(id);
     if (result?.status !== 'passed') return;
@@ -87,10 +91,10 @@ export default class RegistryLaneReporter {
     const refusals = this.attributed.filter(
       (a) => a.event.kind !== 'upstream' && a.event.kind !== 'allowlisted',
     );
-    // A read no running test is a subject of (by title path minus the project).
+    // A read no running test is a subject of.
     const stray = reads.filter(({ event, tests }) => {
       const subjects = this.allowlist.get(event.name ?? '')?.subjects ?? [];
-      return !tests.some((test) => subjects.includes(test.split(' › ').slice(1).join(' › ')));
+      return !tests.some((test) => subjects.includes(this.subjects.get(test) ?? ''));
     });
     if (reads.length > 0) {
       const counts = new Map<string, number>();

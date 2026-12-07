@@ -500,7 +500,9 @@ describe('lock lane: metadata is red unless allowlisted', () => {
 });
 
 describe('lane reporter', () => {
-  const test = (title: string) => ({ titlePath: () => ['', 'chromium', 'a.spec.ts', title] });
+  const test = (title: string, project = 'chromium') => ({
+    titlePath: () => ['', project, 'a.spec.ts', title],
+  });
   const withLog = <T>(run: () => T): T => {
     const previous = process.env.RIFTY_REGISTRY_REFUSALS;
     process.env.RIFTY_REGISTRY_REFUSALS = refusals();
@@ -544,13 +546,13 @@ describe('lane reporter', () => {
       );
       return path;
     };
-    const run = async (title: string, read: boolean, status = 'passed') => {
+    const run = async (title: string, read: boolean, status = 'passed', project = 'chromium') => {
       const allowlistPath = subjectAllowlist();
       const url = await lockLane({ allowlistPath });
       const reporter = withLog(() => new RegistryLaneReporter({ allowlistPath }));
-      reporter.onTestBegin(test(title));
+      reporter.onTestBegin(test(title, project));
       if (read) await (await fetch(`${url}allowed`)).arrayBuffer();
-      reporter.onTestEnd(test(title), { status });
+      reporter.onTestEnd(test(title, project), { status });
       const errors: string[] = [];
       const original = console.error;
       console.error = (message: string) => errors.push(message);
@@ -565,6 +567,15 @@ describe('lane reporter', () => {
       const { verdict, printed } = await run('replays the npm lock', true);
       expect(verdict).toBeUndefined();
       expect(printed).toContain('1 allowlisted live read(s): allowed ×1');
+    });
+
+    it('a lane without named projects (browser-unit) matches its subject the same way', async () => {
+      const { verdict, printed } = await run('replays the npm lock', true, 'passed', '');
+      expect(verdict).toBeUndefined();
+      expect(printed).not.toContain('outside');
+      expect((await run('replays the npm lock', false, 'passed', '')).printed).toContain(
+        'allowed was not read by its subject a.spec.ts › replays the npm lock',
+      );
     });
 
     it('read by any other test: a 5th key is red, naming the read and the test', async () => {
