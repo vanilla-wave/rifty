@@ -85,6 +85,22 @@ export function isBuiltin(specifier: string): boolean {
   return isBuiltinSpecifier(name);
 }
 
+/** Node's off-thread loader hooks (`--import` + `register`): rifty runs no customization hooks. */
+export function register(_specifier: unknown): never {
+  throw new NotImplementedError(
+    'module.register',
+    'rifty runs no module customization hooks (Node loader hooks)',
+  );
+}
+
+/** Node's in-thread loader hooks: as `register`. */
+export function registerHooks(_hooks: unknown): never {
+  throw new NotImplementedError(
+    'module.registerHooks',
+    'rifty runs no module customization hooks (Node loader hooks)',
+  );
+}
+
 // Some tools read `Module.builtinModules` as a property; provide a frozen view.
 const moduleClass: {
   builtinModules: string[];
@@ -94,6 +110,8 @@ const moduleClass: {
   flushCompileCache: typeof flushCompileCache;
   getCompileCacheDir: typeof getCompileCacheDir;
   isBuiltin: typeof isBuiltin;
+  register: typeof register;
+  registerHooks: typeof registerHooks;
 } = {
   get builtinModules() {
     return listBuiltins();
@@ -104,6 +122,8 @@ const moduleClass: {
   flushCompileCache,
   getCompileCacheDir,
   isBuiltin,
+  register,
+  registerHooks,
 };
 
 const moduleModule = {
@@ -113,6 +133,8 @@ const moduleModule = {
   flushCompileCache,
   getCompileCacheDir,
   isBuiltin,
+  register,
+  registerHooks,
   builtinModules: runtimeProxy([] as string[], {
     get(_target, prop) {
       const arr = listBuiltins();

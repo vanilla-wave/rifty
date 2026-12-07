@@ -9,6 +9,40 @@ function setup(files: Record<string, string>): ReturnType<typeof createModuleLoa
 }
 
 describe('node:module', () => {
+  it('register and registerHooks (Node loader hooks) are named gaps with Node’s function shape', () => {
+    const loader = setup({
+      '/app/main.js': `
+        const mod = require('node:module');
+        const rows = [];
+        for (const name of ['register', 'registerHooks']) {
+          const fn = mod[name];
+          let code;
+          try { fn('./hooks.mjs'); } catch (e) { code = e.name + ' ' + e.message.split(' (')[0]; }
+          rows.push([name, typeof fn, fn.name, fn.length, mod.Module[name] === fn, code]);
+        }
+        module.exports = rows;
+      `,
+    });
+    expect(loader.require('./main.js', '/app/entry.js')).toEqual([
+      [
+        'register',
+        'function',
+        'register',
+        1,
+        true,
+        'NotImplementedError Not implemented: module.register',
+      ],
+      [
+        'registerHooks',
+        'function',
+        'registerHooks',
+        1,
+        true,
+        'NotImplementedError Not implemented: module.registerHooks',
+      ],
+    ]);
+  });
+
   it('exposes compile-cache status constants and a non-throwing disabled result', () => {
     const loader = setup({
       '/app/main.js': `
