@@ -35,6 +35,12 @@ export interface ParityCase {
   readonly stdin?: readonly Uint8Array[];
   /** Source to evaluate as CJS in /work/main.js (or ESM in /work/main.mjs). */
   readonly code: string;
+  /**
+   * Compare stderr too: both sides append {@link STDERR_SEPARATOR} + stderr to the compared
+   * stdout. Seeded-process kinds only (`worker-env`, `child-worker`, `stdin`): the plain
+   * same-realm rifty run has no stderr of its own.
+   */
+  readonly stderr?: true;
   /** If set, both runtimes must produce stdout matching this (in addition to matching each other). */
   readonly expected?: string | RegExp;
   /** Exact native Worker constructions required by a physical Worker case. */
@@ -174,4 +180,17 @@ export interface CaseRun {
   readonly match: boolean;
   readonly diff?: string;
   readonly error?: string;
+}
+
+export const STDERR_SEPARATOR = '--- stderr ---\n';
+
+/** The compared output of one side: stdout, plus stderr when the case asks for it. */
+export function withStderr(
+  testCase: ParityCase,
+  stdout: string,
+  stderr: string | undefined,
+): string {
+  if (testCase.stderr !== true) return stdout;
+  if (stderr === undefined) throw new TypeError('ParityCase.stderr requires a seeded process kind');
+  return `${stdout}${STDERR_SEPARATOR}${stderr}`;
 }
