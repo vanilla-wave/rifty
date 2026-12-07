@@ -1,0 +1,1 @@
+- Tests: the catalog crash-recovery rows (12 s), the legacy-catalog lazy-adoption fault rows (12 s) and the dep-snapshot tar-refusal rows (10 s) carry budgets measured on EPYC 7763 or a local CPUQuota=50% scope that reproduces it (5.6 s, 5.8 s, 4.5 s; ≥ 2×) instead of the 5 s default. No product change.
