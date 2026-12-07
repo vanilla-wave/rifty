@@ -6,6 +6,7 @@
  * its one worker (pool.test.ts proves the packing).
  */
 import { describe, expect, it } from 'vitest';
+import { STUCK_GRACE_MS } from '../src/protocol.ts';
 import { FRAMES, consumer } from './support.ts';
 
 /** The acceptance carrier; RED was `it.fails` before the pool landed. */
@@ -17,6 +18,23 @@ const carrier = it;
 const PRINTED = `${FRAMES}
       const outputs = () => [...channels.values()].reduce((n, c) => n + c.frames.filter((f) => f.startsWith('output:')).length, 0);
       const printed = (n) => until(() => (outputs() >= n ? true : undefined));`;
+const MANUAL_TIMER = new URL('./fixtures/manual-timer/manual.mjs', import.meta.url).href;
+/**
+ * `consumer` body code, before its first call: the workers it spawns hold each `setTimeout` of `ms`
+ * until `fireTimers(pid)`, and log each run of a `setInterval` of `tick` ms (`fixtures/manual-timer`,
+ * through a wrapper of `process.execPath`); `timers()` the log's lines, `timersAt(n)` once there are
+ * `n`, `count(line)` those equal to `line`.
+ */
+const manualTimers = (ms: number, tick = 0) => `
+      const { existsSync, mkdtempSync, writeFileSync } = await import('node:fs');
+      const timerDir = mkdtempSync((await import('node:os')).tmpdir() + '/manual-timer-');
+      const timerLog = timerDir + '/log';
+      writeFileSync(timerDir + '/node', '#!/bin/sh\\nexec "' + process.execPath + '" --import "${MANUAL_TIMER}?ms=${ms}&tick=${tick}&log=' + timerLog + '" "$@"\\n', { mode: 0o755 });
+      process.execPath = timerDir + '/node';
+      const timers = () => (existsSync(timerLog) ? readFileSync(timerLog, 'utf8').trim().split('\\n') : []);
+      const count = (line) => timers().filter((l) => l === line).length;
+      const timersAt = (n) => until(() => (timers().length >= n ? timers() : undefined));
+      const fireTimers = (pid) => process.kill(pid, 'SIGWINCH');`;
 
 interface Outcome {
   /** Workers once all 4 calls are placed (placement is synchronous): 1 = they share a worker. */
@@ -26,25 +44,37 @@ interface Outcome {
   culprit: Record<string, unknown> & { ms: number };
   neighbours: unknown[];
   next: unknown;
-  /** A call placed 1200 ms after the culprit settled: its result, and whether a new worker took it. */
+  /** A call placed after the culprit settled (`grace`: once past its worker's grace): its result, and whether a new worker took it. */
   probe: { result: unknown; newWorker: boolean };
+  /** `grace: 'manual'`: the worker's timer log when the probe was placed. */
+  grace?: string[];
+  /** `retire` frames of the shared worker, read once the probe's result was out. */
+  retires: number;
   /** Distinct workers seen while the culprit ran (`sampleWorkers` only). */
   workers?: number;
 }
 
 /**
  * 3 neighbours (b<i> at 3.5 s, `neighbourOptions`), then — once each printed a<i> — the culprit,
- * concurrently on one cold worker; a probe call 1200 ms after the culprit settled (past a stuck
- * isolate's 1 s grace), while the neighbours still run; then one more call.
+ * concurrently on one cold worker; a probe call once the culprit settled, while the neighbours still
+ * run; then one more call. `grace` (a culprit its deadline cancelled): the probe waits past its
+ * worker's 1 s stuck grace — `'real'`: the worker's `retire` frame (a stuck isolate), `'manual'`: the
+ * grace timer, held by `fixtures/manual-timer`, armed once and run.
  */
 async function withNeighbours(
   culprit: string,
   options: string,
   neighbourOptions = '{}',
-  { count = 3, harnessMs = 90_000, sampleWorkers = false } = {},
+  {
+    count = 3,
+    harnessMs = 90_000,
+    sampleWorkers = false,
+    grace = undefined as 'real' | 'manual' | undefined,
+  } = {},
 ): Promise<Outcome> {
   const { value } = await consumer(
     `${PRINTED}
+     ${grace === 'manual' ? manualTimers(STUCK_GRACE_MS) : ''}
      const neighbours = Array.from({ length: ${count} }, (_, i) =>
        settle(runCode("console.log('a" + i + "'); setTimeout(() => console.log('b" + i + "'), 3500)", ${neighbourOptions})));
      await printed(${count});
@@ -56,13 +86,22 @@ async function withNeighbours(
      const culprit = await running;
      const ms = now() - t0;
      clearInterval(sampler);
-     await sleep(1200);
+     ${
+       grace === 'real'
+         ? "await until(() => (frames().includes('retire:0') ? true : undefined));"
+         : grace === 'manual'
+           ? // Armed as the worker reads the culprit's cancel; its 'fired' line comes after it ran.
+             'await timersAt(1); fireTimers(pids[0]); const graceLog = await timersAt(2);'
+           : ''
+     }
      const probing = settle(runCode("console.log('p')"));
      const newWorker = children().some((p) => !pids.includes(p));
      const probe = { result: await probing, newWorker };
+     // A retire the grace sent precedes the probe's frames on that channel.
+     const retires = frames().filter((f) => f === 'retire:0').length;
      const results = await Promise.all(neighbours);
      const retired = await waitFor(() => (children().includes(pids[0]) ? undefined : true), 3000).catch(() => false);
-     out({ shared: pids.length, retired, probe, culprit: { ...culprit, ms }, neighbours: results, next: await settle(runCode('console.log(6 * 7)')), ...(${sampleWorkers} ? { workers: seen.size } : {}) });`,
+     out({ shared: pids.length, retired, probe, retires, ${grace === 'manual' ? 'grace: graceLog, ' : ''}culprit: { ...culprit, ms }, neighbours: results, next: await settle(runCode('console.log(6 * 7)')), ...(${sampleWorkers} ? { workers: seen.size } : {}) });`,
     { timeoutMs: harnessMs },
   );
   const harness = (value as { harnessError?: string } | null)?.harnessError;
@@ -139,8 +178,12 @@ describe('time on a shared worker (ADR-0563 §4)', () => {
       // Neighbours (b at 3.5 s) at 5000 ms: a rerun after the worker's loss (≥ 1.8 s)
       // could not finish in time, so they must finish where they are. Two of them:
       // the shared worker keeps a free slot for the probe unless it retires.
+      // The stuck builtin keeps the real 1 s grace (its worker's `retire`, the event); the others
+      // run their worker's grace timer on this test's clock, once it was armed.
+      const stuck = label.startsWith('a builtin');
       const v = await withNeighbours(code, '{ timeoutMs: 1500 }', '{ timeoutMs: 5000 }', {
         count: 2,
+        grace: stuck ? 'real' : 'manual',
       });
       const { ms, ...culprit } = v.culprit;
       expect(culprit).toEqual({
@@ -157,12 +200,14 @@ describe('time on a shared worker (ADR-0563 §4)', () => {
       // A guest still running after termination retires its worker once the
       // neighbours are done (ADR-0563 §4); `next` cannot have landed there.
       expect(v.probe.result).toEqual({ stdout: 'p\n', stderr: '', exitCode: 0 });
-      if (label.startsWith('a builtin')) {
+      if (stuck) {
         // Retiring (stuck past 1000 ms): no new call goes there, and it dies after its neighbours.
         expect(v.probe.newWorker).toBe(true);
         expect(v.retired).toBe(true);
       } else {
-        // Stopped by termination: its worker keeps serving.
+        // Stopped by termination: past its grace (one timer, run), its worker keeps serving.
+        expect(v.grace).toEqual(['armed', 'fired 1']);
+        expect(v.retires).toBe(0);
         expect(v.probe.newWorker).toBe(false);
       }
       expect(v.next).toEqual(NEXT);
@@ -611,18 +656,25 @@ describe('slots and ceilings of a shared worker (ADR-0563 §1–2, §5)', () => 
     'memory retained from finished calls never lands on the last call left on the worker',
     async () => {
       const { value } = await consumer(`
+      ${manualTimers(6000, 25)}
       // Three calls leave ~1.5 GiB of small-object heap resident when they end (macOS);
       // the fourth, at memoryLimitMb 64, is then alone on the worker with that RSS.
       const sampler = sampleChildren();
       const heavy = "const a = []; for (let i = 0; i < 8e6; i++) a.push({ i, s: 'k' + i }); console.log(a.length)";
       const calls = [0, 1, 2].map(() => settle(runCode(heavy, { memoryLimitMb: 1536, timeoutMs: 60000 })));
+      // It waits on its own 6 s timer, held on this test's clock until the heavy calls ended.
       calls.push(settle(runCode("setTimeout(() => console.log('light'), 6000)", { memoryLimitMb: 64, timeoutMs: 60000 })));
-      const worker = await waitFor(() => children()[0], 5000);
-      // Well after the heavy calls ended, before the light one does: still its first worker.
-      await sleep(4500);
+      const [worker] = children();
+      await Promise.all(calls.slice(0, 3));
+      // Alone on the worker with what they left: its busy watchdog judges it, 8 samples (real RSS reads).
+      const ticks = count('tick');
+      await until(() => (count('tick') >= ticks + 8 ? true : undefined));
       const survived = children().includes(worker);
+      await until(() => (count('armed') > 0 ? true : undefined));
+      const armed = count('armed');
+      fireTimers(worker);
       const results = await Promise.all(calls);
-      out({ results, peak: sampler.stop(), survived });`);
+      out({ results, peak: sampler.stop(), survived, armed });`);
       expect(value).toEqual({
         results: [
           ...[0, 1, 2].map(() => ({ stdout: '8000000\n', stderr: '', exitCode: 0 })),
@@ -630,6 +682,7 @@ describe('slots and ceilings of a shared worker (ADR-0563 §1–2, §5)', () => 
         ],
         peak: 1,
         survived: true,
+        armed: 1,
       });
     },
     120_000,
