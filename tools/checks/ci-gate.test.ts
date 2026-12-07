@@ -165,6 +165,10 @@ describe('CI gate reducer', () => {
     const cases: [string, Report[]][] = [
       ['missing', prIds.filter((r) => !(iso(r) && r.shard === 2))],
       ['empty', prIds.map((r) => (iso(r) && r.shard === 1 ? { ...r, executed: [] } : r))],
+      [
+        'lost a file',
+        prIds.map((r) => (iso(r) && r.shard === 1 ? { ...r, executed: r.executed.slice(1) } : r)),
+      ],
       ['none', prIds.filter((r) => !iso(r))],
     ];
     for (const [name, testIds] of cases)

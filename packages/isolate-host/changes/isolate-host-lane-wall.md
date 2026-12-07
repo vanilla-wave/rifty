@@ -1,0 +1,1 @@
+- Tests only, no product change. `library-exceljs`: exceljs's own JSZip resolved from exceljs's real directory (`realpathSync`), not its pnpm symlink — that lookup found jszip only through the `NODE_PATH` pnpm's `.bin/vitest` shim sets, absent once CI runs vitest directly (`tools/ci/run-vitest-shard.mjs`). Same jszip@3.10.2, the only one installed: the oracle is unchanged.
