@@ -433,25 +433,9 @@ export default cryptoModule;
 // many packages still call them.
 // ---------------------------------------------------------------------------
 
-/** OpenSSL spellings Node v24 resolves to an implemented core, lower-cased. */
-const ALIASES = new Map<string, string>();
-for (const bits of ['512', '384']) {
-  const oid = `2.16.840.1.101.3.4.2.${bits === '512' ? 3 : 2}`;
-  for (const n of [
-    `sha-${bits}`,
-    `sha2-${bits}`,
-    `rsa-sha${bits}`,
-    `sha${bits}withrsaencryption`,
-    oid,
-  ]) {
-    ALIASES.set(n, `sha${bits}`);
-  }
-}
-
-/** Node (OpenSSL): case-insensitive, cut at NUL, trailing spaces ignored. */
+/** Node (OpenSSL): case-insensitive, cut at NUL, trailing spaces ignored. OpenSSL aliases stay loud. */
 function algorithmName(algorithm: string): string {
-  const key = algorithm.split('\0', 1)[0]!.replace(/ +$/, '').toLowerCase();
-  return ALIASES.get(key) ?? key;
+  return algorithm.split('\0', 1)[0]!.replace(/ +$/, '').toLowerCase();
 }
 
 function createHasher(algorithm: string): Hasher {

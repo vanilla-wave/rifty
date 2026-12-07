@@ -1,8 +1,8 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * The Hash/Hmac surface around sha512/sha384 = Node: the algorithm spellings Node
- * accepts (OpenSSL names, case, trailing spaces/NUL) and rejects, every `digest`
+ * The Hash/Hmac surface around sha512/sha384 = Node: the name spellings Node
+ * accepts (case, trailing spaces/NUL; OpenSSL aliases stay loud, `crypto.test.ts`) and rejects, every `digest`
  * encoding, `copy()` mid-stream, the errors after `digest()`, Hmac's second
  * `digest()`, data/key type errors. sha256/sha1/md5 rows: the wrapper is shared.
  */
@@ -13,9 +13,8 @@ const c: ParityCase = {
       try { const r = f(); return r instanceof Uint8Array ? 'bytes:' + Buffer.from(r).toString('hex') : typeof r + ':' + JSON.stringify(r); }
       catch (e) { return 'throw:' + e.name + ':' + e.code + ':' + e.message; }
     };
-    const accepted = ['sha512', 'SHA512', 'Sha512', 'sha-512', 'SHA-512', 'sHa-512', 'sha2-512', 'SHA2-512', 'rsa-sha512', 'RSA-SHA512',
-      'sha512WithRSAEncryption', 'sha512withrsaencryption', '2.16.840.1.101.3.4.2.3', 'sha512 ', 'sha-512  ', 'sha512\\0', 'sha512\\0junk',
-      'sha384', 'SHA384', 'sha-384', 'SHA-384', 'sha2-384', 'RSA-SHA384', 'sha384WithRSAEncryption', '2.16.840.1.101.3.4.2.2', 'SHA384 '];
+    const accepted = ['sha512', 'SHA512', 'Sha512', 'sha512 ', 'sha512  ', 'sha512\\0', 'sha512\\0junk',
+      'sha384', 'SHA384', 'SHA384 ', 'SHA256 ', 'Sha1\\0x', 'MD5'];
     for (const n of accepted) {
       console.log('name', JSON.stringify(n), show(() => crypto.createHash(n).update('abc').digest('hex')),
         show(() => crypto.createHmac(n, 'k').update('abc').digest('hex')), show(() => crypto.hash(n, 'abc')));

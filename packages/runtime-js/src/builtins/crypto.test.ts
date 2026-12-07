@@ -292,7 +292,7 @@ describe('crypto.hash — one-shot', () => {
   });
 });
 
-// Hashes past the sync subset (sha1/sha256/md5/sha384/sha512) stay loud (compat ❌,
+// Hashes and OpenSSL aliases past the sync subset (sha1/sha256/md5/sha384/sha512) stay loud (compat ❌,
 // backlog runtime-js/crypto-sync-subset-expansion); Node v24.16.0 resolves every name here.
 describe('crypto hashes beyond the subset stay loud', () => {
   it.each([
@@ -307,6 +307,22 @@ describe('crypto hashes beyond the subset stay loud', () => {
     'blake2b512',
     'sm3',
     'md5-sha1',
+    // OpenSSL aliases of the subset: loud alike for every algorithm (none resolved).
+    'SHA-512',
+    'sha2-512',
+    'RSA-SHA512',
+    'sha512WithRSAEncryption',
+    '2.16.840.1.101.3.4.2.3',
+    'SHA-384',
+    'RSA-SHA384',
+    'SHA-256',
+    'sha2-256',
+    'RSA-SHA256',
+    'sha256WithRSAEncryption',
+    '2.16.840.1.101.3.4.2.1',
+    'SHA-1',
+    'RSA-SHA1',
+    'RSA-MD5',
   ])('%s', (alg) => {
     expect(errorOf(() => cryptoModule.createHash(alg))).toMatchObject({
       name: 'NotImplementedError',

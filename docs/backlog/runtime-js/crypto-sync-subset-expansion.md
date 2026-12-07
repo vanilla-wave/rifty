@@ -18,7 +18,7 @@ code calls can't be backed by async SubtleCrypto on the calling worker, so it re
 pure-JS implementations (as done for the hashes), with correctness/timing risk. Parked: record the
 deferral + its gate; don't build speculatively. Rows: `docs/public/compat/crypto.md`.
 
-Closed 2026-12-07: sha512/sha384 (`crypto-sha512.ts`) with every OpenSSL spelling Node resolves, and
+Closed 2026-12-07: sha512/sha384 (`crypto-sha512.ts`) under the plain name, and
 the shared Hash/Hmac surface (`copy()`, any view, every Buffer encoding, Node's errors) — parity
 `cases/crypto/sha512-*`; consumer exceljs 4.4.0 `worksheet.protect` (observed 2026-11-24 in the
 isolate-host sandbox: `Hash algorithm 'sha512' not supported!`) writes Node's protection
@@ -30,7 +30,8 @@ What remains:
   `createCipheriv`/`Decipheriv`, sign/verify, `generateKeyPair`, `createSecretKey`/`KeyObject`, DH/ECDH
   (note below).
 - Loud `NotImplementedError`: sha224, sha512-224/256, sha3-*, shake*, ripemd160, blake2*, sm3,
-  md5-sha1; the OpenSSL aliases of sha1/sha256/md5 (`sha-256`, `RSA-SHA256`, …; Node resolves them);
+  md5-sha1; the OpenSSL aliases of every algorithm (`SHA-512`, `sha2-256`, `RSA-SHA256`, OIDs, …;
+  Node resolves them);
   `createHmac` over a `CryptoKey`.
 - Divergent: `createHash` ignores `options` (`outputLength` ≠ digest size: Node throws); `createHmac`
   ignores `options.encoding` (utf8); `getHashes()` lists the five only; a name Node rejects throws
