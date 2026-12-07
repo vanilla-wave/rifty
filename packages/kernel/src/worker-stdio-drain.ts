@@ -38,6 +38,8 @@ export interface WorkerStdioOutputReceiverEvents {
 export interface WorkerStdioOutputReceiver {
   acceptOrderFrame(frame: unknown): void;
   acceptControlSeal(frame: unknown): void;
+  /** The parent closed its control port: nothing more arrives there, the seal included. */
+  controlClosed(): void;
   cut(targets: unknown): void;
   abandon(): void;
 }
@@ -513,6 +515,7 @@ export function bindWorkerStdioOutputReceiver(
   let nextOrder = 0;
   let projecting = false;
   let controlSealSeen = false;
+  let controlOpen = true;
 
   const isStopped = (): boolean => phase === 'failed' || phase === 'abandoned';
 
@@ -541,7 +544,7 @@ export function bindWorkerStdioOutputReceiver(
       paired.stderr !== targets.stderr ||
       witnessTotal !== total ||
       nextOrder !== total ||
-      (targets.controlSealed === true && !controlSealSeen)
+      (targets.controlSealed === true && !controlSealSeen && controlOpen)
     ) {
       return;
     }
@@ -654,6 +657,10 @@ export function bindWorkerStdioOutputReceiver(
         return;
       }
       controlSealSeen = true;
+      maybeDrain();
+    },
+    controlClosed() {
+      controlOpen = false;
       maybeDrain();
     },
     cut(value) {

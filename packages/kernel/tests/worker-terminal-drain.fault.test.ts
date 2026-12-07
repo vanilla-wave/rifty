@@ -545,6 +545,24 @@ describe('Worker terminal drain fault matrix', () => {
     ]);
   });
 
+  // #649 seal: a port the parent closed delivers nothing more (an uncloneable send closes it:
+  // backlog runtime-js/worker-threads-kernel-postmessage-dataclone-error), so its drain cannot wait
+  // for the child's seal.
+  it('settles a natural exit whose control port the parent closed before the seal', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    expect(subject.handle.send(() => {})).toBe(false);
+
+    finalizeWorkerEntry(
+      { postMessage: (message) => subject.worker.fire('message', message), close() {} },
+      subject.init.spec,
+      { threw: false, code: 0 },
+    );
+
+    await observed.closed;
+    expect(observed.events).toEqual(['exit:0/null', 'close:0/null']);
+  });
+
   it('settles the parent when posting the sealed exit frame fails', async () => {
     const subject = spawnSubject(new BoundaryWorker(), false);
     const observed = observeTerminal(subject.handle);

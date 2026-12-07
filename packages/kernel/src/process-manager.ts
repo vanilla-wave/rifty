@@ -809,6 +809,7 @@ export class ProcessManager {
         } catch {
           /* peer may have closed already */
         }
+        this.#outputReceiver.controlClosed();
         this._disconnectIpc();
       }
       /** Internal: push EOF on the read-side streams; called once on exit. */

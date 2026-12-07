@@ -1335,6 +1335,7 @@
     "fs-fd-write-offset-forms": "node",
     "worker-error-paths": "node",
     "worker-messages-before-exit": "node",
+    "child-messages-before-exit": "node",
     "worker-error-errors": {
       "stdout": "type-error error TypeError true [object Error] \"TypeError\" \"bad type\"  - \"TypeError: bad type\"\ntype-error exit 1\ncustom error Error true [object Error] \"CustomName\" \"custom boom\" \"E_CUSTOM\" name|extra|code \"CustomName: custom boom\"\ncustom exit 1\nwasm error Error true [object Error] \"RuntimeError\" \"unreachable\"  - \"RuntimeError: unreachable\"\nwasm exit 1\nuncloneable-prop error Error true [object Error] \"Error\" \"with fn\"  - \"Error: with fn\"\nuncloneable-prop exit 1\ncause-cycle error Error true [object Error] \"Error\" \"cyclic\"  cause \"Error: cyclic\"\ncause-cycle cause {}\ncause-cycle exit 1\n",
       "stderr": "",
