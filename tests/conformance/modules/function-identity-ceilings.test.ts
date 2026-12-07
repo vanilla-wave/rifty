@@ -1,0 +1,133 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { createModuleLoader } from '@riftydev/runtime-js/loader';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+
+// ADR-0171 §Corrections 2026-12-07: every module sees one `Function`; only an in-place
+// `new Function(…)`/`Function(…)`/`Function.call|apply|bind`/`Reflect.construct|apply(Function, …)`
+// carries its module's import() base. Declared gaps pinned against live Node (the oracle runs
+// the same files): a fix turns a row red. Equal rows: parity modules/function-identity-across-*,
+// modules/function-import-base-across-modules.
+
+const imp = (tag: string): string => `"return import('./x.mjs').then((m) => m.default) // ${tag}"`;
+
+const FILES: Record<string, string> = {
+  'x.mjs': "export default 'main-dir';\n",
+  'a/x.mjs': "export default 'a-dir';\n",
+  'a/mod.cjs': `
+    exports.F = Function;
+    exports.buildWith = (C, src) => new C(src);
+    exports.alias = () => { const F = Function; return new F(${imp('a-alias')}); };
+    exports.sequence = () => (0, Function)(${imp('a-sequence')});
+    exports.made = function () {};
+  `,
+  'a/mod.mjs': 'export const F = Function;\n',
+  'reads-global.cjs': 'module.exports = Function === globalThis.Function;\n',
+  'reads-global.mjs': 'export default Function === globalThis.Function;\n',
+  'main.cjs': `
+    let n = 0;
+    const src = () => "return import('./x.mjs').then((m) => m.default) // " + n++;
+    const row = (k, f) => Promise.resolve().then(f).then(
+      (v) => [k, v],
+      (e) => [k, 'ERR ' + (e && (e.feature || e.code || e.name))],
+    );
+    exports.run = async () => {
+      const a = require('./a/mod.cjs');
+      const m = await import('./a/mod.mjs');
+      return Promise.all([
+        row('passedHere', () => new a.F(src())()),
+        row('ownPassedToA', () => a.buildWith(Function, src())()),
+        row('aliasInA', () => a.alias()()),
+        row('sequenceInA', () => a.sequence()()),
+        row('esmPassedHere', () => new m.F(src())()),
+        row('foreignConstructor', () => a.made.constructor === Function),
+        row('ownConstructor', () => (function () {}).constructor === Function),
+        row('protoConstructor', () => Function.prototype.constructor === Function),
+        row('readsGlobalCjs', () => require('./reads-global.cjs')),
+        row('readsGlobalEsm', () => import('./reads-global.mjs').then((r) => r.default)),
+      ]);
+    };
+  `,
+};
+
+const RUN = "require('./main.cjs').run().then((r) => console.log(JSON.stringify(r)))";
+
+function inNode(): unknown {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rifty-function-identity-')));
+  try {
+    for (const [rel, text] of Object.entries(FILES)) {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), text);
+    }
+    const r = spawnSync(process.execPath, ['-e', RUN], { cwd: dir, encoding: 'utf8' });
+    expect(r.stderr).toBe('');
+    return JSON.parse(r.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function inRifty(): Promise<unknown> {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture(Object.fromEntries(Object.entries(FILES).map(([k, v]) => [`/w/${k}`, v])));
+  const loader = createModuleLoader(vfs);
+  const main = loader.require('/w/main.cjs', '/w/entry.cjs') as { run(): Promise<unknown> };
+  return main.run();
+}
+
+const PASSED = 'ERR module-loader.function-constructor-passed';
+
+describe('Function identity and import() base: declared gaps vs live Node', () => {
+  it('import() through passed/aliased constructors rejects where Node resolves; host-constructor identity differs', async () => {
+    const node = Object.fromEntries(inNode() as [string, unknown][]);
+    const rifty = Object.fromEntries((await inRifty()) as [string, unknown][]);
+    // Node: the base is the module whose code calls the constructor.
+    expect(node).toEqual({
+      passedHere: 'main-dir',
+      ownPassedToA: 'a-dir',
+      aliasInA: 'a-dir',
+      sequenceInA: 'a-dir',
+      esmPassedHere: 'main-dir',
+      foreignConstructor: true,
+      ownConstructor: true,
+      protoConstructor: true,
+      readsGlobalCjs: true,
+      readsGlobalEsm: true,
+    });
+    expect(rifty).toEqual({
+      // backlog runtime-js/function-constructor-passed-import-base; `aliasInA` and `sequenceInA`
+      // equalled Node before ADR-0171 §Corrections 2026-12-07 (manager decision H).
+      passedHere: PASSED,
+      ownPassedToA: PASSED,
+      aliasInA: PASSED,
+      sequenceInA: PASSED,
+      esmPassedHere: PASSED,
+      // backlog runtime-js/function-host-constructor-identity.
+      foreignConstructor: false,
+      ownConstructor: false,
+      protoConstructor: false,
+      // backlog runtime-js/cjs-global-function-assignment.
+      readsGlobalCjs: 'ERR module-loader.cjs-global-function-assignment',
+      readsGlobalEsm: 'ERR module-loader.esm-global-function-assignment',
+    });
+  });
+
+  it('a module that only reads globalThis.Function is told it reads, not assigns', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/r.cjs': FILES['reads-global.cjs'] ?? '',
+      '/r.mjs': FILES['reads-global.mjs'] ?? '',
+    });
+    const loader = createModuleLoader(vfs);
+    const reads = expect.stringMatching(/reads the global Function property/);
+    expect(() => loader.require('/r.cjs', '/entry.cjs')).toThrow(
+      expect.objectContaining({ message: reads }),
+    );
+    await expect(loader.import('/r.mjs', '/entry.mjs')).rejects.toThrow(
+      expect.objectContaining({ message: reads }),
+    );
+  });
+});
