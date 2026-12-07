@@ -71,6 +71,17 @@ loses it (5/5 each, both); a `throw` there exits 0 (`node -e` 5/5; Workbench 3�
 the isolate runs it to the end. Not established: the Worker terminated or only its output dropped. Programs:
 `runtime-js/reference/next-tick-order/programs/tick-in-exit-listener-{trycatch,spin0,spin1,spin20,throw}.cjs`.
 
+2026-12-07 (#564, `t3/declared-race-564`): kernel children are Node's for an explicit `exit()`. The Worker
+bootstrap publishes `KernelProcessSpec.awaitTermination`; `exit()` posts `control:self-exit` and blocks on
+it (`Atomics.wait`) until the kernel's `_finishTerminal` terminates the Worker — V8's queue is never
+drained again. `node -e` sends the frame inside `exit()` when its flush is synchronous (no `-p`, or a value
+that is no promise). Node v24.16.0 600/600 `t1,exit`, `before` (row `exit-in-tick`, `node main.js` + `-e`);
+parity `process/eval-exit-lifecycle` rows `exit-*` (finally, catch, queued microtasks, `await` in a timer, `-p`),
+node-file COI pin `node`. Left: no-COI commands (one realm for every command) and no-COI child Workers (no
+`SharedArrayBuffer`), the isolate (one thread; above), `-p` with a promise value and a later `exit()`
+(the print awaits a snapshot turn), and the fatal paths (an uncaught throw or rejection: not blocked here;
+`node-eval-queued-exit-overrides-pending-fatal`, node-file `fatal-with-queued-timer`).
+
 ## Challenge
 
 challenge: 2026-11-22 — finding capture; no premise critic (README §Challenge)

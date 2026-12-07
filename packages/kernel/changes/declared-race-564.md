@@ -1,0 +1,1 @@
+- `KernelProcessSpec.awaitTermination` (worker bootstrap only): blocks the Worker after its `control:self-exit` until the parent terminates it; fault rows: a self-exit as the last frame is terminated after a late output drain, a failed output cut, or an accepted signal.

@@ -1120,11 +1120,7 @@
       "exitCode": 0
     },
     "next-tick-args": "node",
-    "next-tick-exit-in-tick": {
-      "stdout": "t1\nexit\np\nwitness=before\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "next-tick-exit-in-tick": "node",
     "next-tick-review-map": {
       "stdout": "c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2\n",
       "stderr": "",

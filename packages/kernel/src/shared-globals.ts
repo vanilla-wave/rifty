@@ -81,6 +81,13 @@ export interface KernelProcessSpec {
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string;
   readonly stdio: KernelProcessStdioPorts;
+  /**
+   * Set only by a Worker bootstrap whose parent terminates the Worker on `control:self-exit`
+   * (process-manager `_settleAfterStdio` → `_finishTerminal`, no later child frame needed):
+   * blocks this thread until then, so Node's `exit()` returns to nothing queued. Absent: an
+   * in-process host, the caller unwinds.
+   */
+  readonly awaitTermination?: () => never;
 }
 
 /** Runtime-agnostic metadata attached to one URL worker entry. */
