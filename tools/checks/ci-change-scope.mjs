@@ -76,7 +76,10 @@ export async function queueProof(runs, jobsOf, sha, path) {
       return cs.length > 0 && cs.every((x) => x === c);
     };
     const [light, heavy] = [QUEUE_PROOF_JOBS.light, QUEUE_PROOF_JOBS.heavy];
-    const bad = light.filter((name) => !all(name, 'success'));
+    const bad = [
+      ...light.filter((name) => !all(name, 'success')),
+      ...QUEUE_PROOF_JOBS.skipped.filter((name) => !all(name, 'skipped')),
+    ];
     const ran = heavy.every((name) => all(name, 'success'));
     const docs = heavy.every((name) => all(name, 'skipped'));
     if (bad.length === 0 && (ran || docs)) return { run: run.id, why };

@@ -7,6 +7,7 @@
 export const GATING_LANES = /** @type {const} */ ([
   [/^Change scope$/, 'change-scope'],
   [/^lint-and-typecheck\b/, 'static'],
+  [/^static-queue$/, 'static'], // a candidate's static stage (ADR-0323 correction 2026-12-07)
   [/^build$/, 'build'], // playground-dist for e2e-deploy: no test job
   [/^unit-and-conformance\b/, 'node'],
   [/^(?:e2e-chromium|e2e-deploy|browser-unit-chromium|no-coi-chromium)\b/, 'browser'],

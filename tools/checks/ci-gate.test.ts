@@ -32,11 +32,14 @@ function complete(): Report[] {
 
 /** Defaults: the merge queue's candidate run with every lane green (the merge verdict). */
 function gate(overrides: Record<string, unknown>): string[] {
+  // the static pair by event: a candidate runs `static-queue`, any other run `lint-and-typecheck`
+  const queue = (overrides.event ?? 'merge_group') === 'merge_group';
   return evaluateGate({
     event: 'merge_group',
     code: 'true',
     changeScope: 'success',
-    lint: 'success',
+    lint: queue ? 'skipped' : 'success',
+    staticQueue: queue ? 'success' : 'skipped',
     build: 'success',
     unit: 'success',
     e2e: 'success',
@@ -79,6 +82,7 @@ describe('CI gate reducer', () => {
   it('fails on lint failure regardless of classification', () => {
     expect(
       gate({
+        event: 'push',
         code: 'false',
         lint: 'failure',
         unit: 'skipped',
@@ -297,26 +301,59 @@ describe('CI gate reducer', () => {
   // Static stage gates the heavy lanes (ADR-0323 correction 2026-12-06): a
   // red or timed-out lint-and-typecheck leaves them skipped; the gate reads red.
   it('fails a run whose heavy lanes were withheld behind red static', () => {
-    const errors = gate({ lint: 'failure', ...heavySkipped });
+    const errors = gate({ event: 'push', lint: 'failure', ...heavySkipped });
     expect(errors).toHaveLength(2);
     expect(errors[0]).toContain('lint-and-typecheck');
     expect(errors[1]).toContain('static');
   });
 
   it('fails a run whose static stage timed out and withheld the heavy lanes', () => {
-    expect(gate({ lint: 'cancelled', ...heavySkipped }).length).toBeGreaterThan(0);
+    expect(gate({ event: 'push', lint: 'cancelled', ...heavySkipped }).length).toBeGreaterThan(0);
   });
 
   it('flags heavy lanes that ran despite red static', () => {
-    const errors = gate({ lint: 'failure' });
+    const errors = gate({ event: 'push', lint: 'failure' });
     expect(errors.filter((e: string) => e.includes("expected 'skipped'"))).toHaveLength(5);
   });
 
   it('names the static stage, not a rerun, when the classifier died behind red static', () => {
-    const errors = gate({ code: '', changeScope: 'failure', lint: 'failure', ...heavySkipped });
+    const errors = gate({
+      event: 'push',
+      code: '',
+      changeScope: 'failure',
+      lint: 'failure',
+      ...heavySkipped,
+    });
     const classifier = errors.find((e: string) => e.startsWith('change-scope'));
     expect(classifier).toContain('static');
     expect(classifier).not.toContain('rerun');
+  });
+
+  // ADR-0323 correction 2026-12-07: a candidate's lanes do not wait for the static stage; it runs
+  // beside them as `static-queue`. Each event requires its own job of the pair; the other skipped.
+  it('fails a candidate whose static-queue is not green, its lanes ran: the static job named', () => {
+    for (const staticQueue of ['failure', 'cancelled', 'skipped', ''])
+      expect(gate({ staticQueue }), staticQueue).toEqual([
+        `static-queue concluded '${staticQueue}'; expected 'success'`,
+      ]);
+  });
+
+  it('fails a candidate that ran the PR static job, and a PR or push that ran static-queue', () => {
+    expect(gate({ lint: 'success' })).toEqual([
+      "lint-and-typecheck concluded 'success'; expected 'skipped'",
+    ]);
+    for (const event of ['pull_request', 'push']) {
+      const errors = gate({ event, staticQueue: 'success' });
+      expect(errors, event).toContain("static-queue concluded 'success'; expected 'skipped'");
+    }
+  });
+
+  it('fails a PR whose static stage was skipped: its lanes are withheld, never a go', () => {
+    const errors = gate({ event: 'pull_request', lint: 'skipped', unit: 'skipped' });
+    expect(errors[0]).toBe("lint-and-typecheck concluded 'skipped'; expected 'success'");
+    expect(errors).toContain(
+      'heavy lanes withheld behind non-green static stage — fix lint-and-typecheck and push',
+    );
   });
 
   // Exhaustive: the gate is green only for the verdicts each event may rest on (ADR-0588).
@@ -333,45 +370,49 @@ describe('CI gate reducer', () => {
         for (const code of ['true', 'false', '', 'maybe'])
           for (const changeScope of results)
             for (const lint of results)
-              for (const build of results)
-                for (let n = 0; n < laneResults.length ** lanes.length; n++) {
-                  const heavy = lanes.map(
-                    (_, i) =>
-                      laneResults[Math.floor(n / laneResults.length ** i) % laneResults.length],
-                  );
-                  const green =
-                    evaluateGate({
-                      event,
-                      code,
-                      changeScope,
-                      lint,
-                      build,
-                      ...Object.fromEntries(lanes.map((lane, i) => [lane, heavy[i]])),
-                      proof,
-                      testIds,
-                    }).length === 0;
-                  const [node, ...browser] = heavy;
-                  const all = (r: string) => heavy.every((x) => x === r);
-                  const lanesOk =
-                    code === 'true'
-                      ? proof
-                        ? event === 'push' && all('skipped')
-                        : event === 'pull_request'
-                          ? node === 'success' && browser.every((x) => x === 'skipped')
-                          : all('success')
-                      : code === 'false' && !proof && all('skipped');
-                  const allowed =
-                    changeScope === 'success' &&
-                    lint === 'success' &&
-                    build === 'success' &&
-                    lanesOk;
-                  if (green !== allowed) {
-                    throw new Error(
-                      `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ event, proof, code, changeScope, lint, build, heavy })}`,
+              for (const staticQueue of ['success', 'cancelled', 'skipped'])
+                for (const build of results)
+                  for (let n = 0; n < laneResults.length ** lanes.length; n++) {
+                    const heavy = lanes.map(
+                      (_, i) =>
+                        laneResults[Math.floor(n / laneResults.length ** i) % laneResults.length],
                     );
+                    const green =
+                      evaluateGate({
+                        event,
+                        code,
+                        changeScope,
+                        lint,
+                        staticQueue,
+                        build,
+                        ...Object.fromEntries(lanes.map((lane, i) => [lane, heavy[i]])),
+                        proof,
+                        testIds,
+                      }).length === 0;
+                    const [node, ...browser] = heavy;
+                    const all = (r: string) => heavy.every((x) => x === r);
+                    const lanesOk =
+                      code === 'true'
+                        ? proof
+                          ? event === 'push' && all('skipped')
+                          : event === 'pull_request'
+                            ? node === 'success' && browser.every((x) => x === 'skipped')
+                            : all('success')
+                        : code === 'false' && !proof && all('skipped');
+                    const allowed =
+                      changeScope === 'success' &&
+                      (event === 'merge_group'
+                        ? lint === 'skipped' && staticQueue === 'success'
+                        : lint === 'success' && staticQueue === 'skipped') &&
+                      build === 'success' &&
+                      lanesOk;
+                    if (green !== allowed) {
+                      throw new Error(
+                        `gate ${green ? 'green' : 'red'}: ${JSON.stringify({ event, proof, code, changeScope, lint, staticQueue, build, heavy })}`,
+                      );
+                    }
+                    if (green) greens++;
                   }
-                  if (green) greens++;
-                }
     // code true: PR, merge_group, push, unknown event + the proven push; code false: four events
     expect(greens).toBe(9);
   });

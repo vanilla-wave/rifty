@@ -272,7 +272,7 @@
       "[fault: unbounded-read] late native registration retains cleanup after timeout ⟫ await new Promise((resolve) => setTimeout(resolve, 1800)) ⟨1800 ms⟩",
       "[fault: unbounded-read] late native scratch creation cannot escape cleanup ⟫ await new Promise((resolve) => setTimeout(resolve, 1800)) ⟨1800 ms⟩"
     ],
-    "tests/browser-unit/streams-scenario.spec.ts": [
+    "tests/browser-unit/streams-scenario.ts": [
       " ⟫ await Promise.race([r.exited, new Promise((res) => setTimeout(() => res('cap'), cap))]) ⟨? ms⟩ #87746af0"
     ],
     "tests/conformance/builtins/child-process-plan-ipc.test.ts": [

@@ -3,8 +3,8 @@
  * host: each `c-*` program run by its own sandbox (`exec`) over the same files as live
  * `node <program>` on this runner, the oracle run per case too, so no case reads another's state.
  * Equal whole: exit code, stdout, stderr, the written files (unit 9-i). Browser-host twins:
- * owning unit replaces its pin with Node's. Browser-host twins: tests/browser-unit, tests/no-coi
- * `streams-scenario.spec.ts`.
+ * owning unit replaces its pin with Node's. Browser-host twins: tests/browser-unit
+ * `streams-scenario-*.spec.ts`, tests/no-coi `streams-scenario.spec.ts`.
  */
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';

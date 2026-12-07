@@ -31,7 +31,9 @@ jobs:
   # Stages: change-scope + lint-and-typecheck (static) → heavy lanes (node; browser off `pull_request`). A static
   # stage that is not green withholds every heavy lane (skipped, no runner) and
   # `CI gate` reads red (ADR-0323 correction 2026-12-06). Waiting, not
-  # cancelling: a cancel would end the gate `cancelled`, not red.
+  # cancelling: a cancel would end the gate `cancelled`, not red. A merge_group
+  # candidate passed the static stage on its PR: there it runs beside the lanes
+  # (`static-queue`), which do not wait (correction 2026-12-07).
   # `build` runs beside the static stage; only e2e-deploy, which serves its
   # playground-dist, waits on it. A non-green build reds `CI gate` and withholds
   # e2e-deploy; the other heavy lanes never read its output (correction 2026-12-06b).
@@ -65,9 +67,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node tools/checks/ci-change-scope.mjs "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
+  # The static stage. PR and push runs: the lanes wait for it (`needs`, ADR-0323 correction
+  # 2026-12-06). A merge_group candidate already passed it on its PR: `static-queue` runs the
+  # same steps (the `static-steps` anchor, one definition) beside the lanes, and this job skips;
+  # `CI gate` requires the one its event runs (correction 2026-12-07).
   lint-and-typecheck:
+    if: github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
-    steps:
+    steps: &static-steps
       - uses: actions/checkout@v4
         with:
           # Git readers here: check:test-oracles (merge-base, ls-tree, diff --name-only; `git show`
@@ -86,6 +93,11 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # launches no browser
       # One lane list for this job, `build` and the local gate: STAGES in tools/checks/pr-check.mjs.
       - run: pnpm pr:check --stage static
+
+  static-queue:
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    steps: *static-steps
 
   build:
     runs-on: ubuntu-24.04
@@ -120,10 +132,11 @@ jobs:
     needs: [change-scope, lint-and-typecheck]
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
-    # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
+    # Static stage not green → withheld (ADR-0323 correction 2026-12-06); merge_group: its
+    # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
     # Node lane: every PR run (draft or ready) and the queue's candidate; a push the queue
     # proved (`proof`) skips it (ADR-0588).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # run / isolate-host / parity as parallel matrix jobs: wall-clock = max(suite), not sum.
     # isolate-host (ADR-0557: real child processes + isolated-vm) carries ~31 of the run's
@@ -190,10 +203,11 @@ jobs:
     needs: [change-scope, lint-and-typecheck]
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
-    # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
+    # Static stage not green → withheld (ADR-0323 correction 2026-12-06); merge_group: its
+    # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
     # Browser lane: never on a PR — the merge queue's candidate runs it; a push the queue
     # proved skips it (ADR-0588).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # Lanes as PARALLEL matrix jobs (separate runners): e2e wall-clock = max(job), not sum,
     # and heavy↔light never contend. heavy/light are sharded across machines, --workers=1
@@ -305,7 +319,7 @@ jobs:
     # As e2e-chromium, and it serves this run's playground-dist: a non-green build withholds it
     # (`CI gate` reds the build by name). prod + hosted + landing + cold-start smoke (~6 min
     # together; one setup instead of two). The only heavy lane that waits on `build`.
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
@@ -410,10 +424,11 @@ jobs:
     needs: [change-scope, lint-and-typecheck]
     # bare needs.* implies success() and would skip the heavy suite when
     # change-scope dies; fail open to the full gate instead (ADR-0323 §2).
-    # Static stage not green → withheld (ADR-0323 correction 2026-12-06).
+    # Static stage not green → withheld (ADR-0323 correction 2026-12-06); merge_group: its
+    # static stage runs beside the lanes, `skipped` here is a go (correction 2026-12-07).
     # Browser lane: never on a PR — the merge queue's candidate runs it; a push the queue
     # proved skips it (ADR-0588).
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     # Browser-unit lane (ADR-0196): worker-side playground modules behaviorally
     # tested against the REAL owner worker under COI — thin harness page, no App
     # boot. Own job (not an e2e matrix lane): different tier, different config.
@@ -470,7 +485,7 @@ jobs:
 
   no-coi-chromium:
     needs: [change-scope, lint-and-typecheck]
-    if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
+    if: ${{ !cancelled() && (needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped') && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     # Sharded as browser-unit-chromium: 19.8 test-min (streams-scenario 7.1) → 2 × ≈ 9.9.
     strategy:
@@ -528,6 +543,7 @@ jobs:
     needs:
       - change-scope
       - lint-and-typecheck
+      - static-queue
       - build
       - unit-and-conformance
       - e2e-chromium
@@ -552,6 +568,7 @@ jobs:
           CODE: ${{ needs.change-scope.outputs.code }}
           CHANGE_SCOPE_RESULT: ${{ needs.change-scope.result }}
           LINT_RESULT: ${{ needs.lint-and-typecheck.result }}
+          STATIC_QUEUE_RESULT: ${{ needs.static-queue.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           UNIT_RESULT: ${{ needs.unit-and-conformance.result }}
           E2E_RESULT: ${{ needs.e2e-chromium.result }}

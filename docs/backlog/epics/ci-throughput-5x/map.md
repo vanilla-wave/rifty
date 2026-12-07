@@ -108,6 +108,13 @@ In flight (one PR each):
     (`toolchain-build/ci-test-jobs-no-timeout`). Est. 7763 ≈ 1217 → ~1005 s; next last:
     browser-unit (streams-scenario 772 s, one file). → I3
 
+23. `t3/candidate-lanes-early` — after 22, candidate ≈ 16.8 min: lanes still start after the static
+    stage, which the candidate's PR already passed (0 static reds of 45 candidates). Fix: on
+    `merge_group` the static steps run as `static-queue` beside the lanes (one anchor definition),
+    `CI gate` requires the job its event runs; trade-off: a static red ejects at ≈ 14.6 min, not
+    ≈ 2.5 — `pnpm ci:report` counts them, revisit at 2 a week (ADR-0323 2026-12-07). streams-scenario
+    split into 3 files by row family (same 37 ids). Est. 7763 ≈ 1005 → ≈ 877 s; last: packed. → I3
+
 Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
