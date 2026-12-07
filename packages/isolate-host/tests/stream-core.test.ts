@@ -22,6 +22,7 @@ import {
 } from '../../../tests/integration/node-streams-differential/compare.ts';
 import { createSandbox } from '../src/index.ts';
 import ceilings from './stream-core-ceilings.json' with { type: 'json' };
+import { nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../../..');
@@ -36,7 +37,6 @@ const TICK = 'runtime-js/next-tick-order-as-node';
 const INSPECT = 'runtime-js/inspect-default-format-gaps';
 const IDENTITY = 'runtime-js/process-versions-node-honesty';
 const CEILING = 'ADR-0557: web streams are a loud ceiling in the isolate (compat isolate-host.md)';
-const STDIO_OWNER = 'runtime-js/process-stdio-writable-end-surface';
 const INTRINSICS = 'runtime-js/post-guest-paths-use-replaceable-intrinsics';
 const REPORT =
   "a thrown value's report (compat isolate-host.md): Node prints the throw's source line above it";
@@ -90,17 +90,15 @@ const at = (o: { exit: string; stderr: string; stdout: string }): Observation =>
   stdout: o.stdout.split('\n'),
   files: [],
 });
-function inNode(item: Item, flags: readonly string[] = []): Observation {
+async function inNode(item: Item, flags: readonly string[] = []): Promise<Observation> {
   const dir = mkdtempSync(join(tmpdir(), 'stream-core-'));
   try {
     for (const [name, text] of Object.entries(item.files)) {
       mkdirSync(dirname(join(dir, name)), { recursive: true });
       writeFileSync(join(dir, name), text);
     }
-    const r = spawnSync(process.execPath, [...flags, item.entry, ...(item.args ?? [])], {
+    const r = await nodeRun([...flags, item.entry, ...(item.args ?? [])], {
       cwd: dir,
-      encoding: 'utf8',
-      timeout: 60_000,
       env: { PATH: '/usr/bin:/bin' },
     });
     return at({ exit: String(r.status), stderr: r.stderr, stdout: r.stdout });
@@ -124,7 +122,7 @@ async function inIsolate(item: Item): Promise<Observation> {
   }
 }
 async function check(item: Item): Promise<void> {
-  const node = inNode(item);
+  const node = await inNode(item);
   const verdict = compareColumns(
     { node, nodeCore: node, rifty: await inIsolate(item) },
     { exit: String(item.exit ?? 0), races: item.races ?? [], pins: item.pins ?? [] },
@@ -137,7 +135,7 @@ async function check(item: Item): Promise<void> {
   // A tick-order pin is what live Node gives with rifty's ticks, in the shim's domain.
   const ticked = (item.pins ?? []).filter((pin) => pin.owner === TICK);
   if (ticked.length === 0) return;
-  const ticks = inNode(item, ['-r', RIFTY_TICKS]);
+  const ticks = await inNode(item, ['-r', RIFTY_TICKS]);
   expect([ticks.exit, ticks.stderr]).toEqual(['0', '']);
   for (const pin of ticked)
     for (const line of pin.rifty) {
@@ -417,7 +415,7 @@ describe('every parity cases/stream case', async () => {
         entry: 'main.js',
       };
       if (ceiling === undefined) return check(item);
-      const node = inNode(item);
+      const node = await inNode(item);
       expect(node.exit).toBe('0');
       const rifty = await inIsolate(item);
       // A loud ceiling is the whole difference: rifty's lines are Node's up to it.
@@ -486,23 +484,7 @@ describe('the core in this realm', () => {
         'isWritable',
         'member',
         'prototype',
-      ].map((op) =>
-        one(`process.${name} under the core: ${op}`, STDIO, {
-          args: [op, name],
-          // Node's accessor is two classes up, as here; the guest's prototypes have no `constructor`.
-          pins:
-            op === 'prototype'
-              ? [
-                  row(
-                    STDIO_OWNER,
-                    `${op} ${name}`,
-                    'true,1,0,not own,true,false',
-                    'true,1,0,not own,false,false',
-                  ),
-                ]
-              : [],
-        }),
-      ),
+      ].map((op) => one(`process.${name} under the core: ${op}`, STDIO, { args: [op, name] })),
     ),
     // Every receiver a program makes of a stdio object, and each prototype of its chain (PR #516 review).
     ...(
@@ -599,18 +581,20 @@ describe('hangs of the tick order', () => {
     'inside a promise job: end(cb) after destroy() of a pending write and end(chunk)':
       'cb ERR_STREAM_DESTROYED',
     'for await over wrap() of a Readable.from aborted a few turns ago': 'threw ABORT_ERR',
+    'promises.pipeline of a generator into a Duplex whose writable was cleared, a promise turn later':
+      'resolved',
   };
   const item = own('tick-order-hangs');
-  it('each shape is listed', () =>
-    expect(JSON.parse(inNode({ ...item, args: ['list'] }).stdout[0] ?? '')).toEqual(
+  it('each shape is listed', async () =>
+    expect(JSON.parse((await inNode({ ...item, args: ['list'] })).stdout[0] ?? '')).toEqual(
       Object.keys(HANGS),
     ));
   for (const [shape, line] of Object.entries(HANGS))
     it(`${shape}: ${TICK}`, async () => {
       const program = { ...item, args: [shape] };
       const said = (o: Observation): readonly string[] => [o.exit, o.stderr, ...o.stdout];
-      expect(said(inNode(program))).toEqual(['0', '', line, '']);
-      const ticks = said(inNode(program, ['-r', RIFTY_TICKS]));
+      expect(said(await inNode(program))).toEqual(['0', '', line, '']);
+      const ticks = said(await inNode(program, ['-r', RIFTY_TICKS]));
       expect(ticks).toEqual(['0', '', 'does not settle', '']);
       expect(said(await inIsolate(program))).toEqual(ticks);
     });
@@ -627,7 +611,7 @@ describe('toWeb over a guest’s web-stream classes', () => {
   };
   it('each subset: Node’s values, or the ceiling of the class it lacks', async () => {
     const item = own('partial-web-streams');
-    const node = inNode(item).stdout.filter((l) => l !== '');
+    const node = (await inNode(item)).stdout.filter((l) => l !== '');
     expect(node).toHaveLength(160);
     const here = await inIsolate(item);
     expect(here.exit).toBe('0');

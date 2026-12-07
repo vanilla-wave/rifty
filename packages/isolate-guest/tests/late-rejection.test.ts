@@ -21,12 +21,12 @@ const ROWS: readonly Row[] = [
 
 describe("an unhandled rejection reported after the drain's end (ADR-0557 dated line 2026-11-29)", () => {
   for (const row of ROWS) {
-    it(row.label, () => {
-      const [, ran] = drive([
+    it(row.label, async () => {
+      const [, ran] = await drive([
         { op: 'isolate' },
         { op: 'run', code: row.code, holdRejections: true },
       ]);
-      const raw = nodeEval(row.code);
+      const raw = await nodeEval(row.code);
       const outcome = {
         stdout: ran?.stdout ?? '',
         stderr: ran?.stderr ?? '',

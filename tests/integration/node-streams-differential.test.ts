@@ -430,7 +430,7 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
   'b1-bindings': [
     {
       id: 'write-close',
-      why: 'write and close are two pool requests: either completes first, rarely the close before the write ran (live Node v24.16.0, 2026-11-29, 300 runs 20 at a time: close first 168, write first 131, EBADF 1; 100 one at a time: 52/48/0)',
+      why: 'write and close are two pool requests: either completes first, rarely the close before the write ran (live Node v24.16.0, 2026-11-29, 300 runs 20 at a time: close first 168, write first 131, EBADF 1; 100 one at a time: 52/48/0; 2026-12-07, 600 processes 20 at a time: write first 515, close first 82, close first then write EBADF 3 — the 2026-11-29 300 saw one EBADF order only; PR #632 run 47834850487, job 146685372049)',
       outcomes: [
         [
           'write cb ok,close cb ok,"data"',
@@ -441,6 +441,7 @@ const RACES: Readonly<Record<string, readonly Race[]>> = {
           '3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7',
         ],
         ['write cb EBADF:EBADF: bad file descriptor, write,close cb ok,""', SHA_EMPTY],
+        ['close cb ok,write cb EBADF:EBADF: bad file descriptor, write,""', SHA_EMPTY],
       ].map(([v, h]) => ({
         lines: [`fs.write then fs.close in the same tick: bytes land => ${v}`],
         files: { 'w.txt': h as string },

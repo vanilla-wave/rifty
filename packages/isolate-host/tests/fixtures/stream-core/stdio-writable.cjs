@@ -30,7 +30,7 @@ const rows = {
     return `${d.readable} ${d.writable}`;
   },
   isWritable: () => isWritable(o),
-  // The prototype the guest adds (Node's stdout and stderr share their class's; both are pipes here).
+  // Their class's prototype (`net.Socket`: both are pipes here).
   prototype() {
     const EventEmitter = require('node:events');
     const proto = Object.getPrototypeOf(o);

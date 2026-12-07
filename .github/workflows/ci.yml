@@ -140,7 +140,7 @@ jobs:
           - { suite: isolate-host, shard: 2, shardTotal: 2 }
           - { suite: parity }
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -163,10 +163,11 @@ jobs:
       # (pnpm_config_verify_deps_before_run; tests/integration/pr-check.test.ts).
       - if: matrix.suite == 'run'
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**' --exclude 'tests/integration/pr-check.test.ts'
-      # host-load project (vitest.workspace.ts): alone, after the pool, once per run; shard 1 is
-      # the shorter (median 468 vs 513 s, 23 runs each, 2026-12-07).
+      # host-load project (vitest.workspace.ts): alone, after the pool, once per run, on shard 1;
+      # as its own lane (`CI gate` checks its ids). 35–47 s in CI (16 jobs, 2026-12-07).
       - if: ${{ !cancelled() && matrix.suite == 'run' && matrix.shard == 1 }}
-        run: pnpm test:run --project host-load
+        timeout-minutes: 10
+        run: pnpm exec node tools/ci/run-vitest-shard.mjs node-host-load 1/1 --project host-load
       - if: matrix.suite == 'isolate-host'
         run: pnpm exec node tools/ci/run-vitest-shard.mjs isolate-host ${{ matrix.shard }}/${{ matrix.shardTotal }} --project isolate-host
       - if: matrix.suite == 'parity'
@@ -211,7 +212,7 @@ jobs:
           - { lane: light, shard: 4, shardTotal: 4 }
           - { lane: packed }
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -298,7 +299,7 @@ jobs:
     if: ${{ !cancelled() && needs.lint-and-typecheck.result == 'success' && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -419,7 +420,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -468,7 +469,7 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4

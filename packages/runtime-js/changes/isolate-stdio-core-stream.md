@@ -1,0 +1,2 @@
+- The global `console` writes to a process stream that is a core stream as Node's console does (`kWriteToConsole`): a write error, thrown or emitted, is swallowed (`process.stdout.end(); console.log('x')` is silent). Hosts whose process streams are rifty's writers unchanged.
+- The global `console`'s own bookkeeping reads no guest-replaceable intrinsic (`WeakMap.prototype.get`/`set`, the array iterator): a guest that replaces one loses no log, as in Node (its format/inspect still reads live ones).

@@ -357,6 +357,10 @@ on every host (E and W ×20).
 - isolate: `packages/isolate-host/tests/next-tick-order.test.ts` (`runCode`, `exec`);
 - Workbench / SDK: node-file rows `next-tick-*` (`tests/browser-unit/fixtures/next-tick-order-programs.ts`,
   pins in `node-file-pins.json`; Worker / child rows COI only).
+- isolate stream cells, pinned as hangs: `isolate-host/tests/stream-core.test.ts` «hangs of the tick order» (6 shapes,
+  a plain core `Duplex` whose `writable` was cleared among them) and `stream-lifecycle.json`
+  `pipelineGen process.stdout cleared` / `pipelineGen process.stderr cleared` (since PR #632 the guest's stdio is that
+  `Duplex`; main rejected `TypeError`: an error became a hang). The fix makes each Node's: unpin them.
 
 Each prints Node's line beside rifty's; a row that becomes Node's turns red until its pin is `node`,
 and so does a live Node that no longer prints the recorded line (parity and isolate compare the

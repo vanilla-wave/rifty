@@ -145,8 +145,15 @@ export class Wire {
   }
   /** With `os`: every later RSS read of the worker is `mib` MiB over the OS's, from when this resolves. */
   supply(mib: number): Promise<void> {
+    return this.#supply(`${mib}`);
+  }
+  /** With `os`: every later RSS read of the worker is exactly `bytes`, until the next `supply…`. */
+  supplyExact(bytes: number): Promise<void> {
+    return this.#supply(`=${bytes}`);
+  }
+  #supply(line: string): Promise<void> {
     const before = this.#supplied;
-    (this.child.stdio[OS_FD] as Writable).write(`${mib}\n`);
+    (this.child.stdio[OS_FD] as Writable).write(`${line}\n`);
     return this.#when(() => this.#supplied > before);
   }
   /**

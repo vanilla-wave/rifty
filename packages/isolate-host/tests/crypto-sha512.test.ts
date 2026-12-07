@@ -15,7 +15,7 @@ for (const [name, code] of [
   ['the Hash/Hmac surface', api.code],
 ] as const) {
   it(`runCode: sha512/sha384 ${name} = node -e`, { timeout: 60_000 }, async () => {
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(oracle, oracle.stderr).toMatchObject({ code: 0, stderr: '' });
     const result = await runCode(code, { timeoutMs: 30_000 });
     expect({ stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode }).toEqual({
