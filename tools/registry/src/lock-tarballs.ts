@@ -20,6 +20,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { nativeSupported } from '../../../packages/npm-client/src/native-gate.ts';
 import { LANE_START_BUDGET_MS } from './registry-mode.ts';
+import { upstreamTarget } from './upstream-target.ts';
 
 export interface LockTarball {
   /** Decoded request path under the registry root, e.g. `/@scope/pkg/-/pkg-1.0.0.tgz`. */
@@ -90,10 +91,13 @@ function lockText(file: string): string {
   return lockfile;
 }
 
-/** Request path for a registry URL: decoded, so `%2f` and `/` name one tarball. */
+/** Request path for a registry URL: decoded, so `%2f` and `/` name one tarball; none when it would leave the upstream. */
 export function registryPath(url: string, upstream: string): string | undefined {
   if (!url.startsWith(upstream)) return undefined;
-  return decodeURIComponent(new URL(url).pathname.slice(new URL(upstream).pathname.length - 1));
+  const path = decodeURIComponent(
+    new URL(url).pathname.slice(new URL(upstream).pathname.length - 1),
+  );
+  return upstreamTarget(path, new URL(upstream)) === undefined ? undefined : path;
 }
 
 /**
@@ -184,7 +188,9 @@ async function fetchOne(
 ): Promise<string | undefined> {
   // 20 s: two stalled attempts still leave a third inside the 60 s budget.
   const { fetch: doFetch = fetch, deadlineMs = 20_000, retryBaseMs = 1_000 } = policy;
-  const url = new URL(tarball.path.slice(1), upstream).href;
+  const target = upstreamTarget(tarball.path, new URL(upstream));
+  if (target === undefined) return `${tarball.path} would leave the upstream ${upstream}`;
+  const url = target.href;
   let last = '';
   const cut = () => `cut by the lane-start budget: ${url}${last && ` (before: ${last})`}`;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
