@@ -263,8 +263,15 @@ function publishSyncCallShim(ring: SabRing): void {
   publishKernelSyncApi({ call: shim, callBinary: binaryShim });
 }
 
+/** {@link KernelProcessSpec.awaitTermination}: the parent's `terminate()` wakes nothing, it ends the thread. */
+export function awaitWorkerTermination(): never {
+  const cell = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) Atomics.wait(cell, 0, 0);
+}
+
 function publishProcessSpec(spec: WorkerSpawnSpec): void {
   const out: KernelProcessSpec = {
+    awaitTermination: awaitWorkerTermination,
     pid: spec.pid,
     ppid: spec.ppid,
     argv: spec.argv,

@@ -104,10 +104,6 @@
       "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › before the run starts: it never runs ⟫ await destroyAt(ENDS.timeout as End, 'before start') ⟨300 ms⟩",
       "after destroy() no isolate of the sandbox runs: every end × every moment (I5) › in flight: the run is cancelled and stopped ⟫ await destroyAt({ code: 'for (;;) {}', options: { timeoutMs: 20000 } }, 'in flight') ⟨300 ms⟩"
     ],
-    "packages/isolate-host/tests/sandbox-faults.test.ts": [
-      "a refused write leaves the state as it was, times included (Greptile, PR #419) › overwrite, new file, new directories: the next run sees the same times ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
-      "external review round 2 (manager 2026-11-23) › a request that fails half-written rejects its call (no rerun) and ends that worker ⟫ await new Promise((r) => setTimeout(r, 300)) ⟨300 ms⟩"
-    ],
     "packages/isolate-host/tests/sandbox-template-layer.test.ts": [
       "the template layer on the wire (ADR-0572 §1, §5) › a lost worker’s run reruns on a worker that gets the template again ⟫ await new Promise((r) => setTimeout(r, 800)) ⟨800 ms⟩",
       "the template layer on the wire (ADR-0572 §1, §5) › a worker that ran over a template is not retired for holding it ⟫ await new Promise((r) => setTimeout(r, 500)) ⟨500 ms⟩"

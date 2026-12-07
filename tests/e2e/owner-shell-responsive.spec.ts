@@ -6,6 +6,7 @@ import {
   runTerminalLine,
   terminalBuffer,
 } from './helpers/playground.ts';
+import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
 /**
  * SESSION-CONCURRENCY + child-kill e2e for the supervised-child-CLI model
@@ -47,7 +48,12 @@ test.describe('owner supervisor serves concurrent child CLIs + Ctrl-C kills a ch
     const blocked = await openShellTerminal(page);
 
     // Install cowsay ONCE into the owner store; every terminal resolves it.
-    await runTerminalLine(page, 'npm install cowsay');
+    // Lock mode (ADR-0586): the starter manifest + cowsay, replayed from a committed lock.
+    const locked = await seedRegistryScenario(page, 'e2e-cowsay', {
+      'package.json': 'package.json',
+      'package-lock.json': 'package-lock.json',
+    });
+    await runTerminalLine(page, locked ? 'npm install' : 'npm install cowsay');
     // Wait for COMPLETION, not the mid-stream `+ cowsay@`: keystrokes typed
     // mid-install land in the running install's stdin (the terminal routes to
     // the foreground process). The summary line is the idle signal.

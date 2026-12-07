@@ -14,7 +14,7 @@ import {
   rowProgram,
   stackHeaderRows,
 } from './node-events-suite.ts';
-import { nodeEval } from './support.ts';
+import { ended, nodeEval } from './support.ts';
 
 describe('unit E programs: the isolate equals node -e', () => {
   // `poison-all`: the isolate only (not run on the browser hosts).
@@ -84,8 +84,8 @@ describe('isolate: an unhandled error event', () => {
 describe("isolate: the stack header of Node errors (ADR-0581's realm hook, the realm kIsNodeError)", () => {
   it("header, message, code and context are Node's", async () => {
     const node = stackHeaderRows(nodeEval(STACK_HEADER_PROGRAM).stdout);
-    const guest = stackHeaderRows((await runCode(STACK_HEADER_PROGRAM)).stdout);
-    expect(guest).toEqual(node);
+    const r = await runCode(STACK_HEADER_PROGRAM);
+    expect(stackHeaderRows(r.stdout), ended(r)).toEqual(node);
   });
 
   it("an unhandled non-Error 'error': Node's fatal header, code and context", async () => {

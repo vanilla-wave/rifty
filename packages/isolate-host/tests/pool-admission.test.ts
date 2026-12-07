@@ -13,7 +13,7 @@ import type { Writable } from 'node:stream';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSandbox } from '../src/index.ts';
 import { KIND, rssCeilingBytes } from '../src/protocol.ts';
-import { consumer } from './support.ts';
+import { FRAMES, consumer } from './support.ts';
 import { MANUAL_CLOCK, MiB, Wire } from './wire.ts';
 
 /** `mib` MiB of `char` into the request line being written. */
@@ -34,43 +34,10 @@ const LATE_FREE_FROM_START = new URL(
 ).href;
 
 /**
- * Consumer code (after a `holds(head)`): each worker channel's frames as the pool has read them
- * (`frames()`: the first channel's); the first request `holds` matches kept in this consumer's
- * socket, as a large request still in the pipe would be, until `held()`.
+ * Consumer code (after a `holds(head)`), with `FRAMES`: the first request `holds` matches kept in
+ * this consumer's socket, as a large request still in the pipe would be, until `held()`.
  */
-const SEEN = `
-      const { Socket } = await import('node:net');
-      const NAMES = { 1: 'output', 2: 'exit', 3: 'memory', 4: 'error', 5: 'retire', 6: 'state', 7: 'refused', 8: 'gone' };
-      const channels = new Map();
-      const emit = Socket.prototype.emit;
-      Socket.prototype.emit = function (event, chunk, ...rest) {
-        const handled = emit.call(this, event, chunk, ...rest);
-        if (event === 'data' && Buffer.isBuffer(chunk)) {
-          // After the pool's own listener: a frame seen here is one the pool has read.
-          // Headers only; a payload is counted off, never copied (a state's is hundreds of MiB).
-          const c = channels.get(this) ?? { head: Buffer.alloc(0), skip: 0, name: '', frames: [] };
-          channels.set(this, c);
-          let b = chunk;
-          while (b.length > 0) {
-            if (c.skip > 0) {
-              const n = Math.min(c.skip, b.length);
-              c.skip -= n;
-              b = b.subarray(n);
-              if (c.skip === 0) c.frames.push(c.name);
-              continue;
-            }
-            const take = 9 - c.head.length;
-            c.head = Buffer.concat([c.head, b.subarray(0, take)]);
-            b = b.subarray(take);
-            if (c.head.length < 9) break;
-            c.name = NAMES[c.head[4]] + ':' + c.head.readUInt32BE(5);
-            c.skip = c.head.readUInt32BE(0);
-            c.head = Buffer.alloc(0);
-            if (c.skip === 0) c.frames.push(c.name);
-          }
-        }
-        return handled;
-      };
+const SEEN = `${FRAMES}
       const write = Socket.prototype.write;
       let held;
       Socket.prototype.write = function (chunk, ...rest) {
@@ -81,8 +48,7 @@ const SEEN = `
           return true;
         }
         return write.call(this, chunk, ...rest);
-      };
-      const frames = () => [...channels.values()][0]?.frames ?? [];`;
+      };`;
 
 const wires: Wire[] = [];
 afterEach(() => {

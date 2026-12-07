@@ -25,10 +25,10 @@ import {
   type TerminalSessionTarget,
   capturePageProblems,
   expectTerminalContains,
+  openPresetForLane,
   openShellTerminal,
   runTerminalLine,
   runTerminalLineSettled,
-  selectPreset,
   terminalBuffer,
   terminalHistoryExitCode,
 } from './helpers/playground.ts';
@@ -416,11 +416,7 @@ async function renderedMarkerColors(
 }
 
 async function bootCliReport(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
-    timeout: 15_000,
-  });
-  await selectPreset(page, 'cli-report');
+  await openPresetForLane(page, 'cli-report');
   await expectTerminalContains(page, 'cli: running CLI report', 120_000);
   await expectTerminalContains(page, 'npm: + yaml@', 120_000);
   await expectTerminalContains(page, '[cli] package report', 30_000);
@@ -591,31 +587,32 @@ test.describe('CLI report template through the worker lifecycle', () => {
     }
   });
 
-  test('preset exits cleanly and raw Node eval reaches physical Workbench identity/cache semantics', async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'physical supervised children require Chromium');
-    test.setTimeout(180_000);
-    const problems = capturePageProblems(page);
-    const fixture = createHostFixture();
-    try {
-      await bootCliReport(page);
+  test(
+    'preset exits cleanly and raw Node eval reaches physical Workbench identity/cache semantics',
+    { tag: '@registry-cold' },
+    async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'physical supervised children require Chromium');
+      test.setTimeout(180_000);
+      const problems = capturePageProblems(page);
+      const fixture = createHostFixture();
+      try {
+        await bootCliReport(page);
 
-      const native = await runHostInvocation(fixture, identityInvocation);
-      expect({ code: native.code, signal: native.signal, stderr: native.stderr }).toEqual({
-        code: 0,
-        signal: null,
-        stderr: '',
-      });
-      const browser = await runWorkbenchInvocation(page, identityInvocation);
-      expect(browser.exitCode).toBe(native.code);
-      expect(browser.output).toBe(normalized(native.stdout));
-      problems.assertNoViteImportErrors();
-    } finally {
-      fixture.close();
-    }
-  });
+        const native = await runHostInvocation(fixture, identityInvocation);
+        expect({ code: native.code, signal: native.signal, stderr: native.stderr }).toEqual({
+          code: 0,
+          signal: null,
+          stderr: '',
+        });
+        const browser = await runWorkbenchInvocation(page, identityInvocation);
+        expect(browser.exitCode).toBe(native.code);
+        expect(browser.output).toBe(normalized(native.stdout));
+        problems.assertNoViteImportErrors();
+      } finally {
+        fixture.close();
+      }
+    },
+  );
 
   test('every separated eval spelling crosses source state with an immediate terminator in the physical Workbench', async ({
     page,

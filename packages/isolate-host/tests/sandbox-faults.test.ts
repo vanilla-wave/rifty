@@ -3,6 +3,8 @@
  * scenario). Kill scenarios run in their own consumer process over the built
  * package, so its child pids are its workers.
  */
+import { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -11,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import * as pkg from '../src/index.ts';
 import { Pool, sharedPool } from '../src/pool.ts';
-import { FAKE_WORKER_REQUESTS, childPids, consumer } from './support.ts';
+import { FAKE_WORKER_REQUESTS, FRAMES, childPids, consumer } from './support.ts';
 
 /** The carrier rows (landed; were `it.fails` while the sandbox did not exist). */
 const carrier = it;
@@ -173,24 +175,32 @@ console.log('poisoned');`,
 
 describe('a worker lost twice', () => {
   carrier('rejects WORKER_LOST and leaves the state of before', async () => {
-    const { value } = await consumer(`
+    // Each worker is killed once the run has written its log and printed: mid-run (it runs until
+    // killed, its deadline the only other end: a late consumer still finds it running). No third
+    // attempt: two processes ever spawned (a third run would end only at the deadline, lost too).
+    const { value } = await consumer(`${FRAMES}
+      const { ChildProcess } = await import('node:child_process');
+      let spawned = 0;
+      const spawn = ChildProcess.prototype.spawn;
+      ChildProcess.prototype.spawn = function (...a) { spawned++; return spawn.apply(this, a); };
       const sb = await createSandbox();
       await sb.writeFile('log', 'start\\n');
-      await sb.writeFile('slow.js', "require('fs').appendFileSync('log', 'run\\\\n'); setTimeout(() => {}, 4000)");
+      await sb.writeFile('slow.js', "require('fs').appendFileSync('log', 'run\\\\n'); console.log('run'); setInterval(() => {}, 1000)");
       const running = settle(sb.exec('slow.js', { timeoutMs: 30000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(800);
+      const printed = (i) => (framesOf(i).includes('output:1') ? true : undefined);
+      await until(() => printed(0));
+      const [first] = children();
       kill(first);
-      const second = await waitFor(() => children().find((p) => p !== first), 5000);
-      await sleep(800);
-      kill(second);
+      await until(() => printed(1));
+      kill(children().find((p) => p !== first));
       const result = await running;
-      out({ result, log: Buffer.from(await sb.readFile('log')).toString() });`);
+      out({ result, spawned, log: Buffer.from(await sb.readFile('log')).toString() });`);
     expect(value).toEqual({
       result: {
         rejected: expect.stringMatching(/exited unexpectedly/),
         code: 'ERR_ISOLATE_HOST_WORKER_LOST',
       },
+      spawned: 2,
       log: 'start\n',
     });
   });
@@ -917,12 +927,13 @@ describe('destroy of a light run on a shared worker (PR #419 review)', () => {
   carrier(
     'resolves once the cancelled run’s terminal frame arrives; the worker stays',
     async () => {
-      const { value } = await consumer(`
+      const { value } = await consumer(`${FRAMES}
       const sb = await createSandbox();
-      await sb.writeFile('spin.js', 'for (;;) {}');
+      await sb.writeFile('spin.js', "console.log('s'); for (;;) {}");
       const neighbour = settle(runCode("setTimeout(() => console.log('n'), 1500)", { timeoutMs: 20000 }));
       const running = settle(sb.exec('spin.js', { timeoutMs: 60000 }));
-      await sleep(300);
+      // It spins: its output came.
+      await until(() => (frames().includes('output:2') ? true : undefined));
       const before = children();
       await sb.destroy();
       out({ run: await running, neighbour: await neighbour, sameWorker: children().some((p) => before.includes(p)) });`);
@@ -1033,12 +1044,12 @@ describe('a call whose isolate still runs keeps its slot on every end (ADR-0563 
     'memory reported while a builtin still holds the isolate: the slot stays taken',
     async () => {
       const { value } = await consumer(`
+      // Placed at once: the neighbours take three slots, the culprit the fourth; a call that finds no
+      // slot spawns a worker before runCode returns (exec'd: its command is the worker's).
       const neighbours = [0, 1, 2].map(() => settle(runCode('setTimeout(() => {}, 20000)', { timeoutMs: 40000 })));
-      await sleep(200);
       const culprit = await settle(runCode("const a = Array.from({ length: 3e6 }, () => Math.random()); const keep = []; for (;;) { keep.push(new Array(2e6).fill(1.5)); a.sort() }", { memoryLimitMb: 96, timeoutMs: 60000 }));
       const before = children();
       const probe = settle(runCode('1'));
-      await sleep(100);
       const after = children();
       await probe; await Promise.all(neighbours);
       out({ culprit: culprit.termination, newWorker: after.some((p) => !before.includes(p)) });`);
@@ -1097,13 +1108,14 @@ describe('external review round 2 (manager 2026-11-23)', () => {
 
   carrier('a destroy in flight leaves no hold on the run: its state is collectable', async () => {
     const { value } = await consumer(
-      `const used = () => { globalThis.gc(); const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
+      `${FRAMES}
+       const used = () => { globalThis.gc(); const m = process.memoryUsage(); return m.heapUsed + m.arrayBuffers; };
        const base = used();
        const sb = await createSandbox();
        for (let i = 0; i < 2; i++) await sb.writeFile('big' + i, new Uint8Array(16 << 20).fill(1));
-       await sb.writeFile('spin.js', 'for (;;) {}');
+       await sb.writeFile('spin.js', "console.log('s'); for (;;) {}");
        const running = settle(sb.exec('spin.js', { timeoutMs: 60000 }));
-       await sleep(300);
+       await until(() => (frames().includes('output:1') ? true : undefined));
        await sb.destroy();
        await running;
        // V8 sweeps freed ArrayBuffers on a background thread after gc(): poll until it has
@@ -1177,24 +1189,45 @@ describe('external review round 2 (manager 2026-11-23)', () => {
         memoryLimitMb: 64,
         maxOutputBytes: 1 << 20,
       };
-      const before = childPids();
-      await expect(
-        pool.run({
-          ...spec,
-          sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: 8 << 20, state: () => bytes },
-        }),
-      )
-        .rejects.toThrow('piece unreadable')
-        .finally(() => {
-          Socket.prototype.write = write;
+      // Every process this pool spawns (`ChildProcess#spawn`: untyped, Node's own), each with its
+      // 'close': the pool judges a worker's loss (and reruns) there.
+      const spawned: ChildProcess[] = [];
+      const closed: Promise<unknown>[] = [];
+      const proto = ChildProcess.prototype as ChildProcess & {
+        spawn: (this: ChildProcess, ...a: unknown[]) => unknown;
+      };
+      const spawn = proto.spawn;
+      proto.spawn = function (...a) {
+        spawned.push(this);
+        closed.push(once(this, 'close'));
+        return spawn.apply(this, a);
+      };
+      try {
+        await expect(
+          pool.run({
+            ...spec,
+            sandbox: { path: '/workspace/a.js', args: [], maxFsBytes: 8 << 20, state: () => bytes },
+          }),
+        )
+          .rejects.toThrow('piece unreadable')
+          .finally(() => {
+            Socket.prototype.write = write;
+          });
+        expect({ lines: linesAtThrow, first: written[0] }).toEqual({
+          lines: 1,
+          first: expect.stringContaining('{"type":"bytes"'),
         });
-      expect({ lines: linesAtThrow, first: written[0] }).toEqual({
-        lines: 1,
-        first: expect.stringContaining('{"type":"bytes"'),
+        // Its worker was killed (a bytes line without its bytes on its stdin): it closes, and the
+        // pool's 'close' handler (run within the same emit) spawned no solo rerun.
+        await closed[0];
+      } finally {
+        proto.spawn = spawn;
+      }
+      const [worker] = spawned;
+      expect({ spawned: spawned.length, signal: worker?.signalCode }).toEqual({
+        spawned: 1,
+        signal: 'SIGKILL',
       });
-      // Its worker was killed (a bytes line without its bytes on its stdin); no solo rerun was spawned.
-      await new Promise((r) => setTimeout(r, 300));
-      expect(childPids().filter((p) => !before.includes(p))).toHaveLength(0);
       await expect(pool.run({ ...spec, code: '1' })).resolves.toMatchObject({ exitCode: 0 });
     },
   );
@@ -1243,33 +1276,48 @@ describe('external review round 3 (manager 2026-11-23)', () => {
 });
 
 describe('a refused write leaves the state as it was, times included (Greptile, PR #419)', () => {
-  carrier('overwrite, new file, new directories: the next run sees the same times', async () => {
-    const sb = await createSandbox({ maxFsBytes: 64 << 10 });
-    try {
-      await sb.writeFile('d/f', 'old');
-      await sb.writeFile(
-        'st.js',
-        "const fs = require('fs'); console.log(JSON.stringify(process.argv.slice(2).map((p) => { const s = fs.statSync(p); return [p, s.mtimeMs, s.ctimeMs, s.atimeMs, s.birthtimeMs, s.size]; })), JSON.stringify(fs.readdirSync('d')))",
-      );
-      const seen = async () =>
-        (await sb.exec('st.js', { args: ['d', 'd/f', '/workspace'] })).stdout;
-      const before = await seen();
-      await new Promise((r) => setTimeout(r, 20));
-      const big = new Uint8Array(70 << 10);
-      for (const path of ['d/f', 'd/new', 'd/x/y/z', 'e/f'])
-        await expect(sb.writeFile(path, big)).rejects.toMatchObject({
-          code: 'ERR_ISOLATE_HOST_SANDBOX_FULL',
-        });
-      expect(await seen()).toBe(before);
-    } finally {
-      await sb.destroy();
-    }
-  });
+  // The state's clock is this process's `Date.now()`. On the OS's, the refused writes come a whole
+  // run after every time `before` shows; one an hour on (supplied) cannot share a millisecond.
+  carrier.each([
+    ['the OS clock', 0],
+    ['a clock an hour on', 3_600_000],
+  ])(
+    'overwrite, new file, new directories: the next run sees the same times (%s)',
+    async (_, ahead) => {
+      const sb = await createSandbox({ maxFsBytes: 64 << 10 });
+      const now = Date.now;
+      try {
+        await sb.writeFile('d/f', 'old');
+        await sb.writeFile(
+          'st.js',
+          "const fs = require('fs'); console.log(JSON.stringify(process.argv.slice(2).map((p) => { const s = fs.statSync(p); return [p, s.mtimeMs, s.ctimeMs, s.atimeMs, s.birthtimeMs, s.size]; })), JSON.stringify(fs.readdirSync('d')))",
+        );
+        const seen = async () =>
+          (await sb.exec('st.js', { args: ['d', 'd/f', '/workspace'] })).stdout;
+        const before = await seen();
+        Date.now = () => now() + ahead;
+        const big = new Uint8Array(70 << 10);
+        for (const path of ['d/f', 'd/new', 'd/x/y/z', 'e/f'])
+          await expect(sb.writeFile(path, big)).rejects.toMatchObject({
+            code: 'ERR_ISOLATE_HOST_SANDBOX_FULL',
+          });
+        Date.now = now;
+        expect(await seen()).toBe(before);
+      } finally {
+        Date.now = now;
+        await sb.destroy();
+      }
+    },
+  );
 });
 
 describe('an idle sandbox holds no process of its own (I6; its isolates end with their runs, above)', () => {
   carrier('ten sandboxes that each ran once leave one warm worker, none of their own', async () => {
     const { value } = await consumer(`
+      const { ChildProcess } = await import('node:child_process');
+      let spawned = 0;
+      const spawn = ChildProcess.prototype.spawn;
+      ChildProcess.prototype.spawn = function (...a) { spawned++; return spawn.apply(this, a); };
       const boxes = [];
       for (let i = 0; i < 10; i++) {
         const sb = await createSandbox();
@@ -1277,9 +1325,8 @@ describe('an idle sandbox holds no process of its own (I6; its isolates end with
         await sb.exec('a.js');
         boxes.push(sb);
       }
-      await sleep(200);
-      out({ workers: children().length, live: boxes.length });`);
-    expect(value).toEqual({ workers: 1, live: 10 });
+      out({ spawned, workers: children().length, live: boxes.length });`);
+    expect(value).toEqual({ spawned: 1, workers: 1, live: 10 });
   });
 });
 

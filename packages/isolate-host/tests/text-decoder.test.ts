@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { GUEST_DIRS, MemoryFsSync, snapshotFs } from '../src/codec.ts';
 import { createSandbox, runCode } from '../src/index.ts';
 import { closureFiles, inNode, inSandbox } from './package-closure.ts';
+import { ended, stdoutJson } from './support.ts';
 
 const fixture = (name: string): string =>
   fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
@@ -160,8 +161,8 @@ describe('isolate guest TextDecoder over several stream calls vs Node v24.16.0',
         BIG,
       );
       expect(r.stderr).toBe('');
-      const guest = JSON.parse(r.stdout) as string[];
-      expect(guest).toHaveLength(node.length);
+      const guest = stdoutJson<string[]>(r);
+      expect(guest, ended(r)).toHaveLength(node.length);
       const kinds = { afterError: 0, fullTarget: 0 };
       const other: unknown[] = [];
       for (let i = 0; i < node.length; i++) {
@@ -331,8 +332,8 @@ describe('isolate guest TextDecoder labels, errors and identities vs Node v24.16
     const node = nodeProbe();
     const r = await runCode(guestProbe(), { maxOutputBytes: 4 << 20 });
     expect(r.stderr).toBe('');
-    const guest = JSON.parse(r.stdout) as Record<string, string>;
-    expect(observed(guest)).toEqual(expected(node));
+    const guest = stdoutJson<Record<string, string>>(r);
+    expect(observed(guest), ended(r)).toEqual(expected(node));
     const labels = LABELS.map((l) => guest[`label ${l}`] as string);
     expect({
       accepted: labels.filter((v) => v.startsWith('S:')).length,
@@ -352,7 +353,7 @@ describe('isolate guest TextDecoder labels, errors and identities vs Node v24.16
     try {
       const r = await sb.exec('probe.js', { maxOutputBytes: 4 << 20 });
       expect(r.stderr).toBe('');
-      expect(observed(JSON.parse(r.stdout))).toEqual(expected(nodeProbe()));
+      expect(observed(stdoutJson(r)), ended(r)).toEqual(expected(nodeProbe()));
     } finally {
       await sb.destroy();
     }

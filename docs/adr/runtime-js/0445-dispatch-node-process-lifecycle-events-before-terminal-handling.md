@@ -258,3 +258,14 @@ sample. Node v24.16.0 facts: evidence §O1–§O3.
   the `Timeout` (Node's object; main the Worker global).
   Carrier pins read a served runtime location as `<runtime>/packages/<file>`,
   a rifty-side normalization next to the one path normalization.
+- 2026-12-07 — an explicit `exit()` in a kernel Worker never returns (#564): after its
+  `control:self-exit` it blocks on `KernelProcessSpec.awaitTermination` (`Atomics.wait`,
+  set only by the Worker bootstraps) until the kernel's terminal terminates the Worker,
+  which needs no later child frame. Was: the exit signal unwound and V8 drained the
+  checkpoint, so work queued before `exit()` ran and its output/writes raced the
+  teardown (a declared race grew a third outcome). Natural exits and fatals do not
+  block: Node runs what an `'exit'` listener queues at a natural exit. Hosts with no
+  Worker to end (no-COI realm, isolate) keep the throw. Nor does a realm that has ever created
+  a Worker (`hasSpawnedWorker()`, one-way, realm-wide): blocked, it could drop that Worker's
+  queued termination notice (ADR-0548); no reset, since no script-visible signal says a
+  notice arrived.

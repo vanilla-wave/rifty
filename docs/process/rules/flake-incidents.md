@@ -42,7 +42,7 @@ Refused because the run has more than one red job, or the red has no failing tes
 
 ## How flake-sentry decides
 
-`.github/workflows/flake-sentry.yml` runs `pnpm ci:sentry` after every CI run and scheduled nightly run that is not green and re-files the whole 7-day window of both, so a missed or failed sentry run is healed by the next. Rules are the throughput report's (`tools/ci/src/invariants.mjs` `classifyReds`), per failing test id:
+`.github/workflows/flake-sentry.yml` runs `pnpm ci:sentry` after every CI run and scheduled nightly run that is not green, and after every push to `main` (each merge, green too), and re-files the whole 7-day window of both, so a missed or failed sentry run is healed by the next red or merge — no timer: in a quiet hour nothing re-files. Its API snapshot (cache) is saved only by a run woken by a push to `main`: GitHub denies the cache write to one woken by a `pull_request` or `merge_group` run (observed 2026-12-06), which restores the last merge's snapshot and reads the rest live. Rules are the throughput report's (`tools/ci/src/invariants.mjs` `classifyReds`), per failing test id:
 
 - red within 7 days on a tree without this run's diff (another run of the same PR never counts: its branch, or its queue candidates `gh-readonly-queue/main/pr-<N>-…`) → issue `flake: <test id>`, one per id across shards and projects;
 - log gone, no failing id, ancestry undecidable → issue `unclassified red: <reason> (<lane>)`;
@@ -60,4 +60,4 @@ Refused because the run has more than one red job, or the red has no failing tes
 
 Owner: whoever fixes the product, or updates the lock / compat matrix when the drift is real. No re-run, no hold (never **fix first**), no revert rule: the nightly gates nothing. **Closes by hand**, never on its own (the sentry has no close-on-green): with the fix's `Fixes #<issue>`, or when the drift is real, closed with a pointer to the compat ⚠️ row or backlog item the lane was updated to. A red of a scheduled nightly created after the close reopens it, as a push to `main` does: a close holds only once the night is green. A nightly run started by hand (`workflow_dispatch`) is not filed; one cancelled by hand files its jobs cancelled on a runner (no gate tells that from a timeout).
 
-Issues are public: test id, one assertion line, branch, run links; a field naming an internal host is withheld (ADR-0583). A sentry failure (API limit, lost logs) reds only the flake-sentry run, never a PR.
+Issues are public: test id, one assertion line, branch, run links; a field naming an internal host is withheld (ADR-0583). A sentry failure (API limit, lost logs) reds only the flake-sentry run, never a PR. The snapshot prune leaves a snapshot it got a 5xx for to the next prune (a warning); any other prune failure reds the run.
