@@ -18,6 +18,7 @@ import {
 import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import { joinPath } from '@riftydev/vfs';
+import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from './bounded-asset-fetch.ts';
 import { projectDependencySnapshotTier } from './dep-snapshot-runtime-tier.ts';
 import { decodeDepSnapshotTar, encodeDepSnapshotTar } from './dep-snapshot-tar.ts';
@@ -287,21 +288,6 @@ function replayCacheRequirements(lockfileText: string): readonly ReplayCacheRequ
     byPath.set(path, requirement);
   }
   return [...byPath.values()].sort((left, right) => left.path.localeCompare(right.path));
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let index = 0; index < bytes.length; index += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-  }
-  return btoa(binary);
-}
-
-function base64ToBytes(text: string): Uint8Array {
-  const binary = atob(text);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return bytes;
 }
 
 function buildReplayCacheArchive(fs: WorkspaceArchiveFs, lockfile: string): WorkspaceArchiveV1 {
