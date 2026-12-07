@@ -278,7 +278,12 @@ function decodeApplied(value: unknown): AppliedShadowSubstitution {
     catalog.id !== builtinShadowSubstitutionCatalog.id ||
     catalog.digest !== builtinShadowSubstitutionCatalog.digest
   ) {
-    throw new TypeError('applied shadow substitution catalog identity drifted');
+    // ADR-0543: a catalog change invalidates older traced locks; no migration. Install again fails
+    // the same way, so the exit named is the one that works, with its cost.
+    throw brokenShadowTrace(
+      `package-lock.json was written by a rifty whose shadow substitution catalog (${text(catalog.id, 'applied catalog id')} ${text(catalog.digest, 'applied catalog digest').slice(0, 12)}) this rifty no longer replays (current ${builtinShadowSubstitutionCatalog.digest.slice(0, 12)}); an older catalog's lock is not migrated. Nothing was installed. Delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.`,
+      new TypeError('applied shadow substitution catalog identity drifted'),
+    );
   }
   const substitutionId = text(raw.substitutionId, 'substitutionId');
   const trigger = exact(raw.trigger, ['name', 'requestedRange', 'version'], 'applied trigger');
