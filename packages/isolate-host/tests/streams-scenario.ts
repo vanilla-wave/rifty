@@ -157,7 +157,7 @@ export const NODE_RACE_ROWS: Readonly<
   'b1-bindings': [
     {
       row: 'fs.read callback vs a timer due now',
-      why: "Node's pool read is done or not by the poll after the timer (an immediate pending, poll does not wait): Node v24.16.0 macOS `timer,read cb,immediate` 284/300 alone, 276/300 under load, else `timer,immediate,read cb`; Linux CI 35/36 (PR #471 run 45788011611). PR #468",
+      why: "Node's pool read is done or not by the poll after the timer (an immediate pending, poll does not wait): Node v24.16.0 macOS `timer,read cb,immediate` 284/300 alone, 276/300 under load, else `timer,immediate,read cb`; Linux CI 35/36 (PR #471 run 45788011611); Linux 2026-12-07, 4 × 600 (plain, busy loop after or before the calls, one shared core): `timer,read cb,immediate` 1771, `timer,immediate,read cb` 629, no third order (8a's RACES). PR #468",
       node: ['timer,read cb,immediate', 'timer,immediate,read cb'],
     },
   ],

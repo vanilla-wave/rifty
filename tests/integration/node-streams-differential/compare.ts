@@ -37,7 +37,7 @@ export interface Race {
   /** Node's measured variance (frequencies), for the reader. */
   readonly why: string;
   readonly outcomes: readonly RaceOutcome[];
-  /** Rifty's outcome where it never varies (index into `outcomes`), and the unit that owns it. */
+  /** Rifty's outcome where it never varies (index into `outcomes`), and the unit that owns it (a gap's item, or the code that fixes the order). */
   readonly rifty?: { readonly outcome: number; readonly owner: string };
 }
 
@@ -215,7 +215,7 @@ export function compareColumns(
       cur = next.o;
       if (col !== 'rifty' || r.rifty === undefined || next.outcome === r.rifty.outcome) continue;
       unpinnedEqual.push(
-        `race ${r.id} (${r.rifty.owner}): rifty gives outcome ${next.outcome}, pinned ${r.rifty.outcome}: drop its pin`,
+        `race ${r.id} (${r.rifty.owner}): rifty gives outcome ${next.outcome}, pinned ${r.rifty.outcome}: rifty's order changed (a fix: drop the pin)`,
       );
     }
     return cur;
