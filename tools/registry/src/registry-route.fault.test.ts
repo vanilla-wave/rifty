@@ -658,26 +658,12 @@ describe('nightly selection', () => {
     for (const env of [
       { RIFTY_NIGHTLY: 'true', RIFTY_REGISTRY: 'live' }, // the tagged tests would drop
       { RIFTY_NIGHTLY: '1' }, // the lane's own `lock` would replay the gate's locks
-      { RIFTY_NIGHTLY: 'lock', RIFTY_REGISTRY: 'live' }, // would drop the ceiling tests, live
+      { RIFTY_NIGHTLY: 'lock', RIFTY_REGISTRY: 'lock' }, // the deleted lock job: the gate's own replay
     ]) {
       expect(() => registryLaneEnv('lock', { GITHUB_WORKFLOW: 'nightly', ...env })).toThrow(
         /nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1/,
       );
     }
-  });
-
-  it('the nightly lock job replays the gate (live-subject tests out) minus the lock ceiling', () => {
-    const job = { GITHUB_WORKFLOW: 'nightly', RIFTY_NIGHTLY: 'lock', RIFTY_REGISTRY: 'lock' };
-    registryLaneEnv('live', job);
-    const invert = registryNightlyGrepInvert(job);
-    expect([
-      job.RIFTY_REGISTRY,
-      invert?.test('t @registry-nightly'),
-      invert?.test('t @registry-lock-ceiling'),
-      invert?.test('t @registry-cold'),
-    ]).toEqual(['lock', true, true, false]);
-    // the gate keeps the ceiling tests: they run live there
-    expect(registryNightlyGrepInvert({})?.test('t @registry-lock-ceiling')).toBe(false);
   });
 });
 

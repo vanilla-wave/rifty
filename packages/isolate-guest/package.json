@@ -23,7 +23,7 @@
     "sandbox",
     "node-compatible"
   ],
-  "sideEffects": false,
+  "sideEffects": ["./src/guest/node-url/install.ts"],
   "main": "./src/index.ts",
   "module": "./src/index.ts",
   "types": "./src/index.ts",

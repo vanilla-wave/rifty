@@ -40,7 +40,6 @@ const STDIO_CLOSE = 'runtime-js/fs-close-of-a-standard-descriptor';
 const OPEN_FILE = 'runtime-js/fs-fd-keeps-the-opened-file';
 const WRITEV = 'runtime-js/fs-writev-fsync (unit 5)';
 const FILE_HANDLE = 'runtime-js/fs-promises-filehandle';
-const BUFFER_PATH = 'runtime-js/isolate-fs-buffer-path-throws';
 const SYNC_FLAGS = 'ADR-0153: O_SYNC is a loud gap';
 const FLAGS = 'runtime-js/fs-js-layer-from-node-sources (open flags)';
 
@@ -213,7 +212,6 @@ describe('the classes', () => {
     check(
       { text: fixture('classes'), rows: 96 },
       {
-        'Buffer path': { owner: BUFFER_PATH, node: 'hello', here: 'undefined' },
         FileHandle: { owner: FILE_HANDLE, node: 'function', here: 'undefined' },
       },
     ),

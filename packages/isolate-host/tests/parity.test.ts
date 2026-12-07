@@ -64,7 +64,6 @@ describe('declared gaps and their workarounds (compat ⚠️)', () => {
  * the isolate host fails loudly with an error the model can act on.
  */
 const CEILINGS: readonly { readonly api: string; readonly code: string }[] = [
-  { api: 'URL', code: "console.log(new URL('https://a.b/c?d=1').searchParams.get('d'))" },
   { api: 'structuredClone', code: 'console.log(structuredClone({ a: [1] }))' },
 ];
 
@@ -97,8 +96,6 @@ describe('declared ceilings fail loudly (I1 ceilings, scenario step 4)', () => {
 
   it('every global and member of the closed ceiling list (ADR-0557 §5) throws its named gap', async () => {
     const globals = [
-      'URL',
-      'URLSearchParams',
       'structuredClone',
       'ReadableStream',
       'WritableStream',

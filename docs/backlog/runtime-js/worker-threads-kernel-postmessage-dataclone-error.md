@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: Kernel `worker_threads.Worker#postMessage` throws Node's `DataCloneError` instead of closing the channel
 created: 2026-09-23
-why: Node throws `DataCloneError` synchronously for an uncloneable message (a port not in the transfer list, a function); rifty's kernel path swallows it, closes the IPC control channel, loses every later message and the worker exits 1
+why: Node throws `DataCloneError` synchronously for an uncloneable message (a port not in the transfer list, a function); rifty's kernel path swallows it, closes the IPC control channel, loses every later message, and a thread that then writes output never exits
 sources: [docs/backlog/runtime-js/reference/message-port-ref-keepalive-evidence.md, docs/backlog/runtime-js/reference/message-port-ref-keepalive-final-green.json]
 code: [packages/runtime-js/src/builtins/worker_threads.ts, packages/kernel/src/process-manager.ts]
 ---
@@ -18,6 +18,12 @@ Probe (evidence §Sibling sweep, same source in Node and rifty `node main.cjs`):
 rifty no throw, times out, worker exit 1. Carrier: `Worker#postMessage` →
 `WorkerProcessHandle.send` catch (`process-manager.ts`) treats every
 `postMessage` throw as a disentangled port and calls `_closeControl()`.
+
+Worse (probe 2026-12-07, #649 review, kernel vitest on `t3/worker-error-before-exit`): after that
+close, a thread that writes stdout/stderr never exits — its order witnesses travel the closed
+control port, the terminal drain waits for them, no `'exit'`, no `'close'`. Pre-existing (main has
+the same drain). The #649 control seal releases on the parent's close (row `settles a natural exit
+whose control port the parent closed before the seal`); the stdio witnesses do not.
 
 ## Next
 

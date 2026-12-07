@@ -67,7 +67,7 @@ type WriteArgs = [
 ];
 
 /**
- * Node's zlib binding over the engine `loadEngine()` makes (`new ZlibEngine(zlibWasmBytes())`) on the
+ * Node's zlib binding over the engine `loadEngine()` makes (`new ZlibEngine(zlibModule)`) on the
  * first operation that needs it (a write, `params`, `reset`, `crc32`) — a load failure throws
  * `ZlibEngineError` there, every time.
  */

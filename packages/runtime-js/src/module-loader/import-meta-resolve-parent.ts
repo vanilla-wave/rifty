@@ -8,7 +8,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { isBuiltinSpecifier } from '../builtins/index.ts';
 import { invalidArgType } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
-import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
+import { URLConstructor, fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 
 /** What the resolver resolves, or the final URL of a non-file relative target. */
 export type MetaResolveRequest =
@@ -17,7 +17,7 @@ export type MetaResolveRequest =
 
 function parseUrl(href: string, base?: string): URL | null {
   try {
-    return new URL(href, base);
+    return new URLConstructor(href, base);
   } catch {
     return null;
   }
@@ -72,5 +72,5 @@ export function metaResolveRequest(
     );
   }
   // Node looks packages up from the parent URL's directory.
-  return { specifier, from: fileURLToPathPosix(new URL('./', base)) };
+  return { specifier, from: fileURLToPathPosix(new URLConstructor('./', base)) };
 }

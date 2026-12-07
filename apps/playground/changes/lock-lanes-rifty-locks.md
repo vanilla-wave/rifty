@@ -1,0 +1,1 @@
+- `preset-locks:write` writes in the COI tier the presets run in; real-vite's lock regenerated (esbuild 0.28.2 via `esbuild.wasm-node.v1`): the no-COI lock was rewritten on replay by the COI owner. A contract row reds a preset lock that is not the COI projection.

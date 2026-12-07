@@ -6,8 +6,8 @@ import {
   registryNightlyGrepInvert,
 } from './tools/registry/src/lane-env.ts';
 
-// `/npm-registry` for this lane (ADR-0586): live until its tests install from committed locks.
-registryLaneEnv('live');
+// `/npm-registry` for this lane (ADR-0586): tests install from committed locks.
+registryLaneEnv('lock');
 
 // Overridable so parallel checkouts (git worktrees) can run e2e side by side
 // without fighting over the strict default port; `pnpm dev` honours the same
