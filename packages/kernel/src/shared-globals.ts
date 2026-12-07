@@ -243,7 +243,10 @@ export function markWorkerSpawned(): void {
   });
 }
 
-/** {@link markWorkerSpawned} happened: a blocking `exit()` (`awaitTermination`) is unsafe. */
+/**
+ * {@link markWorkerSpawned} happened: a blocking `exit()` (`awaitTermination`) is unsafe. A plain read:
+ * `exit()` calls no intrinsic a guest may have replaced (isolate-host `exit-differential` swap rows).
+ */
 export function hasSpawnedWorker(): boolean {
-  return Reflect.get(globalThis, KERNEL_SPAWNED_WORKER_KEY) === true;
+  return (globalThis as Record<string, unknown>)[KERNEL_SPAWNED_WORKER_KEY] === true;
 }
