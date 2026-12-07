@@ -559,6 +559,20 @@ console.log(a, box.n)
     },
   },
   {
+    name: 'a JSON module namespace',
+    files: {
+      'main.mjs': `import * as j from './x.json' with { type: 'json' }; console.log(Object.keys(j).join(), j.default.k);`,
+      'x.json': '{"k":1}',
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+    pin: {
+      owner: DIVERGENCE_OWNER,
+      node: { stdout: 'default 1\n', stderr: '', exitCode: 0 },
+      guest: { stdout: 'default,k 1\n', stderr: '', exitCode: 0 },
+    },
+  },
+  {
     name: 'a query in a file: URL import: one instance per URL',
     files: URL_INSTANCE_FILES,
     entry: 'main.mjs',
