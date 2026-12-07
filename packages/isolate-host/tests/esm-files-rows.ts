@@ -543,7 +543,7 @@ console.log(a, box.n)
   {
     name: 'a query or hash in a specifier: one instance per URL',
     files: {
-      'main.mjs': `try { const a = await import('./m.mjs'); const b = await import('./m.mjs?x=1'); const c = await import('./m.mjs#h'); console.log(a === b, a === c, globalThis.n) } catch (e) { console.log(e.name, e.feature) }`,
+      'main.mjs': `try { const a = await import('./m.mjs'); const b = await import('./m.mjs?x=1'); const c = await import('./m.mjs#h'); console.log(a === b, a === c, globalThis.n) } catch (e) { console.log(e.code) }`,
       'm.mjs': 'globalThis.n = (globalThis.n || 0) + 1;',
     },
     entry: 'main.mjs',
@@ -551,11 +551,7 @@ console.log(a, box.n)
     pin: {
       owner: DIVERGENCE_OWNER,
       node: { stdout: 'false false 3\n', stderr: '', exitCode: 0 },
-      guest: {
-        stdout: 'NotImplementedError module-loader.url-instance\n',
-        stderr: '',
-        exitCode: 0,
-      },
+      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
     },
   },
   {
@@ -573,18 +569,15 @@ console.log(a, box.n)
     },
   },
   {
-    name: 'a query in a file: URL import: one instance per URL',
+    name: 'a query in a file: URL import: one instance per URL (silent: one shared instance)',
     files: URL_INSTANCE_FILES,
     entry: 'main.mjs',
     compare: 'all',
     pin: {
       owner: DIVERGENCE_OWNER,
       node: { stdout: 'false 2\n', stderr: '', exitCode: 0 },
-      guest: {
-        stdout: 'NotImplementedError module-loader.url-instance\n',
-        stderr: '',
-        exitCode: 0,
-      },
+      // Silent: the URL's query is dropped, one instance (backlog esm-loader-node-divergences).
+      guest: { stdout: 'true 1\n', stderr: '', exitCode: 0 },
     },
   },
   {
@@ -938,6 +931,32 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
         exitCode: null,
         termination: 'timeout',
         out: { '.keep': '' },
+      },
+    },
+  },
+  {
+    name: 'an entry top-level await on an unref()ed timer (false success: the timer keeps the run)',
+    files: {
+      'main.mjs': `import fs from 'node:fs'; console.log('a'); await new Promise((r) => setTimeout(r, 200).unref()); fs.writeFileSync('out/after.txt', 'x'); console.log('b');`,
+      'out/.keep': '',
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+    out: true,
+    pin: {
+      owner: UNSETTLED_OWNER,
+      node: {
+        stdout: 'a\n',
+        stderr:
+          "Warning: Detected unsettled top-level await at file:///workspace/main.mjs:1\nimport fs from 'node:fs'; console.log('a'); await new Promise((r) => setTimeout(r, 200).unref()); fs.writeFileSync('out/after.txt', 'x'); console.log('b');\n                                            ^\n\n\n\n",
+        exitCode: 13,
+        out: { '.keep': '' },
+      },
+      guest: {
+        stdout: 'a\nb\n',
+        stderr: '',
+        exitCode: 0,
+        out: { '.keep': '', 'after.txt': 'x' },
       },
     },
   },

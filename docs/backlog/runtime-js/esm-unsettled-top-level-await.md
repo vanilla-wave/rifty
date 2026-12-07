@@ -21,8 +21,12 @@ Node v24.16.0, live, `node main.mjs` (20 plain + 20 beside a busy loop, one answ
 rifty:
 
 - isolate (`sandbox.exec`, 2026-12-07): each shape ends at `timeoutMs` — `exitCode: null`,
-  `termination: 'timeout'`, the same stdout, no file, stderr empty. No false success (no exit 0, no
-  write). Pinned rows `packages/isolate-host/tests/esm-files-rows.ts` (three, owner this item).
+  `termination: 'timeout'`, the same stdout, no file, stderr empty. Pinned rows
+  `packages/isolate-host/tests/esm-files-rows.ts` (four, owner this item).
+- isolate, false success (PR #664 review round 2): the entry awaits `setTimeout(r, 200).unref()` →
+  the loader's hold keeps the loop, the unref'd timer fires, the rest runs and writes `out/after.txt`,
+  exit 0 (Node: warning, exit 13, no file). Pinned row. Same with a TLA a `'beforeExit'` listener would
+  settle: never emitted (process.md), ends at `timeoutMs`.
 - COI Workbench (browser-unit, throwaway spec over `tests/browser-unit/fixtures.ts`, 2026-12-07): the
   entry shape's `node main.mjs` had not ended after 300 s — no bound; the shell waits until the user
   stops it. no-COI: same loader and drain by source, not measured.

@@ -17,7 +17,7 @@ export const MODULE_REGISTER_FILES: Readonly<Record<string, string>> = {
   'h.mjs': '',
 };
 
-/** A query in a `file:` URL import (`module-loader.url-instance`): Node loads a second instance. */
+/** A query in a `file:` URL import: Node loads a second instance, rifty drops the query (one instance). */
 export const URL_INSTANCE_FILES: Readonly<Record<string, string>> = {
   'main.mjs': `try { const a = await import(new URL('./m.mjs?a', import.meta.url)); const b = await import(new URL('./m.mjs?b', import.meta.url)); console.log(a === b, globalThis.n) } catch (e) { console.log(e.name, e.feature) }`,
   'm.mjs': 'globalThis.n = (globalThis.n || 0) + 1;',

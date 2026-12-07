@@ -675,8 +675,8 @@
     "function-import-base-across-modules": "node",
     "esm-import-binding-asi": "node",
     "esm-then-export": "node",
-    "esm-url-instance-gap": {
-      "stdout": "NotImplementedError module-loader.url-instance\n",
+    "esm-file-url-query": {
+      "stdout": "true 1\n",
       "stderr": "",
       "exitCode": 0
     },
@@ -1387,8 +1387,8 @@
     "function-import-base-across-modules": "node",
     "esm-import-binding-asi": "node",
     "esm-then-export": "node",
-    "esm-url-instance-gap": {
-      "stdout": "NotImplementedError module-loader.url-instance\n",
+    "esm-file-url-query": {
+      "stdout": "true 1\n",
       "stderr": "",
       "exitCode": 0
     },

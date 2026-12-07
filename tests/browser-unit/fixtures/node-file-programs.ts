@@ -312,7 +312,7 @@ console.log(JSON.stringify({
     nodeStdout: 'registered\n',
   },
   {
-    name: 'esm-url-instance-gap',
+    name: 'esm-file-url-query',
     files: URL_INSTANCE_FILES,
     argv: ['main.mjs'],
     nodeStdout: 'false 2\n',

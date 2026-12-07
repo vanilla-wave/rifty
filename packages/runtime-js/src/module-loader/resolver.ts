@@ -18,7 +18,6 @@ import {
 } from './resolver-profile.ts';
 import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
-import { refuseUrlInstance } from './url-instance-gap.ts';
 
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
@@ -136,7 +135,6 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
       const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
 
       ensureRuntimeJsBuiltinsRegistered();
-      refuseUrlInstance(specifier, opts.esm);
       if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
         const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
         if (!isBuiltinSpecifier(name)) {
