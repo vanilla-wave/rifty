@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  vitest@3.2.7: bbeb126f524fa2c856a7ec32287457475dd12f87dcae5ffb5f57057bbe27dc50
+
 importers:
 
   .:
@@ -40,7 +43,7 @@ importers:
         version: 7.25.0
       vitest:
         specifier: 3.2.7
-        version: 3.2.7(@types/node@22.19.19)
+        version: 3.2.7(patch_hash=bbeb126f524fa2c856a7ec32287457475dd12f87dcae5ffb5f57057bbe27dc50)(@types/node@22.19.19)
       ws:
         specifier: 8.23.0
         version: 8.23.0
@@ -213,7 +216,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: '*'
-        version: 3.2.7(@types/node@22.19.19)
+        version: 3.2.7(patch_hash=bbeb126f524fa2c856a7ec32287457475dd12f87dcae5ffb5f57057bbe27dc50)(@types/node@22.19.19)
 
   packages/isolate-guest:
     devDependencies:
@@ -366,7 +369,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: '*'
-        version: 3.2.7(@types/node@22.19.19)
+        version: 3.2.7(patch_hash=bbeb126f524fa2c856a7ec32287457475dd12f87dcae5ffb5f57057bbe27dc50)(@types/node@22.19.19)
 
   packages/runtime-js:
     dependencies:
@@ -484,7 +487,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: '*'
-        version: 3.2.7(@types/node@22.19.19)
+        version: 3.2.7(patch_hash=bbeb126f524fa2c856a7ec32287457475dd12f87dcae5ffb5f57057bbe27dc50)(@types/node@22.19.19)
 
   packages/workbench:
     dependencies:
@@ -545,7 +548,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: '*'
-        version: 3.2.7(@types/node@22.19.19)
+        version: 3.2.7(patch_hash=bbeb126f524fa2c856a7ec32287457475dd12f87dcae5ffb5f57057bbe27dc50)(@types/node@22.19.19)
 
   tests:
     dependencies:
@@ -6417,7 +6420,7 @@ snapshots:
     optionalDependencies:
       vite: 5.4.21(@types/node@22.19.19)
 
-  vitest@3.2.7(@types/node@22.19.19):
+  vitest@3.2.7(patch_hash=bbeb126f524fa2c856a7ec32287457475dd12f87dcae5ffb5f57057bbe27dc50)(@types/node@22.19.19):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.7

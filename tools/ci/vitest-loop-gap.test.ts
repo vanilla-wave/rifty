@@ -1,6 +1,7 @@
+import hostProcess from 'node:process';
 import { setImmediate as hostSetImmediate } from 'node:timers';
 import { MessageChannel } from 'node:worker_threads';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { riftyProcess } from '../../packages/runtime-js/src/builtins/process.ts';
 import {
   installTimerGlobals,
@@ -112,5 +113,64 @@ describe("a guest process and timers on globalThis (rifty's in-process runners)"
     expect(ran).toBe(1);
     expect(g.process).toBe(riftyProcess);
     expect(g.setImmediate).toBe(riftySetImmediate);
+  });
+});
+
+// patches/vitest@3.2.7.patch (trap vitest-process-stand-in-nexttick): Vitest's worker RPC sets its
+// safe nextTick on `globalThis.process` and restores the saved one a tick later onto whatever process
+// is global by then; patched (Vitest 5.0.2's fix), onto the host process captured at load. A guest
+// stand-in swapped in or out across a call: each process keeps its own nextTick. `__vitest_worker__.rpc`
+// makes the call deterministic; Vitest's own task-update and module calls cross the same way, by timing.
+describe('a Vitest RPC call across a swap of globalThis.process', () => {
+  const hostNextTick = hostProcess.nextTick;
+  const host = Object.getOwnPropertyDescriptor(globalThis, 'process')!;
+  const standIn = {
+    env: {},
+    nextTick: (...args: Parameters<typeof hostNextTick>) => hostNextTick(...args),
+  };
+  const ownNextTick = standIn.nextTick;
+  const install = (process: unknown) =>
+    Object.defineProperty(globalThis, 'process', {
+      value: process,
+      configurable: true,
+      writable: true,
+    });
+  const rpc = () =>
+    (
+      globalThis as unknown as {
+        __vitest_worker__: { rpc: { getCountOfFailedTests(): Promise<number> } };
+      }
+    ).__vitest_worker__.rpc.getCountOfFailedTests();
+  const turn = () => new Promise<void>((resolve) => hostSetImmediate(resolve));
+  afterEach(() => {
+    Object.defineProperty(globalThis, 'process', host);
+    hostProcess.nextTick = hostNextTick; // unpatched, the crossing left the other one here
+    standIn.nextTick = ownNextTick;
+  });
+
+  it('started under the guest, settled under the host: each keeps its own nextTick', async () => {
+    install(standIn);
+    const call = rpc();
+    const duringCall = standIn.nextTick === ownNextTick; // the guest is never written, even for a tick
+    Object.defineProperty(globalThis, 'process', host);
+    await turn();
+    expect([
+      duringCall,
+      hostProcess.nextTick === hostNextTick,
+      standIn.nextTick === ownNextTick,
+    ]).toEqual([true, true, true]);
+    await call;
+  });
+
+  it('started under the host, settled under the guest: each keeps its own nextTick', async () => {
+    const call = rpc();
+    install(standIn);
+    await turn();
+    expect([hostProcess.nextTick === hostNextTick, standIn.nextTick === ownNextTick]).toEqual([
+      true,
+      true,
+    ]);
+    Object.defineProperty(globalThis, 'process', host);
+    await call;
   });
 });
