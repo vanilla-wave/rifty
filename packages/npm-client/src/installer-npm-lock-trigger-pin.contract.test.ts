@@ -1,10 +1,13 @@
 /**
  * An npm-written lock's trigger pin (ADR-0361: at replay the version authority is the PIN).
- * Locks: real npm 11.17.0 / Node v24.16.0 output (`internal/shadow/fixtures/npm-11-trigger-pin/`).
+ * Locks: real npm 11.17.0 / Node v24.16.0 output (`internal/shadow/fixtures/npm-11-trigger-pin/`,
+ * 2026-12-08): `npm install --package-lock-only` of root `esbuild` `0.28.0` then `^0.28.0` (pin kept),
+ * `^0.28.0`, `0.25.12`, `lightningcss ^1.32.0`, and no dependencies.
  * Oracle, same toolchain: `npm ci` of `esbuild-0.28.0-under-caret` installs esbuild 0.28.0 although
  * 0.28.2 is in range; `npm install` of the stale `esbuild-0.25.12-exact` lock under `^0.28.0`
  * re-resolves to the newest in range (`npm ci` refuses it: EUSAGE, out of sync).
- * Registry: esbuild-wasm 0.25.12 / 0.28.0 / 0.28.2 upstream tarballs, latest 0.28.2.
+ * Registry: esbuild-wasm 0.25.12 / 0.28.0 / 0.28.2 upstream tarballs, latest 0.28.2;
+ * lightningcss-wasm 1.32.0 upstream tarball, 1.33.0 listed (its tarball is never served).
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -73,6 +76,39 @@ const npmLock = (fixture: string): string =>
     ),
     'utf8',
   );
+
+async function lightningcssUpstream() {
+  const bytes = readFileSync(
+    new URL(
+      '../../../tools/shadow-registry/src/fixtures/lightningcss-wasm-1.32.0.tgz',
+      import.meta.url,
+    ),
+  );
+  const manifest = JSON.parse(
+    new TextDecoder().decode((await extractTarGz(bytes))['package.json']),
+  ) as VersionManifest;
+  const at = (version: string) => ({
+    ...manifest,
+    version,
+    dist: {
+      tarball: `https://upstream-fixture.test/lightningcss-wasm-${version}.tgz`,
+      integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
+    },
+  });
+  return new RegistryClient({
+    baseUrl: 'https://upstream-fixture.test',
+    fetch: async (input) => {
+      const path = new URL(input).pathname;
+      if (path === '/lightningcss-wasm-1.32.0.tgz') return new Response(new Uint8Array(bytes));
+      if (path !== '/lightningcss-wasm') throw new Error(`Unexpected registry request ${path}`);
+      return Response.json({
+        name: 'lightningcss-wasm',
+        'dist-tags': { latest: '1.33.0' },
+        versions: { '1.32.0': at('1.32.0'), '1.33.0': at('1.33.0') },
+      });
+    },
+  });
+}
 
 async function replay(
   lock: string | null,
@@ -159,7 +195,7 @@ describe('COI: an npm lock replays its esbuild pin through the range twin', () =
     expect(run.installed).toEqual(both('0.28.2'));
   });
 
-  it("rifty's own lock of that replay replays with no registry read (unchanged)", async () => {
+  it("rifty's own lock of that replay replays with no packument read (unchanged)", async () => {
     const first = await replay(npmLock('esbuild-0.28.0-under-caret'), '^0.28.0', 'coi');
     const lock = new TextDecoder().decode(await first.vfs.readFile(`${root}/package-lock.json`));
     const again = await replay(lock, '^0.28.0', 'coi');
@@ -180,4 +216,35 @@ describe('no-COI: the fixed recipe replaces an npm lock pin with 0.28.0 (declare
     expect(run.installed).toEqual(both('0.28.0'));
     expect(run.locked).toEqual(both('0.28.0'));
   });
+});
+
+describe('lightningcss: its one fixed recipe replaces an npm lock pin with 1.32.0 in both tiers (declared ceiling, compat ⚠️)', () => {
+  it.each(['coi', 'no-coi'] as const)(
+    '%s: npm pins 1.33.0 under ^1.32.0 (Vite 8.0.16) — installed as 1.32.0',
+    async (runtimeTier) => {
+      const vfs = new MemoryVfs();
+      await vfs.mkdir(root, { recursive: true });
+      await vfs.writeFile(
+        `${root}/package.json`,
+        JSON.stringify({
+          name: 'locked-trigger',
+          version: '1.0.0',
+          private: true,
+          dependencies: { lightningcss: '^1.32.0' },
+        }),
+      );
+      await vfs.writeFile(`${root}/package-lock.json`, npmLock('lightningcss-1.33.0-under-caret'));
+      const result = await install({
+        vfs,
+        cwd: root,
+        registry: await lightningcssUpstream(),
+        runtimeTier,
+      });
+      expect(result.lockfile.packages['node_modules/lightningcss']?.version).toBe('1.32.0');
+      expect(result.lockfile.packages['node_modules/lightningcss-wasm']?.version).toBe('1.32.0');
+      expect(
+        await vfs.exists(`${root}/node_modules/lightningcss-wasm/lightningcss_node.wasm`),
+      ).toBe(true);
+    },
+  );
 });
