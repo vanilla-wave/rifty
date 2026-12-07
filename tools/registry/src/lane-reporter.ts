@@ -3,8 +3,11 @@
  * upstream failure is attributed to the tests running when it was logged, and
  * the run fails on any refusal, also one a test caught and survived. An upstream
  * failure is printed as an outage (in live: transport, 5xx, 429), never fails the run.
+ * An allowlisted live read is held to its entry's subjects (§Allowlist): read while no
+ * subject ran, or a subject that passed without reading it, fails the run.
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { type AllowlistEntry, readAllowlistEntries } from './registry-mode.ts';
 import type { RouteEvent } from './registry-route.ts';
 
 /** The slice of Playwright's reporter types this reporter reads. */
@@ -12,6 +15,12 @@ interface TestLike {
   titlePath(): string[];
 }
 type RunStatus = 'passed' | 'failed' | 'timedout' | 'interrupted';
+interface ResultLike {
+  readonly status: string;
+}
+
+/** `<spec file> › … › <title>`: the title path without its root and project. */
+const subjectOf = (test: TestLike) => test.titlePath().filter(Boolean).slice(1).join(' › ');
 
 /** Heads the outage block in a lane's log; flake-sentry files a nightly job carrying it as one outage. */
 export const REGISTRY_OUTAGE = 'upstream failed — registry outage, not the test';
@@ -26,44 +35,90 @@ export function readEvents(log: string | undefined): RouteEvent[] {
 
 export default class RegistryLaneReporter {
   private readonly log = process.env.RIFTY_REGISTRY_REFUSALS;
+  private readonly allowlist: ReadonlyMap<string, AllowlistEntry>;
   private seen = 0;
-  private readonly running = new Set<string>();
+  /** Running test → the allowlisted names read while it ran. */
+  private readonly running = new Map<string, Set<string>>();
   private readonly attributed: { event: RouteEvent; tests: string[] }[] = [];
+  private readonly unread: string[] = [];
+
+  constructor(options: { readonly allowlistPath?: string } = {}) {
+    this.allowlist = readAllowlistEntries(options.allowlistPath);
+  }
 
   private collect(): void {
     const events = readEvents(this.log);
     for (const event of events.slice(this.seen)) {
-      this.attributed.push({ event, tests: [...this.running] });
+      this.attributed.push({ event, tests: [...this.running.keys()] });
+      if (event.kind !== 'allowlisted' || event.name === undefined) continue;
+      for (const read of this.running.values()) read.add(event.name);
     }
     this.seen = events.length;
   }
 
   onTestBegin(test: TestLike): void {
     this.collect();
-    this.running.add(test.titlePath().filter(Boolean).join(' › '));
+    this.running.set(test.titlePath().filter(Boolean).join(' › '), new Set());
   }
 
-  onTestEnd(test: TestLike): void {
+  onTestEnd(test: TestLike, result?: ResultLike): void {
     this.collect();
-    this.running.delete(test.titlePath().filter(Boolean).join(' › '));
+    const id = test.titlePath().filter(Boolean).join(' › ');
+    const read = this.running.get(id) ?? new Set<string>();
+    this.running.delete(id);
+    if (result?.status !== 'passed') return;
+    for (const [name, entry] of this.allowlist) {
+      if (entry.subjects.includes(subjectOf(test)) && !read.has(name)) {
+        this.unread.push(
+          `  - ${name} was not read by its subject ${id}: drop it from the allowlist entry`,
+        );
+      }
+    }
   }
 
   onEnd(): { status: RunStatus } | undefined {
     this.collect();
     if (this.log !== undefined) rmSync(this.log, { force: true });
-    if (this.attributed.length === 0) return undefined;
+    if (this.attributed.length === 0 && this.unread.length === 0) return undefined;
     const line = ({ event, tests }: { event: RouteEvent; tests: string[] }) =>
       `  - ${event.message}\n    during: ${tests.length > 0 ? tests.join(' | ') : 'no test (lane setup/teardown)'}`;
-    const refusals = this.attributed.filter((a) => a.event.kind !== 'upstream');
+    const reads = this.attributed.filter((a) => a.event.kind === 'allowlisted');
     const outages = this.attributed.filter((a) => a.event.kind === 'upstream');
+    const refusals = this.attributed.filter(
+      (a) => a.event.kind !== 'upstream' && a.event.kind !== 'allowlisted',
+    );
+    // A read no running test is a subject of (by title path minus the project).
+    const stray = reads.filter(({ event, tests }) => {
+      const subjects = this.allowlist.get(event.name ?? '')?.subjects ?? [];
+      return !tests.some((test) => subjects.includes(test.split(' › ').slice(1).join(' › ')));
+    });
+    if (reads.length > 0) {
+      const counts = new Map<string, number>();
+      for (const { event } of reads)
+        counts.set(event.name ?? '', (counts.get(event.name ?? '') ?? 0) + 1);
+      console.error(
+        `npm-registry lock lane: ${reads.length} allowlisted live read(s): ${[...counts].map(([name, n]) => `${name} ×${n}`).join(', ')}`,
+      );
+    }
     if (outages.length > 0) {
       console.error(`npm-registry: ${REGISTRY_OUTAGE}:\n${outages.map(line).join('\n')}`);
     }
-    if (refusals.length === 0) return undefined;
-    console.error(
-      `npm-registry lock lane: ${refusals.length} request(s) refused:\n${refusals.map(line).join('\n')}`,
-    );
-    return { status: 'failed' };
+    if (stray.length > 0) {
+      console.error(
+        `npm-registry lock lane: ${stray.length} allowlisted read(s) outside the entry's subjects:\n${stray.map(line).join('\n')}`,
+      );
+    }
+    if (this.unread.length > 0) {
+      console.error(`npm-registry lock lane: allowlist entries unread:\n${this.unread.join('\n')}`);
+    }
+    if (refusals.length > 0) {
+      console.error(
+        `npm-registry lock lane: ${refusals.length} request(s) refused:\n${refusals.map(line).join('\n')}`,
+      );
+    }
+    return refusals.length + stray.length + this.unread.length > 0
+      ? { status: 'failed' }
+      : undefined;
   }
 
   printsToStdio(): boolean {

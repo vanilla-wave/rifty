@@ -34,5 +34,7 @@ for (const scenario of scenarios) {
   writeFileSync(target, lockfile);
   // Lane start fails closed on an entry without integrity or outside the upstream.
   collectLockTarballs([target.pathname], upstream);
-  console.log(`${scenario} (${runtimeTier}): ${result.packages.length} packages → ${target.pathname}`);
+  console.log(
+    `${scenario} (${runtimeTier}): ${result.packages.length} packages → ${target.pathname}`,
+  );
 }

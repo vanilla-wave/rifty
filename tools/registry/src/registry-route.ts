@@ -22,14 +22,23 @@ export interface RouteOptions {
   readonly cacheDir?: string;
   /** lock: package names whose metadata and tarballs pass live. */
   readonly allowlist?: ReadonlySet<string>;
-  /** lock: one JSON line per refusal or upstream failure; the lane reporter reads it. */
+  /** lock: one JSON line per refusal, allowlisted live read or upstream failure; the lane reporter reads it. */
   readonly refusalLog?: string;
 }
 
 export type RouteEvent = {
-  readonly kind: 'metadata' | 'tarball' | 'method' | 'upstream' | 'escape' | 'malformed';
+  readonly kind:
+    | 'metadata'
+    | 'tarball'
+    | 'method'
+    | 'upstream'
+    | 'escape'
+    | 'malformed'
+    | 'allowlisted';
   readonly key: string;
   readonly message: string;
+  /** `allowlisted`: the allowlist entry the read passed under (the reporter checks its subjects). */
+  readonly name?: string;
 };
 
 export type RegistryRoute = (req: IncomingMessage, res: ServerResponse) => void;
@@ -103,6 +112,23 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
     req.pipe(outgoing);
   };
 
+  /** An allowlisted read: logged, so the reporter can hold it to its entry's subjects. */
+  const passLive = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    target: URL,
+    key: string,
+    name: string,
+  ) => {
+    log({
+      kind: 'allowlisted',
+      key,
+      name,
+      message: `registry lock lane: ${key} passed live (allowlisted ${name})`,
+    });
+    forward(req, res, target, key);
+  };
+
   const serveLock = (
     req: IncomingMessage,
     res: ServerResponse,
@@ -135,14 +161,16 @@ export function createRegistryRoute(options: RouteOptions): RegistryRoute {
         res.setHeader('content-length', String(bytes.byteLength));
         return res.end(req.method === 'HEAD' ? undefined : bytes);
       }
-      if (name !== undefined && options.allowlist?.has(name)) return forward(req, res, target, key);
+      if (name !== undefined && options.allowlist?.has(name))
+        return passLive(req, res, target, key, name);
       return refuse(res, {
         kind: 'tarball',
         key,
         message: `registry lock lane: tarball ${key} is in no committed gate lock. Install from a lock (ADR-0586)`,
       });
     }
-    if (name !== undefined && options.allowlist?.has(name)) return forward(req, res, target, key);
+    if (name !== undefined && options.allowlist?.has(name))
+      return passLive(req, res, target, key, name);
     refuse(res, {
       kind: 'metadata',
       key,

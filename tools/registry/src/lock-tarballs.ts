@@ -63,7 +63,8 @@ function laneRequests(platform: Platform): boolean {
   );
 }
 
-function locksUnder(dir: string): string[] {
+/** Every lock file under `dir` (or `dir` itself when it is one). */
+export function locksUnder(dir: string): string[] {
   if (!existsSync(dir)) return [];
   if (statSync(dir).isFile()) return [dir];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -75,7 +76,7 @@ function locksUnder(dir: string): string[] {
 }
 
 /** A lock's text; a baked snapshot (`*.json.gz`, ADR-0135) carries its committed lock in `lockfile`. */
-function lockText(file: string): string {
+export function lockText(file: string): string {
   if (!file.endsWith('.json.gz')) return readFileSync(file, 'utf8');
   let lockfile: unknown;
   try {
