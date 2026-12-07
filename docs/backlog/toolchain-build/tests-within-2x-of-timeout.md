@@ -137,10 +137,12 @@ a child's own limit; after, `Test timed out` at the bound, no process left.
   10 s). Option,
   not taken (manager): check those options on the host before the boot (row → ms) — moves where
   the gold-standard runner throws, so not for a test's speed.
-- **Fixed by #638** (isolate-host author): `url-legacy` stack-edge-with-owner (61.1 s of 60 on
-  7763) — its Node oracle runs async, bound 125 s (7763 61.2 s, 2.03×); the cause is filed as
-  `distribution/isolate-host-guest-stack-depth-not-nodes`; isolate oracles still sync:
-  `isolate-host-sync-node-oracles`.
+- **Bounded by #638, cause open** (isolate-host author): `url-legacy` stack-edge-with-owner (61.1 s
+  of 60 on 7763) — its Node oracle runs async (the timeout can fire), bound 125 s: 2.03× the 7763
+  maximum 61.7 s (oracle + guest; 10 jobs 2026-12-06/07 + #577's list, `url-legacy.test.ts`
+  `// physical:`). The time is the guest's: it recurses 8.3× Node's depth (isolate thread's stack),
+  so 8.3× its calls at the edge — filed as `distribution/isolate-host-guest-stack-depth-not-nodes`,
+  not fixed; isolate oracles still sync: `isolate-host-sync-node-oracles`.
 - **A repeat of the static stage, removed**: `internal-hosts.test.ts:77` — the whole-tree scan
   (43.5 s of 120 on 7763, 38 jobs; 23.8 s, 1.0 GB locally; sync, no working timer) was
   `checkInternalHosts` over `repoPaths()`, the same function and tracked paths as
