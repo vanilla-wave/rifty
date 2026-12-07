@@ -16,7 +16,7 @@
     "build:libs": "pnpm -r --filter \"./packages/*\" --filter \"@riftydev/shadow-registry\" --filter \"@riftydev/eddy\" build && node tools/publishing/third-party-notices.mjs --write",
     "sync:publish": "node tools/publishing/sync-publish-config.mjs && biome format --write packages/*/package.json packages/*/tsup.config.ts tools/shadow-registry/package.json tools/shadow-registry/tsup.config.ts",
     "preview": "pnpm --filter @riftydev/playground preview",
-    "typecheck": "pnpm -r --parallel typecheck",
+    "typecheck": "pnpm -r --workspace-concurrency=8 --no-sort typecheck",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
