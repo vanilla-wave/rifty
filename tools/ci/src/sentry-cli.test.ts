@@ -34,4 +34,15 @@ describe('ci:sentry runs where the workflow runs it', () => {
     // + `schedule`: a scheduled `nightly` run (flake-incidents §Nightly reds), never gating
     expect(new Set(named)).toEqual(new Set([...GATING_EVENTS, 'schedule']));
   });
+
+  it('a push to main wakes it green too: the one trigger whose token may save the snapshot', () => {
+    const wf = readFileSync(join(tools, '..', '.github/workflows/flake-sentry.yml'), 'utf8');
+    const cond = wf.slice(wf.indexOf('    if: >-'), wf.indexOf('    concurrency:'));
+    // its own alternative, outside the not-green guard; only main (another branch's push is a PR's)
+    const own =
+      "\n      (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') ||\n";
+    expect(cond).toContain(own);
+    expect(cond.indexOf(own)).toBeLessThan(cond.indexOf("conclusion != 'success'"));
+    expect(wf).toContain('uses: actions/cache/save@v4\n        if: always()');
+  });
 });
