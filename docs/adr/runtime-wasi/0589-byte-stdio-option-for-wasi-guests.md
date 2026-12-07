@@ -23,7 +23,9 @@ hand. Changing the string callbacks to bytes would break public `Wasi`/`runWasi`
 - `read(length)` may return more than `length` (kept as residual), empty = EOF, or an errno;
   `fd_read` pulls once, only while nothing is read yet, for all iovecs' capacity (POSIX `readv`).
 - `node:wasi` maps its fd options onto it via `fs.readSync`/`fs.writeSync` on fds 0-2 of the
-  WASI's realm; fs `EBADF` → guest errno 8, any other throw stays loud.
+  WASI's realm; fs `EBADF` → guest errno 8; a process without synchronous stdin (`fs.readSync`'s
+  `fs.readSync.stdin`/`fs.stdin` gaps) → guest EOF, as before (Node's answer when there is no stdin;
+  async-only stdin unseen: backlog `runtime-js/process-stdin-no-input-never-ends`); any other throw stays loud.
 
 ## Consequences
 

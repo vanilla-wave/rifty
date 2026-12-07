@@ -39,9 +39,16 @@ function guestErrno(error: unknown): number {
   throw error;
 }
 
+/** `fs.readSync(0)`'s gaps where the process has no synchronous stdin (`fs-stdio.ts`, `process-stdin-reader.ts`). */
+const NO_SYNC_STDIN = new Set(['fs.readSync.stdin', 'fs.stdin']);
+
 /**
  * Guest fd 0/1/2 on the process's fds, as Node's uvwasi (bytes, synchronous): the same
  * route as `fs.readSync`/`fs.writeSync` on those fds, in the realm the WASI lives in.
+ * No synchronous stdin (isolate `exec`, SDK `run`, a same-realm child): the guest reads EOF,
+ * Node's answer where the process has no stdin; the realm cannot tell that from stdin that
+ * arrives only asynchronously, which is then not seen (backlog
+ * `runtime-js/process-stdin-no-input-never-ends`).
  */
 function processStdio(options: NodeWasiOptions): WasiStdio {
   const stdin = stdioFd(options, 'stdin', 0);
@@ -61,6 +68,8 @@ function processStdio(options: NodeWasiOptions): WasiStdio {
       try {
         return buffer.subarray(0, readSync(stdin, buffer, 0, buffer.length, null));
       } catch (error) {
+        const feature = (error as { feature?: unknown } | null)?.feature;
+        if (typeof feature === 'string' && NO_SYNC_STDIN.has(feature)) return new Uint8Array(0);
         return guestErrno(error);
       }
     },

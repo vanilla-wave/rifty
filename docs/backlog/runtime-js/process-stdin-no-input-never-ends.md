@@ -39,3 +39,10 @@ its pins (Node's read of it is then `0`).
 PR #620 (2026-12-07): a `child_process.spawn` Worker child with stdin `'ignore'` gets EOF at once
 (`forwardWorkerStdio` ends its stdin; parity `child_process/stdin-ignore-eof`: `fs.readSync(0)` → `0`,
 `process.stdin` `'end'`): the Workbench row is closed (re-pinned to the in-process outcome).
+
+`node:wasi` (PR #620): a guest's fd 0 read goes through `fs.readSync(0)`; where that hits `fs.readSync.stdin` /
+`fs.stdin` (no synchronous stdin: isolate `exec`, SDK `run`, a same-realm child) the guest reads EOF, as on main.
+Right where the process has no stdin (isolate, SDK take none: Node EOF). Open: the realm cannot tell that from stdin
+a host delivers only asynchronously (a port without kernel pull, `pushStdin`) — there the guest silently misses the
+input, as on main. An end-of-input signal (this item's fix) lets `wasi.ts` `NO_SYNC_STDIN` go: no stdin → EOF from
+the source, async-only stdin → the loud gap.
