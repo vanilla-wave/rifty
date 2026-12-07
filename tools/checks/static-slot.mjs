@@ -15,7 +15,7 @@
  * than EADDRINUSE: the stage runs unbounded and says so; a check is never skipped.
  */
 import { connect, createServer } from 'node:net';
-import { totalmem } from 'node:os';
+import { availableParallelism, totalmem } from 'node:os';
 
 const GIB = 2 ** 30;
 /**
@@ -25,14 +25,25 @@ const GIB = 2 ** 30;
 export const STAGE_PEAK_GIB = 6.6;
 /** tsc processes one stage runs at once (root `typecheck`); STAGE_PEAK_GIB holds only at this cap. */
 export const TSC_CONCURRENCY = 8;
+/**
+ * Cores one stage keeps busy on average: 440 CPU-s over 36.5 s wall (2026-12-07, 20 cpus). Its
+ * tail is one lane (internal-hosts), so stages per machine round: K=4 on 20 cpus took 158 s at
+ * N=1, 140 s at N=2, 173 s at N=3.
+ */
+export const STAGE_CORES = 12;
 /** Left to everything else: ~12 agent sessions + t3 measured 3.5 GiB used (2026-12-07), + a browser spec. */
 export const RESERVE_GIB = 6;
 const POLL_MS = 1000;
 const NOTE_EVERY_MS = 30_000;
 
-/** Stages that fit beside the reserve: 16 GiB → 1, 28 GiB → 3, 64 GiB → 8. */
-export function slotCount(total = totalmem()) {
-  return Math.max(1, Math.floor((total / GIB - RESERVE_GIB) / STAGE_PEAK_GIB));
+/**
+ * Stages that fit beside the reserve and that the cores run side by side: a stage over either
+ * term only stretches every holder. 28 GiB / 20 cpus → 2; CI 16 GiB / 4 cpus → 1.
+ */
+export function slotCount(total = totalmem(), cpus = availableParallelism()) {
+  const byMemory = Math.floor((total / GIB - RESERVE_GIB) / STAGE_PEAK_GIB);
+  const byCpu = Math.round(cpus / STAGE_CORES);
+  return Math.max(1, Math.min(byMemory, byCpu));
 }
 
 /** @param {string} name @returns {Promise<import('node:net').Server | null>} null: held */
