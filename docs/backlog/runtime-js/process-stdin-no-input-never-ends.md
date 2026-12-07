@@ -20,10 +20,8 @@ row «finished(process.stdin)»: `finished(process.stdin, cb); process.stdin.res
 | Workbench (child spawned with stdin `ignore`) | `ignore` | `/dev/null`: `cb` `args=0` | no `cb`; without the row's `pause()` cleanup the program never exits (carrier cap, 120 s) |
 | SDK (`project().run`) | none | empty pipe: `cb` `args=0` | no `cb` (row `TIMEOUT`) |
 | in-process (seeded, empty stdin) | ended | — | `cb` (`args=1`: 8c) |
-| `child_process.spawn` child, stdin `'ignore'` (parity `child-worker`, PR #620 review) | `ignore` | `/dev/null`: `fs.readSync(0)` → `0`; a `node:wasi` guest's `fd_read(0)` → EOF | both never return (case timeout) |
 
-Fault: `provenance-lie` (a normal exit that skipped work) on the isolate and SDK; a hang on Workbench
-and in a spawned child's synchronous reads (`fs.readSync(0)`, `node:wasi` guest stdin: compat `wasi.md` ⚠️ row).
+Fault: `provenance-lie` (a normal exit that skipped work) on the isolate and SDK; a hang on Workbench.
 
 Dedup: compat `isolate-host.md` identity row (⚠️, values only); `node-stdin-program` (`node -` reads
 the program from stdin); `fs-read-stdin-turn` — none covers a stdin with no input.
@@ -37,3 +35,7 @@ PR #516 (2026-12-06): on the isolate an async read of fd 0 (`fs.read`, a stream 
 is `NotImplementedError('isolate-host.fs.read-stdin')` at the guest's stdin source (`stdin-fd.ts`), past rifty's own
 checks; it never called back. Pins: `isolate-host/tests/fs-streams.test.ts` (fds). An ended stdin deletes it with
 its pins (Node's read of it is then `0`).
+
+PR #620 (2026-12-07): a `child_process.spawn` Worker child with stdin `'ignore'` gets EOF at once
+(`forwardWorkerStdio` ends its stdin; parity `child_process/stdin-ignore-eof`: `fs.readSync(0)` → `0`,
+`process.stdin` `'end'`). Whether the Workbench row goes through that route is unchecked: re-run its row.
