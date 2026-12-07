@@ -6,10 +6,23 @@
  * where `main` was further from Node) and the pin is not Node's, so a declared cell that
  * drifts to a third value or turns Node's fails. Each pin needs an owner below.
  * `main`'s value per cell: `docs/backlog/distribution/reference/isolate-host-exit-differential.md`.
+ *
+ * Run as four files, one per part (`exit-differential-<part>.test.ts`): the lane's unit of
+ * parallelism is the file, and 7173 serial rows in one were its floor (≈ 722 s on EPYC 7763). A
+ * row runs as before: alone in its fork, live Node, then rifty. A part is a set of cell families
+ * (the id's prefix): a new family lands in `places`.
  */
+import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSandbox, runCode } from '../src/index.ts';
-import { type Lane, type Outcome, cells, runNode, runRifty } from './exit-differential-cells.ts';
+import {
+  type Cell,
+  type Lane,
+  type Outcome,
+  cells,
+  runNode,
+  runRifty,
+} from './exit-differential-cells.ts';
 import pins from './exit-differential-pins.json' with { type: 'json' };
 
 const BEFORE_EXIT = "'beforeExit' is never emitted (process.md ❌)";
@@ -72,8 +85,40 @@ const PINS = pins as Readonly<
 >;
 const api = { runCode, createSandbox } as unknown as Parameters<typeof runRifty>[0];
 
-describe('the exit differential: each place × action equals Node, or its pin (PR #486)', () => {
-  for (const { id, code, fullStderr, lanes = LANES } of cells()) {
+export const PARTS = ['attached', 'stream-site', 'thrown', 'places'] as const;
+export type Part = (typeof PARTS)[number];
+const FAMILY_PART: Readonly<Record<string, Part>> = {
+  attached: 'attached',
+  stream: 'stream-site',
+  site: 'stream-site',
+  thrown: 'thrown',
+  poison: 'thrown',
+  late: 'thrown',
+};
+/** A cell's part: by its family (the id up to the first `:` or `/`), `places` by default. */
+export function partOf(cell: Pick<Cell, 'id'>): Part {
+  return FAMILY_PART[cell.id.split(/[:/]/)[0] ?? ''] ?? 'places';
+}
+
+/** The rows of one part; `places` also carries the file-stream rows and the partition's check. */
+export function exitDifferential(part: Part): void {
+  describe('the exit differential: each place × action equals Node, or its pin (PR #486)', () => {
+    if (part === 'places')
+      it('each part has its file, and every cell is in one', () => {
+        const here = readdirSync(new URL('.', import.meta.url));
+        for (const p of PARTS) expect(here).toContain(`exit-differential-${p}.test.ts`);
+        expect(here.filter((f) => /^exit-differential.*\.test\.ts$/.test(f)).sort()).toEqual(
+          PARTS.map((p) => `exit-differential-${p}.test.ts`).sort(),
+        );
+        for (const c of cells()) expect(PARTS).toContain(partOf(c));
+      });
+    differentialRows(part);
+  });
+  if (part === 'places') fileStreamRows();
+}
+
+function differentialRows(part: Part): void {
+  for (const { id, code, fullStderr, lanes = LANES } of cells().filter((c) => partOf(c) === part)) {
     for (const lane of lanes) {
       const key = `${id} [${lane}]`;
       const pin = PINS[key];
@@ -90,26 +135,28 @@ describe('the exit differential: each place × action equals Node, or its pin (P
       });
     }
   }
-});
+}
 
-describe("a file stream written in an 'exit' listener (PR #486 review round 5)", () => {
-  // Not a cell: Node's own write races its process end (`f` is 'x' or ''). Ours never loses it.
-  const open = "const fs = require('fs'); const ws = fs.createWriteStream('f');";
-  for (const [name, code, files] of [
-    ['write', `${open} process.on('exit', () => { ws.write('x') });`, { f: 'x' }],
-    ['end', `${open} process.on('exit', () => { ws.end('x') });`, { f: 'x' }],
-    [
-      'a new stream opens nothing, as in Node',
-      "process.on('exit', () => { require('fs').createWriteStream('f').end('x') });",
-      {},
-    ],
-  ] as const)
-    it(name, async () => {
-      expect(await runRifty(api, code, 'file')).toEqual({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-        files,
+function fileStreamRows(): void {
+  describe("a file stream written in an 'exit' listener (PR #486 review round 5)", () => {
+    // Not a cell: Node's own write races its process end (`f` is 'x' or ''). Ours never loses it.
+    const open = "const fs = require('fs'); const ws = fs.createWriteStream('f');";
+    for (const [name, code, files] of [
+      ['write', `${open} process.on('exit', () => { ws.write('x') });`, { f: 'x' }],
+      ['end', `${open} process.on('exit', () => { ws.end('x') });`, { f: 'x' }],
+      [
+        'a new stream opens nothing, as in Node',
+        "process.on('exit', () => { require('fs').createWriteStream('f').end('x') });",
+        {},
+      ],
+    ] as const)
+      it(name, async () => {
+        expect(await runRifty(api, code, 'file')).toEqual({
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+          files,
+        });
       });
-    });
-});
+  });
+}
