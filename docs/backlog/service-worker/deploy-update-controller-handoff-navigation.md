@@ -24,6 +24,13 @@ update need to wait for clients instead of claiming? No carrier chosen.
   byte change. #630's own deploy is one: the bundle changes esm → iife bytes,
   so returning users get one update (via soft update; when Chromium runs it —
   boot or mid-session — unverified), then stable.
+- Sightings (both `e2e-deploy` in `merge_group`, both on pre-#630 code): the
+  dev-served hosted lane (#627, run 47756082217); and 2026-12-07 the BUILT lane
+  (`vite preview`, `tests/e2e/koa-api.spec.ts`, run 47767823945, job
+  146459160347), attempt and retry. Retry trace: worker `activated` at
+  +0.33–0.34 s, deep link at +0.34 s, document 200, font 200, 1 ms later the
+  three entry assets `net::ERR_FAILED`; nothing after. Causation unchanged:
+  not proven.
 - #630 makes a failed entry fetch visible (`#rf-boot` alert + Reload); a hang
   without a fetch error still shows only the skeleton, no error.
 - Probe (throwaway `t3/probe-627`, run 47764413407, deleted; probe head
