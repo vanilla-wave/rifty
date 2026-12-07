@@ -1,11 +1,13 @@
 import type { NodeFileProgram } from './node-file-programs.ts';
 
-// A thread that synchronously waits on its own `worker_threads` Worker (synckit-style sync-over-Worker,
-// emnapi/napi-rs WASI thread pools). Node: the Worker runs on its own thread and wakes the waiter.
-// rifty COI: the Worker realm is nested in the waiting realm, which must run to start it and serves
-// its sync fs — the waiter is never woken (backlog runtime-js/worker-threads-prompt-start-atomics-wait).
-// The guest's own 5 s bound keeps the row finite; the rifty pin does not depend on it.
-// physical: Worker realm boot observed ≈ 0.75 s locally (2026-12-07), margin ≥ 3× on the ×1.45 VM class.
+// A thread that synchronously waits on its own `worker_threads` Worker (sync-over-Worker pattern).
+// Node: the Worker runs on its own thread and wakes the waiter. rifty COI: the Worker realm is nested
+// in the waiting realm, which must run to start it and serves its sync fs — the waiter is never woken
+// (backlog runtime-js/worker-threads-prompt-start-atomics-wait). Both rifty pins are fixed by order,
+// not by the bound: row 1 waits in the task that constructs the Worker (its start is deferred to a
+// later task); rows 2–3 start their work only after the creator has entered the task that waits.
+// The guest's own bound keeps the rows finite. It binds Node's lines (Worker notifies ≈ 75 ms after
+// `new Worker`, Node 24, 2026-12-07) and a future `node` pin for rifty.
 const WAIT_MS = 5_000;
 
 const WAKE = `const { parentPort } = require('node:worker_threads');
@@ -25,37 +27,40 @@ console.log('woken=' + (Atomics.load(cell, 0) === 1));
 process.exit(0);
 `;
 
-const READ_THEN_WAKE = `const { parentPort } = require('node:worker_threads');
-const { readFileSync } = require('node:fs');
+// cell[0] = result, cell[1] = "creator is in its waiting task". The Worker does `work` only after
+// cell[1] is set, so it runs while the creator's thread is blocked, whatever the task order.
+const wakeAfterCreatorWaits = (
+  work: string,
+): string => `const { parentPort } = require('node:worker_threads');
 parentPort.once('message', (buffer) => {
   const cell = new Int32Array(buffer);
   parentPort.postMessage('up');
-  const bytes = readFileSync(__filename).length;
-  Atomics.store(cell, 0, bytes > 0 ? 2 : 3);
+  Atomics.wait(cell, 1, 0, ${String(WAIT_MS)});
+${work}
+  Atomics.store(cell, 0, done ? 2 : 3);
   Atomics.notify(cell, 0);
 });
 `;
 
-// Control for the row above: same order, no fs — the Worker completes while its creator waits.
-const COMPUTE_THEN_WAKE = `const { parentPort } = require('node:worker_threads');
-parentPort.once('message', (buffer) => {
-  const cell = new Int32Array(buffer);
-  parentPort.postMessage('up');
-  let sum = 0;
+const READ_THEN_WAKE = wakeAfterCreatorWaits(
+  `  const done = require('node:fs').readFileSync(__filename).length > 0;`,
+);
+
+// Control for the row above: same order, no fs.
+const COMPUTE_THEN_WAKE = wakeAfterCreatorWaits(`  let sum = 0;
   for (let i = 0; i < 1_000_000; i++) sum += i;
-  Atomics.store(cell, 0, sum > 0 ? 2 : 3);
-  Atomics.notify(cell, 0);
-});
-`;
+  const done = sum > 0;`);
 
 const waitWhileWorkerRuns = (
   script: string,
 ): string => `const { Worker } = require('node:worker_threads');
 const path = require('node:path');
-const cell = new Int32Array(new SharedArrayBuffer(4));
+const cell = new Int32Array(new SharedArrayBuffer(8));
 const worker = new Worker(path.join(__dirname, '${script}'));
 worker.postMessage(cell.buffer);
 worker.once('message', () => {
+  Atomics.store(cell, 1, 1);
+  Atomics.notify(cell, 1);
   Atomics.wait(cell, 0, 0, ${String(WAIT_MS)});
   console.log('value=' + Atomics.load(cell, 0));
   process.exit(0);

@@ -19,8 +19,8 @@ things then need that realm's thread to run:
    (`deferTask(() => this.start())`, `worker_threads.ts:175`) and queues
    earlier `postMessage`s (`pendingParentMessages`, `:347`): a creator that
    blocks in the constructing task has no Web Worker at all.
-1. Chromium starts a nested Worker and delivers the parent's early
-   `postMessage` only through the parent's thread. Standalone repro
+1. Chromium: a nested Worker neither starts nor gets the parent's early
+   `postMessage` until the parent unblocks. Standalone repro
    (`reference/nested-worker-start-blocked-parent.mjs`, Chromium
    148.0.7778.96, 2026-12-07, 3/3): parent creates child, posts, blocks 3 s
    → child top level runs at ~3013 ms, right after the parent unblocks.
@@ -33,28 +33,31 @@ Differential rows (node-file parity, COI, vs live Node v24; 2026-12-07):
 | program | Node | rifty |
 |---|---|---|
 | `worker-threads-wait-on-starting-worker` — post SAB, `Atomics.wait(…, 5000)` | `woken=true` | `woken=false` (pin) |
-| `worker-threads-wait-while-worker-reads` — Worker up, `readFileSync`s, then notifies; creator waits | `value=2` | `value=0` (pin) |
+| `worker-threads-wait-while-worker-reads` — Worker up; once the creator has entered its waiting task (SAB flag), `readFileSync`s, then notifies | `value=2` | `value=0` (pin) |
 | `worker-threads-wait-while-worker-computes` — control: same, no `fs` | `value=2` | `value=2` |
 
-Without `fs` the running Worker completes while its creator waits; with sync
-`fs` it does not — the deadlock after start is the sync `fs` relay. (The
-control does not prove a wake: its store may land before the wait.)
+Both post-start rows do their work only after the creator's thread is in the
+task that waits, so order, not timing, decides them: without `fs` the running
+Worker completes while its creator is blocked; with sync `fs` it does not —
+the deadlock after start is the sync `fs` relay.
 
 Earlier repros of row 1: 2026-07-15 `Atomics.wait(…, 2000)` → rifty
 `timed-out`, Node `ok`; 2026-10-16 twin-refine evidence `WAIT timed-out 5010`.
-esbuild-wasm `*Sync` has this shape, but today fails earlier on the
-`workerData` refusal (same evidence file). Temporary browser-unit probe
+esbuild-wasm `*Sync` has this shape, but today fails earlier: its
+`workerData` is refused synchronously in the constructor
+(`encodeWorkerData`, `worker_threads.ts:160-164`). Temporary browser-unit probe
 (2026-12-07, not committed): waits started 0–700 ms after `new Worker` never
 woken; without a wait bound the command hangs with no output, other terminals
 keep working, Ctrl-C ends it, the owner stays healthy.
 
-Shape of synckit-style sync-over-Worker and napi-rs/emnapi WASI thread pools —
-not verified per package. `execSync` does not share it: its child is spawned
+Possibly the shape of synckit-style sync-over-Worker and napi-rs/emnapi WASI
+thread pools (wasm futex waits) — inferred from the pattern, no package
+verified. `execSync` does not share it: its child is spawned
 by the realm that serves the guest's ring (`runtime-js/src/ipc/exec-sync-handler.ts`),
 not nested in the blocked realm.
 
 Separate from ADR-0270 (Vite 8: one parent frame delivered twice; Workbench
-Vite A→B→A does not block its parent). Not shown to be the cause of #565.
+Vite A→B→A does not block its parent).
 
 Compat: `docs/public/compat/process.md` ❌ row "A thread waiting
 synchronously on its own `worker_threads.Worker` (COI)".
