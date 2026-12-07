@@ -4,20 +4,20 @@ import type { ParityCase } from '../../src/types.ts';
 // the parent: Symbol(kHandle) (referenced from construction) and
 // Symbol(kPublicPort) (referenced while the Worker has 'message' listeners,
 // Node's setupPortReferencing). Worker#ref()/unref() call through both at call
-// time. The program ends unreferenced, so the worker's late message and its
-// 'exit' must never print: the parent exits first, as in Node.
+// time. The program ends unreferenced, so the worker's 'exit' must never print:
+// the parent exits first, as in Node. The worker never posts and never ends on its
+// own (a 300 ms 'late' raced a stalled parent's exit): a host whose parent it holds
+// hangs, and the runner's case bound fails that loudly.
 const c: ParityCase = {
   setup: {
     files: {
-      'w-late.cjs':
-        "const { parentPort } = require('node:worker_threads');\n" +
-        "setTimeout(() => parentPort.postMessage('late'), 300);\n",
+      'w-idle.cjs': "require('node:worker_threads');\n" + 'setInterval(() => {}, 1000);\n',
     },
   },
   code: `
     const { Worker } = require('node:worker_threads');
     const { resolve } = require('node:path');
-    const worker = new Worker(resolve('w-late.cjs'));
+    const worker = new Worker(resolve('w-idle.cjs'));
     const symbols = Object.getOwnPropertySymbols(worker);
     const kHandle = symbols.find((s) => s.toString().includes('kHandle'));
     const kPublicPort = symbols.find((s) => s.toString().includes('kPublicPort'));

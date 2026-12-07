@@ -10,18 +10,25 @@ const c: ParityCase = {
     const events = [];
     const size = (stream) => stream.columns + 'x' + stream.rows;
     const initial = size(process.stdout);
-    process.stdout.on('resize', () => events.push('stdout:' + size(process.stdout)));
-    process.stderr.on('resize', () => events.push('stderr:' + size(process.stderr)));
-    process.on('SIGWINCH', () => events.push('SIGWINCH:' + size(process.stdout)));
-    globalThis.__riftyTtyResize(132, 43);
-    setTimeout(() => {
+    // Printed once the second resize's six events are in, not after a window: the native side
+    // runs stty between the two SIGWINCHes, a spawn a loaded host can stall past any fixed delay.
+    // The interval only holds the loop open (a signal listener does not); it never prints.
+    const hold = setInterval(() => {}, 1000);
+    const record = (event) => {
+      events.push(event);
+      if (events.length !== 6) return;
+      clearInterval(hold);
       console.log('__RIFTY_TTY_RESULT__' + JSON.stringify({
         initial,
         final: size(process.stdout),
         window: process.stdout.getWindowSize(),
         events,
       }));
-    }, 50);
+    };
+    process.stdout.on('resize', () => record('stdout:' + size(process.stdout)));
+    process.stderr.on('resize', () => record('stderr:' + size(process.stderr)));
+    process.on('SIGWINCH', () => record('SIGWINCH:' + size(process.stdout)));
+    globalThis.__riftyTtyResize(132, 43);
   `,
 };
 

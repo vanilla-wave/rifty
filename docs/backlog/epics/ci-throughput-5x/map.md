@@ -149,9 +149,10 @@ Product bugs load reveals (R5), owned in their areas → I2:
 
 Clocks in guest programs (3 does not see code in strings) → I2:
 
-- a fixed timer (≥ 10 ms) as «after the operation» in parity case programs, not triaged
-  (grep 2026-12-06): fs `callback-phase-order`, `dir-read-turns`, `cp-replaced-fd-program`;
-  14 `stream/*` cases; `child_process/public-ipc-advanced`. Fixed: `fs-signal-too-late-*` callback row.
+- a timer's distance as the printed outcome in parity case programs: triaged 2026-12-07 (#623,
+  `t3/parity-guest-clocks`): 77 programs read, 19 rewritten by cause, 58 harmless (PR body lists
+  each). Fixed earlier: `fs-signal-too-late-*` callback row. Open: nothing reds a new one —
+  `toolchain-build/test-oracles-guest-timer-distance`.
 
 Related, not this goal's: `toolchain-build/playwright-ubuntu-26-runner-image` (runner
 image is a lane input; drift = a non-PR class).

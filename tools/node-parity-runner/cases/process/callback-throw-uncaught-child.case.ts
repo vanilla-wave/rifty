@@ -9,8 +9,11 @@ import type { ParityCase } from '../../src/types.ts';
 const HEAD = `const out = (s) => process.stdout.write(s + '\\n');
 process.on('exit', (c) => out('exit ' + c + ' ' + process.exitCode));
 process.on('unhandledRejection', (r) => out('unhandled ' + (r && r.message)));
-process.on('uncaughtException', (e, o) => out('caught ' + e.message + ' ' + o));
-setTimeout(() => out('after'), 100);`;
+process.on('uncaughtException', (e, o) => {
+  out('caught ' + e.message + ' ' + o);
+  // The program continues: a turn armed after the catch still runs (no window raced against the I/O).
+  setTimeout(() => out('after'), 0);
+});`;
 
 const children: Readonly<Record<string, string>> = {
   'fs-stat.js': "require('node:fs').stat(__filename, () => { throw new Error('fs-stat'); });",
