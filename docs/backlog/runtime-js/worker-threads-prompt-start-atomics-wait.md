@@ -1,49 +1,86 @@
 ---
 area: runtime-js
 status: draft
-title: kernel worker_threads prompt start while parent blocks in Atomics.wait
+title: A thread blocked in Atomics.wait on its own kernel worker_threads Worker is never woken
 created: 2026-07-15
-why: Node starts a Worker far enough that an immediate SAB message can wake a parent already blocked in Atomics.wait; rifty times out because child entry loading still needs the blocked parent's remote-FS dispatcher
-user_story: As a pthread-style library that posts shared memory to a new Worker and immediately waits, I want the child to notify me like Node instead of timing out.
-sources: [Node-v24-oracle, real-COI-rifty-reproduction, ADR-0270]
-code: [packages/runtime-js/src/builtins/worker_threads.ts, packages/kernel/src/spawn-worker.ts]
+why: Node runs a Worker on its own thread, so a creator blocked in Atomics.wait (or a wasm futex) is woken; in rifty COI the Worker realm is nested in the blocked realm, which must run for the Worker to be created, start, get its first messages and do sync fs — the waiter is never woken
+user_story: As a dev running a library that posts shared memory to its own Worker and waits synchronously (sync-over-Worker, pthread-style WASI thread pools), I want the Worker to wake me like in Node instead of my command hanging.
+sources: [Node-v24-oracle, real-COI-rifty-reproduction, ADR-0270, docs/backlog/npm-client/reference/esbuild-upstream-twin-refine-evidence-2026-10-16.md, docs/backlog/runtime-js/reference/nested-worker-start-blocked-parent.mjs, docs/backlog/kernel/nested-worker-notice-drop-residuals.md]
+code: [packages/runtime-js/src/builtins/worker_threads.ts, packages/kernel/src/spawn-worker.ts, packages/kernel/src/process-manager.ts, packages/workbench/src/workers/node-entry-bootstrap.ts, packages/workbench/src/workers/node-entry-remote-fs.ts, tests/browser-unit/fixtures/worker-sync-wait-programs.ts]
 ---
 
 ## Context
 
-Real differential reproduction in a COI browser:
+Kernel `worker_threads.Worker` = `globalProcessManager.spawnWorkerThread` →
+`spawnKernelWorker` → `new Worker` inside the creating guest realm. Four
+things then need that realm's thread to run:
 
-1. child waits for a `SharedArrayBuffer` on `parentPort`, then stores + notifies;
-2. parent constructs `Worker`, posts the buffer, and immediately calls
-   `Atomics.wait(..., 2000)`;
-3. Node v24 returns `ok`; rifty returns `timed-out`.
+0. rifty creates the Web Worker in a later task
+   (`deferTask(() => this.start())`, `worker_threads.ts:175`) and queues
+   earlier `postMessage`s (`pendingParentMessages`, `:347`): a creator that
+   blocks in the constructing task has no Web Worker at all.
+1. Chromium starts a nested Worker and delivers the parent's early
+   `postMessage` only through the parent's thread. Standalone repro
+   (`reference/nested-worker-start-blocked-parent.mjs`, Chromium
+   148.0.7778.96, 2026-12-07, 3/3): parent creates child, posts, blocks 3 s
+   → child top level runs at ~3013 ms, right after the parent unblocks.
+2. Loading the Worker's guest entry: sync remote-FS served by the creator's
+   dispatcher (`node-entry-bootstrap.ts` relays it for nested Workers).
+3. Every later sync `fs` call of the Worker — same relay.
 
-Calling `globalProcessManager.spawnWorker` inside the constructor does not close
-the behavior. The nested worker exists, but loading its guest entry requires a
-sync remote-FS request served by the now-blocked parent realm. A spawn-call spy
-therefore measures an internal order, not Node prompt-start parity.
+Differential rows (node-file parity, COI, vs live Node v24; 2026-12-07):
 
-This is separate from the Vite 8 failure fixed by ADR-0270: that fault was one
-parent frame delivered twice. Workbench Vite A→B→A does not block its parent on
-this handshake.
+| program | Node | rifty |
+|---|---|---|
+| `worker-threads-wait-on-starting-worker` — post SAB, `Atomics.wait(…, 5000)` | `woken=true` | `woken=false` (pin) |
+| `worker-threads-wait-while-worker-reads` — Worker up, `readFileSync`s, then notifies; creator waits | `value=2` | `value=0` (pin) |
+| `worker-threads-wait-while-worker-computes` — control: same, no `fs` | `value=2` | `value=2` |
 
-## Acceptance
+Without `fs` the running Worker completes while its creator waits; with sync
+`fs` it does not — the deadlock after start is the sync `fs` relay. (The
+control does not prove a wake: its store may land before the wait.)
 
-- One browser test runs the same SAB program in Node v24 and a real COI rifty
-  kernel Worker; both return `ok`, with no mocked spawn or VFS boundary.
-- Child startup through the first message/notify cannot require progress from
-  the blocked parent realm.
-- `online`, `message`, and construction faults retain Node-observable ordering.
-- Same-realm fallback stays an explicit non-parallel divergence.
+Earlier repros of row 1: 2026-07-15 `Atomics.wait(…, 2000)` → rifty
+`timed-out`, Node `ok`; 2026-10-16 twin-refine evidence `WAIT timed-out 5010`.
+esbuild-wasm `*Sync` has this shape, but today fails earlier on the
+`workerData` refusal (same evidence file). Temporary browser-unit probe
+(2026-12-07, not committed): waits started 0–700 ms after `new Worker` never
+woken; without a wait bound the command hangs with no output, other terminals
+keep working, Ctrl-C ends it, the owner stays healthy.
+
+Shape of synckit-style sync-over-Worker and napi-rs/emnapi WASI thread pools —
+not verified per package. `execSync` does not share it: its child is spawned
+by the realm that serves the guest's ring (`runtime-js/src/ipc/exec-sync-handler.ts`),
+not nested in the blocked realm.
+
+Separate from ADR-0270 (Vite 8: one parent frame delivered twice; Workbench
+Vite A→B→A does not block its parent). Not shown to be the cause of #565.
+
+Compat: `docs/public/compat/process.md` ❌ row "A thread waiting
+synchronously on its own `worker_threads.Worker` (COI)".
 
 ## Options or Next
 
-Refine the startup boundary before implementation. Candidate designs include
-owner-independent initial entry delivery or a clone-safe initial payload that
-lets the child reach its listener without parent-serviced remote-FS RPC. Do not
-accept synchronous allocation alone as proof.
+Direction (manager decision, 2026-12-07): topology — `worker_threads` realms
+spawned and served by the realm that serves the guest's ring, as `execSync`
+children already are; no Workers in guest realms. It is one of the two options
+left open in `kernel/nested-worker-notice-drop-residuals` (that fork stays
+open there). It needs the spawn request and the first messages to leave the
+constructor synchronously (point 0).
+
+Ruled out as sufficient: owner-independent initial entry delivery / a
+clone-safe initial payload (the 2026-07-15 candidates) — a nested Worker still
+does not start while its creator blocks (point 1, Chromium 148), and sync `fs`
+after start still deadlocks (row 2 vs control). Synchronous allocation in the
+constructor alone, likewise (points 1–3 remain).
+
+Acceptance: the three rows match Node with no mocked spawn or VFS boundary (a
+spawn-call spy measures an internal order, not Node parity); Worker startup
+through its first message/notify, and its sync `fs`, need no progress from the
+blocked creator realm; `online`, `message` and construction faults keep Node
+ordering; same-realm fallback stays an explicit non-parallel divergence.
 
 ## Reversibility
 
-REVERSIBLE internally; any new public Worker option or bootstrap wire shape
-requires an ADR before implementation.
+Topology change, a new public Worker option or a bootstrap wire shape = ADR
+before implementation.

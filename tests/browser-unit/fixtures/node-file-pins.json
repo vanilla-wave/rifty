@@ -1337,7 +1337,18 @@
       "stderr": "",
       "exitCode": 0
     },
-    "fs-fd-write-offset-forms": "node"
+    "fs-fd-write-offset-forms": "node",
+    "worker-threads-wait-on-starting-worker": {
+      "stdout": "woken=false\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-wait-while-worker-reads": {
+      "stdout": "value=0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-threads-wait-while-worker-computes": "node"
   },
   "isolate": {
     "first-line-html-close": "node",
