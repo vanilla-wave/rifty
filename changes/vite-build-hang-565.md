@@ -1,0 +1,1 @@
+- Browser-unit `vite-build-failure-containment` attaches a kernel snapshot (`hang-snapshot-*.json`: realms answering or blocked, process tables, Worker births/closes, requests in flight) when a `vite build` is still running 60 s in; the verdict is unchanged (#565 diagnostics, `tests/browser-unit/fixtures/hang-snapshot.ts`).
