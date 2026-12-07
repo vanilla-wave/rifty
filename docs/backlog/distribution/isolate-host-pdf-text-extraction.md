@@ -4,7 +4,7 @@ status: draft
 title: Isolate host — text extraction from PDFs with a text layer — what works today, what the rest needs; candidate for a goal
 created: 2026-11-26
 why: a Node service asks the guest for a PDF's text; three CJS libraries give node's text today, pdfjs-dist 6, unpdf, mupdf and PDFium stop on gaps that live in several backlog owners — whether this is a goal of its own is the user's call
-user_story: As a Node service running model-written code in an isolate-host sandbox, I want the code to read a user's PDF and print its text with a common npm library as `node` does, but today only pdf2json, pdfreader and pdf-parse 1 do; pdfjs-dist 6.5.438, unpdf, mupdf stop at `isolate-host.esm`, pdfjs-dist 3 at `isolate-host.URLSearchParams`, pdf-parse 2 at `DOMMatrix` (since ADR-0590; before, `URLSearchParams`), @hyzyla/pdfium exits 0 with no output.
+user_story: As a Node service running model-written code in an isolate-host sandbox, I want the code to read a user's PDF and print its text with a common npm library as `node` does, but today only pdf2json, pdfreader and pdf-parse 1 do; pdfjs-dist 6.5.438, unpdf, mupdf stop at `isolate-host.esm`, pdfjs-dist 3 at `isolate-host.ReadableStream` in `getTextContent`, pdf-parse 2 at `DOMMatrix` (both since ADR-0590; before, `URLSearchParams`), @hyzyla/pdfium exits 0 with no output.
 sources: [docs/backlog/distribution/reference/isolate-pdf-text-probe/README.md, docs/public/compat/process.md, docs/public/compat/isolate-host.md]
 code: [packages/isolate-guest/src/guest/web-shim.ts, packages/isolate-guest/src/guest/entry.ts]
 ---
@@ -41,7 +41,7 @@ Stops (first stop, `out/summary-canonical.txt`):
 - `isolate-host.esm`: `pdfjs-dist@6.5.438` legacy, `unpdf@2.2.3`, `pdf.js-extract@1.0.1`,
   `mupdf@1.28.6` (AGPL-3.0-or-later; `"type": "module"`, top-level `await` — lock and
   `dist/mupdf.js`, probe README);
-- `isolate-host.URLSearchParams` at `require`: `pdf-parse@2.4.5` (pdfjs-dist 5.4.296 inside),
+- `isolate-host.URLSearchParams` at `require` (before ADR-0590): `pdf-parse@2.4.5` (pdfjs-dist 5.4.296 inside),
   `pdfjs-dist@3.11.174`. pdf-parse 2.4.5 fails under node too in this probe: installed without
   optional deps, node warns `Cannot load "@napi-rs/canvas" package` and exits 1 at `require` with
   `ReferenceError: DOMMatrix is not defined` (`out/rerun-pdfparse2-node.txt`) — no oracle here;
@@ -65,12 +65,13 @@ Node v24.16.0 with the probe's deps, `@napi-rs/canvas` installed): `require('pdf
 passes `URL`/`URLSearchParams` and stops at load with `ReferenceError: DOMMatrix is not defined`
 (`dist/pdf-parse/cjs/index.cjs:1:191957`), after the warnings `Cannot access the require function:
 "TypeError: process.getBuiltinModule is not a function"` and `Cannot polyfill DOMMatrix` / `ImageData`
-/ `Path2D`; Node extracts the text. pdf.js reaches `@napi-rs/canvas` through
+/ `Path2D`; Node extracts the text. pdfjs-dist 3.11.174 (`legacy/build/pdf.js`, `exec`) now loads and its
+`getTextContent` stops at `NotImplementedError('isolate-host.ReadableStream')`; Node prints the text. pdf.js reaches `@napi-rs/canvas` through
 `process.getBuiltinModule('module')`; with it, the next need is that native package (row below).
 
 | missing in the guest | needed by | backlog owner |
 |---|---|---|
-| ES modules; `URL`/`URLSearchParams` | pdfjs-dist 6.5.438, unpdf, pdf.js-extract, mupdf; pdfjs-dist 3 (pdf-parse 2: `URL` since ADR-0590) | `epics/isolate-guest-modern-code` (draft goal, start is the user's) |
+| ES modules; `URL`/`URLSearchParams` | pdfjs-dist 6.5.438, unpdf, pdf.js-extract, mupdf (pdfjs-dist 3, pdf-parse 2: `URL` since ADR-0590) | `epics/isolate-guest-modern-code` (draft goal, start is the user's) |
 | `AbortController`/`EventTarget` | pdfjs-dist 6.5.438, unpdf fake worker | unit 7 of `epics/node-streams-as-in-node`, delivered (PRs #472, #494; ADR-0579) |
 | `structuredClone` | pdfjs-dist 6.5.438, unpdf `LoopbackPort` | no unit (out of scope in `epics/isolate-guest-web-api/map.md`) |
 | web streams (`ReadableStream`) | pdfjs-dist 3.11.174, 6.5.438, unpdf `getTextContent` | `distribution/isolate-guest-web-streams` (draft, outside both goals) |
