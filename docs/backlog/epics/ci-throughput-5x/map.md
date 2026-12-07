@@ -86,6 +86,13 @@ In flight (one PR each):
     OOM) is refused — its lane-wide signature proves nothing about this red — and follows
     the manager's route. → I1, I5
 
+21. `t3/isolate-host-lane-wall` — the queue candidate's last job was `unit-and-conformance (isolate-host)`
+    (907–1428 s; 10 of 12 candidates). vitest started its files by size, so exit-differential (722 s on
+    7763) started at ~+660 s and the lane averaged 2.3 of 3 workers. Fix: start files longest first
+    (root sequencer, the lane's recorded durations) and 2 LPT shards, with `CI gate` requiring both
+    (est. 7763 job ≈ 1420 → 845 s). The floor is still exit-differential, which runs its Node oracle
+    and rifty serially per row: `t3/exit-differential-concurrent`. → I3
+
 Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
@@ -181,6 +188,10 @@ image is a lane input; drift = a non-PR class).
   every lane, not one job)? A re-run of the candidate's red job merges nothing — the PR is
   already out of the queue — so `ci:rerun` refuses a `merge_group` run. Until answered, none:
   the PR holds on its incident. — owner: user — the user's answer.
+- Recorded durations go stale unchecked (all LPT lanes, `isolate-host` included): a renamed or
+  split heavy file weighs the mean in the plan, a file grown costly keeps its old weight; the
+  shards unbalance and wall time regresses green. What check, and does it red or report? —
+  owner: agent — before `t3/exit-differential-concurrent` changes exit-differential's cost.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
 - A non-PR red with no removable input and no failing test id (runner lost, OOM, GitHub
   outage: `unclassified`, e.g. #569–#571) — `ci:rerun` refuses it (M7), a hand re-run or an

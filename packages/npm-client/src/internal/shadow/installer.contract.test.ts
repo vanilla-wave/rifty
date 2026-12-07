@@ -259,7 +259,8 @@ async function snapshotTree(vfs: Vfs, root: string): Promise<Record<string, Uint
     for (const entry of await vfs.readdir(path)) {
       const child = `${path}/${entry.name}`;
       if (entry.isDirectory) await visit(child);
-      else files[child.slice(root.length)] = (await vfs.readFile(child)).slice();
+      // a copy (`Buffer#slice` would alias the VFS bytes), one class for the byte tester
+      else files[child.slice(root.length)] = new Uint8Array(await vfs.readFile(child));
     }
   };
   if (await vfs.exists(root)) await visit(root);

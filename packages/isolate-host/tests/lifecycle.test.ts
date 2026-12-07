@@ -2,10 +2,10 @@
  * Fault matrix rows of distribution/isolate-host-acceptance: concurrent calls
  * stay independent; a failed spawn rejects at once; no worker is orphaned.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
-import { childPids, waitFor } from './support.ts';
+import { childOut, childPids, waitFor } from './support.ts';
 
 describe('runCode lifecycle faults', () => {
   it('concurrent calls run in independent instances', async () => {
@@ -23,7 +23,7 @@ describe('runCode lifecycle faults', () => {
 
   // A worker killed from outside: its calls rerun once (pool-faults.test.ts, ADR-0563 §6).
 
-  it('a child that cannot spawn rejects the call at once (no hang)', () => {
+  it('a child that cannot spawn rejects the call at once (no hang)', async () => {
     // A real spawn failure in a separate consumer process: its execPath points nowhere.
     const dist = new URL('../dist/index.js', import.meta.url).href;
     const script = `process.execPath = '/nonexistent/node'; const t = Date.now();
@@ -32,10 +32,7 @@ describe('runCode lifecycle faults', () => {
         () => console.log('RESOLVED'),
         (e) => console.log(JSON.stringify({ code: e.code, ms: Date.now() - t })),
       );`;
-    const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-      encoding: 'utf8',
-      timeout: 10_000,
-    });
+    const out = await childOut(process.execPath, ['--input-type=module', '-e', script]);
     const report = JSON.parse(out) as { code: string; ms: number };
     expect(report.code).toBe('ENOENT');
     expect(report.ms).toBeLessThan(1000);

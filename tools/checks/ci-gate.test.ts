@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-expect-error plain .mjs module without type declarations
-import { TEST_ID_LANES, checkTestIds, evaluateGate, expectation } from './ci-gate.mjs';
+import {
+  NODE_TEST_ID_LANES,
+  TEST_ID_LANES,
+  checkTestIds,
+  evaluateGate,
+  expectation,
+} from './ci-gate.mjs';
 
 type Report = { lane: string; shard: number; total: number; listed: string[]; executed: string[] };
 
@@ -126,8 +132,8 @@ describe('CI gate reducer', () => {
     browserUnit: 'skipped',
     noCoi: 'skipped',
   };
-  // a PR run's node `run` shards report; browser lanes upload none
-  const prIds = complete().filter((r) => r.lane === 'node-run');
+  // a PR run's node lanes report (`run`, isolate-host, host-load); browser lanes upload none
+  const prIds = complete().filter((r) => (NODE_TEST_ID_LANES as string[]).includes(r.lane));
   const pr = { event: 'pull_request', ...browserSkipped, testIds: prIds };
 
   // A PR (draft or ready) runs static + build + node: its green gate admits it to the
@@ -152,6 +158,31 @@ describe('CI gate reducer', () => {
     const errors = gate({ ...pr, testIds: lost });
     expect(errors.some((e: string) => e.startsWith('node-run:'))).toBe(true);
     expect(errors.some((e: string) => /^(e2e|browser-unit|no-coi|landing)/u.test(e))).toBe(false);
+  });
+
+  it('fails a PR run whose host-load step did not report (skipped, crashed or ran zero files)', () => {
+    const errors = gate({ ...pr, testIds: prIds.filter((r) => r.lane !== 'node-host-load') });
+    expect(errors).toEqual([
+      'node-host-load: no test-ids report — a shard never ran or did not upload',
+    ]);
+  });
+
+  it('fails a PR run whose isolate-host shard is missing, empty or lost a file', () => {
+    const iso = (r: Report) => r.lane === 'isolate-host';
+    const cases: [string, Report[]][] = [
+      ['missing', prIds.filter((r) => !(iso(r) && r.shard === 2))],
+      ['empty', prIds.map((r) => (iso(r) && r.shard === 1 ? { ...r, executed: [] } : r))],
+      [
+        'lost a file',
+        prIds.map((r) => (iso(r) && r.shard === 1 ? { ...r, executed: r.executed.slice(1) } : r)),
+      ],
+      ['none', prIds.filter((r) => !iso(r))],
+    ];
+    for (const [name, testIds] of cases)
+      expect(
+        gate({ ...pr, testIds }).some((e: string) => e.startsWith('isolate-host:')),
+        name,
+      ).toBe(true);
   });
 
   it('passes a docs-only PR or candidate with every heavy lane skipped', () => {

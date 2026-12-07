@@ -14,9 +14,12 @@ import { join } from 'node:path';
 // run-vitest-shard.mjs) must together execute its full list, each test once.
 import { fileURLToPath } from 'node:url';
 
-/** Lanes whose shards upload `test-ids-<lane>-<i>` (ci.yml); a report of any other lane is red. */
+/** The node job's lanes (ci.yml `unit-and-conformance`): a PR run reports them too. */
+export const NODE_TEST_ID_LANES = ['node-run', 'node-host-load', 'isolate-host'];
+
+/** Lanes whose shards report test ids (ci.yml artifacts `test-ids-*`); any other lane is red. */
 export const TEST_ID_LANES = [
-  'node-run',
+  ...NODE_TEST_ID_LANES,
   'browser-unit',
   'no-coi',
   'e2e-heavy',
@@ -177,10 +180,10 @@ export function evaluateGate({
   require('e2e-deploy', deploy, deployExpected);
   require('browser-unit-chromium', browserUnit, browserExpected);
   require('no-coi-chromium', noCoi, browserExpected);
-  // every lane that had to run ran its full list: a PR's node `run` shards, or every lane
+  // every lane that had to run ran its full list: a PR's node lanes, or every lane
   if (heavyExpected === 'success')
     errors.push(
-      ...checkTestIds(testIds, browserExpected === 'success' ? TEST_ID_LANES : ['node-run']),
+      ...checkTestIds(testIds, browserExpected === 'success' ? TEST_ID_LANES : NODE_TEST_ID_LANES),
     );
   return errors;
 }

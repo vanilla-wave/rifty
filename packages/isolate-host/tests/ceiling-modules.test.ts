@@ -26,7 +26,7 @@ const declared = (line: string): string =>
 describe('module shape equals live node -e (Acceptance 1)', () => {
   it('zlib, child_process, worker_threads: names, descriptors, kinds, chains, identities, data', async () => {
     const code = fixture('shape.cjs');
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(oracle.code, oracle.stderr).toBe(0);
     const result = await runCode(code);
     expect(result.stderr).toBe('');
@@ -38,7 +38,7 @@ describe('module shape equals live node -e (Acceptance 1)', () => {
 describe('real members equal live node -e (Acceptance 2)', () => {
   it('environment data, read-only tables, promisify forms, port and LockManager errors, chains through Object.create', async () => {
     const code = fixture('behaviour.cjs');
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(oracle.code, oracle.stderr).toBe(0);
     const result = await runCode(code);
     expect(result.stderr).toBe('');
@@ -119,7 +119,7 @@ describe('engine, process and worker use is a named gap; load, reads and subclas
       }
       Promise.all(['node:zlib', 'node:child_process', 'node:worker_threads'].map((s) => import(s)))
         .then(() => console.log('loaded', seen.join(',')));`;
-    const [oracle] = nodeSequence([{ files: { 'load.cjs': code }, run: ['load.cjs'] }]);
+    const [oracle] = await nodeSequence([{ files: { 'load.cjs': code }, run: ['load.cjs'] }]);
     expect(oracle?.stdout).toMatch(/^loaded .+\n$/);
     const sb = await createSandbox();
     try {
@@ -191,7 +191,7 @@ describe('import() from CommonJS and node -e globals (Acceptance 5)', () => {
       Promise.all(ids.map((id) => import('node:' + id))).then((nss) => console.log(nss
         .map((ns, i) => ids[i] + ' ' + Object.keys(ns).sort().join(',') + ' ' + (ns.default === require(ids[i])))
         .join('\\n')));`;
-    const [oracle] = nodeSequence([{ files: { 'ns.cjs': code }, run: ['ns.cjs'] }]);
+    const [oracle] = await nodeSequence([{ files: { 'ns.cjs': code }, run: ['ns.cjs'] }]);
     const sb = await createSandbox();
     try {
       await sb.writeFile('ns.cjs', code);
@@ -208,7 +208,7 @@ describe('import() from CommonJS and node -e globals (Acceptance 5)', () => {
   it('the lazy zlib/child_process/worker_threads globals are the required modules', async () => {
     const code =
       "console.log(zlib === require('zlib'), child_process === require('node:child_process'), worker_threads === require('worker_threads'), zlib.constants.Z_BEST_COMPRESSION, worker_threads.isMainThread)";
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(await runCode(code)).toEqual({
       stdout: oracle.stdout,
       stderr: oracle.stderr,

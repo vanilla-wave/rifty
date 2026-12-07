@@ -4,7 +4,6 @@
  * block, with the consumer's own isolated-vm and nothing internal of rifty,
  * runs the isolate-host corpus like `node -e`.
  */
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -13,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { runCode } from '../../isolate-host/src/index.ts';
 import { CORPUS, type Outcome, parityView } from '../../isolate-host/tests/corpus.ts';
-import { nodeEval } from '../../isolate-host/tests/support.ts';
+import { childOut, childRun, nodeEval } from '../../isolate-host/tests/support.ts';
 
 /**
  * Unhandled rejections whose reason isolated-vm cannot copy out: the guest
@@ -37,14 +36,11 @@ const env = { PATH: process.env.PATH ?? '' };
 
 let packed: string | undefined;
 /** The export's tarball, packed once. */
-function pack(): string {
+async function pack(): Promise<string> {
   if (packed !== undefined) return packed;
   if (!existsSync(join(PACKAGE_DIR, 'package.json'))) throw new Error('no export package');
   const packDir = join(work, 'pack');
-  execFileSync('pnpm', ['pack', '--pack-destination', packDir], {
-    cwd: PACKAGE_DIR,
-    stdio: 'pipe',
-  });
+  await childOut('pnpm', ['pack', '--pack-destination', packDir], { cwd: PACKAGE_DIR });
   const tarball = readdirSync(packDir).find((f) => f.endsWith('.tgz'));
   if (tarball === undefined) throw new Error('no tarball');
   packed = join(packDir, tarball);
@@ -52,28 +48,27 @@ function pack(): string {
 }
 
 /** A clean project `name` with the packed export installed alone. */
-function install(name: string): string {
+async function install(name: string): Promise<string> {
   const app = join(work, name);
   if (existsSync(app)) return app;
-  execFileSync('mkdir', ['-p', app]);
+  await childOut('mkdir', ['-p', app]);
   writeFileSync(
     join(app, 'package.json'),
     JSON.stringify({ name: 'embedder', private: true, type: 'module' }),
   );
-  execFileSync('npm', ['install', '--no-audit', '--no-fund', pack()], { cwd: app, stdio: 'pipe' });
+  await childOut('npm', ['install', '--no-audit', '--no-fund', await pack()], { cwd: app });
   return app;
 }
 
 /** `install(name)` plus the consumer's own isolated-vm and the README block as `embed.mjs`. */
-function embedder(name: string): string {
+async function embedder(name: string): Promise<string> {
   const app = join(work, name);
   if (existsSync(join(app, 'embed.mjs'))) return app;
-  install(name);
+  await install(name);
   // The consumer's own isolated-vm 7.0.2: npm links the workspace's install (real
   // package bytes and binary, no registry access).
-  execFileSync('npm', ['install', '--no-audit', '--no-fund', '--offline', WORKSPACE_IVM], {
+  await childOut('npm', ['install', '--no-audit', '--no-fund', '--offline', WORKSPACE_IVM], {
     cwd: app,
-    stdio: 'pipe',
   });
   const readme = readFileSync(join(PACKAGE_DIR, 'README.md'), 'utf8');
   const example = /```js\n([\s\S]*?)```/.exec(readme)?.[1];
@@ -110,16 +105,15 @@ process.stdout.write(JSON.stringify(out));
 }
 
 /** The README embedder over `codes`, sequentially in one plain-node process that must exit by itself. */
-function runEmbedder(
+async function runEmbedder(
   name: string,
   codes: readonly string[],
-  timeout = 180_000,
-): Record<string, Outcome> {
-  const app = embedder(name);
+  timeout?: number,
+): Promise<Record<string, Outcome>> {
+  const app = await embedder(name);
   writeFileSync(join(app, 'codes.json'), JSON.stringify(codes));
-  const out = execFileSync(process.execPath, ['--no-node-snapshot', 'driver.mjs', 'codes.json'], {
+  const out = await childOut(process.execPath, ['--no-node-snapshot', 'driver.mjs', 'codes.json'], {
     cwd: app,
-    encoding: 'utf8',
     env,
     timeout,
   });
@@ -146,8 +140,12 @@ const IMPORT_FORMS = [
 
 let ran: Record<string, Outcome> | undefined;
 /** Corpus rows, uncopyable rejections and `import()` forms through the README embedder. */
-function runCorpus(): Record<string, Outcome> {
-  ran ??= runEmbedder('corpus', [...CORPUS.map((r) => r.code), ...UNCOPYABLE, ...IMPORT_FORMS]);
+async function runCorpus(): Promise<Record<string, Outcome>> {
+  ran ??= await runEmbedder('corpus', [
+    ...CORPUS.map((r) => r.code),
+    ...UNCOPYABLE,
+    ...IMPORT_FORMS,
+  ]);
   return ran;
 }
 
@@ -155,7 +153,7 @@ describe('the packed export (ADR-0558 §1)', () => {
   carrier(
     'installs alone, declares no dependency, imports and resolves its bundle without isolated-vm',
     async () => {
-      const app = install('alone');
+      const app = await install('alone');
       const manifest = JSON.parse(
         readFileSync(join(app, 'node_modules/@riftydev/isolate-guest/package.json'), 'utf8'),
       ) as Record<string, unknown>;
@@ -177,9 +175,8 @@ describe('the packed export (ADR-0558 §1)', () => {
       const bundle = statSync(new URL(import.meta.resolve('@riftydev/isolate-guest/guest.js')));
       const native = process.report.getReport().sharedObjects.filter((p) => p.endsWith('.node'));
       console.log(JSON.stringify({ exports: Object.keys(root).sort(), bundle: bundle.size > 1e6, native }));`;
-      const out = execFileSync(process.execPath, ['--input-type=module', '-e', probe], {
+      const out = await childOut(process.execPath, ['--input-type=module', '-e', probe], {
         cwd: app,
-        encoding: 'utf8',
         env,
       });
       expect(JSON.parse(out)).toEqual({
@@ -216,9 +213,9 @@ describe('the README embedder runs the corpus like node -e (ADR-0558 §2, §6)',
     test(row.ceiling === undefined
       ? row.label
       : `${row.label} — ceiling: ${row.ceiling}`, async () => {
-      const raw = nodeEval(row.code);
+      const raw = await nodeEval(row.code);
       expect(raw.signal, 'oracle must exit on its own').toBeNull();
-      const result = runCorpus()[row.code];
+      const result = (await runCorpus())[row.code];
       expect(result).toBeDefined();
       expect(parityView(row, result as Outcome)).toEqual(
         parityView(row, { stdout: raw.stdout, stderr: raw.stderr, exitCode: raw.code }),
@@ -232,8 +229,8 @@ describe('unhandled rejections with uncopyable reasons fail the run as in Node (
     carrier(
       code,
       async () => {
-        const oracle = nodeEval(code);
-        const result = runCorpus()[code];
+        const oracle = await nodeEval(code);
+        const result = (await runCorpus())[code];
         expect({ stdout: result?.stdout, exitCode: result?.exitCode }).toEqual({
           stdout: oracle.stdout,
           exitCode: oracle.code,
@@ -253,12 +250,14 @@ describe("declared ceilings read as runCode's (ADR-0557 §5, §6)", () => {
       code,
       async () => {
         const hosted = await runCode(code);
-        expect(runCorpus()[code]).toEqual({
+        expect((await runCorpus())[code]).toEqual({
           stdout: hosted.stdout,
           stderr: hosted.stderr,
           exitCode: hosted.exitCode,
         });
-        expect(JSON.stringify(runCorpus()[code])).not.toMatch(/file:|node_modules|embed\.mjs/);
+        expect(JSON.stringify((await runCorpus())[code])).not.toMatch(
+          /file:|node_modules|embed\.mjs/,
+        );
       },
       240_000,
     );
@@ -270,9 +269,9 @@ describe('the README embedder ends each call (ADR-0558 §2, §3)', () => {
   // embedder's process never exits and the driver times out.
   carrier(
     'a guest interval pending at exit leaves no host timer behind',
-    () => {
+    async () => {
       const code = "setInterval(() => {}, 5); console.log('x'); process.exit(0)";
-      expect(runEmbedder('corpus', [code], 20_000)[code]).toEqual({
+      expect((await runEmbedder('corpus', [code], 20_000))[code]).toEqual({
         stdout: 'x\n',
         stderr: '',
         exitCode: 0,
@@ -287,14 +286,14 @@ describe('each call has its own clock (ADR-0558 Decisions 2026-11-18)', () => {
   // read the embedder's uptime nor each other's.
   carrier(
     'performance.now() restarts with every call in one process',
-    () => {
+    async () => {
       const first =
         "const e = Date.now() + 1200; while (Date.now() < e); console.log('a', performance.now() < 2000)";
       const second =
         "console.log('b', performance.now() < 1000, Math.abs(performance.timeOrigin + performance.now() - Date.now()) < 50)";
-      const out = runEmbedder('corpus', [first, second]);
+      const out = await runEmbedder('corpus', [first, second]);
       expect([out[first]?.stdout, out[second]?.stdout]).toEqual(['a true\n', 'b true true\n']);
-      expect(nodeEval(second).stdout).toBe('b true true\n');
+      expect((await nodeEval(second)).stdout).toBe('b true true\n');
     },
     240_000,
   );
@@ -305,10 +304,10 @@ describe('the README embedder refuses isolated-vm < 7 (ADR-0558 §6)', () => {
   // A stand-in package carries only the version the example reads.
   carrier(
     'importing it throws, naming the version',
-    () => {
-      const app = install('v6');
+    async () => {
+      const app = await install('v6');
       const ivm = join(app, 'node_modules/isolated-vm');
-      execFileSync('mkdir', ['-p', ivm]);
+      await childOut('mkdir', ['-p', ivm]);
       writeFileSync(
         join(ivm, 'package.json'),
         JSON.stringify({ name: 'isolated-vm', version: '6.2.0', main: 'index.js' }),
@@ -317,19 +316,12 @@ describe('the README embedder refuses isolated-vm < 7 (ADR-0558 §6)', () => {
       const readme = readFileSync(join(PACKAGE_DIR, 'README.md'), 'utf8');
       writeFileSync(join(app, 'embed.mjs'), /```js\n([\s\S]*?)```/.exec(readme)?.[1] ?? '');
       let error = '';
-      try {
-        execFileSync(
-          process.execPath,
-          ['--input-type=module', '-e', "await import('./embed.mjs')"],
-          {
-            cwd: app,
-            env,
-            stdio: 'pipe',
-          },
-        );
-      } catch (e) {
-        error = String((e as { stderr?: Buffer }).stderr);
-      }
+      const r = await childRun(
+        process.execPath,
+        ['--input-type=module', '-e', "await import('./embed.mjs')"],
+        { cwd: app, env },
+      );
+      if (r.status !== 0) error = r.stderr;
       expect(error).toContain('isolated-vm 6.2.0: need >= 7');
     },
     240_000,
@@ -368,8 +360,8 @@ describe('the README states the contract (ADR-0558 §2)', () => {
   );
 });
 
-it('the packed README embedder selects shared buffers per fresh guest', () => {
-  const app = embedder('shared-buffers');
+it('the packed README embedder selects shared buffers per fresh guest', async () => {
+  const app = await embedder('shared-buffers');
   const code = `if (typeof SharedArrayBuffer === 'undefined') console.log('fallback');
     else console.log(new SharedArrayBuffer(4).byteLength);`;
   const driver = `import { run } from './embed.mjs';
@@ -378,22 +370,18 @@ it('the packed README embedder selects shared buffers per fresh guest', () => {
     }
     try { await run('0', {allowSharedArrayBuffer: 'false'}); }
     catch (e) { console.log(JSON.stringify(e.message)); }`;
-  const results = execFileSync(
-    process.execPath,
-    ['--no-node-snapshot', '--input-type=module', '-e', driver],
-    {
+  const results = (
+    await childOut(process.execPath, ['--no-node-snapshot', '--input-type=module', '-e', driver], {
       cwd: app,
-      encoding: 'utf8',
       env,
-      timeout: 30_000,
-    },
+    })
   )
     .trim()
     .split('\n')
     .map((line): unknown => JSON.parse(line));
   expect(results.pop()).toBe('isolate-host guest: allowSharedArrayBuffer must be a boolean');
   expect(results).toEqual(
-    [nodeEval(code, ['--enable-sharedarraybuffer-per-context']).stdout, '4\n', '4\n'].map(
+    [(await nodeEval(code, ['--enable-sharedarraybuffer-per-context'])).stdout, '4\n', '4\n'].map(
       (stdout) => ({
         stdout,
         stderr: '',
@@ -403,7 +391,7 @@ it('the packed README embedder selects shared buffers per fresh guest', () => {
   );
 });
 
-it('pins the wasm memory API and checks each buffer producer with guest intrinsics replaced', () => {
+it('pins the wasm memory API and checks each buffer producer with guest intrinsics replaced', async () => {
   // Node 24 exposes these methods under a V8 flag. Newer engines enable them by default.
   const flags =
     'toResizableBuffer' in WebAssembly.Memory.prototype
@@ -416,7 +404,7 @@ it('pins the wasm memory API and checks each buffer producer with guest intrinsi
       try { Reflect.construct(Object, [], fn); console.log('constructable') }
       catch (e) { console.log(e.name) }
     }`;
-  const oracle = execFileSync(process.execPath, [...flags, '-e', ordinary], { encoding: 'utf8' });
+  const oracle = await childOut(process.execPath, [...flags, '-e', ordinary]);
   const code = `${ordinary}
   console.log(Reflect.ownKeys(WebAssembly.Memory.prototype).map(String).sort().join(','));
   for (const shared of [false, true]) {
@@ -445,15 +433,10 @@ it('pins the wasm memory API and checks each buffer producer with guest intrinsi
   }`;
   const driver = `import { run } from './embed.mjs';
     console.log(JSON.stringify(await run(${JSON.stringify(code)}, {allowSharedArrayBuffer: false})))`;
-  const output = execFileSync(
+  const output = await childOut(
     process.execPath,
     [...flags, '--no-node-snapshot', '--input-type=module', '-e', driver],
-    {
-      cwd: embedder('shared-buffers'),
-      encoding: 'utf8',
-      env,
-      timeout: 30_000,
-    },
+    { cwd: await embedder('shared-buffers'), env },
   );
   const raw = JSON.parse(output) as Outcome;
   expect(raw).toEqual({
@@ -468,7 +451,7 @@ it('pins the wasm memory API and checks each buffer producer with guest intrinsi
   });
 });
 
-it('the restricted bundle removes the global and guards wasm before runtime imports capture them', () => {
+it('the restricted bundle removes the global and guards wasm before runtime imports capture them', async () => {
   // Observe the original binding from the embedder before running any bundle code.
   // Each observer forwards to V8 so the bundle sees real constructors and exports.
   const driver = `import ivm from 'isolated-vm';
@@ -514,15 +497,10 @@ it('the restricted bundle removes the global and guards wasm before runtime impo
         if (!flag) console.log(context.evalSync('JSON.stringify([rawMemoryLookups, earlyExports])'));
       } finally { bridge.close(); isolate.dispose(); }
     }`;
-  const output = execFileSync(
+  const output = await childOut(
     process.execPath,
     ['--no-node-snapshot', '--input-type=module', '-e', driver],
-    {
-      cwd: embedder('shared-buffers'),
-      encoding: 'utf8',
-      env,
-      timeout: 30_000,
-    },
+    { cwd: await embedder('shared-buffers'), env },
   );
   // The shim itself looks up Memory once to replace its native buffer getter.
   expect(output).toBe('false\n[1,0]\ntrue\n');
