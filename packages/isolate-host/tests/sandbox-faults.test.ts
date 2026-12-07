@@ -175,11 +175,17 @@ console.log('poisoned');`,
 
 describe('a worker lost twice', () => {
   carrier('rejects WORKER_LOST and leaves the state of before', async () => {
-    // Each worker is killed once the run has written its log and printed: mid-run.
+    // Each worker is killed once the run has written its log and printed: mid-run (it runs until
+    // killed, its deadline the only other end: a late consumer still finds it running). No third
+    // attempt: two processes ever spawned (a third run would end only at the deadline, lost too).
     const { value } = await consumer(`${FRAMES}
+      const { ChildProcess } = await import('node:child_process');
+      let spawned = 0;
+      const spawn = ChildProcess.prototype.spawn;
+      ChildProcess.prototype.spawn = function (...a) { spawned++; return spawn.apply(this, a); };
       const sb = await createSandbox();
       await sb.writeFile('log', 'start\\n');
-      await sb.writeFile('slow.js', "require('fs').appendFileSync('log', 'run\\\\n'); console.log('run'); setTimeout(() => {}, 4000)");
+      await sb.writeFile('slow.js', "require('fs').appendFileSync('log', 'run\\\\n'); console.log('run'); setInterval(() => {}, 1000)");
       const running = settle(sb.exec('slow.js', { timeoutMs: 30000 }));
       const printed = (i) => (framesOf(i).includes('output:1') ? true : undefined);
       await until(() => printed(0));
@@ -188,12 +194,13 @@ describe('a worker lost twice', () => {
       await until(() => printed(1));
       kill(children().find((p) => p !== first));
       const result = await running;
-      out({ result, log: Buffer.from(await sb.readFile('log')).toString() });`);
+      out({ result, spawned, log: Buffer.from(await sb.readFile('log')).toString() });`);
     expect(value).toEqual({
       result: {
         rejected: expect.stringMatching(/exited unexpectedly/),
         code: 'ERR_ISOLATE_HOST_WORKER_LOST',
       },
+      spawned: 2,
       log: 'start\n',
     });
   });
