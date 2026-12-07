@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: process.stdin with no input never ends on the isolate, Workbench and SDK hosts, so a program that waits for stdin's 'end' never gets it
+title: process.stdin with no input never ends on the isolate and SDK hosts, so a program that waits for stdin's 'end' never gets it
 created: 2026-11-29
-why: Node ends stdin at once when it has no input (an empty pipe, /dev/null); rifty's process.stdin on these hosts neither ends nor throws, so code after 'end' silently never runs (isolate, SDK: the run exits 0 without it) or the program never exits (Workbench: a resumed stdin holds the child)
+why: Node ends stdin at once when it has no input (an empty pipe, /dev/null); rifty's process.stdin on these hosts neither ends nor throws, so code after 'end' silently never runs (isolate, SDK: the run exits 0 without it)
 sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, packages/isolate-host/README.md]
 code: [packages/runtime-js/src/builtins/process-stdin-reader.ts, packages/isolate-guest/src/guest/entry.ts, packages/isolate-guest/src/guest/stdin-fd.ts]
 ---
@@ -17,11 +17,11 @@ row «finished(process.stdin)»: `finished(process.stdin, cb); process.stdin.res
 | host | rifty's stdin | Node | rifty |
 |---|---|---|---|
 | isolate (`exec`) | none («There is no stdin», README) | empty pipe: `cb` `args=0` | no `cb` (row `TIMEOUT`) |
-| Workbench (child spawned with stdin `ignore`) | `ignore` | `/dev/null`: `cb` `args=0` | no `cb`; without the row's `pause()` cleanup the program never exits (carrier cap, 120 s) |
+| Workbench (child spawned with stdin `ignore`) | `ignore` | `/dev/null`: `cb` `args=0` | fixed (PR #620): `cb` `args=1` (8c) |
 | SDK (`project().run`) | none | empty pipe: `cb` `args=0` | no `cb` (row `TIMEOUT`) |
 | in-process (seeded, empty stdin) | ended | — | `cb` (`args=1`: 8c) |
 
-Fault: `provenance-lie` (a normal exit that skipped work) on the isolate and SDK; a hang on Workbench.
+Fault: `provenance-lie` (a normal exit that skipped work) on the isolate and SDK.
 
 Dedup: compat `isolate-host.md` identity row (⚠️, values only); `node-stdin-program` (`node -` reads
 the program from stdin); `fs-read-stdin-turn` — none covers a stdin with no input.
@@ -38,4 +38,4 @@ its pins (Node's read of it is then `0`).
 
 PR #620 (2026-12-07): a `child_process.spawn` Worker child with stdin `'ignore'` gets EOF at once
 (`forwardWorkerStdio` ends its stdin; parity `child_process/stdin-ignore-eof`: `fs.readSync(0)` → `0`,
-`process.stdin` `'end'`). Whether the Workbench row goes through that route is unchecked: re-run its row.
+`process.stdin` `'end'`): the Workbench row is closed (re-pinned to the in-process outcome).
