@@ -158,7 +158,9 @@ Product bugs load reveals (R5), owned in their areas → I2:
 - `playground/vite-build-rolldown-wasi-hang` (C4, 5 jobs; new)
 - ~~`runtime-js/captured-rejection-push-row-timing-flake`~~ (node-events-rows, 4 jobs): fixed, #553 — the row's
   print timer raced the late `unhandledRejection`; the class's other rows: `runtime-js/node-eval-unhandled-rejection-timing`
-- `runtime-js/worker-natural-exit-message-lost` (C7)
+- ~~`runtime-js/worker-natural-exit-message-lost`~~ (C7): fixed, #649 (`t3/worker-error-before-exit`) — the Worker's
+  exit message beat the control port and the terminal closed it with frames queued; the thread's `'error'` was
+  lost the same way
 - `distribution/isolate-host-unhandled-rejection-lost-to-gc` (async-wasm `.then(throw)` rows; isolated-vm#589,
   declared; user 2026-12-06: split the tests, no fork, no upstream PR — `t3/rejection-rows-hold-promise`)
 - next-tick exit-listener races: `runtime-js/next-tick-order-as-node`,

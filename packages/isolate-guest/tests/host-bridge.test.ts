@@ -17,11 +17,13 @@ interface Functions {
   timerClear(id: unknown): void;
   now(): number;
   random(n: unknown): Uint8Array;
+  exhausted(): void;
 }
 interface Export {
   createHostBridge(hooks: {
     write(fd: 1 | 2, bytes: Uint8Array): void;
     fire(id: number): unknown;
+    exhausted?(): void;
   }): {
     functions: Functions;
     timeOrigin: number;
@@ -89,12 +91,15 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
     async () => {
       const { createHostBridge } = await load();
       const written: [number, Uint8Array][] = [];
+      let exhausted = 0;
       const { functions, close } = createHostBridge({
         write: (fd, bytes) => written.push([fd, bytes]),
         fire: () => {},
+        exhausted: () => void exhausted++,
       });
       // Nothing guest-callable beyond the contract.
       expect(Object.keys(functions).sort()).toEqual([
+        'exhausted',
         'now',
         'random',
         'timerClear',
@@ -152,6 +157,8 @@ describe('createHostBridge argument validation (ADR-0558 §3)', () => {
       expect(functions.random(4)).toHaveLength(4);
       functions.write(2, Uint8Array.of(65));
       expect(written).toEqual([[2, Uint8Array.of(65)]]);
+      functions.exhausted();
+      expect(exhausted).toBe(1);
       close();
     },
   );

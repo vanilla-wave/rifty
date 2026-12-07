@@ -30,7 +30,8 @@ export function openNoCoiChildRoute(inherited: boolean): {
   const context = { callerPid: 0 };
   if (inherited) return { transport: base, context, close() {} };
   const token = crypto.randomUUID();
-  const endpoint = new URL(base.endpoint);
+  // `globalThis.`: no free `URL` in a bundle that also holds a class named `URL` (builtins/url.ts).
+  const endpoint = new globalThis.URL(base.endpoint);
   endpoint.searchParams.set('caller', token);
   callers.set(token, context);
   return {

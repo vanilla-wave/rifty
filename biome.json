@@ -55,6 +55,8 @@
       "packages/io/src/primordials/generated/**",
       "tools/publishing/node-event-target/vendor/**",
       "packages/isolate-guest/src/guest/node-event-target/generated/**",
+      "packages/isolate-guest/src/guest/node-url/generated/**",
+      "packages/isolate-host/tests/fixtures/url-wpt/url/**",
       "tests/wpt/fixtures/**",
       "packages/isolate-host/tests/fixtures/node-events/**",
       "packages/runtime-js/src/internal/generated/proxy-identity.js",
