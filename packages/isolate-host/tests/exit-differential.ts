@@ -85,8 +85,8 @@ const PINS = pins as Readonly<
 >;
 const api = { runCode, createSandbox } as unknown as Parameters<typeof runRifty>[0];
 
-export const PARTS = ['attached', 'stream-site', 'thrown', 'places'] as const;
-export type Part = (typeof PARTS)[number];
+const PARTS = ['attached', 'stream-site', 'thrown', 'places'] as const;
+type Part = (typeof PARTS)[number];
 const FAMILY_PART: Readonly<Record<string, Part>> = {
   attached: 'attached',
   stream: 'stream-site',
@@ -96,12 +96,17 @@ const FAMILY_PART: Readonly<Record<string, Part>> = {
   late: 'thrown',
 };
 /** A cell's part: by its family (the id up to the first `:` or `/`), `places` by default. */
-export function partOf(cell: Pick<Cell, 'id'>): Part {
+function partOf(cell: Pick<Cell, 'id'>): Part {
   return FAMILY_PART[cell.id.split(/[:/]/)[0] ?? ''] ?? 'places';
 }
 
-/** The rows of one part; `places` also carries the file-stream rows and the partition's check. */
-export function exitDifferential(part: Part): void {
+/**
+ * The rows of the part a file names (`exit-differential-<part>.test.ts`: its `import.meta.url`), so a
+ * file can run no other part; `places` also carries the file-stream rows and the partition's check.
+ */
+export function exitDifferential(file: string): void {
+  const part = PARTS.find((p) => file.endsWith(`/exit-differential-${p}.test.ts`));
+  if (part === undefined) throw new Error(`${file} names no exit-differential part`);
   describe('the exit differential: each place × action equals Node, or its pin (PR #486)', () => {
     if (part === 'places')
       it('each part has its file, and every cell is in one', () => {

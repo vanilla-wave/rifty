@@ -1,4 +1,4 @@
-// The exit differential's `attached` part (exit-differential.ts says why it is split).
+// The exit differential's `attached` part: the file's name picks it (exit-differential.ts).
 import { exitDifferential } from './exit-differential.ts';
 
-exitDifferential('attached');
+exitDifferential(import.meta.url);

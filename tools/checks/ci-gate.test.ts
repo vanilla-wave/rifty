@@ -485,26 +485,43 @@ describe('recorded durations against the units a lane ran (notices, never red)',
   const REFRESH = 'refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>';
 
   it('notes nothing when the record matches what ran; a lane without a record is not judged', () => {
-    expect(durationNotes(lane({ a: 1, b: 2 }), { 'isolate-host': { a: 1, b: 2 } })).toEqual([]);
-    expect(durationNotes(lane({ a: 1, b: 2 }), {})).toEqual([]);
+    expect(
+      durationNotes(lane({ a: 1, b: 2 }), JSON.stringify({ 'isolate-host': { a: 1, b: 2 } })),
+    ).toEqual([]);
+    expect(durationNotes(lane({ a: 1, b: 2 }), JSON.stringify({}))).toEqual([]);
   });
 
   it('notes units without a record, records no shard ran, and units past 2× and 60 s', () => {
-    expect(durationNotes(lane({ a: 1, b: 200 }), { 'isolate-host': { b: 90, gone: 700 } })).toEqual(
-      [
-        'isolate-host: 1 units without a recorded duration: a',
-        'isolate-host: 1 recorded units no shard ran: gone',
-        'isolate-host: 1 units past 2× their record: b 200 s (recorded 90)',
-        REFRESH,
-      ],
-    );
+    expect(
+      durationNotes(
+        lane({ a: 1, b: 200 }),
+        JSON.stringify({ 'isolate-host': { b: 90, gone: 700 } }),
+      ),
+    ).toEqual([
+      'isolate-host: 1 units without a recorded duration: a',
+      'isolate-host: 1 recorded units no shard ran: gone',
+      'isolate-host: 1 units past 2× their record: b 200 s (recorded 90)',
+      REFRESH,
+    ]);
     // 2× but under 60 s past: one sample's noise, not noted
-    expect(durationNotes(lane({ a: 1, b: 50 }), { 'isolate-host': { a: 1, b: 20 } })).toEqual([]);
+    expect(
+      durationNotes(lane({ a: 1, b: 50 }), JSON.stringify({ 'isolate-host': { a: 1, b: 20 } })),
+    ).toEqual([]);
   });
 
   it('judges no record "not run" for a lane with a missing shard (checkTestIds reds that)', () => {
     const one = lane({ a: 1, b: 2 }).slice(0, 1);
-    expect(durationNotes(one, { 'isolate-host': { a: 1, b: 2 } })).toEqual([]);
+    expect(durationNotes(one, JSON.stringify({ 'isolate-host': { a: 1, b: 2 } }))).toEqual([]);
     expect(checkTestIds(one, ['isolate-host']).length).toBeGreaterThan(0);
+  });
+
+  it("a record it cannot read is one notice, not a throw (the gate stays the reducer's)", () => {
+    const ran = lane({ a: 1, b: 2 });
+    expect(durationNotes(ran, '{')).toEqual([
+      expect.stringMatching(/^recorded durations not judged: /),
+    ]);
+    expect(durationNotes(ran, JSON.stringify({ 'isolate-host': true }))).toEqual([
+      expect.stringMatching(/^recorded durations not judged: /),
+    ]);
   });
 });

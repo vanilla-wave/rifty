@@ -93,9 +93,18 @@ export function checkTestIds(reports, lanes = TEST_ID_LANES) {
  * browser lane's stale record would surface only on the queue candidate (an ejection for a
  * weight line). Per lane: units with no record (they weigh the mean), records no shard ran
  * (renamed, split, deleted or moved out of the lane; judged only for a lane whose reports are
- * complete) and units over 2× and 60 s past their record.
+ * complete) and units over 2× and 60 s past their record. A record or report it cannot read is
+ * one more notice, never a throw.
  */
-export function durationNotes(reports, recorded) {
+export function durationNotes(reports, recordText) {
+  try {
+    return judgeDurations(reports, JSON.parse(recordText));
+  } catch (error) {
+    return [`recorded durations not judged: ${error instanceof Error ? error.message : error}`];
+  }
+}
+
+function judgeDurations(reports, recorded) {
   const notes = [];
   for (const lane of [...new Set(reports.map((r) => r.lane))].sort()) {
     const rec = recorded[lane];
@@ -240,9 +249,7 @@ function main() {
   const proof = process.env.PROOF ?? '';
   process.stdout.write(`${expectation(event, proof, process.env.CODE ?? '')}\n`);
   const testIds = readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids');
-  const recorded = JSON.parse(
-    readFileSync(new URL('../ci/test-durations.json', import.meta.url), 'utf8'),
-  );
+  const record = readFileSync(new URL('../ci/test-durations.json', import.meta.url), 'utf8');
   const errors = evaluateGate({
     event,
     code: process.env.CODE ?? '',
@@ -257,7 +264,7 @@ function main() {
     proof,
     testIds,
   });
-  for (const note of durationNotes(testIds, recorded)) process.stdout.write(`::notice::${note}\n`);
+  for (const note of durationNotes(testIds, record)) process.stdout.write(`::notice::${note}\n`);
   for (const error of errors) process.stdout.write(`::error::${error}\n`);
   if (errors.length > 0) process.exit(1);
 }
