@@ -35,11 +35,12 @@ function logWatch() {
 
 describe('static-stage slots: K stages degrade to waiting', () => {
   it('sizes slots by the smaller of memory beside the reserve and cores per stage', () => {
-    expect(slotCount(27.4 * GIB, 20)).toBe(2); // this WSL machine: memory 3, cores 2
+    expect(slotCount(27.4 * GIB, 20)).toBe(2); // this WSL machine: memory 2, cores 2
     expect(slotCount(16 * GIB, 4)).toBe(1); // CI runner: nothing waits
     expect(slotCount(16 * GIB, 32)).toBe(1); // memory-bound
     expect(slotCount(64 * GIB, 20)).toBe(2); // core-bound: memory alone says 8
     expect(slotCount(64 * GIB, 96)).toBe(8);
+    expect(slotCount(27.7 * GIB, 40)).toBe(2); // RESERVE_GIB 8 exactly: 6 would give 3
     expect(slotCount(4 * GIB, 2)).toBe(1); // never zero: a small machine still pushes, one at a time
   });
 
