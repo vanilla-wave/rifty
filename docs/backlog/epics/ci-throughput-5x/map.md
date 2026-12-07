@@ -92,8 +92,9 @@ In flight (one PR each):
     (root sequencer, the lane's recorded durations) and 2 LPT shards, with `CI gate` requiring both
     (est. 7763 job ≈ 1420 → 845 s). The floor is still exit-differential, which runs its Node oracle
     and rifty serially per row: `t3/exit-differential-concurrent`. → I3
-    `t3/exit-differential-concurrent`: exit-differential split into 4 files by cell family (sim. 7763
-    shards 532/532 s); stale durations are `CI gate` notices, never red (one sample per VM class;
+    `t3/exit-differential-concurrent`: exit-differential split into 4 files by cell family (7763 jobs
+    601/619 s, was 803); notices judge growth only (a record past 2× low, e.g. the parts' 1.2–1.3× or
+    sandbox-template-layer's bimodal 39/136 s, says nothing); stale durations are `CI gate` notices, never red (one sample per VM class;
     they only balance; membership is checkTestIds') — units without a record, records no shard ran,
     units past 2× and 60 s.
 

@@ -97,7 +97,9 @@ const FAMILY_PART: Readonly<Record<string, Part>> = {
 };
 /** A cell's part: by its family (the id up to the first `:` or `/`), `places` by default. */
 function partOf(cell: Pick<Cell, 'id'>): Part {
-  return FAMILY_PART[cell.id.split(/[:/]/)[0] ?? ''] ?? 'places';
+  const family = cell.id.split(/[:/]/)[0] ?? '';
+  // own keys only: a family named `constructor` or `toString` would read Object.prototype's
+  return Object.hasOwn(FAMILY_PART, family) ? (FAMILY_PART[family] as Part) : 'places';
 }
 
 /**
