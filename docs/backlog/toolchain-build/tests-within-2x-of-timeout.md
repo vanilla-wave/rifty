@@ -37,7 +37,9 @@ override) in every lane.
 Playwright 1, parity 0); 29 rows (16 tests) ran past the timeout itself, yet green — a timer
 that never got an event-loop turn (sync or microtask-only work) or excess in hooks: no working
 hang guard, a group of its own. #577 fixed the companion-producer file (`:108`, `:128`, `:140`);
-**25 tests left**, below. Method, timeout resolution per lane and caveats: #577's PR body.
+`t3/near-timeout-rest` fixed `vite-like-dev.test.ts:63` (#600: the first test to preload the
+compiler chunk paid vite-node's transform of it, 2.7–5.0 s in CI, EPYC 7763 4.5 / 5.01 s; the
+chunk now loads natively, `vitest.workspace.ts`); **24 tests left**, below. Method, timeout resolution per lane and caveats: #577's PR body.
 
 Rule for a fix (manager, 2026-12-06): a row's budget is measured on samples that include the
 slowest VM class (EPYC 7763, ≈ ×1.45 a 9V45 job; each test job prints its CPU model since #577);
@@ -55,7 +57,6 @@ a row over ≈ 1.7 s on a fast VM under the 5 s default is already inside 2×.
 | test (file:line) | row | CI s | timeout s | max/timeout |
 |---|---|---|---|---|
 | `packages/npm-client/src/installer-sass-embedded-substitution.contract.test.ts:1013` | materializes the exact official closure at root and replays  (2 rows) | 36.8, 34.4 | 60 | 0.61 |
-| `tests/integration/vite-like-dev.test.ts:63` | serves index.html with the HMR client injected | 2.9 | 5 | 0.58 |
 | `packages/isolate-guest/tests/embedder.test.ts` | console-log-values | 34.7 | 60 | 0.58 |
 | `tests/integration/runtime-smoke-child.test.ts:104` | keeps timeout primary and waits for exit after a timeout-pha | 2.5 | 5 | 0.50 |
 | `tests/integration/runtime-smoke-child.test.ts:100` | uses SIGKILL after the child ignores SIGTERM and rejects onl | 2.5 | 5 | 0.50 |
