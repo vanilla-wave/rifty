@@ -71,6 +71,13 @@ describe('run-vitest-shard over a real vitest lane', { timeout: 60_000 }, () => 
     expect(r.out).toContain('shard planned zero files');
   });
 
+  it('reds a run that ends 0 before the test-ids reporter writes', () => {
+    const r = runShard('1/1', { FIXTURE_EXIT_BEFORE_REPORT: '1' });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('test-ids reporter wrote nothing');
+    expect(r.report).toBeUndefined();
+  });
+
   it('reds a failing test and still reports what ran', () => {
     const r = runShard('1/1', { FIXTURE_FAIL: '1' });
     expect(r.status).toBe(1);
