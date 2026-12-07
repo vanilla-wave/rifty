@@ -687,7 +687,15 @@ const READ_OPS = {
     ),
   pipelineFile: async (o) => {
     const v = await ok(sp.pipeline(o, fs.createWriteStream(P('copy'))));
-    return `${v} ${fs.existsSync(P('copy')) ? fs.readFileSync(P('copy'), 'utf8') : 'absent'}`;
+    if (!fs.existsSync(P('copy'))) return `${v} absent`;
+    const copy = fs.readFileSync(P('copy'), 'utf8');
+    // Rejected, the pipeline destroyed the copy's stream mid-flight: its buffered chunks dropped, a
+    // write in flight landing when the thread pool gets to it. What a cell may say then is a prefix.
+    const file =
+      typeof o.path === 'string' ? fs.statSync(o.path, { throwIfNoEntry: false }) : undefined;
+    const source = file?.isFile() ? fs.readFileSync(o.path, 'utf8') : null;
+    const prefix = v.startsWith('rejects') && source !== null && source.startsWith(copy);
+    return `${v} ${prefix ? 'copy a prefix of the source' : copy}`;
   },
   pipelineFailing: (o) =>
     cb((f) =>

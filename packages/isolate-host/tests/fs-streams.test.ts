@@ -25,6 +25,7 @@ import { nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RIFTY_TICKS = join(here, 'fixtures/rifty-ticks.cjs');
+const SLOW_WRITE = join(here, 'fixtures/fs-streams/slow-write.cjs');
 const fixture = (id: string): string =>
   readFileSync(join(here, `fixtures/fs-streams/${id}.cjs`), 'utf8');
 /** Turns of the guest's loop that `drained` waits, beside Node's 'beforeExit' (twice what any row needs). */
@@ -52,7 +53,7 @@ interface Outcome {
 function inNode(
   text: string,
   args: readonly string[] = [],
-  { preload = [] as readonly string[] } = {},
+  { preload = [] as readonly string[], env = {} as Readonly<Record<string, string>> } = {},
 ): Promise<Outcome> {
   const dir = mkdtempSync(join(tmpdir(), 'fs-streams-'));
   writeFileSync(join(dir, 'main.cjs'), text);
@@ -60,7 +61,7 @@ function inNode(
     const child = spawn(
       process.execPath,
       [...preload.flatMap((file) => ['--require', file]), 'main.cjs', ...args],
-      { cwd: dir, env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] },
+      { cwd: dir, env: { PATH: '/usr/bin:/bin', ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     const out = { stdout: '', stderr: '' };
     for (const name of ['stdout', 'stderr'] as const)
@@ -191,19 +192,41 @@ describe('lifecycle: every operation over every state', async () => {
         }
         for (const { row, node, here: guest } of diff) {
           const cell = `${object} ${op} ${row}`;
+          // Each message carries live Node's value: a red is classifiable from the log alone.
+          const named = `${cell}: Node ${JSON.stringify(node)}`;
           if (ceiling) {
-            expect(guest, `${cell}: ${CEILING}`).toMatch(
+            expect(guest, `${named}; ${CEILING}`).toMatch(
               /^threw NotImplementedError isolate-host\.(?:\w+Stream|\w+QueuingStrategy) /,
             );
-            expect(forbidden(node, guest), cell).toEqual([]);
+            expect(forbidden(node, guest), named).toEqual([]);
             continue;
           }
-          expect({ [cell]: guest, owner: TICK }).toEqual({ [cell]: ticks.get(row), owner: TICK });
-          expect(forbidden(node, guest), cell).toEqual(TICKS[cell]);
+          expect({ [cell]: guest, node, owner: TICK }).toEqual({
+            [cell]: ticks.get(row),
+            node,
+            owner: TICK,
+          });
+          expect(forbidden(node, guest), named).toEqual(TICKS[cell]);
         }
         if (ceiling) expect(diff.map((d) => d.row)).toEqual(states);
         else expect(diff.map((d) => `${object} ${op} ${d.row}`).sort()).toEqual(listed.sort());
       });
+  // A pool write finished late (`fixtures/fs-streams/slow-write.cjs`) moved live Node's
+  // `pipelineFile closeFail` copy to `abcd` (issue #653; at 3, 30 and 100 ms the only cell of the
+  // matrix that moved): what the cell says must be what every such Node run says.
+  for (const ms of ['3', '30', '100'])
+    test(`fs.ReadStream pipelineFile: Node with each pool write ${ms} ms late gives the guest's cells`, async () => {
+      const args = ['fs.ReadStream', 'pipelineFile'];
+      const node = await inNode(LIFECYCLE, args, {
+        preload: [SLOW_WRITE],
+        env: { SLOW_WRITE_MS: ms },
+      });
+      const guest = await inIsolate(LIFECYCLE, [...args, TURNS]);
+      expect([node.exit, node.stderr, guest.exit, guest.stderr]).toEqual(['0', '', '0', '']);
+      const [n, h] = [rowsOf(node.stdout), rowsOf(guest.stdout)];
+      expect(n.get('closeFail')).toMatch(/^rejects EFAIL copy a prefix of the source /);
+      expect(Object.fromEntries(h)).toEqual(Object.fromEntries(n));
+    });
 });
 
 const REPLACED_BATCH =
