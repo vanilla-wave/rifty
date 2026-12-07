@@ -4,7 +4,7 @@
  * so a read then is high by what is about to go. The real worker over its wire; the OS boundary (its RSS reads and when the isolate is
  * freed) supplied by a preload (`fixtures/late-free`), the watchdog only on SIGUSR2.
  */
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,6 +25,15 @@ function worker(params: Record<string, string>): Wire {
 const order = (wire: Wire): string[] =>
   wire.frames.map((f) => `${Object.entries(KIND).find(([, k]) => k === f.kind)?.[0]}:${f.call}`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const readLog = (): string => join(mkdtempSync(join(tmpdir(), 'late-free-')), 'reads');
+/** The worker's RSS reads (`fixtures/late-free` `log`), once there are at least `n`. */
+async function reads(log: string, n: number): Promise<string[]> {
+  for (;;) {
+    const lines = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
+    if (lines.length >= n) return lines;
+    await sleep(5);
+  }
+}
 const wires: Wire[] = [];
 afterEach(() => {
   for (const w of wires.splice(0)) w.child.kill('SIGKILL');
@@ -35,7 +44,7 @@ describe('a read over 256 MiB right after the worker disposed an isolate (ADR-05
     const wire = worker({ extraMiB: '512', holdMs: '30', from: 'dispose' });
     wire.run(1, 'console.log(1)', 32);
     await wire.left(1);
-    await sleep(300);
+    // Read once the worker judged: its stdin is paused while it settles.
     wire.run(2, 'console.log(2)', 32);
     await wire.left(2);
     expect({ frames: order(wire), exit: wire.exit }).toEqual({
@@ -71,26 +80,31 @@ describe('a read over 256 MiB right after the worker disposed an isolate (ADR-05
   }, 30_000);
 
   it('under the line: no re-read', async () => {
-    const log = join(mkdtempSync(join(tmpdir(), 'late-free-')), 'reads');
+    const log = readLog();
     const wire = worker({ extraMiB: '0', holdMs: '0', from: 'dispose', log });
     wire.run(1, 'console.log(1)', 32);
     await wire.left(1);
-    await sleep(300);
     // The judgement in `report`, then `leave`'s sample and its second one once the isolate went.
-    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(3);
-    expect(order(wire)).toEqual(['output:1', 'exit:1', 'gone:1']);
+    await reads(log, 3);
+    // Then a call read after any re-read (a settle pauses stdin), reading nothing before it prints.
+    wire.run(2, 'console.log(2); for (;;) {}', 32);
+    await wire.until(KIND.output, 2);
+    expect(await reads(log, 0)).toHaveLength(3);
+    expect(order(wire)).toEqual(['output:1', 'exit:1', 'gone:1', 'output:2']);
   }, 30_000);
 });
 
 describe('a watchdog sample of an idle worker over 256 MiB, not after a dispose (ADR-0563 §5)', () => {
   it('retires it on that read, without a second one', async () => {
-    const wire = worker({ extraMiB: '512', from: 'signal' });
+    const log = readLog();
+    const wire = worker({ extraMiB: '512', from: 'signal', log });
     wire.run(1, 'console.log(1)', 32);
     await wire.left(1);
-    await sleep(300);
+    // Past the reads of the call's end (`report`, `leave`'s two samples).
+    await reads(log, 3);
     // One watchdog sample whose first read is over the line, every later one under it.
     process.kill(wire.child.pid as number, 'SIGUSR1');
-    await Promise.race([wire.until(KIND.retire, 0), sleep(5_000)]);
+    await wire.until(KIND.retire, 0);
     expect(order(wire)).toEqual(['output:1', 'exit:1', 'gone:1', 'retire:0']);
   }, 30_000);
 });

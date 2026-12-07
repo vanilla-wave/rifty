@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import * as pkg from '../src/index.ts';
 import { type CallHandle, type CallSpec, sharedPool } from '../src/pool.ts';
-import { burnedAfter, childPids, cpu, killRunning } from './support.ts';
+import { burnedAfter, killRunning, nextFrame, workers } from './support.ts';
 
 interface Sandbox {
   writeFile(path: string, data: string | Uint8Array, options?: object): Promise<void>;
@@ -22,6 +22,7 @@ interface Sandbox {
 const createSandbox = (options?: Record<string, unknown>): Promise<Sandbox> =>
   (pkg as unknown as { createSandbox: (o?: unknown) => Promise<Sandbox> }).createSandbox(options);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+workers();
 const names = async (sb: Sandbox) => (await sb.list()).map((e) => e.name);
 const outcomeOf = (op: Promise<unknown>): Promise<{ value?: unknown; rejected?: string }> =>
   op.then(
@@ -65,9 +66,8 @@ function referee(controller: AbortController) {
 /** After a run: the sandbox takes the next one, then nothing of it runs once destroyed. */
 async function usableThenGone(sb: Sandbox): Promise<void> {
   expect(await sb.exec('ok.js')).toEqual({ stdout: '', stderr: '', exitCode: 0 });
+  // Waits for every call of it to have left: its isolate gone.
   await sb.destroy();
-  // A worker's own cleanup after its last call (an isolate's heap freed) settles first.
-  await sleep(200);
   expect(await burnedAfter(500)).toBeLessThan(0.1);
 }
 
@@ -82,6 +82,8 @@ async function sandboxWith(code: string, extra?: Uint8Array): Promise<Sandbox> {
 /** A first sort of 3e6 doubles runs seconds and ignores termination (ADR-0563 §4). */
 const SORT = 'const a = Array.from({ length: 3e6 }, () => Math.random()); a.sort();';
 const WRITE = "require('fs').writeFileSync('out', '1');";
+/** Prints (an output frame: the run is in flight), then spins. */
+const SPIN = `${WRITE} console.log('r'); for (;;) {}`;
 
 describe('an abort before the run has a result: AbortError at once, files of before, the isolate stopped', () => {
   interface Before {
@@ -89,21 +91,30 @@ describe('an abort before the run has a result: AbortError at once, files of bef
     readonly options?: Record<string, unknown>;
     /** A state large enough that restoring it takes a while. */
     readonly state?: Uint8Array;
-    /** Abort, given the exec just called, its pool call (once placed) and the signal's controller. */
-    readonly abort: (abort: () => void, placed: Promise<void>) => Promise<void>;
+    /**
+     * Abort, given the exec just called, its pool call (once placed) and the signal's controller;
+     * `stopped`: when its isolate stops, if not at its worker's `gone`.
+     */
+    readonly abort: (
+      abort: () => void,
+      placed: Promise<void>,
+    ) => Promise<void | { stopped: Promise<void> }>;
     /** Its isolate ignores termination: the worker retires after the stuck grace instead. */
     readonly stuck?: true;
   }
   const ROWS: Readonly<Record<string, Before>> = {
     // Two kills: the first loses the run's worker, the second its rerun — aborted in between.
     'in its rerun after a lost worker': {
-      code: `${WRITE} for (;;) {}`,
+      code: SPIN,
       options: { timeoutMs: 20_000 },
       abort: async (abort) => {
-        await sleep(300);
-        await killRunning(1);
-        await sleep(300);
+        const lost = await nextFrame('output');
+        const rerun = nextFrame('output');
+        lost.child.kill('SIGKILL');
+        const solo = await rerun;
         abort();
+        // A solo worker whose only call settled: the pool ends it there, no `gone`.
+        return { stopped: solo.closed };
       },
     },
     'during restore (aborted as the call is placed, a 24 MiB state)': {
@@ -115,24 +126,25 @@ describe('an abort before the run has a result: AbortError at once, files of bef
       },
     },
     'during the run (an endless loop)': {
-      code: `${WRITE} for (;;) {}`,
+      code: SPIN,
       abort: async (abort) => {
-        await sleep(300);
+        await nextFrame('output');
         abort();
       },
     },
     // The capture runs in the guest's realm (ADR-0568 §7): an intrinsic it uses spins forever.
+    // Its print is the guest's last statement: flushed on the worker's 5 ms timer, the capture on.
     'during the capture (an endless replaced intrinsic)': {
-      code: `${WRITE} DataView.prototype.setUint32 = function () { for (;;) {} };`,
+      code: `${WRITE} DataView.prototype.setUint32 = function () { for (;;) {} }; console.log('r');`,
       abort: async (abort) => {
-        await sleep(300);
+        await nextFrame('output');
         abort();
       },
     },
     'during the run of a builtin that ignores termination': {
-      code: `${WRITE} ${SORT}`,
+      code: `${WRITE} ${SORT.replace(' a.sort();', " console.log('r'); a.sort();")}`,
       abort: async (abort) => {
-        await sleep(300);
+        await nextFrame('output');
         abort();
       },
       stuck: true,
@@ -156,22 +168,24 @@ describe('an abort before the run has a result: AbortError at once, files of bef
         const controller = new AbortController();
         const reason = new Error('turn over');
         let at = 0;
+        // Its worker's next `gone` (no other call is on a worker): the abort's.
+        const gone = nextFrame('gone');
         const exec = sb.exec('r.js', { ...row.options, signal: controller.signal }).then(
           (value) => ({ value, ms: performance.now() - at }),
           (error: { code?: string; cause?: unknown }) => ({ error, ms: performance.now() - at }),
         );
-        await row.abort(() => {
+        const aborted = await row.abort(() => {
           at = performance.now();
           controller.abort(reason);
         }, placed);
         const outcome = await exec;
         expect(outcome).toMatchObject({ error: { code: ABORTED, cause: reason } });
+        // physical: observed 0.8 ms, margin 60× (linux-x64, WSL2, 2026-12-07)
         expect(outcome.ms).toBeLessThan(50);
-        // Cancelled, not left to the stuck grace (1 s): stopped well before it.
+        // Cancelled, not left to the stuck grace (1 s, where the pool ends the worker): its worker
+        // says its isolate stopped (`gone`), then no worker burns; a live one would burn the window.
         if (!row.stuck) {
-          // Inside the grace (1 s from the abort): the worker's cleanup of the isolate
-          // settles; a live one would burn the window through.
-          await sleep(250);
+          await (aborted?.stopped ?? gone);
           expect(await burnedAfter(500)).toBeLessThan(0.15);
         }
         expect(await names(sb)).toEqual(BEFORE);
@@ -182,24 +196,19 @@ describe('an abort before the run has a result: AbortError at once, files of bef
     });
 
   it('its worker lost, the rerun not yet placed: the rerun is never placed', async () => {
-    const sb = await sandboxWith(`${WRITE} for (;;) {}`);
+    const sb = await sandboxWith(SPIN);
     const controller = new AbortController();
+    const printed = nextFrame('output');
     const exec = outcomeOf(sb.exec('r.js', { timeoutMs: 20_000, signal: controller.signal }));
-    await sleep(300);
-    let before = new Map<number, number>();
-    let busy: number | undefined;
-    for (let tries = 0; busy === undefined && tries < 30; tries++) {
-      before = new Map(childPids().map((p) => [p, cpu(p) ?? 0]));
-      await sleep(100);
-      busy = [...before].find(([p, c]) => (cpu(p) ?? c) - c > 0.02)?.[0];
-    }
-    expect(busy).toBeDefined();
+    const lost = await printed;
+    const spawned = workers().length;
     // The loss is judged at the worker's 'close', later: the abort comes first.
-    process.kill(busy as number, 'SIGKILL');
+    lost.child.kill('SIGKILL');
     controller.abort();
     expect(await exec).toEqual({ rejected: ABORTED });
-    await sleep(300);
-    expect(childPids().filter((p) => !before.has(p))).toEqual([]);
+    // Past the pool's own 'close' handler, where a rerun is spawned: none.
+    await lost.closed;
+    expect(workers().length).toBe(spawned);
     expect(await burnedAfter(400)).toBeLessThan(0.1);
     expect(await names(sb)).toEqual(BEFORE);
     await usableThenGone(sb);
@@ -207,7 +216,11 @@ describe('an abort before the run has a result: AbortError at once, files of bef
 
   it('queued behind another run: it never starts', async () => {
     const sb = await sandboxWith(`${WRITE} for (;;) {}`);
-    await sb.writeFile('first.js', 'const t = Date.now(); while (Date.now() - t < 500) {}');
+    // It prints, then runs 500 ms on: the abort lands while it runs.
+    await sb.writeFile(
+      'first.js',
+      "console.log('f'); const t = Date.now(); while (Date.now() - t < 500) {}",
+    );
     const pool = sharedPool();
     const run = pool.run;
     let calls = 0;
@@ -216,13 +229,14 @@ describe('an abort before the run has a result: AbortError at once, files of bef
       return run.call(pool, spec, onStart);
     };
     try {
+      const printed = nextFrame('output');
       const first = sb.exec('first.js');
       const controller = new AbortController();
       const exec = outcomeOf(sb.exec('r.js', { signal: controller.signal }));
-      await sleep(100);
+      await printed;
       controller.abort();
       expect(await exec).toEqual({ rejected: ABORTED });
-      expect(await first).toMatchObject({ exitCode: 0 });
+      expect(await first).toMatchObject({ stdout: 'f\n', exitCode: 0 });
       // Past the aborted exec's turn: what it placed is counted.
       expect(await names(sb)).toEqual(['first.js', ...BEFORE]);
       expect(calls).toBe(1);
@@ -342,12 +356,13 @@ describe('an abort around the result: one outcome, files per the outcome reporte
 
 describe('abort × destroy, either order: every operation settles once, DESTROYED for those unsettled at destroy()', () => {
   it('abort, then destroy', async () => {
-    const sb = await sandboxWith(`${WRITE} for (;;) {}`);
+    const sb = await sandboxWith(SPIN);
     const controller = new AbortController();
+    const printed = nextFrame('output');
     const run = outcomeOf(sb.exec('r.js', { signal: controller.signal }));
     const write = outcomeOf(sb.writeFile('w', 'x'));
     const queued = outcomeOf(sb.exec('r.js', { signal: new AbortController().signal }));
-    await sleep(300);
+    await printed;
     controller.abort();
     const destroying = sb.destroy();
     expect(await Promise.all([run, write, queued])).toEqual([
@@ -360,11 +375,12 @@ describe('abort × destroy, either order: every operation settles once, DESTROYE
   });
   // Safety row: DESTROYED is what an operation unsettled at destroy() got before the signal existed.
   it('destroy, then abort', async () => {
-    const sb = await sandboxWith(`${WRITE} for (;;) {}`);
+    const sb = await sandboxWith(SPIN);
     const controller = new AbortController();
+    const printed = nextFrame('output');
     const run = outcomeOf(sb.exec('r.js', { signal: controller.signal }));
     const queued = outcomeOf(sb.writeFile('w', 'x', { signal: controller.signal }));
-    await sleep(300);
+    await printed;
     const destroying = sb.destroy();
     controller.abort();
     expect(await Promise.all([run, queued])).toEqual([

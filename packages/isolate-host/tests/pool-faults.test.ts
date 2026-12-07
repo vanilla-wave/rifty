@@ -6,13 +6,20 @@
  * its one worker (pool.test.ts proves the packing).
  */
 import { describe, expect, it } from 'vitest';
-import { consumer } from './support.ts';
+import { FRAMES, consumer } from './support.ts';
 
 /** The acceptance carrier; RED was `it.fails` before the pool landed. */
 const carrier = it;
+/**
+ * `consumer` body code: `printed(n)` resolves once the pool has read `n` output frames, over all its
+ * workers (a guest that prints first is running; its print is on the consumer side).
+ */
+const PRINTED = `${FRAMES}
+      const outputs = () => [...channels.values()].reduce((n, c) => n + c.frames.filter((f) => f.startsWith('output:')).length, 0);
+      const printed = (n) => until(() => (outputs() >= n ? true : undefined));`;
 
 interface Outcome {
-  /** Children while all 4 calls are in flight: 1 = they share a worker. */
+  /** Workers once all 4 calls are placed (placement is synchronous): 1 = they share a worker. */
   shared: number;
   /** The shared worker's pid is gone 3 s after the last of its calls settled. */
   retired: boolean;
@@ -26,9 +33,9 @@ interface Outcome {
 }
 
 /**
- * 3 neighbours (b<i> at 3.5 s, `neighbourOptions`), then the culprit, concurrently
- * on one cold worker; a probe call 1200 ms after the culprit settled, while the
- * neighbours still run; then one more call.
+ * 3 neighbours (b<i> at 3.5 s, `neighbourOptions`), then — once each printed a<i> — the culprit,
+ * concurrently on one cold worker; a probe call 1200 ms after the culprit settled (past a stuck
+ * isolate's 1 s grace), while the neighbours still run; then one more call.
  */
 async function withNeighbours(
   culprit: string,
@@ -37,15 +44,15 @@ async function withNeighbours(
   { count = 3, harnessMs = 90_000, sampleWorkers = false } = {},
 ): Promise<Outcome> {
   const { value } = await consumer(
-    `const neighbours = Array.from({ length: ${count} }, (_, i) =>
+    `${PRINTED}
+     const neighbours = Array.from({ length: ${count} }, (_, i) =>
        settle(runCode("console.log('a" + i + "'); setTimeout(() => console.log('b" + i + "'), 3500)", ${neighbourOptions})));
-     await sleep(300);
+     await printed(${count});
      const t0 = now();
      const running = settle(runCode(${JSON.stringify(culprit)}, ${options}));
-     const seen = new Set();
-     const sampler = ${sampleWorkers} ? setInterval(() => children().forEach((p) => seen.add(p)), 100) : undefined;
-     await sleep(150);
      const pids = children();
+     const seen = new Set(pids);
+     const sampler = ${sampleWorkers} ? setInterval(() => children().forEach((p) => seen.add(p)), 100) : undefined;
      const culprit = await running;
      const ms = now() - t0;
      clearInterval(sampler);
@@ -193,10 +200,11 @@ describe('host-side floods change a neighbour only by delay (ADR-0563 §7)', () 
 describe('a worker lost with no culprit (ADR-0563 §6)', () => {
   carrier('killed once: the call reruns on a new worker and resolves exactly once', async () => {
     const { value } = await consumer(`
+      ${PRINTED}
       const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 5000)", { timeoutMs: 20000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      // Late enough that attempt 1's 'x' has reached the consumer: a pool keeping it shows 'x' twice.
-      await sleep(1500);
+      const [first] = children();
+      // Attempt 1's 'x' has reached the consumer: a pool keeping it shows 'x' twice.
+      await printed(1);
       kill(first);
       const second = await waitFor(() => children().find((p) => p !== first), 5000);
       const result = await call;
@@ -213,12 +221,14 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
 
   carrier('killed twice: the call rejects naming the signal, at once', async () => {
     const { value } = await consumer(`
+      ${PRINTED}
       const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 5000)", { timeoutMs: 30000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(500);
+      const [first] = children();
+      await printed(1);
       kill(first);
       const second = await waitFor(() => children().find((p) => p !== first), 5000);
-      await sleep(500);
+      // Its rerun is running: it printed too.
+      await printed(2);
       const t0 = now();
       kill(second);
       const result = await call;
@@ -235,10 +245,12 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
     'a rerun that cannot finish inside its original deadline rejects naming the lost worker, at the deadline',
     async () => {
       const { value } = await consumer(`
+      ${PRINTED}
       const t0 = now();
-      const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 3000)", { timeoutMs: 4000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(1500);
+      // Its guest needs 5 s, its deadline is 4 s: lost once it runs, its rerun cannot finish in time.
+      const call = settle(runCode("console.log('x'); setTimeout(() => console.log('y'), 5000)", { timeoutMs: 4000 }));
+      const [first] = children();
+      await printed(1);
       kill(first);
       // The rerun is attempted (a new worker), not refused up front.
       await waitFor(() => children().find((p) => p !== first), 2000);
@@ -257,14 +269,15 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
     "a fresh call is never placed with reruns: killing the reruns' worker rejects only them",
     async () => {
       const { value } = await consumer(`
-      const suspect = settle(runCode("setTimeout(() => console.log('s'), 4000)", { timeoutMs: 20000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(500);
+      ${PRINTED}
+      const suspect = settle(runCode("console.log('r'); setTimeout(() => console.log('s'), 4000)", { timeoutMs: 20000 }));
+      const [first] = children();
+      await printed(1);
       kill(first);
       const solo = await waitFor(() => children().find((p) => p !== first), 5000);
-      await sleep(300);
+      // Its rerun runs on the solo.
+      await printed(2);
       const fresh = settle(runCode("setTimeout(() => console.log('f'), 2000)", { timeoutMs: 20000 }));
-      await sleep(500);
       const workers = children().length;
       kill(solo);
       out({ suspect: await suspect, fresh: await fresh, workers });`);
@@ -278,16 +291,18 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
 
   carrier('each lost call reruns alone, never on a live worker with free slots', async () => {
     const { value } = await consumer(`
-      const lost = [0, 1, 2, 3].map((i) => settle(runCode("setTimeout(() => console.log('s" + i + "'), 5000)", { timeoutMs: 20000 })));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(300);
+      ${PRINTED}
+      const lost = [0, 1, 2, 3].map((i) => settle(runCode("console.log('r'); setTimeout(() => console.log('s" + i + "'), 5000)", { timeoutMs: 20000 })));
+      const [first] = children();
       const other = settle(runCode("setTimeout(() => console.log('o'), 4000)", { timeoutMs: 20000 }));
-      const second = await waitFor(() => children().find((p) => p !== first), 5000);
-      await sleep(1200);
+      const second = children().find((p) => p !== first);
+      // The four run on the first worker.
+      await printed(4);
       kill(first);
       // Four solo workers, one per lost call; the live worker with 3 free slots takes none.
       const solos = await waitFor(() => { const s = children().filter((p) => p !== first && p !== second); return s.length === 4 ? s : undefined; }, 5000);
-      await sleep(300);
+      // Each rerun runs on its solo.
+      await printed(8);
       // A solo's loss is its own call's: the other three still resolve.
       kill(solos[0]);
       const results = await Promise.all(lost);
@@ -296,7 +311,7 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
     const v = value as { codes: string[]; other: unknown };
     expect(v.codes.filter((c) => c === LOST)).toHaveLength(1);
     expect(v.codes.filter((c) => c !== LOST).sort()).toHaveLength(3);
-    for (const c of v.codes) if (c !== LOST) expect(c).toMatch(/^s[0-3]\n$/);
+    for (const c of v.codes) if (c !== LOST) expect(c).toMatch(/^r\ns[0-3]\n$/);
     expect(v.other).toEqual({ stdout: 'o\n', stderr: '', exitCode: 0 });
   });
 
@@ -306,12 +321,13 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
       const { value } = await consumer(`
       // W1 holds 4 calls that end last; W2 holds 1 that ends first. When W1 goes
       // idle it is the second idle worker and ends: the next call must not land there.
+      ${PRINTED}
       const w1 = [0, 1, 2, 3].map(() => runCode("setTimeout(() => {}, 1200)"));
-      await sleep(100);
       await runCode("setTimeout(() => {}, 200)");
       const call = Promise.all(w1).then(() =>
         settle(runCode("console.log('n'); setTimeout(() => console.log('m'), 3000)", { timeoutMs: 20000 })));
-      await sleep(2000);
+      // It runs (it printed).
+      await printed(1);
       // One loss for whatever runs it now: a call that already spent its rerun would reject.
       for (const pid of children()) kill(pid);
       out({ result: await call });`);
@@ -321,9 +337,10 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
 
   carrier('two calls sharing a killed worker both resolve exactly', async () => {
     const { value } = await consumer(`
+      ${PRINTED}
       const calls = [0, 1].map((i) => settle(runCode("console.log('x" + i + "'); setTimeout(() => console.log('y'), 4000)")));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(1500);
+      const [first] = children();
+      await printed(2);
       const shared = children().length;
       kill(first);
       // Each rerun alone, on a worker of its own.
@@ -417,8 +434,9 @@ describe('guest memory outside the isolate heap: a solo rerun names the culprit 
     'large code is read linearly: 8 MiB runs, 40 MiB ends on its own, a neighbour is untouched',
     async () => {
       const { value } = await consumer(`
-      const neighbour = settle(runCode("setTimeout(() => console.log('n'), 1500)"));
-      await sleep(200);
+      ${PRINTED}
+      const neighbour = settle(runCode("console.log('m'); setTimeout(() => console.log('n'), 1500)"));
+      await printed(1);
       const eight = await settle(runCode("console.log(1)//" + 'x'.repeat(8 << 20)));
       const forty = await settle(runCode("console.log(1)//" + 'x'.repeat(40 << 20)));
       out({ eight, forty: { exitCode: forty.exitCode, rejected: forty.rejected }, neighbour: await neighbour });`);
@@ -427,7 +445,7 @@ describe('guest memory outside the isolate heap: a solo rerun names the culprit 
         // 40 MiB is the guest's own failure (EvalError past memoryLimit / 8, cause unverified:
         // backlog isolate-host-code-longer-than-memory-limit-eighth-evalerror), never a lost worker.
         forty: { exitCode: 1 },
-        neighbour: { stdout: 'n\n', stderr: '', exitCode: 0 },
+        neighbour: { stdout: 'm\nn\n', stderr: '', exitCode: 0 },
       });
     },
     120_000,
@@ -509,9 +527,10 @@ describe('a mass loss costs at most a process per call (ADR-0563 §6)', () => {
     '8 calls on 2 workers, both killed: at most 8 rerun processes, every call exact',
     async () => {
       const { value } = await consumer(`
+      ${PRINTED}
       const calls = Array.from({ length: 8 }, (_, i) => settle(runCode("console.log('a" + i + "'); setTimeout(() => console.log('b'), 3000)", { timeoutMs: 20000 })));
-      const pair = await waitFor(() => { const c = children(); return c.length === 2 ? c : undefined; }, 15000);
-      await sleep(1000);
+      const pair = children();
+      await printed(8);
       const sampler = sampleChildren();
       for (const pid of pair) kill(pid);
       const results = await Promise.all(calls);
@@ -530,9 +549,10 @@ describe('a failing spawn during a rerun never takes the consumer down (ADR-0563
     'spawn throws synchronously for the rerun: the call rejects LOST, the consumer lives',
     async () => {
       const { value, exitCode } = await consumer(`
-      const call = settle(runCode("setTimeout(() => console.log('y'), 3000)", { timeoutMs: 20000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(500);
+      ${PRINTED}
+      const call = settle(runCode("console.log('r'); setTimeout(() => console.log('y'), 3000)", { timeoutMs: 20000 }));
+      const [first] = children();
+      await printed(1);
       // A path with a NUL byte makes child_process.spawn throw synchronously (ERR_INVALID_ARG_VALUE).
       const execPath = process.execPath;
       process.execPath = execPath + '\\0';
@@ -548,9 +568,10 @@ describe('a failing spawn during a rerun never takes the consumer down (ADR-0563
   );
   carrier('spawn fails asynchronously for the rerun (ENOENT): the call rejects LOST', async () => {
     const { value } = await consumer(`
-      const call = settle(runCode("setTimeout(() => console.log('y'), 3000)", { timeoutMs: 20000 }));
-      const first = await waitFor(() => children()[0], 5000);
-      await sleep(500);
+      ${PRINTED}
+      const call = settle(runCode("console.log('r'); setTimeout(() => console.log('y'), 3000)", { timeoutMs: 20000 }));
+      const [first] = children();
+      await printed(1);
       // A path that does not exist: spawn reports ENOENT through 'error', after it returned.
       const execPath = process.execPath;
       process.execPath = '/nonexistent/rifty-node';
