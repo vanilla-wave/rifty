@@ -3,8 +3,8 @@ area: service-worker
 status: draft
 title: Decide what a playground navigation gets when a deployed sw.js update replaces the controller mid-load
 created: 2026-12-07
-why: every `sw.js` update still runs `skipWaiting` + `clients.claim` under loading pages; #627's dead boot (`net::ERR_FAILED` on the first entry subresources) is suspected, not proven, to come from that window, and nothing records what a user's navigation in it gets
-user_story: As a returning playground user, I want a reload or link during a rifty deploy to boot, but today a navigation that meets the new worker's claim may get its entry fetch failed (#627, unproven) and now ends in the boot alert + Reload instead
+why: every `sw.js` update still runs `skipWaiting` + `clients.claim` under loading pages; a second SW version overlapping a navigation is proven (built playground, locally) to fail its entry assets — the type-change case #630 removes; whether an update's replacement (a later page's update check, a deploy) does the same is not reproduced, and nothing records what a user's navigation in it gets
+user_story: As a returning playground user, I want a reload or link during a rifty deploy to boot, but today a navigation that meets the new worker's claim may get its entry fetch failed (#627; not reproduced for an update) and now ends in the boot alert + Reload instead
 sources: [https://github.com/rifty-labs/rifty/issues/627, https://github.com/rifty-labs/rifty/pull/630]
 code: [packages/service-worker/src/sw.ts, apps/playground/src/boot.ts, apps/playground/index.html]
 ---
@@ -29,8 +29,19 @@ update need to wait for clients instead of claiming? No carrier chosen.
   (`vite preview`, `tests/e2e/koa-api.spec.ts`, run 47767823945, job
   146459160347), attempt and retry. Retry trace: worker `activated` at
   +0.33–0.34 s, deep link at +0.34 s, document 200, font 200, 1 ms later the
-  three entry assets `net::ERR_FAILED`; nothing after. Causation unchanged:
-  not proven.
+  three entry assets `net::ERR_FAILED`; nothing after.
+- Local reproduction (built playground, `vite preview`, lock registry; koa-api
+  opening from run 47767823945: fresh context → `goto('/')` → deep link the
+  instant `controller` is non-null, 0–17 ms after the first activation; one
+  machine, Chromium via Playwright 1.60, sequential): parent a64bbd7ab 5/100
+  opens failed their entry assets with `net::ERR_FAILED` and stayed on
+  `Booting rifty…`, all 5 with two live SW versions at the asset requests
+  (5 of 62 iterations with live=2; 0 of 38 with live=1); #630 0/100, live=1 in
+  100/100; activation → deep link p50 5.9 ms parent, 7.0 ms head. So the
+  type-changed second registration overlapping the navigation caused those
+  failures. Not reproduced separately: the hosted dev trace's variant, where
+  the replacement comes from a later page's update check — the window this
+  question is about.
 - #630 makes a failed entry fetch visible (`#rf-boot` alert + Reload); a hang
   without a fetch error still shows only the skeleton, no error.
 - Probe (throwaway `t3/probe-627`, run 47764413407, deleted; probe head
@@ -62,7 +73,8 @@ update need to wait for clients instead of claiming? No carrier chosen.
 
 ## Reachability
 
-Own-product, no user-action repro: 0/180 probe hits. A recurrence after #630
+Own-product. The type-change case reproduces locally (Context); the update case
+has no user-action repro (hosted probe: 0/180 hits). A recurrence after #630
 still ends as the 150 s timeout in `openPresetForLane` (helper unchanged); it
 yields the trace and the page snapshot with the alert's failed URL. No CDP
 SW-version capture runs in the hosted lane: the worker's state at that sighting

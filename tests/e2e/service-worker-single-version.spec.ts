@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 /**
  * #627: the page (`registerServiceWorker`, type module before #630) and Workbench both register
  * `/sw.js`. A type unlike the active worker's is an update, so each load installed
- * and claimed two new versions. Suspected, not proven, window for #627's dead boot.
+ * and claimed two new versions; a navigation overlapping the second failed its entry
+ * assets (#627, built playground locally: 5/100 on the parent, 0/100 after).
  * Cold load + reload must keep the one installed version. CDP: Chromium only.
  */
 test('a cold load and a reload keep the one installed service worker version', async ({
