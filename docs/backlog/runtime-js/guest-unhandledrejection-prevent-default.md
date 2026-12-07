@@ -57,8 +57,10 @@ trap begins the fatal before the guest listener runs — the guest's listener se
 `exitCode` 1, `_exiting` true. #635's ending-process timer gate then dropped the timer the program awaited
 (Worker never closed). Now the fatal is called off once every report of it closed canceled and the first was
 its own error's (`openReport`; `settleReports` reads `defaultPrevented` once the dispatch is over — in a
-microtask, which Chromium and Firefox run after it, or at the next uncaught dispatch); a later error a dead
-drain-only process takes while a report still dispatches keeps it (`standFatal`). Later timers and
+microtask, which Chromium and Firefox run after it, or at the next uncaught dispatch). Chromium dispatches no
+nested report (`reportError` or a throw in an `error` listener reaches only the Worker's `onerror`, probe); a
+guest's own nested `dispatchEvent` reads the outer report as it stands then. Not decided after the dispatch
+instead: Node's fatal `'exit'` precedes every job queued before the throw (round 4, Node ×3). Later timers and
 immediates run; unit rows `process-exit-lifecycle.test.ts` "a guest-canceled realm error report". Left: the early `'exit'` 1,
 `exitCode` 1 and `_exiting` (a later `nextTick` dropped; a natural exit emits `'exit'` again).
 

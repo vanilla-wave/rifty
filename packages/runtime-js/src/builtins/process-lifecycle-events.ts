@@ -66,8 +66,8 @@ export function isRiftyProcessExit(value: unknown): value is RiftyProcessExitSig
   }
 }
 
-/** A realm report's guest answer once its dispatch is over (canceled?), `undefined` before. */
-type ReportCanceled = () => boolean | undefined;
+/** A realm report's guest answer: canceled? Read once its dispatch is over (`settleReports`). */
+type ReportCanceled = () => boolean;
 
 interface LifecycleEmitter {
   emit(event: string, ...args: unknown[]): boolean;
@@ -110,9 +110,10 @@ export interface NodeProcessExitHost {
  *   The first fatal's stays: a second uncaught error finds Node's process gone (`dispatch*`).
  * - `forgetFatal`: a new entry on a reused process is another program; its fatal is its first.
  * - `openReport`: an uncaught error's report left to the browser, which a guest may cancel (ADR-0340).
- *   `settleReports` closes those whose dispatch is over; the fatal (its `'exit'` already ran) is called
- *   off once all closed canceled and the first was its own error's. `standFatal`: a later error the
- *   dead process takes while a report still dispatches keeps it.
+ *   `settleReports` reads them after the dispatch (a microtask, or the next uncaught dispatch); the
+ *   fatal is called off once all were canceled and the first was its own error's. Begun before the
+ *   guest's listeners, not decided after them: Node's fatal `'exit'` precedes every job queued before
+ *   the throw, and those run ahead of any microtask the dispatch queues (#635 round 4).
  * - `exitThrew`: an `exit()` whose `'exit'` listener threw has not ended the process (Node never
  *   reaches `reallyExit`); `takeExitSignal` re-ends it when rifty takes that very value for its exit
  *   signal (backlog/runtime-js/forgeable-process-exit-brand). No guest value is read for either.
@@ -256,10 +257,6 @@ export class NodeProcessExit {
     this.#fatalFor = null;
   }
 
-  standFatal(): void {
-    if (this.#fatalFor !== null) this.#fatalFor.stands = true;
-  }
-
   openReport(error: unknown, canceled: ReportCanceled): void {
     const fatal = this.#fatalFor;
     if (fatal === null) return;
@@ -270,14 +267,9 @@ export class NodeProcessExit {
   settleReports(): void {
     const fatal = this.#fatalFor;
     if (fatal === null || fatal.open.length === 0) return;
-    const open: ReportCanceled[] = [];
-    for (let i = 0; i < fatal.open.length; i++) {
-      const canceled = fatal.open[i]?.();
-      if (canceled === undefined) open[open.length] = fatal.open[i] as () => undefined;
-      else if (!canceled) fatal.stands = true;
-    }
-    fatal.open = open;
-    if (open.length > 0 || fatal.stands || this.#terminal !== null) return;
+    for (let i = 0; i < fatal.open.length; i++) if (!fatal.open[i]?.()) fatal.stands = true;
+    fatal.open = [];
+    if (fatal.stands || this.#terminal !== null) return;
     this.#exiting = fatal.exiting;
     this.#fatalExitCode = null;
     this.#fatalFor = null;
@@ -512,13 +504,10 @@ function lifecycleTarget(
 /**
  * The first fatal has ended the process for Node, and a drain-only host ends it with its drain. One
  * with a control port ends it with a terminal alone, so a throw inside the first report (a throwing
- * `stack` getter) is delivered there. A later error taken here while a report of the fatal is still
- * dispatching makes the fatal stand: no cancel of that report calls it off.
+ * `stack` getter) is delivered there.
  */
 function alreadyDead(exit: NodeProcessExitLike): boolean {
-  if (exit.fatalStatus === null || exit.hasExitControl) return false;
-  exit.standFatal();
-  return true;
+  return exit.fatalStatus !== null && !exit.hasExitControl;
 }
 
 /**

@@ -526,7 +526,6 @@ interface ErrorEventLike {
   readonly error?: unknown;
   readonly message?: unknown;
   readonly defaultPrevented?: boolean;
-  readonly eventPhase?: number;
   preventDefault?(): void;
 }
 interface ErrorTarget {
@@ -592,9 +591,7 @@ export function installUnhandledErrorTrap(
           ? new Error(event.message)
           : new Error('Worker terminated by an uncaught error');
     if (handleRealmUncaughtError(reason)) return void event.preventDefault?.();
-    leaveNodeProcessFatalReport(reason, () =>
-      event.eventPhase === 0 ? event.defaultPrevented === true : undefined,
-    );
+    leaveNodeProcessFatalReport(reason, () => event.defaultPrevented === true);
   });
 }
 

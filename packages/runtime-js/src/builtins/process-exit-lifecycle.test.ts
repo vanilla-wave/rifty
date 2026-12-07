@@ -494,6 +494,35 @@ describe('a guest-canceled realm error report (ADR-0340)', () => {
     }
   }
 
+  // A guest's own `dispatchEvent` inside its listener (Chromium dispatches no nested report:
+  // `reportError` or a throw there reaches the Worker's `onerror` only, probe #635). The event
+  // phase is Chromium's: in dispatch until the last listener returned (Node's reads 0 after the first).
+  for (const [host, setUp] of Object.entries(fixtures)) {
+    it(`${host}, canceled, then a nested error canceled too: a timer due beside it runs`, async () => {
+      setUp();
+      const realm = new EventTarget();
+      installUnhandledErrorTrap(realm as unknown as Trapped);
+      const nested = (error: Error): Event => {
+        let phase = 2;
+        const event = Object.assign(new Event('error', { cancelable: true }), { error });
+        Object.defineProperty(event, 'eventPhase', { get: () => phase });
+        realm.dispatchEvent(event);
+        phase = 0;
+        return event;
+      };
+      let depth = 0;
+      realm.addEventListener('error', (event) => {
+        event.preventDefault();
+        if (depth++ === 0) nested(new Error('inner'));
+      });
+      const ran: string[] = [];
+      riftySetTimeout(() => ran.push('timer'), 1);
+      nested(a);
+      await tick();
+      expect(ran).toEqual(['timer']);
+    });
+  }
+
   it("an exit() whose 'exit' listener reported a fatal, then threw: the fatal stands", async () => {
     const { process } = processWithControl();
     const realm = trappedRealm([false]);
