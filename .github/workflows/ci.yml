@@ -165,6 +165,7 @@ jobs:
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-run ${{ matrix.shard }}/${{ matrix.shardTotal }} --exclude 'packages/isolate-host/**' --exclude 'packages/isolate-guest/**' --exclude 'tests/integration/pr-check.test.ts'
       # host-load project (vitest.workspace.ts): alone, after the pool, once per run, on shard 1;
       # as its own lane (`CI gate` checks its ids). 35–47 s in CI (16 jobs, 2026-12-07).
+      # Shard 1: the shorter when #631 placed it (median 468 vs 513 s); the plan omits these ≈ 40 s.
       - if: ${{ !cancelled() && matrix.suite == 'run' && matrix.shard == 1 }}
         timeout-minutes: 10
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-host-load 1/1 --project host-load
