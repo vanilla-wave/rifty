@@ -67,6 +67,9 @@ output, exit 0). `console.ts`'s own maps and argument pass read captures too. Le
   write`); a corked `writev` of hex/base64 goes through the live `Buffer.from` where Node's writev encodes natively (its
   native encodings in any case are the sink's: corpus `stdio-sink-replaced Buffer.from, a corked UTF8 and LATIN1`); `fs.writeSync(1, string)` reads the public `Buffer.from`; the
   browser hosts' stdio writer (`process-stdio-writer.ts` `encodeChunk`) too;
+- the sink's one call out of its graph a guest reaches: `writeToHost` reads the exit state's `terminal` through
+  `NodeProcessExit.prototype`'s getter; redefined to throw (found via `Object.getOwnPropertySymbols(process)`) it
+  silences every write, Node prints (PR #632 round 4 review; capturable at install, the slot being non-configurable);
 - a `_write` that throws anyway leaves the core's state stuck — Node's own core does the same (corpus
   `stdio-core-write-throws`).
 
