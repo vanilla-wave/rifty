@@ -582,7 +582,7 @@ describe('a timer due beside an exit() never runs', () => {
     const code = `const fs = require('fs');
 setTimeout(() => process.exit(0), 0);
 setTimeout(() => fs.writeFileSync('late', '1'), 0);`;
-    const o = nodeSequence([{ files: { 'q.js': code }, run: ['q.js'] }])[0];
+    const o = (await nodeSequence([{ files: { 'q.js': code }, run: ['q.js'] }]))[0];
     expect(Object.keys(o?.files ?? {})).toEqual([`${W}/q.js`]);
     const sb = await createSandbox();
     try {
