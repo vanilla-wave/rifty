@@ -142,6 +142,18 @@ export interface SpawnWorkerResult {
 }
 
 /**
+ * One-way: this realm has called `terminate()` on a Worker it spawned. Chromium may still hold that
+ * child's termination notice, and a parent that blocks and is then terminated drops it, keeping the
+ * thread (ADR-0548). No script-visible signal says the notice arrived, so nothing resets it.
+ */
+let spawnedWorkerTerminated = false;
+
+/** {@link spawnedWorkerTerminated}: a blocking `exit()` (`KernelProcessSpec.awaitTermination`) is unsafe. */
+export function hasTerminatedSpawnedWorker(): boolean {
+  return spawnedWorkerTerminated;
+}
+
+/**
  * Performs the `new Worker(...)` + `postMessage(init, transfer)` dance.
  * Throws {@link NotImplementedError} when {@link setKernelWorkerUrl} hasn't
  * been called — makes missing host-wiring loud at the call site rather than
@@ -213,7 +225,10 @@ export function spawnKernelWorker(
     }
     if (worker !== null) {
       try {
-        if (!release) worker.terminate();
+        if (!release) {
+          spawnedWorkerTerminated = true;
+          worker.terminate();
+        }
       } catch {
         /* the realm may already be gone */
       }

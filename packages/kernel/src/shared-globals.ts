@@ -85,7 +85,8 @@ export interface KernelProcessSpec {
    * Set only by a Worker bootstrap whose parent terminates the Worker on `control:self-exit`
    * (process-manager `_settleAfterStdio` → `_finishTerminal`, no later child frame needed):
    * blocks this thread until then, so Node's `exit()` returns to nothing queued. Absent: an
-   * in-process host, the caller unwinds.
+   * in-process host, the caller unwinds. Not called once `hasTerminatedSpawnedWorker()`: the
+   * caller unwinds (ADR-0548 notice drop would keep that Worker's thread).
    */
   readonly awaitTermination?: () => never;
 }

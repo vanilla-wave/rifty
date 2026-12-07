@@ -1,1 +1,2 @@
 - `KernelProcessSpec.awaitTermination` (worker bootstrap only): blocks the Worker after its `control:self-exit` until the parent terminates it; fault rows: a self-exit as the last frame is terminated after a late output drain, a failed output cut, or an accepted signal.
+- `hasTerminatedSpawnedWorker()`: one-way latch, set when this realm calls `terminate()` on a Worker it spawned (never by `release()`); a latched realm must not block in `exit()` (ADR-0548 notice drop). No reset: no script-visible signal says the notice arrived.

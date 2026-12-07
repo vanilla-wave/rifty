@@ -60,6 +60,7 @@ export {
 // ADR-0011 phase 2 — kernel.spawnWorker allocator + host-side URL setter.
 export {
   getKernelWorkerUrl,
+  hasTerminatedSpawnedWorker,
   setKernelWorkerUrl,
   spawnKernelWorker,
 } from './spawn-worker.ts';

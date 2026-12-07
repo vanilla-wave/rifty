@@ -77,10 +77,24 @@ it (`Atomics.wait`) until the kernel's `_finishTerminal` terminates the Worker �
 drained again. `node -e` sends the frame inside `exit()` when its flush is synchronous (no `-p`, or a value
 that is no promise). Node v24.16.0 600/600 `t1,exit`, `before` (row `exit-in-tick`, `node main.js` + `-e`);
 parity `process/eval-exit-lifecycle` rows `exit-*` (finally, catch, queued microtasks, `await` in a timer, `-p`),
-node-file COI pin `node`. Left: no-COI commands (one realm for every command) and no-COI child Workers (no
-`SharedArrayBuffer`), the isolate (one thread; above), `-p` with a promise value and a later `exit()`
+node-file COI pin `node`. Left: no-COI commands (one realm for every command); no-COI child Workers (not
+built: no `awaitTermination`; open question whether a blocking `exit()` on their synchronous XHR is ended by
+the parent on the frame); the isolate (one thread; above), `-p` with a promise value and a later `exit()`
 (the print awaits a snapshot turn), and the fatal paths (an uncaught throw or rejection: not blocked here;
 `node-eval-queued-exit-overrides-pending-fatal`, node-file `fatal-with-queued-timer`).
+
+Also left (#614 review, 2026-12-07): a kernel child that has terminated or reaped a Worker it spawned
+(`worker.terminate()`, an ended `child_process` child, `execSync`) unwinds as before
+(`hasTerminatedSpawnedWorker()`, one-way): blocking it parks the realm with that child's termination notice
+possibly still queued, its owner terminates the busy realm and Chromium drops the notice, keeping the thread
+(ADR-0548). Measured (COI Workbench, Chromium, 6 runs, `page.workers()` 5 s later): `w.terminate(); exit(4)`
+left a Worker 6/6 with a blocking `exit()` for every realm, 0/6 on main and with the latch; `exit()` beside a
+live or starting thread, `exit()` inside the thread: 0/6 on all three heads. `execSync` then `exit(7)` with a
+queued microtask: exit 7, `child` as Node, its `late` 3 of 10 on main and 0 of 6 with the latch (the same
+unwind: a race, the declared difference; the browser row accepts both).
+No reset: no script-visible signal says the notice arrived. Kill conditions: Chromium delivers a child's
+notice queued before its parent's shutdown (ADR-0548's), or nested Workers are spawned by the owner-side realm
+instead of the guest realm. Row: browser-unit `nested-worker-retirement` «process.exit() beside nested Workers».
 
 ## Challenge
 
