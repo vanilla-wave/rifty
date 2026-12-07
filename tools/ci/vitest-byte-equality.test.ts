@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 // Through `expect` only: the tester is the one setupFiles registered, not an import of it here.
-describe('byte-array equality tester (vitest.workspace.ts setupFiles)', () => {
+describe('byte-array equality tester (vitest.config.ts setupFiles)', () => {
   it('is registered: a byte array is judged by its bytes alone', () => {
     // Vitest's own walk also compares own non-index keys; the tester does not (known limit).
     const tagged = Object.assign(Uint8Array.from([1]), { tag: 'x' });
