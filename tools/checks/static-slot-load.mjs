@@ -93,6 +93,9 @@ const gib = (/** @type {number} */ kb) => (kb / GIB_KB).toFixed(2);
 console.log(
   `K=${runs.length}${aborted ? ' ABORTED' : ''}: gate RSS peak ${gib(peakRss)} GiB; MemAvailable ${gib(start.avail)} → min ${gib(minAvail)} GiB; swap ${gib(start.swap)} → peak ${gib(peakSwap)} GiB (growth ${gib(peakSwap - start.swap)})`,
 );
+console.log(
+  `total wall ${(Math.max(...runs.map((r) => r.wallMs)) / 1000).toFixed(1)}s, mean latency ${(runs.reduce((s, r) => s + r.wallMs, 0) / runs.length / 1000).toFixed(1)}s`,
+);
 for (const r of runs) {
   const waited = /took stage slot \d+\/\d+ after (\d+)s/.exec(r.out)?.[1] ?? '0';
   const verdict =

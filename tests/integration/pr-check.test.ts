@@ -145,7 +145,10 @@ describe('.githooks/pre-push on a real git push', () => {
   };
   // A clone wired as `prepare` wires it, carrying the hook, the gate and a package whose
   // static lanes are `exit 0` but for `lint`, which reads RED unless the test gives its own.
-  const setup = (lint = "node -e \"process.exit(require('fs').existsSync('RED')?1:0)\"") => {
+  const setup = (
+    lint = "node -e \"process.exit(require('fs').existsSync('RED')?1:0)\"",
+    files: Record<string, string> = {},
+  ) => {
     const dir = mkdtempSync(join(tmpdir(), 'pc-hook-'));
     tmps.push(dir);
     const remote = join(dir, 'remote.git');
@@ -157,6 +160,7 @@ describe('.githooks/pre-push on a real git push', () => {
       'tools/checks/pr-check.mjs',
       'tools/checks/ci-change-scope.mjs',
       'tools/checks/ci-gate.mjs', // ci-change-scope's queue proof reads its job list
+      'tools/checks/static-slot.mjs',
     ]) {
       mkdirSync(join(work, dirname(f)), { recursive: true });
       cpSync(join(root, f), join(work, f));
@@ -169,6 +173,7 @@ describe('.githooks/pre-push on a real git push', () => {
       JSON.stringify({ name: 'w', private: true, scripts }),
     );
     writeFileSync(join(work, '.gitignore'), 'node_modules\n');
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(work, f), text);
     git(work, 'add', '-A');
     git(work, 'commit', '-qm', 'c1');
     git(work, 'remote', 'add', 'origin', remote);
@@ -275,6 +280,26 @@ describe('.githooks/pre-push on a real git push', () => {
     expect(out).toContain('pr:check passed');
     expect(remoteHead(remote, 'main')).not.toBeNull();
   }, 60_000);
+
+  it('while its static lanes run, the push holds a machine-wide slot named by its worktree', () => {
+    // The lane asks every slot who holds it (the real name: older branches must see the same one).
+    const held = `import { connect } from 'node:net';
+const ask = (i) => new Promise((done) => {
+  let data = '';
+  const s = connect('\\0rifty-pr-check-static-' + i);
+  s.on('data', (d) => { data += d; });
+  s.on('error', () => done(null));
+  s.on('close', () => { try { done(JSON.parse(data)); } catch { done(null); } });
+});
+const holders = await Promise.all(Array.from({ length: 16 }, (_, i) => ask(i)));
+process.exit(holders.some((h) => h?.cwd === process.cwd()) ? 0 : 1);
+`;
+    const { work, remote } = setup('node held.mjs', { 'held.mjs': held });
+    const pushed = push(work, 'main');
+    expect(pushed.out).toContain('pr:check passed');
+    expect(pushed.code).toBe(0);
+    expect(remoteHead(remote, 'main')).not.toBeNull();
+  }, 120_000);
 
   it('a delete push runs no lane, whatever the tree holds', () => {
     const { work, remote } = setup();

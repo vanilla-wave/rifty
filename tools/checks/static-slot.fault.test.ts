@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -71,8 +72,8 @@ describe('static-stage slots: K stages degrade to waiting', () => {
     c.release();
   });
 
-  it('a holder killed with SIGKILL frees its slot: the kernel closes it, no stale state', async () => {
-    const p = prefix('sigkill');
+  /** A child process holding slot `${p}-0` alone, resolved once it holds. */
+  async function childHolder(p: string) {
     const child = spawn(
       process.execPath,
       [
@@ -88,6 +89,12 @@ describe('static-stage slots: K stages degrade to waiting', () => {
     await new Promise<void>((resolve) =>
       child.stdout.on('data', (d) => String(d).includes('held') && resolve()),
     );
+    return child;
+  }
+
+  it('a holder killed with SIGKILL frees its slot: the kernel closes it, no stale state', async () => {
+    const p = prefix('sigkill');
+    const child = await childHolder(p);
     const w = logWatch();
     const waiter = acquireSlot({ prefix: p, count: 1, pollMs: 20, log: w.log }) as Promise<Slot>;
     expect(await w.until(/all 1 static-stage slots/)).toContain(`pid ${child.pid} in `);
@@ -95,6 +102,28 @@ describe('static-stage slots: K stages degrade to waiting', () => {
     const slot = await waiter;
     expect(slot.bounded).toBe(true);
     slot.release();
+  });
+
+  it('a waiter that leaves before the holder answers does not kill the holder (EPIPE)', async () => {
+    const p = prefix('epipe');
+    const child = await childHolder(p);
+    child.kill('SIGSTOP'); // a busy holder: it answers only after the asker is gone
+    for (let i = 0; i < 3; i++) {
+      const s = connect(`\0${p}-0`);
+      await new Promise((resolve) => s.on('connect', resolve));
+      s.destroy();
+    }
+    child.kill('SIGCONT');
+    // Accepted in order: the holder answers this ask only after writing to the 3 gone askers.
+    const w = logWatch();
+    const waiter = acquireSlot({ prefix: p, count: 1, pollMs: 20, log: w.log }) as Promise<Slot>;
+    const first = await Promise.race([
+      w.until(/all 1 static-stage slots/),
+      waiter.then(() => 'took the slot: the holder died'),
+    ]);
+    expect(first).toContain(`pid ${child.pid} in `);
+    child.kill('SIGKILL');
+    (await waiter).release();
   });
 
   it('without a bound mechanism the stage runs unbounded and says so; it never refuses', async () => {
@@ -145,6 +174,18 @@ describe('pr:check holds a slot for exactly the static stage', () => {
     expect(events[0]).toBe('take');
     expect(events.slice(1, 3).sort()).toEqual(['s1', 's2']);
     expect(events.slice(3)).toEqual(['release', 'b1']);
+  });
+
+  it('a stage that throws still releases its slot', async () => {
+    const events: string[] = [];
+    const run = runChecks([ok('s1', 'static'), ok('b1', 'build')], {
+      hold: { static: async () => () => events.push('release') },
+      onResult: () => {
+        throw new Error('boom');
+      },
+    });
+    await expect(run).rejects.toThrow('boom');
+    expect(events).toEqual(['release']);
   });
 
   it('a red static stage still releases its slot', async () => {

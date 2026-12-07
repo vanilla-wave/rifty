@@ -26,13 +26,17 @@ export const STAGE_PEAK_GIB = 6.6;
 /** tsc processes one stage runs at once (root `typecheck`); STAGE_PEAK_GIB holds only at this cap. */
 export const TSC_CONCURRENCY = 8;
 /**
- * Cores one stage keeps busy on average: 440 CPU-s over 36.5 s wall (2026-12-07, 20 cpus). Its
- * tail is one lane (internal-hosts), so stages per machine round: K=4 on 20 cpus took 158 s at
- * N=1, 140 s at N=2, 173 s at N=3.
+ * Cores one stage keeps busy on average, user + sys CPU-s over wall, at TSC_CONCURRENCY
+ * (2026-12-07, 20 cpus, /usr/bin/time): 527 / 43.7 s = 12.1, 453 / 36.5 s = 12.4. Stages per
+ * machine round over it, not floor: K=4 on 20 cpus took 158.5 s at N=1, 140.1 s at N=2 (floor
+ * would give 1); one machine measured, the rounding rule elsewhere is a guess.
  */
 export const STAGE_CORES = 12;
-/** Left to everything else: ~12 agent sessions + t3 measured 3.5 GiB used (2026-12-07), + a browser spec. */
-export const RESERVE_GIB = 6;
+/**
+ * Left to everything else. K=4 at N=3 (3 × STAGE_PEAK = 19.8 GiB on 27.4) still dropped
+ * MemAvailable to 5.6 GiB and grew swap 0.45 GiB (2026-12-07), so 6 was too little: 8.
+ */
+export const RESERVE_GIB = 8;
 const POLL_MS = 1000;
 const NOTE_EVERY_MS = 30_000;
 
@@ -50,6 +54,8 @@ export function slotCount(total = totalmem(), cpus = availableParallelism()) {
 function tryListen(name) {
   return new Promise((resolve, reject) => {
     const server = createServer((socket) => {
+      // A waiter that left before the answer: EPIPE here must not kill the holder mid-stage.
+      socket.on('error', () => {});
       socket.end(`${JSON.stringify({ pid: process.pid, cwd: process.cwd() })}\n`);
     });
     server.once('error', (/** @type {NodeJS.ErrnoException} */ err) =>
@@ -68,7 +74,7 @@ async function takeFree(prefix, count) {
   return null;
 }
 
-/** Who holds slot `name`; null when it is free or did not answer. @param {string} name */
+/** Who holds slot `name`; null when it is free or did not answer in 2 s. @param {string} name */
 function holder(name) {
   return new Promise((/** @type {(h: string | null) => void} */ resolve) => {
     let data = '';
@@ -129,7 +135,7 @@ export async function acquireSlot({
         Array.from({ length: count }, (_, i) => holder(`${prefix}-${i}`)),
       );
       log(
-        `pr:check: all ${count} static-stage slots on this machine are held${noteAt > 0 ? ` (waiting ${(waited / 1000).toFixed(0)}s)` : ''}; waiting for one: ${held.map((h) => h ?? 'freed').join('; ')}`,
+        `pr:check: all ${count} static-stage slots on this machine are held${noteAt > 0 ? ` (waiting ${(waited / 1000).toFixed(0)}s)` : ''}; waiting for one: ${held.map((h) => h ?? 'free or no answer').join('; ')}`,
       );
       noteAt = waited + NOTE_EVERY_MS;
     }
