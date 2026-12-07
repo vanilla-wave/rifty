@@ -85,9 +85,10 @@ Built and carried: ADR-0547 §Decisions/§Consequences 2026-12-07 (amends ADR-03
 Not built here: CI lock lanes (ADR-0586) switch the trees with registry shadow
 acquisitions to rifty-written locks; lane start prefetches the substitute tarballs
 those locks record (their `rifty.shadowSubstitutions` acquisitions, not only
-`packages` entries); `tools/registry/metadata-allowlist.json` empties (its kill
-condition); `real-vite`'s rifty-written preset lock replays and the e2e lane flips
-to `lock`, releasing the five `@registry-lock-ceiling` tests (ADR-0586 §Presets).
+`packages` entries); `tools/registry/metadata-allowlist.json` shrinks to the one
+entry an npm-lock replay test needs (`lightningcss-wasm`, manager 2026-12-07). Done
+2026-12-07 (PR 2a): `real-vite`'s rifty-written preset lock replays, the e2e lane is
+`lock`, the five `@registry-lock-ceiling` tests run on it (ADR-0586 §Presets).
 
 Owner: npm-client (decision), toolchain-build (PR 2).
 
