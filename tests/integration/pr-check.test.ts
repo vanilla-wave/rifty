@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { STAGES, laneEnv, runChecks } from '../../tools/checks/pr-check.mjs';
+import { acquireSlot, slotCount } from '../../tools/checks/static-slot.mjs';
 
 const node = process.execPath;
 const ok = (name: string) => ({ name, command: node, args: ['-e', 'process.exit(0)'] });
@@ -127,7 +128,13 @@ describe('runChecks', () => {
 describe('.githooks/pre-push on a real git push', () => {
   const root = fileURLToPath(new URL('../..', import.meta.url));
   // No repo-local git env (vitest started from a hook): fixtures never touch the caller's repo.
-  const env = { ...laneEnv(), PATH: `${dirname(node)}${delimiter}${process.env.PATH}` };
+  // Fixture pushes hold slots of their own name: never queued with this machine's real pushes.
+  const slotPrefix = `rifty-pr-check-test-${process.pid}`;
+  const env = {
+    ...laneEnv(),
+    PATH: `${dirname(node)}${delimiter}${process.env.PATH}`,
+    RIFTY_PR_CHECK_SLOT_PREFIX: slotPrefix,
+  };
   const git = (cwd: string, ...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
       cwd,
@@ -145,7 +152,10 @@ describe('.githooks/pre-push on a real git push', () => {
   };
   // A clone wired as `prepare` wires it, carrying the hook, the gate and a package whose
   // static lanes are `exit 0` but for `lint`, which reads RED unless the test gives its own.
-  const setup = (lint = "node -e \"process.exit(require('fs').existsSync('RED')?1:0)\"") => {
+  const setup = (
+    lint = "node -e \"process.exit(require('fs').existsSync('RED')?1:0)\"",
+    files: Record<string, string> = {},
+  ) => {
     const dir = mkdtempSync(join(tmpdir(), 'pc-hook-'));
     tmps.push(dir);
     const remote = join(dir, 'remote.git');
@@ -157,6 +167,7 @@ describe('.githooks/pre-push on a real git push', () => {
       'tools/checks/pr-check.mjs',
       'tools/checks/ci-change-scope.mjs',
       'tools/checks/ci-gate.mjs', // ci-change-scope's queue proof reads its job list
+      'tools/checks/static-slot.mjs',
     ]) {
       mkdirSync(join(work, dirname(f)), { recursive: true });
       cpSync(join(root, f), join(work, f));
@@ -169,6 +180,7 @@ describe('.githooks/pre-push on a real git push', () => {
       JSON.stringify({ name: 'w', private: true, scripts }),
     );
     writeFileSync(join(work, '.gitignore'), 'node_modules\n');
+    for (const [f, text] of Object.entries(files)) writeFileSync(join(work, f), text);
     git(work, 'add', '-A');
     git(work, 'commit', '-qm', 'c1');
     git(work, 'remote', 'add', 'origin', remote);
@@ -275,6 +287,65 @@ describe('.githooks/pre-push on a real git push', () => {
     expect(out).toContain('pr:check passed');
     expect(remoteHead(remote, 'main')).not.toBeNull();
   }, 60_000);
+
+  it('while its static lanes run, the push holds a machine-wide slot named by its worktree', () => {
+    // The lane asks every slot who holds it.
+    const held = `import { connect } from 'node:net';
+const ask = (i) => new Promise((done) => {
+  let data = '';
+  const s = connect('\\0' + process.env.RIFTY_PR_CHECK_SLOT_PREFIX + '-' + i);
+  s.setTimeout(2000, () => s.destroy());
+  s.on('data', (d) => { data += d; });
+  s.on('error', () => done(null));
+  s.on('close', () => { try { done(JSON.parse(data)); } catch { done(null); } });
+});
+const holders = await Promise.all(Array.from({ length: 16 }, (_, i) => ask(i)));
+process.exit(holders.some((h) => h?.cwd === process.cwd()) ? 0 : 1);
+`;
+    const { work, remote } = setup('node held.mjs', { 'held.mjs': held });
+    const pushed = push(work, 'main');
+    expect(pushed.out).toContain('pr:check passed');
+    expect(pushed.code).toBe(0);
+    expect(remoteHead(remote, 'main')).not.toBeNull();
+  }, 120_000);
+
+  it('a push that waited for a slot is judged again: a commit made meanwhile keeps it home', async () => {
+    const { work, remote } = setup();
+    // Every slot held here: the push waits like one behind other worktrees' stages.
+    const held: { release: () => void }[] = [];
+    for (let i = 0; i < slotCount(); i++)
+      held.push(await acquireSlot({ prefix: slotPrefix, log: () => {} }));
+    try {
+      await waitedPush(work, remote, held);
+    } finally {
+      for (const s of held) s.release();
+    }
+  }, 120_000);
+
+  async function waitedPush(work: string, remote: string, held: { release: () => void }[]) {
+    let out = '';
+    let waiting: () => void = () => {};
+    const waits = new Promise<void>((resolve) => {
+      waiting = resolve;
+    });
+    const child = spawn('git', ['push', 'origin', 'main'], { cwd: work, env });
+    const read = (d: Buffer) => {
+      out += d;
+      if (out.includes('static-stage slots on this machine are held')) waiting();
+    };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+    const code = new Promise<number | null>((resolve) => child.on('close', resolve));
+    child.on('close', () => waiting()); // a push that never waited fails below, never hangs
+    await waits;
+    git(work, 'commit', '-q', '--allow-empty', '-m', 'meanwhile');
+    for (const s of held) s.release();
+    expect(await code).not.toBe(0);
+    expect(out).toContain('checked again after taking a stage slot');
+    expect(out).toContain('other than the checked-out HEAD');
+    expect(out).not.toContain('pr:check passed');
+    expect(remoteHead(remote, 'main')).toBeNull();
+  }
 
   it('a delete push runs no lane, whatever the tree holds', () => {
     const { work, remote } = setup();
