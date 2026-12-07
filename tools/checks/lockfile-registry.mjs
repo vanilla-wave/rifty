@@ -495,8 +495,16 @@ export function repoPaths(root = process.cwd()) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = process.cwd();
-  const { violations, carriers } = checkLockfileRegistry(root, repoPaths(root));
+  const paths = repoPaths(root);
+  const { violations, carriers } = checkLockfileRegistry(root, paths);
   const summary = `${carriers} lock carrier(s) scanned`;
+  // The tree has ≈ 350: none read (empty listing, wrong cwd) would leave ADR-0583 unchecked, green.
+  if (carriers === 0) {
+    console.error(
+      `✗ lockfile-registry: ${summary} of ${paths.length} tracked path(s) — a scan that read no lock proves nothing; run it from the repository root`,
+    );
+    process.exit(1);
+  }
   if (violations.length) {
     console.error(`✗ lockfile-registry: ${violations.length} violation(s); ${summary}`);
     for (const v of violations) console.error(`  ${v}`);

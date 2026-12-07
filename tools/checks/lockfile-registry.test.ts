@@ -787,6 +787,22 @@ describe('the CLI', () => {
       rmSync(clean, { recursive: true, force: true });
     }
 
+    // A scan that read no lock is red, not a vacuous green.
+    const empty = mkdtempSync(join(tmpdir(), 'lockfile-registry-empty-'));
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: empty });
+      writeFileSync(join(empty, 'README.md'), 'no lock here\n');
+      execFileSync('git', ['add', '.'], { cwd: empty });
+      const none = run(empty);
+      expect(none.status).toBe(1);
+      expect(none.stdout).toBe('');
+      expect(none.stderr).toBe(
+        '✗ lockfile-registry: 0 lock carrier(s) scanned of 1 tracked path(s) — a scan that read no lock proves nothing; run it from the repository root\n',
+      );
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+
     // Tracked only (staged counts): an untracked lock is ignored, the same answer as CI.
     execFileSync('git', ['init', '-q'], { cwd: root });
     put('docs/backlog/x/reference/probe/package-lock.json', packageLock(FOREIGN));
