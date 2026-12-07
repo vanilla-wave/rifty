@@ -1,0 +1,1 @@
+- `public-snippets.test.ts`: the public SDK type check runs in a child process (`tests/integration/typescript-diagnostics.mjs`), so its 20 s bound can fire (EPYC 7763: ≤ 8.2 s in-process); before, the sync `ts.createProgram` blocked the 5 s timer.

@@ -1,0 +1,2 @@
+- `no-coi-project-command-retire.test.ts`: each row's tsx child is spawned async in its own process group, killed after a timed-out row, under one 10 s bound (EPYC 7763: ≤ 3.9 s); before, `spawnSync` blocked the 5 s timer and a hung child failed only at spawnSync's own 60 s.
+- `dep-snapshot.test.ts` "restores lockfile replay bytes…": a 10 s bound measured on EPYC 7763 (≤ 2.9 s) instead of the 5 s default.

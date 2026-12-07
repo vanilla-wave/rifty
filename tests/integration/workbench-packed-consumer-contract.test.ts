@@ -1,8 +1,9 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hostBuiltinAliases } from '../../tools/publishing/workbench-asset-builtins.mjs';
+import { killTypeChecks, typeCheckInChild } from './typescript-diagnostics.mjs';
 import { assertExactFirstPartyImports } from './workbench-packed-consumer-package-contract.mjs';
 import { installedPackagePackPlan } from './workbench-packed-consumer-package-manager.mjs';
 import { createResourceCleanup } from './workbench-packed-consumer-resource-cleanup.mjs';
@@ -143,6 +144,8 @@ describe('packed Workbench resource cleanup', () => {
 });
 
 describe('packed Workbench consumer TypeScript contract', () => {
+  afterEach(killTypeChecks);
+
   it('installs the kernel listener before either host wrapper can yield', () => {
     for (const wrapper of quickjsHostWrappers) {
       const imports = moduleImports(wrapper);
@@ -174,29 +177,25 @@ describe('packed Workbench consumer TypeScript contract', () => {
     expect(config.fileNames).toContain(fixtureMain);
   });
 
-  it('reports a deliberate consumer source type error', () => {
+  // physical: in-process ≤ 28.7 s on EPYC 7763 (CI, 32 jobs 2026-12-05/07; 20.1 s in 13 since
+  // #631's shard plan), the child adds ≈ 10 % (locally 10.4 → 11.5 s): ≈ 31.5 s, margin 2.2×. In a
+  // child process (typescript-diagnostics.mjs), so this bound can fire.
+  it('reports a deliberate consumer source type error', async () => {
     const config = readFixtureTypeScriptConfig();
-    const defaultReadFile = ts.sys.readFile;
-    const host = ts.createCompilerHost(config.options);
-    host.readFile = (fileName) => {
-      const source = defaultReadFile(fileName);
-      if (resolve(fileName) !== fixtureMain || source === undefined) return source;
-      return `${source}\nconst packedConsumerTypeError: string = 42;\n`;
-    };
-    const program = ts.createProgram({
+    const diagnostics = await typeCheckInChild({
       rootNames: config.fileNames,
       options: config.options,
-      host,
+      sources: {
+        [fixtureMain]: `${ts.sys.readFile(fixtureMain)}\nconst packedConsumerTypeError: string = 42;\n`,
+      },
     });
-    const diagnostics = ts.getPreEmitDiagnostics(program);
 
     expect(
       diagnostics.some(
-        (diagnostic) =>
-          diagnostic.code === 2322 && resolve(diagnostic.file?.fileName ?? '') === fixtureMain,
+        (diagnostic) => diagnostic.code === 2322 && resolve(diagnostic.file ?? '') === fixtureMain,
       ),
     ).toBe(true);
-  });
+  }, 70_000);
 
   it('maps host builtins only through published runtime-js subpaths', () => {
     expect(Object.keys(hostBuiltinAliases).sort()).toEqual(['fs', 'os', 'path', 'perf_hooks']);
