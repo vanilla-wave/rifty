@@ -32,9 +32,9 @@ Observed 2026-12-07 (CI-throughput, shadow-pin cold-cache fetch PR; facts, from 
     `<proxy>/npm-registry/<rest>`. Production proxies (Netlify `_redirects` splat, Caddy
     `handle_path` + fixed `reverse_proxy`) are host-fixed.
   - The dev/preview/Node-test `/npm-registry` route (`tools/registry/src/registry-route.ts`)
-    could be steered to an arbitrary host by such a path in live mode. That was a defect on
-    main, fixed by rifty-labs/rifty PR #643 (target confined to the upstream, `410
-    refused-escape`). It is not part of this question.
+    can be steered to an arbitrary host by such a path in live mode. That is a defect on
+    main; its fix is rifty-labs/rifty PR #643 (open 2026-12-07; target confined to the upstream,
+    `410 refused-escape`). It is not part of this question.
 - **npm 11.21.3** (probe above, loopback registries, empty `--cache`, `ci` and `install`):
   - It fetches a foreign `resolved` as-is.
   - `registry.npmjs.org` in `resolved` is fetched from the configured registry

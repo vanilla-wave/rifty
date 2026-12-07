@@ -27,7 +27,12 @@ import { EDDY_BUNDLE_FORMAT, packEddyBundle } from './eddy-bundle.ts';
 import { type InstallOptions, type InstallResult, install } from './installer.ts';
 import { shadowSubstitutionPlanForInstallResult } from './internal/shadow/install-result.ts';
 import type { Lockfile } from './linker.ts';
-import { computeIntegrity } from './tarball-cache.ts';
+import {
+  type TarballCache,
+  VfsTarballCache,
+  computeIntegrity,
+  tarballCachePath,
+} from './tarball-cache.ts';
 
 const ROOT = '/project';
 const SASS_ACQUISITION_FEATURE = 'sass-embedded.acquisition';
@@ -145,7 +150,7 @@ async function installFixture(
   fixture: Pick<ScopeFixture, 'dependencies'>,
   vfs: MemoryVfs,
   registry: InstallOptions['registry'],
-  cache: LedgerTarballCache,
+  cache: TarballCache,
   reports: string[],
   signal?: AbortSignal,
   resolverUrl?: string,
@@ -1823,6 +1828,22 @@ function coldCache(seeded: SeededInstall, cold: 'substitute' | 'empty'): LedgerT
   return cache;
 }
 
+/** The shipped cache over its own storage, seeded with every lock tarball except `missing`. */
+async function vfsCacheWithout(
+  seeded: SeededInstall,
+  missing: RegistryEntry,
+): Promise<VfsTarballCache & { readonly storage: MemoryVfs }> {
+  const storage = new MemoryVfs();
+  const cache = Object.assign(new VfsTarballCache(storage), { storage });
+  for (const { manifest, tarball } of seeded.entries) {
+    if (manifest.name === missing.manifest.name) continue;
+    const integrity = manifest.dist.integrity;
+    if (!integrity) throw new Error(`${manifest.name} fixture has no integrity`);
+    await cache.put(manifest.name, manifest.version, integrity, tarball);
+  }
+  return cache;
+}
+
 const LOCK = `${ROOT}/package-lock.json`;
 const SASS_LOCKED = `${SASS_TRIGGER}@${SASS_TRIGGER_VERSION}`;
 const SASS_SUBSTITUTE = `${SASS_SOURCE}@${SASS_SOURCE_VERSION}`;
@@ -1916,6 +1937,7 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
       const cache = coldCache(seeded, 'substitute');
       const registry = new SassFixtureRegistry(seeded.entries, { kind, packageName: SASS_SOURCE });
       const vfs = await lockedProject(seeded);
+      const before = await snapshotTree(vfs, ROOT);
       const reports: string[] = [];
       const first = await settled(installFixture(seeded, vfs, registry, cache, reports));
 
@@ -1932,6 +1954,7 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
           `${SASS_SUBSTITUTE} (substitute of ${SASS_LOCKED}, shadow recipe ${SASS_RECIPE_ID})`,
         );
       expect.soft(cache.puts.filter((key) => key.startsWith(`${SASS_SUBSTITUTE} `))).toEqual([]);
+      expect.soft(await snapshotTree(vfs, ROOT), 'project tree untouched').toEqual(before);
       await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
 
       const result = await installFixture(seeded, vfs, registry, cache, reports);
@@ -1950,6 +1973,7 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
       error: failure,
     });
     const vfs = await lockedProject(seeded);
+    const before = await snapshotTree(vfs, ROOT);
     const reports: string[] = [];
     const first = await settled(installFixture(seeded, vfs, registry, cache, reports));
 
@@ -1965,6 +1989,7 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
       .soft((error as Error | undefined)?.message)
       .toBe(coldRefusal(`Downloading it from ${SASS_SOURCE_URL} failed (${failure.message})`));
     expect.soft(cache.puts.filter((key) => key.startsWith(`${SASS_SUBSTITUTE} `))).toEqual([]);
+    expect.soft(await snapshotTree(vfs, ROOT), 'project tree untouched').toEqual(before);
     await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
 
     const result = await installFixture(seeded, vfs, registry, cache, reports);
@@ -1984,6 +2009,7 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
       release: release.promise,
     });
     const vfs = await lockedProject(seeded);
+    const before = await snapshotTree(vfs, ROOT);
     const reports: string[] = [];
     const controller = new AbortController();
     const reason = new Error('abort the parked substitute fetch');
@@ -1994,6 +2020,7 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
     const aborted = await settled(installing);
     expect.soft(aborted.kind === 'rejected' ? aborted.error : undefined).toBe(reason);
     expect.soft(cache.puts.filter((key) => key.startsWith(`${SASS_SUBSTITUTE} `))).toEqual([]);
+    expect.soft(await snapshotTree(vfs, ROOT), 'project tree untouched').toEqual(before);
     await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
   });
 
@@ -2002,6 +2029,7 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
     const seeded = await seed('root');
     const cache = coldCache(seeded, 'substitute');
     const vfs = await lockedProject(seeded);
+    const before = await snapshotTree(vfs, ROOT);
     const reports: string[] = [];
     const outcome = await settled(
       install(
@@ -2025,13 +2053,15 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
       .soft((error as Error | undefined)?.message)
       .toBe(coldRefusal('No registry is configured to download it from'));
     expect.soft(cache.puts).toEqual([]);
+    expect.soft(await snapshotTree(vfs, ROOT), 'project tree untouched').toEqual(before);
     await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
   });
 
-  it('[fault: concurrency] two installs needing the same substitute at once both install exactly from one verified entry', async () => {
+  it('[fault: concurrency] two installs needing the same substitute at once, one shipped VFS cache: both install exactly from one verified entry', async () => {
     requireSassRecipe();
     const seeded = await seed('root');
-    const cache = coldCache(seeded, 'substitute');
+    const source = officialSource(seeded.entries);
+    const cache = await vfsCacheWithout(seeded, source);
     const both = deferred<void>();
     let parked = 0;
     class BarrierRegistry extends SassFixtureRegistry {
@@ -2049,15 +2079,41 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
         return { vfs, result };
       }),
     );
+    expect.soft(registry.packumentReads).toEqual([]);
     expect.soft(registry.tarballReads).toEqual([SASS_SOURCE_URL, SASS_SOURCE_URL]);
     for (const { vfs } of runs) {
       expect.soft(await vfs.readFile(LOCK)).toEqual(seeded.lockBytes);
       await expectCompleteTree(seeded, vfs, 'concurrent install');
     }
-    const source = officialSource(seeded.entries);
     expect(await cache.get(SASS_SOURCE, SASS_SOURCE_VERSION, SASS_SOURCE_INTEGRITY)).toEqual(
       source.tarball,
     );
+  });
+
+  it('[fault: poisoned-cache] shipped VFS cache holding corrupt substitute bytes: one fetch by the lock, entry rewritten with verified bytes, lock byte-identical', async () => {
+    requireSassRecipe();
+    const seeded = await seed('root');
+    const source = officialSource(seeded.entries);
+    const cache = await vfsCacheWithout(seeded, source);
+    await cache.put(
+      SASS_SOURCE,
+      SASS_SOURCE_VERSION,
+      SASS_SOURCE_INTEGRITY,
+      source.tarball.slice(0, source.tarball.byteLength >> 1),
+    );
+    const registry = new SassFixtureRegistry(seeded.entries);
+    const vfs = await lockedProject(seeded);
+    await installFixture(seeded, vfs, registry, cache, []);
+
+    expect.soft(registry.packumentReads).toEqual([]);
+    expect.soft(registry.tarballReads).toEqual([SASS_SOURCE_URL]);
+    expect(
+      await cache.storage.readFile(
+        tarballCachePath(SASS_SOURCE, SASS_SOURCE_VERSION, SASS_SOURCE_INTEGRITY),
+      ),
+    ).toEqual(source.tarball);
+    expect.soft(await vfs.readFile(LOCK)).toEqual(seeded.lockBytes);
+    await expectCompleteTree(seeded, vfs, 'corrupt vfs cache entry');
   });
 
   it('[fault: torn-state] an entry another writer puts between the cache check and the fetch: the fetch still verifies, the stored bytes are the verified ones', async () => {

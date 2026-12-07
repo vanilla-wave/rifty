@@ -90,7 +90,10 @@ PR #426 host route: unchanged (#426 is no longer the only exact route). Eddy-sta
 lost the substitute → fetches it from the registry. The refusal remains when no registry is
 configured or the download fails (its cause sentence: `No registry is configured to download it
 from` / `Downloading it from <resolved> failed (<cause>)`, `cause` attached), same code, reason
-and exit; other bytes → `EINTEGRITY` naming pin and substitute, nothing cached.
+and exit; other bytes → `EINTEGRITY` naming pin and substitute, nothing cached. Corrupt bytes in
+the prod cache (`VfsTarballCache.get` → null) take the same fetch and are overwritten by the
+verified tarball (was the 2026-11-23 refusal; carrier: the `poisoned-cache` VFS row of
+`installer-sass-embedded-substitution.contract.test.ts`).
 
 ## Decisions
 
@@ -119,7 +122,7 @@ and exit; other bytes → `EINTEGRITY` naming pin and substitute, nothing cached
   install again. Each exit is executed by its carrier (Vite node carriers,
   `services/eddy` client test, packed Chromium proof). The prod cache returns
   null for corrupt bytes (`VfsTarballCache.get`), so on-disk corruption gets
-  this text and reason; the `has corrupt pinned cache bytes` and `has an
+  this text and reason (with a registry configured superseded 2026-12-07: re-fetched); the `has corrupt pinned cache bytes` and `has an
   invalid replay-cache integrity` texts (non-verifying caches, malformed lock
   integrity) are unchanged. Lock-preserving network route stays `owner: user`
   (`docs/backlog/npm-client/shadow-pin-replay-bytes-cold-cache.md`).
