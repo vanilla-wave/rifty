@@ -42,6 +42,21 @@ async function deadlineReport(
   return lifecycle;
 }
 
+/**
+ * Worker program that runs `body` only once the parent, having seen 'online', says so
+ * (`goOnOnline`). Node posts 'online' on the Worker's internal port and user messages on its
+ * public port (`lib/internal/main/worker_thread.js`): nothing orders the two in the parent.
+ */
+function afterOnline(body: string): string {
+  return `require('node:worker_threads').parentPort.once('message', () => { ${body} });`;
+}
+
+/** The parent's half of `afterOnline`: its listener runs after the lifecycle's own 'online'. */
+function goOnOnline(worker: Worker): Worker {
+  worker.once('online', () => worker.postMessage('go'));
+  return worker;
+}
+
 function waitForMessage(worker: Worker): Promise<unknown> {
   return new Promise((resolve, reject) => {
     worker.once('message', resolve);
@@ -83,6 +98,26 @@ describe('real Worker lifecycle owner', () => {
           await expect(waitForMessage(worker)).resolves.toBe('ok');
         }),
       ).rejects.toThrow('fatal after reply');
+    },
+    REAL_WORKER_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'names the failing Worker in its fatal error, a non-Error throw by its value (#628 review)',
+    async () => {
+      await expect(
+        runRealWorkerLifecycle(async (scope) => {
+          scope.spawn('void 0', { eval: true });
+          scope.spawn(`setImmediate(() => { throw 'plain'; });`, { eval: true });
+          await new Promise<never>(() => undefined);
+        }),
+      ).rejects.toThrow(/^worker#2 thread \d+ failed: plain$/);
+      await expect(
+        runRealWorkerLifecycle(async (scope) => {
+          scope.spawn('process.exit(3)', { eval: true });
+          await new Promise<never>(() => undefined);
+        }),
+      ).rejects.toThrow(/^worker#1 thread \d+ exited with code 3$/);
     },
     REAL_WORKER_TEST_TIMEOUT_MS,
   );
@@ -157,9 +192,13 @@ describe('real Worker lifecycle owner', () => {
         const message = await deadlineReport(
           async (scope) => {
             scope.watch('hold', () => readInt32Cells(hold, ['released', 'reached']));
-            const first = scope.spawn(
-              `require('node:worker_threads').parentPort.postMessage({ type: 'ready' });`,
-              { eval: true },
+            const first = goOnOnline(
+              scope.spawn(
+                afterOnline(
+                  `require('node:worker_threads').parentPort.postMessage({ type: 'ready' });`,
+                ),
+                { eval: true },
+              ),
             );
             await new Promise<void>((resolve) => first.once('exit', () => resolve()));
             scope.spawn('void 0', {
@@ -214,12 +253,14 @@ describe('real Worker lifecycle owner', () => {
         });
         const message = await deadlineReport(
           async (scope) => {
-            const worker = scope.spawn(
-              `const { parentPort } = require('node:worker_threads');
-               parentPort.postMessage({ type: 'ready' });
-               parentPort.postMessage({ type: 'done' });
-               require(${JSON.stringify(holdPath)});`,
-              { eval: true, workerData: { hold } },
+            const worker = goOnOnline(
+              scope.spawn(
+                afterOnline(`const { parentPort } = require('node:worker_threads');
+                  parentPort.postMessage({ type: 'ready' });
+                  parentPort.postMessage({ type: 'done' });
+                  require(${JSON.stringify(holdPath)});`),
+                { eval: true, workerData: { hold } },
+              ),
             );
             await new Promise<void>((resolve) => {
               worker.on('message', (m: { type: string }) => {
@@ -235,6 +276,76 @@ describe('real Worker lifecycle owner', () => {
         );
         expect(message).toMatch(
           /worker#1 thread \d+: online, NOT EXITED — spawned@\d+ms online@\d+ms message:ready@\d+ms message:done@\d+ms\n/,
+        );
+      },
+      REAL_WORKER_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'a chatty Worker keeps spawned and its latest 32 events, the rest counted (#628 review)',
+      async () => {
+        const hold = new SharedArrayBuffer(8);
+        let sent: (() => void) | undefined;
+        const allSent = new Promise<void>((resolve) => {
+          sent = resolve;
+        });
+        const message = await deadlineReport(
+          async (scope) => {
+            const worker = goOnOnline(
+              scope.spawn(
+                afterOnline(`const { parentPort } = require('node:worker_threads');
+                  for (let i = 0; i < 100; i++) parentPort.postMessage({ type: 'tick' });
+                  parentPort.postMessage({ type: 'last' });
+                  require(${JSON.stringify(holdPath)});`),
+                { eval: true, workerData: { hold } },
+              ),
+            );
+            worker.on('message', (m: { type: string }) => {
+              if (m.type === 'last') sent?.();
+            });
+            await new Promise<never>(() => undefined);
+          },
+          async () => {
+            await allSent;
+            await reachedHold(hold);
+          },
+        );
+        // online + 101 messages = 102 events after spawned; 32 kept
+        expect(message).toMatch(
+          /worker#1 thread \d+: online, NOT EXITED — spawned@\d+ms \(70 earlier dropped\)( message:tick@\d+ms){31} message:last@\d+ms\n/,
+        );
+      },
+      REAL_WORKER_TEST_TIMEOUT_MS,
+    );
+
+    it(
+      'a message that overtook online is reported in arrival order (#640)',
+      async () => {
+        const hold = new SharedArrayBuffer(8);
+        let exited: (() => void) | undefined;
+        const workerExited = new Promise<void>((resolve) => {
+          exited = resolve;
+        });
+        const message = await deadlineReport(
+          async (scope) => {
+            // the preload posts, then holds the bootstrap before it reports 'online'
+            const worker = scope.spawn('void 0', {
+              eval: true,
+              workerData: { hold, announce: true },
+              execArgv: ['--require', holdPath],
+            });
+            worker.on('message', () => {
+              const cells = new Int32Array(hold);
+              Atomics.store(cells, 0, 1);
+              Atomics.notify(cells, 0);
+            });
+            worker.once('exit', () => exited?.());
+            await new Promise<never>(() => undefined);
+          },
+          () => workerExited,
+        );
+        expect(message).toMatch(
+          /worker#1 thread \d+: exited — spawned@\d+ms message:held@\d+ms online@\d+ms exit\(0\)@\d+ms\n/,
         );
       },
       REAL_WORKER_TEST_TIMEOUT_MS,

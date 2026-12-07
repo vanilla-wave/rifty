@@ -48,7 +48,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -86,7 +86,7 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -123,7 +123,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45 # >=2x the slowest shard on CI today (15 min); a hang never burns 6 h
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
@@ -178,7 +178,7 @@ jobs:
           - { lane: light, shard: 1, shardTotal: 2 }
           - { lane: light, shard: 2, shardTotal: 2 }
     steps:
-      # VM class (EPYC 9V45 / 9V74 / 7763, ≈ ×1.45 apart): a budget or duration traces to it
+      # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
       - name: CPU model
         run: lscpu | grep 'Model name' || true
       - uses: actions/checkout@v4
