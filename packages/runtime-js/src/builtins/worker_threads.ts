@@ -53,6 +53,7 @@ import { isNodeProcessExiting } from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { getProcessCwd, nodeProcessWorkerIpc } from './process.ts';
 import { type WorkerErrorWire, deserializeWorkerError } from './worker-error-serdes.ts';
+import { nodeCloneError } from './worker_threads-clone-error.ts';
 import { type WorkerLaunch, resolveWorkerLaunch, sameRealmStdio } from './worker_threads-launch.ts';
 import { WorkerStdio } from './worker_threads-stdio.ts';
 
@@ -74,6 +75,9 @@ function snapshotWorkerEnvironment(
   return snapshot;
 }
 
+// Captured at load: a guest may replace the global; one argument never transfers (ADR-0447).
+const nativeStructuredClone = globalThis.structuredClone;
+
 type WorkerScript = string | URL;
 
 type WorkerEntry =
@@ -88,7 +92,7 @@ type WorkerMessageHandler = (event: WorkerMessageEvent) => void;
 
 interface WorkerPort extends EventEmitter {
   onmessage: unknown;
-  postMessage(msg: unknown): void;
+  postMessage(msg: unknown, transferList?: unknown): void;
   ref(): unknown;
   unref(): unknown;
   start(): void;
@@ -332,10 +336,23 @@ export class Worker extends EventEmitter {
     }
   }
 
-  postMessage(msg: unknown): void {
+  postMessage(msg: unknown, transferList?: unknown): void {
     assertCloneable(msg);
     if (this.workerHandle?.kind === 'worker') {
-      this.workerHandle.send(msg);
+      try {
+        this.workerHandle.send(msg);
+      } catch (error) {
+        throw nodeCloneError(error, transferList, 'worker_threads.Worker.postMessage');
+      }
+      return;
+    }
+    if (this.launch.kernelBacked) {
+      // Node clones at the call; the thread starts a task later. Queue that snapshot.
+      try {
+        this.pendingParentMessages.push(nativeStructuredClone(msg));
+      } catch (error) {
+        throw nodeCloneError(error, transferList, 'worker_threads.Worker.postMessage');
+      }
       return;
     }
     const context = this.sameRealmContext;
@@ -568,12 +585,12 @@ function shouldLoadWithModuleLoader(script: string, source: string): boolean {
   return script.endsWith('.mjs') || /^\s*(?:import|export)\b/m.test(source);
 }
 
-function createWorkerPort(postMessage: (msg: unknown) => void): WorkerPort {
+function createWorkerPort(postMessage: (msg: unknown, transferList: unknown) => void): WorkerPort {
   const port = new EventEmitter() as WorkerPort;
   port.onmessage = null;
-  port.postMessage = (msg) => {
+  port.postMessage = (msg, transferList) => {
     assertCloneable(msg);
-    postMessage(msg);
+    postMessage(msg, transferList);
   };
   port.ref = () => port;
   port.unref = () => port;
@@ -629,8 +646,14 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
   }
   const launch = bootstrap.launch;
   const ipc = nodeProcessWorkerIpc(proc);
-  const parentPort = createWorkerPort((msg) => {
-    if (!ipc.send(msg)) {
+  const parentPort = createWorkerPort((msg, transferList) => {
+    let sent: boolean;
+    try {
+      sent = ipc.send(msg);
+    } catch (error) {
+      throw nodeCloneError(error, transferList, 'worker_threads.parentPort.postMessage');
+    }
+    if (!sent) {
       throw new NotImplementedError(
         'worker_threads.parentPort.postMessage',
         'kernel worker_threads IPC is closed',

@@ -545,14 +545,37 @@ describe('Worker terminal drain fault matrix', () => {
     ]);
   });
 
-  // #649 seal: a port the parent closed delivers nothing more (an uncloneable send closes it:
-  // backlog runtime-js/worker-threads-kernel-postmessage-dataclone-error), so its drain cannot wait
-  // for the child's seal.
-  it('settles a natural exit whose control port the parent closed before the seal', async () => {
+  // Node: an uncloneable postMessage throws DataCloneError to its caller and the channel lives on.
+  // Before, the parent closed its control port here: later messages were lost, and the order
+  // witness of output the child wrote afterwards never arrived, so the child never exited.
+  it('throws an uncloneable send to its caller; later messages, output and the exit still arrive', async () => {
     const subject = spawnSubject(new BoundaryWorker(), false);
     const observed = observeTerminal(subject.handle);
-    expect(subject.handle.send(() => {})).toBe(false);
+    subject.handle
+      .stdout()
+      .on('data', (chunk: unknown) => observed.events.push(`stdout:${decodeOutputChunk(chunk)}`));
+    const childIpc = subject.init.spec.stdio.ipc;
+    const childGot = new Promise<unknown>((resolve) => {
+      childIpc.addEventListener('message', (event) => resolve(event.data), { once: true });
+    });
+    childIpc.start();
 
+    let thrown: unknown;
+    try {
+      subject.handle.send({ f() {} });
+    } catch (error) {
+      thrown = error;
+    }
+    expect((thrown as { name?: unknown } | undefined)?.name).toBe('DataCloneError');
+    expect(subject.handle.send('after')).toBe(true);
+    expect(await childGot).toEqual({ kind: 'ipc:message', payload: 'after' });
+
+    bindWorkerStdioOutput(
+      subject.init.spec.stdio.stdout,
+      subject.init.spec.outputState,
+      'stdout',
+      childIpc,
+    ).write(new TextEncoder().encode('out-after'));
     finalizeWorkerEntry(
       { postMessage: (message) => subject.worker.fire('message', message), close() {} },
       subject.init.spec,
@@ -560,7 +583,7 @@ describe('Worker terminal drain fault matrix', () => {
     );
 
     await observed.closed;
-    expect(observed.events).toEqual(['exit:0/null', 'close:0/null']);
+    expect(observed.events).toEqual(['stdout:out-after', 'exit:0/null', 'close:0/null']);
   });
 
   // #649 seal: the wait ends once the child recorded it — the seal is already queued then.
