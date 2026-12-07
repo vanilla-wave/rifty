@@ -31,7 +31,7 @@ for (const [name, code] of [
   ['ArrayBuffer data refused', refused.code],
 ] as const) {
   it(`runCode: file bytes are not the program's ${name}`, async () => {
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(oracle.code).toBe(0);
     const result = await runCode(code, { allowSharedArrayBuffer: true, timeoutMs: 30_000 });
     expect({ stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode }).toEqual(
@@ -42,7 +42,7 @@ for (const [name, code] of [
 
 for (const [name, code] of programs) {
   it(`sandbox exec: file bytes are not the program's ${name}`, async () => {
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     const sandbox = await createSandbox();
     try {
       await sandbox.writeFile('/workspace/main.js', code);

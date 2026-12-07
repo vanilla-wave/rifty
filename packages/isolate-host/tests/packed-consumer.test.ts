@@ -3,34 +3,30 @@
  * tarball installs into a clean Node project by the README steps and runCode
  * works under plain `node` (no flags).
  */
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, it } from 'vitest';
+import { childOut } from './support.ts';
 
 const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'isolate-host-consumer-'));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-it('packed tarball installs and runs under plain node', () => {
+it('packed tarball installs and runs under plain node', async () => {
   const packDir = join(work, 'pack');
-  execFileSync('pnpm', ['pack', '--pack-destination', packDir], {
-    cwd: PACKAGE_DIR,
-    stdio: 'pipe',
-  });
+  await childOut('pnpm', ['pack', '--pack-destination', packDir], { cwd: PACKAGE_DIR });
   const tarball = readdirSync(packDir).find((f) => f.endsWith('.tgz'));
   expect(tarball).toBeDefined();
   const app = join(work, 'app');
-  execFileSync('mkdir', ['-p', app]);
+  await childOut('mkdir', ['-p', app]);
   writeFileSync(
     join(app, 'package.json'),
     JSON.stringify({ name: 'consumer', private: true, type: 'module' }),
   );
-  execFileSync('npm', ['install', '--no-audit', '--no-fund', join(packDir, tarball as string)], {
+  await childOut('npm', ['install', '--no-audit', '--no-fund', join(packDir, tarball as string)], {
     cwd: app,
-    stdio: 'pipe',
   });
   // The README's own install line and usage snippet, not a test-local variant.
   const readme = readFileSync(join(PACKAGE_DIR, 'README.md'), 'utf8');
@@ -41,9 +37,8 @@ it('packed tarball installs and runs under plain node', () => {
     join(app, 'main.js'),
     `${snippet}\nconst root = await import('@riftydev/isolate-host');\nconsole.log(JSON.stringify({ stdout, stderr, exitCode, exports: Object.keys(root) }));\n`,
   );
-  const out = execFileSync(process.execPath, ['main.js'], {
+  const out = await childOut(process.execPath, ['main.js'], {
     cwd: app,
-    encoding: 'utf8',
     env: { PATH: process.env.PATH ?? '' },
   });
   expect(JSON.parse(out)).toEqual({
@@ -54,7 +49,7 @@ it('packed tarball installs and runs under plain node', () => {
   });
 }, 240_000);
 
-it('the packed tarball runs the README sandbox snippet (ADR-0568)', () => {
+it('the packed tarball runs the README sandbox snippet (ADR-0568)', async () => {
   // Reuses the install of the previous case when present; installs otherwise.
   const app = join(work, 'app');
   const packDir = join(work, 'pack');
@@ -70,9 +65,8 @@ it('the packed tarball runs the README sandbox snippet (ADR-0568)', () => {
     join(app, 'sandbox.js'),
     `${snippet}\nconsole.log(JSON.stringify({ result, pdf: Buffer.from(pdf).toString('latin1').slice(0, 8) }));\n`,
   );
-  const out = execFileSync(process.execPath, ['sandbox.js'], {
+  const out = await childOut(process.execPath, ['sandbox.js'], {
     cwd: app,
-    encoding: 'utf8',
     env: { PATH: process.env.PATH ?? '' },
   });
   expect(JSON.parse(out)).toEqual({

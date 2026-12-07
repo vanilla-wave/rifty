@@ -10,9 +10,9 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { planShards } from './shard-plan.mjs';
+import { planShards, vitestUnit } from './shard-plan.mjs';
 
 const REPORTER = fileURLToPath(new URL('./vitest-ids-reporter.mjs', import.meta.url));
 const DURATIONS = fileURLToPath(new URL('./test-durations.json', import.meta.url));
@@ -23,11 +23,6 @@ function vitestCli() {
   return join(dir, 'vitest.mjs');
 }
 const VITEST = vitestCli();
-
-/** `[project] › path relative to cwd` (posix). */
-export function vitestUnit(cwd, file, project) {
-  return `[${project}] › ${relative(cwd, file).split(sep).join('/')}`;
-}
 
 /** Errors of one finished shard: zero files, a file run but not planned or planned but not run. */
 export function vitestShardErrors(planned, ran) {

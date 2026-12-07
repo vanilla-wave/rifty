@@ -142,9 +142,9 @@ describe('the turn signal cancels a run without destroying the sandbox (scenario
 
 describe("the rejection is Node's AbortError (parity, Node fs.promises.readFile)", () => {
   // Node's own: an in-flight readFile aborted with and without a reason, a pre-aborted one without.
-  const oracle = (): { reason: unknown; bare: unknown; pre: unknown } => {
+  const oracle = async (): Promise<{ reason: unknown; bare: unknown; pre: unknown }> => {
     const r =
-      nodeEval(`const fs = require('fs'); fs.writeFileSync('f', 'x'); const shape = ${SHAPE};
+      await nodeEval(`const fs = require('fs'); fs.writeFileSync('f', 'x'); const shape = ${SHAPE};
       (async () => {
         const reason = new Error('turn over');
         const c = new AbortController(); const p = fs.promises.readFile('f', { signal: c.signal }); c.abort(reason);
@@ -158,7 +158,7 @@ describe("the rejection is Node's AbortError (parity, Node fs.promises.readFile)
     return JSON.parse(r.stdout) as { reason: unknown; bare: unknown; pre: unknown };
   };
   it('abort(reason) and abort() in flight, abort() before the call give the oracle shape', async () => {
-    const node = oracle();
+    const node = await oracle();
     const sb = await createSandbox();
     try {
       await sb.writeFile('main.js', SPIN);

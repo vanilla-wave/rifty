@@ -1,10 +1,15 @@
 import { readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // LPT shard plan over test units (`[project] › file`, see test-ids-reporter.mjs).
 // Durations only balance; they never decide membership: every listed unit lands in exactly
 // one shard. A unit with no recorded duration weighs the mean of the recorded ones.
+
+/** A vitest unit: `[project] › path relative to cwd` (posix). */
+export function vitestUnit(cwd, file, project) {
+  return `[${project}] › ${relative(cwd, file).split(sep).join('/')}`;
+}
 
 /** Sorted distinct units, in a deterministic order. */
 export function unitsOf(tests) {
