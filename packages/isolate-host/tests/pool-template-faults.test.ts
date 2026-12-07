@@ -9,7 +9,7 @@ import { packTemplate, templateIndex, writeLayeredState } from '@riftydev/isolat
 import { LayeredFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type CallSpec, Pool } from '../src/pool.ts';
-import { KIND, rssCeilingBytes } from '../src/protocol.ts';
+import { KIND, RECYCLE_RSS_BYTES, rssCeilingBytes } from '../src/protocol.ts';
 import { MANUAL_CLOCK, MiB, Wire } from './wire.ts';
 
 const BIG = { maxBytes: 1 << 30 };
@@ -203,8 +203,9 @@ describe('a template is no call’s memory (ADR-0563 §5, ADR-0572 §1)', () => 
     wire.write(`${JSON.stringify({ type: 'template', key: 'big@1' })}\n`);
     wire.run(1, 'console.log(1)', 16);
     await wire.left(1);
-    // One idle sample: its read, pack included, is over the line; the worker's own RSS is not.
-    expect(await wire.sample()).toBeGreaterThan(size * MiB);
+    // One idle sample: its read, pack included, is over the 256 MiB retire line; the worker's own
+    // RSS is not.
+    expect(await wire.sample()).toBeGreaterThan(RECYCLE_RSS_BYTES);
     // A retire it decided is written before the next call's frames.
     wire.run(2, 'console.log(2)', 16);
     await wire.left(2);
