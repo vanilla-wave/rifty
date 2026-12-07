@@ -44,11 +44,13 @@ import writeReadBufferOwnershipCase from '../../../tools/node-parity-runner/case
 import writeSharedArrayBufferOwnershipCase from '../../../tools/node-parity-runner/cases/fs/write-shared-array-buffer-ownership.case.ts';
 import writeViewBytesIntrinsicsCase from '../../../tools/node-parity-runner/cases/fs/write-view-bytes-intrinsics.case.ts';
 import importBindingAsiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
+import thenExportCase from '../../../tools/node-parity-runner/cases/modules/esm-then-export.case.ts';
 import functionIdentityCjsCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-cjs.case.ts';
 import functionIdentityEsmCase from '../../../tools/node-parity-runner/cases/modules/function-identity-across-modules-esm.case.ts';
 import functionImportBaseCase from '../../../tools/node-parity-runner/cases/modules/function-import-base-across-modules.case.ts';
 import {
   MODULE_REGISTER_FILES,
+  URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
@@ -290,6 +292,12 @@ console.log(JSON.stringify({
     files: { 'main.mjs': importBindingAsiCase.code, ...importBindingAsiCase.setup?.files },
     argv: ['main.mjs'],
   },
+  // An exported `then`: never called by a static import, once by `import()` (namespace-box.ts).
+  {
+    name: 'esm-then-export',
+    files: { 'main.mjs': thenExportCase.code, ...thenExportCase.setup?.files },
+    argv: ['main.mjs'],
+  },
   // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` helpers").
   {
     name: 'esm-wasm-import-gap',
@@ -302,6 +310,12 @@ console.log(JSON.stringify({
     files: MODULE_REGISTER_FILES,
     argv: ['main.mjs'],
     nodeStdout: 'registered\n',
+  },
+  {
+    name: 'esm-url-instance-gap',
+    files: URL_INSTANCE_FILES,
+    argv: ['main.mjs'],
+    nodeStdout: 'false 2\n',
   },
 ];
 

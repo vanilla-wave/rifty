@@ -18,6 +18,7 @@ import {
 } from './resolver-profile.ts';
 import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
+import { refuseUrlInstance } from './url-instance-gap.ts';
 
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
@@ -135,6 +136,7 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
       const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
 
       ensureRuntimeJsBuiltinsRegistered();
+      refuseUrlInstance(specifier, opts.esm);
       if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
         const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
         if (!isBuiltinSpecifier(name)) {
@@ -163,7 +165,7 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
         if (resolved === null) {
           throw moduleNotFound(specifier, opts.fromFile, opts.esm);
         }
-        return readResolved(vfs, pkgCache, resolved, opts.esm);
+        return readResolved(vfs, pkgCache, resolved);
       }
 
       if (specifier.startsWith('#')) {
@@ -176,7 +178,7 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
             opts.fromFile,
           );
         }
-        return readResolved(vfs, pkgCache, filePath, opts.esm);
+        return readResolved(vfs, pkgCache, filePath);
       }
 
       // tsconfig-style path aliases (ADR-0066): only for bare specifiers and
@@ -190,8 +192,7 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
             tsconfigResolution.paths !== undefined
               ? resolvePathAlias(vfs, pkgCache, specifier, tsconfigResolution.paths)
               : { status: 'no-match' };
-          if (aliased.status === 'resolved')
-            return readResolved(vfs, pkgCache, aliased.path, opts.esm);
+          if (aliased.status === 'resolved') return readResolved(vfs, pkgCache, aliased.path);
           if (
             aliased.status === 'no-match' &&
             tsconfigResolution.baseUrl !== undefined &&
@@ -203,8 +204,7 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
               joinPath(tsconfigResolution.baseUrl, specifier),
               TSCONFIG_RESOLUTION,
             );
-            if (baseUrlResolved !== null)
-              return readResolved(vfs, pkgCache, baseUrlResolved, opts.esm);
+            if (baseUrlResolved !== null) return readResolved(vfs, pkgCache, baseUrlResolved);
           }
         }
       }
@@ -216,14 +216,14 @@ export function createResolver(vfs: FsSync, resolverOpts: ResolverOptions = {}):
       // ERR_PACKAGE_PATH_NOT_EXPORTED throw propagates before any `set` is reached.
       const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
       const cached = resolveCache.get(resolveKey);
-      if (cached !== undefined) return readResolved(vfs, pkgCache, cached, opts.esm);
+      if (cached !== undefined) return readResolved(vfs, pkgCache, cached);
 
       const filePath = resolveSpecifierToFile(vfs, pkgCache, specifier, fromDir, opts.esm);
       if (filePath === null) {
         throw moduleNotFound(specifier, opts.fromFile, opts.esm);
       }
       resolveCache.set(resolveKey, filePath);
-      return readResolved(vfs, pkgCache, filePath, opts.esm);
+      return readResolved(vfs, pkgCache, filePath);
     },
   };
 
@@ -875,12 +875,7 @@ export function findPackageScope(
   }
 }
 
-function readResolved(
-  vfs: FsSync,
-  pkgCache: PkgCache,
-  filePath: string,
-  _esm: boolean,
-): ResolvedModule {
+function readResolved(vfs: FsSync, pkgCache: PkgCache, filePath: string): ResolvedModule {
   // Node's CJS loader reads the file as is: a BOM stays (whitespace to V8, so
   // `\uFEFF#!` is a SyntaxError); JSON and the ESM loader strip it.
   const kept = utf8KeepingBom.decode(vfs.readFileBytesSync(filePath));
@@ -890,8 +885,7 @@ function readResolved(
       ? text.replace(/^#![^\n]*/, '')
       : text;
   const compiledSource = withoutShebang(raw);
-  // One scope walk: feed its `type` into detectKind so the `.js`/`.ts`/`.tsx`
-  // branch no longer re-walks/re-parses the same package.json (perf #4).
+  // One scope walk: its `type` feeds detectKind, no re-parse of package.json (perf #4).
   const scope = findPackageScope(vfs, pkgCache, filePath);
   const kind = detectKind(filePath, scope?.pkg.type, compiledSource);
   // Node strips a leading `#!` shebang before compiling a JS module (CJS

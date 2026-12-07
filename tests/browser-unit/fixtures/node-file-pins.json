@@ -674,6 +674,12 @@
     "function-identity-across-modules-esm": "node",
     "function-import-base-across-modules": "node",
     "esm-import-binding-asi": "node",
+    "esm-then-export": "node",
+    "esm-url-instance-gap": {
+      "stdout": "NotImplementedError module-loader.url-instance\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "esm-wasm-import-gap": {
       "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
       "stderr": "",
@@ -1380,6 +1386,12 @@
     "function-identity-across-modules-esm": "node",
     "function-import-base-across-modules": "node",
     "esm-import-binding-asi": "node",
+    "esm-then-export": "node",
+    "esm-url-instance-gap": {
+      "stdout": "NotImplementedError module-loader.url-instance\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "esm-wasm-import-gap": {
       "stdout": "NotImplementedError Not implemented: module-loader.wasm-import\n",
       "stderr": "",

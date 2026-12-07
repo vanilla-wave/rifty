@@ -6,6 +6,7 @@
 
 import {
   MODULE_REGISTER_FILES,
+  URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 
@@ -542,7 +543,7 @@ console.log(a, box.n)
   {
     name: 'a query or hash in a specifier: one instance per URL',
     files: {
-      'main.mjs': `try { const a = await import('./m.mjs'); const b = await import('./m.mjs?x=1'); const c = await import('./m.mjs#h'); console.log(a === b, a === c, globalThis.n) } catch (e) { console.log(e.code) }`,
+      'main.mjs': `try { const a = await import('./m.mjs'); const b = await import('./m.mjs?x=1'); const c = await import('./m.mjs#h'); console.log(a === b, a === c, globalThis.n) } catch (e) { console.log(e.name, e.feature) }`,
       'm.mjs': 'globalThis.n = (globalThis.n || 0) + 1;',
     },
     entry: 'main.mjs',
@@ -550,7 +551,26 @@ console.log(a, box.n)
     pin: {
       owner: DIVERGENCE_OWNER,
       node: { stdout: 'false false 3\n', stderr: '', exitCode: 0 },
-      guest: { stdout: 'MODULE_NOT_FOUND\n', stderr: '', exitCode: 0 },
+      guest: {
+        stdout: 'NotImplementedError module-loader.url-instance\n',
+        stderr: '',
+        exitCode: 0,
+      },
+    },
+  },
+  {
+    name: 'a query in a file: URL import: one instance per URL',
+    files: URL_INSTANCE_FILES,
+    entry: 'main.mjs',
+    compare: 'all',
+    pin: {
+      owner: DIVERGENCE_OWNER,
+      node: { stdout: 'false 2\n', stderr: '', exitCode: 0 },
+      guest: {
+        stdout: 'NotImplementedError module-loader.url-instance\n',
+        stderr: '',
+        exitCode: 0,
+      },
     },
   },
   {
@@ -682,6 +702,65 @@ console.log('end');`,
       'main.mjs': `console.log('a'); await null; process.exitCode = 4; await new Promise((r) => setTimeout(r, 1)); console.log('b');`,
     },
     entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'process.exit() from a timer while the entry awaits: nothing after it runs',
+    files: {
+      'main.mjs': `import fs from 'node:fs'; setTimeout(() => { console.log('bye'); process.exit(5); }, 0); await new Promise((r) => setTimeout(r, 50)); fs.writeFileSync('out/after.txt', 'x');`,
+      'out/.keep': '',
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+    out: true,
+  },
+  {
+    name: 'process.exit() from a timer while the entry awaits forever',
+    files: {
+      'main.mjs': `setTimeout(() => { console.log('bye'); process.exit(5); }, 10); await new Promise(() => {});`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'an uncaught error in a timer while the entry awaits: nothing after it runs',
+    files: {
+      'main.mjs': `import fs from 'node:fs'; setTimeout(() => { throw new Error('in timer'); }, 0); await new Promise((r) => setTimeout(r, 50)); fs.writeFileSync('out/after.txt', 'x');`,
+      'out/.keep': '',
+    },
+    entry: 'main.mjs',
+    compare: 'fatal',
+    out: true,
+  },
+  {
+    name: "an exported then: a static import never calls it, the entry's runs once (Node imports it)",
+    files: {
+      'main.mjs': `import { x } from './dep.mjs'; import { y } from './tla.mjs'; console.log(x, y); export function then() { console.log('main then'); }`,
+      'dep.mjs': `export const x = 1; export function then() { console.log('dep then'); }`,
+      'tla.mjs': `await null; export const y = 2; export function then() { console.log('tla then'); }`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: 'an exported then: import() calls it once, as a thenable',
+    files: {
+      'main.mjs': `const v = await import('./dep.mjs'); console.log(v);`,
+      'dep.mjs': `export function then(resolve) { console.log('then'); resolve(42); }`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
+    name: "a throw in the entry's exported then is fatal",
+    files: { 'main.mjs': `console.log('ran'); export function then() { throw new Error('t'); }` },
+    entry: 'main.mjs',
+    compare: 'fatal',
+  },
+  {
+    name: 'a CommonJS entry whose exports have then',
+    files: { 'main.cjs': `console.log('ran'); exports.then = () => console.log('then');` },
+    entry: 'main.cjs',
     compare: 'all',
   },
   {

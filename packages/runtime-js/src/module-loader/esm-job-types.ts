@@ -1,4 +1,5 @@
 import type { TransformResult } from './esm-ast.ts';
+import type { NamespaceBox } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
 import type { SourceMapRegistry } from './source-maps.ts';
@@ -19,8 +20,8 @@ export interface EsmLoaderDeps {
   isNodeMain?(id: string): boolean;
   readonly registry: ModuleRegistry;
   readonly resolver: Resolver;
-  loadAsync(id: string): Promise<Record<string, unknown>>;
-  loadAsyncResolved(resolved: ResolvedModule): Promise<Record<string, unknown>>;
+  loadAsync(id: string): Promise<NamespaceBox>;
+  loadAsyncResolved(resolved: ResolvedModule): Promise<NamespaceBox>;
   staticImportNames(resolved: ResolvedModule): ReadonlySet<string> | null;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   loadSyncForImport(resolved: ResolvedModule): Record<string, unknown>;
@@ -84,8 +85,8 @@ export interface EsmJob {
   error?: unknown;
   requireResult?: unknown;
   hasRequireResult: boolean;
-  readonly promise: Promise<Record<string, unknown>>;
-  readonly resolvePromise: (namespace: Record<string, unknown>) => void;
+  readonly promise: Promise<NamespaceBox>;
+  readonly resolvePromise: (box: NamespaceBox) => void;
   readonly rejectPromise: (error: unknown) => void;
   settled: boolean;
   asyncOwner?: symbol;

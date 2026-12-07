@@ -30,7 +30,9 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 
 Loud (throws where Node loads, or Node's error under another text):
 
-- `?query` / `#hash` in a specifier: `MODULE_NOT_FOUND`; Node: one instance per URL (3 instances).
+- `?query` / `#hash` in a relative, absolute or `file:` import specifier:
+  `NotImplementedError('module-loader.url-instance')`; Node: one instance per URL (3 instances). The
+  registry is keyed by file path (`ResolvedModule.id`); a `file:` URL's query was dropped silently.
 - self-reference by package name (`import('app')` inside `app` with `exports`): `MODULE_NOT_FOUND`;
   Node loads.
 - texts: `ERR_PACKAGE_PATH_NOT_EXPORTED` (quotes, no `imported from`), missing named export

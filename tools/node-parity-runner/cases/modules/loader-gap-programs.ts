@@ -16,3 +16,9 @@ export const MODULE_REGISTER_FILES: Readonly<Record<string, string>> = {
   'main.mjs': `import { register } from 'node:module'; try { register('./h.mjs', import.meta.url); console.log('registered') } catch (e) { console.log(e.name, e.message.split(' (')[0]) }`,
   'h.mjs': '',
 };
+
+/** A query in a `file:` URL import (`module-loader.url-instance`): Node loads a second instance. */
+export const URL_INSTANCE_FILES: Readonly<Record<string, string>> = {
+  'main.mjs': `try { const a = await import(new URL('./m.mjs?a', import.meta.url)); const b = await import(new URL('./m.mjs?b', import.meta.url)); console.log(a === b, globalThis.n) } catch (e) { console.log(e.name, e.feature) }`,
+  'm.mjs': 'globalThis.n = (globalThis.n || 0) + 1;',
+};

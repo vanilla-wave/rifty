@@ -1,1 +1,2 @@
 - The guest declares no "no ES module loader" gap any more: ES module file entries, `import()` and `require(esm)` run on runtime-js's loader as Node 24 (backlog `runtime-js/isolate-esm-files`).
+- A file run's drain runs from launch: a `process.exit()` or an uncaught error in a callback while the ES module entry is in top-level await ends the run with Node's status (it waited for `timeoutMs`, or ran the entry's rest and its writes after the exit).

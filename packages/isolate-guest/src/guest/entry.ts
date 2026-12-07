@@ -340,46 +340,67 @@ function fatal(error: unknown): void {
 /**
  * One run of the runtime: `launch` starts the entry, then the drain and the
  * natural `exit()`, as `node` does. Resolves with the status, a primitive only.
+ * A file's drain runs from launch (`drainFromLaunch`): an ES module entry in top-level
+ * await is a pending handle of Node's loop, not a wall before it, so an `exit()` or a
+ * fatal while it waits ends the run; the natural exit still waits for the entry.
  */
-function runToExit(launch: () => Promise<void>): Promise<number | typeof NATURAL_EXIT> {
+function runToExit(
+  launch: () => Promise<void>,
+  drainFromLaunch = false,
+): Promise<number | typeof NATURAL_EXIT> {
   refuseIfBroken();
   started = true;
   // Resolved with a primitive only, so resolving it does no lookup the guest
   // can poison (the thenable check runs only for objects). The child judges
   // the number in its own realm (ADR-0557 §6).
   return new Promise<number | typeof NATURAL_EXIT>((resolve) => {
+    // The entry and the drain both end the run; the first one does.
+    let over = false;
     const finish = (caught: unknown): void => {
+      if (over) return;
+      over = true;
       if (phase === 'running') phase = 'ended';
       resolve(settle(caught));
     };
+    const drain = (entryPending: () => boolean): void =>
+      onSettled(
+        awaitDrain({ capMs: Number.POSITIVE_INFINITY, hasRef: entryPending }),
+        () => {
+          if (over) return;
+          over = true;
+          try {
+            // Node's natural exit: `'exit'` behind `_exiting`; the status is read
+            // later (`status`), by the runtime's own terminate, never `exit()`.
+            phase = 'natural';
+            beginNodeProcessNaturalExit(riftyProcess);
+            resolve(NATURAL_EXIT);
+          } catch (caught) {
+            // Node: an uncaught exception; a handled one ends the process with no drain.
+            const signal = claimedUncaught(caught) ? endNaturally() : caught;
+            phase = 'ended';
+            resolve(settle(signal));
+          }
+        },
+        finish,
+      );
     try {
       setUp();
       const entry = launch();
       // Guest code has run from here: no `await`, which looks up the guest's
       // `constructor`/`then` (`onSettled`).
+      if (!drainFromLaunch) {
+        onSettled(entry, () => drain(() => false), finish);
+        return;
+      }
+      let entryPending = true;
       onSettled(
         entry,
-        () =>
-          onSettled(
-            awaitDrain({ capMs: Number.POSITIVE_INFINITY }),
-            () => {
-              try {
-                // Node's natural exit: `'exit'` behind `_exiting`; the status is read
-                // later (`status`), by the runtime's own terminate, never `exit()`.
-                phase = 'natural';
-                beginNodeProcessNaturalExit(riftyProcess);
-                resolve(NATURAL_EXIT);
-              } catch (caught) {
-                // Node: an uncaught exception; a handled one ends the process with no drain.
-                const signal = claimedUncaught(caught) ? endNaturally() : caught;
-                phase = 'ended';
-                resolve(settle(signal));
-              }
-            },
-            finish,
-          ),
+        () => {
+          entryPending = false;
+        },
         finish,
       );
+      drain(() => entryPending);
     } catch (caught) {
       finish(caught);
     }
@@ -433,7 +454,7 @@ function runFile(path: string, args: readonly string[]): Promise<number | typeof
     const entryPath = resolvePosix(CWD, path);
     riftyProcess.argv = [riftyProcess.execPath, entryPath, ...args];
     return runNodeEntry({ vfs: syncMirror(), entryPath, cwd: CWD });
-  });
+  }, true);
 }
 
 /** POSIX `path.resolve(base, p)` for an absolute `base`. */

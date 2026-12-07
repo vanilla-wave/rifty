@@ -32,6 +32,7 @@ import {
   withEvaluationGroupLock,
 } from './esm-job-state.ts';
 import type { AsyncGraph, EsmJob, EsmLoaderDeps, SyncGraph } from './esm-job-types.ts';
+import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 export type { EsmLoaderDeps, TransformSourceHook } from './esm-job-types.ts';
@@ -272,15 +273,12 @@ async function runAsyncGraph(root: EsmJob, deps: EsmLoaderDeps): Promise<void> {
 }
 
 /** Import-side entry: one promise and one evaluation authority per ESM record. */
-export function executeEsm(
-  resolved: ResolvedModule,
-  deps: EsmLoaderDeps,
-): Promise<Record<string, unknown>> {
+export function executeEsm(resolved: ResolvedModule, deps: EsmLoaderDeps): Promise<NamespaceBox> {
   const existing = deps.registry.get(resolved.id);
   if (existing) {
     const job = currentJob(existing, deps);
     if (job) return job.promise;
-    if (existing.state === 'loaded') return Promise.resolve(existing.exports);
+    if (existing.state === 'loaded') return Promise.resolve(boxNamespace(existing.exports));
     if (existing.state === 'errored') return Promise.reject(existing.error);
   }
   const record = existing ?? deps.registry.getOrCreate(resolved.id, 'esm');
