@@ -582,6 +582,8 @@ describe('hangs of the tick order', () => {
     'inside a promise job: end(cb) after destroy() of a pending write and end(chunk)':
       'cb ERR_STREAM_DESTROYED',
     'for await over wrap() of a Readable.from aborted a few turns ago': 'threw ABORT_ERR',
+    'promises.pipeline of a generator into a Duplex whose writable was cleared, a promise turn later':
+      'resolved',
   };
   const item = own('tick-order-hangs');
   it('each shape is listed', () =>
