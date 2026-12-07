@@ -4,13 +4,13 @@
  * consumers — run unchanged by live `node`, a sandbox `exec` and `runCode`. Every line equals
  * Node's except the declared ones (`DECLARED`: the guest's literal, still different from Node).
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createSandbox, runCode } from '../src/index.ts';
+import { nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const NAME = 'blob-cases.cjs';
@@ -50,13 +50,13 @@ const parse = (stdout: string): Map<string, string> =>
   );
 
 let node: Map<string, string>;
-beforeAll(() => {
+beforeAll(async () => {
   if (process.version !== 'v24.16.0')
     throw new Error(`oracle is Node v24.16.0, this is ${process.version}`);
   const dir = mkdtempSync(join(tmpdir(), 'blob-cases-'));
   try {
     writeFileSync(join(dir, NAME), source);
-    const r = spawnSync(process.execPath, [NAME], { cwd: dir, env: {}, encoding: 'utf8' });
+    const r = await nodeRun([NAME], { cwd: dir, env: {} });
     expect({ stderr: r.stderr, status: r.status }).toEqual({ stderr: '', status: 0 });
     node = parse(r.stdout);
   } finally {

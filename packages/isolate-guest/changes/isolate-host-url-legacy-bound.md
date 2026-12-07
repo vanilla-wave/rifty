@@ -1,0 +1,1 @@
+- Tests only, no product change. Live Node oracles and the packed embedder's runs are async (`isolate-host/tests/support.ts` `childRun`/`childOut`): a row's bound now covers them.

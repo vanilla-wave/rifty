@@ -5,7 +5,6 @@
  * the closed goal `isolate-host-sandbox-template` (PR #460); read-only is
  * `backlog/distribution/isolate-host-sandbox-template-read-only`.
  */
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
@@ -25,6 +24,7 @@ import { PDFDocument } from 'pdf-lib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type Sandbox, createSandbox, registerTemplate } from '../src/index.ts';
 import { decodeCount } from '../src/template.ts';
+import { childRun, nodeRun } from './support.ts';
 import {
   type Artifact,
   TEMPLATE_ID,
@@ -62,9 +62,9 @@ function tarOf(a: Artifact): Buffer {
 }
 
 /** The oracle's root: the artifact's `payload/node_modules` at `<root>/node_modules`, by `tar -x`. */
-function oracleRoot(a: Artifact): string {
+async function oracleRoot(a: Artifact): Promise<string> {
   const dir = tempDir('template-oracle-');
-  const out = spawnSync('tar', ['-xf', '-', '-C', dir], { input: tarOf(a) });
+  const out = await childRun('tar', ['-xf', '-', '-C', dir], { input: tarOf(a) });
   if (out.status !== 0) throw new Error(`tar -x: ${out.stderr}`);
   const root = realpathSync(tempDir('template-root-'));
   renameSync(join(dir, 'payload/node_modules'), join(root, 'node_modules'));
@@ -72,12 +72,9 @@ function oracleRoot(a: Artifact): string {
   return root;
 }
 
-function inNode(root: string, file: string, args: string[] = []) {
+async function inNode(root: string, file: string, args: string[] = []) {
   cpSync(join(fixtures, file), join(root, 'workspace', file));
-  const r = spawnSync(process.execPath, [file, ...args], {
-    cwd: join(root, 'workspace'),
-    encoding: 'utf8',
-  });
+  const r = await nodeRun([file, ...args], { cwd: join(root, 'workspace') });
   return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status };
 }
 
@@ -160,7 +157,7 @@ async function inSandbox(sb: Sandbox, file: string, args: string[] = []) {
 
 let oracle: string | undefined;
 const nodeRoot = async (): Promise<string> => {
-  oracle ??= oracleRoot(await libraryArtifact());
+  oracle ??= await oracleRoot(await libraryArtifact());
   return oracle;
 };
 
@@ -334,7 +331,7 @@ describe('a sandbox over the four-library template', () => {
     'require resolves into /node_modules as in Node; nothing else is visible (I2)',
     LONG,
     async () => {
-      const node = inNode(await nodeRoot(), 'resolve.cjs');
+      const node = await inNode(await nodeRoot(), 'resolve.cjs');
       expect(node, node.stderr).toMatchObject({ exitCode: 0, stderr: '' });
       const sb = await sandbox();
       try {
@@ -410,7 +407,7 @@ describe('a sandbox over the four-library template', () => {
     it(`gen/${kind}.cjs writes the document Node writes, a valid one (I3)`, LONG, async () => {
       const out = `out.${kind}`;
       const root = await nodeRoot();
-      const node = inNode(root, `${kind}.cjs`, [out]);
+      const node = await inNode(root, `${kind}.cjs`, [out]);
       expect(node, node.stderr).toMatchObject({ exitCode: 0, stderr: '' });
       const nodeFile = readFileSync(join(root, 'workspace', out));
       const sb = await sandbox();
@@ -452,10 +449,7 @@ describe('a sandbox over the four-library template', () => {
     const code = m[1] as string;
     const root = await nodeRoot();
     writeFileSync(join(root, 'workspace', 'main.js'), code);
-    const node = spawnSync(process.execPath, ['main.js', 'out.pdf'], {
-      cwd: join(root, 'workspace'),
-      encoding: 'utf8',
-    });
+    const node = await nodeRun(['main.js', 'out.pdf'], { cwd: join(root, 'workspace') });
     expect(node.status, node.stderr).toBe(0);
     const sb = await sandbox();
     try {

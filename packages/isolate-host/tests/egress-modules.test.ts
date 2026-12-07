@@ -22,7 +22,7 @@ const DECLARED_SHAPE: Readonly<Record<string, string>> = {
 describe('module shape equals live node -e (Acceptance 1)', () => {
   it('http, https, net: names, descriptors, kinds, chains, identities, data', async () => {
     const code = fixture('shape.cjs');
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(oracle.code, oracle.stderr).toBe(0);
     const expected = oracle.stdout
       .split('\n')
@@ -57,7 +57,7 @@ const declared = (line: string): boolean => {
 describe('real members equal live node -e (Acceptance 2, parity cases 2–6)', () => {
   it('IP grammar, header validation, _normalizeArgs, config setters, Agents', async () => {
     const code = fixture('behaviour.cjs');
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(oracle.code, oracle.stderr).toBe(0);
     const result = await runCode(code);
     expect(result.stderr).toBe('');
@@ -198,7 +198,7 @@ describe('network use is a named gap; load, reads and subclassing are not (Accep
       }
       Promise.all(['node:http', 'node:https', 'node:net'].map((s) => import(s)))
         .then(() => console.log('loaded', seen.length));`;
-    const [oracle] = nodeSequence([{ files: { 'load.cjs': code }, run: ['load.cjs'] }]);
+    const [oracle] = await nodeSequence([{ files: { 'load.cjs': code }, run: ['load.cjs'] }]);
     expect(oracle?.stdout).toMatch(/^loaded \d+\n$/);
     const sb = await createSandbox();
     try {
@@ -239,7 +239,7 @@ describe('import() from CommonJS and node -e globals (Acceptance 5, parity case 
       Promise.all(ids.map((id) => import('node:' + id))).then((nss) => console.log(nss
         .map((ns, i) => ids[i] + ' ' + Object.keys(ns).sort().join(',') + ' ' + (ns.default === require(ids[i])))
         .join('\\n')));`;
-    const [oracle] = nodeSequence([{ files: { 'ns.cjs': code }, run: ['ns.cjs'] }]);
+    const [oracle] = await nodeSequence([{ files: { 'ns.cjs': code }, run: ['ns.cjs'] }]);
     const sb = await createSandbox();
     try {
       await sb.writeFile('ns.cjs', code);
@@ -256,7 +256,7 @@ describe('import() from CommonJS and node -e globals (Acceptance 5, parity case 
   it('the lazy http/https/net globals are the required modules', async () => {
     const code =
       "console.log(http === require('http'), https === require('node:https'), net === require('net'), typeof http.STATUS_CODES, net.isIP('::1'))";
-    const oracle = nodeEval(code);
+    const oracle = await nodeEval(code);
     expect(await runCode(code)).toEqual({
       stdout: oracle.stdout,
       stderr: oracle.stderr,

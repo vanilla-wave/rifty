@@ -3,12 +3,12 @@
  * the child, not this (consumer) process, with a distinct `termination`; the
  * output cap truncates and discards. Every case runs a real child + isolate.
  */
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runCode } from '../src/index.ts';
+import { nodeEval, nodeRun } from './support.ts';
 
 /** Max main-thread lag of this process while `work` runs. */
 async function withLag<T>(work: () => Promise<T>): Promise<{ value: T; maxLagMs: number }> {
@@ -221,11 +221,7 @@ describe('a refused timer keeps nothing alive (I4)', () => {
       "for (let i = 0; i < 2000; i++) { const big = new Array(1e4).fill(i); try { setTimeout(() => big, 1n) } catch {} } console.log('done')";
     const cwd = mkdtempSync(join(tmpdir(), 'isolate-host-oracle-'));
     try {
-      const node = spawnSync(process.execPath, ['--max-old-space-size=64', '-e', code], {
-        cwd,
-        env: {},
-        encoding: 'utf8',
-      });
+      const node = await nodeRun(['--max-old-space-size=64', '-e', code], { cwd, env: {} });
       expect({ stdout: node.stdout, code: node.status }).toEqual({ stdout: 'done\n', code: 0 });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -235,5 +231,18 @@ describe('a refused timer keeps nothing alive (I4)', () => {
       stderr: '',
       exitCode: 0,
     });
+  });
+});
+
+describe("declared: the guest's call stack is deeper than Node's (compat ⚠️)", () => {
+  // isolated-vm 7.0.2 limits the isolate's stack to its pool thread's whole stack, not V8's
+  // (backlog distribution/isolate-host-guest-stack-depth-not-nodes). The direction only: a guest
+  // as deep as Node reds it.
+  it('a recursion until RangeError: the guest reaches more frames than live Node', async () => {
+    const code = 'let d = 0; function f() { d++; f(); } try { f(); } catch {} console.log(d);';
+    const node = await nodeEval(code);
+    const guest = await runCode(code);
+    expect([node.code, guest.exitCode]).toEqual([0, 0]);
+    expect(Number(guest.stdout)).toBeGreaterThan(Number(node.stdout));
   });
 });
