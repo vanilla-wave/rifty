@@ -148,6 +148,13 @@ a child's own limit; after, `Test timed out` at the bound, no process left.
   `if:`, `pr:check --stage static` whole input, no docs-only skip; merge_group 47808512534:
   `✓ check:internal-hosts (77.7s)`) and `CI gate` requires (`lint-and-typecheck` = success, every
   event). ADR-0583 stays held by that job; the list-shape row and the fixture rows stay.
+- **A repeat of the static stage, removed (#647)**: `lockfile-registry.test.ts:770` — the
+  whole-tree scan (11.3 s of 5 on 7763; 5.5 s, 1.55 GB locally; sync) was `checkLockfileRegistry`
+  over `repoPaths()`, the same function and tracked paths as `check:lockfile-registry`, which
+  `pr:check`'s static stage runs on every event (whole input, docs-only too; merge_group
+  47808512534: `✓ check:lockfile-registry (30.0s)`) and `CI gate` requires. `:776` keeps the CLI's
+  green line (one clean lock in a temp repo) and its red half. Scan cost:
+  `lockfile-registry-scan-cost`.
 
 ### Left
 7763 numbers after #631 (runs carrying it, 2026-12-07; `owner-shell`: queue candidates since #618).
@@ -155,7 +162,6 @@ Recorded rows (no change) carry `—` as next step.
 
 | test (file:line) | 7763 max / timeout | why it stays | next step (owner) |
 |---|---|---|---|
-| `tools/checks/lockfile-registry.test.ts:770`, `:776` | 11.3, 9.9 / 5 s (3 jobs; 12.6, 13.3 before) | tool slowness: the check's own sync whole-repo scan | `toolchain-build/lockfile-registry-scan-cost.md` (question; unassigned) |
 | `tests/integration/runtime-smoke-child.test.ts:100`, `:104` | 2.5 / 5 s (3) | the product's 2 s SIGTERM grace: 2.5 s on every class (wall time, not CPU); async, so its timeout guards | — (the product's grace) |
 | `packages/ts-language-service/src/` `service.test.ts:18`, `worker/host-fs-rpc.test.ts:108`, `config-diagnostics.test.ts:105`, `worker/service-endpoint.test.ts:69`, `:454` | 2.5, 2.9, 2.2, 2.1, 1.8 / 5 s (3–4; before #631 up to 3.1, 0.63) | sync in-process language-service work (the subject is the in-process API): a timer cannot fire inside it | — (manager: no worker boundary invented for a test) |
 | `tests/integration/arch-boundaries.test.ts:441`, `:316` | 20.5 / 40, 22.5 / 45 s (3), 0.51 / 0.50 | at the edge of 2× after #631 (above) | — (watched, no new number) |

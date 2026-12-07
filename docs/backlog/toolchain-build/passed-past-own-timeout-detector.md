@@ -42,8 +42,7 @@ code: [tools/ci/run-vitest-shard.mjs, vitest.workspace.ts, tools/checks/test-ora
   keyed project + file + title, each with its reason and owner; against the origin/main
   merge-base nothing may be added (as `check:test-oracles` pins). A pinned row that does not
   hit in a run is not red (it may hit only on a slow VM class); removing it is the fix's PR.
-  Pinned today: `tools/checks/lockfile-registry.test.ts:770`, `:776` (sync repo scan,
-  `lockfile-registry-scan-cost.md`) — re-checked at landing.
+  Pinned today: none (`lockfile-registry.test.ts:770`/`:776` left with #647).
 - No raised bound to silence a hit: the fix is a boundary that lets the timer fire, then a
   7763-measured bound (the measuring rule, `tests-within-2x-of-timeout.md`).
 
