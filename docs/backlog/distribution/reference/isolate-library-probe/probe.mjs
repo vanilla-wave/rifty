@@ -428,16 +428,22 @@ for (const lib of libs) {
     stdout: run.stdout === nodeRun.stdout,
     stderr: run.stderr === nodeRun.stderr,
     files: files.every((f) => f.equal || f.equalIds),
+    // The main output read by verify.cjs on both sides (a route writing none, e.g. stdout only: none
+    // on either side).
+    valid: existsSync(nodeMain)
+      ? nodeVerdict.ok === true && guestVerdict.ok === true
+      : outBytes === undefined,
   };
-  // `node-fails`: Node itself exits non-zero (`same` still says whether the guest matched it).
+  // `node-fails`: Node itself exits non-zero or writes a main output its reader refuses (`same`
+  // still says whether the guest matched it).
   const outcome =
-    nodeRun.exitCode !== 0
+    nodeRun.exitCode !== 0 || (existsSync(nodeMain) && nodeVerdict.ok !== true)
       ? 'node-fails'
       : run.termination === 'timeout'
         ? 'hang'
         : run.exitCode !== 0 || run.termination
           ? 'guest-stops'
-          : same.stdout && same.stderr && same.files
+          : same.stdout && same.stderr && same.files && same.valid
             ? 'equal'
             : 'silent';
   const r = {

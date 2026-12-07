@@ -48,13 +48,15 @@ python3 -I docs/backlog/distribution/reference/isolate-library-probe/verify/veri
    `out/<route>/`, guest vs Node, through `verify/verify.cjs diff`: OOXML/ZIP part by part (XML as
    text, ISO timestamps masked in `docProps/core.xml` only; binary parts as bytes; a nested package
    per entry); PDF as text with Flate streams inflated and `D:` dates, `/ID`, `/Length`, `startxref`
-   masked (xref offsets compared); anything else as bytes. ZIP container metadata (entry order,
-   compression, entry dates) is not compared. A file that also differs between Node's two runs is
+   masked (xref offsets compared); anything else as bytes. ZIP CRCs checked; ZIP container metadata
+   (entry order, compression, entry dates) is not compared. A file that also differs between Node's two runs is
    compared again with random ids normalized (`diff-ids`: each GUID and docx 21-character `rId…`
-   replaced by its order of first appearance, so references must still agree) — equal only when
-   Node's two runs are equal that way too. `equal` = all of these; `silent` = exit 0 and something
-   differs; `guest-stops` = guest non-zero or killed; `hang` = guest timeout; `node-fails` = Node
-   itself non-zero.
+   replaced by its order of first appearance in the package — one numbering per side across all
+   parts — so a reference in one part must still agree with its declaration in another) — equal
+   only when Node's two runs are equal that way too. `equal` = all of these and step 7's readers
+   accept both main outputs; `silent` = exit 0 and something differs; `guest-stops` = guest
+   non-zero or killed; `hang` = guest timeout; `node-fails` = Node itself non-zero, or its main
+   output refused by its reader.
 7. Validity, besides the diff: `verify.cjs` reads Node's and the guest's main output with a reader
    that is not the generator (canonical generators: the expected content, as on 2026-11-24; every
    other route: `any` — xlsx SheetJS 0.18.5 cells, docx mammoth 1.11.0 text, pptx slide list, PDF
@@ -147,7 +149,12 @@ route / of the empty file on the same state; Node max RSS MiB; files compared.
 
 Totals: 52 routes (5 `diag*` files apart) — 39 `= Node`, 1 silent, 0 hang, 12 loud stops (2
 undeclared, 10 declared). Every `= Node` route's main output passes `verify` on both sides (`xlsx-stream-read` writes no
-file: stdout only). Noise
+file: stdout only). Comparison tightened after the main run (PR #617 cross-review: `diff-ids` had
+numbered ids per part, so a reference broken across parts compared equal; secondary ZIPs' CRCs
+were not checked; `equal` did not require step 7): the routes that change could reach —
+`docx-layout`, `pptx-masters`, `xlsx-features`, `xlsx-stream-read`, and the five writing more than
+one ZIP (`pptx-outputs`, `docx-packer`, `docx-patch`, `jszip-roundtrip`, `sheetjs-write`) — re-run
+on the fixed probe: all `equal`; the table keeps the main run's numbers. Noise
 the comparison had to separate (Node differs from Node): docx's random `rId…` relationship ids
 (`docx-layout`), pptxgenjs section GUIDs (`pptx-masters`, `Math.random`, `pptxgen.cjs.js:665`),
 exceljs conditional-format `x14:id` GUIDs (`xlsx-features`) — equal with ids normalized; pptxgenjs
@@ -166,8 +173,10 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   (`SOI not found in JPEG`) and writes a PDF without it, the guest embeds it; exit 0 both. Real
   program: an app reading a small logo, then a small JPEG, into pdf-lib — a pdf-lib bug Node exposes
   and rifty hides; JPEGs over 4 KiB are their own allocation in Node too (`pdf-images` = Node).
-  Cause: rifty's Buffer has no pool (`io/buffer.ts`, per the owner item). Owner (updated):
-  `runtime-js/buffer-alloc-unsafe-pool`; compat `buffer.md` row `Buffer.poolSize` (updated).
+  Cause: rifty's Buffer has no pool, and `readFileSync` returns `Buffer.from(Uint8Array)` of the
+  read bytes (`fs.ts` `decodeResult`), its own allocation; Node's draws from the pool. Owner
+  (widened to `from(view)` and `readFileSync`): `runtime-js/buffer-alloc-unsafe-pool`; compat
+  `buffer.md` rows `Buffer.poolSize`, `Buffer.from(…)` (updated).
 
 **Hang / false success**: none.
 
@@ -179,7 +188,9 @@ colors a chart series past `chartColors` with `Math.random` — seeded in `pptx-
   across modules (`PDFTextField.js:709` → `validators.js:102`): `TypeError: Right-hand side of
   'instanceof' is not an object` on every form fill that saves (`setText` + `save()`) and on
   `updateFieldAppearances` (both measured; `flatten`, which updates appearances first, read from
-  source); reading fields works. Cause: each CJS module's `Function`
+  source); reading fields works; creating a field and saving throws too, `save({
+  updateFieldAppearances: false })` writes Node's PDF (both measured in the PR #617 cross-review).
+  Cause: each CJS module's `Function`
   is its own import-routing proxy (`cjs.ts:1777`, `:1805`; `function-import-routing.ts:61`, ADR-0171);
   stopped there (not checked: ESM modules, browser hosts — same loader by source). New:
   `runtime-js/cjs-routed-function-identity-per-module`; compat `modules.md` row added (❌). Side
@@ -213,7 +224,7 @@ Tempting small fix, not here: the `cjs-global-function-assignment` message for a
 ### Costs
 
 - Wall time: guest `exec` 0.15–2.1 s per route against Node's 0.06–0.40 s (process start
-  included); much of the guest's time is the state's restore — the empty file on the same state
+  included; `xlsx-stream-write` apart, below); much of the guest's time is the state's restore — the empty file on the same state
   takes 0.11–1.5 s (`states[].noopExecMs`), 43 ms median on an empty sandbox.
 - `memoryLimitMb`: set by the state, not the route — each `= Node` route fits within 0–20 MiB of
   its state's empty file (exceljs closure, 35 MiB of files: 95 empty, 99–115 routes; pptxgenjs 7 MiB:

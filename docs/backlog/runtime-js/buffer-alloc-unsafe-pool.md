@@ -1,11 +1,11 @@
 ---
 area: runtime-js
 status: draft
-title: Buffer.allocUnsafe and Buffer.from(string) share Node's 8 KiB pool slab
+title: Small Buffers share Node's 8 KiB pool slab — allocUnsafe, Buffer.from(string | view | array-like), fs.readFileSync
 created: 2026-11-26
-why: Node hands small allocUnsafe/from(string) Buffers as views into one 8 KiB pool ArrayBuffer (byteOffset > 0, shared `.buffer`); in the isolate rifty allocates each one alone, so code reading `.buffer`/`byteOffset` sees other values
+why: Node hands small allocUnsafe/from(string)/from(view or array-like) Buffers, and fs.readFileSync results, as views into one 8 KiB pool ArrayBuffer (byteOffset > 0, shared `.buffer`); in the isolate rifty allocates each one alone, so code reading `.buffer`/`byteOffset` sees other values
 sources: [PR-469-external-review, docs/backlog/distribution/reference/isolate-library-probe/README.md]
-code: [packages/io/src/buffer.ts]
+code: [packages/io/src/buffer.ts, packages/runtime-js/src/builtins/fs.ts]
 ---
 
 ## Context
@@ -35,6 +35,11 @@ v24.16.0 linux-x64, `gen/pdf-jpg-pooled.cjs`): `fs.readFileSync` of two files un
 without the image), rifty embeds it — exit 0 both, a different PDF. Silent; a pdf-lib bug Node
 exposes and rifty hides, reached by a small file read after another small read (measured with
 168 and 178 bytes; the 4 KiB bound is Node's `poolSize >>> 1`, from Node's source, not measured).
+The path is not `allocUnsafe`/`from(string)`: rifty's `readFileSync` returns `ownedBuffer(bytes)` =
+`Buffer.from(Uint8Array)` (`fs.ts` `decodeResult`), Node's draws from the pool (`tryCreateBuffer`).
+Same run (cross-review of PR #617, 2026-12-07): `Buffer.from(new Uint8Array(n))` and
+`Buffer.from([…])` small — Node pool slices, rifty not; so a pool for `allocUnsafe`/`from(string)`
+alone leaves S1 as is. Acceptance includes `gen/pdf-jpg-pooled.cjs` equal to Node.
 
 ## Challenge
 

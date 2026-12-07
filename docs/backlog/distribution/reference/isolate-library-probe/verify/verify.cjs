@@ -44,14 +44,14 @@ const mask = (t) =>
     .replace(/D:\d{14}(?:Z(?:\d\d'\d\d'?)?|[+-]\d\d'\d\d'?)?/g, '<time>')
     .replace(/\/ID \[ ?<[0-9A-Fa-f]+> ?<[0-9A-Fa-f]+> ?\]/g, '/ID <id>');
 // `diff-ids`: as `diff`, each random id (a GUID, docx's 21-character `rId…`) replaced by its order of
-// first appearance in its file, so two outputs that differ only in fresh ids compare equal while
-// the places that reference each id still must agree.
+// first appearance in its document — one numbering per side across all parts of a package, parts in
+// name order — so two outputs that differ only in fresh ids compare equal while the places that
+// reference each id, in any part, still must agree.
 const IDS =
   /\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?|rId[A-Za-z0-9_-]{21}\b/g;
 let normalizeIds = false;
-const ids = (t) => {
+const ids = (t, seen) => {
   if (!normalizeIds) return t;
-  const seen = new Map();
   return t.replace(IDS, (m) => {
     if (!seen.has(m)) seen.set(m, `<id${seen.size}>`);
     return seen.get(m);
@@ -90,10 +90,14 @@ const diffBytes = async (x, y) => {
       )
         .replace(/\/Length \d+/g, '/Length <n>')
         .replace(/startxref\s+\d+/g, 'startxref <n>');
-    const [tx, ty] = [ids(text(x)), ids(text(y))];
+    const [tx, ty] = [ids(text(x), new Map()), ids(text(y), new Map())];
     return tx === ty ? { equal: true } : { equal: false, ...first(tx, ty) };
   }
-  const [zx, zy] = await Promise.all([JSZip.loadAsync(x), JSZip.loadAsync(y)]);
+  const [zx, zy] = await Promise.all([
+    JSZip.loadAsync(x, { checkCRC32: true }),
+    JSZip.loadAsync(y, { checkCRC32: true }),
+  ]);
+  const [seenX, seenY] = [new Map(), new Map()];
   const entries = (z) => Object.keys(z.files).filter((n) => !z.files[n].dir);
   const names = [...new Set([...entries(zx), ...entries(zy)])].sort();
   const parts = [];
@@ -114,8 +118,8 @@ const diffBytes = async (x, y) => {
         continue;
       }
       // Timestamps masked in docProps/core.xml only (created/modified); any other part as is.
-      const [tx, ty] = (await Promise.all([px.async('string'), py.async('string')])).map((t) =>
-        ids(n === 'docProps/core.xml' ? mask(t) : t),
+      const [tx, ty] = (await Promise.all([px.async('string'), py.async('string')])).map((t, i) =>
+        ids(n === 'docProps/core.xml' ? mask(t) : t, i ? seenY : seenX),
       );
       if (tx !== ty) parts.push({ part: n, ...first(tx, ty) });
     }
