@@ -1,4 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
@@ -209,6 +211,34 @@ test('[fault: corrupt-input] missing probe configuration throws before any probe
     })),
   );
   expect(result.observations).toBe(0);
+});
+
+test('[fault: corrupt-input] a page request naming another host never leaves the Vite upstream', async ({
+  page,
+}) => {
+  let connections = 0;
+  const internal = createServer((_req, res) => res.end('INTERNAL-SECRET'));
+  internal.on('connection', () => connections++);
+  await new Promise<void>((resolve) => internal.listen(0, '127.0.0.1', resolve));
+  const at = `127.0.0.1:${(internal.address() as AddressInfo).port}`;
+  try {
+    await page.goto(`${host.url}/coi/normal/page`);
+    const answers = await page.evaluate(
+      async (paths) =>
+        Promise.all(
+          paths.map(async (path) => {
+            const response = await fetch(`${location.origin}${path}`);
+            return `${response.status} ${await response.text()}`;
+          }),
+        ),
+      [`//${at}/secret`, `/http://${at}/secret`, `/\\\\${at}/secret`],
+    );
+    for (const answer of answers) expect.soft(answer).not.toContain('INTERNAL-SECRET');
+    expect(connections).toBe(0);
+  } finally {
+    internal.closeAllConnections();
+    await new Promise((resolve) => internal.close(resolve));
+  }
 });
 
 test('published probe assets perform real browser operations', async ({ page }) => {

@@ -21,9 +21,12 @@ export function packedHostHandler(publicRoot: string, playgroundUrl: string) {
           response.end(`${raw} would leave ${registry.href}`);
           return;
         }
+        // A 3xx is passed on with its Location, never followed (as the route does).
         const upstream = await fetch(target, { redirect: 'manual' });
+        const location = upstream.headers.get('location');
         response.writeHead(upstream.status, {
           'Content-Type': upstream.headers.get('content-type') ?? 'application/octet-stream',
+          ...(location === null ? {} : { Location: location }),
         });
         response.end(Buffer.from(await upstream.arrayBuffer()));
         return;
