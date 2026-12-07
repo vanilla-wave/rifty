@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: Isolate host — isolated-vm 7.0.2 lets a V8 background thread tear down a disposed isolate; with wasm code GC that deadlocks the worker
 created: 2026-12-06
-why: A deadlocked worker turns every call on it into `termination: 'timeout'` at its deadline (flake-sentry #597, `template-generated` seeds 145 ×2 and 149); the worker's flag removes the trigger rifty knows, not isolated-vm's ownership defect.
+why: A deadlocked worker turns every call on it into `termination: 'timeout'` at its deadline (captured twice under a local stress of `template-generated`; its CI hits, flake-sentry #597 seeds 145 ×2 and 149, inferred); the worker's flag removes the trigger rifty knows, not isolated-vm's ownership defect.
 sources: [docs/public/compat/isolate-host.md, packages/isolate-guest/README.md, docs/adr/distribution/0563-run-runcode-in-a-pool-of-long-lived-worker-processes-each-hosting-many-isolates.md]
 code: [packages/isolate-host/src/child/main.ts, packages/isolate-host/tests/wasm-code-gc.test.ts, packages/isolate-guest/README.md]
 ---

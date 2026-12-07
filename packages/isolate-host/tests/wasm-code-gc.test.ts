@@ -10,7 +10,7 @@
  */
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { KIND } from '../src/protocol.ts';
 import { Wire } from './wire.ts';
 
@@ -53,36 +53,30 @@ setInterval(() => {}, 1000);`;
       env: {},
       stdio: ['ignore', 'pipe', 'inherit'],
     });
+    // Also on a timeout (its interval keeps it alive).
+    onTestFinished(() => void child.kill('SIGKILL'));
     let out = '';
-    try {
-      await new Promise<void>((resolve) => {
-        child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-          out += chunk;
-          if (out.includes(CODE_GC)) resolve();
-        });
-        child.on('close', () => resolve());
+    await new Promise<void>((resolve) => {
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        out += chunk;
+        if (out.includes(CODE_GC)) resolve();
       });
-    } finally {
-      child.kill('SIGKILL');
-    }
+      child.on('close', () => resolve());
+    });
     expect([out.includes(TIERED), out.includes(CODE_GC)]).toEqual([true, true]);
   }, 30_000);
 
   it('a worker: the same program tiers up, no wasm code GC runs', async () => {
     const wire = new Wire(FLAGS, { stdout: true });
-    try {
-      wire.run(1, GUEST, 64);
-      await wire.until(KIND.exit, 1);
-      await wire.printed(TIERED);
-      await wire.left(1);
-      // Its stdin ends: the worker kills itself (SIGKILL). Known limit: V8 traces go through libc's
-      // stdout, block-buffered on a pipe, so a trace line still in that buffer is lost — the absence
-      // below covers what was flushed (the flag removed: red 5/5, its trace volume flushes it).
-      wire.child.stdin?.end();
-      await wire.ended();
-    } finally {
-      wire.child.kill('SIGKILL');
-    }
+    wire.run(1, GUEST, 64);
+    await wire.until(KIND.exit, 1);
+    await wire.printed(TIERED);
+    await wire.left(1);
+    // Its stdin ends: the worker kills itself (SIGKILL). Known limit: V8 traces go through libc's
+    // stdout, block-buffered on a pipe, so a trace line still in that buffer is lost — the absence
+    // below covers what was flushed (the flag removed: red 5/5, its trace volume flushes it).
+    wire.child.stdin?.end();
+    await wire.ended();
     expect(wire.trace()).toEqual(['output:1=100000\n', 'exit:1=0', 'gone:1']);
     expect([wire.stdout.includes(TIERED), wire.stdout.includes('[wasm-gc]')]).toEqual([
       true,
