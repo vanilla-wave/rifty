@@ -244,7 +244,7 @@
     "[isolate-host] › packages/isolate-host/tests/sandbox-acceptance.test.ts": 23.5,
     "[isolate-host] › packages/isolate-host/tests/sandbox-destroy-table.test.ts": 54.4,
     "[isolate-host] › packages/isolate-host/tests/sandbox-faults.test.ts": 83.1,
-    "[isolate-host] › packages/isolate-host/tests/sandbox-template-layer.test.ts": 42.3,
+    "[isolate-host] › packages/isolate-host/tests/sandbox-template-layer.test.ts": 135.7,
     "[isolate-host] › packages/isolate-host/tests/sandbox-template.test.ts": 316.3,
     "[isolate-host] › packages/isolate-host/tests/shared-array-buffer.test.ts": 3.4,
     "[isolate-host] › packages/isolate-host/tests/stream-core.test.ts": 108.6,

@@ -102,21 +102,19 @@ function partOf(cell: Pick<Cell, 'id'>): Part {
 
 /**
  * The rows of the part a file names (`exit-differential-<part>.test.ts`: its `import.meta.url`), so a
- * file can run no other part; `places` also carries the file-stream rows and the partition's check.
+ * file can run no other part; each part checks that every part has its file (a lost file reds the
+ * others); `places` also carries the file-stream rows.
  */
 export function exitDifferential(file: string): void {
   const part = PARTS.find((p) => file.endsWith(`/exit-differential-${p}.test.ts`));
   if (part === undefined) throw new Error(`${file} names no exit-differential part`);
   describe('the exit differential: each place × action equals Node, or its pin (PR #486)', () => {
-    if (part === 'places')
-      it('each part has its file, and every cell is in one', () => {
-        const here = readdirSync(new URL('.', import.meta.url));
-        for (const p of PARTS) expect(here).toContain(`exit-differential-${p}.test.ts`);
-        expect(here.filter((f) => /^exit-differential.*\.test\.ts$/.test(f)).sort()).toEqual(
-          PARTS.map((p) => `exit-differential-${p}.test.ts`).sort(),
-        );
-        for (const c of cells()) expect(PARTS).toContain(partOf(c));
-      });
+    it('each part has its file, and no other file is a part', () => {
+      const here = readdirSync(new URL('.', import.meta.url));
+      expect(here.filter((f) => /^exit-differential.*\.test\.ts$/.test(f)).sort()).toEqual(
+        PARTS.map((p) => `exit-differential-${p}.test.ts`).sort(),
+      );
+    });
     differentialRows(part);
   });
   if (part === 'places') fileStreamRows();

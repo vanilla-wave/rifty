@@ -96,9 +96,9 @@ export function checkTestIds(reports, lanes = TEST_ID_LANES) {
  * complete) and units over 2× and 60 s past their record. A record or report it cannot read is
  * one more notice, never a throw.
  */
-export function durationNotes(reports, recordText) {
+export function durationNotes(reports, readRecord) {
   try {
-    return judgeDurations(reports, JSON.parse(recordText));
+    return judgeDurations(reports, JSON.parse(readRecord()));
   } catch (error) {
     return [`recorded durations not judged: ${error instanceof Error ? error.message : error}`];
   }
@@ -249,7 +249,8 @@ function main() {
   const proof = process.env.PROOF ?? '';
   process.stdout.write(`${expectation(event, proof, process.env.CODE ?? '')}\n`);
   const testIds = readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids');
-  const record = readFileSync(new URL('../ci/test-durations.json', import.meta.url), 'utf8');
+  const readRecord = () =>
+    readFileSync(new URL('../ci/test-durations.json', import.meta.url), 'utf8');
   const errors = evaluateGate({
     event,
     code: process.env.CODE ?? '',
@@ -264,7 +265,8 @@ function main() {
     proof,
     testIds,
   });
-  for (const note of durationNotes(testIds, record)) process.stdout.write(`::notice::${note}\n`);
+  for (const note of durationNotes(testIds, readRecord))
+    process.stdout.write(`::notice::${note}\n`);
   for (const error of errors) process.stdout.write(`::error::${error}\n`);
   if (errors.length > 0) process.exit(1);
 }
