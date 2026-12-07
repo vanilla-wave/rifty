@@ -43,9 +43,7 @@ code: [tools/ci/run-vitest-shard.mjs, vitest.workspace.ts, tools/checks/test-ora
   merge-base nothing may be added (as `check:test-oracles` pins). A pinned row that does not
   hit in a run is not red (it may hit only on a slow VM class); removing it is the fix's PR.
   Pinned today: `tools/checks/lockfile-registry.test.ts:770`, `:776` (sync repo scan,
-  `lockfile-registry-scan-cost.md`); `packages/isolate-host/tests/url-legacy.test.ts`
-  stack-edge-with-owner (61.1 s of 60 on 7763, isolate-host tests' owner) — re-checked at
-  landing.
+  `lockfile-registry-scan-cost.md`) — re-checked at landing.
 - No raised bound to silence a hit: the fix is a boundary that lets the timer fire, then a
   7763-measured bound (the measuring rule, `tests-within-2x-of-timeout.md`).
 
@@ -55,6 +53,10 @@ The bound's source (not on the task in Vitest 2.1.9): (a) the runner records eac
 effective timeout at collection (wrapping the collector), (b) a Vitest version whose task
 carries it — verify, no upgrade for this alone, (c) a static resolver as the scan's — rejected
 in advance: it misses computed bounds. Decided by a probe in the implementing PR.
+
+Related, not the same: `isolate-host-sync-node-oracles` lists isolate-host's sync oracles by
+reading the code (this check sees any of them that runs past its bound); a row or collection that
+hangs never passes, so it is `ci-test-jobs-no-timeout`'s, not this check's.
 
 Dedup: no match in `docs/backlog` (grep `timeout`, `duration`, `could not fire`),
 `docs/process/traps.md` (`default-timeout-load-flake` raises a bound; `timeout-cannot-fire` is
