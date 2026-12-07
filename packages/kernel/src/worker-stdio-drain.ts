@@ -12,12 +12,20 @@ export type WorkerOutputState = SharedArrayBuffer & {
 export interface WorkerOutputTargets {
   readonly stdout: number;
   readonly stderr: number;
+  /** The child sealed its control port (`sealWorkerControl`): the drain waits for that frame. */
+  readonly controlSealed?: boolean;
 }
 
 export interface WorkerStdioOrderFrame {
   readonly kind: 'control:stdio-order';
   readonly stream: WorkerStdioOutputName;
   readonly order: number;
+  readonly attestation: string;
+}
+
+/** The child's last control frame before its exit message (`sealWorkerControl`). */
+export interface WorkerControlSealFrame {
+  readonly kind: 'control:sealed';
   readonly attestation: string;
 }
 
@@ -29,6 +37,7 @@ export interface WorkerStdioOutputReceiverEvents {
 
 export interface WorkerStdioOutputReceiver {
   acceptOrderFrame(frame: unknown): void;
+  acceptControlSeal(frame: unknown): void;
   cut(targets: unknown): void;
   abandon(): void;
 }
@@ -48,7 +57,10 @@ const STDERR_COMMITTED_INDEX = 3;
 // state, so they cannot reproduce it (ADR-0332 correction).
 const ATTESTATION_HI_INDEX = 4;
 const ATTESTATION_LO_INDEX = 5;
-const WORD_COUNT = 6;
+// 1 once the child's finalizer posted its control seal: the exit message and the control port are
+// two channels with no order between them (#649), so the parent's drain waits for the seal.
+const CONTROL_SEALED_INDEX = 6;
+const WORD_COUNT = 7;
 const MAX_CHUNKS = 0x7fffffff;
 const TOTAL_CHUNK_CEILING = MAX_CHUNKS * 2;
 
@@ -308,7 +320,48 @@ function snapshotTargets(access: WorkerOutputStateAccess): WorkerOutputTargets {
       `Worker output state has invalid committed counts ${String(stdout)}/${String(stderr)}`,
     );
   }
-  return { stdout, stderr };
+  const sealed = access.load(CONTROL_SEALED_INDEX);
+  if (sealed !== 0 && sealed !== 1) {
+    throw new Error(`Worker output state has invalid control seal ${String(sealed)}`);
+  }
+  return sealed === 1 ? { stdout, stderr, controlSealed: true } : { stdout, stderr };
+}
+
+/** Control ports the child closed itself: a seal posted there never arrives, so none is recorded. */
+const closedControlPorts = new WeakSet<object>();
+
+/** Child bootstrap: notes the runtime's own close of its control port. */
+export function watchWorkerControlClose(port: MessagePort): void {
+  const close = port.close.bind(port);
+  port.close = (): void => {
+    closedControlPorts.add(port);
+    close();
+  };
+}
+
+/**
+ * Trusted child finalizer, right before its exit message: the last frame on the control port, then
+ * recorded in the state. The parent's cut reads the record and drains to the seal, so every control
+ * frame posted before the exit (a thread's message, its `'error'`) is delivered before `'exit'`.
+ */
+export function sealWorkerControl(state: WorkerOutputState, port: MessagePort): void {
+  if (closedControlPorts.has(port)) return;
+  const access = stateAccess(state);
+  port.postMessage({
+    kind: 'control:sealed',
+    attestation: outputAttestation(access),
+  } satisfies WorkerControlSealFrame);
+  access.store(CONTROL_SEALED_INDEX, 1);
+}
+
+export function decodeWorkerControlSealFrame(value: unknown): WorkerControlSealFrame {
+  const record = exactRecord(value, ['kind', 'attestation'], 'Worker control seal');
+  if (record.kind !== 'control:sealed')
+    throw new TypeError('Worker control seal has an invalid kind');
+  if (typeof record.attestation !== 'string') {
+    throw new TypeError('Worker control seal has an invalid attestation');
+  }
+  return { kind: record.kind, attestation: record.attestation };
 }
 
 /**
@@ -406,7 +459,18 @@ export function decodeWorkerStdioOrderFrame(value: unknown): WorkerStdioOrderFra
 }
 
 function decodeWorkerOutputTargets(value: unknown): WorkerOutputTargets {
-  const record = exactRecord(value, ['stdout', 'stderr'], 'Worker stdio terminal target');
+  const sealedField =
+    typeof value === 'object' &&
+    value !== null &&
+    Object.prototype.hasOwnProperty.call(value, 'controlSealed');
+  const record = exactRecord(
+    value,
+    sealedField ? ['stdout', 'stderr', 'controlSealed'] : ['stdout', 'stderr'],
+    'Worker stdio terminal target',
+  );
+  if (sealedField && typeof record.controlSealed !== 'boolean') {
+    throw new TypeError('Worker control seal target is invalid');
+  }
   const target = (stream: WorkerStdioOutputName): number => {
     const chunks = record[stream];
     if (
@@ -419,7 +483,8 @@ function decodeWorkerOutputTargets(value: unknown): WorkerOutputTargets {
     }
     return chunks;
   };
-  return { stdout: target('stdout'), stderr: target('stderr') };
+  const targets = { stdout: target('stdout'), stderr: target('stderr') };
+  return record.controlSealed === true ? { ...targets, controlSealed: true } : targets;
 }
 
 type ReceiverPhase = 'open' | 'cut' | 'drained' | 'failed' | 'abandoned';
@@ -447,6 +512,7 @@ export function bindWorkerStdioOutputReceiver(
   let witnessTotal = 0;
   let nextOrder = 0;
   let projecting = false;
+  let controlSealSeen = false;
 
   const isStopped = (): boolean => phase === 'failed' || phase === 'abandoned';
 
@@ -474,7 +540,8 @@ export function bindWorkerStdioOutputReceiver(
       paired.stdout !== targets.stdout ||
       paired.stderr !== targets.stderr ||
       witnessTotal !== total ||
-      nextOrder !== total
+      nextOrder !== total ||
+      (targets.controlSealed === true && !controlSealSeen)
     ) {
       return;
     }
@@ -569,6 +636,26 @@ export function bindWorkerStdioOutputReceiver(
       witnessTotal++;
       project();
     },
+    acceptControlSeal(frame) {
+      if (phase === 'failed' || phase === 'abandoned') return;
+      let seal: WorkerControlSealFrame;
+      try {
+        seal = decodeWorkerControlSealFrame(frame);
+      } catch (error) {
+        fail(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+      if (seal.attestation !== attestation) {
+        fail(new Error('Worker control seal has invalid provenance'));
+        return;
+      }
+      if (controlSealSeen) {
+        fail(new Error('Worker control seal arrived twice'));
+        return;
+      }
+      controlSealSeen = true;
+      maybeDrain();
+    },
     cut(value) {
       if (phase === 'failed' || phase === 'abandoned') return;
       let next: WorkerOutputTargets;
@@ -579,7 +666,11 @@ export function bindWorkerStdioOutputReceiver(
         return;
       }
       if (targets !== null) {
-        if (targets.stdout !== next.stdout || targets.stderr !== next.stderr) {
+        if (
+          targets.stdout !== next.stdout ||
+          targets.stderr !== next.stderr ||
+          targets.controlSealed !== next.controlSealed
+        ) {
           fail(new Error('Worker stdio terminal target changed after the cut'));
         }
         return;

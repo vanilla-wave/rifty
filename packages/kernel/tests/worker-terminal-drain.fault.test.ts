@@ -19,7 +19,9 @@ import {
   bindWorkerStdioOutput,
   createWorkerOutputState,
   cutWorkerOutput,
+  sealWorkerControl,
   sealWorkerOutput,
+  watchWorkerControlClose,
   workerOutputAttestation,
 } from '../src/worker-stdio-drain.ts';
 import { attestedExit } from './attested-exit.ts';
@@ -32,10 +34,12 @@ type WorkerOutputName = 'stdout' | 'stderr';
 interface DesiredWorkerOutputTargets {
   readonly stdout: number;
   readonly stderr: number;
+  readonly controlSealed?: boolean;
 }
 
 interface DesiredWorkerOutputReceiver {
   acceptOrderFrame(frame: unknown): void;
+  acceptControlSeal(frame: unknown): void;
   cut(targets: DesiredWorkerOutputTargets): void;
   abandon(): void;
 }
@@ -1295,5 +1299,51 @@ describe('Worker ordered-output receiver fault matrix', () => {
     expect(subject.chunks).toEqual(['stdout:prefix']);
     expect(subject.drained.count).toBe(0);
     expect(subject.errors).toEqual([]);
+  });
+
+  // #649: the child's control seal, the drain's last condition when the cut records it.
+  it('drains a control-sealed cut only at the attested seal', () => {
+    const subject = orderedReceiverSubject();
+    subject.receiver.cut({ stdout: 0, stderr: 0, controlSealed: true });
+    expect(subject.drained.count).toBe(0);
+
+    subject.receiver.acceptControlSeal({
+      kind: 'control:sealed',
+      attestation: workerOutputAttestation(subject.state),
+    });
+
+    expect(subject.drained.count).toBe(1);
+    expect(subject.errors).toEqual([]);
+  });
+
+  it('rejects a control seal of another state, and a second one', () => {
+    const forged = orderedReceiverSubject();
+    forged.receiver.cut({ stdout: 0, stderr: 0, controlSealed: true });
+    forged.receiver.acceptControlSeal({
+      kind: 'control:sealed',
+      attestation: workerOutputAttestation(createWorkerOutputState()),
+    });
+    expectReceiverProtocolFailure(forged, []);
+
+    const twice = orderedReceiverSubject();
+    const seal = { kind: 'control:sealed', attestation: workerOutputAttestation(twice.state) };
+    twice.receiver.acceptControlSeal(seal);
+    twice.receiver.acceptControlSeal(seal);
+    expect(twice.errors).toHaveLength(1);
+  });
+
+  it('records a control seal once posted, none on a port the child closed', () => {
+    const open = new MessageChannel();
+    const sealed = createWorkerOutputState();
+    sealWorkerControl(sealed, open.port2);
+    expect(cutWorkerOutput(sealed)).toEqual({ stdout: 0, stderr: 0, controlSealed: true });
+
+    const closed = new MessageChannel();
+    const unsealed = createWorkerOutputState();
+    watchWorkerControlClose(closed.port2);
+    closed.port2.close();
+    sealWorkerControl(unsealed, closed.port2);
+    expect(cutWorkerOutput(unsealed)).toEqual({ stdout: 0, stderr: 0 });
+    open.port1.close();
   });
 });

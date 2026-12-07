@@ -27,6 +27,7 @@ import { type SpawnWorkerSpec, spawnKernelWorker } from './spawn-worker.ts';
 import type { WorkerStdioPorts } from './worker-entry.ts';
 import { bindPortAsWritable } from './worker-stdin-writer.ts';
 import {
+  type WorkerOutputTargets,
   type WorkerStdioOutputReceiver,
   abandonWorkerOutput,
   bindWorkerStdioOutputReceiver,
@@ -751,6 +752,8 @@ export class ProcessManager {
           }
           if (frame.kind === 'control:stdio-order') {
             this.#outputReceiver.acceptOrderFrame(frame);
+          } else if (frame.kind === 'control:sealed') {
+            this.#outputReceiver.acceptControlSeal(frame);
           } else if (frame.kind === 'ipc:message') {
             if (this.#ipcDisconnected) return;
             this.emit('message', frame.payload);
@@ -1036,12 +1039,12 @@ export class ProcessManager {
           return;
         }
         if (!(cut instanceof Promise)) {
-          this._applyOutputTargets(cut.stdout, cut.stderr);
+          this._applyOutputTargets(cut);
           return;
         }
         void cut.then(
-          ({ stdout, stderr }) => {
-            this._applyOutputTargets(stdout, stderr);
+          (targets) => {
+            this._applyOutputTargets(targets);
           },
           (error: unknown) => {
             const failure = error instanceof Error ? error : new Error(String(error));
@@ -1049,11 +1052,11 @@ export class ProcessManager {
           },
         );
       }
-      _applyOutputTargets(stdout: number, stderr: number): void {
+      _applyOutputTargets(targets: WorkerOutputTargets): void {
         if (!manager.isLive(record) || this.#terminalFinishing || this.#terminalAbandoned) {
           return;
         }
-        this.#outputReceiver.cut({ stdout, stderr });
+        this.#outputReceiver.cut(targets);
       }
       _abandonTerminal(): void {
         if (!manager.isLive(record) || this.#terminalFinishing) {

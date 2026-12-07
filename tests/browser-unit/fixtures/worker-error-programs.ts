@@ -22,6 +22,8 @@ class Custom extends Error {
 }
 const kinds = {
   'top-level': () => { throw new Error('boom'); },
+  'post-then-exit': () => { parentPort.postMessage('m1'); parentPort.postMessage('m2'); process.exit(3); },
+  'post-then-end': () => { parentPort.postMessage('m1'); },
   'type-error': () => { throw new TypeError('bad type'); },
   custom: () => { throw new Custom('custom boom'); },
   string: () => { throw 'just a string'; },
@@ -128,6 +130,9 @@ const row = (name: string, kinds: readonly string[], extra = false): NodeFilePro
 
 export const workerErrorPrograms: readonly NodeFileProgram[] = [
   row('worker-error-paths', ['top-level', 'timer', 'next-tick', 'reject', 'reject-value']),
+  // A thread's messages reach its parent before 'exit', its exit() too (#649: the kernel closed the
+  // control port on the Worker's exit message, frames still queued).
+  row('worker-messages-before-exit', ['post-then-exit', 'post-then-end']),
   // Pinned: the cyclic cause arrives as Node's (a null-prototype object with `[inspect.custom]`),
   // but rifty's `util.inspect` reads no custom hook — `{}` (compat isolate-host.md `util.inspect.custom` ❌).
   row('worker-error-errors', ['type-error', 'custom', 'wasm', 'uncloneable-prop', 'cause-cycle']),
