@@ -563,6 +563,82 @@ describe('Worker terminal drain fault matrix', () => {
     expect(observed.events).toEqual(['exit:0/null', 'close:0/null']);
   });
 
+  // #649 seal: the wait ends once the child recorded it — the seal is already queued then.
+  it('drains to the seal when SIGTERM lands after the child recorded it', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    subject.handle.on('message', (message) => observed.events.push(`message:${String(message)}`));
+    subject.init.spec.stdio.ipc.postMessage({ kind: 'ipc:message', payload: 'before-exit' });
+
+    // The exit message is still in flight when the parent's SIGTERM lands.
+    finalizeWorkerEntry(
+      { postMessage: () => void subject.handle.kill('SIGTERM'), close() {} },
+      subject.init.spec,
+      { threw: false, code: 0 },
+    );
+    await observed.closed;
+
+    expect(observed.events).toEqual([
+      'message:before-exit',
+      'exit:null/SIGTERM',
+      'close:null/SIGTERM',
+    ]);
+  });
+
+  it('drains to the seal when the Worker crashes after the child recorded it', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    subject.handle.on('message', (message) => observed.events.push(`message:${String(message)}`));
+    subject.init.spec.stdio.ipc.postMessage({ kind: 'ipc:message', payload: 'before-exit' });
+
+    finalizeWorkerEntry(
+      { postMessage: () => subject.worker.fireError('crash after the seal'), close() {} },
+      subject.init.spec,
+      { threw: false, code: 0 },
+    );
+    await observed.closed;
+
+    expect(observed.events).toEqual(['message:before-exit', 'exit:1/null', 'close:1/null']);
+  });
+
+  it('posts one seal across a second finalize', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    let stderr = '';
+    subject.handle.stderr().on('data', (chunk: unknown) => {
+      stderr += decodeOutputChunk(chunk);
+    });
+    // The bootstrap's own wrap (`publishProcessSpec`).
+    watchWorkerControlClose(subject.init.spec.stdio.ipc);
+    const target = {
+      postMessage: (message: unknown) => subject.worker.fire('message', message),
+      close() {},
+    };
+
+    finalizeWorkerEntry(target, subject.init.spec, { threw: false, code: 0 });
+    finalizeWorkerEntry(target, subject.init.spec, { threw: false, code: 0 });
+    await observed.closed;
+
+    expect(observed.events).toEqual(['exit:0/null', 'close:0/null']);
+    expect(stderr).toBe('');
+  });
+
+  // A guest reaches the raw control port (`__riftyProcessSpec__`), not the attestation.
+  it('fails a guest seal without the attestation as a protocol error', async () => {
+    const subject = spawnSubject(new BoundaryWorker(), false);
+    const observed = observeTerminal(subject.handle);
+    let stderr = '';
+    subject.handle.stderr().on('data', (chunk: unknown) => {
+      stderr += decodeOutputChunk(chunk);
+    });
+
+    subject.init.spec.stdio.ipc.postMessage({ kind: 'control:sealed', attestation: 'forged' });
+    await observed.closed;
+
+    expect(observed.events).toEqual(['exit:1/null', 'close:1/null']);
+    expect(stderr).toBe('Worker control seal has invalid provenance\n');
+  });
+
   it('settles the parent when posting the sealed exit frame fails', async () => {
     const subject = spawnSubject(new BoundaryWorker(), false);
     const observed = observeTerminal(subject.handle);
