@@ -86,6 +86,13 @@ In flight (one PR each):
     OOM) is refused — its lane-wide signature proves nothing about this red — and follows
     the manager's route. → I1, I5
 
+21. `t3/isolate-host-lane-wall` — the queue candidate's last job was `unit-and-conformance (isolate-host)`
+    (907–1428 s; 10 of 12 candidates). vitest started its files by size, so exit-differential (722 s on
+    7763) started at ~+660 s and the lane averaged 2.3 of 3 workers. Fix: start files longest first
+    (root sequencer, the lane's recorded durations) and 2 LPT shards, with `CI gate` requiring both
+    (est. 7763 job ≈ 1420 → 760 s). The floor is still exit-differential, which runs its Node oracle
+    and rifty serially per row: `t3/exit-differential-concurrent`. → I3
+
 Next, in order (each its own item when started):
 
 8. **Acceptance carrier** (README §FIT 5 first unit: precedes every unit not yet in
