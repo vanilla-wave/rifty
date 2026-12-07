@@ -33,7 +33,8 @@ passes `workerData` by reference in-realm), so this is kernel-path-only.
 
 User scenario: vite 8.4.1 in the COI Workbench. Past the lightningcss install
 refusal (lightningcss overridden to 1.32.0; `docs/public/compat/vite-command.md`),
-`vite --version` did not return within 300 s (1 run, output not captured). Real
+`vite --version` did not return within ≈296 s (300 s test timeout; 1 run, output
+not captured). Real
 Node v24.16.0 on the same tree: ≈0.19 s, and it loads the same WASI binding.
 
 Order: the vite ≥ 8.2 install refusal (`lightningcss.version`) must not be
@@ -64,13 +65,18 @@ lifted before this item closes, or a loud refusal becomes a silent hang
     8 s timeout, exit 124). It prints `Rolldown panicked … tokio …
     multi_thread/worker.rs … OS can't spawn worker thread: Resource temporarily
     unavailable (os error 6)`.
-  - Unwrapped, the `require`: ≈0.1 s wall (2 runs).
+  - Pass-through preload (`EXP=none`), the `require`: ≈0.1 s wall (2 runs).
   - `EXP=delay`, the `require`: ≈0.1 s wall (2 runs). In both modes the process
     exits before any Worker reports `online`, so at load the creator does not
     wait synchronously on its starting thread: this is not
     `worker-threads-prompt-start-atomics-wait`. The build path is not measured.
-- So the hang is upstream's reaction to a refused spawn. The divergence is
-  the throw, and this item owns it.
+- In Node the hang is upstream's reaction to a refused spawn. In rifty that is
+  inferred, not measured: rifty prints no Rolldown panic, and where rifty's
+  hang sits after EAGAIN (tokio panic lost, or a wasm-level wait the JS hook
+  cannot see) is unexplained. Open question for this item: after the throw is
+  fixed, re-run with the spawn refused on purpose; if rifty still prints no
+  panic, that silent stderr is a second divergence and gets its own item. The
+  throw is the divergence this item owns.
 - Affected range. Binding loaders from the npm tarballs:
   `@rolldown/binding-wasm32-wasi` 1.2.13 passes SAB in workerData, 1.2.12 does
   not (1.2.18, 1.3.0 and 1.3.4 also checked: SAB). Which binding a vite install
