@@ -8,6 +8,7 @@ import {
   readDepSnapshotTar,
   validateDepSnapshotEntries as validateEntries,
 } from '@riftydev/npm-client/internal';
+import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import type { DepSnapshot } from './dep-snapshot.ts';
 import type { WorkspaceArchiveFile, WorkspaceArchiveV1 } from './workspace-archive.ts';
 
@@ -15,14 +16,6 @@ const enc = new TextEncoder();
 const dec = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 type TarEntry = Omit<DepSnapshotTarEntry, 'mtimeMs'>;
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let index = 0; index < bytes.length; index += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-  }
-  return btoa(binary);
-}
 
 function archiveFromEntries(
   entries: readonly DepSnapshotTarEntry[],
@@ -124,10 +117,7 @@ export function encodeDepSnapshotTar(snapshot: DepSnapshot): Uint8Array {
     for (const path of archive.directories ?? []) add(`${prefix}/${path}`, undefined, true);
     for (const file of archive.files) {
       if (file.encoding !== 'base64') fail('invalid archive file encoding');
-      add(
-        `${prefix}/${file.path}`,
-        Uint8Array.from(atob(file.content), (char) => char.charCodeAt(0)),
-      );
+      add(`${prefix}/${file.path}`, base64ToBytes(file.content));
     }
   }
   validateEntries(entries);
