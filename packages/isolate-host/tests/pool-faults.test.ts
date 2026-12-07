@@ -6,7 +6,6 @@
  * its one worker (pool.test.ts proves the packing).
  */
 import { describe, expect, it } from 'vitest';
-import { STUCK_GRACE_MS } from '../src/protocol.ts';
 import { FRAMES, consumer } from './support.ts';
 
 /** The acceptance carrier; RED was `it.fails` before the pool landed. */
@@ -21,20 +20,30 @@ const PRINTED = `${FRAMES}
 const MANUAL_TIMER = new URL('./fixtures/manual-timer/manual.mjs', import.meta.url).href;
 /**
  * `consumer` body code, before its first call: the workers it spawns hold each `setTimeout` of `ms`
- * until `fireTimers(pid)`, and log each run of a `setInterval` of `tick` ms (`fixtures/manual-timer`,
- * through a wrapper of `process.execPath`); `timers()` the log's lines, `timersAt(n)` once there are
- * `n`, `count(line)` those equal to `line`.
+ * until `fireTimers(pid)` (`watch`: run it as the real one, logged), and log each run of a
+ * `setInterval` of `tick` ms (`fixtures/manual-timer`, through a wrapper of `process.execPath`);
+ * `timers()` the log's lines, `count(line)` those equal to `line`.
  */
-const manualTimers = (ms: number, tick = 0) => `
+const manualTimers = (ms: number, { tick = 0, watch = false } = {}) => `
       const { existsSync, mkdtempSync, writeFileSync } = await import('node:fs');
       const timerDir = mkdtempSync((await import('node:os')).tmpdir() + '/manual-timer-');
       const timerLog = timerDir + '/log';
-      writeFileSync(timerDir + '/node', '#!/bin/sh\\nexec "' + process.execPath + '" --import "${MANUAL_TIMER}?ms=${ms}&tick=${tick}&log=' + timerLog + '" "$@"\\n', { mode: 0o755 });
+      writeFileSync(timerDir + '/node', '#!/bin/sh\\nexec "' + process.execPath + '" --import "${MANUAL_TIMER}?ms=${ms}&tick=${tick}&watch=${watch ? 1 : 0}&log=' + timerLog + '" "$@"\\n', { mode: 0o755 });
       process.execPath = timerDir + '/node';
       const timers = () => (existsSync(timerLog) ? readFileSync(timerLog, 'utf8').trim().split('\\n') : []);
       const count = (line) => timers().filter((l) => l === line).length;
-      const timersAt = (n) => until(() => (timers().length >= n ? timers() : undefined));
       const fireTimers = (pid) => process.kill(pid, 'SIGWINCH');`;
+/**
+ * `consumer` body code, after `manualTimers`, before its first call: the consumer's own `setTimeout`
+ * of `ms`, still the real one, logged the same way (the fixture `import()`ed here, `watch`);
+ * `hostTimers()` its log's lines.
+ */
+const watchedHostTimers = (ms: number) => `
+      const hostLog = timerDir + '/host-log';
+      await import('${MANUAL_TIMER}?ms=${ms}&watch=1&log=' + hostLog);
+      const hostTimers = () => (existsSync(hostLog) ? readFileSync(hostLog, 'utf8').trim().split('\\n') : []);`;
+/** README §Security: «an isolate still running 1 s after termination retires its worker». */
+const GRACE_MS = 1000;
 
 interface Outcome {
   /** Workers once all 4 calls are placed (placement is synchronous): 1 = they share a worker. */
@@ -46,8 +55,8 @@ interface Outcome {
   next: unknown;
   /** A call placed after the culprit settled (`grace`: once past its worker's grace): its result, and whether a new worker took it. */
   probe: { result: unknown; newWorker: boolean };
-  /** `grace: 'manual'`: the worker's timer log when the probe was placed. */
-  grace?: string[];
+  /** `grace`: the worker's and the consumer's logs of their 1 s timers when the probe was placed. */
+  grace?: { worker: string[]; consumer: string[] };
   /** `retire` frames of the shared worker, read once the probe's result was out. */
   retires: number;
   /** Distinct workers seen while the culprit ran (`sampleWorkers` only). */
@@ -57,9 +66,10 @@ interface Outcome {
 /**
  * 3 neighbours (b<i> at 3.5 s, `neighbourOptions`), then — once each printed a<i> — the culprit,
  * concurrently on one cold worker; a probe call once the culprit settled, while the neighbours still
- * run; then one more call. `grace` (a culprit its deadline cancelled): the probe waits past its
- * worker's 1 s stuck grace — `'real'`: the worker's `retire` frame (a stuck isolate), `'manual'`: the
- * grace timer, held by `fixtures/manual-timer`, armed once and run.
+ * run; then one more call. `grace` (a culprit its deadline cancelled): the probe waits until the
+ * 1 s stuck grace ran — the real timers of the worker and of the consumer, logged by
+ * `fixtures/manual-timer` (watch) — `'unwound'`: past the culprit's `gone` and the worker's run,
+ * `'stuck'`: past both runs and the worker's `retire` frame.
  */
 async function withNeighbours(
   culprit: string,
@@ -69,12 +79,12 @@ async function withNeighbours(
     count = 3,
     harnessMs = 90_000,
     sampleWorkers = false,
-    grace = undefined as 'real' | 'manual' | undefined,
+    grace = undefined as 'unwound' | 'stuck' | undefined,
   } = {},
 ): Promise<Outcome> {
   const { value } = await consumer(
     `${PRINTED}
-     ${grace === 'manual' ? manualTimers(STUCK_GRACE_MS) : ''}
+     ${grace === undefined ? '' : manualTimers(GRACE_MS, { watch: true }) + watchedHostTimers(GRACE_MS)}
      const neighbours = Array.from({ length: ${count} }, (_, i) =>
        settle(runCode("console.log('a" + i + "'); setTimeout(() => console.log('b" + i + "'), 3500)", ${neighbourOptions})));
      await printed(${count});
@@ -87,12 +97,17 @@ async function withNeighbours(
      const ms = now() - t0;
      clearInterval(sampler);
      ${
-       grace === 'real'
-         ? "await until(() => (frames().includes('retire:0') ? true : undefined));"
-         : grace === 'manual'
-           ? // Armed as the worker reads the culprit's cancel; its 'fired' line comes after it ran.
-             'await timersAt(1); fireTimers(pids[0]); const graceLog = await timersAt(2);'
-           : ''
+       grace === undefined
+         ? ''
+         : // The worker's grace is armed as it reads the culprit's cancel, the consumer's at the
+           // deadline; each logs 'ran' after it ran. An unwound culprit's 'gone' (the first: the
+           // neighbours still run) clears the consumer's.
+           `await until(() => (${
+             grace === 'unwound'
+               ? "frames().some((f) => f.startsWith('gone:')) && timers().includes('ran')"
+               : "timers().includes('ran') && hostTimers().includes('ran') && frames().includes('retire:0')"
+           } ? true : undefined));
+            const graceLog = { worker: timers(), consumer: hostTimers() };`
      }
      const probing = settle(runCode("console.log('p')"));
      const newWorker = children().some((p) => !pids.includes(p));
@@ -101,7 +116,7 @@ async function withNeighbours(
      const retires = frames().filter((f) => f === 'retire:0').length;
      const results = await Promise.all(neighbours);
      const retired = await waitFor(() => (children().includes(pids[0]) ? undefined : true), 3000).catch(() => false);
-     out({ shared: pids.length, retired, probe, retires, ${grace === 'manual' ? 'grace: graceLog, ' : ''}culprit: { ...culprit, ms }, neighbours: results, next: await settle(runCode('console.log(6 * 7)')), ...(${sampleWorkers} ? { workers: seen.size } : {}) });`,
+     out({ shared: pids.length, retired, probe, retires, ${grace === undefined ? '' : 'grace: graceLog, '}culprit: { ...culprit, ms }, neighbours: results, next: await settle(runCode('console.log(6 * 7)')), ...(${sampleWorkers} ? { workers: seen.size } : {}) });`,
     { timeoutMs: harnessMs },
   );
   const harness = (value as { harnessError?: string } | null)?.harnessError;
@@ -178,12 +193,11 @@ describe('time on a shared worker (ADR-0563 §4)', () => {
       // Neighbours (b at 3.5 s) at 5000 ms: a rerun after the worker's loss (≥ 1.8 s)
       // could not finish in time, so they must finish where they are. Two of them:
       // the shared worker keeps a free slot for the probe unless it retires.
-      // The stuck builtin keeps the real 1 s grace (its worker's `retire`, the event); the others
-      // run their worker's grace timer on this test's clock, once it was armed.
+      // The probe waits for the real 1 s grace timers to have run (logged, never held).
       const stuck = label.startsWith('a builtin');
       const v = await withNeighbours(code, '{ timeoutMs: 1500 }', '{ timeoutMs: 5000 }', {
         count: 2,
-        grace: stuck ? 'real' : 'manual',
+        grace: stuck ? 'stuck' : 'unwound',
       });
       const { ms, ...culprit } = v.culprit;
       expect(culprit).toEqual({
@@ -201,12 +215,16 @@ describe('time on a shared worker (ADR-0563 §4)', () => {
       // neighbours are done (ADR-0563 §4); `next` cannot have landed there.
       expect(v.probe.result).toEqual({ stdout: 'p\n', stderr: '', exitCode: 0 });
       if (stuck) {
-        // Retiring (stuck past 1000 ms): no new call goes there, and it dies after its neighbours.
+        // Retiring (stuck past 1000 ms; each side's grace armed once and run, the worker's sent
+        // `retire`): no new call goes there, and it dies after its neighbours.
+        expect(v.grace).toEqual({ worker: ['armed', 'ran'], consumer: ['armed', 'ran'] });
+        expect(v.retires).toBe(1);
         expect(v.probe.newWorker).toBe(true);
         expect(v.retired).toBe(true);
       } else {
-        // Stopped by termination: past its grace (one timer, run), its worker keeps serving.
-        expect(v.grace).toEqual(['armed', 'fired 1']);
+        // Stopped by termination: past the grace — the worker's (armed once, run) and the consumer's
+        // (armed once, cleared by the culprit's `gone`) — its worker keeps serving.
+        expect(v.grace).toEqual({ worker: ['armed', 'ran'], consumer: ['armed', 'cleared'] });
         expect(v.retires).toBe(0);
         expect(v.probe.newWorker).toBe(false);
       }
@@ -403,7 +421,7 @@ describe('a worker lost with no culprit (ADR-0563 §6)', () => {
 
 describe('bounded worker memory (ADR-0563 §5)', () => {
   carrier(
-    'a worker left holding a big call’s memory is recycled: it retires on its read over 256 MiB and ends',
+    'a worker left holding a big call’s memory is recycled: it retires on its own read after the call and ends',
     async () => {
       const { value } = await consumer(`
       ${PRINTED}
@@ -411,7 +429,8 @@ describe('bounded worker memory (ADR-0563 §5)', () => {
       const warm = children();
       const big = await runCode("const a = []; for (let i = 0; i < 8e6; i++) a.push({ i, s: 'k' + i }); console.log(a.length)", { memoryLimitMb: 1536, timeoutMs: 60000 });
       // It left ~620 MiB resident (linux-x64): the worker's own read after the call is over the line,
-      // it sends retire and, no call on it, ends. No worker is kept warm.
+      // it sends retire and, no call on it, ends. No worker is kept warm. (The 256 MiB line itself, at
+      // that value: pool-admission «a retired worker’s bound».)
       await until(() => (frames().includes('retire:0') && !children().includes(warm[0]) ? true : undefined));
       out({ warm: warm.length, big, left: children(), next: await runCode('console.log(6 * 7)') });`);
       expect(value).toEqual({
@@ -659,7 +678,7 @@ describe('slots and ceilings of a shared worker (ADR-0563 §1–2, §5)', () => 
     'memory retained from finished calls never lands on the last call left on the worker',
     async () => {
       const { value } = await consumer(`
-      ${manualTimers(6000, 25)}
+      ${manualTimers(6000, { tick: 25 })}
       // Three calls leave ~1.5 GiB of small-object heap resident when they end (macOS);
       // the fourth, at memoryLimitMb 64, is then alone on the worker with that RSS.
       const sampler = sampleChildren();
