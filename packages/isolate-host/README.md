@@ -682,7 +682,7 @@ under load 7–13, interleaved with the build before it, no cost seen: 1e6 × `w
 floors ×20: `runCode` 9: 0, 10: 20; `exec` 11: 1, 12: 20 (unchanged); an empty `runCode`, median of 20: 36.3 → 36.2 ms; 1e6 × `process.stdout.write('')` 45.9 → 46.7 s, 1e6 one-byte writes 48.1 → 47.7 s, 1e5 `console.log` 4.9 → 5.1 s
 (one host call a write dominates).
 Node's `URL` over ada.wasm (ADR-0590), 2026-12-07, linux-x64, under the lock, load 6–11, approximate: `guest.js` 7 920 027 →
-8 147 212 B (+227 KB: the deflated module's 161 KB base64, Node's `internal/url` ~50 KB), `gzip -9` 1 713 213 → 1 848 991; floors as §API
+8 140 971 B (+221 KB: the deflated module's 161 KB base64, Node's `internal/url` ~33 KB), `gzip -9` 1 713 213 → 1 847 347; floors as §API
 (`exec` about 13); an empty `runCode`, median of 40, three alternating series: 41.0–46.3 → 41.8–45.3 ms (no cost above the noise). The
 engine starts at the first parse, medians of 20: `new URL` 14.7 ms in `runCode` (zlib.wasm compiled too; 12.6 ms when the program
 already used `node:zlib`), 15.0 ms in an `exec` (its startup parses none), then 0.2 ms (Node: 0.021 ms first); 1e5 × `new URL`

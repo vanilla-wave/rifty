@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createSandbox, runCode } from '../src/index.ts';
-import { nodeRun } from './support.ts';
+import { nodeEval, nodeRun } from './support.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const NAME = 'url-cases.cjs';
@@ -93,4 +93,39 @@ describe('URL/URLSearchParams in the isolate guest equal Node v24.16.0', () => {
     expect({ stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stderr: '', exitCode: 0 });
     compare(parse(r.stdout));
   });
+});
+
+/**
+ * The first parse builds the engine (ADR-0590 lazy): a fresh program per row, its first parse the
+ * row's, equal to Node, whose engine needs no build.
+ */
+const FIRST_USE: Readonly<Record<string, string>> = {
+  // The build reads no intrinsic the guest replaced: the runtime's own uses keep Node's answer.
+  'WebAssembly.Instance exports getter replaced': `const d = Object.getOwnPropertyDescriptor(WebAssembly.Instance.prototype, 'exports');
+Object.defineProperty(WebAssembly.Instance.prototype, 'exports', { ...d, get() { throw new Error('guest getter'); } });
+const url = require('url');
+console.log(url.pathToFileURL('/x y').href, url.fileURLToPath('file:///a%20b'), new URL('http://\u00fc.com/').href);`,
+  // A stack overflow during the build is the caller's depth, not memory: an outer frame retries.
+  'first parse at the stack limit': `function f(d) { try { return f(d + 1); } catch { return new URL('http://a/x').href; } }
+function g(d) { try { return g(d + 1); } catch { return URL.canParse('http://c/'); } }
+console.log(f(0), g(0), new URL('http://b/').href);`,
+};
+
+describe('the first parse in the isolate guest equals Node v24.16.0', () => {
+  for (const [label, code] of Object.entries(FIRST_USE))
+    it(label, { timeout: 120_000 }, async () => {
+      const node = await nodeEval(code);
+      expect({ stderr: node.stderr, code: node.code }).toEqual({ stderr: '', code: 0 });
+      const want = { stdout: node.stdout, stderr: '', exitCode: 0 };
+      const r = await runCode(code);
+      expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual(want);
+      const sb = await createSandbox();
+      try {
+        await sb.writeFile('first.js', code);
+        const e = await sb.exec('first.js');
+        expect({ stdout: e.stdout, stderr: e.stderr, exitCode: e.exitCode }).toEqual(want);
+      } finally {
+        await sb.destroy();
+      }
+    });
 });

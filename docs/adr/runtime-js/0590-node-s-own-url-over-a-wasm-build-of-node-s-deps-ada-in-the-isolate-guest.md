@@ -65,11 +65,13 @@ Engine options, fuzzed beyond WPT against live Node v24.16.0 (2026-12-07; 100 00
    (`stateRefused: 'ERR_ISOLATE_HOST_SANDBOX_RESTORE'`, loud, no guest code ran; 5 / 300, 2026-12-07);
    the documented floor is about 13 (README §API, `measure-edges.mjs`); `runCode` stays about 10.
 7. **Memory.** ada's linear memory is outside the isolate heap limit, as zlib's (ADR-0573): the
-   worker's RSS ceiling bounds it. An allocation it cannot serve, or a trap inside ada, calls the new
-   host function `exhausted` (isolate-guest `contract.ts`): the isolate host ends the run as
-   `termination: 'memory'` (or refuses a sandbox state op), the guest throws `RangeError`, the engine
-   is dropped and the next parse builds a fresh one — nothing half-installed. A first parse whose
-   module text and bytes do not fit the heap ends `'memory'` (V8 disposes the isolate for its limit).
+   worker's RSS ceiling bounds it. An allocation it cannot serve (ada's `operator new` marks it, then
+   traps; a trap without the mark is a defect, rethrown) calls the new host function `exhausted`
+   (isolate-guest `contract.ts`): the isolate host ends the run as `termination: 'memory'` (or
+   refuses a sandbox state op), the guest throws `RangeError`, the engine is dropped and the next
+   parse builds a fresh one — nothing half-installed. A first parse whose module text and bytes do
+   not fit the heap ends `'memory'` (V8 disposes the isolate for its limit); a stack overflow while
+   the engine builds is thrown to the caller, not `'memory'`.
 
 ## Consequences
 
@@ -79,7 +81,7 @@ Engine options, fuzzed beyond WPT against live Node v24.16.0 (2026-12-07; 100 00
 - Host IDNA in `new URL` is ada's own. Legacy `url.toASCII` (`url.parse` hosts) stops being a gap
   but stays rifty's `to-ascii.ts` over this `URL`: 36 / 6 600 host rows differ from Node, all inside
   the browser hosts' `chromium-residual.json` (`url-legacy.test.ts`).
-- Costs (2026-12-07, linux-x64, approximate): `guest.js` +227 KB (gzip +136 KB); first parse
+- Costs (2026-12-07, linux-x64, approximate): `guest.js` +221 KB (gzip +134 KB); first parse
   ~15 ms (zlib already compiled ~13 ms), then ~0.2 ms; 1e5 parses ~3.5× Node. README §Cost.
 - Declared gaps, each owned: `util.inspect(url)` prints `URL {}` (`runtime-js/util-surface-completions`),
   `createObjectURL`, rifty `url` module texts (`node-error-code-label`, `fs-path-invalid-arg-type`,

@@ -62,6 +62,8 @@ export const FILES = {
     'RangeErrorCtor',
     'ErrorCtor',
     'defineProperty',
+    'getPrototypeOf',
+    'RangeErrorPrototype',
   ],
   'packages/runtime-js/src/zlib-engine/wasm-bytes.ts': [
     'apply',
@@ -77,6 +79,7 @@ const ACCESSORS = new Set([
   'byteLength',
   'byteOffset',
   'buffer',
+  'exports',
   'flags',
   'source',
   '__proto__',

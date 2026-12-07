@@ -9,7 +9,7 @@
  * surrogate → U+FFFD), out as `NewFromUtf8`. Every call takes fresh views (a call may grow memory).
  * An engine that failed — a throw out of a call, a trap, an exhausted wasm space — is dropped whole;
  * the next call starts a new one. Inflate, compile, instantiate or allocation failure: the run ends
- * as `termination: 'memory'` (`exhausted`).
+ * as `termination: 'memory'` (`exhausted`); a stack overflow is the caller's, thrown as it is.
  */
 import { decodeBase64, zlibModule } from '@riftydev/runtime-js/zlib-engine';
 import { bridge } from '../host-bridge.ts';
@@ -58,6 +58,10 @@ const TypeErrorCtor = TypeError;
 const RangeErrorCtor = RangeError;
 const ErrorCtor = Error;
 const defineProperty = Object.defineProperty;
+const getPrototypeOf = Object.getPrototypeOf;
+const RangeErrorPrototype = RangeError.prototype;
+/** V8's text for a stack overflow (the guest's engine is always V8). */
+const STACK_OVERFLOW = 'Maximum call stack size exceeded';
 
 /** `bindingUrl.urlComponents`: Node's shared Uint32Array, written by every successful parse/update. */
 export const urlComponents = new Uint32ArrayCtor(9);
@@ -129,13 +133,25 @@ function load(): AdaExports {
         fd_write: wasiImport('fd_write'),
       },
     });
-    x = instance.exports as unknown as AdaExports;
+    x = apply(instanceExports, instance, []) as unknown as AdaExports;
     x._initialize();
   } catch (cause) {
+    // A stack overflow is the caller's depth, not memory: thrown as from any other call (Node's
+    // engine needs no build, its first parse at that depth succeeds; an outer frame retries).
+    if (isStackOverflow(cause)) throw cause;
     exhausted(cause);
   }
   engine = x;
   return x;
+}
+
+function isStackOverflow(e: unknown): boolean {
+  return (
+    typeof e === 'object' &&
+    e !== null &&
+    getPrototypeOf(e) === RangeErrorPrototype &&
+    (e as { message?: unknown }).message === STACK_OVERFLOW
+  );
 }
 
 /** `s` as UTF-8 (Node's `Utf8Value`) in a fresh allocation of the engine. */
@@ -232,7 +248,9 @@ function update(href: string, action: number, value: string): string | false {
     x.rifty_free(v[0]);
     return updated;
   });
-  // Node: CHECK(out), a process abort — an href this binding produced always parses.
+  // Node: CHECK(out), a process abort. Reachable: ada can emit an href it does not re-parse
+  // (a `ws:` URL with host `\u{1F600}xn--a` and a backtick query, then `host = ''`); here a loud
+  // Error the program can catch.
   if (out === null) throw new ErrorCtor('isolate-guest URL engine: update of an unparsable href');
   return out;
 }
