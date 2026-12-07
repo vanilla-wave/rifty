@@ -150,8 +150,8 @@ Product bugs load reveals (R5), owned in their areas → I2:
 Clocks in guest programs (3 does not see code in strings) → I2:
 
 - a timer's distance as the printed outcome in parity case programs: triaged 2026-12-07 (#623,
-  `t3/parity-guest-clocks`): 77 programs read, 19 rewritten by cause, 58 harmless (PR body lists
-  each). Fixed earlier: `fs-signal-too-late-*` callback row. Open: nothing reds a new one —
+  #626): 77 programs read, 17 faults rewritten by cause, 60 harmless (#626's body lists each).
+  Fixed earlier: `fs-signal-too-late-*` callback row. Open: nothing reds a new one —
   `toolchain-build/test-oracles-guest-timer-distance`.
 
 Related, not this goal's: `toolchain-build/playwright-ubuntu-26-runner-image` (runner

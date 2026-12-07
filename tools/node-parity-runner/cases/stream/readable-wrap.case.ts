@@ -4,9 +4,7 @@ import type { ParityCase } from '../../src/types.ts';
  * `Readable.prototype.wrap(legacyStream)` adapts a legacy (streams1) `'data'`/
  * `'end'` emitter: the wrapping Readable emits the legacy chunks and `wrap`
  * returns the Readable. Asserted head-to-head against real Node. Printed on the
- * wrapping Readable's 'end' (forwarded from the legacy one), not after a second
- * timer: two timers' order is no fact on every host (the isolate guest arms each
- * by its own host call).
+ * wrapping Readable's 'end' (forwarded from the legacy one), not after a second timer.
  */
 const c: ParityCase = {
   code: `

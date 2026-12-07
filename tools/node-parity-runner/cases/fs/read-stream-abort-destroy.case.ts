@@ -9,7 +9,9 @@ import type { ParityCase } from '../../src/types.ts';
  * completes the open: open|ready|close. Abort AFTER 'end' is a no-op.
  * Each row waits for its stream's last event (pool I/O: no sleep can bound it). The missing
  * target's swallowed ENOENT has no event: its row is read at the end, after the later rows'
- * pool round trips, and every line prints there in row order.
+ * pool round trips, and every line prints there in row order. Known limit: a host that emits
+ * that ENOENT later than all of those round trips passes ('exit' would bound it, but the
+ * in-process runner emits none: `toolchain-build/parity-seeded-process-emits-no-exit`).
  */
 const c: ParityCase = {
   cwd: '/app',
