@@ -28,14 +28,17 @@ update need to wait for clients instead of claiming? No carrier chosen.
   without a fetch error still shows only the skeleton, no error.
 - Probe (throwaway `t3/probe-627`, run 47764413407, deleted; probe head
   `eca8de91`, `tests/probe627/probe.spec.ts`): 6 jobs × 30 fresh browsers,
-  spec's exact opening sequence; CPUs EPYC 7763 ×2, 9V74 ×3, 9V45 ×1.
+  spec's opening sequence, plus a `regState()` evaluate between the controller
+  wait and B's `goto` (#627's trace gap there: 20 ms), a fresh browser per
+  iteration, net-log + verbose SW logging; CPUs EPYC 7763 ×2, 9V74 ×3, 9V45 ×1.
   Two registration-state samples per iteration: before B's navigation, and
   after B's `goto` + entry load. Raw counts only; neither sample orders a
   claim against B's fetches.
   - spec-order on main: 0/60 hits; 3–5 SW versions/iteration. Pre-B: an
     update in flight (installing/waiting/activating) in 7/60. Post-entry: a
-    `waiting` version in 39/60; an `activating` active/controller in 28/60
-    (a newer version than pre-B's `activated` one). All 60 loaded.
+    `waiting` version in 39/60; active `activating` 28/60, controller
+    `activating` 27/60, controller `null` 1/60 (that row pre-B: active and
+    controller `activating`). All 60 loaded.
   - wait-for-boot on main: 0/60; 4–5 versions.
   - "single type": 0/60; always 1 version. It patched Workbench to register
     `module` (SW still ESM) — the reverse of #630's classic/IIFE; no probe row
@@ -52,10 +55,12 @@ update need to wait for clients instead of claiming? No carrier chosen.
 
 ## Reachability
 
-Own-product, no user-action repro: 0/180 probe hits. Next attempt on
-recurrence: #627's first red after #630 shows the alert's failed URL in the
-page snapshot/trace (`openPresetForLane` still waits its 150 s timeout);
-retain its trace + CDP SW versions before proposing a repair.
+Own-product, no user-action repro: 0/180 probe hits. A recurrence after #630
+still ends as the 150 s timeout in `openPresetForLane` (helper unchanged); it
+yields the trace and the page snapshot with the alert's failed URL. No CDP
+SW-version capture runs in the hosted lane: the worker's state at that sighting
+is read from the console's `[rifty/service-worker] state -> …` lines and the
+trace's `sw.js` fetches. Read them before proposing a repair.
 
 Owner: service-worker. Trigger: a recurrence of #627 (alert in an
 `e2e-deploy` candidate) or SW update-policy work. Dedup: no backlog/traps row
