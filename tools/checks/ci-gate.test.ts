@@ -5,11 +5,19 @@ import {
   NODE_TEST_ID_LANES,
   TEST_ID_LANES,
   checkTestIds,
+  durationNotes,
   evaluateGate,
   expectation,
 } from './ci-gate.mjs';
 
-type Report = { lane: string; shard: number; total: number; listed: string[]; executed: string[] };
+type Report = {
+  lane: string;
+  shard: number;
+  total: number;
+  listed: string[];
+  executed: string[];
+  durations?: Record<string, number>;
+};
 
 /** Every lane in two shards over [a, b, c]: a+b in shard 1, c in shard 2. */
 function complete(): Report[] {
@@ -448,5 +456,55 @@ describe('CI gate reducer', () => {
     expect(gate({ testIds: [] }).length).toBeGreaterThan(0);
     // classifier died: heavy lanes fail open and run — completeness still binds.
     expect(gate({ code: '', changeScope: 'failure', testIds: [] }).length).toBeGreaterThan(1);
+  });
+});
+
+describe('recorded durations against the units a lane ran (notices, never red)', () => {
+  /** One lane in two shards over units a, b (each with its measured seconds). */
+  const lane = (seconds: Record<string, number>): Report[] => {
+    const listed = ['a', 'b'];
+    return [
+      {
+        lane: 'isolate-host',
+        shard: 1,
+        total: 2,
+        listed,
+        executed: ['a'],
+        durations: { a: seconds.a ?? 0 },
+      },
+      {
+        lane: 'isolate-host',
+        shard: 2,
+        total: 2,
+        listed,
+        executed: ['b'],
+        durations: { b: seconds.b ?? 0 },
+      },
+    ];
+  };
+  const REFRESH = 'refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>';
+
+  it('notes nothing when the record matches what ran; a lane without a record is not judged', () => {
+    expect(durationNotes(lane({ a: 1, b: 2 }), { 'isolate-host': { a: 1, b: 2 } })).toEqual([]);
+    expect(durationNotes(lane({ a: 1, b: 2 }), {})).toEqual([]);
+  });
+
+  it('notes units without a record, records no shard ran, and units past 2× and 60 s', () => {
+    expect(durationNotes(lane({ a: 1, b: 200 }), { 'isolate-host': { b: 90, gone: 700 } })).toEqual(
+      [
+        'isolate-host: 1 units without a recorded duration: a',
+        'isolate-host: 1 recorded units no shard ran: gone',
+        'isolate-host: 1 units past 2× their record: b 200 s (recorded 90)',
+        REFRESH,
+      ],
+    );
+    // 2× but under 60 s past: one sample's noise, not noted
+    expect(durationNotes(lane({ a: 1, b: 50 }), { 'isolate-host': { a: 1, b: 20 } })).toEqual([]);
+  });
+
+  it('judges no record "not run" for a lane with a missing shard (checkTestIds reds that)', () => {
+    const one = lane({ a: 1, b: 2 }).slice(0, 1);
+    expect(durationNotes(one, { 'isolate-host': { a: 1, b: 2 } })).toEqual([]);
+    expect(checkTestIds(one, ['isolate-host']).length).toBeGreaterThan(0);
   });
 });

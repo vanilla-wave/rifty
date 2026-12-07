@@ -87,6 +87,46 @@ export function checkTestIds(reports, lanes = TEST_ID_LANES) {
 }
 
 /**
+ * Recorded durations (tools/ci/test-durations.json) against what each lane's shards ran: printed as
+ * notices, never red. Durations only balance shards; membership is checkTestIds'. A duration is one
+ * sample on one VM class (≈ ×1.45 apart), so a threshold on it would be a flaky gate, and a
+ * browser lane's stale record would surface only on the queue candidate (an ejection for a
+ * weight line). Per lane: units with no record (they weigh the mean), records no shard ran
+ * (renamed, split, deleted or moved out of the lane; judged only for a lane whose reports are
+ * complete) and units over 2× and 60 s past their record.
+ */
+export function durationNotes(reports, recorded) {
+  const notes = [];
+  for (const lane of [...new Set(reports.map((r) => r.lane))].sort()) {
+    const rec = recorded[lane];
+    if (!rec) continue;
+    const seconds = Object.assign(
+      {},
+      ...reports.filter((r) => r.lane === lane).map((r) => r.durations ?? {}),
+    );
+    const missing = Object.keys(seconds).filter((u) => !(u in rec));
+    const gone =
+      checkTestIds(reports, [lane]).length > 0
+        ? []
+        : Object.keys(rec).filter((u) => !(u in seconds));
+    const grown = Object.entries(seconds)
+      .filter(([u, s]) => u in rec && s > 2 * rec[u] && s - rec[u] > 60)
+      .map(([u, s]) => `${u} ${Math.round(s)} s (recorded ${rec[u]})`);
+    if (missing.length > 0)
+      notes.push(
+        `${lane}: ${missing.length} units without a recorded duration: ${sample(missing)}`,
+      );
+    if (gone.length > 0)
+      notes.push(`${lane}: ${gone.length} recorded units no shard ran: ${sample(gone)}`);
+    if (grown.length > 0)
+      notes.push(`${lane}: ${grown.length} units past 2× their record: ${sample(grown)}`);
+  }
+  if (notes.length > 0)
+    notes.push('refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>');
+  return notes;
+}
+
+/**
  * Jobs a `merge_group` run must have concluded for its proof of a push to main (ci-change-scope.mjs
  * `queueProof`): `light` success; `heavy` all success, or all skipped (a docs-only candidate).
  * The gate job's `needs` minus change-scope (ci-change-scope.test.ts pins it).
@@ -199,6 +239,10 @@ function main() {
   const event = process.env.EVENT ?? '';
   const proof = process.env.PROOF ?? '';
   process.stdout.write(`${expectation(event, proof, process.env.CODE ?? '')}\n`);
+  const testIds = readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids');
+  const recorded = JSON.parse(
+    readFileSync(new URL('../ci/test-durations.json', import.meta.url), 'utf8'),
+  );
   const errors = evaluateGate({
     event,
     code: process.env.CODE ?? '',
@@ -211,8 +255,9 @@ function main() {
     browserUnit: process.env.BROWSER_UNIT_RESULT ?? '',
     noCoi: process.env.NO_COI_RESULT ?? '',
     proof,
-    testIds: readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids'),
+    testIds,
   });
+  for (const note of durationNotes(testIds, recorded)) process.stdout.write(`::notice::${note}\n`);
   for (const error of errors) process.stdout.write(`::error::${error}\n`);
   if (errors.length > 0) process.exit(1);
 }
