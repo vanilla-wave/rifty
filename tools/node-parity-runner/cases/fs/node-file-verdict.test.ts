@@ -61,6 +61,8 @@ describe("nodeFileVerdict with Node giving rifty's pinned line", () => {
   const [message, error, ...rest] = coi(listeners).stdout.split(/(?<=\n)/u);
   it.each([
     [terminate, 'message before\nerror after post\nexit 1\nterminate resolved 1\n', true],
+    [terminate, 'error after post\nmessage before\nexit 1\nterminate resolved 1\n', true],
+    [terminate, 'error after post\nexit 1\nterminate resolved 1\n', false],
     [terminate, 'message before\nexit 1\nerror after post\nterminate resolved 1\n', false],
     [terminate, 'exit 1\nterminate resolved 1\n', false],
     [listeners, [error, message, ...rest].join(''), true],

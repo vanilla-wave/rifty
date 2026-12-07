@@ -121,16 +121,23 @@ const run = (i) => {
 run(0);
 `;
 
-// Rows where Node v24.16.0 races (`node main.js`, one process at a time; idle, and beside 13 busy
-// loops): its stdout keeps `text` in every measured run, asserted of live Node and of rifty
-// (`nodeInvariant`); rifty's outcome is pinned (node-file-pins.json).
+// Rows where Node v24.16.0 races (`node main.js`, one process at a time; idle, beside 13 busy loops,
+// and on a stalled core: `taskset -c 0` beside a spinner there): its stdout keeps `text` in every
+// measured run, asserted of live Node and of rifty (`nodeInvariant`); rifty's outcome is pinned
+// (node-file-pins.json).
 
-/** 40 idle: 38 without `error after post`, 2 with it; beside load 38/2 of 40 (#649: 18/2 of 20). */
+// The thread's message (its port) and its fatal error (the Worker's internal port) cross on two
+// ports, or the termination drops the error. Idle 160: 134 no 'error', 24 message first, 2
+// 'error' first; beside load 40: 38/2/0; stalled 190: 109, 61, 20 (#637 review r2).
+const TERMINATE_REST = 'exit 1\nterminate resolved 1\n';
 const TERMINATE_RACE: Invariant = {
-  text: "`message before`, then `error after post` or no 'error', then `exit 1`, `terminate resolved 1`",
+  text: '`message before` and `error after post` (either order) or `message before` alone, then `exit 1`, `terminate resolved 1`',
   broken: (stdout) =>
-    stdout === 'message before\nexit 1\nterminate resolved 1\n' ||
-    stdout === 'message before\nerror after post\nexit 1\nterminate resolved 1\n'
+    [
+      'message before\n',
+      'message before\nerror after post\n',
+      'error after post\nmessage before\n',
+    ].some((head) => stdout === head + TERMINATE_REST)
       ? null
       : TERMINATE_RACE.text,
 };
@@ -146,7 +153,7 @@ listener-throws exit 1
 listener-handles message handled handled one
 listener-handles exit 0
 `;
-/** 40 idle: message first; beside load 39 message first, 1 the 'error' first (#649: 19/1 of 20). */
+/** Message first / 'error' first: idle 160: 156/4; beside load 40: 39/1; stalled 160: 149/11. */
 const THREAD_LISTENERS: Invariant = {
   text: "Node's lines, `exit-listener-code`'s message and its 'error' in either order",
   broken: (stdout) =>
