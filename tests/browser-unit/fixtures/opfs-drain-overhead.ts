@@ -37,24 +37,17 @@ function projectMs(sample: FlushOverheadSample<PendingProbeRound>, shapes: Shape
 }
 
 /** Per-round projections, ascending. */
-function sortedProjectionsMs<Round extends PendingProbeRound>(
-  sample: FlushOverheadSample<Round>,
-  shapes: (round: Round) => Shapes,
-): number[] {
-  if (sample.pendingProbeRounds.length === 0)
-    throw new Error('pendingFlushOverheadMs: no probe rounds');
-  return sample.pendingProbeRounds
-    .map((round) => projectMs(sample, shapes(round)))
-    .sort((a, b) => a - b);
-}
-
 /** Median over rounds of the per-round projection. Even counts take the upper
  * middle — the stricter side. */
 function medianProjectionMs<Round extends PendingProbeRound>(
   sample: FlushOverheadSample<Round>,
   shapes: (round: Round) => Shapes,
 ): number {
-  const costs = sortedProjectionsMs(sample, shapes);
+  if (sample.pendingProbeRounds.length === 0)
+    throw new Error('pendingFlushOverheadMs: no probe rounds');
+  const costs = sample.pendingProbeRounds
+    .map((round) => projectMs(sample, shapes(round)))
+    .sort((a, b) => a - b);
   return costs[Math.floor(costs.length / 2)] as number;
 }
 
@@ -73,13 +66,20 @@ export function pendingFlushOverheadMs(sample: FlushOverheadSample): number {
   return medianProjectionMs(sample, wallShapes);
 }
 
-/** Wall-clock projection of the quietest round: a stall reaches it only when
- * every round stalls (#650: 11 of 55 rounds, none in all five), a pending-path
- * cost present in every round does. Covers what wall − native books as native:
- * rifty JS running while a native call is in flight (flush() is entered with
- * the op's first call already started), timers, unobserved native APIs. */
+/** Wall-clock projection of each window kind's quietest round (min single −
+ * min batched, per shape). A stall only lengthens a window, so it moves this
+ * only when all five windows of one kind stall — single: false red, batched:
+ * false green (a per-round min would let ONE batched stall zero the delta). A
+ * pending-path cost present in every single window stays. Covers what
+ * wall − native books as native: rifty JS running while a native call is in
+ * flight (flush() is entered with the op's first call already started),
+ * timers, unobserved native APIs. */
 export function pendingFlushOverheadMinMs(sample: FlushOverheadSample): number {
-  return sortedProjectionsMs(sample, wallShapes)[0] as number;
+  if (sample.pendingProbeRounds.length === 0)
+    throw new Error('pendingFlushOverheadMinMs: no probe rounds');
+  const shapes = sample.pendingProbeRounds.map(wallShapes);
+  const quietest = (i: number): number => Math.min(...shapes.map((s) => s[i] as number));
+  return projectMs(sample, [quietest(0), quietest(1), quietest(2), quietest(3)]);
 }
 
 /** rifty's own per-op share (wall − native await) projected the same way: the

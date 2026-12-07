@@ -42,8 +42,9 @@ calls stall 100–440 ms in clusters on every runner class (all four windows,
 batched ones too), one round in five projected to 20–43 %, ≈ 1 queue candidate
 in 17 red. The projection now prints, never gates (`pendingOverheadPct`);
 rifty's own share (wall − native await, 0.4–1.1 % in 50/50 local rounds) prints
-as `pendingJsOverheadPct`, the quietest round's wall projection (0.0–1.7 % on
-#650's 11 candidates) as `pendingOverheadMinPct`; both asserted ≤ 10 % only
+as `pendingJsOverheadPct`, the wall projection of each window kind's quietest
+round (0.35–1.46 % on #650's 11 candidates) as `pendingOverheadMinPct` — a
+per-round min would let one batched-window stall zero a real delta; both asserted ≤ 10 % only
 under `RIFTY_NIGHTLY` — JS overlapping an in-flight native call is booked native,
 so only the latter sees it. The gate holds exact observed-method call counts
 instead; a pending-path cost with no observed call is gate-blind (spec header).

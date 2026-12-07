@@ -222,17 +222,29 @@ it('a CPU-only per-flush cost (no native call) reds the JS-only projection', () 
   expect(js).toBeGreaterThan(0.1 * 120125);
 });
 
-it('the quietest round survives four stalled rounds; a cost in every round stays', () => {
+it('quietest windows: four stalled rounds leave the quiet projection', () => {
   const rounds = [stalledWrite, stalledMkdir, quiet, stalledWrite, stalledMkdir];
-  const min = pendingFlushOverheadMinMs({ ...population, pendingProbeRounds: rounds });
-  expect(min).toBeCloseTo(
+  expect(pendingFlushOverheadMinMs({ ...population, pendingProbeRounds: rounds })).toBeCloseTo(
     pendingFlushOverheadMs({ ...population, pendingProbeRounds: [quiet] }),
     9,
   );
+});
+
+it('quietest windows: a cost in every round survives a stall in one batched window', () => {
+  // +0.5 ms per write flush in all five rounds; one round's batched window
+  // stalls 200 ms (+1 ms/op) — a per-round min would clamp that round to 0.
   const costly = { ...quiet, singlePendingFlushMeanMs: quiet.batchedPerOpMeanMs + 0.5 };
-  expect(
-    pendingFlushOverheadMinMs({ ...population, pendingProbeRounds: [costly, stalledWrite] }),
-  ).toBeGreaterThan(0.1 * 120125);
+  const batchedStall = { ...costly, batchedPerOpMeanMs: costly.batchedPerOpMeanMs + 1 };
+  const rounds = [costly, costly, batchedStall, costly, costly];
+  expect(pendingFlushOverheadMinMs({ ...population, pendingProbeRounds: rounds })).toBeGreaterThan(
+    0.1 * 120125,
+  );
+});
+
+it('quietest windows refuse an empty round set', () => {
+  expect(() => pendingFlushOverheadMinMs({ ...population, pendingProbeRounds: [] })).toThrow(
+    /round/,
+  );
 });
 
 it('JS overlapping an in-flight native call: booked native, seen by the quietest-round wall', () => {

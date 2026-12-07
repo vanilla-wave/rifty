@@ -20,7 +20,8 @@
  * pending-path flush() delay that calls no observed method (CPU, timer,
  * unobserved API) — it inflates faithfulMs, so it RAISES speedupRaw and can
  * hide a product regression of any size; RIFTY_NIGHTLY (nightly.yml) asserts
- * the quietest round's wall projection and rifty's own share (wall − native).
+ * the wall projection of each window kind's quietest round and rifty's own
+ * share (wall − native).
  *
  * DESIGNED RED on main: enqueuePending chains every op behind pendingTail —
  * the drain is globally serial — so the deduped product drain lands at only
@@ -176,7 +177,8 @@ test('durability drain on a real 26k-file node_modules tree beats the same-run s
   // PR-record line FIRST, before any gate — wall-clock numbers must land in
   // the log even while a gate is RED. The pending-flush projections, % of
   // faithfulMs: wall median (about 1 % quiet, 20–43 % in a round an OPFS stall
-  // hits), wall of the quietest round (0.0–1.7 % on #650's 11 candidates) and
+  // hits), wall of each window kind's quietest round (0.35–1.46 % on #650's 11
+  // candidates) and
   // rifty's own share (0.4–1.1 % in 50/50 local rounds, #650).
   const pct = (ms: number): number => (100 * ms) / result.faithfulMs;
   const pendingOverheadPct = pct(pendingFlushOverheadMs(result));
@@ -259,12 +261,12 @@ test('durability drain on a real 26k-file node_modules tree beats the same-run s
   expect(result.speedupRaw).toBeGreaterThanOrEqual(2.5 * SERIAL_OVERHEAD_BOUND);
   // Nightly only (nightly.yml sets RIFTY_NIGHTLY=1): the pending-path flush()
   // cost no count above sees, projected over the faithful loop's flushes,
-  // within the 10 % budget. Quietest-round wall: every form (CPU, timer,
-  // unobserved API), a stall only if all five rounds stall. rifty's own share:
+  // within the 10 % budget. Quietest-window wall: every form (CPU, timer,
+  // unobserved API), a stall only if all five windows of one kind stall. rifty's own share:
   // stall-immune, blind to JS overlapping an in-flight native call. Watched,
   // never a merge gate: clock readings.
   if (process.env.RIFTY_NIGHTLY === '1') {
-    // physical: observed 1.7, margin 5.9× (#650: 11 CI candidates, quietest-round wall %)
+    // physical: observed 1.46, margin 6.8× (#650: 11 CI candidates, quietest-window wall %)
     expect(pendingOverheadMinPct).toBeLessThanOrEqual(10);
     // physical: observed 1.1, margin 9× (#650 probe: 50/50 local rounds, JS-only %)
     expect(pendingJsOverheadPct).toBeLessThanOrEqual(10);
