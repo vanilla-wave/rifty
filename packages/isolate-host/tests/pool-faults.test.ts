@@ -429,8 +429,8 @@ describe('bounded worker memory (ADR-0563 §5)', () => {
       const warm = children();
       const big = await runCode("const a = []; for (let i = 0; i < 8e6; i++) a.push({ i, s: 'k' + i }); console.log(a.length)", { memoryLimitMb: 1536, timeoutMs: 60000 });
       // It left ~620 MiB resident (linux-x64): the worker's own read after the call is over the line,
-      // it sends retire and, no call on it, ends. No worker is kept warm. (The 256 MiB line itself, at
-      // that value: pool-admission «a retired worker’s bound».)
+      // it sends retire and, no call on it, ends. No worker is kept warm. Not the 256 MiB idle line at
+      // its value: an idle retire at a higher line stays green here (open, PR #633).
       await until(() => (frames().includes('retire:0') && !children().includes(warm[0]) ? true : undefined));
       out({ warm: warm.length, big, left: children(), next: await runCode('console.log(6 * 7)') });`);
       expect(value).toEqual({
