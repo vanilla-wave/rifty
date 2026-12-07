@@ -28,6 +28,13 @@ realm trap is installed (module load, init) and a crashed or out-of-memory brows
 `ERR_WORKER_INIT_FAILED` / `ERR_WORKER_OUT_OF_MEMORY` as `'error'`) — each ends with `'exit'` 1
 and no `'error'`. Attempted: the node-file rows above; none reaches these.
 
+Guest path, by reading (#622 review r4, unrun): a thread's `process.on('exit', () => { throw … })`
+on its natural exit — `beginNatural()`'s emit throws a plain Error out of the bootstrap into
+worker-entry's catch (stderr, status 1), never `fatalToParent`; Node: `'error'`, then `'exit'` 0.
+Likewise an `'exit'` listener's rejection (the terminal is set already). Also by reading: a guest
+getter calling `process.exit(n)` while the serializer reads it — rifty's catch keeps serializing and
+posts an `'error'` after the exit request (Node: exit n, no `'error'`).
+
 Open question (#622 review): a thread whose control port is closed can neither post its
 `'error'` nor request its exit (`#requestSelfExit` throws), so it never ends. No guest path sets
 `#controlClosed` since #622 (a message's clone throw keeps the port); should a closed control
