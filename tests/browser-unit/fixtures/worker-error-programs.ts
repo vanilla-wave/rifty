@@ -66,6 +66,11 @@ const kinds = {
     try { parentPort.postMessage({ f() {} }); } catch (e) { parentPort.postMessage('still open ' + e.name); }
   },
   'post-uncloneable': () => { parentPort.postMessage({ f() {} }); },
+  'post-getter-throws-caught': () => {
+    try { parentPort.postMessage({ get a() { throw new Error('getter boom'); } }); } catch (e) { parentPort.postMessage('still open ' + e.message); }
+    throw new Error('fatal after');
+  },
+  'post-getter-throws': () => { parentPort.postMessage({ get a() { throw new Error('getter boom'); } }); },
   'url-prop': () => { const e = new Error('with url'); e.code = 'E_URL'; e.extra = new URL('http://h/'); throw e; },
   'post-then-throw': () => { parentPort.postMessage('before'); throw new Error('after post'); },
   'in-message-handler': () => parentPort.once('message', () => {
@@ -147,7 +152,13 @@ export const workerErrorPrograms: readonly NodeFileProgram[] = [
     ],
     true,
   ),
-  row('worker-error-order', ['post-then-throw', 'in-message-handler', 'post-uncloneable-caught']),
+  row('worker-error-order', [
+    'post-then-throw',
+    'in-message-handler',
+    'post-uncloneable-caught',
+    'post-getter-throws-caught',
+    'post-getter-throws',
+  ]),
   row('worker-error-thread-listeners', [
     'exit-listener-code',
     'listener-throws',

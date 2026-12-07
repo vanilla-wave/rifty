@@ -571,15 +571,10 @@ export class NodeProcess extends EventEmitter {
       const serialization = this.#ipcSerialization;
       const payload =
         serialization === null ? message : encodeNodeIpcMessage(message, serialization);
-      try {
-        const frame: IpcFrame = { kind: 'ipc:message', payload };
-        port.postMessage(frame);
-        return true;
-      } catch {
-        // Port may have been detached by the parent — treat as disconnect.
-        this.#closeControl();
-        return false;
-      }
+      // HTML: postMessage throws only while cloning (a refused value, a guest getter, depth) and
+      // a closed port drops the message — so the throw is the guest's, as Node's, port open.
+      port.postMessage({ kind: 'ipc:message', payload } satisfies IpcFrame);
+      return true;
     };
 
     this.disconnect = (): void => {
@@ -639,15 +634,9 @@ export class NodeProcess extends EventEmitter {
 
   #sendWorkerMessage(message: unknown): boolean {
     if (this.#controlClosed || this.#ipcPort === null) return false;
-    try {
-      this.#ipcPort.postMessage({ kind: 'ipc:message', payload: message } satisfies IpcFrame);
-      return true;
-    } catch (error) {
-      // Node: a value the clone refuses throws DataCloneError; the port stays open.
-      if (error instanceof DOMException && error.name === 'DataCloneError') throw error;
-      this.#closeControl();
-      return false;
-    }
+    // A throw is the clone's (DataCloneError, a guest getter, depth), as Node's; the port stays open.
+    this.#ipcPort.postMessage({ kind: 'ipc:message', payload: message } satisfies IpcFrame);
+    return true;
   }
 
   #receiveSignal(signal: string): void {
