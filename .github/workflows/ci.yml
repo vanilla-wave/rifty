@@ -126,15 +126,18 @@ jobs:
     # its own job takes it off the `run` critical path (27–30 min → about half each).
     # `run` excludes exactly the isolate-host project's roots (vitest.workspace.ts); a new
     # project lands in `run` by default. `run` (test step 19–20 min after the isolate-host
-    # split) is sharded across 2 machines by recorded file durations (LPT,
-    # tools/ci/run-vitest-shard.mjs); `CI gate` checks the shards ran its full file list once.
+    # split) and isolate-host are each sharded across 2 machines by recorded file durations (LPT,
+    # tools/ci/run-vitest-shard.mjs); `CI gate` checks each lane's shards ran its full file list
+    # once. isolate-host: one file (exit-differential, ~722 s on EPYC 7763) is the job's floor;
+    # inside a shard its files start longest first (tools/ci/vitest-duration-sequencer.ts).
     strategy:
       fail-fast: false
       matrix:
         include:
           - { suite: run, shard: 1, shardTotal: 2 }
           - { suite: run, shard: 2, shardTotal: 2 }
-          - { suite: isolate-host }
+          - { suite: isolate-host, shard: 1, shardTotal: 2 }
+          - { suite: isolate-host, shard: 2, shardTotal: 2 }
           - { suite: parity }
     steps:
       # VM class (EPYC 9V45/9V74/7763, Xeon 8573C/8370C/6973P; 7763 slowest): budgets trace to it
@@ -166,13 +169,13 @@ jobs:
         timeout-minutes: 10
         run: pnpm exec node tools/ci/run-vitest-shard.mjs node-host-load 1/1 --project host-load
       - if: matrix.suite == 'isolate-host'
-        run: pnpm test:run --project isolate-host
+        run: pnpm exec node tools/ci/run-vitest-shard.mjs isolate-host ${{ matrix.shard }}/${{ matrix.shardTotal }} --project isolate-host
       - if: matrix.suite == 'parity'
         run: pnpm test:parity
-      - if: ${{ !cancelled() && matrix.suite == 'run' }} # CI gate: files each shard ran
+      - if: ${{ !cancelled() && matrix.suite != 'parity' }} # CI gate: files each shard ran
         uses: actions/upload-artifact@v4
         with:
-          name: test-ids-node-run-${{ matrix.shard }}
+          name: test-ids-${{ matrix.suite == 'run' && 'node-run' || matrix.suite }}-${{ matrix.shard }}
           path: test-ids/*.json
           if-no-files-found: warn # a missing report reds `CI gate` by name
           retention-days: 1

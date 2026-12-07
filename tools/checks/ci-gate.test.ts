@@ -132,7 +132,7 @@ describe('CI gate reducer', () => {
     browserUnit: 'skipped',
     noCoi: 'skipped',
   };
-  // a PR run's node lanes report (`run` shards, host-load); browser lanes upload none
+  // a PR run's node lanes report (`run`, isolate-host, host-load); browser lanes upload none
   const prIds = complete().filter((r) => (NODE_TEST_ID_LANES as string[]).includes(r.lane));
   const pr = { event: 'pull_request', ...browserSkipped, testIds: prIds };
 
@@ -165,6 +165,24 @@ describe('CI gate reducer', () => {
     expect(errors).toEqual([
       'node-host-load: no test-ids report — a shard never ran or did not upload',
     ]);
+  });
+
+  it('fails a PR run whose isolate-host shard is missing, empty or lost a file', () => {
+    const iso = (r: Report) => r.lane === 'isolate-host';
+    const cases: [string, Report[]][] = [
+      ['missing', prIds.filter((r) => !(iso(r) && r.shard === 2))],
+      ['empty', prIds.map((r) => (iso(r) && r.shard === 1 ? { ...r, executed: [] } : r))],
+      [
+        'lost a file',
+        prIds.map((r) => (iso(r) && r.shard === 1 ? { ...r, executed: r.executed.slice(1) } : r)),
+      ],
+      ['none', prIds.filter((r) => !iso(r))],
+    ];
+    for (const [name, testIds] of cases)
+      expect(
+        gate({ ...pr, testIds }).some((e: string) => e.startsWith('isolate-host:')),
+        name,
+      ).toBe(true);
   });
 
   it('passes a docs-only PR or candidate with every heavy lane skipped', () => {

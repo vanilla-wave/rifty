@@ -1,51 +1,51 @@
-import { NotImplementedError, bytesToString } from '@riftydev/io';
-import { invalidCallback } from '../internal/node-received.ts';
+import { NotImplementedError } from '@riftydev/io';
+import { invalidArgTypeMessage, invalidCallback } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
+import { constants } from './crypto-constants.ts';
 /** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
 import { deferDraw, deferFill, takeCachedDraw } from './crypto-random-cache.ts';
+import { Sha512 } from './crypto-sha512.ts';
 
 // `latin1` is Node's alias for `binary` (identical single-byte codec).
 type Encoding = 'hex' | 'base64' | 'base64url' | 'binary' | 'latin1' | 'utf8';
+type BufferEncoding = Parameters<Buffer['toString']>[0];
 
 interface Hasher {
   update(bytes: Uint8Array): void;
   digest(): Uint8Array;
 }
 
+const finalizedError = (): Error =>
+  Object.assign(new Error('Digest already called'), { code: 'ERR_CRYPTO_HASH_FINALIZED' });
+
 class Hash {
-  private readonly hasher: Hasher;
+  private hasher: Hasher;
   private finalized = false;
 
   constructor(private readonly algorithm: string) {
-    this.hasher = createHasher(algorithm);
+    this.hasher = createHasher(algorithmName(algorithm));
   }
 
-  update(data: string | Uint8Array | Buffer, inputEncoding?: Encoding): this {
-    if (this.finalized) throw new Error('Hash already finalized');
-    let bytes: Uint8Array;
-    if (typeof data === 'string') {
-      bytes = encodeString(data, inputEncoding ?? 'utf8');
-    } else if (data instanceof Uint8Array) {
-      bytes = data;
-    } else {
-      throw new TypeError('Hash.update: unsupported data type');
-    }
-    this.hasher.update(bytes);
+  update(data: string | ArrayBufferView, inputEncoding?: string): this {
+    if (this.finalized) throw finalizedError();
+    this.hasher.update(dataBytes(data, inputEncoding));
     return this;
   }
 
   digest(): Buffer;
   digest(encoding: Encoding): string;
-  digest(encoding?: Encoding): Buffer | string {
-    if (this.finalized) throw new Error('Hash already finalized');
+  digest(encoding?: unknown): Buffer | string {
+    if (this.finalized) throw finalizedError();
     this.finalized = true;
-    const bytes = this.hasher.digest();
-    if (!encoding) return Buffer.from(bytes);
-    return encodeBytes(bytes, encoding);
+    return encodeDigest(this.hasher.digest(), encoding);
   }
 
   copy(): Hash {
-    throw new NotImplementedError('crypto.Hash.copy');
+    if (this.finalized) throw finalizedError();
+    // Not `new Hash`: a class naming itself in its body is renamed by the bundler (`_Hash`).
+    const copy = createHash(this.algorithm);
+    copy.hasher = cloneState(this.hasher);
+    return copy;
   }
 }
 
@@ -54,12 +54,12 @@ class Hmac {
   private outer: Hasher;
   private finalized = false;
 
-  constructor(algorithm: string, key: string | Uint8Array | Buffer) {
-    const blockSize = blockSizeFor(algorithm);
-    let keyBytes: Uint8Array =
-      typeof key === 'string' ? encodeString(key, 'utf8') : (key as Uint8Array);
+  constructor(algorithm: string, key: unknown) {
+    const name = algorithmName(algorithm);
+    const blockSize = blockSizeFor(name);
+    let keyBytes = hmacKeyBytes(key);
     if (keyBytes.length > blockSize) {
-      const h = createHasher(algorithm);
+      const h = createHasher(name);
       h.update(keyBytes);
       keyBytes = h.digest();
     }
@@ -71,38 +71,36 @@ class Hmac {
       ipad[i] = padded[i]! ^ 0x36;
       opad[i] = padded[i]! ^ 0x5c;
     }
-    this.inner = createHasher(algorithm);
-    this.outer = createHasher(algorithm);
+    this.inner = createHasher(name);
+    this.outer = createHasher(name);
     this.inner.update(ipad);
     this.outer.update(opad);
   }
 
-  update(data: string | Uint8Array, encoding?: Encoding): this {
-    if (this.finalized) throw new Error('Hmac already finalized');
-    const bytes = typeof data === 'string' ? encodeString(data, encoding ?? 'utf8') : data;
-    this.inner.update(bytes);
+  update(data: string | ArrayBufferView, encoding?: string): this {
+    if (this.finalized) throw finalizedError();
+    this.inner.update(dataBytes(data, encoding));
     return this;
   }
 
   digest(): Buffer;
   digest(encoding: Encoding): string;
-  digest(encoding?: Encoding): Buffer | string {
-    if (this.finalized) throw new Error('Hmac already finalized');
+  digest(encoding?: unknown): Buffer | string {
+    // Node: a second digest() returns an empty result instead of throwing.
+    if (this.finalized) return encoding && encoding !== 'buffer' ? '' : Buffer.alloc(0);
     this.finalized = true;
     const innerDigest = this.inner.digest();
     this.outer.update(innerDigest);
-    const final = this.outer.digest();
-    if (!encoding) return Buffer.from(final);
-    return encodeBytes(final, encoding);
+    return encodeDigest(this.outer.digest(), encoding);
   }
 }
 
 export function createHash(algorithm: string): Hash {
-  return new Hash(algorithm.toLowerCase());
+  return new Hash(algorithm);
 }
 
-export function createHmac(algorithm: string, key: string | Uint8Array | Buffer): Hmac {
-  return new Hmac(algorithm.toLowerCase(), key);
+export function createHmac(algorithm: string, key: string | ArrayBufferView | ArrayBuffer): Hmac {
+  return new Hmac(algorithm, key);
 }
 
 function toBytes(data: unknown): Uint8Array {
@@ -127,11 +125,14 @@ export function hash(
   data: string | ArrayBufferView,
   outputEncoding: Encoding | 'buffer' = 'hex',
 ): string | Buffer {
-  const hasher = createHasher(algorithm.toLowerCase());
+  const hasher = createHasher(algorithmName(algorithm));
   hasher.update(toBytes(data));
   const digest = hasher.digest();
   if (outputEncoding === 'buffer') return Buffer.from(digest);
-  return encodeBytes(digest, outputEncoding);
+  if (!Buffer.isEncoding(outputEncoding)) {
+    throw new NotImplementedError(`crypto.hash outputEncoding '${outputEncoding}'`);
+  }
+  return encodeDigest(digest, outputEncoding);
 }
 
 // Largest `randomBytes` size Node accepts (INT32_MAX); larger throws ERR_OUT_OF_RANGE.
@@ -385,7 +386,7 @@ export function getRandomValues<T extends ArrayBufferView>(view: T): T {
 }
 
 export function getHashes(): string[] {
-  return ['sha1', 'sha256', 'md5'];
+  return ['sha1', 'sha256', 'md5', 'sha384', 'sha512'];
 }
 
 export function getCiphers(): string[] {
@@ -399,93 +400,7 @@ export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return acc === 0;
 }
 
-// Mirrored from Node 24's `require('node:crypto').constants`; parity pins the
-// stable subset, while OpenSSL-version strings/numbers remain static data.
-const defaultCipherList = [
-  'TLS_AES_256_GCM_SHA384',
-  'TLS_CHACHA20_POLY1305_SHA256',
-  'TLS_AES_128_GCM_SHA256',
-  'ECDHE-RSA-AES128-GCM-SHA256',
-  'ECDHE-ECDSA-AES128-GCM-SHA256',
-  'ECDHE-RSA-AES256-GCM-SHA384',
-  'ECDHE-ECDSA-AES256-GCM-SHA384',
-  'DHE-RSA-AES128-GCM-SHA256',
-  'ECDHE-RSA-AES128-SHA256',
-  'DHE-RSA-AES128-SHA256',
-  'ECDHE-RSA-AES256-SHA384',
-  'DHE-RSA-AES256-SHA384',
-  'ECDHE-RSA-AES256-SHA256',
-  'DHE-RSA-AES256-SHA256',
-  'HIGH',
-  '!aNULL',
-  '!eNULL',
-  '!EXPORT',
-  '!DES',
-  '!RC4',
-  '!MD5',
-  '!PSK',
-  '!SRP',
-  '!CAMELLIA',
-].join(':');
-
-export const constants = Object.freeze({
-  OPENSSL_VERSION_NUMBER: 810549344,
-  SSL_OP_ALL: 2147485776,
-  SSL_OP_ALLOW_NO_DHE_KEX: 1024,
-  SSL_OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION: 262144,
-  SSL_OP_CIPHER_SERVER_PREFERENCE: 4194304,
-  SSL_OP_CISCO_ANYCONNECT: 32768,
-  SSL_OP_COOKIE_EXCHANGE: 8192,
-  SSL_OP_CRYPTOPRO_TLSEXT_BUG: 2147483648,
-  SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS: 2048,
-  SSL_OP_LEGACY_SERVER_CONNECT: 4,
-  SSL_OP_NO_COMPRESSION: 131072,
-  SSL_OP_NO_ENCRYPT_THEN_MAC: 524288,
-  SSL_OP_NO_QUERY_MTU: 4096,
-  SSL_OP_NO_RENEGOTIATION: 1073741824,
-  SSL_OP_NO_SESSION_RESUMPTION_ON_RENEGOTIATION: 65536,
-  SSL_OP_NO_SSLv2: 0,
-  SSL_OP_NO_SSLv3: 33554432,
-  SSL_OP_NO_TICKET: 16384,
-  SSL_OP_NO_TLSv1: 67108864,
-  SSL_OP_NO_TLSv1_1: 268435456,
-  SSL_OP_NO_TLSv1_2: 134217728,
-  SSL_OP_NO_TLSv1_3: 536870912,
-  SSL_OP_PRIORITIZE_CHACHA: 2097152,
-  SSL_OP_TLS_ROLLBACK_BUG: 8388608,
-  ENGINE_METHOD_RSA: 1,
-  ENGINE_METHOD_DSA: 2,
-  ENGINE_METHOD_DH: 4,
-  ENGINE_METHOD_RAND: 8,
-  ENGINE_METHOD_EC: 2048,
-  ENGINE_METHOD_CIPHERS: 64,
-  ENGINE_METHOD_DIGESTS: 128,
-  ENGINE_METHOD_PKEY_METHS: 512,
-  ENGINE_METHOD_PKEY_ASN1_METHS: 1024,
-  ENGINE_METHOD_ALL: 65535,
-  ENGINE_METHOD_NONE: 0,
-  DH_CHECK_P_NOT_SAFE_PRIME: 2,
-  DH_CHECK_P_NOT_PRIME: 1,
-  DH_UNABLE_TO_CHECK_GENERATOR: 4,
-  DH_NOT_SUITABLE_GENERATOR: 8,
-  RSA_PKCS1_PADDING: 1,
-  RSA_NO_PADDING: 3,
-  RSA_PKCS1_OAEP_PADDING: 4,
-  RSA_X931_PADDING: 5,
-  RSA_PKCS1_PSS_PADDING: 6,
-  RSA_PSS_SALTLEN_DIGEST: -1,
-  RSA_PSS_SALTLEN_MAX_SIGN: -2,
-  RSA_PSS_SALTLEN_AUTO: -2,
-  POINT_CONVERSION_COMPRESSED: 2,
-  POINT_CONVERSION_UNCOMPRESSED: 4,
-  POINT_CONVERSION_HYBRID: 6,
-  defaultCoreCipherList: defaultCipherList,
-  TLS1_VERSION: 769,
-  TLS1_1_VERSION: 770,
-  TLS1_2_VERSION: 771,
-  TLS1_3_VERSION: 772,
-  defaultCipherList,
-});
+export { constants };
 
 const webcrypto = platformCrypto;
 
@@ -518,6 +433,11 @@ export default cryptoModule;
 // many packages still call them.
 // ---------------------------------------------------------------------------
 
+/** Node (OpenSSL): case-insensitive, cut at NUL, trailing spaces ignored. OpenSSL aliases stay loud. */
+function algorithmName(algorithm: string): string {
+  return algorithm.split('\0', 1)[0]!.replace(/ +$/, '').toLowerCase();
+}
+
 function createHasher(algorithm: string): Hasher {
   switch (algorithm) {
     case 'sha256':
@@ -526,6 +446,10 @@ function createHasher(algorithm: string): Hasher {
       return new Sha1();
     case 'md5':
       return new Md5();
+    case 'sha512':
+      return new Sha512(64);
+    case 'sha384':
+      return new Sha512(48);
     default:
       throw new NotImplementedError(`crypto.createHash('${algorithm}')`);
   }
@@ -537,54 +461,67 @@ function blockSizeFor(algorithm: string): number {
     case 'sha1':
     case 'md5':
       return 64;
+    case 'sha512':
+    case 'sha384':
+      return 128;
     default:
       throw new NotImplementedError(`crypto.createHmac('${algorithm}')`);
   }
 }
 
-function encodeString(str: string, encoding: Encoding): Uint8Array {
-  if (encoding === 'utf8') return new TextEncoder().encode(str);
-  if (encoding === 'hex') {
-    const out = new Uint8Array(str.length / 2);
-    for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(str.slice(i * 2, i * 2 + 2), 16);
-    return out;
+/** Independent copy of a hash core: its typed-array state duplicated. */
+function cloneState<T extends object>(core: T): T {
+  const copy = Object.create(Object.getPrototypeOf(core)) as Record<string, unknown>;
+  for (const [k, v] of Object.entries(core)) {
+    copy[k] =
+      v instanceof Uint32Array || v instanceof Int32Array || v instanceof Uint8Array
+        ? v.slice()
+        : v;
   }
-  if (encoding === 'base64' || encoding === 'base64url') {
-    const norm = encoding === 'base64url' ? str.replaceAll('-', '+').replaceAll('_', '/') : str;
-    const bin = atob(norm);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-  if (encoding === 'binary' || encoding === 'latin1') {
-    const out = new Uint8Array(str.length);
-    for (let i = 0; i < str.length; i++) out[i] = str.charCodeAt(i) & 0xff;
-    return out;
-  }
-  throw new NotImplementedError(`crypto encoding '${encoding}'`);
+  return copy as T;
 }
 
-function encodeBytes(bytes: Uint8Array, encoding: Encoding): string {
-  if (encoding === 'hex') {
-    let s = '';
-    for (const b of bytes) s += b.toString(16).padStart(2, '0');
-    return s;
+function invalidType(name: string, expected: string[], value: unknown): TypeError {
+  return Object.assign(new TypeError(invalidArgTypeMessage(name, expected, value)), {
+    code: 'ERR_INVALID_ARG_TYPE',
+  });
+}
+
+/** Hash/Hmac `update` data: Node's string codecs (unknown encoding = utf8) or any view. */
+function dataBytes(data: unknown, encoding: unknown): Uint8Array {
+  if (typeof data === 'string') {
+    const enc = typeof encoding === 'string' && Buffer.isEncoding(encoding) ? encoding : 'utf8';
+    if (enc.toLowerCase() === 'hex' && data.length % 2 !== 0) {
+      throw Object.assign(
+        new TypeError(
+          `The argument 'encoding' is invalid for data of length ${data.length}. Received '${enc}'`,
+        ),
+        { code: 'ERR_INVALID_ARG_VALUE' },
+      );
+    }
+    return Buffer.from(data, enc as BufferEncoding);
   }
-  if (encoding === 'base64' || encoding === 'base64url') {
-    let bin = '';
-    for (const b of bytes) bin += String.fromCharCode(b);
-    const b64 = btoa(bin);
-    return encoding === 'base64url'
-      ? b64.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-      : b64;
+  if (ArrayBuffer.isView(data))
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  throw invalidType('data', ['string', 'Buffer', 'TypedArray', 'DataView'], data);
+}
+
+function hmacKeyBytes(key: unknown): Uint8Array {
+  if (typeof key === 'string') return Buffer.from(key, 'utf8');
+  if (ArrayBuffer.isView(key)) return new Uint8Array(key.buffer, key.byteOffset, key.byteLength);
+  if (key instanceof ArrayBuffer) return new Uint8Array(key);
+  if (typeof CryptoKey === 'function' && key instanceof CryptoKey) {
+    throw new NotImplementedError('crypto.createHmac(CryptoKey)');
   }
-  if (encoding === 'utf8') return bytesToString(bytes, 'utf8'); // Node's codec: keeps a BOM
-  if (encoding === 'binary' || encoding === 'latin1') {
-    let s = '';
-    for (const b of bytes) s += String.fromCharCode(b);
-    return s;
-  }
-  throw new NotImplementedError(`crypto encoding '${encoding}'`);
+  const kinds = ['ArrayBuffer', 'Buffer', 'TypedArray', 'DataView', 'KeyObject', 'CryptoKey'];
+  throw invalidType('key', ['string', ...kinds], key);
+}
+
+/** Node's digest output: a string for a Buffer encoding, else the bytes. */
+function encodeDigest(bytes: Uint8Array, encoding: unknown): Buffer | string {
+  const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const enc = encoding ? `${encoding}` : '';
+  return Buffer.isEncoding(enc) ? buf.toString(enc as BufferEncoding) : buf;
 }
 
 // --- SHA-256 ---------------------------------------------------------------

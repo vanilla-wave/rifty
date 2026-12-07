@@ -14,8 +14,8 @@ import { join } from 'node:path';
 // run-vitest-shard.mjs) must together execute its full list, each test once.
 import { fileURLToPath } from 'node:url';
 
-/** The node job's lanes (ci.yml `unit-and-conformance`): every PR run reports them. */
-export const NODE_TEST_ID_LANES = ['node-run', 'node-host-load'];
+/** The node job's lanes (ci.yml `unit-and-conformance`): a PR run reports them too. */
+export const NODE_TEST_ID_LANES = ['node-run', 'node-host-load', 'isolate-host'];
 
 /** Lanes whose shards report test ids (ci.yml artifacts `test-ids-*`); any other lane is red. */
 export const TEST_ID_LANES = [
