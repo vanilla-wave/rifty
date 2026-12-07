@@ -325,6 +325,8 @@ globalThis.hold = new Uint8Array(768 << 20).fill(1);
 for (;;);`,
         );
         const before = await tree(sb);
+        // No worker over the line yet (an earlier row's), or the deadline could land before the writes.
+        await until(() => workers().every((kib) => kib < HELD));
         const run = sb.exec('/tmp/k.cjs', { memoryLimitMb: 1024, timeoutMs: DEADLINE });
         // physical: observed ~900 MiB held, ~115 MiB before and once freed, margin 2× (HELD)
         await until(() => workers().some((kib) => kib > HELD));

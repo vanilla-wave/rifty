@@ -108,7 +108,10 @@ Upstream issue — draft, not posted (the user decides):
 ## Question
 
 - Whether rifty wants the upstream report filed (the user's call).
-- What else posts to a disposed isolate once the code GC is off; a bare-Node reproduction (the class's missing artifact).
+- What else posts to a disposed isolate once the code GC is off; a bare-Node reproduction (the class's missing artifact). Candidates to
+  probe (from V8 13.x source, recalled, not checked): a guest's async `WebAssembly.compile`/`instantiate` whose run is killed mid-compile
+  (its finisher task posted to the disposed isolate); `WasmEngine::LogCode` posting `LogCodesTask` under the same `mutex_` while code
+  logging is on (an embedder's CPU profiler).
 - Carried over from `isolate-host-empty-exec-timed-out-once` (a design question, not a decision): an unwound run's isolate is disposed
   before its exit frame is written, so a `dispose` that blocks loses that call's reply; «reply, then dispose, then the sample» would keep it,
   at the cost of a retire-vs-new-call ordering.
