@@ -10,6 +10,8 @@
  * a rifty lock: replay, no change.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { RegistryClient, install } from '@riftydev/npm-client';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { collectLockTarballs } from '../../tools/registry/src/lock-tarballs.ts';
@@ -17,35 +19,62 @@ import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import { lockTier } from './locks.ts';
 
 const ROOT = '/workspace';
-// D-004: the lane upstream (`.npmrc` / RIFTY_REGISTRY_UPSTREAM) unless REGISTRY_BASE_URL says otherwise.
-const upstream = registryUpstream(process.env);
-const registryBaseUrl = process.env.REGISTRY_BASE_URL ?? upstream;
+/** The manifest fields npm records in the lock's root entry (`overrides` it does not record). */
+const ROOT_FIELDS = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies',
+] as const;
+const rootRanges = (entry: Record<string, unknown>) =>
+  JSON.stringify(
+    ROOT_FIELDS.map((field) =>
+      Object.entries((entry[field] ?? {}) as Record<string, string>).sort(([a], [b]) =>
+        a < b ? -1 : 1,
+      ),
+    ),
+  );
 
-const scenarios = process.argv.slice(2);
-if (scenarios.length === 0) throw new Error('name the scenario(s) to write');
-for (const scenario of scenarios) {
-  const dir = new URL(`./${scenario}/`, import.meta.url);
+/** Write `<dir>/package-lock.json` (dir named `<tier prefix><scenario>`) by replaying the committed one. */
+export async function writeLock(dir: URL): Promise<string> {
+  const scenario = basename(fileURLToPath(dir));
   const runtimeTier = lockTier(scenario);
-  const { vfs } = createMemoryFs();
-  await vfs.mkdir(ROOT, { recursive: true });
-  await vfs.writeFile(`${ROOT}/package.json`, readFileSync(new URL('package.json', dir), 'utf8'));
+  const manifest = readFileSync(new URL('package.json', dir), 'utf8');
   // Replayed, as `npm install` keeps a lock: its tree stays, rifty adds its facts. Never rifty's
-  // own fresh resolution: its tree is not the one npm users get.
+  // own fresh resolution (a root the lock lacks resolves live): its tree is not npm's.
   const target = new URL('package-lock.json', dir);
   if (!existsSync(target)) {
     throw new Error(`${scenario}: no package-lock.json — write npm's first (locks.ts), then this`);
   }
-  await vfs.writeFile(`${ROOT}/package-lock.json`, readFileSync(target, 'utf8'));
+  const lock = readFileSync(target, 'utf8');
+  const root = (JSON.parse(lock) as { packages?: Record<string, Record<string, unknown>> })
+    .packages?.[''];
+  if (root === undefined || rootRanges(root) !== rootRanges(JSON.parse(manifest))) {
+    throw new Error(
+      `${scenario}: package-lock.json is not this package.json's — write npm's first (locks.ts), then this`,
+    );
+  }
+  const { vfs } = createMemoryFs();
+  await vfs.mkdir(ROOT, { recursive: true });
+  await vfs.writeFile(`${ROOT}/package.json`, manifest);
+  await vfs.writeFile(`${ROOT}/package-lock.json`, lock);
+  // D-004: the lane upstream (`.npmrc` / RIFTY_REGISTRY_UPSTREAM) unless REGISTRY_BASE_URL says otherwise.
+  const upstream = registryUpstream(process.env);
   const registry = new RegistryClient({
-    baseUrl: registryBaseUrl,
+    baseUrl: process.env.REGISTRY_BASE_URL ?? upstream,
     fetch: (input, init) => fetch(input, init),
   });
   const result = await install({ vfs, cwd: ROOT, registry, runtimeTier });
-  const lockfile = new TextDecoder().decode(await vfs.readFile(`${ROOT}/package-lock.json`));
-  writeFileSync(target, lockfile);
+  writeFileSync(target, new TextDecoder().decode(await vfs.readFile(`${ROOT}/package-lock.json`)));
   // Lane start fails closed on an entry without integrity or outside the upstream.
-  collectLockTarballs([target.pathname], upstream);
-  console.log(
-    `${scenario} (${runtimeTier}): ${result.packages.length} packages → ${target.pathname}`,
-  );
+  collectLockTarballs([fileURLToPath(target)], upstream);
+  return `${scenario} (${runtimeTier}): ${result.packages.length} packages → ${fileURLToPath(target)}`;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const scenarios = process.argv.slice(2);
+  if (scenarios.length === 0) throw new Error('name the scenario(s) to write');
+  for (const scenario of scenarios) {
+    console.log(await writeLock(new URL(`./${scenario}/`, import.meta.url)));
+  }
 }

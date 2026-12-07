@@ -117,7 +117,7 @@ export default class RegistryLaneReporter {
     }
     if (stray.length > 0) {
       console.error(
-        `npm-registry lock lane: ${stray.length} allowlisted read(s) outside the entry's subjects:\n${stray.map(line).join('\n')}`,
+        `npm-registry lock lane: ${stray.length} allowlisted read(s) outside the entry's subjects (a read beside a non-subject has no owner: run subjects on one worker, --workers=1):\n${stray.map(line).join('\n')}`,
       );
     }
     if (this.unread.length > 0) {

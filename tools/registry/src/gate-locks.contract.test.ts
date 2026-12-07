@@ -3,11 +3,15 @@
  * rifty-written in its lane's tier — replay then reads no packument and rewrites nothing —
  * unless an allowlist entry declares it as an npm-lock subject.
  */
-import { relative } from 'node:path';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Lockfile } from '../../../packages/npm-client/src/index.ts';
 import { reprojectShadowLockfile } from '../../../packages/npm-client/src/internal/index.ts';
 import { lockTier, registryLock } from '../../../tests/registry-locks/locks.ts';
+import { writeLock } from '../../../tests/registry-locks/write-locks.ts';
 import { internalsShims } from '../../shadow-registry/src/index.ts';
 import { builtinShadowSubstitutionCatalog } from '../../shadow-registry/src/internal/index.ts';
 import { collectLockTarballs, lockText, locksUnder, registryPath } from './lock-tarballs.ts';
@@ -86,6 +90,19 @@ describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () 
       ).toEqual([]);
     },
   );
+
+  it('the writer refuses a lock written for another package.json (a root it lacks would resolve live): nothing written', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'write-locks-')), 'e2e-cowsay');
+    cpSync(join(REPO_ROOT, 'tests/registry-locks/e2e-cowsay'), dir, { recursive: true });
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    manifest.dependencies['is-number'] = '7.0.0';
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest));
+    const lock = readFileSync(join(dir, 'package-lock.json'), 'utf8');
+    await expect(writeLock(pathToFileURL(`${dir}/`))).rejects.toThrow(
+      "e2e-cowsay: package-lock.json is not this package.json's — write npm's first (locks.ts), then this",
+    );
+    expect(readFileSync(join(dir, 'package-lock.json'), 'utf8')).toBe(lock);
+  });
 
   describe('a lane seeds only rifty locks of its own tier', () => {
     const inLane = <T>(tier: string | undefined, run: () => T): T => {

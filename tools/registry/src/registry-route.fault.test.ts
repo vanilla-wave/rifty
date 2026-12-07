@@ -629,6 +629,7 @@ describe('lane reporter', () => {
         console.error = original;
       }
       expect(errors.join('\n')).toContain("allowlisted read(s) outside the entry's subjects");
+      expect(errors.join('\n')).toContain('run subjects on one worker, --workers=1');
       expect(errors.join('\n')).toContain(
         'during: chromium › a.spec.ts › replays the npm lock | chromium › a.spec.ts › installs from a rifty lock',
       );
