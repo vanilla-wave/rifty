@@ -105,7 +105,12 @@ async function run(page: Page, line: string, timeout: number): Promise<CommandRe
   };
 }
 
-async function bootScenario(page: Page, manifest: object, lockScenario?: string): Promise<void> {
+async function bootScenario(
+  page: Page,
+  manifest: object,
+  lockScenario?: string,
+  secondExpected?: number,
+): Promise<void> {
   await bootShell(page);
   await openShellTerminal(page);
   // Lock mode (ADR-0586): the install replays a committed npm lock of `manifest`, fetched
@@ -113,7 +118,7 @@ async function bootScenario(page: Page, manifest: object, lockScenario?: string)
   const locked =
     lockScenario !== undefined &&
     (await seedRegistryScenario(page, lockScenario, { 'package-lock.json': 'registry-lock.json' }));
-  expect(await exitOf(page, seedLine(manifest), 30_000)).toBe(0);
+  expect(await exitOf(page, seedLine(manifest, secondExpected), 30_000)).toBe(0);
   if (locked) expect(await exitOf(page, 'mv registry-lock.json package-lock.json', 30_000)).toBe(0);
 }
 
@@ -218,20 +223,29 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
     expectPassingRun(once.output, false);
   });
 
+  // Manifest precondition: without the pin, vitest's `vite` edge resolves latest
+  // Vite, whose lightningcss range the shadow recipe refuses loudly. Fresh resolution
+  // of `latest` is the subject, so a lock cannot carry it (ADR-0586 §What leaves).
+  test(
+    'unpinned vite edge resolves latest Vite and is refused loudly',
+    { tag: '@registry-nightly' },
+    async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
+      test.setTimeout(600_000);
+      const { overrides: _pin, ...organic } = MANIFEST;
+      await bootScenario(page, organic);
+      const unpinned = await run(page, 'npm install', 300_000);
+      expect(unpinned.exitCode, unpinned.output).toBe(1);
+      expect(unpinned.output).toContain('Not implemented: lightningcss.version');
+    },
+  );
+
   test('unclaimed modes fail loudly with a named ceiling, never a silent pass', async ({
     page,
     browserName,
   }) => {
     test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
     test.setTimeout(900_000);
-
-    // Manifest precondition: without the pin, vitest's `vite` edge resolves latest
-    // Vite, whose lightningcss range the shadow recipe refuses loudly.
-    const { overrides: _pin, ...organic } = MANIFEST;
-    await bootScenario(page, organic);
-    const unpinned = await run(page, 'npm install', 300_000);
-    expect(unpinned.exitCode, unpinned.output).toBe(1);
-    expect(unpinned.output).toContain('Not implemented: lightningcss.version');
 
     const ceilingManifest = {
       ...MANIFEST,
@@ -245,7 +259,7 @@ test.describe('vitest 4.1.11 on vite 8.0.16 in the browser shell', () => {
       },
     };
     // Passing tests: exit 1 below can only come from the mode's ceiling.
-    expect(await exitOf(page, seedLine(ceilingManifest, 3), 30_000)).toBe(0);
+    await bootScenario(page, ceilingManifest, 'e2e-vitest-ceilings', 3);
     await install(page);
 
     async function expectCeiling(line: string, ...named: readonly (string | RegExp)[]) {
