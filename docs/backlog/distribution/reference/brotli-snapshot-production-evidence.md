@@ -130,5 +130,63 @@ is unchanged within load noise (Vite streamed 61.6 s at load 3–8). Peak RSS fo
 the Vite TAR, whole process (`/usr/bin/time`): one-shot 437 MB, in turns 362 MB.
 Quality sizes on the same TARs, for the record (q11 stays, the user's choice):
 pdf-lib q9 1.71 MiB / 1.4 s, q6 3.30 / 0.7 s, q5 3.37 / 0.6 s; Vite q9 7.77 / 3.2 s,
-q6 8.82 / 1.2 s, q5 8.86 / 1.0 s. Probe script: the PR body of
-`t3/dep-snapshot-brotli-blocks`.
+q6 8.82 / 1.2 s, q5 8.86 / 1.0 s. A review run of the same Vite TAR (another host,
+load 4–16): stream 60.9 s, longest call 5.91 s, max RSS 257 MB; one-shot 62.4 s,
+270 MB — same sha `87cf720186d9e2e6`; the RSS gap is host-dependent (−5 % to −17 %).
+
+Concurrency: two cold callers at once broke brotli-compress@2.2.2's stream (one
+`attempted to take ownership of Rust value while it was borrowed`, the other
+another input's bytes): its WASM init has no single-flight, the later instance
+replaces the exports under the earlier stream. `brotliInTurns` warms it once per
+realm (`brotli-in-turns.concurrent.test.ts`).
+
+Probe (manual, full TARs; `QS` qualities for one-shot, `CHUNK` streamed input bytes):
+
+```js
+// usage (cwd = worktree): node probe.mjs <worktree> [tarFile]  — without tarFile: the committed Vite snapshot's TAR
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gunzipSync, brotliDecompressSync } from 'node:zlib';
+const wt = process.argv[2];
+const require = createRequire(join(wt, 'packages/workbench/package.json'));
+const { compress, createCompressStream, BrotliStreamResultCode } = require('brotli-compress');
+const { build } = require('esbuild');
+let tar;
+if (process.argv[3]) tar = new Uint8Array(await readFile(process.argv[3]));
+else {
+  const temp = await mkdtemp(join(tmpdir(), 'br-probe-'));
+  await build({ entryPoints: [join(wt, 'packages/workbench/src/glue/dep-snapshot.ts')], bundle: true, platform: 'node', format: 'esm', outfile: join(temp, 'loader.mjs'), logLevel: 'silent' });
+  const { parseDepSnapshot, serializeDepSnapshotTar } = await import(join(temp, 'loader.mjs'));
+  tar = new Uint8Array(serializeDepSnapshotTar(parseDepSnapshot(gunzipSync(await readFile(join(wt, 'apps/playground/public/snapshots/vite-node-modules.json.gz'))).toString())));
+  await rm(temp, { recursive: true, force: true });
+}
+const MiB = (n) => (n / 1048576).toFixed(2);
+const out = { tarMiB: MiB(tar.length) };
+const ref = {};
+for (const q of (process.env.QS ?? '11,9,6,5').split(',').filter(Boolean).map(Number)) {
+  const t = performance.now(); const br = await compress(tar, { quality: q }); const s = (performance.now() - t) / 1000;
+  ref[q] = br; out[`q${q}`] = `${MiB(br.length)} MiB ${s.toFixed(1)} s`;
+}
+// Streaming q11 in CHUNK-byte inputs: one sync call per input chunk (+ output drains); longest call, bytes vs one-shot.
+const CHUNK = Number(process.env.CHUNK ?? 1 << 20);
+for (const q of [11]) {
+  const st = await createCompressStream({ quality: q });
+  const parts = []; let longest = 0; let calls = 0; const t0 = performance.now();
+  const call = (input) => { const t = performance.now(); const r = st.compress(input, 1 << 20); longest = Math.max(longest, performance.now() - t); calls++; parts.push(r.buf); return r; };
+  for (let off = 0; off < tar.length; off += CHUNK) {
+    const chunk = tar.subarray(off, Math.min(off + CHUNK, tar.length));
+    let o = 0;
+    while (o < chunk.length) { const r = call(chunk.subarray(o)); o += r.code === BrotliStreamResultCode.NeedsMoreOutput ? r.input_offset : chunk.length; }
+    await new Promise((r) => setImmediate(r));
+  }
+  for (;;) { const r = call(null); if (r.code === BrotliStreamResultCode.ResultSuccess) break; }
+  st.free();
+  const total = parts.reduce((n, p) => n + p.length, 0); const all = new Uint8Array(total); let k = 0; for (const p of parts) { all.set(p, k); k += p.length; }
+  const same = ref[q] && Buffer.from(all).equals(Buffer.from(ref[q]));
+  const round = Buffer.from(brotliDecompressSync(all)).equals(Buffer.from(tar));
+  out[`stream q${q} chunk ${CHUNK}`] = `${MiB(total)} MiB ${((performance.now() - t0) / 1000).toFixed(1)} s, ${calls} calls, longest ${(longest / 1000).toFixed(2)} s, sameBytesAsOneShot=${same}, roundTrip=${round}, sizeDiffBytes=${ref[q] ? total - ref[q].length : 'n/a'}`;
+}
+console.log(JSON.stringify(out, null, 1));
+```

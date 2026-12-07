@@ -41,10 +41,15 @@ Inline module is 1,360,947 B, fetched/evaluated on Brotli demand in a splitting
 bundler. It runs WASM CPU on the caller's thread one metablock at a time: the longest
 hold is about 6 s on the Vite TAR, 2.1 s on the 21.8 MiB pdf-lib TAR (i5-13600KF,
 Node 24), not the whole encode; a page still stutters up to that long, so browser
-embedders should run production in a Worker. Quality 11 on the existing Vite TAR:
-27,831,808 B → 7,635,659 B, ~39 s on this host; gzip 9,770,964 B. This is about
-1.5 s/MB of TAR in Node; 128 MiB would take roughly 3 minutes at that rate
-(extrapolation, not a measured maximum-size run). No universal
+embedders should run production in a Worker. The turn is a posted message (no
+timer throttling in a hidden tab). brotli-compress@2.2.2 instantiates its WASM
+without a single-flight, so the producer warms it once per realm before any
+stream; other code in the realm calling it cold at the same moment can still swap
+the instance under a live stream (a throw or wrong bytes). Quality 11 on the
+existing Vite TAR: 27,831,808 B → 7,635,659 B, ~39 s on the decision's host; gzip
+9,770,964 B. Re-measured 2026-12-07 (i5-13600KF, Node 24) on the committed Vite TAR:
+7,634,849 B in 60–78 s, about 2.2–2.9 s/MiB; 128 MiB would take roughly 5–6 minutes
+at that rate (extrapolation, not a measured maximum-size run). No universal
 compression ratio/performance claim. Measurements and executable proof:
 `docs/backlog/distribution/reference/brotli-snapshot-production-evidence.md`.
 
