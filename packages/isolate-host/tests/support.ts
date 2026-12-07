@@ -51,6 +51,8 @@ export async function childRun(
   options: {
     cwd?: string;
     env?: NodeJS.ProcessEnv;
+    /** `'ignore'`: stdin is `/dev/null`. Default, as `spawnSync`'s: a pipe, `input` then its end. */
+    stdin?: 'pipe' | 'ignore';
     input?: string | Uint8Array;
     /** As `spawnSync`'s: the child is sent SIGTERM past it. */
     timeout?: number;
@@ -62,11 +64,12 @@ export async function childRun(
     env: options.env,
     timeout: options.timeout,
     detached: true,
-    stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    stdio: [options.stdin ?? 'pipe', 'pipe', 'pipe'],
   });
   const pid = child.pid;
   if (pid !== undefined) groups.add(pid);
-  if (options.input !== undefined) child.stdin?.end(options.input);
+  // EPIPE (a child that ends before reading it all) is no error, as `spawnSync`'s.
+  child.stdin?.on('error', () => {}).end(options.input);
   let stdout = '';
   let stderr = '';
   child.stdout?.setEncoding('utf8').on('data', (s: string) => {
@@ -108,7 +111,12 @@ export async function nodeEval(
 ): Promise<NodeCliEvalRawOutcome> {
   const cwd = mkdtempSync(join(tmpdir(), 'isolate-host-oracle-'));
   try {
-    const r = await nodeRun([...flags, '-e', code], { cwd, env: {}, timeout: 30_000 });
+    const r = await nodeRun([...flags, '-e', code], {
+      cwd,
+      env: {},
+      stdin: 'ignore',
+      timeout: 30_000,
+    });
     return { stdout: r.stdout, stderr: r.stderr, frames: [], code: r.status, signal: r.signal };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -335,7 +343,7 @@ export async function nodeSequence(steps: readonly NodeStep[]): Promise<NodeStep
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, data);
       }
-      const r = await nodeRun(step.run, { cwd: dir, env: {}, timeout: 30_000 });
+      const r = await nodeRun(step.run, { cwd: dir, env: {}, stdin: 'ignore', timeout: 30_000 });
       const files: Record<string, string> = {};
       readTree(dir, dir, files);
       outcomes.push({ stdout: norm(r.stdout), stderr: norm(r.stderr), exitCode: r.status, files });

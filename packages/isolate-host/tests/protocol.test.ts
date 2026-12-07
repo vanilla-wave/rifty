@@ -486,7 +486,7 @@ describe('consumer treats the child channel as hostile', () => {
     expect(report.rejected).toBe(
       'isolate-host child exited unexpectedly (code null, signal SIGKILL) after closing its result channel without a result',
     );
-    // physical: observed 459 ms (whole row; max of 10 CI jobs), margin 10.9× (EPYC 7763, 2026-12-06/07)
+    // physical: observed 474 ms (whole row; max of 11 CI jobs), margin 10.5× (EPYC 7763, 2026-12-06/07)
     expect(Date.now() - started).toBeLessThan(5000);
     expect(report.ms).toBeLessThan(1000);
   });

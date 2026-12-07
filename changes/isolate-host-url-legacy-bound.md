@@ -1,1 +1,1 @@
-- `check:test-oracles` pins: `protocol` «a channel closed without a result» elapsed-time reading leaves the pins, annotated `// physical:` (459 ms on EPYC 7763, 10.9×).
+- `check:test-oracles` pins: `protocol` «a channel closed without a result» elapsed-time reading leaves the pins — the same assertion, its fingerprint changed by an `await` (the check refuses it as a new pin) — annotated `// physical:` (474 ms on EPYC 7763, 10.5×).

@@ -37,6 +37,8 @@ async function inNode(args: readonly string[], preload: readonly string[] = []):
     const r = await nodeRun([...preload.flatMap((p) => ['-r', p]), FIXTURE, ...args], {
       cwd: dir,
       env: { PATH: '/usr/bin:/bin' },
+      // `list` runs at collection, under no row's bound.
+      timeout: 120_000,
     });
     expect([r.status, r.stderr]).toEqual([0, '']);
     return r.stdout;

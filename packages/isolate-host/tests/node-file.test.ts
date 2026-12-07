@@ -61,7 +61,7 @@ async function oracle(code: string): Promise<{
 }> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'isolate-node-file-')));
   try {
-    const r = await nodeRun(['-e', code], { cwd: root, env: {} });
+    const r = await nodeRun(['-e', code], { cwd: root, env: {}, stdin: 'ignore' });
     return { root, stdout: r.stdout, stderr: r.stderr, exitCode: r.status };
   } finally {
     rmSync(root, { recursive: true, force: true });

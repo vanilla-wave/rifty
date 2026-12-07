@@ -580,40 +580,84 @@ describe('poolReruns (ADR-0563 §6)', () => {
 });
 
 describe('the idle retire line, 256 MiB (README §API: B > 256 MiB ⇒ retired)', () => {
-  it('at that value: an idle read 16 MiB under it keeps the worker, 16 MiB over retires it', async () => {
+  const line = 256 * MiB;
+  /** Every frame, retire included, in order. */
+  const order = (wire: Wire): string[] =>
+    wire.frames.map(
+      (f) => `${Object.entries(KIND).find(([, k]) => k === f.kind)?.[0] ?? f.kind}:${f.call}`,
+    );
+
+  it('at that value: an idle read of exactly 256 MiB keeps the worker, one page over retires it', async () => {
     const wire = osWorker();
-    const line = 256 * MiB;
-    // Call 1 runs and leaves; idle, the OS's read, then one 16 MiB under the README's line.
+    // Call 1 runs and leaves; idle, one read of exactly the README's line (supplied: the OS's own
+    // drifts by pages between two reads).
     wire.run(1, 'console.log(1)', 16);
     await wire.left(1);
-    const os1 = ((await wire.sample()) ?? 0) / MiB;
-    await wire.supply(256 - os1 - 16);
-    const under = await wire.sample();
+    await wire.supplyExact(line);
+    const at = await wire.sample();
     // Back to the OS's own: call 2 runs and leaves. Its frames come after any retire that read sent.
     await wire.supply(0);
     wire.run(2, 'console.log(2)', 16);
     await wire.left(2);
-    // Idle again: one read 16 MiB over the line. A call on its way to a retired worker runs there.
-    const os2 = ((await wire.sample()) ?? 0) / MiB;
-    await wire.supply(256 - os2 + 16);
+    // Idle again: one read a page over the line. A call on its way to a retired worker runs there.
+    await wire.supplyExact(line + 4096);
     const over = await wire.sample();
+    await wire.supply(0);
     wire.run(3, 'console.log(3)', 16);
     await wire.left(3);
-    expect(under).toBeLessThan(line);
-    expect(over).toBeGreaterThan(line);
-    const name = (kind: number): string =>
-      Object.entries(KIND).find(([, k]) => k === kind)?.[0] ?? String(kind);
-    expect(wire.frames.map((f) => `${name(f.kind)}:${f.call}`)).toEqual([
+    expect({ at, over, order: order(wire) }).toEqual({
+      at: line,
+      over: line + 4096,
+      order: [
+        'output:1',
+        'exit:1',
+        'gone:1',
+        'output:2',
+        'exit:2',
+        'gone:2',
+        'retire:0',
+        'output:3',
+        'exit:3',
+        'gone:3',
+      ],
+    });
+  }, 60_000);
+
+  // On the real reading: call 1 runs and leaves; idle, the worker holds a request still arriving
+  // (JSON whitespace, held as read), which raises its read to `mib` MiB; one watchdog read, then
+  // the request's end: call 2's frames come after any retire that read sent. 192 and 384 MiB: between the line and half or twice it,
+  // so a line moved to either reds a row (`pool-faults` reads ~620 MiB, past both).
+  const idleAt = async (mib: number): Promise<{ read: number | undefined; order: string[] }> => {
+    const wire = osWorker();
+    wire.run(1, 'console.log(1)', 16);
+    await wire.left(1);
+    const os = ((await wire.sample()) ?? 0) / MiB;
+    wire.write('{"type":"run",');
+    writeMiB(wire, Math.max(0, Math.round(mib - os)), ' ');
+    await wire.flushed();
+    const read = await wire.sample();
+    wire.write(`"call":2,"code":"console.log(2)","memoryLimitMb":16,"maxOutputBytes":${MiB}}\n`);
+    await wire.left(2);
+    return { read, order: order(wire) };
+  };
+
+  it('on the real reading: idle under it, the worker stays', async () => {
+    const { read, order } = await idleAt(192);
+    expect(read).toBeLessThan(line);
+    expect(order).toEqual(['output:1', 'exit:1', 'gone:1', 'output:2', 'exit:2', 'gone:2']);
+  }, 60_000);
+
+  it('on the real reading: idle over it, the worker retires', async () => {
+    const { read, order } = await idleAt(384);
+    expect(read).toBeGreaterThan(line);
+    expect(order).toEqual([
       'output:1',
       'exit:1',
       'gone:1',
+      'retire:0',
       'output:2',
       'exit:2',
       'gone:2',
-      'retire:0',
-      'output:3',
-      'exit:3',
-      'gone:3',
     ]);
   }, 60_000);
 });
