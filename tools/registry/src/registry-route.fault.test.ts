@@ -638,7 +638,7 @@ describe('native package managers in a lock lane', () => {
     env.NPM_CONFIG_REGISTRY = `${upstreamOrigin}/`;
     env.PNPM_CONFIG_REGISTRY = `${upstreamOrigin}/`;
     env['npm_config_fetch-retry-mintimeout'] = '60000';
-    registryLaneEnv('lock', env);
+    registryLaneEnv('lock', { tier: 'coi', env });
     return env;
   };
   const project = (lock?: object) => {
@@ -721,9 +721,15 @@ describe('native package managers in a lock lane', () => {
     },
   );
 
+  it('a lock lane without its runtime tier fails at lane start', () => {
+    expect(() => registryLaneEnv('lock', { env: {} })).toThrow(
+      'a lock lane names its runtime tier: registryLaneEnv(mode, { tier })',
+    );
+  });
+
   it('a live lane keeps the configured registry', () => {
     const env: NodeJS.ProcessEnv = { npm_config_registry: 'x' };
-    registryLaneEnv('live', env);
+    registryLaneEnv('live', { env });
     expect([env.RIFTY_REGISTRY, env.npm_config_registry]).toEqual(['live', 'x']);
   });
 });
@@ -732,7 +738,7 @@ describe('nightly selection', () => {
   it('the gate drops `@registry-nightly`; the nightly keeps it', () => {
     expect(registryNightlyGrepInvert({})?.test('t @registry-nightly')).toBe(true);
     const nightly = { GITHUB_WORKFLOW: 'nightly', RIFTY_NIGHTLY: '1', RIFTY_REGISTRY: 'live' };
-    registryLaneEnv('lock', nightly);
+    registryLaneEnv('lock', { tier: 'coi', env: nightly });
     expect([nightly.RIFTY_REGISTRY, registryNightlyGrepInvert(nightly)]).toEqual([
       'live',
       undefined,
@@ -745,9 +751,9 @@ describe('nightly selection', () => {
       { RIFTY_NIGHTLY: '1' }, // the lane's own `lock` would replay the gate's locks
       { RIFTY_NIGHTLY: 'lock', RIFTY_REGISTRY: 'lock' }, // the deleted lock job: the gate's own replay
     ]) {
-      expect(() => registryLaneEnv('lock', { GITHUB_WORKFLOW: 'nightly', ...env })).toThrow(
-        /nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1/,
-      );
+      expect(() =>
+        registryLaneEnv('lock', { tier: 'coi', env: { GITHUB_WORKFLOW: 'nightly', ...env } }),
+      ).toThrow(/nightly workflow needs RIFTY_REGISTRY=live and RIFTY_NIGHTLY=1/);
     }
   });
 });

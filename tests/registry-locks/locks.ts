@@ -10,10 +10,24 @@
  */
 import { readFileSync } from 'node:fs';
 
-/** The scenario's lock when `RIFTY_REGISTRY=lock`, else `undefined`: seed nothing. */
+/**
+ * The scenario's lock when `RIFTY_REGISTRY=lock`, else `undefined`: seed nothing. A rifty-written
+ * lock (it records shadow substitutions) must be of the seeding lane's tier (`RIFTY_LANE_TIER`,
+ * declared by the lane's config): one of the other tier is rewritten on replay.
+ */
 export function registryLock(scenario: string): string | undefined {
   if (process.env.RIFTY_REGISTRY !== 'lock') return undefined;
-  return readFileSync(new URL(`./${scenario}/package-lock.json`, import.meta.url), 'utf8');
+  const lock = readFileSync(new URL(`./${scenario}/package-lock.json`, import.meta.url), 'utf8');
+  const lane = process.env.RIFTY_LANE_TIER;
+  if (
+    (JSON.parse(lock) as { rifty?: unknown }).rifty !== undefined &&
+    lockTier(scenario) !== lane
+  ) {
+    throw new Error(
+      `${scenario} is a ${lockTier(scenario)} lock, seeded in a ${lane ?? 'tierless'} lane: write this lane's own (tests/registry-locks/write-locks.ts)`,
+    );
+  }
+  return lock;
 }
 
 /** `{ [path]: lock }` in lock mode, `{}` in live: spread into a project's files. */

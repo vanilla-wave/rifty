@@ -7,7 +7,7 @@ import { relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Lockfile } from '../../../packages/npm-client/src/index.ts';
 import { reprojectShadowLockfile } from '../../../packages/npm-client/src/internal/index.ts';
-import { lockTier } from '../../../tests/registry-locks/locks.ts';
+import { lockTier, registryLock } from '../../../tests/registry-locks/locks.ts';
 import { internalsShims } from '../../shadow-registry/src/index.ts';
 import { builtinShadowSubstitutionCatalog } from '../../shadow-registry/src/internal/index.ts';
 import { collectLockTarballs, lockText, locksUnder, registryPath } from './lock-tarballs.ts';
@@ -86,4 +86,44 @@ describe('gate locks with a shadow trigger Contract (ADR-0586 §Allowlist)', () 
       ).toEqual([]);
     },
   );
+
+  describe('a lane seeds only rifty locks of its own tier', () => {
+    const inLane = <T>(tier: string | undefined, run: () => T): T => {
+      const saved = { mode: process.env.RIFTY_REGISTRY, tier: process.env.RIFTY_LANE_TIER };
+      process.env.RIFTY_REGISTRY = 'lock';
+      if (tier === undefined) Reflect.deleteProperty(process.env, 'RIFTY_LANE_TIER');
+      else process.env.RIFTY_LANE_TIER = tier;
+      try {
+        return run();
+      } finally {
+        for (const [key, value] of [
+          ['RIFTY_REGISTRY', saved.mode],
+          ['RIFTY_LANE_TIER', saved.tier],
+        ] as const) {
+          if (value === undefined) Reflect.deleteProperty(process.env, key);
+          else process.env[key] = value;
+        }
+      }
+    };
+
+    it('its own tier: seeded', () => {
+      expect(inLane('coi', () => registryLock('bu-vite8'))).toContain('"rifty"');
+      expect(inLane('no-coi', () => registryLock('nocoi-vite8'))).toContain('"rifty"');
+    });
+
+    it('the other tier, or a lane without one: refused, naming the fix', () => {
+      expect(() => inLane('no-coi', () => registryLock('bu-vite8'))).toThrow(
+        "bu-vite8 is a coi lock, seeded in a no-coi lane: write this lane's own (tests/registry-locks/write-locks.ts)",
+      );
+      expect(() => inLane('coi', () => registryLock('nocoi-esbuild'))).toThrow(
+        /no-coi lock, seeded in a coi lane/,
+      );
+      expect(() => inLane(undefined, () => registryLock('bu-vite8'))).toThrow(/tierless lane/);
+    });
+
+    it('an npm-written lock (no shadow facts) has no tier: seeded in any lane', () => {
+      expect(inLane('coi', () => registryLock('nocoi-kleur'))).toBeDefined();
+      expect(inLane('no-coi', () => registryLock('bu-express'))).toBeDefined();
+    });
+  });
 });
