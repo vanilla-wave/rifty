@@ -1,0 +1,1 @@
+- Tests: `install-stamp-invalid-manifest.contract.test.ts` asserts a fresh authority's status exactly — `pending` after a prior stamp, `absent` without — and the retired claim's presence by the same; two mutants each red what the old `absent | pending` list passed.
