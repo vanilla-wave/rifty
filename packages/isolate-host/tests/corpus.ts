@@ -1,7 +1,3 @@
-import {
-  DROP_WASI_WARNING_JS,
-  WASI_GUEST_JS,
-} from '../../../tools/node-parity-runner/cases/wasi/guest.ts';
 /**
  * The model-style `node -e` corpus (ADR-0557 §1), shared by
  * `runCode` parity and the custom-embedder parity of `@riftydev/isolate-guest`
@@ -9,6 +5,10 @@ import {
  * except an uncaught-error row's stderr goes through the node-cli-eval
  * diagnostic projection.
  */
+import {
+  DROP_WASI_WARNING_JS,
+  WASI_GUEST_JS,
+} from '../../../tools/node-parity-runner/cases/wasi/guest.ts';
 import { canonicalNodeCliEvalOutcome } from '../../../tools/node-parity-runner/src/node-cli-eval.ts';
 
 export interface Row {
