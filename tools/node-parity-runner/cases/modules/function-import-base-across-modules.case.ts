@@ -9,7 +9,7 @@ const body = (tag: string): string => `return import('./x.mjs').then((m) => m.de
 
 /**
  * One row per routed form, keyed by its name in `ROUTED_FORMS`
- * (runtime-js `function-construct-sites.ts`; `function-construct-sites.test.ts` holds the two
+ * (runtime-js `function-construct-sites.ts`; conformance `function-routed-forms` holds the two
  * lists equal): the expression module `a` writes, building a function from a source text in
  * place. Each runs in a CJS and an ES module; Node answers `a-dir` for every row.
  */
