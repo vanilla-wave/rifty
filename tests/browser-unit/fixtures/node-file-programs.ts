@@ -54,7 +54,7 @@ import {
   nextTickCoiNodeFilePrograms,
   nextTickNodeFilePrograms,
 } from './next-tick-order-programs.ts';
-import { workerErrorPrograms } from './worker-error-programs.ts';
+import { workerErrorInvariants, workerErrorPrograms } from './worker-error-programs.ts';
 import { workerSyncWaitPrograms } from './worker-sync-wait-programs.ts';
 
 // ADR-0571: `node <file>` programs run verbatim in live Node
@@ -1159,13 +1159,14 @@ interface Expectation {
 export const NODE_HEADER = /^\S+:\d+$/mu;
 
 /** Each racing row's invariant check, by program name (`nodeInvariant` holds its text). */
-const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map(
-  tooLate.flatMap((row) =>
+const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
+  ...tooLate.flatMap((row) =>
     'invariant' in row.node
       ? [[`fs-signal-too-late-${row.name}`, row.node.invariant] as const]
       : [],
   ),
-);
+  ...workerErrorInvariants,
+]);
 function invariantOf(program: NodeFileProgram): Invariant {
   const invariant = nodeFileInvariants.get(program.name);
   if (invariant === undefined || invariant.text !== program.nodeInvariant)

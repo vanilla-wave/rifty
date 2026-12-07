@@ -1,3 +1,4 @@
+import type { Invariant } from '../../../tools/node-parity-runner/cases/fs/file-signal-too-late-program.ts';
 import type { NodeFileProgram } from './node-file-programs.ts';
 
 // A worker thread's fatal error reaches its parent as Node's `'error'` (the error itself, through
@@ -120,7 +121,48 @@ const run = (i) => {
 run(0);
 `;
 
-const row = (name: string, kinds: readonly string[], extra = false): NodeFileProgram => ({
+// Rows where Node v24.16.0 races (`node main.js`, one process at a time; idle, and beside 13 busy
+// loops): its stdout keeps `text` in every measured run, asserted of live Node and of rifty
+// (`nodeInvariant`); rifty's outcome is pinned (node-file-pins.json).
+
+/** 40 idle: 38 without `error after post`, 2 with it; beside load 38/2 of 40 (#649: 18/2 of 20). */
+const TERMINATE_RACE: Invariant = {
+  text: "`message before`, then `error after post` or no 'error', then `exit 1`, `terminate resolved 1`",
+  broken: (stdout) =>
+    stdout === 'message before\nexit 1\nterminate resolved 1\n' ||
+    stdout === 'message before\nerror after post\nexit 1\nterminate resolved 1\n'
+      ? null
+      : TERMINATE_RACE.text,
+};
+
+// The thread's `'exit'`-listener message (its port) and its fatal error (the Worker's internal
+// port) cross on two ports.
+const LISTENERS_MESSAGE = 'exit-listener-code message thread exit 1\n';
+const LISTENERS_ERROR =
+  'exit-listener-code error Error true [object Error] "Error" "exit listener sets 9"  - "Error: exit listener sets 9"\n';
+const LISTENERS_REST = `exit-listener-code exit 9
+listener-throws error Error true [object Error] "Error" "listener threw"  - "Error: listener threw"
+listener-throws exit 1
+listener-handles message handled handled one
+listener-handles exit 0
+`;
+/** 40 idle: message first; beside load 39 message first, 1 the 'error' first (#649: 19/1 of 20). */
+const THREAD_LISTENERS: Invariant = {
+  text: "Node's lines, `exit-listener-code`'s message and its 'error' in either order",
+  broken: (stdout) =>
+    stdout === LISTENERS_MESSAGE + LISTENERS_ERROR + LISTENERS_REST ||
+    stdout === LISTENERS_ERROR + LISTENERS_MESSAGE + LISTENERS_REST
+      ? null
+      : THREAD_LISTENERS.text,
+};
+
+/** Each racing row's invariant check, by program name. */
+export const workerErrorInvariants: ReadonlyMap<string, Invariant> = new Map([
+  ['worker-error-terminate-race', TERMINATE_RACE],
+  ['worker-error-thread-listeners', THREAD_LISTENERS],
+]);
+
+const row = (name: string, kinds: readonly string[], extra = false) => ({
   name,
   files: { 'main.js': each(kinds, extra), 'thread.js': THREAD },
   argv: ['main.js'],
@@ -159,11 +201,14 @@ export const workerErrorPrograms: readonly NodeFileProgram[] = [
     'post-getter-throws-caught',
     'post-getter-throws',
   ]),
-  row('worker-error-thread-listeners', [
-    'exit-listener-code',
-    'listener-throws',
-    'listener-handles',
-  ]),
+  {
+    ...row('worker-error-thread-listeners', [
+      'exit-listener-code',
+      'listener-throws',
+      'listener-handles',
+    ]),
+    nodeInvariant: THREAD_LISTENERS.text,
+  },
   {
     // rolldown's WASI pool shape: a wasm trap in the thread, the parent listens to 'error' only.
     name: 'worker-error-error-listener-only',
@@ -231,7 +276,8 @@ run(0);
     argv: ['main.js'],
   },
   {
-    // terminate() before the thread's error is delivered: no 'error'.
+    // terminate() at the thread's first message, the thread throwing after it: Node's 'error'
+    // races the termination (`TERMINATE_RACE`).
     name: 'worker-error-terminate-race',
     files: {
       'main.js': `const { Worker } = require('node:worker_threads');
@@ -246,6 +292,7 @@ w.on('exit', (code) => console.log('exit', code));
       'thread.js': THREAD,
     },
     argv: ['main.js'],
+    nodeInvariant: TERMINATE_RACE.text,
   },
   {
     // A crashing thread leaves its sibling running (Node: threads are independent).
