@@ -14,6 +14,7 @@ from test RESULTS is tracked in `docs/backlog/toolchain-build/compat-matrix-test
 - [fs.md](./fs.md) — `node:fs` runtime VFS subset
 - [streams.md](./streams.md) — `node:stream` subset
 - [http.md](./http.md) — `node:http` / browser-local port registry subset
+- [crypto.md](./crypto.md) — `node:crypto` sync subset: hash cores (sha1/sha256/md5/sha384/sha512) + HMAC, random; ciphers/KDF/sign absent
 - [zlib.md](./zlib.md) — `node:zlib` web-compression-backed async subset (ADR-0159)
 - [ts-language-service.md](./ts-language-service.md) — in-browser `ts.LanguageService` over the VFS (`@riftydev/ts-language-service`, ADR-0166)
 - [package-tooling.md](./package-tooling.md) — real package CLIs in the browser shell (Prettier, ESLint, typed `typescript-eslint`)
