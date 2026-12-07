@@ -49,8 +49,9 @@ const memoryBuffer = Object.getOwnPropertyDescriptor(WebAssembly.Memory.prototyp
   ?.get as (this: WebAssembly.Memory) => ArrayBuffer;
 const TypedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as Uint8Array;
 const typedArraySet = TypedArrayPrototype.set;
-const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayPrototype, 'length')
-  ?.get as (this: Uint8Array) => number;
+const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayPrototype, 'length')?.get as (
+  this: Uint8Array,
+) => number;
 const Uint8ArrayCtor = Uint8Array;
 const Uint32ArrayCtor = Uint32Array;
 const TypeErrorCtor = TypeError;
@@ -73,7 +74,11 @@ const Z_FINISH = 4;
 function moduleBytes(): Uint8Array<ArrayBuffer> {
   const input = decodeBase64(adaWasmDeflated());
   const n = apply(typedArrayLength, input, []) as number;
-  const z = apply(instanceExports, new InstanceCtor(zlibModule(), {}), []) as unknown as ZlibExports;
+  const z = apply(
+    instanceExports,
+    new InstanceCtor(zlibModule(), {}),
+    [],
+  ) as unknown as ZlibExports;
   z._initialize();
   const strm = z.malloc(Z_STREAM_WORDS * 4) >>> 0;
   const from = z.malloc(n) >>> 0;
