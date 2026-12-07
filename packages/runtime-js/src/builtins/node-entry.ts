@@ -29,7 +29,7 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
-import { formatNodeEvalPrintValue } from '../repl/inspect.ts';
+import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';
@@ -239,10 +239,14 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
       printCompletion = false;
     }
     registerNodeEvalDrainLifecycle({
-      beforeExit: async () => {
+      // At once unless the value is a promise: an `exit()` then ends the Worker inside the call.
+      beforeExit: () => {
         if (!printCompletion) return;
-        const output = await formatNodeEvalPrintValue(completion);
-        terminalProcess.writeStdout(`${output}\n`);
+        const now = formatNodeEvalPrintValueNow(completion);
+        if (now !== null) return void terminalProcess.writeStdout(`${now}\n`);
+        return (async () => {
+          terminalProcess.writeStdout(`${await formatNodeEvalPrintValue(completion)}\n`);
+        })();
       },
       projectUnhandled: (reason, origin) =>
         projectNodeEvalError(

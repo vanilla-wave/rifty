@@ -25,6 +25,10 @@ node-file carrier runs programs), the file read when the child closed, 200 ms la
 | `tick-in-exit-listener-write.cjs`: a tick an `'exit'` listener queues (`,tick`; Node never runs it) | `exit`, `before` | `exit,tick-in-exit`, `before` (5/5, +5) | `exit,tick-in-exit`, `before,tick` 2 of 3, 4 of 5 |
 | control `exit-listener-sync-write.cjs`: the `'exit'` listener appends synchronously (`,sync`) | `exit`, `before,sync` | `exit`, `before,sync` at close and 200 ms later (5/5) | `exit`, `before,sync` (5/5) |
 
+2026-12-07 (#614): row 1 no longer reaches the write — `exit()` blocks the child, the promise never runs (spawn
+path: node-file COI pin `node`, witness `before`; shell path not re-measured), unless the child has ever created a
+nested Worker (`runtime-js/node-eval-work-queued-at-exit-runs`).
+
 The second row is a write Node makes and rifty loses; the control shows that a synchronous write
 inside the listener itself lands on both paths — only work queued at or after the exit loses its write. The first and third are writes of work Node
 never runs (`runtime-js/node-eval-work-queued-at-exit-runs`, `runtime-js/next-tick-order-as-node`

@@ -76,8 +76,11 @@ export interface NodeProcessExitHost {
   /** The validating `exitCode` setter. */
   writeExitCode(value: unknown): void;
   writeStderr(text: string): void;
-  /** Request the kernel exit for `signal` (eval-owned or control port; the port sends once). */
-  requestExit(signal: RiftyProcessExitSignal): void;
+  /**
+   * Request the kernel exit for `signal` (eval-owned or control port; the port sends once).
+   * `explicit`: Node's `exit()`, which never returns — a host that can, does not.
+   */
+  requestExit(signal: RiftyProcessExitSignal, explicit: boolean): void;
   /** A control port can carry the exit; without one only the drain ends the process. */
   hasExitControl(): boolean;
 }
@@ -158,7 +161,7 @@ export class NodeProcessExit {
       completeSubmittedIo();
       this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
     }
-    return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0));
+    return this.#terminate(toUint8ExitCode(this.#host.readExitCode() ?? 0), undefined, true, true);
   }
 
   beginNatural(): void {
@@ -244,7 +247,12 @@ export class NodeProcessExit {
    * `died.cause`: the error a runtime terminal ended the process for; an
    * in-process host (no-COI runBin) reads a declared gap from it.
    */
-  #terminate(status: number, died?: { readonly cause: unknown }, joinPool = true): never {
+  #terminate(
+    status: number,
+    died?: { readonly cause: unknown },
+    joinPool = true,
+    explicit = false,
+  ): never {
     if (joinPool) completeSubmittedIo();
     const signal = (
       died === undefined
@@ -253,7 +261,7 @@ export class NodeProcessExit {
     ) as RiftyProcessExitSignal;
     defineData(signal, 'code', RIFTY_PROCESS_EXIT);
     defineData(signal, 'exitCode', status);
-    this.#host.requestExit(signal);
+    this.#host.requestExit(signal, explicit);
     this.#terminal ??= signal;
     throw signal;
   }

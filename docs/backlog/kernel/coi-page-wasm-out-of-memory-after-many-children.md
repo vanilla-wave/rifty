@@ -4,7 +4,7 @@ status: draft
 title: Do child realms of one Workbench page keep Wasm memory after they exit?
 created: 2026-11-30
 why: after about a hundred short programs on one COI page a run of `node` children fails at boot with a Wasm out-of-memory (in one run on one page 140–150 of 153 failed and 151–153 ran); main's CI went red on it, and a long-lived Workbench session may reach it too (not tried)
-sources: [PR-487, PR-494, PR-497, PR-509, docs/backlog/kernel/nested-worker-notice-drop-residuals.md]
+sources: [PR-487, PR-494, PR-497, PR-509, PR-614, docs/backlog/kernel/nested-worker-notice-drop-residuals.md]
 code: [tests/browser-unit/node-file-parity.spec.ts, packages/runtime-js/src/module-loader/cjs-static-exports.ts, packages/runtime-js/src/builtins/vm/quickjs-loader.ts]
 ---
 
@@ -51,6 +51,15 @@ Cause: not established. Pages of at most `PAGE_PROGRAMS` (spec) relieve the page
 retention (if there is one): a page in a product session is not paged. Trap `nested-worker-notice-drop`
 and `kernel/nested-worker-notice-drop-residuals` are about Workers Chromium retains; no measurement links
 them to this failure.
+
+Realm lifetime after an explicit `exit()` (#614 review, 2026-12-07; browser-unit dev, this machine,
+Chromium headless 1223, one page, 3 rounds each, main `5dbf7d077` and #614 `aca485c82` the same): a `node`
+child's Worker outlives `process.exit(0)` by about 2 s — extra Workers 1 / 1 / 0 at 0 / 1.8 / 2.5 s after the
+command ends (natural end: 0 / 0 / 0); 12 such children in sequence peak at 4–5 extra Workers (main 5, 5, 5;
+#614 5, 5, 4). Not established why the realm is still busy on main. #614 parks it in `Atomics.wait`: Chromium
+ends a busy Worker by forcible termination ~2 s after `terminate()`; a probe page (one Worker, 3 runs each)
+gave 2.0 s whether it waits with no timeout, is woken by `Atomics.notify` after `terminate()`, or waits 5 ms
+per loop turn — an idle Worker 0 s — so neither shortens it.
 
 ## Question
 
