@@ -17,7 +17,7 @@ per sink: stdout (with one `exit#<n> <code>` line per `'exit'` emission), the fi
 and, `[file]` lane, the files the run leaves (name → contents). Lanes: `[e]` `runCode` vs `node -e`, `[file]` a
 sandbox's `exec` vs `node <file>`, each in a fresh directory. Not compared: `getter/exit` and `deletedInListener/exit`
 (`exit()` re-enters until a `RangeError` in Node too; the count is the stack's depth). Generator
-`packages/isolate-host/tests/exit-differential-cells.ts`; carrier `packages/isolate-host/tests/exit-differential.test.ts`
+`packages/isolate-host/tests/exit-differential-cells.ts`; carrier `packages/isolate-host/tests/exit-differential.ts`, run as four `exit-differential-<part>.test.ts` files
 (head vs live Node; a declared cell equals its exact pin in `exit-differential-pins.json` and the pin is not Node's).
 
 Command (repo root; each build its own `…/dist` under `packages/isolate-host/`, one per process — the pool is a
@@ -127,7 +127,7 @@ Before the round the guard saw nothing of this: on `cac356d64`, against `main` `
 
 Cells are programs × 2 lanes, not behaviours: the 118 `readOnlyExit/*` are one TypeError (`#<NodeProcess>` where Node names
 `#<process>`), and a `task` cell repeats one API across 12 places. 973 cells differ from Node at head, each pinned exactly
-with an owner (`exit-differential.test.ts`); 872 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 279,
+with an owner (`exit-differential.ts`); 872 of them are left out below (`exit-differential-pins.json` has them): `thrown:*` 279,
 `beforeExit/*` (never emitted, process.md ❌) and `readOnlyExit/*` 221, `stream:*` 343, `finished:*` 22, `attached:*` 3, `resumed:*` 4 (io's hand-written core, `runtime-js/stream-core-node-sources`: no `unshift`,
 `read()` emits no `'data'`, no `'close'` after `'end'`, …).
 
