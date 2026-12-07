@@ -173,6 +173,34 @@ describe('worker-entry setup transaction', () => {
     expect(new TextDecoder().decode(stderr)).toContain(fault.message);
   });
 
+  // #657 known limit: the seal and the exit message were posted through whatever `postMessage` the
+  // realm held at the end, so a guest that replaced it read the attestation or dropped the seal.
+  it("posts the seal and the exit through the bootstrap's postMessage, not a guest's later one", async () => {
+    const target = new DispatchableWorkerTarget();
+    const { spec, ports } = makeSpec();
+    const control = ports[3];
+    if (control === undefined) throw new Error('expected the control port');
+    const bootstrapExitPost = target.postMessage;
+    const bootstrapControlPost = control.postMessage;
+    const guestPosts: unknown[] = [];
+    setKernelPreEntryHook(() => {
+      Object.assign(target, { postMessage: (m: unknown) => guestPosts.push(m) });
+      Object.assign(control, { postMessage: (m: unknown) => guestPosts.push(m) });
+      throw new Error('guest replaced postMessage');
+    });
+    installWorkerEntry(target as unknown as DedicatedWorkerGlobalScope);
+
+    await target.init(spec);
+
+    expect(guestPosts).toEqual([]);
+    const attestation = workerOutputAttestation(spec.outputState);
+    expect(bootstrapExitPost).toHaveBeenCalledWith({ type: 'exit', code: 1, attestation });
+    expect(bootstrapControlPost.mock.calls.at(-1)?.[0]).toEqual({
+      kind: 'control:sealed',
+      attestation,
+    });
+  });
+
   it('publishes only the exact public process spec before guest entry', async () => {
     const target = new DispatchableWorkerTarget();
     const { spec, ports } = makeSpec();

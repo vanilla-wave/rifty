@@ -1378,7 +1378,18 @@
       "stderr": "",
       "exitCode": 0
     },
-    "worker-threads-wait-while-worker-computes": "node"
+    "worker-threads-wait-while-worker-computes": "node",
+    "worker-post-uncloneable": "node",
+    "worker-post-transfer-buffer": {
+      "stdout": "parent sender byteLength 4\nparent got an ArrayBuffer of 8\nparent got thread got 4, its sender byteLength 8\nexit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "worker-post-transfer-port": {
+      "stdout": "parent NotImplementedError Not implemented: worker_threads.Worker.postMessage.transferList.MessagePort (a MessagePort in a kernel worker_threads transferList is not carried)\nparent got thread got after\nparent got thread NotImplementedError Not implemented: worker_threads.parentPort.postMessage.transferList.MessagePort (a MessagePort in a kernel worker_threads transferList is not carried)\nexit 0\n",
+      "stderr": "",
+      "exitCode": 0
+    }
   },
   "isolate": {
     "first-line-html-close": "node",
