@@ -80,6 +80,46 @@ export function rssKb(pid: number): number | null {
 const DIST_INDEX = new URL('../dist/index.js', import.meta.url).href;
 
 /**
+ * `consumer` body code: each worker channel's frames as `kind:call`, in order, as the pool has read
+ * them — `frames()` the first channel's, `framesOf(i)` the i-th's (in order of first data).
+ */
+export const FRAMES = `
+      const { Socket } = await import('node:net');
+      const NAMES = { 1: 'output', 2: 'exit', 3: 'memory', 4: 'error', 5: 'retire', 6: 'state', 7: 'refused', 8: 'gone' };
+      const channels = new Map();
+      const emit = Socket.prototype.emit;
+      Socket.prototype.emit = function (event, chunk, ...rest) {
+        const handled = emit.call(this, event, chunk, ...rest);
+        if (event === 'data' && Buffer.isBuffer(chunk)) {
+          // After the pool's own listener: a frame seen here is one the pool has read.
+          // Headers only; a payload is counted off, never copied (a state's is hundreds of MiB).
+          const c = channels.get(this) ?? { head: Buffer.alloc(0), skip: 0, name: '', frames: [] };
+          channels.set(this, c);
+          let b = chunk;
+          while (b.length > 0) {
+            if (c.skip > 0) {
+              const n = Math.min(c.skip, b.length);
+              c.skip -= n;
+              b = b.subarray(n);
+              if (c.skip === 0) c.frames.push(c.name);
+              continue;
+            }
+            const take = 9 - c.head.length;
+            c.head = Buffer.concat([c.head, b.subarray(0, take)]);
+            b = b.subarray(take);
+            if (c.head.length < 9) break;
+            c.name = NAMES[c.head[4]] + ':' + c.head.readUInt32BE(5);
+            c.skip = c.head.readUInt32BE(0);
+            c.head = Buffer.alloc(0);
+            if (c.skip === 0) c.frames.push(c.name);
+          }
+        }
+        return handled;
+      };
+      const framesOf = (i) => [...channels.values()][i]?.frames ?? [];
+      const frames = () => framesOf(0);`;
+
+/**
  * Run `body` (an async function body) in a fresh consumer process importing the
  * built package at `entry`; return what it `out()`s (one JSON value). In scope:
  * `runCode`, `createSandbox`, `poolReruns`, `children()` (this consumer's child pids), `kill(pid)`,
