@@ -17,7 +17,7 @@ class of `egress-net.ts`: its prototype has none of Node's `Socket.prototype` me
 `setNoDelay`, `setKeepAlive`, `address`, `pending`, `readyState`, `bufferSize`, `bytesRead`, `bytesWritten`, `remoteAddress`…,
 `ref`, `unref`, `_handle`, `_writeGeneric`, `_getpeername`, `resetAndDestroy`…). On stdout: `undefined` (a call: TypeError);
 `_write`/`_writev`/`_final` are own members (Node's are on the prototype), and Node's constructor fields (`connecting`,
-`_hadError`, `_host`, `server`, …) are absent.
+`_hadError`, `_host`, `server`, …) and its `'end'` listener (`onReadableStreamEnd`) are absent.
 
 What real programs read: `process.stdout._handle?.setBlocking?.(true)` (CLIs flushing before exit; harmless here, writes
 complete in the call), `process.stdout.unref()` / `ref()`, `bytesWritten`. None of `stream-lifecycle`'s cells reads them.

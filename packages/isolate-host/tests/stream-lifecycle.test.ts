@@ -46,7 +46,7 @@ const OWNERS: Readonly<Record<string, (op: string, object: string, state: string
   ) => op === 'writableToWeb' && state !== 'closedFd',
   // A tick queued in a promise job runs before later promise jobs: `pipeline` of a generator into a stream whose
   // `writable` the guest cleared misses `eos`'s early callback; a core `Duplex({ readable: false, emitClose: false })`
-  // hangs the same (`stream-core.test.ts` «hangs of the tick order»). Main: `TypeError` at the call.
+  // hangs the same (`stream-core.test.ts` «hangs of the tick order»). Main: rejects `TypeError`.
   'runtime-js/next-tick-order-as-node': (op, _, state) =>
     op === 'pipelineGen' && state === 'cleared',
   // The guest cleared stdin's `readable` member, then read or finished a `compose`/`Duplex.from` over it.
