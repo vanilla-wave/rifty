@@ -29,8 +29,9 @@ async function sameAsOneShot(input: Uint8Array) {
   expect(sha(brotliDecompressSync(streamed))).toBe(sha(input));
 }
 
-// q11 is the cost: 0.5–5.6 s a row locally (i5-13600KF); the bound is set from this PR's CI on EPYC 7763.
-describe('brotliInTurns: one-shot bytes, a turn between chunks', { timeout: 60_000 }, () => {
+// q11 is the cost; the longest row, 2 MiB: 9.4–9.9 s on EPYC 9V74 (2 CI runs) × 1.45 → about 14 s on
+// 7763, derived; correct from the first 7763 draw.
+describe('brotliInTurns: one-shot bytes, a turn between chunks', { timeout: 30_000 }, () => {
   it.each([
     ['empty', 0],
     ['under one chunk', 100],

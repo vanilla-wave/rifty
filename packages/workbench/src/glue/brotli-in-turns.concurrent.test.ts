@@ -9,7 +9,9 @@ import { parseDepSnapshot, serializeDepSnapshotTar } from './dep-snapshot.ts';
 // instantiates its WASM on first use with no single-flight: two cold callers made two instances, the
 // later replacing the module's exports under the first one's live stream (a Rust borrow error, or
 // another caller's bytes).
-describe('brotliInTurns, two cold callers at once', { timeout: 60_000 }, () => {
+// q11 on 2 × 600 KB: 7.7 s on EPYC 9V74 (CI) × 1.45 → about 11 s on 7763, derived; correct from the
+// first 7763 draw.
+describe('brotliInTurns, two cold callers at once', { timeout: 30_000 }, () => {
   it("each gets its own input's one-shot bytes", async () => {
     const json = gunzipSync(
       await readFile(
