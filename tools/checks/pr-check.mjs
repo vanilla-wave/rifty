@@ -377,23 +377,35 @@ async function main() {
       'pre-push': { type: 'boolean' },
     },
   });
+  // pre-push: the tree the lanes judge must be the pushed HEAD, checked again once the slot is
+  // taken (a wait can last minutes while the session commits on).
+  let judge = (/** @type {string} */ _when) => {};
   if (flags['pre-push']) {
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
-    const dirty = execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
     const refs = pushedRefs(readFileSync(0, 'utf8'), positionals[0] ?? 'origin', cwd);
-    const { run, refusal } = prePushVerdict(refs, head, dirty);
-    if (refusal !== null) {
-      console.log(`✗ pre-push: the static stage cannot judge this push: ${refusal}`);
-      process.exit(1);
-    }
-    if (!run) process.exit(0); // deletes, or commits the remote already has
+    judge = (when) => {
+      const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+      const dirty = execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
+      const { run, refusal } = prePushVerdict(refs, head, dirty);
+      if (refusal !== null) {
+        console.log(`✗ pre-push: the static stage cannot judge this push${when}: ${refusal}`);
+        process.exit(1);
+      }
+      if (!run) process.exit(0); // deletes, or commits the remote already has
+    };
+    judge('');
   }
   const base = flags.full ? mergeBase(cwd) : null;
   const { tasks, scope } = planTasks(flags, flags.full ? workingTreePaths(cwd, base) : null, base);
   console.log(`pr:check — ${tasks.length} checks: ${scope}; ${hostLoad()}\n`);
   const { results, ok, notRun } = await runChecks(tasks, {
     parallel: PARALLEL,
-    hold: { static: async () => (await acquireSlot()).release },
+    hold: {
+      static: async () => {
+        const { release } = await acquireSlot();
+        judge(' (checked again after taking a stage slot)');
+        return release;
+      },
+    },
     onResult: (r) => {
       console.log(`  ${r.code === 0 ? '✓' : '✗'} ${r.name} (${(r.durationMs / 1000).toFixed(1)}s)`);
     },

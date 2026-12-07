@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { STAGES, laneEnv, runChecks } from '../../tools/checks/pr-check.mjs';
+import { acquireSlot, slotCount } from '../../tools/checks/static-slot.mjs';
 
 const node = process.execPath;
 const ok = (name: string) => ({ name, command: node, args: ['-e', 'process.exit(0)'] });
@@ -287,6 +288,7 @@ describe('.githooks/pre-push on a real git push', () => {
 const ask = (i) => new Promise((done) => {
   let data = '';
   const s = connect('\\0rifty-pr-check-static-' + i);
+  s.setTimeout(2000, () => s.destroy());
   s.on('data', (d) => { data += d; });
   s.on('error', () => done(null));
   s.on('close', () => { try { done(JSON.parse(data)); } catch { done(null); } });
@@ -299,6 +301,34 @@ process.exit(holders.some((h) => h?.cwd === process.cwd()) ? 0 : 1);
     expect(pushed.out).toContain('pr:check passed');
     expect(pushed.code).toBe(0);
     expect(remoteHead(remote, 'main')).not.toBeNull();
+  }, 120_000);
+
+  it('a push that waited for a slot is judged again: a commit made meanwhile keeps it home', async () => {
+    const { work, remote } = setup();
+    // Every real slot held here: the push waits like one behind other worktrees' stages.
+    const held: { release: () => void }[] = [];
+    for (let i = 0; i < slotCount(); i++) held.push(await acquireSlot({ log: () => {} }));
+    let out = '';
+    let waiting: () => void = () => {};
+    const waits = new Promise<void>((resolve) => {
+      waiting = resolve;
+    });
+    const child = spawn('git', ['push', 'origin', 'main'], { cwd: work, env });
+    const read = (d: Buffer) => {
+      out += d;
+      if (out.includes('static-stage slots on this machine are held')) waiting();
+    };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+    const code = new Promise<number | null>((resolve) => child.on('close', resolve));
+    await waits;
+    git(work, 'commit', '-q', '--allow-empty', '-m', 'meanwhile');
+    for (const s of held) s.release();
+    expect(await code).not.toBe(0);
+    expect(out).toContain('checked again after taking a stage slot');
+    expect(out).toContain('other than the checked-out HEAD');
+    expect(out).not.toContain('pr:check passed');
+    expect(remoteHead(remote, 'main')).toBeNull();
   }, 120_000);
 
   it('a delete push runs no lane, whatever the tree holds', () => {
