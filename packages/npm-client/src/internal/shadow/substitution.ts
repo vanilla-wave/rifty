@@ -259,12 +259,13 @@ function shadowReplayCacheMissError(
   return error;
 }
 
-/** Cold cache and no download: names the pin, why its recorded tarball was not fetched, and the reader's exit. */
+/** Cold cache and no download: names the pin, why its recorded tarball was not fetched, and the exit that works in that state. */
 function missingShadowReplayBytes(
   pin: ResolvedPin,
   shadow: NonNullable<ResolvedPin['shadow']>,
   source: { readonly name: string; readonly version: string },
   cause: string,
+  remedy: string,
   error?: unknown,
 ): Error {
   const miss = {
@@ -278,8 +279,8 @@ function missingShadowReplayBytes(
     miss,
     [
       `EBROKENLOCK: package-lock.json installs ${miss.locked} from its substitute ${miss.substitute} (shadow recipe ${miss.recipeId}), but the tarball cache holds no intact copy of it.`,
-      `${cause}, so this lockfile cannot be reinstalled exactly here.`,
-      'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
+      `${cause}.`,
+      remedy,
     ].join(' '),
     error,
   );
@@ -319,6 +320,7 @@ async function fetchRecordedAcquisition(
       shadow,
       acquisition,
       'No registry is configured to download it from',
+      `Deleting package-lock.json does not help: re-resolving needs a registry too. It installs once a registry is configured or the tarball cache holds ${acquisition.name}@${acquisition.version}.`,
     );
   }
   let bytes: Uint8Array;
@@ -332,6 +334,7 @@ async function fetchRecordedAcquisition(
       shadow,
       acquisition,
       `Downloading it from ${acquisition.resolved} failed (${reason})`,
+      'The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
       error,
     );
   }

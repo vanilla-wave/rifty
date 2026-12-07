@@ -75,7 +75,8 @@ lock acquisition records — name, version, `resolved`, integrity checked before
 cache/tree write — through the transport and origin handling every lock pin uses; no
 metadata read, no re-resolution, no version change, lock not rewritten. No registry
 configured or a failed download keeps `EBROKENLOCK` (`shadow-replay-cache-miss`) with
-its cause and the lockless exit. Real npm 11 in the same state: tarball by `resolved`,
+its cause and the exit that works in it (download failed: run install again, or the lockless
+exit; no registry: configure one or provide the tarball — the lockless exit needs a registry too). Real npm 11 in the same state: tarball by `resolved`,
 0 packuments, lock unchanged (`reference/npm-11-cold-cache-lock-replay-probe.mjs`).
 Built and carried: ADR-0547 §Decisions/§Consequences 2026-12-07 (amends ADR-0346/0361).
 

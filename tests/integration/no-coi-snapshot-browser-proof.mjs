@@ -244,8 +244,8 @@ async function proveColdFrozenInstall(context, boot, invoke, descriptor, registr
   page = await fresh('packed-sdk-cold-install-frozen');
   const text = [
     `EBROKENLOCK: package-lock.json installs esbuild@${trigger.version} from its substitute ${substitute} (shadow recipe ${trigger.riftyShadowRecipe}), but the tarball cache holds no intact copy of it.`,
-    `Downloading it from ${substituteEntry.resolved} failed (Failed to fetch tarball: 404), so this lockfile cannot be reinstalled exactly here.`,
-    'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
+    `Downloading it from ${substituteEntry.resolved} failed (Failed to fetch tarball: 404).`,
+    'The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
   ].join(' ');
   const terminal = await invoke(page, 'terminal', 'npm install');
   assert.equal(terminal.exitCode, 1, terminal.stderr);

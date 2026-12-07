@@ -1164,8 +1164,8 @@ describe('shadow recipe v2 replay authority', () => {
         expect((error as Error).message).toBe(
           [
             `EBROKENLOCK: package-lock.json installs lightningcss@1.32.0 from its substitute ${substitute} (shadow recipe ${LIGHTNING_RECIPE.id}), but the tarball cache holds no intact copy of it.`,
-            `Downloading it from ${fixture.acquisition.resolved} failed (offline replay read registry tarball ${fixture.acquisition.resolved}), so this lockfile cannot be reinstalled exactly here.`,
-            'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
+            `Downloading it from ${fixture.acquisition.resolved} failed (offline replay read registry tarball ${fixture.acquisition.resolved}).`,
+            'The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
           ].join(' '),
         );
       }

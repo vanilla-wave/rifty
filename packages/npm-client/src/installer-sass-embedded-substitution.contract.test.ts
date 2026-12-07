@@ -1847,11 +1847,11 @@ async function vfsCacheWithout(
 const LOCK = `${ROOT}/package-lock.json`;
 const SASS_LOCKED = `${SASS_TRIGGER}@${SASS_TRIGGER_VERSION}`;
 const SASS_SUBSTITUTE = `${SASS_SOURCE}@${SASS_SOURCE_VERSION}`;
-const coldRefusal = (cause: string) =>
+const coldRefusal = (cause: string, remedy: string) =>
   [
     `EBROKENLOCK: package-lock.json installs ${SASS_LOCKED} from its substitute ${SASS_SUBSTITUTE} (shadow recipe ${SASS_RECIPE_ID}), but the tarball cache holds no intact copy of it.`,
-    `${cause}, so this lockfile cannot be reinstalled exactly here.`,
-    'To install anyway, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
+    `${cause}.`,
+    remedy,
   ].join(' ');
 
 describe('sass-embedded lock replay on a cold cache fetches the recorded acquisition (ADR-0547 2026-12-07)', () => {
@@ -1953,6 +1953,8 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
         .toContain(
           `${SASS_SUBSTITUTE} (substitute of ${SASS_LOCKED}, shadow recipe ${SASS_RECIPE_ID})`,
         );
+      // npm 11 GETs twice before EINTEGRITY (recorded divergence, compat ⚠️); rifty once.
+      expect.soft(registry.tarballReads, 'one GET, no retry').toEqual([SASS_SOURCE_URL]);
       expect.soft(cache.puts.filter((key) => key.startsWith(`${SASS_SUBSTITUTE} `))).toEqual([]);
       expect.soft(await snapshotTree(vfs, ROOT), 'project tree untouched').toEqual(before);
       await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
@@ -1987,7 +1989,12 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
     expect.soft((error as Error | undefined)?.cause).toBe(failure);
     expect
       .soft((error as Error | undefined)?.message)
-      .toBe(coldRefusal(`Downloading it from ${SASS_SOURCE_URL} failed (${failure.message})`));
+      .toBe(
+        coldRefusal(
+          `Downloading it from ${SASS_SOURCE_URL} failed (${failure.message})`,
+          'The lockfile is unchanged: run install again once that URL serves the tarball. If it no longer will, delete package-lock.json and run install again: it re-resolves through the registry, and installed versions may change.',
+        ),
+      );
     expect.soft(cache.puts.filter((key) => key.startsWith(`${SASS_SUBSTITUTE} `))).toEqual([]);
     expect.soft(await snapshotTree(vfs, ROOT), 'project tree untouched').toEqual(before);
     await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);
@@ -2051,7 +2058,12 @@ describe('sass-embedded lock replay on a cold cache fetches the recorded acquisi
     });
     expect
       .soft((error as Error | undefined)?.message)
-      .toBe(coldRefusal('No registry is configured to download it from'));
+      .toBe(
+        coldRefusal(
+          'No registry is configured to download it from',
+          `Deleting package-lock.json does not help: re-resolving needs a registry too. It installs once a registry is configured or the tarball cache holds ${SASS_SUBSTITUTE}.`,
+        ),
+      );
     expect.soft(cache.puts).toEqual([]);
     expect.soft(await snapshotTree(vfs, ROOT), 'project tree untouched').toEqual(before);
     await expectNoNewPublication(vfs, seeded, reports, seeded.lockBytes);

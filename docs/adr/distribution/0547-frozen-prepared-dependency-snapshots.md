@@ -89,8 +89,11 @@ substituted root, deleting the lock, replay snapshot / warm cache (0 substitute 
 PR #426 host route: unchanged (#426 is no longer the only exact route). Eddy-staged lock whose cache
 lost the substitute → fetches it from the registry. The refusal remains when no registry is
 configured or the download fails (its cause sentence: `No registry is configured to download it
-from` / `Downloading it from <resolved> failed (<cause>)`, `cause` attached), same code, reason
-and exit; other bytes → `EINTEGRITY` naming pin and substitute, nothing cached. Corrupt bytes in
+from` / `Downloading it from <resolved> failed (<cause>)`, `cause` attached), same code and reason;
+the exit follows the cause — download failed: `The lockfile is unchanged: run install again once
+that URL serves the tarball`, then the lockless exit if it no longer will; no registry: the
+lockless exit is ruled out (re-resolving needs a registry too), it installs once a registry is
+configured or the cache holds the substitute. Other bytes → `EINTEGRITY` naming pin and substitute, nothing cached. Corrupt bytes in
 the prod cache (`VfsTarballCache.get` → null) take the same fetch and are overwritten by the
 verified tarball (was the 2026-11-23 refusal; carrier: the `poisoned-cache` VFS row of
 `installer-sass-embedded-substitution.contract.test.ts`).
