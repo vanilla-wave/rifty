@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -18,18 +18,26 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function runShard(spec: string, env: Record<string, string> = {}) {
+// Awaited, not spawnSync: these rows' children ran 26 s back to back on EPYC 7763 with the
+// worker's event loop held; Vitest 3.2 fails a run at 60 s of that (trap vitest-worker-blocked-60s).
+async function runShard(spec: string, env: Record<string, string> = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'run-shard-'));
   dirs.push(cwd);
-  const r = spawnSync(
+  const child = spawn(
     process.execPath,
     [RUN_SHARD, 'fixture', spec, process.execPath, PLAYWRIGHT, 'test', '--config', CONFIG],
-    {
-      cwd,
-      encoding: 'utf8',
-      env: { ...process.env, ...env, FIXTURE_OUTPUT_DIR: join(cwd, 'out') },
-    },
+    { cwd, env: { ...process.env, ...env, FIXTURE_OUTPUT_DIR: join(cwd, 'out') } },
   );
+  let stdout = '';
+  child.stdout.setEncoding('utf8').on('data', (d: string) => {
+    stdout += d;
+  });
+  child.stderr.resume();
+  const status = await new Promise<number | null>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', resolve);
+  });
+  const r = { status, stdout };
   const i = spec.split('/')[0];
   let report: Report | undefined;
   try {
@@ -39,9 +47,9 @@ function runShard(spec: string, env: Record<string, string> = {}) {
 }
 
 describe('run-shard over a real Playwright lane', { timeout: 60_000 }, () => {
-  it('two shards execute the full --list once, each shard non-empty', () => {
-    const one = runShard('1/2');
-    const two = runShard('2/2');
+  it('two shards execute the full --list once, each shard non-empty', async () => {
+    const one = await runShard('1/2');
+    const two = await runShard('2/2');
     expect([one.status, two.status]).toEqual([0, 0]);
     const [a, b] = [one.report!, two.report!];
     expect(a.listed).toEqual(b.listed);
@@ -51,14 +59,15 @@ describe('run-shard over a real Playwright lane', { timeout: 60_000 }, () => {
     expect([...a.executed, ...b.executed].sort()).toEqual([...a.listed].sort());
   });
 
-  it('reds a shard the plan leaves empty', () => {
-    const r = runShard('4/4'); // 3 files, 4 shards
+  it('reds a shard the plan leaves empty', async () => {
+    const r = await runShard('4/4'); // 3 files, 4 shards
     expect(r.status).toBe(1);
     expect(r.stdout).toContain('shard planned zero tests');
   });
 
-  it('reds a Vite dep re-optimize mid-test and names the test', () => {
-    const results = [1, 2, 3].map((i) => runShard(`${i}/3`, { FIXTURE_REOPTIMIZE: '1' }));
+  it('reds a Vite dep re-optimize mid-test and names the test', async () => {
+    const results = [];
+    for (const i of [1, 2, 3]) results.push(await runShard(`${i}/3`, { FIXTURE_REOPTIMIZE: '1' }));
     const red = results.filter((r) => r.status !== 0);
     expect(red).toHaveLength(1);
     expect(red[0].stdout).toMatch(
@@ -66,8 +75,8 @@ describe('run-shard over a real Playwright lane', { timeout: 60_000 }, () => {
     );
   });
 
-  it('runs a one-shard lane whole: tests a spec imports from another file still run', () => {
-    const one = runShard('1/1', { FIXTURE_IMPORTS: '1' });
+  it('runs a one-shard lane whole: tests a spec imports from another file still run', async () => {
+    const one = await runShard('1/1', { FIXTURE_IMPORTS: '1' });
     expect(one.status).toBe(0);
     expect(one.report!.listed).toContain(
       '[] › imported/declared.ts › declared in an imported file',
@@ -75,8 +84,9 @@ describe('run-shard over a real Playwright lane', { timeout: 60_000 }, () => {
     expect([...one.report!.executed].sort()).toEqual([...one.report!.listed].sort());
   });
 
-  it('reds a multi-shard lane whose imported test --test-list cannot select', () => {
-    const results = [1, 2].map((i) => runShard(`${i}/2`, { FIXTURE_IMPORTS: '1' }));
+  it('reds a multi-shard lane whose imported test --test-list cannot select', async () => {
+    const results = [];
+    for (const i of [1, 2]) results.push(await runShard(`${i}/2`, { FIXTURE_IMPORTS: '1' }));
     const out = results.map((r) => r.stdout).join('\n');
     expect(results.some((r) => r.status !== 0)).toBe(true);
     expect(out).toContain(
