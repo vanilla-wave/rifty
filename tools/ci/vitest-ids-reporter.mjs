@@ -1,9 +1,11 @@
 // Vitest reporter added by run-vitest-shard.mjs (`--reporter`, no config edits): writes
-// $RIFTY_TEST_IDS_OUT = { files: [{ file, project, tests, seconds, hooks }] }, one entry per test
+// $RIFTY_TEST_IDS_OUT = { files: [{ file, project, tests, seconds, hooks, loopGap }] }, one entry per test
 // file the run reported (a file that failed to import included). `seconds` = the file's own worker
 // time (prepare + environment + setup + collect + tests), the weight the shard plan balances.
 // `hooks` = each suite's beforeAll/afterAll seconds ≥ HOOK_FLOOR: vitest ≥ 3.2 fails a hook that
 // settles past its bound, and a row's own time (beforeEach/afterEach included) does not show them.
+// `loopGap` = the file's longest event-loop gap in its worker, seconds (vitest-loop-gap.ts; absent
+// when the file never reached its afterAll).
 import { writeFileSync } from 'node:fs';
 
 /** Test cases under a task, skipped/todo included (they are listed and reported, not lost). */
@@ -55,6 +57,7 @@ export default class VitestIdsReporter {
       tests: countTests(f),
       seconds: ms(f) / 1000,
       hooks: suiteHooks(f),
+      loopGap: f.meta?.loopGapSeconds,
     }));
     writeFileSync(out, `${JSON.stringify({ files: rows })}\n`);
   }

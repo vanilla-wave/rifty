@@ -20,5 +20,7 @@ export default defineConfig({
     name: 'playground',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     environment: 'node',
+    // The file's longest event-loop gap into the test-ids artifact (the file says why).
+    setupFiles: [fileURLToPath(new URL('../../tools/ci/vitest-loop-gap.ts', import.meta.url))],
   },
 });

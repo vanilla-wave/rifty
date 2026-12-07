@@ -17,6 +17,9 @@ code: [tools/ci/test-ids-reporter.mjs, tools/ci/run-shard.mjs]
   timed too: each suite's beforeAll/afterAll seconds (≥ 0.05 s) land in the node lanes'
   `test-ids-*` artifacts as `hooks` (`tools/ci/vitest-ids-reporter.mjs`), the data a re-scan of
   hooks against their bounds reads (#647's table: first runs).
+  A worker blocked ≥ 60 s fails the run naming no file (birpc's fixed RPC timer; trap
+  `vitest-worker-blocked-60s`): each file's longest event-loop gap lands there as `loopGaps`, with
+  the shard's `cpu` (`tools/ci/vitest-loop-gap.ts`), and `CI gate` prints a notice over 40 s.
 - Playwright 1.60.0 probe (#647, `timeout: 1000`): a sync 3 s body, an async body with a sync 3 s
   tail after `await`, and a sync 3 s `beforeAll` all pass green; only a tail that yields one more
   turn reds ("Test timeout of 1000ms exceeded").

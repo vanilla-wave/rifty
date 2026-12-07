@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -21,6 +21,8 @@ type Report = {
   tests: number;
   durations: Record<string, number>;
   hooks: Record<string, { suite: string; beforeAll: number; afterAll: number }[]>;
+  loopGaps: Record<string, number>;
+  cpu: string;
 };
 
 const dirs: string[] = [];
@@ -78,6 +80,20 @@ describe('run-vitest-shard over a real vitest lane', { timeout: 60_000 }, () => 
     expect(beforeAll).toBeGreaterThanOrEqual(0.29);
     expect(afterAll).toBeGreaterThanOrEqual(0.14);
     expect(afterAll).toBeLessThan(beforeAll);
+  });
+
+  it("records each file's longest event-loop gap and the shard's CPU (vitest 3.2's 60 s worker RPC)", () => {
+    const { status, report } = runShard('1/1');
+    expect(status).toBe(0);
+    expect(Object.keys(report!.loopGaps).sort()).toEqual(report!.listed);
+    const gap = (name: string) =>
+      Object.entries(report!.loopGaps).find(([u]) => u.endsWith(`/${name}`))![1];
+    // c.check.ts: a 0.5 s sync body; a and b only wait or return.
+    expect(gap('c.check.ts')).toBeGreaterThanOrEqual(0.5);
+    expect(gap('c.check.ts')).toBeLessThan(5);
+    expect(gap('a.check.ts')).toBeLessThan(0.5);
+    expect(gap('b.check.ts')).toBeLessThan(0.5);
+    expect(report!.cpu).toBe(cpus()[0]!.model.trim());
   });
 
   it('reds a shard the plan leaves empty', () => {

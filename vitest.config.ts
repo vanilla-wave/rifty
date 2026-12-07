@@ -19,6 +19,9 @@ const server = {
 // (cpus − 1) on its own runner.
 const LOCAL_MAX_WORKERS = 4;
 
+// Every project: the file's longest event-loop gap into the test-ids artifact (the file says why).
+const LOOP_GAP = 'tools/ci/vitest-loop-gap.ts';
+
 // File start order: isolate-host's longest first (the sequencer says why).
 const sequence = { sequencer: DurationSequencer };
 
@@ -41,7 +44,7 @@ const projects = [
       exclude: [...configDefaults.exclude, 'packages/isolate-host/**', 'packages/isolate-guest/**'],
       environment: 'node',
       // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
-      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
+      setupFiles: [LOOP_GAP, 'tools/ci/vitest-byte-equality.ts'],
     },
   },
   {
@@ -54,6 +57,7 @@ const projects = [
       ],
       globalSetup: ['packages/isolate-host/tests/global-setup.ts'],
       environment: 'node',
+      setupFiles: [LOOP_GAP],
       testTimeout: 60_000,
     },
   },
@@ -64,7 +68,7 @@ const projects = [
       include: ['tests/conformance/**/*.test.ts'],
       environment: 'node',
       // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
-      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
+      setupFiles: [LOOP_GAP, 'tools/ci/vitest-byte-equality.ts'],
     },
   },
   {
@@ -74,7 +78,7 @@ const projects = [
       include: ['tests/integration/**/*.test.ts'],
       environment: 'node',
       // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
-      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
+      setupFiles: [LOOP_GAP, 'tools/ci/vitest-byte-equality.ts'],
       exclude: [...configDefaults.exclude, 'tests/integration/pr-check.test.ts'],
     },
   },
@@ -88,7 +92,7 @@ const projects = [
       include: ['tests/integration/pr-check.test.ts'],
       environment: 'node',
       // Byte arrays compared by bytes, not Vitest's per-element walk (the file says why).
-      setupFiles: ['tools/ci/vitest-byte-equality.ts'],
+      setupFiles: [LOOP_GAP, 'tools/ci/vitest-byte-equality.ts'],
     },
   },
   {
@@ -96,6 +100,7 @@ const projects = [
       name: 'parity',
       include: ['tools/node-parity-runner/cases/**/*.test.ts'],
       environment: 'node',
+      setupFiles: [LOOP_GAP],
     },
   },
 ];
