@@ -139,7 +139,9 @@ function judgeDurations(reports, recorded) {
     if (grown.length > 0)
       notes.push(`${lane}: ${grown.length} units past about ×1.43 their record: ${sample(grown)}`);
     if (shrunk.length > 0)
-      notes.push(`${lane}: ${shrunk.length} units under about 0.7 of their record: ${sample(shrunk)}`);
+      notes.push(
+        `${lane}: ${shrunk.length} units under about 0.7 of their record: ${sample(shrunk)}`,
+      );
   }
   if (notes.length > 0)
     notes.push('refresh: node tools/ci/shard-plan.mjs record <downloaded test-ids-* dir>');
